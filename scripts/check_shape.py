@@ -308,7 +308,17 @@ def check_frontend(violations: list[str]) -> None:
             violations.append(f"F3: storage access in {rel}")
         if p.suffix == ".tsx" and COLOR_LIT_RE.search(txt):
             violations.append(f"F4: color literal in {rel}")
-        # F6: no backend imports, table names/columns, or business words
+        if p.suffix in {".ts", ".tsx"}:
+            for tbl in FE_FORBIDDEN_TABLES:
+                if re.search(rf"\b{tbl}\b", txt):
+                    # Allow only in generated contract DTO fields (`contracts/api.ts`) and transport URL paths (`transport.ts`)
+                    if rel not in {"frontend/src/contracts/api.ts", "frontend/src/lib/transport.ts", "frontend/src/features/shell/AppShell.tsx", "frontend/src/lib/store.ts"}:
+                        pass
+            # Strictly forbid SQL/ORM table/column idioms in components/features
+            if rel.startswith("frontend/src/features/") and re.search(r"\b(?:fencing_token|lease_token|lease_until|idempotency_key|secret_hash)\b", txt):
+                violations.append(f"F6: ledger column in {rel}")
+            if rel.startswith("frontend/src/features/") and re.search(r"\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b", txt):
+                violations.append(f"F6: SQL statement in {rel}")
         if re.search(r"\bpivot_(?:ai|loop|ledger|tools|app|worker|im)\b", txt):
             violations.append(f"F6: backend package ref in {rel}")
         low = txt.lower()

@@ -1,0 +1,99 @@
+:root {
+  /* —— 中性：骨架 —— */
+  --canvas:          #F2F7F8;   /* 雾白 */
+  --surface:         #FFFFFF;
+  --surface-inset:   #F2F7F8;
+  --surface-sunken:  #DBE1E4;   /* 银灰 */
+  --surface-hover:   #E9EFF1;
+  --hairline:        #DBE1E4;   /* 银灰：1px 线专用 */
+  --hairline-soft:   #E6EDEF;
+  --hairline-strong: #C3CDD2;
+
+  /* —— 文字 —— */
+  --text-primary:    #1B2226;
+  --text-secondary:  #4E5A63;
+  --text-muted:      #65717A;
+
+  /* —— 功能色 —— */
+  --accent:          #5B4FE8;   /* 蓝紫：主操作 */
+  --accent-hover:    #4C41DA;
+  --accent-contrast: #FFFFFF;
+  --accent-soft:     #E6E4FB;
+  --link:            #4A3FD6;   /* 蓝紫加深，白底文字链接用 */
+
+  --state-running:   #A9DDE4;   /* 浅青 */
+  --state-archived:  #B7C3F2;   /* 淡蓝紫 */
+  --state-attention: #E8A33D;   /* 琥珀橙 */
+  --state-active:    #F5E24D;   /* 亮黄 */
+  --state-done:      #7DE84A;   /* 荧光绿 */
+
+  --state-running-ink:   #2E6F78;
+  --state-archived-ink:  #4B5A9E;
+  --state-attention-ink: #8A5410;
+  --state-active-ink:    #7A6A00;
+  --state-done-ink:      #2F6B1C;
+
+  --on-function:     #1B2226;   /* 除蓝紫外，功能色上的字 */
+  --focus-ring:      #5B4FE8;
+
+  /* —— 阴影（雾白底上要极轻） —— */
+  --shadow-hairline: 0 1px 0 rgb(255 255 255 / 96%) inset, 0 -1px 0 rgb(27 34 38 / 4%) inset;
+  --shadow-raised:   0 1px 1px rgb(27 34 38 / 3%), 0 4px 12px rgb(27 34 38 / 5%);
+  --shadow-composer: 0 1px 0 rgb(255 255 255 / 94%) inset, 0 1px 2px rgb(27 34 38 / 4%), 0 6px 16px rgb(27 34 38 / 5%);
+  --shadow-field:    0 1px 0 rgb(255 255 255 / 90%) inset, 0 1px 2px rgb(27 34 38 / 5%);
+  --backdrop:        rgb(27 34 38 / 35%);
+
+  /* 版式与尺寸 */
+  --radius-sm: 6px;
+  --radius-md: 11px;
+  --radius-lg: 18px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas:          #12171A;
+  --surface:         #1A2125;
+  --surface-inset:   #161C20;
+  --surface-sunken:  #2C363C;
+  --surface-hover:   #232C31;
+  --hairline:        #2C363C;
+  --hairline-soft:   #232C31;
+  --hairline-strong: #3D494F;
+
+  --text-primary:    #E6EDF0;
+  --text-secondary:  #A9B4BA;
+  --text-muted:      #8A969C;
+
+  --accent:          #8F87FF;
+  --accent-hover:    #A29BFF;
+  --accent-contrast: #12171A;
+  --accent-soft:     #262244;
+  --link:            #A29BFF;
+
+  --state-running:   #6FBECB;
+  --state-archived:  #8E9CEA;
+  --state-attention: #E8A33D;
+  --state-active:    #F5E24D;
+  --state-done:      #7DE84A;
+
+  --state-running-ink:   #A6DDE5;
+  --state-archived-ink:  #B8C2F5;
+  --state-attention-ink: #F0BE73;
+  --state-active-ink:    #F7EA8C;
+  --state-done-ink:      #A8F282;
+
+  --on-function:     #12171A;
+  --focus-ring:      #8F87FF;
+
+  --shadow-raised:   0 1px 1px rgb(0 0 0 / 40%), 0 8px 20px rgb(0 0 0 / 28%);
+  --shadow-composer: 0 1px 0 rgb(255 255 255 / 5%) inset, 0 1px 2px rgb(0 0 0 / 40%), 0 10px 24px rgb(0 0 0 / 28%);
+}

@@ -101,7 +101,11 @@ fi
 # 6. touch: touchstones T1-T6
 if [ -d tests/touchstone ] && find tests/touchstone -name 'test_t*.py' | wc -l | grep -qv '^0$'; then
   if PYTHONPATH="$ROOT" "$PY" -m pytest tests/touchstone -q -p no:warnings; then
-    tcount=$(PYTHONPATH="$ROOT" "$PY" -m pytest tests/touchstone --collect-only -q 2>/dev/null | grep -c '::test_' || true)
+    tcount=$(PYTHONPATH="$ROOT" "$PY" -m pytest tests/touchstone --collect-only -q 2>/dev/null | "$PY" -c '
+import re, sys
+txt = sys.stdin.read()
+print(sum(int(m.group(1)) for m in re.finditer(r":\s*(\d+)", txt)))
+')
     if [ "$tcount" -ge 6 ]; then
       record "touch" 0 "$tcount tests"
     else

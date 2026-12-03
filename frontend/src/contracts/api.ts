@@ -1,0 +1,110 @@
+/** Generated-style contract types matching OpenAPI + 6 SSE events (03 §6, §6.2). */
+
+export type WorkItemState = 'queued' | 'working' | 'waiting' | 'done' | 'failed' | 'cancelled'
+export type GateKind = 'approval' | 'clarify' | 'review'
+export type DecisionChoice = 'approve' | 'reject' | 'answer' | 'accept' | 'rework'
+
+export interface ArtifactDto {
+  readonly kind: string
+  readonly uri: string
+  readonly sha256: string
+  readonly title: string
+  readonly size?: number
+}
+
+export interface MessageDto {
+  readonly id: string
+  readonly session_id: string
+  readonly channel: string
+  readonly client_message_id: string
+  readonly role: 'user' | 'assistant'
+  readonly text: string
+  readonly blocks: readonly Record<string, unknown>[]
+  readonly status: string
+  readonly turn_id: string | null
+  readonly created_at: string
+}
+
+export interface WorkItemDto {
+  readonly id: string
+  readonly session_id: string
+  readonly state: WorkItemState
+  readonly plugin: string
+  readonly access: 'readonly' | 'worktree' | 'external'
+  readonly repo: string | null
+  readonly priority: number
+  readonly goal: string
+  readonly latest_result: string | null
+  readonly blocker: string | null
+  readonly next_action: string | null
+  readonly artifacts: readonly ArtifactDto[]
+  readonly iteration: number
+  readonly parent_task_id: string | null
+  readonly after_task_id: string | null
+  readonly created_at: string
+  readonly updated_at: string
+}
+
+export interface GateDto {
+  readonly id: string
+  readonly session_id: string
+  readonly task_id: string | null
+  readonly kind: GateKind
+  readonly payload: Readonly<Record<string, unknown>>
+  readonly state: string
+  readonly expires_at: string | null
+  readonly resolved_by: string | null
+  readonly created_at: string
+}
+
+export interface WorkerNodeDto {
+  readonly id: string
+  readonly name: string
+  readonly labels: Readonly<Record<string, unknown>>
+  readonly capacity: number
+  readonly revoked: boolean
+  readonly paused: boolean
+  readonly last_seen_at: string | null
+}
+
+export interface PluginCatalogDto {
+  readonly name: string
+  readonly version: string
+  readonly summary: string
+  readonly when_to_use: string
+  readonly requires: readonly string[]
+  readonly access: string
+  readonly executor: string
+  readonly outputs: readonly string[]
+  readonly renderer: string
+}
+
+export interface SnapshotDto {
+  readonly session_id: string
+  readonly paused: boolean
+  readonly messages: readonly MessageDto[]
+  readonly tasks: readonly WorkItemDto[]
+  readonly gates: readonly GateDto[]
+  readonly preferences: Readonly<Record<string, string>>
+  readonly workers: readonly WorkerNodeDto[]
+  readonly plugins: readonly PluginCatalogDto[]
+}
+
+export interface UiSchemaItem {
+  readonly key: string
+  readonly schema: Readonly<{
+    title?: string
+    description?: string
+    type?: 'string' | 'boolean' | 'number'
+    enum?: readonly string[]
+  }>
+}
+
+export interface SettingsDto {
+  readonly paused: boolean
+  readonly model: string
+  readonly ui_schema: readonly UiSchemaItem[]
+  readonly channels: readonly Readonly<{ name: string; addr?: string; status?: string }>[]
+}
+
+export type SseEventKind = 'message' | 'task' | 'gate' | 'turn' | 'runtime' | 'heartbeat'
