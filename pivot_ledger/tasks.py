@@ -1,0 +1,153 @@
+"""Task & gate write helpers executed inside Ledger transactions."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta
+from typing import Any, Literal
+
+from sqlalchemy import desc, select, text, update
+from sqlalchemy.orm import Session
+
+from pivot_ledger import schema as S
+from pivot_ledger.guard import _cascade_upstream_failure
+from pivot_ledger.placement import supersede_job
+from pivot_ledger.types import (
+    TERMINAL_TASK_STATES,
+    GateResolution,
+    LedgerError,
+    TaskSpec,
+    TaskView,
+    canonical_json,
+    fold_clip,
+    sha256_text,
+    utcnow,
+)
+from pivot_ledger.views import gate_to_view, task_to_view
+
+APPROVAL_TTL_MINUTES = 15
+
+
+def _upsert_or_continue_task(db: Session, spec: TaskSpec, clean_title: str, clean_goal: str, now: datetime) -> tuple[S.Task, int]:
+    if spec.continue_task:
+        prev = db.get(S.Task, spec.continue_task)
+        if prev is None:
+            raise LedgerError("not_found", f"任务不存在: {spec.continue_task}", status=404)
+        it = prev.iteration + 1
+        supersede_job(db, prev.id, "continued_in_place")
+        st = "waiting" if spec.access == "external" else "queued"
+        db.execute(
+            text("UPDATE tasks SET state = :st, iteration = :it, goal = :gl, latest_result = NULL, blocker = NULL, next_action = NULL, updated_at = :now WHERE id = :tid"),
+            {"st": st, "it": it, "gl": fold_clip(clean_title, 80) or clean_goal[:80], "now": now, "tid": prev.id},
+        )
+        refreshed = db.get(S.Task, prev.id)
+        assert refreshed is not None
+        return refreshed, it
+    tid = f"tsk_{uuid.uuid4().hex[:14]}"
+    row = S.Task(
+        id=tid, session_id=spec.session_id, state="waiting" if spec.access == "external" else "queued",
+        plugin=spec.plugin, access=spec.access, repo=spec.repo, priority=max(0, min(3, spec.priority)),
+        goal=fold_clip(clean_title or clean_goal, 80) or clean_goal[:80],
+        artifacts=[], iteration=1, parent_task_id=spec.task_ref, after_task_id=spec.after_task,
+        created_by_turn=spec.created_by_turn, next_action="待批准" if spec.access == "external" else None,
+        created_at=now, updated_at=now,
+    )
+    db.add(row)
+    db.flush()
+    return row, 1
+
+
+def create_task_in_tx(db: Session, key: str, spec: TaskSpec, clean_title: str, clean_goal: str) -> TaskView:
+    pol = db.get(S.Setting, ("runtime", "policy"))
+    allowed = set((pol.value or {}).get("allowed_access", ["readonly", "worktree", "external"])) if pol else {"readonly", "worktree", "external"}
+    if spec.access not in allowed:
+        raise LedgerError("policy_denied", f"策略不允许权限档 {spec.access}", status=403)
+    now = utcnow()
+    task_row, iteration = _upsert_or_continue_task(db, spec, clean_title, clean_goal, now)
+    job_id = f"job_{uuid.uuid4().hex[:14]}"
+    env: dict[str, Any] = {
+        "schema": "pivot.job/v2", "job_id": job_id, "task_id": task_row.id, "iteration": iteration,
+        "fencing_token": 1, "plugin": {"name": spec.plugin, "sha256": spec.plugin_sha256, "bundle_uri": spec.plugin_bundle_uri},
+        "access": spec.access, "executor": spec.executor, "repo": {"key": spec.repo} if spec.repo else None,
+        "goal": clean_goal, "rework_note": None, "upstream": [], "model": spec.model, "effort": spec.effort, "timeout_s": spec.timeout_s,
+    }
+    env["envelope_hash"] = "sha256:" + sha256_text(canonical_json(env))
+    db.add(S.Job(id=job_id, task_id=task_row.id, iteration=iteration, state="pending", envelope=env, requires=list(spec.requires), fencing_token=1, idempotency_key=f"{key}:{iteration}", attempts=0, created_at=now, updated_at=now))
+    if spec.access == "external":
+        p_obj = {"task_id": task_row.id, "plugin": spec.plugin, "repo": spec.repo, "goal": clean_goal, "access": spec.access, "envelope_hash": env["envelope_hash"]}
+        db.add(S.Gate(id=f"gat_{uuid.uuid4().hex[:14]}", session_id=spec.session_id, task_id=task_row.id, kind="approval", payload={"title": clean_title, "goal": clean_goal, "plugin": spec.plugin, "access": spec.access}, params_hash=sha256_text(canonical_json(p_obj)), expires_at=now + timedelta(minutes=APPROVAL_TTL_MINUTES), state="open", created_at=now))
+    db.execute(
+        text("INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) VALUES (:id, :tid, :jid, 'task_created', false, :sum, CAST(:det AS jsonb), 'router', :occ, :ing)"),
+        {"id": f"evt_{uuid.uuid4().hex[:16]}", "tid": task_row.id, "jid": job_id, "sum": f"创建任务 {clean_title[:120]}", "det": canonical_json({"plugin": spec.plugin, "access": spec.access}), "occ": now, "ing": now},
+    )
+    sess = db.get(S.Session, spec.session_id)
+    if sess is not None:
+        sess.focus_task_id = task_row.id
+        sess.updated_at = now
+    db.flush()
+    return task_to_view(task_row)
+
+
+def _spawn_rework_job(db: Session, task: S.Task, decision: str, clean_note: str | None, now: datetime) -> None:
+    last_job = db.scalars(select(S.Job).where(S.Job.task_id == task.id).order_by(desc(S.Job.created_at))).first()
+    supersede_job(db, task.id, decision)
+    new_iter = task.iteration + (1 if decision == "rework" else 0)
+    new_jid = f"job_{uuid.uuid4().hex[:14]}"
+    env = dict(last_job.envelope or {}) if last_job else {"schema": "pivot.job/v2", "task_id": task.id, "plugin": {"name": task.plugin}, "goal": task.goal}
+    env.update({"job_id": new_jid, "iteration": new_iter, "rework_note": clean_note})
+    db.add(S.Job(id=new_jid, task_id=task.id, iteration=new_iter, state="pending", envelope=env, requires=list(last_job.requires or []) if last_job else [], fencing_token=(last_job.fencing_token + 1) if last_job else 1, worker_id=last_job.worker_id if last_job else None, idempotency_key=f"rework:{task.id}:{new_iter}:{uuid.uuid4().hex[:8]}", attempts=0, created_at=now, updated_at=now))
+    db.execute(
+        text("UPDATE tasks SET state = 'queued', iteration = :it, blocker = NULL, next_action = :na, updated_at = :now WHERE id = :tid"),
+        {"it": new_iter, "na": "按你的回答重跑" if decision == "answer" else "返工重跑中", "now": now, "tid": task.id},
+    )
+
+
+def resolve_gate_in_tx(db: Session, gate_id: str, actor: str, decision: Literal["approve", "reject", "answer", "accept", "rework"], clean_note: str | None) -> GateResolution:
+    gate = db.scalars(select(S.Gate).where(S.Gate.id == gate_id).with_for_update()).first()
+    if gate is None:
+        raise LedgerError("not_found", f"门禁不存在: {gate_id}", status=404)
+    if gate.state != "open":
+        t = db.get(S.Task, gate.task_id) if gate.task_id else None
+        return GateResolution(gate=gate_to_view(gate), task=task_to_view(t) if t else None, status="already_resolved")
+    allowed_map = {"approval": {"approve", "reject"}, "clarify": {"answer"}, "review": {"accept", "rework"}}
+    if decision not in allowed_map.get(gate.kind, set()):
+        raise LedgerError("invalid_decision", f"门禁类型 {gate.kind} 不支持 {decision}", status=422)
+    now = utcnow()
+    gate.state, gate.resolved_by, gate.resolved_at = "resolved", actor, now
+    gate.payload = {**dict(gate.payload or {}), "decision": decision, "text": clean_note}
+    task = db.scalars(select(S.Task).where(S.Task.id == gate.task_id).with_for_update()).first() if gate.task_id else None
+    if task is not None:
+        if decision == "approve":
+            db.execute(text("UPDATE tasks SET state = 'queued', next_action = NULL, updated_at = :now WHERE id = :tid"), {"now": now, "tid": task.id})
+        elif decision == "reject":
+            supersede_job(db, task.id, "rejected")
+            db.execute(text("UPDATE tasks SET state = 'cancelled', blocker = '用户拒绝', next_action = NULL, updated_at = :now WHERE id = :tid"), {"now": now, "tid": task.id})
+            _cascade_upstream_failure(db, task.id, now)
+        elif decision == "accept":
+            db.execute(text("UPDATE tasks SET state = 'done', next_action = NULL, updated_at = :now WHERE id = :tid"), {"now": now, "tid": task.id})
+        else:
+            _spawn_rework_job(db, task, decision, clean_note, now)
+        db.execute(
+            text("INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) VALUES (:id, :tid, NULL, :kind, true, :sum, CAST(:det AS jsonb), :act, :occ, :ing)"),
+            {"id": f"evt_{uuid.uuid4().hex[:16]}", "tid": task.id, "kind": f"gate_{decision}", "sum": f"门禁已处理: {decision}", "det": canonical_json({"gate_id": gate.id, "decision": decision}), "act": actor, "occ": now, "ing": now},
+        )
+        db.refresh(task)
+    return GateResolution(gate=gate_to_view(gate), task=task_to_view(task) if task else None, status="resolved")
+
+
+def cancel_task_in_tx(db: Session, task_id: str, actor: str) -> TaskView:
+    task = db.scalars(select(S.Task).where(S.Task.id == task_id).with_for_update()).first()
+    if task is None:
+        raise LedgerError("not_found", f"任务不存在: {task_id}", status=404)
+    now = utcnow()
+    if task.state not in TERMINAL_TASK_STATES:
+        supersede_job(db, task.id, "cancelled")
+        db.execute(update(S.Gate).where(S.Gate.task_id == task.id, S.Gate.state == "open").values(state="cancelled", resolved_by=actor, resolved_at=now))
+        db.execute(text("UPDATE tasks SET state = 'cancelled', next_action = NULL, updated_at = :now WHERE id = :tid"), {"now": now, "tid": task.id})
+        db.execute(
+            text("INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) VALUES (:id, :tid, NULL, 'task_cancelled', true, '用户取消任务', '{}'::jsonb, :act, :occ, :ing)"),
+            {"id": f"evt_{uuid.uuid4().hex[:16]}", "tid": task.id, "act": actor, "occ": now, "ing": now},
+        )
+        _cascade_upstream_failure(db, task.id, now)
+        db.refresh(task)
+    return task_to_view(task)

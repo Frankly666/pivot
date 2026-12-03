@@ -1,0 +1,127 @@
+"""Single SQL placement and leasing logic (03 §2, §5)."""
+
+from __future__ import annotations
+
+import secrets
+import uuid
+from datetime import timedelta
+from typing import Any
+
+from sqlalchemy import select, text, update
+from sqlalchemy.orm import Session
+
+from pivot_ledger import schema as S
+from pivot_ledger.types import ClaimResult, canonical_json, sha256_text, utcnow
+
+
+def _labels_match(requires: list[str], worker_labels: dict[str, Any]) -> bool:
+    for req in requires:
+        if "=" in req:
+            k, v = req.split("=", 1)
+            if str(worker_labels.get(k, "")) != v:
+                return False
+        else:
+            val = worker_labels.get(req)
+            if val is None or val is False or str(val).lower() in {"0", "false"}:
+                return False
+    return True
+
+
+def _upstream_done(db: Session, after_task_id: str | None) -> tuple[bool, list[dict[str, Any]]]:
+    if not after_task_id:
+        return True, []
+    up = db.get(S.Task, after_task_id)
+    if up is None or up.state != "done":
+        return False, []
+    return True, [{"task_id": up.id, "summary": up.latest_result or up.goal, "artifacts": list(up.artifacts or [])}]
+
+
+def _external_approved(db: Session, task_id: str, access: str) -> bool:
+    if access != "external":
+        return True
+    row = db.scalars(select(S.Gate).where(S.Gate.task_id == task_id, S.Gate.kind == "approval", S.Gate.state == "resolved")).first()
+    return row is not None and (row.payload or {}).get("decision") == "approve"
+
+
+def _lease_matched_job(db: Session, worker: S.Worker, job: S.Job, task: S.Task, upstream: list[dict[str, Any]], now: Any) -> ClaimResult:
+    lease_token = f"lse_{secrets.token_urlsafe(18)}"
+    job.state = "leased"
+    job.worker_id = worker.id
+    job.fencing_token += 1
+    job.attempts += 1
+    job.lease_token_hash = sha256_text(lease_token)
+    job.lease_until = now + timedelta(seconds=120)
+    job.updated_at = now
+    env = dict(job.envelope or {})
+    env["fencing_token"] = job.fencing_token
+    env["lease_until"] = job.lease_until.isoformat()
+    env["upstream"] = upstream
+    env["envelope_hash"] = "sha256:" + sha256_text(canonical_json({k: v for k, v in env.items() if k != "envelope_hash"}))
+    job.envelope = env
+    db.execute(text("UPDATE tasks SET state = 'working', next_action = NULL, updated_at = :now WHERE id = :tid"), {"now": now, "tid": task.id})
+    db.execute(
+        text(
+            "INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) "
+            "VALUES (:id, :tid, :jid, 'job_leased', false, :sum, CAST(:det AS jsonb), :act, :occ, :ing)"
+        ),
+        {
+            "id": f"evt_{uuid.uuid4().hex[:16]}", "tid": task.id, "jid": job.id,
+            "sum": f"Worker {worker.name} 已领取任务",
+            "det": canonical_json({"worker_id": worker.id, "fencing_token": job.fencing_token}),
+            "act": worker.id, "occ": now, "ing": now,
+        },
+    )
+    return ClaimResult(job_id=job.id, task_id=task.id, lease_token=lease_token, envelope=env)
+
+
+def claim_job(db: Session, worker_id: str, free_slots: int) -> ClaimResult:
+    """Claim one eligible pending job via FOR UPDATE SKIP LOCKED."""
+    if free_slots <= 0:
+        return ClaimResult()
+    rt = db.get(S.Setting, ("runtime", "paused"))
+    if rt and bool((rt.value or {}).get("paused", False)):
+        return ClaimResult()
+    worker = db.get(S.Worker, worker_id)
+    if worker is None or worker.revoked or worker.paused:
+        return ClaimResult()
+    now = utcnow()
+    worker.last_seen_at = now
+    stmt = (
+        select(S.Job)
+        .join(S.Task, S.Job.task_id == S.Task.id)
+        .where(S.Job.state == "pending")
+        .order_by(S.Task.priority.asc(), (S.Job.worker_id == worker_id).desc(), S.Job.created_at.asc())
+        .with_for_update(of=S.Job, skip_locked=True)
+        .limit(20)
+    )
+    labels = dict(worker.labels or {})
+    for job in db.scalars(stmt).all():
+        task = db.get(S.Task, job.task_id)
+        if task is None or task.state not in ("queued", "waiting"):
+            continue
+        if not _labels_match(list(job.requires or []), labels):
+            continue
+        up_ok, upstream = _upstream_done(db, task.after_task_id)
+        if up_ok and _external_approved(db, task.id, task.access):
+            return _lease_matched_job(db, worker, job, task, upstream, now)
+    return ClaimResult()
+
+
+def mark_lease_commands(db: Session, task_id: str, job_id: str) -> list[dict[str, Any]]:
+    cmds: list[dict[str, Any]] = []
+    task = db.get(S.Task, task_id)
+    if task and task.state == "cancelled":
+        cmds.append({"kind": "cancel", "payload": {"job_id": job_id, "task_id": task_id}})
+    rt = db.get(S.Setting, ("runtime", "paused"))
+    if rt and bool((rt.value or {}).get("paused", False)):
+        cmds.append({"kind": "pause", "payload": {"reason": "runtime_paused"}})
+    return cmds
+
+
+def supersede_job(db: Session, task_id: str, reason: str) -> None:
+    now = utcnow()
+    db.execute(
+        update(S.Job)
+        .where(S.Job.task_id == task_id, S.Job.state.in_(("pending", "leased")))
+        .values(state="dead", fencing_token=S.Job.fencing_token + 1, updated_at=now)
+    )

@@ -1,0 +1,346 @@
+"""Ledger facade: single write entry point for Pivot2 (03 §2)."""
+
+from __future__ import annotations
+
+import secrets
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from typing import Any, Callable, Iterator, Literal
+
+from sqlalchemy import create_engine, select, text, update
+from sqlalchemy.orm import Session, sessionmaker
+
+from pivot_ledger import schema as S
+from pivot_ledger.guard import MAX_JOB_ATTEMPTS, _cascade_upstream_failure, ingest_event_in_tx
+from pivot_ledger.placement import claim_job as claim_job_in_tx
+from pivot_ledger.placement import mark_lease_commands, supersede_job
+from pivot_ledger.redact import redact_payload, redact_text
+from pivot_ledger.tasks import cancel_task_in_tx, create_task_in_tx, resolve_gate_in_tx
+from pivot_ledger.types import (
+    ArtifactRef,
+    ClaimResult,
+    EventAck,
+    ExpireReport,
+    GateKind,
+    GateResolution,
+    GateView,
+    LedgerError,
+    MessageView,
+    Projection,
+    TaskSpec,
+    TaskView,
+    WorkerCredential,
+    WorkerEventV2,
+    canonical_json,
+    sha256_text,
+    utcnow,
+)
+from pivot_ledger.views import gate_to_view, msg_to_view, project as project_view, task_to_view
+
+CLARIFY_TTL_HOURS = 24
+
+
+class Ledger:
+    """Single write entry point owning all DB transactions and redaction."""
+
+    def __init__(self, dsn: str, *, plugin_exists: Callable[[str], bool] | None = None, pool_size: int = 5) -> None:
+        self._engine = create_engine(dsn, pool_size=pool_size, pool_pre_ping=True, future=True)
+        self._Session = sessionmaker(bind=self._engine, autoflush=False, expire_on_commit=False)
+        self._plugin_exists = plugin_exists or (lambda _name: True)
+
+    def dispose(self) -> None:
+        self._engine.dispose()
+
+    @contextmanager
+    def _tx(self) -> Iterator[Session]:
+        db = self._Session()
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    @contextmanager
+    def readonly(self) -> Iterator[Session]:
+        db = self._Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    def _idem_get(self, db: Session, scope: str, key: str) -> dict[str, Any] | None:
+        row = db.get(S.Idempotency, (scope, key))
+        return dict(row.result) if row is not None else None
+
+    def _idem_put(self, db: Session, scope: str, key: str, result: dict[str, Any]) -> None:
+        db.add(S.Idempotency(scope=scope, key=key, result=result, created_at=utcnow()))
+
+    def accept_message(
+        self, session_id: str, client_message_id: str, text_body: str, *,
+        channel: str, peer_id: str | None = None, task_ref: str | None = None, attachments: list[dict[str, Any]] | None = None,
+    ) -> MessageView:
+        clean_text = redact_text(text_body, field="message.text")
+        clean_att = redact_payload(list(attachments or []), field="message.attachments")
+        with self._tx() as db:
+            existing = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.client_message_id == client_message_id)).first()
+            if existing is not None:
+                return msg_to_view(existing)
+            now = utcnow()
+            sess = db.get(S.Session, session_id)
+            if sess is None:
+                db.add(S.Session(session_id=session_id, channel=channel, peer_id=peer_id, focus_task_id=task_ref, created_at=now, updated_at=now))
+            else:
+                if task_ref:
+                    sess.focus_task_id = task_ref
+                sess.updated_at = now
+            blocks: list[dict[str, Any]] = ([{"kind": "task_ref", "task_id": task_ref}] if task_ref else []) + ([{"kind": "attachments", "items": clean_att}] if clean_att else [])
+            msg = S.Message(id=f"msg_{uuid.uuid4().hex[:16]}", session_id=session_id, channel=channel, client_message_id=client_message_id, role="user", text=clean_text, blocks=blocks, status="pending", created_at=now)
+            db.add(msg); db.flush()
+            return msg_to_view(msg)
+
+    def take_pending(self, session_id: str) -> list[MessageView]:
+        with self._tx() as db:
+            rows = list(db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.status == "pending").order_by(S.Message.created_at.asc()).with_for_update(skip_locked=True)).all())
+            for r in rows:
+                r.status = "processing"
+            db.flush()
+            return [msg_to_view(r) for r in rows]
+
+    def requeue_processing(self, session_id: str | None = None) -> int:
+        with self._tx() as db:
+            stmt = update(S.Message).where(S.Message.status == "processing").values(status="pending")
+            if session_id:
+                stmt = stmt.where(S.Message.session_id == session_id)
+            return int(db.execute(stmt).rowcount or 0)
+
+    def record_turn(self, turn_id: str, session_id: str, text_body: str, tool_calls: list[dict[str, Any]], usage: dict[str, Any], *, channel: str = "web", blocks: list[dict[str, Any]] | None = None) -> MessageView:
+        clean_text = redact_text(text_body or "(已处理)", field="turn.text")
+        clean_calls, clean_usage = redact_payload(tool_calls, field="turn.tool_calls"), redact_payload(usage, field="turn.usage")
+        with self._tx() as db:
+            cached = self._idem_get(db, "record_turn", turn_id)
+            if cached is not None:
+                return MessageView.model_validate(cached)
+            now = utcnow()
+            db.execute(update(S.Message).where(S.Message.session_id == session_id, S.Message.status == "processing").values(status="done", turn_id=turn_id))
+            msg = S.Message(id=f"msg_{uuid.uuid4().hex[:16]}", session_id=session_id, channel=channel, client_message_id=f"asst_{turn_id}", role="assistant", text=clean_text, blocks=list(blocks or []), status="done", turn_id=turn_id, created_at=now)
+            db.add(msg)
+            db.execute(text("INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) VALUES (:id, NULL, NULL, 'turn_recorded', false, :sum, CAST(:det AS jsonb), 'router', :occ, :ing)"), {"id": f"evt_trn_{uuid.uuid4().hex[:12]}", "sum": clean_text[:180], "det": canonical_json({"turn_id": turn_id, "tool_calls": clean_calls, "usage": clean_usage}), "occ": now, "ing": now})
+            db.flush()
+            view = msg_to_view(msg)
+            self._idem_put(db, "record_turn", turn_id, view.model_dump(mode="json"))
+            return view
+
+    def create_task(self, key: str, spec: TaskSpec) -> TaskView:
+        if not self._plugin_exists(spec.plugin):
+            raise LedgerError("plugin_not_found", f"未知插件: {spec.plugin}", status=422)
+        clean_goal, clean_title = redact_text(spec.goal, field="task.goal"), redact_text(spec.title, field="task.title", max_chars=200)
+        with self._tx() as db:
+            cached = self._idem_get(db, "create_task", key)
+            if cached is not None:
+                return TaskView.model_validate(cached)
+            view = create_task_in_tx(db, key, spec, clean_title, clean_goal)
+            self._idem_put(db, "create_task", key, view.model_dump(mode="json"))
+            return view
+
+    def open_gate(self, task_id: str | None, kind: GateKind, payload: dict[str, Any], *, key: str, session_id: str = "user:primary", expires_at: datetime | None = None) -> GateView:
+        clean_payload = redact_payload(payload, field="gate.payload")
+        with self._tx() as db:
+            cached = self._idem_get(db, "open_gate", key)
+            if cached is not None:
+                return GateView.model_validate(cached)
+            now = utcnow()
+            row = S.Gate(id=f"gat_{uuid.uuid4().hex[:14]}", session_id=session_id, task_id=task_id, kind=kind, payload=clean_payload, expires_at=expires_at or (now + timedelta(hours=CLARIFY_TTL_HOURS if kind == "clarify" else 1)), state="open", created_at=now)
+            db.add(row); db.flush()
+            view = gate_to_view(row)
+            self._idem_put(db, "open_gate", key, view.model_dump(mode="json"))
+            return view
+
+    def remember(self, key: str, pref_key: str, value: str | None) -> None:
+        clean_val = redact_text(value, field="preference.value", max_chars=500) if value is not None else None
+        with self._tx() as db:
+            if self._idem_get(db, "remember", key) is not None:
+                return
+            existing = db.get(S.Setting, ("preference", pref_key))
+            if clean_val is None and existing is not None:
+                db.delete(existing)
+            elif clean_val is not None:
+                if existing is None:
+                    db.add(S.Setting(namespace="preference", key=pref_key, value={"value": clean_val}, updated_at=utcnow()))
+                else:
+                    existing.value, existing.updated_at = {"value": clean_val}, utcnow()
+            self._idem_put(db, "remember", key, {"pref_key": pref_key, "value": clean_val})
+
+    def resolve_gate(self, decision_id: str, gate_id: str, actor: str, decision: Literal["approve", "reject", "answer", "accept", "rework"], text_note: str | None = None) -> GateResolution:
+        clean_note = redact_text(text_note, field="gate.text") if text_note else None
+        with self._tx() as db:
+            cached = self._idem_get(db, "resolve_gate", decision_id)
+            if cached is not None:
+                return GateResolution.model_validate(cached)
+            res = resolve_gate_in_tx(db, gate_id, actor, decision, clean_note)
+            self._idem_put(db, "resolve_gate", decision_id, res.model_dump(mode="json"))
+            return res
+
+    def cancel_task(self, command_id: str, task_id: str, actor: str) -> TaskView:
+        with self._tx() as db:
+            cached = self._idem_get(db, "cancel_task", command_id)
+            if cached is not None:
+                return TaskView.model_validate(cached)
+            view = cancel_task_in_tx(db, task_id, actor)
+            self._idem_put(db, "cancel_task", command_id, view.model_dump(mode="json"))
+            return view
+
+    def set_priority(self, command_id: str, task_id: str, priority: int) -> TaskView:
+        prio = max(0, min(3, int(priority)))
+        with self._tx() as db:
+            cached = self._idem_get(db, "set_priority", command_id)
+            if cached is not None:
+                return TaskView.model_validate(cached)
+            task = db.scalars(select(S.Task).where(S.Task.id == task_id).with_for_update()).first()
+            if task is None:
+                raise LedgerError("not_found", f"任务不存在: {task_id}", status=404)
+            db.execute(text("UPDATE tasks SET priority = :p, updated_at = :now WHERE id = :tid"), {"p": prio, "now": utcnow(), "tid": task.id})
+            db.refresh(task)
+            view = task_to_view(task)
+            self._idem_put(db, "set_priority", command_id, view.model_dump(mode="json"))
+            return view
+
+    def set_runtime(self, command_id: str, *, paused: bool) -> None:
+        with self._tx() as db:
+            if self._idem_get(db, "set_runtime", command_id) is not None:
+                return
+            row = db.get(S.Setting, ("runtime", "paused"))
+            if row is None:
+                db.add(S.Setting(namespace="runtime", key="paused", value={"paused": paused}, updated_at=utcnow()))
+            else:
+                row.value, row.updated_at = {"paused": paused}, utcnow()
+            self._idem_put(db, "set_runtime", command_id, {"paused": paused})
+
+    def set_focus(self, session_id: str, task_id: str | None) -> None:
+        with self._tx() as db:
+            sess = db.get(S.Session, session_id)
+            if sess is not None:
+                sess.focus_task_id, sess.updated_at = task_id, utcnow()
+
+    def create_join_code(self, *, ttl_s: int = 600, uses: int = 1) -> str:
+        code = f"jc_{secrets.token_urlsafe(12)}"
+        with self._tx() as db:
+            db.add(S.Setting(namespace="join_code", key=sha256_text(code), value={"remaining": uses, "expires_at": (utcnow() + timedelta(seconds=ttl_s)).isoformat()}, updated_at=utcnow()))
+        return code
+
+    def enroll(self, join_code: str, name: str, labels: dict[str, Any], capacity: int) -> WorkerCredential:
+        with self._tx() as db:
+            jc_row = db.get(S.Setting, ("join_code", sha256_text(join_code)))
+            if jc_row is None:
+                raise LedgerError("invalid_join_code", "无效配对码", status=401)
+            meta = dict(jc_row.value or {})
+            rem = int(meta.get("remaining", 0))
+            if rem <= 0 or utcnow() > datetime.fromisoformat(str(meta.get("expires_at"))):
+                raise LedgerError("expired_join_code", "配对码已过期或用尽", status=401)
+            jc_row.value, jc_row.updated_at = {**meta, "remaining": rem - 1}, utcnow()
+            wid, secret, now = f"wrk_{uuid.uuid4().hex[:12]}", secrets.token_urlsafe(24), utcnow()
+            db.add(S.Worker(id=wid, name=name[:128], labels=dict(labels), capacity=max(1, capacity), secret_hash=sha256_text(secret), revoked=False, paused=False, last_seen_at=now, created_at=now))
+            return WorkerCredential(worker_id=wid, secret=secret, name=name[:128], labels=dict(labels), capacity=max(1, capacity))
+
+    def verify_worker_secret(self, worker_id: str) -> str | None:
+        with self.readonly() as db:
+            w = db.get(S.Worker, worker_id)
+            return None if (w is None or w.revoked) else w.secret_hash
+
+    def check_worker_nonce(self, worker_id: str, nonce: str) -> bool:
+        key = f"{worker_id}:{nonce}"
+        with self._tx() as db:
+            if db.get(S.Idempotency, ("worker_nonce", key)) is not None:
+                return False
+            db.add(S.Idempotency(scope="worker_nonce", key=key, result={"ok": True}, created_at=utcnow()))
+            return True
+
+    def update_worker_presence(self, worker_id: str, labels: dict[str, Any] | None = None) -> None:
+        with self._tx() as db:
+            w = db.get(S.Worker, worker_id)
+            if w is not None:
+                w.last_seen_at = utcnow()
+                if labels is not None:
+                    w.labels = dict(labels)
+
+    def set_worker_paused(self, worker_id: str, paused: bool) -> dict[str, Any]:
+        with self._tx() as db:
+            w = db.get(S.Worker, worker_id)
+            if w is None:
+                raise LedgerError("not_found", f"Worker 不存在: {worker_id}", status=404)
+            w.paused = paused
+            return {"id": w.id, "paused": w.paused, "revoked": w.revoked}
+
+    def revoke_worker(self, worker_id: str) -> dict[str, Any]:
+        with self._tx() as db:
+            w = db.get(S.Worker, worker_id)
+            if w is None:
+                raise LedgerError("not_found", f"Worker 不存在: {worker_id}", status=404)
+            w.revoked = True
+            return {"id": w.id, "revoked": True}
+
+    def claim_job(self, worker_id: str, free_slots: int) -> ClaimResult:
+        with self._tx() as db:
+            return claim_job_in_tx(db, worker_id, free_slots)
+
+    def ingest_event(self, worker_id: str, event: WorkerEventV2 | dict[str, Any]) -> EventAck:
+        with self._tx() as db:
+            ack = ingest_event_in_tx(db, worker_id, event)
+            if ack.status == "accepted":
+                jid = event.job_id if isinstance(event, WorkerEventV2) else event.get("job_id")
+                job = db.get(S.Job, jid) if jid else None
+                if job is not None:
+                    cmds = mark_lease_commands(db, job.task_id, job.id)
+                    ack.commands, ack.cancel = cmds, any(c["kind"] == "cancel" for c in cmds)
+            return ack
+
+    def put_artifact(self, worker_id: str, job_id: str, sha256_val: str, kind: str, title: str, size: int, *, lease_token: str | None = None) -> ArtifactRef:
+        clean_title = redact_text(title or kind, field="artifact.title", max_chars=200)
+        with self._tx() as db:
+            job = db.get(S.Job, job_id)
+            if job is None or job.worker_id != worker_id:
+                raise LedgerError("forbidden", "Job 与 Worker 不匹配", status=403)
+            if job.lease_token_hash and (not lease_token or sha256_text(lease_token) != job.lease_token_hash):
+                raise LedgerError("forbidden", "无效租约令牌", status=403)
+            return ArtifactRef(sha256=sha256_val, kind=kind, title=clean_title, size=size, uri=f"/api/v1/user/artifacts/{sha256_val}")
+
+    def expire(self, now: datetime | None = None) -> ExpireReport:
+        cur, exp_leases, exp_gates = now or utcnow(), 0, 0
+        with self._tx() as db:
+            for job in db.scalars(select(S.Job).where(S.Job.state == "leased", S.Job.lease_until < cur).with_for_update()).all():
+                task = db.get(S.Task, job.task_id)
+                if task and task.state == "waiting":
+                    continue
+                exp_leases += 1
+                if job.attempts < MAX_JOB_ATTEMPTS:
+                    job.state, job.fencing_token, job.lease_token_hash, job.lease_until, job.updated_at = "pending", job.fencing_token + 1, None, None, cur
+                    if task:
+                        db.execute(text("UPDATE tasks SET state = 'queued', next_action = '租约过期重试', updated_at = :now WHERE id = :tid"), {"now": cur, "tid": task.id})
+                else:
+                    job.state, job.updated_at = "failed", cur
+                    if task:
+                        db.execute(text("UPDATE tasks SET state = 'failed', blocker = '执行租约超时', next_action = NULL, updated_at = :now WHERE id = :tid"), {"now": cur, "tid": task.id})
+                        _cascade_upstream_failure(db, task.id, cur)
+            for g in db.scalars(select(S.Gate).where(S.Gate.state == "open", S.Gate.expires_at < cur).with_for_update()).all():
+                exp_gates += 1
+                g.state, g.resolved_at = "cancelled", cur
+                if g.task_id:
+                    supersede_job(db, g.task_id, "gate_expired")
+                    db.execute(text("UPDATE tasks SET state = :st, blocker = :bl, next_action = NULL, updated_at = :now WHERE id = :tid"), {"st": "failed" if g.kind == "clarify" else "cancelled", "bl": "等待回答超时，请重发" if g.kind == "clarify" else "审批超时已取消", "now": cur, "tid": g.task_id})
+                    _cascade_upstream_failure(db, g.task_id, cur)
+        return ExpireReport(expired_leases=exp_leases, expired_gates=exp_gates)
+
+    def project(self, session_id: str, budget: int = 8000, current_text: str = "") -> Projection:
+        with self.readonly() as db:
+            return project_view(db, session_id, budget=budget, current_text=current_text)
+
+    def upsert_setting(self, namespace: str, key: str, value: dict[str, Any]) -> None:
+        with self._tx() as db:
+            row = db.get(S.Setting, (namespace, key))
+            if row is None:
+                db.add(S.Setting(namespace=namespace, key=key, value=dict(value), updated_at=utcnow()))
+            else:
+                row.value, row.updated_at = dict(value), utcnow()

@@ -1,0 +1,189 @@
+"""Tests for pivot_ledger: 9 tables, 8-step guard, placement, redaction, and pure projection."""
+
+from __future__ import annotations
+
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import text
+
+from pivot_ledger import Ledger, LedgerError, RedactionError, TaskSpec, WorkerEventKind, WorkerEventV2
+from pivot_ledger.types import utcnow
+
+
+def _enroll(ledger: Ledger, name: str = "w1", labels: dict | None = None, cap: int = 2) -> str:
+    code = ledger.create_join_code(ttl_s=300, uses=5)
+    cred = ledger.enroll(code, name, labels or {"os": "linux"}, cap)
+    return cred.worker_id
+
+
+def test_redaction_fail_closed(database: str):
+    ledger = Ledger(database)
+    try:
+        with pytest.raises(RedactionError):
+            ledger.accept_message("user:primary", "m1", "-----BEGIN RSA PRIVATE KEY-----\nabc", channel="web")
+        with pytest.raises(RedactionError):
+            ledger.accept_message("user:primary", "m2", "def foo():\n    pass", channel="web")
+        msg = ledger.accept_message("user:primary", "m3", "token=secret123456789", channel="web")
+        assert msg.text == "token=secret123456789"
+        msg2 = ledger.accept_message("user:primary", "m4", "Bearer abcdefghijklmnop", channel="web")
+        assert "[REDACTED]" in msg2.text
+    finally:
+        ledger.dispose()
+
+
+def test_guard_every_rejection_and_fencing_before_terminal(database: str):
+    ledger = Ledger(database)
+    try:
+        wid = _enroll(ledger)
+        other_wid = _enroll(ledger, name="w2")
+        ledger.accept_message("user:primary", "c1", "run", channel="web")
+        t = ledger.create_task("k1", TaskSpec(title="调研", goal="做调研", plugin="research", access="readonly"))
+        claim = ledger.claim_job(wid, 1)
+        assert claim.job_id and claim.lease_token
+        fencing = claim.envelope["fencing_token"]
+
+        # 1. bad schema
+        r_schema = ledger.ingest_event(wid, {"event_id": "e_bad", "bad": True})
+        assert r_schema.status == "rejected_schema"
+        # 2. identity mismatch
+        ev_bad_id = WorkerEventV2(
+            event_id="e_id", job_id=claim.job_id, fencing_token=fencing,
+            kind=WorkerEventKind.PROGRESS, occurred_at=utcnow(), summary="ok", lease_token=claim.lease_token,
+        )
+        assert ledger.ingest_event(other_wid, ev_bad_id).status == "rejected_identity"
+        # 3. stale fencing
+        ev_stale = WorkerEventV2(
+            event_id="e_stale", job_id=claim.job_id, fencing_token=fencing - 1,
+            kind=WorkerEventKind.PROGRESS, occurred_at=utcnow(), summary="stale", lease_token=claim.lease_token,
+        )
+        assert ledger.ingest_event(wid, ev_stale).status == "rejected_stale_fencing"
+        # 4. paused rejects event
+        ledger.set_runtime("cmd_p1", paused=True)
+        ev_paused = WorkerEventV2(
+            event_id="e_paused", job_id=claim.job_id, fencing_token=fencing,
+            kind=WorkerEventKind.PROGRESS, occurred_at=utcnow(), summary="paused", lease_token=claim.lease_token,
+        )
+        assert ledger.ingest_event(wid, ev_paused).status == "rejected_paused"
+        ledger.set_runtime("cmd_p2", paused=False)
+        # 5. complete then stale fencing MUST beat terminal
+        ev_ok = WorkerEventV2(
+            event_id="e_done", job_id=claim.job_id, fencing_token=fencing,
+            kind=WorkerEventKind.COMPLETED, occurred_at=utcnow(), summary="完成", lease_token=claim.lease_token,
+        )
+        assert ledger.ingest_event(wid, ev_ok).status == "accepted"
+        assert ledger.ingest_event(wid, ev_ok).status == "duplicate"
+        ev_stale_after_term = WorkerEventV2(
+            event_id="e_stale2", job_id=claim.job_id, fencing_token=fencing - 1,
+            kind=WorkerEventKind.PROGRESS, occurred_at=utcnow(), summary="old", lease_token=claim.lease_token,
+        )
+        assert ledger.ingest_event(wid, ev_stale_after_term).status == "rejected_stale_fencing"
+        ev_term = WorkerEventV2(
+            event_id="e_term", job_id=claim.job_id, fencing_token=fencing,
+            kind=WorkerEventKind.PROGRESS, occurred_at=utcnow(), summary="late", lease_token=claim.lease_token,
+        )
+        assert ledger.ingest_event(wid, ev_term).status == "rejected_terminal"
+    finally:
+        ledger.dispose()
+
+
+def test_concurrent_claim_only_one_wins(database: str):
+    ledger = Ledger(database, pool_size=8)
+    try:
+        w1 = _enroll(ledger, "w1")
+        w2 = _enroll(ledger, "w2")
+        ledger.create_task("k_conc", TaskSpec(title="并发", goal="测试", plugin="research", access="readonly"))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f1 = pool.submit(ledger.claim_job, w1, 1)
+            f2 = pool.submit(ledger.claim_job, w2, 1)
+            r1, r2 = f1.result(), f2.result()
+        winners = [r for r in (r1, r2) if r.job_id is not None]
+        assert len(winners) == 1
+    finally:
+        ledger.dispose()
+
+
+def test_idempotency_expiry_and_upstream_cascade(database: str):
+    ledger = Ledger(database)
+    try:
+        wid = _enroll(ledger)
+        t1 = ledger.create_task("k_idem", TaskSpec(title="上游", goal="g1", plugin="research", access="readonly"))
+        t1_dup = ledger.create_task("k_idem", TaskSpec(title="上游", goal="g1", plugin="research", access="readonly"))
+        assert t1.id == t1_dup.id
+        t2 = ledger.create_task("k_down", TaskSpec(title="下游", goal="g2", plugin="research", access="readonly", after_task=t1.id))
+        c = ledger.claim_job(wid, 1)
+        assert c.task_id == t1.id
+        # Force lease expiry in the future
+        rep = ledger.expire(utcnow() + timedelta(minutes=5))
+        assert rep.expired_leases == 1
+        # Claim again and fail terminally -> downstream cascades to cancelled
+        c2 = ledger.claim_job(wid, 1)
+        assert c2.job_id and c2.envelope["fencing_token"] > c.envelope["fencing_token"]
+        ev_fail = WorkerEventV2(
+            event_id="e_fail", job_id=c2.job_id, fencing_token=c2.envelope["fencing_token"],
+            kind=WorkerEventKind.TERMINAL_FAILURE, occurred_at=utcnow(), summary="失败", lease_token=c2.lease_token,
+        )
+        assert ledger.ingest_event(wid, ev_fail).status == "accepted"
+        with ledger.readonly() as db:
+            st = db.execute(text("SELECT state FROM tasks WHERE id = :id"), {"id": t2.id}).scalar_one()
+            assert st == "cancelled"
+    finally:
+        ledger.dispose()
+
+
+def test_pure_projection_constant_length_and_no_detail(database: str):
+    ledger = Ledger(database)
+    try:
+        ledger.accept_message("user:primary", "m_proj", "看下上次那个任务", channel="web")
+        wid = _enroll(ledger)
+        secret_detail_marker = "SECRET_DETAIL_NEVER_IN_PROMPT_XYZ"
+        # Create 1000 tasks (995 done + 5 active) via direct ledger API + fast SQL bulk for scale
+        for i in range(5):
+            ledger.create_task(f"act_{i}", TaskSpec(title=f"活跃{i}", goal=f"目标{i}", plugin="research", access="readonly"))
+        with ledger._tx() as db:
+            now = utcnow()
+            for i in range(995):
+                tid = f"tsk_bulk_{i}"
+                db.execute(
+                    text(
+                        "INSERT INTO tasks (id, session_id, state, plugin, access, priority, goal, latest_result, artifacts, iteration, created_at, updated_at) "
+                        "VALUES (:id, 'user:primary', 'done', 'research', 'readonly', 2, :g, :r, '[]'::jsonb, 1, :t, :t)"
+                    ),
+                    {"id": tid, "g": f"历史任务{i}", "r": f"结论{i}", "t": now - timedelta(minutes=i + 1)},
+                )
+                db.execute(
+                    text(
+                        "INSERT INTO events (id, task_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) "
+                        "VALUES (:eid, :tid, 'completed', false, '完成', CAST(:det AS jsonb), 'w1', :t, :t)"
+                    ),
+                    {"eid": f"evt_b_{i}", "tid": tid, "det": f'{{"headline":"{secret_detail_marker}"}}', "t": now},
+                )
+        p1 = ledger.project("user:primary", budget=8000)
+        p2 = ledger.project("user:primary", budget=8000)
+        assert p1.text == p2.text
+        assert len(p1.text) <= 8000
+        assert p1.active_count == 5
+        assert p1.done_count == 10
+        assert secret_detail_marker not in p1.text
+    finally:
+        ledger.dispose()
+
+
+def test_external_requires_approval_gate_and_rejects_invalid_decision(database: str):
+    ledger = Ledger(database)
+    try:
+        wid = _enroll(ledger)
+        t = ledger.create_task("k_ext", TaskSpec(title="发PR", goal="开外部PR", plugin="code-change", access="external"))
+        assert t.state == "waiting"
+        assert ledger.claim_job(wid, 1).job_id is None
+        with ledger.readonly() as db:
+            gid = db.execute(text("SELECT id FROM gates WHERE task_id = :id"), {"id": t.id}).scalar_one()
+        with pytest.raises(LedgerError):
+            ledger.resolve_gate("dec_bad", gid, "user", "accept")
+        res = ledger.resolve_gate("dec_ok", gid, "user", "approve")
+        assert res.task and res.task.state == "queued"
+        assert ledger.claim_job(wid, 1).job_id is not None
+    finally:
+        ledger.dispose()
