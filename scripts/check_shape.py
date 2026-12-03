@@ -309,16 +309,13 @@ def check_frontend(violations: list[str]) -> None:
         if p.suffix == ".tsx" and COLOR_LIT_RE.search(txt):
             violations.append(f"F4: color literal in {rel}")
         if p.suffix in {".ts", ".tsx"}:
-            for tbl in FE_FORBIDDEN_TABLES:
-                if re.search(rf"\b{tbl}\b", txt):
-                    # Allow only in generated contract DTO fields (`contracts/api.ts`) and transport URL paths (`transport.ts`)
-                    if rel not in {"frontend/src/contracts/api.ts", "frontend/src/lib/transport.ts", "frontend/src/features/shell/AppShell.tsx", "frontend/src/lib/store.ts"}:
-                        pass
             # Strictly forbid SQL/ORM table/column idioms in components/features
-            if rel.startswith("frontend/src/features/") and re.search(r"\b(?:fencing_token|lease_token|lease_until|idempotency_key|secret_hash)\b", txt):
+            if rel.startswith("frontend/src/features/") and re.search(r"\b(?:fencing_token|lease_token|lease_until|idempotency_key|secret_hash|after_task_id|parent_task_id)\b", txt):
                 violations.append(f"F6: ledger column in {rel}")
             if rel.startswith("frontend/src/features/") and re.search(r"\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b", txt):
                 violations.append(f"F6: SQL statement in {rel}")
+            if re.search(r"\b127\.0\.0\.1:8421\b", txt):
+                violations.append(f"F6: hardcoded 8421 port in {rel}")
         if re.search(r"\bpivot_(?:ai|loop|ledger|tools|app|worker|im)\b", txt):
             violations.append(f"F6: backend package ref in {rel}")
         low = txt.lower()
@@ -337,19 +334,65 @@ def check_frontend(violations: list[str]) -> None:
                 if cls not in merged_ts:
                     violations.append(f"F5: unused css class .{cls} in {rel}")
 
+    # G7: dead module check starting from main.tsx
+    entry = fe_src / "main.tsx"
+    if entry.exists():
+        seen: set[Path] = set()
+        queue = [entry.resolve()]
+        rel_imp_re = re.compile(r"""(?:from\s+|import\s*\(|import\s+)["'](\.[^"']+)["']""")
+        while queue:
+            cur = queue.pop()
+            if cur in seen or not cur.is_file():
+                continue
+            seen.add(cur)
+            if cur.suffix in {".ts", ".tsx"}:
+                for spec in rel_imp_re.findall(cur.read_text(encoding="utf-8")):
+                    base = (cur.parent / spec).resolve()
+                    for cand in (base, base.with_suffix(".ts"), base.with_suffix(".tsx"), base.with_suffix(".css")):
+                        if cand.is_file():
+                            queue.append(cand)
+        for p in sorted(fe_src.rglob("*")):
+            if p.is_file() and p.suffix in {".ts", ".tsx", ".css"} and p.resolve() not in seen:
+                violations.append(f"G7: unreachable frontend module {p.relative_to(ROOT).as_posix()}")
+
 
 def check_concepts(violations: list[str]) -> dict[str, int]:
     out: dict[str, int] = {}
     if (ROOT / "pivot_ledger" / "schema.py").exists():
         try:
             from pivot_ledger.schema import Base  # type: ignore
+            from pivot_ledger.types import AccessEnum, GateKindEnum, JobStateEnum, TaskStateEnum, WorkerEventKind  # type: ignore
 
             tables = len(Base.metadata.tables)
             out["tables"] = tables
             if tables > 9:
                 violations.append(f"G3: tables {tables} > 9")
+            folded = [c.name for c in Base.metadata.tables["tasks"].columns if c.name in {"goal", "latest_result", "blocker", "next_action"}]
+            out["folded_fields"] = len(folded)
+            if len(folded) != 4:
+                violations.append(f"G3: folded fields {folded} != 4")
+            for name, enum_cls, limit in (
+                ("TaskState", TaskStateEnum, 6),
+                ("JobState", JobStateEnum, 5),
+                ("GateKind", GateKindEnum, 3),
+                ("Access", AccessEnum, 3),
+                ("WorkerEventKind", WorkerEventKind, 6),
+            ):
+                cnt = len(list(enum_cls))
+                out[name] = cnt
+                if cnt > limit:
+                    violations.append(f"G3: {name} count {cnt} > {limit}")
         except Exception as exc:
             violations.append(f"G3: failed importing pivot_ledger.schema: {exc}")
+    if (ROOT / "pivot_tools" / "lookup.py").exists():
+        try:
+            from pivot_tools import CORE_TOOLS  # type: ignore
+
+            out["core_tools"] = len(CORE_TOOLS)
+            if len(CORE_TOOLS) > 2:
+                violations.append(f"G3: CORE_TOOLS {len(CORE_TOOLS)} > 2")
+        except Exception as exc:
+            violations.append(f"G3: failed importing pivot_tools: {exc}")
     return out
 
 

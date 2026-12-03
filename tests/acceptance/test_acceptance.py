@@ -79,6 +79,44 @@ def _enroll_worker(cli: httpx.Client, name: str, labels: dict[str, str], capacit
     return d["worker_id"], d["secret"]
 
 
+def _claim_until_task(cli: httpx.Client, wid: str, secret: str, labels: dict[str, str], target_task_id: str | None = None) -> dict[str, Any] | None:
+    while True:
+        c = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": labels, "executors": []})
+        if c.status_code == 204:
+            return None
+        c.raise_for_status()
+        job = c.json()
+        if target_task_id is None or job["task_id"] == target_task_id:
+            return job
+        # Drain leftover readonly job from prior tests cleanly
+        ev = json.dumps({
+            "schema": "pivot.worker-event/v2",
+            "event_id": _uid("evt"),
+            "job_id": job["job_id"],
+            "fencing_token": job["fencing_token"],
+            "kind": "completed",
+            "occurred_at": "2026-12-03T00:00:00Z",
+            "summary": "清理前置队列",
+            "detail": {"headline": "已清理", "points": [], "risks": []},
+            "artifacts": [],
+        }, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        h = _worker_headers(wid, secret, "POST", "/api/v1/worker/events", ev)
+        h["Content-Type"] = "application/json"
+        h["X-Pivot-Lease"] = job["lease_token"]
+        cli.post("/api/v1/worker/events", content=ev, headers=h)
+
+
+def _wait_new_task(cli: httpx.Client, before_ids: set[str], timeout: float = 5.0) -> str:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        tasks = cli.get("/api/v1/user/tasks").json()
+        new_ones = [t for t in tasks if t["id"] not in before_ids]
+        if new_ones:
+            return str(new_ones[0]["id"])
+        time.sleep(0.05)
+    raise AssertionError("timed out waiting for new task")
+
+
 def _wait_turn_done(cli: httpx.Client, client_message_id: str, timeout: float = 5.0) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -196,12 +234,13 @@ def test_a5_worktree_review_rework_accept():
         if _detect_mode(cli) != "v2":
             pytest.skip("v1 baseline checked separately")
         wid, secret = _enroll_worker(cli, _uid("w_a5"), {"os": "linux", "git": "1"}, capacity=2)
+        before_ids = {t["id"] for t in cli.get("/api/v1/user/tasks").json()}
         cid = _uid("msg")
         cli.post("/api/v1/user/messages", json={"client_message_id": cid, "text": "修改代码修复空指针"})
         _wait_turn_done(cli, cid)
-        c = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux", "git": "1"}, "executors": []})
-        assert c.status_code == 200
-        job = c.json()
+        tid = _wait_new_task(cli, before_ids)
+        job = _claim_until_task(cli, wid, secret, {"os": "linux", "git": "1"}, target_task_id=tid)
+        assert job is not None
         ev_raw = json.dumps({
             "schema": "pivot.worker-event/v2",
             "event_id": _uid("evt"),
@@ -223,9 +262,8 @@ def test_a5_worktree_review_rework_accept():
         # Rework -> iteration 2
         rw = cli.post(f"/api/v1/user/gates/{gate['id']}/resolve", json={"decision_id": _uid("dec"), "decision": "rework", "text": "补单测"})
         assert rw.status_code == 200
-        c2 = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux", "git": "1"}, "executors": []})
-        assert c2.status_code == 200
-        job2 = c2.json()
+        job2 = _claim_until_task(cli, wid, secret, {"os": "linux", "git": "1"}, target_task_id=tid)
+        assert job2 is not None
         assert job2["iteration"] == 2 and job2["rework_note"] == "补单测"
         ev2 = json.dumps({
             "schema": "pivot.worker-event/v2",
@@ -254,6 +292,8 @@ def test_a6_external_requires_button_approval():
         if _detect_mode(cli) != "v2":
             pytest.skip("v1 baseline checked separately")
         wid, secret = _enroll_worker(cli, _uid("w_a6"), {"os": "linux"}, capacity=2)
+        # Drain any pending readonly jobs before testing external gate isolation
+        _claim_until_task(cli, wid, secret, {"os": "linux"}, target_task_id="__none__")
         cid = _uid("msg")
         cli.post("/api/v1/user/messages", json={"client_message_id": cid, "text": "执行外部发布操作 external_publish"})
         _wait_turn_done(cli, cid)

@@ -1,9 +1,27 @@
 import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { INITIAL_STATE, reduceConsoleState } from '../src/lib/store'
 import { buildMissionProjection } from '../src/features/mission/missionProjection'
+import GenericArtifactCard from '../src/features/mission/GenericArtifactCard'
+import SchemaSettingsPane from '../src/features/settings/SchemaSettingsPane'
+import { AppShell } from '../src/features/shell/AppShell'
 import { resolveArtifactRenderer } from '../src/registry/renderers'
 import { SCREENS } from '../src/registry/screens'
 import { SETTINGS_PANES } from '../src/registry/settings'
+import type { ConsoleDispatch } from '../src/registry/types'
+
+const noopDispatch: ConsoleDispatch = {
+  sendMessage: async () => undefined,
+  resolveGate: async () => undefined,
+  cancelItem: async () => undefined,
+  setPaused: async () => undefined,
+  saveUiSetting: async () => undefined,
+  savePreference: async () => undefined,
+  toggleWorker: async () => undefined,
+  setTheme: () => undefined,
+  retryConnect: () => undefined,
+}
 
 describe('Pivot2 console store & registries', () => {
   it('stays disconnected offline without fake data and reduces all 6 SSE event kinds', () => {
@@ -56,9 +74,37 @@ describe('Pivot2 console store & registries', () => {
     expect(proj.counts.attention).toBe(1)
   })
 
-  it('has console-only screen registry and unknown artifact fallback renderer', () => {
+  it('has console-only screen registry, unknown artifact fallback, and dynamic ui_schema rendering', () => {
     expect(SCREENS.map((s) => s.id)).toEqual(['console'])
     expect(SETTINGS_PANES.length).toBeGreaterThanOrEqual(4)
     expect(resolveArtifactRenderer('unknown_future_kind')).toBeDefined()
+
+    const artHtml = renderToStaticMarkup(
+      createElement(GenericArtifactCard, {
+        artifact: { kind: 'unknown_kind', uri: '/api/v1/user/artifacts/abc', sha256: 'abc', title: '未知产物', size: 42 },
+      }),
+    )
+    expect(artHtml).toContain('未知产物')
+
+    const settingsHtml = renderToStaticMarkup(
+      createElement(SchemaSettingsPane, {
+        view: {
+          ...INITIAL_STATE,
+          connected: true,
+          settings: {
+            paused: false,
+            model: 'cursor/grok-4.7@500k',
+            ui_schema: [{ key: 'custom_limit', schema: { title: '并发上限', description: '5', type: 'number' } }],
+            channels: [],
+          },
+        },
+        dispatch: noopDispatch,
+        theme: 'light',
+      }),
+    )
+    expect(settingsHtml).toContain('并发上限')
+
+    const shellHtml = renderToStaticMarkup(createElement(AppShell))
+    expect(shellHtml).toContain('控制面未连接')
   })
 })

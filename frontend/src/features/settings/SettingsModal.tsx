@@ -5,7 +5,7 @@ import { SETTINGS_PANES } from '../../registry/settings'
 import type { ScreenProps } from '../../registry/types'
 import { Button, Modal } from '../../ui/primitives'
 
-export function SettingsModal({
+export default function SettingsModal({
   onClose,
   ...screenProps
 }: ScreenProps & { readonly onClose: () => void }) {
@@ -20,7 +20,7 @@ export function SettingsModal({
         {ordered.map((entry) => (
           <Button
             key={entry.id}
-            tone={entry.id === activeId ? 'primary' : 'default'}
+            tone={entry.id === current?.id ? 'primary' : 'default'}
             onClick={() => setActiveId(entry.id)}
           >
             {entry.title}

@@ -30,19 +30,28 @@ class TurnOutcome:
     gate_id: str | None = None
 
 
-def _pick_by_access(plugins: list[dict[str, Any]], access: str) -> str:
-    for p in plugins:
-        if p.get("access") == access:
-            return str(p["name"])
-    return str(plugins[0]["name"]) if plugins else "default"
+def _pick_by_access(plugins: list[dict[str, Any]], access: str, text: str = "") -> str:
+    cands = [p for p in plugins if p.get("access") == access] or plugins
+    if not cands:
+        return "default"
+    if text:
+        low_text = text.lower()
+        scored = []
+        for p in cands:
+            meta = f"{p.get('summary', '')} {p.get('when_to_use', '')}".lower()
+            hits = sum(1 for tok in ("调研", "搜索", "检查", "分析", "代码", "修改", "修复", "同步", "外部", "发布") if tok in low_text and tok in meta)
+            scored.append((hits, str(p["name"])))
+        scored.sort(key=lambda x: (-x[0], x[1]))
+        return scored[0][1]
+    return str(cands[0]["name"])
 
 
 def default_heuristic_decision(text: str, plugin_views: list[dict[str, Any]]) -> Decision:
     """Deterministic scripted router selecting purely from discovered plugin metadata."""
     low = text.lower()
-    ro_plugin = _pick_by_access(plugin_views, "readonly")
-    wt_plugin = _pick_by_access(plugin_views, "worktree")
-    ext_plugin = _pick_by_access(plugin_views, "external")
+    ro_plugin = _pick_by_access(plugin_views, "readonly", text)
+    wt_plugin = _pick_by_access(plugin_views, "worktree", text)
+    ext_plugin = _pick_by_access(plugin_views, "external", text)
     if "external" in low or "外部" in low or "发pr" in low:
         return Dispatch(plugin=ext_plugin, goal=text, title=text[:50])
     if "回答1+1" in low and ("三个" in low or "3个" in low):

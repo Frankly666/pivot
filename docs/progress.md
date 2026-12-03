@@ -7,4 +7,4 @@
 | T2 pivot_ledger+投影 | 2026-12-03 | 2026-12-03 | 10eb5f1 | `done.sh` 输出 `DONE 4/8`（`PASS writes`）；`pivot_ledger`=1261；9 tables |
 | T3 Router+用户/Worker/Admin API+插件宿主 | 2026-12-03 | 2026-12-03 | 1b44470 | `done.sh` `DONE 4/8`；`pivot_tools`=45 / `pivot_app`=1045 |
 | T4 pivot_worker+执行器SPI+试金石T1-T5 | 2026-12-03 | 2026-12-03 | 9f044ba | `pivot_worker`=591（core_total=3210≤8000）；`test_worker` + `T1-T5` 绿 |
-| T5 前端总控台(搬/拆/剪) + F1-F6 + T6 | 2026-12-03 | 2026-12-03 | T5 commit | `done.sh` 输出 `DONE 7/8`（只差 `accept` 8441 服务）；`frontend_src`=1692 / `css`=506 (3 files) |
+| T5 前端总控台(搬/拆/剪) + F1-F6 + T6 + 8441验收 | 2026-12-03 | 2026-12-03 | 2e05d5e+ | `done.sh` 输出 `DONE 8/8`（8441 A1-A10 10/10、Playwright 离线/在线 0 报错） |

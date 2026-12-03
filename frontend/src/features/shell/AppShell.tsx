@@ -6,9 +6,9 @@ import { applyTheme, loadTheme, type ThemeMode } from '../../lib/prefs'
 import { INITIAL_STATE, reduceConsoleState } from '../../lib/store'
 import { KernelTransport } from '../../lib/transport'
 import { SCREENS } from '../../registry/screens'
-import { SETTINGS_PANES } from '../../registry/settings'
+import { SettingsModalHost } from '../../registry/settings'
 import type { ConsoleDispatch } from '../../registry/types'
-import { Button, Modal, PauseGlyph, PivotMark, PlayGlyph, SettingsGlyph } from '../../ui/primitives'
+import { Button, PauseGlyph, PivotMark, PlayGlyph, SettingsGlyph } from '../../ui/primitives'
 
 function uid(prefix: string): string {
   const r = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID().slice(0, 12) : `${Date.now().toString(36)}`
@@ -21,7 +21,6 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const [theme, setThemeState] = useState<ThemeMode>(() => loadTheme())
   const [activeScreenId, setActiveScreenId] = useState<string>(() => SCREENS[0]?.id ?? 'console')
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [activeSettingId, setActiveSettingId] = useState<string>(() => SETTINGS_PANES[0]?.id ?? '')
   const closeStreamRef = useRef<(() => void) | null>(null)
 
   const connect = useCallback(async () => {
@@ -82,9 +81,6 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const visibleScreens = SCREENS.filter((s) => s.visible(state))
   const currentScreen = visibleScreens.find((s) => s.id === activeScreenId) ?? visibleScreens[0]
   const ScreenComponent = currentScreen?.mount
-  const orderedPanes = [...SETTINGS_PANES].sort((a, b) => a.order - b.order)
-  const currentPane = orderedPanes.find((p) => p.id === activeSettingId) ?? orderedPanes[0]
-  const SettingPane = currentPane?.pane
 
   return (
     <div className="pivot-shell" data-pivot-shell>
@@ -130,22 +126,9 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
       </div>
 
       {settingsOpen ? (
-        <Modal title="设置" onClose={() => setSettingsOpen(false)}>
-          <div className="pivot-topbar__tabs" role="tablist">
-            {orderedPanes.map((entry) => (
-              <Button
-                key={entry.id}
-                tone={entry.id === currentPane?.id ? 'primary' : 'default'}
-                onClick={() => setActiveSettingId(entry.id)}
-              >
-                {entry.title}
-              </Button>
-            ))}
-          </div>
-          <Suspense fallback={<p className="mission-card__summary">加载中…</p>}>
-            {SettingPane ? <SettingPane view={state} dispatch={dispatch} theme={theme} /> : null}
-          </Suspense>
-        </Modal>
+        <Suspense fallback={null}>
+          <SettingsModalHost view={state} dispatch={dispatch} theme={theme} onClose={() => setSettingsOpen(false)} />
+        </Suspense>
       ) : null}
     </div>
   )

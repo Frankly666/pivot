@@ -13,7 +13,5 @@ runner:
   model: sonnet
   timeout_s: 1800
 skills: [code-change]
-followups:
-  - {label: 评审同步, plugin: ide-review-sync}
 ui:
   renderer: code_diff
