@@ -83,7 +83,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const ScreenComponent = currentScreen?.mount
 
   return (
-    <div className="pivot-shell" data-pivot-shell>
+    <div className="pivot-shell super-shell" data-pivot-shell>
       <header className="pivot-topbar">
         <div className="pivot-topbar__tabs">
           <button type="button" className="pivot-topbar__brand" onClick={() => setActiveScreenId('console')}>
@@ -103,18 +103,21 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         </div>
 
         <div className="pivot-topbar__actions">
-          <span className="chip" data-tone={state.connected ? (state.paused ? 'attention' : 'done') : 'archived'}>
-            {state.connected ? (state.paused ? '已暂停' : '控制面在线') : '控制面未连接'}
+          <span className="pivot-connection" data-tone={state.connected ? (state.paused ? 'attention' : 'done') : 'archived'}>
+            <span className="dot" data-state={state.connected ? (state.paused ? 'attention' : 'done') : 'archived'} />
+            {state.connected ? (state.paused ? '已暂停 · 暂停接单' : '在线 · 无阻塞') : '离线 · 无真实数据'}
           </span>
           <Button
             tone={state.paused ? 'primary' : 'default'}
             disabled={!state.connected}
+            aria-label={state.paused ? '恢复' : '暂停'}
+            title={state.paused ? '恢复接单' : '暂停新任务'}
             onClick={() => void dispatch.setPaused(!state.paused)}
           >
-            {state.paused ? <><PlayGlyph />恢复</> : <><PauseGlyph />暂停</>}
+            {state.paused ? <PlayGlyph /> : <PauseGlyph />}
           </Button>
-          <Button onClick={() => setSettingsOpen(true)}>
-            <SettingsGlyph />设置
+          <Button onClick={() => setSettingsOpen(true)} aria-label="设置" title="设置">
+            <SettingsGlyph />
           </Button>
         </div>
       </header>

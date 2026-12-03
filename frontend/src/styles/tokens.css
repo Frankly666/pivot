@@ -1,99 +1,119 @@
 :root {
-  /* —— 中性：骨架 —— */
-  --canvas:          #F2F7F8;   /* 雾白 */
-  --surface:         #FFFFFF;
-  --surface-inset:   #F2F7F8;
-  --surface-sunken:  #DBE1E4;   /* 银灰 */
-  --surface-hover:   #E9EFF1;
-  --hairline:        #DBE1E4;   /* 银灰：1px 线专用 */
-  --hairline-soft:   #E6EDEF;
-  --hairline-strong: #C3CDD2;
-
-  /* —— 文字 —— */
-  --text-primary:    #1B2226;
-  --text-secondary:  #4E5A63;
-  --text-muted:      #65717A;
-
-  /* —— 功能色 —— */
-  --accent:          #5B4FE8;   /* 蓝紫：主操作 */
-  --accent-hover:    #4C41DA;
+  color-scheme: light;
+  /* Porcelain Mist: values taken from the old console's effective light theme. */
+  --canvas: #FAFBFD;
+  --surface: #FFFFFF;
+  --surface-inset: #F5F7FA;
+  --surface-sunken: #E8ECF2;
+  --surface-hover: rgb(15 23 42 / 4.5%);
+  --surface-selected: rgb(15 23 42 / 7.8%);
+  --hairline: rgb(15 23 42 / 8.5%);
+  --hairline-soft: rgb(15 23 42 / 5.5%);
+  --hairline-strong: rgb(15 23 42 / 16%);
+  --text-primary: #111318;
+  --text-secondary: #515A6B;
+  --text-muted: #717B8C;
+  --accent: #13161C;
+  --accent-hover: #292E38;
   --accent-contrast: #FFFFFF;
-  --accent-soft:     #E6E4FB;
-  --link:            #4A3FD6;   /* 蓝紫加深，白底文字链接用 */
-
-  --state-running:   #A9DDE4;   /* 浅青 */
-  --state-archived:  #B7C3F2;   /* 淡蓝紫 */
-  --state-attention: #E8A33D;   /* 琥珀橙 */
-  --state-active:    #F5E24D;   /* 亮黄 */
-  --state-done:      #7DE84A;   /* 荧光绿 */
-
-  --state-running-ink:   #2E6F78;
-  --state-archived-ink:  #4B5A9E;
-  --state-attention-ink: #8A5410;
-  --state-active-ink:    #7A6A00;
-  --state-done-ink:      #2F6B1C;
-
-  --on-function:     #1B2226;   /* 除蓝紫外，功能色上的字 */
-  --focus-ring:      #5B4FE8;
-
-  /* —— 阴影（雾白底上要极轻） —— */
-  --shadow-hairline: 0 1px 0 rgb(255 255 255 / 96%) inset, 0 -1px 0 rgb(27 34 38 / 4%) inset;
-  --shadow-raised:   0 1px 1px rgb(27 34 38 / 3%), 0 4px 12px rgb(27 34 38 / 5%);
-  --shadow-composer: 0 1px 0 rgb(255 255 255 / 94%) inset, 0 1px 2px rgb(27 34 38 / 4%), 0 6px 16px rgb(27 34 38 / 5%);
-  --shadow-field:    0 1px 0 rgb(255 255 255 / 90%) inset, 0 1px 2px rgb(27 34 38 / 5%);
-  --backdrop:        rgb(27 34 38 / 35%);
-
-  /* 版式与尺寸 */
+  --accent-soft: #4466D8;
+  --accent-quiet: rgb(68 102 216 / 9%);
+  --link: #3D58BD;
+  --state-running: #4466D8;
+  --state-archived: #717B8C;
+  --state-attention: #B47418;
+  --state-active: #4466D8;
+  --state-done: #158860;
+  --state-danger: #C43F3F;
+  --state-running-ink: #3D58BD;
+  --state-archived-ink: #515A6B;
+  --state-attention-ink: #965E12;
+  --state-active-ink: #3D58BD;
+  --state-done-ink: #126F4F;
+  --state-attention-soft: rgb(180 116 24 / 9%);
+  --state-attention-border: rgb(180 116 24 / 28%);
+  --state-review-soft: rgb(68 102 216 / 9%);
+  --state-review-border: rgb(68 102 216 / 22%);
+  --state-clarify-soft: rgb(109 76 217 / 9%);
+  --state-clarify-border: rgb(109 76 217 / 22%);
+  --state-clarify-ink: #6D4CD9;
+  --state-danger-soft: rgb(196 63 63 / 9%);
+  --state-danger-border: rgb(196 63 63 / 22%);
+  --state-danger-ink: #C43F3F;
+  --state-archived-soft: rgb(196 63 63 / 6%);
+  --state-archived-border: rgb(196 63 63 / 24%);
+  --on-function: #FFFFFF;
+  --focus-ring: #4466D8;
+  --shadow-raised: 0 1px 2px rgb(15 23 42 / 4%), 0 4px 14px rgb(15 23 42 / 3%);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 3%);
+  --shadow-card-hover: 0 2px 6px -2px rgb(0 0 0 / 6%);
+  --shadow-composer: 0 1px 2px rgb(0 0 0 / 4%);
+  --shadow-composer-focus: 0 1px 3px rgb(0 0 0 / 6%);
+  --backdrop: rgb(15 23 42 / 34%);
   --radius-sm: 6px;
-  --radius-md: 11px;
-  --radius-lg: 18px;
+  --radius-md: 10px;
+  --radius-lg: 10px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
-  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --canvas:          #12171A;
-  --surface:         #1A2125;
-  --surface-inset:   #161C20;
-  --surface-sunken:  #2C363C;
-  --surface-hover:   #232C31;
-  --hairline:        #2C363C;
-  --hairline-soft:   #232C31;
-  --hairline-strong: #3D494F;
-
-  --text-primary:    #E6EDF0;
-  --text-secondary:  #A9B4BA;
-  --text-muted:      #8A969C;
-
-  --accent:          #8F87FF;
-  --accent-hover:    #A29BFF;
-  --accent-contrast: #12171A;
-  --accent-soft:     #262244;
-  --link:            #A29BFF;
-
-  --state-running:   #6FBECB;
-  --state-archived:  #8E9CEA;
-  --state-attention: #E8A33D;
-  --state-active:    #F5E24D;
-  --state-done:      #7DE84A;
-
-  --state-running-ink:   #A6DDE5;
-  --state-archived-ink:  #B8C2F5;
-  --state-attention-ink: #F0BE73;
-  --state-active-ink:    #F7EA8C;
-  --state-done-ink:      #A8F282;
-
-  --on-function:     #12171A;
-  --focus-ring:      #8F87FF;
-
-  --shadow-raised:   0 1px 1px rgb(0 0 0 / 40%), 0 8px 20px rgb(0 0 0 / 28%);
-  --shadow-composer: 0 1px 0 rgb(255 255 255 / 5%) inset, 0 1px 2px rgb(0 0 0 / 40%), 0 10px 24px rgb(0 0 0 / 28%);
+  /* Obsidian Titanium: the old console's effective dark theme. */
+  --canvas: #0C0E13;
+  --surface: #131720;
+  --surface-inset: #171C27;
+  --surface-sunken: #252C39;
+  --surface-hover: rgb(255 255 255 / 5.2%);
+  --surface-selected: rgb(255 255 255 / 8.8%);
+  --hairline: rgb(255 255 255 / 8.5%);
+  --hairline-soft: rgb(255 255 255 / 5.5%);
+  --hairline-strong: rgb(255 255 255 / 16%);
+  --text-primary: #ECEEF4;
+  --text-secondary: #98A0B3;
+  --text-muted: #8992A6;
+  --accent: #ECEEF4;
+  --accent-hover: #FFFFFF;
+  --accent-contrast: #0B0D11;
+  --accent-soft: #7B9CFF;
+  --accent-quiet: rgb(123 156 255 / 9%);
+  --link: #9CB2FF;
+  --state-running: #7B9CFF;
+  --state-archived: #8992A6;
+  --state-attention: #E6AB4E;
+  --state-active: #7B9CFF;
+  --state-done: #42C997;
+  --state-danger: #E26D6D;
+  --state-running-ink: #9CB2FF;
+  --state-archived-ink: #98A0B3;
+  --state-attention-ink: #E6AB4E;
+  --state-active-ink: #9CB2FF;
+  --state-done-ink: #70DAB4;
+  --state-attention-soft: rgb(230 171 78 / 9%);
+  --state-attention-border: rgb(230 171 78 / 28%);
+  --state-review-soft: rgb(123 156 255 / 9%);
+  --state-review-border: rgb(123 156 255 / 22%);
+  --state-clarify-soft: rgb(167 139 250 / 9%);
+  --state-clarify-border: rgb(167 139 250 / 22%);
+  --state-clarify-ink: #A78BFA;
+  --state-danger-soft: rgb(226 109 109 / 9%);
+  --state-danger-border: rgb(226 109 109 / 22%);
+  --state-danger-ink: #E26D6D;
+  --state-archived-soft: rgb(226 109 109 / 7%);
+  --state-archived-border: rgb(226 109 109 / 24%);
+  --on-function: #0B0D11;
+  --focus-ring: #9CB2FF;
+  --shadow-raised: inset 0 1px 0 rgb(255 255 255 / 4%);
+  --shadow-card: inset 0 1px 0 rgb(255 255 255 / 4%);
+  --shadow-card-hover: inset 0 1px 0 rgb(255 255 255 / 6%);
+  --shadow-composer: 0 1px 2px rgb(0 0 0 / 16%);
+  --shadow-composer-focus: 0 1px 3px rgb(0 0 0 / 16%);
+  --backdrop: rgb(0 0 0 / 48%);
 }

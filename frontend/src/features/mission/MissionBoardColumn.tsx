@@ -32,7 +32,7 @@ export function MissionBoardColumn({
           onOpenDetail={onOpenDetail}
         />
       ))}
-      {section.items.length === 0 ? <p className="mission-card__summary">暂无项目</p> : null}
+      {section.items.length === 0 ? <p className="mission-col__empty">暂无项目</p> : null}
     </section>
   )
 }

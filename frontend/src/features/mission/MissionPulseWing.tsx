@@ -25,10 +25,12 @@ export function MissionPulseWing({
     <aside className="mission-wing" data-mission-pulse-wing aria-label="任务脉搏">
       <div className="mission-wing__head">
         <span>任务脉搏</span>
-        <span className="chip" data-tone={!connected ? 'archived' : paused ? 'attention' : 'running'}>
+        <span className="mission-wing__state">
+          <span className="dot" data-state={!connected ? 'archived' : paused ? 'attention' : 'done'} />
           {!connected ? '离线' : paused ? '已暂停' : '运行中'}
         </span>
       </div>
+      <div className="mission-wing__metrics">
       {ROWS.map((row) => (
         <button
           key={row.id}
@@ -40,11 +42,12 @@ export function MissionPulseWing({
             <span className="dot" data-state={row.state} />
             <span>{row.label}</span>
           </span>
-          <span>{counts[row.id]}</span>
+          <span className="mission-pulse-row__val">{counts[row.id]}</span>
         </button>
       ))}
-      <div className="mission-wing__head">
-        <span>执行节点</span>
+      </div>
+      <div className="mission-wing__foot">
+        <span>活跃沙箱 / 节点</span>
         <span>{connected ? `${workerCount} 在线` : '未连接'}</span>
       </div>
     </aside>

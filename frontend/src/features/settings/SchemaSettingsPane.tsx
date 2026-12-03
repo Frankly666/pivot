@@ -7,9 +7,8 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
     <div className="mission-chat-list">
       <div className="mission-col__head">
         <span>外观主题</span>
-        <div className="pivot-topbar__actions">
-          <Button tone={theme === 'light' ? 'primary' : 'default'} onClick={() => dispatch.setTheme('light')}>雾白浅色</Button>
-          <Button tone={theme === 'dark' ? 'primary' : 'default'} onClick={() => dispatch.setTheme('dark')}>深色</Button>
+        <div className="settings-row__actions">
+          <Button disabled title={theme === 'light' ? '当前为浅色主题' : '当前为深色主题'}>当前：{theme === 'light' ? '浅色' : '深色'}</Button>
         </div>
       </div>
       <div className="mission-col__head">

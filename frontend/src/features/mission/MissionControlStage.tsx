@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { GateDto, WorkItemDto } from '../../contracts/api'
 import type { ConsoleDispatch, ScreenProps } from '../../registry/types'
-import { Button, Modal } from '../../ui/primitives'
+import { Button, Modal, PivotMark } from '../../ui/primitives'
 import { MissionBoardColumn } from './MissionBoardColumn'
 import { MissionComposer } from './MissionComposer'
 import { MissionPulseWing } from './MissionPulseWing'
@@ -13,12 +13,12 @@ function ClarifyCard({ gate, dispatch }: { readonly gate: GateDto; readonly disp
   const [answer, setAnswer] = useState('')
   const question = String(gate.payload.question ?? '请补充信息')
   return (
-    <div className="mission-card is-attention" data-clarify-gate={gate.id}>
+    <div className="mission-clarify" data-clarify-gate={gate.id}>
       <strong>等待回答</strong>
       <p className="mission-card__summary">{question}</p>
-      <div className="mission-composer__toolbar">
+      <div className="mission-clarify__form">
         <input
-          className="mission-search"
+          className="mission-clarify__input"
           value={answer}
           placeholder="输入回答…"
           onChange={(e) => setAnswer(e.target.value)}
@@ -36,6 +36,10 @@ export default function MissionControlStage({ view, dispatch }: ScreenProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const [seedText, setSeedText] = useState('')
   const [selectedItem, setSelectedItem] = useState<WorkItemDto | null>(null)
+  const [scratchpadText, setScratchpadText] = useState('')
+  const [scratchpadOpen, setScratchpadOpen] = useState(false)
+  const scratchpadToggleRef = useRef<HTMLButtonElement>(null)
+  const closeScratchpad = useCallback(() => setScratchpadOpen(false), [])
 
   const proj = useMemo(() => buildMissionProjection(view.items, filter, searchQuery), [view.items, filter, searchQuery])
   const clarifyGates = view.gates.filter((g) => g.kind === 'clarify' && g.state === 'open')
@@ -48,6 +52,9 @@ export default function MissionControlStage({ view, dispatch }: ScreenProps) {
         searchQuery={searchQuery}
         onSelectFilter={setFilter}
         onSearchChange={setSearchQuery}
+        scratchpadControl={() => { setScratchpadOpen((open) => !open) }}
+        scratchpadOpen={scratchpadOpen}
+        scratchpadToggleRef={scratchpadToggleRef}
       />
 
       <div className="mission-wall-scroll">
@@ -64,10 +71,11 @@ export default function MissionControlStage({ view, dispatch }: ScreenProps) {
           <main className="mission-canvas__main">
             {!view.connected ? (
               <div className="mission-empty" data-mission-offline>
-                <h1>控制面未连接</h1>
-                <p>当前未连接到 Pivot 控制面服务，未展示模拟数据。</p>
+                <span className="mission-empty__mark"><PivotMark /></span>
+                <h1>控制面未连接 · 当前不展示模拟数据</h1>
+                <p>请确认本地 Pivot 控制面服务运行正常，恢复后可手动重新连接。</p>
                 <div className="mission-composer__toolbar">
-                  <Button tone="primary" onClick={dispatch.retryConnect}>重新连接</Button>
+                  <Button onClick={dispatch.retryConnect}>重新连接</Button>
                 </div>
               </div>
             ) : (
@@ -75,6 +83,7 @@ export default function MissionControlStage({ view, dispatch }: ScreenProps) {
                 {clarifyGates.map((g) => <ClarifyCard key={g.id} gate={g} dispatch={dispatch} />)}
                 {view.items.length === 0 ? (
                   <div className="mission-empty" data-super-empty>
+                    <span className="mission-empty__mark"><PivotMark /></span>
                     <h1>有什么交给我处理？</h1>
                     <p>直接提问当场回答；后台工作任务自动排队执行，需要拍板时回到这里。</p>
                   </div>
@@ -105,7 +114,7 @@ export default function MissionControlStage({ view, dispatch }: ScreenProps) {
             )}
           </main>
 
-          <MissionScratchpad onSendToComposer={(t) => setSeedText(t)} />
+          <MissionScratchpad text={scratchpadText} onTextChange={setScratchpadText} onSendToComposer={setSeedText} />
         </div>
       </div>
 
@@ -115,6 +124,8 @@ export default function MissionControlStage({ view, dispatch }: ScreenProps) {
         seedText={seedText}
         onSend={(txt) => dispatch.sendMessage(txt)}
       />
+
+      {scratchpadOpen ? <MissionScratchpad isDrawer text={scratchpadText} onTextChange={setScratchpadText} onSendToComposer={(text) => { setSeedText(text); closeScratchpad(); scratchpadToggleRef.current?.focus() }} onClose={closeScratchpad} returnFocusRef={scratchpadToggleRef} /> : null}
 
       {selectedItem ? (
         <Modal title={selectedItem.goal} onClose={() => setSelectedItem(null)}>
