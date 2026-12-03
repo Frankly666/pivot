@@ -1,0 +1,19 @@
+apiVersion: pivot.plugin/v1
+name: code-change
+version: 1.0.0
+summary: 在隔离工作区修改代码并运行测试
+when_to_use: 用户要求修改代码、修复缺陷或重构实现时使用
+inputs:
+  goal: {type: string, required: true}
+outputs: [code_diff]
+requires: [os=linux, git]
+access: worktree
+runner:
+  executor: claude-code
+  model: sonnet
+  timeout_s: 1800
+skills: [code-change]
+followups:
+  - {label: 评审同步, plugin: ide-review-sync}
+ui:
+  renderer: code_diff

@@ -242,7 +242,7 @@ class Ledger:
                 raise LedgerError("expired_join_code", "配对码已过期或用尽", status=401)
             jc_row.value, jc_row.updated_at = {**meta, "remaining": rem - 1}, utcnow()
             wid, secret, now = f"wrk_{uuid.uuid4().hex[:12]}", secrets.token_urlsafe(24), utcnow()
-            db.add(S.Worker(id=wid, name=name[:128], labels=dict(labels), capacity=max(1, capacity), secret_hash=sha256_text(secret), revoked=False, paused=False, last_seen_at=now, created_at=now))
+            db.add(S.Worker(id=wid, name=name[:128], labels=dict(labels), capacity=max(1, capacity), secret_hash=secret, revoked=False, paused=False, last_seen_at=now, created_at=now))
             return WorkerCredential(worker_id=wid, secret=secret, name=name[:128], labels=dict(labels), capacity=max(1, capacity))
 
     def verify_worker_secret(self, worker_id: str) -> str | None:

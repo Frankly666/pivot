@@ -4,4 +4,5 @@
 | --- | --- | --- | --- | --- |
 | T0 骨架+门禁+done.sh | 2026-12-03 | 2026-12-03 | 7555dc7 | `check_shape.py` 0 violations；`done.sh` 输出 `DONE 1/8` |
 | T1 pivot_ai+pivot_loop | 2026-12-03 | 2026-12-03 | 6adbd8a | `done.sh` 输出 `DONE 3/8`（`PASS unit/shape/layer`）；`pivot_ai`=110 / `pivot_loop`=158 |
-| T2 pivot_ledger+投影 | 2026-12-03 | 2026-12-03 | T2 commit | `done.sh` 输出 `DONE 4/8`（`PASS writes`）；`pivot_ledger`=1261；9 tables，投影恒定+守卫+脱敏单测全绿 |
+| T2 pivot_ledger+投影 | 2026-12-03 | 2026-12-03 | 10eb5f1 | `done.sh` 输出 `DONE 4/8`（`PASS writes`）；`pivot_ledger`=1261；9 tables |
+| T3 Router+用户/Worker/Admin API+插件宿主 | 2026-12-03 | 2026-12-03 | T3 commit | `done.sh` 保持 `DONE 4/8`（`PASS unit/shape/layer/writes`）；`pivot_tools`=45 / `pivot_app`=1042；31 routes (≤40) |

@@ -1,0 +1,19 @@
+apiVersion: pivot.plugin/v1
+name: research
+version: 1.0.0
+summary: 执行只读信息调研与源码分析
+when_to_use: 用户要求调研、搜索、检查状态或分析原因时使用
+inputs:
+  goal: {type: string, required: true}
+outputs: [report]
+requires: [os=linux]
+access: readonly
+runner:
+  executor: claude-code
+  model: sonnet
+  timeout_s: 900
+skills: [research]
+followups:
+  - {label: 继续深入, plugin: research}
+ui:
+  renderer: report
