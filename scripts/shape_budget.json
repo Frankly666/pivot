@@ -1,0 +1,18 @@
+{
+  "core_total": 8000,
+  "packages": {
+    "pivot_ai": 300,
+    "pivot_loop": 400,
+    "pivot_ledger": 2500,
+    "pivot_tools": 600,
+    "pivot_app": 2000,
+    "pivot_worker": 2200
+  },
+  "optional": {
+    "pivot_im": 3500
+  },
+  "frontend_src_total": 8000,
+  "frontend_css_total": 2000,
+  "frontend_css_files": 4,
+  "tests_total": 9000
+}

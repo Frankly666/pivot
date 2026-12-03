@@ -1,0 +1,63 @@
+[project]
+name = "pivot2"
+version = "0.1.0"
+description = "Pivot v2 minimal control plane: Flash router + ledger + declarative plugins"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "anthropic>=0.40",
+  "SQLAlchemy>=2.0,<2.2",
+  "psycopg[binary]>=3.2,<4",
+  "pydantic>=2.10,<3",
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.34,<1",
+  "PyYAML>=6,<7",
+  "httpx>=0.28,<1",
+  "alembic>=1.16,<2",
+]
+
+[project.optional-dependencies]
+im = [
+  "httpx>=0.28,<1",
+  "certifi>=2024.0",
+  "pillow>=10,<14",
+  "qrcode>=7,<9",
+]
+test = [
+  "pytest>=8,<10",
+  "pytest-asyncio>=0.25,<2",
+  "pgserver>=0.1,<0.2",
+  "ruff>=0.10",
+]
+
+[project.scripts]
+pivot-plugin = "pivot_app.plugin.cli:main"
+pivot-worker = "pivot_worker.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = [
+  "pivot_ai*",
+  "pivot_loop*",
+  "pivot_ledger*",
+  "pivot_tools*",
+  "pivot_app*",
+  "pivot_worker*",
+  "pivot_im*",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 110
+
+[tool.ruff.lint]
+select = ["F601", "F401", "F811", "ERA"]
