@@ -110,7 +110,9 @@ def validate_plugin_dir(
     if manifest.access not in {"readonly", "worktree", "external"}:
         errors.append(f"invalid access tier: {manifest.access}")
     execs = known_executors or {"claude-code", "shell-script", "fake"}
-    if manifest.runner.executor not in execs:
+    if not manifest.runner.executor or not _NAME_RE.match(manifest.runner.executor):
+        errors.append(f"invalid executor name: {manifest.runner.executor}")
+    elif known_executors is not None and manifest.runner.executor not in execs:
         errors.append(f"unknown executor: {manifest.runner.executor}")
     if manifest.skills and manifest.runner.executor != "claude-code":
         errors.append("skills only supported when runner.executor == claude-code")

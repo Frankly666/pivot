@@ -117,13 +117,14 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus)
 def _register_blobs(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, settings: AppSettings) -> None:
     @router.put("/artifacts/{sha256}")
     async def upload_artifact(sha256: str, request: Request, x_pivot_job: str = Header(default=""), x_pivot_lease: str = Header(default=""), x_pivot_kind: str = Header(default="file"), x_pivot_title: str = Header(default="artifact")) -> dict[str, Any]:
+        from urllib.parse import unquote
         wid, body = await _auth_worker(request, ledger)
         if len(body) > 20 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="artifact too large")
         if hashlib.sha256(body).hexdigest() != sha256:
             raise HTTPException(status_code=422, detail="sha256 mismatch")
         try:
-            ref = ledger.put_artifact(wid, x_pivot_job, sha256, x_pivot_kind, x_pivot_title, len(body), lease_token=x_pivot_lease)
+            ref = ledger.put_artifact(wid, x_pivot_job, sha256, x_pivot_kind, unquote(x_pivot_title), len(body), lease_token=x_pivot_lease)
         except LedgerError as exc:
             raise HTTPException(status_code=exc.status, detail=exc.message)
         settings.artifacts_dir.mkdir(parents=True, exist_ok=True)
