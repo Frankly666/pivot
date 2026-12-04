@@ -137,6 +137,22 @@ Worker：`workbuddy/kimi-k3.1-pro`（`workbuddy/minimax-m4` 备选，未触发�
   的附件规则（附件只给标题、不给 URI）并重跑离线评测；本卡未动提示词。P9 runbook 会写明「派后台」措辞。
 - L5：产物标题取自主脑改写后的 `goal`（`title` 字段未进 Job 信封），不是用户原话；任务 1 第 1 轮标题是旧代码生成的
   （取报告开头）。已在 `host._report` 改为取 `goal` 前 40 字，仍是主脑措辞。
+
+## P5 故障演练
+
+| 演练 | 结果 | 证据 |
+| --- | --- | --- |
+| ① 运行中取消 | **通过**。`tsk_af94e7b3582b4d` 运行中（子进程 PID 1992680）调 `POST /tasks/{id}/cancel` → 响应 `cancelled`；子进程 5s 内消失；终态 `cancelled`；`completed` 事件数 **0**；产物 0；Worker 迟到事件被 fencing 拒绝（`event_rejected: expected=3,got=2`） | `.artifacts/m1/p5/tsk_af94e7b3582b4d.json` |
+| ② 运行中 kill Worker | **通过**。`tsk_bc08c82a2c7041` 运行中 `kill -9` Worker（PID 1966087）→ 任务停在 `working` 约 120s → `21:15:13` 租约过期退回 `queued`（blocker=「执行租约超时」、next_action=「等待重试」）→ 重启 Worker → `21:15:43` 重新领取 → `21:15:59` `completed`、终态 `done`。同一条 Job 记录 `attempts=2`（退避重派，非新建 Job）；`completed` 事件数 **1**；`notify=true` 的事件只有 1 条 | `.artifacts/m1/p5/tsk_bc08c82a2c7041.json` |
+
+### 自主决策（续）
+
+13. **P5 用默认阈值**（30s 心跳 / 120s 静默 / 120s 租约 TTL），未为演练改小：等满一个 TTL 即可验证，少一处改动。
+
+### 遗留（续）
+
+- L6：**Worker 被 SIGKILL 后子进程 `claude -p` 成为孤儿并继续运行**（本次约 30s 后自行退出，未产生事件；旧 fencing token 使其事件被拒）。
+  若孤儿长时间运行会占资源。修法属 `pivot_worker`（如 `prctl(PR_SET_PDEATHSIG)` 或 cgroup / pid namespace），本卡未做——归入 M3「H4 真隔离」。
 - L1：插件收窄只能靠 Worker 侧；主脑仍能看到 4 个插件并可能派 `code-change` / `external-publish` / `ide-review-sync`。Worker 拒收后这些任务会停在 `queued`，需用户介入。
 - L2：Worker 子进程仍继承 `ANTHROPIC_*` / `CLAUDE_CODE_*`（含 `ANTHROPIC_AUTH_TOKEN`）；H4 进程物理隔离仍未做。
 - L3：`workbuddy/*` 模型名在 CLI 侧报 `[claude-code:unrecognized_model]`（仅 stderr 提示，不影响执行），说明 CLI 不识别这些 ID，能力声明可能不准确。
