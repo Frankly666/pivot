@@ -2,21 +2,45 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 日期 | 2026-12-03 |
-| 仓库 | `/data/workspace/TencentProject/pivot2`（`main` 分支，独立 git 仓库） |
+| 日期 | 2026-12-04 |
+| 仓库 | `/data/workspace/TencentProject/pivot2`（独立 git 仓库，未 push） |
+| 分支 | `feat/console-visual-restoration` |
+| HEAD | `dd0a08c` feat(kernel): harden ledger, control plane and worker (H1–H4)；本次治理提交见 `docs/BOARD.md` 末行 |
 | 形态 | `pivot_ai` + `pivot_loop` + `pivot_ledger` (9 表) + `pivot_tools` + `pivot_app` + `pivot_worker` + `frontend` (总控台) |
 | 开发端口 | `127.0.0.1:8441`（连接独立库 `pivot2_dev`，未触碰旧系统 `8421` / nginx / 67 / Mac / 企微） |
+| 门禁 | `bash scripts/done.sh` → `DONE 8/8`，`shape violations: 0`（`.artifacts/m0/done-hardening.log`） |
+| 里程碑 | M0 收口立规矩（本次）；下一站 M1 第一次真闭环，见 `docs/ROADMAP.md` |
+| 进度台账 | `docs/BOARD.md`（已取代并删除 `docs/progress.md`） |
 
 ## 稳定契约
+
 - `pivot_ledger/api.py` (`Ledger`) 是唯一写口，内部统一 `redact()` 与 8 步事件守卫。
 - 插件目录 `plugins/{research,code-change,ide-review-sync,external-publish}/plugin.yaml` + `skills/`，零服务端 Python。
 - 前端仅总控台 (`console`) 一屏，`src/styles/tokens.css` 独占全部色值。
+- 并行协作：一卡一 worktree 一分支，`scripts/wt.sh new|ls|rm <卡号>`；泳道与集成者专属文件见 `Agent.md` §6。
 
 ## 验证命令
+
 ```bash
 cd /data/workspace/TencentProject/pivot2 && bash scripts/done.sh
 ```
-当前状态：`DONE 8/8`（unit / shape / budget / accept 10/10 on 隔离随机端口 / layer / touch T1-T6 / frontend / writes 全绿）。
-Agent Composer：2026-12-04 已按 `anomalyco/opencode@8c49c370…` 官方 `editor.tsx/css` 修正视觉：12px 圆角输入舱、44px 工具栏、13px/20px 文字区、横排附件卡、模型下拉与方形发送按钮，保留总控台；真实 Chromium 三尺寸双主题与交互通过。共享输入、私有附件、幂等收件、按 turn 停止与数据库恢复已实现，详见 `docs/composer-verification.md`；ADR-0002 保持 Proposed。真实模型/Worker 未调用，未部署/切流。当前合并树全量 shape 被并行 `tests/test_model_settings.py` 与 `tests/test_integrated_install.py` 的 `monkeypatch` G6b 阻断；Composer 自身无死样式/网络越界。
-现网接通更新：2026-12-04 正常入口 `https://franklynxu-any82.devcloud.woa.com/pivot2/` 已 200，8441 使用同源 `/magpie/`，真实 Chromium 官方 iframe 无 blocked/pageerror，最终 `DONE 8/8`。新增共享 Nginx 独立 39-pivot2 include，18-magpie 仅增同源 frame CSP；旧 /pivot/ 未动，旧 .test 入口已停，生产 Magpie PID 9233 未重启。首次在该域名仍需官方表单登录，不代登或绕过；证据 `.artifacts/integrated/live-connection-verdict.json`、`done-live-connection.log`。
-待用户许可项（T6 切流）：真实模型额度回放、连旧库只读迁移、端口 8421 切流、启动真 Worker。
+
+## 已知风险
+
+- **H4 进程物理隔离未通过**：`pivot_worker` 无 namespace / 降权 / chroot，子进程与宿主同 uid，绝对路径可读其他 Job 的工作区与附件目录。当前只有权限位、CLI 拦截（`gh`/`glab` 守卫）和 git `pushurl` 封锁三道防线。
+- **操作员凭据仍被继承**：`strip_control_plane_secrets` 只剥离 `PIVOT_*` / `MAGPIE_*` / `POSTGRES_*` / `PG*` / `DATABASE_URL`；子进程仍继承 `ANTHROPIC_*`（含 `ANTHROPIC_AUTH_TOKEN`）与 `CLAUDE_CODE_*`。是否一并剥离属范围决策，本轮未改。
+- **产物未绑 `fencing_token`**：`artifact_registered` 只绑定 `(job_id, sha256, kind)`；同一 Job 重试后，旧租约上传的产物仍可被新回执引用。
+- **结论判定是规则不是模型**：空结论与占位结论（已完成 / done / 无 等）由词表拦截，词表外的敷衍结论挡不住。
+- **真 Worker 仅限本机 readonly**；未调用真实模型，未部署，未切流。
+- **门禁会改写被跟踪的构建缓存**：`frontend/tsconfig.app.tsbuildinfo`、`frontend/tsconfig.node.tsbuildinfo` 在跑完 `done.sh` 后会变脏（内容为相对路径哈希），`scripts/wt.sh rm` 会因此拒绝删除该树，需先 `git checkout --` 这两个文件。
+- **路由加固有 2 处待接入 `runner.py`**：`:30` 旧文案指向不存在的「设置 → 模型与用量」；`Answer.dispatches` 插件校验。见 `docs/router-eval-verification.md`。
+- **前端 shape 曾被并行测试阻断**：合并树上 `tests/test_model_settings.py` 与 `tests/test_integrated_install.py` 的 `monkeypatch` 曾阻断全量 shape（历史记录，当前门禁已绿）。
+
+## 待授权项
+
+- 是否把 `ANTHROPIC_*` / `CLAUDE_CODE_*` 纳入子进程剥离白名单。
+- 真实模型额度回放、真实路由准确率评测。
+- 启动真 Worker（当前仅限本机 readonly）。
+- 连旧库只读迁移、端口 8421 切流。
+- 任何生产部署、共享 Nginx 改动。
+- 合并 `feat/console-visual-restoration` 到 `main`、以及各 `wip/<卡号>` 分支的合并（串行、逐次授权）。
