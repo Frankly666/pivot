@@ -210,3 +210,95 @@ Worker：`workbuddy/kimi-k3.1-pro`（`workbuddy/minimax-m4` 备选，未触发�
 - L1：插件收窄只能靠 Worker 侧；主脑仍能看到 4 个插件并可能派 `code-change` / `external-publish` / `ide-review-sync`。Worker 拒收后这些任务会停在 `queued`，需用户介入。
 - L2：Worker 子进程仍继承 `ANTHROPIC_*` / `CLAUDE_CODE_*`（含 `ANTHROPIC_AUTH_TOKEN`）；H4 进程物理隔离仍未做。
 - L3：`workbuddy/*` 模型名在 CLI 侧报 `[claude-code:unrecognized_model]`（仅 stderr 提示，不影响执行），说明 CLI 不识别这些 ID，能力声明可能不准确。
+
+---
+
+# M1-B · 合并 m1-loop 并转为主树常驻（集成者卡）
+
+- 卡号：`m1b`，执行位置：主树 `/data/workspace/TencentProject/pivot2`，分支 `feat/console-visual-restoration`
+- 预检：`git status --short` 为空（主树干净，无他人未提交改动需避让）；并行 worktree `m1-route` / `m1-worker` 全程未碰
+- 未做：未 stash / checkout / reset 任何文件；未 push；未碰 `main`；未碰 8421、nginx、旧仓、生产 Magpie 配置
+
+## 1 合并
+
+| 步骤 | 结果 | 证据 |
+| --- | --- | --- |
+| `git merge --no-ff wip/m1-loop -m "merge: M1-A first real loop (wip/m1-loop)"` | 一次成功（`ort` 策略，12 文件 / +944 −34），无需重试 | merge 提交 `c99e15f` |
+| 临时干净树门禁 `wt.sh new m1b-gate` → `bash scripts/done.sh` | `DONE 8/8`（unit / shape / budget / accept 10/10 / layer / touch 6 / frontend / writes 全 PASS），`shape violations: 0` | `.artifacts/m1b/done-merge.log` |
+| `wt.sh rm m1b-gate` | 成功，临时树与分支已删 | — |
+
+门禁在临时树跑，主树未跑 `done.sh`、未跑 `npm run build`（nginx `/pivot2/` 读主树 `frontend/dist`）。
+
+## 2 搬证据
+
+`cp -a ../pivot2-wt/m1-loop/.artifacts/m1/ .artifacts/m1/`（3.0 MB）。逐目录核对文件数与源一致
+（p1=4 / p2=43 / p4=8 / p5=2 / p6=8 / p8=6 / scratch=6 / worker=52），`pivot2_dev-before.dump` 71,489 B。
+`worker-8441/state/enrollment.json` 与 `worker/state/enrollment.json` 权限保持 `0600`。
+`worker-8441/pivot2.toml` 的 `state_dir` 由 worktree 路径改为主树路径。
+
+## 3 常驻脚本 `scripts/local-stack.sh`（up / down / status）
+
+- `up`：pid 文件已存活则拒绝重复启动；端口被非本脚本启动的进程占用也拒绝。
+  环境文件缺失时，先从**当时正在跑的** 8441 进程 `/proc/<pid>/environ` 抄 `PIVOT_MODEL_CONSOLE_*` /
+  `PIVOT_MAGPIE_URL` / `PIVOT_MAGPIE_TOKEN` 写入 `~/.config/pivot2/local-stack.env`（0600，不打印值），再提示先停旧进程。
+  `PIVOT_ADMIN_TOKEN` 读 `~/.config/pivot2/admin-token`，不存在则生成 32 字节随机值（0600）。未新增任何 `PIVOT_*` 变量名。
+- 8441：主树 `.venv/bin/python -u scripts/dev_server.py --pgdata <主树>/.artifacts/pgdata_dev --port 8441`，`PYTHONPATH=主树`。
+- Worker：主树 `.venv/bin/python -u -m pivot_worker run --config <主树>/.artifacts/m1/worker-8441/pivot2.toml`。
+- 两者均 `setsid nohup`，日志 `.artifacts/local-stack/{8441,worker}.log`，pid 文件 `.artifacts/local-stack/{8441,worker}.pid`。
+- `down`：只对 pid 文件记录的进程组发 `TERM`（超时补 `KILL`）。
+- `status`：两进程 PID + 存活、`/api/health`、每个 Worker 的 `last_seen_at`。
+
+### 自主决策
+
+19. **首次 `up` 只做「抄环境」不启动**：抄环境必须有一个正在跑的 8441，而那个进程正占着端口。
+    故 `up` 在环境文件缺失时抄完就返回并提示「先停旧进程再 `up`」；第二次 `up` 才真正拉起。最小改动、不杀未知进程。
+20. **`status` 直接打 `/api/v1/user/workers` 全文投影**：该接口是用户面、无鉴权，不涉及令牌。
+
+## 4 切换与冒烟
+
+| 步骤 | 结果 | 证据 |
+| --- | --- | --- |
+| 切换前快照 | 旧 8441 = PID 2046366（cwd = worktree `pivot2-wt/m1-loop`），旧 Worker = PID 2048365（同 cwd，cmdline 含 `worker-8441/pivot2.toml`） | `.artifacts/m1b/switch-before.txt` |
+| 停旧进程 | `SIGTERM` 两个 PID，均在数秒内退出，8441 端口释放 | — |
+| `local-stack.sh up` | 8441 = PID **2257084**，Worker = PID **2257182**，两者 cwd 均为 `/data/workspace/TencentProject/pivot2` | `.artifacts/local-stack/*.pid` |
+| 生成 admin 令牌 | `~/.config/pivot2/admin-token`（0600，值未打印） | — |
+
+冒烟（全部通过，未触发回滚）：
+
+| # | 项 | 结果 |
+| --- | --- | --- |
+| 1 | 本机 `GET /api/health` | `200`，`{"ok":true,"contract":"pivot2","plugins":4}` |
+| 2 | 公网 `GET /pivot2/api/health` | `200` |
+| 3 | admin 无令牌 / 旧默认令牌 `test-admin-token` / 新令牌 | `401` / `401` / `200`（`GET /api/v1/admin/channels`） |
+| 4 | 用户 API 派 1 个只读任务并证据结案 | `tsk_56cc81657b0f40`（读主树 `.artifacts/m1/scratch/t8-smoke.md`）→ `research` / `readonly` / `iteration=1` / 终态 `done`，耗时 9.4s。事件 `task_created → job_leased → progress(Read) → progress(结论) → artifact_registered → completed`，actor 全为 `wrk_6d83126360e8` |
+| 5 | 产物 | `report` 142 B，sha256 `35ed2c05…6fdf82`，下载内容答对 `v2.3.1` / `周铭` |
+| 6 | Worker `last_seen_at` 在更新 | `22:03:28` → `22:04:04` → `22:05:59` |
+| 7 | 公网 `/pivot2/api/v1/user/tasks/tsk_56cc81657b0f40` | `200` |
+
+证据：`.artifacts/m1b/smoke-task.json`、`.artifacts/m1b/smoke-report.md`、`.artifacts/m1b/smoke-post.json`。
+
+## 5 清理
+
+| 项 | 结果 |
+| --- | --- |
+| 隔离栈 `pgdata_m1` 的 postgres（PID 1617100） | 已 `SIGTERM` 结束；`58549` 本就无监听 |
+| 残留 postgres（数据目录在 `*/pytest-of-root/*` 且启动早于 2026-12-04 19:00） | 结束 4 个：PID 1183883 / 2415210 / 2429628 / 2790476 |
+| 其余 postgres | **只列出、未动**（7 个，含主树 `pgdata_dev`、集成栈、composer live-runtime、m1-route 门禁栈、两个 `/data/tmp` 临时栈） |
+| 删 worktree | 确认无进程 cwd 在 `pivot2-wt/m1-loop`、证据已核对搬迁后，`scripts/wt.sh rm m1-loop` 一次成功（未触发 `--force`），分支 `wip/m1-loop` 一并删除 |
+| 回滚脚本重写 | `.artifacts/m1/p8/rollback-8441.sh`：`local-stack down` → 恢复 `pivot2_dev-before.dump` → `git worktree add /tmp/pivot2-rollback c3f063f` → 从该目录按旧参数起 8441 → 健康检查。**只做 `bash -n`，未实跑** |
+
+清单：`.artifacts/m1b/stray-postgres.txt`。
+
+## 6 文档
+
+- `docs/m1-loop-runbook.md`：标题与状态改为 M1-A 已合并；路径全部指主树；启停改用 `scripts/local-stack.sh`；
+  admin 令牌改为读 `~/.config/pivot2/admin-token`；R6、R8 标「已修」；回滚小节改为新脚本。
+- `docs/BOARD.md`：补 M1-A、M1-B 两行；在途卡登记 M1-C、M1-D、m2-ui。
+- `docs/ROADMAP.md`：M1 状态改「本机已跑通，待用户亲手验收」。
+- `AGENT_CONTEXT.md`：刷新 HEAD、8441 从主树运行、`local-stack.sh`、遗留 L3/L4/L6。
+
+### 遗留（承接 M1-A，本卡未处理）
+
+- L1 / L2 / L3 / L6 与 M1-A 相同（插件收窄、H4 进程隔离、模型 ID 能力声明、Worker 孤儿进程）。
+- L4：主脑对「分析 / 比较附件」倾向自己回答而不派单；需改 `agent/rules/routing.md` 并重跑 21 组离线评测。
+- L7（本卡新增）：回滚脚本 `.artifacts/m1/p8/rollback-8441.sh` 只做语法检查，未实跑；实跑会丢弃 21:20 之后的全部库数据。
