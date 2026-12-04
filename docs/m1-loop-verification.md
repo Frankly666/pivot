@@ -148,6 +148,25 @@ Worker：`workbuddy/kimi-k3.1-pro`（`workbuddy/minimax-m4` 备选，未触发�
 ### 自主决策（续）
 
 13. **P5 用默认阈值**（30s 心跳 / 120s 静默 / 120s 租约 TTL），未为演练改小：等满一个 TTL 即可验证，少一处改动。
+14. **P6 不改前端代码**：构建产物把 API 基址写死为 `/pivot2/api/v1`（`frontend/vite.config.ts` 的 `define`，属白名单外），
+    而隔离栈没有 nginx 路由。做法：本树 `npm run build` → `vite preview --port 4176`（`PIVOT_API_BASE=http://127.0.0.1:58549`，
+    `/api` 代理到隔离栈）→ Playwright 用 `page.route(...).continue({url})` 把 `/pivot2/api/*` 同源重写为 `/api/*`
+    （不拦截响应体，SSE 正常流）。截图后已停掉 preview（4176 空闲）。
+15. **Playwright 用本机已装 Chromium**（`/root/.cache/ms-playwright/chromium-1148`，`executablePath` 指定）：缓存的
+    `playwright@1.65.2` 要的浏览器版本 1255 本机没有，未执行 `playwright install`（不装未登记依赖）。
+
+## P6 界面证据
+
+| 场景 | 1440×900 | 390×844 |
+| --- | --- | --- |
+| 任务墙 · 完成态（5 张卡） | `done-wall-1440.png` | `done-wall-390.png` |
+| 任务详情 · 完成态 | `done-detail-1440.png` | `done-detail-390.png` |
+| 任务墙 · 进行中（1 运行中 + 5 已完成） | `running-wall-1440.png` | `running-wall-390.png` |
+| 任务详情 · 进行中 | `running-detail-1440.png` | `running-detail-390.png` |
+
+两个视口均：卡片数 5/6、横向溢出 0px、`pageerror` 与 `console.error` 为 0、详情弹窗可打开（标题与卡片一致）。
+进行中卡片显示实时 `latest_result`（工具调用）与「中断」按钮；完成态卡片显示结论与产物链接。
+截图目录：`.artifacts/m1/p6/`（Playwright 脚本 `/tmp/m1-pw/shot.mjs`，一次性，未入库）。
 
 ### 遗留（续）
 
