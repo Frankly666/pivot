@@ -36,6 +36,7 @@ class ParsedOutput:
     summary: str
     detail: dict[str, Any]
     question: str | None = None
+    report: str = ""  # full conclusion text; the host uploads it as the Job's report artifact
 
 
 class ExecutorAdapter(Protocol):
@@ -73,12 +74,19 @@ def _terminate_proc(proc: subprocess.Popen[str]) -> None:
         proc.kill()
 
 
+def fold_line(text: str, limit: int) -> str:
+    """One-line, clipped text for the ledger: multi-line content is what trips fail-closed redaction."""
+    return " ".join(str(text).split())[:limit]
+
+
 def _progress(summary: str) -> ParsedOutput:
-    return ParsedOutput(kind="progress", summary=summary, detail={"headline": summary[:80], "points": [], "risks": []})
+    s = fold_line(summary, 180)
+    return ParsedOutput(kind="progress", summary=s, detail={"headline": s[:80], "points": [], "risks": []})
 
 
-def _terminal(kind: str, text: str, question: str | None = None) -> ParsedOutput:
-    return ParsedOutput(kind=kind, summary=text[:180], detail={"headline": text[:80], "points": [text[:200]], "risks": []}, question=question)
+def _terminal(kind: str, text: str, question: str | None = None, points: list[str] | None = None, report: str = "") -> ParsedOutput:
+    s = fold_line(text, 180)
+    return ParsedOutput(kind=kind, summary=s, detail={"headline": s[:80], "points": points or [s[:200]], "risks": []}, question=question, report=report)
 
 
 _PROGRESS_LINE = "print('{\"kind\":\"progress\",\"summary\":\"working\"}', flush=True)"
@@ -111,10 +119,48 @@ def _fake_program(mode: str, payload: str, script: str, attachment_dir: str, sle
     return f"print({payload!r}, flush=True)"
 
 
+# A `readonly` Job gets exactly these tools; every write / shell / network tool is left out of the tool set
+# entirely, so the model cannot even name them. Observed 2026-12-04: without this list the inherited
+# ENABLE_TOOL_SEARCH=true turns Grep/Glob into deferred tools the model cannot find.
+READONLY_TOOLS = ("Read", "Grep", "Glob")
+WRITE_TOOLS = ("Write", "Edit", "NotebookEdit", "Bash", "WebFetch", "WebSearch")
+# `--model sonnet` is an alias that resolves through the inherited ANTHROPIC_DEFAULT_SONNET_MODEL (it landed on
+# a model the gateway blocks, HTTP 502, and the CLI retried until the job timed out). An alias may only be used
+# when it maps to a verified full id; otherwise the gateway id below is passed verbatim.
+MODEL_ALIASES = {"sonnet", "opus", "haiku", "fable", "default", "sonnet[1m]", "opus[1m]", "haiku[1m]"}
+DEFAULT_READONLY_MODEL = "workbuddy/kimi-k3.1-pro"
+DEFAULT_READONLY_FALLBACK_MODEL = "workbuddy/minimax-m4"
+
+
+def _result_points(obj: dict[str, Any]) -> list[str]:
+    """Evidence lines for a final receipt: real token usage, turns, cost and the model that actually ran."""
+    usage = obj.get("usage") if isinstance(obj.get("usage"), dict) else {}
+    models = sorted((obj.get("modelUsage") or {}).keys()) if isinstance(obj.get("modelUsage"), dict) else []
+    tokens = f"in={usage.get('input_tokens', 0)} out={usage.get('output_tokens', 0)} cache_read={usage.get('cache_read_input_tokens', 0)}"
+    cost = f" cost_usd={obj['total_cost_usd']}" if isinstance(obj.get("total_cost_usd"), (int, float)) else ""
+    turns = f" turns={obj['num_turns']}" if isinstance(obj.get("num_turns"), int) else ""
+    lines = [f"用量 {tokens}{turns}{cost} model={','.join(models) or 'unknown'}"]
+    if obj.get("permission_denials"):
+        lines.append(f"权限拒绝 {len(obj['permission_denials'])} 次")
+    return lines
+
+
 class ClaudeCodeExecutor:
     """Adapter for Claude Code CLI with native skills enabled (no --disable-slash-commands)."""
 
     name = "claude-code"
+
+    def __init__(self, *, model_map: dict[str, str] | None = None, readonly_model: str = DEFAULT_READONLY_MODEL, fallback_model: str = DEFAULT_READONLY_FALLBACK_MODEL) -> None:
+        # alias -> full gateway id; the operator's real models come from the environment, never from a job.
+        self._model_map = {k.lower(): v for k, v in (model_map or {}).items()}
+        self._readonly_model, self._fallback_model = readonly_model, fallback_model
+
+    def resolve_model(self, raw: str | None) -> str:
+        """A full gateway id (`provider/name`) passes through; a bare alias is mapped or replaced."""
+        name = str(raw or "").strip()
+        if "/" in name:
+            return name
+        return self._model_map.get(name.lower()) or self._readonly_model
 
     def probe(self) -> ExecutorMeta:
         binary = shutil.which("claude")
@@ -137,9 +183,15 @@ class ClaudeCodeExecutor:
         if rework:
             goal += f"\n\n返工要求（上一轮被退回的原因）：{rework}"
         cmd = [binary, "-p", goal, "--output-format", "stream-json", "--verbose"]
-        model = job.get("model")
-        if model:
-            cmd.extend(["--model", str(model)])
+        readonly = str(job.get("access") or "readonly") == "readonly"
+        cmd.extend(["--model", self.resolve_model(job.get("model"))])
+        if readonly:
+            # No prompt can answer a permission request in -p mode, so anything that would prompt is denied;
+            # the allow-list and the tool set then make Read/Grep/Glob usable and every write tool absent.
+            tools = ",".join(READONLY_TOOLS)
+            cmd.extend(["--tools", tools, "--allowedTools", tools, "--disallowedTools", ",".join(WRITE_TOOLS), "--permission-prompts", "none"])
+            if self._fallback_model and self._fallback_model != self.resolve_model(job.get("model")):
+                cmd.extend(["--fallback-model", self._fallback_model])
         if plugin_dir and (plugin_dir / "mcp.json").is_file():
             cmd.extend(["--mcp-config", str(plugin_dir / "mcp.json")])
         return cmd
@@ -153,14 +205,26 @@ class ClaudeCodeExecutor:
                 continue
             obj = _as_object(s)
             if obj is None:
-                yield _progress(s[:180])
+                yield _progress(s)
                 continue
             etype = obj.get("type")
             if etype == "assistant":
                 for blk in (obj.get("message") or {}).get("content") or []:
-                    if isinstance(blk, dict) and blk.get("type") == "text":
-                        last_text = str(blk.get("text") or "")
-                        yield _progress(last_text[:180])
+                    if not isinstance(blk, dict):
+                        continue
+                    if blk.get("type") == "text" and str(blk.get("text") or "").strip():
+                        last_text = str(blk["text"])
+                        yield _progress(last_text)
+                    elif blk.get("type") == "tool_use":
+                        # A real tool call is the only progress that proves work; text alone can be a plan.
+                        yield _progress(f"调用工具 {blk.get('name') or '?'}: {fold_line(json.dumps(blk.get('input') or {}, ensure_ascii=False), 60)}")
+            elif etype == "system":
+                # Gateway retries / model fallback are invisible to the control plane otherwise; the CLI retries
+                # a blocked model up to 9 times and then hangs until the job times out.
+                if obj.get("subtype") == "api_retry":
+                    yield _progress(f"网关重试 {obj.get('attempt')}/{obj.get('max_retries')} status={obj.get('error_status')}")
+                elif obj.get("subtype") == "model_fallback":
+                    yield _progress(f"主模型不可用，已降级到 {self._fallback_model or '备选模型'}")
             elif etype == "result":
                 if obj.get("is_error"):
                     yield _terminal("terminal_failure", str(obj.get("result") or "result_is_error"))
@@ -168,7 +232,7 @@ class ClaudeCodeExecutor:
                 res_txt = str(obj.get("result") or "").strip()
                 if not res_txt and not last_text.strip():
                     return
-                yield _terminal("completed", res_txt or last_text)
+                yield _terminal("completed", res_txt or last_text, points=_result_points(obj) or None, report=res_txt or last_text)
                 return
 
     def cancel(self, proc: subprocess.Popen[str]) -> None:

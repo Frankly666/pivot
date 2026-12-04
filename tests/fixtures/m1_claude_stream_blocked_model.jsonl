@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","tools":["Task","Bash","CronCreate","CronDelete","CronList","Edit","EnterWorktree","ExitWorktree","ListAgents","Monitor","NotebookEdit","Read","ReportFindings","ScheduleWakeup","SendMessage","Skill","TaskStop","ToolSearch","WebFetch","WebSearch","Workflow","Write"],"model":"cursor/claude-fable-5-2@1m","permissionMode":"default"}
+{"type":"system","subtype":"api_retry","attempt":1,"max_retries":9,"error_status":502,"error":"server_error"}

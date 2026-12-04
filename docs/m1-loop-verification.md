@@ -55,6 +55,30 @@
    依据是探针 ②：无参数时「能写」只靠模型自觉与默认权限位，不构成边界。
 5. **不改 `ANTHROPIC_*` / `CLAUDE_CODE_*` 继承策略**（目标硬禁区）。探针 ③ 的鉴权依赖继承，已如实记录为遗留风险，不在本卡处理。
 
+## P2 修复（`pivot_worker/`，全部配离线测试，不调真模型）
+
+| 探针项 | 修复 | 代码 | 离线测试 |
+| --- | --- | --- | --- |
+| ① 模型别名 | `resolve_model`：完整网关 ID（`provider/name`）原样透传；裸别名只在显式 `model_map` 命中时使用，否则替换为 `workbuddy/kimi-k3.1-pro`，并加 `--fallback-model workbuddy/minimax-m4` | `executors.py` | `test_alias_model_is_never_passed_through_to_the_gateway`、`test_readonly_job_gets_tool_allowlist_denylist_and_fallback_model` |
+| ② 只读边界 | readonly Job 追加 `--tools Read,Grep,Glob --allowedTools 同上 --disallowedTools Write,Edit,NotebookEdit,Bash,WebFetch,WebSearch --permission-prompts none`；非 readonly 不加 | `executors.py` | `test_non_readonly_job_keeps_the_full_tool_set` |
+| ③ 鉴权来源 | 未改继承策略（硬禁区）。仅记录：鉴权来自继承的 `ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_BASE_URL` | — | — |
+| ④ 回执可结案 | 解析器补：工具调用上墙（`调用工具 <name>: <input>`）、`system/api_retry` 与 `system/model_fallback` 上墙、`result` 附 `用量 in=… out=… cache_read=… turns=… cost_usd=… model=…` 与权限拒绝次数；所有上墙文本折叠为单行 | `executors.py` | `test_recorded_success_stream_parses_to_progress_then_completed_with_usage`、`test_recorded_write_denied_stream_reports_denials_and_still_completes`、`test_recorded_blocked_model_stream_never_completes_and_surfaces_the_retry` |
+
+附带修复（均为闭环阻断项）：
+
+- **产物上传**：`host._report` 在 exit 0 + 合法 `completed` 后把完整结论作为 `report` 产物上传（账本摘要只留 180 字）。测试 `test_host_uploads_the_full_report_as_an_artifact_before_completing`。
+- **Worker 侧拒收非 readonly**：`WorkerConfig.readonly_only`（默认 `False`，本卡 Worker 的 TOML 显式开启）+ `host.execute_job` 拒收并回 `terminal_failure`；执行器无法启动也回 `terminal_failure` 而非挂住或杀掉宿主。测试 `test_readonly_only_worker_refuses_a_non_readonly_job_without_starting_it`。
+- **执行器清单**：`WorkerHost._discover` 只上报 `enabled_executors`（默认仅 `claude-code`），不再把 `fake` 报给控制面。
+- **CLI**：`enroll` 把凭据写 0600 文件、不打印 secret；`run` 校验已配对、捕获 SIGTERM/SIGINT、claim 失败不退出。测试 `test_enroll_writes_a_private_credential_file_and_never_prints_the_secret`。
+
+证据：`.artifacts/m1/done-p2.log` → `DONE 8/8`；`tests/test_m1loop_executor.py` 12 项通过；夹具 `tests/fixtures/m1_claude_stream_{success,write_denied,blocked_model}.jsonl`（录自真实 CLI，已扫无令牌）。
+
+### 自主决策（续）
+
+6. **`readonly_only` 默认 `False`**：既有测试 `test_h4_unapproved_external_write_is_blocked` 用 `access="worktree"` 走 host 验证 git 边界，默认 `True` 会误拒。最小改动 = 默认关闭、本卡 Worker 显式开启。
+7. **模型设置只走 TOML**：新增 `PIVOT_WORKER_*` 环境变量会顶破 shape 门禁的 25 个上限（`scripts/*` 不可改），故 `model_map` / `readonly_model` / `fallback_model` 只从 `pivot2.toml` 读。
+8. **不传 `--add-dir`**：探针实测附件目录在只读工具集下可按绝对路径直接 `Read`，少一个参数少一处越权面。
+
 ### 遗留
 
 - L1：插件收窄只能靠 Worker 侧；主脑仍能看到 4 个插件并可能派 `code-change` / `external-publish` / `ide-review-sync`。Worker 拒收后这些任务会停在 `queued`，需用户介入。
