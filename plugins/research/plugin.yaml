@@ -13,5 +13,10 @@ runner:
   model: sonnet
   timeout_s: 900
 skills: [research]
+followups:
+  - label: 据此再深挖
+    plugin: research
+    goal: "在上一轮结论的基础上继续深挖：{goal}。已知结论：{result}"
+    "on": [done]
 ui:
   renderer: report

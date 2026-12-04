@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from pivot_app.actions import publish_task
 from pivot_app.decision import Answer, Clarify, Decision, Dispatch, Lookup, Remember
 from pivot_app.plugin import PluginRegistry
 from pivot_app.message_input import handles_from_message
@@ -76,7 +77,7 @@ def publish_turn(bus, session_id: str, channel: str, turn_id: str, publication) 
     for message in publication.messages:
         bus.publish("message", {"message": message}, session_id=session_id, channel=channel)
     for task in publication.tasks:
-        bus.publish("task", {"task": task}, session_id=session_id, channel=channel)
+        publish_task(bus, task, [g for g in publication.gates if g.get("task_id") == task["id"]], channel)
     for gate in publication.gates:
         bus.publish("gate", {"gate": gate}, session_id=session_id, channel=channel)
     bus.publish("turn", {"phase": "end", "turn_id": turn_id, "task_ids": publication.task_ids, "status": publication.status}, session_id=session_id, channel=channel)

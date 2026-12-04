@@ -1,0 +1,230 @@
+"""Card action protocol v1: actions are derived on every read, never stored (ADR-0004)."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Iterable, Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from pivot_app.plugin import PluginRegistry
+from pivot_app.sse import EventBus
+from pivot_ledger import Ledger, TaskSpec, schema as S
+from pivot_ledger.types import TERMINAL_TASK_STATES, ArtifactItem, GateResolution, TaskView
+from pivot_ledger.views import gate_to_view, task_to_view
+
+ACTION_SCOPES = {"cancel": "cancel_task", "gate": "resolve_gate", "followup": "create_task"}
+_GATE_ACTIONS: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "approval": (("approve", "批准", "primary"), ("reject", "拒绝", "danger")),
+    "review": (("accept", "采纳", "primary"), ("rework", "返工", "default")),
+    "clarify": (("answer", "回答", "primary"),),
+}
+_TEXT_INPUT = {"rework": "说明要改什么", "answer": "填写你的回答"}
+_TEMPLATE = re.compile(r"\{(goal|result)\}")
+
+
+class ActionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    placeholder: str
+    required: bool = False
+
+
+class ActionView(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    kind: Literal["link", "command", "followup"]
+    label: str
+    tone: Literal["primary", "default", "danger"] = "default"
+    input: ActionInput | None = Field(default=None, exclude_if=lambda v: v is None)
+    confirm: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    href: str | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class TaskCard(TaskView):
+    artifacts: list[ArtifactItem] = Field(default_factory=list)
+    actions: list[ActionView] = Field(default_factory=list)
+
+
+class ActionReq(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    command_id: str = Field(min_length=1, max_length=96)
+    text: str | None = None
+
+
+class ActionResult(BaseModel):
+    task: TaskCard
+    created_task: TaskCard | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class GateResolutionCard(GateResolution):
+    task: TaskCard | None = None
+
+
+def _as_dict(task: TaskView | dict[str, Any]) -> dict[str, Any]:
+    return task if isinstance(task, dict) else task.model_dump(mode="json")
+
+
+def render_goal(template: str, task: TaskView | dict[str, Any]) -> str:
+    """Substitute only {goal} and {result}, in one pass; any other brace text stays literal."""
+    data = _as_dict(task)
+    values = {"goal": str(data["goal"] or ""), "result": str(data["latest_result"] or "")}
+    return _TEMPLATE.sub(lambda m: values[m.group(1)], template)
+
+
+def _gate_actions(gate: dict[str, Any]) -> list[ActionView]:
+    out = []
+    for decision, label, tone in _GATE_ACTIONS.get(gate["kind"], ()):
+        placeholder = _TEXT_INPUT.get(decision)
+        out.append(ActionView(id=f"gate:{gate['id']}:{decision}", kind="command", label=label, tone=tone,
+                              input=ActionInput(placeholder=placeholder, required=True) if placeholder else None))
+    return out
+
+
+def derive_actions(task: dict[str, Any], open_gates: Iterable[dict[str, Any]], plugins: PluginRegistry | None) -> list[ActionView]:
+    """Pure: cancel, then open gates, then plugin followups, then artifact links (ADR-0004 §2)."""
+    out = []
+    if task["state"] not in TERMINAL_TASK_STATES:
+        out.append(ActionView(id="cancel", kind="command", label="中断", tone="danger", confirm="确定中断这个任务？已产生的中间结果不会保留。"))
+    for gate in open_gates:
+        if gate["state"] == "open" and gate["task_id"] == task["id"]:
+            out.extend(_gate_actions(gate))
+    loaded = plugins.get(task["plugin"]) if plugins is not None else None
+    for index, spec in enumerate(getattr(getattr(loaded, "manifest", None), "followups", ())):
+        if task["state"] in spec.on and plugins is not None and plugins.get(spec.plugin) is not None:
+            out.append(ActionView(id=f"followup:{index}", kind="followup", label=spec.label))
+    for artifact in task["artifacts"] or ():
+        sha = artifact.get("sha256")
+        if sha:
+            out.append(ActionView(id=f"link:{sha[:12]}", kind="link", label=artifact.get("title") or artifact.get("kind") or "产物", href=f"/api/v1/user/artifacts/{sha}"))
+    return out
+
+
+def publish_task(bus: EventBus, task: TaskView | dict[str, Any], open_gates: Iterable[dict[str, Any]] = (), channel: str = "web") -> TaskCard:
+    """The only place that publishes an SSE `task` event, and it always carries `actions`."""
+    projector = getattr(bus, "projector", None)
+    data = _as_dict(task)
+    card = projector.card(data, open_gates) if projector is not None else TaskCard(**{**data, "actions": derive_actions(data, open_gates, None)})
+    bus.publish("task", {"task": card.model_dump(mode="json")}, session_id=card.session_id, channel=channel)
+    return card
+
+
+class ActionProjector:
+    """The single exit for outbound task views: nothing leaves without `actions` (ADR-0004 §4)."""
+
+    def __init__(self, ledger: Ledger, plugins: PluginRegistry) -> None:
+        self._ledger, self._plugins = ledger, plugins
+
+    def card(self, task: TaskView | dict[str, Any], open_gates: Iterable[dict[str, Any]] = ()) -> TaskCard:
+        data = _as_dict(task)
+        return TaskCard(**{**data, "actions": derive_actions(data, open_gates, self._plugins)})
+
+    def cards(self, db: Session, tasks: Iterable[TaskView | dict[str, Any]]) -> list[TaskCard]:
+        items = [_as_dict(t) for t in tasks]
+        rows = db.scalars(select(S.Gate).where(S.Gate.state == "open", S.Gate.task_id.in_([t["id"] for t in items])).order_by(S.Gate.created_at)).all() if items else []
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            grouped.setdefault(row.task_id, []).append(gate_to_view(row).model_dump(mode="json"))
+        return [self.card(t, grouped.get(t["id"], [])) for t in items]
+
+    def load(self, db: Session, task_id: str, session_id: str | None = None) -> TaskCard | None:
+        row = db.get(S.Task, task_id)
+        if row is None or (session_id is not None and row.session_id != session_id):
+            return None
+        return self.cards(db, [task_to_view(row)])[0]
+
+    def replay(self, db: Session, action_id: str, command_id: str, task_id: str) -> tuple[bool, dict[str, Any] | None]:
+        """(command_id already recorded anywhere, its result when the record is this action's own target).
+
+        The ledger keys idempotency per scope, so a client that reuses one command_id across kinds would
+        otherwise slip through; here the key is global and a mismatch is refused instead of executed.
+        """
+        kind, _, rest = action_id.partition(":")
+        scope = ACTION_SCOPES.get(kind)
+        if scope is None:
+            return False, None
+        rows = [db.get(S.Idempotency, (name, command_id)) for name in set(ACTION_SCOPES.values())]
+        row = db.get(S.Idempotency, (scope, command_id))
+        if not any(rows):
+            return False, None
+        if row is None:
+            return True, None
+        cached, gate = dict(row.result), dict(row.result).get("gate") or {}
+        if kind != "gate":
+            return True, cached if cached.get({"cancel": "id", "followup": "after_task_id"}[kind]) == task_id else None
+        gate_id, _, decision = rest.rpartition(":")
+        return True, cached if gate.get("id") == gate_id and (gate.get("payload") or {}).get("decision") == decision else None
+
+    def publish(self, bus: EventBus, task_id: str, channel: str = "web", *, gates: bool = False) -> TaskCard | None:
+        with self._ledger.readonly() as db:
+            card = self.load(db, task_id)
+            open_gates = [gate_to_view(g).model_dump(mode="json") for g in db.scalars(select(S.Gate).where(S.Gate.task_id == task_id, S.Gate.state == "open")).all()] if card is not None and gates else []
+        if card is None:
+            return None
+        publish_task(bus, card, (), channel)
+        for gate in open_gates:
+            bus.publish("gate", {"gate": gate}, session_id=card.session_id, channel=channel)
+        return card
+
+
+def resolve_gate_action(projector: ActionProjector, bus: EventBus, ledger: Ledger, decision_id: str, gate_id: str, decision: str, text: str | None, session_id: str | None) -> GateResolutionCard:
+    """Shared by the legacy resolve route and the generic action route; publishes gate, then the fresh card."""
+    res = ledger.resolve_gate(decision_id, gate_id, "user", decision, text, session_id)  # type: ignore[arg-type]
+    bus.publish("gate", {"gate": res.gate.model_dump(mode="json")}, session_id=res.gate.session_id, channel="web")
+    return GateResolutionCard(gate=res.gate, task=projector.publish(bus, res.task.id, gates=True) if res.task is not None else None, status=res.status)
+
+
+def _execute(projector: ActionProjector, bus: EventBus, ledger: Ledger, plugins: PluginRegistry, card: TaskCard, action_id: str, req: ActionReq, session_id: str) -> str | None:
+    """Run one validated action; returns the created task id for a followup."""
+    kind, _, rest = action_id.partition(":")
+    if kind == "cancel":
+        ledger.cancel_task(req.command_id, card.id, "user", session_id)
+        projector.publish(bus, card.id)
+        return None
+    if kind == "gate":
+        gate_id, _, decision = rest.rpartition(":")
+        resolve_gate_action(projector, bus, ledger, req.command_id, gate_id, decision, req.text, session_id)
+        return None
+    specs = getattr(getattr(plugins.get(card.plugin), "manifest", None), "followups", ())
+    spec = specs[int(rest)] if rest.isdigit() and int(rest) < len(specs) else None
+    target = plugins.get(spec.plugin) if spec is not None else None
+    if target is None:
+        raise HTTPException(status_code=409, detail="按钮已过期，请刷新")
+    created = ledger.create_task(req.command_id, TaskSpec(title=spec.label, goal=render_goal(spec.goal or spec.label, card), plugin=target.manifest.name, after_task=card.id,  # type: ignore[arg-type]
+                                                         session_id=session_id, access=target.manifest.access, requires=tuple(target.manifest.requires),
+                                                         plugin_sha256=target.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{target.manifest.name}/{target.sha256}.tar"))
+    projector.publish(bus, created.id, gates=True)
+    return created.id
+
+
+def run_action(projector: ActionProjector, bus: EventBus, ledger: Ledger, plugins: PluginRegistry, task_id: str, action_id: str, req: ActionReq, session_id: str) -> ActionResult:
+    """Validate against freshly derived actions, then execute; command_id makes a replay a no-op (ADR-0004 §5)."""
+    with ledger.readonly() as db:
+        card = projector.load(db, task_id, session_id)
+        if card is None:
+            raise HTTPException(status_code=404, detail="任务不存在或无权操作。")
+        action = next((a for a in card.actions if a.id == action_id), None)
+        seen, cached = projector.replay(db, action_id, req.command_id, task_id)
+    if seen and cached is None:
+        raise HTTPException(status_code=409, detail="该 command_id 已用于其它动作。")
+    created_id = cached["id"] if cached is not None and action_id.startswith("followup:") else None
+    if not seen:
+        if action is None:
+            raise HTTPException(status_code=409, detail="按钮已过期，请刷新")
+        if action.kind == "link":
+            raise HTTPException(status_code=422, detail="链接动作由前端自行打开。")
+        if action.input is not None and action.input.required and not (req.text or "").strip():
+            raise HTTPException(status_code=422, detail="该动作需要填写内容。")
+        created_id = _execute(projector, bus, ledger, plugins, card, action_id, req, session_id)
+    with ledger.readonly() as db:
+        return ActionResult(task=projector.load(db, task_id), created_task=projector.load(db, created_id) if created_id else None)
+
+
+def bind(bus: EventBus, ledger: Ledger, plugins: PluginRegistry) -> ActionProjector:
+    """Routers share one bus with the turn runner; attach the projector once so turn publications can reach it."""
+    projector = getattr(bus, "projector", None)
+    if projector is None:
+        projector = bus.projector = ActionProjector(ledger, plugins)
+    return projector
