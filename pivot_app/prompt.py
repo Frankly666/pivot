@@ -7,6 +7,10 @@ from typing import Iterable
 
 from pivot_ledger import Projection
 
+FORMAT_LINE = '输出格式：仅输出一个 JSON 对象（无解释、无多余花括号），kind 为 "answer" | "dispatch" | "clarify" | "lookup" | "remember"；字段与约束见上文「输出契约」。'
+TAIL_OVERHEAD = 64  # "\n\n## 当前用户消息\n" 及余量
+MIN_PROJECTION = 400
+
 
 def _read_agent_docs(agent_dir: Path) -> str:
     parts: list[str] = []
@@ -18,6 +22,11 @@ def _read_agent_docs(agent_dir: Path) -> str:
         for p in sorted(rules_dir.glob("*.md")):
             parts.append(p.read_text(encoding="utf-8").strip())
     return "\n\n".join(p for p in parts if p)
+
+
+def _attachment_block(attachments: list[dict] | None) -> str:
+    lines = [f"- 附件: {a.get('title') or a.get('name') or 'file'} ({a.get('uri') or ''})" for a in (attachments or [])]
+    return ("\n## 附件\n" + "\n".join(lines)) if lines else ""
 
 
 def build_router_prompt(
@@ -41,14 +50,13 @@ def build_router_prompt(
             rules_block,
             f"## 能力目录\n{cat_block}",
             f"## 用户偏好\n{pref_block}",
-            '输出格式：仅输出一个 JSON 对象，kind 为 "answer" | "dispatch" | "clarify" | "lookup" | "remember"。',
+            FORMAT_LINE,
         ]
     )
 
-    att_lines = [f"- 附件: {a.get('title') or a.get('name') or 'file'} ({a.get('uri') or ''})" for a in (attachments or [])]
-    att_block = ("\n## 附件\n" + "\n".join(att_lines)) if att_lines else ""
+    att_block = _attachment_block(attachments)
     proj_text = projection.text
-    avail = max(400, budget - len(system_prompt) - len(current_text) - len(att_block) - 64)
+    avail = max(MIN_PROJECTION, budget - len(system_prompt) - len(current_text) - len(att_block) - TAIL_OVERHEAD)
     if len(proj_text) > avail:
         proj_text = proj_text[:avail]
 

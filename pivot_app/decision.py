@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import json
-import re
-from typing import Annotated, Literal
+from typing import Annotated, Iterable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
@@ -49,20 +48,46 @@ class Remember(BaseModel):
 
 Decision = Annotated[Answer | Dispatch | Clarify | Lookup | Remember, Field(discriminator="kind")]
 _DECISION_ADAPTER = TypeAdapter(Decision)
-_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.S)
+_DECODER = json.JSONDecoder()
+
+
+def _decoded_objects(raw: str) -> list[dict]:
+    """Balanced-JSON scan: every `{...}` that decodes to an object, in text order."""
+    txt = (raw or "").strip()
+    found: list[dict] = []
+    for i, ch in enumerate(txt):
+        if ch != "{":
+            continue
+        try:
+            obj, _end = _DECODER.raw_decode(txt[i:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict):
+            found.append(obj)
+    return found
 
 
 def parse_decision(raw: str) -> Decision:
-    txt = (raw or "").strip()
-    m = _JSON_FENCE_RE.search(txt)
-    if m:
-        txt = m.group(1)
-    elif not txt.startswith("{"):
-        start, end = txt.find("{"), txt.rfind("}")
-        if start != -1 and end > start:
-            txt = txt[start : end + 1]
-    data = json.loads(txt)
-    return _DECISION_ADAPTER.validate_python(data)
+    """Strict validation over the first Decision-shaped object; prose/braces/fences tolerated."""
+    objects = _decoded_objects(raw)
+    if not objects:
+        raise json.JSONDecodeError("no JSON object in model output", (raw or "").strip(), 0)
+    first_error: ValidationError | None = None
+    for obj in objects:
+        try:
+            return _DECISION_ADAPTER.validate_python(obj)
+        except ValidationError as exc:
+            first_error = first_error or exc
+    raise first_error  # type: ignore[misc]
+
+
+def find_unknown_plugins(decision: Decision, allowed_plugins: Iterable[str]) -> list[str]:
+    """Plugin names in top-level Dispatch / Answer.dispatches that are not in the allow-list."""
+    allowed = set(allowed_plugins)
+    dispatches = list(getattr(decision, "dispatches", None) or [])
+    if isinstance(decision, Dispatch):
+        dispatches.append(decision)
+    return sorted({d.plugin for d in dispatches if d.plugin not in allowed})
 
 
 def fallback_clarify(reason: str = "") -> Clarify:

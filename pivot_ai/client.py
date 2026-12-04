@@ -12,7 +12,16 @@ import anthropic
 from pivot_ai.types import StreamEvent, StreamFn
 
 
-def _translate_event(ev: Any, active_tool: dict[int, dict[str, Any]], json_buf: dict[int, list[str]]) -> StreamEvent | None:
+def safe_error_name(exc: BaseException) -> str:
+    """Only the exception type name: upstream bodies/headers/credentials never leak."""
+    return type(exc).__name__
+
+
+def _tool_error(info: dict[str, Any]) -> StreamEvent:
+    return StreamEvent(kind="error", error="JSONDecodeError", tool_call_id=info.get("id", ""), tool_name=info.get("name", ""))
+
+
+def translate_event(ev: Any, active_tool: dict[int, dict[str, Any]], json_buf: dict[int, list[str]]) -> StreamEvent | None:
     etype = getattr(ev, "type", "")
     idx = getattr(ev, "index", 0)
     if etype == "content_block_start":
@@ -32,19 +41,24 @@ def _translate_event(ev: Any, active_tool: dict[int, dict[str, Any]], json_buf: 
             txt = getattr(delta, "text", "")
             return StreamEvent(kind="text_delta", text=txt) if txt else None
         if dtype == "input_json_delta" and idx in json_buf:
-            json_buf[idx].append(getattr(delta, "partial_json", "") or "")
+            json_buf[idx].append(str(getattr(delta, "partial_json", "") or ""))
         return None
     if etype == "content_block_stop" and idx in active_tool:
         info = active_tool.pop(idx)
         raw = "".join(json_buf.pop(idx, [])).strip()
-        parsed = json.loads(raw) if raw else info["input"]
-        return StreamEvent(
-            kind="tool_use",
-            tool_call_id=info["id"],
-            tool_name=info["name"],
-            tool_input=parsed if isinstance(parsed, dict) else {},
-        )
+        if not raw:
+            return StreamEvent(kind="tool_use", tool_call_id=info["id"], tool_name=info["name"], tool_input=info["input"])
+        try:
+            parsed = json.loads(raw)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            return _tool_error(info)
+        if not isinstance(parsed, dict):
+            return _tool_error(info)
+        return StreamEvent(kind="tool_use", tool_call_id=info["id"], tool_name=info["name"], tool_input=parsed)
     return None
+
+
+_translate_event = translate_event  # backwards-compatible alias
 
 
 def make_anthropic_stream_fn(
@@ -76,7 +90,7 @@ def make_anthropic_stream_fn(
                 active_tool: dict[int, dict[str, Any]] = {}
                 json_buf: dict[int, list[str]] = {}
                 async for ev in stream:
-                    out = _translate_event(ev, active_tool, json_buf)
+                    out = translate_event(ev, active_tool, json_buf)
                     if out is not None:
                         yield out
                 final = await stream.get_final_message()
@@ -91,9 +105,9 @@ def make_anthropic_stream_fn(
                 )
         except Exception as exc:
             # Safe category only: upstream bodies may include sensitive request details.
-            yield StreamEvent(kind="error", error=type(exc).__name__)
+            yield StreamEvent(kind="error", error=safe_error_name(exc))
 
     return _stream
 
 
-__all__ = ["make_anthropic_stream_fn"]
+__all__ = ["make_anthropic_stream_fn", "safe_error_name", "translate_event"]
