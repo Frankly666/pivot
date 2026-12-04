@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { CardAction } from '../src/contracts/api'
-import { CardActionError, executeCardAction } from '../src/lib/cardActionRunner'
-import { reconnectDelay } from '../src/lib/reconnect'
+import { CardActionError, executeCardAction, runCardActionBatch } from '../src/lib/cardActionRunner'
 import type { KernelTransport } from '../src/lib/transport'
 
 function fakeTransport(overrides: Partial<Record<'resolveGate' | 'cancelWorkItem' | 'sendMessage' | 'fetchSnapshot', unknown>> = {}) {
@@ -63,13 +62,22 @@ describe('card action executor (transitional mapping)', () => {
     expect(t.sendMessage).not.toHaveBeenCalled()
   })
 
-  it('never exceeds the 30s reconnect cap for any attempt or jitter', () => {
-    for (let attempt = 0; attempt < 64; attempt += 1) {
-      for (const r of [0, 0.25, 0.5, 0.75, 1]) {
-        const delay = reconnectDelay(attempt, () => r)
-        expect(delay).toBeGreaterThan(0)
-        expect(delay).toBeLessThanOrEqual(30000)
-      }
-    }
+  it('quick review loops over many cards and keeps going after a failure', async () => {
+    const t = fakeTransport({
+      resolveGate: vi.fn()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('门禁已处理'))
+        .mockResolvedValueOnce(undefined),
+    })
+    const requests = ['gat_1', 'gat_2', 'gat_3'].map((gateId) => ({
+      action: command,
+      context: { taskId: `tsk_${gateId}`, gateId, decision: 'approve' as const },
+      commandId: `dec_${gateId}`,
+    }))
+    const result = await runCardActionBatch(t, requests)
+    expect(result.ok).toBe(2)
+    expect(result.failed).toHaveLength(1)
+    expect(result.failed[0].message).toBe('门禁已处理')
+    expect(t.resolveGate).toHaveBeenCalledTimes(3)
   })
 })

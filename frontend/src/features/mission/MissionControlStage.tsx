@@ -24,8 +24,8 @@ function TasklessClarifyBanner({ gate, connected, onRun }: { readonly gate: Gate
   return (
     <div className="mission-clarify" data-clarify-gate={gate.id}>
       <strong>等待回答</strong>
-      <p className="mission-card__summary">{String(gate.payload.question ?? '请补充信息')}</p>
-      <CardActionBar actions={actions} context={{ taskId: null, gateId: gate.id, decision: 'answer' }} disabled={!connected} onRun={onRun} />
+      <p className="card__summary">{String(gate.payload.question ?? '请补充信息')}</p>
+      <CardActionBar actions={actions} context={{ taskId: null, gateId: gate.id, decision: 'answer' }} disabled={!connected} inline labelled onRun={onRun} />
     </div>
   )
 }
@@ -142,6 +142,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
                   onDraftChange={drafts.setDraft}
                   onRunAction={runAction}
                   onOpenDetail={openTask}
+                  resolveHref={(href) => transport.resolveHref(href)}
                 />
               ))}
             </div>
@@ -213,16 +214,22 @@ function Turnbar({ messages, items, activeTurnStatus, lastTurnStatus, open, onTo
   readonly onOpenDetail: (item: WorkItemDto) => void
 }) {
   const latest = messages.filter((message) => message.role === 'user').slice(-1)[0]
-  const text = !latest
-    ? '还没有回合，在下方直接提问或下发任务'
-    : `${latest.text || '（仅附件）'} · ${activeTurnStatus ? (activeTurnStatus === 'processing' ? '主脑处理中' : '服务端已收件 · 排队中') : lastTurnStatus && lastTurnStatus.turnId === latest.turn_id ? turnStatusText(lastTurnStatus.status) : turnStatusText(latest.status)}`
+  const status = !latest
+    ? null
+    : activeTurnStatus
+      ? activeTurnStatus === 'processing' ? '主脑处理中' : '服务端已收件 · 排队中'
+      : lastTurnStatus && lastTurnStatus.turnId === latest.turn_id
+        ? turnStatusText(lastTurnStatus.status)
+        : turnStatusText(latest.status)
+  const text = latest ? latest.text || '（仅附件）' : '还没有回合，在下方直接提问或下发任务'
   const ref = latest ? taskRefOf(latest) : null
   const target = ref ? items.find((item) => item.id === ref) : undefined
   const busy = activeTurnStatus !== null
   return (
     <div className="turnbar">
       <span className="turnbar__glyph">{busy ? <span className="spinner" aria-hidden="true" /> : <PivotMark />}</span>
-      <span className="turnbar__text" title={text}>{text}</span>
+      <span className="turnbar__text" title={status ? `${text} · ${status}` : text}>{text}</span>
+      {status ? <span className="turnbar__status">{status}</span> : null}
       {target ? <button type="button" className="turnbar__task" title="定位到任务卡" onClick={() => onOpenDetail(target)}>#{target.goal}</button> : null}
       <button type="button" className="turnbar__toggle" aria-expanded={open} aria-label={open ? '收起对话' : '展开对话'} onClick={onToggle}>
         <span>{open ? '收起对话' : '展开对话'}</span>

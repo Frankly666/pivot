@@ -33,12 +33,15 @@ export interface MissionCardProps {
   readonly onDraftChange: (text: string) => void
   readonly onRunAction: (action: CardAction, text?: string) => void
   readonly onOpenDetail: (item: WorkItemDto) => void
+  /** Resolves link hrefs (transport owns URL building); falls back to the raw uri when absent. */
+  readonly resolveHref?: (href: string) => string
 }
 
-export function MissionCard({ item, gates, connected, draft, onDraftChange, onRunAction, onOpenDetail }: MissionCardProps) {
+export function MissionCard({ item, gates, connected, draft, onDraftChange, onRunAction, onOpenDetail, resolveHref }: MissionCardProps) {
   const gate = gates.find((candidate) => candidate.task_id === item.id && candidate.state === 'open')
   const actions = cardActions(item, gates)
-  const decision = actions.some((action) => action.kind === 'command' && action.id.startsWith('gate:'))
+  const commands = actions.filter((action) => action.kind === 'command')
+  const decision = commands.some((action) => action.id.startsWith('gate:'))
   const followup = actions.find((action) => action.kind === 'followup')
   const running = item.state === 'queued' || item.state === 'working'
   const completed = item.state === 'done' || item.state === 'cancelled'
@@ -90,9 +93,9 @@ export function MissionCard({ item, gates, connected, draft, onDraftChange, onRu
 
       <div className="card__meta">
         {artifactLinks.map((action) => (
-          <button key={action.id} type="button" className="art-chip" title={action.label} onClick={(event) => { event.stopPropagation(); onRunAction(action) }}>
+          <a key={action.id} className="art-chip" title={action.label} href={resolveHref ? resolveHref(action.href ?? '') : action.href} target="_blank" rel="noopener noreferrer" onClick={(event) => event.stopPropagation()}>
             {shortTitle(action.label)}
-          </button>
+          </a>
         ))}
         {rest.length > 0 ? <span className="art-chip art-chip--more" title={rest.map((artifact) => artifact.title).join('、')}>+{rest.length}</span> : null}
         {item.state === 'working' ? <span className="dot" data-state="running" aria-hidden="true" /> : null}
@@ -102,16 +105,16 @@ export function MissionCard({ item, gates, connected, draft, onDraftChange, onRu
         </span>
       </div>
 
-      {decision ? (
-        <div className="card__decision-wrap" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-          <span className="card__divider" />
+      {commands.length > 0 ? (
+        <div className={decision ? 'card__decision-wrap' : 'card__command-wrap'} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+          {decision ? <span className="card__divider" /> : null}
           <CardActionBar
-            actions={actions.filter((action) => action.kind !== 'link' && action.kind !== 'followup')}
-            context={actionContext(item, gates, actions[0])}
+            actions={commands}
+            context={actionContext(item, gates, commands[0])}
             disabled={!connected}
             pending={draft.pending}
             error={draft.error}
-            hint={statusLabel}
+            hint={decision ? statusLabel : null}
             onRun={(action, text) => onRunAction(action, text)}
           />
         </div>

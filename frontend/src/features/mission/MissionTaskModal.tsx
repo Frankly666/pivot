@@ -139,7 +139,7 @@ export function MissionTaskModal({
                   <span className="dot" data-state="attention" aria-hidden="true" />
                   {gateLabel}
                 </div>
-                <CardActionBar actions={actions} context={actionContext(item, [gate], actions[0])} disabled={!connected} hint={gateLabel} onRun={onRunAction} />
+                <CardActionBar actions={actions} context={actionContext(item, [gate], actions[0])} disabled={!connected} hint={gateLabel} onRun={onRunAction} resolveHref={(href) => transport.resolveHref(href)} />
               </section>
             ) : null}
 

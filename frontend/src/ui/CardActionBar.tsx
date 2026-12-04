@@ -28,13 +28,17 @@ export interface CardActionBarProps {
   readonly hint?: string | null
   /** When true, an input action is rendered as an always-visible field instead of opening on click. */
   readonly inline?: boolean
+  /** Inline field with a text submit button (banners) instead of the compact arrow (cards). */
+  readonly labelled?: boolean
   readonly draft?: string
   readonly onDraftChange?: (text: string) => void
   readonly onRun: (action: CardAction, text?: string) => void
   readonly onCancel?: () => void
+  /** Resolves a link action's href (transport owns URL building). Without it a link renders as a button and goes through onRun. */
+  readonly resolveHref?: (href: string) => string
 }
 
-export function CardActionBar({ actions, context, disabled = false, pending = false, error = null, hint = null, inline = false, draft = '', onDraftChange, onRun, onCancel }: CardActionBarProps) {
+export function CardActionBar({ actions, context, disabled = false, pending = false, error = null, hint = null, inline = false, labelled = false, draft = '', onDraftChange, onRun, onCancel, resolveHref }: CardActionBarProps) {
   const [openId, setOpenId] = useState<string | null>(null)
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const [text, setText] = useState('')
@@ -134,13 +138,16 @@ export function CardActionBar({ actions, context, disabled = false, pending = fa
   const field = inline ? actions.find((action) => action.input) : undefined
   return (
     <div className="card__decision" role="group">
-      {buttons.map((action) => (
+      {buttons.map((action) => action.kind === 'link' && action.href && resolveHref ? (
+        // A link is a real anchor: the href is resolved by transport and opens in a new window.
+        <a key={action.id} className={`card-action ${TONE_CLASS[action.tone]}`} href={resolveHref(action.href)} target="_blank" rel="noopener noreferrer">{action.label}</a>
+      ) : (
         <button key={action.id} type="button" className={`card-action ${TONE_CLASS[action.tone]}`} disabled={disabled || pending} onClick={() => begin(action)}>{action.label}</button>
       ))}
       {field?.input ? (
-        <div className="card__quick">
+        <div className={labelled ? 'card__inline-form' : 'card__quick'}>
           <input
-            className="card__quick-input"
+            className={labelled ? '' : 'card__quick-input'}
             value={draft}
             placeholder={field.input.placeholder}
             aria-label={field.label}
@@ -152,9 +159,13 @@ export function CardActionBar({ actions, context, disabled = false, pending = fa
             onKeyDown={(event) => onKeyDown(event, field, draft)}
           />
           {error ? <span className="card__quick-hint" role="status">{error}</span> : null}
-          <button type="button" className="card__quick-send" aria-label={field.label} disabled={disabled || pending || (field.input.required && !draft.trim())} onClick={() => submit(field, draft)}>
-            <SendGlyph />
-          </button>
+          {labelled ? (
+            <button type="button" className={`card-action ${TONE_CLASS[field.tone]}`} disabled={disabled || pending || (field.input.required && !draft.trim())} onClick={() => submit(field, draft)}>{field.label}</button>
+          ) : (
+            <button type="button" className="card__quick-send" aria-label={field.label} disabled={disabled || pending || (field.input.required && !draft.trim())} onClick={() => submit(field, draft)}>
+              <SendGlyph />
+            </button>
+          )}
         </div>
       ) : null}
       {hint ? <span className="card__decision-label">{hint}</span> : null}

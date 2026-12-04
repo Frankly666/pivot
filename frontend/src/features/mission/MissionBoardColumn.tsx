@@ -13,9 +13,10 @@ export interface MissionBoardColumnProps {
   readonly onDraftChange: (taskId: string, text: string) => void
   readonly onRunAction: (item: WorkItemDto, action: CardAction, text?: string) => void
   readonly onOpenDetail: (item: WorkItemDto) => void
+  readonly resolveHref?: (href: string) => string
 }
 
-export function MissionBoardColumn({ section, gates, connected, drafts, onDraftChange, onRunAction, onOpenDetail }: MissionBoardColumnProps) {
+export function MissionBoardColumn({ section, gates, connected, drafts, onDraftChange, onRunAction, onOpenDetail, resolveHref }: MissionBoardColumnProps) {
   const ordered = [...section.items].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
   const visible = section.bucket === 'completed' ? ordered.slice(0, COMPLETED_RENDER_LIMIT) : ordered
   const hidden = ordered.length - visible.length
@@ -38,6 +39,7 @@ export function MissionBoardColumn({ section, gates, connected, drafts, onDraftC
             onDraftChange={(text) => onDraftChange(item.id, text)}
             onRunAction={(action, text) => onRunAction(item, action, text)}
             onOpenDetail={onOpenDetail}
+            resolveHref={resolveHref}
           />
         ))}
       </div>
