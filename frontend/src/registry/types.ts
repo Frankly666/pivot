@@ -1,6 +1,6 @@
 /** Shared props interface for registry-driven screens & settings panels (02 §3.8). */
 
-import type { DecisionChoice, MessageReceiptDto, MessageSubmissionDto } from '../contracts/api'
+import type { CardActionRequest, DecisionChoice, MessageReceiptDto, MessageSubmissionDto } from '../contracts/api'
 import type { ConsoleState } from '../lib/store'
 import type { ThemeMode } from '../lib/prefs'
 
@@ -24,4 +24,6 @@ export interface ScreenProps {
   readonly dispatch: ConsoleDispatch
   readonly theme: ThemeMode
   readonly openWorkbench?: () => void
+  /** Executes a generic card action; optional so existing screens/tests keep compiling. */
+  readonly runCardAction?: (request: CardActionRequest) => Promise<void>
 }

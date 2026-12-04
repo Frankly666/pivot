@@ -1,0 +1,74 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { CardAction } from '../src/contracts/api'
+import { CardActionError, executeCardAction } from '../src/lib/cardActionRunner'
+import { reconnectDelay } from '../src/lib/reconnect'
+import type { KernelTransport } from '../src/lib/transport'
+
+function fakeTransport(overrides: Partial<Record<'resolveGate' | 'cancelWorkItem' | 'sendMessage' | 'fetchSnapshot', unknown>> = {}) {
+  return {
+    resolveHref: (href: string) => `/base${href}`,
+    resolveGate: vi.fn(async () => undefined),
+    cancelWorkItem: vi.fn(async () => undefined),
+    sendMessage: vi.fn(async () => ({ message_id: 'm', session_id: 's', client_message_id: 'c', turn_id: 't', status: 'pending', duplicate: false })),
+    fetchSnapshot: vi.fn(async () => ({ messages: [] })),
+    ...overrides,
+  } as unknown as KernelTransport & { resolveGate: ReturnType<typeof vi.fn>; cancelWorkItem: ReturnType<typeof vi.fn>; sendMessage: ReturnType<typeof vi.fn> }
+}
+
+const command: CardAction = { id: 'x', kind: 'command', label: 'x', tone: 'primary' }
+
+describe('card action executor (transitional mapping)', () => {
+  it('maps a gate-bound command to resolveGate with the given command id, decision and text', async () => {
+    const t = fakeTransport()
+    await executeCardAction(t, { action: command, context: { taskId: 'tsk_1', gateId: 'gat_1', decision: 'rework' }, commandId: 'dec_1', text: '再改一下' })
+    expect(t.resolveGate).toHaveBeenCalledWith('gat_1', 'dec_1', 'rework', '再改一下')
+    expect(t.cancelWorkItem).not.toHaveBeenCalled()
+  })
+
+  it('maps a task-bound command without a gate to cancel', async () => {
+    const t = fakeTransport()
+    await executeCardAction(t, { action: command, context: { taskId: 'tsk_2', gateId: null }, commandId: 'cmd_2' })
+    expect(t.cancelWorkItem).toHaveBeenCalledWith('tsk_2', 'cmd_2')
+    expect(t.resolveGate).not.toHaveBeenCalled()
+  })
+
+  it('maps a followup to a message submission carrying task_ref and a stable client id', async () => {
+    const t = fakeTransport()
+    await executeCardAction(t, { action: { id: 'f', kind: 'followup', label: 'f', tone: 'default' }, context: { taskId: 'tsk_3', gateId: null }, commandId: 'cmd_3', text: '继续' })
+    expect(t.sendMessage).toHaveBeenCalledTimes(1)
+    const submission = t.sendMessage.mock.calls[0][0] as { text: string; task_ref: string | null; client_message_id: string; attachments: unknown[] }
+    expect(submission.text).toBe('继续')
+    expect(submission.task_ref).toBe('tsk_3')
+    expect(submission.attachments).toEqual([])
+    expect(submission.client_message_id).toMatch(/^cm_/)
+  })
+
+  it('opens a link through the transport href resolver in a new window', async () => {
+    const t = fakeTransport()
+    const open = vi.fn()
+    vi.stubGlobal('window', { open })
+    await executeCardAction(t, { action: { id: 'l', kind: 'link', label: 'l', tone: 'default', href: '/api/v1/user/artifacts/a' }, context: { taskId: 'tsk_4', gateId: null }, commandId: 'cmd_4' })
+    expect(open).toHaveBeenCalledWith('/base/api/v1/user/artifacts/a', '_blank', 'noopener,noreferrer')
+    vi.unstubAllGlobals()
+  })
+
+  it('refuses actions without a target instead of guessing', async () => {
+    const t = fakeTransport()
+    await expect(executeCardAction(t, { action: command, context: { taskId: null, gateId: null }, commandId: 'cmd_5' })).rejects.toBeInstanceOf(CardActionError)
+    await expect(executeCardAction(t, { action: { id: 'f', kind: 'followup', label: 'f', tone: 'default' }, context: { taskId: null, gateId: null }, commandId: 'cmd_6' })).rejects.toBeInstanceOf(CardActionError)
+    await expect(executeCardAction(t, { action: { id: 'l', kind: 'link', label: 'l', tone: 'default' }, context: { taskId: 'tsk', gateId: null }, commandId: 'cmd_7' })).rejects.toBeInstanceOf(CardActionError)
+    expect(t.resolveGate).not.toHaveBeenCalled()
+    expect(t.cancelWorkItem).not.toHaveBeenCalled()
+    expect(t.sendMessage).not.toHaveBeenCalled()
+  })
+
+  it('never exceeds the 30s reconnect cap for any attempt or jitter', () => {
+    for (let attempt = 0; attempt < 64; attempt += 1) {
+      for (const r of [0, 0.25, 0.5, 0.75, 1]) {
+        const delay = reconnectDelay(attempt, () => r)
+        expect(delay).toBeGreaterThan(0)
+        expect(delay).toBeLessThanOrEqual(30000)
+      }
+    }
+  })
+})

@@ -26,7 +26,13 @@ export interface StreamHandlers {
   readonly onRuntime: (rt: Record<string, unknown>) => void
   readonly onHeartbeat: (payload?: Record<string, unknown>) => void
   readonly onCursor?: (cursor: number) => void
-  readonly onDisconnect: () => void
+  readonly onDisconnect: (info: StreamDisconnect) => void
+}
+
+export interface StreamDisconnect {
+  readonly reason: 'stream' | 'unreachable'
+  readonly status: number | null
+  readonly cursor: number
 }
 
 export class KernelTransport {
@@ -76,6 +82,14 @@ export class KernelTransport {
     return `${this.base}/user/attachments/${encodeURIComponent(handle)}`
   }
 
+  /** Sole href resolver: backend-root-relative `/api/v1/...` paths are rebased onto this.base; absolute URLs pass through. */
+  resolveHref(href: string): string {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//')) return href
+    const withoutOrigin = href.startsWith('/api/v1') ? href.slice('/api/v1'.length) : href
+    if (!withoutOrigin.startsWith('/')) return href
+    return `${this.base}${withoutOrigin}`
+  }
+
   stopTurn(turnId: string): Promise<{ turn_id: string; status: MessageReceiptDto['status']; aborted: boolean }> {
     return this.req(`/user/turns/abort?turn_id=${encodeURIComponent(turnId)}`, { method: 'POST' })
   }
@@ -115,9 +129,13 @@ export class KernelTransport {
   }
 
   openStream(handlers: StreamHandlers, after = 0): () => void {
-    const es = new EventSource(`${this.base}/user/stream?after=${Math.max(0, after)}`)
+    const start = Math.max(0, after)
+    const es = new EventSource(`${this.base}/user/stream?after=${start}`)
+    let last = start
+    let settled = false
     const cursor = (event: Event) => {
       const value = Math.max(0, Number((event as MessageEvent).lastEventId) || 0)
+      last = value
       handlers.onCursor?.(value)
       return value
     }
@@ -131,9 +149,15 @@ export class KernelTransport {
     es.addEventListener('runtime', (e) => handlers.onRuntime({ ...JSON.parse((e as MessageEvent).data), cursor: cursor(e) }))
     es.addEventListener('heartbeat', (e) => { cursor(e); handlers.onHeartbeat() })
     es.onerror = () => {
+      // Never rely on the browser's silent retry: close, report the last cursor, let the caller re-snapshot and re-subscribe.
+      if (settled) return
+      settled = true
       es.close()
-      handlers.onDisconnect()
+      handlers.onDisconnect({ reason: 'stream', status: null, cursor: last })
     }
-    return () => es.close()
+    return () => {
+      settled = true
+      es.close()
+    }
   }
 }

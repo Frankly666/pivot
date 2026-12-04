@@ -1,21 +1,24 @@
 /** Registry-driven AppShell: NEVER imports features/* (F2 enforced). */
 
 import { Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import type { DecisionChoice, SettingsDto } from '../../contracts/api'
+import type { CardActionRequest, DecisionChoice, SettingsDto } from '../../contracts/api'
+import { executeCardAction } from '../../lib/cardActionRunner'
+import { uid } from '../../lib/ids'
 import { applyTheme, loadTheme, type ThemeMode } from '../../lib/prefs'
+import { reconnectDelay } from '../../lib/reconnect'
 import { INITIAL_STATE, reduceConsoleState } from '../../lib/store'
 import { submitWithReconciliation } from '../../lib/submissions'
-import { KernelTransport } from '../../lib/transport'
+import { KernelTransport, TransportError } from '../../lib/transport'
 import { SCREENS } from '../../registry/screens'
 import { SettingsModalHost } from '../../registry/settings'
 import { WorkbenchModalHost } from '../../registry/workbench'
 import type { ConsoleDispatch } from '../../registry/types'
 import { Button, PauseGlyph, PivotMark, PlayGlyph, SettingsGlyph } from '../../ui/primitives'
 
-function uid(prefix: string): string {
-  const r = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID().slice(0, 12) : `${Date.now().toString(36)}`
-  return `${prefix}_${r}`
-}
+const STREAM_LOST = '控制面连接已断开'
+const CONTROL_PLANE_DOWN = '控制面未连接'
+const ACTION_EXPIRED = '按钮已过期，已刷新最新状态。'
+const ACTION_FAILED = '动作执行失败'
 
 export function AppShell({ transport: injectedTransport }: { readonly transport?: KernelTransport }) {
   const transport = useMemo(() => injectedTransport ?? new KernelTransport(), [injectedTransport])
@@ -42,13 +45,26 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   }, [])
   const verifyWorkbench = useCallback(() => transport.fetchWorkbench(), [transport])
   const closeStreamRef = useRef<(() => void) | null>(null)
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const retryAttemptRef = useRef(0)
+  const aliveRef = useRef(true)
   const sessionRef = useRef('user:primary')
   const cursorRef = useRef(0)
 
+  const clearRetry = useCallback(() => {
+    if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current)
+    retryTimerRef.current = null
+  }, [])
+
+  // Every (re)connect re-snapshots first, then subscribes from the last seen cursor; a failed
+  // attempt or a dropped stream schedules the next one with backoff.
   const connect = useCallback(async () => {
+    clearRetry()
     closeStreamRef.current?.()
+    closeStreamRef.current = null
     try {
       const [snap, settings] = await Promise.all([transport.fetchSnapshot(), transport.fetchSettings()])
+      if (!aliveRef.current) return
       sessionRef.current = snap.session_id
       act({
         type: 'snapshot',
@@ -64,6 +80,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         },
         settings,
       })
+      retryAttemptRef.current = 0
       closeStreamRef.current = transport.openStream({
         onCursor: (cursor) => { cursorRef.current = Math.max(cursorRef.current, cursor) },
         onMessage: (payload) => { if (payload.session_id === sessionRef.current) act({ type: 'sse', kind: 'message', payload }) },
@@ -72,21 +89,37 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         onTurn: (payload) => { if (payload.session_id === sessionRef.current) act({ type: 'sse', kind: 'turn', payload }) },
         onRuntime: (payload) => act({ type: 'sse', kind: 'runtime', payload }),
         onHeartbeat: () => act({ type: 'sse', kind: 'heartbeat', payload: {} }),
-        onDisconnect: () => act({ type: 'disconnect', error: '控制面连接已断开' }),
+        onDisconnect: (info) => {
+          cursorRef.current = Math.max(cursorRef.current, info.cursor)
+          act({ type: 'disconnect', error: STREAM_LOST })
+          const attempt = retryAttemptRef.current
+          retryAttemptRef.current = attempt + 1
+          retryTimerRef.current = setTimeout(() => { void connect() }, reconnectDelay(attempt))
+        },
       }, cursorRef.current)
     } catch {
-      act({ type: 'disconnect', error: '控制面未连接' })
+      if (!aliveRef.current) return
+      act({ type: 'disconnect', error: CONTROL_PLANE_DOWN })
+      const attempt = retryAttemptRef.current
+      retryAttemptRef.current = attempt + 1
+      retryTimerRef.current = setTimeout(() => { void connect() }, reconnectDelay(attempt))
     }
-  }, [transport])
+  }, [transport, clearRetry])
 
   useEffect(() => {
     applyTheme(theme)
   }, [theme])
 
   useEffect(() => {
+    aliveRef.current = true
     void connect()
-    return () => closeStreamRef.current?.()
-  }, [connect])
+    return () => {
+      aliveRef.current = false
+      clearRetry()
+      closeStreamRef.current?.()
+      closeStreamRef.current = null
+    }
+  }, [connect, clearRetry])
 
   const dispatch: ConsoleDispatch = useMemo(
     () => {
@@ -119,6 +152,21 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     },
     [transport, connect],
   )
+
+  const runCardAction = useCallback(async (request: CardActionRequest) => {
+    try {
+      await executeCardAction(transport, { ...request, commandId: uid(request.context.gateId ? 'dec' : 'cmd') })
+    } catch (cause) {
+      if (cause instanceof TransportError && cause.status === 409) {
+        act({ type: 'notice', error: ACTION_EXPIRED })
+        void connect()
+        throw new Error(ACTION_EXPIRED)
+      }
+      const message = cause instanceof Error ? cause.message : ACTION_FAILED
+      act({ type: 'notice', error: message })
+      throw cause instanceof Error ? cause : new Error(message)
+    }
+  }, [transport, connect])
 
   const visibleScreens = SCREENS.filter((s) => s.visible(state))
   const currentScreen = visibleScreens.find((s) => s.id === activeScreenId) ?? visibleScreens[0]
@@ -167,7 +215,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
 
       <div className="pivot-main">
         <Suspense fallback={<div className="mission-empty"><p>页面加载中…</p></div>}>
-          {ScreenComponent ? <ScreenComponent view={state} dispatch={dispatch} theme={theme} openWorkbench={openWorkbenchFromComposer} /> : null}
+          {ScreenComponent ? <ScreenComponent view={state} dispatch={dispatch} theme={theme} openWorkbench={openWorkbenchFromComposer} runCardAction={runCardAction} /> : null}
         </Suspense>
       </div>
 
