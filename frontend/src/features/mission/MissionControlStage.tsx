@@ -18,21 +18,34 @@ function taskRefOf(message: MessageDto): string | null {
   return null
 }
 
-/** Clarify gates raised by the router itself carry no task; they stay as a banner above the wall. */
+/** Clarify gates raised by the router itself carry no task; they stay as a banner above the wall.
+ *  Both blocks are always in the DOM and CSS picks one: wide screens show the full question with its
+ *  answer field, a phone shows a one-row bar that expands on tap so the task stream keeps the first screen. */
 function TasklessClarifyBanner({ gate, connected, onRun }: { readonly gate: GateDto; readonly connected: boolean; readonly onRun: (action: CardAction, text?: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const question = String(gate.payload.question ?? '请补充信息')
   const actions: readonly CardAction[] = [{ id: 'gate:answer', kind: 'command', label: '回答', tone: 'primary', input: { placeholder: '回答这个问题…', required: true } }]
   return (
-    <div className="mission-clarify" data-clarify-gate={gate.id}>
-      <strong>等待回答</strong>
-      <p className="card__summary">{String(gate.payload.question ?? '请补充信息')}</p>
-      <CardActionBar actions={actions} context={{ taskId: null, gateId: gate.id, decision: 'answer' }} disabled={!connected} inline labelled onRun={onRun} />
+    <div className="mission-clarify" data-clarify-gate={gate.id} data-clarify-open={open ? 'true' : 'false'}>
+      <button type="button" className="mission-clarify__bar" aria-expanded={open} onClick={() => setOpen(true)}>
+        <span className="dot" data-state="attention" aria-hidden="true" />
+        <strong>等待回答</strong>
+        <span className="mission-clarify__question">{question}</span>
+        <span className="mission-clarify__cta">回答</span>
+      </button>
+      <div className="mission-clarify__full">
+        <strong className="mission-clarify__title">等待回答</strong>
+        <p className="card__summary">{question}</p>
+        <CardActionBar actions={actions} context={{ taskId: null, gateId: gate.id, decision: 'answer' }} disabled={!connected} inline labelled onRun={onRun} />
+        <button type="button" className="mission-clarify__collapse" onClick={() => setOpen(false)}>收起</button>
+      </div>
     </div>
   )
 }
 
 export default function MissionControlStage({ view, dispatch, openWorkbench, runCardAction, mission }: ScreenProps) {
   const transport = useMemo(() => new KernelTransport(), [])
-  const [selectedItem, setSelectedItem] = useState<WorkItemDto | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [streamOpen, setStreamOpen] = useState(false)
   const taskTriggerRef = useRef<HTMLElement | null>(null)
   const wallRef = useRef<HTMLDivElement>(null)
@@ -43,10 +56,10 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
 
   const openTask = useCallback((item: WorkItemDto) => {
     taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    setSelectedItem(item)
+    setSelectedId(item.id)
   }, [])
   const closeTask = useCallback(() => {
-    setSelectedItem(null)
+    setSelectedId(null)
     taskTriggerRef.current?.focus()
   }, [])
   const handleTaskFocus = useCallback((event: FocusEvent<HTMLDivElement>) => {
@@ -54,10 +67,15 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
       taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     }
   }, [])
+  // The detail follows the live projection: the open task is always the current row, never a stale copy.
+  const selectedItem = useMemo(() => (selectedId ? view.items.find((item) => item.id === selectedId) ?? null : null), [view.items, selectedId])
+  // Every accepted worker event rewrites the task row (`updated_at`), so a changed stamp means an SSE
+  // task push for this task arrived and the open detail re-reads its timeline.
+  const selectedStamp = selectedItem ? `${selectedItem.id}|${selectedItem.updated_at}|${selectedItem.state}|${selectedItem.iteration}|${selectedItem.artifacts.length}` : ''
   const continueTask = useCallback(async (submission: MessageSubmissionDto) => {
-    if (!selectedItem) throw new Error('任务详情已关闭')
+    if (!selectedId) throw new Error('任务详情已关闭')
     return await dispatch.sendMessage(submission)
-  }, [dispatch, selectedItem])
+  }, [dispatch, selectedId])
   const send = useCallback((submission: MessageSubmissionDto) => dispatch.sendMessage(submission), [dispatch])
 
   const execute = useCallback(async (request: CardActionRequest) => {
@@ -194,6 +212,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           onStop={dispatch.stopTurn}
           onConfigureModel={openWorkbench ?? (() => undefined)}
           onRunAction={(action, text) => runAction(selectedItem, action, text)}
+          revision={selectedStamp}
         />
       ) : null}
     </div>

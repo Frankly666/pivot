@@ -32,21 +32,21 @@ const ids = (actions: readonly CardAction[]) => actions.map((a) => a.id)
 describe('cardActions projection (transitional, no semantics leak to the renderer)', () => {
   it('projects approval, review and clarify gates with their own shapes', () => {
     const approval = cardActions(item({ state: 'waiting' }), [gate('approval')])
-    expect(ids(approval)).toEqual(['gate:approve', 'gate:reject', 'followup'])
+    expect(ids(approval)).toEqual(['gate:approve', 'gate:reject', 'quick'])
     expect(approval[0]).toMatchObject({ kind: 'command', tone: 'primary' })
     expect(approval[0].input).toBeUndefined()
     expect(approval[1].confirm).toBeTruthy()
 
     const review = cardActions(item({ state: 'waiting' }), [gate('review')])
-    expect(ids(review)).toEqual(['gate:accept', 'gate:rework', 'followup'])
+    expect(ids(review)).toEqual(['gate:accept', 'gate:rework', 'quick'])
     expect(review[1].input).toMatchObject({ required: true })
 
     const clarify = cardActions(item({ state: 'waiting' }), [gate('clarify')])
-    expect(ids(clarify)).toEqual(['gate:answer', 'followup'])
+    expect(ids(clarify)).toEqual(['gate:answer', 'quick'])
     expect(clarify[0].input).toMatchObject({ required: true })
   })
 
-  it('projects cancel only while running, links for artifacts, and followup only for continuable states', () => {
+  it('projects cancel only while running, links for artifacts, and the quick input only for continuable states', () => {
     expect(ids(cardActions(item({ state: 'working' }), []))).toEqual(['cancel'])
     expect(cardActions(item({ state: 'working' }), [])[0]).toMatchObject({ tone: 'danger' })
     expect(cardActions(item({ state: 'working' }), [])[0].confirm).toBeTruthy()
@@ -56,18 +56,18 @@ describe('cardActions projection (transitional, no semantics leak to the rendere
       { kind: 'report', uri: '/api/v1/user/artifacts/a', sha256: 'a', title: '报告' },
       { kind: 'file', uri: '/api/v1/user/artifacts/b', sha256: 'b', title: '附件' },
     ] }), [])
-    expect(ids(withArtifacts)).toEqual(['artifact:a', 'artifact:b', 'followup'])
+    expect(ids(withArtifacts)).toEqual(['artifact:a', 'artifact:b', 'quick'])
     expect(withArtifacts[0]).toMatchObject({ kind: 'link', href: '/api/v1/user/artifacts/a', label: '报告' })
 
     for (const state of ['done', 'waiting', 'failed', 'cancelled'] as const) {
-      expect(ids(cardActions(item({ state }), []))).toContain('followup')
+      expect(ids(cardActions(item({ state }), []))).toContain('quick')
     }
-    expect(ids(cardActions(item({ state: 'done' }), []))).toEqual(['followup'])
+    expect(ids(cardActions(item({ state: 'done' }), []))).toEqual(['quick'])
   })
 
   it('ignores closed gates and gates of other tasks', () => {
-    expect(ids(cardActions(item({ state: 'waiting' }), [{ ...gate('approval'), state: 'resolved' }]))).toEqual(['followup'])
-    expect(ids(cardActions(item({ state: 'waiting' }), [gate('approval', 'tsk_other')]))).toEqual(['followup'])
+    expect(ids(cardActions(item({ state: 'waiting' }), [{ ...gate('approval'), state: 'resolved' }]))).toEqual(['quick'])
+    expect(ids(cardActions(item({ state: 'waiting' }), [gate('approval', 'tsk_other')]))).toEqual(['quick'])
   })
 
   it('binds the execution context from the task and its open gate', () => {
@@ -140,6 +140,17 @@ describe('wall rendering', () => {
     expect(running).toContain('中断')
     expect(running).toContain('card__command-wrap')
     expect(running).not.toContain('card--decision')
+  })
+
+  it('keeps the plugin id in the bottom meta line and renders the summary as inline Markdown', () => {
+    const html = card(item({ plugin: 'research', latest_result: '负责人是**周铭**，见 `t8.md` 与 [原文](https://example.invalid/a)。' }))
+    expect(html).toContain('card__meta-text')
+    expect(html).toContain('research')
+    expect(html).toContain('<strong>周铭</strong>')
+    expect(html).toContain('<code class="md-inline-code">t8.md</code>')
+    expect(html).toContain('<a href="https://example.invalid/a" target="_blank" rel="noreferrer">原文</a>')
+    // Inline only: a card summary never turns into block elements.
+    expect(html).not.toContain('<p class="md-paragraph">')
   })
 
   it('shows one artifact chip plus a +N counter', () => {

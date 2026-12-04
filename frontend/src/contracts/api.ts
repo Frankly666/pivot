@@ -82,6 +82,21 @@ export interface GateDto {
   readonly created_at: string
 }
 
+/** One ledger event of a task (`GET /user/tasks/{id}`); `kind` is the raw ledger value. */
+export interface TaskEventDto {
+  readonly id: string
+  readonly kind: string
+  readonly summary: string
+  readonly actor: string
+  readonly occurred_at: string
+}
+
+export interface TaskDetailDto {
+  readonly task: WorkItemDto
+  readonly events: readonly TaskEventDto[]
+  readonly gates: readonly GateDto[]
+}
+
 export interface WorkerNodeDto {
   readonly id: string
   readonly name: string

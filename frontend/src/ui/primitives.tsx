@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Ellipsis,
   Moon,
   Paperclip,
   Pause,
@@ -41,6 +42,7 @@ export const NoteGlyph = () => <StickyNote size={18} aria-hidden="true" />
 export const SunGlyph = () => <Sun size={18} aria-hidden="true" />
 export const MoonGlyph = () => <Moon size={18} aria-hidden="true" />
 export const ClipGlyph = () => <Paperclip size={13} aria-hidden="true" />
+export const MoreGlyph = () => <Ellipsis size={18} aria-hidden="true" />
 
 export function Button({
   tone = 'default',
