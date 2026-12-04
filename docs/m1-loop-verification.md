@@ -173,6 +173,36 @@ Worker：`workbuddy/kimi-k3.1-pro`（`workbuddy/minimax-m4` 备选，未触发�
 树内 `bash scripts/done.sh` → `DONE 8/8`（unit / shape / budget / accept 10/10 / layer / touch 6 / frontend / writes 全 PASS），
 `shape violations: 0`。日志：`.artifacts/m1/done-p7.log`。
 
+## P8 切换 8441
+
+**结论：8441 已跑本卡代码，冒烟通过，未触发回滚。**
+
+| 步骤 | 结果 | 证据 |
+| --- | --- | --- |
+| ① 记录旧进程 | 旧 8441 = PID 501716（父 501712），`cd /data/workspace/TencentProject/pivot2 && .venv/bin/python -u scripts/dev_server.py --port 8441`，已运行 6h20m。环境变量只记名字与长度（无值）；旧进程**未设** `PIVOT_MAGPIE_URL` / `PIVOT_ROUTER_MODEL` / `PIVOT_ADMIN_TOKEN` | `.artifacts/m1/p8/8441-before.txt` |
+| ② 备份 + 回滚脚本 | `pg_dump --format=custom` → 71,489 B（9 表、alembic=0001、66 任务 / 330 事件 / 42 Worker）。备份已实测可恢复；在恢复出的克隆上验证 `0002` 升级→降级可逆、数据零丢失。回滚脚本含「停 8441 → 恢复库 → 按原命令拉起旧进程 → 健康检查」 | `.artifacts/m1/p8/pivot2_dev-before.dump`、`.artifacts/m1/p8/rollback-8441.sh` |
+| ③ 本树代码重启 8441 | 新 PID 2046366，cwd = 本工作树，`--pgdata` 仍指主树 `.artifacts/pgdata_dev`；`/api/health` 200；库自动迁移到 `alembic=0002`（`jobs.available_at` + `ix_jobs_claimable`），66 任务 / 330 事件零丢失。前端 `src/` 与主树逐文件一致（本卡未改前端），构建产物 hash 相同，nginx `/pivot2/` 无需改动 | `.artifacts/m1/p8/new-8441.log`、`ps` 输出 |
+| ④ 真 Worker 改连 8441 | 停掉连隔离栈的 Worker；8441 上重新配对（`m1-worker-8441` / `wrk_6d83126360e8`），常驻并心跳 | `.artifacts/m1/worker-8441/` |
+| ⑤ 冒烟 | **通过**。见下 | — |
+
+冒烟三项：
+
+1. **8441 健康**：`GET /api/health` → `{"ok":true,"contract":"pivot2","plugins":4}`；公网 `https://…/pivot2/` 200、`/pivot2/api/health` 200。
+2. **用户 API 派 1 个只读任务并证据结案**：`tsk_30f52d9d7d2744`（读 `t8-smoke.md`，答 order-api 版本与负责人）→
+   `task_created → job_leased(Worker m1-worker-8441) → progress ×3 → artifact_registered → completed`，终态 `done`；
+   产物 `report` 81 B；用量 `in=3938 out=208 cache_read=3584 turns=2 cost_usd=0.0405 model=workbuddy/kimi-k3.1-pro`；答案正确（v2.3.1 / 周铭）。公网 `/pivot2/api/v1/user/tasks` 可见该任务。
+3. **Magpie 工作台入口可用**：`GET /api/v1/user/workbench`（同源）→ `state=ready, embed_url=/magpie/`；公网同源请求 200。
+   公网裸 `/magpie/` 返回 401 = 官方工作台要求登录（未带会话 cookie），符合设计。
+
+### 自主决策（续）
+
+16. **按「原参数 + 补齐主脑凭据」启动 8441**：旧进程未设 `PIVOT_MAGPIE_URL` / `PIVOT_MAGPIE_TOKEN`，主脑处于「凭据未配置」状态
+    （`runner._turn_stream` 无 token 即返回配置错误），冒烟 ⑤ 必然失败。补了 `PIVOT_MAGPIE_URL=http://127.0.0.1:3425`
+    与 `PIVOT_MAGPIE_TOKEN=pivot-local-loopback`（本机网关无鉴权，非真实令牌）；其余参数与旧进程一致。
+    主脑模型沿用库内设置 `workbuddy/hy4flash`，未设 `PIVOT_ROUTER_MODEL`。
+17. **回滚脚本用 dump 恢复整库**（drop + create + `pg_restore`），而非 `alembic downgrade`：更简单、已实测；`0002` 可逆性另行验证过。
+18. **8441 的 Worker 重新配对**（`m1-worker-8441`）：隔离栈的 `m1-worker` 凭据不在 8441 库里；用 8441 默认 admin token（`test-admin-token`，旧进程未设 `PIVOT_ADMIN_TOKEN`）发配对码。
+
 ### 遗留（续）
 
 - L6：**Worker 被 SIGKILL 后子进程 `claude -p` 成为孤儿并继续运行**（本次约 30s 后自行退出，未产生事件；旧 fencing token 使其事件被拒）。
