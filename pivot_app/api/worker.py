@@ -14,6 +14,7 @@ from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from pivot_app.plugin import PluginRegistry
+from pivot_app.attachments import AttachmentStore
 from pivot_app.settings import AppSettings, WORKER_CLAIM_WAIT_SECONDS, WORKER_TIMESTAMP_SKEW_SECONDS
 from pivot_app.sse import EventBus
 from pivot_ledger import Ledger, LedgerError
@@ -81,6 +82,8 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus)
         wid, body = await _auth_worker(request, ledger)
         req = ClaimReq.model_validate_json(body or b"{}")
         merged = {**req.labels, **{f"executor:{ex['name']}": str(ex.get("version") or "1") for ex in req.executors if isinstance(ex, dict) and ex.get("name")}}
+        if any(isinstance(ex, dict) and ex.get("attachment_input") is True for ex in req.executors):
+            merged["attachment_input"] = True
         ledger.update_worker_presence(wid, labels=merged)
         res = ledger.claim_job(wid, req.free_slots)
         deadline = time.monotonic() + min(max(0, wait_s), WORKER_CLAIM_WAIT_SECONDS)
@@ -115,6 +118,15 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus)
 
 
 def _register_blobs(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, settings: AppSettings) -> None:
+    @router.get("/attachments/{handle}")
+    async def read_attachment(handle: str, request: Request, job_id: str, fencing_token: int, x_pivot_lease: str = Header(default="")) -> Response:
+        wid, _ = await _auth_worker(request, ledger)
+        try:
+            _meta, data = AttachmentStore(ledger, settings).read(handle, worker=(wid, job_id, fencing_token, x_pivot_lease))
+            return Response(content=data, media_type="application/octet-stream", headers={"Cache-Control": "private, no-store"})
+        except LedgerError as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.message)
+
     @router.put("/artifacts/{sha256}")
     async def upload_artifact(sha256: str, request: Request, x_pivot_job: str = Header(default=""), x_pivot_lease: str = Header(default=""), x_pivot_kind: str = Header(default="file"), x_pivot_title: str = Header(default="artifact")) -> dict[str, Any]:
         from urllib.parse import unquote

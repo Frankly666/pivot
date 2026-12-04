@@ -6,6 +6,9 @@ export interface ConsoleState {
   readonly connected: boolean
   readonly paused: boolean
   readonly activeTurnId: string | null
+  readonly activeTurnStatus: 'pending' | 'processing' | null
+  readonly dispatchedTurnId: string | null
+  readonly lastTurnStatus: { turnId: string; status: MessageDto['status'] } | null
   readonly messages: readonly MessageDto[]
   readonly items: readonly WorkItemDto[]
   readonly gates: readonly GateDto[]
@@ -20,6 +23,9 @@ export const INITIAL_STATE: ConsoleState = {
   connected: false,
   paused: false,
   activeTurnId: null,
+  activeTurnStatus: null,
+  dispatchedTurnId: null,
+  lastTurnStatus: null,
   messages: [],
   items: [],
   gates: [],
@@ -31,7 +37,9 @@ export const INITIAL_STATE: ConsoleState = {
 }
 
 export type StoreAction =
-  | { type: 'snapshot'; snapshot: Omit<ConsoleState, 'connected' | 'activeTurnId' | 'settings' | 'error'>; settings?: SettingsDto }
+  | { type: 'snapshot'; snapshot: Omit<ConsoleState, 'connected' | 'activeTurnId' | 'activeTurnStatus' | 'dispatchedTurnId' | 'lastTurnStatus' | 'settings' | 'error'> & { active_turn?: { turn_id: string; status: 'pending' | 'processing' } | null }; settings?: SettingsDto }
+  | { type: 'notice'; error: string }
+  | { type: 'configuration'; configuration: SettingsDto }
   | { type: 'disconnect'; error?: string }
   | { type: 'sse'; kind: SseEventKind; payload: Record<string, unknown> }
 
@@ -47,10 +55,19 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
   if (action.type === 'disconnect') {
     return { ...state, connected: false, error: action.error ?? null }
   }
+  if (action.type === 'notice') return { ...state, error: action.error }
+  if (action.type === 'configuration') {
+    return { ...state, settings: action.configuration, error: null }
+  }
   if (action.type === 'snapshot') {
+    const { active_turn: activeTurn, ...snapshot } = action.snapshot
     return {
       ...state,
-      ...action.snapshot,
+      ...snapshot,
+      activeTurnId: activeTurn?.turn_id ?? null,
+      activeTurnStatus: activeTurn?.status ?? null,
+      dispatchedTurnId: null,
+      lastTurnStatus: null,
       settings: action.settings ?? state.settings,
       connected: true,
       error: null,
@@ -61,7 +78,14 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
   if (kind === 'runtime') return { ...state, paused: Boolean(payload.paused) }
   if (kind === 'turn') {
     const phase = String(payload.phase ?? '')
-    return { ...state, activeTurnId: phase === 'start' ? String(payload.turn_id ?? '') : null }
+    const turnId = String(payload.turn_id ?? '')
+    if (phase === 'start') return { ...state, activeTurnId: turnId, activeTurnStatus: 'processing', dispatchedTurnId: null }
+    const status = String(payload.status ?? '')
+    const lastTurnStatus: ConsoleState['lastTurnStatus'] = status === 'done' || status === 'failed' || status === 'aborted' ? { turnId, status } : null
+    const dispatched = Array.isArray(payload.task_ids) && payload.task_ids.length > 0 ? turnId : null
+    if (state.activeTurnId === turnId) return { ...state, activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: dispatched, lastTurnStatus }
+    return lastTurnStatus ? { ...state, lastTurnStatus } : state
+    return state
   }
   if (kind === 'message' && payload.message) {
     const msg = payload.message as MessageDto

@@ -45,10 +45,13 @@
   --on-function: #FFFFFF;
   --focus-ring: #4466D8;
   --shadow-raised: 0 1px 2px rgb(15 23 42 / 4%), 0 4px 14px rgb(15 23 42 / 3%);
+  --shadow-modal: 0 24px 64px -20px rgb(0 0 0 / 36%);
+  --state-done-soft: rgb(21 136 96 / 9%);
+  --state-done-border: rgb(21 136 96 / 22%);
   --shadow-card: 0 1px 2px rgb(0 0 0 / 3%);
   --shadow-card-hover: 0 2px 6px -2px rgb(0 0 0 / 6%);
-  --shadow-composer: 0 1px 2px rgb(0 0 0 / 4%);
-  --shadow-composer-focus: 0 1px 3px rgb(0 0 0 / 6%);
+  --shadow-composer: 0 1px 2px rgb(0 0 0 / 3%), 0 4px 18px rgb(0 0 0 / 4%);
+  --shadow-composer-focus: 0 1px 2px rgb(0 0 0 / 4%), 0 6px 24px rgb(0 0 0 / 6%);
   --backdrop: rgb(15 23 42 / 34%);
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -111,9 +114,12 @@
   --on-function: #0B0D11;
   --focus-ring: #9CB2FF;
   --shadow-raised: inset 0 1px 0 rgb(255 255 255 / 4%);
+  --shadow-modal: 0 24px 64px -20px rgb(0 0 0 / 52%);
+  --state-done-soft: rgb(66 201 151 / 10%);
+  --state-done-border: rgb(66 201 151 / 22%);
   --shadow-card: inset 0 1px 0 rgb(255 255 255 / 4%);
   --shadow-card-hover: inset 0 1px 0 rgb(255 255 255 / 6%);
-  --shadow-composer: 0 1px 2px rgb(0 0 0 / 16%);
-  --shadow-composer-focus: 0 1px 3px rgb(0 0 0 / 16%);
+  --shadow-composer: 0 1px 2px rgb(0 0 0 / 12%), 0 4px 18px rgb(0 0 0 / 12%);
+  --shadow-composer-focus: 0 1px 2px rgb(0 0 0 / 16%), 0 6px 24px rgb(0 0 0 / 16%);
   --backdrop: rgb(0 0 0 / 48%);
 }

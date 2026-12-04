@@ -28,7 +28,7 @@ class WorkerHttpClient:
         ts = str(int(time.time()))
         nonce = uuid.uuid4().hex[:16]
         body_hash = hashlib.sha256(body).hexdigest()
-        msg = f"{method}|{path}|{ts}|{nonce}|{body_hash}".encode("utf-8")
+        msg = f"{method}|{path.split('?', 1)[0]}|{ts}|{nonce}|{body_hash}".encode("utf-8")
         sig = hmac.new(self.secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
         headers = {
             "X-Pivot-Worker": self.worker_id,
@@ -42,7 +42,7 @@ class WorkerHttpClient:
 
     def _request(self, method: str, path: str, body: bytes = b"", extra_headers: dict[str, str] | None = None, *, sign: bool = True) -> tuple[int, bytes]:
         url = f"{self.base_url}{path}"
-        headers = self._signed_headers(method, path, body, extra_headers) if sign else dict(extra_headers or {})
+        headers = self._signed_headers(method, path.split("?", 1)[0], body, extra_headers) if sign else dict(extra_headers or {})
         req = urllib.request.Request(url, data=body if method in {"POST", "PUT"} else None, headers=headers, method=method)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:

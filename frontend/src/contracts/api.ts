@@ -20,9 +20,32 @@ export interface MessageDto {
   readonly role: 'user' | 'assistant'
   readonly text: string
   readonly blocks: readonly Record<string, unknown>[]
-  readonly status: string
+  readonly status: 'pending' | 'processing' | 'done' | 'failed' | 'aborted'
   readonly turn_id: string | null
   readonly created_at: string
+}
+
+export interface AttachmentDto {
+  readonly handle: string
+  readonly title: string
+  readonly media_type: 'image/png' | 'image/jpeg' | 'text/plain' | 'text/markdown'
+  readonly size: number
+}
+
+export interface MessageSubmissionDto {
+  readonly client_message_id: string
+  readonly text: string
+  readonly task_ref: string | null
+  readonly attachments: readonly { readonly handle: string }[]
+}
+
+export interface MessageReceiptDto {
+  readonly message_id: string
+  readonly session_id: string
+  readonly client_message_id: string
+  readonly turn_id: string
+  readonly status: 'pending' | 'processing' | 'done' | 'failed' | 'aborted'
+  readonly duplicate: boolean
 }
 
 export interface WorkItemDto {
@@ -81,6 +104,7 @@ export interface PluginCatalogDto {
 
 export interface SnapshotDto {
   readonly session_id: string
+  readonly active_turn: { readonly turn_id: string; readonly status: 'pending' | 'processing'; readonly message_id: string } | null
   readonly paused: boolean
   readonly messages: readonly MessageDto[]
   readonly tasks: readonly WorkItemDto[]
@@ -100,9 +124,27 @@ export interface UiSchemaItem {
   }>
 }
 
+export type CatalogState = 'unverified' | 'verified' | 'empty' | 'timeout' | 'unavailable'
+
+export interface ModelCatalogDto {
+  readonly state: CatalogState
+  readonly models: readonly { readonly id: string; readonly image_input: boolean; readonly max_input_tokens: number | null }[]
+  readonly checked_at: string | null
+  readonly message: string
+}
+
+export interface ConsoleDto {
+  readonly embed_url: string | null
+  readonly open_url: string | null
+  readonly state: 'unconfigured' | 'blocked' | 'ready'
+  readonly message: string
+}
+
 export interface SettingsDto {
   readonly paused: boolean
-  readonly model: string
+  readonly model: string | null
+  readonly model_catalog: ModelCatalogDto
+  readonly model_console: ConsoleDto
   readonly ui_schema: readonly UiSchemaItem[]
   readonly channels: readonly Readonly<{ name: string; addr?: string; status?: string }>[]
 }

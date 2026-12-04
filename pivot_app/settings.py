@@ -25,8 +25,18 @@ class AppSettings:
     model_api_key: str
     router_model: str
     use_fake_router: bool
-    plugin_paths: tuple[Path, ...]
-    artifacts_dir: Path
+    model_console_url: str = ""
+    model_console_mode: str = ""
+    model_console_backend: str = "http://127.0.0.1:3430"
+    model_console_key_file: str = ""
+    public_origin: str = ""
+    model_console_ca: str = ""
+    model_catalog_timeout: float = 3.0
+    model_catalog_limit: int = 200
+    plugin_paths: tuple[Path, ...] = ()
+    artifacts_dir: Path | None = None
+    attachments_dir: Path | None = None
+    attachment_ttl_s: int = 3600
     host: str = "127.0.0.1"
     port: int = 8441
 
@@ -46,10 +56,20 @@ class AppSettings:
             admin_token=os.getenv("PIVOT_ADMIN_TOKEN") or "test-admin-token",
             model_gateway_url=os.getenv("PIVOT_MAGPIE_URL") or "http://127.0.0.1:3425",
             model_api_key=os.getenv("PIVOT_MAGPIE_TOKEN") or "",
-            router_model=os.getenv("PIVOT_ROUTER_MODEL") or "cursor/grok-4.7@500k",
-            use_fake_router=os.getenv("PIVOT_ROUTER_MODE", "auto") != "live",
+            router_model=os.getenv("PIVOT_ROUTER_MODEL") or "",
+            use_fake_router=os.getenv("PIVOT_ROUTER_MODE") == "simulated",
+            model_console_url=os.getenv("PIVOT_MODEL_CONSOLE_URL") or "",
+            model_console_mode=os.getenv("PIVOT_MODEL_CONSOLE_MODE") or "",
+            model_console_backend=os.getenv("PIVOT_MODEL_CONSOLE_BACKEND") or "http://127.0.0.1:3430",
+            model_console_key_file=os.getenv("PIVOT_MODEL_CONSOLE_KEY_FILE") or "",
+            public_origin=os.getenv("PIVOT_PUBLIC_ORIGIN") or "",
+            model_console_ca=os.getenv("PIVOT_MODEL_CONSOLE_CA") or "",
+            model_catalog_timeout=float(os.getenv("PIVOT_MODEL_CATALOG_TIMEOUT") or "3"),
+            model_catalog_limit=int(os.getenv("PIVOT_MODEL_CATALOG_LIMIT") or "200"),
             plugin_paths=extra_paths,
             artifacts_dir=artifacts,
+            attachments_dir=Path(os.getenv("PIVOT_ATTACHMENTS_DIR") or (root / ".artifacts" / "private-attachments")).resolve(),
+            attachment_ttl_s=int(os.getenv("PIVOT_ATTACHMENT_TTL_S") or "3600"),
             host=os.getenv("PIVOT_HOST") or "127.0.0.1",
             port=int(os.getenv("PIVOT_PORT") or "8441"),
         )

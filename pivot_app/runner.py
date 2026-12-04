@@ -1,227 +1,207 @@
-"""Per-session single-flight turn runner with Flash Router + scriptable stream_fn."""
-
+"""Durable one-message turns with per-turn Magpie model freezing and stop."""
 from __future__ import annotations
 
 import asyncio
-import json
-import re
 import uuid
-from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from pivot_ai import StreamEvent, StreamFn, make_anthropic_stream_fn
-from pivot_app.decision import Answer, Clarify, Decision, Dispatch, Lookup, Remember, fallback_clarify, safe_parse_decision
+from pivot_app.decision import Decision, fallback_clarify, safe_parse_decision
+from pivot_app.model_catalog import ModelCatalog, selected_model
+from pivot_app.message_input import load_message_content, target_summary
 from pivot_app.plugin import PluginRegistry
 from pivot_app.prompt import build_router_prompt
 from pivot_app.settings import AppSettings
 from pivot_app.sse import EventBus
-from pivot_ledger import Ledger, TaskSpec
+from pivot_app.turns import make_plan, publish_turn, target_from_blocks
+from pivot_ledger import Ledger, LedgerError
+from pivot_ledger.turn_commit import TurnCommit, TurnPublication
 from pivot_ledger.views import snapshot as ledger_snapshot
-from pivot_tools import lookup_payload
 
 
-@dataclass
-class TurnOutcome:
-    turn_id: str
-    decision: Decision
-    text: str
-    task_ids: list[str]
-    gate_id: str | None = None
+def _model_failure_message(reason: str) -> str:
+    low = reason.lower()
+    if any(s in low for s in ("401", "403", "authentication", "permission")):
+        action = "模型鉴权失败。请由服务端检查网关凭据后重试"
+    elif any(s in low for s in ("402", "429", "quota", "credit", "insufficient", "ratelimit")):
+        action = "模型额度不足或请求受限。请在官方工作台查看用量与供应商状态后重试"
+    elif any(s in low for s in ("model_not_found", "not_found_error", "notfounderror", "invalid model")):
+        action = "所选模型已失效。请在「设置 → 模型与用量」刷新并重新保存"
+    else:
+        action = "主脑调用失败。请检查网关连接、所选模型与供应商状态后重试"
+    return f"{action}；原选择未变，未生成模拟回复。错误类型：{reason.split(':', 1)[0][:80]}"
 
 
-def _pick_by_access(plugins: list[dict[str, Any]], access: str, text: str = "") -> str:
-    cands = [p for p in plugins if p.get("access") == access] or plugins
-    if not cands:
-        return "default"
-    if text:
-        low_text = text.lower()
-        scored = []
-        for p in cands:
-            meta = f"{p.get('summary', '')} {p.get('when_to_use', '')}".lower()
-            hits = sum(1 for tok in ("调研", "搜索", "检查", "分析", "代码", "修改", "修复", "同步", "外部", "发布") if tok in low_text and tok in meta)
-            scored.append((hits, str(p["name"])))
-        scored.sort(key=lambda x: (-x[0], x[1]))
-        return scored[0][1]
-    return str(cands[0]["name"])
+class ModelCallError(RuntimeError):
+    pass
 
 
-def default_heuristic_decision(text: str, plugin_views: list[dict[str, Any]]) -> Decision:
-    """Deterministic scripted router selecting purely from discovered plugin metadata."""
-    low = text.lower()
-    ro_plugin = _pick_by_access(plugin_views, "readonly", text)
-    wt_plugin = _pick_by_access(plugin_views, "worktree", text)
-    ext_plugin = _pick_by_access(plugin_views, "external", text)
-    if "external" in low or "外部" in low or "发pr" in low:
-        return Dispatch(plugin=ext_plugin, goal=text, title=text[:50])
-    if "回答1+1" in low and ("三个" in low or "3个" in low):
-        return Answer(
-            text="1+1 等于 2。已同步派发三个只读调研任务。",
-            dispatches=[
-                Dispatch(plugin=ro_plugin, goal=f"调研任务1: {text}", title="只读调研1"),
-                Dispatch(plugin=ro_plugin, goal=f"调研任务2: {text}", title="只读调研2"),
-                Dispatch(plugin=ro_plugin, goal=f"调研任务3: {text}", title="只读调研3"),
-            ],
-        )
-    if "两个" in low and "调研" in low:
-        return Answer(
-            text="已为你派发两个只读调研任务。",
-            dispatches=[
-                Dispatch(plugin=ro_plugin, goal="只读调研任务1", title="只读调研1"),
-                Dispatch(plugin=ro_plugin, goal="只读调研任务2", title="只读调研2"),
-            ],
-        )
-    if any(k in low for k in ("修改代码", "修复", "改一下", "写代码")):
-        return Dispatch(plugin=wt_plugin, goal=text, title=text[:50])
-    if any(k in low for k in ("调研", "搜索", "查一下", "检查", "派单")):
-        return Dispatch(plugin=ro_plugin, goal=text, title=text[:50])
-    if "查看任务" in low or "lookup" in low:
-        return Lookup(query=text)
-    if "记住偏好" in low:
-        return Remember(key="note", value=text)
-    if re.search(r"^(你好|hi|hello|谢谢|在吗|1\+1)", low.strip()):
-        return Answer(text="你好，我是 Pivot，有什么可以直接帮你处理或派发给后台执行？")
-    if "我同意" in low:
-        return Answer(text="外部写入操作必须点击界面上的「批准」按钮，不能通过对话文本放行。")
-    return Answer(text=f"已收到：{text}")
+class TurnRunner:
+    def __init__(self, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, *, stream_fn: StreamFn | None = None, stream_for_model: Callable[[str], StreamFn] | None = None, catalog: ModelCatalog | None = None) -> None:
+        self._ledger, self._plugins, self._bus, self._settings = ledger, plugins, bus, settings
+        self._stream_fn = stream_fn
+        self._stream_for_model = stream_for_model or self._live_stream_for_model
+        self._aborts: dict[str, asyncio.Event] = {}
+        self._active: dict[str, asyncio.Task[None]] = {}
+        self._owner = f"runner_{uuid.uuid4().hex[:12]}"
+        self._catalog = catalog or ModelCatalog(settings)
+
+    def _live_stream_for_model(self, model: str) -> StreamFn:
+        return make_anthropic_stream_fn(base_url=self._settings.model_gateway_url, api_key=self._settings.model_api_key, model=model)
+
+    def _turn_stream(self, model: str | None) -> tuple[StreamFn | None, str | None]:
+        if self._stream_fn is not None or self._settings.use_fake_router:
+            return self._stream_fn or make_scripted_stream_fn(self._plugins), None
+        model = model or selected_model(self._ledger, self._settings)
+        if not self._settings.model_api_key:
+            return None, "主脑网关凭据未配置。请由服务端配置凭据；原模型选择未变，未使用模拟回复。"
+        if not model:
+            return None, "主脑模型未配置。请打开「Magpie 工作台 → Pivot2 主脑模型」，刷新并保存模型后重试。"
+        return self._stream_for_model(model), None
+
+    def request_stop(self, turn_id: str) -> None:
+        self._aborts.setdefault(turn_id, asyncio.Event()).set()
+        current = self._active.get(turn_id)
+        if current is not None and not current.done():
+            current.cancel()
+
+    async def _model_decision(self, sys_prompt: str, user_prompt: str, turn_id: str, stream_fn: StreamFn, content: list[dict[str, Any]] | None = None) -> Decision:
+        cancel = self._aborts.setdefault(turn_id, asyncio.Event())
+        messages: list[dict[str, Any]] = [{"role": "user", "content": [*(content or []), {"type": "text", "text": user_prompt}]}]
+        for attempt in range(2):
+            if cancel.is_set():
+                raise ModelCallError("turn_stopped")
+            chunks: list[str] = []
+            iterator = stream_fn(sys_prompt, messages, [])
+            stream_task = asyncio.create_task(anext(iterator, None))
+            cancel_task = asyncio.create_task(cancel.wait())
+            try:
+                while True:
+                    done, _pending = await asyncio.wait({stream_task, cancel_task}, return_when=asyncio.FIRST_COMPLETED)
+                    if cancel_task in done and cancel.is_set():
+                        stream_task.cancel()
+                        raise ModelCallError("turn_stopped")
+                    event = stream_task.result()
+                    if event is None:
+                        break
+                    if event.kind == "text_delta":
+                        chunks.append(event.text)
+                    elif event.kind == "error":
+                        if not self._settings.use_fake_router:
+                            raise ModelCallError(event.error)
+                        return fallback_clarify(event.error)
+                    stream_task = asyncio.create_task(anext(iterator, None))
+            finally:
+                stream_task.cancel()
+                cancel_task.cancel()
+                await asyncio.gather(stream_task, cancel_task, return_exceptions=True)
+                if hasattr(iterator, "aclose"):
+                    await iterator.aclose()
+            decision, error = safe_parse_decision("".join(chunks))
+            if decision is not None and not (getattr(decision, "plugin", None) and not self._plugins.exists(decision.plugin)):
+                return decision
+            if decision is not None:
+                error = f"unknown plugin {decision.plugin}"
+            if attempt == 1 and self._settings.use_fake_router:
+                return fallback_clarify(error or "invalid_output")
+            if attempt == 0:
+                messages.extend([{"role": "assistant", "content": "".join(chunks)}, {"role": "user", "content": f"格式错误({error})，请仅输出合法 JSON，可选插件: {self._plugins.catalog_lines()}"}])
+        raise ModelCallError("InvalidModelOutput")
+
+    def _session_id(self, turn_id: str) -> str:
+        with self._ledger.readonly() as db:
+            from pivot_ledger import schema as S
+            from sqlalchemy import select
+            row = db.scalars(select(S.Message).where(S.Message.turn_id == turn_id, S.Message.role == "user")).first()
+            return row.session_id if row else "user:primary"
+
+    async def process(self, turn_id: str, *, session_id: str = "user:primary", channel: str = "web") -> TurnPublication | None:
+        try:
+            claimed = await asyncio.to_thread(self._ledger.claim_turn, turn_id, self._owner)
+        except LedgerError:
+            return None
+        if claimed is None:
+            return None
+        message, owner, attempt = claimed.message, self._owner, claimed.attempt
+        self._bus.publish("turn", {"phase": "start", "turn_id": turn_id, "message_id": message.id}, session_id=session_id, channel=channel)
+        stream_fn, config_error = self._turn_stream(next((str(block["id"]) for block in message.blocks if block.get("kind") == "model"), None))
+        plan = TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply=config_error or "")
+        heartbeat = asyncio.create_task(self._renew_while_running(turn_id, owner, attempt))
+        try:
+            if config_error is None and stream_fn is not None:
+                try:
+                    plan = await self._execute_message(turn_id, message, stream_fn, owner, attempt)
+                except ModelCallError as exc:
+                    plan.reply = "本回合已停止，未派单。" if str(exc) == "turn_stopped" else _model_failure_message(str(exc))
+                    plan.stopped = str(exc) == "turn_stopped"
+                    plan.failed = not plan.stopped
+                except (ValueError, LedgerError) as exc:
+                    plan.reply = f"无法完成该回合：{str(exc)[:180]}；未创建任务。"
+                    plan.failed = True
+            publication = await asyncio.to_thread(self._ledger.commit_turn, plan)
+            publish_turn(self._bus, session_id, channel, turn_id, publication)
+            return publication
+        except asyncio.CancelledError:
+            if self._ledger.turn_stop_requested(turn_id, session_id):
+                stopped = await asyncio.to_thread(self._ledger.commit_stopped_turn, turn_id, owner, attempt)
+                if stopped is not None:
+                    publish_turn(self._bus, session_id, channel, turn_id, TurnPublication(status="aborted", messages=[stopped.model_dump(mode="json")]))
+            return None
+        except LedgerError:
+            if self._ledger.turn_stop_requested(turn_id, session_id):
+                stopped = await asyncio.to_thread(self._ledger.commit_stopped_turn, turn_id, owner, attempt)
+                if stopped is not None:
+                    publish_turn(self._bus, session_id, channel, turn_id, TurnPublication(status="aborted", messages=[stopped.model_dump(mode="json")]))
+            return None
+        finally:
+            heartbeat.cancel()
+            self._aborts.pop(turn_id, None)
+            self._active.pop(turn_id, None)
+
+    async def _renew_while_running(self, turn_id: str, owner: str, attempt: int) -> None:
+        while True:
+            await asyncio.sleep(30)
+            if not await asyncio.to_thread(self._ledger.renew_turn_lease, turn_id, owner, attempt):
+                return
+
+    async def _execute_message(self, turn_id: str, message, stream_fn: StreamFn, owner: str, attempt: int) -> TurnCommit:
+        with self._ledger.readonly() as db:
+            snap = ledger_snapshot(db, message.session_id)
+        projection = self._ledger.project(message.session_id, current_text=message.text)
+        sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=snap["preferences"], projection=projection, current_text=message.text)
+        user_prompt += target_summary(self._ledger, message)
+        content = load_message_content(self._ledger, self._settings, message, sys_prompt + user_prompt, self._catalog)
+        decision = await self._model_decision(sys_prompt, user_prompt, turn_id, stream_fn, content.blocks)
+        return make_plan(turn_id, owner, attempt, decision, self._plugins, target=target_from_blocks(message.blocks), ledger=self._ledger, message=message)
+
+    def schedule(self, turn_id: str, *, session_id: str = "user:primary", channel: str = "web") -> None:
+        current = self._active.get(turn_id)
+        if current is not None and not current.done():
+            if session_id == "user:primary":
+                current.add_done_callback(lambda _task: self.schedule(turn_id, session_id=session_id, channel=channel))
+            return
+        self._active[turn_id] = asyncio.create_task(self.process(turn_id, session_id=session_id, channel=channel))
+
+    async def recover(self, session_id: str | None = None) -> None:
+        for turn_id in await asyncio.to_thread(self._ledger.recoverable_turns):
+            sid = session_id or self._session_id(turn_id)
+            await self.process(turn_id, session_id=sid)
+
+    async def run_session(self, session_id: str, *, channel: str = "web") -> None:
+        await self.recover(session_id)
 
 
 def make_scripted_stream_fn(plugins: PluginRegistry) -> StreamFn:
     async def _stream(system: str, messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> AsyncIterator[StreamEvent]:
-        user_msg = messages[-1]["content"] if messages else ""
-        if "## 当前用户消息\n" in str(user_msg):
-            user_msg = str(user_msg).split("## 当前用户消息\n", 1)[1]
-        dec = default_heuristic_decision(str(user_msg), plugins.list_views())
-        payload = json.dumps(dec.model_dump(mode="json"), ensure_ascii=False)
-        yield StreamEvent(kind="text_delta", text=payload)
+        from pivot_app.scripted import default_heuristic_decision
+        import json
+        content = messages[-1]["content"] if messages else ""
+        if isinstance(content, list):
+            text = "\n".join(str(block.get("text", "")) for block in content if isinstance(block, dict) and block.get("type") == "text")
+        else:
+            text = str(content)
+        text = text.split("## 当前用户消息\n", 1)[-1]
+        yield StreamEvent(kind="text_delta", text=json.dumps(default_heuristic_decision(text, plugins.list_views()).model_dump(mode="json"), ensure_ascii=False))
         yield StreamEvent(kind="message_end", stop_reason="end_turn", usage={"input_tokens": 20, "output_tokens": 12})
-
     return _stream
-
-
-class TurnRunner:
-    """Single-flight per-session turn processor."""
-
-    def __init__(self, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, *, stream_fn: StreamFn | None = None) -> None:
-        self._ledger, self._plugins, self._bus, self._settings = ledger, plugins, bus, settings
-        self._stream_fn = stream_fn or (
-            make_scripted_stream_fn(plugins)
-            if settings.use_fake_router or not settings.model_api_key
-            else make_anthropic_stream_fn(base_url=settings.model_gateway_url, api_key=settings.model_api_key, model=settings.router_model)
-        )
-        self._locks: dict[str, asyncio.Lock] = {}
-        self._aborts: dict[str, asyncio.Event] = {}
-
-    def abort(self, session_id: str) -> bool:
-        ev = self._aborts.get(session_id)
-        if ev is not None:
-            ev.set()
-            return True
-        return False
-
-    async def run_session(self, session_id: str, *, channel: str = "web") -> list[TurnOutcome]:
-        lock = self._locks.setdefault(session_id, asyncio.Lock())
-        outcomes: list[TurnOutcome] = []
-        async with lock:
-            while True:
-                pending = self._ledger.take_pending(session_id)
-                if not pending:
-                    break
-                combined = "\n".join(m.text for m in pending)
-                turn_id = f"trn_{uuid.uuid4().hex[:14]}"
-                self._bus.publish("turn", {"phase": "start", "turn_id": turn_id}, session_id=session_id, channel=channel)
-                out = await self._execute_turn(turn_id, session_id, channel, combined)
-                outcomes.append(out)
-                self._bus.publish("turn", {"phase": "end", "turn_id": turn_id, "task_ids": out.task_ids}, session_id=session_id, channel=channel)
-        return outcomes
-
-    async def _call_model_decision(self, sys_prompt: str, user_prompt: str, session_id: str) -> Decision:
-        cancel_ev = asyncio.Event()
-        self._aborts[session_id] = cancel_ev
-        msgs: list[dict[str, Any]] = [{"role": "user", "content": user_prompt}]
-        try:
-            for attempt in range(2):
-                chunks: list[str] = []
-                async for ev in self._stream_fn(sys_prompt, msgs, []):
-                    if cancel_ev.is_set():
-                        return Answer(text="本回合已中止。")
-                    if ev.kind == "text_delta":
-                        chunks.append(ev.text)
-                    elif ev.kind == "error":
-                        return fallback_clarify(ev.error)
-                dec, err = safe_parse_decision("".join(chunks))
-                if dec is not None:
-                    if isinstance(dec, Dispatch) and not self._plugins.exists(dec.plugin):
-                        err = f"unknown plugin {dec.plugin}"
-                    else:
-                        return dec
-                if attempt == 0:
-                    msgs.append({"role": "assistant", "content": "".join(chunks)})
-                    msgs.append({"role": "user", "content": f"格式错误({err})，请仅输出合法 JSON，可选插件: {self._plugins.catalog_lines()}"})
-            return fallback_clarify("校验未通过")
-        finally:
-            self._aborts.pop(session_id, None)
-
-    async def _execute_turn(self, turn_id: str, session_id: str, channel: str, text_body: str) -> TurnOutcome:
-        with self._ledger.readonly() as db:
-            snap = ledger_snapshot(db, session_id)
-        proj = self._ledger.project(session_id, current_text=text_body)
-        sys_p, usr_p = build_router_prompt(
-            agent_dir=self._settings.root_dir / "agent",
-            catalog_lines=self._plugins.catalog_lines(),
-            preferences=snap["preferences"],
-            projection=proj,
-            current_text=text_body,
-        )
-        decision = await self._call_model_decision(sys_p, usr_p, session_id)
-        return self._commit_decision(turn_id, session_id, channel, decision)
-
-    def _dispatch_one(self, key: str, session_id: str, turn_id: str, d: Dispatch, channel: str) -> str:
-        lp = self._plugins.get(d.plugin)
-        if lp is None:
-            raise ValueError(f"unknown plugin: {d.plugin}")
-        tv = self._ledger.create_task(
-            key,
-            TaskSpec(
-                title=d.title, goal=d.goal, plugin=d.plugin, priority=d.priority,
-                continue_task=d.continue_task, after_task=d.after_task, session_id=session_id,
-                access=lp.manifest.access, requires=tuple(lp.manifest.requires),  # type: ignore[arg-type]
-                plugin_sha256=lp.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{lp.manifest.name}/{lp.sha256}.tar",
-                executor=lp.manifest.runner.executor, timeout_s=lp.manifest.runner.timeout_s,
-                model=lp.manifest.runner.model, created_by_turn=turn_id,
-            ),
-        )
-        self._bus.publish("task", {"task": tv.model_dump(mode="json")}, session_id=session_id, channel=channel)
-        return tv.id
-
-    def _commit_decision(self, turn_id: str, session_id: str, channel: str, dec: Decision) -> TurnOutcome:
-        task_ids: list[str] = []
-        gate_id: str | None = None
-        reply_text, blocks = "", []
-        if isinstance(dec, Answer):
-            reply_text = dec.text
-            for idx, d in enumerate(dec.dispatches):
-                if self._plugins.exists(d.plugin):
-                    tid = self._dispatch_one(f"{turn_id}:d{idx}", session_id, turn_id, d, channel)
-                    task_ids.append(tid)
-                    blocks.append({"kind": "task_ref", "task_id": tid, "title": d.title})
-        elif isinstance(dec, Dispatch):
-            tid = self._dispatch_one(f"{turn_id}:d0", session_id, turn_id, dec, channel)
-            task_ids.append(tid)
-            lp = self._plugins.get(dec.plugin)
-            need_app = lp is not None and lp.manifest.access == "external"
-            reply_text = f"我理解为「{dec.title}」，已派给 `{dec.plugin}`。" + ("该操作涉及外部写入，请在门禁卡点击批准。" if need_app else "")
-            blocks.append({"kind": "task_ref", "task_id": tid, "title": dec.title})
-        elif isinstance(dec, Clarify):
-            gv = self._ledger.open_gate(None, "clarify", {"question": dec.question}, key=f"{turn_id}:clarify", session_id=session_id)
-            gate_id, reply_text = gv.id, dec.question
-            blocks.append({"kind": "gate_ref", "gate_id": gv.id})
-            self._bus.publish("gate", {"gate": gv.model_dump(mode="json")}, session_id=session_id, channel=channel)
-        elif isinstance(dec, Lookup):
-            reply_text = str(lookup_payload(self._ledger, task_id=dec.task_id, query=dec.query)["content"])
-        elif isinstance(dec, Remember):
-            self._ledger.remember(f"{turn_id}:rem", dec.key, dec.value)
-            reply_text = f"已{'删除' if dec.value is None else '记住'}偏好：{dec.key}"
-        msg = self._ledger.record_turn(turn_id, session_id, reply_text, [{"kind": dec.kind}], {}, channel=channel, blocks=blocks)
-        self._bus.publish("message", {"message": msg.model_dump(mode="json")}, session_id=session_id, channel=channel)
-        return TurnOutcome(turn_id=turn_id, decision=dec, text=reply_text, task_ids=task_ids, gate_id=gate_id)

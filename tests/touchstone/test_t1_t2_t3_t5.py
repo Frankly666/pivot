@@ -73,7 +73,7 @@ async def roundtrip(app, peer: str, text: str) -> tuple[int, str]:
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as c:
         r = await c.post("/api/v1/user/messages", json={"client_message_id": f"fs_{peer}", "text": text, "channel": "feishu", "peer_id": peer})
         assert r.status_code == 200
-        sse = await c.get("/api/v1/user/stream?after=0&channel=feishu&once=1")
+        sse = await c.get("/api/v1/user/stream", params={"after": 0, "channel": "feishu", "peer_id": peer, "once": 1})
         return r.status_code, sse.text
 """.strip(),
         encoding="utf-8",
@@ -116,7 +116,7 @@ def test_t2_plugin_hot_reload(database: str, tmp_path: Path):
         jc = cli.post("/api/v1/admin/join-codes", json={"ttl_s": 300, "uses": 2}, headers={"X-Admin-Token": "test-admin-token"}).json()["join_code"]
         wc = _TCWorkerClient(cli)
         wid, wsec = wc.enroll(jc, "probe-worker", {"os": "linux"}, 1)
-        job = wc.claim(1, {"os": "linux"}, [])
+        job = wc.claim(1, {"os": "linux"}, [{"name": "fake", "version": "1"}])
         assert job is not None
         shutil.rmtree(pdir)
         rl2 = cli.post("/api/v1/admin/plugins/reload", headers={"X-Admin-Token": "test-admin-token"})
@@ -143,7 +143,7 @@ def test_t3_new_worker_label_placement_no_fallback(database: str, tmp_path: Path
         c1.enroll(jc, "plain-worker", {"os": "linux"}, 1)
         c2.enroll(jc, "k8s-worker", {"os": "linux", "runtime": "k8s"}, 1)
         assert c1.claim(1, {"os": "linux"}, []) is None
-        job = c2.claim(1, {"os": "linux", "runtime": "k8s"}, [])
+        job = c2.claim(1, {"os": "linux", "runtime": "k8s"}, [{"name": "fake", "version": "1"}])
         assert job is not None and job["plugin"]["name"] == "labeled-probe"
 
 

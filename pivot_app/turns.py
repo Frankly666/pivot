@@ -1,0 +1,89 @@
+"""Pure conversion from a validated Router decision to an atomic Ledger plan."""
+from __future__ import annotations
+
+from typing import Any
+
+from pivot_app.decision import Answer, Clarify, Decision, Dispatch, Lookup, Remember
+from pivot_app.plugin import PluginRegistry
+from pivot_app.message_input import handles_from_message
+from pivot_ledger.attachments import attachment_meta
+from pivot_ledger import TaskSpec
+from pivot_ledger.turn_commit import TurnCommit, TurnEffect
+from pivot_tools import lookup_payload
+
+
+def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, attachments: tuple[dict[str, Any], ...] = (), original=None) -> TaskSpec:
+    lp = plugins.get(d.plugin)
+    if lp is None:
+        raise ValueError(f"unknown plugin: {d.plugin}")
+    if d.continue_task and d.continue_task != target:
+        raise ValueError("continuation must match explicit task reference")
+    if d.continue_task and lp.manifest.name != d.plugin:
+        raise ValueError("continuation plugin does not match original task")
+    access = original["access"] if original is not None else lp.manifest.access
+    return TaskSpec(title=d.title, goal=d.goal, plugin=d.plugin, priority=d.priority,
+                    continue_task=d.continue_task, after_task=d.after_task, task_ref=target,
+                    access=access, requires=tuple(lp.manifest.requires),
+                    plugin_sha256=lp.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{lp.manifest.name}/{lp.sha256}.tar",
+                    executor=lp.manifest.runner.executor, timeout_s=lp.manifest.runner.timeout_s,
+                    model=lp.manifest.runner.model, attachments=attachments)
+
+
+def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugins: PluginRegistry, *, target: str | None = None, ledger=None, message=None) -> TurnCommit:
+    original = None
+    if target and ledger is not None:
+        with ledger.readonly() as db:
+            from pivot_ledger import schema as S
+            original = db.get(S.Task, target)
+            if original is None or original.session_id != message.session_id:
+                raise ValueError("task reference is not accessible")
+            original = {"access": original.access, "plugin": original.plugin, "state": original.state}
+            for dispatch in decision.dispatches if isinstance(decision, Answer) else [decision] if isinstance(decision, Dispatch) else []:
+                if dispatch.continue_task and (original["state"] not in {"done", "waiting", "failed", "cancelled"} or original["plugin"] != dispatch.plugin):
+                    raise ValueError("目标任务当前不可按该插件续作；请查看原任务状态与门禁。")
+    dispatches = decision.dispatches if isinstance(decision, Answer) else [decision] if isinstance(decision, Dispatch) else []
+    attachments: tuple[dict[str, Any], ...] = ()
+    if message is not None and ledger is not None:
+        with ledger.readonly() as db:
+            attachments = tuple({"handle": handle, "media_type": meta["media_type"], "digest": meta["digest"], "size": meta["size"]} for handle in handles_from_message(message) if (meta := attachment_meta(db, handle, session_id=message.session_id)) is not None)
+        if len(attachments) != len(handles_from_message(message)):
+            raise ValueError("source attachment is not available")
+    effects = [TurnEffect(kind="dispatch", task=_dispatch_spec(d, plugins, target, attachments, original if d.continue_task else None)) for d in dispatches]
+    if isinstance(decision, Clarify):
+        effects = [TurnEffect(kind="clarify", question=decision.question)]
+    if isinstance(decision, Remember):
+        effects = [TurnEffect(kind="remember", key=decision.key, value=decision.value)]
+    reply = decision.text if isinstance(decision, Answer) else ""
+    if isinstance(decision, Dispatch):
+        reply = f"我理解为「{decision.title}」，已派给 `{decision.plugin}`。"
+        lp = plugins.get(decision.plugin)
+        if lp and lp.manifest.access == "external":
+            reply += "该操作涉及外部写入，请在门禁卡点击批准。"
+    if isinstance(decision, Clarify):
+        reply = decision.question
+    if isinstance(decision, Lookup):
+        if ledger is None:
+            raise ValueError("lookup requires ledger")
+        reply = str(lookup_payload(ledger, task_id=decision.task_id or target, query=decision.query, session_id=message.session_id)["content"])
+    if isinstance(decision, Remember):
+        reply = f"已{'删除' if decision.value is None else '记住'}偏好：{decision.key}"
+    return TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply=reply, effects=effects, tool_calls=[{"kind": decision.kind}])
+
+
+def publish_turn(bus, session_id: str, channel: str, turn_id: str, publication) -> None:
+    if publication.duplicate:
+        return
+    for message in publication.messages:
+        bus.publish("message", {"message": message}, session_id=session_id, channel=channel)
+    for task in publication.tasks:
+        bus.publish("task", {"task": task}, session_id=session_id, channel=channel)
+    for gate in publication.gates:
+        bus.publish("gate", {"gate": gate}, session_id=session_id, channel=channel)
+    bus.publish("turn", {"phase": "end", "turn_id": turn_id, "task_ids": publication.task_ids, "status": publication.status}, session_id=session_id, channel=channel)
+
+
+def target_from_blocks(blocks: list[dict[str, Any]]) -> str | None:
+    for block in blocks:
+        if block.get("kind") == "task_ref":
+            return str(block["task_id"])
+    return None

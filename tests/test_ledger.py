@@ -15,7 +15,7 @@ from pivot_ledger.types import utcnow
 
 def _enroll(ledger: Ledger, name: str = "w1", labels: dict | None = None, cap: int = 2) -> str:
     code = ledger.create_join_code(ttl_s=300, uses=5)
-    cred = ledger.enroll(code, name, labels or {"os": "linux"}, cap)
+    cred = ledger.enroll(code, name, {"os": "linux", "git": "1", "executor:claude-code": "fake-1.0", **(labels or {})}, cap)
     return cred.worker_id
 
 

@@ -1,6 +1,6 @@
 /** Sole network boundary in frontend/src (F1 enforced by check_shape.py). */
 
-import type { DecisionChoice, SettingsDto, SnapshotDto, WorkItemDto } from '../contracts/api'
+import type { AttachmentDto, ConsoleDto, DecisionChoice, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, WorkItemDto } from '../contracts/api'
 
 declare const __PIVOT_API_BASE__: string | undefined
 
@@ -11,13 +11,21 @@ export function resolveApiBase(): string {
   return '/api/v1'
 }
 
+export class TransportError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+    this.name = 'TransportError'
+  }
+}
+
 export interface StreamHandlers {
   readonly onMessage: (msg: Record<string, unknown>) => void
   readonly onWorkItem: (item: WorkItemDto) => void
   readonly onGate: (gate: Record<string, unknown>) => void
   readonly onTurn: (turn: Record<string, unknown>) => void
   readonly onRuntime: (rt: Record<string, unknown>) => void
-  readonly onHeartbeat: () => void
+  readonly onHeartbeat: (payload?: Record<string, unknown>) => void
+  readonly onCursor?: (cursor: number) => void
   readonly onDisconnect: () => void
 }
 
@@ -29,26 +37,47 @@ export class KernelTransport {
 
   private async req<T>(path: string, init?: RequestInit): Promise<T> {
     const res = await fetch(`${this.base}${path}`, {
-      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
       ...init,
+      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    if (!res.ok) {
+      let message = `HTTP ${res.status}`
+      try { const body = await res.json() as { detail?: string }; if (body.detail) message = body.detail } catch { /* non-JSON upstream error */ }
+      throw new TransportError(message, res.status)
+    }
     return (await res.json()) as T
+  }
+
+  fetchWorkbench(): Promise<ConsoleDto> {
+    return this.req<ConsoleDto>('/user/workbench')
   }
 
   fetchSnapshot(): Promise<SnapshotDto> {
     return this.req<SnapshotDto>('/user/snapshot')
   }
 
-  fetchSettings(): Promise<SettingsDto> {
-    return this.req<SettingsDto>('/user/settings')
+  fetchSettings(refreshModels = false): Promise<SettingsDto> {
+    return this.req<SettingsDto>(`/user/settings${refreshModels ? '?refresh_models=true' : ''}`)
   }
 
-  sendMessage(clientMessageId: string, text: string, taskRef?: string): Promise<{ message_id: string }> {
-    return this.req('/user/messages', {
-      method: 'POST',
-      body: JSON.stringify({ client_message_id: clientMessageId, text, task_ref: taskRef ?? null }),
-    })
+  saveModel(model: string): Promise<SettingsDto> {
+    return this.req<SettingsDto>('/user/settings', { method: 'PUT', body: JSON.stringify({ model }) })
+  }
+
+  sendMessage(submission: MessageSubmissionDto): Promise<MessageReceiptDto> {
+    return this.req('/user/messages', { method: 'POST', body: JSON.stringify(submission) })
+  }
+
+  uploadAttachment(file: Blob, name: string, signal?: AbortSignal): Promise<AttachmentDto> {
+    return this.req('/user/attachments', { method: 'POST', body: file, signal, headers: { 'Content-Type': 'application/octet-stream', 'X-Attachment-Name': encodeURIComponent(name) } })
+  }
+
+  attachmentPreview(handle: string): string {
+    return `${this.base}/user/attachments/${encodeURIComponent(handle)}`
+  }
+
+  stopTurn(turnId: string): Promise<{ turn_id: string; status: MessageReceiptDto['status']; aborted: boolean }> {
+    return this.req(`/user/turns/abort?turn_id=${encodeURIComponent(turnId)}`, { method: 'POST' })
   }
 
   resolveGate(gateId: string, decisionId: string, decision: DecisionChoice, text?: string): Promise<unknown> {
@@ -85,17 +114,22 @@ export class KernelTransport {
     return this.req(`/user/workers/${id}/${paused ? 'pause' : 'resume'}`, { method: 'POST' })
   }
 
-  openStream(handlers: StreamHandlers): () => void {
-    const es = new EventSource(`${this.base}/user/stream?after=0`)
-    es.addEventListener('message', (e) => handlers.onMessage(JSON.parse((e as MessageEvent).data)))
+  openStream(handlers: StreamHandlers, after = 0): () => void {
+    const es = new EventSource(`${this.base}/user/stream?after=${Math.max(0, after)}`)
+    const cursor = (event: Event) => {
+      const value = Math.max(0, Number((event as MessageEvent).lastEventId) || 0)
+      handlers.onCursor?.(value)
+      return value
+    }
+    es.addEventListener('message', (e) => handlers.onMessage({ ...JSON.parse((e as MessageEvent).data), cursor: cursor(e) }))
     es.addEventListener('task', (e) => {
       const payload = JSON.parse((e as MessageEvent).data)
-      if (payload.task) handlers.onWorkItem(payload.task)
+      if (payload.task) handlers.onWorkItem({ ...payload.task, cursor: cursor(e) })
     })
-    es.addEventListener('gate', (e) => handlers.onGate(JSON.parse((e as MessageEvent).data)))
-    es.addEventListener('turn', (e) => handlers.onTurn(JSON.parse((e as MessageEvent).data)))
-    es.addEventListener('runtime', (e) => handlers.onRuntime(JSON.parse((e as MessageEvent).data)))
-    es.addEventListener('heartbeat', () => handlers.onHeartbeat())
+    es.addEventListener('gate', (e) => handlers.onGate({ ...JSON.parse((e as MessageEvent).data), cursor: cursor(e) }))
+    es.addEventListener('turn', (e) => handlers.onTurn({ ...JSON.parse((e as MessageEvent).data), cursor: cursor(e) }))
+    es.addEventListener('runtime', (e) => handlers.onRuntime({ ...JSON.parse((e as MessageEvent).data), cursor: cursor(e) }))
+    es.addEventListener('heartbeat', (e) => { cursor(e); handlers.onHeartbeat() })
     es.onerror = () => {
       es.close()
       handlers.onDisconnect()

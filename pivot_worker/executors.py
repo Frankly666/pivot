@@ -20,6 +20,7 @@ class ExecutorCapabilities:
     resume: bool = False
     inject: bool = False
     interrupt: bool = True
+    attachments: bool = False
 
 
 @dataclass(frozen=True)
@@ -81,15 +82,16 @@ class ClaudeCodeExecutor:
         return ExecutorMeta(
             name=self.name,
             version=ver,
-            capabilities=ExecutorCapabilities(stream=True, resume=True, inject=False, interrupt=True),
+            capabilities=ExecutorCapabilities(stream=True, resume=True, inject=False, interrupt=True, attachments=True),
         )
 
     def build_cmd(self, job: dict[str, Any], workspace: Path, *, config_dir: Path | None = None, plugin_dir: Path | None = None) -> list[str]:
         binary = shutil.which("claude") or "claude"
         goal = str(job.get("goal") or "")
+        if job.get("attachment_dir"):
+            goal += f"\n\n本 Job 的附件已放在受控只读目录：{job['attachment_dir']}。仅可读取此目录内的文件，不得读取其他 Job 或控制面资料。"
         rework = job.get("rework_note")
-        prompt = f"{goal}\n\n补充要求：{rework}" if rework else goal
-        cmd = [binary, "-p", prompt, "--output-format", "stream-json", "--verbose"]
+        cmd = [binary, "-p", goal, "--output-format", "stream-json", "--verbose"]
         model = job.get("model")
         if model:
             cmd.extend(["--model", str(model)])
@@ -176,6 +178,7 @@ def load_toml_executor(toml_path: Path) -> ExecutorAdapter:
         resume="resume" in caps_raw,
         inject="inject" in caps_raw,
         interrupt="interrupt" in caps_raw,
+        attachments="attachments" in caps_raw,
     )
     name = str(cfg["name"])
     binary = str(cfg["binary"])

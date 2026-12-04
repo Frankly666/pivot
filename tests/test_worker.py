@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 from pivot_app import AppSettings, create_app
 from pivot_worker import FakeExecutor, WorkerConfig, WorkerHost, WorkerHttpClient
 from pivot_worker.guardrails import ensure_boundary_guard_shims, strip_control_plane_secrets
+from tests.test_app_router import _await_terminal
 
 
 class _TestClientAdapter(WorkerHttpClient):
@@ -37,7 +39,7 @@ class _TestClientAdapter(WorkerHttpClient):
 
 def test_worker_host_claim_plugin_artifact_and_guardrails(database: str, tmp_path: Path):
     root = Path(__file__).resolve().parents[1]
-    settings = AppSettings.from_env(root_dir=root, database_url=database)
+    settings = replace(AppSettings.from_env(root_dir=root, database_url=database), use_fake_router=True)
     app = create_app(settings)
     with TestClient(app) as cli:
         jc = cli.post("/api/v1/admin/join-codes", json={"ttl_s": 300, "uses": 2}, headers={"X-Admin-Token": settings.admin_token}).json()["join_code"]
@@ -56,8 +58,9 @@ def test_worker_host_claim_plugin_artifact_and_guardrails(database: str, tmp_pat
             state_dir=tmp_path / "worker_state",
             template_dir=tpl,
         )
-        host = WorkerHost(cfg, client=adapter_cli, executors={"claude-code": FakeExecutor("fake"), "fake": FakeExecutor("fake")})
+        host = WorkerHost(cfg, client=adapter_cli, executors={"claude-code": FakeExecutor("claude-code"), "fake": FakeExecutor("fake")})
         cli.post("/api/v1/user/messages", json={"client_message_id": "w_msg_1", "text": "做一次只读调研：核验worker"}).raise_for_status()
+        _await_terminal(cli, "w_msg_1")
         job = adapter_cli.claim(1, cfg.labels, host.executor_inventory())
         assert job is not None
         ack = host.execute_job(job, extra_artifacts=[("report", "调研报告.txt", b"hello-artifact")])
@@ -78,15 +81,16 @@ def test_worker_host_claim_plugin_artifact_and_guardrails(database: str, tmp_pat
 
 def test_worker_cancel_command_terminates_process(database: str, tmp_path: Path):
     root = Path(__file__).resolve().parents[1]
-    settings = AppSettings.from_env(root_dir=root, database_url=database)
+    settings = replace(AppSettings.from_env(root_dir=root, database_url=database), use_fake_router=True)
     app = create_app(settings)
     with TestClient(app) as cli:
         jc = cli.post("/api/v1/admin/join-codes", json={"ttl_s": 300, "uses": 2}, headers={"X-Admin-Token": settings.admin_token}).json()["join_code"]
         adapter_cli = _TestClientAdapter(cli)
         wid, sec = adapter_cli.enroll(jc, "w-cancel", {"os": "linux"}, 1)
         cfg = WorkerConfig(server_url="http://testserver", worker_id=wid, secret=sec, name="w-cancel", labels={"os": "linux"}, state_dir=tmp_path / "ws2")
-        host = WorkerHost(cfg, client=adapter_cli, executors={"claude-code": FakeExecutor("sleep", mode="sleep"), "fake": FakeExecutor("sleep", mode="sleep")})
+        host = WorkerHost(cfg, client=adapter_cli, executors={"claude-code": FakeExecutor("claude-code", mode="sleep"), "fake": FakeExecutor("sleep", mode="sleep")})
         cli.post("/api/v1/user/messages", json={"client_message_id": "w_msg_cancel", "text": "调研长时间任务"}).raise_for_status()
+        _await_terminal(cli, "w_msg_cancel")
         job = adapter_cli.claim(1, cfg.labels, host.executor_inventory())
         assert job is not None
         # Cancel task on server before execution reports progress

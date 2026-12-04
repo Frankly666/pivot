@@ -90,7 +90,8 @@ def make_anthropic_stream_fn(
                     },
                 )
         except Exception as exc:
-            yield StreamEvent(kind="error", error=f"{type(exc).__name__}:{exc}")
+            # Safe category only: upstream bodies may include sensitive request details.
+            yield StreamEvent(kind="error", error=type(exc).__name__)
 
     return _stream
 

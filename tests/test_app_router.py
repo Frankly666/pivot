@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,16 @@ def test_decision_union_and_fallback():
     assert isinstance(fallback_clarify("bad"), Clarify)
 
 
+def _await_terminal(cli: TestClient, client_id: str):
+    for _ in range(200):
+        snapshot = cli.get("/api/v1/user/snapshot").json()
+        match = next((m for m in snapshot["messages"] if m["client_message_id"] == client_id), None)
+        if match and match["status"] in {"done", "failed", "aborted"}:
+            return snapshot
+        time.sleep(0.01)
+    raise AssertionError(f"turn not terminal: {client_id}: {snapshot['messages']}")
+
+
 def test_user_api_turns_retry_fallback_and_sse(database: str):
     calls = 0
 
@@ -58,7 +69,7 @@ def test_user_api_turns_retry_fallback_and_sse(database: str):
             yield StreamEvent(kind="message_end")
 
     root = Path(__file__).resolve().parents[1]
-    settings = AppSettings.from_env(root_dir=root, database_url=database)
+    settings = replace(AppSettings.from_env(root_dir=root, database_url=database), use_fake_router=True)
     app = create_app(settings, stream_fn=scripted_invalid_then_ok)
     with TestClient(app) as cli:
         # Check OpenAPI route count budget <= 40
@@ -69,7 +80,7 @@ def test_user_api_turns_retry_fallback_and_sse(database: str):
         r_dup = cli.post("/api/v1/user/messages", json={"client_message_id": "m_bad", "text": "模糊提问"})
         assert r_dup.json()["message_id"] == r.json()["message_id"]
         # After 2 failures -> clarify gate opened
-        snap = cli.get("/api/v1/user/snapshot").json()
+        snap = _await_terminal(cli, "m_bad")
         assert any(g["kind"] == "clarify" and g["state"] == "open" for g in snap["gates"])
         # Next call succeeds with answer
         r2 = cli.post("/api/v1/user/messages", json={"client_message_id": "m_ok", "text": "你好"})
@@ -80,5 +91,6 @@ def test_user_api_turns_retry_fallback_and_sse(database: str):
         # Channel isolation check
         im_r = cli.post("/api/v1/user/messages", json={"client_message_id": "im_1", "text": "你好", "channel": "wecom", "peer_id": "u1"})
         assert im_r.json()["session_id"] == "im:wecom:u1"
-        im_sse = cli.get("/api/v1/user/stream?after=0&channel=wecom&once=1")
+        im_sse = cli.get("/api/v1/user/stream?after=0&channel=wecom&peer_id=u1&once=1")
         assert "im:wecom:u1" in im_sse.text
+        assert "im:wecom:u1" not in sse.text

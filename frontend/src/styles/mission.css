@@ -84,21 +84,86 @@
 .mission-chat-list { display: flex; flex-direction: column; gap: 8px; }
 .mission-chat-item { padding: 10px 12px; border: 1px solid var(--hairline-soft); border-radius: 8px; background: var(--surface-inset); color: var(--text-secondary); font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }
 .mission-chat-item strong { color: var(--text-primary); }
-.mission-composer-dock { position: relative; flex-shrink: 0; z-index: 10; padding: 10px clamp(16px, 2.2vw, 28px) 14px; border-top: 1px solid var(--hairline-soft); background: var(--canvas); }
-.mission-composer { position: relative; overflow: hidden; max-width: 820px; margin: 0 auto; padding: 8px 10px 8px 12px; border: 1px solid var(--hairline-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-composer); }
+.mission-composer-dock { position: relative; flex-shrink: 0; z-index: 10; padding: 14px clamp(16px, 2.2vw, 28px) 18px; background: var(--canvas); }
+.mission-composer { position: relative; overflow: visible; max-width: 820px; margin: 0 auto; border: 1px solid var(--hairline); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-composer); }
 .mission-composer:focus-within { border-color: var(--hairline-strong); box-shadow: var(--shadow-composer-focus); }
-.mission-composer__textarea { display: block; width: 100%; height: 40px; min-height: 40px; padding: 2px 2px 5px; border: 0; outline: none; resize: none; background: transparent; color: var(--text-primary); font-size: 13.5px; line-height: 1.5; }
-.mission-composer__toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
-.mission-composer__controls { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
-.mission-composer__status { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 11.5px; white-space: nowrap; }
+.mission-composer__textarea { display: block; width: 100%; height: 40px; min-height: 40px; max-height: 180px; overflow-y: auto; padding: 14px 16px 8px; border: 0; outline: none; resize: none; background: transparent; color: var(--text-primary); font-size: 13px; font-weight: 440; line-height: 20px; scrollbar-gutter: stable; scroll-padding-block: 16px; }
+.mission-composer__toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 44px; padding: 0 8px; }
+.mission-composer__controls { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.mission-composer__status { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-left: 6px; padding-left: 10px; border-left: 1px solid var(--hairline-soft); color: var(--text-muted); font-size: 11px; white-space: nowrap; }
 .mission-composer__submit-group { display: inline-flex; align-items: center; gap: 8px; }
-.mission-composer__submit { width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--text-muted); opacity: 1; }
+.mission-composer__submit { width: 28px; height: 28px; min-height: 0; padding: 6px; border: 0; border-radius: 7px; background: var(--surface-inset); color: var(--text-muted); opacity: 1; }
 .mission-composer__submit.is-ready { background: var(--accent); color: var(--accent-contrast); }
-.mission-composer__submit svg { width: 15px; height: 15px; }
+.mission-composer__submit.is-ready:hover:not(:disabled) { background: var(--accent-hover); border-color: transparent; }
+.mission-composer__submit svg { width: 16px; height: 16px; }
+.mission-composer__context { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; padding: 8px 8px 4px; scrollbar-width: none; scroll-padding-inline: 16px; }
+.mission-composer__chip { position: relative; display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 7px 26px 7px 8px; border: 1px solid var(--hairline-soft); border-radius: 8px; background: var(--surface-inset); color: var(--text-secondary); font-size: 11px; }
+.mission-composer__chip > button { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; min-height: 20px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.mission-composer__chip > .mission-composer__remove { position: absolute; top: 4px; right: 4px; min-width: 20px; min-height: 20px; border-radius: 5px; color: var(--text-muted); }
+.mission-composer__chip > .mission-composer__remove:hover { background: var(--surface-hover); color: var(--text-primary); }
+.mission-composer__chip small { color: var(--text-muted); font-size: 10px; white-space: nowrap; }
+.mission-composer__chip.is-failed { border-color: var(--state-danger-border); }
+.mission-composer__file { appearance: none; -webkit-appearance: none; max-width: 200px; overflow: hidden; border: 0; outline: none; background: transparent; color: var(--text-primary); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.mission-composer__file:focus-visible { border-radius: 3px; outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mission-composer__file-info { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
+.mission-composer__thumb { width: 52px; height: 36px; flex-shrink: 0; border-radius: 6px; object-fit: cover; }
+.mission-composer__controls { flex: 1 1 auto; }
+.mission-composer__add { position: relative; flex-shrink: 0; }
+.mission-composer__add-btn, .mission-composer__model { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; padding: 0 7px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
+.mission-composer__add-btn { width: 32px; padding: 0; font-size: 20px; font-weight: 400; }
+.mission-composer__add-btn:hover, .mission-composer__add-btn[aria-expanded='true'], .mission-composer__model:hover { background: var(--surface-hover); color: var(--text-primary); }
+.mission-composer__model { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.mission-composer__model > span { overflow: hidden; text-overflow: ellipsis; }
+.mission-composer__model svg { flex-shrink: 0; color: var(--text-muted); }
+.mission-composer__status { overflow: hidden; text-overflow: ellipsis; }
+.mission-composer__menu { position: absolute; bottom: calc(100% + 8px); left: -8px; z-index: 80; display: flex; flex-direction: column; width: min(340px, calc(100vw - 32px)); max-height: 360px; overflow-y: auto; padding: 6px; border: 1px solid var(--hairline-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-modal); }
+.mission-composer__menu > button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 36px; padding: 7px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--text-primary); font-size: 12px; text-align: left; cursor: pointer; }
+.mission-composer__menu > button:hover, .mission-composer__menu > button:focus-visible { background: var(--surface-hover); }
+.mission-composer__menu > button span { max-width: 100%; overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.mission-composer__menu-search { display: flex; align-items: center; gap: 6px; margin: 4px 2px 6px; padding: 0 8px; border: 1px solid var(--hairline); border-radius: 6px; color: var(--text-muted); }
+.mission-composer__menu-search input { width: 100%; min-height: 30px; border: 0; outline: 0; background: transparent; color: var(--text-primary); }
+.mission-composer__menu > p { margin: 8px; color: var(--text-muted); font-size: 12px; }
+.mission-composer__stop { min-width: 46px; min-height: 28px; }
+.mission-composer__file-input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+.mission-composer__preview { position: fixed; inset: 12%; z-index: 90; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; padding: 12px; border: 1px solid var(--hairline-strong); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-modal); }
+.mission-composer__preview img { width: 100%; min-height: 0; object-fit: contain; }
+.mission-composer__preview p { align-self: flex-start; color: var(--text-secondary); }
 .mission-scratchpad-drawer { display: none; }
 .pivot-modal-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--backdrop); }
-.pivot-modal { display: flex; flex-direction: column; gap: 12px; width: min(680px, 100%); max-height: 85dvh; overflow-y: auto; padding: 20px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-raised); color: var(--text-primary); }
-.pivot-modal p { color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
+.mission-modal-backdrop { z-index: 60; padding: 14px 20px; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.mission-modal-dialog { display: flex; flex-direction: column; width: min(760px, 92vw); height: min(900px, calc(100dvh - 32px)); max-height: calc(100dvh - 32px); overflow: hidden; border: 1px solid var(--hairline-strong); border-radius: 12px; background: var(--surface); color: var(--text-primary); box-shadow: var(--shadow-modal); }
+.mission-modal-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; flex-shrink: 0; padding: 6px 12px 6px 16px; border-bottom: 1px solid var(--hairline-soft); background: var(--surface); }
+.mission-modal-bar__title-wrap { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.mission-modal-bar__title-wrap h2 { min-width: 0; margin: 0; overflow: hidden; color: var(--text-primary); font-size: 14px; font-weight: 600; letter-spacing: -0.015em; text-overflow: ellipsis; white-space: nowrap; }
+.mission-modal-bar__meta { flex-shrink: 0; color: var(--text-muted); font-family: var(--font-mono); font-size: 11px; white-space: nowrap; }
+.mission-modal-bar__btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; flex-shrink: 0; padding: 0; border: 1px solid var(--hairline); border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; }
+.mission-modal-bar__btn:hover { background: var(--surface-hover); color: var(--text-primary); }
+.mission-modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; background: var(--surface); }
+.mission-modal-body__page { display: flex; flex-direction: column; gap: 16px; max-width: 780px; margin: 0 auto; padding: 20px 32px 28px; }
+.mission-task-meta { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+.mission-action-badge.is-running { color: var(--state-running-ink); background: var(--accent-quiet); border-color: var(--state-review-border); }
+.mission-action-badge.is-attention { color: var(--state-attention-ink); background: var(--state-attention-soft); border-color: var(--state-attention-border); }
+.mission-action-badge.is-done { color: var(--state-done-ink); background: var(--state-done-soft); border-color: var(--state-done-border); }
+.mission-action-badge.is-archived { color: var(--text-secondary); background: var(--surface-inset); border-color: var(--hairline); }
+.mission-task-meta__plugin { color: var(--text-secondary); font-family: var(--font-mono); font-size: 11.5px; overflow-wrap: anywhere; }
+.mission-task-meta__time { margin-left: auto; color: var(--text-muted); font-family: var(--font-mono); font-size: 11px; white-space: nowrap; }
+.focus-prompt-card { width: 100%; margin: 0; padding: 9px 13px; border: 1px solid var(--hairline-soft); border-radius: 9px; background: var(--surface-inset); }
+.focus-prompt-card__label { margin: 0 0 6px; color: var(--text-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; }
+.focus-prompt-card__body { margin: 0; color: var(--text-primary); font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.focus-turn { display: flex; flex-direction: column; gap: 8px; }
+.focus-turn__prose { margin: 0; padding: 4px 2px; color: var(--text-primary); font-size: 13.5px; line-height: 1.62; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mission-task-evidence { display: flex; flex-direction: column; gap: 8px; }
+.mission-task-facts { display: flex; gap: 18px; flex-wrap: wrap; margin: 0; padding: 12px 2px 0; border-top: 1px solid var(--hairline-soft); }
+.mission-task-facts > div { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.mission-task-facts dt { color: var(--text-muted); font-size: 11px; }
+.mission-task-facts dd { margin: 0; color: var(--text-secondary); font-family: var(--font-mono); font-size: 11px; overflow-wrap: anywhere; }
+.mission-modal-composer { flex: 0 0 auto; padding: 8px 16px 14px; border-top: 1px solid var(--hairline-soft); background: var(--canvas); }
+.mission-modal-composer .mission-composer-dock { padding: 0; border: 0; background: transparent; }
+.mission-modal-composer .mission-composer { max-width: 100%; }
+.mission-composer.is-compact .mission-composer__textarea { min-height: 48px; padding: 12px 14px 6px; }
+.mission-composer.is-compact .mission-composer__toolbar { min-height: 28px; padding-top: 2px; }
+.mission-modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; flex-shrink: 0; padding: 9px 16px; border-top: 1px solid var(--hairline-soft); background: var(--canvas); }
+.mission-modal-foot .pivot-btn { min-height: 30px; }
 .settings-dialog { display: grid; grid-template-columns: 190px minmax(0, 1fr); width: min(720px, 100%); height: min(600px, 85dvh); overflow: hidden; border: 1px solid var(--hairline-strong); border-radius: 16px; background: var(--surface); color: var(--text-primary); box-shadow: var(--shadow-raised); }
 .settings-dialog__nav { display: flex; flex-direction: column; padding: 16px 10px; border-right: 1px solid var(--hairline); background: var(--surface-inset); }
 .settings-dialog__nav-head { padding: 2px 10px 14px; }
@@ -123,6 +188,8 @@
   .mission-scratchpad-drawer .mission-wing { display: flex; position: static; width: min(320px, 86vw); height: 100%; padding: 16px; border: 0; border-left: 1px solid var(--hairline); border-radius: 0; background: var(--surface); }
 }
 @media (max-width: 1023px) {
+  .mission-modal-backdrop { padding: 14px; }
+  .mission-modal-dialog { width: 94vw; height: 88dvh; }
   .mission-board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mission-toolbar { gap: 10px; }
   .mission-toolbar__right { flex: 1 1 auto; justify-content: flex-end; }
@@ -149,13 +216,27 @@
   .settings-nav-item { width: auto; min-height: 36px; white-space: nowrap; }
   .settings-dialog__head { padding: 12px 16px 10px; }
   .settings-dialog__content { padding: 12px 16px; }
-  .mission-composer__submit { width: 40px; height: 40px; }
+  .mission-composer__submit { width: 44px; height: 44px; }
+  .mission-composer__add-btn, .mission-composer__model, .mission-composer__stop { min-height: 44px; }
+  .mission-composer__add-btn { width: 44px; }
+  .mission-composer__menu > button { min-height: 44px; }
+  .mission-composer__chip > .mission-composer__remove { top: 0; right: 0; min-width: 44px; min-height: 44px; }
+  .mission-composer__chip { padding-right: 38px; }
+  .mission-composer__model { max-width: 112px; }
+  .mission-composer__preview { inset: 10% 12px; }
   .mission-composer__status { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
   .mission-card__foot { align-items: flex-end; }
   .mission-act-btn { min-height: 36px; }
   .mission-pulse-row { min-height: 40px; }
   .mission-clarify__input { min-height: 40px; }
   .mission-scratchpad__foot .pivot-btn { min-height: 40px; }
+  .mission-modal-backdrop { align-items: flex-end; padding: 0; }
+  .mission-modal-dialog { width: 100vw; height: 94dvh; max-height: 94dvh; border-radius: 12px 12px 0 0; }
+  .mission-modal-body__page { padding: 16px 18px 22px; }
+  .mission-modal-bar__meta { display: none; }
+  .mission-task-meta { flex-wrap: wrap; }
+  .mission-task-meta__time { width: 100%; margin-left: 0; }
+  .mission-modal-composer { padding: 8px 12px 12px; }
 }
 @media (max-width: 390px) {
   .mission-card__foot { flex-wrap: wrap; }

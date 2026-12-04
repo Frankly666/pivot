@@ -32,6 +32,7 @@ export function MissionToolbar({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        if (document.querySelector('[aria-modal="true"]')) return
         event.preventDefault()
         searchRef.current?.focus()
       }

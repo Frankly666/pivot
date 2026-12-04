@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -10,30 +11,35 @@ from typing import Any
 from fastapi import FastAPI
 
 from pivot_ai import StreamFn
+from pivot_app.attachments import AttachmentStore
 from pivot_app.api import make_admin_router, make_user_router, make_worker_router
 from pivot_app.plugin import PluginRegistry
+from pivot_app.model_catalog import ModelCatalog, console_origin
 from pivot_app.runner import TurnRunner
 from pivot_app.settings import AppSettings
 from pivot_app.sse import EventBus
 from pivot_ledger import Ledger
 
 
-def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | None = None) -> FastAPI:
+def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | None = None, stream_for_model: Callable[[str], StreamFn] | None = None, catalog: ModelCatalog | None = None) -> FastAPI:
     cfg = settings or AppSettings.from_env()
     search_dirs: list[Path] = [cfg.root_dir / "plugins", *cfg.plugin_paths]
     plugins = PluginRegistry(search_dirs)
     ledger = Ledger(cfg.database_url, plugin_exists=plugins.exists)
     bus = EventBus()
-    runner = TurnRunner(ledger, plugins, bus, cfg, stream_fn=stream_fn)
+    catalog = catalog or ModelCatalog(cfg)
+    runner = TurnRunner(ledger, plugins, bus, cfg, stream_fn=stream_fn, stream_for_model=stream_for_model, catalog=catalog)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        ledger.requeue_processing()
+        await runner.recover()
 
         async def _expire_loop() -> None:
             while True:
                 try:
                     ledger.expire()
+                    AttachmentStore(ledger, cfg).expire()
+                    await runner.recover()
                 except Exception:
                     pass
                 await asyncio.sleep(15)
@@ -46,6 +52,16 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
             ledger.dispose()
 
     app = FastAPI(title="Pivot2 Control Plane", version="2.0.0", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def browser_security(request: Any, call_next: Any) -> Any:
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.endswith((".js", ".css", ".html")):
+            if request.url.path == "/" and "Content-Security-Policy" not in response.headers:
+                frames = " frame-src 'self'" if cfg.model_console_mode == "same-origin" else (f" frame-src {console_origin(cfg.model_console_url)}" if console_origin(cfg.model_console_url) else "")
+                response.headers["Content-Security-Policy"] = f"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'{frames}"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
     app.state.ledger = ledger
     app.state.plugins = plugins
     app.state.bus = bus
@@ -56,7 +72,7 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
     def health() -> dict[str, Any]:
         return {"ok": True, "contract": "pivot2", "plugins": len(plugins.list_views())}
 
-    app.include_router(make_user_router(ledger, plugins, runner, bus, cfg))
+    app.include_router(make_user_router(ledger, plugins, runner, bus, cfg, catalog))
     app.include_router(make_worker_router(ledger, plugins, bus, cfg))
     app.include_router(make_admin_router(ledger, plugins, cfg))
     return app

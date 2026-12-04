@@ -81,7 +81,7 @@ def _enroll_worker(cli: httpx.Client, name: str, labels: dict[str, str], capacit
 
 def _claim_until_task(cli: httpx.Client, wid: str, secret: str, labels: dict[str, str], target_task_id: str | None = None) -> dict[str, Any] | None:
     while True:
-        c = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": labels, "executors": []})
+        c = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": labels, "executors": [{"name": "claude-code", "version": "acceptance-fake"}]})
         if c.status_code == 204:
             return None
         c.raise_for_status()
@@ -169,11 +169,11 @@ def test_a3_concurrency_queue_no_error():
         r = cli.post("/api/v1/user/messages", json={"client_message_id": cid, "text": "帮我派两个只读调研任务"})
         assert r.status_code in (200, 202)
         _wait_turn_done(cli, cid)
-        c1 = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": []})
+        c1 = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": [{"name": "claude-code", "version": "acceptance-fake"}]})
         assert c1.status_code == 200
         job1 = c1.json()
         # With capacity=1 and free_slots=0, claim returns 204 instead of failing
-        c2 = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 0, "labels": {"os": "linux"}, "executors": []})
+        c2 = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 0, "labels": {"os": "linux"}, "executors": [{"name": "claude-code", "version": "acceptance-fake"}]})
         assert c2.status_code == 204
         # Complete job1 with lease header
         ev_raw = json.dumps({
@@ -193,7 +193,7 @@ def test_a3_concurrency_queue_no_error():
         er = cli.post("/api/v1/worker/events", content=ev_raw, headers=headers)
         assert er.status_code == 200
         # Now slot free, second queued job can be claimed
-        c3 = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": []})
+        c3 = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": [{"name": "claude-code", "version": "acceptance-fake"}]})
         assert c3.status_code == 200
 
 
@@ -205,7 +205,7 @@ def test_a4_readonly_auto_done_no_review_gate():
         cid = _uid("msg")
         cli.post("/api/v1/user/messages", json={"client_message_id": cid, "text": "做一次只读调研：检查状态"})
         _wait_turn_done(cli, cid)
-        c = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": []})
+        c = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": [{"name": "claude-code", "version": "acceptance-fake"}]})
         assert c.status_code == 200
         job = c.json()
         ev_raw = json.dumps({
@@ -298,19 +298,19 @@ def test_a6_external_requires_button_approval():
         cli.post("/api/v1/user/messages", json={"client_message_id": cid, "text": "执行外部发布操作 external_publish"})
         _wait_turn_done(cli, cid)
         # Cannot claim before approval
-        c_before = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": []})
+        c_before = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": [{"name": "claude-code", "version": "acceptance-fake"}]})
         assert c_before.status_code == 204
         # Free text "同意" cannot approve gate
         cid2 = _uid("msg")
         cli.post("/api/v1/user/messages", json={"client_message_id": cid2, "text": "我同意"})
         _wait_turn_done(cli, cid2)
-        c_still = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": []})
+        c_still = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": [{"name": "claude-code", "version": "acceptance-fake"}]})
         assert c_still.status_code == 204
         snap = cli.get("/api/v1/user/snapshot").json()
         gate = next(g for g in snap["gates"] if g["kind"] == "approval" and g["state"] == "open")
         ap = cli.post(f"/api/v1/user/gates/{gate['id']}/resolve", json={"decision_id": _uid("dec"), "decision": "approve"})
         assert ap.status_code == 200
-        c_after = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": []})
+        c_after = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": [{"name": "claude-code", "version": "acceptance-fake"}]})
         assert c_after.status_code == 200
 
 
@@ -324,7 +324,7 @@ def test_a7_pause_and_resume():
             cid = _uid("msg")
             cli.post("/api/v1/user/messages", json={"client_message_id": cid, "text": "暂停期间派单测试"})
             _wait_turn_done(cli, cid)
-            c = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": []})
+            c = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": [{"name": "claude-code", "version": "acceptance-fake"}]})
             assert c.status_code == 204
             snap = cli.get("/api/v1/user/snapshot").json()
             assert snap["paused"] is True
@@ -340,7 +340,7 @@ def test_a8_stale_fencing_and_terminal_rejected():
         cid = _uid("msg")
         cli.post("/api/v1/user/messages", json={"client_message_id": cid, "text": "只读调研验证fencing"})
         _wait_turn_done(cli, cid)
-        c = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": []})
+        c = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": [{"name": "claude-code", "version": "acceptance-fake"}]})
         assert c.status_code == 200
         job = c.json()
         # Stale fencing rejected
@@ -401,7 +401,7 @@ def test_a9_cancel_running_task():
         cid = _uid("msg")
         cli.post("/api/v1/user/messages", json={"client_message_id": cid, "text": "只读调研验证取消"})
         _wait_turn_done(cli, cid)
-        c = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": []})
+        c = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": [{"name": "claude-code", "version": "acceptance-fake"}]})
         assert c.status_code == 200
         job = c.json()
         cr = cli.post(f"/api/v1/user/tasks/{job['task_id']}/cancel", headers={"X-Command-Id": _uid("cmd")})

@@ -8,15 +8,18 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Any, Callable, Iterator, Literal
 
-from sqlalchemy import create_engine, select, text, update
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from pivot_ledger import schema as S
 from pivot_ledger.guard import MAX_JOB_ATTEMPTS, _cascade_upstream_failure, ingest_event_in_tx
+from pivot_ledger.messages import ClaimedTurn, accept_message as accept_message_in_tx, claim_turn as claim_turn_in_tx, next_pending_turn, owner_matches, recoverable_turns, renew_turn_lease, request_hash
+from pivot_ledger.attachments import attachment_meta, authorize_worker_attachment, expire_attachments, register_attachment
 from pivot_ledger.placement import claim_job as claim_job_in_tx
 from pivot_ledger.placement import mark_lease_commands, supersede_job
 from pivot_ledger.redact import redact_payload, redact_text
 from pivot_ledger.tasks import cancel_task_in_tx, create_task_in_tx, resolve_gate_in_tx
+from pivot_ledger.turn_commit import TurnCommit, TurnPublication, commit_turn as commit_turn_in_tx
 from pivot_ledger.types import (
     ArtifactRef,
     ClaimResult,
@@ -32,7 +35,6 @@ from pivot_ledger.types import (
     TaskView,
     WorkerCredential,
     WorkerEventV2,
-    canonical_json,
     sha256_text,
     utcnow,
 )
@@ -79,60 +81,83 @@ class Ledger:
     def _idem_put(self, db: Session, scope: str, key: str, result: dict[str, Any]) -> None:
         db.add(S.Idempotency(scope=scope, key=key, result=result, created_at=utcnow()))
 
-    def accept_message(
-        self, session_id: str, client_message_id: str, text_body: str, *,
-        channel: str, peer_id: str | None = None, task_ref: str | None = None, attachments: list[dict[str, Any]] | None = None,
-    ) -> MessageView:
-        clean_text = redact_text(text_body, field="message.text")
-        clean_att = redact_payload(list(attachments or []), field="message.attachments")
-        with self._tx() as db:
-            existing = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.client_message_id == client_message_id)).first()
-            if existing is not None:
-                return msg_to_view(existing)
-            now = utcnow()
-            sess = db.get(S.Session, session_id)
-            if sess is None:
-                db.add(S.Session(session_id=session_id, channel=channel, peer_id=peer_id, focus_task_id=task_ref, created_at=now, updated_at=now))
-            else:
-                if task_ref:
-                    sess.focus_task_id = task_ref
-                sess.updated_at = now
-            blocks: list[dict[str, Any]] = ([{"kind": "task_ref", "task_id": task_ref}] if task_ref else []) + ([{"kind": "attachments", "items": clean_att}] if clean_att else [])
-            msg = S.Message(id=f"msg_{uuid.uuid4().hex[:16]}", session_id=session_id, channel=channel, client_message_id=client_message_id, role="user", text=clean_text, blocks=blocks, status="pending", created_at=now)
-            db.add(msg); db.flush()
-            return msg_to_view(msg)
+    def accept_message(self, session_id: str, client_message_id: str, text_body: str, *, channel: str, peer_id: str | None = None, task_ref: str | None = None, attachments: list[dict[str, Any]] | None = None, model: str | None = None) -> MessageView:
+        from sqlalchemy.exc import IntegrityError
+        try:
+            with self._tx() as db:
+                return accept_message_in_tx(db, session_id, client_message_id, text_body, channel=channel, peer_id=peer_id, task_ref=task_ref, attachments=attachments, model=model).view
+        except IntegrityError:
+            with self._tx() as db:
+                clean = redact_text(text_body, field="message.text").strip()
+                digest = request_hash(clean, task_ref, attachments or [])
+                found = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.client_message_id == client_message_id).with_for_update()).first()
+                saved = self._idem_get(db, "message_accept", f"{session_id}:{client_message_id}") or {}
+                if found is None or saved.get("request_hash") != digest:
+                    raise LedgerError("message_conflict", "消息标识冲突，请核对原提交。", status=409)
+                return msg_to_view(found)
 
-    def take_pending(self, session_id: str) -> list[MessageView]:
-        with self._tx() as db:
-            rows = list(db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.status == "pending").order_by(S.Message.created_at.asc()).with_for_update(skip_locked=True)).all())
-            for r in rows:
-                r.status = "processing"
-            db.flush()
-            return [msg_to_view(r) for r in rows]
+    def recoverable_turns(self) -> list[str]:
+        with self.readonly() as db:
+            return recoverable_turns(db)
 
-    def requeue_processing(self, session_id: str | None = None) -> int:
+    def register_attachment(self, session_id: str, handle: str, **meta: Any) -> None:
         with self._tx() as db:
-            stmt = update(S.Message).where(S.Message.status == "processing").values(status="pending")
-            if session_id:
-                stmt = stmt.where(S.Message.session_id == session_id)
-            return int(db.execute(stmt).rowcount or 0)
+            register_attachment(db, session_id, handle, **meta)
 
-    def record_turn(self, turn_id: str, session_id: str, text_body: str, tool_calls: list[dict[str, Any]], usage: dict[str, Any], *, channel: str = "web", blocks: list[dict[str, Any]] | None = None) -> MessageView:
-        clean_text = redact_text(text_body or "(已处理)", field="turn.text")
-        clean_calls, clean_usage = redact_payload(tool_calls, field="turn.tool_calls"), redact_payload(usage, field="turn.usage")
+    def attachment_meta(self, handle: str, *, session_id: str | None = None) -> dict[str, Any] | None:
+        with self.readonly() as db:
+            return attachment_meta(db, handle, session_id=session_id)
+
+    def expire_attachments(self) -> list[str]:
         with self._tx() as db:
-            cached = self._idem_get(db, "record_turn", turn_id)
-            if cached is not None:
-                return MessageView.model_validate(cached)
-            now = utcnow()
-            db.execute(update(S.Message).where(S.Message.session_id == session_id, S.Message.status == "processing").values(status="done", turn_id=turn_id))
-            msg = S.Message(id=f"msg_{uuid.uuid4().hex[:16]}", session_id=session_id, channel=channel, client_message_id=f"asst_{turn_id}", role="assistant", text=clean_text, blocks=list(blocks or []), status="done", turn_id=turn_id, created_at=now)
-            db.add(msg)
-            db.execute(text("INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) VALUES (:id, NULL, NULL, 'turn_recorded', false, :sum, CAST(:det AS jsonb), 'router', :occ, :ing)"), {"id": f"evt_trn_{uuid.uuid4().hex[:12]}", "sum": clean_text[:180], "det": canonical_json({"turn_id": turn_id, "tool_calls": clean_calls, "usage": clean_usage}), "occ": now, "ing": now})
-            db.flush()
-            view = msg_to_view(msg)
-            self._idem_put(db, "record_turn", turn_id, view.model_dump(mode="json"))
-            return view
+            return expire_attachments(db)
+
+    def authorize_worker_attachment(self, worker_id: str, job_id: str, handle: str, fencing_token: int, lease: str) -> dict[str, Any]:
+        with self.readonly() as db:
+            return authorize_worker_attachment(db, worker_id, job_id, handle, fencing_token, lease)
+
+    def claim_turn(self, turn_id: str, owner: str) -> ClaimedTurn | None:
+        with self._tx() as db:
+            return claim_turn_in_tx(db, turn_id, owner)
+
+    def renew_turn_lease(self, turn_id: str, owner: str, attempt: int) -> bool:
+        with self._tx() as db:
+            return renew_turn_lease(db, turn_id, owner, attempt)
+
+    def next_pending_turn(self, session_id: str) -> str | None:
+        with self.readonly() as db:
+            return next_pending_turn(db, session_id)
+
+    def commit_turn(self, plan: TurnCommit) -> TurnPublication:
+        with self._tx() as db:
+            return commit_turn_in_tx(db, plan)
+
+    def request_turn_stop(self, turn_id: str, session_id: str) -> MessageView:
+        with self._tx() as db:
+            row = db.scalars(select(S.Message).where(S.Message.turn_id == turn_id, S.Message.session_id == session_id, S.Message.role == "user").with_for_update()).first()
+            if row is None:
+                raise LedgerError("turn_not_found", "回合不存在或无权停止。", status=404)
+            if row.status in {"done", "failed", "aborted"}:
+                return msg_to_view(row)
+            if row.status in {"pending", "processing"}:
+                row.status = "aborted"
+            db.add(S.Event(id=f"evt_stop_{uuid.uuid4().hex[:12]}", kind="turn_stop_requested", notify=False, summary="停止指定回合", detail={"turn_id": turn_id}, actor="user", occurred_at=utcnow(), ingested_at=utcnow()))
+            return msg_to_view(row)
+
+    def turn_stop_requested(self, turn_id: str, session_id: str) -> bool:
+        with self.readonly() as db:
+            message = db.scalars(select(S.Message).where(S.Message.turn_id == turn_id, S.Message.session_id == session_id, S.Message.role == "user")).first()
+            if message is None:
+                return False
+            return db.scalars(select(S.Event).where(S.Event.kind == "turn_stop_requested", S.Event.detail["turn_id"].as_string() == turn_id)).first() is not None
+
+    def commit_stopped_turn(self, turn_id: str, owner: str, attempt: int) -> MessageView | None:
+        with self._tx() as db:
+            row = db.scalars(select(S.Message).where(S.Message.turn_id == turn_id, S.Message.role == "user").with_for_update()).first()
+            if row is None or not owner_matches(db, row, owner, attempt):
+                return None
+            row.status = "aborted"
+            return msg_to_view(row)
 
     def create_task(self, key: str, spec: TaskSpec) -> TaskView:
         if not self._plugin_exists(spec.plugin):
@@ -174,9 +199,12 @@ class Ledger:
                     existing.value, existing.updated_at = {"value": clean_val}, utcnow()
             self._idem_put(db, "remember", key, {"pref_key": pref_key, "value": clean_val})
 
-    def resolve_gate(self, decision_id: str, gate_id: str, actor: str, decision: Literal["approve", "reject", "answer", "accept", "rework"], text_note: str | None = None) -> GateResolution:
+    def resolve_gate(self, decision_id: str, gate_id: str, actor: str, decision: Literal["approve", "reject", "answer", "accept", "rework"], text_note: str | None = None, session_id: str | None = None) -> GateResolution:
         clean_note = redact_text(text_note, field="gate.text") if text_note else None
         with self._tx() as db:
+            gate = db.get(S.Gate, gate_id)
+            if gate is None or session_id is not None and gate.session_id != session_id:
+                raise LedgerError("not_found", "门禁不存在或无权操作。", status=404)
             cached = self._idem_get(db, "resolve_gate", decision_id)
             if cached is not None:
                 return GateResolution.model_validate(cached)
@@ -184,8 +212,11 @@ class Ledger:
             self._idem_put(db, "resolve_gate", decision_id, res.model_dump(mode="json"))
             return res
 
-    def cancel_task(self, command_id: str, task_id: str, actor: str) -> TaskView:
+    def cancel_task(self, command_id: str, task_id: str, actor: str, session_id: str | None = None) -> TaskView:
         with self._tx() as db:
+            task = db.get(S.Task, task_id)
+            if task is None or session_id is not None and task.session_id != session_id:
+                raise LedgerError("not_found", "任务不存在或无权操作。", status=404)
             cached = self._idem_get(db, "cancel_task", command_id)
             if cached is not None:
                 return TaskView.model_validate(cached)

@@ -11,10 +11,6 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
           <Button disabled title={theme === 'light' ? '当前为浅色主题' : '当前为深色主题'}>当前：{theme === 'light' ? '浅色' : '深色'}</Button>
         </div>
       </div>
-      <div className="mission-col__head">
-        <span>当前路由模型</span>
-        <span className="chip">{view.settings?.model ?? 'cursor/grok-4.7@500k'}</span>
-      </div>
       {schemaItems.map((it) => (
         <div key={it.key} className="mission-col__head">
           <span>{it.schema.title || it.key}</span>

@@ -1,0 +1,312 @@
+"""M2: typed model catalog, persistent per-turn model pinning, honest failures."""
+
+from __future__ import annotations
+
+import dataclasses
+import ssl
+import threading
+from collections.abc import AsyncIterator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from fastapi.testclient import TestClient
+
+from pivot_ai import StreamEvent
+from pivot_app import AppSettings, create_app
+from tests.test_app_router import _await_terminal
+
+
+class CatalogHandler(BaseHTTPRequestHandler):
+    payload: dict[str, Any] = {"data": [{"id": "isolated/model-a"}, {"id": "isolated/model-b"}]}
+    delay = 0.0
+
+    def do_GET(self):
+        import time
+        time.sleep(self.delay)
+        body = __import__("json").dumps(self.payload).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args):
+        pass
+
+
+@contextmanager
+def catalog_server():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), CatalogHandler)
+    CatalogHandler.delay = 0.0
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+        CatalogHandler.payload = {"data": [{"id": "isolated/model-a"}, {"id": "isolated/model-b"}]}
+        CatalogHandler.delay = 0.0
+
+
+def _settings(database: str, url: str, timeout: float = 1.0) -> AppSettings:
+    return AppSettings(
+        root_dir=Path(__file__).resolve().parents[1], database_url=database,
+        admin_token="test-admin-token", model_gateway_url=url, model_api_key="isolated-test-token",
+        router_model="", use_fake_router=False, model_catalog_timeout=timeout,
+    )
+
+
+def _client(app) -> TestClient:
+    return TestClient(app, raise_server_exceptions=True)
+
+
+def test_catalog_states_and_selection_validation(database: str):
+    with catalog_server() as url:
+        with _client(create_app(_settings(database, url))) as cli:
+            initial = cli.get("/api/v1/user/settings").json()
+            assert initial["model_catalog"]["state"] == "unverified"
+            assert initial["model_console"]["embed_url"] is None
+            assert "127.0.0.1" not in str(initial["model_catalog"])
+            assert cli.put("/api/v1/user/settings", json={"model": "isolated/model-a"}).status_code == 422
+            assert cli.get("/api/v1/user/snapshot").status_code == 200
+
+            verified = cli.get("/api/v1/user/settings?refresh_models=true").json()
+            assert verified["model_catalog"]["state"] == "verified"
+            assert "尚未刷新" not in verified["model_catalog"]["message"] and "2 个模型" in verified["model_catalog"]["message"]
+            assert [m["id"] for m in verified["model_catalog"]["models"]] == ["isolated/model-a", "isolated/model-b"]
+            assert cli.put("/api/v1/user/settings", json={"model": "unknown/model"}).status_code == 422
+            assert cli.put("/api/v1/user/settings", json={"model": "isolated/model-a"}).status_code == 200
+            assert cli.get("/api/v1/user/settings").json()["model"] == "isolated/model-a"
+
+            CatalogHandler.delay = 1.2
+            timeout = cli.get("/api/v1/user/settings?refresh_models=true").json()
+            assert timeout["model_catalog"]["state"] == "timeout"
+            assert timeout["model"] == "isolated/model-a"
+            assert [m["id"] for m in timeout["model_catalog"]["models"]] == ["isolated/model-a", "isolated/model-b"]
+            assert cli.put("/api/v1/user/settings", json={"model": "isolated/model-b"}).status_code == 422
+            assert cli.get("/api/v1/user/settings").json()["model"] == "isolated/model-a"
+            CatalogHandler.delay = 0.0
+            CatalogHandler.payload = {"data": []}
+            assert cli.get("/api/v1/user/settings?refresh_models=true").json()["model_catalog"]["state"] == "empty"
+
+
+def test_two_models_next_turn_restart_and_offline(database: str):
+    calls: list[str] = []
+
+    def stream_for_model(model: str):
+        async def stream(_system: str, _messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> AsyncIterator[StreamEvent]:
+            calls.append(model)
+            yield StreamEvent(kind="text_delta", text='{"kind":"answer","text":"真实流测试"}')
+        return stream
+
+    with catalog_server() as url:
+        cfg = _settings(database, url)
+        with _client(create_app(cfg, stream_for_model=stream_for_model)) as cli:
+            cli.get("/api/v1/user/settings?refresh_models=true")
+            assert cli.get("/api/v1/user/snapshot").status_code == 200
+            assert cli.put("/api/v1/user/settings", json={"model": "isolated/model-a"}).status_code == 200
+            cli.post("/api/v1/user/messages", json={"client_message_id": "model-a-1", "text": "first"})
+            _await_terminal(cli, "model-a-1")
+            assert calls == ["isolated/model-a"]
+            frozen = next(m for m in cli.get("/api/v1/user/snapshot").json()["messages"] if m["client_message_id"] == "model-a-1")
+            assert {"kind": "model", "id": "isolated/model-a"} in frozen["blocks"]
+            assert cli.put("/api/v1/user/settings", json={"model": "isolated/model-b"}).status_code == 200
+            cli.post("/api/v1/user/messages", json={"client_message_id": "model-b-1", "text": "second"})
+            _await_terminal(cli, "model-b-1")
+            assert calls == ["isolated/model-a", "isolated/model-b"]
+
+    with _client(create_app(cfg, stream_for_model=stream_for_model)) as restarted:
+        assert restarted.get("/api/v1/user/settings").json()["model"] == "isolated/model-b"
+        restarted.post("/api/v1/user/messages", json={"client_message_id": "model-b-2", "text": "after restart"})
+        _await_terminal(restarted, "model-b-2")
+        assert calls[-1] == "isolated/model-b"
+        snap = restarted.get("/api/v1/user/snapshot").json()
+        assert any(m["client_message_id"] == "model-a-1" for m in snap["messages"])
+        assert not snap["gates"]
+
+
+class ConsoleHandler(BaseHTTPRequestHandler):
+    paths: list[str] = []
+
+    def do_GET(self):
+        self.paths.append(self.path)
+        self.send_response(401)
+        if self.path == "/":
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'self'")
+        self.end_headers()
+        self.wfile.write(b"official anonymous login")
+
+    def log_message(self, *_args):
+        pass
+
+
+def test_same_origin_console_uses_fixed_path_and_official_loopback():
+    from pivot_app.model_catalog import ModelCatalog, local_console_backend
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ConsoleHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = _settings("unused", "http://127.0.0.1:1")
+    backend = f"http://127.0.0.1:{server.server_port}"
+    cfg = dataclasses.replace(base, model_console_mode="same-origin", model_console_backend=backend)
+    try:
+        result = ModelCatalog(cfg).console_dto()
+        assert result.state == "ready" and result.embed_url == "/magpie/" and result.open_url == "/magpie/"
+        assert ConsoleHandler.paths == ["/", "/api/state"]
+        for backend in ("http://127.0.0.1:3425", "http://magpie.example.test", "http://127.0.0.1:3430/path", "http://user:pass@127.0.0.1:3430"):
+            assert local_console_backend(backend) is None
+            assert ModelCatalog(dataclasses.replace(cfg, model_console_backend=backend)).console_dto().embed_url is None
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def test_same_origin_console_establishes_official_http_only_session(database: str, tmp_path: Path):
+    class LoginHandler(BaseHTTPRequestHandler):
+        valid_cookie = False
+
+        def do_GET(self):
+            if self.path == "/api/state" and self.valid_cookie and "magpie_web_test=valid" in self.headers.get("Cookie", ""):
+                self.send_response(200)
+            else:
+                self.send_response(401)
+            self.end_headers()
+
+        def do_POST(self):
+            assert self.path == "/_magpie/sign-in"
+            assert self.headers.get("Content-Type", "").startswith("application/x-www-form-urlencoded")
+            length = int(self.headers.get("Content-Length", "0"))
+            self.rfile.read(length)
+            self.send_response(303)
+            self.send_header("Set-Cookie", "magpie_web_test=synthetic-session; Path=/; HttpOnly; SameSite=Lax")
+            self.send_header("Location", "/")
+            self.end_headers()
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), LoginHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    key_file = tmp_path / "console.key"
+    key_file.write_text("synthetic-local-key")
+    key_file.chmod(0o600)
+    cfg = dataclasses.replace(_settings(database, "http://127.0.0.1:1"), model_console_mode="same-origin", model_console_backend=f"http://127.0.0.1:{server.server_port}", model_console_key_file=str(key_file))
+    try:
+        with _client(create_app(cfg)) as cli:
+            response = cli.get("/api/v1/user/workbench", headers={"host": "localhost"})
+            assert response.json()["embed_url"] == "/magpie/"
+            cookie = response.headers["set-cookie"]
+            assert "magpie_web_test=synthetic-session" in cookie and "HttpOnly" in cookie and "Path=/magpie/" in cookie
+            assert "synthetic-local-key" not in str(response.json())
+            assert "synthetic-local-key" not in cookie
+            assert "set-cookie" in cli.get("/api/v1/user/workbench", headers={"host": "localhost"}, cookies={"magpie_web_test": "expired"}).headers
+            LoginHandler.valid_cookie = True
+            assert "set-cookie" not in cli.get("/api/v1/user/workbench", headers={"host": "localhost"}, cookies={"magpie_web_test": "valid"}).headers
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def test_same_origin_console_rejects_remote_plain_http_and_gateway_port():
+    from pivot_app.model_catalog import ModelCatalog, local_console_backend
+    cfg = dataclasses.replace(_settings("unused", "http://127.0.0.1:3525"), model_console_mode="same-origin", model_console_backend="http://127.0.0.1:3530")
+    catalog = ModelCatalog(cfg)
+    assert catalog.console_deployment({"host": "example.test", "x-forwarded-proto": "http"}).state == "blocked"
+    assert catalog.console_deployment({"host": "example.test", "x-forwarded-proto": "https"}) is None
+    assert catalog.console_deployment({"host": "localhost"}) is None
+    assert local_console_backend("http://127.0.0.1:3525", 3525) is None
+
+
+def test_same_origin_console_rejects_bad_auth_and_unavailable(database: str):
+    from pivot_app.model_catalog import ModelCatalog
+    base = dataclasses.replace(_settings(database, "http://127.0.0.1:1"), model_console_mode="same-origin", model_console_backend="http://127.0.0.1:1")
+    with _client(create_app(base)) as cli:
+        view = cli.get("/api/v1/user/workbench").json()
+        assert view["state"] == "blocked" and view["embed_url"] is None
+        assert cli.get("/api/v1/user/snapshot").status_code == 200
+
+
+def test_console_config_rejects_unsafe_urls():
+    from pivot_app.model_catalog import ModelCatalog, console_origin
+    from dataclasses import replace
+    base = _settings("unused", "http://127.0.0.1:1")
+    for value in ("http://magpie.example.test/", "https://127.0.0.1/", "https://user:password@magpie.example.test/", "https://magpie.example.test/path", "https://magpie.example.test/?key=value"):
+        assert console_origin(value) is None
+        assert ModelCatalog(replace(base, model_console_url=value)).console_dto().state == "unconfigured"
+    assert console_origin("https://magpie.example.test/") == "https://magpie.example.test"
+    for console, public in (("https://other.example.test/", "https://pivot.example.test"), ("https://pivot.example.test/", "https://pivot.example.test"), ("https://magpie.other.test/", "https://pivot.example.test")):
+        result = ModelCatalog(replace(base, model_console_url=console, public_origin=public)).console_dto()
+        assert result.embed_url is None and result.state == "blocked"
+
+
+def test_local_console_tls_still_verifies_named_host(tmp_path: Path):
+    """A pinned development route must not disable certificate verification."""
+    import subprocess
+    from pivot_app.model_catalog import ModelCatalog
+    cert = tmp_path / "local.crt"
+    key = tmp_path / "local.key"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=wrong.invalid", "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
+    import http.server
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), http.server.BaseHTTPRequestHandler)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    server.socket = tls.wrap_socket(server.socket, server_side=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    cfg = dataclasses.replace(_settings("unused", "http://127.0.0.1:1"), model_console_ca=str(cert))
+    try:
+        with pytest.raises(ssl.SSLCertVerificationError):
+            ModelCatalog(cfg)._console_get(f"https://magpie.pivot2.test:{server.server_port}/")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def test_default_mode_is_not_implicit_simulation():
+    settings = AppSettings.from_env(root_dir=Path(__file__).resolve().parents[1], database_url="unused")
+    assert settings.use_fake_router is False
+    assert settings.router_model == ""
+
+
+def test_live_failures_have_actionable_message_no_fake_or_clarify(database: str):
+    async def failure(_system: str, _messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> AsyncIterator[StreamEvent]:
+        yield StreamEvent(kind="error", error="AuthenticationError: 401 invalid upstream credentials")
+
+    with _client(create_app(_settings(database, "http://127.0.0.1:1"), stream_fn=failure)) as cli:
+        cli.post("/api/v1/user/messages", json={"client_message_id": "failed", "text": "请调研并派单"})
+        snap = _await_terminal(cli, "failed")
+        reply = next(m for m in snap["messages"] if m["role"] == "assistant")
+        assert "鉴权失败" in reply["text"] and "未生成模拟回复" in reply["text"]
+        assert "invalid upstream credentials" not in reply["text"]
+        assert snap["gates"] == [] and snap["tasks"] == []
+
+    async def quota_failure(_system: str, _messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> AsyncIterator[StreamEvent]:
+        yield StreamEvent(kind="error", error="RateLimitError")
+
+    with _client(create_app(_settings(database, "http://127.0.0.1:1"), stream_fn=quota_failure)) as quota:
+        quota.post("/api/v1/user/messages", json={"client_message_id": "quota", "text": "请调研并派单"})
+        snap = _await_terminal(quota, "quota")
+        reply = next(m for m in reversed(snap["messages"]) if m["role"] == "assistant")
+        assert "额度不足" in reply["text"] and not snap["gates"] and not snap["tasks"]
+
+    cfg = AppSettings(
+        root_dir=Path(__file__).resolve().parents[1], database_url=database,
+        admin_token="test-admin-token", model_gateway_url="http://127.0.0.1:1", model_api_key="",
+        router_model="", use_fake_router=False,
+    )
+    with _client(create_app(cfg)) as missing_key:
+        missing_key.post("/api/v1/user/messages", json={"client_message_id": "no-key", "text": "请调研并派单"})
+        snap = _await_terminal(missing_key, "no-key")
+        reply = next(m for m in reversed(snap["messages"]) if m["role"] == "assistant")
+        assert "凭据未配置" in reply["text"]
+        assert not snap["gates"] and not snap["tasks"]

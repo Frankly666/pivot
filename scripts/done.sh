@@ -61,8 +61,43 @@ else
   record "budget" 1 "budget exceeded or core/frontend incomplete"
 fi
 
-# 4. accept: A1-A10 on 8441 (or test suite against live 8441)
-BASE_URL="${PIVOT2_BASE_URL:-http://127.0.0.1:8441}"
+# 4. accept: A1-A10 against an explicitly isolated database and simulated server.
+# The default gate must not reuse a developer service or touch the real gateway.
+BASE_URL=""
+if [ -n "${PIVOT2_BASE_URL:-}" ] && [[ "$PIVOT2_BASE_URL" =~ ^https?://(127\.0\.0\.1|localhost)(:[0-9]+)?/?$ ]]; then
+  BASE_URL="${PIVOT2_BASE_URL%/}"
+elif [ -n "${PIVOT2_BASE_URL:-}" ]; then
+  echo "PIVOT2_BASE_URL must be an isolated loopback origin" >&2
+  exit 1
+fi
+ACCEPT_PID=""
+ACCEPT_PGDATA="${ROOT}/.artifacts/gate-${$}-pgdata"
+ACCEPT_PRIVATE="${ROOT}/.artifacts/gate-${$}-private"
+ACCEPT_ARTIFACTS="${ROOT}/.artifacts/gate-${$}-artifacts"
+mkdir -p "$ACCEPT_PRIVATE" "$ACCEPT_ARTIFACTS"
+chmod 700 "$ACCEPT_PRIVATE" "$ACCEPT_ARTIFACTS"
+cleanup_acceptance() {
+  if [ -n "$ACCEPT_PID" ]; then
+    kill "$ACCEPT_PID" 2>/dev/null || true
+    wait "$ACCEPT_PID" 2>/dev/null || true
+  fi
+  rm -rf "$ACCEPT_PGDATA" "$ACCEPT_PRIVATE" "$ACCEPT_ARTIFACTS"
+}
+trap cleanup_acceptance EXIT
+if [ -z "$BASE_URL" ]; then
+  ACCEPT_PORT=$((18000 + ($$ % 10000)))
+  ACCEPT_PORT="$(PYTHONPATH="$ROOT" "$PY" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+  PYTHONPATH="$ROOT" PIVOT_ROUTER_MODE=simulated PIVOT_MAGPIE_URL=http://127.0.0.1:1 PIVOT_MAGPIE_TOKEN= PIVOT_MODEL_CONSOLE_URL= PIVOT_ATTACHMENTS_DIR="$ACCEPT_PRIVATE" PIVOT_ARTIFACTS_DIR="$ACCEPT_ARTIFACTS" \
+    "$PY" scripts/dev_server.py --pgdata "$ACCEPT_PGDATA" --port "$ACCEPT_PORT" \
+    > "${ROOT}/.artifacts/gate-${$}-server.log" 2>&1 &
+  ACCEPT_PID="$!"
+  BASE_URL="http://127.0.0.1:${ACCEPT_PORT}"
+  for _ in $(seq 1 100); do
+    if curl -fsS -m 1 "$BASE_URL/api/health" >/dev/null 2>&1; then break; fi
+    if ! kill -0 "$ACCEPT_PID" 2>/dev/null; then break; fi
+    "$PY" -c 'import time; time.sleep(0.1)'
+  done
+fi
 if [ -f tests/acceptance/test_acceptance.py ] && curl -fsS -m 2 "$BASE_URL/api/health" >/dev/null 2>&1; then
   if BASE_URL="$BASE_URL" PYTHONPATH="$ROOT" "$PY" -m pytest tests/acceptance -q -p no:warnings; then
     record "accept" 0 "10/10 on $BASE_URL"

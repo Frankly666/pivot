@@ -46,13 +46,15 @@ def msg_to_view(row: S.Message) -> MessageView:
 def snapshot(db: Session, session_id: str) -> dict[str, Any]:
     msgs = list(db.scalars(select(S.Message).where(S.Message.session_id == session_id).order_by(desc(S.Message.created_at)).limit(40)).all())
     msgs.reverse()
-    tasks = list(db.scalars(select(S.Task).order_by(desc(S.Task.updated_at)).limit(50)).all())
-    gates = list(db.scalars(select(S.Gate).where(S.Gate.state == "open").order_by(desc(S.Gate.created_at))).all())
+    tasks = list(db.scalars(select(S.Task).where(S.Task.session_id == session_id).order_by(desc(S.Task.updated_at)).limit(50)).all())
+    gates = list(db.scalars(select(S.Gate).where(S.Gate.state == "open", S.Gate.session_id == session_id).order_by(desc(S.Gate.created_at))).all())
+    active = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.role == "user", S.Message.status.in_(("pending", "processing"))).order_by(S.Message.created_at)).first()
     rt = db.get(S.Setting, ("runtime", "paused"))
     paused = bool((rt.value or {}).get("paused", False)) if rt else False
     prefs = list(db.scalars(select(S.Setting).where(S.Setting.namespace == "preference")).all())
     return {
         "session_id": session_id, "paused": paused,
+        "active_turn": {"turn_id": active.turn_id, "status": active.status, "message_id": active.id} if active else None,
         "messages": [msg_to_view(m).model_dump(mode="json") for m in msgs],
         "tasks": [task_to_view(t).model_dump(mode="json") for t in tasks],
         "gates": [gate_to_view(g).model_dump(mode="json") for g in gates],
@@ -60,14 +62,18 @@ def snapshot(db: Session, session_id: str) -> dict[str, Any]:
     }
 
 
-def list_tasks(db: Session, *, state: str | None = None, limit: int = 50) -> list[TaskView]:
-    stmt = select(S.Task).where(S.Task.state == state) if state else select(S.Task)
+def list_tasks(db: Session, *, state: str | None = None, limit: int = 50, session_id: str | None = None) -> list[TaskView]:
+    stmt = select(S.Task)
+    if session_id:
+        stmt = stmt.where(S.Task.session_id == session_id)
+    if state:
+        stmt = stmt.where(S.Task.state == state)
     return [task_to_view(r) for r in db.scalars(stmt.order_by(desc(S.Task.updated_at)).limit(limit)).all()]
 
 
-def get_task(db: Session, task_id: str) -> dict[str, Any] | None:
+def get_task(db: Session, task_id: str, session_id: str | None = None) -> dict[str, Any] | None:
     row = db.get(S.Task, task_id)
-    if row is None:
+    if row is None or session_id is not None and row.session_id != session_id:
         return None
     evs = list(db.scalars(select(S.Event).where(S.Event.task_id == task_id).order_by(S.Event.occurred_at)).all())
     gates = list(db.scalars(select(S.Gate).where(S.Gate.task_id == task_id).order_by(desc(S.Gate.created_at))).all())
@@ -78,9 +84,11 @@ def get_task(db: Session, task_id: str) -> dict[str, Any] | None:
     }
 
 
-def search_tasks(db: Session, query: str, limit: int = 10) -> list[TaskView]:
+def search_tasks(db: Session, query: str, limit: int = 10, session_id: str | None = None) -> list[TaskView]:
     pat = f"%{query.strip()}%"
     stmt = select(S.Task).where(or_(S.Task.goal.ilike(pat), S.Task.latest_result.ilike(pat), S.Task.blocker.ilike(pat), S.Task.plugin.ilike(pat)))
+    if session_id is not None:
+        stmt = stmt.where(S.Task.session_id == session_id)
     return [task_to_view(r) for r in db.scalars(stmt.order_by(desc(S.Task.updated_at)).limit(limit)).all()]
 
 
@@ -114,9 +122,9 @@ def _assemble(active_lines: list[str], done_lines: list[str], msg_lines: list[st
 
 def project(db: Session, session_id: str, budget: int = 8000, current_text: str = "") -> Projection:
     """Pure context projection from folded task rows + recent session window."""
-    active_rows = list(db.scalars(select(S.Task).where(S.Task.state.in_(ACTIVE_STATES)).order_by(S.Task.priority, desc(S.Task.updated_at)).limit(20)).all())
+    active_rows = list(db.scalars(select(S.Task).where(S.Task.session_id == session_id, S.Task.state.in_(ACTIVE_STATES)).order_by(S.Task.priority, desc(S.Task.updated_at)).limit(20)).all())
     cutoff = utcnow() - timedelta(days=7)
-    done_rows = list(db.scalars(select(S.Task).where(S.Task.state.notin_(ACTIVE_STATES), S.Task.updated_at >= cutoff).order_by(desc(S.Task.updated_at)).limit(10)).all())
+    done_rows = list(db.scalars(select(S.Task).where(S.Task.session_id == session_id, S.Task.state.notin_(ACTIVE_STATES), S.Task.updated_at >= cutoff).order_by(desc(S.Task.updated_at)).limit(10)).all())
     msg_rows = list(db.scalars(select(S.Message).where(S.Message.session_id == session_id).order_by(desc(S.Message.created_at)).limit(20)).all())
     msg_rows.reverse()
 

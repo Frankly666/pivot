@@ -105,6 +105,7 @@ class TaskSpec:
     executor: str = "claude-code"
     timeout_s: int = 1800
     created_by_turn: str | None = None
+    attachments: tuple[dict[str, Any], ...] = ()
 
 
 class ArtifactItem(BaseModel):

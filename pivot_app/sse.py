@@ -46,16 +46,16 @@ class EventBus:
                 loop.call_soon_threadsafe(flag.set)
         return ev
 
-    def after(self, cursor: int, *, channel: str | None = None) -> list[SseEvent]:
+    def after(self, cursor: int, *, channel: str | None = None, session_id: str | None = None) -> list[SseEvent]:
         with self._lock:
             items = [e for e in self._history if e.cursor > cursor]
-        if channel:
-            items = [e for e in items if e.channel == channel or e.event in {"runtime", "heartbeat"}]
+        if channel or session_id:
+            items = [e for e in items if e.event in {"runtime", "heartbeat"} or (channel in {None, e.channel} and session_id in {None, e.session_id})]
         return items
 
-    async def subscribe(self, *, after_cursor: int = 0, channel: str | None = None, once: bool = False) -> AsyncIterator[str]:
+    async def subscribe(self, *, after_cursor: int = 0, channel: str | None = None, session_id: str | None = None, once: bool = False) -> AsyncIterator[str]:
         cur = after_cursor
-        for ev in self.after(cur, channel=channel):
+        for ev in self.after(cur, channel=channel, session_id=session_id):
             cur = ev.cursor
             yield ev.format_sse()
         if once:
@@ -67,7 +67,7 @@ class EventBus:
             self._waiters.append((loop, flag))
         try:
             while True:
-                pending = self.after(cur, channel=channel)
+                pending = self.after(cur, channel=channel, session_id=session_id)
                 if pending:
                     for ev in pending:
                         cur = ev.cursor

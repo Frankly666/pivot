@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from pivot_worker.config import WorkerConfig
+from pivot_worker.attachments import materialize_attachments
 from pivot_worker.executors import ExecutorAdapter, discover_executors
 from pivot_worker.guardrails import apply_git_boundary_config, ensure_boundary_guard_shims, strip_control_plane_secrets
 from pivot_worker.protocol import WorkerHttpClient
@@ -56,7 +57,7 @@ class WorkerHost:
         for name, ex in sorted(self.executors.items()):
             meta = ex.probe()
             caps = [k for k, v in vars(meta.capabilities).items() if v]
-            out.append({"name": meta.name, "version": meta.version, "capabilities": caps})
+            out.append({"name": meta.name, "version": meta.version, "capabilities": caps, "attachment_input": meta.capabilities.attachments})
         return out
 
     def run_once(self, *, wait_s: int = 0) -> bool:
@@ -66,11 +67,17 @@ class WorkerHost:
         self.execute_job(job)
         return True
 
+    def _prepare_job(self, job: dict[str, Any]) -> tuple[dict[str, Any], ExecutorAdapter]:
+        ex_name = str(job.get("executor") or "fake")
+        adapter = self.executors.get(ex_name)
+        if adapter is None or job.get("attachments") and not adapter.probe().capabilities.attachments:
+            raise RuntimeError(f"executor does not support attachment handoff: {ex_name}")
+        attachment_dir = materialize_attachments(self.client, job, self.cfg.state_dir)
+        return ({**job, "attachment_dir": str(attachment_dir)} if attachment_dir else job), adapter
+
     def execute_job(self, job: dict[str, Any], *, extra_artifacts: list[tuple[str, str, bytes]] | None = None) -> dict[str, Any]:
         lease = str(job.get("lease_token") or "")
-        ex_name = str(job.get("executor") or "fake")
-        adapter = self.executors.get(ex_name) or self.executors.get("fake")
-        assert adapter is not None
+        job, adapter = self._prepare_job(job)
 
         plugin_info = job.get("plugin") or {}
         p_cache = self.cfg.state_dir / "plugins"

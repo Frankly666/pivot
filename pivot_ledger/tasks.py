@@ -33,6 +33,9 @@ def _upsert_or_continue_task(db: Session, spec: TaskSpec, clean_title: str, clea
         prev = db.get(S.Task, spec.continue_task)
         if prev is None:
             raise LedgerError("not_found", f"任务不存在: {spec.continue_task}", status=404)
+        if prev.session_id != spec.session_id or prev.access != spec.access or prev.plugin != spec.plugin or prev.state not in {"done", "waiting", "failed", "cancelled"}:
+            raise LedgerError("continuation_denied", "原任务当前不可续作，或权限与插件不一致。", status=409)
+        db.execute(update(S.Gate).where(S.Gate.task_id == prev.id, S.Gate.state == "open").values(state="cancelled", resolved_by="continuation", resolved_at=now))
         it = prev.iteration + 1
         supersede_job(db, prev.id, "continued_in_place")
         st = "waiting" if spec.access == "external" else "queued"
@@ -70,9 +73,10 @@ def create_task_in_tx(db: Session, key: str, spec: TaskSpec, clean_title: str, c
         "fencing_token": 1, "plugin": {"name": spec.plugin, "sha256": spec.plugin_sha256, "bundle_uri": spec.plugin_bundle_uri},
         "access": spec.access, "executor": spec.executor, "repo": {"key": spec.repo} if spec.repo else None,
         "goal": clean_goal, "rework_note": None, "upstream": [], "model": spec.model, "effort": spec.effort, "timeout_s": spec.timeout_s,
+        "attachments": list(spec.attachments),
     }
     env["envelope_hash"] = "sha256:" + sha256_text(canonical_json(env))
-    db.add(S.Job(id=job_id, task_id=task_row.id, iteration=iteration, state="pending", envelope=env, requires=list(spec.requires), fencing_token=1, idempotency_key=f"{key}:{iteration}", attempts=0, created_at=now, updated_at=now))
+    db.add(S.Job(id=job_id, task_id=task_row.id, iteration=iteration, state="pending", envelope=env, requires=[*spec.requires, f"executor:{spec.executor}", *(("attachment_input",) if spec.attachments else ())], fencing_token=1, idempotency_key=f"{key}:{iteration}", attempts=0, created_at=now, updated_at=now))
     if spec.access == "external":
         p_obj = {"task_id": task_row.id, "plugin": spec.plugin, "repo": spec.repo, "goal": clean_goal, "access": spec.access, "envelope_hash": env["envelope_hash"]}
         db.add(S.Gate(id=f"gat_{uuid.uuid4().hex[:14]}", session_id=spec.session_id, task_id=task_row.id, kind="approval", payload={"title": clean_title, "goal": clean_goal, "plugin": spec.plugin, "access": spec.access}, params_hash=sha256_text(canonical_json(p_obj)), expires_at=now + timedelta(minutes=APPROVAL_TTL_MINUTES), state="open", created_at=now))
@@ -95,6 +99,7 @@ def _spawn_rework_job(db: Session, task: S.Task, decision: str, clean_note: str 
     new_jid = f"job_{uuid.uuid4().hex[:14]}"
     env = dict(last_job.envelope or {}) if last_job else {"schema": "pivot.job/v2", "task_id": task.id, "plugin": {"name": task.plugin}, "goal": task.goal}
     env.update({"job_id": new_jid, "iteration": new_iter, "rework_note": clean_note})
+    env["envelope_hash"] = "sha256:" + sha256_text(canonical_json({k: v for k, v in env.items() if k != "envelope_hash"}))
     db.add(S.Job(id=new_jid, task_id=task.id, iteration=new_iter, state="pending", envelope=env, requires=list(last_job.requires or []) if last_job else [], fencing_token=(last_job.fencing_token + 1) if last_job else 1, worker_id=last_job.worker_id if last_job else None, idempotency_key=f"rework:{task.id}:{new_iter}:{uuid.uuid4().hex[:8]}", attempts=0, created_at=now, updated_at=now))
     db.execute(
         text("UPDATE tasks SET state = 'queued', iteration = :it, blocker = NULL, next_action = :na, updated_at = :now WHERE id = :tid"),

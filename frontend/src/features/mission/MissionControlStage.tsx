@@ -1,11 +1,13 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
-import type { GateDto, WorkItemDto } from '../../contracts/api'
+import { useCallback, useMemo, useRef, useState, type FocusEvent } from 'react'
+import type { GateDto, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
+import { KernelTransport } from '../../lib/transport'
 import type { ConsoleDispatch, ScreenProps } from '../../registry/types'
-import { Button, Modal, PivotMark } from '../../ui/primitives'
+import { Button, PivotMark } from '../../ui/primitives'
 import { MissionBoardColumn } from './MissionBoardColumn'
 import { MissionComposer } from './MissionComposer'
 import { MissionPulseWing } from './MissionPulseWing'
 import { MissionScratchpad } from './MissionScratchpad'
+import { MissionTaskModal } from './MissionTaskModal'
 import { MissionToolbar } from './MissionToolbar'
 import { buildMissionProjection, type MissionFilter } from './missionProjection'
 
@@ -31,21 +33,42 @@ function ClarifyCard({ gate, dispatch }: { readonly gate: GateDto; readonly disp
   )
 }
 
-export default function MissionControlStage({ view, dispatch }: ScreenProps) {
+export default function MissionControlStage({ view, dispatch, openWorkbench }: ScreenProps) {
   const [filter, setFilter] = useState<MissionFilter>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [seedText, setSeedText] = useState('')
+  const [seedRevision, setSeedRevision] = useState(0)
+  const transport = useMemo(() => new KernelTransport(), [])
   const [selectedItem, setSelectedItem] = useState<WorkItemDto | null>(null)
   const [scratchpadText, setScratchpadText] = useState('')
   const [scratchpadOpen, setScratchpadOpen] = useState(false)
   const scratchpadToggleRef = useRef<HTMLButtonElement>(null)
+  const taskTriggerRef = useRef<HTMLElement | null>(null)
   const closeScratchpad = useCallback(() => setScratchpadOpen(false), [])
+  const openTask = useCallback((item: WorkItemDto) => {
+    taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setSelectedItem(item)
+  }, [])
+  const closeTask = useCallback(() => {
+    setSelectedItem(null)
+    taskTriggerRef.current?.focus()
+  }, [])
+  const handleTaskFocus = useCallback((event: FocusEvent<HTMLDivElement>) => {
+    if (event.target.closest('[data-mission-card-id]') || event.target === event.currentTarget) {
+      taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    }
+  }, [])
+  const continueTask = useCallback(async (submission: MessageSubmissionDto) => {
+    if (!selectedItem) throw new Error('任务详情已关闭')
+    return await dispatch.sendMessage(submission)
+  }, [dispatch, selectedItem])
+  const send = useCallback((submission: MessageSubmissionDto) => dispatch.sendMessage(submission), [dispatch])
 
   const proj = useMemo(() => buildMissionProjection(view.items, filter, searchQuery), [view.items, filter, searchQuery])
   const clarifyGates = view.gates.filter((g) => g.kind === 'clarify' && g.state === 'open')
 
   return (
-    <div className="mission-stage" data-mission-control-stage>
+    <div className="mission-stage" data-mission-control-stage onFocusCapture={handleTaskFocus}>
       <MissionToolbar
         filter={filter}
         counts={proj.counts}
@@ -95,7 +118,7 @@ export default function MissionControlStage({ view, dispatch }: ScreenProps) {
                         section={sec}
                         gates={view.gates}
                         dispatch={dispatch}
-                        onOpenDetail={setSelectedItem}
+                        onOpenDetail={openTask}
                       />
                     ))}
                   </div>
@@ -114,29 +137,31 @@ export default function MissionControlStage({ view, dispatch }: ScreenProps) {
             )}
           </main>
 
-          <MissionScratchpad text={scratchpadText} onTextChange={setScratchpadText} onSendToComposer={setSeedText} />
+          <MissionScratchpad text={scratchpadText} onTextChange={setScratchpadText} onSendToComposer={(text) => { setSeedText(text); setSeedRevision((value) => value + 1) }} />
         </div>
       </div>
 
       <MissionComposer
         connected={view.connected}
         activeTurnId={view.activeTurnId}
+        activeTurnStatus={view.activeTurnStatus}
+        dispatchedTurnId={view.dispatchedTurnId}
+        lastTurnStatus={view.lastTurnStatus}
         seedText={seedText}
-        onSend={(txt) => dispatch.sendMessage(txt)}
+        seedRevision={seedRevision}
+        tasks={view.items}
+        settings={view.settings}
+        transport={transport}
+        onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)}
+        onSend={send}
+        onStop={dispatch.stopTurn}
+        onConfigureModel={openWorkbench ?? (() => undefined)}
       />
 
-      {scratchpadOpen ? <MissionScratchpad isDrawer text={scratchpadText} onTextChange={setScratchpadText} onSendToComposer={(text) => { setSeedText(text); closeScratchpad(); scratchpadToggleRef.current?.focus() }} onClose={closeScratchpad} returnFocusRef={scratchpadToggleRef} /> : null}
+      {scratchpadOpen ? <MissionScratchpad isDrawer text={scratchpadText} onTextChange={setScratchpadText} onSendToComposer={(text) => { setSeedText(text); setSeedRevision((value) => value + 1); closeScratchpad(); scratchpadToggleRef.current?.focus() }} onClose={closeScratchpad} returnFocusRef={scratchpadToggleRef} /> : null}
 
       {selectedItem ? (
-        <Modal title={selectedItem.goal} onClose={() => setSelectedItem(null)}>
-          <span className="chip">{selectedItem.plugin} · {selectedItem.state}</span>
-          <p>{selectedItem.latest_result || selectedItem.blocker || '进行中'}</p>
-          {selectedItem.state === 'done' || selectedItem.state === 'waiting' ? (
-            <Button onClick={() => void dispatch.sendMessage(`基于 #${selectedItem.id} 继续`, selectedItem.id)}>
-              基于此项继续
-            </Button>
-          ) : null}
-        </Modal>
+        <MissionTaskModal item={selectedItem} connected={view.connected} onClose={closeTask} onContinue={continueTask} transport={transport} tasks={view.items} settings={view.settings} activeTurnId={view.activeTurnId} activeTurnStatus={view.activeTurnStatus} dispatchedTurnId={view.dispatchedTurnId} lastTurnStatus={view.lastTurnStatus} onStop={dispatch.stopTurn} onConfigureModel={openWorkbench ?? (() => undefined)} />
       ) : null}
     </div>
   )

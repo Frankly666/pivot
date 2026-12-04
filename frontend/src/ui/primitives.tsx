@@ -5,6 +5,7 @@ import {
   Archive,
   ArrowUp,
   Check,
+  ChevronDown,
   Pause,
   Play,
   Search,
@@ -26,6 +27,7 @@ export const SearchGlyph = () => <Search size={13} aria-hidden="true" />
 export const SendGlyph = () => <ArrowUp size={15} aria-hidden="true" />
 export const SettingsGlyph = () => <Settings size={14} aria-hidden="true" />
 export const CloseGlyph = () => <X size={14} aria-hidden="true" />
+export const ChevronDownGlyph = () => <ChevronDown size={12} aria-hidden="true" />
 export const CheckGlyph = () => <Check size={12} aria-hidden="true" />
 export const PauseGlyph = () => <Pause size={12} aria-hidden="true" />
 export const PlayGlyph = () => <Play size={12} aria-hidden="true" />
@@ -45,29 +47,5 @@ export function Button({
     <button type="button" className={`pivot-btn ${toneCls} ${className}`.trim()} {...rest}>
       {children}
     </button>
-  )
-}
-
-export function Modal({
-  title,
-  onClose,
-  children,
-}: {
-  title: string
-  onClose: () => void
-  children: ReactNode
-}) {
-  return (
-    <div className="pivot-modal-backdrop" onClick={onClose}>
-      <div className="pivot-modal" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
-        <div className="mission-col__head">
-          <strong>{title}</strong>
-          <Button onClick={onClose} aria-label="关闭">
-            <CloseGlyph />
-          </Button>
-        </div>
-        {children}
-      </div>
-    </div>
   )
 }

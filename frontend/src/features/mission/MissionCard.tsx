@@ -36,7 +36,12 @@ export function MissionCard({
       data-mission-card-id={item.id}
       tabIndex={0}
       aria-label={`查看任务：${item.goal}`}
-      onKeyDown={(event) => { if (event.key === 'Enter' && event.target === event.currentTarget) onOpenDetail(item) }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && event.target === event.currentTarget) {
+          event.preventDefault()
+          onOpenDetail(item)
+        }
+      }}
       onClick={() => onOpenDetail(item)}
     >
       <header className="mission-card__head">

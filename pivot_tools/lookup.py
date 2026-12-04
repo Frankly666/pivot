@@ -17,11 +17,11 @@ class LookupInput(BaseModel):
     limit: int = 10
 
 
-def make_lookup_tool(ledger: Ledger) -> Tool:
+def make_lookup_tool(ledger: Ledger, session_id: str | None = None) -> Tool:
     def _handle(_ctx: ToolCtx, inp: LookupInput) -> ToolResult:
         with ledger.readonly() as db:
             if inp.task_id:
-                data = get_task(db, inp.task_id)
+                data = get_task(db, inp.task_id, session_id)
                 if data is None:
                     return ToolResult(content=f"任务不存在: {inp.task_id}", is_error=True)
                 t = data["task"]
@@ -30,7 +30,7 @@ def make_lookup_tool(ledger: Ledger) -> Tool:
                 lines.extend(f"- {e['occurred_at']} {e['kind']}: {e['summary']}" for e in evs)
                 return ToolResult(content="\n".join(lines), details={"task": t, "events": evs})
             q = (inp.query or "").strip()
-            rows = search_tasks(db, q, limit=min(20, max(1, inp.limit))) if q else []
+            rows = search_tasks(db, q, limit=min(20, max(1, inp.limit)), session_id=session_id) if q else []
             if not rows:
                 return ToolResult(content="未找到匹配任务", details={"items": []})
             lines = [f"[{r.id}]({r.state}/{r.plugin}) {r.goal} | {r.latest_result or r.blocker or ''}" for r in rows]
@@ -52,6 +52,6 @@ def build_core_tools(ledger: Ledger) -> list[Tool]:
 CORE_TOOLS = ("lookup",)
 
 
-def lookup_payload(ledger: Ledger, *, task_id: str | None = None, query: str | None = None) -> dict[str, Any]:
-    res = make_lookup_tool(ledger).handler(ToolCtx(turn_id="direct", call_id="lookup"), LookupInput(task_id=task_id, query=query))
+def lookup_payload(ledger: Ledger, *, task_id: str | None = None, query: str | None = None, session_id: str | None = None) -> dict[str, Any]:
+    res = make_lookup_tool(ledger, session_id).handler(ToolCtx(turn_id="direct", call_id="lookup"), LookupInput(task_id=task_id, query=query))
     return {"content": res.content, "details": res.details or {}, "is_error": res.is_error}
