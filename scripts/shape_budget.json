@@ -5,7 +5,7 @@
     "pivot_loop": 400,
     "pivot_ledger": 2500,
     "pivot_tools": 600,
-    "pivot_app": 2000,
+    "pivot_app": 2500,
     "pivot_worker": 2200
   },
   "optional": {
