@@ -97,8 +97,46 @@ Worker 配置：`.artifacts/m1/worker/pivot2.toml`（`capacity=1`、`readonly_on
 9. **`python -m pivot_worker` 入口缺失**：新增 5 行 `pivot_worker/__main__.py`，不改 `pyproject.toml`（集成者专属）。
 10. **Worker 凭据只落 0600 文件**，`run` 直接读该文件，secret 不进命令行、不进 TOML、不进日志。
 
+## P4 三个真实任务 + 1 次返工
+
+派发方式：全部经用户 API `POST /api/v1/user/messages`（自然语言）；材料只来自 `.artifacts/m1/scratch/` 与用户上传附件。
+主脑：`cursor/grok-4.7@500k`（任务 1）→ `workbuddy/deepseek-v4.1-flash`（任务 2/3/返工，见「自主决策 11」）。
+Worker：`workbuddy/kimi-k3.1-pro`（`workbuddy/minimax-m4` 备选，未触发降级）。
+
+| # | task_id | 目标 | 材料 | 轮次 | 终态 | 耗时 | token（in / out / cache_read） | cost_usd | 产物 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | `tsk_8493899f51c84f` | 汇总蓝鲸项目进展与待办 | scratch `t1-scratch.md` | 1 | `done` | 14.2s | 4051 / 285 / 3584 | 0.0445 | `report` 503 B |
+| 1 返工 | `tsk_8493899f51c84f` | 补负责人 + 待办按紧急度排序 | 同上 | 2 | `done` | 17.2s | 2161 / 515 / 5632 | 0.0390 | `report` 1350 B |
+| 2 | `tsk_44000d6053194c` | 比较 A/B/C 三家供应商报价并推荐 | **附件** `供应商报价单.txt`（311 B） | 1 | `done` | 65.3s | 4506 / 2192 / 7424 | 0.1252 | `report` 3267 B |
+| 3 | `tsk_a5c9ef5f78e244` | 梳理 checkout-api 故障时间线与未解决风险 | scratch `t3-incident.md` | 1 | `done` | 21.8s | 2012 / 774 / 5632 | 0.0482 | `report` 2362 B |
+
+每次都观察到：进度上墙（`latest_result` 随工具调用变化）→ 产物上传登记（`artifact_registered`）→ `completed` → readonly 自动 `done`（无 review 门禁）。
+
+事件序列（任务 2 为例，完整见 `.artifacts/m1/p4/tsk_44000d6053194c.json`）：
+`task_created → job_leased → progress(Glob) → progress(Read 附件) → heartbeat ×2 → progress(结论) → artifact_registered → completed`
+
+返工证据：第 2 轮 Job `job_3e1a8f5057c74b` 的 `envelope.rework_note` = 「只读读取 …/t1-scratch.md，汇总蓝鲸项目 11 月下旬到 12 月初的进展，并列出仍然待办的事项。」（原 goal）+ 用户返工指令；`iteration=2`；旧 Job `done`、新 Job `pending→done`。
+
+证据文件：`.artifacts/m1/p4/{tsk_*.json, tasks.json, messages.json, tsk_*-report.md}`。
+
+### 自主决策（续）
+
+11. **主脑模型中途从 `cursor/grok-4.7@500k` 换成 `workbuddy/deepseek-v4.1-flash`**（目标指定的第 2 顺位）。
+    原因：任务 2（分析附件）用 grok-4.7 时主脑自己直接回答（`kind=answer`，把附件内容算了一遍），没有派给 Worker；
+    这违反「Worker 真执行」。换模型后同一请求仍然 `answer`，说明是提示词问题而非模型问题：
+    `agent/rules/routing.md` 的「附件」规则要求把附件 URI 写进 `goal`，但主脑实际收到的投影只有标题（路径由 Worker 侧下发），
+    规则与现实不符。**未改提示词**（避免动已提交的 21 组离线评测基线，且 `agent/` 不在白名单）；改用真实用户会说的自然语言
+    （「把这份…交给后台 Worker 做只读分析」）后，主脑正确 `dispatch`。任务 3 与返工同样带「派后台 Worker」措辞。
+12. **返工走 `continue_task`（用户消息带 `task_ref`）而非 review 门禁 `rework`**：readonly 任务按设计自动 `done` 且不开 review 门禁
+    （验收 A4 断言），因此 P4 的返工是「用户引用已完成任务 + 新指令」，由 `pivot_ledger/tasks.py` 把原 goal + 新指令组装成
+    `rework_note`（与门禁返工同形）。这属于 `pivot_ledger` 的阻断闭环 bug 修复（不加表/字段/状态/迁移）。
+
 ### 遗留
 
+- L4：主脑对「分析/比较附件」类请求倾向自己回答而不派单（grok-4.7 与 deepseek-v4.1-flash 均如此）。需改 `agent/rules/routing.md`
+  的附件规则（附件只给标题、不给 URI）并重跑离线评测；本卡未动提示词。P9 runbook 会写明「派后台」措辞。
+- L5：产物标题取自主脑改写后的 `goal`（`title` 字段未进 Job 信封），不是用户原话；任务 1 第 1 轮标题是旧代码生成的
+  （取报告开头）。已在 `host._report` 改为取 `goal` 前 40 字，仍是主脑措辞。
 - L1：插件收窄只能靠 Worker 侧；主脑仍能看到 4 个插件并可能派 `code-change` / `external-publish` / `ide-review-sync`。Worker 拒收后这些任务会停在 `queued`，需用户介入。
 - L2：Worker 子进程仍继承 `ANTHROPIC_*` / `CLAUDE_CODE_*`（含 `ANTHROPIC_AUTH_TOKEN`）；H4 进程物理隔离仍未做。
 - L3：`workbuddy/*` 模型名在 CLI 侧报 `[claude-code:unrecognized_model]`（仅 stderr 提示，不影响执行），说明 CLI 不识别这些 ID，能力声明可能不准确。
