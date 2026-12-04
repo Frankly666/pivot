@@ -13,3 +13,4 @@ frontend/dist/
 pivot2_dev*
 *.sqlite3
 .env
+*.tsbuildinfo
