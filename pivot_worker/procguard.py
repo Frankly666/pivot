@@ -228,10 +228,15 @@ def guardian_main() -> None:
 
 
 class ChildGroupRegistry:
-    """The executor process groups this Worker is responsible for; `kill_all` is its last act."""
+    """The executor process groups this Worker is responsible for; `kill_all` is its last act.
 
-    def __init__(self) -> None:
+    `on_release` runs for every child inside `kill_all`, before the process may leave: the Worker uses it to
+    delete that Job's record, so an orderly stop never leaves a record behind for the next start to reap.
+    """
+
+    def __init__(self, on_release: Callable[[JobChild], None] | None = None) -> None:
         self._children: dict[int, JobChild] = {}
+        self._on_release = on_release
 
     def add(self, child: JobChild) -> None:
         self._children[child.pgid] = child
@@ -250,6 +255,8 @@ class ChildGroupRegistry:
         for child in list(self._children.values()):
             kill_group_if_ours(child)
             stop_guardian(child)
+            if self._on_release is not None:
+                self._on_release(child)
         self._children.clear()
 
 
@@ -325,8 +332,9 @@ def reap_orphans(store: ChildRecordStore, *, log: Callable[[str], None] | None =
 
 
 def install_signal_kill(registry: ChildGroupRegistry, *, log: Callable[[str], None] | None = None) -> Callable[[], None]:
-    """Make SIGTERM / SIGINT kill every live child group before the process leaves.
+    """Make SIGTERM / SIGINT kill every live child group and release its record before the process leaves.
 
+    The handler does all of it synchronously, so nothing depends on a job thread that may never run again.
     Returns a function that restores the previous handlers; the Worker calls it once it has stopped.
     """
     previous = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}

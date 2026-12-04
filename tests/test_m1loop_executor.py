@@ -73,7 +73,7 @@ def test_recorded_success_stream_parses_to_progress_then_completed_with_usage():
     out = list(ex.parse(iter(_fixture("m1_claude_stream_success.jsonl"))))
     kinds = [p.kind for p in out]
     assert kinds[0] == "progress" and kinds[-1] == "completed", kinds
-    assert "调用工具 Read" in out[0].summary
+    assert out[0].summary == "读取 notes.txt"  # plain language, not `调用工具 Read: {...}`
     assert len(out) == 3  # tool call, final answer text, receipt
     final = out[-1]
     assert "蓝鲸" in final.summary and "2026-12-31" in final.summary
@@ -89,8 +89,8 @@ def test_recorded_write_denied_stream_reports_denials_and_still_completes():
     ex = ClaudeCodeExecutor()
     out = list(ex.parse(iter(_fixture("m1_claude_stream_write_denied.jsonl"))))
     assert out[-1].kind == "completed"
-    assert any("调用工具 Write" in p.summary for p in out)
-    assert any("调用工具 Bash" in p.summary for p in out)
+    assert any(p.summary == "写入 pwned.txt" for p in out)
+    assert any(p.summary == "运行命令" for p in out)
     assert "权限拒绝 2 次" in out[-1].detail["points"]
 
 

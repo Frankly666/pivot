@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import AsyncIterator, Callable
+from datetime import datetime
 from typing import Any
 
 from pivot_ai import StreamEvent, StreamFn, make_anthropic_stream_fn
@@ -11,7 +12,7 @@ from pivot_app.decision import Answer, Decision, find_unknown_plugins, fallback_
 from pivot_app.model_catalog import ModelCatalog, selected_model
 from pivot_app.message_input import handles_from_message, load_message_content, target_summary
 from pivot_app.plugin import PluginRegistry
-from pivot_app.prompt import build_router_prompt
+from pivot_app.prompt import build_router_prompt, shanghai_now
 from pivot_app.settings import AppSettings
 from pivot_app.sse import EventBus
 from pivot_app.turns import make_plan, publish_turn, target_from_blocks
@@ -61,8 +62,9 @@ def _needs_dispatch_correction(decision: Decision, text: str) -> bool:
 
 
 class TurnRunner:
-    def __init__(self, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, *, stream_fn: StreamFn | None = None, stream_for_model: Callable[[str], StreamFn] | None = None, catalog: ModelCatalog | None = None) -> None:
+    def __init__(self, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, *, stream_fn: StreamFn | None = None, stream_for_model: Callable[[str], StreamFn] | None = None, catalog: ModelCatalog | None = None, now_fn: Callable[[], datetime] | None = None) -> None:
         self._ledger, self._plugins, self._bus, self._settings = ledger, plugins, bus, settings
+        self._now_fn = now_fn or shanghai_now  # injectable so tests can pin the date the main brain is told
         self._stream_fn = stream_fn
         self._stream_for_model = stream_for_model or self._live_stream_for_model
         self._aborts: dict[str, asyncio.Event] = {}
@@ -195,7 +197,7 @@ class TurnRunner:
             handles = handles_from_message(message)
             attachments = [attachment_meta(db, handle, session_id=message.session_id) or {} for handle in handles] if handles else None
         projection = self._ledger.project(message.session_id, current_text=message.text)
-        sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=snap["preferences"], projection=projection, current_text=message.text, attachments=attachments)
+        sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=snap["preferences"], projection=projection, current_text=message.text, attachments=attachments, now=self._now_fn())
         user_prompt += target_summary(self._ledger, message)
         content = load_message_content(self._ledger, self._settings, message, sys_prompt + user_prompt, self._catalog)
         decision = await self._model_decision(sys_prompt, user_prompt, turn_id, stream_fn, content.blocks)

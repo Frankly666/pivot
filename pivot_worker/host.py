@@ -151,8 +151,9 @@ class WorkerHost:
         self.heartbeat_interval_s = cfg.heartbeat_interval_s
         self.silence_timeout_s = cfg.silence_timeout_s
         self._cancel_lock = threading.Lock()
-        self.children = ChildGroupRegistry()  # executor process groups this Worker is responsible for
         self.child_records = ChildRecordStore(cfg.state_dir)  # what a crash leaves for the next start to reap
+        # A signal handler kills the groups and deletes their records in one go, before the process leaves.
+        self.children = ChildGroupRegistry(on_release=lambda child: self.child_records.remove(child.job_id))  # executor process groups this Worker is responsible for
 
     @staticmethod
     def _discover(cfg: WorkerConfig) -> dict[str, ExecutorAdapter]:

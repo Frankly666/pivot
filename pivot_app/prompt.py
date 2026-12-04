@@ -2,14 +2,31 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 from typing import Iterable
+from zoneinfo import ZoneInfo
 
 from pivot_ledger import Projection
 
 FORMAT_LINE = '输出格式：仅输出一个 JSON 对象（无解释、无多余花括号），kind 为 "answer" | "dispatch" | "clarify" | "lookup" | "remember"；字段与约束见上文「输出契约」。'
 TAIL_OVERHEAD = 64  # "\n\n## 当前用户消息\n" 及余量
 MIN_PROJECTION = 400
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+_WEEKDAYS = ("一", "二", "三", "四", "五", "六", "日")
+
+
+def shanghai_now() -> datetime:
+    return datetime.now(SHANGHAI)
+
+
+def current_time_line(now: datetime | None = None) -> str:
+    """The one fact the model cannot know: today's date and weekday, in the user's timezone.
+
+    Without it the main brain guesses the date from its training data, so 「今天星期几」 comes back wrong.
+    """
+    moment = now or shanghai_now()
+    return f"当前时间：{moment:%Y-%m-%d} 星期{_WEEKDAYS[moment.weekday()]} {moment:%H:%M}（Asia/Shanghai）"
 
 
 def _read_agent_docs(agent_dir: Path) -> str:
@@ -44,8 +61,12 @@ def build_router_prompt(
     current_text: str,
     attachments: list[dict] | None = None,
     budget: int = 8000,
+    now: datetime | None = None,
 ) -> tuple[str, str]:
-    """Build (system_prompt, user_prompt) strictly without event payload blobs."""
+    """Build (system_prompt, user_prompt) strictly without event payload blobs.
+
+    `now` exists so tests can inject a fixed moment; the runner passes the real one.
+    """
     rules_block = _read_agent_docs(agent_dir)
     cat_block = "\n".join(catalog_lines) or "(当前未加载插件)"
     pref_lines = [f"- {k}: {v}" for k, v in sorted(preferences.items())]
@@ -54,6 +75,7 @@ def build_router_prompt(
     system_prompt = "\n\n".join(
         [
             rules_block,
+            current_time_line(now),
             f"## 能力目录\n{cat_block}",
             f"## 用户偏好\n{pref_block}",
             FORMAT_LINE,
