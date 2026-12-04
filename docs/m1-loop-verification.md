@@ -168,6 +168,11 @@ Worker：`workbuddy/kimi-k3.1-pro`（`workbuddy/minimax-m4` 备选，未触发�
 进行中卡片显示实时 `latest_result`（工具调用）与「中断」按钮；完成态卡片显示结论与产物链接。
 截图目录：`.artifacts/m1/p6/`（Playwright 脚本 `/tmp/m1-pw/shot.mjs`，一次性，未入库）。
 
+## P7 门禁
+
+树内 `bash scripts/done.sh` → `DONE 8/8`（unit / shape / budget / accept 10/10 / layer / touch 6 / frontend / writes 全 PASS），
+`shape violations: 0`。日志：`.artifacts/m1/done-p7.log`。
+
 ### 遗留（续）
 
 - L6：**Worker 被 SIGKILL 后子进程 `claude -p` 成为孤儿并继续运行**（本次约 30s 后自行退出，未产生事件；旧 fencing token 使其事件被拒）。
