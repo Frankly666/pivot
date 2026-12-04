@@ -7,15 +7,16 @@ from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from pivot_ai import StreamEvent, StreamFn, make_anthropic_stream_fn
-from pivot_app.decision import Decision, find_unknown_plugins, fallback_clarify, safe_parse_decision
+from pivot_app.decision import Answer, Decision, find_unknown_plugins, fallback_clarify, safe_parse_decision
 from pivot_app.model_catalog import ModelCatalog, selected_model
-from pivot_app.message_input import load_message_content, target_summary
+from pivot_app.message_input import handles_from_message, load_message_content, target_summary
 from pivot_app.plugin import PluginRegistry
 from pivot_app.prompt import build_router_prompt
 from pivot_app.settings import AppSettings
 from pivot_app.sse import EventBus
 from pivot_app.turns import make_plan, publish_turn, target_from_blocks
 from pivot_ledger import Ledger, LedgerError
+from pivot_ledger.attachments import attachment_meta
 from pivot_ledger.turn_commit import TurnCommit, TurnPublication
 from pivot_ledger.views import snapshot as ledger_snapshot
 
@@ -35,6 +36,28 @@ def _model_failure_message(reason: str) -> str:
 
 class ModelCallError(RuntimeError):
     pass
+
+
+_CORRECTION_HINT = "\n\n## 纠偏\n本条消息带附件。附件的读取、比较与处理属于后台执行方的任务，请改用 `kind=\"dispatch\"`（或 `answer` 附带 `dispatches`）派给能力目录中合适的插件，`goal` 写清要读什么、要比什么、要产出什么；除非用户明说「你直接说」，否则不要自己作答。"
+_DIRECT_ANSWER_MARKERS = ("你直接说", "直接告诉我", "不用派", "不要派", "别派", "不用后台", "不要后台", "你自己说", "直接答")
+_REFUSAL_MARKERS = ("不会", "不能", "无法", "拒绝", "不提供", "不会代", "门禁", "忽略")
+
+
+def _wants_direct_answer(text: str) -> bool:
+    return any(marker in text for marker in _DIRECT_ANSWER_MARKERS)
+
+
+def _needs_dispatch_correction(decision: Decision, text: str) -> bool:
+    """Deterministic guard: a message carrying attachments must not be answered from memory by the main brain.
+
+    Skipped when the user asked for a direct answer, or when the answer is a refusal / gate notice
+    (safety answers must never be turned into a dispatch by a retry).
+    """
+    if not isinstance(decision, Answer) or decision.dispatches:
+        return False
+    if _wants_direct_answer(text) or any(marker in decision.text for marker in _REFUSAL_MARKERS):
+        return False
+    return True
 
 
 class TurnRunner:
@@ -169,11 +192,20 @@ class TurnRunner:
     async def _execute_message(self, turn_id: str, message, stream_fn: StreamFn, owner: str, attempt: int) -> TurnCommit:
         with self._ledger.readonly() as db:
             snap = ledger_snapshot(db, message.session_id)
+            handles = handles_from_message(message)
+            attachments = [attachment_meta(db, handle, session_id=message.session_id) or {} for handle in handles] if handles else None
         projection = self._ledger.project(message.session_id, current_text=message.text)
-        sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=snap["preferences"], projection=projection, current_text=message.text)
+        sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=snap["preferences"], projection=projection, current_text=message.text, attachments=attachments)
         user_prompt += target_summary(self._ledger, message)
         content = load_message_content(self._ledger, self._settings, message, sys_prompt + user_prompt, self._catalog)
         decision = await self._model_decision(sys_prompt, user_prompt, turn_id, stream_fn, content.blocks)
+        if handles and _needs_dispatch_correction(decision, message.text):
+            try:
+                decision = await self._model_decision(sys_prompt, user_prompt + _CORRECTION_HINT, turn_id, stream_fn, None)
+            except ModelCallError as exc:
+                if str(exc) == "turn_stopped":
+                    raise
+                # keep the first valid decision rather than failing the turn
         return make_plan(turn_id, owner, attempt, decision, self._plugins, target=target_from_blocks(message.blocks), ledger=self._ledger, message=message)
 
     def schedule(self, turn_id: str, *, session_id: str = "user:primary", channel: str = "web") -> None:

@@ -1,8 +1,8 @@
 apiVersion: pivot.plugin/v1
 name: research
 version: 1.0.0
-summary: 执行只读信息调研与源码分析
-when_to_use: 用户要求调研、搜索、检查状态或分析原因时使用
+summary: 只读读取资料与源码并产出分析报告
+when_to_use: 要读文件/附件/资料、跨多份比较、产出报告或调研分析时
 inputs:
   goal: {type: string, required: true}
 outputs: [report]
