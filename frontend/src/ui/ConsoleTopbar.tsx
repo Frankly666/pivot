@@ -1,6 +1,6 @@
 /** Console topbar: brand, live pill (pulse popover), filter pills, search, notes, Magpie, theme, settings. */
 
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import type { PluginCatalogDto } from '../contracts/api'
 import type { ConsoleState } from '../lib/store'
 import { MISSION_FILTERS, type MissionFilter } from '../lib/missionCounts'
@@ -130,7 +130,7 @@ export function ConsoleTopbar({
         </div>
       </div>
 
-      <div className="filters" role="tablist" aria-label="按状态筛选">
+      <div className="filters" role="tablist" aria-label="按状态筛选" style={{ '--filter-cols': MISSION_FILTERS.length } as CSSProperties}>
         {MISSION_FILTERS.map((entry) => (
           <button
             key={entry.id}

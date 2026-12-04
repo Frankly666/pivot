@@ -17,7 +17,7 @@ export function buildMissionProjection(
     ? items.filter((it) => `${it.id} ${it.goal} ${it.plugin} ${it.latest_result ?? ''}`.toLowerCase().includes(q))
     : items
 
-  const buckets: Record<MissionBucket, WorkItemDto[]> = { attention: [], running: [], completed: [] }
+  const buckets: Record<MissionBucket, WorkItemDto[]> = { attention: [], running: [], completed: [], archived: [] }
   for (const item of matched) {
     buckets[classifyBucket(item)].push(item)
   }
@@ -26,6 +26,7 @@ export function buildMissionProjection(
     { bucket: 'attention', title: '待拍板', items: buckets.attention },
     { bucket: 'running', title: '进行中', items: buckets.running },
     { bucket: 'completed', title: '已完成', items: buckets.completed },
+    { bucket: 'archived', title: '已归档', items: buckets.archived },
   ]
   const visible = filter === 'all' ? allSections : allSections.filter((s) => s.bucket === filter)
   return {
@@ -35,6 +36,7 @@ export function buildMissionProjection(
       attention: buckets.attention.length,
       running: buckets.running.length,
       completed: buckets.completed.length,
+      archived: buckets.archived.length,
     },
   }
 }

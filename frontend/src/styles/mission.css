@@ -12,17 +12,20 @@
 .offline-bar strong { color: var(--text-primary); font-weight: 600; }
 .offline-bar .pivot-btn { margin-left: auto; min-height: 30px; }
 
-/* ───────────── Board (design: 3 equal columns, gap 20, no column frame) ───────────── */
-.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }
+/* ───────────── Board (design: equal columns, gap 20, no column frame) ─────────────
+ * The column count comes from the projection (3 buckets + the archived one); empty-column
+ * narrowing only applies to the three-column layout the design drew.
+ */
+.board { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 20px; align-items: start; }
 .board.is-filtered { grid-template-columns: minmax(0, 760px); justify-content: center; }
-.board.has-empty { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr); }
-.board.has-empty .col.is-empty { max-width: 200px; }
-.board.has-one { grid-template-columns: minmax(120px, 0.5fr) minmax(0, 1.6fr) minmax(120px, 0.5fr); gap: 28px; }
-.board.has-one .col:not(.is-empty) { max-width: 460px; width: 100%; justify-self: center; }
-.board.has-one .col.is-empty { max-width: none; }
-.board.has-one .col.is-empty .col__hint { display: none; }
-.board.has-one .col.is-empty .col__head { justify-content: flex-end; color: var(--text-muted); }
-.board.has-one .col.is-empty:nth-child(1) .col__head { justify-content: flex-start; }
+.board.has-empty.is-three { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr); }
+.board.has-empty.is-three .col.is-empty { max-width: 200px; }
+.board.has-one.is-three { grid-template-columns: minmax(120px, 0.5fr) minmax(0, 1.6fr) minmax(120px, 0.5fr); gap: 28px; }
+.board.has-one.is-three .col:not(.is-empty) { max-width: 460px; width: 100%; justify-self: center; }
+.board.has-one.is-three .col.is-empty { max-width: none; }
+.board.has-one.is-three .col.is-empty .col__hint { display: none; }
+.board.has-one.is-three .col.is-empty .col__head { justify-content: flex-end; color: var(--text-muted); }
+.board.has-one.is-three .col.is-empty:nth-child(1) .col__head { justify-content: flex-start; }
 .col { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .col__head { display: flex; align-items: center; gap: 8px; height: 23px; padding: 0 2px 3px; color: var(--text-primary); font-size: 13px; font-weight: 600; line-height: 20px; }
 .col__count { color: var(--text-muted); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -43,7 +46,9 @@
 .card__summary { display: -webkit-box; margin: 0; overflow: hidden; color: var(--text-secondary); font-size: 13px; line-height: 20px; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .card__meta { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--text-muted); font-size: 12px; line-height: 19px; }
 .card__meta-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.art-chip { flex: 0 1 auto; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; height: 25px; padding: 0 9px; border: 0; border-radius: var(--radius-sm); background: var(--surface-inset); color: var(--text-secondary); font-size: 12px; line-height: 19px; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.art-chip { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 25px; padding: 0 9px; border: 0; border-radius: var(--radius-sm); background: var(--surface-inset); color: var(--text-secondary); font-size: 12px; line-height: 19px; text-decoration: none; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.art-chip__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.art-chip__size { flex: none; color: var(--text-muted); font-size: 11px; }
 .art-chip:hover { color: var(--text-primary); box-shadow: inset 0 0 0 0.5px var(--hairline); }
 .art-chip--more { flex: none; color: var(--text-muted); cursor: default; }
 .art-chip--more:hover { color: var(--text-muted); box-shadow: none; }
@@ -54,6 +59,9 @@
 .card__decision { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: var(--radius-md); background: var(--decision-strip); }
 .card__decision .card__quick { flex: 1 1 auto; min-width: 0; background: var(--surface); }
 .card__decision-label { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--decision-ink); font-size: 12px; line-height: 19px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.card__state { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 5px; background: var(--surface-inset); color: var(--text-secondary); font-size: 11px; font-weight: 550; letter-spacing: 0; white-space: nowrap; }
+.card__state[data-outcome='failed'] { background: var(--state-danger-soft); color: var(--state-danger-ink); box-shadow: inset 0 0 0 1px var(--state-danger-border); }
+.card__state[data-outcome='cancelled'] { background: var(--surface-inset); color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--hairline); }
 .card-action { flex: none; display: inline-flex; align-items: center; height: 29px; padding: 0 12px; border: 0; border-radius: 7px; font-size: 12px; font-weight: 600; line-height: 19px; text-decoration: none; white-space: nowrap; cursor: pointer; }
 .card-action:disabled { opacity: 0.5; }
 .card-action--primary { background: var(--accent); color: var(--accent-contrast); }
@@ -139,7 +147,7 @@
 .mission-composer__add-btn { width: 32px; padding: 0; font-size: 20px; font-weight: 400; }
 .mission-composer__add-btn:hover, .mission-composer__add-btn[aria-expanded='true'], .mission-composer__model:hover { background: var(--surface-hover); color: var(--text-primary); }
 .mission-composer__model { max-width: 190px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.mission-composer__model > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mission-composer__model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mission-composer__model svg { flex-shrink: 0; color: var(--text-muted); }
 .mission-composer__menu { position: absolute; bottom: calc(100% + 8px); left: -8px; z-index: 80; display: flex; flex-direction: column; width: min(340px, calc(100vw - 32px)); max-height: 360px; overflow-y: auto; padding: 6px; border: 1px solid var(--hairline-strong); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-pop); }
 .mission-composer__menu > button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 36px; padding: 7px 9px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font-size: 12px; text-align: left; cursor: pointer; }
@@ -187,7 +195,8 @@
 .decision .card__decision { padding: 0; background: transparent; }
 .mission-task-evidence { display: flex; flex-direction: column; gap: 8px; }
 .mission-card__evidence { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.mission-card__evidence .chip { height: 23px; padding: 0 8px; border-color: var(--hairline); background: var(--surface-inset); color: var(--text-primary); text-decoration: none; }
+.mission-card__evidence .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; height: 23px; padding: 0 8px; border-color: var(--hairline); background: var(--surface-inset); color: var(--text-primary); text-decoration: none; }
+.mission-card__evidence .chip > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mission-task-facts { display: flex; gap: 18px; flex-wrap: wrap; margin: 0; padding: 12px 2px 0; border-top: 1px solid var(--hairline-soft); }
 .mission-task-facts > div { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .mission-task-facts dt { color: var(--text-muted); font-size: 11px; }
@@ -232,7 +241,7 @@
   .wall { width: calc(100% - 32px); padding: 22px 0 calc(var(--dock-h, 190px) + 32px); }
   .wall-head__title { font-size: 21px; line-height: 30px; }
   .board { gap: 14px; }
-  .board.has-empty { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 0.7fr); }
+  .board.has-empty.is-three { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 0.7fr); }
   .card { padding: 16px; gap: 10px; }
   .settings-dialog { grid-template-columns: 176px minmax(0, 1fr); }
   .settings-dialog__head { padding: 18px 20px 12px; }

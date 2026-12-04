@@ -3,6 +3,8 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { CardAction, GateDto, WorkItemDto } from '../src/contracts/api'
 import { actionContext, cardActions } from '../src/features/mission/cardActions'
+import { classifyBucket } from '../src/lib/missionCounts'
+import { buildMissionProjection } from '../src/features/mission/missionProjection'
 import { MissionCard } from '../src/features/mission/MissionCard'
 import { MissionBoardColumn } from '../src/features/mission/MissionBoardColumn'
 import MissionControlStage from '../src/features/mission/MissionControlStage'
@@ -184,21 +186,72 @@ describe('wall rendering', () => {
   })
 })
 
+describe('terminal outcomes are not "done"', () => {
+  it('puts cancelled and failed tasks in their own bucket, never in completed', () => {
+    expect(classifyBucket(item({ state: 'done' }))).toBe('completed')
+    expect(classifyBucket(item({ state: 'cancelled' }))).toBe('archived')
+    expect(classifyBucket(item({ state: 'failed' }))).toBe('archived')
+    expect(classifyBucket(item({ state: 'waiting' }))).toBe('attention')
+    expect(classifyBucket(item({ state: 'working' }))).toBe('running')
+
+    const proj = buildMissionProjection([
+      item({ id: 'a', state: 'done' }),
+      item({ id: 'b', state: 'cancelled' }),
+      item({ id: 'c', state: 'failed' }),
+      item({ id: 'd', state: 'waiting' }),
+    ], 'all', '')
+    expect(proj.counts).toEqual({ all: 4, attention: 1, running: 0, completed: 1, archived: 2 })
+    expect(proj.sections.map((section) => section.bucket)).toEqual(['attention', 'running', 'completed', 'archived'])
+    expect(proj.sections.find((section) => section.bucket === 'completed')?.items.map((it) => it.id)).toEqual(['a'])
+  })
+
+  it('marks cancelled and failed cards with an explicit state badge and does not dim them as done', () => {
+    const cancelled = renderToStaticMarkup(createElement(MissionCard, {
+      item: item({ state: 'cancelled' }), gates: [], connected: true, draft: EMPTY_DRAFT,
+      onDraftChange: () => undefined, onRunAction: () => undefined, onOpenDetail: () => undefined,
+    }))
+    expect(cancelled).toContain('class="card__state" data-outcome="cancelled"')
+    expect(cancelled).toContain('已取消')
+    expect(cancelled).not.toContain('card--done')
+
+    const failed = renderToStaticMarkup(createElement(MissionCard, {
+      item: item({ state: 'failed', blocker: '本机 Worker 只接只读任务' }), gates: [], connected: true, draft: EMPTY_DRAFT,
+      onDraftChange: () => undefined, onRunAction: () => undefined, onOpenDetail: () => undefined,
+    }))
+    expect(failed).toContain('class="card__state" data-outcome="failed"')
+    expect(failed).toContain('已失败')
+    expect(failed).toContain('本机 Worker 只接只读任务')
+    expect(failed).not.toContain('card--done')
+  })
+
+  it('shows the artifact name truncated next to its size, inside the chip', () => {
+    const html = renderToStaticMarkup(createElement(MissionCard, {
+      item: item({ artifacts: [{ kind: 'report', uri: '/api/v1/user/artifacts/a', sha256: 'a', title: '读取附件中的会议纪要，提炼会议主题、参会人员、关键结论', size: 14894 }] }),
+      gates: [], connected: true, draft: EMPTY_DRAFT, onDraftChange: () => undefined, onRunAction: () => undefined, onOpenDetail: () => undefined,
+    }))
+    expect(html).toContain('art-chip__name')
+    expect(html).toContain('14.5 KiB')
+    // The visible chip text is truncated; the full title only lives in the tooltip.
+    expect(html).toContain('<span class="art-chip__name">读取附件中的会议纪要，提炼会议主题、…</span>')
+    expect(html).toContain('title="读取附件中的会议纪要，提炼会议主题、参会人员、关键结论 · 14.5 KiB"')
+  })
+})
+
 describe('topbar', () => {
   const base = {
     connected: true, paused: false, onlineWorkers: 2, workerTotal: 3, plugins: [], filter: 'all' as const,
-    counts: { all: 5, attention: 1, running: 2, completed: 2 }, searchQuery: '', notesOpen: false, notesText: '', theme: 'light' as const,
+    counts: { all: 5, attention: 1, running: 2, completed: 1, archived: 1 }, searchQuery: '', notesOpen: false, notesText: '', theme: 'light' as const,
     onSelectFilter: () => undefined, onSearchChange: () => undefined, onToggleNotes: () => undefined, onNotesTextChange: () => undefined,
     onSendNotesToComposer: () => undefined, onTogglePause: () => undefined, onToggleTheme: () => undefined, onOpenWorkbench: () => undefined,
     onOpenSettings: () => undefined, onBrandClick: () => undefined,
   }
 
-  it('keeps the offline label and the four filter pills with counts', () => {
+  it('keeps the offline label and the five filter pills with counts', () => {
     const html = renderToStaticMarkup(createElement(ConsoleTopbar, base))
     expect(html).toContain('在线 · 2 执行机')
     expect(html).toContain('Magpie 工作台')
-    for (const label of ['全部', '待拍板', '进行中', '已完成']) expect(html).toContain(`<span>${label}</span>`)
-    expect((html.match(/role="tab"/g) ?? []).length).toBe(4)
+    for (const label of ['全部', '待拍板', '进行中', '已完成', '已归档']) expect(html).toContain(`<span>${label}</span>`)
+    expect((html.match(/role="tab"/g) ?? []).length).toBe(5)
     const offline = renderToStaticMarkup(createElement(ConsoleTopbar, { ...base, connected: false }))
     expect(offline).toContain('离线 · 无真实数据')
   })

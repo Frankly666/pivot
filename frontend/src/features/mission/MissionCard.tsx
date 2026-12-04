@@ -9,7 +9,7 @@ const STATE_LABELS: Record<WorkItemDto['state'], string> = {
   working: '进行中',
   waiting: '待拍板',
   done: '已完成',
-  failed: '受阻',
+  failed: '已失败',
   cancelled: '已取消',
 }
 
@@ -23,6 +23,13 @@ function ago(iso: string, now: number): string {
 
 function shortTitle(title: string): string {
   return title.length > 20 ? `${title.slice(0, 18)}…` : title
+}
+
+function formatSize(size: number | undefined): string | null {
+  if (!size) return null
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KiB`
+  return `${(size / (1024 * 1024)).toFixed(1)} MiB`
 }
 
 export interface MissionCardProps {
@@ -44,8 +51,11 @@ export function MissionCard({ item, gates, connected, draft, onDraftChange, onRu
   const decision = commands.some((action) => action.id.startsWith('gate:'))
   const followup = actions.find((action) => action.kind === 'followup')
   const running = item.state === 'queued' || item.state === 'working'
-  const completed = item.state === 'done' || item.state === 'cancelled'
-  const dotState = item.state === 'failed' ? 'archived' : completed ? 'done' : item.state === 'waiting' ? 'attention' : 'running'
+  const completed = item.state === 'done'
+  // Terminal outcomes that are not "done": they get an explicit state badge so a cancelled or failed
+  // task is never mistaken for a finished one.
+  const outcome = item.state === 'failed' || item.state === 'cancelled' ? item.state : null
+  const dotState = outcome ? 'archived' : completed ? 'done' : item.state === 'waiting' ? 'attention' : 'running'
   const statusLabel = gate?.kind === 'review' ? '待验收' : gate?.kind === 'approval' ? '待批准' : gate?.kind === 'clarify' ? '等你回答' : STATE_LABELS[item.state]
   const summary = gate?.kind === 'clarify'
     ? String(gate.payload.question ?? '')
@@ -64,8 +74,8 @@ export function MissionCard({ item, gates, connected, draft, onDraftChange, onRu
       ? `${item.repo ?? item.plugin} · ${ago(item.updated_at, Date.now())}`
       : item.state === 'queued'
         ? `${item.plugin} · ${statusLabel}`
-        : item.state === 'failed'
-          ? `${item.plugin} · 受阻 · ${ago(item.updated_at, Date.now())}`
+        : outcome
+          ? `${item.plugin} · ${STATE_LABELS[outcome]} · ${ago(item.updated_at, Date.now())}`
           : ago(item.updated_at, Date.now())
   const artifactLinks = actions.filter((action) => action.kind === 'link').slice(0, 1)
   const rest = item.artifacts.slice(1)
@@ -88,15 +98,21 @@ export function MissionCard({ item, gates, connected, draft, onDraftChange, onRu
       <h3 className="card__title">
         <span className="dot" data-state={dotState} aria-hidden="true" />
         <span className="card__goal" title={item.goal}>{item.goal}</span>
+        {outcome ? <span className="card__state" data-outcome={outcome}>{STATE_LABELS[outcome]}</span> : null}
       </h3>
       {summary ? <p className="card__summary">{summary}</p> : null}
 
       <div className="card__meta">
-        {artifactLinks.map((action) => (
-          <a key={action.id} className="art-chip" title={action.label} href={resolveHref ? resolveHref(action.href ?? '') : action.href} target="_blank" rel="noopener noreferrer" onClick={(event) => event.stopPropagation()}>
-            {shortTitle(action.label)}
-          </a>
-        ))}
+        {artifactLinks.map((action) => {
+          const artifact = item.artifacts.find((candidate) => `artifact:${candidate.sha256}` === action.id)
+          const size = formatSize(artifact?.size)
+          return (
+            <a key={action.id} className="art-chip" title={size ? `${action.label} · ${size}` : action.label} href={resolveHref ? resolveHref(action.href ?? '') : action.href} target="_blank" rel="noopener noreferrer" onClick={(event) => event.stopPropagation()}>
+              <span className="art-chip__name">{shortTitle(action.label)}</span>
+              {size ? <span className="art-chip__size">{size}</span> : null}
+            </a>
+          )
+        })}
         {rest.length > 0 ? <span className="art-chip art-chip--more" title={rest.map((artifact) => artifact.title).join('、')}>+{rest.length}</span> : null}
         {item.state === 'working' ? <span className="dot" data-state="running" aria-hidden="true" /> : null}
         <span className="card__meta-text">

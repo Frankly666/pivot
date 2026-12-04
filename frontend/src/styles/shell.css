@@ -98,8 +98,8 @@ button:disabled, input:disabled, textarea:disabled { cursor: not-allowed; }
   .brand svg { width: 20px; height: 20px; }
   .status-pill, .topbar-search, .icon-btn--text { display: none; }
   .topbar__right { grid-area: right; height: 48px; gap: 0; margin-left: 0; }
-  .filters { grid-area: filters; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .filter { height: 44px; padding: 0 2px; justify-content: center; gap: 4px; font-size: 12.5px; }
+  .filters { grid-area: filters; display: grid; grid-template-columns: repeat(var(--filter-cols, 4), minmax(0, 1fr)); gap: 2px; }
+  .filter { height: 44px; padding: 0 2px; justify-content: center; gap: 3px; font-size: 12px; }
   .icon-btn { height: 44px; min-width: 44px; padding: 0; border-radius: 11px; }
   .pop { width: min(320px, calc(100vw - 20px)); right: -44px; }
   .pop--left { right: auto; left: -44px; }

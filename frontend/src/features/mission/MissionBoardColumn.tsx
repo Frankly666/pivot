@@ -18,6 +18,7 @@ export interface MissionBoardColumnProps {
 
 export function MissionBoardColumn({ section, gates, connected, drafts, onDraftChange, onRunAction, onOpenDetail, resolveHref }: MissionBoardColumnProps) {
   const ordered = [...section.items].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
+  // Only the finished column is capped; archived outcomes are few and must stay countable.
   const visible = section.bucket === 'completed' ? ordered.slice(0, COMPLETED_RENDER_LIMIT) : ordered
   const hidden = ordered.length - visible.length
 
@@ -44,7 +45,7 @@ export function MissionBoardColumn({ section, gates, connected, drafts, onDraftC
         ))}
       </div>
       {hidden > 0 ? <p className="col__more">还有 {hidden} 条已完成任务</p> : null}
-      <p className="col__hint">{section.bucket === 'attention' ? '没有需要你拍板的任务' : section.bucket === 'running' ? '暂时没有后台任务' : '还没有完成的任务'}</p>
+      <p className="col__hint">{section.bucket === 'attention' ? '没有需要你拍板的任务' : section.bucket === 'running' ? '暂时没有后台任务' : section.bucket === 'archived' ? '没有已取消或已失败的任务' : '还没有完成的任务'}</p>
     </section>
   )
 }

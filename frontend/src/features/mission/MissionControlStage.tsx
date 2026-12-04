@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent } from 'react'
 import type { CardAction, CardActionRequest, GateDto, MessageDto, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
@@ -131,7 +131,11 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
               <p>直接提问当场回答；后台工作任务自动排队执行，需要拍板时回到这里。</p>
             </div>
           ) : (
-            <div className={`board ${anyEmpty ? 'has-empty' : ''} ${filled === 1 && proj.sections.length === 3 ? 'has-one' : ''} ${filter !== 'all' ? 'is-filtered' : ''}`} data-mission-board>
+            <div
+              className={`board ${proj.sections.length === 3 ? 'is-three' : ''} ${anyEmpty ? 'has-empty' : ''} ${filled === 1 && proj.sections.length === 3 ? 'has-one' : ''} ${filter !== 'all' ? 'is-filtered' : ''}`}
+              style={{ '--cols': proj.sections.length } as CSSProperties}
+              data-mission-board
+            >
               {proj.sections.map((section) => (
                 <MissionBoardColumn
                   key={section.bucket}
