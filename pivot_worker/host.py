@@ -14,7 +14,16 @@ from typing import Any, Callable
 
 from pivot_worker.config import WorkerConfig
 from pivot_worker.attachments import materialize_attachments
-from pivot_worker.executors import FINAL_KINDS, ExecutorAdapter, ParsedOutput, discover_executors
+from pivot_worker.executors import (
+    DEFAULT_READONLY_FALLBACK_MODEL,
+    DEFAULT_READONLY_MODEL,
+    FINAL_KINDS,
+    ClaudeCodeExecutor,
+    ExecutorAdapter,
+    ParsedOutput,
+    discover_executors,
+    fold_line,
+)
 from pivot_worker.guardrails import apply_git_boundary_config, ensure_boundary_guard_shims, strip_control_plane_secrets
 from pivot_worker.protocol import WorkerHttpClient
 from pivot_worker.watchdog import WatchdogMonitor
@@ -135,11 +144,20 @@ class WorkerHost:
     ) -> None:
         self.cfg = cfg
         self.client = client or WorkerHttpClient(cfg.server_url, cfg.worker_id, cfg.secret)
-        self.executors = executors or discover_executors()
+        self.executors = executors or self._discover(cfg)
         self.on_inject = on_inject
-        self.heartbeat_interval_s = 30.0
-        self.silence_timeout_s = 120.0
+        self.heartbeat_interval_s = cfg.heartbeat_interval_s
+        self.silence_timeout_s = cfg.silence_timeout_s
         self._cancel_lock = threading.Lock()
+
+    @staticmethod
+    def _discover(cfg: WorkerConfig) -> dict[str, ExecutorAdapter]:
+        """Only the executors this Worker is configured to offer; the fake executor is never advertised."""
+        found = discover_executors()
+        model_kw = {"model_map": cfg.model_map, "readonly_model": cfg.readonly_model or DEFAULT_READONLY_MODEL, "fallback_model": cfg.fallback_model or DEFAULT_READONLY_FALLBACK_MODEL}
+        if isinstance(found.get("claude-code"), ClaudeCodeExecutor):
+            found["claude-code"] = ClaudeCodeExecutor(**model_kw)
+        return {name: found[name] for name in cfg.enabled_executors if name in found and name != "fake"}
 
     def executor_inventory(self) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
@@ -233,13 +251,29 @@ class WorkerHost:
         if rc != 0:
             detail = {"headline": f"exit={rc}", "points": [], "risks": ["nonzero_exit"]}
             return self._send(job, lease, "transient_error", f"退出码 {rc} 非零，完成回执不可信", detail)
-        refs = [self.client.upload_artifact(data, job_id=job["job_id"], lease_token=lease, kind=kind, title=title) for kind, title, data in extra_artifacts or []]
+        artifacts = list(extra_artifacts or [])
+        if final.report.strip():
+            # The ledger clips the summary to 180 chars; the full conclusion is the evidence the user reads.
+            title = f"{fold_line(str(job.get('goal') or ''), 40) or 'report'}.md"
+            artifacts.append(("report", title, final.report.encode("utf-8")))
+        refs = [self.client.upload_artifact(data, job_id=job["job_id"], lease_token=lease, kind=kind, title=title) for kind, title, data in artifacts]
         return self._send(job, lease, "completed", final.summary, final.detail, question=final.question, artifacts=refs)
+
+    def _refuse(self, job: dict[str, Any], lease: str, headline: str, summary: str, risk: str) -> dict[str, Any]:
+        """Close a leased Job this Worker will not or cannot run, with a reason the user can read."""
+        detail = {"headline": headline, "points": [], "risks": [risk]}
+        return self._send(job, lease, "terminal_failure", summary, detail)
 
     def execute_job(self, job: dict[str, Any], *, extra_artifacts: list[tuple[str, str, bytes]] | None = None) -> dict[str, Any]:
         lease = str(job.get("lease_token") or "")
-        job, adapter = self._prepare_job(job)
-        proc = self._spawn(job, adapter)
+        access = str(job.get("access") or "readonly")
+        if self.cfg.readonly_only and access != "readonly":
+            return self._refuse(job, lease, "本 Worker 仅执行 readonly 任务", f"本 Worker 仅执行 readonly 任务，已拒收 access={access}", "worker_readonly_only")
+        try:
+            job, adapter = self._prepare_job(job)
+            proc = self._spawn(job, adapter)
+        except Exception as exc:  # noqa: BLE001 - a Job this Worker cannot start must close, not hang and not kill the host
+            return self._refuse(job, lease, "执行器无法启动", f"执行器无法启动（{type(exc).__name__}），未执行任何动作", "executor_unavailable")
         watchdog = WatchdogMonitor(silence_timeout_s=self.silence_timeout_s)
         outbox: queue.Queue[Any] = queue.Queue()
         threading.Thread(target=_pump_output, args=(adapter, proc, outbox), daemon=True).start()
