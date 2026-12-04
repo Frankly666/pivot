@@ -146,8 +146,8 @@ class WorkerHost:
         self.client = client or WorkerHttpClient(cfg.server_url, cfg.worker_id, cfg.secret)
         self.executors = executors or self._discover(cfg)
         self.on_inject = on_inject
-        self.heartbeat_interval_s = 30.0
-        self.silence_timeout_s = 120.0
+        self.heartbeat_interval_s = cfg.heartbeat_interval_s
+        self.silence_timeout_s = cfg.silence_timeout_s
         self._cancel_lock = threading.Lock()
 
     @staticmethod
@@ -254,7 +254,8 @@ class WorkerHost:
         artifacts = list(extra_artifacts or [])
         if final.report.strip():
             # The ledger clips the summary to 180 chars; the full conclusion is the evidence the user reads.
-            artifacts.append(("report", f"{fold_line(final.report, 40) or 'report'}.md", final.report.encode("utf-8")))
+            title = f"{fold_line(str(job.get('goal') or ''), 40) or 'report'}.md"
+            artifacts.append(("report", title, final.report.encode("utf-8")))
         refs = [self.client.upload_artifact(data, job_id=job["job_id"], lease_token=lease, kind=kind, title=title) for kind, title, data in artifacts]
         return self._send(job, lease, "completed", final.summary, final.detail, question=final.question, artifacts=refs)
 

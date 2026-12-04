@@ -79,6 +79,11 @@ def fold_line(text: str, limit: int) -> str:
     return " ".join(str(text).split())[:limit]
 
 
+# The host merges the CLI's stderr into stdout; its own diagnostics are not work progress and would
+# otherwise land on the task wall as if the Worker had done something.
+_CLI_NOISE = ("[claude-code:", "Warning: no stdin data received")
+
+
 def _progress(summary: str) -> ParsedOutput:
     s = fold_line(summary, 180)
     return ParsedOutput(kind="progress", summary=s, detail={"headline": s[:80], "points": [], "risks": []})
@@ -205,7 +210,8 @@ class ClaudeCodeExecutor:
                 continue
             obj = _as_object(s)
             if obj is None:
-                yield _progress(s)
+                if not s.startswith(_CLI_NOISE):
+                    yield _progress(s)
                 continue
             etype = obj.get("type")
             if etype == "assistant":

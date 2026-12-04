@@ -27,10 +27,24 @@ def _enroll(server: str, join_code: str, name: str, state_dir: Path | None) -> i
     return 0
 
 
+def _with_enrollment(cfg: WorkerConfig) -> WorkerConfig:
+    """Fill in the credential written by `enroll`, so the secret never has to be copied into a TOML or an argument."""
+    if cfg.worker_id and cfg.secret:
+        return cfg
+    path = cfg.state_dir / "enrollment.json"
+    if not path.is_file():
+        return cfg
+    import json
+    from dataclasses import replace
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return replace(cfg, worker_id=str(data.get("worker_id") or ""), secret=str(data.get("secret") or ""), server_url=str(data.get("server_url") or cfg.server_url))
+
+
 def _run(config: Path | None, once: bool) -> int:
-    cfg = WorkerConfig.from_env_and_toml(config)
+    cfg = _with_enrollment(WorkerConfig.from_env_and_toml(config))
     if not cfg.worker_id or not cfg.secret:
-        print("worker not enrolled: run `pivot-worker enroll` first or set worker_id/secret", file=sys.stderr)
+        print("worker not enrolled: run `python -m pivot_worker enroll` first", file=sys.stderr)
         return 2
     host = WorkerHost(cfg)
     print(f"worker {cfg.name} ({cfg.worker_id}) -> {cfg.server_url} readonly_only={cfg.readonly_only} executors={sorted(host.executors)}", flush=True)

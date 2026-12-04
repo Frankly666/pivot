@@ -79,6 +79,24 @@
 7. **模型设置只走 TOML**：新增 `PIVOT_WORKER_*` 环境变量会顶破 shape 门禁的 25 个上限（`scripts/*` 不可改），故 `model_map` / `readonly_model` / `fallback_model` 只从 `pivot2.toml` 读。
 8. **不传 `--add-dir`**：探针实测附件目录在只读工具集下可按绝对路径直接 `Read`，少一个参数少一处越权面。
 
+## P3 配对上岗
+
+| 步骤 | 结果 | 证据 |
+| --- | --- | --- |
+| admin 发配对码 | `POST /api/v1/admin/join-codes`（`ttl_s=600, uses=1`）→ 200 | `.artifacts/m1/worker/`（配对码未落盘） |
+| `python -m pivot_worker enroll` | 通过。新增 `pivot_worker/__main__.py`（原先包内无 `__main__`，该命令不可用）；凭据写 0600 文件、不打印 secret | `.artifacts/m1/worker/state/enrollment.json`（权限 600） |
+| `python -m pivot_worker run` 常驻 | 通过。`readonly_only=True executors=['claude-code']` | `.artifacts/m1/worker/worker.log` |
+| 心跳 | 通过。`GET /user/workers` 的 `last_seen_at` 连续 3 次采样（8s 间隔）均在更新；标签含 `executor:claude-code=2.1.336`、`attachment_input=true` | 本轮命令输出 |
+| 领单 | 通过。首个真实任务由该 Worker 领取（`job_leased` 事件 actor=`wrk_5a57d7ae80e4`） | 见 P4 |
+| 看门狗 | **真机未触发**（默认 30s 心跳 / 120s 静默）；离线测试覆盖（`tests/test_worker_hardening.py`）。阈值现可由 TOML 配置（`heartbeat_interval_s` / `silence_timeout_s`），P5 用它做真机演练 | `tests/test_m1loop_executor.py::test_worker_toml_controls_heartbeat_and_watchdog_cadence` |
+
+Worker 配置：`.artifacts/m1/worker/pivot2.toml`（`capacity=1`、`readonly_only=true`、`readonly_model=workbuddy/kimi-k3.1-pro`、`fallback_model=workbuddy/minimax-m4`）。
+
+### 自主决策（续）
+
+9. **`python -m pivot_worker` 入口缺失**：新增 5 行 `pivot_worker/__main__.py`，不改 `pyproject.toml`（集成者专属）。
+10. **Worker 凭据只落 0600 文件**，`run` 直接读该文件，secret 不进命令行、不进 TOML、不进日志。
+
 ### 遗留
 
 - L1：插件收窄只能靠 Worker 侧；主脑仍能看到 4 个插件并可能派 `code-change` / `external-publish` / `ide-review-sync`。Worker 拒收后这些任务会停在 `queued`，需用户介入。

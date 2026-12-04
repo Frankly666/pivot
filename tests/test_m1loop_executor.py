@@ -259,3 +259,83 @@ def test_enroll_writes_a_private_credential_file_and_never_prints_the_secret(tmp
     path = tmp_path / "st" / "enrollment.json"
     assert path.stat().st_mode & 0o077 == 0
     assert json.loads(path.read_text(encoding="utf-8"))["secret"] == "s3cr3t-value"
+
+
+# ---------------------------------------------------------------- stderr noise, watchdog cadence, rework note
+def test_cli_stderr_diagnostics_are_not_reported_as_progress():
+    ex = ClaudeCodeExecutor()
+    lines = [
+        '[claude-code:unrecognized_model] {"model":"workbuddy/kimi-k3.1-pro","query_source":"sdk"}',
+        "Warning: no stdin data received in 3s, proceeding without it.",
+        '{"type":"result","is_error":false,"result":"已核查 2 个文件，结论：无异常"}',
+    ]
+    out = list(ex.parse(iter(lines)))
+    assert [p.kind for p in out] == ["completed"]
+    # a real non-JSON line from a different executor still counts as progress
+    assert [p.kind for p in ex.parse(iter(["something happened"]))] == ["progress"]
+
+
+def test_report_artifact_title_comes_from_the_goal_not_the_report(tmp_path: Path):
+    client = _RecordingClient()
+    host = _host(tmp_path, client, _fixture("m1_claude_stream_success.jsonl"))
+    host.execute_job(_job(goal="汇总蓝鲸项目进展与待办"))
+    _kind, title, data = client.uploaded[0]
+    assert title == "汇总蓝鲸项目进展与待办.md"
+    assert "蓝鲸" in data.decode("utf-8")
+
+
+def test_worker_toml_controls_heartbeat_and_watchdog_cadence(tmp_path: Path):
+    toml = tmp_path / "pivot2.toml"
+    toml.write_text(
+        'server_url = "http://127.0.0.1:1"\nname = "w"\nreadonly_only = true\n'
+        'heartbeat_interval_s = 0.05\nsilence_timeout_s = 0.2\nreadonly_model = "workbuddy/minimax-m4"\n',
+        encoding="utf-8",
+    )
+    cfg = WorkerConfig.from_env_and_toml(toml)
+    assert cfg.readonly_only is True and cfg.heartbeat_interval_s == 0.05 and cfg.silence_timeout_s == 0.2
+    host = WorkerHost(cfg)
+    assert host.heartbeat_interval_s == 0.05 and host.silence_timeout_s == 0.2
+    assert host.executors["claude-code"].resolve_model("sonnet") == "workbuddy/minimax-m4"
+
+
+def test_continuation_carries_the_new_instruction_as_rework_note(database: str, tmp_path: Path):
+    """The real rework path: a user message referencing a finished readonly task -> router continue_task -> new Job."""
+    from dataclasses import replace
+
+    from fastapi.testclient import TestClient
+    from sqlalchemy import desc, select
+
+    from pivot_app import AppSettings, create_app
+    from pivot_app.decision import Dispatch
+    from pivot_app.turns import make_plan
+    from pivot_ledger import Ledger, TaskSpec, WorkerEventKind
+    from pivot_ledger import schema as S
+    from tests.test_kernel_hardening import _ev, _ledger_worker
+
+    root = Path(__file__).resolve().parents[1]
+    settings = replace(AppSettings.from_env(root_dir=root, database_url=database), use_fake_router=True)
+    ledger = Ledger(database)
+    try:
+        wid = _ledger_worker(ledger)
+        first = ledger.create_task("m1_first", TaskSpec(title="汇总进展", goal="读取素材并汇总进展", plugin="research", access="readonly"))
+        claim = ledger.claim_job(wid, 1)
+        assert claim.job_id is not None
+        assert ledger.ingest_event(wid, _ev(claim, WorkerEventKind.COMPLETED, "e_m1_done", summary="已读取素材并汇总进展，结论：进展 3 项")).status == "accepted"
+        with TestClient(create_app(settings)) as cli:
+            accepted = ledger.accept_message("user:primary", "m1_rework", "补充列出待办事项", channel="web", task_ref=first.id)
+            claimed = ledger.claim_turn(accepted.turn_id or "", "m1-owner")
+            assert claimed is not None
+            decision = Dispatch(plugin="research", goal="补充列出待办事项", title="汇总进展", continue_task=first.id)
+            plan = make_plan(accepted.turn_id or "", "m1-owner", claimed.attempt, decision, cli.app.state.plugins, target=first.id, ledger=ledger, message=claimed.message)
+            publication = ledger.commit_turn(plan)
+        view = publication.tasks[0]
+        assert view["id"] == first.id and view["iteration"] == 2 and view["state"] == "queued"
+        with ledger.readonly() as db:
+            jobs = list(db.scalars(select(S.Job).where(S.Job.task_id == first.id).order_by(desc(S.Job.created_at))).all())
+        env = dict(jobs[0].envelope or {})
+        assert env["goal"] == "读取素材并汇总进展"
+        assert env["rework_note"] == "补充列出待办事项"
+        assert env["iteration"] == 2 and jobs[0].state == "pending"
+        assert [j.state for j in jobs] == ["pending", "done"]
+    finally:
+        ledger.dispose()

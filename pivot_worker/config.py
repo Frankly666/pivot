@@ -22,6 +22,8 @@ class WorkerConfig:
     enabled_executors: tuple[str, ...] = ("claude-code",)
     # Off by default so existing probes can drive non-readonly jobs through the host; this card's Worker turns it on.
     readonly_only: bool = False
+    heartbeat_interval_s: float = 30.0
+    silence_timeout_s: float = 120.0
     # TOML only: the shape gate caps PIVOT_* environment variables at 25 and scripts/* is off-limits.
     model_map: dict[str, str] = field(default_factory=dict)
     readonly_model: str = ""
@@ -43,6 +45,8 @@ class WorkerConfig:
             template_dir=Path(data["template_dir"]).resolve() if data.get("template_dir") else None,
             enabled_executors=tuple(data.get("executors") or ("claude-code",)),
             readonly_only=bool(data.get("readonly_only", False)),
+            heartbeat_interval_s=float(data.get("heartbeat_interval_s", 30.0)),
+            silence_timeout_s=float(data.get("silence_timeout_s", 120.0)),
             model_map={str(k): str(v) for k, v in (data.get("model_map") or {}).items()},
             readonly_model=str(data.get("readonly_model") or ""),
             fallback_model=str(data.get("fallback_model") or ""),

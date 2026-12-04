@@ -74,11 +74,18 @@ def create_task_in_tx(db: Session, key: str, spec: TaskSpec, clean_title: str, c
     now = utcnow()
     task_row, iteration = _upsert_or_continue_task(db, spec, clean_title, clean_goal, now)
     job_id = f"job_{uuid.uuid4().hex[:14]}"
+    goal, rework_note = clean_goal, None
+    if spec.continue_task:
+        # The next run starts in a fresh workspace with no memory of the previous one, so it receives the original
+        # goal plus the user's new instruction as the rework note (same shape as a review-gate rework).
+        last = db.scalars(select(S.Job).where(S.Job.task_id == task_row.id).order_by(desc(S.Job.created_at))).first()
+        goal = str((last.envelope or {}).get("goal") or "") if last is not None else ""
+        goal, rework_note = goal or clean_goal, clean_goal
     env: dict[str, Any] = {
         "schema": "pivot.job/v2", "job_id": job_id, "task_id": task_row.id, "iteration": iteration,
         "fencing_token": 1, "plugin": {"name": spec.plugin, "sha256": spec.plugin_sha256, "bundle_uri": spec.plugin_bundle_uri},
         "access": spec.access, "executor": spec.executor, "repo": {"key": spec.repo} if spec.repo else None,
-        "goal": clean_goal, "rework_note": None, "upstream": [], "model": spec.model, "effort": spec.effort, "timeout_s": spec.timeout_s,
+        "goal": goal, "rework_note": rework_note, "upstream": [], "model": spec.model, "effort": spec.effort, "timeout_s": spec.timeout_s,
         "attachments": list(spec.attachments),
     }
     env["envelope_hash"] = "sha256:" + sha256_text(canonical_json(env))
