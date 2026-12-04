@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState
 import type { CardActionRequest, DecisionChoice, SettingsDto } from '../../contracts/api'
 import { executeCardAction } from '../../lib/cardActionRunner'
 import { uid } from '../../lib/ids'
+import { countMissionBuckets, type MissionFilter } from '../../lib/missionCounts'
 import { applyTheme, loadTheme, type ThemeMode } from '../../lib/prefs'
 import { reconnectDelay } from '../../lib/reconnect'
 import { INITIAL_STATE, reduceConsoleState } from '../../lib/store'
@@ -12,8 +13,8 @@ import { KernelTransport, TransportError } from '../../lib/transport'
 import { SCREENS } from '../../registry/screens'
 import { SettingsModalHost } from '../../registry/settings'
 import { WorkbenchModalHost } from '../../registry/workbench'
-import type { ConsoleDispatch } from '../../registry/types'
-import { Button, PauseGlyph, PivotMark, PlayGlyph, SettingsGlyph } from '../../ui/primitives'
+import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
+import { activeWorkerCount, ConsoleTopbar } from '../../ui/ConsoleTopbar'
 
 const STREAM_LOST = '控制面连接已断开'
 const CONTROL_PLANE_DOWN = '控制面未连接'
@@ -27,6 +28,12 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const [activeScreenId, setActiveScreenId] = useState<string>(() => SCREENS[0]?.id ?? 'console')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [workbenchState, setWorkbenchState] = useState<{ readonly open: boolean; readonly initialPickerExpanded: boolean }>({ open: false, initialPickerExpanded: false })
+  const [missionFilter, setMissionFilter] = useState<MissionFilter>('all')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [notesOpen, setNotesOpen] = useState(false)
+  const [notesText, setNotesText] = useState('')
+  const [notesSeedText, setNotesSeedText] = useState('')
+  const [notesSeedRevision, setNotesSeedRevision] = useState(0)
   const workbenchTriggerRef = useRef<HTMLButtonElement>(null)
   // The real external trigger clicked to open the dialog (captured before opening).
   const workbenchReturnRef = useRef<HTMLElement | null>(null)
@@ -154,8 +161,10 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   )
 
   const runCardAction = useCallback(async (request: CardActionRequest) => {
+    // followup carries its own client_message_id so a retry keeps the same identity; commands get a fresh idempotency id.
+    const commandId = request.action.kind === 'followup' && request.commandId ? request.commandId : uid(request.context.gateId ? 'dec' : 'cmd')
     try {
-      await executeCardAction(transport, { ...request, commandId: uid(request.context.gateId ? 'dec' : 'cmd') })
+      await executeCardAction(transport, { ...request, commandId })
     } catch (cause) {
       if (cause instanceof TransportError && cause.status === 409) {
         act({ type: 'notice', error: ACTION_EXPIRED })
@@ -171,51 +180,54 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const visibleScreens = SCREENS.filter((s) => s.visible(state))
   const currentScreen = visibleScreens.find((s) => s.id === activeScreenId) ?? visibleScreens[0]
   const ScreenComponent = currentScreen?.mount
+  const counts = useMemo(() => countMissionBuckets(state.items), [state.items])
+  const onlineWorkers = useMemo(() => activeWorkerCount(state.workers, Date.now()), [state.workers])
+  const mission: MissionViewControls = useMemo(() => ({
+    filter: missionFilter,
+    counts,
+    searchQuery,
+    seedText: notesSeedText,
+    seedRevision: notesSeedRevision,
+    onSelectFilter: setMissionFilter,
+    onSearchChange: setSearchQuery,
+  }), [missionFilter, counts, searchQuery, notesSeedText, notesSeedRevision])
+  const sendNotesToComposer = useCallback((text: string) => {
+    setNotesText('')
+    setNotesOpen(false)
+    setNotesSeedText(text)
+    setNotesSeedRevision((value) => value + 1)
+  }, [])
 
   return (
     <div className="pivot-shell super-shell" data-pivot-shell>
-      <header className="pivot-topbar">
-        <div className="pivot-topbar__tabs">
-          <button type="button" className="pivot-topbar__brand" onClick={() => setActiveScreenId('console')}>
-            <PivotMark />
-            <span>Pivot</span>
-          </button>
-          {visibleScreens.map((scr) => (
-            <button
-              key={scr.id}
-              type="button"
-              className={`pivot-topbar__tab ${scr.id === currentScreen?.id ? 'is-active' : ''}`}
-              onClick={() => setActiveScreenId(scr.id)}
-            >
-              {scr.title}
-            </button>
-          ))}
-        </div>
-
-        <div className="pivot-topbar__actions">
-          <span className="pivot-connection" data-tone={state.connected ? (state.paused ? 'attention' : 'done') : 'archived'}>
-            <span className="dot" data-state={state.connected ? (state.paused ? 'attention' : 'done') : 'archived'} />
-            {state.connected ? (state.paused ? '已暂停 · 暂停接单' : '在线 · 无阻塞') : '离线 · 无真实数据'}
-          </span>
-          <Button
-            tone={state.paused ? 'primary' : 'default'}
-            disabled={!state.connected}
-            aria-label={state.paused ? '恢复' : '暂停'}
-            title={state.paused ? '恢复接单' : '暂停新任务'}
-            onClick={() => void dispatch.setPaused(!state.paused)}
-          >
-            {state.paused ? <PlayGlyph /> : <PauseGlyph />}
-          </Button>
-          <button ref={workbenchTriggerRef} type="button" className="pivot-topbar__tab workbench-trigger" onClick={openWorkbenchTrigger}>Magpie 工作台</button>
-          <Button onClick={() => setSettingsOpen(true)} aria-label="设置" title="设置">
-            <SettingsGlyph />
-          </Button>
-        </div>
-      </header>
+      <ConsoleTopbar
+        connected={state.connected}
+        paused={state.paused}
+        onlineWorkers={onlineWorkers}
+        workerTotal={state.workers.length}
+        plugins={state.plugins}
+        filter={missionFilter}
+        counts={counts}
+        searchQuery={searchQuery}
+        notesOpen={notesOpen}
+        notesText={notesText}
+        theme={theme}
+        onSelectFilter={setMissionFilter}
+        onSearchChange={setSearchQuery}
+        onToggleNotes={() => setNotesOpen((open) => !open)}
+        onNotesTextChange={setNotesText}
+        onSendNotesToComposer={sendNotesToComposer}
+        onTogglePause={() => { void dispatch.setPaused(!state.paused) }}
+        onToggleTheme={() => dispatch.setTheme(theme === 'dark' ? 'light' : 'dark')}
+        onOpenWorkbench={openWorkbenchTrigger}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onBrandClick={() => setActiveScreenId('console')}
+        workbenchTriggerRef={workbenchTriggerRef}
+      />
 
       <div className="pivot-main">
         <Suspense fallback={<div className="mission-empty"><p>页面加载中…</p></div>}>
-          {ScreenComponent ? <ScreenComponent view={state} dispatch={dispatch} theme={theme} openWorkbench={openWorkbenchFromComposer} runCardAction={runCardAction} /> : null}
+          {ScreenComponent ? <ScreenComponent view={state} dispatch={dispatch} theme={theme} openWorkbench={openWorkbenchFromComposer} runCardAction={runCardAction} mission={mission} /> : null}
         </Suspense>
       </div>
 

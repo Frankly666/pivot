@@ -1,39 +1,77 @@
-import { Suspense } from 'react'
-import type { GateDto, WorkItemDto } from '../../contracts/api'
-import { resolveArtifactRenderer } from '../../registry/renderers'
-import type { ConsoleDispatch } from '../../registry/types'
-import { CheckGlyph } from '../../ui/primitives'
+import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
+import { CardActionBar } from '../../ui/CardActionBar'
+import { actionContext, cardActions } from './cardActions'
+import { ElapsedClock } from './ElapsedClock'
+import type { CardDraftState } from './useCardDrafts'
 
-function taskStatus(item: WorkItemDto, gate: GateDto | undefined) {
-  if (gate?.kind === 'review') return { tone: 'review', label: '待验收' }
-  if (gate?.kind === 'approval') return { tone: 'approval', label: '待批准' }
-  if (gate?.kind === 'clarify') return { tone: 'clarify', label: '等你回答' }
-  if (item.state === 'failed') return { tone: 'failed', label: '受阻' }
-  if (item.state === 'waiting') return { tone: 'review', label: '待拍板' }
-  return null
+const STATE_LABELS: Record<WorkItemDto['state'], string> = {
+  queued: '排队中',
+  working: '进行中',
+  waiting: '待拍板',
+  done: '已完成',
+  failed: '受阻',
+  cancelled: '已取消',
 }
 
-export function MissionCard({
-  item,
-  gate,
-  dispatch,
-  onOpenDetail,
-}: {
+function ago(iso: string, now: number): string {
+  const minutes = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000))
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return `${minutes} 分钟前`
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} 小时前`
+  return `${Math.floor(minutes / 1440)} 天前`
+}
+
+function shortTitle(title: string): string {
+  return title.length > 20 ? `${title.slice(0, 18)}…` : title
+}
+
+export interface MissionCardProps {
   readonly item: WorkItemDto
-  readonly gate: GateDto | undefined
-  readonly dispatch: ConsoleDispatch
+  readonly gates: readonly GateDto[]
+  readonly connected: boolean
+  readonly draft: CardDraftState
+  readonly onDraftChange: (text: string) => void
+  readonly onRunAction: (action: CardAction, text?: string) => void
   readonly onOpenDetail: (item: WorkItemDto) => void
-}) {
-  const isAttention = item.state === 'waiting' || item.state === 'failed'
-  const isRunning = item.state === 'queued' || item.state === 'working'
-  const status = taskStatus(item, gate)
-  const identity = item.repo || 'Pivot'
-  const updated = new Date(item.updated_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
+export function MissionCard({ item, gates, connected, draft, onDraftChange, onRunAction, onOpenDetail }: MissionCardProps) {
+  const gate = gates.find((candidate) => candidate.task_id === item.id && candidate.state === 'open')
+  const actions = cardActions(item, gates)
+  const decision = actions.some((action) => action.kind === 'command' && action.id.startsWith('gate:'))
+  const followup = actions.find((action) => action.kind === 'followup')
+  const running = item.state === 'queued' || item.state === 'working'
+  const completed = item.state === 'done' || item.state === 'cancelled'
+  const dotState = item.state === 'failed' ? 'archived' : completed ? 'done' : item.state === 'waiting' ? 'attention' : 'running'
+  const statusLabel = gate?.kind === 'review' ? '待验收' : gate?.kind === 'approval' ? '待批准' : gate?.kind === 'clarify' ? '等你回答' : STATE_LABELS[item.state]
+  const summary = gate?.kind === 'clarify'
+    ? String(gate.payload.question ?? '')
+    : gate?.kind === 'approval'
+      ? item.blocker || item.next_action || ''
+      : gate?.kind === 'review'
+        ? item.latest_result || ''
+        : item.state === 'waiting' || item.state === 'failed'
+          ? item.blocker || item.next_action || item.latest_result || ''
+          : running
+            ? item.latest_result || item.next_action || '正在执行任务，等待最新结果'
+            : item.latest_result || ''
+  const metaText = item.state === 'working'
+    ? item.plugin
+    : gate?.kind === 'approval' || gate?.kind === 'clarify'
+      ? `${item.repo ?? item.plugin} · ${ago(item.updated_at, Date.now())}`
+      : item.state === 'queued'
+        ? `${item.plugin} · ${statusLabel}`
+        : item.state === 'failed'
+          ? `${item.plugin} · 受阻 · ${ago(item.updated_at, Date.now())}`
+          : ago(item.updated_at, Date.now())
+  const artifactLinks = actions.filter((action) => action.kind === 'link').slice(0, 1)
+  const rest = item.artifacts.slice(1)
 
   return (
     <article
-      className={`mission-card ${isAttention ? 'is-attention' : ''}`}
+      className={`card ${decision ? 'card--decision' : 'card--quiet'} ${completed ? 'card--done' : ''}`}
       data-mission-card-id={item.id}
+      data-mission-card-state={item.state}
       tabIndex={0}
       aria-label={`查看任务：${item.goal}`}
       onKeyDown={(event) => {
@@ -44,62 +82,56 @@ export function MissionCard({
       }}
       onClick={() => onOpenDetail(item)}
     >
-      <header className="mission-card__head">
-        <div className="mission-card__identity">
-          {item.priority <= 1 ? <span className={`mission-card__priority is-p${item.priority}`}>P{item.priority}</span> : null}
-          <span className="mission-card__repo" title={identity}>{identity}</span>
-        </div>
-        {status ? (
-          <span className={`mission-action-badge is-${status.tone}`}>
-            <span className="mission-action-badge__dot" aria-hidden="true" />{status.label}
-          </span>
-        ) : (
-          <span className={isRunning ? 'mission-live-timer' : 'mission-card__time'}>
-            {isRunning ? <span className="mission-live-timer__dot" aria-hidden="true" /> : null}
-            {isRunning ? (item.state === 'queued' ? '排队中' : '运行中') : updated}
-          </span>
-        )}
-      </header>
+      <h3 className="card__title">
+        <span className="dot" data-state={dotState} aria-hidden="true" />
+        <span className="card__goal" title={item.goal}>{item.goal}</span>
+      </h3>
+      {summary ? <p className="card__summary">{summary}</p> : null}
 
-      <h3 className="mission-card__title" title={item.goal}>{item.goal}</h3>
-      <div className="mission-card__body">
-        <p className={`mission-card__summary ${isRunning ? 'is-pulse' : ''}`}>
-          {item.blocker || item.latest_result || item.next_action || (isRunning ? '正在执行任务，等待最新结果' : '等待处理')}
-        </p>
-        {!isRunning && item.next_action ? <p className="mission-card__secondary">{item.next_action}</p> : null}
+      <div className="card__meta">
+        {artifactLinks.map((action) => (
+          <button key={action.id} type="button" className="art-chip" title={action.label} onClick={(event) => { event.stopPropagation(); onRunAction(action) }}>
+            {shortTitle(action.label)}
+          </button>
+        ))}
+        {rest.length > 0 ? <span className="art-chip art-chip--more" title={rest.map((artifact) => artifact.title).join('、')}>+{rest.length}</span> : null}
+        {item.state === 'working' ? <span className="dot" data-state="running" aria-hidden="true" /> : null}
+        <span className="card__meta-text">
+          {metaText}
+          {item.state === 'working' ? <> · 执行中 <ElapsedClock since={item.created_at} /></> : null}
+        </span>
       </div>
 
-      {item.artifacts.length > 0 ? (
-        <div className="mission-card__evidence" onClick={(e) => e.stopPropagation()}>
-          {item.artifacts.map((art) => {
-            const Renderer = resolveArtifactRenderer(art.kind)
-            return (
-              <Suspense key={art.sha256} fallback={<span className="chip">{art.title}</span>}>
-                <Renderer artifact={art} />
-              </Suspense>
-            )
-          })}
+      {decision ? (
+        <div className="card__decision-wrap" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+          <span className="card__divider" />
+          <CardActionBar
+            actions={actions.filter((action) => action.kind !== 'link' && action.kind !== 'followup')}
+            context={actionContext(item, gates, actions[0])}
+            disabled={!connected}
+            pending={draft.pending}
+            error={draft.error}
+            hint={statusLabel}
+            onRun={(action, text) => onRunAction(action, text)}
+          />
         </div>
       ) : null}
 
-      <footer className="mission-card__foot" onClick={(e) => e.stopPropagation()}>
-        <span className="mission-card__foot-meta">{isRunning ? '任务进行中' : '详情'}</span>
-        <div className="mission-card__actions">
-          {gate?.kind === 'approval' ? (
-            <>
-              <button type="button" className="mission-act-btn is-ghost" onClick={() => void dispatch.resolveGate(gate.id, 'reject')}>拒绝</button>
-              <button type="button" className="mission-act-btn is-primary" onClick={() => void dispatch.resolveGate(gate.id, 'approve')}><CheckGlyph />批准执行</button>
-            </>
-          ) : null}
-          {gate?.kind === 'review' ? (
-            <>
-              <button type="button" className="mission-act-btn is-ghost" onClick={() => void dispatch.resolveGate(gate.id, 'rework', '需要继续调整')}>返工</button>
-              <button type="button" className="mission-act-btn is-primary" onClick={() => void dispatch.resolveGate(gate.id, 'accept')}><CheckGlyph />采纳</button>
-            </>
-          ) : null}
-          {isRunning ? <button type="button" className="mission-act-btn is-ghost is-danger" onClick={() => void dispatch.cancelItem(item.id)}>中断</button> : null}
+      {followup ? (
+        <div className="card__quick-wrap" onClick={(event) => event.stopPropagation()}>
+          <CardActionBar
+            actions={[followup]}
+            context={actionContext(item, gates, followup)}
+            disabled={!connected}
+            pending={draft.pending}
+            error={draft.error}
+            inline
+            draft={draft.draft}
+            onDraftChange={onDraftChange}
+            onRun={(action, text) => onRunAction(action, text)}
+          />
         </div>
-      </footer>
+      ) : null}
     </article>
   )
 }

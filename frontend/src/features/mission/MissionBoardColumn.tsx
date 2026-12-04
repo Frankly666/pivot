@@ -1,38 +1,48 @@
-import type { GateDto, WorkItemDto } from '../../contracts/api'
-import type { ConsoleDispatch } from '../../registry/types'
+import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
 import { MissionCard } from './MissionCard'
 import type { BucketSection } from './missionProjection'
+import type { CardDraftState } from './useCardDrafts'
 
-export function MissionBoardColumn({
-  section,
-  gates,
-  dispatch,
-  onOpenDetail,
-}: {
+const COMPLETED_RENDER_LIMIT = 20
+
+export interface MissionBoardColumnProps {
   readonly section: BucketSection
   readonly gates: readonly GateDto[]
-  readonly dispatch: ConsoleDispatch
+  readonly connected: boolean
+  readonly drafts: Readonly<Record<string, CardDraftState>>
+  readonly onDraftChange: (taskId: string, text: string) => void
+  readonly onRunAction: (item: WorkItemDto, action: CardAction, text?: string) => void
   readonly onOpenDetail: (item: WorkItemDto) => void
-}) {
+}
+
+export function MissionBoardColumn({ section, gates, connected, drafts, onDraftChange, onRunAction, onOpenDetail }: MissionBoardColumnProps) {
+  const ordered = [...section.items].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
+  const visible = section.bucket === 'completed' ? ordered.slice(0, COMPLETED_RENDER_LIMIT) : ordered
+  const hidden = ordered.length - visible.length
+
   return (
-    <section className="mission-col" data-mission-section={section.bucket}>
-      <header className="mission-col__head">
-        <span className="mission-pulse-row__left">
-          <span className="dot" data-state={section.bucket === 'completed' ? 'done' : section.bucket} />
-          <span>{section.title}</span>
-        </span>
-        <span className="chip">{section.items.length}</span>
+    <section className={`col ${section.items.length === 0 ? 'is-empty' : ''}`} data-mission-section={section.bucket}>
+      <header className="col__head">
+        <span className="dot" data-state={section.bucket === 'completed' ? 'done' : section.bucket} aria-hidden="true" />
+        <span>{section.title}</span>
+        <span className="col__count">{section.items.length}</span>
       </header>
-      {section.items.map((item) => (
-        <MissionCard
-          key={item.id}
-          item={item}
-          gate={gates.find((g) => g.task_id === item.id && g.state === 'open')}
-          dispatch={dispatch}
-          onOpenDetail={onOpenDetail}
-        />
-      ))}
-      {section.items.length === 0 ? <p className="mission-col__empty">暂无项目</p> : null}
+      <div className="col__list">
+        {visible.map((item) => (
+          <MissionCard
+            key={item.id}
+            item={item}
+            gates={gates}
+            connected={connected}
+            draft={drafts[item.id] ?? { draft: '', pending: false, failed: null, error: null }}
+            onDraftChange={(text) => onDraftChange(item.id, text)}
+            onRunAction={(action, text) => onRunAction(item, action, text)}
+            onOpenDetail={onOpenDetail}
+          />
+        ))}
+      </div>
+      {hidden > 0 ? <p className="col__more">还有 {hidden} 条已完成任务</p> : null}
+      <p className="col__hint">{section.bucket === 'attention' ? '没有需要你拍板的任务' : section.bucket === 'running' ? '暂时没有后台任务' : '还没有完成的任务'}</p>
     </section>
   )
 }

@@ -32,15 +32,16 @@ describe('card action executor (transitional mapping)', () => {
     expect(t.resolveGate).not.toHaveBeenCalled()
   })
 
-  it('maps a followup to a message submission carrying task_ref and a stable client id', async () => {
+  it('maps a followup to a message submission carrying task_ref and the caller-provided idempotency id', async () => {
     const t = fakeTransport()
-    await executeCardAction(t, { action: { id: 'f', kind: 'followup', label: 'f', tone: 'default' }, context: { taskId: 'tsk_3', gateId: null }, commandId: 'cmd_3', text: '继续' })
+    await executeCardAction(t, { action: { id: 'f', kind: 'followup', label: 'f', tone: 'default' }, context: { taskId: 'tsk_3', gateId: null }, commandId: 'cm_retry_me', text: '继续' })
     expect(t.sendMessage).toHaveBeenCalledTimes(1)
     const submission = t.sendMessage.mock.calls[0][0] as { text: string; task_ref: string | null; client_message_id: string; attachments: unknown[] }
     expect(submission.text).toBe('继续')
     expect(submission.task_ref).toBe('tsk_3')
     expect(submission.attachments).toEqual([])
-    expect(submission.client_message_id).toMatch(/^cm_/)
+    // The same commandId on a retry is the same client_message_id, so the server can dedupe.
+    expect(submission.client_message_id).toBe('cm_retry_me')
   })
 
   it('opens a link through the transport href resolver in a new window', async () => {
