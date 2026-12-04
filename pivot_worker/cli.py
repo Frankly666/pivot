@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import signal
 import sys
 import time
 from pathlib import Path
 
 from pivot_worker.config import WorkerConfig
 from pivot_worker.host import WorkerHost
+from pivot_worker.procguard import install_signal_kill
 from pivot_worker.protocol import WorkerHttpClient
 
 
@@ -48,25 +48,31 @@ def _run(config: Path | None, once: bool) -> int:
         return 2
     host = WorkerHost(cfg)
     print(f"worker {cfg.name} ({cfg.worker_id}) -> {cfg.server_url} readonly_only={cfg.readonly_only} executors={sorted(host.executors)}", flush=True)
+    # A previous Worker may have been killed without a chance to clean up; reap only what is provably its own.
+    for r in host.reap_orphans():
+        print(f"orphan job={r['job_id']} pgid={r['pgid']} -> {r['outcome']}", flush=True)
     if once:
-        host.run_once(wait_s=0)
-        return 0
-    running = True
-
-    def _stop(_signum: int, _frame: object) -> None:
-        nonlocal running
-        running = False
-
-    signal.signal(signal.SIGTERM, _stop)
-    signal.signal(signal.SIGINT, _stop)
-    while running:
         try:
-            worked = host.run_once(wait_s=20)
-        except Exception as exc:  # noqa: BLE001 - an unreachable control plane must not kill the resident Worker
-            print(f"claim failed: {type(exc).__name__}", flush=True)
-            worked = False
-        if not worked:
-            time.sleep(1.0)
+            host.run_once(wait_s=0)
+        finally:
+            host.kill_children()
+        return 0
+    # A SIGTERM / SIGINT must take every executor process group down with it, then leave.
+    restore = install_signal_kill(host.children, log=lambda line: print(line, flush=True))
+    try:
+        while True:
+            try:
+                worked = host.run_once(wait_s=20)
+            except Exception as exc:  # noqa: BLE001 - an unreachable control plane must not kill the resident Worker
+                print(f"claim failed: {type(exc).__name__}", flush=True)
+                worked = False
+            if not worked:
+                time.sleep(1.0)
+    except SystemExit:
+        pass
+    finally:
+        host.kill_children()
+        restore()
     return 0
 
 
