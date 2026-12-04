@@ -26,6 +26,8 @@
 | M1-E 合并 M1-C / M1-D 并上线（集成者卡） | 2026-12-04 | 2026-12-05 | merge `3799eaf` + merge `9884514` + 本次收尾提交 | 两次 `git merge --no-ff` 无冲突；临时干净树门禁 `DONE 8/8` + `shape violations: 0`（`.artifacts/m1e/done-route.log`、`.artifacts/m1e/done-worker.log`）；`pg_dump` 备份 `pivot2_dev` → `.artifacts/m1e/pivot2_dev-before.dump`；`local-stack.sh down → up → status` 成功，8441 与真 Worker 从主树运行、Worker `last_seen_at` 持续更新；三条自然口语冒烟全部通过（a `tsk_ece59d819bae43` 约 53s research+report、b `tsk_b5c2407e55f54f` 约 10s 答出周铭、c 直接回答星期三未建任务），无残留 `claude -p`；M1-D 证据搬到 `.artifacts/m1d/`；两棵 worktree 与分支 `wip/m1-route` / `wip/m1-worker` 已删；停 2 个残留 postgres（`/data/tmp/tmptjqwnj1g/pg`、`/data/tmp/tmpogx4xxlg/pg`）；未 push；见 `docs/m1-integration-verification.md` |
 | M1-F M1 收口小修并上线（集成者卡） | 2026-12-05 | 2026-12-05 | merge `960814c`（`wip/m1-fix` `fb993ff`）+ 本次收尾提交 | 四项小修：① 主脑提示词带当前时间（Asia/Shanghai，runner 传入、测试可注入）② 8441 Worker 心跳 5 秒（只改 TOML）③ 信号处理器同步杀进程组并删记录后再退出，竞态用例 20/20 ④ 工具调用进度改人话（无 JSON、≤60 字）；树内与合并后临时树门禁均 `DONE 8/8` + `shape violations: 0`；`pg_dump` 备份 → `local-stack.sh down → up`；R1 答对 2026-12-05 星期六未建任务、R2 取消后 3 秒 `claude -p` 归零、R3 `done` 且进度事件为人话；未 push；见 `docs/m1-fix-verification.md` |
 
+| M2-I1 合并 m2-ui 并上线 `/pivot2/`（集成者卡） | 2026-12-05 | 2026-12-05 | merge `402c27f` + 本次收尾提交 | `git merge --no-ff wip/m2-ui` 无冲突；临时干净树门禁 `DONE 8/8` + `shape violations: 0`（`.artifacts/m2i1/done-merge.log`）；临时树 `npm run build` 后原子切换主树 `frontend/dist`（旧包备份 `.artifacts/m2i1/dist-before.tgz`）；经本机 nginx 真实入口 `https://franklynxu-any82.devcloud.woa.com/pivot2/` 实测 37/37（1440×900 与 390×844 × 浅/深 × 任务墙/已完成卡详情/展开对话/设置），零横向溢出、零 `console.error`、零非 2xx；`GET /pivot2/api/v1/user/workbench` = **200 / `state: ready`**（与 vite 预览下的 403/unconfigured 不同）；8441 与 Worker PID 前后不变；临时树与 `dist.prev` 已删、`wip/m2-ui` worktree 与分支已删；未重启 8441/Worker、未改 nginx、未 push；见 `docs/m2-i1-verification.md` |
+
 > 迁入行保持原文。两处旧措辞的对应关系：主脑路由加固行的「见本次提交」= `49fdb0a`；Composer 行与顶部 Magpie 工作台行的「未提交」= 已随 `d09c8a2` 入库。
 
 ## 在途卡
@@ -35,8 +37,7 @@
 | 卡号 | 里程碑 | 泳道 | 分支 | 文件白名单 | 状态 | 证据 |
 | --- | --- | --- | --- | --- | --- | --- |
 | M2-0 | M2 | 契约（跨泳道） | `wip/m2-0`（worktree `pivot2-wt/m2-0`） | 待该卡确认（契约卡，不改实现） | **在途**；在等 M1-E 的「merge: M1-C」提交 `3799eaf`（已具备） | worktree 基于 `3799eaf`，clean；本卡未碰 |
-| m2-ui | M2 | 前端 | `wip/m2-ui`（worktree `pivot2-wt/m2-ui`） | `frontend/` | **在途**（前端 AI 并行改 `frontend/`） | 前端泳道；M1-E 未碰 `frontend/`、未 stash/checkout/reset 他人改动 |
+| m2-ui | M2 | 前端 | `wip/m2-ui`（已由 M2-I1 合并 `402c27f`，worktree 与分支已删） | `frontend/` | **✅ 已合并上线** | 新界面已上 `/pivot2/`；门禁 `DONE 8/8`、真实入口 37/37；见 `docs/m2-ui-verification.md`、`docs/m2-i1-verification.md` |
 
 > M1-C / M1-D 已由 M1-E 合并（`3799eaf` / `9884514`），worktree 与分支已删，登记行移入历史台账。
-> M1-E 收尾时 `git worktree list`：`m2-0`（`wip/m2-0`，基于 `3799eaf`，clean）与 `m2-ui`（`wip/m2-ui`，基于 `9884514`）
-> 两棵均在途，均属其它卡；本卡未替它们开树、未碰其改动。
+> M2-I1 已合并 m2-ui（`402c27f`），`pivot2-wt/m2-ui` 与分支 `wip/m2-ui` 已删；**M2-0（`wip/m2-0`）与 `w0`（`wip/w0`）仍在途，本卡未碰其改动**。
