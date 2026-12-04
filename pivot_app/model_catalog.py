@@ -53,6 +53,40 @@ def local_console_backend(raw: str, gateway_port: int = 3425) -> str | None:
     return raw.rstrip("/")
 
 
+def _source_matches_host(raw: str, host: str, scheme: str) -> bool:
+    try:
+        url = urlsplit(raw)
+        netloc = url.netloc.lower() if url.port is None else f"{url.hostname.lower()}:{url.port}"
+    except ValueError:
+        return False
+    return not url.username and not url.password and url.scheme == scheme and bool(url.hostname) and netloc == host
+
+
+def same_origin_request(headers: Any) -> bool:
+    """Only a deliberate same-origin navigation may trigger an automatic console sign-in."""
+    headers = {str(key).lower(): str(value) for key, value in headers.items()}
+    if headers.get("sec-fetch-site", "").strip().lower() not in {"same-origin", "none"}:
+        return False
+    host = headers.get("host", "").strip().lower()
+    scheme = (headers.get("x-forwarded-proto", "").split(",")[0].strip() or "http").lower()
+    if not host:
+        return False
+    return all(_source_matches_host(headers[name].strip(), host, scheme) for name in ("origin", "referer") if headers.get(name, "").strip())
+
+
+def private_key_file(raw_path: str) -> Path:
+    """The deployment Web Key must be a real 0600 regular file reached without any symlink."""
+    path = Path(raw_path).expanduser()
+    probe = path
+    while probe != probe.parent:
+        if probe.is_symlink():
+            raise ValueError("console key file must be a private regular file")
+        probe = probe.parent
+    if not path.is_file() or path.stat().st_mode & 0o077:
+        raise ValueError("console key file must be a private regular file")
+    return path
+
+
 class ConsoleDto(BaseModel):
     embed_url: str | None = None
     open_url: str | None = None
@@ -121,9 +155,7 @@ class ModelCatalog:
         raw_path = self._settings.model_console_key_file
         if self._settings.model_console_mode != "same-origin" or not backend or not raw_path:
             return []
-        path = Path(raw_path).expanduser()
-        if not path.is_file() or path.stat().st_mode & 0o077:
-            raise ValueError("console key file must be a private regular file")
+        path = private_key_file(raw_path)
         key = path.read_text().strip()
         if not key:
             raise ValueError("console key file is empty")

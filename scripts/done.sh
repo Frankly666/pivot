@@ -37,7 +37,7 @@ else
 fi
 
 # 2. shape: check_shape.py strict mode + ruff
-if PYTHONPATH="$ROOT" "$PY" scripts/check_shape.py && "$PY" -m ruff check pivot_* 2>/dev/null; then
+if PYTHONPATH="$ROOT" "$PY" scripts/check_shape.py && "$PY" -m ruff check pivot_* deploy 2>/dev/null && "$PY" -m ruff check --extend-select E9,F821,F841 deploy 2>/dev/null; then
   record "shape" 0
 else
   record "shape" 1 "shape or ruff violation"

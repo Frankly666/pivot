@@ -1,4 +1,21 @@
 # Pivot2 only. Do not overwrite the legacy /pivot/ or other projects' /api/.
+#
+# Front gateway authentication (REVIEW REQUIRED, not enabled here; no shared Nginx was changed).
+# The shared dsh gateway defines `location = /__dsh_gate { internal; ... }` and
+# `location @dsh_gate_login { return 302 /dsh-go; }` in 10-dsh.inc. After separate
+# authorization, protect every Pivot2 and Magpie entry with that gate so an anonymous
+# or cross-site request can never reach the automatic workbench session:
+#
+#   auth_request /__dsh_gate;
+#   error_page 403 = @dsh_gate_login;
+#
+# Apply it to: location = /pivot2/, location ^~ /pivot2/api/ (above), and, in the
+# Magpie include, location ^~ /magpie/ and location ^~ /_magpie/ (the official login
+# POST target). auth_request is an internal subrequest, so /__dsh_gate itself is never
+# exposed. Keep the existing Cache-Control "no-store" on /pivot2/api/: it stops proxies
+# from caching a Set-Cookie response. The backend additionally refuses any workbench
+# request that is not a deliberate same-origin navigation and returns 403 without a
+# cookie; this Nginx gate is defence in depth, not a replacement for it.
 location = /pivot2 { return 302 /pivot2/; }
 location = /pivot2/ {
     alias /data/workspace/TencentProject/pivot2/frontend/dist/;

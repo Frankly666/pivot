@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import ssl
 import threading
 from collections.abc import AsyncIterator
@@ -168,52 +169,154 @@ def test_same_origin_console_uses_fixed_path_and_official_loopback():
         thread.join()
 
 
-def test_same_origin_console_establishes_official_http_only_session(database: str, tmp_path: Path):
-    class LoginHandler(BaseHTTPRequestHandler):
-        valid_cookie = False
+class LoginHandler(BaseHTTPRequestHandler):
+    """Isolated stand-in for the official sign-in; counts every automatic login."""
+    valid_cookie = False
+    sign_ins = 0
 
-        def do_GET(self):
-            if self.path == "/api/state" and self.valid_cookie and "magpie_web_test=valid" in self.headers.get("Cookie", ""):
-                self.send_response(200)
-            else:
-                self.send_response(401)
-            self.end_headers()
+    def do_GET(self):
+        if self.path == "/api/state" and self.valid_cookie and "magpie_web_test=valid" in self.headers.get("Cookie", ""):
+            self.send_response(200)
+        else:
+            self.send_response(401)
+        self.end_headers()
 
-        def do_POST(self):
-            assert self.path == "/_magpie/sign-in"
-            assert self.headers.get("Content-Type", "").startswith("application/x-www-form-urlencoded")
-            length = int(self.headers.get("Content-Length", "0"))
-            self.rfile.read(length)
+    def do_POST(self):
+        type(self).sign_ins += 1
+        body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        if self.path != "/_magpie/sign-in" or not self.headers.get("Content-Type", "").startswith("application/x-www-form-urlencoded") or b"synthetic-local-key" not in body:
+            self.send_response(400)
+        else:
             self.send_response(303)
             self.send_header("Set-Cookie", "magpie_web_test=synthetic-session; Path=/; HttpOnly; SameSite=Lax")
             self.send_header("Location", "/")
-            self.end_headers()
+        self.end_headers()
 
-        def log_message(self, *_args):
-            pass
+    def log_message(self, *_args):
+        pass
 
+
+def _key_file(tmp_path: Path, name: str = "console.key") -> Path:
+    path = tmp_path / name
+    path.write_text("synthetic-local-key")
+    path.chmod(0o600)
+    return path
+
+
+@contextmanager
+def login_server(key_file: Path, database: str = "unused"):
+    """An official-console stand-in wired into a same-origin deployment configuration."""
+    LoginHandler.valid_cookie = False
+    LoginHandler.sign_ins = 0
     server = ThreadingHTTPServer(("127.0.0.1", 0), LoginHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    key_file = tmp_path / "console.key"
-    key_file.write_text("synthetic-local-key")
-    key_file.chmod(0o600)
     cfg = dataclasses.replace(_settings(database, "http://127.0.0.1:1"), model_console_mode="same-origin", model_console_backend=f"http://127.0.0.1:{server.server_port}", model_console_key_file=str(key_file))
     try:
-        with _client(create_app(cfg)) as cli:
-            response = cli.get("/api/v1/user/workbench", headers={"host": "localhost"})
-            assert response.json()["embed_url"] == "/magpie/"
-            cookie = response.headers["set-cookie"]
-            assert "magpie_web_test=synthetic-session" in cookie and "HttpOnly" in cookie and "Path=/magpie/" in cookie
-            assert "synthetic-local-key" not in str(response.json())
-            assert "synthetic-local-key" not in cookie
-            assert "set-cookie" in cli.get("/api/v1/user/workbench", headers={"host": "localhost"}, cookies={"magpie_web_test": "expired"}).headers
-            LoginHandler.valid_cookie = True
-            assert "set-cookie" not in cli.get("/api/v1/user/workbench", headers={"host": "localhost"}, cookies={"magpie_web_test": "valid"}).headers
+        yield cfg
     finally:
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+SAME_ORIGIN = {"host": "localhost", "sec-fetch-site": "same-origin", "origin": "http://localhost"}
+
+
+def test_same_origin_console_establishes_official_http_only_session(database: str, tmp_path: Path):
+    with login_server(_key_file(tmp_path), database) as cfg, _client(create_app(cfg)) as cli:
+        response = cli.get("/api/v1/user/workbench", headers={"host": "localhost", "sec-fetch-site": "same-origin"})
+        assert response.json()["embed_url"] == "/magpie/"
+        assert response.headers["cache-control"] == "no-store"
+        cookie = response.headers["set-cookie"]
+        assert "magpie_web_test=synthetic-session" in cookie and "HttpOnly" in cookie and "Path=/magpie/" in cookie
+        assert "synthetic-local-key" not in str(response.json())
+        assert "synthetic-local-key" not in cookie
+        assert "set-cookie" in cli.get("/api/v1/user/workbench", headers=SAME_ORIGIN, cookies={"magpie_web_test": "expired"}).headers
+        LoginHandler.valid_cookie = True
+        assert "set-cookie" not in cli.get("/api/v1/user/workbench", headers=SAME_ORIGIN, cookies={"magpie_web_test": "valid"}).headers
+
+
+def test_workbench_refuses_cross_site_auto_login(database: str, tmp_path: Path):
+    denied = (
+        {"host": "localhost", "sec-fetch-site": "cross-site"},
+        {"host": "localhost", "sec-fetch-site": "same-site"},
+        {"host": "localhost"},
+        {"host": "localhost", "sec-fetch-site": "same-origin", "origin": "https://evil.example"},
+        {"host": "localhost", "sec-fetch-site": "same-origin", "referer": "https://evil.example/page"},
+        {"host": "localhost", "sec-fetch-site": "none", "origin": "null"},
+        {"host": "localhost:8441", "sec-fetch-site": "same-origin", "origin": "http://localhost:9999"},
+        {"host": "localhost", "sec-fetch-site": "same-origin", "origin": "http://user:pass@localhost"},
+    )
+    with login_server(_key_file(tmp_path), database) as cfg, _client(create_app(cfg)) as cli:
+        for headers in denied:
+            response = cli.get("/api/v1/user/workbench", headers=headers)
+            assert response.status_code == 403, headers
+            assert "set-cookie" not in response.headers and response.headers["cache-control"] == "no-store", headers
+            assert "synthetic-local-key" not in response.text
+        # Remote plain HTTP stays blocked by the deployment check (200, no session).
+        plain = cli.get("/api/v1/user/workbench", headers={"host": "pivot.example.test", "sec-fetch-site": "same-origin", "origin": "http://pivot.example.test"})
+        assert plain.status_code == 200 and plain.json()["state"] == "blocked"
+        assert "set-cookie" not in plain.headers and plain.headers["cache-control"] == "no-store"
+        assert LoginHandler.sign_ins == 0
+
+        allowed = (
+            SAME_ORIGIN,
+            {"host": "localhost", "sec-fetch-site": "none"},
+            {"host": "127.0.0.1:8441", "sec-fetch-site": "same-origin", "referer": "http://127.0.0.1:8441/pivot2/"},
+            {"host": "pivot.example.test", "sec-fetch-site": "same-origin", "origin": "https://pivot.example.test", "referer": "https://pivot.example.test/pivot2/", "x-forwarded-proto": "https"},
+        )
+        for headers in allowed:
+            response = cli.get("/api/v1/user/workbench", headers=headers)
+            assert response.status_code == 200 and response.json()["state"] == "ready", headers
+            assert response.headers["cache-control"] == "no-store"
+            assert "magpie_web_test=synthetic-session" in response.headers["set-cookie"], headers
+            assert "synthetic-local-key" not in response.text and "synthetic-local-key" not in response.headers["set-cookie"]
+        assert LoginHandler.sign_ins == len(allowed)
+
+
+def test_same_origin_request_matrix():
+    from pivot_app.model_catalog import same_origin_request
+    base = {"host": "pivot.example.test", "x-forwarded-proto": "https"}
+    assert same_origin_request(base | {"sec-fetch-site": "same-origin", "origin": "https://pivot.example.test"})
+    assert same_origin_request(base | {"sec-fetch-site": "none"})
+    assert same_origin_request({"host": "LOCALHOST", "sec-fetch-site": "same-origin", "origin": "http://localhost"})
+    assert not same_origin_request(base | {"sec-fetch-site": "cross-site"})
+    assert not same_origin_request(base | {"sec-fetch-site": "same-site", "origin": "https://pivot.example.test"})
+    assert not same_origin_request(base | {"sec-fetch-site": ""})
+    assert not same_origin_request({"sec-fetch-site": "same-origin"})
+    assert not same_origin_request(base | {"sec-fetch-site": "same-origin", "origin": "https://other.example.test"})
+    assert not same_origin_request(base | {"sec-fetch-site": "same-origin", "origin": "http://pivot.example.test"})
+    assert not same_origin_request(base | {"sec-fetch-site": "same-origin", "referer": "https://pivot.example.test:8443/"})
+    assert not same_origin_request(base | {"sec-fetch-site": "same-origin", "origin": "null"})
+    assert not same_origin_request(base | {"sec-fetch-site": "same-origin", "origin": "https://pivot.example.test:notaport"})
+    assert not same_origin_request({"host": "localhost", "sec-fetch-site": "same-origin", "origin": "file://localhost"})
+    assert not same_origin_request({"host": "pivot.example.test", "sec-fetch-site": "same-origin", "origin": "https://pivot.example.test"})
+
+
+def test_console_key_file_must_be_a_private_regular_file(database: str, tmp_path: Path):
+    real = _key_file(tmp_path)
+    link = tmp_path / "console-link.key"
+    link.symlink_to(real)
+    loose = _key_file(tmp_path, "loose.key")
+    loose.chmod(0o644)
+    fifo = tmp_path / "fifo.key"
+    os.mkfifo(fifo)
+    directory = tmp_path / "keys"
+    directory.mkdir()
+    _key_file(directory)
+    linked_dir = tmp_path / "linked-keys"
+    linked_dir.symlink_to(directory, target_is_directory=True)
+    missing = tmp_path / "missing.key"
+    for bad in (link, loose, fifo, linked_dir / "console.key", missing):
+        with login_server(bad, database) as cfg, _client(create_app(cfg)) as cli:
+            response = cli.get("/api/v1/user/workbench", headers=SAME_ORIGIN)
+            assert response.status_code == 200 and response.json()["state"] == "blocked", bad.name
+            assert "set-cookie" not in response.headers and LoginHandler.sign_ins == 0, bad.name
+            assert "synthetic-local-key" not in response.text
+    with login_server(real, database) as cfg, _client(create_app(cfg)) as cli:
+        assert "magpie_web_test=synthetic-session" in cli.get("/api/v1/user/workbench", headers=SAME_ORIGIN).headers["set-cookie"]
+        assert LoginHandler.sign_ins == 1
 
 
 def test_same_origin_console_rejects_remote_plain_http_and_gateway_port():
@@ -230,7 +333,7 @@ def test_same_origin_console_rejects_bad_auth_and_unavailable(database: str):
     from pivot_app.model_catalog import ModelCatalog
     base = dataclasses.replace(_settings(database, "http://127.0.0.1:1"), model_console_mode="same-origin", model_console_backend="http://127.0.0.1:1")
     with _client(create_app(base)) as cli:
-        view = cli.get("/api/v1/user/workbench").json()
+        view = cli.get("/api/v1/user/workbench", headers=SAME_ORIGIN).json()
         assert view["state"] == "blocked" and view["embed_url"] is None
         assert cli.get("/api/v1/user/snapshot").status_code == 200
 

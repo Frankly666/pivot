@@ -1,4 +1,4 @@
-"""Install Pivot2 and one official Magpie; reuse never changes Magpie state.
+"""Install Pivot2 and one official Magpie; reuse never reads or changes provider or Web keys.
 
 Default ports are 3425/3430. Explicit alternate ports are for isolated testing
 and collision-free installations. Every listener must belong to the same PID.
@@ -47,23 +47,11 @@ def run(args: list[str], *, env: dict[str, str] | None = None) -> subprocess.Com
     return subprocess.run(args, env=env, text=True, capture_output=True, check=True)
 
 
-def request_status(port: int, path: str, token: str = "") -> int:
+def http_status(port: int, path: str, token: str = "") -> int:
     conn = HTTPConnection("127.0.0.1", port, timeout=3)
     try:
-        conn.request("GET", path, headers={"Authorization": f"Bearer {token}"} if token else {})
-        response = conn.getresponse()
-        response.read()
-        return response.status
-    except OSError:
-        return 0
-    finally:
-        conn.close()
-
-
-def http_status(port: int, path: str) -> int:
-    conn = HTTPConnection("127.0.0.1", port, timeout=3)
-    try:
-        conn.request("GET", path, headers={"Accept": "text/html,application/json"})
+        headers = {"Authorization": f"Bearer {token}"} if token else {"Accept": "text/html,application/json"}
+        conn.request("GET", path, headers=headers)
         response = conn.getresponse()
         response.read()
         return response.status
@@ -117,6 +105,11 @@ def discover(binary: Path, gateway: int, web: int, *, expected_pid: int | None =
     return Instance(str(binary), version, pid, gateway, web, expected_pid is not None)
 
 
+def download(url: str, partial: Path) -> None:
+    with urlopen(url, timeout=180) as response, partial.open("wb") as out:
+        shutil.copyfileobj(response, out)
+
+
 def install_binary(target: Path) -> None:
     asset = LOCK["assets"].get(f"{platform.system().lower()}-{platform.machine().lower()}")
     if asset is None:
@@ -125,15 +118,12 @@ def install_binary(target: Path) -> None:
     partial = target.with_suffix(".download")
     try:
         try:
-            with urlopen(asset["url"], timeout=180) as response, partial.open("wb") as out:
-                shutil.copyfileobj(response, out)
+            download(asset["url"], partial)
         except HTTPError as exc:
             if exc.code != 403 or "github_url" not in asset:
                 raise
-            with urlopen(asset["github_url"], timeout=180) as response, partial.open("wb") as out:
-                shutil.copyfileobj(response, out)
-        digest = hashlib.sha256(partial.read_bytes()).hexdigest()
-        if not hmac.compare_digest(digest, asset["sha256"]):
+            download(asset["github_url"], partial)
+        if not hmac.compare_digest(hashlib.sha256(partial.read_bytes()).hexdigest(), asset["sha256"]):
             raise InstallBlocked("Magpie 安装包 SHA-256 不匹配；未安装任何文件。")
         os.chmod(partial, 0o700)
         if run([str(partial), "--version"]).stdout.strip() != f"magpie {LOCK['version']}":
@@ -143,9 +133,14 @@ def install_binary(target: Path) -> None:
         partial.unlink(missing_ok=True)
 
 
+def private_file(path: Path) -> bool:
+    """A credential file must be a regular 0600 file, never a symlink."""
+    return path.is_file() and not path.is_symlink() and not path.stat().st_mode & 0o077
+
+
 def write_secret(path: Path) -> str:
     if path.exists():
-        if path.stat().st_mode & 0o077:
+        if not private_file(path):
             raise InstallBlocked(f"凭据文件权限必须为 0600：{path}")
         return path.read_text().strip()
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -194,7 +189,7 @@ def stop(runtime: Path, name: str) -> None:
             os.kill(pid, signal.SIGTERM)
         for _ in range(100):
             try:
-                cmdline = Path(f"/proc/{pid}/cmdline").read_text()
+                Path(f"/proc/{pid}/cmdline").read_text()
             except OSError:
                 break
             time.sleep(0.1)
@@ -229,26 +224,58 @@ def env_text(values: dict[str, str]) -> str:
 def reused_gateway_token(instance: Instance, runtime: Path) -> str:
     """Keep a verified credential, use a readable catalog, or create a dedicated key."""
     path = runtime / "magpie-gateway.key"
-    if path.is_file() and not path.stat().st_mode & 0o077:
+    if private_file(path):
         token = path.read_text().strip()
-        if request_status(instance.gateway, "/v1/models", token) == 200:
+        if http_status(instance.gateway, "/v1/models", token) == 200:
             return token
-    if request_status(instance.gateway, "/v1/models") == 200:
+    if http_status(instance.gateway, "/v1/models") == 200:
         return ""
     token = write_secret(path)
     registration = subprocess.run([instance.binary, "gateway-key", "add", "pivot2", "--key", "-"], input=token + "\n", text=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    if registration.returncode or request_status(instance.gateway, "/v1/models", token) != 200:
+    if registration.returncode or http_status(instance.gateway, "/v1/models", token) != 200:
         raise InstallBlocked("已有 Magpie 需要鉴权且专用推理 Key 注册失败；未修改供应商。")
     return token
+
+
+def gateway_token(args: argparse.Namespace, runtime: Path, instance: Instance) -> str:
+    """Explicit private file first, then the owned key, then a verified existing instance."""
+    if args.model_token_file:
+        if not private_file(args.model_token_file):
+            raise InstallBlocked("推理凭据文件权限必须为 0600。")
+        return args.model_token_file.read_text().strip()
+    if instance.owned:
+        return (runtime / "magpie-gateway.key").read_text().strip()
+    return reused_gateway_token(instance, runtime)
 
 
 def console_key_file(home: Path, runtime: Path, instance: Instance) -> str:
     if instance.owned:
         return str(runtime / "magpie-web.key")
     path = home / ".config/dsh-stack/magpie-web.key"
-    if path.is_file() and not path.stat().st_mode & 0o077:
-        return str(path)
-    return ""
+    return str(path) if private_file(path) else ""
+
+
+def admin_token(runtime: Path) -> str:
+    """Keep an existing private admin token; never ship the development default."""
+    path = runtime / "pivot2.env"
+    if not path.exists():
+        return secrets.token_urlsafe(32)
+    if not private_file(path):
+        raise InstallBlocked(f"服务环境文件权限必须为 0600：{path}")
+    for line in path.read_text().splitlines():
+        key, _, value = line.partition("=")
+        if key == "PIVOT_ADMIN_TOKEN" and value and value != "test-admin-token":
+            return value
+    return secrets.token_urlsafe(32)
+
+
+def write_env(runtime: Path, values: dict[str, str]) -> None:
+    """The service environment holds the admin token and gateway key; create it 0600."""
+    path = runtime / "pivot2.env"
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as out:
+        out.write(env_text(values))
+    os.chmod(path, 0o600)
 
 
 def ensure_owned_env(home: Path, runtime: Path, instance: Instance, http_port: int) -> dict[str, str]:
@@ -317,11 +344,6 @@ def prepare(args: argparse.Namespace) -> Instance:
     binary = args.magpie_binary.resolve() if args.magpie_binary else (default_binary if default_binary.is_file() else home / ".local/bin/magpie")
     instance = discover(binary, args.gateway_port, args.web_port)
     if instance:
-        owner_path = runtime / "magpie-owner"
-        if owner_path.exists():
-            owner = json.loads(owner_path.read_text())
-            if owner["pid"] == instance.pid and owner["binary"] == instance.binary and read_pid(runtime, "magpie") == instance.pid:
-                return Instance(**asdict(instance) | {"owned": True})
         return instance
     if http_status(args.gateway_port, "/v1/models") or http_status(args.web_port, "/"):
         raise InstallBlocked("目标端口被占用且无法确认 Magpie 归属。")
@@ -351,44 +373,17 @@ def prepare(args: argparse.Namespace) -> Instance:
     return created
 
 
-def install(args: argparse.Namespace) -> dict[str, object]:
-    instance = prepare(args)
-    home, runtime = args.home.resolve(), args.runtime.resolve()
-    env_values = {
-        "PYTHONPATH": str(ROOT), "PIVOT_HOST": "127.0.0.1", "PIVOT_PORT": str(args.api_port),
-        "PIVOT_MAGPIE_URL": f"http://127.0.0.1:{instance.gateway}",
+def service_values(args: argparse.Namespace, home: Path, runtime: Path, instance: Instance) -> dict[str, str]:
+    return {
+        "PYTHONPATH": str(ROOT), "PIVOT_HOST": "127.0.0.1", "PIVOT_PORT": str(args.api_port), "PIVOT_ADMIN_TOKEN": admin_token(runtime),
+        "PIVOT_MAGPIE_URL": f"http://127.0.0.1:{instance.gateway}", "PIVOT_MAGPIE_TOKEN": gateway_token(args, runtime, instance),
         "PIVOT_MODEL_CONSOLE_MODE": "same-origin", "PIVOT_MODEL_CONSOLE_BACKEND": f"http://127.0.0.1:{instance.web}",
-        "PIVOT_MODEL_CONSOLE_KEY_FILE": console_key_file(home, runtime, instance),
-        "PIVOT_MODEL_CONSOLE_URL": "", "PIVOT_PUBLIC_ORIGIN": "",
+        "PIVOT_MODEL_CONSOLE_KEY_FILE": console_key_file(home, runtime, instance), "PIVOT_MODEL_CONSOLE_URL": "", "PIVOT_PUBLIC_ORIGIN": "",
     }
-    if args.model_token_file:
-        token_file = args.model_token_file.resolve()
-        if token_file.stat().st_mode & 0o077:
-            raise InstallBlocked("推理凭据文件权限必须为 0600。")
-        env_values["PIVOT_MAGPIE_TOKEN"] = token_file.read_text().strip()
-    elif instance.owned:
-        env_values["PIVOT_MAGPIE_TOKEN"] = (runtime / "magpie-gateway.key").read_text().strip()
-    else:
-        raise InstallBlocked("已有 Magpie 官方鉴权或归属校验失败；不会修改其配置。")
-    token = write_secret(path)
-    subprocess.run(["npm", "ci", "--no-audit", "--no-fund"], cwd=ROOT / "frontend", check=True)
-    subprocess.run(["npm", "run", "build"], cwd=ROOT / "frontend", check=True)
-    values = {"ROOT": ROOT, "RUNTIME": runtime, "HTTP_PORT": args.http_port, "API_PORT": args.api_port, "WEB_PORT": instance.web}
-    render(ROOT / "deploy/integrated.local.conf", runtime / "nginx.conf", values)
-    run(["nginx", "-t", "-c", str(runtime / "nginx.conf")])
-    sys.path.insert(0, str(ROOT))
-    from scripts.dev_server import ensure_pg_and_migrate
-    pgdata = home / ".local/share/pivot2/postgres"
-    previous_cwd = Path.cwd()
-    try:
-        os.chdir(ROOT)
-        server, dsn = ensure_pg_and_migrate(pgdata, "pivot2")
-    finally:
-        os.chdir(previous_cwd)
-    env_values.update({"PIVOT_DATABASE_URL": dsn, "PIVOT_ARTIFACTS_DIR": str(home / ".local/share/pivot2/artifacts"), "PIVOT_ATTACHMENTS_DIR": str(home / ".local/share/pivot2/attachments")})
-    (runtime / "pivot2.env").write_text(env_text(env_values))
-    os.chmod(runtime / "pivot2.env", 0o600)
-    env = service_env(home, env_values)
+
+
+def start_services(runtime: Path, home: Path, instance: Instance, values: dict[str, str], env: dict[str, str], http_port: int) -> None:
+    """Signal or start only processes this installation owns, then verify the entry."""
     if read_pid(runtime, "nginx"):
         native_pid = int((runtime / "nginx-native.pid").read_text())
         if native_pid != read_pid(runtime, "nginx"):
@@ -397,25 +392,46 @@ def install(args: argparse.Namespace) -> dict[str, object]:
     else:
         spawn(runtime, "nginx", ["nginx", "-c", str(runtime / "nginx.conf")], os.environ.copy())
     api_pid = read_pid(runtime, "api")
-    managed = boot_units(home, runtime, instance, args.http_port)
+    managed = boot_units(home, runtime, instance, http_port)
     if managed:
-        for name in ("nginx", "api"):
-            stop(runtime, name)
+        stop(runtime, "nginx")
+        stop(runtime, "api")
         api_pid = None
-    else:
-        if api_pid and not current_env_matches(api_pid, env_values):
-            stop(runtime, "api")
-            api_pid = None
-        if not api_pid:
-            spawn(runtime, "api", [str(ROOT / ".venv/bin/python"), "-m", "pivot_app.main"], env)
+    elif api_pid and not current_env_matches(api_pid, values):
+        stop(runtime, "api")
+        api_pid = None
+    if not managed and not api_pid:
+        spawn(runtime, "api", [str(ROOT / ".venv/bin/python"), "-m", "pivot_app.main"], env)
     for _ in range(100):
-        if http_status(args.http_port, "/pivot2/") == 200 and http_status(args.http_port, "/pivot2/api/health") == 200:
+        if http_status(http_port, "/pivot2/") == 200 and http_status(http_port, "/pivot2/api/health") == 200:
             break
         time.sleep(0.1)
     else:
         raise InstallBlocked("Pivot2 一体入口未就绪；详见独立运行目录日志。")
-    if http_status(args.http_port, "/magpie/api/state") != 401:
+    if http_status(http_port, "/magpie/api/state") != 401:
         raise InstallBlocked("同源匿名管理请求未返回 401；安装已阻塞。")
+
+
+def install(args: argparse.Namespace) -> dict[str, object]:
+    instance = prepare(args)
+    home, runtime = args.home.resolve(), args.runtime.resolve()
+    env_values = service_values(args, home, runtime, instance)
+    subprocess.run(["npm", "ci", "--no-audit", "--no-fund"], cwd=ROOT / "frontend", check=True)
+    subprocess.run(["npm", "run", "build"], cwd=ROOT / "frontend", check=True)
+    render(ROOT / "deploy/integrated.local.conf", runtime / "nginx.conf", {"ROOT": ROOT, "RUNTIME": runtime, "HTTP_PORT": args.http_port, "API_PORT": args.api_port, "WEB_PORT": instance.web})
+    run(["nginx", "-t", "-c", str(runtime / "nginx.conf")])
+    sys.path.insert(0, str(ROOT))
+    from scripts.dev_server import ensure_pg_and_migrate
+    pgdata = home / ".local/share/pivot2/postgres"
+    previous_cwd = Path.cwd()
+    try:
+        os.chdir(ROOT)
+        _, dsn = ensure_pg_and_migrate(pgdata, "pivot2")
+    finally:
+        os.chdir(previous_cwd)
+    env_values.update({"PIVOT_DATABASE_URL": dsn, "PIVOT_ARTIFACTS_DIR": str(home / ".local/share/pivot2/artifacts"), "PIVOT_ATTACHMENTS_DIR": str(home / ".local/share/pivot2/attachments")})
+    write_env(runtime, env_values)
+    start_services(runtime, home, instance, env_values, service_env(home, env_values), args.http_port)
     return {"entry": f"http://127.0.0.1:{args.http_port}/pivot2/", "magpie": {"version": instance.version, "reused": not instance.owned, "gateway": f"127.0.0.1:{instance.gateway}", "web": f"127.0.0.1:{instance.web}"}, "credential_path": str(runtime / "magpie-web.key") if instance.owned else "existing Magpie credential store", "shared_nginx_changed": False}
 
 

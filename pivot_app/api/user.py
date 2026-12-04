@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from pivot_app.attachments import AttachmentStore, MAX_ATTACHMENT_BYTES
-from pivot_app.model_catalog import ModelCatalog, SettingsView, selected_model
+from pivot_app.model_catalog import ConsoleDto, ModelCatalog, SettingsView, same_origin_request, selected_model
 from pivot_app.plugin import PluginRegistry
 from pivot_app.runner import TurnRunner
 from pivot_app.settings import AppSettings
@@ -230,8 +230,14 @@ def _update_settings(ledger: Ledger, bus: EventBus, settings: AppSettings, catal
 
 
 def _workbench_response(request: Request, catalog: ModelCatalog) -> Response:
+    """Never let a cross-site request, or any cache, receive an automatic console session."""
+    response = Response(content=ConsoleDto(state="blocked", message="跨站请求不能触发 Magpie 自动登录；请从 Pivot2 同源页面打开工作台。").model_dump_json(), media_type="application/json")
+    response.headers["Cache-Control"] = "no-store"
+    if not same_origin_request(request.headers):
+        response.status_code = 403
+        return response
     view, sessions = catalog.console_response(request.headers, request.cookies)
-    response = Response(content=view.model_dump_json(), media_type="application/json")
+    response = Response(content=view.model_dump_json(), media_type="application/json", headers={"Cache-Control": "no-store"})
     forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
     secure = forwarded == "https" or request.url.hostname not in {"127.0.0.1", "localhost", "::1"}
     for name, value, max_age in sessions:
