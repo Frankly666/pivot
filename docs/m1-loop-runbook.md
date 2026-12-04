@@ -23,7 +23,7 @@ Worker 模型：`workbuddy/kimi-k3.1-pro`，备选 `workbuddy/minimax-m4`。
 1. 在底部输入框输入（路径固定为 `/data/workspace/TencentProject/pivot2`）：
 
    ```text
-   请派后台 Worker 做只读调研：读取 /data/workspace/TencentProject/pivot2/.artifacts/m1/scratch/t1-scratch.md，汇总蓝鲸项目 11 月下旬到 12 月初的进展，并列出仍然待办的事项。
+   读一下 /data/workspace/TencentProject/pivot2/.artifacts/m1/scratch/t1-scratch.md，汇总蓝鲸项目 11 月下旬到 12 月初的进展，并列出仍然待办的事项。
    ```
 
 2. 预期：主脑回「我理解为「…」，已派给 `research`」；任务墙「后台运行中」出现卡片，摘要随工具调用变化（`调用工具 Read: …`）。
@@ -36,7 +36,7 @@ Worker 模型：`workbuddy/kimi-k3.1-pro`，备选 `workbuddy/minimax-m4`。
 2. 输入：
 
    ```text
-   把这份供应商报价单交给后台 Worker 做只读分析：按总成本与保修条件比较 A、B、C 三家，给出推荐并说明理由。
+   帮我看看这份报价单哪家最划算：按总成本与保修条件比较 A、B、C 三家，给出推荐并说明理由。
    ```
 
 3. 预期：同样派给 `research`；Worker 会 `Glob` / `Read` 受控附件目录里的 `input-1.txt`；结论给出三家总价与推荐。
@@ -46,7 +46,7 @@ Worker 模型：`workbuddy/kimi-k3.1-pro`，备选 `workbuddy/minimax-m4`。
 1. 输入：
 
    ```text
-   请派后台 Worker 做只读调研：读取 /data/workspace/TencentProject/pivot2/.artifacts/m1/scratch/t3-incident.md，按时间线梳理这次 checkout-api 故障的经过，并指出尚未解决的风险。
+   读一下 /data/workspace/TencentProject/pivot2/.artifacts/m1/scratch/t3-incident.md，按时间线梳理这次 checkout-api 故障的经过，并指出尚未解决的风险。
    ```
 
 2. 预期：结论含 02:14 → 03:05 的时间线，并指出「连接泄漏根因未定位」。
@@ -61,8 +61,9 @@ Worker 模型：`workbuddy/kimi-k3.1-pro`，备选 `workbuddy/minimax-m4`。
 
 2. 预期：同一任务 `第 2 轮`、重新进入「后台运行中」、完成后再次「已完成」，产物多一份。
 
-> **措辞要点**：主脑对「分析 / 比较附件」这类请求有时会自己直接回答而不派单（见「已知风险」R1）。
-> 想确保走 Worker，请在句首写「请派后台 Worker 做只读调研：」或「把这份…交给后台 Worker」。
+> **措辞要点**：M1-C（merge `3799eaf`）之后，一句话就能派单——「读一下…」「帮我看看这份…」「…负责人是谁」都会派给
+> `research`；闲聊（「你好，今天星期几」）直接回答、不建任务。不需要再写「请派后台 Worker」之类的字样。
+> M1-E 已用三条自然口语在本机真模型上验证，见 `docs/m1-integration-verification.md` §4。
 
 ### 验收清单
 
@@ -115,19 +116,39 @@ PYTHONPATH=$PWD .venv/bin/python -m pivot_worker enroll --server $B --join-code 
 
 ## 3. 回滚 8441
 
-一键回滚（`local-stack down` → 用 M1-A 切流前的 dump 恢复 `pivot2_dev` → 在 `/tmp/pivot2-rollback` 检出 `c3f063f`
-并按原参数拉起 8441 → 健康检查）：
+### 3.1 ~~一键回滚到 M1-A 之前~~（已废弃，勿用）
+
+`.artifacts/m1/p8/rollback-8441.sh` **已废弃**：它只做过 `bash -n` 语法检查、从未实跑，且会把 8441 换回 `c3f063f` 代码
+（无 `PIVOT_ADMIN_TOKEN`、无 Magpie 凭据，主脑不可用）并**丢弃 2026-12-04 21:20 之后写入 8441 库的全部数据**。
+`0002` 迁移已稳定，不再需要回退到 M1-A 之前的形态。保留该脚本仅作历史记录。
+
+### 3.2 用 M1-E 的 dump 恢复（现行方式）
+
+M1-E 在重启本机栈之前备份了 `pivot2_dev`：`.artifacts/m1e/pivot2_dev-before.dump`（84 KB，`pg_dump --format=custom`）。
+需要把库恢复到 M1-E 上线前一刻时，按下列步骤执行（**本节只写不跑**）：
 
 ```bash
-bash /data/workspace/TencentProject/pivot2/.artifacts/m1/p8/rollback-8441.sh
+cd /data/workspace/TencentProject/pivot2
+PGBIN="$PWD/.venv/lib/python3.11/site-packages/pgserver/pginstall/bin"
+SOCK="$PWD/.artifacts/pgdata_dev"          # postgres 的 unix socket 目录（-k）
+
+bash scripts/local-stack.sh down
+
+# 恢复会清空当前库；先确认 dump 存在
+ls -l .artifacts/m1e/pivot2_dev-before.dump
+
+# 用 pg_restore 覆盖恢复（--clean --if-exists 删掉现有对象后重建）
+"$PGBIN/pg_restore" --host="$SOCK" --port=5432 --username=postgres \
+  --dbname=pivot2_dev --clean --if-exists --no-owner \
+  .artifacts/m1e/pivot2_dev-before.dump
+
+bash scripts/local-stack.sh up && bash scripts/local-stack.sh status
 ```
 
-- 备份：`.artifacts/m1/p8/pivot2_dev-before.dump`（71 KB，2026-12-04 21:20，M1-A 切流前）
-- 旧进程原命令与环境：`.artifacts/m1/p8/8441-before.txt`
-- 成功输出 `ROLLBACK OK: pre-M1-A 8441 is healthy`；失败看 `.artifacts/m1/p8/rollback.log`
-- 回滚会**丢弃 2026-12-04 21:20 之后写入 8441 库的全部数据**（M1-A 与 M1-B 的冒烟任务）
-- 回滚后的 8441 是 `c3f063f` 代码：无 `PIVOT_ADMIN_TOKEN`（admin 回到默认 `test-admin-token`）、无 Magpie 凭据（主脑不可用）
-- 该脚本只做过 `bash -n` 语法检查，**未实跑**
+- 若 `pg_ctl` / `pg_restore` 报 `cannot be run as root`（postgres 属主是 `pgserver`，uid 1000），用
+  `setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/tmp "$PGBIN/…" …` 执行。
+- 恢复后 Worker 凭据（`.artifacts/m1/worker-8441/state/enrollment.json`）若与库里的 `workers` 行对不上，按 §2「重新配对」重配。
+- 恢复会丢弃 dump 之后写入 8441 库的全部数据。
 
 只想重启主树常驻栈、不恢复库：
 
@@ -140,10 +161,10 @@ bash scripts/local-stack.sh down && bash scripts/local-stack.sh up
 
 | # | 风险 | 影响 | 现状 / 缓解 |
 | --- | --- | --- | --- |
-| R1 | 主脑对「分析 / 比较附件」倾向自己回答，不派 Worker | 任务不经 Worker，没有产物与证据 | 用「请派后台 Worker…」措辞；根因是 `agent/rules/routing.md` 的附件规则与实际投影不符，需改提示词并重跑 21 组离线评测（未做） |
-| R2 | Worker 只接 `readonly`；主脑仍能看到 4 个插件 | 若主脑派了 `code-change` / `external-publish` / `ide-review-sync`，Worker 拒收，任务变 `failed`（blocker=「本 Worker 仅执行 readonly 任务」） | 配置层无法收窄插件（`scripts/dev_server.py` 写死 `root_dir`）；重新派单即可 |
+| R1 | ~~主脑对「分析 / 比较附件」倾向自己回答，不派 Worker~~ | 任务不经 Worker，没有产物与证据 | **已修（M1-C，merge `3799eaf`）**：`agent/rules/routing.md` 补了一句话派单规则；M1-E 用三条自然口语实测派单成功（`docs/m1-integration-verification.md` §4）。仍会收附件正文全文（遗留 L8） |
+| R2 | Worker 只接 `readonly`；主脑仍能看到 4 个插件 | 若主脑派了 `code-change` / `external-publish` / `ide-review-sync`，Worker 拒收，任务变 `failed`（blocker=「本 Worker 仅执行 readonly 任务」） | 配置层无法收窄插件（`scripts/dev_server.py` 写死 `root_dir`）；重新派单即可。**按 Worker 能力过滤插件与「不领取」推迟到 M3-0** |
 | R3 | Worker 子进程与宿主同 uid，且继承 `ANTHROPIC_*` / `CLAUDE_CODE_*`（含 `ANTHROPIC_AUTH_TOKEN`） | 子进程可读其他 Job 的工作区与附件目录 | 已知（H4 未达标，M3 治理）；只读工具白名单 + `--permission-prompts none` 挡住了写操作，挡不住读 |
-| R4 | Worker 被 SIGKILL 后子进程 `claude -p` 成为孤儿继续跑 | 占资源；其事件因 fencing 过期被拒 | 本次约 30 秒后自行退出；未做 `PR_SET_PDEATHSIG` |
+| R4 | ~~Worker 被 SIGKILL 后子进程 `claude -p` 成为孤儿继续跑~~ | 占资源；其事件因 fencing 过期被拒 | **已修（M1-D，merge `9884514`）**：防孤儿四层（PDEATHSIG / 守护哨 / 启动时 `reap_orphans` / 记录清理）；真机上 `kill -9` 后 0.3s 内清场 |
 | R5 | 产物未绑 `fencing_token`；结论判定是词表规则 | 同一 Job 重试后旧租约产物仍可被引用；词表外的敷衍结论挡不住 | 继承自 M0 的已知风险 |
 | R6 | ~~8441 的 admin token 是默认值 `test-admin-token`~~ | 本机回环内任何进程都能发配对码 | **已修（M1-B）**：`local-stack.sh up` 生成 32 字节随机值落 `~/.config/pivot2/admin-token`（0600），8441 以 `PIVOT_ADMIN_TOKEN` 读入；实测无令牌 401、旧默认令牌 401、新令牌 200 |
 | R7 | 本卡只验证了本机回环；公网 `/pivot2/` 走 nginx 到同一 8441 | — | 公网 `pivot2/`、`pivot2/api/health`、同源 workbench API 均 200；未做多机、未做真实用户鉴权 |
@@ -161,3 +182,8 @@ bash scripts/local-stack.sh down && bash scripts/local-stack.sh up
   - `.artifacts/m1b/done-merge.log`（合并后 `DONE 8/8`）、`.artifacts/m1b/done-final.log`（收尾提交后 `DONE 8/8`）
   - `.artifacts/m1b/switch-before.txt`、`.artifacts/m1b/smoke-task.json`、`.artifacts/m1b/smoke-report.md`
   - `.artifacts/m1b/stray-postgres.txt`
+- M1-D 证据（防孤儿四层、L3 结论、拒收文案、租约重派）：`.artifacts/m1d/`
+- M1-E 证据（两次合并门禁、dump、冒烟请求与任务、收尾门禁）：`.artifacts/m1e/`
+  - `.artifacts/m1e/done-route.log`、`.artifacts/m1e/done-worker.log`、`.artifacts/m1e/done-final.log`
+  - `.artifacts/m1e/pivot2_dev-before.dump`、`.artifacts/m1e/{att-a,post-a,task-a,post-b,task-b,post-c}.json`
+  - 验证文档：`docs/m1-integration-verification.md`

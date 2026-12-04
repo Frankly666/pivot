@@ -21,6 +21,9 @@
 | M0.1 集成者收尾（停止跟踪 tsbuildinfo + 刷新快照） | 2026-12-04 | 2026-12-04 | 见本次提交 | `git rm --cached frontend/tsconfig.{app,node}.tsbuildinfo` + `.gitignore` 追加 `*.tsbuildinfo`；`AGENT_CONTEXT.md` 删已修小债与已根治风险；主树 `DONE 8/8` + `shape violations: 0`（`.artifacts/m0/done-m01.log`），worktree 冒烟 `DONE 8/8`（`.artifacts/m0/done-m01-worktree.log`），`scripts/wt.sh rm` 一次成功 |
 | M1-A 本机第一次真闭环（`wip/m1-loop`） | 2026-12-04 | 2026-12-04 | `d8aaeae`（已由 `c99e15f` 合入主树） | 隔离栈 + 真模型 + 真 Worker readonly 跑通 3 个任务 + 1 次返工 + 2 次故障演练 + 界面证据 + P8 切 8441 冒烟；`DONE 8/8`（`.artifacts/m1/done-p7.log`）；见 `docs/m1-loop-verification.md`、`docs/m1-loop-runbook.md` |
 | M1-B 合并 m1-loop 并转为主树常驻（集成者卡） | 2026-12-04 | 2026-12-04 | merge `c99e15f` + 本次收尾提交 | `git merge --no-ff wip/m1-loop`；临时干净树 `DONE 8/8` + `shape violations: 0`（`.artifacts/m1b/done-merge.log`）；证据搬到主树 `.artifacts/m1/`；新增 `scripts/local-stack.sh`；8441 与真 Worker 由主树常驻并冒烟通过（`/api/health` 200、公网 `/pivot2/api/health` 200、admin 401/401/200、只读任务 `tsk_56cc81657b0f40` 证据结案）；隔离栈已停、4 个陈旧 pytest postgres 已结束、worktree 与分支 `wip/m1-loop` 已删；未 push；见 `docs/m1-loop-verification.md` §M1-B |
+| M1-C 一句话派单（`wip/m1-route`） | 2026-12-04 | 2026-12-04 | `304d6b8`（已由 `3799eaf` 合入主树） | 改 `agent/rules/routing.md` + `pivot_app/runner.py` + `pivot_app/prompt.py` + `plugins/research/plugin.yaml`；新增 `tests/test_m1route_dispatch.py`；树内 `DONE 8/8`。遗留 L4 已修；「按在线 Worker 能力过滤可见插件」只写方案不做，推迟到 M3-0；见 `docs/m1-route-verification.md` |
+| M1-D Worker 稳定性（`wip/m1-worker`） | 2026-12-04 | 2026-12-04 | `03c73b4`（已由 `9884514` 合入主树） | 新增 `pivot_worker/procguard.py`（防孤儿四层）、改 `host.py` / `cli.py`；新增 `tests/test_m1worker_stability.py`；树内 `DONE 8/8`。遗留 L6 已修；L3 结论已定（根治在网关侧；未知模型 `max_tokens` 被压到 32000）；「拒收改为不领取」推迟到 M3-0；见 `docs/m1-worker-verification.md` |
+| M1-E 合并 M1-C / M1-D 并上线（集成者卡） | 2026-12-04 | 2026-12-05 | merge `3799eaf` + merge `9884514` + 本次收尾提交 | 两次 `git merge --no-ff` 无冲突；临时干净树门禁 `DONE 8/8` + `shape violations: 0`（`.artifacts/m1e/done-route.log`、`.artifacts/m1e/done-worker.log`）；`pg_dump` 备份 `pivot2_dev` → `.artifacts/m1e/pivot2_dev-before.dump`；`local-stack.sh down → up → status` 成功，8441 与真 Worker 从主树运行、Worker `last_seen_at` 持续更新；三条自然口语冒烟全部通过（a `tsk_ece59d819bae43` 约 53s research+report、b `tsk_b5c2407e55f54f` 约 10s 答出周铭、c 直接回答星期三未建任务），无残留 `claude -p`；M1-D 证据搬到 `.artifacts/m1d/`；两棵 worktree 与分支 `wip/m1-route` / `wip/m1-worker` 已删；停 2 个残留 postgres（`/data/tmp/tmptjqwnj1g/pg`、`/data/tmp/tmpogx4xxlg/pg`）；未 push；见 `docs/m1-integration-verification.md` |
 
 > 迁入行保持原文。两处旧措辞的对应关系：主脑路由加固行的「见本次提交」= `49fdb0a`；Composer 行与顶部 Magpie 工作台行的「未提交」= 已随 `d09c8a2` 入库。
 
@@ -30,9 +33,9 @@
 
 | 卡号 | 里程碑 | 泳道 | 分支 | 文件白名单 | 状态 | 证据 |
 | --- | --- | --- | --- | --- | --- | --- |
-| M1-C | M1 | 待定（等 M1-B 的 merge 提交 `c99e15f`） | 待开（`wip/m1-c`） | 待定 | 已登记，未开树 | 依赖 `c99e15f`；本卡未替它开树 |
-| M1-D | M1 | 待定（等 M1-B 的 merge 提交 `c99e15f`） | 待开（`wip/m1-d`） | 待定 | 已登记，未开树 | 依赖 `c99e15f`；本卡未替它开树 |
-| m2-ui | M2 | 前端 | 待开（`wip/m2-ui`） | `frontend/` | 已登记，未开树（`pivot2-wt/m2-ui` 当前不存在） | 前端泳道；本卡未碰 `frontend/` |
+| M2-0 | M2 | 契约（跨泳道） | `wip/m2-0`（worktree `pivot2-wt/m2-0`） | 待该卡确认（契约卡，不改实现） | **在途**；在等 M1-E 的「merge: M1-C」提交 `3799eaf`（已具备） | worktree 基于 `3799eaf`，clean；本卡未碰 |
+| m2-ui | M2 | 前端 | `wip/m2-ui`（worktree `pivot2-wt/m2-ui`） | `frontend/` | **在途**（前端 AI 并行改 `frontend/`） | 前端泳道；M1-E 未碰 `frontend/`、未 stash/checkout/reset 他人改动 |
 
-> M1-B 登记时主树只存在 `wip/m1-route` 与 `wip/m1-worker` 两个 worktree（均在 `c99e15f` 上、无提交、无改动）；
-> `m2-ui` 尚未开出。上表泳道/白名单待各卡自己确认。
+> M1-C / M1-D 已由 M1-E 合并（`3799eaf` / `9884514`），worktree 与分支已删，登记行移入历史台账。
+> M1-E 收尾时 `git worktree list`：`m2-0`（`wip/m2-0`，基于 `3799eaf`，clean）与 `m2-ui`（`wip/m2-ui`，基于 `9884514`）
+> 两棵均在途，均属其它卡；本卡未替它们开树、未碰其改动。
