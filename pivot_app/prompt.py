@@ -25,8 +25,14 @@ def _read_agent_docs(agent_dir: Path) -> str:
 
 
 def _attachment_block(attachments: list[dict] | None) -> str:
-    lines = [f"- 附件: {a.get('title') or a.get('name') or 'file'} ({a.get('uri') or ''})" for a in (attachments or [])]
-    return ("\n## 附件\n" + "\n".join(lines)) if lines else ""
+    """Metadata only: the main brain never gets attachment bodies, so it must not pretend it read them."""
+    lines = []
+    for a in attachments or []:
+        meta = f"类型 {a.get('media_type') or '未知'}，{a.get('size') or 0} 字节"
+        if a.get("uri"):
+            meta += f"，句柄 {a['uri']}"
+        lines.append(f"- {a.get('title') or a.get('name') or 'file'}（{meta}）")
+    return ("\n## 附件\n" + "\n".join(lines) + "\n以上只有元信息：没有正文、没有可读路径，读取方式由执行方按句柄下发。") if lines else ""
 
 
 def build_router_prompt(
