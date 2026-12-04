@@ -5,11 +5,11 @@
 | 日期 | 2026-12-05 |
 | 仓库 | `/data/workspace/TencentProject/pivot2`（独立 git 仓库，未 push） |
 | 分支 | `feat/console-visual-restoration` |
-| HEAD | 见 `git log -1`；merge `9884514`（M1-D Worker 稳定性）/ merge `3799eaf`（M1-C 一句话派单）/ merge `c99e15f`（M1-A 真闭环已合入主树）/ 里程碑 `dd0a08c`（硬化）/ `b0856bf`（治理）。未 push |
+| HEAD | 见 `git log -1`；merge `960814c`（M1-F M1 收口小修并上线，2026-12-05）/ merge `9884514`（M1-D Worker 稳定性）/ merge `3799eaf`（M1-C 一句话派单）/ merge `c99e15f`（M1-A 真闭环已合入主树）/ 里程碑 `dd0a08c`（硬化）/ `b0856bf`（治理）。未 push |
 | 形态 | `pivot_ai` + `pivot_loop` + `pivot_ledger` (9 表) + `pivot_tools` + `pivot_app` + `pivot_worker` + `frontend` (总控台) |
 | 开发端口 | `127.0.0.1:8441`，**由 `scripts/local-stack.sh` 从主树常驻**（连接独立库 `pivot2_dev`；未触碰旧系统 `8421` / nginx / 67 / Mac / 企微）。运维：`bash scripts/local-stack.sh up\|down\|status`；pid 与日志在 `.artifacts/local-stack/`；环境 `~/.config/pivot2/local-stack.env`（0600）；admin 令牌 `~/.config/pivot2/admin-token`（0600，32 字节随机值，值不入库、不打印） |
-| 门禁 | `bash scripts/done.sh` → `DONE 8/8`，`shape violations: 0`（M1-E 合并后：`.artifacts/m1e/done-route.log`、`.artifacts/m1e/done-worker.log`、`.artifacts/m1e/done-final.log`） |
-| 里程碑 | M0 完成（`dd0a08c` / `b0856bf`）；M1 本机已跑通、待用户亲手验收（merge `c99e15f` / `3799eaf` / `9884514`，runbook 见 `docs/m1-loop-runbook.md`，集成验证见 `docs/m1-integration-verification.md`）；M2 进行中（M2-0 契约 + m2-ui 前端），见 `docs/ROADMAP.md` |
+| 门禁 | `bash scripts/done.sh` → `DONE 8/8`，`shape violations: 0`（M1-F 合并后：`.artifacts/m1f/done-merge.log`；M1-E：`.artifacts/m1e/done-route.log`、`.artifacts/m1e/done-worker.log`、`.artifacts/m1e/done-final.log`） |
+| 里程碑 | M0 完成（`dd0a08c` / `b0856bf`）；**M1 已收口**（merge `c99e15f` / `3799eaf` / `9884514` / `960814c`，runbook 见 `docs/m1-loop-runbook.md`，集成验证见 `docs/m1-integration-verification.md`，收口见 `docs/m1-fix-verification.md`）；M2 进行中（M2-0 契约 + m2-ui 前端），见 `docs/ROADMAP.md` |
 | 进度台账 | `docs/BOARD.md`（已取代并删除 `docs/progress.md`） |
 
 ## 稳定契约
@@ -49,9 +49,16 @@ cd /data/workspace/TencentProject/pivot2 && bash scripts/done.sh
   - L7 **废弃**：`.artifacts/m1/p8/rollback-8441.sh` 未实跑且会丢弃 2026-12-04 21:20 之后的全部库数据；
     改用 M1-E 的 dump 恢复（命令说明见 `docs/m1-loop-runbook.md` §3.2）。
   - L8 **新增**：主脑仍收附件正文全文，所以它可能自己先算一遍；M1-C 已让「分析 / 比较附件」默认派单，但正文仍进主脑上下文。
-- **M1-E 新增遗留**：
-  - E1 `tests/test_m1worker_stability.py::test_sigtermed_worker_ends_the_whole_process_group` 偶发失败（约 10–20%），
-    根因是测试竞态（SIGTERM 后主进程可能在记录删除前退出），合并前后均复现；产品行为正常（进程组 3 秒内全灭）。
+- **M1-F 收口（2026-12-05，merge `960814c`，已实现 + 已测试 + 本机 8441/Worker 接线生效，未 push、未部署）**：
+  ① 主脑提示词带 `当前时间：YYYY-MM-DD 星期X HH:MM（Asia/Shanghai）`（`pivot_app/prompt.py` + `runner.py` 传入，测试可注入）；
+  ② 8441 Worker 心跳 5 秒（只改 `.artifacts/m1/worker-8441/pivot2.toml`，代码默认仍 30）；
+  ③ SIGTERM/SIGINT 处理器同步杀进程组并删记录后再退出；
+  ④ 工具调用进度改人话（`读取 t6-long.md` / `搜索 "关键词"` / `运行命令`，无 JSON、≤60 字）。
+  复测 R1 答对 2026-12-05 星期六未建任务、R2 取消后 3 秒 `claude -p` 归零、R3 `done` 且进度为人话；见 `docs/m1-fix-verification.md`。
+- **M1-F 新增遗留**：
+  - F1 主脑可能对已取消 / 已结束的历史任务选 `continue_task`，被 `pivot_app/turns.py` 守卫拒掉后整回合 `failed` 且不派单（R2 首次尝试）。
+    守卫不在 M1-F 白名单且 M2-0 正在改该文件，未动；建议投影标注不可续作状态或在 runner 侧降级为新建任务。
+  - F2 主脑回合 `usage` 为空（`turn_recorded` 的 `detail.usage = {}`），主脑一侧 tokens / cost 无法统计。
   - `pg_ctl` / `pg_restore` 拒绝以 root 运行，postgres 属主是 `pgserver`（uid 1000），需 `setpriv --reuid=1000 --regid=1000 --clear-groups`。
 - **前端 shape 曾被并行测试阻断**：合并树上 `tests/test_model_settings.py` 与 `tests/test_integrated_install.py` 的 `monkeypatch` 曾阻断全量 shape（历史记录，当前门禁已绿）。
 

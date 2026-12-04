@@ -26,7 +26,7 @@ Worker 模型：`workbuddy/kimi-k3.1-pro`，备选 `workbuddy/minimax-m4`。
    读一下 /data/workspace/TencentProject/pivot2/.artifacts/m1/scratch/t1-scratch.md，汇总蓝鲸项目 11 月下旬到 12 月初的进展，并列出仍然待办的事项。
    ```
 
-2. 预期：主脑回「我理解为「…」，已派给 `research`」；任务墙「后台运行中」出现卡片，摘要随工具调用变化（`调用工具 Read: …`）。
+2. 预期：主脑回「我理解为「…」，已派给 `research`」；任务墙「后台运行中」出现卡片，摘要随工具调用变化，用人话显示（如 `读取 t1-scratch.md`、`搜索 "关键词"`、`运行命令`；M1-F 起不再显示 `调用工具 Read: {json}`）。
 3. 约 15–60 秒后卡片移到「最近已完成」，显示结论与一个产物链接（`.md`）。点开可看完整报告。
 4. 点卡片打开详情：状态「已完成」、权限 `readonly`、任务产物可下载。
 
@@ -88,6 +88,9 @@ bash scripts/local-stack.sh up
 ```
 
 - pid 文件：`.artifacts/local-stack/{8441,worker}.pid`；日志：`.artifacts/local-stack/{8441,worker}.log`
+- **心跳 5 秒**（M1-F）：`.artifacts/m1/worker-8441/pivot2.toml` 里 `heartbeat_interval_s = 5`（代码默认值仍是 30，
+  只改这份 TOML）。Worker 每 5 秒发一次心跳续租并取回取消指令，所以取消后 `claude -p` 在一个心跳周期内结束；
+  租约仍是 120 秒，心跳事件只写账本、不推前端。改这个值后需 `down → up` 才生效。
 - 环境文件：`~/.config/pivot2/local-stack.env`（0600）。首次 `up` 会从**当时正在跑的** 8441 进程
   `/proc/<pid>/environ` 抄出 `PIVOT_MODEL_CONSOLE_*` / `PIVOT_MAGPIE_URL` / `PIVOT_MAGPIE_TOKEN`（只抄名字，不打印值），
   之后每次 `up` 从该文件读。若该文件丢失且没有可抄的 8441 进程，`up` 会直接报错。
@@ -165,6 +168,8 @@ bash scripts/local-stack.sh down && bash scripts/local-stack.sh up
 | R2 | Worker 只接 `readonly`；主脑仍能看到 4 个插件 | 若主脑派了 `code-change` / `external-publish` / `ide-review-sync`，Worker 拒收，任务变 `failed`（blocker=「本 Worker 仅执行 readonly 任务」） | 配置层无法收窄插件（`scripts/dev_server.py` 写死 `root_dir`）；重新派单即可。**按 Worker 能力过滤插件与「不领取」推迟到 M3-0** |
 | R3 | Worker 子进程与宿主同 uid，且继承 `ANTHROPIC_*` / `CLAUDE_CODE_*`（含 `ANTHROPIC_AUTH_TOKEN`） | 子进程可读其他 Job 的工作区与附件目录 | 已知（H4 未达标，M3 治理）；只读工具白名单 + `--permission-prompts none` 挡住了写操作，挡不住读 |
 | R4 | ~~Worker 被 SIGKILL 后子进程 `claude -p` 成为孤儿继续跑~~ | 占资源；其事件因 fencing 过期被拒 | **已修（M1-D，merge `9884514`）**：防孤儿四层（PDEATHSIG / 守护哨 / 启动时 `reap_orphans` / 记录清理）；真机上 `kill -9` 后 0.3s 内清场 |
+| R4b | ~~取消任务后 `claude -p` 子进程还要活约 30 秒~~ | 取消后子进程继续跑、继续占用模型额度 | **已修（M1-F）**：8441 Worker 心跳 30s → 5s（只改 TOML）；实测取消后 3 秒内子进程归零 |
+| R4c | ~~主脑不知道当天日期（把星期六答成星期二）~~ | 日期类直答出错 | **已修（M1-F）**：系统提示词带 `当前时间：YYYY-MM-DD 星期X HH:MM（Asia/Shanghai）`；实测 R1 答对 2026-12-05 星期六且不建任务 |
 | R5 | 产物未绑 `fencing_token`；结论判定是词表规则 | 同一 Job 重试后旧租约产物仍可被引用；词表外的敷衍结论挡不住 | 继承自 M0 的已知风险 |
 | R6 | ~~8441 的 admin token 是默认值 `test-admin-token`~~ | 本机回环内任何进程都能发配对码 | **已修（M1-B）**：`local-stack.sh up` 生成 32 字节随机值落 `~/.config/pivot2/admin-token`（0600），8441 以 `PIVOT_ADMIN_TOKEN` 读入；实测无令牌 401、旧默认令牌 401、新令牌 200 |
 | R7 | 本卡只验证了本机回环；公网 `/pivot2/` 走 nginx 到同一 8441 | — | 公网 `pivot2/`、`pivot2/api/health`、同源 workbench API 均 200；未做多机、未做真实用户鉴权 |
@@ -187,3 +192,7 @@ bash scripts/local-stack.sh down && bash scripts/local-stack.sh up
   - `.artifacts/m1e/done-route.log`、`.artifacts/m1e/done-worker.log`、`.artifacts/m1e/done-final.log`
   - `.artifacts/m1e/pivot2_dev-before.dump`、`.artifacts/m1e/{att-a,post-a,task-a,post-b,task-b,post-c}.json`
   - 验证文档：`docs/m1-integration-verification.md`
+- M1-F 证据（合并门禁、dump、R1–R3 复测、取消后进程快照）：`.artifacts/m1f/`
+  - `.artifacts/m1f/done-card.log`、`.artifacts/m1f/done-merge.log`（均 `DONE 8/8`）
+  - `.artifacts/m1f/pivot2_dev-before.dump`、`.artifacts/m1f/result-R{1,2-retry,3}.json`、`.artifacts/m1f/ps-R2-*.txt`
+  - 验证文档：`docs/m1-fix-verification.md`

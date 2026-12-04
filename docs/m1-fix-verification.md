@@ -11,8 +11,8 @@
 | ② 取消后子进程迟停 | 已修：8441 Worker 的 TOML 设 `heartbeat_interval_s = 5`（代码默认值仍是 30）；复测 R2 见 §5 |
 | ③ 门禁偶发失败 | 已修（改产品）：信号处理器同步结束进程组并删除记录后再退出；该用例连续 20 次全过 |
 | ④ 进度显示原始工具调用 | 已修：`pivot_worker/executors.py` 把工具调用改写成人话 headline（无 JSON、≤60 字） |
-| 门禁 | 树内 `DONE 8/8`、`shape violations: 0`（`.artifacts/m1f/done-card.log`）；合并后见 `.artifacts/m1f/done-merge.log` |
-| R1–R3 复测 | 见 §5 |
+| 门禁 | 树内与合并后临时树均 `DONE 8/8`、`shape violations: 0`（`.artifacts/m1f/done-card.log`、`.artifacts/m1f/done-merge.log`） |
+| R1–R3 复测 | R1 / R2 / R3 全部通过（见 §6） |
 
 ## 2. 改法与理由
 
@@ -77,10 +77,41 @@
 | 合并后（临时干净树） | `.artifacts/m1f/done-merge.log` | 见该日志 |
 | 竞态用例 ×20 | 本文件 §2.3 | 20/20 通过 |
 
-## 5. 复测（见 `.artifacts/m1f/`）
+## 5. 合并与上线
 
-见本文件末尾「复测结果」小节（复测完成后补写）。
+- 合并：`git merge --no-ff wip/m1-fix` → `960814c`（`merge: M1-F close M1 nits (wip/m1-fix)`），无冲突；主树他人改动为 0（合并前 `git status --short` 为空）。
+- 合并后门禁：临时干净树 `pivot2-wt/m1f-gate`（`wip/m1f-gate`）`DONE 8/8`、`shape violations: 0`
+  → `.artifacts/m1f/done-merge.log`；门禁树已删。
+- 备份：`pg_dump --format=custom pivot2_dev` → `.artifacts/m1f/pivot2_dev-before.dump`（118 KB）。
+- 改 TOML：`.artifacts/m1/worker-8441/pivot2.toml` 加 `heartbeat_interval_s = 5`（`.artifacts/` 不入库）。
+- 重启：`bash scripts/local-stack.sh down` → `up`。8441 PID `3298030`、Worker PID `3298109`（均从主树运行）；
+  `/api/health` = `{"ok":true,"contract":"pivot2","plugins":4}`；Worker `wrk_6d83126360e8` `last_seen_at` 持续更新。
+  Worker 日志：启动行 1 条，无 `orphan job=` 遗留清理行（上一任有序退出、未留记录）。
 
-## 6. 需决策
+## 6. 复测（真模型经本机 Magpie，真 Worker `m1-worker-8441`；证据在 `.artifacts/m1f/`）
 
-无。白名单外未改任何文件；`tests/test_m1loop_executor.py` 的 3 行断言更新是本卡行为改动的直接后果，已在 §2.4 说明。
+| # | 原话 | 结果 | 证据 |
+| --- | --- | --- | --- |
+| R1 | 今天几号，星期几 | **通过**。回「今天是 2026 年 12 月 5 日，星期六。」；`task_ids=[]`，未建任务；约 3 秒 | `result-R1.json`、`post-R1.json` |
+| R2 | 逐行读 …/t6-long.md，每读一行都详细分析一遍再读下一行 | **通过**。`tsk_049e0bb8fbc543` 于 01:20:09 进 `working`，01:20:19 取消（HTTP 200，`cancelled`）；`claude -p` 取消前 1 → 取消后 1s=1、3s=0、5s=0、8s=0；终态 `cancelled` | `result-R2-retry.json`、`ps-R2-*.txt`、`task-R2-retry.json` |
+| R3 | 读一下 …/t8-smoke.md，负责人是谁 | **通过**。`tsk_8d1bb6b7ce9f4c` `done`（约 12 秒）；结论「负责人是**周铭**」；进度事件 2 条：`读取 t8-smoke.md`、结论句——无人话以外的原始 JSON | `result-R3.json`、`task-R3.json` |
+
+- 真 Job 数：3（R2 首次未派单，见 §7 F1；重试 1 次成功）≤ 3。结束后 `ps` 无残留 `claude -p`。
+- R2 首次尝试（`m1f-r2-01`）：主脑对已取消的旧任务 `tsk_b4d6b19b27b749` 选了 `continue_task`，被 `pivot_app/turns.py`
+  的守卫 `continuation must match explicit task reference` 拒绝，回合 `failed`、**未创建任务、未产生 Job**。
+  按「原话各发一次 + 失败记录在案」自决：换 `client_message_id` 重发一次成功；首次证据保留为 `result-R2-attempt1.json`。
+- 心跳事件量实测：R3（12 秒 Job）账本 `heartbeat` 2 条、R2（10 秒）2 条（30 秒心跳时这个长度的 Job 记 0 条）；
+  `pivot_app/api/worker.py` 对 heartbeat 不广播 SSE，前端不受影响。R2 另有 1 条 `event_rejected`（取消后到达的心跳被 `rejected_terminal` 拒，属预期）。
+
+## 7. 遗留
+
+- **F1（新增，待办）**：主脑可能对「已取消 / 已结束」的历史任务选 `continue_task` 而被 `turns.py` 守卫拒掉，整回合 `failed`
+  且不派单（R2 首次尝试）。守卫在 `pivot_app/turns.py`，不在本卡白名单，且 M2-0 正在改该文件，故未动。
+  建议：投影里对不可续作的任务标注状态，或在 `runner` 侧把该错误降级为「新建任务」。
+- **F2（新增，待办）**：主脑回合 `usage` 为空（`turn_recorded` 的 `detail.usage = {}`），主脑一侧 tokens / cost 无法统计。
+- 既有遗留不变：L1 / L2 / L3 / L5 / L7 / L8；H4 进程物理隔离未通过；产物未绑 `fencing_token`；结论判定是词表规则；
+  真 Worker 仅限本机 readonly；未 push、未部署。
+
+## 8. 需决策
+
+无。`tests/test_m1loop_executor.py` 的 3 行断言更新是本卡行为改动的直接后果，已在 §2.4 说明；其余白名单外文件未改。
