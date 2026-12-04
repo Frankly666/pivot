@@ -10,6 +10,7 @@ import uuid
 from datetime import datetime, timezone
 from contextlib import suppress
 from functools import partial
+from pathlib import Path
 from typing import Any, Callable
 
 from pivot_worker.config import WorkerConfig
@@ -25,6 +26,7 @@ from pivot_worker.executors import (
     fold_line,
 )
 from pivot_worker.guardrails import apply_git_boundary_config, ensure_boundary_guard_shims, strip_control_plane_secrets
+from pivot_worker.procguard import ChildGroupRegistry, ChildRecordStore, JobChild, kill_group_if_ours, reap_orphans, spawn_contained, start_guardian, stop_guardian
 from pivot_worker.protocol import WorkerHttpClient
 from pivot_worker.watchdog import WatchdogMonitor
 from pivot_worker.workspace import materialize_claude_config, prepare_workspace
@@ -149,6 +151,8 @@ class WorkerHost:
         self.heartbeat_interval_s = cfg.heartbeat_interval_s
         self.silence_timeout_s = cfg.silence_timeout_s
         self._cancel_lock = threading.Lock()
+        self.children = ChildGroupRegistry()  # executor process groups this Worker is responsible for
+        self.child_records = ChildRecordStore(cfg.state_dir)  # what a crash leaves for the next start to reap
 
     @staticmethod
     def _discover(cfg: WorkerConfig) -> dict[str, ExecutorAdapter]:
@@ -184,6 +188,14 @@ class WorkerHost:
         attachment_dir = materialize_attachments(self.client, job, self.cfg.state_dir)
         return ({**job, "attachment_dir": str(attachment_dir)} if attachment_dir else job), adapter
 
+    def reap_orphans(self) -> list[dict[str, Any]]:
+        """Kill executor groups a previous Worker left behind, if they still are that Job's executor."""
+        return reap_orphans(self.child_records, log=lambda line: print(line, flush=True))
+
+    def kill_children(self) -> None:
+        """The Worker's last act: no executor process group outlives it."""
+        self.children.kill_all()
+
     def _spawn(self, job: dict[str, Any], adapter: ExecutorAdapter) -> subprocess.Popen[str]:
         plugin_info = job.get("plugin") or {}
         plugin_dir = self.client.ensure_plugin_cached(
@@ -201,7 +213,28 @@ class WorkerHost:
         env["CLAUDE_CONFIG_DIR"] = str(cfg_dir)
         apply_git_boundary_config(env, external_approved=job.get("access") == "external")
         cmd = adapter.build_cmd(job, ws, config_dir=cfg_dir, plugin_dir=plugin_dir)
-        return subprocess.Popen(cmd, cwd=str(ws), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        proc = spawn_contained(cmd, cwd=str(ws), env=env)
+        # `pgid == pid` (own session). The record is what a later Worker checks before killing this group.
+        child = JobChild(job_id=str(job["job_id"]), pgid=proc.pid, marker=Path(cmd[0]).name, workspace=str(ws))
+        self.children.add(child)
+        try:
+            self.child_records.write(child)
+        except OSError:
+            kill_group_if_ours(child)
+            self.children.discard(child.pgid)
+            raise
+        if not start_guardian(child):
+            print(f"guardian unavailable for job={child.job_id} pgid={child.pgid}; layers 1/3/4 still apply", flush=True)
+        return proc
+
+    def _release_child(self, child: JobChild | None) -> None:
+        """End of a Job: the whole group goes, and neither the record nor the guardian outlives it."""
+        if child is None:
+            return
+        kill_group_if_ours(child)
+        stop_guardian(child)
+        self.children.discard(child.pgid)
+        self.child_records.remove(child.job_id)
 
     def _send(self, job: dict[str, Any], lease: str, kind: str, summary: str, detail: dict[str, Any], *, question: str | None = None, artifacts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         ack = self.client.send_event(_make_event(job, kind, summary, detail, question=question, artifacts=artifacts), lease_token=lease)
@@ -268,12 +301,16 @@ class WorkerHost:
         lease = str(job.get("lease_token") or "")
         access = str(job.get("access") or "readonly")
         if self.cfg.readonly_only and access != "readonly":
-            return self._refuse(job, lease, "本 Worker 仅执行 readonly 任务", f"本 Worker 仅执行 readonly 任务，已拒收 access={access}", "worker_readonly_only")
+            # The user reads this on the task card: say which Worker the task needs, not just that it was refused.
+            headline = f"本机 Worker 只接只读任务，该任务需要 {access} 权限的 Worker"
+            return self._refuse(job, lease, headline, f"{headline}（access={access}）", "worker_readonly_only")
         try:
             job, adapter = self._prepare_job(job)
             proc = self._spawn(job, adapter)
         except Exception as exc:  # noqa: BLE001 - a Job this Worker cannot start must close, not hang and not kill the host
+            self.child_records.remove(str(job.get("job_id") or ""))
             return self._refuse(job, lease, "执行器无法启动", f"执行器无法启动（{type(exc).__name__}），未执行任何动作", "executor_unavailable")
+        child = self.children.get(getattr(proc, "pid", None))
         watchdog = WatchdogMonitor(silence_timeout_s=self.silence_timeout_s)
         outbox: queue.Queue[Any] = queue.Queue()
         threading.Thread(target=_pump_output, args=(adapter, proc, outbox), daemon=True).start()
@@ -293,3 +330,4 @@ class WorkerHost:
                 adapter.cancel(proc)
             with suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=10)
+            self._release_child(child)
