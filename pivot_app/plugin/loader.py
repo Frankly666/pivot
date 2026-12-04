@@ -14,6 +14,8 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from pivot_ledger.types import TaskState
+
 _NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,39}$")
 
 
@@ -30,9 +32,13 @@ class PluginUiSpec(BaseModel):
 
 
 class PluginFollowupSpec(BaseModel):
+    """A followup is offered on the card when the task enters one of `on`; `goal` may use {goal} and {result}."""
+
     model_config = ConfigDict(extra="forbid")
     label: str
     plugin: str
+    goal: str = ""
+    on: list[TaskState] = Field(default_factory=lambda: ["done"], min_length=1)
 
 
 class PluginManifest(BaseModel):
@@ -99,8 +105,8 @@ def validate_plugin_dir(
         raw = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
             return None, ["plugin.yaml must be a mapping"], warnings
-        if len(raw) > 12:
-            errors.append(f"top-level attributes {len(raw)} > 12")
+        if len(raw) > 13:  # 12 + followups (ADR-0004)
+            errors.append(f"top-level attributes {len(raw)} > 13")
         manifest = PluginManifest.model_validate(raw)
     except (yaml.YAMLError, ValidationError) as exc:
         return None, [str(exc)], warnings
@@ -191,16 +197,9 @@ class PluginRegistry:
     def list_views(self) -> list[dict[str, Any]]:
         return [
             {
-                "name": lp.manifest.name,
-                "version": lp.manifest.version,
-                "summary": lp.manifest.summary,
-                "when_to_use": lp.manifest.when_to_use,
-                "requires": lp.manifest.requires,
-                "access": lp.manifest.access,
+                **lp.manifest.model_dump(mode="json"),
                 "executor": lp.manifest.runner.executor,
-                "outputs": lp.outputs if hasattr(lp, "outputs") else lp.manifest.outputs,
                 "renderer": lp.manifest.ui.renderer,
-                "followups": [f.model_dump() for f in lp.manifest.followups],
                 "sha256": lp.sha256,
             }
             for lp in (self._by_name[k] for k in sorted(self._by_name))

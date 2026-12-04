@@ -17,9 +17,9 @@ from pivot_app.plugin import PluginRegistry
 from pivot_app.attachments import AttachmentStore
 from pivot_app.settings import AppSettings, WORKER_CLAIM_WAIT_SECONDS, WORKER_TIMESTAMP_SKEW_SECONDS
 from pivot_app.sse import EventBus
+from pivot_app.actions import ActionProjector, bind
 from pivot_ledger import Ledger, LedgerError
 from pivot_ledger import schema as S
-from pivot_ledger.views import get_task
 
 
 class EnrollReq(BaseModel):
@@ -69,7 +69,7 @@ async def _auth_worker(request: Request, ledger: Ledger) -> tuple[str, bytes]:
     return wid, body
 
 
-def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus) -> None:
+def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus, projector: ActionProjector) -> None:
     @router.post("/enroll")
     def enroll(req: EnrollReq) -> dict[str, Any]:
         try:
@@ -92,10 +92,7 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus)
             res = ledger.claim_job(wid, req.free_slots)
         if res.job_id is None:
             return Response(status_code=204)
-        with ledger.readonly() as db:
-            td = get_task(db, res.task_id or "")
-            if td:
-                bus.publish("task", {"task": td["task"]}, session_id=td["task"]["session_id"], channel="web")
+        projector.publish(bus, res.task_id or "")
         return Response(content=json.dumps({**dict(res.envelope or {}), "lease_token": res.lease_token}, ensure_ascii=False), media_type="application/json")
 
     @router.post("/events")
@@ -108,12 +105,8 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus)
         if ack.status == "accepted" and payload.get("kind") != "heartbeat":
             with ledger.readonly() as db:
                 j = db.get(S.Job, payload.get("job_id"))
-                td = get_task(db, j.task_id) if j is not None else None
-                if td:
-                    bus.publish("task", {"task": td["task"]}, session_id=td["task"]["session_id"], channel="web")
-                    for g in td.get("gates", []):
-                        if g.get("state") == "open":
-                            bus.publish("gate", {"gate": g}, session_id=td["task"]["session_id"], channel="web")
+            if j is not None:
+                projector.publish(bus, j.task_id, gates=True)
         return ack.model_dump(mode="json")
 
 
@@ -163,6 +156,6 @@ def _register_blobs(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, 
 
 def make_worker_router(ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings) -> APIRouter:
     router = APIRouter(prefix="/api/v1/worker", tags=["worker"])
-    _register_claim_and_events(router, ledger, bus)
+    _register_claim_and_events(router, ledger, bus, bind(bus, ledger, plugins))
     _register_blobs(router, ledger, plugins, settings)
     return router
