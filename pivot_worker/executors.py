@@ -89,6 +89,74 @@ def _progress(summary: str) -> ParsedOutput:
     return ParsedOutput(kind="progress", summary=s, detail={"headline": s[:80], "points": [], "risks": []})
 
 
+# The task wall shows progress headlines as-is. A raw tool call (`调用工具 Read: {"file_path": ...}`) is
+# machine noise, so each tool call becomes one short line of plain language: no JSON, at most 60 chars.
+_HEADLINE_MAX = 60
+_FILE_TOOLS = {"Read": "读取", "Write": "写入", "Edit": "修改", "NotebookEdit": "修改笔记本"}
+_SEARCH_TOOLS = {"Grep": "搜索", "WebSearch": "搜索网络"}
+_LIST_TOOLS = {"LS": "列出", "Glob": "查找"}
+
+
+def _short(text: str, limit: int) -> str:
+    """One line, no braces, at most `limit` characters (a trailing `…` marks what was cut)."""
+    flat = " ".join(str(text).split()).replace("{", "").replace("}", "")
+    return flat if len(flat) <= limit else flat[: limit - 1] + "…"
+
+
+def _clip_headline(text: str) -> str:
+    return _short(text, _HEADLINE_MAX)
+
+
+def _tool_argument(inp: Any, keys: tuple[str, ...]) -> str:
+    """The one human-meaningful argument of a tool call, never the raw JSON of the whole input."""
+    if not isinstance(inp, dict):
+        return ""
+    for key in keys:
+        value = inp.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _basename(path: str) -> str:
+    name = path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    return name or path
+
+
+def _tail_path(path: str, limit: int) -> str:
+    """The last path segments, so `列出 docs/ 下文件` stays readable for a deep absolute path."""
+    parts = [seg for seg in path.replace("\\", "/").split("/") if seg]
+    out = ""
+    for seg in reversed(parts):
+        if len(out) + len(seg) + 1 > limit:
+            break
+        out = f"{seg}/{out}" if out else seg
+    return out or _short(path, limit)
+
+
+def tool_headline(name: Any, tool_input: Any) -> str:
+    """`Read {"file_path": "/x/t6-long.md"}` -> `读取 t6-long.md`; never JSON, never longer than 60 chars."""
+    tool = str(name or "?").strip() or "?"
+    if tool in _FILE_TOOLS:
+        arg = _tool_argument(tool_input, ("file_path", "path", "notebook_path"))
+        line = f"{_FILE_TOOLS[tool]} {_basename(arg)}" if arg else _FILE_TOOLS[tool]
+    elif tool in _SEARCH_TOOLS:
+        arg = _tool_argument(tool_input, ("pattern", "query"))
+        line = f'{_SEARCH_TOOLS[tool]} "{_short(arg, 24)}"' if arg else _SEARCH_TOOLS[tool]
+    elif tool in _LIST_TOOLS:
+        arg = _tool_argument(tool_input, ("path", "pattern"))
+        line = f"{_LIST_TOOLS[tool]} {_tail_path(arg, 30)} 下文件" if arg else f"{_LIST_TOOLS[tool]}文件"
+    elif tool == "Bash":
+        line = "运行命令"
+    elif tool == "WebFetch":
+        arg = _tool_argument(tool_input, ("url",))
+        line = f"抓取网页 {_short(arg, 40)}" if arg else "抓取网页"
+    else:
+        arg = _tool_argument(tool_input, ("query", "prompt", "description", "command", "path", "url"))
+        line = f"调用工具 {tool}" + (f" {_short(arg, 30)}" if arg else "")
+    return _clip_headline(line) or "调用工具"
+
+
 def _terminal(kind: str, text: str, question: str | None = None, points: list[str] | None = None, report: str = "") -> ParsedOutput:
     s = fold_line(text, 180)
     return ParsedOutput(kind=kind, summary=s, detail={"headline": s[:80], "points": points or [s[:200]], "risks": []}, question=question, report=report)
@@ -223,7 +291,7 @@ class ClaudeCodeExecutor:
                         yield _progress(last_text)
                     elif blk.get("type") == "tool_use":
                         # A real tool call is the only progress that proves work; text alone can be a plan.
-                        yield _progress(f"调用工具 {blk.get('name') or '?'}: {fold_line(json.dumps(blk.get('input') or {}, ensure_ascii=False), 60)}")
+                        yield _progress(tool_headline(blk.get("name"), blk.get("input")))
             elif etype == "system":
                 # Gateway retries / model fallback are invisible to the control plane otherwise; the CLI retries
                 # a blocked model up to 9 times and then hangs until the job times out.
