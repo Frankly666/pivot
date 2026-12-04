@@ -1,7 +1,10 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react'
-import type { MessageReceiptDto, MessageSubmissionDto, SettingsDto, WorkItemDto } from '../../contracts/api'
+import { Suspense, useEffect, useRef, type KeyboardEvent } from 'react'
+import type { CardAction, GateDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, WorkItemDto } from '../../contracts/api'
 import type { KernelTransport } from '../../lib/transport'
+import { resolveArtifactRenderer } from '../../registry/renderers'
 import { Button, CloseGlyph } from '../../ui/primitives'
+import { CardActionBar } from '../../ui/CardActionBar'
+import { actionContext, cardActions } from './cardActions'
 import { MissionComposer } from './MissionComposer'
 
 const STATE_LABELS: Record<WorkItemDto['state'], string> = {
@@ -23,6 +26,7 @@ function stateTone(state: WorkItemDto['state']): string {
 
 export function MissionTaskModal({
   item,
+  gate,
   connected,
   onClose,
   onContinue,
@@ -35,8 +39,10 @@ export function MissionTaskModal({
   lastTurnStatus = null,
   onStop,
   onConfigureModel,
+  onRunAction,
 }: {
   readonly item: WorkItemDto
+  readonly gate?: GateDto
   readonly connected: boolean
   readonly onClose: () => void
   readonly onContinue: (submission: MessageSubmissionDto) => Promise<MessageReceiptDto>
@@ -49,12 +55,15 @@ export function MissionTaskModal({
   readonly lastTurnStatus?: { turnId: string; status: MessageReceiptDto['status'] } | null
   readonly onStop: (turnId: string) => Promise<{ turn_id: string; status: MessageReceiptDto['status']; aborted: boolean }>
   readonly onConfigureModel: () => void
+  readonly onRunAction?: (action: CardAction, text?: string) => void
 }) {
   const closeRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const result = item.blocker || item.latest_result || item.next_action || '进行中'
   const resultLabel = item.blocker ? '受阻原因' : item.latest_result ? '最新结果' : item.next_action ? '下一步' : '任务状态'
   const canContinue = connected && (item.state === 'done' || item.state === 'waiting')
+  const actions = gate ? cardActions(item, [gate]).filter((action) => action.kind === 'command') : []
+  const gateLabel = gate?.kind === 'review' ? '待验收' : gate?.kind === 'approval' ? '待批准' : '等你回答'
   const updated = new Date(item.updated_at).toLocaleString('zh-CN', { hour12: false })
   const identity = item.repo || 'Pivot'
   const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -124,15 +133,28 @@ export function MissionTaskModal({
               <p className="focus-turn__prose">{result}</p>
             </section>
 
+            {gate && actions.length > 0 && onRunAction ? (
+              <section className="decision" aria-label="需要你决定">
+                <div className="decision__head">
+                  <span className="dot" data-state="attention" aria-hidden="true" />
+                  {gateLabel}
+                </div>
+                <CardActionBar actions={actions} context={actionContext(item, [gate], actions[0])} disabled={!connected} hint={gateLabel} onRun={onRunAction} resolveHref={(href) => transport.resolveHref(href)} />
+              </section>
+            ) : null}
+
             {item.artifacts.length > 0 ? (
               <section className="mission-task-evidence" aria-labelledby="mission-task-artifacts-label">
                 <h3 id="mission-task-artifacts-label" className="focus-prompt-card__label">任务产物</h3>
                 <div className="mission-card__evidence">
-                  {item.artifacts.map((artifact) => (
-                    <a key={artifact.sha256} className="chip" href={artifact.uri} target="_blank" rel="noreferrer">
-                      <span>{artifact.title || artifact.kind}</span>{artifact.size ? <span>({artifact.size} B)</span> : null}
-                    </a>
-                  ))}
+                  {item.artifacts.map((artifact) => {
+                    const Renderer = resolveArtifactRenderer(artifact.kind)
+                    return (
+                      <Suspense key={artifact.sha256} fallback={<span className="chip">{artifact.title || artifact.kind}</span>}>
+                        <Renderer artifact={artifact} href={transport.resolveHref(artifact.uri)} />
+                      </Suspense>
+                    )
+                  })}
                 </div>
               </section>
             ) : null}

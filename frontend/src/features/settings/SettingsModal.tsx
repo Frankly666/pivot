@@ -1,8 +1,13 @@
-/** Registry-driven settings: only available, connected panes are exposed. */
+/** Registry-driven settings shell (design 3-918): left nav lists only the panes the registry really has. */
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { SETTINGS_PANES } from '../../registry/settings'
 import type { ScreenProps } from '../../registry/types'
-import { CloseGlyph } from '../../ui/primitives'
+import { Button, CloseGlyph } from '../../ui/primitives'
+
+const PANE_HINTS: Readonly<Record<string, string>> = {
+  appearance: '选择适合当下光线的界面。',
+  safety: '控制是否继续接收新任务，以及记住的偏好。',
+}
 
 export default function SettingsModal({
   onClose,
@@ -28,7 +33,7 @@ export default function SettingsModal({
           <div className="settings-dialog__nav-head"><h2>设置</h2></div>
           <div className="settings-dialog__nav-list">
             {ordered.map((entry) => (
-              <button key={entry.id} type="button" className={`settings-nav-item ${entry.id === current?.id ? 'is-active' : ''}`} aria-pressed={entry.id === current?.id} onClick={() => setActiveId(entry.id)}>
+              <button key={entry.id} type="button" className={`settings-nav-item ${entry.id === current?.id ? 'is-active' : ''}`} aria-current={entry.id === current?.id ? 'page' : undefined} onClick={() => setActiveId(entry.id)}>
                 {entry.title}
               </button>
             ))}
@@ -36,12 +41,16 @@ export default function SettingsModal({
         </nav>
         <div className="settings-dialog__main">
           <header className="settings-dialog__head">
-            <h3>{current?.title}</h3>
-            <button ref={closeRef} type="button" className="mission-scratchpad__close" aria-label="关闭" onClick={onClose}><CloseGlyph /></button>
+            <div className="settings-row__label"><b className="settings-dialog__title">{current?.title}</b><span>{current ? PANE_HINTS[current.id] : ''}</span></div>
+            <Button ref={closeRef} aria-label="关闭" onClick={onClose}><CloseGlyph /></Button>
           </header>
           <div className="settings-dialog__content">
-            <Suspense fallback={<p className="mission-card__summary">加载中…</p>}>{Pane ? <Pane {...screenProps} /> : null}</Suspense>
+            <Suspense fallback={<p className="card__summary">加载中…</p>}>{Pane ? <Pane {...screenProps} /> : null}</Suspense>
           </div>
+          <footer className="settings-dialog__foot">
+            <span><span className="dot" data-state="done" aria-hidden="true" />所有更改即时生效</span>
+            <span>个人工作空间</span>
+          </footer>
         </div>
       </section>
     </div>

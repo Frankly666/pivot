@@ -1,19 +1,8 @@
 import type { WorkItemDto } from '../../contracts/api'
+import { classifyBucket, countMissionBuckets, type BucketSection, type MissionBucket, type MissionFilter } from '../../lib/missionCounts'
 
-export type MissionBucket = 'attention' | 'running' | 'completed'
-export type MissionFilter = 'all' | MissionBucket
-
-export interface BucketSection {
-  readonly bucket: MissionBucket
-  readonly title: string
-  readonly items: readonly WorkItemDto[]
-}
-
-export function classifyBucket(item: WorkItemDto): MissionBucket {
-  if (item.state === 'waiting' || item.state === 'failed') return 'attention'
-  if (item.state === 'queued' || item.state === 'working') return 'running'
-  return 'completed'
-}
+export type { BucketSection, MissionBucket, MissionFilter }
+export { classifyBucket }
 
 export function buildMissionProjection(
   items: readonly WorkItemDto[],
@@ -28,15 +17,16 @@ export function buildMissionProjection(
     ? items.filter((it) => `${it.id} ${it.goal} ${it.plugin} ${it.latest_result ?? ''}`.toLowerCase().includes(q))
     : items
 
-  const buckets: Record<MissionBucket, WorkItemDto[]> = { attention: [], running: [], completed: [] }
+  const buckets: Record<MissionBucket, WorkItemDto[]> = { attention: [], running: [], completed: [], archived: [] }
   for (const item of matched) {
     buckets[classifyBucket(item)].push(item)
   }
 
   const allSections: BucketSection[] = [
-    { bucket: 'attention', title: '需要你拍板', items: buckets.attention },
-    { bucket: 'running', title: '后台运行中', items: buckets.running },
-    { bucket: 'completed', title: '最近已完成', items: buckets.completed },
+    { bucket: 'attention', title: '待拍板', items: buckets.attention },
+    { bucket: 'running', title: '进行中', items: buckets.running },
+    { bucket: 'completed', title: '已完成', items: buckets.completed },
+    { bucket: 'archived', title: '已归档', items: buckets.archived },
   ]
   const visible = filter === 'all' ? allSections : allSections.filter((s) => s.bucket === filter)
   return {
@@ -46,6 +36,12 @@ export function buildMissionProjection(
       attention: buckets.attention.length,
       running: buckets.running.length,
       completed: buckets.completed.length,
+      archived: buckets.archived.length,
     },
   }
+}
+
+/** Counters for the topbar: derived from all items, not from the search-filtered projection. */
+export function missionCounts(items: readonly WorkItemDto[]): Readonly<Record<MissionFilter, number>> {
+  return countMissionBuckets(items)
 }

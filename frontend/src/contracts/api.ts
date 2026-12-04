@@ -66,6 +66,8 @@ export interface WorkItemDto {
   readonly after_task_id: string | null
   readonly created_at: string
   readonly updated_at: string
+  /** Kernel-provided actions (M2-0). Absent until then; the frontend projects them from gates/artifacts. */
+  readonly actions?: readonly CardAction[]
 }
 
 export interface GateDto {
@@ -150,3 +152,39 @@ export interface SettingsDto {
 }
 
 export type SseEventKind = 'message' | 'task' | 'gate' | 'turn' | 'runtime' | 'heartbeat'
+
+/**
+ * Generic card action (M2-0 shape). The frontend renders by `kind` only and never interprets
+ * labels or ids; the kernel may attach `actions` to a task later, until then they are projected.
+ */
+export type CardActionKind = 'link' | 'command' | 'followup'
+export type CardActionTone = 'primary' | 'default' | 'danger'
+
+export interface CardActionInput {
+  readonly placeholder: string
+  readonly required: boolean
+}
+
+export interface CardAction {
+  readonly id: string
+  readonly kind: CardActionKind
+  readonly label: string
+  readonly tone: CardActionTone
+  readonly input?: CardActionInput
+  readonly confirm?: string
+  readonly href?: string
+}
+
+/** What the action acts on; transitional projection binds these from existing task/gate data. */
+export interface CardActionContext {
+  readonly taskId: string | null
+  readonly gateId: string | null
+  readonly decision?: DecisionChoice
+}
+
+export interface CardActionRequest {
+  readonly action: CardAction
+  readonly context: CardActionContext
+  readonly commandId: string
+  readonly text?: string
+}

@@ -1,21 +1,23 @@
 import type { ScreenProps } from '../../registry/types'
-import { Button } from '../../ui/primitives'
+import { Button, MoonGlyph, SunGlyph } from '../../ui/primitives'
 
 export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProps) {
   const schemaItems = view.settings?.ui_schema ?? []
   return (
-    <div className="mission-chat-list">
-      <div className="mission-col__head">
-        <span>外观主题</span>
-        <div className="settings-row__actions">
-          <Button disabled title={theme === 'light' ? '当前为浅色主题' : '当前为深色主题'}>当前：{theme === 'light' ? '浅色' : '深色'}</Button>
+    <div>
+      <div className="settings-row">
+        <div className="settings-row__label"><b>外观主题</b><span>选择适合当下光线的界面。</span></div>
+        <div className="settings-row__actions" role="group" aria-label="外观主题">
+          <Button className={theme === 'light' ? 'is-active' : ''} aria-pressed={theme === 'light'} onClick={() => dispatch.setTheme('light')}><SunGlyph />浅色</Button>
+          <Button className={theme === 'dark' ? 'is-active' : ''} aria-pressed={theme === 'dark'} onClick={() => dispatch.setTheme('dark')}><MoonGlyph />深色</Button>
         </div>
       </div>
       {schemaItems.map((it) => (
-        <div key={it.key} className="mission-col__head">
-          <span>{it.schema.title || it.key}</span>
+        <div key={it.key} className="settings-row">
+          <div className="settings-row__label"><b>{it.schema.title || it.key}</b><span>由服务端下发的界面参数。</span></div>
           <input
-            className="mission-search"
+            className="settings-row__input"
+            aria-label={it.schema.title || it.key}
             defaultValue={String(it.schema.description || '')}
             onBlur={(e) => void dispatch.saveUiSetting(it.key, { ...it.schema, value: e.target.value })}
           />

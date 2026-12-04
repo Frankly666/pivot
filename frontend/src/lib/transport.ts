@@ -1,6 +1,7 @@
 /** Sole network boundary in frontend/src (F1 enforced by check_shape.py). */
 
 import type { AttachmentDto, ConsoleDto, DecisionChoice, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, WorkItemDto } from '../contracts/api'
+import { STREAM_STALE_MS } from './reconnect'
 
 declare const __PIVOT_API_BASE__: string | undefined
 
@@ -26,7 +27,13 @@ export interface StreamHandlers {
   readonly onRuntime: (rt: Record<string, unknown>) => void
   readonly onHeartbeat: (payload?: Record<string, unknown>) => void
   readonly onCursor?: (cursor: number) => void
-  readonly onDisconnect: () => void
+  readonly onDisconnect: (info: StreamDisconnect) => void
+}
+
+export interface StreamDisconnect {
+  readonly reason: 'stream' | 'stale'
+  readonly status: number | null
+  readonly cursor: number
 }
 
 export class KernelTransport {
@@ -76,6 +83,14 @@ export class KernelTransport {
     return `${this.base}/user/attachments/${encodeURIComponent(handle)}`
   }
 
+  /** Sole href resolver: backend-root-relative `/api/v1/...` paths are rebased onto this.base; absolute URLs pass through. */
+  resolveHref(href: string): string {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//')) return href
+    const withoutOrigin = href.startsWith('/api/v1') ? href.slice('/api/v1'.length) : href
+    if (!withoutOrigin.startsWith('/')) return href
+    return `${this.base}${withoutOrigin}`
+  }
+
   stopTurn(turnId: string): Promise<{ turn_id: string; status: MessageReceiptDto['status']; aborted: boolean }> {
     return this.req(`/user/turns/abort?turn_id=${encodeURIComponent(turnId)}`, { method: 'POST' })
   }
@@ -114,26 +129,57 @@ export class KernelTransport {
     return this.req(`/user/workers/${id}/${paused ? 'pause' : 'resume'}`, { method: 'POST' })
   }
 
-  openStream(handlers: StreamHandlers, after = 0): () => void {
-    const es = new EventSource(`${this.base}/user/stream?after=${Math.max(0, after)}`)
+  /**
+   * Opens the SSE stream. `onerror` alone is not enough: a proxy that keeps the downstream
+   * response open after the upstream dies never fires it, so a watchdog treats "no event for
+   * STREAM_STALE_MS" as a disconnect (the kernel heartbeats every 15s).
+   */
+  openStream(handlers: StreamHandlers, after = 0, staleMs: number = STREAM_STALE_MS): () => void {
+    const start = Math.max(0, after)
+    const es = new EventSource(`${this.base}/user/stream?after=${start}`)
+    let last = start
+    let settled = false
+    let watchdog: ReturnType<typeof setTimeout> | null = null
     const cursor = (event: Event) => {
       const value = Math.max(0, Number((event as MessageEvent).lastEventId) || 0)
+      last = value
       handlers.onCursor?.(value)
       return value
     }
-    es.addEventListener('message', (e) => handlers.onMessage({ ...JSON.parse((e as MessageEvent).data), cursor: cursor(e) }))
-    es.addEventListener('task', (e) => {
-      const payload = JSON.parse((e as MessageEvent).data)
+    const settle = (reason: StreamDisconnect['reason']) => {
+      if (settled) return
+      settled = true
+      if (watchdog !== null) clearTimeout(watchdog)
+      es.close()
+      handlers.onDisconnect({ reason, status: null, cursor: last })
+    }
+    const arm = () => {
+      if (watchdog !== null) clearTimeout(watchdog)
+      watchdog = setTimeout(() => settle('stale'), staleMs)
+    }
+    const on = (name: string, handler: (event: MessageEvent) => void) => {
+      es.addEventListener(name, (event) => {
+        if (settled) return
+        arm()
+        handler(event as MessageEvent)
+      })
+    }
+    on('message', (e) => handlers.onMessage({ ...JSON.parse(e.data), cursor: cursor(e) }))
+    on('task', (e) => {
+      const payload = JSON.parse(e.data)
       if (payload.task) handlers.onWorkItem({ ...payload.task, cursor: cursor(e) })
     })
-    es.addEventListener('gate', (e) => handlers.onGate({ ...JSON.parse((e as MessageEvent).data), cursor: cursor(e) }))
-    es.addEventListener('turn', (e) => handlers.onTurn({ ...JSON.parse((e as MessageEvent).data), cursor: cursor(e) }))
-    es.addEventListener('runtime', (e) => handlers.onRuntime({ ...JSON.parse((e as MessageEvent).data), cursor: cursor(e) }))
-    es.addEventListener('heartbeat', (e) => { cursor(e); handlers.onHeartbeat() })
-    es.onerror = () => {
+    on('gate', (e) => handlers.onGate({ ...JSON.parse(e.data), cursor: cursor(e) }))
+    on('turn', (e) => handlers.onTurn({ ...JSON.parse(e.data), cursor: cursor(e) }))
+    on('runtime', (e) => handlers.onRuntime({ ...JSON.parse(e.data), cursor: cursor(e) }))
+    on('heartbeat', (e) => { cursor(e); handlers.onHeartbeat() })
+    // Never rely on the browser's silent retry: close, report the last cursor, let the caller re-snapshot and re-subscribe.
+    es.onerror = () => settle('stream')
+    arm()
+    return () => {
+      settled = true
+      if (watchdog !== null) clearTimeout(watchdog)
       es.close()
-      handlers.onDisconnect()
     }
-    return () => es.close()
   }
 }

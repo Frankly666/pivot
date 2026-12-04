@@ -3,6 +3,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { INITIAL_STATE, reduceConsoleState } from '../src/lib/store'
 import { receiptFromMessage, submitWithReconciliation } from '../src/lib/submissions'
+import { reconnectDelay } from '../src/lib/reconnect'
 import { TransportError } from '../src/lib/transport'
 import type { MessageDto } from '../src/contracts/api'
 import { buildMissionProjection } from '../src/features/mission/missionProjection'
@@ -198,5 +199,22 @@ describe('Pivot2 console store & registries', () => {
     expect(picker).toContain('刷新模型目录')
     expect(picker).not.toContain('aria-modal')
     expect(picker).not.toContain('关闭')
+  })
+
+  it('rebases kernel-root-relative hrefs onto the transport base and passes absolute urls through', () => {
+    const transport = new KernelTransport('/pivot2/api/v1')
+    expect(transport.resolveHref('/api/v1/user/artifacts/abc')).toBe('/pivot2/api/v1/user/artifacts/abc')
+    expect(transport.resolveHref('/user/artifacts/abc')).toBe('/pivot2/api/v1/user/artifacts/abc')
+    expect(transport.resolveHref('https://example.invalid/x')).toBe('https://example.invalid/x')
+    expect(transport.resolveHref('//example.invalid/x')).toBe('//example.invalid/x')
+    expect(new KernelTransport('/api/v1').resolveHref('/api/v1/user/artifacts/abc')).toBe('/api/v1/user/artifacts/abc')
+  })
+
+  it('caps reconnect backoff at 30s and starts at 1s', () => {
+    expect(reconnectDelay(0, () => 0.5)).toBe(1000)
+    expect(reconnectDelay(3, () => 0.5)).toBe(8000)
+    expect(reconnectDelay(40, () => 0.5)).toBe(30000)
+    expect(reconnectDelay(40, () => 1)).toBe(30000)
+    expect(reconnectDelay(2, () => 0)).toBe(3000)
   })
 })
