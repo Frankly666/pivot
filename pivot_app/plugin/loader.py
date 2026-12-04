@@ -176,6 +176,9 @@ class PluginRegistry:
     def exists(self, name: str) -> bool:
         return name in self._by_name
 
+    def names(self) -> set[str]:
+        return set(self._by_name)
+
     def get(self, name: str) -> LoadedPlugin | None:
         return self._by_name.get(name)
 

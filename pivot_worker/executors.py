@@ -50,6 +50,11 @@ class ExecutorAdapter(Protocol):
     def cancel(self, proc: subprocess.Popen[str]) -> None: ...
 
 
+# Only these four receipts end a run; progress / heartbeat never do, and EOF is not a receipt.
+FINAL_KINDS = frozenset({"blocked", "completed", "transient_error", "terminal_failure"})
+EVENT_KINDS = FINAL_KINDS | {"progress", "heartbeat"}
+
+
 def _terminate_proc(proc: subprocess.Popen[str]) -> None:
     if proc.poll() is not None:
         return
@@ -66,6 +71,44 @@ def _terminate_proc(proc: subprocess.Popen[str]) -> None:
         os.killpg(proc.pid, signal.SIGKILL)
     except Exception:
         proc.kill()
+
+
+def _progress(summary: str) -> ParsedOutput:
+    return ParsedOutput(kind="progress", summary=summary, detail={"headline": summary[:80], "points": [], "risks": []})
+
+
+def _terminal(kind: str, text: str, question: str | None = None) -> ParsedOutput:
+    return ParsedOutput(kind=kind, summary=text[:180], detail={"headline": text[:80], "points": [text[:200]], "risks": []}, question=question)
+
+
+_PROGRESS_LINE = "print('{\"kind\":\"progress\",\"summary\":\"working\"}', flush=True)"
+
+
+def _as_object(line: str) -> dict[str, Any] | None:
+    try:
+        obj = json.loads(line)
+    except Exception:
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+def _fake_program(mode: str, payload: str, script: str, attachment_dir: str, sleep_s: float) -> str:
+    """Child program per fake mode. complete / sleep / blocked keep their original behaviour."""
+    if mode == "sleep":
+        return f"import time; {_PROGRESS_LINE}; time.sleep({sleep_s!r})"
+    if mode == "script":
+        return script.replace("__ATTACHMENT_DIR__", attachment_dir)
+    if mode == "silent":
+        return f"import time; time.sleep({sleep_s!r})"
+    if mode == "empty":
+        return "pass"
+    if mode == "progress_only":
+        return _PROGRESS_LINE
+    if mode == "loop":
+        return "\n".join([_PROGRESS_LINE] * 6)
+    if mode == "nonzero":
+        return f"print({payload!r}, flush=True); raise SystemExit(3)"
+    return f"print({payload!r}, flush=True)"
 
 
 class ClaudeCodeExecutor:
@@ -91,6 +134,8 @@ class ClaudeCodeExecutor:
         if job.get("attachment_dir"):
             goal += f"\n\n本 Job 的附件已放在受控只读目录：{job['attachment_dir']}。仅可读取此目录内的文件，不得读取其他 Job 或控制面资料。"
         rework = job.get("rework_note")
+        if rework:
+            goal += f"\n\n返工要求（上一轮被退回的原因）：{rework}"
         cmd = [binary, "-p", goal, "--output-format", "stream-json", "--verbose"]
         model = job.get("model")
         if model:
@@ -100,57 +145,61 @@ class ClaudeCodeExecutor:
         return cmd
 
     def parse(self, lines: Iterator[str]) -> Iterator[ParsedOutput]:
+        """Only an explicit `result` receipt terminates; EOF alone never means completion."""
         last_text = ""
         for raw in lines:
             s = raw.strip()
             if not s:
                 continue
-            try:
-                obj = json.loads(s)
-            except Exception:
-                yield ParsedOutput(kind="progress", summary=s[:180], detail={"headline": s[:80], "points": [], "risks": []})
+            obj = _as_object(s)
+            if obj is None:
+                yield _progress(s[:180])
                 continue
             etype = obj.get("type")
             if etype == "assistant":
-                msg = obj.get("message") or {}
-                for blk in msg.get("content") or []:
+                for blk in (obj.get("message") or {}).get("content") or []:
                     if isinstance(blk, dict) and blk.get("type") == "text":
                         last_text = str(blk.get("text") or "")
-                        yield ParsedOutput(kind="progress", summary=last_text[:180], detail={"headline": last_text[:80], "points": [], "risks": []})
+                        yield _progress(last_text[:180])
             elif etype == "result":
-                res_txt = str(obj.get("result") or last_text or "已完成")
-                is_err = bool(obj.get("is_error"))
-                yield ParsedOutput(
-                    kind="terminal_failure" if is_err else "completed",
-                    summary=res_txt[:180],
-                    detail={"headline": res_txt[:80], "points": [res_txt[:200]], "risks": []},
-                )
+                if obj.get("is_error"):
+                    yield _terminal("terminal_failure", str(obj.get("result") or "result_is_error"))
+                    return
+                res_txt = str(obj.get("result") or "").strip()
+                if not res_txt and not last_text.strip():
+                    return
+                yield _terminal("completed", res_txt or last_text)
                 return
-        yield ParsedOutput(kind="completed", summary=last_text[:180] or "已完成", detail={"headline": last_text[:80] or "已完成", "points": [], "risks": []})
 
     def cancel(self, proc: subprocess.Popen[str]) -> None:
         _terminate_proc(proc)
 
 
 class FakeExecutor:
-    """Scriptable fake executor for tests and offline verification."""
+    """Scriptable fake executor for tests and offline verification.
 
-    def __init__(self, name: str = "fake", *, capabilities: ExecutorCapabilities | None = None, mode: str = "complete") -> None:
+    Modes: complete / sleep / blocked behave as before. empty, progress_only, loop, nonzero, silent and
+    script are deliberate faults or probes that run in the real child process.
+    """
+
+    def __init__(self, name: str = "fake", *, capabilities: ExecutorCapabilities | None = None, mode: str = "complete", script: str = "", sleep_s: float = 10.0) -> None:
         self.name = name
         self._caps = capabilities or ExecutorCapabilities(stream=True, resume=False, inject=True, interrupt=True)
         self._mode = mode
+        self._script = script
+        self._sleep_s = sleep_s
 
     def probe(self) -> ExecutorMeta:
         return ExecutorMeta(name=self.name, version="fake-1.0", capabilities=self._caps)
 
     def build_cmd(self, job: dict[str, Any], workspace: Path, *, config_dir: Path | None = None, plugin_dir: Path | None = None) -> list[str]:
         import sys
-        payload = json.dumps({"kind": "completed", "summary": f"完成:{job.get('goal','')[:60]}", "headline": f"完成:{job.get('goal','')[:60]}"})
-        if self._mode == "sleep":
-            return [sys.executable, "-c", "import time; print('{\"kind\":\"progress\",\"summary\":\"working\"}', flush=True); time.sleep(10)"]
+        goal = f"完成:{job.get('goal','')[:60]}"
+        payload = json.dumps({"kind": "completed", "summary": goal, "headline": goal})
         if self._mode == "blocked":
             payload = json.dumps({"kind": "blocked", "summary": "需要确认参数", "question": "请确认环境?"})
-        return [sys.executable, "-c", f"print({payload!r}, flush=True)"]
+        program = _fake_program(self._mode, payload, self._script, str(job.get("attachment_dir") or ""), self._sleep_s)
+        return [sys.executable, "-c", program]
 
     def parse(self, lines: Iterator[str]) -> Iterator[ParsedOutput]:
         for raw in lines:
@@ -158,8 +207,11 @@ class FakeExecutor:
             if not s:
                 continue
             obj = json.loads(s)
+            kind = str(obj.get("kind") or "")
+            if kind not in EVENT_KINDS:  # not a legal receipt: report it, never treat it as a final
+                kind = "progress"
             yield ParsedOutput(
-                kind=str(obj.get("kind") or "completed"),
+                kind=kind,
                 summary=str(obj.get("summary") or "完成")[:180],
                 detail={"headline": str(obj.get("headline") or obj.get("summary") or "完成")[:80], "points": [str(obj.get("summary") or "ok")], "risks": []},
                 question=obj.get("question"),
@@ -167,6 +219,18 @@ class FakeExecutor:
 
     def cancel(self, proc: subprocess.Popen[str]) -> None:
         _terminate_proc(proc)
+
+
+def _toml_receipt(line: str) -> dict[str, Any] | None:
+    if not line.startswith("{"):
+        return None
+    try:
+        obj = json.loads(line)
+    except Exception:
+        return None
+    if not isinstance(obj, dict) or obj.get("kind") not in FINAL_KINDS:
+        return None
+    return obj
 
 
 def load_toml_executor(toml_path: Path) -> ExecutorAdapter:
@@ -196,9 +260,20 @@ def load_toml_executor(toml_path: Path) -> ExecutorAdapter:
             return [binary, *args]
 
         def parse(self, lines: Iterator[str]) -> Iterator[ParsedOutput]:
-            collected = [ln.strip() for ln in lines if ln.strip()]
-            text_out = "\n".join(collected) or "已完成"
-            yield ParsedOutput(kind="completed", summary=text_out[:180], detail={"headline": text_out[:80], "points": collected[:5], "risks": []})
+            """Plain lines are progress; only a JSON receipt with a legal final kind terminates."""
+            collected: list[str] = []
+            for raw in lines:
+                s = raw.strip()
+                if not s:
+                    continue
+                receipt = _toml_receipt(s)
+                if receipt is None:
+                    collected.append(s)
+                    yield _progress(s[:180])
+                    continue
+                summary = str(receipt.get("summary") or "\n".join(collected))[:180]
+                yield _terminal(str(receipt["kind"]), summary, receipt.get("question"))
+                return
 
         def cancel(self, proc: subprocess.Popen[str]) -> None:
             _terminate_proc(proc)

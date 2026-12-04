@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 
 def _run_git(cwd: Path, *args: str) -> tuple[int, str]:
@@ -13,7 +14,7 @@ def _run_git(cwd: Path, *args: str) -> tuple[int, str]:
     return proc.returncode, (proc.stdout or "").strip()
 
 
-def prepare_workspace(job: dict[str, Any], work_root: Path) -> Path:  # type: ignore[name-defined]
+def prepare_workspace(job: dict[str, Any], work_root: Path) -> Path:
     access = str(job.get("access") or "readonly")
     job_id = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(job.get("job_id") or "job"))[:48]
     repo_info = job.get("repo") or {}

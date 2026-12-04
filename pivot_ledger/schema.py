@@ -116,6 +116,12 @@ class Job(Base):
             unique=True,
             postgresql_where=text("state IN ('pending', 'leased')"),
         ),
+        Index(
+            "ix_jobs_claimable",
+            "state",
+            "available_at",
+            postgresql_where=text("state = 'pending'"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -128,6 +134,7 @@ class Job(Base):
     worker_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     lease_token_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
     lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
     idempotency_key: Mapped[str] = mapped_column(String(160), nullable=False, unique=True)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

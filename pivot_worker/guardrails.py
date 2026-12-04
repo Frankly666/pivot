@@ -7,13 +7,17 @@ from pathlib import Path
 from typing import MutableMapping
 
 DEFAULT_BLOCKED_PUSH_URL = "disabled://blocked-by-pivot-worker-boundary-guard"
-FORBIDDEN_ENV_PREFIXES = ("PIVOT_ADMIN_TOKEN", "PIVOT_DATABASE_URL", "DATABASE_URL")
+# The executor subprocess must never see control-plane, database or Magpie credentials. Everything
+# PIVOT_*/MAGPIE_*/POSTGRES_* goes; the host re-adds the runtime switches it wants the child to see
+# (PIVOT_ALLOW_EXTERNAL_WRITE, GIT_CONFIG_*) after stripping.
+FORBIDDEN_ENV_EXACT = frozenset({"DATABASE_URL", "PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGOPTIONS", "PGSERVICE"})
+FORBIDDEN_ENV_PREFIXES = ("PIVOT_", "MAGPIE_", "POSTGRES_")
 
 
 def strip_control_plane_secrets(env: MutableMapping[str, str]) -> None:
     for key in list(env.keys()):
-        if key in FORBIDDEN_ENV_PREFIXES or key.startswith("PIVOT_ADMIN"):
-            env.pop(key, None)
+        if key in FORBIDDEN_ENV_EXACT or key.startswith(FORBIDDEN_ENV_PREFIXES):
+            env.pop(key)
 
 
 def ensure_boundary_guard_shims(guard_bin_dir: Path) -> Path:

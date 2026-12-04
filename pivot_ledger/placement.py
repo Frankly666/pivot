@@ -11,6 +11,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
+from pivot_ledger.guard import approval_params, gate_params_hash
 from pivot_ledger.types import ClaimResult, canonical_json, sha256_text, utcnow
 
 
@@ -36,11 +37,14 @@ def _upstream_done(db: Session, after_task_id: str | None) -> tuple[bool, list[d
     return True, [{"task_id": up.id, "summary": up.latest_result or up.goal, "artifacts": list(up.artifacts or [])}]
 
 
-def _external_approved(db: Session, task_id: str, access: str) -> bool:
-    if access != "external":
+def _external_approved(db: Session, task: S.Task, job: S.Job) -> bool:
+    """An approval only covers the exact task iteration and parameters it was granted for."""
+    if task.access != "external":
         return True
-    row = db.scalars(select(S.Gate).where(S.Gate.task_id == task_id, S.Gate.kind == "approval", S.Gate.state == "resolved")).first()
-    return row is not None and (row.payload or {}).get("decision") == "approve"
+    goal = str((job.envelope or {}).get("goal") or task.goal)
+    expected = gate_params_hash("approval", approval_params(task.id, job.iteration, task.plugin, task.repo, goal, task.access))
+    row = db.scalars(select(S.Gate).where(S.Gate.task_id == task.id, S.Gate.kind == "approval", S.Gate.state == "resolved").order_by(S.Gate.resolved_at.desc())).first()
+    return row is not None and (row.payload or {}).get("decision") == "approve" and row.params_hash == expected
 
 
 def _lease_matched_job(db: Session, worker: S.Worker, job: S.Job, task: S.Task, upstream: list[dict[str, Any]], now: Any) -> ClaimResult:
@@ -74,8 +78,8 @@ def _lease_matched_job(db: Session, worker: S.Worker, job: S.Job, task: S.Task, 
     return ClaimResult(job_id=job.id, task_id=task.id, lease_token=lease_token, envelope=env)
 
 
-def claim_job(db: Session, worker_id: str, free_slots: int) -> ClaimResult:
-    """Claim one eligible pending job via FOR UPDATE SKIP LOCKED."""
+def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None) -> ClaimResult:
+    """Claim one eligible pending job whose backoff has elapsed, via FOR UPDATE SKIP LOCKED."""
     if free_slots <= 0:
         return ClaimResult()
     rt = db.get(S.Setting, ("runtime", "paused"))
@@ -84,12 +88,12 @@ def claim_job(db: Session, worker_id: str, free_slots: int) -> ClaimResult:
     worker = db.get(S.Worker, worker_id)
     if worker is None or worker.revoked or worker.paused:
         return ClaimResult()
-    now = utcnow()
+    now = now or utcnow()
     worker.last_seen_at = now
     stmt = (
         select(S.Job)
         .join(S.Task, S.Job.task_id == S.Task.id)
-        .where(S.Job.state == "pending")
+        .where(S.Job.state == "pending", S.Job.available_at <= now)
         .order_by(S.Task.priority.asc(), (S.Job.worker_id == worker_id).desc(), S.Job.created_at.asc())
         .with_for_update(of=S.Job, skip_locked=True)
         .limit(20)
@@ -102,7 +106,7 @@ def claim_job(db: Session, worker_id: str, free_slots: int) -> ClaimResult:
         if not _labels_match(list(job.requires or []), labels):
             continue
         up_ok, upstream = _upstream_done(db, task.after_task_id)
-        if up_ok and _external_approved(db, task.id, task.access):
+        if up_ok and _external_approved(db, task, job):
             return _lease_matched_job(db, worker, job, task, upstream, now)
     return ClaimResult()
 

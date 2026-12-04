@@ -68,10 +68,10 @@ def test_guard_every_rejection_and_fencing_before_terminal(database: str):
         )
         assert ledger.ingest_event(wid, ev_paused).status == "rejected_paused"
         ledger.set_runtime("cmd_p2", paused=False)
-        # 5. complete then stale fencing MUST beat terminal
+        # 5. complete then stale fencing MUST beat terminal (receipt must carry a real conclusion)
         ev_ok = WorkerEventV2(
             event_id="e_done", job_id=claim.job_id, fencing_token=fencing,
-            kind=WorkerEventKind.COMPLETED, occurred_at=utcnow(), summary="完成", lease_token=claim.lease_token,
+            kind=WorkerEventKind.COMPLETED, occurred_at=utcnow(), summary="已检查 3 项，无异常", lease_token=claim.lease_token,
         )
         assert ledger.ingest_event(wid, ev_ok).status == "accepted"
         assert ledger.ingest_event(wid, ev_ok).status == "duplicate"
@@ -118,8 +118,8 @@ def test_idempotency_expiry_and_upstream_cascade(database: str):
         # Force lease expiry in the future
         rep = ledger.expire(utcnow() + timedelta(minutes=5))
         assert rep.expired_leases == 1
-        # Claim again and fail terminally -> downstream cascades to cancelled
-        c2 = ledger.claim_job(wid, 1)
+        # Claim again after the persisted backoff and fail terminally -> downstream cascades to cancelled
+        c2 = ledger.claim_job(wid, 1, now=utcnow() + timedelta(minutes=5, seconds=31))
         assert c2.job_id and c2.envelope["fencing_token"] > c.envelope["fencing_token"]
         ev_fail = WorkerEventV2(
             event_id="e_fail", job_id=c2.job_id, fencing_token=c2.envelope["fencing_token"],
@@ -185,5 +185,34 @@ def test_external_requires_approval_gate_and_rejects_invalid_decision(database: 
         res = ledger.resolve_gate("dec_ok", gid, "user", "approve")
         assert res.task and res.task.state == "queued"
         assert ledger.claim_job(wid, 1).job_id is not None
+    finally:
+        ledger.dispose()
+
+
+def test_progress_headline_reaches_wall_but_heartbeat_does_not(database: str):
+    ledger = Ledger(database)
+    try:
+        wid = _enroll(ledger)
+        t = ledger.create_task("k_wall", TaskSpec(title="调研", goal="做调研", plugin="research", access="readonly"))
+        claim = ledger.claim_job(wid, 1)
+        assert claim.job_id and claim.lease_token
+        fencing = claim.envelope["fencing_token"]
+
+        def event(eid: str, kind: WorkerEventKind, headline: str) -> WorkerEventV2:
+            return WorkerEventV2(
+                event_id=eid, job_id=claim.job_id, fencing_token=fencing, kind=kind, occurred_at=utcnow(),
+                summary=headline, detail={"headline": headline, "points": [], "risks": []}, lease_token=claim.lease_token,
+            )
+
+        def wall() -> tuple[str, str | None]:
+            with ledger.readonly() as db:
+                return db.execute(text("SELECT state, latest_result FROM tasks WHERE id = :id"), {"id": t.id}).one()
+
+        assert ledger.ingest_event(wid, event("e_hb", WorkerEventKind.HEARTBEAT, "心跳")).status == "accepted"
+        assert wall() == ("working", None)
+        assert ledger.ingest_event(wid, event("e_pg", WorkerEventKind.PROGRESS, "已扫描 12 个文件，未见异常")).status == "accepted"
+        assert wall() == ("working", "已扫描 12 个文件，未见异常")
+        assert ledger.ingest_event(wid, event("e_hb2", WorkerEventKind.HEARTBEAT, "心跳")).status == "accepted"
+        assert wall() == ("working", "已扫描 12 个文件，未见异常")
     finally:
         ledger.dispose()

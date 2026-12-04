@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from pivot_ai import StreamEvent, StreamFn, make_anthropic_stream_fn
-from pivot_app.decision import Decision, fallback_clarify, safe_parse_decision
+from pivot_app.decision import Decision, find_unknown_plugins, fallback_clarify, safe_parse_decision
 from pivot_app.model_catalog import ModelCatalog, selected_model
 from pivot_app.message_input import load_message_content, target_summary
 from pivot_app.plugin import PluginRegistry
@@ -27,7 +27,7 @@ def _model_failure_message(reason: str) -> str:
     elif any(s in low for s in ("402", "429", "quota", "credit", "insufficient", "ratelimit")):
         action = "模型额度不足或请求受限。请在官方工作台查看用量与供应商状态后重试"
     elif any(s in low for s in ("model_not_found", "not_found_error", "notfounderror", "invalid model")):
-        action = "所选模型已失效。请在「设置 → 模型与用量」刷新并重新保存"
+        action = "所选模型已失效。请在顶栏「Magpie 工作台 → Pivot2 主脑模型」刷新并重新保存"
     else:
         action = "主脑调用失败。请检查网关连接、所选模型与供应商状态后重试"
     return f"{action}；原选择未变，未生成模拟回复。错误类型：{reason.split(':', 1)[0][:80]}"
@@ -99,10 +99,11 @@ class TurnRunner:
                 if hasattr(iterator, "aclose"):
                     await iterator.aclose()
             decision, error = safe_parse_decision("".join(chunks))
-            if decision is not None and not (getattr(decision, "plugin", None) and not self._plugins.exists(decision.plugin)):
+            unknown = find_unknown_plugins(decision, self._plugins.names()) if decision is not None else []
+            if decision is not None and not unknown:
                 return decision
             if decision is not None:
-                error = f"unknown plugin {decision.plugin}"
+                error = f"unknown plugin {', '.join(unknown)}"
             if attempt == 1 and self._settings.use_fake_router:
                 return fallback_clarify(error or "invalid_output")
             if attempt == 0:

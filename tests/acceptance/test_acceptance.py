@@ -368,8 +368,8 @@ def test_a8_stale_fencing_and_terminal_rejected():
             "fencing_token": job["fencing_token"],
             "kind": "completed",
             "occurred_at": "2026-12-03T00:00:01Z",
-            "summary": "完成",
-            "detail": {"headline": "完成", "points": [], "risks": []},
+            "summary": "已核对 fencing 校验流程，状态正常",
+            "detail": {"headline": "fencing 校验通过，无异常", "points": [], "risks": []},
             "artifacts": [],
         }, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         ho = _worker_headers(wid, secret, "POST", "/api/v1/worker/events", ok_ev)

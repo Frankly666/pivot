@@ -1,7 +1,8 @@
-"""8-step Worker event ingestion guard (02 §3.4, 03 §2.1)."""
+"""8-step Worker event guard, evidence gate, and unified retry transition (02 §3.4, 03 §2.1)."""
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import timedelta
 from typing import Any
@@ -23,6 +24,12 @@ from pivot_ledger.types import (
 )
 
 MAX_JOB_ATTEMPTS = 3
+BACKOFF_SECONDS = (30, 120)
+APPROVAL_TTL_MINUTES = 15
+_PLACEHOLDER_TOKENS = frozenset({"ok", "okay", "done", "complete", "completed", "success", "none", "null", "na", "n/a", "nothing", "todo", "tbd", "完成", "已完成", "成功", "无", "没有", "空", "略", "无结果"})
+_NO_ACTION_RE = re.compile(r"(无需|无动作|没有需要|未做任何|不做任何|no\s+action|nothing\s+to\s+do|no\s+changes?)", re.I)
+_CHECKED_RE = re.compile(r"(检查|核查|查了|查看|验证|核对|比对|检索|读取|checked|verified|reviewed|inspected|examined)", re.I)
+_REASON_RE = re.compile(r"(因为|原因|由于|鉴于|无异常|正常|通过|未见|均已|全部|because|since|all\s+clear|no\s+issue)", re.I)
 
 
 def _audit_reject(db: Session, event_id: str, job_id: str | None, task_id: str | None, actor: str, status: str, reason: str) -> EventAck:
@@ -64,13 +71,113 @@ def _cascade_upstream_failure(db: Session, failed_task_id: str, now: Any) -> Non
         )
 
 
+def _notify_once(db: Session, job_id: str, kind: str) -> bool:
+    """True when this job has not yet raised a user-facing notice of this kind."""
+    return db.execute(text("SELECT 1 FROM events WHERE job_id = :j AND kind = :k AND notify LIMIT 1"), {"j": job_id, "k": kind}).first() is None
+
+
+def _is_placeholder(value: str) -> bool:
+    tokens = re.findall(r"\w+", str(value).lower())
+    return not tokens or all(t in _PLACEHOLDER_TOKENS for t in tokens)
+
+
+def _artifact_registered(db: Session, job_id: str, sha256_val: str, kind: str) -> bool:
+    return db.execute(
+        text("SELECT 1 FROM events WHERE kind = 'artifact_registered' AND job_id = :j AND detail->>'sha256' = :s AND detail->>'kind' = :k LIMIT 1"),
+        {"j": job_id, "s": sha256_val, "k": kind},
+    ).first() is not None
+
+
+def register_artifact(db: Session, job: S.Job, sha256_val: str, kind: str, title: str, size: int) -> None:
+    """Bind an already uploaded artifact digest to its Job (existing events table, no new table)."""
+    if _artifact_registered(db, job.id, sha256_val, kind):
+        return
+    now = utcnow()
+    db.execute(
+        text(
+            "INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) "
+            "VALUES (:id, :tid, :jid, 'artifact_registered', false, :sum, CAST(:det AS jsonb), :act, :occ, :ing)"
+        ),
+        {
+            "id": f"evt_art_{uuid.uuid4().hex[:14]}", "tid": job.task_id, "jid": job.id, "sum": f"产物已登记 {title[:120]}",
+            "det": canonical_json({"sha256": sha256_val, "kind": kind, "title": title, "size": size}),
+            "act": job.worker_id or "unknown", "occ": now, "ing": now,
+        },
+    )
+
+
+def _receipt_problem(db: Session, job: S.Job, clean_sum: str, clean_det: dict[str, Any], artifacts: list[Any]) -> str | None:
+    """Return why a `completed` receipt is not credible, or None when it carries evidence."""
+    parts = [clean_sum, str(clean_det.get("headline") or ""), *(str(p) for p in clean_det.get("points") or [])]
+    if all(_is_placeholder(p) for p in parts):
+        return "empty_or_placeholder_conclusion"
+    joined = " ".join(parts)
+    if _NO_ACTION_RE.search(joined) and not (_CHECKED_RE.search(joined) and _REASON_RE.search(joined)):
+        return "no_action_without_checks_and_reason"
+    for art in artifacts:
+        if not _artifact_registered(db, job.id, art.sha256, art.kind):
+            return f"artifact_not_uploaded_for_job:{art.sha256[:12]}"
+    return None
+
+
+def approval_params(task_id: str, iteration: int, plugin: str, repo: str | None, goal: str, access: str) -> dict[str, Any]:
+    return {"task_id": task_id, "iteration": iteration, "plugin": plugin, "repo": repo, "goal": goal, "access": access}
+
+
+def gate_params_hash(kind: str, params: dict[str, Any]) -> str:
+    return sha256_text(canonical_json({"kind": kind, **params}))
+
+
+def reuse_or_open_gate(db: Session, *, session_id: str, task_id: str | None, kind: str, payload: dict[str, Any], now: Any, expires_at: Any = None, params: dict[str, Any] | None = None) -> S.Gate:
+    """Same task iteration + gate kind + normalized params reuses the pending card; changed params supersede it."""
+    task = db.get(S.Task, task_id) if task_id else None
+    if params is None:
+        params = {"task_id": task_id, "iteration": task.iteration if task is not None else 0, "payload": payload}
+    params_hash = gate_params_hash(kind, params)
+    stmt = select(S.Gate).where(S.Gate.task_id == task_id, S.Gate.kind == kind, S.Gate.state == "open").with_for_update()
+    stale = [row for row in db.scalars(stmt).all() if row.params_hash != params_hash]
+    for row in stale:
+        row.state, row.resolved_by, row.resolved_at = "cancelled", "superseded", now
+    if stale:
+        db.flush()
+    for row in db.scalars(stmt).all():
+        if row.params_hash == params_hash:
+            return row
+    gate = S.Gate(id=f"gat_{uuid.uuid4().hex[:14]}", session_id=session_id, task_id=task_id, kind=kind, payload=payload, params_hash=params_hash, expires_at=expires_at, state="open", created_at=now)
+    db.add(gate)
+    db.flush()
+    return gate
+
+
+def release_or_fail_job(db: Session, task: S.Task, job: S.Job, now: Any, *, headline: str | None, reason: str) -> tuple[str, str | None, str | None, bool]:
+    """Single ledger transition for transient receipts and lease recovery.
+
+    Returns (task_state, blocker, next_action, requeued). The old lease is always
+    invalidated and fencing advanced; only side-effect-free `readonly` work is requeued.
+    """
+    job.fencing_token += 1
+    job.lease_token_hash, job.lease_until, job.updated_at = None, None, now
+    if job.attempts < MAX_JOB_ATTEMPTS and task.access == "readonly":
+        delay = BACKOFF_SECONDS[min(max(job.attempts, 1), len(BACKOFF_SECONDS)) - 1]
+        job.state, job.available_at = "pending", now + timedelta(seconds=delay)
+        return "queued", headline, "等待重试", True
+    job.state = "failed"
+    blocker = headline or reason
+    if task.access != "readonly":
+        blocker = f"{blocker}；副作用不明，未自动重跑，请先核对外部状态"
+    _cascade_upstream_failure(db, task.id, now)
+    return "failed", blocker, None, False
+
+
 def _compute_next(db: Session, task: S.Task, job: S.Job, ev: WorkerEventV2, headline: str | None, clean_sum: str, clean_det: dict[str, Any], artifacts: list[dict[str, Any]], now: Any) -> tuple[str, str | None, str | None, str | None, bool]:
     st, lr, bl, na, notify = task.state, task.latest_result, task.blocker, task.next_action, False
     if ev.kind in {WorkerEventKind.PROGRESS, WorkerEventKind.HEARTBEAT}:
         job.lease_until = now + timedelta(seconds=120); job.updated_at = now
+        if ev.kind == WorkerEventKind.PROGRESS:
+            lr = headline
     elif ev.kind == WorkerEventKind.BLOCKED:
         st, bl, na, notify = "waiting", headline, "等待用户回答", True
-        db.add(S.Gate(id=f"gat_{uuid.uuid4().hex[:14]}", session_id=task.session_id, task_id=task.id, kind="clarify", payload={"question": ev.question or clean_sum, "job_id": job.id}, expires_at=now + timedelta(hours=24), state="open", created_at=now))
+        reuse_or_open_gate(db, session_id=task.session_id, task_id=task.id, kind="clarify", payload={"question": ev.question or clean_sum, "job_id": job.id}, now=now, expires_at=now + timedelta(hours=24), params={"task_id": task.id, "iteration": task.iteration, "job_id": job.id})
     elif ev.kind == WorkerEventKind.COMPLETED:
         job.state = "done"; job.updated_at = now
         lr, bl, notify = headline, None, True
@@ -78,12 +185,12 @@ def _compute_next(db: Session, task: S.Task, job: S.Job, ev: WorkerEventV2, head
             st, na = "done", None
         else:
             st, na = "waiting", "待你验收采纳或返工"
-            db.add(S.Gate(id=f"gat_{uuid.uuid4().hex[:14]}", session_id=task.session_id, task_id=task.id, kind="review", payload={"headline": headline or "", "detail": clean_det, "artifacts": artifacts}, state="open", created_at=now))
-    elif ev.kind == WorkerEventKind.TRANSIENT_ERROR and job.attempts < MAX_JOB_ATTEMPTS:
-        job.state = "pending"; job.fencing_token += 1; job.lease_token_hash = None; job.lease_until = None; job.updated_at = now
-        st, bl, na = "queued", headline, "等待重试"
+            reuse_or_open_gate(db, session_id=task.session_id, task_id=task.id, kind="review", payload={"headline": headline or "", "detail": clean_det, "artifacts": artifacts}, now=now, params={"task_id": task.id, "iteration": task.iteration, "job_id": job.id})
+    elif ev.kind == WorkerEventKind.TRANSIENT_ERROR:
+        st, bl, na, requeued = release_or_fail_job(db, task, job, now, headline=headline, reason="transient_error")
+        notify = not requeued
     else:
-        job.state = "failed"; job.updated_at = now
+        job.state, job.updated_at = "failed", now
         st, bl, na, notify = "failed", headline, None, True
         _cascade_upstream_failure(db, task.id, now)
     return st, lr, bl, na, notify
@@ -93,6 +200,8 @@ def _apply_transition(db: Session, *, worker_id: str, task: S.Task, job: S.Job, 
     headline = fold_clip(clean_det.get("headline") or clean_sum)
     artifacts = [a.model_dump(mode="json") for a in ev.artifacts]
     st, lr, bl, na, notify = _compute_next(db, task, job, ev, headline, clean_sum, clean_det, artifacts, now)
+    if notify and not _notify_once(db, job.id, ev.kind.value):
+        notify = False
     merged = list(task.artifacts or []) + artifacts
     db.execute(
         text("UPDATE tasks SET state = :st, latest_result = :lr, blocker = :bl, next_action = :na, artifacts = CAST(:art AS jsonb), updated_at = :now WHERE id = :tid"),
@@ -104,9 +213,9 @@ def _apply_transition(db: Session, *, worker_id: str, task: S.Task, job: S.Job, 
     )
 
 
-def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | dict[str, Any]) -> EventAck:
-    """Guard order: event_id -> schema -> identity -> fencing -> terminal -> paused -> policy -> transition -> single tx write."""
-    now = utcnow()
+def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | dict[str, Any], *, now: Any = None) -> EventAck:
+    """Guard order: event_id -> schema -> identity -> fencing -> terminal -> paused -> policy -> receipt -> transition."""
+    now = now or utcnow()
     raw_eid = raw_event.get("event_id", "") if isinstance(raw_event, dict) else raw_event.event_id
     if raw_eid and db.get(S.Event, raw_eid) is not None:
         return EventAck(event_id=raw_eid, status="duplicate")
@@ -138,5 +247,9 @@ def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | d
     allowed = set((pol.value or {}).get("allowed_access", ["readonly", "worktree", "external"])) if pol else {"readonly", "worktree", "external"}
     if task.access not in allowed:
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_policy", f"access_denied:{task.access}")
+    if ev.kind == WorkerEventKind.COMPLETED:
+        problem = _receipt_problem(db, job, clean_sum, clean_det, list(ev.artifacts))
+        if problem:
+            return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_receipt", problem)
     _apply_transition(db, worker_id=worker_id, task=task, job=job, ev=ev, clean_sum=clean_sum, clean_det=clean_det, now=now)
     return EventAck(event_id=ev.event_id, status="accepted", cancel=False)

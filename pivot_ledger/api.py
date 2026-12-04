@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from pivot_ledger import schema as S
-from pivot_ledger.guard import MAX_JOB_ATTEMPTS, _cascade_upstream_failure, ingest_event_in_tx
+from pivot_ledger.guard import _cascade_upstream_failure, ingest_event_in_tx, register_artifact, release_or_fail_job, reuse_or_open_gate
 from pivot_ledger.messages import ClaimedTurn, accept_message as accept_message_in_tx, claim_turn as claim_turn_in_tx, next_pending_turn, owner_matches, recoverable_turns, renew_turn_lease, request_hash
 from pivot_ledger.attachments import attachment_meta, authorize_worker_attachment, expire_attachments, register_attachment
 from pivot_ledger.placement import claim_job as claim_job_in_tx
@@ -35,6 +35,7 @@ from pivot_ledger.types import (
     TaskView,
     WorkerCredential,
     WorkerEventV2,
+    canonical_json,
     sha256_text,
     utcnow,
 )
@@ -178,8 +179,7 @@ class Ledger:
             if cached is not None:
                 return GateView.model_validate(cached)
             now = utcnow()
-            row = S.Gate(id=f"gat_{uuid.uuid4().hex[:14]}", session_id=session_id, task_id=task_id, kind=kind, payload=clean_payload, expires_at=expires_at or (now + timedelta(hours=CLARIFY_TTL_HOURS if kind == "clarify" else 1)), state="open", created_at=now)
-            db.add(row); db.flush()
+            row = reuse_or_open_gate(db, session_id=session_id, task_id=task_id, kind=kind, payload=clean_payload, now=now, expires_at=expires_at or (now + timedelta(hours=CLARIFY_TTL_HOURS if kind == "clarify" else 1)))
             view = gate_to_view(row)
             self._idem_put(db, "open_gate", key, view.model_dump(mode="json"))
             return view
@@ -313,13 +313,13 @@ class Ledger:
             w.revoked = True
             return {"id": w.id, "revoked": True}
 
-    def claim_job(self, worker_id: str, free_slots: int) -> ClaimResult:
+    def claim_job(self, worker_id: str, free_slots: int, *, now: datetime | None = None) -> ClaimResult:
         with self._tx() as db:
-            return claim_job_in_tx(db, worker_id, free_slots)
+            return claim_job_in_tx(db, worker_id, free_slots, now=now)
 
-    def ingest_event(self, worker_id: str, event: WorkerEventV2 | dict[str, Any]) -> EventAck:
+    def ingest_event(self, worker_id: str, event: WorkerEventV2 | dict[str, Any], *, now: datetime | None = None) -> EventAck:
         with self._tx() as db:
-            ack = ingest_event_in_tx(db, worker_id, event)
+            ack = ingest_event_in_tx(db, worker_id, event, now=now)
             if ack.status == "accepted":
                 jid = event.job_id if isinstance(event, WorkerEventV2) else event.get("job_id")
                 job = db.get(S.Job, jid) if jid else None
@@ -336,6 +336,7 @@ class Ledger:
                 raise LedgerError("forbidden", "Job 与 Worker 不匹配", status=403)
             if job.lease_token_hash and (not lease_token or sha256_text(lease_token) != job.lease_token_hash):
                 raise LedgerError("forbidden", "无效租约令牌", status=403)
+            register_artifact(db, job, sha256_val, kind, clean_title, size)
             return ArtifactRef(sha256=sha256_val, kind=kind, title=clean_title, size=size, uri=f"/api/v1/user/artifacts/{sha256_val}")
 
     def expire(self, now: datetime | None = None) -> ExpireReport:
@@ -346,15 +347,21 @@ class Ledger:
                 if task and task.state == "waiting":
                     continue
                 exp_leases += 1
-                if job.attempts < MAX_JOB_ATTEMPTS:
-                    job.state, job.fencing_token, job.lease_token_hash, job.lease_until, job.updated_at = "pending", job.fencing_token + 1, None, None, cur
-                    if task:
-                        db.execute(text("UPDATE tasks SET state = 'queued', next_action = '租约过期重试', updated_at = :now WHERE id = :tid"), {"now": cur, "tid": task.id})
+                if task is None:
+                    job.state, job.fencing_token, job.lease_token_hash, job.lease_until, job.updated_at = "failed", job.fencing_token + 1, None, None, cur
+                    continue
+                st, bl, na, requeued = release_or_fail_job(db, task, job, cur, headline="执行租约超时", reason="lease_expired")
+                if requeued:
+                    db.execute(text("UPDATE tasks SET state = :st, blocker = :bl, next_action = :na, updated_at = :now WHERE id = :tid"), {"st": st, "bl": bl, "na": na, "now": cur, "tid": task.id})
                 else:
-                    job.state, job.updated_at = "failed", cur
-                    if task:
-                        db.execute(text("UPDATE tasks SET state = 'failed', blocker = '执行租约超时', next_action = NULL, updated_at = :now WHERE id = :tid"), {"now": cur, "tid": task.id})
-                        _cascade_upstream_failure(db, task.id, cur)
+                    db.execute(text("UPDATE tasks SET state = 'failed', blocker = :bl, next_action = NULL, updated_at = :now WHERE id = :tid"), {"bl": bl, "now": cur, "tid": task.id})
+                    db.execute(
+                        text(
+                            "INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) "
+                            "VALUES (:id, :tid, :jid, 'lease_expired', true, :sum, CAST(:det AS jsonb), 'ledger', :occ, :ing)"
+                        ),
+                        {"id": f"evt_{uuid.uuid4().hex[:16]}", "tid": task.id, "jid": job.id, "sum": f"租约超时且不再重试: {bl}", "det": canonical_json({"job_id": job.id, "attempts": job.attempts}), "occ": cur, "ing": cur},
+                    )
             for g in db.scalars(select(S.Gate).where(S.Gate.state == "open", S.Gate.expires_at < cur).with_for_update()).all():
                 exp_gates += 1
                 g.state, g.resolved_at = "cancelled", cur

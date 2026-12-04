@@ -3,18 +3,26 @@
 from __future__ import annotations
 
 import os
+import queue
 import subprocess
+import threading
 import uuid
 from datetime import datetime, timezone
+from contextlib import suppress
+from functools import partial
 from typing import Any, Callable
 
 from pivot_worker.config import WorkerConfig
 from pivot_worker.attachments import materialize_attachments
-from pivot_worker.executors import ExecutorAdapter, discover_executors
+from pivot_worker.executors import FINAL_KINDS, ExecutorAdapter, ParsedOutput, discover_executors
 from pivot_worker.guardrails import apply_git_boundary_config, ensure_boundary_guard_shims, strip_control_plane_secrets
 from pivot_worker.protocol import WorkerHttpClient
 from pivot_worker.watchdog import WatchdogMonitor
 from pivot_worker.workspace import materialize_claude_config, prepare_workspace
+
+_END = object()
+_POLL_S = 0.2
+_MAX_SEND_FAILURES = 3
 
 
 def _iso_now() -> str:
@@ -36,6 +44,84 @@ def _make_event(job: dict[str, Any], kind: str, summary: str, detail: dict[str, 
     }
 
 
+def _is_refused(ack: dict[str, Any]) -> bool:
+    """The control plane no longer accepts this execution: an explicit cancel or any terminal rejection."""
+    return bool(ack.get("cancel")) or str(ack.get("status") or "").startswith("rejected_")
+
+
+def _pump_output(adapter: ExecutorAdapter, proc: subprocess.Popen[str], outbox: queue.Queue[Any]) -> None:
+    """Read the executor stream off the main loop so heartbeats never depend on stdout."""
+    try:
+        assert proc.stdout is not None
+        for parsed in adapter.parse(iter(proc.stdout.readline, "")):
+            outbox.put(parsed)
+    except Exception as exc:  # noqa: BLE001 - a broken parser is a missing receipt, never a success
+        outbox.put(("parse_error", repr(exc)[:120]))
+    finally:
+        outbox.put(_END)
+
+
+def _reap(proc: subprocess.Popen[str], adapter: ExecutorAdapter) -> int:
+    try:
+        return int(proc.wait(timeout=10))
+    except subprocess.TimeoutExpired:
+        adapter.cancel(proc)
+        return int(proc.wait(timeout=10))
+
+
+class _Heartbeat(threading.Thread):
+    """Lease renewal and watchdog signals that never wait for the executor's stdout.
+
+    It only reports; closing a job stays with the ledger. A refusal or a lost control plane stops the child.
+    """
+
+    def __init__(self, send: Callable[..., dict[str, Any]], adapter: ExecutorAdapter, proc: subprocess.Popen[str], watchdog: WatchdogMonitor, interval_s: float, lock: threading.Lock) -> None:
+        super().__init__(daemon=True, name="pivot-worker-heartbeat")
+        self._send, self._adapter, self._proc, self._watchdog = send, adapter, proc, watchdog
+        self._interval_s, self._lock = interval_s, lock
+        self._stopping = threading.Event()  # not `_stop`: that name belongs to threading.Thread
+        self._failures = 0
+        self._epoch, self._warned = watchdog.last_output_at, False
+        self.halt = threading.Event()
+        self.refusal: dict[str, Any] = {}
+
+    def stop(self) -> None:
+        self._stopping.set()
+        self.join(timeout=5.0)
+
+    def run(self) -> None:
+        while not self._stopping.wait(self._interval_s) and self._tick():
+            pass
+
+    def _signals(self) -> list[dict[str, Any]]:
+        acks = [self._send("heartbeat", "心跳", {"headline": "心跳", "points": [], "risks": []})]
+        if self._watchdog.last_output_at != self._epoch:  # new output restarts the silence window
+            self._epoch, self._warned = self._watchdog.last_output_at, False
+        warn = self._watchdog.check_silence()
+        if warn and not self._warned:  # one signal per silent stretch, not one per heartbeat
+            self._warned = True
+            acks.append(self._send("progress", warn, {"headline": warn, "points": [], "risks": [warn]}))
+        return acks
+
+    def _tick(self) -> bool:
+        try:
+            refused = next((a for a in self._signals() if _is_refused(a)), None)
+        except Exception:  # noqa: BLE001 - an unreachable control plane cannot renew the lease
+            self._failures += 1
+            if self._failures < _MAX_SEND_FAILURES:
+                return True
+            self.refusal = {"status": "control_plane_unreachable", "cancel": False, "commands": []}
+        else:
+            self._failures = 0
+            if refused is None:
+                return True
+            self.refusal = refused
+        with self._lock:
+            self._adapter.cancel(self._proc)
+        self.halt.set()
+        return False
+
+
 class WorkerHost:
     """Host orchestrating claim/execute/report over WorkerHttpClient."""
 
@@ -51,6 +137,9 @@ class WorkerHost:
         self.client = client or WorkerHttpClient(cfg.server_url, cfg.worker_id, cfg.secret)
         self.executors = executors or discover_executors()
         self.on_inject = on_inject
+        self.heartbeat_interval_s = 30.0
+        self.silence_timeout_s = 120.0
+        self._cancel_lock = threading.Lock()
 
     def executor_inventory(self) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
@@ -68,68 +157,105 @@ class WorkerHost:
         return True
 
     def _prepare_job(self, job: dict[str, Any]) -> tuple[dict[str, Any], ExecutorAdapter]:
-        ex_name = str(job.get("executor") or "fake")
+        ex_name = str(job.get("executor") or "")
         adapter = self.executors.get(ex_name)
-        if adapter is None or job.get("attachments") and not adapter.probe().capabilities.attachments:
+        if adapter is None:
+            raise RuntimeError(f"no matching executor capability for job: {ex_name!r}")
+        if job.get("attachments") and not adapter.probe().capabilities.attachments:
             raise RuntimeError(f"executor does not support attachment handoff: {ex_name}")
         attachment_dir = materialize_attachments(self.client, job, self.cfg.state_dir)
         return ({**job, "attachment_dir": str(attachment_dir)} if attachment_dir else job), adapter
 
-    def execute_job(self, job: dict[str, Any], *, extra_artifacts: list[tuple[str, str, bytes]] | None = None) -> dict[str, Any]:
-        lease = str(job.get("lease_token") or "")
-        job, adapter = self._prepare_job(job)
-
+    def _spawn(self, job: dict[str, Any], adapter: ExecutorAdapter) -> subprocess.Popen[str]:
         plugin_info = job.get("plugin") or {}
-        p_cache = self.cfg.state_dir / "plugins"
         plugin_dir = self.client.ensure_plugin_cached(
             str(plugin_info.get("name") or ""),
             str(plugin_info.get("sha256") or ""),
             str(plugin_info.get("bundle_uri") or ""),
-            p_cache,
+            self.cfg.state_dir / "plugins",
         )
         ws = prepare_workspace(job, self.cfg.state_dir)
         cfg_dir = materialize_claude_config(self.cfg.state_dir / "configs" / job["job_id"], template_dir=self.cfg.template_dir, plugin_dir=plugin_dir)
-
         env = dict(os.environ)
         strip_control_plane_secrets(env)
         guard_bin = ensure_boundary_guard_shims(self.cfg.state_dir / "guard_bin")
         env["PATH"] = f"{guard_bin}:{env.get('PATH', '')}"
         env["CLAUDE_CONFIG_DIR"] = str(cfg_dir)
         apply_git_boundary_config(env, external_approved=job.get("access") == "external")
-
         cmd = adapter.build_cmd(job, ws, config_dir=cfg_dir, plugin_dir=plugin_dir)
-        proc = subprocess.Popen(cmd, cwd=str(ws), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
-        watchdog = WatchdogMonitor()
-        last_ack: dict[str, Any] = {}
-        try:
-            assert proc.stdout is not None
-            final_emitted = False
-            for parsed in adapter.parse(iter(proc.stdout.readline, "")):
-                warn = watchdog.record_output(parsed.summary)
-                if warn:
-                    self.client.send_event(_make_event(job, "progress", warn, {"headline": warn, "points": [], "risks": [warn]}), lease_token=lease)
-                uploaded_refs: list[dict[str, Any]] = []
-                if parsed.kind == "completed":
-                    final_emitted = True
-                    for kind, title, data in extra_artifacts or []:
-                        ref = self.client.upload_artifact(data, job_id=job["job_id"], lease_token=lease, kind=kind, title=title)
-                        uploaded_refs.append(ref)
-                ev = _make_event(job, parsed.kind, parsed.summary, parsed.detail, question=parsed.question, artifacts=uploaded_refs)
-                last_ack = self.client.send_event(ev, lease_token=lease)
-                for c in last_ack.get("commands") or []:
-                    if c.get("kind") == "inject" and self.on_inject:
-                        self.on_inject(str((c.get("payload") or {}).get("text") or ""))
-                if last_ack.get("cancel"):
+        return subprocess.Popen(cmd, cwd=str(ws), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+
+    def _send(self, job: dict[str, Any], lease: str, kind: str, summary: str, detail: dict[str, Any], *, question: str | None = None, artifacts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        ack = self.client.send_event(_make_event(job, kind, summary, detail, question=question, artifacts=artifacts), lease_token=lease)
+        for c in ack.get("commands") or []:
+            if c.get("kind") == "inject" and self.on_inject:
+                self.on_inject(str((c.get("payload") or {}).get("text") or ""))
+        return ack
+
+    def _stream(self, job: dict[str, Any], lease: str, adapter: ExecutorAdapter, proc: subprocess.Popen[str], watchdog: WatchdogMonitor, outbox: queue.Queue[Any], beat: _Heartbeat) -> tuple[ParsedOutput | None, dict[str, Any]]:
+        """Forward progress while the heartbeat thread renews the lease; hold any final receipt for exit verification."""
+        ack: dict[str, Any] = {}
+        warned = ""
+        while not beat.halt.is_set():
+            try:
+                parsed = outbox.get(timeout=_POLL_S)
+            except queue.Empty:
+                continue
+            if parsed is _END:
+                return None, ack
+            if isinstance(parsed, tuple):
+                detail = {"headline": "解析器异常", "points": [], "risks": ["parser_error"]}
+                return None, self._send(job, lease, "progress", f"解析器异常: {parsed[1]}", detail)
+            warn = watchdog.record_output(parsed.summary)
+            if warn and warn != warned:
+                warned = warn
+                self._send(job, lease, "progress", warn, {"headline": warn, "points": [], "risks": [warn]})
+            if parsed.kind in FINAL_KINDS:
+                return parsed, ack
+            ack = self._send(job, lease, parsed.kind, parsed.summary, parsed.detail, question=parsed.question)
+            if _is_refused(ack):
+                with self._cancel_lock:
                     adapter.cancel(proc)
-                    return last_ack
-                if parsed.kind in {"completed", "blocked", "transient_error", "terminal_failure"}:
-                    final_emitted = True
-                    break
-            rc = proc.wait(timeout=10)
-            if not final_emitted:
-                kind = "completed" if rc == 0 else "transient_error"
-                last_ack = self.client.send_event(_make_event(job, kind, f"exit={rc}", {"headline": f"进程结束 exit={rc}", "points": [], "risks": []}), lease_token=lease)
+                beat.halt.set()
+                return None, ack
+        return None, ack
+
+    def _report(self, job: dict[str, Any], lease: str, final: ParsedOutput | None, rc: int, extra_artifacts: list[tuple[str, str, bytes]] | None) -> dict[str, Any]:
+        """Close the job only on a legal final receipt plus exit code 0; artifacts are uploaded after that check."""
+        if final is None and rc == 0:
+            detail = {"headline": "无终结回执", "points": [], "risks": ["missing_final_receipt"]}
+            return self._send(job, lease, "terminal_failure", "进程以 exit=0 结束，但未收到合法终结回执", detail)
+        if final is None:
+            detail = {"headline": f"exit={rc} 无终结回执", "points": [], "risks": ["nonzero_exit", "missing_final_receipt"]}
+            return self._send(job, lease, "transient_error", f"进程退出码 {rc} 非零且无终结回执", detail)
+        if final.kind != "completed":
+            return self._send(job, lease, final.kind, final.summary, final.detail, question=final.question)
+        if rc != 0:
+            detail = {"headline": f"exit={rc}", "points": [], "risks": ["nonzero_exit"]}
+            return self._send(job, lease, "transient_error", f"退出码 {rc} 非零，完成回执不可信", detail)
+        refs = [self.client.upload_artifact(data, job_id=job["job_id"], lease_token=lease, kind=kind, title=title) for kind, title, data in extra_artifacts or []]
+        return self._send(job, lease, "completed", final.summary, final.detail, question=final.question, artifacts=refs)
+
+    def execute_job(self, job: dict[str, Any], *, extra_artifacts: list[tuple[str, str, bytes]] | None = None) -> dict[str, Any]:
+        lease = str(job.get("lease_token") or "")
+        job, adapter = self._prepare_job(job)
+        proc = self._spawn(job, adapter)
+        watchdog = WatchdogMonitor(silence_timeout_s=self.silence_timeout_s)
+        outbox: queue.Queue[Any] = queue.Queue()
+        threading.Thread(target=_pump_output, args=(adapter, proc, outbox), daemon=True).start()
+        beat = _Heartbeat(partial(self._send, job, lease), adapter, proc, watchdog, self.heartbeat_interval_s, self._cancel_lock)
+        beat.start()
+        try:
+            final, ack = self._stream(job, lease, adapter, proc, watchdog, outbox, beat)
+            beat.stop()
+            if _is_refused(ack):
+                return ack
+            if beat.halt.is_set():
+                return beat.refusal
+            return self._report(job, lease, final, _reap(proc, adapter), extra_artifacts)
         finally:
+            beat.stop()
             if proc.poll() is None:
                 adapter.cancel(proc)
-        return last_ack
+            with suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=10)

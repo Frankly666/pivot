@@ -105,7 +105,7 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus)
         if x_pivot_lease:
             payload["lease_token"] = x_pivot_lease
         ack = ledger.ingest_event(wid, payload)
-        if ack.status == "accepted":
+        if ack.status == "accepted" and payload.get("kind") != "heartbeat":
             with ledger.readonly() as db:
                 j = db.get(S.Job, payload.get("job_id"))
                 td = get_task(db, j.task_id) if j is not None else None
@@ -135,12 +135,13 @@ def _register_blobs(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, 
             raise HTTPException(status_code=413, detail="artifact too large")
         if hashlib.sha256(body).hexdigest() != sha256:
             raise HTTPException(status_code=422, detail="sha256 mismatch")
+        # Bytes are durable before the ledger binds the digest to the Job, so a registered artifact always exists.
+        settings.artifacts_dir.mkdir(parents=True, exist_ok=True)
+        (settings.artifacts_dir / Path(sha256).name).write_bytes(body)
         try:
             ref = ledger.put_artifact(wid, x_pivot_job, sha256, x_pivot_kind, unquote(x_pivot_title), len(body), lease_token=x_pivot_lease)
         except LedgerError as exc:
             raise HTTPException(status_code=exc.status, detail=exc.message)
-        settings.artifacts_dir.mkdir(parents=True, exist_ok=True)
-        (settings.artifacts_dir / Path(sha256).name).write_bytes(body)
         return ref.model_dump(mode="json")
 
     @router.get("/artifacts/{sha256}")
