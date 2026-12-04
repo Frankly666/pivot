@@ -5,11 +5,13 @@
 | 日期 | 2026-12-05 |
 | 仓库 | `/data/workspace/TencentProject/pivot2`（独立 git 仓库，未 push） |
 | 分支 | `feat/console-visual-restoration` |
-| HEAD | `402c27f`（M2-I1：merge `wip/m2-ui` 新总控台，已上线 `/pivot2/`）；`7e111f1`（M1 收口）；merge `960814c`（M1-F M1 收口小修并上线，2026-12-05）/ merge `9884514`（M1-D Worker 稳定性）/ merge `3799eaf`（M1-C 一句话派单）/ merge `c99e15f`（M1-A 真闭环已合入主树）/ 里程碑 `dd0a08c`（硬化）/ `b0856bf`（治理）。未 push |
+| HEAD | `15a7205`（M2-I2：预算 `pivot_app` 2000→2500）；`73cf535`（M2-I2：merge `wip/m2-0` 卡片动作协议 + 类型化契约，已上线）；`d505380`（M2-I1 收尾）；`402c27f`（M2-I1：merge `wip/m2-ui` 新总控台）；`7e111f1`（M1 收口）；merge `960814c`（M1-F M1 收口小修并上线，2026-12-05）/ merge `9884514`（M1-D Worker 稳定性）/ merge `3799eaf`（M1-C 一句话派单）/ merge `c99e15f`（M1-A 真闭环已合入主树）/ 里程碑 `dd0a08c`（硬化）/ `b0856bf`（治理）。未 push |
 | 形态 | `pivot_ai` + `pivot_loop` + `pivot_ledger` (9 表) + `pivot_tools` + `pivot_app` + `pivot_worker` + `frontend` (总控台) |
 | 开发端口 | `127.0.0.1:8441`，**由 `scripts/local-stack.sh` 从主树常驻**（连接独立库 `pivot2_dev`；未触碰旧系统 `8421` / nginx / 67 / Mac / 企微）。运维：`bash scripts/local-stack.sh up\|down\|status`；pid 与日志在 `.artifacts/local-stack/`；环境 `~/.config/pivot2/local-stack.env`（0600）；admin 令牌 `~/.config/pivot2/admin-token`（0600，32 字节随机值，值不入库、不打印） |
-| 门禁 | `bash scripts/done.sh` → `DONE 8/8`，`shape violations: 0`（M2-I1 合并后：`.artifacts/m2i1/done-merge.log`；M1-F：`.artifacts/m1f/done-merge.log`；M1-E：`.artifacts/m1e/done-route.log`、`.artifacts/m1e/done-worker.log`、`.artifacts/m1e/done-final.log`） |
-| 里程碑 | M0 完成（`dd0a08c` / `b0856bf`）；**M1 已收口**（merge `c99e15f` / `3799eaf` / `9884514` / `960814c`，runbook 见 `docs/m1-loop-runbook.md`，集成验证见 `docs/m1-integration-verification.md`，收口见 `docs/m1-fix-verification.md`）；**m2-ui 已合并上线**（M2-I1，merge `402c27f`，见 `docs/m2-i1-verification.md`）；M2 进行中（M2-0 契约），见 `docs/ROADMAP.md` |
+| 门禁 | `bash scripts/done.sh` → `DONE 8/8`，`shape violations: 0`（M2-I2 合并后：`.artifacts/m2i2/done-merge.log`，`pivot_app` 2017 / 预算 2500；M2-I1：`.artifacts/m2i1/done-merge.log`；M1-F：`.artifacts/m1f/done-merge.log`；M1-E：`.artifacts/m1e/done-route.log`、`.artifacts/m1e/done-worker.log`、`.artifacts/m1e/done-final.log`） |
+| 里程碑 | M0 完成（`dd0a08c` / `b0856bf`）；**M1 已收口**（merge `c99e15f` / `3799eaf` / `9884514` / `960814c`，runbook 见 `docs/m1-loop-runbook.md`，集成验证见 `docs/m1-integration-verification.md`，收口见 `docs/m1-fix-verification.md`）；**m2-ui 已合并上线**（M2-I1，merge `402c27f`，见 `docs/m2-i1-verification.md`）；**M2-0 契约已合并上线**（M2-I2，merge `73cf535`，见 `docs/m2-i2-verification.md`）；M2 进行中，见 `docs/ROADMAP.md` |
+| 卡片动作协议 | **已上线**（2026-12-05，M2-I2）：`pivot_app/actions.py` 纯函数 `derive_actions` 是唯一出口，`GET /tasks`、`/tasks/{id}`、`/snapshot` 与全部 SSE `task` 事件都带 `actions[]`（`cancel` / `gate:<id>:<decision>` / `followup:<i>` / `link:<sha12>`）；通用执行入口 `POST /api/v1/user/tasks/{task_id}/actions/{action_id}`，body `{command_id, text?}`，不在重算动作列表里 → `409`「按钮已过期，请刷新」；`/api/v1/user/*` 全部路由已补 `response_model`，契约快照 `docs/contracts/openapi.json`（漂移即红）；`plugins/research/plugin.yaml` 新增 done 后「据此再深挖」followup。ADR `docs/adr-0004-card-actions.md` 状态 **Accepted** |
+| 预算 | `scripts/shape_budget.json`：`pivot_app` 2000 → **2500**（M2-I2 裁决，动作协议与后续执行机接口都在 `pivot_app`）；`core_total` 8000 不变，其余包与前端预算不动 |
 | `/pivot2/` 前端 | **已是 m2-ui 新界面**（2026-12-05，M2-I1 上线）：本机 nginx `39-pivot2-frontend.inc` 的 `alias` 直指主树 `frontend/dist`，该目录已换成合并 `402c27f` 后构建的产物；真实入口 `https://franklynxu-any82.devcloud.woa.com/pivot2/` 实测 37/37（1440×900 与 390×844 × 浅/深），零溢出、零 `console.error`、零非 2xx；`GET /pivot2/api/v1/user/workbench` = 200 / `state: ready` |
 | dist 回滚 | 旧包快照 `.artifacts/m2i1/dist-before.tgz`；`mv frontend/dist frontend/dist.bad && tar -xzf .artifacts/m2i1/dist-before.tgz -C frontend`（nginx 直接 alias 目录，**不需要 reload**）；合并提交回滚 `git revert -m 1 402c27f`（之后需重新 `npm run build` 并替换 dist）。详见 `docs/m2-i1-verification.md` |
 | 进度台账 | `docs/BOARD.md`（已取代并删除 `docs/progress.md`） |
@@ -21,8 +23,8 @@
 - 前端仅总控台 (`console`) 一屏，`src/styles/tokens.css` 独占全部色值。
 - 并行协作：一卡一 worktree 一分支，`scripts/wt.sh new|ls|rm <卡号>`；泳道与集成者专属文件见 `Agent.md` §6。
 - 本机常驻栈：`scripts/local-stack.sh up|down|status`（8441 + 真 Worker，均从主树；`down` 只停 pid 文件记录的进程组）。
-- 库恢复：`.artifacts/m1e/pivot2_dev-before.dump`（M1-E 重启前）+ `pg_restore --clean --if-exists`（见 `docs/m1-loop-runbook.md` §3.2）。
-- 在途 worktree（2026-12-05，M2-I1 收尾后）：`pivot2-wt/m2-0`（`wip/m2-0`）、`pivot2-wt/w0`（`wip/w0`，基于 `402c27f`）；均属其它卡。`pivot2-wt/m2-ui` 与分支 `wip/m2-ui` 已随 M2-I1 删除。
+- 库恢复：`.artifacts/m1e/pivot2_dev-before.dump`（M1-E 重启前）+ `pg_restore --clean --if-exists`（见 `docs/m1-loop-runbook.md` §3.2）；M2-I2 重启前备份 `.artifacts/m2i2/pivot2_dev-before.dump`。
+- 在途 worktree（2026-12-05，M2-I2 收尾后）：`pivot2-wt/w0`（`wip/w0`）；`pivot2-wt/m2-0` 与分支 `wip/m2-0` 已随 M2-I2 删除（门禁日志搬到主树 `.artifacts/m2-0/`）。
 
 ## 验证命令
 

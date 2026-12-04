@@ -1,9 +1,9 @@
 # ADR-0004 · 卡片动作协议 v1 与类型化契约
 
-| 状态 | Proposed |
+| 状态 | Accepted |
 | --- | --- |
 | 日期 | 2026-12-05 |
-| 批准人 | 待批准；本 ADR 不代表 Accepted |
+| 批准人 | 用户授权 M2-I2 集成者卡合并（2026-12-05）；由 merge `73cf535` 生效；验收见 `docs/m2-i2-verification.md` |
 | 范围 | `pivot_app/actions.py`（新增）、`pivot_app/api/user.py`、`pivot_app/api/worker.py`、`pivot_app/turns.py`、`pivot_app/plugin/loader.py`、`plugins/research/plugin.yaml` 的 `followups` 段、`docs/contracts/openapi.json`（新增）、`tests/test_m20_*.py`（新增） |
 | 关联 | ADR-0002（Composer 与持久回合）、ADR-0003（内核硬化）、`docs/m2-0-verification.md` |
 
@@ -124,4 +124,4 @@
 
 ## 行数与回退
 
-不提高 `shape_budget.json`。实测行数见 `docs/m2-0-verification.md`。回退：撤掉 `pivot_app/actions.py`、上述四个文件的改动、`plugins/research/plugin.yaml` 的 `followups` 段与三份新增文件即可；账本与旧接口不受影响。
+本卡自身未提高 `shape_budget.json`；实测行数见 `docs/m2-0-verification.md`。**M2-I2 集成时由用户裁决把 `pivot_app` 上限 2000 → 2500**（提交 `15a7205`，理由：动作协议与后续执行机接口都落在 `pivot_app`；`core_total` 8000 不变），合并后实测 `pivot_app` 2017 行。回退：撤掉 `pivot_app/actions.py`、上述四个文件的改动、`plugins/research/plugin.yaml` 的 `followups` 段与三份新增文件即可；账本与旧接口不受影响。

@@ -28,6 +28,8 @@
 
 | M2-I1 合并 m2-ui 并上线 `/pivot2/`（集成者卡） | 2026-12-05 | 2026-12-05 | merge `402c27f` + 本次收尾提交 | `git merge --no-ff wip/m2-ui` 无冲突；临时干净树门禁 `DONE 8/8` + `shape violations: 0`（`.artifacts/m2i1/done-merge.log`）；临时树 `npm run build` 后原子切换主树 `frontend/dist`（旧包备份 `.artifacts/m2i1/dist-before.tgz`）；经本机 nginx 真实入口 `https://franklynxu-any82.devcloud.woa.com/pivot2/` 实测 37/37（1440×900 与 390×844 × 浅/深 × 任务墙/已完成卡详情/展开对话/设置），零横向溢出、零 `console.error`、零非 2xx；`GET /pivot2/api/v1/user/workbench` = **200 / `state: ready`**（与 vite 预览下的 403/unconfigured 不同）；8441 与 Worker PID 前后不变；临时树与 `dist.prev` 已删、`wip/m2-ui` worktree 与分支已删；未重启 8441/Worker、未改 nginx、未 push；见 `docs/m2-i1-verification.md` |
 
+| M2-I2 合并 M2-0 并重启 8441（集成者卡） | 2026-12-05 | 2026-12-05 | merge `73cf535` + `15a7205` + 本次收尾提交 | `git merge --no-ff wip/m2-0` 无冲突；`scripts/shape_budget.json` 仅 `pivot_app` 2000 → 2500（`core_total` 8000 不变）；临时干净树门禁 `DONE 8/8` + `shape violations: 0`（`.artifacts/m2i2/done-merge.log`，`pivot_app` 2017 行）；`pg_dump` 备份 → `local-stack.sh down → up → status`（8441 `3298030`→`3515504`，Worker `3298109`→`3515717`）；真实入口 `https://franklynxu-any82.devcloud.woa.com/pivot2/` 实测 **37/37**，零溢出、零 `console.error`、**零非 2xx**（类型化响应未让历史数据报 500）；`GET /user/snapshot` 50/50 任务带 `actions`，30 个 done research 任务带「据此再深挖」；done 任务调 `cancel` 动作 → **409**「按钮已过期，请刷新」且任务不变；真实执行 1 次 `followup:0` → 子任务 `tsk_db381ac8e2bb45` 的 `after_task_id` 指向原任务、真 Worker 领单带证据结案、`completed` 只 1 次、无残留 `claude -p`；Worker `last_seen_at` 5 秒心跳持续刷新；ADR-0004 状态改为 Accepted；`pivot2-wt/m2-0` 门禁日志已搬到 `.artifacts/m2-0/` 且 worktree 与分支 `wip/m2-0` 已删；未改 nginx、未在主树 build、未 push；见 `docs/m2-i2-verification.md` |
+
 > 迁入行保持原文。两处旧措辞的对应关系：主脑路由加固行的「见本次提交」= `49fdb0a`；Composer 行与顶部 Magpie 工作台行的「未提交」= 已随 `d09c8a2` 入库。
 
 ## 在途卡
@@ -36,8 +38,8 @@
 
 | 卡号 | 里程碑 | 泳道 | 分支 | 文件白名单 | 状态 | 证据 |
 | --- | --- | --- | --- | --- | --- | --- |
-| M2-0 | M2 | 契约（跨泳道） | `wip/m2-0`（worktree `pivot2-wt/m2-0`） | 待该卡确认（契约卡，不改实现） | **在途**；在等 M1-E 的「merge: M1-C」提交 `3799eaf`（已具备） | worktree 基于 `3799eaf`，clean；本卡未碰 |
+| M2-0 | M2 | 契约（跨泳道） | `wip/m2-0`（已由 M2-I2 合并 `73cf535`，worktree 与分支已删） | `pivot_app/` `plugins/` `tests/test_m20_*.py` `docs/` | **✅ 已合并上线** | 卡片动作协议 + 类型化契约；门禁 `DONE 8/8`、真实入口 37/37、followup 真跑 1 次；见 `docs/m2-0-verification.md`、`docs/m2-i2-verification.md` |
 | m2-ui | M2 | 前端 | `wip/m2-ui`（已由 M2-I1 合并 `402c27f`，worktree 与分支已删） | `frontend/` | **✅ 已合并上线** | 新界面已上 `/pivot2/`；门禁 `DONE 8/8`、真实入口 37/37；见 `docs/m2-ui-verification.md`、`docs/m2-i1-verification.md` |
 
-> M1-C / M1-D 已由 M1-E 合并（`3799eaf` / `9884514`），worktree 与分支已删，登记行移入历史台账。
-> M2-I1 已合并 m2-ui（`402c27f`），`pivot2-wt/m2-ui` 与分支 `wip/m2-ui` 已删；**M2-0（`wip/m2-0`）与 `w0`（`wip/w0`）仍在途，本卡未碰其改动**。
+> M2-I1 已合并 m2-ui（`402c27f`），`pivot2-wt/m2-ui` 与分支 `wip/m2-ui` 已删。
+> M2-I2 已合并 M2-0（`73cf535`），`pivot2-wt/m2-0` 与分支 `wip/m2-0` 已删；**`w0`（`wip/w0`）仍在途，本卡未碰其改动**。
