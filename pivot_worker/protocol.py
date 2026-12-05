@@ -71,30 +71,6 @@ class WorkerHttpClient:
                 return None
             return json.loads(resp.read().decode("utf-8"))
 
-    def get_profile(self, tool_class: str) -> dict[str, Any] | None:
-        """The control plane's profile for one tool class (ADR §1.1); None when the endpoint is absent (old control plane)."""
-        path = f"/api/v1/worker/profile?class={tool_class}"
-        status, raw = self._request("GET", path)
-        if status == 404:
-            return None
-        if status >= 400:
-            raise RuntimeError(f"get_profile failed {status}: {raw.decode('utf-8', 'ignore')}")
-        data = json.loads(raw.decode("utf-8"))
-        return data if isinstance(data, dict) else None
-
-    def credential_status(self) -> int:
-        """HTTP status of a signed read of a non-existent artifact: 401/403 means the control plane rejects this credential.
-
-        It exists on every control-plane version, so it answers "is my credential still accepted?" without W-1.
-        """
-        status, _ = self._request("GET", "/api/v1/worker/artifacts/" + "0" * 64)
-        return status
-
-    def health(self) -> tuple[int, str]:
-        """Unsigned reachability probe of the control plane; returns (status, first 200 chars of the body)."""
-        status, raw = self._request("GET", "/api/health", sign=False)
-        return status, raw.decode("utf-8", "ignore")[:200]
-
     def send_event(self, event: dict[str, Any], *, lease_token: str) -> dict[str, Any]:
         body = json.dumps(event, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         status, raw = self._request("POST", "/api/v1/worker/events", body, {"Content-Type": "application/json", "X-Pivot-Lease": lease_token})

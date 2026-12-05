@@ -6,7 +6,6 @@ import os
 import queue
 import subprocess
 import threading
-import time
 import uuid
 from datetime import datetime, timezone
 from contextlib import suppress
@@ -14,8 +13,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
-from pivot_worker.codex import CodexExecutor, codex_home_config
-from pivot_worker.config import WorkerConfig, ExecutorProfile, accepted_effort, parse_profile, resolve_job_profile
+from pivot_worker.config import WorkerConfig
 from pivot_worker.attachments import materialize_attachments
 from pivot_worker.executors import (
     DEFAULT_READONLY_FALLBACK_MODEL,
@@ -23,14 +21,11 @@ from pivot_worker.executors import (
     FINAL_KINDS,
     ClaudeCodeExecutor,
     ExecutorAdapter,
-    ExecutorMeta,
     ParsedOutput,
     discover_executors,
     fold_line,
-    resolve_model_id,
 )
-from pivot_worker.env import build_child_env
-from pivot_worker.guardrails import apply_git_boundary_config, ensure_boundary_guard_shims
+from pivot_worker.guardrails import apply_git_boundary_config, ensure_boundary_guard_shims, strip_control_plane_secrets
 from pivot_worker.procguard import ChildGroupRegistry, ChildRecordStore, JobChild, kill_group_if_ours, reap_orphans, spawn_contained, start_guardian, stop_guardian
 from pivot_worker.protocol import WorkerHttpClient
 from pivot_worker.watchdog import WatchdogMonitor
@@ -60,16 +55,6 @@ def _make_event(job: dict[str, Any], kind: str, summary: str, detail: dict[str, 
     }
 
 
-def safe_probe(adapter: ExecutorAdapter) -> ExecutorMeta:
-    """A tool that cannot be probed is reported as unavailable; it never takes the Worker down."""
-    try:
-        return adapter.probe()
-    except Exception:  # noqa: BLE001 - any probe failure is a fact to report, not a crash
-        from pivot_worker.executors import ExecutorCapabilities
-
-        return ExecutorMeta(name=getattr(adapter, "name", "unknown"), version="unavailable", capabilities=ExecutorCapabilities())
-
-
 def _is_refused(ack: dict[str, Any]) -> bool:
     """The control plane no longer accepts this execution: an explicit cancel or any terminal rejection."""
     return bool(ack.get("cancel")) or str(ack.get("status") or "").startswith("rejected_")
@@ -87,20 +72,6 @@ def _pump_output(adapter: ExecutorAdapter, proc: subprocess.Popen[str], outbox: 
         outbox.put(_END)
 
 
-def _apply_codex_line(env: dict[str, str], cfg: WorkerConfig, root: Path, job_id: str) -> None:
-    """Codex reads its provider only from `$CODEX_HOME/config.toml`; the operator's own Codex env is not used."""
-    from pivot_worker.config import GATEWAY_TOKEN_PLACEHOLDER
-
-    for key in list(env):
-        if key.startswith(("CODEX_", "OPENAI_")):
-            env.pop(key)
-    home = root / "codex" / job_id
-    home.mkdir(parents=True, exist_ok=True)
-    (home / "config.toml").write_text(codex_home_config(cfg.gateway_url), encoding="utf-8")
-    env["CODEX_HOME"] = str(home)
-    env["CODEX_API_KEY"] = cfg.gateway_token() or GATEWAY_TOKEN_PLACEHOLDER
-
-
 def _reap(proc: subprocess.Popen[str], adapter: ExecutorAdapter) -> int:
     try:
         return int(proc.wait(timeout=10))
@@ -115,10 +86,9 @@ class _Heartbeat(threading.Thread):
     It only reports; closing a job stays with the ledger. A refusal or a lost control plane stops the child.
     """
 
-    def __init__(self, send: Callable[..., dict[str, Any]], adapter: ExecutorAdapter, proc: subprocess.Popen[str], watchdog: WatchdogMonitor, interval_s: float, lock: threading.Lock, tools: Callable[[], list[str]] | None = None) -> None:
+    def __init__(self, send: Callable[..., dict[str, Any]], adapter: ExecutorAdapter, proc: subprocess.Popen[str], watchdog: WatchdogMonitor, interval_s: float, lock: threading.Lock) -> None:
         super().__init__(daemon=True, name="pivot-worker-heartbeat")
         self._send, self._adapter, self._proc, self._watchdog = send, adapter, proc, watchdog
-        self._tools = tools or (lambda: [])
         self._interval_s, self._lock = interval_s, lock
         self._stopping = threading.Event()  # not `_stop`: that name belongs to threading.Thread
         self._failures = 0
@@ -135,11 +105,7 @@ class _Heartbeat(threading.Thread):
             pass
 
     def _signals(self) -> list[dict[str, Any]]:
-        try:
-            points = [f"工具 {line}" for line in self._tools()]
-        except Exception:  # noqa: BLE001 - a probe failure must not stop lease renewal
-            points = []
-        acks = [self._send("heartbeat", "心跳", {"headline": "心跳", "points": points, "risks": []})]
+        acks = [self._send("heartbeat", "心跳", {"headline": "心跳", "points": [], "risks": []})]
         if self._watchdog.last_output_at != self._epoch:  # new output restarts the silence window
             self._epoch, self._warned = self._watchdog.last_output_at, False
         warn = self._watchdog.check_silence()
@@ -188,30 +154,6 @@ class WorkerHost:
         self.child_records = ChildRecordStore(cfg.state_dir)  # what a crash leaves for the next start to reap
         # A signal handler kills the groups and deletes their records in one go, before the process leaves.
         self.children = ChildGroupRegistry(on_release=lambda child: self.child_records.remove(child.job_id))  # executor process groups this Worker is responsible for
-        self._started_at = time.monotonic()
-        self._profiles: dict[str, tuple[float, ExecutorProfile | None]] = {}
-
-    def profile_for(self, tool_class: str, *, ttl_s: float = 60.0) -> ExecutorProfile | None:
-        """The control plane's profile for a tool class, cached for a minute; None on an old control plane."""
-        now = time.monotonic()
-        cached = self._profiles.get(tool_class)
-        if cached and now - cached[0] < ttl_s:
-            return cached[1]
-        try:
-            prof = parse_profile(tool_class, self.client.get_profile(tool_class))
-        except Exception:  # noqa: BLE001 - an unreachable control plane is answered by the next claim anyway
-            prof = None
-        self._profiles[tool_class] = (now, prof)
-        return prof
-
-    def access_labels(self) -> dict[str, str]:
-        """`access:<level>=1` for what this machine may take; the control plane uses them to not hand out the rest."""
-        allowed: set[str] = set(self.cfg.allowed_access)
-        for name in self.executors:
-            prof = self.profile_for(name)
-            if prof and prof.allowed_access:
-                allowed |= set(prof.allowed_access)
-        return {f"access:{level}": "1" for level in sorted(allowed)}
 
     @staticmethod
     def _discover(cfg: WorkerConfig) -> dict[str, ExecutorAdapter]:
@@ -220,25 +162,18 @@ class WorkerHost:
         model_kw = {"model_map": cfg.model_map, "readonly_model": cfg.readonly_model or DEFAULT_READONLY_MODEL, "fallback_model": cfg.fallback_model or DEFAULT_READONLY_FALLBACK_MODEL}
         if isinstance(found.get("claude-code"), ClaudeCodeExecutor):
             found["claude-code"] = ClaudeCodeExecutor(**model_kw)
-        if isinstance(found.get("codex"), CodexExecutor):
-            found["codex"] = CodexExecutor(model_map=cfg.model_map, model=cfg.readonly_model or DEFAULT_READONLY_MODEL, fallback_model=cfg.fallback_model)
         return {name: found[name] for name in cfg.enabled_executors if name in found and name != "fake"}
 
     def executor_inventory(self) -> list[dict[str, Any]]:
-        """What the control plane learns about this machine's tools on every claim (ADR §9)."""
         out: list[dict[str, Any]] = []
         for name, ex in sorted(self.executors.items()):
-            meta = safe_probe(ex)
+            meta = ex.probe()
             caps = [k for k, v in vars(meta.capabilities).items() if v]
             out.append({"name": meta.name, "version": meta.version, "capabilities": caps, "attachment_input": meta.capabilities.attachments})
         return out
 
-    def tool_report(self) -> list[str]:
-        """`<class>=<version>` for every enabled tool class; probed on each call so a new install is seen."""
-        return [f"{name}={safe_probe(ex).version}" for name, ex in sorted(self.executors.items())]
-
     def run_once(self, *, wait_s: int = 0) -> bool:
-        job = self.client.claim(free_slots=1, labels={**self.cfg.labels, **self.access_labels()}, executors=self.executor_inventory(), wait_s=wait_s)
+        job = self.client.claim(free_slots=1, labels=self.cfg.labels, executors=self.executor_inventory(), wait_s=wait_s)
         if not job:
             return False
         self.execute_job(job)
@@ -272,17 +207,11 @@ class WorkerHost:
         )
         ws = prepare_workspace(job, self.cfg.state_dir)
         cfg_dir = materialize_claude_config(self.cfg.state_dir / "configs" / job["job_id"], template_dir=self.cfg.template_dir, plugin_dir=plugin_dir)
-        # ADR-0005 §5: nothing the operator exported reaches the Job; the model line is set from this machine's
-        # gateway and the Job's profile. The environment names the same full gateway id the command line passes.
+        env = dict(os.environ)
+        strip_control_plane_secrets(env)
         guard_bin = ensure_boundary_guard_shims(self.cfg.state_dir / "guard_bin")
-        env = build_child_env(
-            os.environ, gateway_url=self.cfg.gateway_url, gateway_token=self.cfg.gateway_token(),
-            model=resolve_model_id(job.get("model"), self.cfg.model_map, self.cfg.readonly_model or DEFAULT_READONLY_MODEL),
-            config_dir=str(cfg_dir), effort=accepted_effort(job.get("effort")),
-        )
         env["PATH"] = f"{guard_bin}:{env.get('PATH', '')}"
-        if adapter.name == "codex":
-            _apply_codex_line(env, self.cfg, cfg_dir.parent, str(job["job_id"]))
+        env["CLAUDE_CONFIG_DIR"] = str(cfg_dir)
         apply_git_boundary_config(env, external_approved=job.get("access") == "external")
         cmd = adapter.build_cmd(job, ws, config_dir=cfg_dir, plugin_dir=plugin_dir)
         proc = spawn_contained(cmd, cwd=str(ws), env=env)
@@ -315,50 +244,33 @@ class WorkerHost:
                 self.on_inject(str((c.get("payload") or {}).get("text") or ""))
         return ack
 
-    def _timed_out(self, job: dict[str, Any], lease: str, adapter: ExecutorAdapter, proc: subprocess.Popen[str], deadline: float) -> dict[str, Any] | None:
-        """The profile's hard wall clock: kill the group and close the Job as a timeout, never as a completion."""
-        if deadline <= 0 or time.monotonic() < deadline:
-            return None
-        with self._cancel_lock:
-            adapter.cancel(proc)
-        headline = f"执行超过档案时限 {int(deadline - self._started_at)}s，已终止"
-        return self._send(job, lease, "terminal_failure", headline, {"headline": headline, "points": [], "risks": ["job_timeout"]})
-
-    def _stream(self, job: dict[str, Any], lease: str, adapter: ExecutorAdapter, proc: subprocess.Popen[str], watchdog: WatchdogMonitor, outbox: queue.Queue[Any], beat: _Heartbeat, deadline: float = 0.0) -> tuple[ParsedOutput | None, dict[str, Any], bool]:
-        """Forward progress while the heartbeat thread renews the lease; hold any final receipt for exit verification.
-
-        The third value is True when this method already closed the Job (the wall clock ran out).
-        """
+    def _stream(self, job: dict[str, Any], lease: str, adapter: ExecutorAdapter, proc: subprocess.Popen[str], watchdog: WatchdogMonitor, outbox: queue.Queue[Any], beat: _Heartbeat) -> tuple[ParsedOutput | None, dict[str, Any]]:
+        """Forward progress while the heartbeat thread renews the lease; hold any final receipt for exit verification."""
         ack: dict[str, Any] = {}
         warned = ""
         while not beat.halt.is_set():
             try:
                 parsed = outbox.get(timeout=_POLL_S)
             except queue.Empty:
-                ack = self._timed_out(job, lease, adapter, proc, deadline) or ack
-                if deadline and time.monotonic() >= deadline:
-                    return None, ack, True
                 continue
-            if deadline and time.monotonic() >= deadline and not isinstance(parsed, tuple):
-                return None, self._timed_out(job, lease, adapter, proc, deadline) or ack, True
             if parsed is _END:
-                return None, ack, False
+                return None, ack
             if isinstance(parsed, tuple):
                 detail = {"headline": "解析器异常", "points": [], "risks": ["parser_error"]}
-                return None, self._send(job, lease, "progress", f"解析器异常: {parsed[1]}", detail), False
+                return None, self._send(job, lease, "progress", f"解析器异常: {parsed[1]}", detail)
             warn = watchdog.record_output(parsed.summary)
             if warn and warn != warned:
                 warned = warn
                 self._send(job, lease, "progress", warn, {"headline": warn, "points": [], "risks": [warn]})
             if parsed.kind in FINAL_KINDS:
-                return parsed, ack, False
+                return parsed, ack
             ack = self._send(job, lease, parsed.kind, parsed.summary, parsed.detail, question=parsed.question)
             if _is_refused(ack):
                 with self._cancel_lock:
                     adapter.cancel(proc)
                 beat.halt.set()
-                return None, ack, False
-        return None, ack, False
+                return None, ack
+        return None, ack
 
     def _report(self, job: dict[str, Any], lease: str, final: ParsedOutput | None, rc: int, extra_artifacts: list[tuple[str, str, bytes]] | None) -> dict[str, Any]:
         """Close the job only on a legal final receipt plus exit code 0; artifacts are uploaded after that check."""
@@ -381,24 +293,6 @@ class WorkerHost:
         refs = [self.client.upload_artifact(data, job_id=job["job_id"], lease_token=lease, kind=kind, title=title) for kind, title, data in artifacts]
         return self._send(job, lease, "completed", final.summary, final.detail, question=final.question, artifacts=refs)
 
-    def _with_profile(self, job: dict[str, Any], profile: ExecutorProfile) -> dict[str, Any]:
-        """The profile decides the model line; an old control plane sends none and the TOML / envelope stay in charge."""
-        out = dict(job)
-        if profile.model:
-            out["model"] = profile.model
-        if profile.fallback_model:
-            out["fallback_model"] = profile.fallback_model
-        if profile.effort:
-            out["effort"] = profile.effort
-        elif "effort" in out:
-            # An effort outside the five CLI levels (or a profile value that replaced it) must not reach the CLI.
-            out.pop("effort")
-        return out
-
-    def _deadline(self, profile: ExecutorProfile) -> float:
-        self._started_at = time.monotonic()
-        return self._started_at + profile.timeout_s if profile.timeout_s > 0 else 0.0
-
     def _refuse(self, job: dict[str, Any], lease: str, headline: str, summary: str, risk: str) -> dict[str, Any]:
         """Close a leased Job this Worker will not or cannot run, with a reason the user can read."""
         detail = {"headline": headline, "points": [], "risks": [risk]}
@@ -407,36 +301,26 @@ class WorkerHost:
     def execute_job(self, job: dict[str, Any], *, extra_artifacts: list[tuple[str, str, bytes]] | None = None) -> dict[str, Any]:
         lease = str(job.get("lease_token") or "")
         access = str(job.get("access") or "readonly")
-        profile = resolve_job_profile(self.cfg, job)
         if self.cfg.readonly_only and access != "readonly":
             # The user reads this on the task card: say which Worker the task needs, not just that it was refused.
             headline = f"本机 Worker 只接只读任务，该任务需要 {access} 权限的 Worker"
             return self._refuse(job, lease, headline, f"{headline}（access={access}）", "worker_readonly_only")
-        if profile.allowed_access and access not in profile.allowed_access:
-            headline = f"本机 Worker 的档案只允许 {'/'.join(profile.allowed_access)} 任务，该任务需要 {access} 权限"
-            return self._refuse(job, lease, headline, f"{headline}（access={access}）", "worker_access_not_allowed")
-        job = self._with_profile(job, profile)
         try:
             job, adapter = self._prepare_job(job)
             proc = self._spawn(job, adapter)
         except Exception as exc:  # noqa: BLE001 - a Job this Worker cannot start must close, not hang and not kill the host
             self.child_records.remove(str(job.get("job_id") or ""))
             return self._refuse(job, lease, "执行器无法启动", f"执行器无法启动（{type(exc).__name__}），未执行任何动作", "executor_unavailable")
-        if profile.effort_rejected:
-            # The CLI would reject the flag and the whole Job with it: run without it and say so on the wall.
-            headline = f"档案 effort={profile.effort_rejected} 不在 low/medium/high/xhigh/max 内，本次不传 --effort"
-            self._send(job, lease, "progress", headline, {"headline": headline, "points": [], "risks": ["effort_not_accepted"]})
         child = self.children.get(getattr(proc, "pid", None))
         watchdog = WatchdogMonitor(silence_timeout_s=self.silence_timeout_s)
         outbox: queue.Queue[Any] = queue.Queue()
         threading.Thread(target=_pump_output, args=(adapter, proc, outbox), daemon=True).start()
-        interval = profile.heartbeat_interval_s or self.heartbeat_interval_s
-        beat = _Heartbeat(partial(self._send, job, lease), adapter, proc, watchdog, interval, self._cancel_lock, self.tool_report)
+        beat = _Heartbeat(partial(self._send, job, lease), adapter, proc, watchdog, self.heartbeat_interval_s, self._cancel_lock)
         beat.start()
         try:
-            final, ack, closed = self._stream(job, lease, adapter, proc, watchdog, outbox, beat, self._deadline(profile))
+            final, ack = self._stream(job, lease, adapter, proc, watchdog, outbox, beat)
             beat.stop()
-            if closed or _is_refused(ack):
+            if _is_refused(ack):
                 return ack
             if beat.halt.is_set():
                 return beat.refusal
