@@ -29,6 +29,7 @@
 | M2-I1 合并 m2-ui 并上线 `/pivot2/`（集成者卡） | 2026-12-05 | 2026-12-05 | merge `402c27f` + 本次收尾提交 | `git merge --no-ff wip/m2-ui` 无冲突；临时干净树门禁 `DONE 8/8` + `shape violations: 0`（`.artifacts/m2i1/done-merge.log`）；临时树 `npm run build` 后原子切换主树 `frontend/dist`（旧包备份 `.artifacts/m2i1/dist-before.tgz`）；经本机 nginx 真实入口 `https://franklynxu-any82.devcloud.woa.com/pivot2/` 实测 37/37（1440×900 与 390×844 × 浅/深 × 任务墙/已完成卡详情/展开对话/设置），零横向溢出、零 `console.error`、零非 2xx；`GET /pivot2/api/v1/user/workbench` = **200 / `state: ready`**（与 vite 预览下的 403/unconfigured 不同）；8441 与 Worker PID 前后不变；临时树与 `dist.prev` 已删、`wip/m2-ui` worktree 与分支已删；未重启 8441/Worker、未改 nginx、未 push；见 `docs/m2-i1-verification.md` |
 
 | M2-I2 合并 M2-0 并重启 8441（集成者卡） | 2026-12-05 | 2026-12-05 | merge `73cf535` + `15a7205` + 本次收尾提交 | `git merge --no-ff wip/m2-0` 无冲突；`scripts/shape_budget.json` 仅 `pivot_app` 2000 → 2500（`core_total` 8000 不变）；临时干净树门禁 `DONE 8/8` + `shape violations: 0`（`.artifacts/m2i2/done-merge.log`，`pivot_app` 2017 行）；`pg_dump` 备份 → `local-stack.sh down → up → status`（8441 `3298030`→`3515504`，Worker `3298109`→`3515717`）；真实入口 `https://franklynxu-any82.devcloud.woa.com/pivot2/` 实测 **37/37**，零溢出、零 `console.error`、**零非 2xx**（类型化响应未让历史数据报 500）；`GET /user/snapshot` 50/50 任务带 `actions`，30 个 done research 任务带「据此再深挖」；done 任务调 `cancel` 动作 → **409**「按钮已过期，请刷新」且任务不变；真实执行 1 次 `followup:0` → 子任务 `tsk_db381ac8e2bb45` 的 `after_task_id` 指向原任务、真 Worker 领单带证据结案、`completed` 只 1 次、无残留 `claude -p`；Worker `last_seen_at` 5 秒心跳持续刷新；ADR-0004 状态改为 Accepted；`pivot2-wt/m2-0` 门禁日志已搬到 `.artifacts/m2-0/` 且 worktree 与分支 `wip/m2-0` 已删；未改 nginx、未在主树 build、未 push；见 `docs/m2-i2-verification.md` |
+| M2-I3 合并 M2-2 + ADR-0005，W-2 回滚（集成者卡） | 2026-12-05 | 2026-12-05 | merge `e9da6a3` + merge `7ea5f2e` + `1374103` + `a4efdbd`；W-2 合并 `3a75719` 已回滚 | 前端证据视图已上 `/pivot2/`：真实入口 37/37，M2-2 真实数据场景 148/148，零溢出、零 console.error、零非 2xx（已删报告的 1 条 404 单列）。ADR-0005 状态改为 Accepted，5 条裁决已写入。`pivot_worker` 预算 2200→2600。W-2 已合入并门禁 `DONE 8/8`，但 8c 两次真实消息都没有派单（主脑续答旧任务 `tsk_8d1bb6b7ce9f4c`，无 `claude -p`），已按失败处理回滚：TOML 还原、`git revert -m 1` 撤掉合并、栈重新拉起。常驻 Worker **不是** v2 守护。未改 nginx、未 push。见 `docs/m2-i3-verification.md` |
 
 > 迁入行保持原文。两处旧措辞的对应关系：主脑路由加固行的「见本次提交」= `49fdb0a`；Composer 行与顶部 Magpie 工作台行的「未提交」= 已随 `d09c8a2` 入库。
 
@@ -43,3 +44,4 @@
 
 > M2-I1 已合并 m2-ui（`402c27f`），`pivot2-wt/m2-ui` 与分支 `wip/m2-ui` 已删。
 > M2-I2 已合并 M2-0（`73cf535`），`pivot2-wt/m2-0` 与分支 `wip/m2-0` 已删；**`w0`（`wip/w0`）仍在途，本卡未碰其改动**。
+> M2-I3 已合并 m2-2（`e9da6a3`）与 w0（`7ea5f2e`）。W-2 合并后 8c 未派单，已回滚；`wip/w2` 仍在。`wip/k1` 本卡未碰。
