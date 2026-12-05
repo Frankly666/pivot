@@ -42,7 +42,9 @@
 .card__entry { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .card__input-capsule { display: flex; align-items: center; gap: 8px; height: 28px; margin-top: auto; padding: 0 4px 0 8px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); color: var(--text-muted); }
 .capsule__clip { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
-.capsule__placeholder { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.card__quick-input { flex: 1 1 auto; min-width: 0; height: 26px; border: 0; outline: 0; background: transparent; color: var(--text-primary); font-size: 12px; text-overflow: ellipsis; }
+.card__quick-input::placeholder { color: var(--text-secondary); }
+.card__quick-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: 999px; }
 .capsule__send { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 999px; background: var(--ink); color: var(--ink-contrast); cursor: pointer; }
 .capsule__send:disabled { opacity: 0.4; }
 .card-action { flex: none; display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--text-primary); font-size: 12px; font-weight: 500; line-height: 18px; text-decoration: none; white-space: nowrap; cursor: pointer; }
