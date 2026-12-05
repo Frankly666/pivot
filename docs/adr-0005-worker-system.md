@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | Proposed（本 ADR 不代表 Accepted；本轮未改任何代码） |
+| 状态 | **Accepted**（2026-12-05，M2-I3 集成者卡合并 `wip/w0` 后由用户裁决；5 条「需用户决定」见文末裁决行） |
 | 日期 | 2026-12-05 |
 | 范围 | 只写文档。实现拆成 W-1 内核 / W-2 Worker / W-3 前端 / W-4 部署（待授权），见 §10 |
 | 关联 | ADR-0001/0002/0003/0004；`docs/worker-hardening-verification.md`、`docs/m1-worker-verification.md`、`docs/m1-route-verification.md` §8、`docs/m1-loop-runbook.md` §2、`Agent.md` §4/§5/§6 |
@@ -296,6 +296,8 @@ Codex 的三个未验证点（都要真机）：Magpie 3425 是否提供 `POST /
 3. **Codex 是否允许在一台机器上装并做一次真机验证。** 推荐：W-2 交付适配器但默认不启用；等用户授权在某台远程机装 codex 跑通一个只读任务后，再在设置页启用 `codex` 类。本 ADR 不安装、不调用。
 4. **能力过滤后 `external-publish` 对主脑不可见（没有 Worker 上报 `access=external` 时）。** 推荐：接受。用户说「发到外部」会得到一句说明而不是审批卡；这比先开审批卡再无人执行诚实。
 5. **`runner.executor` 用列表（任一）还是每个类复制一份插件。** 推荐：列表（上限 3）。复制会让主脑目录翻倍，且过滤后更难解释。
+
+**裁决（2026-12-05，M2-I3，用户授权）**：1 远程先只读 = 是；2 nginx 挡 admin = 待用户授权（W-4）；3 Codex 暂不启用；4 接受；5 executor 用列表（≤3）。
 
 ## 明确未做
 
