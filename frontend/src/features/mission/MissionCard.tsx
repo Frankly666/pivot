@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
 import { statusOf, statusWord, StatusIcon } from '../../ui/StatusIcon'
 import { CardSheet } from './CardSheet'
@@ -30,6 +30,10 @@ export function twoLines(text: string): readonly string[] {
 
 export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail }: MissionCardProps) {
   const [sheetAction, setSheetAction] = useState<CardAction | null>(null)
+  const [draft, setDraft] = useState('')
+  const composing = useRef(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const busy = item.state === 'queued' || item.state === 'working'
   const gate = gates.find((candidate) => candidate.task_id === item.id && candidate.state === 'open')
   const actions = cardActions(item, gates)
   const commands = actions.filter((action) => action.kind === 'command')
@@ -50,6 +54,18 @@ export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail 
   const priority = item.priority === 0 ? 'P0' : item.priority === 1 ? 'P1' : null
   const entryAction = commands.find((action) => action.kind === 'command' && (action.id.startsWith('gate:') || action.id === 'cancel'))
   const openSheet = (action: CardAction) => { setSheetAction(action); }
+  const sendQuick = () => {
+    if (!connected || busy || !draft.trim() || !quick) return
+    const text = draft.trim()
+    setDraft('')
+    onRunAction(quick, text)
+  }
+  const onQuickKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    event.stopPropagation()
+    if (event.nativeEvent.isComposing || composing.current || event.nativeEvent.keyCode === 229) return
+    if (event.key === 'Enter' && !event.repeat) { event.preventDefault(); sendQuick() }
+    if (event.key === 'Escape') { event.preventDefault(); setDraft('') }
+  }
   return (
     <article className="card" data-mission-card-id={item.id} data-mission-card-state={item.state} tabIndex={0} aria-label={`查看任务：${item.goal}`} onClick={() => onOpenDetail(item)} onKeyDown={(event) => {
       if (event.key === 'Enter' && event.target === event.currentTarget) { event.preventDefault(); onOpenDetail(item) }
@@ -67,9 +83,9 @@ export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail 
             {entry && entryAction ? <button type="button" className="card-action card-action--default card__entry" onClick={(event) => { event.stopPropagation(); openSheet(entryAction) }}>{entry}</button> : null}
           </div>
           <div className="card__input-capsule" onClick={(event) => event.stopPropagation()}>
-            <button type="button" className="capsule__clip" aria-label="添加资料" onClick={() => undefined}><ClipGlyph /></button>
-            <span className="capsule__placeholder">补充说明…</span>
-            <button type="button" className="capsule__send" aria-label="发送" disabled={!connected || !quick} onClick={() => quick && onRunAction(quick)}><ArrowGlyph /></button>
+            <button type="button" className="capsule__clip" aria-label="添加资料" onClick={() => inputRef.current?.focus()}><ClipGlyph /></button>
+            <input ref={inputRef} className="card__quick-input" aria-label={`追加指令：${item.goal}`} placeholder="追加指令，或派发后续任务…" value={draft} disabled={!connected} onChange={(event) => setDraft(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={onQuickKeyDown} />
+            <button type="button" className="capsule__send" aria-label={`发送：${item.goal}`} disabled={!connected || !quick || busy || !draft.trim()} onClick={sendQuick}><ArrowGlyph /></button>
           </div>
         </div>
         {sheetAction ? (
