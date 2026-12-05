@@ -20,6 +20,10 @@ export function validateFile(file: File): string | null {
   return null
 }
 
+export function attachmentSize(n: number): string {
+  return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`
+}
+
 export function attachmentKey(file: File): string {
   return `${file.name}:${file.size}:${file.lastModified}:${globalThis.crypto?.randomUUID?.() ?? Math.random()}`
 }

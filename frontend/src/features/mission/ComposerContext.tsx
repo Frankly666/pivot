@@ -1,5 +1,6 @@
 import type { WorkItemDto } from '../../contracts/api'
 import { CloseGlyph } from '../../ui/primitives'
+import { attachmentSize } from './composerAttachments'
 import type { ComposerAttachment } from './composerAttachments'
 
 export function ComposerContext({ target, attachments, onRemoveTarget, onRemove, onRetry, onPreview, previewUrl }: {
@@ -17,7 +18,7 @@ export function ComposerContext({ target, attachments, onRemoveTarget, onRemove,
     {attachments.map((item) => <span className={`mission-composer__chip is-${item.state}`} key={item.key}>
       {item.uploaded?.media_type.startsWith('image/') ? <img className="mission-composer__thumb" src={previewUrl(item.uploaded.handle)} alt="" /> : null}
       <span className="mission-composer__file-info"><button type="button" className="mission-composer__file" onClick={() => onPreview(item)} disabled={item.state !== 'ready'}>{item.file.name}</button></span>
-      <small>{item.state === 'uploading' ? '上传中' : item.state === 'failed' ? item.error ?? '失败' : `${item.file.size} B`}</small>
+      <small>{item.state === 'uploading' ? '上传中…' : item.state === 'failed' ? item.error ?? '上传失败' : attachmentSize(item.file.size)}</small>
       {item.state === 'failed' ? <button type="button" onClick={() => onRetry(item)}>重试</button> : null}
       <button type="button" className="mission-composer__remove" aria-label={`移除 ${item.file.name}`} onClick={() => onRemove(item.key)}><CloseGlyph /></button>
     </span>)}
