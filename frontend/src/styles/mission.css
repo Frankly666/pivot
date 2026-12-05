@@ -132,7 +132,7 @@
 .mission-composer__submit { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 999px; background: var(--ink); color: var(--ink-contrast); cursor: pointer; }
 .mission-composer__submit svg { width: 15px; height: 15px; }
 .mission-composer__submit:disabled { opacity: 0.4; }
-.mission-composer__stop { flex: none; height: 26px; padding: 0 10px; border: 1px solid var(--hairline); border-radius: 999px; background: transparent; color: var(--text-secondary); font-size: 11px; cursor: pointer; }
+.mission-composer__stop { flex: none; min-height: 44px; height: 26px; padding: 0 10px; border: 1px solid var(--hairline); border-radius: 999px; background: transparent; color: var(--text-secondary); font-size: 11px; cursor: pointer; }
 .mission-composer__status.is-hint { color: var(--text-secondary); }
 .mission-composer__status.is-attention { color: var(--status-blocked); }
 .mission-composer__status { margin: 0; padding: 0 18px 10px; color: var(--text-secondary); font-size: 11px; }
