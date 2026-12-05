@@ -18,7 +18,7 @@ import { activeWorkerCount, ConsoleTopbar } from '../../ui/ConsoleTopbar'
 
 const STREAM_LOST = '控制面连接已断开'
 const CONTROL_PLANE_DOWN = '控制面未连接'
-const ACTION_EXPIRED = '按钮已过期，已刷新最新状态。'
+const ACTION_EXPIRED = '按钮已过期，请刷新'
 const ACTION_FAILED = '动作执行失败'
 
 export function AppShell({ transport: injectedTransport }: { readonly transport?: KernelTransport }) {
