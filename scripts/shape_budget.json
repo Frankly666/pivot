@@ -6,7 +6,7 @@
     "pivot_ledger": 2500,
     "pivot_tools": 600,
     "pivot_app": 2500,
-    "pivot_worker": 2200
+    "pivot_worker": 2600
   },
   "optional": {
     "pivot_im": 3500
