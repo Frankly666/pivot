@@ -1,3 +1,10 @@
+/* UX-TWO · 逐文件照抄出处（A 阶段 FILE-styles__mission.md）
+ * 权威成品：.artifacts/ui-explore/js/app.js:950 (data-act="cmd-action")；
+ * 内核契约：.artifacts/ui-explore/js/kernel.js:178,205,345（6 态 / 3 门禁 / 5 回合态）；
+ * 词表与动效：.artifacts/ui-explore/styles/app.css、styles/tokens.css；
+ * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
+ * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
+ */
 /* Official E5 card / 320×240 sheet / floating dock. Colours only from tokens.css. */
 .mission-stage { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--canvas); }
 .scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overflow-x: hidden; scrollbar-gutter: stable; }
@@ -54,6 +61,10 @@
 .card-action--danger { box-shadow: inset 0 0 0 1px var(--hairline); color: var(--status-blocked); background: var(--surface); }
 .card-action--default:hover:not(:disabled) { background: var(--surface-hover); }
 
+@media (prefers-reduced-motion: reduce) {
+  .status-icon[data-status='running'], .spinner, .stream, .mission-composer__menu, .mission-composer__picker { animation: none; }
+  .status-icon[data-status='running'], .spinner { border-top-color: var(--status-running); background: var(--surface-inset); }
+}
 /* ───── 2. Confirmation sheet (host 320×240) ───── */
 .card__host[data-sheet-open='true'] { height: 240px; }
 .card__host[data-sheet-open='true'] .card__underlay { position: absolute; inset: 8px; width: 304px; height: 224px; padding: 13px; border-color: var(--hairline); border-radius: var(--radius-card); background: var(--sheet-dim); box-shadow: var(--shadow-card); }
