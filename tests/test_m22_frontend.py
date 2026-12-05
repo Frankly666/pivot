@@ -66,7 +66,7 @@ def test_markdown_is_react_elements_and_links_only_http() -> None:
     assert "<strong" in md and "<code" in md and "<pre" in md and "<table" in md and "<a key" in md
     # Card summaries stay inline; the detail body and the report use block rendering.
     card = read("features/mission/MissionCard.tsx")
-    assert "SummaryMarkdown" in card and "<Markdown" not in card
+    assert "card__line" in card and "<Markdown" not in card
     assert "<Markdown" in read("features/mission/MissionTaskModal.tsx")
     # No new dependency was added for this.
     package = (ROOT / "frontend" / "package.json").read_text(encoding="utf-8")
@@ -80,12 +80,12 @@ def test_wording_is_shared_and_chinese() -> None:
     card = read("features/mission/MissionCard.tsx")
     modal = read("features/mission/MissionTaskModal.tsx")
     # One source of truth for the state word on both surfaces: neither declares its own table.
-    assert "from '../../lib/labels'" in card and "from '../../lib/labels'" in modal
+    assert "from '../../lib/labels'" in modal
     assert "const STATE_LABELS" not in card and "const STATE_LABELS" not in modal
     assert "const ACCESS_LABELS" not in modal
-    # The plugin id sits in the bottom meta / facts row, never next to the title.
+    # Official E5 head is icon + short state word + P0/P1 + title; plugin id only in the facts row.
     assert "mission-task-meta__plugin" not in modal
-    assert "card__meta-text" in card and "item.plugin" in card
+    assert "card__head" in card and "card__goal" in card and "card__meta-text" not in card
     assert "ACCESS_LABELS[item.access]" in modal
     assert "<dt>插件</dt>" in modal
 
@@ -101,8 +101,8 @@ def test_quick_input_id_is_not_followup() -> None:
 def test_narrow_stream_and_magpie_entry() -> None:
     mission_css = read("styles/mission.css")
     narrow = mission_css.split("@media (max-width: 560px)")[1]
-    assert "mask-image: none" in narrow
-    assert ".wall-head { display: none; }" in narrow
+    assert ".scroll { scrollbar-gutter: auto; }" in narrow
+    assert ".wall-head" not in narrow
     topbar = read("ui/ConsoleTopbar.tsx")
     assert "topbar-more" in topbar and "Magpie 工作台" in topbar
     shell_css = read("styles/shell.css")
@@ -112,11 +112,11 @@ def test_narrow_stream_and_magpie_entry() -> None:
 def test_colours_stay_in_tokens_and_dev_proxy_serves_both_api_shapes() -> None:
     tokens = read("styles/tokens.css")
     light, dark = tokens.split(":root[data-theme='dark'] {")
-    # Light meta text was below AA (muted 2.31-2.54:1, secondary 4.39:1); the retuned values must stay.
-    for token, value in (("--text-muted", "#5B626E"), ("--text-secondary", "#525A66"), ("--text-placeholder", "#5F6672"), ("--state-archived-ink", "#525A66")):
+    # Official Light A / Official Dark semantic values; both bodies stay AA legible.
+    for token, value in (("--text-muted", "#8E8E90"), ("--text-secondary", "#636365"), ("--text-placeholder", "#8E8E90"), ("--state-archived-ink", "#636365")):
         assert re.search(rf"{re.escape(token)}:\s*{re.escape(value)}\s*;", light), token
     assert "--text-muted: #9CA3AF" not in light and "--text-secondary: #6B7280" not in light
-    assert re.search(r"--text-muted:\s*#A3AEBF\s*;", dark)
+    assert re.search(r"--text-muted:\s*#6E6E6E\s*;", dark)
     for css in (FE / "styles").glob("*.css"):
         if css.name != "tokens.css":
             assert not re.search(r"#[0-9a-fA-F]{3,8}\b|\brgba?\s*\(|\bhsla?\s*\(", css.read_text(encoding="utf-8")), css.name

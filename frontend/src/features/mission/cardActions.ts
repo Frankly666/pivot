@@ -12,6 +12,16 @@ export function openGateFor(item: WorkItemDto, gates: readonly GateDto[]): GateD
   return gates.find((gate) => gate.task_id === item.id && gate.state === 'open')
 }
 
+/** Short official wording for the single entry capsule on a silent card. */
+export function entryLabel(item: WorkItemDto, gates: readonly GateDto[]): string | null {
+  const gate = openGateFor(item, gates)
+  if (gate?.kind === 'approval') return '批准'
+  if (gate?.kind === 'review') return '验收'
+  if (gate?.kind === 'clarify') return '回答'
+  if (item.state === 'queued' || item.state === 'working') return '中断'
+  return null
+}
+
 export function cardActions(item: WorkItemDto, gates: readonly GateDto[]): readonly CardAction[] {
   const actions: CardAction[] = []
   const gate = openGateFor(item, gates)
@@ -19,7 +29,7 @@ export function cardActions(item: WorkItemDto, gates: readonly GateDto[]): reado
   if (gate?.kind === 'approval') {
     actions.push(
       { id: 'gate:approve', kind: 'command', label: '批准执行', tone: 'primary' },
-      { id: 'gate:reject', kind: 'command', label: '驳回', tone: 'default', confirm: '驳回后任务取消，确认驳回？' },
+      { id: 'gate:reject', kind: 'command', label: '驳回', tone: 'danger', confirm: '驳回后任务取消，确认驳回？' },
     )
   } else if (gate?.kind === 'review') {
     actions.push(
@@ -39,9 +49,8 @@ export function cardActions(item: WorkItemDto, gates: readonly GateDto[]): reado
   // The quick input is a message that continues this task, not a plugin-declared "dispatch a new
   // task" (that one is `followup`); `quick` keeps the two apart.
   if (FOLLOWUP_STATES.has(item.state)) {
-    actions.push({ id: 'quick', kind: 'followup', label: '追加指令', tone: 'default', input: { placeholder: '追加指令，或派发后续任务…', required: true } })
+    actions.push({ id: 'quick', kind: 'followup', label: '补充说明', tone: 'default', input: { placeholder: '补充说明…', required: true } })
   }
-
   return actions
 }
 

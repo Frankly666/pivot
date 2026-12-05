@@ -28,7 +28,9 @@ export function buildMissionProjection(
     { bucket: 'completed', title: '已完成', items: buckets.completed },
     { bucket: 'archived', title: '已归档', items: buckets.archived },
   ]
-  const visible = filter === 'all' ? allSections : allSections.filter((s) => s.bucket === filter)
+  // The homepage is exactly two columns: 待拍板 and 进行中. Finished outcomes live in the
+  // collapse below the wall; they only become a column when their filter is selected.
+  const visible = filter === 'all' ? allSections.filter((s) => s.bucket === 'attention' || s.bucket === 'running') : allSections.filter((s) => s.bucket === filter)
   return {
     sections: visible,
     counts: {

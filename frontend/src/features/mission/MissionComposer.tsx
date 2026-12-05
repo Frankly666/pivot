@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
-import type { AttachmentDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, WorkItemDto } from '../../contracts/api'
+import type { AttachmentDto, MessageReceiptDto, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import { createSubmission, sameSubmission } from '../../lib/submissions'
 import { Button, CloseGlyph, SendGlyph, ChevronDownGlyph } from '../../ui/primitives'
+import type { ConsoleDispatch } from '../../registry/types'
 import { ComposerContext } from './ComposerContext'
 import { ComposerMenu } from './ComposerMenu'
 import { attachmentKey, MAX_COMPOSER_ATTACHMENTS, MAX_COMPOSER_BYTES, validateFile, type ComposerAttachment } from './composerAttachments'
+
+const MAIN_KEY = 'model.main'
+const WORKER_KEY = 'model.worker'
 
 export function MissionComposer({
   connected,
@@ -15,12 +19,12 @@ export function MissionComposer({
   seedText,
   seedRevision = 0,
   tasks,
-  settings,
+  preferences,
+  dispatch,
   transport,
   initialTarget = null,
   onUpload,
   onSend,
-  onStop,
   onConfigureModel,
   onTextareaKeyDown,
   compact = false,
@@ -33,12 +37,12 @@ export function MissionComposer({
   readonly seedText: string
   readonly seedRevision?: number
   readonly tasks: readonly WorkItemDto[]
-  readonly settings: SettingsDto | null
+  readonly preferences: Readonly<Record<string, string>>
+  readonly dispatch?: ConsoleDispatch
   readonly transport: { attachmentPreview: (handle: string) => string }
   readonly onUpload: (file: Blob, name: string, signal?: AbortSignal) => Promise<AttachmentDto>
   readonly initialTarget?: WorkItemDto | null
   readonly onSend: (submission: MessageSubmissionDto) => Promise<MessageReceiptDto>
-  readonly onStop: (turnId: string) => Promise<{ turn_id: string; status: MessageReceiptDto['status']; aborted: boolean } | void>
   readonly onConfigureModel: () => void
   readonly onTextareaKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void
   readonly compact?: boolean
@@ -51,6 +55,7 @@ export function MissionComposer({
   const [failedSubmission, setFailedSubmission] = useState<MessageSubmissionDto | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [preview, setPreview] = useState<AttachmentDto | null>(null)
+  const [picker, setPicker] = useState<'main' | 'worker' | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const uploadVersions = useRef(new Map<string, object>())
@@ -59,6 +64,9 @@ export function MissionComposer({
   const previewTrigger = useRef<HTMLElement | null>(null)
   const totalBytes = attachments.reduce((sum, item) => sum + item.file.size, 0)
   const uploading = attachments.some((item) => item.state === 'uploading')
+  const models = Object.entries(preferences).filter(([key]) => key.startsWith('model.available.')).map(([key, value]) => ({ key: key.slice('model.available.'.length), value }))
+  const mainModel = preferences[MAIN_KEY] ?? ''
+  const workerModel = preferences[WORKER_KEY] ?? ''
 
   useEffect(() => {
     if (!seedRevision) return
@@ -70,7 +78,7 @@ export function MissionComposer({
     const el = textareaRef.current
     if (!el) return
     el.style.height = 'auto'
-    el.style.height = `${Math.min(compact ? 116 : 180, Math.max(compact ? 48 : 48, el.scrollHeight))}px`
+    el.style.height = `${Math.min(compact ? 116 : 180, Math.max(48, el.scrollHeight))}px`
   }, [draft, compact])
   useEffect(() => () => { uploadVersions.current.clear(); uploads.current.forEach((controller) => controller.abort()); uploads.current.clear() }, [])
   useEffect(() => {
@@ -118,7 +126,7 @@ export function MissionComposer({
   const submit = async () => {
     const clean = draft.trim()
     const ready = attachments.filter((item) => item.state === 'ready' && item.uploaded)
-    if ((!clean && !ready.length) || !connected || sending || uploading || attachments.some((item) => item.state === 'failed')) return
+    if ((!clean && !ready.length) || !connected || uploading || attachments.some((item) => item.state === 'failed')) return
     const snapshot = { text: clean, target: target?.id ?? null, handles: ready.map((item) => item.uploaded!.handle), keys: ready.map((item) => item.key) }
     const candidate = createSubmission(snapshot.text, snapshot.target, snapshot.handles)
     const submission = failedSubmission && sameSubmission(failedSubmission, candidate) ? failedSubmission : candidate
@@ -148,29 +156,42 @@ export function MissionComposer({
       if (!event.repeat) void submit()
     }
   }
-  const stop = async (turnId: string) => {
-    try {
-      const stopped = await onStop(turnId)
-      if (stopped?.aborted) setReceipt((current) => current?.turn_id === turnId ? { ...current, status: stopped.status, duplicate: true } : current)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '停止失败')
-    }
-  }
   useEffect(() => {
     if (lastTurnStatus) setReceipt((current) => current?.turn_id === lastTurnStatus.turnId ? { ...current, status: lastTurnStatus.status, duplicate: true } : current)
   }, [lastTurnStatus])
-  const status = sending ? '发送中…' : error ? error : dispatchedTurnId && receipt?.turn_id === dispatchedTurnId ? '已派单 · 可查看任务卡' : receipt?.status === 'aborted' ? '已停止' : activeTurnStatus === 'processing' && activeTurnId === receipt?.turn_id ? '主脑处理中' : receipt?.status === 'pending' || activeTurnStatus === 'pending' && activeTurnId === receipt?.turn_id ? '服务端已收件 · 排队中' : receipt?.status === 'failed' ? '处理失败 · 可重新发送' : receipt?.status === 'done' ? '已完成' : '未发送'
+  const status = sending ? '发送中…' : error ? error : dispatchedTurnId && receipt?.turn_id === dispatchedTurnId ? '已派单' : receipt?.status === 'aborted' ? '已停止' : activeTurnStatus === 'processing' && activeTurnId === receipt?.turn_id ? '主脑处理中' : receipt?.status === 'pending' || activeTurnStatus === 'pending' && activeTurnId === receipt?.turn_id ? '排队中' : receipt?.status === 'failed' ? '处理失败' : receipt?.status === 'done' ? '已派发' : '未发送'
+  const pick = (kind: 'main' | 'worker', value: string) => {
+    setPicker(null)
+    void dispatch?.savePreference(kind === 'main' ? MAIN_KEY : WORKER_KEY, value || null)
+  }
   return (
     <div className="mission-composer-dock" data-mission-composer>
       <form className={`mission-composer ${compact ? 'is-compact' : ''}`} onSubmit={(event: FormEvent) => { event.preventDefault(); void submit() }} onDragOver={(event: DragEvent) => event.preventDefault()} onDrop={(event: DragEvent) => { event.preventDefault(); addFiles(Array.from(event.dataTransfer.files)) }}>
         <ComposerContext target={target} attachments={attachments} previewUrl={transport.attachmentPreview} onRemoveTarget={() => setTarget(null)} onRemove={remove} onRetry={upload} onPreview={(item) => { if (item.uploaded) { previewTrigger.current = document.activeElement as HTMLElement; setPreview(item.uploaded) } }} />
-        <textarea ref={textareaRef} className="mission-composer__textarea" aria-label="下发任务或提问" rows={1} value={draft} disabled={!connected} placeholder={connected ? '下发指令，可添加资料或 @ 引用任务…' : '控制面未连接，暂不可发送'} onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setDraft(event.target.value)} onKeyDown={onKeyDown} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onPaste={(event: ClipboardEvent<HTMLTextAreaElement>) => { const files = Array.from(event.clipboardData.files); if (files.length) { event.preventDefault(); addFiles(files) } }} />
+        <textarea ref={textareaRef} className="mission-composer__textarea" aria-label="下发任务或提问" rows={1} value={draft} placeholder={connected ? '下发指令，可添加资料或 @ 引用任务…' : '控制面未连接，暂不可发送'} onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setDraft(event.target.value)} onKeyDown={onKeyDown} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onPaste={(event: ClipboardEvent<HTMLTextAreaElement>) => { const files = Array.from(event.clipboardData.files); if (files.length) { event.preventDefault(); addFiles(files) } }} />
         <div className="mission-composer__toolbar">
-          <div className="mission-composer__controls"><ComposerMenu tasks={tasks} onAttach={() => fileRef.current?.click()} onTarget={setTarget} /><button type="button" className="mission-composer__model" onClick={onConfigureModel} aria-label="打开 Pivot2 模型工作台" title={settings?.model_catalog?.message ? `${settings.model_catalog.message} · 点击打开 Pivot2 模型工作台刷新并选模` : '打开 Pivot2 模型工作台刷新并保存主脑模型'}><span className="mission-composer__model-name">{settings?.model ?? '配置主脑模型'}</span><ChevronDownGlyph /></button><span className="mission-composer__status" role={error ? 'alert' : 'status'} title={error ?? undefined}>{status}</span></div>
-          <div className="mission-composer__submit-group">{activeTurnId ? <Button className="mission-composer__stop" aria-label="停止当前回合" onClick={() => { void stop(activeTurnId) }}>停止</Button> : <Button className={`mission-composer__submit ${connected && (draft.trim() || attachments.length) && !sending ? 'is-ready' : ''}`} type="submit" aria-label="发送" disabled={!connected || sending || uploading || (!draft.trim() && !attachments.some((item) => item.state === 'ready')) || attachments.some((item) => item.state === 'failed')}><SendGlyph /></Button>}</div>
+          <div className="mission-composer__controls">
+            <ComposerMenu tasks={tasks} onAttach={() => fileRef.current?.click()} onTarget={setTarget} />
+            <button type="button" className="mission-composer__model" aria-expanded={picker === 'main'} onClick={() => setPicker(picker === 'main' ? null : 'main')}>主脑<ChevronDownGlyph /></button>
+            <button type="button" className="mission-composer__model" aria-expanded={picker === 'worker'} onClick={() => setPicker(picker === 'worker' ? null : 'worker')}>工作机<ChevronDownGlyph /></button>
+          </div>
+          <button type="submit" className="mission-composer__submit" aria-label="发送" disabled={!connected}><SendGlyph /></button>
         </div>
+        {picker ? (
+          <div className="mission-composer__picker" role="menu" aria-label={picker === 'main' ? '选择主脑模型' : '选择工作机模型'}>
+            {picker === 'main' ? (
+              <>
+                <button type="button" role="menuitem" onClick={() => { setPicker(null); onConfigureModel() }}>打开主脑模型工作台…</button>
+                <button type="button" role="menuitem" onClick={() => pick('main', mainModel)}>当前主脑模型{mainModel ? ` · ${mainModel}` : ' · 未选择'}</button>
+              </>
+            ) : null}
+            {models.map((model) => <button type="button" role="menuitem" key={model.key} onClick={() => pick(picker, model.value)}>{model.value}{(picker === 'main' ? mainModel : workerModel) === model.value ? ' · 已选' : ''}</button>)}
+            {!models.length ? <p>暂无可选模型</p> : null}
+          </div>
+        ) : null}
         <input ref={fileRef} className="mission-composer__file-input" type="file" accept=".png,.jpg,.jpeg,.txt,.md,.markdown,image/png,image/jpeg,text/plain,text/markdown" multiple onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
       </form>
+      <p className="mission-composer__status" role={error ? 'alert' : 'status'}>{status}</p>
       {preview ? <div className="mission-composer__preview" role="dialog" aria-label="附件预览"><Button aria-label="关闭附件预览" onClick={() => setPreview(null)}><CloseGlyph /></Button>{preview.media_type.startsWith('image/') ? <img src={transport.attachmentPreview(preview.handle)} alt={preview.title} /> : <p>文本附件已上传，可在发送后由主脑读取。</p>}</div> : null}
     </div>
   )

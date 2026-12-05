@@ -153,26 +153,24 @@ describe('surfaces', () => {
     goal: '修错别字', latest_result: null, blocker: '本机 Worker 只接只读任务', next_action: null, artifacts: [], iteration: 1,
     parent_task_id: null, after_task_id: null, created_at: '2026-12-05T00:00:00Z', updated_at: '2026-12-05T00:00:00Z',
   }
-  const draft = { draft: '', pending: false, failed: null, error: null }
 
-  it('card: Chinese state, plugin id in the bottom meta line, quick input id renamed', () => {
+  it('card: official 12px status glyph and short state word', () => {
     const html = renderToStaticMarkup(createElement(MissionCard, {
-      item, gates: [], connected: true, draft, onDraftChange: () => undefined, onRunAction: () => undefined, onOpenDetail: () => undefined,
+      item, gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
     }))
-    expect(html).toContain('data-outcome="failed"')
-    expect(html).toContain('已失败')
-    expect(html).toContain('card__meta-text')
-    expect(html).toContain('code-change · 已失败')
+    expect(html).toContain('data-status="blocked"')
+    expect(html).toContain('受阻')
+    expect(html).toContain('card__input-capsule')
+    expect(html).toContain('本机 Worker 只接只读任务')
     expect(html).not.toContain('followup')
   })
 
   it('detail: same state word as the card, Chinese access, plugin id only in the facts row', () => {
     const receipt: MessageReceiptDto = { message_id: 'm', session_id: 's', client_message_id: 'c', turn_id: 't', status: 'pending', duplicate: false }
-    const stopped = { turn_id: 't', status: 'aborted' as const, aborted: true }
     const html = renderToStaticMarkup(createElement(MissionTaskModal, {
       item, connected: true, onClose: () => undefined, onContinue: async () => receipt,
-      transport: new KernelTransport('/api/v1'), tasks: [], settings: null, activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: null,
-      onStop: async () => stopped, onConfigureModel: () => undefined,
+      transport: new KernelTransport('/api/v1'), tasks: [], preferences: {}, activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: null,
+      onConfigureModel: () => undefined,
     }))
     expect(html).toContain('mission-action-badge is-archived')
     expect(html).toContain('已失败')

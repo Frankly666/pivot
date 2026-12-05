@@ -1,7 +1,6 @@
 import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
 import { MissionCard } from './MissionCard'
 import type { BucketSection } from './missionProjection'
-import type { CardDraftState } from './useCardDrafts'
 
 const COMPLETED_RENDER_LIMIT = 20
 
@@ -9,14 +8,11 @@ export interface MissionBoardColumnProps {
   readonly section: BucketSection
   readonly gates: readonly GateDto[]
   readonly connected: boolean
-  readonly drafts: Readonly<Record<string, CardDraftState>>
-  readonly onDraftChange: (taskId: string, text: string) => void
   readonly onRunAction: (item: WorkItemDto, action: CardAction, text?: string) => void
   readonly onOpenDetail: (item: WorkItemDto) => void
-  readonly resolveHref?: (href: string) => string
 }
 
-export function MissionBoardColumn({ section, gates, connected, drafts, onDraftChange, onRunAction, onOpenDetail, resolveHref }: MissionBoardColumnProps) {
+export function MissionBoardColumn({ section, gates, connected, onRunAction, onOpenDetail }: MissionBoardColumnProps) {
   const ordered = [...section.items].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
   // Only the finished column is capped; archived outcomes are few and must stay countable.
   const visible = section.bucket === 'completed' ? ordered.slice(0, COMPLETED_RENDER_LIMIT) : ordered
@@ -36,11 +32,8 @@ export function MissionBoardColumn({ section, gates, connected, drafts, onDraftC
             item={item}
             gates={gates}
             connected={connected}
-            draft={drafts[item.id] ?? { draft: '', pending: false, failed: null, error: null }}
-            onDraftChange={(text) => onDraftChange(item.id, text)}
             onRunAction={(action, text) => onRunAction(item, action, text)}
             onOpenDetail={onOpenDetail}
-            resolveHref={resolveHref}
           />
         ))}
       </div>

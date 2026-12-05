@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useRef, type KeyboardEvent } from 'react'
-import type { CardAction, GateDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, WorkItemDto } from '../../contracts/api'
+import type { CardAction, GateDto, MessageReceiptDto, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import type { KernelTransport } from '../../lib/transport'
+import type { ConsoleDispatch } from '../../registry/types'
 import { ACCESS_LABELS, gateLabel, STATE_LABELS } from '../../lib/labels'
 import { Markdown } from '../../lib/markdown'
 import { resolveArtifactRenderer } from '../../registry/renderers'
@@ -87,12 +88,12 @@ export function MissionTaskModal({
   onContinue,
   transport,
   tasks,
-  settings,
+  preferences,
+  dispatch,
   activeTurnId,
   activeTurnStatus,
   dispatchedTurnId,
   lastTurnStatus = null,
-  onStop,
   onConfigureModel,
   onRunAction,
   revision = '',
@@ -104,12 +105,12 @@ export function MissionTaskModal({
   readonly onContinue: (submission: MessageSubmissionDto) => Promise<MessageReceiptDto>
   readonly transport: KernelTransport
   readonly tasks: readonly WorkItemDto[]
-  readonly settings: SettingsDto | null
+  readonly preferences: Readonly<Record<string, string>>
+  readonly dispatch?: ConsoleDispatch
   readonly activeTurnId: string | null
   readonly activeTurnStatus: 'pending' | 'processing' | null
   readonly dispatchedTurnId: string | null
   readonly lastTurnStatus?: { turnId: string; status: MessageReceiptDto['status'] } | null
-  readonly onStop: (turnId: string) => Promise<{ turn_id: string; status: MessageReceiptDto['status']; aborted: boolean }>
   readonly onConfigureModel: () => void
   readonly onRunAction?: (action: CardAction, text?: string) => void
   /** Stamp of the open task row; it changes on every SSE task push for this task, so the timeline refreshes in place. */
@@ -188,7 +189,7 @@ export function MissionTaskModal({
 
         {canContinue ? (
           <div className="mission-modal-composer">
-            <MissionComposer connected={connected} activeTurnId={activeTurnId} activeTurnStatus={activeTurnStatus} dispatchedTurnId={dispatchedTurnId} lastTurnStatus={lastTurnStatus} seedText="" tasks={tasks} settings={settings} transport={transport} onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)} initialTarget={item} onSend={onContinue} onStop={onStop} onConfigureModel={onConfigureModel} onTextareaKeyDown={handleComposerKeyDown} compact />
+            <MissionComposer connected={connected} activeTurnId={activeTurnId} activeTurnStatus={activeTurnStatus} dispatchedTurnId={dispatchedTurnId} lastTurnStatus={lastTurnStatus} seedText="" tasks={tasks} preferences={preferences} dispatch={dispatch} transport={transport} onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)} initialTarget={item} onSend={onContinue} onConfigureModel={onConfigureModel} onTextareaKeyDown={handleComposerKeyDown} compact />
           </div>
         ) : (
           <footer className="mission-modal-foot">

@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent } from 'react'
-import type { CardAction, CardActionRequest, GateDto, MessageDto, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
+import type { CardAction, CardActionRequest, MessageDto, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
 import { Button, PivotMark } from '../../ui/primitives'
-import { CardActionBar } from '../../ui/CardActionBar'
 import { actionContext, openGateFor } from './cardActions'
 import { MissionBoardColumn } from './MissionBoardColumn'
 import { MissionComposer } from './MissionComposer'
 import { MissionTaskModal } from './MissionTaskModal'
 import { buildMissionProjection, type MissionFilter } from './missionProjection'
-import { useCardDrafts } from './useCardDrafts'
 
 function taskRefOf(message: MessageDto): string | null {
   for (const block of message.blocks) {
@@ -18,39 +16,14 @@ function taskRefOf(message: MessageDto): string | null {
   return null
 }
 
-/** Clarify gates raised by the router itself carry no task; they stay as a banner above the wall.
- *  Both blocks are always in the DOM and CSS picks one: wide screens show the full question with its
- *  answer field, a phone shows a one-row bar that expands on tap so the task stream keeps the first screen. */
-function TasklessClarifyBanner({ gate, connected, onRun }: { readonly gate: GateDto; readonly connected: boolean; readonly onRun: (action: CardAction, text?: string) => void }) {
-  const [open, setOpen] = useState(false)
-  const question = String(gate.payload.question ?? '请补充信息')
-  const actions: readonly CardAction[] = [{ id: 'gate:answer', kind: 'command', label: '回答', tone: 'primary', input: { placeholder: '回答这个问题…', required: true } }]
-  return (
-    <div className="mission-clarify" data-clarify-gate={gate.id} data-clarify-open={open ? 'true' : 'false'}>
-      <button type="button" className="mission-clarify__bar" aria-expanded={open} onClick={() => setOpen(true)}>
-        <span className="dot" data-state="attention" aria-hidden="true" />
-        <strong>等待回答</strong>
-        <span className="mission-clarify__question">{question}</span>
-        <span className="mission-clarify__cta">回答</span>
-      </button>
-      <div className="mission-clarify__full">
-        <strong className="mission-clarify__title">等待回答</strong>
-        <p className="card__summary">{question}</p>
-        <CardActionBar actions={actions} context={{ taskId: null, gateId: gate.id, decision: 'answer' }} disabled={!connected} inline labelled onRun={onRun} />
-        <button type="button" className="mission-clarify__collapse" onClick={() => setOpen(false)}>收起</button>
-      </div>
-    </div>
-  )
-}
-
 export default function MissionControlStage({ view, dispatch, openWorkbench, runCardAction, mission }: ScreenProps) {
   const transport = useMemo(() => new KernelTransport(), [])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [streamOpen, setStreamOpen] = useState(false)
+  const [archiveOpen, setArchiveOpen] = useState(false)
   const taskTriggerRef = useRef<HTMLElement | null>(null)
   const wallRef = useRef<HTMLDivElement>(null)
   const dockRef = useRef<HTMLDivElement>(null)
-  const drafts = useCardDrafts()
   const filter: MissionFilter = mission?.filter ?? 'all'
   const searchQuery = mission?.searchQuery ?? ''
 
@@ -89,15 +62,8 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
       void execute({ action, context, commandId: '', text }).catch(() => undefined)
       return
     }
-    const submission = drafts.begin(item.id, (text ?? '').trim())
-    void execute({ action, context, commandId: submission.client_message_id, text: submission.text })
-      .then(() => drafts.succeed(item.id))
-      .catch((cause: unknown) => drafts.fail(item.id, submission, cause instanceof Error ? cause.message : '发送失败'))
-  }, [view.gates, execute, drafts])
-
-  const runGateAction = useCallback((gate: GateDto, action: CardAction, text?: string) => {
-    void execute({ action, context: { taskId: gate.task_id, gateId: gate.id, decision: 'answer' }, commandId: '', text }).catch(() => undefined)
-  }, [execute])
+    void execute({ action, context, commandId: '' }).catch(() => undefined)
+  }, [view.gates, execute])
 
   useEffect(() => {
     const wall = wallRef.current
@@ -109,29 +75,11 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   }, [])
 
   const proj = useMemo(() => buildMissionProjection(view.items, filter, searchQuery), [view.items, filter, searchQuery])
-  const tasklessClarify = view.gates.filter((gate) => gate.kind === 'clarify' && gate.state === 'open' && gate.task_id === null)
-  const anyEmpty = proj.sections.some((section) => section.items.length === 0)
-  const filled = proj.sections.filter((section) => section.items.length > 0).length
-  const total = view.items.length
-  const attention = (mission?.counts.attention ?? proj.counts.attention)
-  const subtitle = total === 0
-    ? '还没有任务，在下方直接说要做什么。'
-    : attention > 0
-      ? `${total} 项任务有序推进，只有 ${attention} 项需要你。`
-      : `${total} 项任务有序推进，暂时没有需要你拍板的。`
 
   return (
     <div className="mission-stage" data-mission-control-stage onFocusCapture={handleTaskFocus}>
       <div className="scroll" ref={wallRef}>
         <div className={`wall ${view.connected ? '' : 'is-stale'}`}>
-          <div className="wall-head">
-            <div className="wall-head__main">
-              <h1 className="wall-head__title">把注意力，留给重要的决定。</h1>
-              <p className="wall-head__sub">{subtitle}</p>
-            </div>
-            <p className="wall-head__aside">个人工作空间</p>
-          </div>
-
           {!view.connected ? (
             <div className="offline-bar" role="status" data-mission-offline>
               <span className="dot" data-state="archived" aria-hidden="true" />
@@ -140,35 +88,38 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
             </div>
           ) : null}
 
-          {tasklessClarify.map((gate) => <TasklessClarifyBanner key={gate.id} gate={gate} connected={view.connected} onRun={(action, text) => runGateAction(gate, action, text)} />)}
+          <div
+            className={`board ${proj.sections.length === 2 ? 'is-two' : ''} ${filter !== 'all' ? 'is-filtered' : ''}`}
+            style={{ '--cols': proj.sections.length } as CSSProperties}
+            data-mission-board
+          >
+            {proj.sections.map((section) => (
+              <MissionBoardColumn
+                key={section.bucket}
+                section={section}
+                gates={view.gates}
+                connected={view.connected}
+                onRunAction={runAction}
+                onOpenDetail={openTask}
+              />
+            ))}
+          </div>
 
-          {total === 0 ? (
-            <div className="mission-empty" data-super-empty>
-              <span className="mission-empty__mark"><PivotMark /></span>
-              <h1>有什么交给我处理？</h1>
-              <p>直接提问当场回答；后台工作任务自动排队执行，需要拍板时回到这里。</p>
-            </div>
-          ) : (
-            <div
-              className={`board ${proj.sections.length === 3 ? 'is-three' : ''} ${anyEmpty ? 'has-empty' : ''} ${filled === 1 && proj.sections.length === 3 ? 'has-one' : ''} ${filter !== 'all' ? 'is-filtered' : ''}`}
-              style={{ '--cols': proj.sections.length } as CSSProperties}
-              data-mission-board
-            >
-              {proj.sections.map((section) => (
+          <div className="archive-fold">
+            <button type="button" className="archive-fold__toggle" aria-expanded={archiveOpen} onClick={() => setArchiveOpen((value) => !value)}>
+              <span>归档</span>
+              <span className="archive-fold__count">{proj.counts.completed + proj.counts.archived}</span>
+              <span>{archiveOpen ? '收起' : '展开'}</span>
+            </button>
+            {archiveOpen ? (
+              <div className="archive-fold__body">
                 <MissionBoardColumn
-                  key={section.bucket}
-                  section={section}
-                  gates={view.gates}
-                  connected={view.connected}
-                  drafts={drafts.states}
-                  onDraftChange={drafts.setDraft}
-                  onRunAction={runAction}
-                  onOpenDetail={openTask}
-                  resolveHref={(href) => transport.resolveHref(href)}
+                  section={{ bucket: 'completed', title: '已完成', items: view.items.filter((it) => ['done', 'failed', 'cancelled'].includes(it.state)) }}
+                  gates={view.gates} connected={view.connected} onRunAction={runAction} onOpenDetail={openTask}
                 />
-              ))}
-            </div>
-          )}
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -185,11 +136,11 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
             seedText={mission?.seedText ?? ''}
             seedRevision={mission?.seedRevision ?? 0}
             tasks={view.items}
-            settings={view.settings}
+            preferences={view.preferences}
+            dispatch={dispatch}
             transport={transport}
             onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)}
             onSend={send}
-            onStop={dispatch.stopTurn}
             onConfigureModel={openWorkbench ?? (() => undefined)}
           />
         </div>
@@ -204,12 +155,12 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           onContinue={continueTask}
           transport={transport}
           tasks={view.items}
-          settings={view.settings}
           activeTurnId={view.activeTurnId}
           activeTurnStatus={view.activeTurnStatus}
           dispatchedTurnId={view.dispatchedTurnId}
           lastTurnStatus={view.lastTurnStatus}
-          onStop={dispatch.stopTurn}
+          preferences={view.preferences}
+          dispatch={dispatch}
           onConfigureModel={openWorkbench ?? (() => undefined)}
           onRunAction={(action, text) => runAction(selectedItem, action, text)}
           revision={selectedStamp}
