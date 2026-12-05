@@ -13,8 +13,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator, Protocol
 
-from pivot_worker.config import accepted_effort
-
 
 @dataclass(frozen=True)
 class ExecutorCapabilities:
@@ -58,7 +56,7 @@ FINAL_KINDS = frozenset({"blocked", "completed", "transient_error", "terminal_fa
 EVENT_KINDS = FINAL_KINDS | {"progress", "heartbeat"}
 
 
-def terminate_proc(proc: subprocess.Popen[str]) -> None:
+def _terminate_proc(proc: subprocess.Popen[str]) -> None:
     if proc.poll() is not None:
         return
     try:
@@ -84,24 +82,6 @@ def fold_line(text: str, limit: int) -> str:
 # The host merges the CLI's stderr into stdout; its own diagnostics are not work progress and would
 # otherwise land on the task wall as if the Worker had done something.
 _CLI_NOISE = ("[claude-code:", "Warning: no stdin data received")
-
-
-def resolve_model_id(raw: str | None, model_map: dict[str, str], default: str) -> str:
-    """A full gateway id (`provider/name`) passes through; a bare alias is mapped or replaced by the default."""
-    name = str(raw or "").strip()
-    if "/" in name:
-        return name
-    return model_map.get(name.lower()) or default
-
-
-def goal_with_notes(job: dict[str, Any]) -> str:
-    """The prompt: the goal plus where this Job's attachments are and why it is being reworked."""
-    goal = str(job.get("goal") or "")
-    if job.get("attachment_dir"):
-        goal += f"\n\n本 Job 的附件已放在受控只读目录：{job['attachment_dir']}。仅可读取此目录内的文件，不得读取其他 Job 或控制面资料。"
-    if job.get("rework_note"):
-        goal += f"\n\n返工要求（上一轮被退回的原因）：{job['rework_note']}"
-    return goal
 
 
 def _progress(summary: str) -> ParsedOutput:
@@ -250,7 +230,10 @@ class ClaudeCodeExecutor:
 
     def resolve_model(self, raw: str | None) -> str:
         """A full gateway id (`provider/name`) passes through; a bare alias is mapped or replaced."""
-        return resolve_model_id(raw, self._model_map, self._readonly_model)
+        name = str(raw or "").strip()
+        if "/" in name:
+            return name
+        return self._model_map.get(name.lower()) or self._readonly_model
 
     def probe(self) -> ExecutorMeta:
         binary = shutil.which("claude")
@@ -266,23 +249,22 @@ class ClaudeCodeExecutor:
 
     def build_cmd(self, job: dict[str, Any], workspace: Path, *, config_dir: Path | None = None, plugin_dir: Path | None = None) -> list[str]:
         binary = shutil.which("claude") or "claude"
-        cmd = [binary, "-p", goal_with_notes(job), "--output-format", "stream-json", "--verbose"]
+        goal = str(job.get("goal") or "")
+        if job.get("attachment_dir"):
+            goal += f"\n\n本 Job 的附件已放在受控只读目录：{job['attachment_dir']}。仅可读取此目录内的文件，不得读取其他 Job 或控制面资料。"
+        rework = job.get("rework_note")
+        if rework:
+            goal += f"\n\n返工要求（上一轮被退回的原因）：{rework}"
+        cmd = [binary, "-p", goal, "--output-format", "stream-json", "--verbose"]
         readonly = str(job.get("access") or "readonly") == "readonly"
-        model = self.resolve_model(job.get("model"))
-        cmd.extend(["--model", model])
+        cmd.extend(["--model", self.resolve_model(job.get("model"))])
         if readonly:
             # No prompt can answer a permission request in -p mode, so anything that would prompt is denied;
             # the allow-list and the tool set then make Read/Grep/Glob usable and every write tool absent.
             tools = ",".join(READONLY_TOOLS)
             cmd.extend(["--tools", tools, "--allowedTools", tools, "--disallowedTools", ",".join(WRITE_TOOLS), "--permission-prompts", "none"])
-        # The host fills `fallback_model` / `effort` from the profile; a bare job keeps the old defaults.
-        fallback = str(job.get("fallback_model") or (self._fallback_model if readonly else ""))
-        if fallback and fallback != model:
-            cmd.extend(["--fallback-model", fallback])
-        # Only the five documented levels: the CLI rejects anything else and would take the whole Job with it.
-        effort = accepted_effort(job.get("effort"))
-        if effort:
-            cmd.extend(["--effort", effort])
+            if self._fallback_model and self._fallback_model != self.resolve_model(job.get("model")):
+                cmd.extend(["--fallback-model", self._fallback_model])
         if plugin_dir and (plugin_dir / "mcp.json").is_file():
             cmd.extend(["--mcp-config", str(plugin_dir / "mcp.json")])
         return cmd
@@ -328,7 +310,7 @@ class ClaudeCodeExecutor:
                 return
 
     def cancel(self, proc: subprocess.Popen[str]) -> None:
-        terminate_proc(proc)
+        _terminate_proc(proc)
 
 
 class FakeExecutor:
@@ -374,7 +356,7 @@ class FakeExecutor:
             )
 
     def cancel(self, proc: subprocess.Popen[str]) -> None:
-        terminate_proc(proc)
+        _terminate_proc(proc)
 
 
 def _toml_receipt(line: str) -> dict[str, Any] | None:
@@ -432,17 +414,14 @@ def load_toml_executor(toml_path: Path) -> ExecutorAdapter:
                 return
 
         def cancel(self, proc: subprocess.Popen[str]) -> None:
-            terminate_proc(proc)
+            _terminate_proc(proc)
 
     return _TomlExec()
 
 
 def discover_executors(extra_dirs: list[Path] | None = None) -> dict[str, ExecutorAdapter]:
-    from pivot_worker.codex import CodexExecutor  # local import: codex.py builds on this module
-
     reg: dict[str, ExecutorAdapter] = {
         "claude-code": ClaudeCodeExecutor(),
-        "codex": CodexExecutor(),
         "fake": FakeExecutor("fake"),
     }
     for d in extra_dirs or []:
