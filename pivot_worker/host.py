@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from pivot_worker.codex import CodexExecutor, codex_home_config
-from pivot_worker.config import WorkerConfig, ExecutorProfile, parse_profile, resolve_job_profile
+from pivot_worker.config import WorkerConfig, ExecutorProfile, accepted_effort, parse_profile, resolve_job_profile
 from pivot_worker.attachments import materialize_attachments
 from pivot_worker.executors import (
     DEFAULT_READONLY_FALLBACK_MODEL,
@@ -27,8 +27,10 @@ from pivot_worker.executors import (
     ParsedOutput,
     discover_executors,
     fold_line,
+    resolve_model_id,
 )
-from pivot_worker.guardrails import apply_git_boundary_config, ensure_boundary_guard_shims, strip_control_plane_secrets
+from pivot_worker.env import build_child_env
+from pivot_worker.guardrails import apply_git_boundary_config, ensure_boundary_guard_shims
 from pivot_worker.procguard import ChildGroupRegistry, ChildRecordStore, JobChild, kill_group_if_ours, reap_orphans, spawn_contained, start_guardian, stop_guardian
 from pivot_worker.protocol import WorkerHttpClient
 from pivot_worker.watchdog import WatchdogMonitor
@@ -270,11 +272,15 @@ class WorkerHost:
         )
         ws = prepare_workspace(job, self.cfg.state_dir)
         cfg_dir = materialize_claude_config(self.cfg.state_dir / "configs" / job["job_id"], template_dir=self.cfg.template_dir, plugin_dir=plugin_dir)
-        env = dict(os.environ)
-        strip_control_plane_secrets(env)
+        # ADR-0005 §5: nothing the operator exported reaches the Job; the model line is set from this machine's
+        # gateway and the Job's profile. The environment names the same full gateway id the command line passes.
         guard_bin = ensure_boundary_guard_shims(self.cfg.state_dir / "guard_bin")
+        env = build_child_env(
+            os.environ, gateway_url=self.cfg.gateway_url, gateway_token=self.cfg.gateway_token(),
+            model=resolve_model_id(job.get("model"), self.cfg.model_map, self.cfg.readonly_model or DEFAULT_READONLY_MODEL),
+            config_dir=str(cfg_dir), effort=accepted_effort(job.get("effort")),
+        )
         env["PATH"] = f"{guard_bin}:{env.get('PATH', '')}"
-        env["CLAUDE_CONFIG_DIR"] = str(cfg_dir)
         if adapter.name == "codex":
             _apply_codex_line(env, self.cfg, cfg_dir.parent, str(job["job_id"]))
         apply_git_boundary_config(env, external_approved=job.get("access") == "external")
@@ -384,6 +390,9 @@ class WorkerHost:
             out["fallback_model"] = profile.fallback_model
         if profile.effort:
             out["effort"] = profile.effort
+        elif "effort" in out:
+            # An effort outside the five CLI levels (or a profile value that replaced it) must not reach the CLI.
+            out.pop("effort")
         return out
 
     def _deadline(self, profile: ExecutorProfile) -> float:
@@ -413,6 +422,10 @@ class WorkerHost:
         except Exception as exc:  # noqa: BLE001 - a Job this Worker cannot start must close, not hang and not kill the host
             self.child_records.remove(str(job.get("job_id") or ""))
             return self._refuse(job, lease, "执行器无法启动", f"执行器无法启动（{type(exc).__name__}），未执行任何动作", "executor_unavailable")
+        if profile.effort_rejected:
+            # The CLI would reject the flag and the whole Job with it: run without it and say so on the wall.
+            headline = f"档案 effort={profile.effort_rejected} 不在 low/medium/high/xhigh/max 内，本次不传 --effort"
+            self._send(job, lease, "progress", headline, {"headline": headline, "points": [], "risks": ["effort_not_accepted"]})
         child = self.children.get(getattr(proc, "pid", None))
         watchdog = WatchdogMonitor(silence_timeout_s=self.silence_timeout_s)
         outbox: queue.Queue[Any] = queue.Queue()

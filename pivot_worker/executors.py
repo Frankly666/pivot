@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator, Protocol
 
+from pivot_worker.config import accepted_effort
+
 
 @dataclass(frozen=True)
 class ExecutorCapabilities:
@@ -277,7 +279,8 @@ class ClaudeCodeExecutor:
         fallback = str(job.get("fallback_model") or (self._fallback_model if readonly else ""))
         if fallback and fallback != model:
             cmd.extend(["--fallback-model", fallback])
-        effort = str(job.get("effort") or "").strip()
+        # Only the five documented levels: the CLI rejects anything else and would take the whole Job with it.
+        effort = accepted_effort(job.get("effort"))
         if effort:
             cmd.extend(["--effort", effort])
         if plugin_dir and (plugin_dir / "mcp.json").is_file():

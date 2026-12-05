@@ -12,6 +12,14 @@ from typing import Any, Mapping
 DEFAULT_GATEWAY_URL = "http://127.0.0.1:3425"
 # A gateway without authentication still needs a non-empty bearer value; this one is not a secret.
 GATEWAY_TOKEN_PLACEHOLDER = "pivot-local-loopback"
+# What `claude --effort` accepts. Anything else is not passed on, so a bad profile value never fails the CLI.
+EFFORT_LEVELS = frozenset({"low", "medium", "high", "xhigh", "max"})
+
+
+def accepted_effort(value: Any) -> str:
+    """The effort to hand the CLI: only the five documented levels, everything else becomes "no effort"."""
+    text = value.strip() if isinstance(value, str) else ""
+    return text if text in EFFORT_LEVELS else ""
 
 
 @dataclass(frozen=True)
@@ -97,6 +105,8 @@ class ExecutorProfile:
     max_concurrent: int = 1  # enforced by the control plane; the Worker stays serial
     timeout_s: float = 0.0
     effort: str = ""
+    # The effort the profile asked for when it is not one of EFFORT_LEVELS: reported, never passed on.
+    effort_rejected: str = ""
     heartbeat_interval_s: float = 0.0
     enabled: bool = True
 
@@ -137,10 +147,13 @@ def resolve_job_profile(cfg: WorkerConfig, job: Mapping[str, Any]) -> ExecutorPr
     tool_class = str(job.get("executor") or "")
     prof = parse_profile(tool_class, job.get("profile")) or ExecutorProfile(tool_class=tool_class)
     limits = [x for x in (_positive(job.get("timeout_s")), prof.timeout_s) if x > 0]
+    asked = prof.effort or _text(job.get("effort"))
+    effort = accepted_effort(asked)
     return replace(
         prof,
         fallback_model=prof.fallback_model or cfg.fallback_model,
         allowed_access=prof.allowed_access or tuple(cfg.allowed_access),
         timeout_s=min(limits) if limits else 0.0,
-        effort=prof.effort or _text(job.get("effort")),
+        effort=effort,
+        effort_rejected=asked if asked and not effort else "",
     )

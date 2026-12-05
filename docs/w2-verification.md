@@ -6,12 +6,12 @@
 | 起始 commit | `426fc55`（开工时主树 HEAD，`scripts/wt.sh new w2`） |
 | 开工门禁 | `wip/w0` 出现 `919fe05 docs(adr): worker system v2 …` 后开工（轮询每 3 分钟，实测等了约 3 小时 40 分） |
 | 依据 | `docs/adr-0005-worker-system.md`（`wip/w0`） |
-| 改动范围 | `pivot_worker/{cli,config,host,executors,protocol}.py`（改）；`pivot_worker/{codex,env,onboard,doctor}.py`、`pivot_worker/bootstrap.sh`（新）；`tests/test_w2_{profile,env_codex,onboard}.py`（新）；本文件 |
+| 改动范围 | `pivot_worker/{cli,config,host,executors,protocol}.py`（改）；`pivot_worker/{codex,env,onboard,doctor}.py`、`pivot_worker/bootstrap.sh`（新）；`tests/test_w2_{profile,env_codex,onboard}.py`（新）；本文件。**另经用户授权**改了 1 个白名单外的用例 `tests/test_kernel_hardening.py::test_h4_worker_process_physical_boundary`（需决策 1） |
 | 门禁 | 树内 `bash scripts/done.sh` → `DONE 8/8`，`shape violations: 0` |
-| 预算 | `pivot_worker` 1360 → 2035（上限 2200）；单文件最大 `host.py` 386（上限 400）；`tests_total` 4452 → 5122（上限 9000）；`PIVOT_*` 仍 25/25 |
+| 预算 | `pivot_worker` 1360 → 2061（上限 2200）；单文件最大 `host.py` 399（上限 400）；`tests_total` 4452 → 5181（上限 9000）；`PIVOT_*` 仍 25/25；无函数超过 60 行 |
 | 状态 | 未合并、未推送；8441 与常驻 Worker 未重启、TOML 未改；未装 codex；未对 8441 生成接入码或 enroll |
 
-结论先行：**功能点 1、2、4、5、6、7、8 已实现并已测试；功能点 3 的环境白名单已实现并已测试，但未接进 `host._spawn`，停在需决策 1。**
+结论先行：**功能点 1–8 全部已实现并已测试，功能点 3 已接进 `host._spawn` 并经真实子进程验证。** 接线需要改白名单外的 1 个既有用例，已获用户授权（需决策 1）。
 
 ## 1. 工具探测（已实现 + 已测试）
 
@@ -35,27 +35,25 @@
 
 测试：`test_claim_profile_overrides_toml_model_fallback_and_effort`、`test_profile_timeout_is_the_minimum_of_envelope_and_profile`、`test_profile_heartbeat_interval_is_used_while_a_job_runs`、`test_old_control_plane_without_a_profile_falls_back_to_toml`、`test_old_control_plane_job_runs_to_completion_through_the_host`、`test_profile_404_is_treated_as_an_old_control_plane`、`test_a_job_that_outruns_the_profile_timeout_is_killed_and_closed_as_timeout`、`test_a_job_within_the_timeout_still_completes`。
 
-## 3. 线路显式注入（ADR §5）— 已实现模块 + 已测试，**未接线**
+## 3. 线路显式注入（ADR §5）— 已实现 + 已接线 + 已测试
 
 - `pivot_worker/env.py`：`build_child_env(parent, gateway_url, gateway_token, model, config_dir, effort, codex_home)`。白名单 `KEEP_EXACT` / `KEEP_PREFIXES`；显式设置 `CLAUDE_CONFIG_DIR`、`ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`（无令牌网关用固定非秘密占位 `pivot-local-loopback`）、`ANTHROPIC_DEFAULT_{HAIKU,SONNET,OPUS,FABLE}_MODEL`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`、`CLAUDE_CODE_MCP_ALLOWLIST_ENV=1`，`effort` 有值时 `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT=1`；`NO_PROXY` 追加 `127.0.0.1,localhost`。
-- 保留/剥离都有测试（`test_only_the_whitelisted_operator_variables_survive` 等 6 项）。
-- **未接线**：`host._spawn` 仍是 `dict(os.environ)` + `strip_control_plane_secrets`。原因见需决策 1。`tests/test_w2_env_codex.py::test_host_is_not_yet_wired_to_the_whitelist` 是这个状态的哨兵：接线后它会故意失败，必须换成「没有操作员模型变量」的断言。
-- 只有 Codex 一路已经显式注入（`_apply_codex_line`：剥离 `CODEX_*` / `OPENAI_*`，写每 Job 的 `CODEX_HOME` 与 `config.toml`）。
+- **`host._spawn` 已改用 `build_child_env`**（替换 `dict(os.environ)` + `strip_control_plane_secrets`）；守卫目录仍前置到 `PATH`；`PIVOT_ALLOW_EXTERNAL_WRITE` / `GIT_CONFIG_*` 仍由宿主按 Job 设置。Codex 一路再叠加 `_apply_codex_line`（每 Job `CODEX_HOME` + `config.toml`）。
+- 保留 / 剥离都有测试：`test_only_the_whitelisted_operator_variables_survive` 等 6 项，加上经真实子进程观察 `host._spawn` 的两项（`test_the_host_spawns_children_with_the_whitelist_and_the_explicit_model_line`、`test_the_host_sets_effort_and_keeps_the_gateway_token_out_of_the_operator_env`）。
+- 授权改动：`tests/test_kernel_hardening.py::test_h4_worker_process_physical_boundary` 原先用 `os.environ['KH_OUTSIDE']` 把宿主侧文件路径传进探针（靠继承任意变量）；改为 `sys.argv[2]`，`_JailAdapter` 多带一个参数。断言不变（`secret_files_visible is False`），其余用例未动。
 
 ### 子进程继承 / 剥离的变量名（只列名字）
 
-本机实测（`.artifacts/w2/child-env-names.json`）：操作员环境 96 个变量。
+本机实测（`.artifacts/w2/child-env-names.json`，`build_child_env` 的输出；`host._spawn` 现已使用同一函数）：
 
 - **继承（4 个）**：`HOME`、`LANG`、`PATH`、`TMPDIR`
-- **Worker 显式设置（9 个）**：`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_BASE_URL`、`ANTHROPIC_DEFAULT_FABLE_MODEL`、`ANTHROPIC_DEFAULT_HAIKU_MODEL`、`ANTHROPIC_DEFAULT_OPUS_MODEL`、`ANTHROPIC_DEFAULT_SONNET_MODEL`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`、`CLAUDE_CODE_MCP_ALLOWLIST_ENV`、`CLAUDE_CONFIG_DIR`
+- **Worker 显式设置（9 个）**：`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_BASE_URL`、`ANTHROPIC_DEFAULT_FABLE_MODEL`、`ANTHROPIC_DEFAULT_HAIKU_MODEL`、`ANTHROPIC_DEFAULT_OPUS_MODEL`、`ANTHROPIC_DEFAULT_SONNET_MODEL`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`、`CLAUDE_CODE_MCP_ALLOWLIST_ENV`、`CLAUDE_CONFIG_DIR`（另按 Job 加 `PIVOT_ALLOW_EXTERNAL_WRITE`、`GIT_CONFIG_COUNT`、`GIT_CONFIG_KEY_*`、`GIT_CONFIG_VALUE_*`；有 effort 时加 `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT`；Codex 加 `CODEX_HOME`、`CODEX_API_KEY`）
 - **剥离（92 个）**，按前缀：
   - `ANTHROPIC_*`（6）：`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_BASE_URL`、`ANTHROPIC_DEFAULT_HAIKU_MODEL`、`ANTHROPIC_DEFAULT_OPUS_MODEL`、`ANTHROPIC_DEFAULT_SONNET_MODEL`、`ANTHROPIC_SMALL_FAST_MODEL`
   - `CLAUDE_CODE_*`（16）：`CLAUDE_CODE_AUTO_COMPACT_WINDOW`、`CLAUDE_CODE_AUTO_MODE_SERVER`、`CLAUDE_CODE_CHILD_NOTES_DIR`、`CLAUDE_CODE_CHILD_SESSION`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`、`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION`、`CLAUDE_CODE_ENTRYPOINT`、`CLAUDE_CODE_EXECPATH`、`CLAUDE_CODE_FORCE_SESSION_PERSISTENCE`、`CLAUDE_CODE_MAX_OUTPUT_TOKENS`、`CLAUDE_CODE_MESSAGING_SOCKET`、`CLAUDE_CODE_MESSAGING_TOKEN`、`CLAUDE_CODE_MODEL_CAPABILITIES`、`CLAUDE_CODE_SESSION_ATTENDED`、`CLAUDE_CODE_SESSION_ID`、`CLAUDE_CODE_SUBAGENT_MODEL`
   - 其余 `CLAUDE_*`（4）：`CLAUDECODE`、`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`、`CLAUDE_EFFORT`、`CLAUDE_PID`
   - `ENABLE_TOOL_SEARCH`
   - 其它 66 个（`TERM`、`SHELL`、`PWD`、`PYTHONPATH`、`SSH_CLIENT`、`SSH_CONNECTION`、`CMUX_*`、`ANY_*`、`GF_TOKEN`、`GF_USERNAME` 等）
-
-这是 `build_child_env` 的输出；**当前 `host._spawn` 尚未使用它**，实际子进程仍是继承全部 96 个再剥 `PIVOT_*` / `MAGPIE_*` / `POSTGRES_*` / `PG*` / `DATABASE_URL`。
 
 ## 4. Codex 执行器（ADR §6）— 已实现 + 已测试，**未真机验证**
 
@@ -99,18 +97,19 @@
 
 ## 验收 A · 隔离栈实跑（已执行）
 
-- 控制面：本树 `scripts/dev_server.py --pgdata .artifacts/w2/pgdata --port 42781`（随机端口；临时 admin 令牌 `w2-isolated-admin`；`PIVOT_ROUTER_MODE=simulated`）。未碰 8441 / nginx / `pivot2_dev`。
+- 控制面：本树 `scripts/dev_server.py --pgdata .artifacts/w2/pgdata --port <随机>`（临时 admin 令牌 `w2-isolated-admin`；`PIVOT_ROUTER_MODE=simulated`）。未碰 8441 / nginx / `pivot2_dev`。
 - 走了一遍：临时 admin 令牌生成接入码 → `pivot_worker setup`（`worker_id=wrk_c4ded5f4a997`，nohup + pid 文件）→ `pivot_worker doctor`（9 项全通过，退出 0）→ 派单 → 守护进程领单 → 结案。
-- 结果：`tsk_a02987de385349` `done`；`job_4ca1c7d3d3964e` `done`、`attempts=1`、`fencing_token=2`；产物 1 份 `report`（625 B）；事件 `job_leased` 1 / `heartbeat` 15 / `progress` 12 / `artifact_registered` 1 / `completed` 1。
+- 结果（已接线后重跑）：`tsk_739ed52d131847` `done`，产物 1 份 `report`（394 B），事件以 `artifact_registered` → `completed` 收尾；Worker labels 含 `access:readonly = "1"`、`executor:claude-code = "2.1.336 (Claude Code)"`。
 - 老控制面兼容：该栈没有 profile 路由，claim 不带档案，Worker 退回 TOML 并正常结案。
-- 结束后已停守护、控制面与临时 postgres；42781 已释放；8441 `/api/health` 仍 `200`，常驻 Worker 进程未变。
+- 结束后已停守护、控制面与临时 postgres；端口已释放；8441 `/api/health` 仍 `200`，常驻 Worker 进程未变。
 
-## 验收 B · 真实冒烟（已执行，1 次）
+## 验收 B · 真实冒烟（已执行，2 次）
 
-- 显式注入（`build_child_env`，`ANTHROPIC_BASE_URL=http://127.0.0.1:3425`，`ANTHROPIC_AUTH_TOKEN=pivot-local-loopback`，`--model workbuddy/kimi-k3.1-pro`，`--fallback-model workbuddy/minimax-m4`），真 `claude` 2.1.336，经本机 Magpie。
-- 结果：`exit 0`，10.3 s，`is_error=false`，答案正确（蓝鲸 / 2026-12-20 / 林岚），`modelUsage=["workbuddy/kimi-k3.1-pro"]`。stderr 1 行 `[claude-code:unrecognized_model]`（既有 L3，无影响）。
-- 证明的是「`build_child_env` 的输出能让 claude 子进程正常出结果」；**不等于** `host._spawn` 已用它（需决策 1）。
-- 未用 `volcengine/*`。证据 `.artifacts/w2/smoke-explicit.json`。
+- **经 `host._spawn`（功能点 3 的主机路径）**：操作员环境预置诱饵 `ANTHROPIC_AUTH_TOKEN=operator-token-must-not-be-used`、`ANTHROPIC_BASE_URL=https://operator.invalid`；Job 只读，模型 `workbuddy/kimi-k3.1-pro`，备用 `workbuddy/minimax-m4`，超时 300 s。
+  - 结果：`accepted`，8.8 s，`completed`；答案正确（蓝鲸 / 2026-12-20 / 林岚）；`model=workbuddy/kimi-k3.1-pro`、`turns=2`、`cost_usd=0.029988`；产物 1 份 `report`。诱饵未被使用（走的是本机 Magpie）。
+  - 证据 `.artifacts/w2/smoke-host-spawn.json`。
+- **直接调用 `build_child_env`**（接线前做过，保留作对照）：`exit 0`，10.3 s，`is_error=false`，`modelUsage=["workbuddy/kimi-k3.1-pro"]`。
+- 两次都未用 `volcengine/*`。
 
 ## 验收 C · 合并后常驻 Worker 的 TOML 要加的字段（给集成者）
 
@@ -127,18 +126,18 @@ executors = ["claude-code"]                      # 加 "codex" 才启用 Codex �
 
 ## 需决策
 
-1. **ADR §5 白名单与「原有 Worker 测试全绿」互斥（阻塞功能点 3 的接线）。**
-   - 实测：把 `host._spawn` 换成 `build_child_env` 后，`tests/test_kernel_hardening.py::test_h4_worker_process_physical_boundary` 失败——它的探针读 `os.environ["KH_OUTSIDE"]`，该变量靠继承父进程传入。全量门禁实测只有这 1 例失败（unit / shape 失败，accept 10/10、touch 6、layer、frontend、writes 通过）。
-   - 选项 A（推荐）：授权本卡改这一个测试文件（把 `KH_OUTSIDE` 的路径改为命令行参数或写进探针文件），接线 `build_child_env`。
-   - 选项 B：另开一张测试卡改该用例，W-2 只交付 `env.py`（当前状态）。
-   - 在此之前 `host._spawn` 保持继承，子进程仍会拿到操作员的 `ANTHROPIC_*` / `CLAUDE_CODE_*`。
+1. **ADR §5 白名单与「原有 Worker 测试全绿」互斥 → 已由用户授权解决。**
+   - 事实：`tests/test_kernel_hardening.py::test_h4_worker_process_physical_boundary` 的探针读 `os.environ['KH_OUTSIDE']`（靠继承任意变量），白名单下必然失败；全量门禁实测只有这 1 例失败。
+   - 处理：用户授权改这 1 个用例（路径改由 argv 传入，断言不变），随后 `host._spawn` 接线 `build_child_env`；门禁 `DONE 8/8`。
+   - 该用例在白名单外，是本卡唯一的越界改动。
+
 2. **bootstrap 脚本位置。** ADR §10 把模板放在控制面（`pivot_app`）或 `deploy/` / `scripts/`，三者都在本卡白名单外；按卡面要求暂放 `pivot_worker/bootstrap.sh`。W-1 渲染时需要从这里取模板或由 W-1 自带一份，请定一处。
 3. **控制面契约由 W-1 提供，本卡用假响应测试。** 依赖：claim 顶层 `profile`、`GET /api/v1/worker/profile?class=<类>`（HMAC 签名）、`POST /api/v1/user/join-codes`。profile 的字段名按 ADR §1 的 JSON（`model` / `fallback_model` / `allowed_access` / `max_concurrent` / `timeout_s` / `effort` / `heartbeat_interval_s` / `enabled`）；若 W-1 换名，W-2 需跟着改 `config.parse_profile`。
 4. **Codex 未真机验证**（功能点 4）。需授权在某台机器装 codex 跑通一个只读任务后，再在设置页启用 `codex` 类；ADR §6 的三个未验证点同。
 5. **工具上报字段沿用 claim 既有形状** `{name, version, capabilities, attachment_input}`；ADR §9 未给新字段名，未自行新增。
 6. **Worker 侧 `allowed_access` 拒收是兜底，不是「不领取」。** 真正不领取需 W-1 在 `jobs.requires` 加 `access=<access>`（ADR §7.2）。
-7. **`effort` 的取值**未在 ADR 中限定，Worker 原样传 `--effort`；CLI 接受 `low|medium|high|xhigh|max`。若档案给了其它值，CLI 会报错。
+7. **`effort` 的取值**：ADR 未限定；Worker 只传 CLI 接受的 `low|medium|high|xhigh|max`，其它值不传并在任务墙上发一条 `progress`（`risks:["effort_not_accepted"]`）。
 
 ## 未做
 
-未改 `pivot_app/`、`pivot_ledger/`、`frontend/`、`scripts/`、`deploy/`、nginx；未重启 8441 或常驻 Worker，未改其 TOML；未安装 codex 或任何软件；未对 8441 生成接入码或 enroll；未打印令牌、接入码、PIN、会话、VNC 密码；未合并、未推送。
+未改 `pivot_app/`、`pivot_ledger/`、`frontend/`、`scripts/`、`deploy/`、nginx（`tests/test_kernel_hardening.py` 的 1 个用例经授权改动，见需决策 1）；未重启 8441 或常驻 Worker，未改其 TOML；未安装 codex 或任何软件；未对 8441 生成接入码或 enroll；未打印令牌、接入码、PIN、会话、VNC 密码；未合并、未推送。

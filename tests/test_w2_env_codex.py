@@ -16,8 +16,9 @@ from typing import Any, Iterator
 
 from pivot_worker import FakeExecutor, WorkerConfig, WorkerHost
 from pivot_worker.codex import READONLY_SANDBOX, WORKTREE_SANDBOX, CodexExecutor, codex_home_config, sandbox_for
-from pivot_worker.config import GATEWAY_TOKEN_PLACEHOLDER
+from pivot_worker.config import GATEWAY_TOKEN_PLACEHOLDER, resolve_job_profile
 from pivot_worker.env import EXPLICIT_NAMES, build_child_env, inherited_names, stripped_names
+from pivot_worker.executors import ClaudeCodeExecutor
 from tests.test_w2_profile import _Client, _job
 
 OPERATOR = {
@@ -104,26 +105,79 @@ def test_loopback_is_kept_out_of_the_proxy():
     assert env["NO_PROXY"] == "example.com,127.0.0.1,localhost"
 
 
-def test_host_is_not_yet_wired_to_the_whitelist(tmp_path: Path):
-    """Tripwire for the open decision: WorkerHost still spawns with `dict(os.environ)` + blacklist.
+def test_the_host_spawns_children_with_the_whitelist_and_the_explicit_model_line(tmp_path: Path):
+    """What `host._spawn` really passes, observed inside the child: no operator model environment at all.
 
-    Wiring ADR §5 into the host is blocked by an existing test outside this card's whitelist (see
-    docs/w2-verification.md, 需决策). When that is resolved and the host calls `build_child_env`, this
-    test fails on purpose and must be replaced by the assertion that no operator model variable survives.
+    The operator environment is this process's own (a real developer shell) plus the names a machine may
+    plausibly export, so the assertions are about what a real child sees: no operator value of any ANTHROPIC_*
+    name, no CLAUDECODE, no CLAUDE_CODE_* except the ones the Worker sets itself, and no PIVOT_* / MAGPIE_* /
+    PG* / DATABASE_URL control-plane or database credential.
     """
     out = tmp_path / "env.json"
     script = f"import json,os\nopen({str(out)!r},'w').write(json.dumps(dict(os.environ)))\nprint('{{\"kind\":\"completed\",\"summary\":\"ok\"}}', flush=True)\n"
     host = WorkerHost(WorkerConfig("http://x", "w", "s", "n", {}, state_dir=tmp_path / "state", gateway_url="http://127.0.0.1:3425"),
                       client=_Client(), executors={"probe": FakeExecutor("probe", mode="script", script=script)})
-    operator = {k: v for k, v in OPERATOR.items() if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_", "ENABLE_TOOL_SEARCH"))}
-    with _operator_env(**operator):
-        assert host.execute_job(_job())["status"] == "accepted"
+    families = ("ANTHROPIC_", "CLAUDE", "PIVOT_", "MAGPIE_", "PG", "DATABASE_URL", "ENABLE_TOOL_SEARCH", "CODEX_", "OPENAI_")
+    operator = {k: v for k, v in os.environ.items() if k.startswith(families)}
+    operator.update({k: v for k, v in OPERATOR.items() if k.startswith(families)})
+    operator.update(PIVOT_ADMIN_TOKEN="admin", PIVOT_DATABASE_URL="postgres://x", PIVOT_WORKER_SECRET="worker", PIVOT_MAGPIE_TOKEN="magpie",
+                    PIVOT_MAGPIE_URL="http://127.0.0.1:3425", MAGPIE_WEB_KEY="web", PGPASSWORD="pg", PGHOST="127.0.0.1", DATABASE_URL="postgres://x")
+    with _operator_env(**operator, PATH=f"{tmp_path / 'state' / 'guard_bin'}:{OPERATOR['PATH']}", HOME=OPERATOR["HOME"], NO_PROXY=OPERATOR["NO_PROXY"]):
+        assert host.execute_job(_job(model="workbuddy/kimi-k3.1-pro", fallback_model="workbuddy/minimax-m4"))["status"] == "accepted"
     got = json.loads(out.read_text(encoding="utf-8"))
-    # Not wired yet: the child's values are the operator's own, and nothing was set explicitly.
-    assert got["ANTHROPIC_AUTH_TOKEN"] == "operator-token" and got["ANTHROPIC_BASE_URL"] == "https://operator.example"
-    assert got["CLAUDE_CODE_MESSAGING_TOKEN"] == "ide-token" and got["ENABLE_TOOL_SEARCH"] == "true"
-    assert got["ANTHROPIC_DEFAULT_SONNET_MODEL"] == "operator-sonnet"  # the profile's model is not injected yet
-    assert got["PIVOT_ALLOW_EXTERNAL_WRITE"] == "0" and got["CLAUDE_CONFIG_DIR"].endswith("configs/job_w2")
+    explicit = set(EXPLICIT_NAMES)
+    host_added = {"PIVOT_ALLOW_EXTERNAL_WRITE"}  # written by the git boundary after the whitelist, value "0"/"1"
+    # must not have: the control-plane / database / Magpie families, the nested-session marker, the IDE bridge
+    assert [n for n in got if n.startswith(("PIVOT_", "MAGPIE_", "PG")) and n not in host_added] == []
+    assert "DATABASE_URL" not in got and "CLAUDECODE" not in got and "ENABLE_TOOL_SEARCH" not in got
+    assert "CLAUDE_CODE_MESSAGING_TOKEN" not in got and "CLAUDE_CODE_SESSION_ID" not in got and "CODEX_HOME" not in got
+    for name in operator:
+        if name not in explicit and name not in host_added:
+            assert name not in got, name
+    # ...and no operator *credential* survives under any name. A value is a credential when it is not one of the
+    # Worker's own fixed strings and not this machine's gateway URL, which an operator may legitimately export too.
+    worker_values = {got[name] for name in explicit if name in got} | {"0", "1", "false", "true", got["ANTHROPIC_BASE_URL"]}
+    secrets = [v for k, v in operator.items() if k.startswith(("ANTHROPIC_", "CLAUDE", "MAGPIE_", "PIVOT_", "PG", "DATABASE_URL"))]
+    assert [v for v in secrets if v not in worker_values and v in got.values()] == []
+    assert operator["ANTHROPIC_AUTH_TOKEN"] not in got.values() and operator["ANTHROPIC_API_KEY"] not in got.values()
+    assert "workbuddy/kimi-k3.1-pro" not in operator.values()  # the operator never supplied the Job's model
+    # must have: the machine's own gateway line and this Job's own config directory
+    assert got["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:3425" and got["ANTHROPIC_AUTH_TOKEN"] == GATEWAY_TOKEN_PLACEHOLDER
+    assert got["CLAUDE_CONFIG_DIR"].endswith("configs/job_w2")
+    assert got["ANTHROPIC_DEFAULT_SONNET_MODEL"] == "workbuddy/kimi-k3.1-pro" and got["ANTHROPIC_DEFAULT_HAIKU_MODEL"] == "workbuddy/kimi-k3.1-pro"
+    assert got["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1" and got["CLAUDE_CODE_MCP_ALLOWLIST_ENV"] == "1"
+    assert got["PIVOT_ALLOW_EXTERNAL_WRITE"] == "0" and got["NO_PROXY"].endswith("127.0.0.1,localhost")
+    assert got["PATH"].split(":")[0] == str(tmp_path / "state" / "guard_bin")
+    assert got["HOME"] == OPERATOR["HOME"] and got["LANG"] == os.environ.get("LANG", "")
+
+
+def test_the_host_sets_effort_and_keeps_the_gateway_token_out_of_the_operator_env(tmp_path: Path):
+    out = tmp_path / "env.json"
+    token_file = tmp_path / "gateway-token"
+    token_file.write_text("machine-gateway-token\n", encoding="utf-8")
+    script = f"import json,os\nopen({str(out)!r},'w').write(json.dumps(dict(os.environ)))\nprint('{{\"kind\":\"completed\",\"summary\":\"ok\"}}', flush=True)\n"
+    cfg = WorkerConfig("http://x", "w", "s", "n", {}, state_dir=tmp_path / "state", gateway_token_file=str(token_file))
+    host = WorkerHost(cfg, client=_Client(), executors={"probe": FakeExecutor("probe", mode="script", script=script)})
+    with _operator_env(ANTHROPIC_AUTH_TOKEN="operator-token"):
+        assert host.execute_job(_job(profile={"model": "workbuddy/profile-model", "effort": "low"}))["status"] == "accepted"
+    got = json.loads(out.read_text(encoding="utf-8"))
+    assert got["ANTHROPIC_AUTH_TOKEN"] == "machine-gateway-token" and got["ANTHROPIC_DEFAULT_OPUS_MODEL"] == "workbuddy/profile-model"
+    assert got["CLAUDE_CODE_ALWAYS_ENABLE_EFFORT"] == "1" and "CLAUDE_CODE_EFFORT_LEVEL" not in got
+
+
+def test_an_effort_the_cli_does_not_accept_is_not_passed_and_is_reported_on_the_wall(tmp_path: Path):
+    """Decision 7: only low|medium|high|xhigh|max reach `--effort`; anything else runs without it and says so."""
+    for value in ("ultra", "LOW", "  ", "none", "xhigh"):
+        prof = resolve_job_profile(WorkerConfig("http://x", "w", "s", "n", {}), _job(profile={"effort": value}))
+        assert (prof.effort, prof.effort_rejected) == (value if value == "xhigh" else "", "" if value in ("xhigh", "  ") else value)
+    cmd = ClaudeCodeExecutor().build_cmd(_job(executor="claude-code", effort="ultra"), Path("/tmp"))
+    assert "--effort" not in cmd and _flag(cmd, "--model")  # the CLI would reject `ultra` and take the whole Job down with it
+    client = _Client()
+    host = WorkerHost(WorkerConfig("http://x", "w", "s", "n", {}, state_dir=tmp_path / "state"), client=client, executors={"probe": FakeExecutor("probe")})
+    assert host.execute_job(_job(profile={"effort": "ultra"}))["status"] == "accepted"
+    notice = [e for e in client.events if e["kind"] == "progress" and e["detail"]["risks"] == ["effort_not_accepted"]]
+    assert len(notice) == 1 and "ultra" in notice[0]["summary"]
+    assert [e["kind"] for e in client.events][-1] == "completed"  # the Job still runs to the end
 
 
 # ------------------------------------------------------------------ §6 · Codex
@@ -133,10 +187,11 @@ args = sys.argv[1:]
 if args[:1] == ["--version"]:
     print("codex-cli 0.0.0-fake"); raise SystemExit(0)
 out = args[args.index("-o") + 1] if "-o" in args else ""
-dump = os.environ.get("FAKE_CODEX_ENV_OUT")
+dump = out + ".env.json" if out else ""
 if dump:
     open(dump, "w").write(json.dumps({"codex_home": os.environ.get("CODEX_HOME", ""), "codex_key": os.environ.get("CODEX_API_KEY", ""),
-                                      "openai": os.environ.get("OPENAI_API_KEY", ""), "cwd": os.getcwd()}))
+                                      "openai": os.environ.get("OPENAI_API_KEY", ""), "anthropic": os.environ.get("ANTHROPIC_AUTH_TOKEN", ""),
+                                      "cwd": os.getcwd()}))
 emit = lambda o: print(json.dumps(o), flush=True)
 emit({"type": "thread.started", "thread_id": "t1"}); emit({"type": "turn.started"})
 emit({"type": "item.completed", "item": {"type": "command_execution", "command": "ls"}})
@@ -227,17 +282,22 @@ def test_codex_is_discoverable_but_not_offered_unless_enabled():
 
 def test_a_codex_job_runs_through_the_host_with_its_own_codex_home(tmp_path: Path):
     """End to end through WorkerHost: CODEX_HOME is this Job's own; the operator's CODEX_* / OPENAI_* are gone."""
-    seen = tmp_path / "codex-env.json"
+    seen = tmp_path / "last.txt.env.json"
+    _fake_codex(tmp_path)
     host = WorkerHost(WorkerConfig("http://x", "w", "s", "n", {}, state_dir=tmp_path / "state", readonly_model="workbuddy/codex-model"),
                       client=_Client(), executors={"codex": CodexExecutor(model_map={}, model="workbuddy/codex-model")})
     home = tmp_path / "state" / "configs" / "codex" / "job_w2"
-    operator = {"PATH": _fake_codex(tmp_path), "FAKE_CODEX_ENV_OUT": str(seen), "CODEX_API_KEY": "operator-codex",
-                "CODEX_HOME": "/home/op/.codex", "OPENAI_API_KEY": "operator-openai"}
+    # The child no longer inherits the operator's PATH, so the test's fake binary is put in front of it via the whitelist.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "codex").write_bytes((tmp_path / "codex").read_bytes())
+    (bin_dir / "codex").chmod(0o755)
+    operator = {"PATH": f"{bin_dir}:{OPERATOR['PATH']}", "CODEX_API_KEY": "operator-codex", "CODEX_HOME": "/home/op/.codex", "OPENAI_API_KEY": "operator-openai"}
     with _operator_env(**operator):
-        ack = host.execute_job(_job(executor="codex", model=None))
+        ack = host.execute_job(_job(executor="codex", model=None, last_message_file=str(tmp_path / "last.txt")))
     assert ack["status"] == "accepted" and [e["kind"] for e in host.client.events][-1] == "completed"
     cfg_text = (home / "config.toml").read_text(encoding="utf-8")
     assert 'model_provider = "pivot"' in cfg_text and 'base_url = "http://127.0.0.1:3425/v1"' in cfg_text and "operator" not in cfg_text
     got = json.loads(seen.read_text(encoding="utf-8"))
     assert got["codex_home"] == str(home)  # a home of this Job's own, not the operator's
-    assert got["codex_key"] == GATEWAY_TOKEN_PLACEHOLDER and got["openai"] == ""
+    assert got["codex_key"] == GATEWAY_TOKEN_PLACEHOLDER and got["openai"] == "" and got["anthropic"] == GATEWAY_TOKEN_PLACEHOLDER
