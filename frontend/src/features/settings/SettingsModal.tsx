@@ -1,5 +1,5 @@
 /** Registry-driven settings shell (design 3-918): left nav lists only the panes the registry really has. */
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { SETTINGS_PANES } from '../../registry/settings'
 import type { ScreenProps } from '../../registry/types'
 import { Button, CloseGlyph } from '../../ui/primitives'
@@ -25,10 +25,19 @@ export default function SettingsModal({
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [onClose])
+  const trapFocus = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Tab') return
+    const host = event.currentTarget
+    const items = Array.from(host.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]'))
+    if (!items.length) return
+    const first = items[0]; const last = items[items.length - 1]
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+  }
 
   return (
     <div className="pivot-modal-backdrop" onClick={onClose}>
-      <section className="settings-dialog" role="dialog" aria-modal="true" aria-label="设置" onClick={(event) => event.stopPropagation()}>
+      <section className="settings-dialog" role="dialog" onKeyDown={trapFocus} aria-modal="true" aria-label="设置" onClick={(event) => event.stopPropagation()}>
         <nav className="settings-dialog__nav" aria-label="设置分类">
           <div className="settings-dialog__nav-head"><h2>设置</h2></div>
           <div className="settings-dialog__nav-list">
@@ -48,8 +57,8 @@ export default function SettingsModal({
             <Suspense fallback={<p className="card__summary">加载中…</p>}>{Pane ? <Pane {...screenProps} /> : null}</Suspense>
           </div>
           <footer className="settings-dialog__foot">
-            <span><span className="dot" data-state="done" aria-hidden="true" />所有更改即时生效</span>
-            <span>个人工作空间</span>
+            <span><span className="dot" data-state="done" aria-hidden="true" />所有更改已自动保存</span>
+            <button type="button" className="pivot-btn" onClick={() => setActiveId(ordered[0]?.id ?? '')}>恢复默认设置</button>
           </footer>
         </div>
       </section>
