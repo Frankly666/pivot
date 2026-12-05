@@ -5,7 +5,8 @@ import type { PluginCatalogDto } from '../contracts/api'
 import type { ConsoleState } from '../lib/store'
 import { MISSION_FILTERS, type MissionFilter } from '../lib/missionCounts'
 import type { ThemeMode } from '../lib/prefs'
-import { ChevronDownGlyph, MoonGlyph, NoteGlyph, PivotMark, SearchGlyph, SettingsGlyph, SunGlyph } from './primitives'
+import { accessLabel } from '../lib/labels'
+import { ChevronDownGlyph, MoonGlyph, MoreGlyph, NoteGlyph, PivotMark, SearchGlyph, SettingsGlyph, SunGlyph } from './primitives'
 
 const ACTIVE_WINDOW_MS = 10 * 60 * 1000
 const PULSE_ROWS: readonly { readonly id: MissionFilter; readonly label: string }[] = [
@@ -70,6 +71,7 @@ export function ConsoleTopbar({
 }: ConsoleTopbarProps) {
   const searchRef = useRef<HTMLInputElement>(null)
   const [pulseOpen, setPulseOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -80,6 +82,7 @@ export function ConsoleTopbar({
       }
       if (event.key === 'Escape') {
         setPulseOpen(false)
+        setMoreOpen(false)
         if (notesOpen) onToggleNotes()
       }
     }
@@ -122,7 +125,7 @@ export function ConsoleTopbar({
               <div className="pop__foot pop__foot--stack">
                 <span>已接入插件</span>
                 {plugins.map((plugin) => (
-                  <span key={plugin.name} className="pop__plugin"><span>{plugin.name}</span><span>{plugin.access}</span></span>
+                  <span key={plugin.name} className="pop__plugin"><span>{plugin.name}</span><span>{accessLabel(plugin.access)}</span></span>
                 ))}
               </div>
             </div>
@@ -181,6 +184,17 @@ export function ConsoleTopbar({
         <button type="button" className="icon-btn" aria-label="设置" title="设置" onClick={onOpenSettings}>
           <SettingsGlyph />
         </button>
+        {/* Narrow screens hide the text trigger; the overflow menu keeps the workbench reachable. */}
+        <div className="pop-host topbar-more">
+          <button type="button" className="icon-btn" aria-label="更多" title="更多" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
+            <MoreGlyph />
+          </button>
+          {moreOpen ? (
+            <div className="pop pop--menu" role="menu" aria-label="更多">
+              <button type="button" role="menuitem" className="pop__row" onClick={() => { setMoreOpen(false); onOpenWorkbench() }}>Magpie 工作台</button>
+            </div>
+          ) : null}
+        </div>
       </div>
     </header>
   )

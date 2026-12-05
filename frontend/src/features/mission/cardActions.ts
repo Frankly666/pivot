@@ -36,8 +36,10 @@ export function cardActions(item: WorkItemDto, gates: readonly GateDto[]): reado
     actions.push({ id: `artifact:${artifact.sha256}`, kind: 'link', label: artifact.title || artifact.kind, tone: 'default', href: artifact.uri })
   }
 
+  // The quick input is a message that continues this task, not a plugin-declared "dispatch a new
+  // task" (that one is `followup`); `quick` keeps the two apart.
   if (FOLLOWUP_STATES.has(item.state)) {
-    actions.push({ id: 'followup', kind: 'followup', label: '追加指令', tone: 'default', input: { placeholder: '追加指令，或派发后续任务…', required: true } })
+    actions.push({ id: 'quick', kind: 'followup', label: '追加指令', tone: 'default', input: { placeholder: '追加指令，或派发后续任务…', required: true } })
   }
 
   return actions

@@ -1,4 +1,6 @@
 /* Design tokens. Values come from the Figma final (nodes 3-2 / 3-7 / 3-6 scheme 03 / 3-918).
+ * Meta text colours were re-tuned for WCAG AA (>= 4.5:1) on every surface they are used on;
+ * measured values are in docs/m2-2-verification.md.
  * This file is the only place in frontend/src allowed to hold colour values (F4).
  * Existing names are kept so every current component keeps working; new names are appended.
  */
@@ -26,9 +28,9 @@
   --hairline-dock: rgba(23, 32, 50, .07);
   /* Text */
   --text-primary: #111827;
-  --text-secondary: #6B7280;
-  --text-muted: #9CA3AF;
-  --text-placeholder: #858D9A;
+  --text-secondary: #525A66;
+  --text-muted: #5B626E;
+  --text-placeholder: #5F6672;
   --text-control: #536072;
   /* Accent (design: blue) */
   --accent: #2B63D9;
@@ -45,10 +47,10 @@
   --state-done: #059669;
   --state-danger: #C43F3F;
   --state-running-ink: #2456C4;
-  --state-archived-ink: #6B7280;
+  --state-archived-ink: #525A66;
   --state-attention-ink: #8A5A12;
   --state-active-ink: #2456C4;
-  --state-done-ink: #059669;
+  --state-done-ink: #03705A;
   --state-attention-soft: rgba(217, 119, 6, .09);
   --state-attention-border: rgba(217, 119, 6, .28);
   --state-review-soft: #EDF2FB;
@@ -58,7 +60,7 @@
   --state-clarify-ink: #8A5A12;
   --state-danger-soft: rgba(196, 63, 63, .09);
   --state-danger-border: rgba(196, 63, 63, .22);
-  --state-danger-ink: #C43F3F;
+  --state-danger-ink: #B33535;
   --state-archived-soft: rgba(196, 63, 63, .06);
   --state-archived-border: rgba(196, 63, 63, .24);
   --state-done-soft: rgba(5, 150, 105, .09);
@@ -67,7 +69,7 @@
   --decision-edge: rgba(229, 207, 168, .72);
   --decision-strip: #FFFBF4;
   --decision-btn: #FFFCF6;
-  --decision-ink: #A58045;
+  --decision-ink: #7E5F2B;
   /* Controls */
   --switch-off: rgba(17, 24, 39, .14);
   --switch-knob: #FFFFFF;
@@ -130,8 +132,8 @@
   --hairline-dock: rgba(85, 95, 112, .07);
   --text-primary: #ECEFF4;
   --text-secondary: #A6AFBE;
-  --text-muted: #929DAE;
-  --text-placeholder: #929EB0;
+  --text-muted: #A3AEBF;
+  --text-placeholder: #A6B1C2;
   --text-control: #B8C5D7;
   --accent: #386BD9;
   --accent-hover: #4A7BE0;
@@ -159,7 +161,7 @@
   --state-clarify-ink: #D4A35F;
   --state-danger-soft: rgba(224, 128, 111, .09);
   --state-danger-border: rgba(224, 128, 111, .22);
-  --state-danger-ink: #E0806F;
+  --state-danger-ink: #EA9888;
   --state-archived-soft: rgba(224, 128, 111, .07);
   --state-archived-border: rgba(224, 128, 111, .24);
   --state-done-soft: rgba(85, 184, 157, .10);

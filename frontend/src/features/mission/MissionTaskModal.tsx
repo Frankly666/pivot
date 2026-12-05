@@ -1,27 +1,82 @@
 import { Suspense, useEffect, useRef, type KeyboardEvent } from 'react'
 import type { CardAction, GateDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, WorkItemDto } from '../../contracts/api'
 import type { KernelTransport } from '../../lib/transport'
+import { ACCESS_LABELS, gateLabel, STATE_LABELS } from '../../lib/labels'
+import { Markdown } from '../../lib/markdown'
 import { resolveArtifactRenderer } from '../../registry/renderers'
 import { Button, CloseGlyph } from '../../ui/primitives'
 import { CardActionBar } from '../../ui/CardActionBar'
 import { actionContext, cardActions } from './cardActions'
 import { MissionComposer } from './MissionComposer'
-
-const STATE_LABELS: Record<WorkItemDto['state'], string> = {
-  queued: '排队中',
-  working: '进行中',
-  waiting: '待拍板',
-  done: '已完成',
-  failed: '受阻',
-  cancelled: '已取消',
-}
+import { TaskTimeline } from './TaskTimeline'
+import { useTaskEvents } from './useTaskEvents'
 
 function stateTone(state: WorkItemDto['state']): string {
   if (state === 'working' || state === 'queued') return 'running'
   if (state === 'waiting') return 'attention'
   if (state === 'failed' || state === 'cancelled') return 'archived'
-  if (state === 'done') return 'done'
-  return 'active'
+  return 'done'
+}
+
+/** 任务要求 / 最新结果 / 产物 / 进度 / 底部元信息。 */
+function TaskDetailBody({ item, gate, transport, revision }: {
+  readonly item: WorkItemDto
+  readonly gate?: GateDto
+  readonly transport: KernelTransport
+  readonly revision: string
+}) {
+  const { events, status } = useTaskEvents(transport, item.id, revision)
+  const result = item.blocker || item.latest_result || item.next_action || '进行中'
+  const resultLabel = item.blocker ? '受阻原因' : item.latest_result ? '最新结果' : item.next_action ? '下一步' : '任务状态'
+  const updated = new Date(item.updated_at).toLocaleString('zh-CN', { hour12: false })
+  return (
+    <div className="mission-modal-body__page">
+      <div className="mission-task-meta">
+        <span className={`mission-action-badge is-${stateTone(item.state)}`}><span className="mission-action-badge__dot" aria-hidden="true" />{gateLabel(gate?.kind) ?? STATE_LABELS[item.state]}</span>
+        <time className="mission-task-meta__time" dateTime={item.updated_at}>{updated}</time>
+      </div>
+
+      <section className="focus-prompt-card" aria-labelledby="mission-task-goal-label">
+        <h3 id="mission-task-goal-label" className="focus-prompt-card__label">任务要求</h3>
+        <p className="focus-prompt-card__body">{item.goal}</p>
+      </section>
+
+      <section className="focus-turn" aria-labelledby="mission-task-result-label">
+        <h3 id="mission-task-result-label" className="focus-prompt-card__label">{resultLabel}</h3>
+        <Markdown className="focus-turn__prose" text={result} />
+      </section>
+
+      {item.artifacts.length > 0 ? (
+        <section className="mission-task-evidence" aria-labelledby="mission-task-artifacts-label">
+          <h3 id="mission-task-artifacts-label" className="focus-prompt-card__label">任务产物</h3>
+          <div className="mission-card__evidence">
+            {item.artifacts.map((artifact) => {
+              const Renderer = resolveArtifactRenderer(artifact.kind)
+              return (
+                <Suspense key={artifact.sha256} fallback={<span className="chip">{artifact.title || artifact.kind}</span>}>
+                  <Renderer artifact={artifact} href={transport.resolveHref(artifact.uri)} transport={transport} />
+                </Suspense>
+              )
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      <section className="mission-task-steps" aria-labelledby="mission-task-steps-label">
+        <h3 id="mission-task-steps-label" className="focus-prompt-card__label">执行进度</h3>
+        {status === 'loading' ? <p className="timeline__empty" role="status">正在读取执行步骤…</p> : null}
+        {status === 'failed' ? <p className="timeline__empty is-error" role="alert">执行步骤读取失败，请稍后重试。</p> : null}
+        {status === 'ready' ? <TaskTimeline events={events} /> : null}
+      </section>
+
+      <dl className="mission-task-facts">
+        <div><dt>任务编号</dt><dd>{item.id}</dd></div>
+        <div><dt>权限</dt><dd>{ACCESS_LABELS[item.access]}</dd></div>
+        <div><dt>优先级</dt><dd>P{item.priority}</dd></div>
+        <div><dt>插件</dt><dd>{item.plugin}</dd></div>
+      </dl>
+    </div>
+  )
 }
 
 export function MissionTaskModal({
@@ -40,6 +95,7 @@ export function MissionTaskModal({
   onStop,
   onConfigureModel,
   onRunAction,
+  revision = '',
 }: {
   readonly item: WorkItemDto
   readonly gate?: GateDto
@@ -56,15 +112,14 @@ export function MissionTaskModal({
   readonly onStop: (turnId: string) => Promise<{ turn_id: string; status: MessageReceiptDto['status']; aborted: boolean }>
   readonly onConfigureModel: () => void
   readonly onRunAction?: (action: CardAction, text?: string) => void
+  /** Stamp of the open task row; it changes on every SSE task push for this task, so the timeline refreshes in place. */
+  readonly revision?: string
 }) {
   const closeRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
-  const result = item.blocker || item.latest_result || item.next_action || '进行中'
-  const resultLabel = item.blocker ? '受阻原因' : item.latest_result ? '最新结果' : item.next_action ? '下一步' : '任务状态'
   const canContinue = connected && (item.state === 'done' || item.state === 'waiting')
   const actions = gate ? cardActions(item, [gate]).filter((action) => action.kind === 'command') : []
-  const gateLabel = gate?.kind === 'review' ? '待验收' : gate?.kind === 'approval' ? '待批准' : '等你回答'
-  const updated = new Date(item.updated_at).toLocaleString('zh-CN', { hour12: false })
+  const gateText = gateLabel(gate?.kind)
   const identity = item.repo || 'Pivot'
   const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Escape') {
@@ -116,55 +171,19 @@ export function MissionTaskModal({
         </header>
 
         <div className="mission-modal-body">
-          <div className="mission-modal-body__page">
-            <div className="mission-task-meta">
-              <span className={`mission-action-badge is-${stateTone(item.state)}`}><span className="mission-action-badge__dot" aria-hidden="true" />{STATE_LABELS[item.state]}</span>
-              <span className="mission-task-meta__plugin">{item.plugin}</span>
-              <time className="mission-task-meta__time" dateTime={item.updated_at}>{updated}</time>
-            </div>
+          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} />
 
-            <section className="focus-prompt-card" aria-labelledby="mission-task-goal-label">
-              <h3 id="mission-task-goal-label" className="focus-prompt-card__label">任务要求</h3>
-              <p className="focus-prompt-card__body">{item.goal}</p>
-            </section>
-
-            <section className="focus-turn" aria-labelledby="mission-task-result-label">
-              <h3 id="mission-task-result-label" className="focus-prompt-card__label">{resultLabel}</h3>
-              <p className="focus-turn__prose">{result}</p>
-            </section>
-
-            {gate && actions.length > 0 && onRunAction ? (
+          {gate && actions.length > 0 && onRunAction ? (
+            <div className="mission-modal-decision">
               <section className="decision" aria-label="需要你决定">
                 <div className="decision__head">
                   <span className="dot" data-state="attention" aria-hidden="true" />
-                  {gateLabel}
+                  {gateText}
                 </div>
-                <CardActionBar actions={actions} context={actionContext(item, [gate], actions[0])} disabled={!connected} hint={gateLabel} onRun={onRunAction} resolveHref={(href) => transport.resolveHref(href)} />
+                <CardActionBar actions={actions} context={actionContext(item, [gate], actions[0])} disabled={!connected} hint={gateText} onRun={onRunAction} resolveHref={(href) => transport.resolveHref(href)} />
               </section>
-            ) : null}
-
-            {item.artifacts.length > 0 ? (
-              <section className="mission-task-evidence" aria-labelledby="mission-task-artifacts-label">
-                <h3 id="mission-task-artifacts-label" className="focus-prompt-card__label">任务产物</h3>
-                <div className="mission-card__evidence">
-                  {item.artifacts.map((artifact) => {
-                    const Renderer = resolveArtifactRenderer(artifact.kind)
-                    return (
-                      <Suspense key={artifact.sha256} fallback={<span className="chip">{artifact.title || artifact.kind}</span>}>
-                        <Renderer artifact={artifact} href={transport.resolveHref(artifact.uri)} />
-                      </Suspense>
-                    )
-                  })}
-                </div>
-              </section>
-            ) : null}
-
-            <dl className="mission-task-facts">
-              <div><dt>任务编号</dt><dd>{item.id}</dd></div>
-              <div><dt>权限</dt><dd>{item.access}</dd></div>
-              <div><dt>优先级</dt><dd>P{item.priority}</dd></div>
-            </dl>
-          </div>
+            </div>
+          ) : null}
         </div>
 
         {canContinue ? (
@@ -173,7 +192,7 @@ export function MissionTaskModal({
           </div>
         ) : (
           <footer className="mission-modal-foot">
-            <span className="mission-task-meta__plugin">{item.next_action || STATE_LABELS[item.state]}</span>
+            <span className="mission-modal-foot__state">{item.next_action || STATE_LABELS[item.state]}</span>
             <Button onClick={onClose}>关闭</Button>
           </footer>
         )}

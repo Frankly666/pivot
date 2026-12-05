@@ -1,6 +1,6 @@
 /** Sole network boundary in frontend/src (F1 enforced by check_shape.py). */
 
-import type { AttachmentDto, ConsoleDto, DecisionChoice, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, WorkItemDto } from '../contracts/api'
+import type { AttachmentDto, ConsoleDto, DecisionChoice, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, WorkItemDto } from '../contracts/api'
 import { STREAM_STALE_MS } from './reconnect'
 
 declare const __PIVOT_API_BASE__: string | undefined
@@ -10,6 +10,12 @@ export function resolveApiBase(): string {
   if (envBase) return envBase.replace(/\/$/, '')
   if (typeof __PIVOT_API_BASE__ !== 'undefined' && __PIVOT_API_BASE__) return __PIVOT_API_BASE__
   return '/api/v1'
+}
+
+async function errorMessage(res: Response): Promise<string> {
+  let message = `HTTP ${res.status}`
+  try { const body = await res.json() as { detail?: string }; if (body.detail) message = body.detail } catch { /* non-JSON upstream error */ }
+  return message
 }
 
 export class TransportError extends Error {
@@ -47,12 +53,20 @@ export class KernelTransport {
       ...init,
       headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     })
-    if (!res.ok) {
-      let message = `HTTP ${res.status}`
-      try { const body = await res.json() as { detail?: string }; if (body.detail) message = body.detail } catch { /* non-JSON upstream error */ }
-      throw new TransportError(message, res.status)
-    }
+    if (!res.ok) throw new TransportError(await errorMessage(res), res.status)
     return (await res.json()) as T
+  }
+
+  /** Raw bytes of an artifact (`/artifacts/{sha256}`); the caller decides how to read and truncate them. */
+  async fetchArtifact(sha256: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+    const res = await fetch(`${this.base}/user/artifacts/${encodeURIComponent(sha256)}`, { signal })
+    if (!res.ok) throw new TransportError(await errorMessage(res), res.status)
+    return await res.arrayBuffer()
+  }
+
+  /** One task with its ledger events and gates. */
+  fetchTaskDetail(taskId: string, signal?: AbortSignal): Promise<TaskDetailDto> {
+    return this.req<TaskDetailDto>(`/user/tasks/${encodeURIComponent(taskId)}`, { signal })
   }
 
   fetchWorkbench(): Promise<ConsoleDto> {
