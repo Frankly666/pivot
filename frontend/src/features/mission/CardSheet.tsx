@@ -12,17 +12,21 @@ const CTA_LABEL: Record<string, string> = {
   'gate:approve': '确认批准', 'gate:reject': '确认驳回', 'gate:accept': '采纳',
   'gate:rework': '确认返工', 'gate:answer': '确认回答', cancel: '确认中断',
 }
-const SHEET_BODY: Record<string, readonly string[]> = {
-  'gate:approve': ['将授权工人向 staging 推送鉴权中间件修复。', '批准后不可自动撤回。'],
-  'gate:reject': ['将驳回该拍板请求并通知工人。', '驳回后需重新发起。'],
-  'gate:accept': ['采纳后将关闭审查并记入完成。', '退工则退回工人继续修改。'],
-  'gate:rework': ['将任务退回工人并要求按备注返工。', '返工后需再次验收。'],
-  'gate:answer': ['将你的澄清答复发给工人。', '发送后工人可继续推进。'],
-  cancel: ['将立即中断工人当前任务。', '中断后进度不会自动恢复。'],
-}
-
 export function sheetTitle(action: CardAction): string { return SHEET_TITLE[action.id] ?? `确认${action.label}` }
-function captions(action: CardAction): readonly string[] { return SHEET_BODY[action.id] ?? ['确认后将继续推进这项任务。', '操作完成后不可自动撤回。'] }
+/** 两行均衡正文只取真实投影的四字段与门禁 payload，不写任何业务硬编码。 */
+function twoLines(text: string): readonly string[] {
+  const clean = text.replace(/\s+/g, ' ').trim()
+  if (clean.length < 2) return ['确认后将继续推进这项任务。', '操作完成后不可自动撤回。']
+  const cut = Math.ceil(clean.length / 2)
+  let split = clean.lastIndexOf('，', cut) >= 0 ? clean.lastIndexOf('，', cut) + 1 : cut
+  if (clean.length - split < 2) split = Math.max(1, cut - 1)
+  return [clean.slice(0, split), clean.slice(split)].map((line) => line.trim()).filter(Boolean)
+}
+function captions(action: CardAction, item: WorkItemDto, gate?: GateDto): readonly string[] {
+  const question = gate?.payload && typeof gate.payload === 'object' && 'question' in gate.payload ? String(gate.payload.question ?? '') : ''
+  const detail = question || item.blocker || item.latest_result || item.next_action || ''
+  return twoLines(detail || `${item.goal} · ${action.label}`)
+}
 function ctaLabel(action: CardAction): string { return CTA_LABEL[action.id] ?? action.label }
 
 export function CardSheet({ item, gate, actions, initial, connected, onRun, onClose }: {
@@ -39,8 +43,9 @@ export function CardSheet({ item, gate, actions, initial, connected, onRun, onCl
   const status = statusOf(item, gate)
   const priority = item.priority === 0 ? 'P0' : item.priority === 1 ? 'P1' : null
   const dangerous = action.tone === 'danger'
-  const lines = captions(action)
-  const fire = (value?: string) => { if (!connected) return; onRun(action, value) }
+  const lines = captions(action, item, gate)
+  const required = !!action.input && !text.trim()
+  const fire = (value?: string) => { if (!connected || (!!action.input && !value?.trim())) return; onRun(action, value) }
   return (
     <div className="card-sheet" role="dialog" aria-label={sheetTitle(action)} data-sheet-kind={action.id} onClick={(event) => event.stopPropagation()}>
       <div className="card-sheet__head">
@@ -59,7 +64,7 @@ export function CardSheet({ item, gate, actions, initial, connected, onRun, onCl
           <button type="button" className="capsule__clip" aria-label="添加资料" onClick={() => undefined}><ClipGlyph /></button>
           <input value={text} placeholder="补充说明…" aria-label="补充说明" onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); fire(text.trim() || undefined) } if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() } }} />
         </div>
-        <button type="button" className={`card-action card-sheet__cta ${dangerous ? 'card-action--danger' : 'card-action--primary'}`} disabled={!connected} onClick={() => fire(text.trim() || undefined)}>{ctaLabel(action)}</button>
+        <button type="button" className={`card-action card-sheet__cta ${dangerous ? 'card-action--danger' : 'card-action--primary'}`} disabled={!connected || required} onClick={() => fire(text.trim() || undefined)}>{ctaLabel(action)}</button>
       </div>
       {actions.length > 1 ? (
         <div className="card-sheet__alternates" aria-label="其他操作">
