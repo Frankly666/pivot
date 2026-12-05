@@ -360,7 +360,7 @@
   .mission-modal-decision { padding: 0 18px 18px; }
 }
 
-@media (pointer: coarse) {
+@media (max-width: 560px) {
   .capsule__clip, .capsule__send { width: 44px; height: 44px; }
   .card__input-capsule, .card-sheet__capsule { min-height: 44px; }
 }
