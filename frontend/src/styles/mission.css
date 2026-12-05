@@ -48,7 +48,7 @@
 .card__entry-row { display: flex; justify-content: flex-end; min-height: 24px; margin-top: 2px; }
 .card__entry { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .card__input-capsule { display: flex; align-items: center; gap: 8px; height: 28px; margin-top: auto; padding: 0 4px 0 8px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); color: var(--text-muted); }
-.capsule__clip { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.capsule__clip { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; min-width: 18px; min-height: 18px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
 .card__quick-input { flex: 1 1 auto; min-width: 0; height: 26px; border: 0; outline: 0; background: transparent; color: var(--text-primary); font-size: 12px; text-overflow: ellipsis; }
 .card__quick-input::placeholder { color: var(--text-secondary); }
 .card__quick-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: 999px; }
@@ -358,4 +358,9 @@
   .timeline__kind { grid-column: 1 / -1; }
   .timeline__summary { grid-column: 1 / -1; }
   .mission-modal-decision { padding: 0 18px 18px; }
+}
+
+@media (pointer: coarse) {
+  .capsule__clip, .capsule__send { width: 44px; height: 44px; }
+  .card__input-capsule, .card-sheet__capsule { min-height: 44px; }
 }
