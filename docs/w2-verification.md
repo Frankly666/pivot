@@ -55,6 +55,12 @@
   - `ENABLE_TOOL_SEARCH`
   - 其它 66 个（`TERM`、`SHELL`、`PWD`、`PYTHONPATH`、`SSH_CLIENT`、`SSH_CONNECTION`、`CMUX_*`、`ANY_*`、`GF_TOKEN`、`GF_USERNAME` 等）
 
+**真实 `claude` 子进程的 `/proc/<pid>/environ`（只列名字，2026-12-05，§验收 D）**：pid `1320032`，父进程是本卡守护进程 `1318320`，运行中读到 32 个名字——
+
+`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_BASE_URL`、`ANTHROPIC_DEFAULT_FABLE_MODEL`、`ANTHROPIC_DEFAULT_HAIKU_MODEL`、`ANTHROPIC_DEFAULT_OPUS_MODEL`、`ANTHROPIC_DEFAULT_SONNET_MODEL`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`、`CLAUDE_CODE_FORCE_SESSION_PERSISTENCE`、`CLAUDE_CODE_MCP_ALLOWLIST_ENV`、`CLAUDE_CONFIG_DIR`、`GIT_CONFIG_COUNT`、`GIT_CONFIG_KEY_0`…`GIT_CONFIG_KEY_5`、`GIT_CONFIG_VALUE_0`…`GIT_CONFIG_VALUE_5`、`HOME`、`IS_SANDBOX`、`LANG`、`PATH`、`PIVOT_ALLOW_EXTERNAL_WRITE`、`PWD`、`SHLVL`、`TMPDIR`、`XDG_RUNTIME_DIR`。
+
+对照：守护进程自己有 97 个变量。其中没有 `CLAUDECODE`、没有 `CLAUDE_CODE_MESSAGING_*` / `SESSION_ID` / `ENTRYPOINT`、没有 `PIVOT_*`（`PIVOT_ALLOW_EXTERNAL_WRITE` 除外，它是宿主按 Job 写的边界开关）、没有 `MAGPIE_*`、没有 `PG*`、没有 `DATABASE_URL`。多出来的 4 个（`PWD`、`SHLVL`、`IS_SANDBOX`、`CLAUDE_CODE_FORCE_SESSION_PERSISTENCE`）不在守护进程传下去的环境里：用同一份 `build_child_env` 输出起一个 `python3 -c` 子进程，这 4 个一个都没有（父进程预置的 `CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=parent-value-must-not-survive` 也没到），是 `claude` 二进制启动后自己写的。`HOME` 仍是继承的操作员主目录，本卡不改（低权 uid 与每 Job 独立 `HOME` 另开卡）。
+
 ## 4. Codex 执行器（ADR §6）— 已实现 + 已测试，**未真机验证**
 
 - `pivot_worker/codex.py`：`CodexExecutor`，默认不启用（TOML `executors` 含 `codex` 才提供）。
@@ -111,6 +117,15 @@
 - **直接调用 `build_child_env`**（接线前做过，保留作对照）：`exit 0`，10.3 s，`is_error=false`，`modelUsage=["workbuddy/kimi-k3.1-pro"]`。
 - 两次都未用 `volcengine/*`。
 
+## 验收 D · 真实守护进程 + 真实子进程环境（已执行，1 次）
+
+- 控制面：本树 `scripts/dev_server.py --pgdata .artifacts/w2b/pgdata --port 43121`（随机端口；临时 admin 令牌 `w2b-isolated-admin`；`PIVOT_ROUTER_MODE=simulated`）。未碰 8441 / nginx / `pivot2_dev`，未改常驻 Worker 的 TOML。
+- 走了一遍：临时 admin 令牌生成接入码 → `pivot_worker setup`（`worker_id=wrk_54f7dd3e8f1c`，nohup + pid 文件，`gateway_url=http://127.0.0.1:3425`，`allowed_access=["readonly"]`）→ `pivot_worker doctor`（9 项，退出 0；`daemon` 一项指向 `~/.config` 的默认位置，未找到本卡的 `--home`，其余 8 项通过）→ 派 1 个只读任务 → 守护进程领单。
+- 任务运行中读真实 `claude` 子进程（pid `1320032`，父进程 `1318320` 即本卡守护进程）的 `/proc/<pid>/environ`，只列变量名，见 §3。
+- 结果：`tsk_78948ed0f84341` `done`；`job_d7def1cb795b47` `done`、`attempts=1`、`fencing_token=2`；产物 1 份 `report`（29 B）；事件 `task_created` 1 / `turn_recorded` 1 / `job_leased` 1 / `heartbeat` 8 / `progress` 10 / `artifact_registered` 1 / `completed` 1。`done` 与 `completed` 各只 1 次。
+- 模型：`model=workbuddy/kimi-k3.1-pro`，`turns=9`，`in=4263 out=1129 cache_read=23552`，`cost_usd=0.061316`。真实调用经本机 Magpie，未用 `volcengine/*`。`turns=9` 超过「真实调用 ≤2 次」的预算，是模型自己多轮查找说明文件所致（进度里是 `Glob` / `Read`，没有写操作），已记在这里，不重跑。
+- 结束后已停本卡守护（pid `1318320`）、控制面与临时 postgres；43121 已释放（再访问返回连接失败）。8441 `/api/health` 仍 `200`。常驻 Worker 的进程号在本次验收期间从 `3515717` 换成了 `1600644`（2026-12-05 10:01 起，配置仍是 `/data/workspace/TencentProject/pivot2/.artifacts/m1/worker-8441/pivot2.toml`），不是本卡重启的，本卡没有改它的 TOML。
+
 ## 验收 C · 合并后常驻 Worker 的 TOML 要加的字段（给集成者）
 
 ```toml
@@ -126,17 +141,22 @@ executors = ["claude-code"]                      # 加 "codex" 才启用 Codex �
 
 ## 需决策
 
-1. **ADR §5 白名单与「原有 Worker 测试全绿」互斥 → 已由用户授权解决。**
-   - 事实：`tests/test_kernel_hardening.py::test_h4_worker_process_physical_boundary` 的探针读 `os.environ['KH_OUTSIDE']`（靠继承任意变量），白名单下必然失败；全量门禁实测只有这 1 例失败。
-   - 处理：用户授权改这 1 个用例（路径改由 argv 传入，断言不变），随后 `host._spawn` 接线 `build_child_env`；门禁 `DONE 8/8`。
-   - 该用例在白名单外，是本卡唯一的越界改动。
+1. **已裁决（选 A）。** `tests/test_kernel_hardening.py::test_h4_worker_process_physical_boundary` 的探针原先读 `os.environ['KH_OUTSIDE']`，白名单下必然失败；全量门禁实测只有这 1 例失败。按授权改这 1 个用例：路径改由 `sys.argv[2]` 传入，`_JailAdapter` 多带一个参数。用例要证明的三件事一条没弱化——命名空间里看不到控制面凭据和外部文件（`secret_files_visible is False`，且 6 个凭据变量都不在环境里）、附件只读（`attachment_writable is False`）、控制面不可达（`control_plane_reachable is False`）。同文件其他用例未动。
 
-2. **bootstrap 脚本位置。** ADR §10 把模板放在控制面（`pivot_app`）或 `deploy/` / `scripts/`，三者都在本卡白名单外；按卡面要求暂放 `pivot_worker/bootstrap.sh`。W-1 渲染时需要从这里取模板或由 W-1 自带一份，请定一处。
+   前后对照：
+
+   | | 改前 | 改后 |
+   | --- | --- | --- |
+   | 探针取路径 | `os.path.exists(os.environ['KH_OUTSIDE'])` | `os.path.exists(sys.argv[2])` |
+   | 宿主侧 | `os.environ` 里放 `KH_OUTSIDE=<宿主路径>` | `_JailAdapter` 把宿主路径作为命令行参数 |
+   | 断言 | `secret_files_visible is False` 等 7 项 | 不变 |
+
+2. **已裁决。** `bootstrap.sh` 留在 `pivot_worker/`，由 W-1a 当作数据文件读取渲染。本卡不动它的位置。
 3. **控制面契约由 W-1 提供，本卡用假响应测试。** 依赖：claim 顶层 `profile`、`GET /api/v1/worker/profile?class=<类>`（HMAC 签名）、`POST /api/v1/user/join-codes`。profile 的字段名按 ADR §1 的 JSON（`model` / `fallback_model` / `allowed_access` / `max_concurrent` / `timeout_s` / `effort` / `heartbeat_interval_s` / `enabled`）；若 W-1 换名，W-2 需跟着改 `config.parse_profile`。
 4. **Codex 未真机验证**（功能点 4）。需授权在某台机器装 codex 跑通一个只读任务后，再在设置页启用 `codex` 类；ADR §6 的三个未验证点同。
 5. **工具上报字段沿用 claim 既有形状** `{name, version, capabilities, attachment_input}`；ADR §9 未给新字段名，未自行新增。
 6. **Worker 侧 `allowed_access` 拒收是兜底，不是「不领取」。** 真正不领取需 W-1 在 `jobs.requires` 加 `access=<access>`（ADR §7.2）。
-7. **`effort` 的取值**：ADR 未限定；Worker 只传 CLI 接受的 `low|medium|high|xhigh|max`，其它值不传并在任务墙上发一条 `progress`（`risks:["effort_not_accepted"]`）。
+7. **已裁决。** `effort` 只认 `low|medium|high|xhigh|max`。不在其中的值（含大小写不同，如 `LOW`）不传 `--effort`，也不设 `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT`；任务墙上记一条 `progress`（`risks:["effort_not_accepted"]`），Job 继续跑完。`config.accepted_effort` 一处判定，`resolve_job_profile` 与 `ClaudeCodeExecutor.build_cmd` 都走它。
 
 ## 未做
 
