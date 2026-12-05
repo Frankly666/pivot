@@ -582,7 +582,7 @@ def test_h4_worker_process_physical_boundary(database: str, tmp_path: Path):
         "out = {'cwd': os.getcwd()}\n"
         "for k in ('PIVOT_ADMIN_TOKEN', 'PIVOT_DATABASE_URL', 'DATABASE_URL', 'PIVOT_MAGPIE_TOKEN', 'PIVOT_MAGPIE_URL', 'PIVOT_WORKER_SECRET'):\n"
         "    out['env_' + k] = k in os.environ\n"
-        "out['secret_files_visible'] = os.path.exists(os.environ['KH_OUTSIDE'])\n"
+        "out['secret_files_visible'] = os.path.exists(sys.argv[2])\n"
         "open('/workspace/wrote.txt', 'w').write('ok')\n"
         "out['workspace_writable'] = os.path.exists('/workspace/wrote.txt')\n"
         "out['attachment'] = open('/attachments/input-1.txt').read().strip()\n"
@@ -624,7 +624,7 @@ def test_h4_worker_process_physical_boundary(database: str, tmp_path: Path):
     try:
         c = _HostClient()
         cfg = WorkerConfig("http://testserver", "w", "s", "probe", {"os": "linux"}, state_dir=tmp_path / "state")
-        host = WorkerHost(cfg, client=c, executors={"probe": _JailAdapter("/usr/bin/python3", jail, ws, probe, port)})
+        host = WorkerHost(cfg, client=c, executors={"probe": _JailAdapter("/usr/bin/python3", jail, ws, probe, port, outside)})
         host.execute_job(_job())
     finally:
         srv.close()
@@ -675,13 +675,16 @@ def _build_jail(root: Path, *, ws: Path, attachments: Path, probe_dir: Path) -> 
 
 
 class _JailAdapter(_Scripted):
-    def __init__(self, python: str, setup: Path, ws: Path, probe: Path, port: int) -> None:
+    def __init__(self, python: str, setup: Path, ws: Path, probe: Path, port: int, outside: Path | None = None) -> None:
         super().__init__([])
         self._python, self._setup, self._ws, self._probe, self._port = python, setup, ws, probe, port
+        # The path of a host-side secret file. It is an argument, not an environment variable: a child does not
+        # inherit the operator's environment (ADR-0005 §5), so the probe cannot read it from os.environ.
+        self._outside = outside
 
     def build_cmd(self, job, workspace, *, config_dir=None, plugin_dir=None) -> list[str]:
         return ["unshare", "--user", "--map-root-user", "--mount", "--net", "--", "/bin/sh", str(self._setup), str(self._setup.parent / "root"),
-                self._python, "-I", "/probe/probe.py", str(self._port)]
+                self._python, "-I", "/probe/probe.py", str(self._port), str(self._outside)]
 
     def parse(self, lines: Iterator[str]):
         from pivot_worker.executors import ParsedOutput
