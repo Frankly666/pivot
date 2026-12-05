@@ -90,7 +90,7 @@ export function ConsoleTopbar({
     return () => document.removeEventListener('keydown', onKey)
   }, [notesOpen, onToggleNotes])
 
-  const statusText = !connected ? '离线 · 无真实数据' : paused ? '已暂停 · 暂停接单' : `在线 · ${onlineWorkers} 执行机`
+  const statusText = !connected ? '离线 · 无真实数据' : paused ? '已暂停接收' : `在线 · ${onlineWorkers} 执行机`
   const dotState = !connected ? 'archived' : paused ? 'attention' : 'done'
   const pulseState = !connected ? '离线' : paused ? '已暂停' : '运行中'
 
