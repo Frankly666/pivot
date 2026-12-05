@@ -44,9 +44,9 @@ console.error、非 2xx、写请求 0、真模型 0、PID、dist 指纹。
 - 锁哈希（`lock.json`，四文件写后即锁，改动即 FAIL 并自停重写回原版）：
 - `harness.py` `296a3be105857714a46285ab55c8374513f5c47e590b1af4875afd208d44f3d3`
 - `jury.py` `049071f56f001400946e62c54a765987dda110bd293ad09ad7bea147a51900f1`
-- `finish.py` `eb0ae242139100d7bf3d4807f0e50e1ab810938bff6dc184a4ab662a0c5b0f44`
+- `finish.py` `4ae03894ccfb19068646d712af2496bd4c1f5bd124cc8b891a117717891c26e2`
 - `matrix.json` `806e07894968e9a5582fcd587d554a76d4b9616ca2036c35319d3fb1cb380024`
-- 运行时长 **3.1h**（开工 epoch 1796491087，finish.py 强制 <12h=NOT_GREEN）；三波各 ≥4h（日志 `wave-C*-done.log`）。
+- 运行时长 **3.22h**（开工 epoch 1796491087，finish.py 强制 <12h=NOT_GREEN）；三波各 ≥4h（日志 `wave-C*-done.log`）。
 - 所用工具：`/tmp/pw_venv/bin/python`、chromium-1148、Pillow、Playwright `record_video_dir`、`pivot2-lab/ux-tools/` 的 pixelmatch/pngjs（PIL ImageChops 回退）；未改 `frontend/package.json`。
 
 ## 门禁日志、dist 指纹、上线
