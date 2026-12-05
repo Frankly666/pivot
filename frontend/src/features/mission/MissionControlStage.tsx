@@ -21,6 +21,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [streamOpen, setStreamOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
+  const [failedSubmission, setFailedSubmission] = useState<MessageSubmissionDto | null>(null)
   const taskTriggerRef = useRef<HTMLElement | null>(null)
   const wallRef = useRef<HTMLDivElement>(null)
   const dockRef = useRef<HTMLDivElement>(null)
@@ -49,7 +50,19 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
     if (!selectedId) throw new Error('任务详情已关闭')
     return await dispatch.sendMessage(submission)
   }, [dispatch, selectedId])
-  const send = useCallback((submission: MessageSubmissionDto) => dispatch.sendMessage(submission), [dispatch])
+  const send = useCallback(async (submission: MessageSubmissionDto) => {
+    try { return await dispatch.sendMessage(submission) }
+    catch (cause) {
+      setFailedSubmission(submission)
+      throw cause
+    }
+  }, [dispatch])
+  const retryFailed = useCallback(() => {
+    const submission = failedSubmission
+    if (!submission) return
+    setFailedSubmission(null)
+    void send(submission).catch(() => undefined)
+  }, [failedSubmission, send])
 
   const execute = useCallback(async (request: CardActionRequest) => {
     if (!runCardAction) throw new Error('当前界面不支持卡片动作')
@@ -126,7 +139,10 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
       <div className="dock-wrap" ref={dockRef}>
         <Turnbar messages={view.messages} items={view.items} activeTurnStatus={view.activeTurnStatus} lastTurnStatus={view.lastTurnStatus} open={streamOpen} onToggle={() => setStreamOpen((value) => !value)} onOpenDetail={openTask} />
         <div className={`dock ${streamOpen ? 'is-open' : ''}`}>
-          <ConversationStream messages={view.messages} items={view.items} />
+          <ConversationStream messages={view.messages} items={view.items} onRetry={retryFailed} onBottom={() => {
+            const node = dockRef.current?.querySelector('.stream')
+            node?.scrollTo({ top: node.scrollHeight, behavior: 'smooth' })
+          }} />
           <MissionComposer
             connected={view.connected}
             activeTurnId={view.activeTurnId}
@@ -213,7 +229,12 @@ function Turnbar({ messages, items, activeTurnStatus, lastTurnStatus, open, onTo
   )
 }
 
-function ConversationStream({ messages, items }: { readonly messages: readonly MessageDto[]; readonly items: readonly WorkItemDto[] }) {
+function ConversationStream({ messages, items, onRetry, onBottom }: {
+  readonly messages: readonly MessageDto[]
+  readonly items: readonly WorkItemDto[]
+  readonly onRetry: () => void
+  readonly onBottom: () => void
+}) {
   const turns = useMemo(() => {
     const groups = new Map<string, MessageDto[]>()
     for (const message of messages) {
@@ -225,6 +246,7 @@ function ConversationStream({ messages, items }: { readonly messages: readonly M
     return [...groups.values()].slice(-12)
   }, [messages])
   if (turns.length === 0) return null
+  const failed = messages.some((message) => message.role === 'user' && message.status === 'failed')
   return (
     <div className="stream" data-mission-messages>
       {turns.map((turn) => {
@@ -233,7 +255,7 @@ function ConversationStream({ messages, items }: { readonly messages: readonly M
         const ref = user ? taskRefOf(user) : null
         const target = ref ? items.find((item) => item.id === ref) : undefined
         return (
-          <div key={turn[0].id} className="turn">
+          <div key={turn[0].id} className="turn" data-turn-id={turn[0].turn_id ?? turn[0].id}>
             {user ? (
               <div className="turn__user">
                 <div className="turn__bubble">{user.text || '（仅附件）'}</div>
@@ -245,6 +267,8 @@ function ConversationStream({ messages, items }: { readonly messages: readonly M
           </div>
         )
       })}
+      {failed ? <div className="turn__retry"><button type="button" className="pivot-btn" onClick={onRetry}>用同一提交身份重试</button></div> : null}
+      <button type="button" className="stream__bottom" onClick={onBottom}>↓ 回到底部</button>
     </div>
   )
 }

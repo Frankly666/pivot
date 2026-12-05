@@ -58,6 +58,9 @@ export function MissionComposer({
   const [error, setError] = useState<string | null>(null)
   const [preview, setPreview] = useState<AttachmentDto | null>(null)
   const [hint, setHint] = useState<string | null>(null)
+  const [history, setHistory] = useState<readonly string[]>([])
+  const [histIndex, setHistIndex] = useState(-1)
+  const histDraft = useRef('')
   const [picker, setPicker] = useState<'main' | 'worker' | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -137,6 +140,9 @@ export function MissionComposer({
     setSending(true)
     setError(null)
     setHint(null)
+    if (clean) setHistory((items) => [...items, clean])
+    setHistIndex(-1)
+    histDraft.current = ''
     try {
       const accepted = await onSend(submission)
       setReceipt(accepted)
@@ -154,11 +160,28 @@ export function MissionComposer({
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     onTextareaKeyDown?.(event)
     if (event.defaultPrevented || event.nativeEvent.isComposing || composing.current || event.nativeEvent.keyCode === 229) return
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); return }
-    const touch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
-    if (event.key === 'Enter' && !event.shiftKey && (!touch || event.ctrlKey || event.metaKey)) {
+    if (event.key === 'Escape') {
+      if (histIndex >= 0) {
+        event.preventDefault(); event.stopPropagation()
+        setDraft(histDraft.current); setHistIndex(-1); setHint(null)
+      } else { event.preventDefault(); event.stopPropagation() }
+      return
+    }
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !draft && history.length && !event.altKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault()
-      if (!event.repeat) void submit()
+      if (histIndex < 0) histDraft.current = ''
+      const next = event.key === 'ArrowUp' ? Math.min(history.length - 1, histIndex + 1) : Math.max(-1, histIndex - 1)
+      setHistIndex(next)
+      setDraft(next < 0 ? histDraft.current : history[history.length - 1 - next])
+      setHint(next >= 0 ? '↑↓ 翻历史指令 · Esc 还原草稿' : null)
+      return
+    }
+    const touch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
+    if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && (!touch || event.ctrlKey || event.metaKey)) {
+      event.preventDefault()
+      if (event.repeat) return
+      if (activeTurnId) { setHint('当前回合进行中 · 草稿已保留，停止或等它完成后再发送'); return }
+      void submit()
     }
   }
   useEffect(() => {
@@ -175,7 +198,7 @@ export function MissionComposer({
     <div className="mission-composer-dock" data-mission-composer>
       <form className={`mission-composer ${compact ? 'is-compact' : ''}`} onSubmit={(event: FormEvent) => { event.preventDefault(); void submit() }} onDragOver={(event: DragEvent) => event.preventDefault()} onDrop={(event: DragEvent) => { event.preventDefault(); addFiles(Array.from(event.dataTransfer.files)) }}>
         <ComposerContext target={target} attachments={attachments} previewUrl={transport.attachmentPreview} onRemoveTarget={() => setTarget(null)} onRemove={remove} onRetry={upload} onPreview={(item) => { if (item.uploaded) { previewTrigger.current = document.activeElement as HTMLElement; setPreview(item.uploaded) } }} />
-        <textarea ref={textareaRef} className="mission-composer__textarea" aria-label="下发任务或提问" rows={1} value={draft} placeholder={connected ? '下发指令，可添加资料或 @ 引用任务…' : '控制面未连接，暂不可发送'} onChange={(event: ChangeEvent<HTMLTextAreaElement>) => { setDraft(event.target.value); setError(null); setHint(null) }} onKeyDown={onKeyDown} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onPaste={(event: ClipboardEvent<HTMLTextAreaElement>) => { const files = Array.from(event.clipboardData.files); if (files.length) { event.preventDefault(); addFiles(files) } }} />
+        <textarea ref={textareaRef} className="mission-composer__textarea" aria-label="下发任务或提问" rows={1} value={draft} placeholder={connected ? '下发指令，可添加资料或 @ 引用任务…' : '控制面未连接，暂不可发送'} onChange={(event: ChangeEvent<HTMLTextAreaElement>) => { setDraft(event.target.value); setError(null); setHint(null); setHistIndex(-1) }} onKeyDown={onKeyDown} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onPaste={(event: ClipboardEvent<HTMLTextAreaElement>) => { const files = Array.from(event.clipboardData.files); if (files.length) { event.preventDefault(); addFiles(files) } }} />
         <div className="mission-composer__toolbar">
           <div className="mission-composer__controls">
             <ComposerMenu tasks={tasks} onAttach={() => fileRef.current?.click()} onTarget={setTarget} />
