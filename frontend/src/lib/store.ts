@@ -40,6 +40,7 @@ export type StoreAction =
   | { type: 'snapshot'; snapshot: Omit<ConsoleState, 'connected' | 'activeTurnId' | 'activeTurnStatus' | 'dispatchedTurnId' | 'lastTurnStatus' | 'settings' | 'error'> & { active_turn?: { turn_id: string; status: 'pending' | 'processing' } | null }; settings?: SettingsDto }
   | { type: 'notice'; error: string }
   | { type: 'configuration'; configuration: SettingsDto }
+  | { type: 'preferences'; preferences: Readonly<Record<string, string>> }
   | { type: 'disconnect'; error?: string }
   | { type: 'sse'; kind: SseEventKind; payload: Record<string, unknown> }
 
@@ -59,6 +60,7 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
   if (action.type === 'configuration') {
     return { ...state, settings: action.configuration, error: null }
   }
+  if (action.type === 'preferences') return { ...state, preferences: action.preferences }
   if (action.type === 'snapshot') {
     const { active_turn: activeTurn, ...snapshot } = action.snapshot
     return {

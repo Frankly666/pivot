@@ -9,7 +9,6 @@ import { MissionBoardColumn } from './MissionBoardColumn'
 import { MissionComposer } from './MissionComposer'
 import { MissionTaskModal } from './MissionTaskModal'
 import { buildMissionProjection, type MissionFilter } from './missionProjection'
-import { useCardDrafts } from './useCardDrafts'
 
 function taskRefOf(message: MessageDto): string | null {
   for (const block of message.blocks) {
@@ -50,7 +49,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   const taskTriggerRef = useRef<HTMLElement | null>(null)
   const wallRef = useRef<HTMLDivElement>(null)
   const dockRef = useRef<HTMLDivElement>(null)
-  const drafts = useCardDrafts()
   const filter: MissionFilter = mission?.filter ?? 'all'
   const searchQuery = mission?.searchQuery ?? ''
 
@@ -89,11 +87,8 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
       void execute({ action, context, commandId: '', text }).catch(() => undefined)
       return
     }
-    const submission = drafts.begin(item.id, (text ?? '').trim())
-    void execute({ action, context, commandId: submission.client_message_id, text: submission.text })
-      .then(() => drafts.succeed(item.id))
-      .catch((cause: unknown) => drafts.fail(item.id, submission, cause instanceof Error ? cause.message : '发送失败'))
-  }, [view.gates, execute, drafts])
+    void execute({ action, context, commandId: '' }).catch(() => undefined)
+  }, [view.gates, execute])
 
   const runGateAction = useCallback((gate: GateDto, action: CardAction, text?: string) => {
     void execute({ action, context: { taskId: gate.task_id, gateId: gate.id, decision: 'answer' }, commandId: '', text }).catch(() => undefined)
@@ -160,11 +155,8 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
                   section={section}
                   gates={view.gates}
                   connected={view.connected}
-                  drafts={drafts.states}
-                  onDraftChange={drafts.setDraft}
                   onRunAction={runAction}
                   onOpenDetail={openTask}
-                  resolveHref={(href) => transport.resolveHref(href)}
                 />
               ))}
             </div>
@@ -185,11 +177,11 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
             seedText={mission?.seedText ?? ''}
             seedRevision={mission?.seedRevision ?? 0}
             tasks={view.items}
-            settings={view.settings}
+            preferences={view.preferences}
+            dispatch={dispatch}
             transport={transport}
             onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)}
             onSend={send}
-            onStop={dispatch.stopTurn}
             onConfigureModel={openWorkbench ?? (() => undefined)}
           />
         </div>
@@ -204,12 +196,12 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           onContinue={continueTask}
           transport={transport}
           tasks={view.items}
-          settings={view.settings}
           activeTurnId={view.activeTurnId}
           activeTurnStatus={view.activeTurnStatus}
           dispatchedTurnId={view.dispatchedTurnId}
           lastTurnStatus={view.lastTurnStatus}
-          onStop={dispatch.stopTurn}
+          preferences={view.preferences}
+          dispatch={dispatch}
           onConfigureModel={openWorkbench ?? (() => undefined)}
           onRunAction={(action, text) => runAction(selectedItem, action, text)}
           revision={selectedStamp}

@@ -125,8 +125,8 @@ describe('Pivot2 console store & registries', () => {
       onClose: () => undefined,
       onContinue: noopDispatch.sendMessage,
       transport: new KernelTransport('/api/v1'),
-      tasks: [], settings: null, activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: null,
-      onStop: noopDispatch.stopTurn, onConfigureModel: () => undefined,
+      tasks: [], preferences: {}, activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: null,
+      onConfigureModel: () => undefined,
     }))
     expect(html).toContain('mission-modal-dialog')
     expect(html).toContain('mission-modal-bar')

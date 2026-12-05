@@ -151,7 +151,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         refreshModels: () => updateConfiguration(() => transport.fetchSettings(true)),
         saveModel: (model) => updateConfiguration(() => transport.saveModel(model)),
         saveUiSetting: async (key, value) => { await transport.saveUiSetting(key, value) },
-        savePreference: async (key, value) => { await transport.savePreference(key, value) },
+        savePreference: async (key, value) => { act({ type: 'preferences', preferences: await transport.savePreference(key, value) }) },
         toggleWorker: async (id, paused) => { await transport.toggleWorker(id, paused) },
         setTheme: (next) => { applyTheme(next); setThemeState(next) },
         retryConnect: () => { void connect() },
