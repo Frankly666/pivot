@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent } from 'react'
-import type { CardAction, CardActionRequest, GateDto, MessageDto, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
+import type { CardAction, CardActionRequest, MessageDto, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
 import { Button, PivotMark } from '../../ui/primitives'
-import { CardActionBar } from '../../ui/CardActionBar'
 import { actionContext, openGateFor } from './cardActions'
 import { MissionBoardColumn } from './MissionBoardColumn'
 import { MissionComposer } from './MissionComposer'
@@ -15,31 +14,6 @@ function taskRefOf(message: MessageDto): string | null {
     if (block.kind === 'task_ref' && typeof block.task_id === 'string') return block.task_id
   }
   return null
-}
-
-/** Clarify gates raised by the router itself carry no task; they stay as a banner above the wall.
- *  Both blocks are always in the DOM and CSS picks one: wide screens show the full question with its
- *  answer field, a phone shows a one-row bar that expands on tap so the task stream keeps the first screen. */
-function TasklessClarifyBanner({ gate, connected, onRun }: { readonly gate: GateDto; readonly connected: boolean; readonly onRun: (action: CardAction, text?: string) => void }) {
-  const [open, setOpen] = useState(false)
-  const question = String(gate.payload.question ?? '请补充信息')
-  const actions: readonly CardAction[] = [{ id: 'gate:answer', kind: 'command', label: '回答', tone: 'primary', input: { placeholder: '回答这个问题…', required: true } }]
-  return (
-    <div className="mission-clarify" data-clarify-gate={gate.id} data-clarify-open={open ? 'true' : 'false'}>
-      <button type="button" className="mission-clarify__bar" aria-expanded={open} onClick={() => setOpen(true)}>
-        <span className="dot" data-state="attention" aria-hidden="true" />
-        <strong>等待回答</strong>
-        <span className="mission-clarify__question">{question}</span>
-        <span className="mission-clarify__cta">回答</span>
-      </button>
-      <div className="mission-clarify__full">
-        <strong className="mission-clarify__title">等待回答</strong>
-        <p className="card__summary">{question}</p>
-        <CardActionBar actions={actions} context={{ taskId: null, gateId: gate.id, decision: 'answer' }} disabled={!connected} inline labelled onRun={onRun} />
-        <button type="button" className="mission-clarify__collapse" onClick={() => setOpen(false)}>收起</button>
-      </div>
-    </div>
-  )
 }
 
 export default function MissionControlStage({ view, dispatch, openWorkbench, runCardAction, mission }: ScreenProps) {
@@ -91,10 +65,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
     void execute({ action, context, commandId: '' }).catch(() => undefined)
   }, [view.gates, execute])
 
-  const runGateAction = useCallback((gate: GateDto, action: CardAction, text?: string) => {
-    void execute({ action, context: { taskId: gate.task_id, gateId: gate.id, decision: 'answer' }, commandId: '', text }).catch(() => undefined)
-  }, [execute])
-
   useEffect(() => {
     const wall = wallRef.current
     const dock = dockRef.current
@@ -105,7 +75,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   }, [])
 
   const proj = useMemo(() => buildMissionProjection(view.items, filter, searchQuery), [view.items, filter, searchQuery])
-  const tasklessClarify = view.gates.filter((gate) => gate.kind === 'clarify' && gate.state === 'open' && gate.task_id === null)
 
   return (
     <div className="mission-stage" data-mission-control-stage onFocusCapture={handleTaskFocus}>
@@ -118,8 +87,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
               <Button onClick={dispatch.retryConnect}>重新连接</Button>
             </div>
           ) : null}
-
-          {tasklessClarify.map((gate) => <TasklessClarifyBanner key={gate.id} gate={gate} connected={view.connected} onRun={(action, text) => runGateAction(gate, action, text)} />)}
 
           <div
             className={`board ${proj.sections.length === 2 ? 'is-two' : ''} ${filter !== 'all' ? 'is-filtered' : ''}`}

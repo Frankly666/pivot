@@ -195,11 +195,13 @@ describe('wall rendering', () => {
     expect((html.match(/data-mission-card-id=/g) ?? []).length).toBe(20)
     expect(html).toContain('还有 11 条已完成任务')
   })
-  it('renders a taskless clarify banner and keeps the wall when disconnected', () => {
+  it('keeps the homepage free of banners and the two columns when disconnected', () => {
     const view = { ...INITIAL_STATE, connected: true, items: [item()], gates: [gate('clarify', null)] }
     const html = renderToStaticMarkup(createElement(MissionControlStage, { view, dispatch: {} as never, theme: 'light' }))
-    expect(html).toContain('data-clarify-gate="gat_clarify"')
-    expect(html).toContain('card__inline-form')
+    expect(html).not.toContain('data-clarify-gate')
+    expect(html).not.toContain('mission-clarify')
+    expect(html).not.toContain('等待回答')
+    expect((html.match(/data-mission-section=/g) ?? []).length).toBe(2)
     const offline = renderToStaticMarkup(createElement(MissionControlStage, { view: { ...view, connected: false }, dispatch: {} as never, theme: 'light' }))
     expect(offline).toContain('data-mission-offline')
     expect(offline).toContain('archive-fold')
