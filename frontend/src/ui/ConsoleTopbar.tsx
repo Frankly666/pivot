@@ -83,6 +83,7 @@ export function ConsoleTopbar({
       if (event.key === 'Escape') {
         setPulseOpen(false)
         setMoreOpen(false)
+        if (document.activeElement === searchRef.current) { onSearchChange(''); searchRef.current?.blur() }
         if (notesOpen) onToggleNotes()
       }
     }
