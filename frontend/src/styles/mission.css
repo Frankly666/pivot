@@ -11,14 +11,14 @@
 .archive-fold { width: min(660px, 100%); margin: 28px auto 0; border-top: 1px solid var(--hairline); }
 .archive-fold__toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 2px; border: 0; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
 .archive-fold__count { color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.archive-fold__toggle > span:last-child { margin-left: auto; color: var(--link); }
+.archive-fold__toggle > span:last-child { margin-left: auto; color: var(--text-secondary); }
 .archive-fold__body { padding-top: 8px; }
 .archive-fold__body .col__list { align-items: center; }
 .col { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .col__head { display: flex; align-items: center; gap: 8px; height: 23px; padding: 0 2px 3px; color: var(--text-primary); font-size: 13px; font-weight: 500; line-height: 20px; }
-.col__count { color: var(--text-muted); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.col__count { color: var(--text-secondary); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .col__list { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-height: 0; }
-.col__hint { display: none; margin: 0; padding: 6px 4px; color: var(--text-muted); font-size: 12.5px; }
+.col__hint { display: none; margin: 0; padding: 6px 4px; color: var(--text-secondary); font-size: 12.5px; }
 .col.is-empty .col__hint { display: block; }
 .col__more { margin: 0; padding: 4px; color: var(--text-muted); font-size: 12px; }
 
@@ -86,7 +86,7 @@
 .turnbar__glyph svg { width: 14px; height: 14px; }
 .turnbar__text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .turnbar__status { flex: none; color: var(--text-secondary); white-space: nowrap; }
-.turnbar__status::before { content: '·'; margin-right: 8px; color: var(--text-muted); }
+.turnbar__status::before { content: "·"; margin-right: 8px; color: var(--text-secondary); }
 .turnbar__task { flex: 0 1 auto; min-width: 0; max-width: 168px; height: 20px; padding: 0 6px; border: 0; border-radius: 5px; background: transparent; color: var(--link); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .turnbar__task:hover { background: var(--surface-hover); }
 .turnbar__toggle { flex: none; display: inline-flex; align-items: center; height: 24px; margin-left: auto; padding: 0 4px; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); font-size: 12px; white-space: nowrap; cursor: pointer; }
@@ -119,14 +119,14 @@
 .mission-composer__stop { flex: none; height: 26px; padding: 0 10px; border: 1px solid var(--hairline); border-radius: 999px; background: transparent; color: var(--text-secondary); font-size: 11px; cursor: pointer; }
 .mission-composer__status.is-hint { color: var(--text-muted); }
 .mission-composer__status.is-attention { color: var(--status-blocked); }
-.mission-composer__status { margin: 0; padding: 0 18px 10px; color: var(--text-muted); font-size: 11px; }
+.mission-composer__status { margin: 0; padding: 0 18px 10px; color: var(--text-secondary); font-size: 11px; }
 .mission-composer__status[role='alert'] { color: var(--status-blocked); }
 .mission-composer__context { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; padding: 10px 14px 0; scrollbar-width: none; }
 .mission-composer__chip { position: relative; display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 28px; padding: 3px 22px 3px 8px; border: 0; border-radius: 999px; background: var(--surface-selected); color: var(--text-secondary); font-size: 11px; }
 .mission-composer__chip > button { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; min-height: 20px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
 .mission-composer__chip > .mission-composer__remove { position: absolute; top: 4px; right: 4px; min-width: 20px; min-height: 20px; border-radius: 5px; color: var(--text-muted); }
 .mission-composer__chip > .mission-composer__remove:hover { background: var(--surface-hover); color: var(--text-primary); }
-.mission-composer__chip small { color: var(--text-muted); font-size: 10px; white-space: nowrap; }
+.mission-composer__chip small { color: var(--text-secondary); font-size: 10px; white-space: nowrap; }
 .mission-composer__chip.is-failed { box-shadow: inset 0 0 0 1px var(--state-danger-border); }
 .mission-composer__file { appearance: none; -webkit-appearance: none; max-width: 200px; overflow: hidden; border: 0; outline: none; background: transparent; color: var(--text-primary); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .mission-composer__file:focus-visible { border-radius: 3px; outline: 2px solid var(--focus-ring); outline-offset: 1px; }
