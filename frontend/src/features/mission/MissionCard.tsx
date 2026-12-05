@@ -60,8 +60,8 @@ export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail 
             <StatusIcon kind={status} />
             <span className="card__state">{statusWord(status)}</span>
             {priority ? <span className="card__priority">{priority}</span> : null}
-            <span className="card__goal" title={item.goal}>{item.goal}</span>
           </div>
+          <div className="card__goal" title={item.goal}>{item.goal}</div>
           <div className="card__body" title={summary}>{twoLines(summary).map((line, index) => <span className="card__line" key={index}>{line}</span>)}</div>
           <div className="card__entry-row">
             {entry && entryAction ? <button type="button" className="card-action card-action--default card__entry" onClick={(event) => { event.stopPropagation(); openSheet(entryAction) }}>{entry}</button> : null}

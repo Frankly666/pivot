@@ -46,6 +46,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   const transport = useMemo(() => new KernelTransport(), [])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [streamOpen, setStreamOpen] = useState(false)
+  const [archiveOpen, setArchiveOpen] = useState(false)
   const taskTriggerRef = useRef<HTMLElement | null>(null)
   const wallRef = useRef<HTMLDivElement>(null)
   const dockRef = useRef<HTMLDivElement>(null)
@@ -105,28 +106,11 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
 
   const proj = useMemo(() => buildMissionProjection(view.items, filter, searchQuery), [view.items, filter, searchQuery])
   const tasklessClarify = view.gates.filter((gate) => gate.kind === 'clarify' && gate.state === 'open' && gate.task_id === null)
-  const anyEmpty = proj.sections.some((section) => section.items.length === 0)
-  const filled = proj.sections.filter((section) => section.items.length > 0).length
-  const total = view.items.length
-  const attention = (mission?.counts.attention ?? proj.counts.attention)
-  const subtitle = total === 0
-    ? '还没有任务，在下方直接说要做什么。'
-    : attention > 0
-      ? `${total} 项任务有序推进，只有 ${attention} 项需要你。`
-      : `${total} 项任务有序推进，暂时没有需要你拍板的。`
 
   return (
     <div className="mission-stage" data-mission-control-stage onFocusCapture={handleTaskFocus}>
       <div className="scroll" ref={wallRef}>
         <div className={`wall ${view.connected ? '' : 'is-stale'}`}>
-          <div className="wall-head">
-            <div className="wall-head__main">
-              <h1 className="wall-head__title">把注意力，留给重要的决定。</h1>
-              <p className="wall-head__sub">{subtitle}</p>
-            </div>
-            <p className="wall-head__aside">个人工作空间</p>
-          </div>
-
           {!view.connected ? (
             <div className="offline-bar" role="status" data-mission-offline>
               <span className="dot" data-state="archived" aria-hidden="true" />
@@ -137,30 +121,38 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
 
           {tasklessClarify.map((gate) => <TasklessClarifyBanner key={gate.id} gate={gate} connected={view.connected} onRun={(action, text) => runGateAction(gate, action, text)} />)}
 
-          {total === 0 ? (
-            <div className="mission-empty" data-super-empty>
-              <span className="mission-empty__mark"><PivotMark /></span>
-              <h1>有什么交给我处理？</h1>
-              <p>直接提问当场回答；后台工作任务自动排队执行，需要拍板时回到这里。</p>
-            </div>
-          ) : (
-            <div
-              className={`board ${proj.sections.length === 3 ? 'is-three' : ''} ${anyEmpty ? 'has-empty' : ''} ${filled === 1 && proj.sections.length === 3 ? 'has-one' : ''} ${filter !== 'all' ? 'is-filtered' : ''}`}
-              style={{ '--cols': proj.sections.length } as CSSProperties}
-              data-mission-board
-            >
-              {proj.sections.map((section) => (
+          <div
+            className={`board ${proj.sections.length === 2 ? 'is-two' : ''} ${filter !== 'all' ? 'is-filtered' : ''}`}
+            style={{ '--cols': proj.sections.length } as CSSProperties}
+            data-mission-board
+          >
+            {proj.sections.map((section) => (
+              <MissionBoardColumn
+                key={section.bucket}
+                section={section}
+                gates={view.gates}
+                connected={view.connected}
+                onRunAction={runAction}
+                onOpenDetail={openTask}
+              />
+            ))}
+          </div>
+
+          <div className="archive-fold">
+            <button type="button" className="archive-fold__toggle" aria-expanded={archiveOpen} onClick={() => setArchiveOpen((value) => !value)}>
+              <span>归档</span>
+              <span className="archive-fold__count">{proj.counts.completed + proj.counts.archived}</span>
+              <span>{archiveOpen ? '收起' : '展开'}</span>
+            </button>
+            {archiveOpen ? (
+              <div className="archive-fold__body">
                 <MissionBoardColumn
-                  key={section.bucket}
-                  section={section}
-                  gates={view.gates}
-                  connected={view.connected}
-                  onRunAction={runAction}
-                  onOpenDetail={openTask}
+                  section={{ bucket: 'completed', title: '已完成', items: view.items.filter((it) => ['done', 'failed', 'cancelled'].includes(it.state)) }}
+                  gates={view.gates} connected={view.connected} onRunAction={runAction} onOpenDetail={openTask}
                 />
-              ))}
-            </div>
-          )}
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
 

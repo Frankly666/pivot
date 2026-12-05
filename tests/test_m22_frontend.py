@@ -101,8 +101,8 @@ def test_quick_input_id_is_not_followup() -> None:
 def test_narrow_stream_and_magpie_entry() -> None:
     mission_css = read("styles/mission.css")
     narrow = mission_css.split("@media (max-width: 560px)")[1]
-    assert "mask-image: none" in narrow
-    assert ".wall-head { display: none; }" in narrow
+    assert ".scroll { scrollbar-gutter: auto; }" in narrow
+    assert ".wall-head" not in narrow
     topbar = read("ui/ConsoleTopbar.tsx")
     assert "topbar-more" in topbar and "Magpie 工作台" in topbar
     shell_css = read("styles/shell.css")

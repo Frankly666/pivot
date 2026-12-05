@@ -202,7 +202,8 @@ describe('wall rendering', () => {
     expect(html).toContain('card__inline-form')
     const offline = renderToStaticMarkup(createElement(MissionControlStage, { view: { ...view, connected: false }, dispatch: {} as never, theme: 'light' }))
     expect(offline).toContain('data-mission-offline')
-    expect(offline).toContain('data-mission-card-id="tsk_1"')
+    expect(offline).toContain('archive-fold')
+    expect(offline).toContain('data-mission-board="true"')
   })
 })
 
