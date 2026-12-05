@@ -9,7 +9,7 @@
 .board { display: grid; grid-template-columns: repeat(var(--cols, 2), 320px); justify-content: center; gap: 20px; align-items: start; }
 .board.is-filtered { grid-template-columns: 320px; justify-content: center; }
 .archive-fold { width: min(660px, 100%); margin: 28px auto 0; border-top: 1px solid var(--hairline); }
-.archive-fold__toggle { display: flex; align-items: center; gap: 8px; width: 100%; height: 40px; padding: 0 2px; border: 0; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
+.archive-fold__toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 2px; border: 0; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
 .archive-fold__count { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .archive-fold__toggle > span:last-child { margin-left: auto; color: var(--link); }
 .archive-fold__body { padding-top: 8px; }
@@ -313,6 +313,7 @@
   .turnbar__task { display: inline-flex; align-items: center; height: 44px; padding: 0 10px; }
   .mission-composer__textarea { font-size: 16px; }
   .mission-composer__submit { width: 44px; height: 44px; }
+  .offline-bar .pivot-btn { min-height: 44px; min-width: 44px; }
   .mission-composer__add-btn, .mission-composer__model { height: 44px; }
   .mission-composer__add-btn { width: 44px; }
   .mission-composer__menu > button, .mission-composer__picker > button { min-height: 44px; }
