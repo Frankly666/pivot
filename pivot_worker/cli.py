@@ -1,13 +1,16 @@
-"""CLI entry for pivot-worker (enroll / run)."""
+"""CLI entry for pivot-worker (enroll / run / setup / doctor)."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 from pathlib import Path
 
-from pivot_worker.config import WorkerConfig
+from pivot_worker import doctor as doctor_mod
+from pivot_worker import onboard
+from pivot_worker.config import DEFAULT_GATEWAY_URL, WorkerConfig
 from pivot_worker.host import WorkerHost
 from pivot_worker.procguard import install_signal_kill
 from pivot_worker.protocol import WorkerHttpClient
@@ -21,28 +24,14 @@ def _enroll(server: str, join_code: str, name: str, state_dir: Path | None) -> i
     target.mkdir(parents=True, exist_ok=True)
     target.chmod(0o700)
     path = target / "enrollment.json"
-    path.write_text(f'{{"server_url": "{server}", "worker_id": "{wid}", "secret": "{sec}"}}\n', encoding="utf-8")
+    path.write_text(json.dumps({"server_url": server, "worker_id": wid, "secret": sec}) + "\n", encoding="utf-8")
     path.chmod(0o600)
     print(f"enrolled worker_id={wid} credential_file={path}")
     return 0
 
 
-def _with_enrollment(cfg: WorkerConfig) -> WorkerConfig:
-    """Fill in the credential written by `enroll`, so the secret never has to be copied into a TOML or an argument."""
-    if cfg.worker_id and cfg.secret:
-        return cfg
-    path = cfg.state_dir / "enrollment.json"
-    if not path.is_file():
-        return cfg
-    import json
-    from dataclasses import replace
-
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return replace(cfg, worker_id=str(data.get("worker_id") or ""), secret=str(data.get("secret") or ""), server_url=str(data.get("server_url") or cfg.server_url))
-
-
 def _run(config: Path | None, once: bool) -> int:
-    cfg = _with_enrollment(WorkerConfig.from_env_and_toml(config))
+    cfg = WorkerConfig.from_env_and_toml(config).with_enrollment()
     if not cfg.worker_id or not cfg.secret:
         print("worker not enrolled: run `python -m pivot_worker enroll` first", file=sys.stderr)
         return 2
@@ -76,6 +65,26 @@ def _run(config: Path | None, once: bool) -> int:
     return 0
 
 
+def _setup(args: argparse.Namespace) -> int:
+    report = onboard.setup(
+        server=args.server.rstrip("/"), join_code=args.join_code, name=args.name,
+        executors=tuple(e.strip() for e in args.executors.split(",") if e.strip()),
+        gateway_url=args.gateway_url.rstrip("/"), allowed_access=tuple(a.strip() for a in args.allowed_access.split(",") if a.strip()),
+        home=Path(args.home).expanduser() if args.home else None, start=not args.no_start,
+    )
+    print(f"worker_id={report['worker_id']} enrolled_now={report['enrolled_now']} daemon={report['daemon']}")
+    print(f"config={report['config']} executors={','.join(report['executors'])} allowed_access={','.join(report['allowed_access'])}")
+    return 0
+
+
+def _doctor(args: argparse.Namespace) -> int:
+    home = Path(args.home).expanduser() if args.home else onboard.config_dir()
+    cfg = WorkerConfig.from_env_and_toml(Path(args.config) if args.config else home / "pivot2.toml").with_enrollment()
+    code, text = doctor_mod.doctor_report(cfg, home=home, as_json=args.json)
+    print(text)
+    return code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="pivot-worker")
     sub = parser.add_subparsers(dest="cmd")
@@ -87,12 +96,29 @@ def main(argv: list[str] | None = None) -> int:
     run_p = sub.add_parser("run")
     run_p.add_argument("--config", type=Path, default=None)
     run_p.add_argument("--once", action="store_true")
+    st = sub.add_parser("setup")
+    st.add_argument("--server", default="http://127.0.0.1:8441")
+    st.add_argument("--join-code", required=True)
+    st.add_argument("--name", default="worker-local")
+    st.add_argument("--executors", default="claude-code")
+    st.add_argument("--gateway-url", default=DEFAULT_GATEWAY_URL)
+    st.add_argument("--allowed-access", default="readonly")
+    st.add_argument("--home", default="")
+    st.add_argument("--no-start", action="store_true")
+    dr = sub.add_parser("doctor")
+    dr.add_argument("--config", default="")
+    dr.add_argument("--home", default="")
+    dr.add_argument("--json", action="store_true")
     args = parser.parse_args(argv if argv is not None else sys.argv[1:])
 
     if args.cmd == "enroll":
         return _enroll(args.server, args.join_code, args.name, args.state_dir)
     if args.cmd == "run":
         return _run(args.config, args.once)
+    if args.cmd == "setup":
+        return _setup(args)
+    if args.cmd == "doctor":
+        return _doctor(args)
     parser.print_help()
     return 2
 
