@@ -25,7 +25,7 @@
 .model-drawer__bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; }
 .model-drawer__toggle { display: inline-flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 10px; border: 1px solid var(--hairline-soft); border-radius: 7px; background: var(--surface); color: var(--text-primary); font-size: 12px; cursor: pointer; }
 .model-drawer__toggle:hover { background: var(--surface-hover); border-color: var(--hairline-strong); }
-.model-drawer__label { font-weight: 620; }
+.model-drawer__label { font-weight: 500; }
 .model-drawer__hint { color: var(--text-muted); font-size: 11px; }
 .model-drawer__value { margin-left: auto; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: 11.5px; }
 .model-drawer__panel { padding: 10px 16px 14px; border-top: 1px solid var(--hairline-soft); animation: model-drawer-reveal 180ms var(--ease-out); }
