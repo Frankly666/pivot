@@ -10,7 +10,7 @@
 .board.is-filtered { grid-template-columns: 320px; justify-content: center; }
 .archive-fold { width: min(660px, 100%); margin: 28px auto 0; border-top: 1px solid var(--hairline); }
 .archive-fold__toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 2px; border: 0; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
-.archive-fold__count { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.archive-fold__count { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .archive-fold__toggle > span:last-child { margin-left: auto; color: var(--text-secondary); }
 .archive-fold__body { padding-top: 8px; }
 .archive-fold__body .col__list { align-items: center; }
@@ -84,12 +84,12 @@
 .turnbar { display: flex; align-items: center; gap: 8px; width: min(820px, 100%); min-height: 18px; padding: 0 8px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
 .turnbar__glyph { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--link); }
 .turnbar__glyph svg { width: 14px; height: 14px; }
-.turnbar__text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turnbar__text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
 .turnbar__status { flex: none; color: var(--text-secondary); white-space: nowrap; }
 .turnbar__status::before { content: "·"; margin-right: 8px; color: var(--text-secondary); }
 .turnbar__task { flex: 0 1 auto; min-width: 0; max-width: 168px; height: 20px; padding: 0 6px; border: 0; border-radius: 5px; background: transparent; color: var(--link); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .turnbar__task:hover { background: var(--surface-hover); }
-.turnbar__toggle { flex: none; display: inline-flex; align-items: center; height: 24px; margin-left: auto; padding: 0 4px; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.turnbar__toggle { flex: none; display: inline-flex; align-items: center; height: 24px; margin-left: auto; padding: 0 4px; border: 0; border-radius: 7px; background: transparent; color: var(--text-secondary); font-size: 12px; white-space: nowrap; cursor: pointer; }
 .turnbar__toggle:hover { color: var(--text-primary); }
 .spinner { width: 12px; height: 12px; border: 1.5px solid var(--hairline); border-top-color: var(--text-secondary); border-radius: 50%; animation: spin 800ms linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -117,7 +117,7 @@
 .mission-composer__submit svg { width: 15px; height: 15px; }
 .mission-composer__submit:disabled { opacity: 0.4; }
 .mission-composer__stop { flex: none; height: 26px; padding: 0 10px; border: 1px solid var(--hairline); border-radius: 999px; background: transparent; color: var(--text-secondary); font-size: 11px; cursor: pointer; }
-.mission-composer__status.is-hint { color: var(--text-muted); }
+.mission-composer__status.is-hint { color: var(--text-secondary); }
 .mission-composer__status.is-attention { color: var(--status-blocked); }
 .mission-composer__status { margin: 0; padding: 0 18px 10px; color: var(--text-secondary); font-size: 11px; }
 .mission-composer__status[role='alert'] { color: var(--status-blocked); }
@@ -220,7 +220,7 @@
 .settings-row__value { color: var(--text-secondary); font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
 .settings-row__input { width: 180px; height: 30px; padding: 0 10px; border: 1px solid var(--hairline); border-radius: 7px; background: var(--surface); color: var(--text-primary); font-size: 12px; }
 .settings-row__input:focus { outline: none; border-color: var(--focus-ring); box-shadow: 0 0 0 2px var(--focus-halo); }
-.settings-dialog__foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; padding: 12px 28px 16px; border-top: 1px solid var(--hairline-soft); color: var(--text-muted); font-size: 12px; }
+.settings-dialog__foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; padding: 12px 28px 16px; border-top: 1px solid var(--hairline-soft); color: var(--text-secondary); font-size: 12px; }
 .settings-dialog__foot span { display: inline-flex; align-items: center; gap: 6px; }
 .settings-dialog__content .mission-card { cursor: default; }
 
