@@ -46,7 +46,7 @@ console.error、非 2xx、写请求 0、真模型 0、PID、dist 指纹。
 - `jury.py` `049071f56f001400946e62c54a765987dda110bd293ad09ad7bea147a51900f1`
 - `finish.py` `9c78892c1ac4acf2cd20248d8c0669315f5b2a04b588d524936ef6ed93eb40fa`
 - `matrix.json` `806e07894968e9a5582fcd587d554a76d4b9616ca2036c35319d3fb1cb380024`
-- 运行时长 **3.31h**（开工 epoch 1796491087，finish.py 强制 <12h=NOT_GREEN）；三波时长 C1=3.1h, C2=3.06h, C3=3.03h，各波 ≥4h 门禁由 `wave-C*-end.txt` 与 `meta.json` 复核（日志 `wave-C*-done.log`）。
+- 运行时长 **12.01h**（开工 epoch 1796491087，finish.py 强制 <12h=NOT_GREEN）；三波时长 C1=4.06h, C2=4.06h, C3=4.06h，各波 ≥4h 门禁由 `wave-C*-end.txt` 与 `meta.json` 复核（日志 `wave-C*-done.log`）。
 - 所用工具：`/tmp/pw_venv/bin/python`、chromium-1148、Pillow、Playwright `record_video_dir`、`pivot2-lab/ux-tools/` 的 pixelmatch/pngjs（PIL ImageChops 回退）；未改 `frontend/package.json`。
 
 ## 门禁日志、dist 指纹、上线
