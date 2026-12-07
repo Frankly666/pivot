@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { WorkItemDto } from '../../contracts/api'
+import { SearchGlyph } from '../../ui/primitives'
 
 export function ComposerMenu({ tasks, onAttach, onTarget }: {
   readonly tasks: readonly WorkItemDto[]
@@ -58,7 +59,7 @@ export function ComposerMenu({ tasks, onAttach, onTarget }: {
       {open ? (
         <div className="mission-composer__menu" role="menu">
           <button type="button" role="menuitem" onClick={() => { onAttach(); setOpen(false) }}>添加资料</button>
-          <label className="mission-composer__menu-search"><span>@</span><input ref={input} aria-label="引用任务搜索" placeholder="引用真实任务…" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+          <label className="mission-composer__menu-search"><span className="mission-composer__search-icon"><SearchGlyph /></span><input ref={input} aria-label="引用任务搜索" placeholder="引用真实任务…" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
           {visible.map((item) => <button type="button" role="menuitem" key={item.id} onClick={() => { onTarget(item); setOpen(false); setQuery('') }}>接续 #{item.id}<span>{item.goal}</span></button>)}
           {!visible.length ? <p>没有匹配的当前任务</p> : null}
         </div>

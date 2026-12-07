@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
 import type { AttachmentDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, WorkItemDto } from '../../contracts/api'
 import { createSubmission, sameSubmission } from '../../lib/submissions'
-import { Button, CloseGlyph, SendGlyph, ChevronDownGlyph } from '../../ui/primitives'
+import { Button, CloseGlyph, SendGlyph, ChevronDownGlyph, SearchGlyph } from '../../ui/primitives'
 import type { ConsoleDispatch } from '../../registry/types'
 import { ComposerContext } from './ComposerContext'
 import { ComposerMenu } from './ComposerMenu'
@@ -222,9 +222,11 @@ export function MissionComposer({
           <div className={`mission-composer__picker ${catalog.models.length ? 'has-models' : ''}`} role="menu" aria-label={picker === 'main' ? '选择主脑模型' : '选择工作机模型'}>
             <p className="mission-composer__picker-current">{picker === 'main' ? '当前主脑模型' : '当前工作机模型'}{currentModel ? ` · ${currentModel}` : ' · 未选择'}</p>
             {picker === 'main' ? <button type="button" role="menuitem" onClick={() => { setPicker(null); onConfigureModel() }}>打开主脑模型工作台…</button> : null}
-            <label className="mission-composer__menu-search mission-composer__picker-search"><span>⌕</span><input aria-label="搜索模型" placeholder="搜索模型…" value={modelQuery} onChange={(event) => setModelQuery(event.target.value)} /></label>
+            <label className="mission-composer__menu-search mission-composer__picker-search"><span className="mission-composer__search-icon"><SearchGlyph /></span><input aria-label="搜索模型" placeholder="搜索模型…" value={modelQuery} onChange={(event) => setModelQuery(event.target.value)} /></label>
             <div className="mission-composer__picker-list">
-              {visibleModels.map((model) => <button type="button" role="menuitem" key={model.id} onClick={() => pick(picker, model.id)}>{model.id}{modelMarker(model.id, currentModel)}</button>)}
+              {visibleModels.map((model) => {
+                return <button type="button" role="menuitem" key={model.id} className={currentModel === model.id ? 'is-current' : undefined} onClick={() => pick(picker, model.id)}><span className="mission-composer__picker-label">{model.id}</span>{modelMarker(model.id, currentModel)}</button>
+              })}
               {!visibleModels.length ? <p>{catalog.notice ?? '没有匹配的模型'}</p> : null}
             </div>
             {catalog.notice && catalog.models.length ? <p className="mission-composer__picker-notice">{catalog.notice}</p> : null}

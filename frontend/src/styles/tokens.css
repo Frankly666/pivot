@@ -44,10 +44,12 @@
   --shadow-card: 0 1px 2px rgb(var(--shadow-rgb) / 4%), 0 8px 24px rgb(var(--shadow-rgb) / 7%);
   --shadow-card-hover: 0 2px 4px rgb(var(--shadow-rgb) / 5%), 0 14px 32px rgb(var(--shadow-rgb) / 10%);
   --shadow-card-quiet: 0 1px 2px rgb(var(--shadow-rgb) / 4%);
-  --shadow-composer: 0 1px 3px rgb(var(--shadow-rgb) / 3%), 0 8px 30px rgb(var(--shadow-rgb) / 8%);
-  --shadow-composer-focus: 0 1px 3px rgb(var(--shadow-rgb) / 4%), 0 8px 30px rgb(var(--shadow-rgb) / 10%);
-  --shadow-dock: 0 1px 3px rgb(var(--shadow-rgb) / 3%), 0 8px 30px rgb(var(--shadow-rgb) / 8%);
-  --shadow-pop: 0 0 0 .5px rgb(var(--shadow-rgb) / 9%), 0 4px 10px rgb(var(--shadow-rgb) / 6%), 0 24px 52px -18px rgb(var(--shadow-rgb) / 24%);
+  /* Lifted glass: hairline contact shadow, then a wide, calm elevation. */
+  --shadow-composer: 0 1px 2px rgb(var(--shadow-rgb) / 3%), 0 4px 12px -4px rgb(var(--shadow-rgb) / 6%), 0 18px 44px -18px rgb(var(--shadow-rgb) / 18%);
+  --shadow-composer-focus: 0 1px 2px rgb(var(--shadow-rgb) / 4%), 0 4px 12px -4px rgb(var(--shadow-rgb) / 7%), 0 18px 44px -18px rgb(var(--shadow-rgb) / 21%);
+  --shadow-dock: 0 1px 2px rgb(var(--shadow-rgb) / 3%), 0 4px 12px -4px rgb(var(--shadow-rgb) / 6%), 0 18px 44px -18px rgb(var(--shadow-rgb) / 18%);
+  /* Panels sit closer to the eye than the cabin: deeper soft drop, no hard ring. */
+  --shadow-pop: 0 1px 2px rgb(var(--shadow-rgb) / 4%), 0 4px 10px rgb(var(--shadow-rgb) / 6%), 0 16px 40px -18px rgb(var(--shadow-rgb) / 40%);
   --backdrop: rgba(17, 24, 39, .26);
   --backdrop-modal: rgba(24, 32, 49, .18);
   --sheet-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.08), 0 16px 40px rgba(0, 0, 0, 0.06);

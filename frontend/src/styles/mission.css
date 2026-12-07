@@ -421,3 +421,152 @@
 .settings-exec-card__status { color: var(--text-secondary); font-size: 12px; line-height: 18px; }
 .settings-exec-card__status.is-error { color: var(--status-blocked); }
 .settings-exec-hint { margin: 0 0 4px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
+
+/* ───── Composer + picker material craft (append-only overrides) ─────
+ * Appended at the end so parallel board / settings edits in the middle of this
+ * file stay untouched. Only tokens/derived colours are used; no theme literal.
+ * Goal: the cabin reads as one lifted frosted object and its menus sit on it
+ * with a quieter toolbar, clearer row hierarchy and an underline search field.
+ */
+
+/* Tokens shared by the dock surface and the two popovers. */
+.dock, .mission-composer__menu, .mission-composer__picker {
+  --cabin-glass: color-mix(in srgb, var(--surface) 82%, var(--canvas) 18%);
+  --cabin-glass-solid: var(--surface);
+  --cabin-glass-line: color-mix(in srgb, var(--ink) 9%, transparent);
+  --cabin-glass-highlight: color-mix(in srgb, var(--surface) 70%, transparent);
+  --cabin-row-hover: color-mix(in srgb, var(--ink) 9%, var(--surface));
+  --cabin-row-selected: color-mix(in srgb, var(--ink) 5%, var(--surface));
+  --cabin-glass-blur: blur(12px) saturate(1.14);
+}
+
+/* Cabin: translucent fill + blur, hairline drawn as an inset ring, calm elevation. */
+.dock {
+  background: var(--cabin-glass-solid);
+  box-shadow: inset 0 0 0 1px var(--cabin-glass-line), inset 0 1px 0 0 var(--cabin-glass-highlight), var(--shadow-dock);
+}
+.dock:focus-within {
+  box-shadow: inset 0 0 0 1px var(--cabin-glass-line), inset 0 1px 0 0 var(--cabin-glass-highlight), var(--shadow-composer-focus), 0 0 0 3px var(--focus-halo);
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .dock {
+    background: var(--cabin-glass);
+    -webkit-backdrop-filter: var(--cabin-glass-blur);
+    backdrop-filter: var(--cabin-glass-blur);
+  }
+}
+/* Hairline between the stream and the editor stays soft on glass. */
+.stream { border-bottom-color: var(--cabin-glass-line); }
+
+/* Toolbar row: 8px from the cabin edge matches the 640/656 inset; quiet pills. */
+.mission-composer__textarea { padding: 16px 18px 10px; }
+.mission-composer__toolbar { height: 46px; padding: 0 12px 10px 12px; }
+.mission-composer__controls { gap: 4px; }
+.mission-composer__add-btn, .mission-composer__model {
+  height: 26px;
+  padding: 0 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.mission-composer__add-btn { width: 26px; padding: 0; font-size: 15px; line-height: 1; }
+.mission-composer__model { gap: 5px; }
+.mission-composer__model svg { color: var(--text-muted); }
+.mission-composer__add-btn:hover, .mission-composer__model:hover {
+  background: var(--cabin-row-hover);
+  color: var(--text-primary);
+}
+.mission-composer__add-btn[aria-expanded='true'], .mission-composer__model[aria-expanded='true'] {
+  background: var(--cabin-row-selected);
+  color: var(--text-primary);
+}
+.mission-composer__add-btn[aria-expanded='true'],
+.mission-composer__model[aria-expanded='true'] svg { color: var(--text-primary); }
+.mission-composer__add-btn:focus-visible, .mission-composer__model:focus-visible { outline-offset: 1px; }
+.mission-composer__submit { width: 28px; height: 28px; }
+.mission-composer__status { padding: 0 18px 12px; }
+.mission-composer__context { padding: 10px 12px 0; }
+.mission-composer__chip { background: var(--cabin-row-selected); }
+
+/* Menus: frosted material, inner list padding, deep soft drop, scale-in. */
+.mission-composer__menu, .mission-composer__picker {
+  bottom: calc(100% + 10px);
+  padding: 4px;
+  border-color: var(--cabin-glass-line);
+  border-radius: var(--radius-lg);
+  background: var(--cabin-glass-solid);
+  box-shadow: inset 0 1px 0 0 var(--cabin-glass-highlight), var(--shadow-pop);
+  animation: cabin-menu-in var(--dur-fast) var(--ease-out);
+}
+@keyframes cabin-menu-in { from { opacity: 0; transform: translateY(4px) scale(0.98); } to { opacity: 1; transform: none; } }
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .mission-composer__menu, .mission-composer__picker {
+    background: var(--cabin-glass);
+    -webkit-backdrop-filter: var(--cabin-glass-blur);
+    backdrop-filter: var(--cabin-glass-blur);
+  }
+}
+
+/* Rows: compact one-line items, rounded hover wash, quieter selected wash. */
+.mission-composer__menu > button, .mission-composer__picker button {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin: 1px 0;
+  padding: 6px 9px;
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  line-height: 18px;
+}
+.mission-composer__menu > button:hover, .mission-composer__picker button:hover,
+.mission-composer__menu > button:focus-visible, .mission-composer__picker button:focus-visible {
+  background: var(--cabin-row-hover);
+}
+.mission-composer__picker-list > button.is-current { background: var(--cabin-row-selected); }
+.mission-composer__picker-list > button.is-current:hover { background: var(--cabin-row-hover); }
+.mission-composer__picker-label { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mission-composer__menu > button span:not(.mission-composer__picker-label) {
+  max-width: 100%; overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* Search: one bottom hairline, never a second bordered box. Search row stays fixed. */
+.mission-composer__menu-search {
+  gap: 7px;
+  flex-shrink: 0;
+  margin: 2px 4px 6px;
+  padding: 0 5px;
+  border: 0;
+  border-bottom: 1px solid var(--cabin-glass-line);
+  border-radius: 0;
+  color: var(--text-muted);
+  transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.mission-composer__menu-search:focus-within { border-bottom-color: var(--focus-ring); color: var(--text-primary); }
+.mission-composer__search-icon { flex: none; display: inline-flex; align-items: center; color: inherit; }
+.mission-composer__search-icon svg { width: 13px; height: 13px; }
+.mission-composer__menu-search input { min-height: 32px; font-size: 12px; }
+.mission-composer__menu-search input::placeholder { color: var(--text-placeholder); }
+.mission-composer__picker-current {
+  margin: 4px 9px 2px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 18px;
+}
+.mission-composer__picker-list { gap: 0; padding: 0 0 2px; scrollbar-width: thin; }
+.mission-composer__menu > p, .mission-composer__picker > p, .mission-composer__picker-list > p { margin: 8px 9px; font-size: 11px; }
+.mission-composer__picker-notice, .mission-composer__picker-refresh {
+  margin: 4px 9px 6px;
+  padding: 4px 0 0;
+  border-top: 1px solid var(--cabin-glass-line);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.mission-composer__picker-refresh { border-top: 0; margin-top: 0; padding-top: 0; }
+.mission-composer__picker-refresh:hover { color: var(--text-primary); }
+
+@media (prefers-reduced-motion: reduce) {
+  .mission-composer__menu-search { transition: none; }
+}
