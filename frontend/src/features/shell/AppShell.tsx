@@ -34,6 +34,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const [theme, setThemeState] = useState<ThemeMode>(() => loadTheme())
   const [activeScreenId, setActiveScreenId] = useState<string>(() => SCREENS[0]?.id ?? 'console')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsPane, setSettingsPane] = useState('appearance')
   const [workbenchState, setWorkbenchState] = useState<{ readonly open: boolean; readonly initialPickerExpanded: boolean }>({ open: false, initialPickerExpanded: false })
   const [missionFilter, setMissionFilter] = useState<MissionFilter>('all')
   const [searchQuery, setSearchQuery] = useState('')
@@ -225,9 +226,9 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         onNotesTextChange={setNotesText}
         onSendNotesToComposer={sendNotesToComposer}
         onTogglePause={() => { void dispatch.setPaused(!state.paused) }}
-        onToggleTheme={() => dispatch.setTheme(theme === 'dark' ? 'light' : 'dark')}
+        onToggleTheme={() => { setSettingsPane('appearance'); setSettingsOpen(true) }}
         onOpenWorkbench={openWorkbenchTrigger}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => { setSettingsPane('appearance'); setSettingsOpen(true) }}
         onBrandClick={() => setActiveScreenId('console')}
         workbenchTriggerRef={workbenchTriggerRef}
       />
@@ -240,7 +241,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
 
       {settingsOpen ? (
         <Suspense fallback={null}>
-          <SettingsModalHost view={state} dispatch={dispatch} theme={theme} onClose={() => setSettingsOpen(false)} />
+          <SettingsModalHost view={state} dispatch={dispatch} theme={theme} initialPane={settingsPane} onClose={() => setSettingsOpen(false)} />
         </Suspense>
       ) : null}
       {workbenchState.open ? <Suspense fallback={null}><WorkbenchModalHost view={state} dispatch={dispatch} theme={theme} onVerify={verifyWorkbench} onClose={closeWorkbench} initialPickerExpanded={workbenchState.initialPickerExpanded} /></Suspense> : null}

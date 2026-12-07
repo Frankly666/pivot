@@ -5,86 +5,38 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-/* Design tokens. Values come from the Figma final (nodes 3-2 / 3-7 / 3-6 scheme 03 / 3-918).
- * Meta text colours were re-tuned for WCAG AA (>= 4.5:1) on every surface they are used on;
- * measured values are in docs/m2-2-verification.md.
- * This file is the only place in frontend/src allowed to hold colour values (F4).
- * Existing names are kept so every current component keeps working; new names are appended.
+/* Design tokens — three switchable light themes (spec-lib-22-themes/index.json).
+ * Colour literals live only in this file. Every theme block maps the same semantic
+ * names onto its own canvas/surface/ink/muted/border/accent/message palette;
+ * the remaining names are derived with color-mix() from those tokens.
+ * Frost light is the :root default; `light` is a legacy alias for it.
+ * The six-swatch `--theme-*` vars only paint the disabled preview cards.
  */
-:root {
+:root, :root[data-theme='light'], :root[data-theme='light-frost'] {
   color-scheme: light;
-  /* Surfaces */
-  --canvas: #F6F6F6;
-  --surface: #FFFFFF;
-  --surface-inset: #F2F2F3;
-  --surface-sunken: #F2F2F3;
-  --surface-quiet: #FFFFFF;
-  --surface-hover: #F2F2F3;
-  --surface-selected: #EAEAEA;
-  --glass: #FFFFFF;
-  --glass-strong: #FFFFFF;
-  --nav: #F2F2F3;
-  --nav-active: #EAEAEA;
-  --tile: #F2F2F3;
-  --tile-active: #EAEAEA;
-  /* Lines */
-  --hairline: #EEEEEE;
-  --hairline-soft: #EEEEEE;
-  --hairline-strong: #EEEEEE;
-  --hairline-pill: #EEEEEE;
-  --hairline-dock: #EEEEEE;
-  /* Text */
-  --text-primary: #0C0D11;
-  --text-secondary: #636365;
-  --text-muted: #8E8E90;
-  --text-placeholder: #8E8E90;
-  --text-control: #636365;
-  /* Accent (design: blue) */
-  --accent: #4A90FE;
-  --accent-hover: #4A90FE;
+  --theme-frost-canvas: #FAFCFF;
+  --theme-paper-canvas: #FCFCFC;
+  --theme-pure-canvas: #FFFFFF;
+  --theme-canvas: var(--theme-frost-canvas);
+  --theme-surface: #FFFFFF;
+  --theme-frost-ink: #334155;
+  --theme-paper-ink: #27272A;
+  --theme-pure-ink: #0A0A0A;
+  --theme-ink: var(--theme-frost-ink);
+  --theme-muted: #7B8794;
+  --theme-border: #D5E0EE;
+  --theme-accent: #4A90FE;
+  --theme-message: #E3EDF8;
+  --theme-dark-blue-canvas: #161A24;
+  --theme-dark-blue-ink: #F1F4F8;
+  --theme-dark-pure-canvas: #000000;
+  --theme-dark-pure-ink: #F5F5F5;
+  --theme-dark-carbon-canvas: #0A0A0A;
+  --theme-dark-carbon-ink: #F0F0F0;
   --accent-contrast: #FFFFFF;
-  --accent-soft: #4A90FE;
-  --accent-quiet: #F2F2F3;
-  --link: #396DCC;
-  /* Status dots */
-  --state-running: #1F8A65;
-  --state-archived: #8E8E90;
-  --state-attention: #B45309;
-  --state-active: #1F8A65;
-  --state-done: #8E8E90;
-  --state-danger: #B91C1C;
-  --state-running-ink: #1F8A65;
-  --state-archived-ink: #636365;
-  --state-attention-ink: #B45309;
-  --state-active-ink: #1F8A65;
-  --state-done-ink: #8E8E90;
-  --state-attention-soft: #F2F2F3;
-  --state-attention-border: #EEEEEE;
-  --state-review-soft: #F2F2F3;
-  --state-review-border: #EEEEEE;
-  --state-clarify-soft: #F2F2F3;
-  --state-clarify-border: #EEEEEE;
-  --state-clarify-ink: #B45309;
-  --state-danger-soft: #F2F2F3;
-  --state-danger-border: #EEEEEE;
-  --state-danger-ink: #B91C1C;
-  --state-archived-soft: #F2F2F3;
-  --state-archived-border: #EEEEEE;
-  --state-done-soft: #F2F2F3;
-  --state-done-border: #EEEEEE;
-  /* Decision card (scheme 03: warm edge + warm strip) */
-  --decision-edge: #EEEEEE;
-  --decision-strip: #FFFFFF;
-  --decision-btn: #FFFFFF;
-  --decision-ink: #636365;
-  /* Controls */
-  --switch-off: #EEEEEE;
-  --switch-knob: #FFFFFF;
   --mask-opaque: #000000;
+  --switch-knob: #FFFFFF;
   --on-function: #FFFFFF;
-  --focus-ring: #4A90FE;
-  --focus-halo: #4A90FE;
-  /* Shadows: --shadow-rgb is an rgb triplet, so the alpha stays a single number */
   --shadow-rgb: 0 0 0;
   --shadow-strength: 1;
   --shadow-raised: 0 1px 2px rgb(var(--shadow-rgb) / 4%), 0 4px 14px rgb(var(--shadow-rgb) / 3%);
@@ -98,13 +50,22 @@
   --shadow-pop: 0 0 0 .5px rgb(var(--shadow-rgb) / 9%), 0 4px 10px rgb(var(--shadow-rgb) / 6%), 0 24px 52px -18px rgb(var(--shadow-rgb) / 24%);
   --backdrop: rgba(17, 24, 39, .26);
   --backdrop-modal: rgba(24, 32, 49, .18);
+  --sheet-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.08), 0 16px 40px rgba(0, 0, 0, 0.06);
+  --sheet-dim: rgba(23, 25, 35, 0.06);
+  --state-running: #1F8A65;
+  --state-attention: #B45309;
+  --state-danger: #B91C1C;
+  --status-approval: #B45309;
+  --status-running: #1F8A65;
+  --status-blocked: #B91C1C;
+  --status-review: color-mix(in srgb, var(--accent) 60%, var(--ink) 40%);
   /* Geometry */
   --radius-sm: 6px;
   --radius-md: 9px;
-  --radius-lg: 14px;
-  --radius-card: 16px;
+  --radius-lg: 10px;
+  --radius-card: 10px;
   --radius-dock: 20px;
-  --radius-modal: 22px;
+  --radius-modal: 10px;
   --radius-pill: 20px;
   --space-1: 4px;
   --space-2: 8px;
@@ -113,105 +74,98 @@
   --space-5: 20px;
   --space-6: 24px;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --font-sans: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-sans: "Noto Sans SC", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --ink: var(--text-primary);
-  --ink-contrast: #FFFFFF;
-  --status-approval: #B45309;
-  --status-review: #3B5B8A;
-  --status-running: #1F8A65;
-  --status-blocked: #B91C1C;
-  --status-muted: var(--text-muted);
   --sheet-radius: 10px;
-  --sheet-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.08), 0 16px 40px rgba(0, 0, 0, 0.06);
-  --sheet-dim: rgba(23, 25, 35, 0.06);
 }
 
-:root[data-theme='dark'] {
-  color-scheme: dark;
-  --canvas: #171717;
-  --surface: #242424;
-  --surface-inset: #1D1D1D;
-  --surface-sunken: #1D1D1D;
-  --surface-quiet: #242424;
-  --surface-hover: #272727;
-  --surface-selected: #272727;
-  --glass: #242424;
-  --glass-strong: #242424;
-  --nav: #1D1D1D;
-  --nav-active: #272727;
-  --tile: #1D1D1D;
-  --tile-active: #272727;
-  --hairline: #2B2B2B;
-  --hairline-soft: #2B2B2B;
-  --hairline-strong: #2B2B2B;
-  --hairline-pill: #2B2B2B;
-  --hairline-dock: #2B2B2B;
-  --text-primary: #CCCCCC;
-  --text-secondary: #9B9B9B;
-  --text-muted: #6E6E6E;
-  --text-placeholder: #6E6E6E;
-  --text-control: #9B9B9B;
-  --accent: #4A90FE;
-  --accent-hover: #4A90FE;
-  --accent-contrast: #171717;
-  --accent-soft: #4A90FE;
-  --accent-quiet: #272727;
-  --link: #396DCC;
-  --state-running: #1F8A65;
-  --state-archived: #6E6E6E;
-  --state-attention: #B45309;
-  --state-active: #1F8A65;
-  --state-done: #6E6E6E;
-  --state-danger: #B91C1C;
-  --state-running-ink: #1F8A65;
-  --state-archived-ink: #9B9B9B;
-  --state-attention-ink: #B45309;
-  --state-active-ink: #1F8A65;
-  --state-done-ink: #6E6E6E;
-  --state-attention-soft: #272727;
-  --state-attention-border: #2B2B2B;
-  --state-review-soft: #272727;
-  --state-review-border: #2B2B2B;
-  --state-clarify-soft: #272727;
-  --state-clarify-border: #2B2B2B;
-  --state-clarify-ink: #B45309;
-  --state-danger-soft: #272727;
-  --state-danger-border: #2B2B2B;
-  --state-danger-ink: #B91C1C;
-  --state-archived-soft: #272727;
-  --state-archived-border: #2B2B2B;
-  --state-done-soft: #272727;
-  --state-done-border: #2B2B2B;
-  --decision-edge: #2B2B2B;
-  --decision-strip: #242424;
-  --decision-btn: #242424;
-  --decision-ink: #9B9B9B;
-  --switch-off: #2B2B2B;
-  --switch-knob: #CCCCCC;
-  --mask-opaque: #000000;
-  --on-function: #242424;
-  --focus-ring: #4A90FE;
-  --focus-halo: #4A90FE;
-  --shadow-rgb: 0 0 0;
-  --shadow-strength: 1;
-  --shadow-raised: 0 1px 2px rgb(var(--shadow-rgb) / 4%);
-  --shadow-modal: 0 24px 80px rgb(var(--shadow-rgb) / calc(16% * var(--shadow-strength)));
-  --shadow-card: 0 1px 2px rgb(var(--shadow-rgb) / calc(4% * var(--shadow-strength))), 0 8px 24px rgb(var(--shadow-rgb) / calc(7% * var(--shadow-strength)));
-  --shadow-card-hover: 0 2px 4px rgb(var(--shadow-rgb) / calc(5% * var(--shadow-strength))), 0 14px 32px rgb(var(--shadow-rgb) / calc(10% * var(--shadow-strength)));
-  --shadow-card-quiet: 0 1px 2px rgb(var(--shadow-rgb) / calc(4% * var(--shadow-strength)));
-  --shadow-composer: 0 1px 3px rgb(var(--shadow-rgb) / calc(3% * var(--shadow-strength))), 0 8px 30px rgb(var(--shadow-rgb) / calc(8% * var(--shadow-strength)));
-  --shadow-composer-focus: 0 1px 3px rgb(var(--shadow-rgb) / calc(4% * var(--shadow-strength))), 0 8px 30px rgb(var(--shadow-rgb) / calc(10% * var(--shadow-strength)));
-  --shadow-dock: 0 1px 3px rgb(var(--shadow-rgb) / calc(3% * var(--shadow-strength))), 0 8px 30px rgb(var(--shadow-rgb) / calc(8% * var(--shadow-strength)));
-  --shadow-pop: 0 0 0 .5px rgb(var(--shadow-rgb) / calc(9% * var(--shadow-strength))), 0 4px 10px rgb(var(--shadow-rgb) / calc(6% * var(--shadow-strength))), 0 24px 52px -18px rgb(var(--shadow-rgb) / calc(24% * var(--shadow-strength)));
-  --backdrop: rgba(0, 0, 0, .55);
-  --backdrop-modal: rgba(8, 10, 14, .5);
-  --ink: #CCCCCC;
-  --ink-contrast: #171717;
-  --status-approval: #B45309;
-  --status-review: #396DCC;
-  --status-running: #1F8A65;
-  --status-blocked: #B91C1C;
-  --status-muted: #6E6E6E;
-  --sheet-dim: rgba(0, 0, 0, 0.10);
+:root[data-theme='light-paper'] {
+  --theme-canvas: var(--theme-paper-canvas);
+  --theme-surface: #FFFFFF;
+  --theme-ink: var(--theme-paper-ink);
+  --theme-muted: #71717B;
+  --theme-border: #E4E4E7;
+  --theme-accent: #1B4ED8;
+  --theme-message: #EBEBED;
+}
+
+:root[data-theme='light-pure'] {
+  --theme-canvas: var(--theme-pure-canvas);
+  --theme-surface: #FFFFFF;
+  --theme-ink: var(--theme-pure-ink);
+  --theme-muted: #696969;
+  --theme-border: #E5E5E5;
+  --theme-accent: #171717;
+  --theme-message: #F5F5F5;
+}
+
+/* Semantic layer: identical derivation for all three light themes, so switching
+ * data-theme only ever swaps the seven authoritative palette literals above. */
+:root, :root[data-theme='light'], :root[data-theme='light-frost'], :root[data-theme='light-paper'], :root[data-theme='light-pure'] {
+  --canvas: var(--theme-canvas);
+  --surface: var(--theme-surface);
+  --surface-inset: var(--theme-message);
+  --surface-sunken: var(--theme-message);
+  --surface-quiet: var(--theme-surface);
+  --surface-hover: var(--theme-message);
+  --surface-selected: var(--theme-message);
+  --glass: var(--theme-surface);
+  --glass-strong: var(--theme-surface);
+  --nav: color-mix(in srgb, var(--theme-surface) 55%, var(--theme-canvas) 45%);
+  --nav-active: var(--theme-message);
+  --tile: var(--theme-message);
+  --tile-active: var(--theme-message);
+  /* Lines */
+  --hairline: var(--theme-border);
+  --hairline-soft: var(--theme-border);
+  --hairline-strong: var(--theme-border);
+  --hairline-pill: var(--theme-border);
+  --hairline-dock: var(--theme-border);
+  /* Text */
+  --text-primary: var(--theme-ink);
+  --ink: var(--theme-ink);
+  --text-secondary: color-mix(in srgb, var(--theme-ink) 72%, var(--theme-muted) 28%);
+  --text-muted: var(--theme-muted);
+  --text-placeholder: var(--theme-muted);
+  --text-control: color-mix(in srgb, var(--theme-ink) 72%, var(--theme-muted) 28%);
+  /* Accent (pure white uses ink, never a bright blue) */
+  --accent: var(--theme-accent);
+  --accent-hover: var(--theme-accent);
+  --accent-soft: var(--theme-accent);
+  --accent-quiet: var(--theme-message);
+  --link: var(--theme-accent);
+  --focus-ring: var(--theme-accent);
+  --focus-halo: color-mix(in srgb, var(--theme-accent) 35%, transparent);
+  /* Status dots */
+  --state-archived: var(--theme-muted);
+  --state-active: var(--state-running);
+  --state-done: var(--theme-muted);
+  --state-running-ink: var(--state-running);
+  --state-archived-ink: var(--text-secondary);
+  --state-attention-ink: var(--state-attention);
+  --state-active-ink: var(--state-running);
+  --state-done-ink: var(--theme-muted);
+  --state-attention-soft: var(--theme-message);
+  --state-attention-border: var(--theme-border);
+  --state-review-soft: var(--theme-message);
+  --state-review-border: var(--theme-border);
+  --state-clarify-soft: var(--theme-message);
+  --state-clarify-border: var(--theme-border);
+  --state-clarify-ink: var(--state-attention);
+  --state-danger-soft: var(--theme-message);
+  --state-danger-border: var(--theme-border);
+  --state-danger-ink: var(--state-danger);
+  --state-archived-soft: var(--theme-message);
+  --state-archived-border: var(--theme-border);
+  --state-done-soft: var(--theme-message);
+  --state-done-border: var(--theme-border);
+  /* Decision card */
+  --decision-edge: var(--theme-border);
+  --decision-strip: var(--theme-surface);
+  --decision-btn: var(--theme-surface);
+  --decision-ink: var(--text-secondary);
+  /* Controls */
+  --switch-off: var(--theme-border);
+  --status-muted: var(--theme-muted);
+  --status-approval: var(--state-attention);
 }

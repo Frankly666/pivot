@@ -33,7 +33,6 @@ export function MissionComposer({
   onUpload,
   onSend,
   onConfigureModel,
-  onStop,
   onTextareaKeyDown,
   compact = false,
 }: {
@@ -52,7 +51,6 @@ export function MissionComposer({
   readonly initialTarget?: WorkItemDto | null
   readonly onSend: (submission: MessageSubmissionDto) => Promise<MessageReceiptDto>
   readonly onConfigureModel: () => void
-  readonly onStop?: () => void
   readonly onTextareaKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void
   readonly compact?: boolean
 }) {
@@ -140,7 +138,6 @@ export function MissionComposer({
     const clean = draft.trim()
     const ready = attachments.filter((item) => item.state === 'ready' && item.uploaded)
     if ((!clean && !ready.length) || !connected || sending || uploading || attachments.some((item) => item.state === 'failed')) return
-    if (activeTurnId) { setHint('当前回合进行中 · 草稿已保留，停止或等它完成后再发送'); return }
     const snapshot = { text: clean, target: target?.id ?? null, handles: ready.map((item) => item.uploaded!.handle), keys: ready.map((item) => item.key) }
     const candidate = createSubmission(snapshot.text, snapshot.target, snapshot.handles)
     const submission = failedSubmission && sameSubmission(failedSubmission, candidate) ? failedSubmission : candidate
@@ -187,7 +184,6 @@ export function MissionComposer({
     if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && (!touch || event.ctrlKey || event.metaKey)) {
       event.preventDefault()
       if (event.repeat) return
-      if (activeTurnId) { setHint('当前回合进行中 · 草稿已保留，停止或等它完成后再发送'); return }
       void submit()
     }
   }
@@ -195,7 +191,7 @@ export function MissionComposer({
     if (lastTurnStatus) setReceipt((current) => current?.turn_id === lastTurnStatus.turnId ? { ...current, status: lastTurnStatus.status, duplicate: true } : current)
   }, [lastTurnStatus])
   const failed = attachments.some((item) => item.state === 'failed')
-  const status = sending ? '发送中…' : error ? error : hint ? hint : !connected ? '控制面未连接，暂不可发送' : activeTurnId ? '当前回合进行中' : failed ? '有附件上传失败，点文件名可重试' : dispatchedTurnId && receipt?.turn_id === dispatchedTurnId ? '已派单' : receipt?.status === 'aborted' ? '已停止' : activeTurnStatus === 'processing' && activeTurnId === receipt?.turn_id ? '主脑处理中' : receipt?.status === 'pending' || activeTurnStatus === 'pending' && activeTurnId === receipt?.turn_id ? '服务端已收件 · 排队中' : receipt?.status === 'failed' ? '处理失败' : receipt?.status === 'done' ? '已直答' : ''
+  const status = sending ? '发送中…' : error ? error : hint ? hint : !connected ? '控制面未连接，暂不可发送' : activeTurnId ? '运行中：下一条指令将排队' : failed ? '有附件上传失败，点文件名可重试' : dispatchedTurnId && receipt?.turn_id === dispatchedTurnId ? '已派单' : receipt?.status === 'aborted' ? '已停止' : activeTurnStatus === 'processing' && activeTurnId === receipt?.turn_id ? '主脑处理中' : receipt?.status === 'pending' || activeTurnStatus === 'pending' && activeTurnId === receipt?.turn_id ? '服务端已收件 · 排队中' : receipt?.status === 'failed' ? '处理失败' : receipt?.status === 'done' ? '已直答' : ''
   const ready = connected && (draft.trim() || attachments.some((item) => item.state === 'ready')) && !sending && !uploading && !failed
   const pick = (kind: 'main' | 'worker', value: string) => {
     setPicker(null)
@@ -212,7 +208,7 @@ export function MissionComposer({
             <button type="button" className="mission-composer__model" aria-expanded={picker === 'main'} onClick={() => setPicker(picker === 'main' ? null : 'main')}>主脑<ChevronDownGlyph /></button>
             <button type="button" className="mission-composer__model" aria-expanded={picker === 'worker'} onClick={() => setPicker(picker === 'worker' ? null : 'worker')}>工作机<ChevronDownGlyph /></button>
           </div>
-          {activeTurnId ? <button type="button" className="mission-composer__stop" onClick={onStop}>停止当前回合</button> : <button type="submit" className="mission-composer__submit" aria-label="发送" disabled={!ready}><SendGlyph /></button>}
+          <button type="submit" className="mission-composer__submit" aria-label="发送" disabled={!ready}><SendGlyph /></button>
         </div>
         {picker ? (
           <div className="mission-composer__picker" role="menu" aria-label={picker === 'main' ? '选择主脑模型' : '选择工作机模型'}>

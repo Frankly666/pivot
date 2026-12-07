@@ -9,13 +9,18 @@
 
 const THEME_KEY = 'pivot2.theme'
 
-export type ThemeMode = 'light' | 'dark'
+/** Three switchable light themes. `light` is kept as the legacy alias for frost. */
+export type ThemeMode = 'light-frost' | 'light-paper' | 'light-pure' | 'light'
 
+/** Old `dark` (and any unknown value) migrates to frost; no dark token switching. */
 export function loadTheme(): ThemeMode {
   try {
-    return window.localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
+    const stored = window.localStorage.getItem(THEME_KEY)
+    if (stored === 'light-paper' || stored === 'light-pure') return stored
+    if (stored === 'light') return 'light'
+    return 'light-frost'
   } catch {
-    return 'light'
+    return 'light-frost'
   }
 }
 

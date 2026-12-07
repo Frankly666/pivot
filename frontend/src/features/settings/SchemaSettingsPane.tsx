@@ -5,19 +5,56 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
+import type { CSSProperties } from 'react'
 import type { ScreenProps } from '../../registry/types'
-import { Button, MoonGlyph, SunGlyph } from '../../ui/primitives'
+import type { ThemeMode } from '../../lib/prefs'
+
+interface ThemeCard {
+  readonly name: string
+  readonly mode: ThemeMode | 'dark-blue' | 'dark-pure' | 'dark-carbon'
+  readonly available: boolean
+  /** Paint used for the preview swatch; light previews use their own canvas solid. */
+  readonly canvas: string
+  readonly ink: string
+}
+
+/* Six official appearances in a 2×3 grid; the three dark ones are display-only. */
+const THEME_CARDS: readonly ThemeCard[] = [
+  { name: '浅色·霜玻璃', mode: 'light-frost', available: true, canvas: 'var(--theme-frost-canvas)', ink: 'var(--theme-frost-ink)' },
+  { name: '深色·蓝黑', mode: 'dark-blue', available: false, canvas: 'var(--theme-dark-blue-canvas)', ink: 'var(--theme-dark-blue-ink)' },
+  { name: '浅色·白纸', mode: 'light-paper', available: true, canvas: 'var(--theme-paper-canvas)', ink: 'var(--theme-paper-ink)' },
+  { name: '深色·纯黑', mode: 'dark-pure', available: false, canvas: 'var(--theme-dark-pure-canvas)', ink: 'var(--theme-dark-pure-ink)' },
+  { name: '浅色·纯白', mode: 'light-pure', available: true, canvas: 'var(--theme-pure-canvas)', ink: 'var(--theme-pure-ink)' },
+  { name: '深色·碳黑', mode: 'dark-carbon', available: false, canvas: 'var(--theme-dark-carbon-canvas)', ink: 'var(--theme-dark-carbon-ink)' },
+]
+
+function isCurrent(card: ThemeCard, theme: ThemeMode): boolean {
+  return card.mode === theme || (card.mode === 'light-frost' && theme === 'light')
+}
 
 export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProps) {
   const schemaItems = view.settings?.ui_schema ?? []
   return (
     <div>
-      <div className="settings-row">
-        <div className="settings-row__label"><b>外观主题</b><span>选择适合当下光线的界面。</span></div>
-        <div className="settings-row__actions" role="group" aria-label="外观主题">
-          <Button className={theme === 'light' ? 'is-active' : ''} aria-pressed={theme === 'light'} onClick={() => dispatch.setTheme('light')}><SunGlyph />浅色</Button>
-          <Button className={theme === 'dark' ? 'is-active' : ''} aria-pressed={theme === 'dark'} onClick={() => dispatch.setTheme('dark')}><MoonGlyph />深色</Button>
-        </div>
+      <div className="appearance-grid" role="group" aria-label="外观主题">
+        {THEME_CARDS.map((card) => {
+          const current = isCurrent(card, theme)
+          const style = { background: card.canvas, color: card.ink } as CSSProperties
+          return (
+            <button
+              key={card.name}
+              type="button"
+              className={`appearance-card${current ? ' is-current' : ''}${card.available ? '' : ' is-disabled'}`}
+              style={style}
+              disabled={!card.available}
+              aria-pressed={card.available ? current : undefined}
+              onClick={card.available ? () => dispatch.setTheme(card.mode as ThemeMode) : undefined}
+            >
+              <span className="appearance-card__name">{card.name}</span>
+              <span className="appearance-card__state">{current ? '当前' : card.available ? '可切换' : '尚未完成'}</span>
+            </button>
+          )
+        })}
       </div>
       {schemaItems.map((it) => (
         <div key={it.key} className="settings-row">

@@ -12,16 +12,17 @@ import type { ScreenProps } from '../../registry/types'
 import { Button, CloseGlyph } from '../../ui/primitives'
 
 const PANE_HINTS: Readonly<Record<string, string>> = {
-  appearance: '选择适合当下光线的界面。',
+  appearance: '从六套官方外观里选一套。',
   safety: '控制是否继续接收新任务，以及记住的偏好。',
 }
 
 export default function SettingsModal({
   onClose,
+  initialPane,
   ...screenProps
-}: ScreenProps & { readonly onClose: () => void }) {
+}: ScreenProps & { readonly onClose: () => void; readonly initialPane?: string }) {
   const ordered = [...SETTINGS_PANES].sort((a, b) => a.order - b.order)
-  const [activeId, setActiveId] = useState(ordered[0]?.id ?? '')
+  const [activeId, setActiveId] = useState(() => ordered.find((p) => p.id === initialPane)?.id ?? ordered[0]?.id ?? '')
   const current = ordered.find((p) => p.id === activeId) ?? ordered[0]
   const Pane = current?.pane
   const closeRef = useRef<HTMLButtonElement>(null)

@@ -13,7 +13,7 @@ import type { ConsoleState } from '../lib/store'
 import { MISSION_FILTERS, type MissionFilter } from '../lib/missionCounts'
 import type { ThemeMode } from '../lib/prefs'
 import { accessLabel } from '../lib/labels'
-import { ChevronDownGlyph, MoonGlyph, MoreGlyph, NoteGlyph, PivotMark, SearchGlyph, SettingsGlyph, SunGlyph } from './primitives'
+import { ChevronDownGlyph, MoreGlyph, NoteGlyph, PaletteGlyph, PivotMark, SearchGlyph, SettingsGlyph } from './primitives'
 
 const ACTIVE_WINDOW_MS = 10 * 60 * 1000
 const PULSE_ROWS: readonly { readonly id: MissionFilter; readonly label: string }[] = [
@@ -38,13 +38,14 @@ export interface ConsoleTopbarProps {
   readonly searchQuery: string
   readonly notesOpen: boolean
   readonly notesText: string
-  readonly theme: ThemeMode
+  readonly theme?: ThemeMode
   readonly onSelectFilter: (filter: MissionFilter) => void
   readonly onSearchChange: (query: string) => void
   readonly onToggleNotes: () => void
   readonly onNotesTextChange: (text: string) => void
   readonly onSendNotesToComposer: (text: string) => void
   readonly onTogglePause: () => void
+  /** Legacy prop name: opens settings at the appearance pane. */
   readonly onToggleTheme: () => void
   readonly onOpenWorkbench: () => void
   readonly onOpenSettings: () => void
@@ -63,7 +64,6 @@ export function ConsoleTopbar({
   searchQuery,
   notesOpen,
   notesText,
-  theme,
   onSelectFilter,
   onSearchChange,
   onToggleNotes,
@@ -186,8 +186,8 @@ export function ConsoleTopbar({
         <button ref={workbenchTriggerRef} type="button" className="icon-btn icon-btn--text workbench-trigger" aria-label="Magpie 工作台" onClick={onOpenWorkbench}>
           <span>Magpie 工作台</span>
         </button>
-        <button type="button" className="icon-btn" aria-label="切换浅色或深色" title="切换浅色 / 深色" onClick={onToggleTheme}>
-          {theme === 'dark' ? <SunGlyph /> : <MoonGlyph />}
+        <button type="button" className="icon-btn" aria-label="外观" title="外观" onClick={onToggleTheme}>
+          <PaletteGlyph />
         </button>
         <button type="button" className="icon-btn" aria-label="设置" title="设置" onClick={onOpenSettings}>
           <SettingsGlyph />

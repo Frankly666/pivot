@@ -168,6 +168,7 @@ describe('official bottom composer', () => {
     expect(html).toContain('工作机')
     expect(html).toContain('mission-composer__submit')
     expect(html).not.toContain('停止')
+    expect(html).not.toContain('mission-composer__stop')
     expect(html).toContain('mission-composer__status')
     expect(html).toContain('下发指令，可添加资料或 @ 引用任务…')
   })
@@ -197,12 +198,12 @@ describe('wall rendering', () => {
   })
   it('keeps the homepage free of banners and the two columns when disconnected', () => {
     const view = { ...INITIAL_STATE, connected: true, items: [item()], gates: [gate('clarify', null)] }
-    const html = renderToStaticMarkup(createElement(MissionControlStage, { view, dispatch: {} as never, theme: 'light' }))
+    const html = renderToStaticMarkup(createElement(MissionControlStage, { view, dispatch: {} as never, theme: 'light-frost' }))
     expect(html).not.toContain('data-clarify-gate')
     expect(html).not.toContain('mission-clarify')
     expect(html).not.toContain('等待回答')
     expect((html.match(/data-mission-section=/g) ?? []).length).toBe(2)
-    const offline = renderToStaticMarkup(createElement(MissionControlStage, { view: { ...view, connected: false }, dispatch: {} as never, theme: 'light' }))
+    const offline = renderToStaticMarkup(createElement(MissionControlStage, { view: { ...view, connected: false }, dispatch: {} as never, theme: 'light-frost' }))
     expect(offline).toContain('data-mission-offline')
     expect(offline).toContain('archive-fold')
     expect(offline).toContain('data-mission-board="true"')
@@ -220,7 +221,7 @@ describe('terminal outcomes are not done', () => {
 describe('topbar', () => {
   const base = {
     connected: true, paused: false, onlineWorkers: 2, workerTotal: 3, plugins: [], filter: 'all' as const,
-    counts: { all: 5, attention: 1, running: 2, completed: 1, archived: 1 }, searchQuery: '', notesOpen: false, notesText: '', theme: 'light' as const,
+    counts: { all: 5, attention: 1, running: 2, completed: 1, archived: 1 }, searchQuery: '', notesOpen: false, notesText: '', theme: 'light-frost' as const,
     onSelectFilter: () => undefined, onSearchChange: () => undefined, onToggleNotes: () => undefined, onNotesTextChange: () => undefined,
     onSendNotesToComposer: () => undefined, onTogglePause: () => undefined, onToggleTheme: () => undefined, onOpenWorkbench: () => undefined,
     onOpenSettings: () => undefined, onBrandClick: () => undefined,

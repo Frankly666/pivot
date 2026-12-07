@@ -163,16 +163,19 @@ describe('Pivot2 console store & registries', () => {
           },
         },
         dispatch: noopDispatch,
-        theme: 'light',
+        theme: 'light-frost',
       }),
     )
     expect(settingsHtml).toContain('并发上限')
+    expect(settingsHtml.match(/appearance-card__name/g)).toHaveLength(6)
+    expect(settingsHtml).toContain('尚未完成')
+    expect(settingsHtml).not.toContain('跟随系统')
 
     const shellHtml = renderToStaticMarkup(createElement(AppShell))
     expect(shellHtml).toContain('离线 · 无真实数据')
     expect(shellHtml).toContain('Magpie 工作台')
     const settingsState = { ...INITIAL_STATE, settings: { paused: false, model: null, model_catalog: { state: 'unverified' as const, models: [], checked_at: null, message: '尚未刷新' }, model_console: { state: 'unconfigured' as const, embed_url: null, open_url: null, message: '' }, ui_schema: [], channels: [] } }
-    const viewProps = { view: settingsState, dispatch: noopDispatch, theme: 'light' as const }
+    const viewProps = { view: settingsState, dispatch: noopDispatch, theme: 'light-frost' as const }
     const verify = async () => ({ state: 'blocked' as const, embed_url: null, open_url: null, message: 'blocked' })
     // ONE top-level dialog: one title, one close, one backdrop, one aria-modal.
     const collapsed = renderToStaticMarkup(createElement(WorkbenchModal, { ...viewProps, onVerify: verify, onClose: () => undefined, initialPickerExpanded: false }))

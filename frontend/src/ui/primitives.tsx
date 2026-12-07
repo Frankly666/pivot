@@ -16,6 +16,7 @@ import {
   ChevronUp,
   Ellipsis,
   Moon,
+  Palette,
   Paperclip,
   Pause,
   Play,
@@ -48,6 +49,7 @@ export const ArchiveGlyph = () => <Archive size={12} aria-hidden="true" />
 export const NoteGlyph = () => <StickyNote size={18} aria-hidden="true" />
 export const SunGlyph = () => <Sun size={18} aria-hidden="true" />
 export const MoonGlyph = () => <Moon size={18} aria-hidden="true" />
+export const PaletteGlyph = () => <Palette size={18} aria-hidden="true" />
 export const ClipGlyph = () => <Paperclip size={13} aria-hidden="true" />
 export const MoreGlyph = () => <Ellipsis size={18} aria-hidden="true" />
 

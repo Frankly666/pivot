@@ -165,7 +165,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
             onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)}
             onSend={send}
             onConfigureModel={openWorkbench ?? (() => undefined)}
-            onStop={() => { if (view.activeTurnId) void transport.stopTurn(view.activeTurnId).catch(() => undefined) }}
           />
         </div>
       </div>
