@@ -82,6 +82,9 @@ export class FakeNode {
     this.attributes.set(name, value)
   }
   removeAttribute(name: string) { this.attributes.delete(name) }
+  getAttribute(name: string): string | null { return this.attributes.get(name) ?? null }
+  hasAttribute(name: string): boolean { return this.attributes.has(name) }
+  getAttributeNames(): string[] { return [...this.attributes.keys()] }
   appendChild<T extends FakeNode>(child: T): T { child.parentNodeBridge(this); this.children.push(child); return child }
   private parentNodeBridge(parent: FakeNode | null) { Object.defineProperty(this, 'parentNode', { value: parent, configurable: true }) }
   insertBefore<T extends FakeNode>(child: T, before: FakeNode | null): T {
@@ -143,6 +146,11 @@ function matches(node: FakeNode, selector: string): boolean {
     const clean = part.trim()
     const token = clean.match(/^\.([-\w]+)$/)
     if (token) return node.className.split(/\s+/).includes(token[1])
+    const attr = clean.match(/^\[([-\w]+)(?:="([^"]*)")?\]$/)
+    if (attr) {
+      if (!node.attributes.has(attr[1])) return false
+      return attr[2] === undefined || node.attributes.get(attr[1]) === attr[2]
+    }
     const tag = clean.match(/^([a-z]+)(?:\[([-\w]+)(?:="([^"]*)")?\])?$/i)
     if (!tag) return false
     if (node.tagName !== tag[1].toUpperCase()) return false

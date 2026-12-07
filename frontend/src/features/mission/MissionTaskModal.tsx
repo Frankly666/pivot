@@ -6,7 +6,7 @@
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
 import { Suspense, useEffect, useRef, type KeyboardEvent } from 'react'
-import type { CardAction, GateDto, MessageReceiptDto, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
+import type { CardAction, GateDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, WorkItemDto } from '../../contracts/api'
 import type { KernelTransport } from '../../lib/transport'
 import type { ConsoleDispatch } from '../../registry/types'
 import { ACCESS_LABELS, gateLabel, STATE_LABELS } from '../../lib/labels'
@@ -96,6 +96,7 @@ export function MissionTaskModal({
   transport,
   tasks,
   preferences,
+  settings,
   dispatch,
   activeTurnId,
   activeTurnStatus,
@@ -113,6 +114,7 @@ export function MissionTaskModal({
   readonly transport: KernelTransport
   readonly tasks: readonly WorkItemDto[]
   readonly preferences: Readonly<Record<string, string>>
+  readonly settings?: SettingsDto | null
   readonly dispatch?: ConsoleDispatch
   readonly activeTurnId: string | null
   readonly activeTurnStatus: 'pending' | 'processing' | null
@@ -196,7 +198,7 @@ export function MissionTaskModal({
 
         {canContinue ? (
           <div className="mission-modal-composer">
-            <MissionComposer connected={connected} activeTurnId={activeTurnId} activeTurnStatus={activeTurnStatus} dispatchedTurnId={dispatchedTurnId} lastTurnStatus={lastTurnStatus} seedText="" tasks={tasks} preferences={preferences} dispatch={dispatch} transport={transport} onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)} initialTarget={item} onSend={onContinue} onConfigureModel={onConfigureModel} onTextareaKeyDown={handleComposerKeyDown} compact />
+            <MissionComposer connected={connected} activeTurnId={activeTurnId} activeTurnStatus={activeTurnStatus} dispatchedTurnId={dispatchedTurnId} lastTurnStatus={lastTurnStatus} seedText="" tasks={tasks} preferences={preferences} settings={settings} dispatch={dispatch} transport={transport} onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)} initialTarget={item} onSend={onContinue} onConfigureModel={onConfigureModel} onTextareaKeyDown={handleComposerKeyDown} compact />
           </div>
         ) : (
           <footer className="mission-modal-foot">

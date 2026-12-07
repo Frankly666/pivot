@@ -6,7 +6,7 @@
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
-import type { AttachmentDto, MessageReceiptDto, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
+import type { AttachmentDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, WorkItemDto } from '../../contracts/api'
 import { createSubmission, sameSubmission } from '../../lib/submissions'
 import { Button, CloseGlyph, SendGlyph, ChevronDownGlyph } from '../../ui/primitives'
 import type { ConsoleDispatch } from '../../registry/types'
@@ -15,9 +15,7 @@ import { ComposerMenu } from './ComposerMenu'
 import { attachmentKey, MAX_COMPOSER_ATTACHMENTS, MAX_COMPOSER_BYTES, validateFile, type ComposerAttachment } from './composerAttachments'
 import { composerStatusLine } from './composerStatus'
 import { composerEnterIntent } from './keyboardIntent'
-
-const MAIN_KEY = 'model.main'
-const WORKER_KEY = 'model.worker'
+import { composerModelView, filterComposerModels, modelMarker, persistModelChoice, selectedModel, shortModelId, type PickerKind } from './composerModels'
 
 export function MissionComposer({
   connected,
@@ -29,6 +27,7 @@ export function MissionComposer({
   seedRevision = 0,
   tasks,
   preferences,
+  settings,
   dispatch,
   transport,
   initialTarget = null,
@@ -47,6 +46,7 @@ export function MissionComposer({
   readonly seedRevision?: number
   readonly tasks: readonly WorkItemDto[]
   readonly preferences: Readonly<Record<string, string>>
+  readonly settings?: SettingsDto | null
   readonly dispatch?: ConsoleDispatch
   readonly transport: { attachmentPreview: (handle: string) => string }
   readonly onUpload: (file: Blob, name: string, signal?: AbortSignal) => Promise<AttachmentDto>
@@ -68,7 +68,8 @@ export function MissionComposer({
   const [history, setHistory] = useState<readonly string[]>([])
   const [histIndex, setHistIndex] = useState(-1)
   const histDraft = useRef('')
-  const [picker, setPicker] = useState<'main' | 'worker' | null>(null)
+  const [picker, setPicker] = useState<PickerKind | null>(null)
+  const [modelQuery, setModelQuery] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const uploadVersions = useRef(new Map<string, object>())
@@ -77,9 +78,15 @@ export function MissionComposer({
   const previewTrigger = useRef<HTMLElement | null>(null)
   const totalBytes = attachments.reduce((sum, item) => sum + item.file.size, 0)
   const uploading = attachments.some((item) => item.state === 'uploading')
-  const models = Object.entries(preferences).filter(([key]) => key.startsWith('model.available.')).map(([key, value]) => ({ key: key.slice('model.available.'.length), value }))
-  const mainModel = preferences[MAIN_KEY] ?? ''
-  const workerModel = preferences[WORKER_KEY] ?? ''
+  const catalog = composerModelView(settings)
+  const mainModel = selectedModel('main', settings, preferences)
+  const workerModel = selectedModel('worker', settings, preferences)
+  const currentModel = picker === 'main' ? mainModel : workerModel
+  const visibleModels = filterComposerModels(catalog.models, modelQuery)
+  const togglePicker = (kind: PickerKind) => {
+    setPicker((current) => current === kind ? null : kind)
+    setModelQuery('')
+  }
 
   useEffect(() => {
     if (!seedRevision) return
@@ -193,9 +200,10 @@ export function MissionComposer({
   const failed = attachments.some((item) => item.state === 'failed')
   const status = composerStatusLine({ connected, sending, error, hint, hasFailedAttachment: failed, activeTurnId, activeTurnStatus, dispatchedTurnId, receipt })
   const ready = connected && (draft.trim() || attachments.some((item) => item.state === 'ready')) && !sending && !uploading && !failed
-  const pick = (kind: 'main' | 'worker', value: string) => {
+  const pick = (kind: PickerKind, value: string) => {
     setPicker(null)
-    void dispatch?.savePreference(kind === 'main' ? MAIN_KEY : WORKER_KEY, value || null)
+    setModelQuery('')
+    persistModelChoice(kind, value, dispatch, setError)
   }
   return (
     <div className="mission-composer-dock" data-mission-composer>
@@ -205,21 +213,22 @@ export function MissionComposer({
         <div className="mission-composer__toolbar">
           <div className="mission-composer__controls">
             <ComposerMenu tasks={tasks} onAttach={() => fileRef.current?.click()} onTarget={setTarget} />
-            <button type="button" className="mission-composer__model" aria-expanded={picker === 'main'} onClick={() => setPicker(picker === 'main' ? null : 'main')}>主脑<ChevronDownGlyph /></button>
-            <button type="button" className="mission-composer__model" aria-expanded={picker === 'worker'} onClick={() => setPicker(picker === 'worker' ? null : 'worker')}>工作机<ChevronDownGlyph /></button>
+            <button type="button" className="mission-composer__model" aria-expanded={picker === 'main'} onClick={() => togglePicker('main')}>主脑{mainModel ? ` · ${shortModelId(mainModel)}` : ''}<ChevronDownGlyph /></button>
+            <button type="button" className="mission-composer__model" aria-expanded={picker === 'worker'} onClick={() => togglePicker('worker')}>工作机{workerModel ? ` · ${shortModelId(workerModel)}` : ''}<ChevronDownGlyph /></button>
           </div>
           <button type="submit" className="mission-composer__submit" aria-label="发送" disabled={!ready}><SendGlyph /></button>
         </div>
         {picker ? (
-          <div className="mission-composer__picker" role="menu" aria-label={picker === 'main' ? '选择主脑模型' : '选择工作机模型'}>
-            {picker === 'main' ? (
-              <>
-                <button type="button" role="menuitem" onClick={() => { setPicker(null); onConfigureModel() }}>打开主脑模型工作台…</button>
-                <button type="button" role="menuitem" onClick={() => pick('main', mainModel)}>当前主脑模型{mainModel ? ` · ${mainModel}` : ' · 未选择'}</button>
-              </>
-            ) : null}
-            {models.map((model) => <button type="button" role="menuitem" key={model.key} onClick={() => pick(picker, model.value)}>{model.value}{(picker === 'main' ? mainModel : workerModel) === model.value ? ' · 已选' : ''}</button>)}
-            {!models.length ? <p>暂无可选模型</p> : null}
+          <div className={`mission-composer__picker ${catalog.models.length ? 'has-models' : ''}`} role="menu" aria-label={picker === 'main' ? '选择主脑模型' : '选择工作机模型'}>
+            <p className="mission-composer__picker-current">{picker === 'main' ? '当前主脑模型' : '当前工作机模型'}{currentModel ? ` · ${currentModel}` : ' · 未选择'}</p>
+            {picker === 'main' ? <button type="button" role="menuitem" onClick={() => { setPicker(null); onConfigureModel() }}>打开主脑模型工作台…</button> : null}
+            <label className="mission-composer__menu-search mission-composer__picker-search"><span>⌕</span><input aria-label="搜索模型" placeholder="搜索模型…" value={modelQuery} onChange={(event) => setModelQuery(event.target.value)} /></label>
+            <div className="mission-composer__picker-list">
+              {visibleModels.map((model) => <button type="button" role="menuitem" key={model.id} onClick={() => pick(picker, model.id)}>{model.id}{modelMarker(model.id, currentModel)}</button>)}
+              {!visibleModels.length ? <p>{catalog.notice ?? '没有匹配的模型'}</p> : null}
+            </div>
+            {catalog.notice && catalog.models.length ? <p className="mission-composer__picker-notice">{catalog.notice}</p> : null}
+            {picker === 'main' && catalog.state !== 'verified' && !!dispatch ? <button type="button" role="menuitem" className="mission-composer__picker-refresh" onClick={() => { void dispatch.refreshModels().catch(() => setError('刷新模型目录失败；原模型选择保持不变。')) }}>刷新目录</button> : null}
           </div>
         ) : null}
         <input ref={fileRef} className="mission-composer__file-input" type="file" accept=".png,.jpg,.jpeg,.txt,.md,.markdown,image/png,image/jpeg,text/plain,text/markdown" multiple onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />

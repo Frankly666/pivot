@@ -160,6 +160,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
             seedRevision={mission?.seedRevision ?? 0}
             tasks={view.items}
             preferences={view.preferences}
+            settings={view.settings}
             dispatch={dispatch}
             transport={transport}
             onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)}
@@ -183,6 +184,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           dispatchedTurnId={view.dispatchedTurnId}
           lastTurnStatus={view.lastTurnStatus}
           preferences={view.preferences}
+          settings={view.settings}
           dispatch={dispatch}
           onConfigureModel={openWorkbench ?? (() => undefined)}
           onRunAction={(action, text) => runAction(selectedItem, action, text)}
