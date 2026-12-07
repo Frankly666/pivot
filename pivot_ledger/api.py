@@ -262,6 +262,42 @@ class Ledger:
             db.add(S.Setting(namespace="join_code", key=sha256_text(code), value={"remaining": uses, "expires_at": (utcnow() + timedelta(seconds=ttl_s)).isoformat()}, updated_at=utcnow()))
         return code
 
+    def issue_join_code(self, *, code_id: str, digest: str, ttl_s: int, uses: int, classes: list[str], note: str = "") -> dict[str, Any]:
+        """User-side one-shot code: extends the join_code setting row with metadata (ADR §9)."""
+        now = utcnow()
+        with self._tx() as db:
+            active = db.query(S.Setting).filter(S.Setting.namespace == "join_code").all()
+            pending = [r for r in active if self._join_code_pending(dict(r.value or {}), now)]
+            if len(pending) >= 5:
+                raise LedgerError("too_many_join_codes", "在途接入码已达上限", status=409)
+            row = S.Setting(namespace="join_code", key=digest, value={
+                "remaining": uses, "expires_at": (now + timedelta(seconds=ttl_s)).isoformat(),
+                "code_id": code_id, "created_at": now.isoformat(), "classes": list(classes),
+                "note": note, "revoked": False,
+            }, updated_at=now)
+            db.add(row)
+        return {"code_id": code_id, "expires_at": row.value["expires_at"], "created_at": row.value["created_at"]}
+
+    @staticmethod
+    def _join_code_pending(meta: dict[str, Any], now: datetime) -> bool:
+        return bool(not meta.get("revoked") and int(meta.get("remaining", 0)) > 0
+                    and now <= datetime.fromisoformat(str(meta.get("expires_at"))))
+
+    def join_code_meta(self, digest: str) -> dict[str, Any]:
+        with self.readonly() as db:
+            row = db.get(S.Setting, ("join_code", digest))
+            return dict(row.value or {}) if row is not None else {}
+
+    def revoke_join_code(self, code_id: str) -> bool:
+        with self._tx() as db:
+            rows = db.query(S.Setting).filter(S.Setting.namespace == "join_code").all()
+            for row in rows:
+                meta = dict(row.value or {})
+                if str(meta.get("code_id")) == code_id and not meta.get("revoked"):
+                    row.value, row.updated_at = {**meta, "remaining": 0, "revoked": True}, utcnow()
+                    return True
+        return False
+
     def enroll(self, join_code: str, name: str, labels: dict[str, Any], capacity: int) -> WorkerCredential:
         with self._tx() as db:
             jc_row = db.get(S.Setting, ("join_code", sha256_text(join_code)))
@@ -269,7 +305,7 @@ class Ledger:
                 raise LedgerError("invalid_join_code", "无效配对码", status=401)
             meta = dict(jc_row.value or {})
             rem = int(meta.get("remaining", 0))
-            if rem <= 0 or utcnow() > datetime.fromisoformat(str(meta.get("expires_at"))):
+            if rem <= 0 or meta.get("revoked") or utcnow() > datetime.fromisoformat(str(meta.get("expires_at"))):
                 raise LedgerError("expired_join_code", "配对码已过期或用尽", status=401)
             jc_row.value, jc_row.updated_at = {**meta, "remaining": rem - 1}, utcnow()
             wid, secret, now = f"wrk_{uuid.uuid4().hex[:12]}", secrets.token_urlsafe(24), utcnow()

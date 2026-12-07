@@ -138,7 +138,7 @@ describe('Pivot2 console store & registries', () => {
 
   it('has console-only screen registry, unknown artifact fallback, and dynamic ui_schema rendering', () => {
     expect(SCREENS.map((s) => s.id)).toEqual(['console'])
-    expect(SETTINGS_PANES.map((pane) => pane.id)).toEqual(['appearance', 'safety'])
+    expect(SETTINGS_PANES.map((pane) => pane.id)).toEqual(['appearance', 'executors', 'safety'])
     expect(resolveArtifactRenderer('unknown_future_kind')).toBeDefined()
 
     const artHtml = renderToStaticMarkup(

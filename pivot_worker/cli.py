@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
+import uuid
 from pathlib import Path
 
 from pivot_worker.config import WorkerConfig
@@ -24,6 +25,33 @@ def _enroll(server: str, join_code: str, name: str, state_dir: Path | None) -> i
     path.write_text(f'{{"server_url": "{server}", "worker_id": "{wid}", "secret": "{sec}"}}\n', encoding="utf-8")
     path.chmod(0o600)
     print(f"enrolled worker_id={wid} credential_file={path}")
+    return 0
+
+
+def _setup(server: str, join_code: str, executors: list[str], state_dir: Path) -> int:
+    """Idempotent state dir + enrollment + TOML with the requested executor classes."""
+    target = state_dir.resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    target.chmod(0o700)
+    if not (target / "enrollment.json").is_file() and join_code:
+        rc = _enroll(server, join_code, f"worker-{uuid.uuid4().hex[:6]}", target)
+        if rc != 0:
+            return rc
+    classes = [c for c in executors if c in {"claude-code", "codex", "pi"}] or ["claude-code"]
+    lines = [
+        f'server_url = "{server}"',
+        f'name = "worker-local"',
+        f'state_dir = "{target}"',
+        'gateway_url = "http://127.0.0.1:3425"',
+        "executors = [" + ", ".join(f'"{c}"' for c in classes) + "]",
+        "heartbeat_interval_s = 5.0",
+        'readonly_only = true',
+        "",
+    ]
+    path = target / "pivot2.toml"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    path.chmod(0o600)
+    print(f"setup done state_dir={target} executors={','.join(classes)}")
     return 0
 
 
@@ -84,6 +112,11 @@ def main(argv: list[str] | None = None) -> int:
     en.add_argument("--join-code", required=True)
     en.add_argument("--name", default="worker-local")
     en.add_argument("--state-dir", type=Path, default=None)
+    su = sub.add_parser("setup")
+    su.add_argument("--server", default="http://127.0.0.1:8441")
+    su.add_argument("--join-code", default="")
+    su.add_argument("--executors", default="claude-code")
+    su.add_argument("--state-dir", type=Path, default=Path.home() / ".config" / "pivot2" / "worker")
     run_p = sub.add_parser("run")
     run_p.add_argument("--config", type=Path, default=None)
     run_p.add_argument("--once", action="store_true")
@@ -91,6 +124,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "enroll":
         return _enroll(args.server, args.join_code, args.name, args.state_dir)
+    if args.cmd == "setup":
+        return _setup(args.server, args.join_code, [c.strip() for c in args.executors.split(",") if c.strip()], args.state_dir)
     if args.cmd == "run":
         return _run(args.config, args.once)
     parser.print_help()

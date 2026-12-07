@@ -511,6 +511,103 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "JoinCodeCreated": {
+        "properties": {
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "code_id": {
+            "title": "Code Id",
+            "type": "string"
+          },
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "join_code": {
+            "title": "Join Code",
+            "type": "string"
+          },
+          "package_sha256": {
+            "title": "Package Sha256",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "ttl_s": {
+            "title": "Ttl S",
+            "type": "integer"
+          },
+          "uses": {
+            "title": "Uses",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code_id",
+          "join_code",
+          "expires_at",
+          "uses",
+          "ttl_s",
+          "command",
+          "prompt",
+          "package_sha256",
+          "classes"
+        ],
+        "title": "JoinCodeCreated",
+        "type": "object"
+      },
+      "JoinCodeView": {
+        "properties": {
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "code_id": {
+            "title": "Code Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code_id",
+          "created_at",
+          "expires_at",
+          "remaining",
+          "note",
+          "classes"
+        ],
+        "title": "JoinCodeView",
+        "type": "object"
+      },
       "MessageReceipt": {
         "properties": {
           "client_message_id": {
@@ -944,6 +1041,152 @@
         "title": "PriorityReq",
         "type": "object"
       },
+      "ProfileReq": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_access": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Allowed Access",
+            "type": "array"
+          },
+          "effort": {
+            "pattern": "^(low|medium|high)$",
+            "title": "Effort",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "fallback_model": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Fallback Model",
+            "type": "string"
+          },
+          "heartbeat_interval_s": {
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Heartbeat Interval S",
+            "type": "integer"
+          },
+          "max_concurrent": {
+            "maximum": 32.0,
+            "minimum": 1.0,
+            "title": "Max Concurrent",
+            "type": "integer"
+          },
+          "model": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "timeout_s": {
+            "maximum": 7200.0,
+            "minimum": 10.0,
+            "title": "Timeout S",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "fallback_model",
+          "allowed_access",
+          "max_concurrent",
+          "timeout_s",
+          "effort",
+          "heartbeat_interval_s",
+          "enabled"
+        ],
+        "title": "ProfileReq",
+        "type": "object"
+      },
+      "ProfileView": {
+        "properties": {
+          "allowed_access": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Access",
+            "type": "array"
+          },
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "fallback_model": {
+            "title": "Fallback Model",
+            "type": "string"
+          },
+          "heartbeat_interval_s": {
+            "title": "Heartbeat Interval S",
+            "type": "integer"
+          },
+          "max_concurrent": {
+            "title": "Max Concurrent",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "timeout_s": {
+            "title": "Timeout S",
+            "type": "integer"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "fallback_model",
+          "allowed_access",
+          "max_concurrent",
+          "timeout_s",
+          "effort",
+          "heartbeat_interval_s",
+          "enabled",
+          "updated_at"
+        ],
+        "title": "ProfileView",
+        "type": "object"
+      },
+      "ProfilesView": {
+        "properties": {
+          "known_classes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Known Classes",
+            "type": "array"
+          },
+          "profiles": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Profiles",
+            "type": "object"
+          }
+        },
+        "required": [
+          "known_classes",
+          "profiles"
+        ],
+        "title": "ProfilesView",
+        "type": "object"
+      },
       "ResolveGateReq": {
         "additionalProperties": false,
         "properties": {
@@ -981,6 +1224,24 @@
           "decision"
         ],
         "title": "ResolveGateReq",
+        "type": "object"
+      },
+      "RevokeResult": {
+        "properties": {
+          "code_id": {
+            "title": "Code Id",
+            "type": "string"
+          },
+          "revoked": {
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code_id",
+          "revoked"
+        ],
+        "title": "RevokeResult",
         "type": "object"
       },
       "SettingsDto": {
@@ -1485,6 +1746,33 @@
         ],
         "title": "WorkerView",
         "type": "object"
+      },
+      "pivot_app__api__executors__JoinCodeReq": {
+        "additionalProperties": false,
+        "properties": {
+          "classes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classes"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 140,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "title": "JoinCodeReq",
+        "type": "object"
       }
     }
   },
@@ -1903,6 +2191,89 @@
         ]
       }
     },
+    "/api/v1/user/executor-profiles": {
+      "get": {
+        "operationId": "get_executor_profiles_api_v1_user_executor_profiles_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfilesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Executor Profiles",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/executor-profiles/{executor_class}": {
+      "put": {
+        "operationId": "put_executor_profile_api_v1_user_executor_profiles__executor_class__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "executor_class",
+            "required": true,
+            "schema": {
+              "title": "Executor Class",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-command-id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Command-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Executor Profile",
+        "tags": [
+          "user"
+        ]
+      }
+    },
     "/api/v1/user/gates/{gate_id}/resolve": {
       "post": {
         "operationId": "resolve_gate_api_v1_user_gates__gate_id__resolve_post",
@@ -1976,6 +2347,112 @@
           }
         },
         "summary": "Resolve Gate",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/join-codes": {
+      "get": {
+        "operationId": "list_join_codes_api_v1_user_join_codes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JoinCodeView"
+                  },
+                  "title": "Response List Join Codes Api V1 User Join Codes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Join Codes",
+        "tags": [
+          "user"
+        ]
+      },
+      "post": {
+        "operationId": "create_join_code_api_v1_user_join_codes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/pivot_app__api__executors__JoinCodeReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinCodeCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Join Code",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/join-codes/{code_id}": {
+      "delete": {
+        "operationId": "revoke_join_code_api_v1_user_join_codes__code_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code_id",
+            "required": true,
+            "schema": {
+              "title": "Code Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Join Code",
         "tags": [
           "user"
         ]
@@ -3025,6 +3502,49 @@
           }
         },
         "summary": "Get Workbench",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/worker-bootstrap.sh": {
+      "get": {
+        "operationId": "get_worker_bootstrap_api_v1_user_worker_bootstrap_sh_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Worker Bootstrap",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/worker-package": {
+      "get": {
+        "operationId": "get_worker_package_api_v1_user_worker_package_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Worker Package",
         "tags": [
           "user"
         ]

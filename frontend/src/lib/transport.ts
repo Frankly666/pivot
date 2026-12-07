@@ -7,7 +7,7 @@
  */
 /** Sole network boundary in frontend/src (F1 enforced by check_shape.py). */
 
-import type { AttachmentDto, ConsoleDto, DecisionChoice, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, WorkItemDto } from '../contracts/api'
+import type { AttachmentDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, JoinCodeRevokeDto, JoinCodeViewDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, WorkItemDto } from '../contracts/api'
 import { STREAM_STALE_MS } from './reconnect'
 
 declare const __PIVOT_API_BASE__: string | undefined
@@ -148,6 +148,34 @@ export class KernelTransport {
 
   toggleWorker(id: string, paused: boolean): Promise<unknown> {
     return this.req(`/user/workers/${id}/${paused ? 'pause' : 'resume'}`, { method: 'POST' })
+  }
+
+  /** 工具类档案（不是机器清单）；PUT 需要 X-Command-Id 做幂等。 */
+  fetchExecutorProfiles(): Promise<ExecutorProfilesDto> {
+    return this.req<ExecutorProfilesDto>('/user/executor-profiles')
+  }
+
+  putExecutorProfile(executorClass: string, profile: ExecutorProfileRequest, commandId: string): Promise<ExecutorProfileDto> {
+    return this.req<ExecutorProfileDto>(`/user/executor-profiles/${encodeURIComponent(executorClass)}`, {
+      method: 'PUT',
+      headers: { 'X-Command-Id': commandId },
+      body: JSON.stringify(profile),
+    })
+  }
+
+  createJoinCode(classes: readonly string[], note = ''): Promise<JoinCodeCreatedDto> {
+    return this.req<JoinCodeCreatedDto>('/user/join-codes', {
+      method: 'POST',
+      body: JSON.stringify({ classes: [...classes], note }),
+    })
+  }
+
+  listJoinCodes(): Promise<readonly JoinCodeViewDto[]> {
+    return this.req<JoinCodeViewDto[]>('/user/join-codes')
+  }
+
+  revokeJoinCode(codeId: string): Promise<JoinCodeRevokeDto> {
+    return this.req<JoinCodeRevokeDto>(`/user/join-codes/${encodeURIComponent(codeId)}`, { method: 'DELETE' })
   }
 
   /**

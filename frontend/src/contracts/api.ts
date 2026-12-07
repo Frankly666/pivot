@@ -175,11 +175,58 @@ export interface SettingsDto {
 
 export type SseEventKind = 'message' | 'task' | 'gate' | 'turn' | 'runtime' | 'heartbeat'
 
+/** 执行机工具类档案：`GET/PUT /user/executor-profiles` 的 JSON 形状。 */
+export interface ExecutorProfileDto {
+  readonly model: string
+  readonly fallback_model: string
+  readonly allowed_access: readonly string[]
+  readonly max_concurrent: number
+  readonly timeout_s: number
+  readonly effort: string
+  readonly heartbeat_interval_s: number
+  readonly enabled: boolean
+  readonly updated_at?: string
+}
+
+export type ExecutorProfileRequest = Omit<ExecutorProfileDto, 'updated_at'>
+
+export interface ExecutorProfilesDto {
+  readonly known_classes: readonly string[]
+  readonly profiles: Readonly<Record<string, ExecutorProfileDto>>
+}
+
+/** 一次性接入码创建结果；`command` / `prompt` 由服务端渲染，界面只复制。 */
+export interface JoinCodeCreatedDto {
+  readonly code_id: string
+  readonly join_code: string
+  readonly expires_at: string
+  readonly uses: number
+  readonly ttl_s: number
+  readonly command: string
+  readonly prompt: string
+  readonly package_sha256: string
+  readonly classes: readonly string[]
+}
+
+export interface JoinCodeViewDto {
+  readonly code_id: string
+  readonly created_at: string
+  readonly expires_at: string
+  readonly remaining: number
+  readonly note: string
+  readonly classes: readonly string[]
+}
+
+export interface JoinCodeRevokeDto {
+  readonly code_id: string
+  readonly revoked: boolean
+}
+
 /**
  * Generic card action (M2-0 shape). The frontend renders by `kind` only and never interprets
  * labels or ids; the kernel may attach `actions` to a task later, until then they are projected.
  */
-export type CardActionKind = 'link' | 'command' | 'followup'
+export type CardActionKind = 'link' | 'command' | 'followup' | 'sheet'
 export type CardActionTone = 'primary' | 'default' | 'danger'
 
 export interface CardActionInput {

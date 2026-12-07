@@ -408,4 +408,7 @@ def make_user_router(ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner
     _register_attachment_routes(router, ledger, settings)
     _register_task_routes(router, ledger, plugins, bus, settings, bind(bus, ledger, plugins))
     _register_config_routes(router, ledger, plugins, bus, settings, catalog)
+    from pivot_app.api.executors import register_executor_routes
+
+    register_executor_routes(router, ledger)
     return router

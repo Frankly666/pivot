@@ -19,11 +19,13 @@ export interface SettingsEntry {
 }
 
 const SchemaSettingsPane = lazy(() => import('../features/settings/SchemaSettingsPane'))
+const ExecutorsPane = lazy(() => import('../features/settings/ExecutorsPane'))
 const SafetySettingsPane = lazy(() => import('../features/settings/SafetySettingsPane'))
 
 export const SettingsModalHost = lazy(() => import('../features/settings/SettingsModal'))
 
 export const SETTINGS_PANES: readonly SettingsEntry[] = [
   { id: 'appearance', group: '外观', title: '外观', order: 20, pane: SchemaSettingsPane },
+  { id: 'executors', group: '执行机', title: '执行机', order: 25, pane: ExecutorsPane },
   { id: 'safety', group: '安全与记忆', title: '安全与记忆', order: 30, pane: SafetySettingsPane },
 ]
