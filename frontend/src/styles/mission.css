@@ -431,7 +431,7 @@
 
 /* Tokens shared by the dock surface and the two popovers. */
 .dock, .mission-composer__menu, .mission-composer__picker {
-  --cabin-glass: color-mix(in srgb, var(--surface) 82%, var(--canvas) 18%);
+  --cabin-glass: color-mix(in srgb, color-mix(in srgb, var(--surface) 82%, var(--canvas) 18%) 78%, transparent);
   --cabin-glass-solid: var(--surface);
   --cabin-glass-line: color-mix(in srgb, var(--ink) 9%, transparent);
   --cabin-glass-highlight: color-mix(in srgb, var(--surface) 70%, transparent);

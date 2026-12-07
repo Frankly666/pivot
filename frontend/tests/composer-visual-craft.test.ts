@@ -33,7 +33,7 @@ describe('cabin material', () => {
     expect(tokens).toContain('--cta: var(--theme-ink);')
   })
   it('uses a translucent frosted surface with a real blur and a solid fallback', () => {
-    expect(craft).toContain('--cabin-glass: color-mix(in srgb, var(--surface) 82%, var(--canvas) 18%)')
+    expect(craft).toContain('--cabin-glass: color-mix(in srgb, color-mix(in srgb, var(--surface) 82%, var(--canvas) 18%) 78%, transparent)')
     expect(craft).toContain('--cabin-glass-blur: blur(12px) saturate(1.14)')
     expect(craft).toContain('--cabin-glass-solid: var(--surface)')
     expect(craft).toContain('@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px)))')
