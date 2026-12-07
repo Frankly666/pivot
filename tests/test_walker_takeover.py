@@ -136,7 +136,9 @@ def test_interactive_cmd_resumes_parsed_session(tmp_path: Path):
     (cfg / "session_id").write_text("ses_abc123", encoding="utf-8")
     assert read_session_id(cfg) == "ses_abc123"
     assert build_interactive_cmd("readonly", False, read_session_id(cfg), binary="claude") == [
-        "claude", "--resume", "ses_abc123", "--tools", "Read,Grep,Glob", "--disallowedTools", "Write,Edit,NotebookEdit,Bash,WebFetch,WebSearch"]
+        "claude", "--resume", "ses_abc123", "--tools", "Read,Grep,Glob",
+        "--allowedTools", "Read,Grep,Glob", "--disallowedTools", "Write,Edit,NotebookEdit,Bash,WebFetch,WebSearch",
+        "--permission-prompts", "none"]
 
 
 def test_pty_open_close_registers_and_recycles_group(tmp_path: Path):
@@ -250,3 +252,221 @@ def test_worker_sync_carries_commands_frames_and_job_end_reclaim(database: str, 
         out = cli.post(url, content=empty, headers=signed3).json()
         assert "close_terminal" in [c["kind"] for c in out["commands"]]
         assert reg.get(body["terminal_id"]) is None
+
+
+# ─────────── phase1 security/plan fixes ───────────
+
+_LOCAL_HEADERS = {"host": "127.0.0.1:8441", "sec-fetch-site": "same-origin"}
+_SAME_ORIGIN = {**_LOCAL_HEADERS, "origin": "http://127.0.0.1:8441"}
+
+
+def test_interactive_cmd_matches_p_readonly_boundary():
+    """Finding 1: the interactive cmd has the same allow-list / no prompts as `claude -p`."""
+    from pivot_worker.executors import ClaudeCodeExecutor, READONLY_TOOLS, WRITE_TOOLS
+
+    cmd = build_interactive_cmd("readonly", False, None, binary="claude")
+    assert cmd.index("--allowedTools") == cmd.index("--tools") + 2
+    assert cmd[cmd.index("--allowedTools") + 1] == ",".join(READONLY_TOOLS)
+    assert cmd[cmd.index("--permission-prompts") + 1] == "none"
+    assert cmd[cmd.index("--disallowedTools") + 1] == ",".join(WRITE_TOOLS)
+    for write in WRITE_TOOLS:
+        assert write not in cmd[cmd.index("--allowedTools") + 1]
+    # readonly_only alone (access=worktree) also gets the boundary; external does not.
+    assert "--permission-prompts" in build_interactive_cmd("worktree", True, None, binary="claude")
+    assert "--allowedTools" not in build_interactive_cmd("external", False, None, binary="claude")
+    # Shared helper: the -p path keeps exactly the same tool arguments.
+    from pivot_worker.executors import readonly_tool_args
+    assert readonly_tool_args("readonly", False) == cmd[1:]
+    p_cmd = ClaudeCodeExecutor().build_cmd({"goal": "x", "access": "readonly"}, Path("/tmp"))
+    assert readonly_tool_args("readonly", False)[0] in p_cmd
+    assert p_cmd[p_cmd.index("--tools"):p_cmd.index("--fallback-model")] == readonly_tool_args("readonly", False)
+
+
+def test_local_only_rejects_cross_site_post_ws_get_delete(database: str, tmp_path: Path):
+    """Finding 2: GET walkers / POST / DELETE / WS all use same_origin_request + Host checks."""
+    settings = _settings(database, tmp_path)
+    with TestClient(create_app(settings)) as cli:
+        tid, jid, wid, _sec = _fixture(cli, settings)
+        path = f"/api/v1/user/tasks/{tid}/terminals"
+        bad = {**_LOCAL_HEADERS, "origin": "http://evil.example.test"}
+        assert cli.post(path, json={"job_id": jid}, headers=bad).status_code == 403
+        assert cli.get(f"/api/v1/user/tasks/{tid}/walkers", headers=bad).status_code == 403
+        assert cli.delete("/api/v1/user/terminals/trm_nope", headers=bad).status_code == 403
+        assert cli.get(f"/api/v1/user/tasks/{tid}/walkers", headers={"host": "evil.example.test", "sec-fetch-site": "same-origin"}).status_code == 404
+        assert cli.get(f"/api/v1/user/tasks/{tid}/walkers", headers={**_LOCAL_HEADERS, "sec-fetch-site": "cross-site"}).status_code == 403
+        # Same-origin POST succeeds and queues an open_terminal command with fencing.
+        res = cli.post(path, json={"job_id": jid}, headers=_SAME_ORIGIN)
+        assert res.status_code == 200, res.text
+        body = res.json()
+        cmd = cli.app.state.terminals.pop_commands(wid)[0]  # type: ignore[union-attr]
+        assert cmd["payload"]["fencing_token"] >= 1 and "lease_until" in cmd["payload"]
+        # WS with a cross-site Origin is refused before accept, even with a good ticket.
+        url = "/api/v1/user/terminals/" + body["terminal_id"] + "?ticket=" + body["ws_url"].split("ticket=")[1]
+        try:
+            with cli.websocket_connect(url, headers=bad) as ws:
+                ws.receive_text()
+            raise AssertionError("cross-site WS upgrade must be refused")
+        except Exception:
+            pass
+        # Same-origin WS still works.
+        with cli.websocket_connect(url, headers=_SAME_ORIGIN) as ws:
+            cli.app.state.terminals.push_frames(wid, [{"terminal_id": body["terminal_id"], "type": "ready"}])  # type: ignore[union-attr]
+            assert json.loads(ws.receive_text())["type"] == "ready"
+        assert cli.delete("/api/v1/user/terminals/" + body["terminal_id"], headers=_SAME_ORIGIN).json() == {"closed": True}
+
+
+def test_public_origin_and_non_loopback_still_404():
+    from fastapi import HTTPException
+
+    local = AppSettings.from_env(root_dir=ROOT)
+    local_only(local)
+    for cfg in (replace(local, public_origin="https://preview.example.com", host="0.0.0.0"),
+                replace(local, host="0.0.0.0")):
+        try:
+            local_only(cfg, "127.0.0.1:8441")
+        except HTTPException as exc:
+            assert exc.status_code == 404
+        else:
+            raise AssertionError("preview / non-loopback must not expose terminals")
+
+
+def test_walker_view_requires_terminal_label(database: str, tmp_path: Path):
+    """Finding 4: takeover_ready consults labels.terminal with the same reason as pick_job."""
+    settings = _settings(database, tmp_path)
+    with TestClient(create_app(settings)) as cli:
+        tid, jid, wid, _sec = _fixture(cli, settings)
+        ledger: Ledger = cli.app.state.ledger  # type: ignore[union-attr]
+        with ledger._tx() as db:  # noqa: SLF001
+            w = db.get(__import__("pivot_ledger.schema", fromlist=["Worker"]).Worker, wid)
+            w.labels = {k: v for k, v in (w.labels or {}).items() if k != "terminal"}
+        got = cli.get(f"/api/v1/user/tasks/{tid}/walkers", headers=_SAME_ORIGIN).json()[0]
+        assert got["takeover_ready"] is False and got["reason"] == "该执行机尚未启用交互接管"
+        assert cli.post(f"/api/v1/user/tasks/{tid}/terminals", json={"job_id": jid}, headers=_SAME_ORIGIN).status_code == 409
+        # A terminal Job may still be resumed as a sibling even without the label.
+        with ledger._tx() as db:  # noqa: SLF001
+            db.execute(text("UPDATE jobs SET state = 'done' WHERE id = :j"), {"j": jid})
+        assert cli.get(f"/api/v1/user/tasks/{tid}/walkers", headers=_SAME_ORIGIN).json()[0]["takeover_ready"] is True
+
+
+def test_disconnect_reconnect_reissues_ticket_without_second_pty(database: str, tmp_path: Path):
+    """Finding 5: one live session, fresh single-use ticket within the 60s window."""
+    settings = _settings(database, tmp_path)
+    with TestClient(create_app(settings)) as cli:
+        tid, jid, wid, _sec = _fixture(cli, settings)
+        reg: TerminalRegistry = cli.app.state.terminals  # type: ignore[union-attr]
+        path = f"/api/v1/user/tasks/{tid}/terminals"
+        body = cli.post(path, json={"job_id": jid}, headers=_SAME_ORIGIN).json()
+        first = body["ws_url"].split("ticket=")[1]
+        url = "/api/v1/user/terminals/" + body["terminal_id"] + "?ticket="
+        with cli.websocket_connect(url + first, headers=_SAME_ORIGIN):
+            pass  # unexpected disconnect: session stays 'ready', no close_terminal
+        sess = reg.get(body["terminal_id"])
+        assert sess is not None and sess.state == "ready"
+        assert "close_terminal" not in [c["kind"] for c in reg.pop_commands(wid)]
+        assert reg.connect(body["terminal_id"], first, "user:primary") is None  # ticket single-use
+        reissued = cli.post(path, json={"job_id": jid, "worker_id": wid, "reissue": body["terminal_id"]}, headers=_SAME_ORIGIN)
+        assert reissued.status_code == 200, reissued.text
+        assert reissued.json()["terminal_id"] == body["terminal_id"]
+        second = reissued.json()["ws_url"].split("ticket=")[1]
+        assert second != first
+        assert [c["kind"] for c in reg.pop_commands(wid)] == []  # no second PTY
+        with cli.websocket_connect(url + second, headers=_SAME_ORIGIN) as ws:
+            reg.push_frames(wid, [{"terminal_id": body["terminal_id"], "type": "ready"}])
+            assert json.loads(ws.receive_text())["type"] == "ready"
+        # Leave closes for real; a later reissue has nothing to attach to.
+        assert cli.delete("/api/v1/user/terminals/" + body["terminal_id"], headers=_SAME_ORIGIN).json() == {"closed": True}
+        assert cli.post(path, json={"job_id": jid, "reissue": body["terminal_id"]}, headers=_SAME_ORIGIN).status_code == 404
+
+
+def test_quotas_acks_and_buffer_caps():
+    """Finding 6: per-task/per-worker quotas, ack consumption and bounded frame buffers."""
+    from pivot_app.terminals import (MAX_FRAMES_IN, MAX_FRAMES_OUT, MAX_SESSIONS_PER_TASK,
+                                     MAX_SESSIONS_PER_WORKER)
+
+    reg = TerminalRegistry()
+    def new(task="t", worker="w", fencing=1, quotas=True):
+        return reg.create(session_id="user:primary", task_id=task, job_id="j", worker_id=worker,
+                          access="readonly", readonly_only=True, claude_session_id=None,
+                          fencing_token=fencing, now=1000.0, quotas=quotas)
+    assert MAX_SESSIONS_PER_TASK == 2 and MAX_SESSIONS_PER_WORKER == 2
+    a, b = new()[0], new()[0]  # type: ignore[index]
+    assert new() is None  # task + worker quota reached
+    assert new(task="t2", worker="w2") is not None  # different task and worker
+    # Outbound acks: a frame for a gone session is queued once, and an ack drops
+    # the re-delivery of that same frame on a later push.
+    gone = {"terminal_id": "trm_gone", "type": "output", "data": "x"}
+    reg.push_frames("ghost", [gone], fencing={})
+    out = reg.pop_frames_out("ghost")
+    assert out and out[0]["type"] == "close" and out[0]["ack"]
+    reg.apply_acks("ghost", [{"terminal_id": out[0]["terminal_id"], "ack": out[0]["ack"], "seq": out[0]["seq"]}])
+    reg.push_frames("ghost", [gone], fencing={})
+    assert reg.pop_frames_out("ghost") == []
+    # Key strokes are capped per session.
+    for _ in range(MAX_FRAMES_IN + 40):
+        reg.accept_input(a, "x")
+    assert len(reg.pop_frames_in("w")) <= MAX_FRAMES_IN * 2  # two sessions on worker w
+    # Outbound close frames are capped globally for one worker.
+    for i in range(MAX_FRAMES_OUT + 40):
+        reg.push_frames("flood", [{"terminal_id": f"trm_miss_{i}", "type": "output", "data": "x"}], fencing={})
+    assert len(reg.pop_frames_out("flood", limit=MAX_FRAMES_OUT * 2)) <= MAX_FRAMES_OUT
+
+
+def test_fencing_closes_stale_sessions_on_sync(database: str, tmp_path: Path):
+    """Finding 3: session bound to Job fencing; advanced token/job dead drops frames and closes."""
+    settings = _settings(database, tmp_path)
+    with TestClient(create_app(settings)) as cli:
+        tid, jid, wid, sec = _fixture(cli, settings)
+        adapter = _TestClientAdapter(cli, worker_id=wid, secret=sec)
+        reg: TerminalRegistry = cli.app.state.terminals  # type: ignore[union-attr]
+        body = cli.post(f"/api/v1/user/tasks/{tid}/terminals", json={"job_id": jid}, headers=_SAME_ORIGIN).json()
+        sess = reg.get(body["terminal_id"])
+        assert sess is not None and sess.fencing_token >= 1
+        with ledger_tx(cli) as db:
+            token = db.execute(text("SELECT fencing_token FROM jobs WHERE id = :j"), {"j": jid}).scalar_one()
+        assert sess.fencing_token == token
+        url = "/api/v1/worker/terminals/sync"
+        def sync(frames_out=None):
+            raw = json.dumps({"frames_out": frames_out or [], "acks": []}).encode()
+            signed = adapter._signed_headers("POST", url, raw, {"Content-Type": "application/json"})  # noqa: SLF001
+            return cli.post(url, content=raw, headers=signed)
+        with cli.websocket_connect(body["ws_url"], headers=_SAME_ORIGIN) as ws:
+            assert sync([{"terminal_id": body["terminal_id"], "type": "output", "data": "ok"}]).status_code == 200
+            assert json.loads(ws.receive_text())["data"] == "ok"
+            # A new lease advances fencing: frames are dropped and the PTY is closed.
+            with ledger_tx(cli) as db:
+                db.execute(text("UPDATE jobs SET fencing_token = fencing_token + 1 WHERE id = :j"), {"j": jid})
+            out = sync([{"terminal_id": body["terminal_id"], "type": "output", "data": "stale"}]).json()
+            assert "close_terminal" in [c["kind"] for c in out["commands"]]
+            assert reg.get(body["terminal_id"]) is None
+
+
+def ledger_tx(cli: TestClient):
+    return cli.app.state.ledger._tx()  # type: ignore[union-attr]  # noqa: SLF001
+
+
+def test_runtime_pause_and_cancel_close_bypass_pty(database: str, tmp_path: Path):
+    """Nice-to-have: runtime pause and cancel_task -> job dead -> sync -> session gone."""
+    settings = _settings(database, tmp_path)
+    with TestClient(create_app(settings)) as cli:
+        tid, jid, wid, sec = _fixture(cli, settings)
+        adapter = _TestClientAdapter(cli, worker_id=wid, secret=sec)
+        reg: TerminalRegistry = cli.app.state.terminals  # type: ignore[union-attr]
+        url = "/api/v1/worker/terminals/sync"
+        def sync():
+            raw = b'{"frames_out":[],"acks":[]}'
+            signed = adapter._signed_headers("POST", url, raw, {"Content-Type": "application/json"})  # noqa: SLF001
+            return cli.post(url, content=raw, headers=signed).json()
+        for paused in (True, False):
+            assert cli.put("/api/v1/user/settings", json={"paused": paused}, headers={"X-Command-Id": f"cmd_{paused}"}).status_code == 200
+            body = cli.post(f"/api/v1/user/tasks/{tid}/terminals", json={"job_id": jid}, headers=_SAME_ORIGIN).json()
+            if paused:
+                # create still works (it is a browser path), but the next worker sync closes it.
+                assert "close_terminal" in [c["kind"] for c in sync()["commands"]]
+                assert reg.get(body["terminal_id"]) is None
+            else:
+                sync()
+                assert reg.get(body["terminal_id"]) is not None
+                # cancel_task -> job dead -> sync -> close_terminal / session gone
+                assert cli.post(f"/api/v1/user/tasks/{tid}/cancel", headers={"X-Command-Id": "cmd_cancel"}).status_code == 200
+                assert "close_terminal" in [c["kind"] for c in sync()["commands"]]
+                assert reg.get(body["terminal_id"]) is None

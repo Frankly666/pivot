@@ -124,10 +124,10 @@ export class KernelTransport {
     return this.req<WalkerDto[]>(`/user/tasks/${encodeURIComponent(taskId)}/walkers`, { signal })
   }
 
-  openTerminal(taskId: string, target: { job_id: string; worker_id: string | null }): Promise<TerminalSessionDto> {
+  openTerminal(taskId: string, target: { job_id: string; worker_id: string | null }, reissue?: string): Promise<TerminalSessionDto> {
     return this.req<TerminalSessionDto>(`/user/tasks/${encodeURIComponent(taskId)}/terminals`, {
       method: 'POST',
-      body: JSON.stringify({ job_id: target.job_id, worker_id: target.worker_id }),
+      body: JSON.stringify({ job_id: target.job_id, worker_id: target.worker_id, ...(reissue ? { reissue } : {}) }),
     })
   }
 

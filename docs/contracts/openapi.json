@@ -1613,6 +1613,17 @@
               }
             ],
             "title": "Worker Id"
+          },
+          "reissue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reissue"
           }
         },
         "title": "TerminalReq",

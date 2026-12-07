@@ -19,7 +19,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Callable
 
-from pivot_worker.executors import READONLY_TOOLS, WRITE_TOOLS
+from pivot_worker.executors import readonly_tool_args
 from pivot_worker.guardrails import apply_git_boundary_config, ensure_boundary_guard_shims, strip_control_plane_secrets
 from pivot_worker.procguard import JobChild, kill_group_if_ours, spawn_terminal_contained, start_guardian, stop_guardian
 from pivot_worker.workspace import prepare_workspace
@@ -54,10 +54,9 @@ def build_interactive_cmd(access: str, readonly_only: bool, session_id: str | No
     cmd = [claude]
     if session_id:
         cmd.extend(["--resume", session_id])
-    # Keep the same read-only tool boundary as `-p`; interactive mode still cannot gain writes.
-    if access == "readonly" or readonly_only:
-        tools = ",".join(READONLY_TOOLS)
-        cmd.extend(["--tools", tools, "--disallowedTools", ",".join(WRITE_TOOLS)])
+    # Same argv boundary as `-p` (allow-list + no permission prompts), so an interactive
+    # session cannot answer its own prompt or `!` shell into a write tool.
+    cmd.extend(readonly_tool_args(access, readonly_only))
     return cmd
 
 
@@ -167,6 +166,7 @@ class TerminalManager:
         self.children, self.records = children, records
         self._runner = runner or TerminalPTY
         self.terminals: dict[str, TerminalPTY] = {}
+        self._acks: list[dict[str, Any]] = []
 
     def handle(self, command: dict[str, Any]) -> None:
         kind, payload = command.get("kind"), dict(command.get("payload") or {})
@@ -198,9 +198,17 @@ class TerminalManager:
 
     def accept(self, frames: list[dict[str, Any]]) -> None:
         for frame in frames:
-            term = self.terminals.get(str(frame.get("terminal_id") or ""))
+            tid = str(frame.get("terminal_id") or "")
+            term = self.terminals.get(tid)
             if term is not None:
                 term.apply(frame)
+            if frame.get("ack"):
+                self._acks.append({"terminal_id": tid, "ack": frame["ack"], "seq": frame.get("seq")})
+
+    def acks(self) -> list[dict[str, Any]]:
+        """Best-effort outbound frame receipts; cleared once sent (at most once per sync)."""
+        out, self._acks = self._acks, []
+        return out[:64]
 
     def close_all(self) -> None:
         for tid in list(self.terminals):

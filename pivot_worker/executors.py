@@ -198,6 +198,19 @@ def _fake_program(mode: str, payload: str, script: str, attachment_dir: str, sle
 # ENABLE_TOOL_SEARCH=true turns Grep/Glob into deferred tools the model cannot find.
 READONLY_TOOLS = ("Read", "Grep", "Glob")
 WRITE_TOOLS = ("Write", "Edit", "NotebookEdit", "Bash", "WebFetch", "WebSearch")
+
+
+def readonly_tool_args(access: str, readonly_only: bool) -> list[str]:
+    """The one read-only CLI boundary, shared by `claude -p` and interactive takeover.
+
+    The allow-list plus `--permission-prompts none` is what stops an interactive
+    session from answering its own permission prompt (or `!` shell) into a write.
+    """
+    if access != "readonly" and not readonly_only:
+        return []
+    tools = ",".join(READONLY_TOOLS)
+    return ["--tools", tools, "--allowedTools", tools,
+            "--disallowedTools", ",".join(WRITE_TOOLS), "--permission-prompts", "none"]
 # `--model sonnet` is an alias that resolves through the inherited ANTHROPIC_DEFAULT_SONNET_MODEL (it landed on
 # a model the gateway blocks, HTTP 502, and the CLI retried until the job timed out). An alias may only be used
 # when it maps to a verified full id; otherwise the gateway id below is passed verbatim.
@@ -257,13 +270,12 @@ class ClaudeCodeExecutor:
         if rework:
             goal += f"\n\n返工要求（上一轮被退回的原因）：{rework}"
         cmd = [binary, "-p", goal, "--output-format", "stream-json", "--verbose"]
-        readonly = str(job.get("access") or "readonly") == "readonly"
+        access = str(job.get("access") or "readonly")
         cmd.extend(["--model", self.resolve_model(job.get("model"))])
-        if readonly:
+        if access == "readonly":
             # No prompt can answer a permission request in -p mode, so anything that would prompt is denied;
             # the allow-list and the tool set then make Read/Grep/Glob usable and every write tool absent.
-            tools = ",".join(READONLY_TOOLS)
-            cmd.extend(["--tools", tools, "--allowedTools", tools, "--disallowedTools", ",".join(WRITE_TOOLS), "--permission-prompts", "none"])
+            cmd.extend(readonly_tool_args(access, False))
             if self._fallback_model and self._fallback_model != self.resolve_model(job.get("model")):
                 cmd.extend(["--fallback-model", self._fallback_model])
         if plugin_dir and (plugin_dir / "mcp.json").is_file():

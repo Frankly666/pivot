@@ -198,7 +198,9 @@ class WorkerHost:
     def sync_terminals(self) -> None:
         """One outbound sync: push PTY output, pull commands and key strokes."""
         try:
-            reply = self.client.sync_terminals(self.terminals.frames())
+            # Acks are best-effort hints: the control plane drops outbound frames
+            # the Worker says it already consumed, then caps both frame buffers.
+            reply = self.client.sync_terminals(self.terminals.frames(), self.terminals.acks())
         except Exception:  # noqa: BLE001 - unreachable control plane must not kill the Worker
             return
         if reply is None:

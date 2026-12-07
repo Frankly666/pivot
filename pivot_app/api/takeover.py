@@ -15,13 +15,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pivot_app.api.user import derive_session_id
+from pivot_app.model_catalog import same_origin_request
 from pivot_app.settings import AppSettings
-from pivot_app.terminals import CAPABILITIES, TICKET_TTL_S, TerminalRegistry, utc_iso
+from pivot_app.terminals import (CAPABILITIES, MAX_SESSIONS_PER_TASK, MAX_SESSIONS_PER_WORKER,
+                                 TICKET_TTL_S, TerminalRegistry, utc_iso)
 from pivot_ledger import Ledger
 from pivot_ledger import schema as S
 
 _TERMINAL_STATES = frozenset({"done", "failed", "cancelled", "dead"})
 _ACTIVE_STATES = frozenset({"pending", "leased"})
+_LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
 class WalkerDto(BaseModel):
@@ -41,6 +44,8 @@ class TerminalReq(BaseModel):
     model_config = ConfigDict(extra="forbid")
     job_id: str | None = None
     worker_id: str | None = None
+    # Fresh ticket for an existing live session after a WS drop within IDLE_SESSION_TTL_S.
+    reissue: str | None = None
 
 
 class TerminalSessionDto(BaseModel):
@@ -55,14 +60,39 @@ class TerminalSyncReq(BaseModel):
     acks: list[dict[str, Any]] = []
 
 
-def local_only(settings: AppSettings, request_host: str = "") -> None:
-    """A preview domain never exposes a writable shell; loopback/local sessions only."""
-    if settings.host in {"127.0.0.1", "localhost", "::1"} and not settings.public_origin:
-        return
-    origin = urlsplit(settings.public_origin).hostname or "" if settings.public_origin else ""
-    if request_host.split(":", 1)[0] in {"127.0.0.1", "localhost", "::1"} and origin in {"127.0.0.1", "localhost", "::1"}:
-        return
-    raise HTTPException(status_code=404, detail="终端仅在本地会话可用")
+def _loopback_only(settings: AppSettings) -> bool:
+    """Preview / public_origin / non-loopback deployments never expose a writable shell."""
+    return settings.host in _LOOPBACK and not settings.public_origin
+
+
+def local_only(settings: AppSettings, headers: Any = None) -> None:
+    """Loopback deployment only, plus the shared same-origin check on every surface."""
+    if not _loopback_only(settings):
+        raise HTTPException(status_code=404, detail="终端仅在本地会话可用")
+    if isinstance(headers, str):  # legacy direct call with only a Host value
+        headers = {"host": headers}
+    headers = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
+    host = headers.get("host", "").strip().lower()
+    if host and host.split(":", 1)[0] not in _LOOPBACK and host != "testserver":
+        # testserver is the in-process TestClient's Host; a real preview Host stays 404.
+        raise HTTPException(status_code=404, detail="终端仅在本地会话可用")
+    # WS upgrades and non-browser clients may omit sec-fetch-site; only that header
+    # is defaulted, Origin/Referer/Host still go through the shared checker verbatim.
+    origin = headers.get("origin", "").strip()
+    if origin:
+        try:
+            parsed = urlsplit(origin)
+            origin_host = parsed.netloc.lower() if parsed.port is None else f"{parsed.hostname.lower()}:{parsed.port}"
+        except ValueError:
+            origin_host = ""
+        if origin_host != host or parsed.scheme != (headers.get("x-forwarded-proto", "").split(",")[0].strip() or "http").lower():
+            raise HTTPException(status_code=403, detail="仅允许同源请求打开终端")
+    if host and not same_origin_request({"sec-fetch-site": "same-origin", **headers}):
+        raise HTTPException(status_code=403, detail="仅允许同源请求打开终端")
+
+
+def _headers_of(request: Any) -> dict[str, str]:
+    return {str(k).lower(): str(v) for k, v in request.headers.items()}
 
 
 def job_rows(db: Session, task_id: str) -> list[S.Job]:
@@ -79,6 +109,9 @@ def walker_view(db: Session, job: S.Job, task: S.Task) -> dict[str, Any]:
         ready, reason = False, "执行机已暂停或撤销"
     elif job.state not in _ACTIVE_STATES | _TERMINAL_STATES:
         ready, reason = False, "该轮任务状态不可接管"
+    elif job.state in _ACTIVE_STATES and not (worker.labels or {}).get("terminal"):
+        # Same rule as pick_job: without terminal capability the walker is not ready.
+        ready, reason = False, "该执行机尚未启用交互接管"
     return {
         "job_id": job.id, "worker_id": job.worker_id, "worker_name": worker.name if worker else None,
         "executor": str(env.get("executor") or ""), "state": job.state, "iteration": job.iteration,
@@ -115,9 +148,16 @@ def pick_job(db: Session, task_id: str, req: TerminalReq) -> tuple[S.Job, S.Task
     return job, task, worker
 
 
+def _terminal_dto(sess: Any, ticket: str) -> dict[str, Any]:
+    return {"terminal_id": sess.terminal_id,
+            "ws_url": f"/api/v1/user/terminals/{sess.terminal_id}?ticket={ticket}",
+            "expires_at": utc_iso(time.time() + TICKET_TTL_S)}
+
+
 def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSettings, terminals: TerminalRegistry) -> None:
     @router.get("/tasks/{task_id}/walkers", response_model=list[WalkerDto])
-    def get_walkers(task_id: str, sid: str = Depends(derive_session_id)) -> list[dict[str, Any]]:
+    def get_walkers(task_id: str, request: Request, sid: str = Depends(derive_session_id)) -> list[dict[str, Any]]:
+        local_only(settings, _headers_of(request))
         with ledger.readonly() as db:
             if _owned(db, task_id, sid) is None:
                 raise HTTPException(status_code=404, detail="任务不存在或无权操作。")
@@ -125,7 +165,7 @@ def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSet
 
     @router.post("/tasks/{task_id}/terminals", response_model=TerminalSessionDto)
     def create_terminal(task_id: str, req: TerminalReq, request: Request, sid: str = Depends(derive_session_id)) -> dict[str, Any]:
-        local_only(settings, request.headers.get("host", ""))
+        local_only(settings, _headers_of(request))
         with ledger.readonly() as db:
             if _owned(db, task_id, sid) is None:
                 raise HTTPException(status_code=404, detail="任务不存在或无权操作。")
@@ -135,16 +175,23 @@ def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSet
             readonly_only = bool((worker.labels or {}).get("readonly_only", False))
             if readonly_only and access != "readonly":
                 raise HTTPException(status_code=403, detail="该执行机只接只读任务")
-        session, ticket = terminals.create(
+            fencing_token = int(job.fencing_token or 0)
+            lease_until = job.lease_until.timestamp() if job.lease_until else None
+        opened = terminals.create(
             session_id=sid, task_id=task_id, job_id=job.id, worker_id=worker.id,
             access=access, readonly_only=readonly_only, claude_session_id=str(env.get("session_id") or "") or None,
+            fencing_token=fencing_token, lease_until=lease_until, reissue=req.reissue or "",
         )
-        return {"terminal_id": session.terminal_id,
-                "ws_url": f"/api/v1/user/terminals/{session.terminal_id}?ticket={ticket}",
-                "expires_at": utc_iso(time.time() + TICKET_TTL_S)}
+        if opened is None:
+            if req.reissue:
+                raise HTTPException(status_code=404, detail="交互会话已结束，请重新进入工作机")
+            raise HTTPException(status_code=429, detail=f"会话配额已满（每任务 {MAX_SESSIONS_PER_TASK}、每执行机 {MAX_SESSIONS_PER_WORKER}）")
+        session, ticket = opened
+        return _terminal_dto(session, ticket)
 
     @router.delete("/terminals/{terminal_id}")
-    def close_terminal(terminal_id: str, sid: str = Depends(derive_session_id)) -> dict[str, Any]:
+    def close_terminal(terminal_id: str, request: Request, sid: str = Depends(derive_session_id)) -> dict[str, Any]:
+        local_only(settings, _headers_of(request))
         sess = terminals.get(terminal_id)
         if sess is None:
             return {"closed": False}
@@ -157,9 +204,9 @@ def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSet
 async def _terminal_ws(settings: AppSettings, terminals: TerminalRegistry, ws: WebSocket, terminal_id: str, ticket: str = Query(default="")) -> None:
     sid = derive_session_id(ws.query_params.get("channel", "web"), ws.query_params.get("peer_id"))
     try:
-        local_only(settings, ws.headers.get("host", ""))
-    except HTTPException:
-        await ws.close(code=4404)
+        local_only(settings, _headers_of(ws))
+    except HTTPException as exc:
+        await ws.close(code=4404 if exc.status_code == 404 else 4403)
         return
     sess = terminals.connect(terminal_id, ticket, sid)
     if sess is None:
@@ -223,14 +270,29 @@ def register_worker_sync(router: APIRouter, ledger: Ledger, terminals: TerminalR
 
         wid, body = await _auth_worker(request, ledger)
         req = TerminalSyncReq.model_validate_json(body or b"{}")
-        terminals.push_frames(wid, req.frames_out)
+        terminals.apply_acks(wid, req.acks)
         _close_dead_sessions(ledger, wid, terminals)
+        terminals.push_frames(wid, req.frames_out, fencing=_job_fencing(ledger, wid, terminals))
         return {
             "commands": terminals.pop_commands(wid),
             "frames_in": terminals.pop_frames_in(wid),
             "frames_out": terminals.pop_frames_out(wid),
             "capabilities": dict(CAPABILITIES),
         }
+
+
+def _job_fencing(ledger: Ledger, worker_id: str, terminals: TerminalRegistry) -> dict[str, tuple[int, bool]]:
+    """Live fencing per session Job: (token, still-live-or-valid-sibling).
+
+    A terminal-but-valid sibling resume (done/failed) stays usable; a superseded
+    or dead Job, or an advanced fencing token, closes every session bound to it.
+    """
+    jobs = {s.job_id for s in terminals.all_sessions() if s.worker_id == worker_id}
+    if not jobs:
+        return {}
+    with ledger.readonly() as db:
+        rows = list(db.scalars(select(S.Job).where(S.Job.id.in_(jobs))).all())
+        return {j.id: (int(j.fencing_token or 0), j.state not in {"dead", "cancelled"}) for j in rows}
 
 
 def _close_dead_sessions(ledger: Ledger, worker_id: str, terminals: TerminalRegistry) -> None:
@@ -242,6 +304,9 @@ def _close_dead_sessions(ledger: Ledger, worker_id: str, terminals: TerminalRegi
     with ledger.readonly() as db:
         worker = db.get(S.Worker, worker_id)
         if worker is not None and (worker.revoked or worker.paused):
+            terminals.close_for_worker(worker_id)
+        runtime = db.get(S.Setting, ("runtime", "paused"))
+        if runtime is not None and bool((runtime.value or {}).get("paused", False)):
             terminals.close_for_worker(worker_id)
         dead = list(db.scalars(select(S.Job).where(S.Job.worker_id == worker_id, S.Job.state.in_(tuple(_TERMINAL_STATES)))).all())
     for job in dead:

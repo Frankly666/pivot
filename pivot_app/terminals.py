@@ -19,6 +19,11 @@ TICKET_TTL_S = 30
 SESSION_TTL_S = 900
 IDLE_SESSION_TTL_S = 60
 CAPABILITIES = {"terminal": True}
+MAX_SESSIONS_PER_TASK = 2
+MAX_SESSIONS_PER_WORKER = 2
+MAX_FRAMES_IN = 256           # browser key strokes waiting for the Worker's next sync
+MAX_FRAMES_OUT = 256          # best-effort ack'd outbound frames (e.g. close on a stale session)
+MAX_COMMANDS = 64             # commands queued for one Worker between syncs
 
 
 def utc_iso(ts: float) -> str:
@@ -48,13 +53,22 @@ class TerminalSession:
     ticket_digest: str = ""
     state: str = "opening"
     claude_session_id: str | None = None
+    # Ledger identity captured on create: frames/commands are only trusted while the live Job agrees.
+    fencing_token: int = 0
+    lease_until: float | None = None
     created_at: float = field(default_factory=time.time)
     last_active: float = field(default_factory=time.time)
     output: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
 
 
 class TerminalRegistry:
-    """Sessions, short tickets, commands to Workers and outbound PTY frames."""
+    """Sessions, short tickets, commands to Workers and outbound PTY frames.
+
+    Acks are best-effort: a Worker may acknowledge an outbound frame by its
+    `ack` id (or by terminal_id/seq), and duplicate outbound frames are dropped.
+    No durability is promised on either side of the outbound-only channel; the
+    bounded buffers cap memory instead of pretending the channel is reliable.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -63,25 +77,55 @@ class TerminalRegistry:
         self._commands: dict[str, list[dict[str, Any]]] = {}
         self._frames_in: dict[str, list[dict[str, Any]]] = {}
         self._frames_out: dict[str, dict[str, list[dict[str, Any]]]] = {}
+        self._acked: set[str] = set()  # bounded by MAX_FRAMES_OUT: one id per queued frame
 
     def bind(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
 
     # -- lifecycle ---------------------------------------------------------
-    def create(self, *, session_id: str, task_id: str, job_id: str, worker_id: str, access: str, readonly_only: bool, claude_session_id: str | None, now: float | None = None, ttl_s: float = SESSION_TTL_S) -> tuple[TerminalSession, str]:
-        ticket = secrets.token_urlsafe(24)
+    def create(self, *, session_id: str, task_id: str, job_id: str, worker_id: str, access: str, readonly_only: bool,
+               claude_session_id: str | None, fencing_token: int = 0, lease_until: float | None = None,
+               reissue: str = "", now: float | None = None, ttl_s: float = SESSION_TTL_S,
+               quotas: bool = True) -> tuple[TerminalSession, str] | None:
+        """Create a session, or reissue a fresh single-use ticket for a live existing one.
+
+        `reissue` is a terminal_id: within the 60s disconnect window the same owner,
+        task/job/worker and fencing may mint a new ticket without a second PTY.
+        Returns None when the quota is exhausted or the reissue target is not live.
+        """
         stamp = time.time() if now is None else now
-        sess = TerminalSession(
-            terminal_id=f"trm_{secrets.token_hex(8)}", ticket_digest=ticket_hash(ticket),
-            session_id=session_id, task_id=task_id, job_id=job_id, worker_id=worker_id,
-            access=access, readonly_only=readonly_only, expires_at=stamp + ttl_s,
-            claude_session_id=claude_session_id,
-        )
-        sess.created_at = sess.last_active = stamp
         with self._lock:
+            existing = self._sessions.get(reissue) if reissue else None
+            if reissue:
+                if (existing is None or existing.state == "closed" or existing.session_id != session_id
+                        or existing.task_id != task_id or existing.job_id != job_id or existing.worker_id != worker_id
+                        or existing.fencing_token != fencing_token or stamp > existing.expires_at
+                        or (existing.state != "connected" and stamp - existing.last_active >= IDLE_SESSION_TTL_S)):
+                    return None
+            elif quotas and not self._quota_ok(task_id, worker_id):
+                return None
+            ticket = secrets.token_urlsafe(24)
+            digest = ticket_hash(ticket)
+            if existing is not None:
+                existing.ticket_digest = digest
+                existing.last_active = stamp
+                return existing, ticket
+            sess = TerminalSession(
+                terminal_id=f"trm_{secrets.token_hex(8)}", ticket_digest=digest,
+                session_id=session_id, task_id=task_id, job_id=job_id, worker_id=worker_id,
+                access=access, readonly_only=readonly_only, expires_at=stamp + ttl_s,
+                claude_session_id=claude_session_id,
+                fencing_token=fencing_token, lease_until=lease_until,
+            )
+            sess.created_at = sess.last_active = stamp
             self._sessions[sess.terminal_id] = sess
             self._queue(sess, "open_terminal")
-        return sess, ticket
+            return sess, ticket
+
+    def _quota_ok(self, task_id: str, worker_id: str) -> bool:
+        sessions = list(self._sessions.values())
+        return (sum(s.task_id == task_id for s in sessions) < MAX_SESSIONS_PER_TASK
+                and sum(s.worker_id == worker_id for s in sessions) < MAX_SESSIONS_PER_WORKER)
 
     def get(self, terminal_id: str) -> TerminalSession | None:
         with self._lock:
@@ -91,13 +135,21 @@ class TerminalRegistry:
         with self._lock:
             return [s for s in self._sessions.values() if s.job_id == job_id]
 
+    def all_sessions(self) -> list[TerminalSession]:
+        with self._lock:
+            return list(self._sessions.values())
+
     def _queue(self, sess: TerminalSession, kind: str) -> None:
-        self._commands.setdefault(sess.worker_id, []).append({
+        cmds = self._commands.setdefault(sess.worker_id, [])
+        if len(cmds) >= MAX_COMMANDS:
+            return
+        cmds.append({
             "kind": kind,
             "payload": {
                 "terminal_id": sess.terminal_id, "task_id": sess.task_id, "job_id": sess.job_id,
                 "access": sess.access, "readonly_only": sess.readonly_only,
                 "claude_session_id": sess.claude_session_id,
+                "fencing_token": sess.fencing_token, "lease_until": sess.lease_until,
             },
         })
 
@@ -170,15 +222,58 @@ class TerminalRegistry:
         with self._lock:
             return self._commands.pop(worker_id, [])
 
-    def push_frames(self, worker_id: str, frames: list[dict[str, Any]]) -> None:
+    def apply_acks(self, worker_id: str, acks: list[dict[str, Any]]) -> None:
+        """Drop already-consumed outbound frames; ack ids are best-effort hints."""
+        with self._lock:
+            if len(self._acked) >= MAX_FRAMES_OUT:
+                self._acked.clear()
+            for ack in acks[:MAX_FRAMES_OUT]:
+                key = str(ack.get("ack") or ack.get("id") or "")
+                if key:
+                    self._acked.add(key)
+                tid = str(ack.get("terminal_id") or "")
+                pending = self._frames_out.get(worker_id, {}).get(tid)
+                if not pending:
+                    continue
+                seq = str(ack["seq"]) if ack.get("seq") is not None else None
+                self._frames_out[worker_id][tid] = [f for f in pending if seq is None or str(f.get("seq")) != seq]
+                if not self._frames_out[worker_id][tid]:
+                    del self._frames_out[worker_id][tid]
+
+    def _queued_out(self, worker_id: str, tid: str, frame: dict[str, Any]) -> bool:
+        out = self._frames_out.setdefault(worker_id, {})
+        pending = out.setdefault(tid, [])
+        seq = ack_seq = str(ack_seq_raw) if (ack_seq_raw := frame.get("seq")) is not None else str(len(pending))
+        stamped = {"seq": seq, **frame, "ack": f"{tid}:{ack_seq}"}
+        if stamped["ack"] in self._acked:  # outbound frame the Worker already consumed
+            self._acked.discard(stamped["ack"])
+            return False
+        if sum(len(v) for v in out.values()) >= MAX_FRAMES_OUT:
+            return False
+        pending.append(stamped)
+        return True
+
+    def push_frames(self, worker_id: str, frames: list[dict[str, Any]], *, fencing: dict[str, tuple[int, bool]] | None = None) -> None:
+        """Fan out a Worker's PTY frames, dropping stale-fencing sessions' output.
+
+        `fencing` maps job_id -> (live fencing_token, job_is_live). A mismatch or
+        dead/superseded Job closes the session instead of relaying its frames.
+        """
         with self._lock:
             live = {s.terminal_id: s for s in self._sessions.values() if s.worker_id == worker_id}
-            out = self._frames_out.setdefault(worker_id, {})
+            stale: list[TerminalSession] = []
+            for sess in live.values():
+                current = (fencing or {}).get(sess.job_id)
+                if current is not None and (not current[1] or current[0] != sess.fencing_token):
+                    stale.append(sess)
+            for sess in stale:
+                self._end(sess)
+                live.pop(sess.terminal_id, None)
             for frame in frames:
                 tid = str(frame.get("terminal_id") or "")
                 sess = live.get(tid)
                 if sess is None:
-                    out.setdefault(tid, []).append({"type": "close", "reason": "session_gone"})
+                    self._queued_out(worker_id, tid, {"type": "close", "reason": "session_gone"})
                     continue
                 sess.last_active = time.time()
                 kind = frame.get("type")
@@ -187,6 +282,7 @@ class TerminalRegistry:
                 elif kind == "exit":
                     self._push(sess, {"type": "exit", "code": frame.get("code")})
                     self._end(sess)
+                    live.pop(tid, None)
                 elif kind == "ready":
                     if sess.state in {"opening", "ready", "connected"}:
                         self._push(sess, {"type": "ready"})
@@ -220,8 +316,11 @@ class TerminalRegistry:
         with self._lock:
             if self._sessions.get(sess.terminal_id) is not sess:
                 return
+            pending = self._frames_in.setdefault(sess.terminal_id, [])
+            if len(pending) >= MAX_FRAMES_IN:
+                return
             sess.last_active = time.time()
-            self._frames_in.setdefault(sess.terminal_id, []).append(frame)
+            pending.append(frame)
 
     # -- browser fan-out ---------------------------------------------------
     async def receive(self, sess: TerminalSession, timeout: float = 1.0) -> dict[str, Any] | None:

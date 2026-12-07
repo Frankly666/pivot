@@ -27,18 +27,23 @@ export function TakeoverPanel({ item, walkers, transport, onClose }: TakeoverPan
   const [busy, setBusy] = useState(false)
   const [walker, setWalker] = useState<WalkerDto | null>(null)
   const sessionRef = useRef<TerminalSessionDto | null>(null)
+  const targetRef = useRef<{ job_id: string; worker_id: string | null } | null>(null)
+  const activeRef = useRef(true)
   // Single ready walker: one click straight into the panel (no chooser step).
   const single = walkers.length === 1 && walkers[0].takeover_ready && walkers[0].worker_id ? walkers[0] : null
 
   const leave = useCallback(async () => {
     const current = sessionRef.current
+    activeRef.current = false
     sessionRef.current = null
+    targetRef.current = null
     setSession(null)
     if (current) { try { await transport.closeTerminal(current.terminal_id) } catch { /* already gone */ } }
     onClose()
   }, [transport, onClose])
 
   useEffect(() => () => {
+    activeRef.current = false
     const current = sessionRef.current
     if (current) void transport.closeTerminal(current.terminal_id).catch(() => undefined)
   }, [transport])
@@ -49,6 +54,7 @@ export function TakeoverPanel({ item, walkers, transport, onClose }: TakeoverPan
       return
     }
     setWalker(target)
+    targetRef.current = { job_id: target.job_id, worker_id: target.worker_id }
     setBusy(true)
     setError('')
     try {
@@ -79,7 +85,8 @@ export function TakeoverPanel({ item, walkers, transport, onClose }: TakeoverPan
       </header>
       {error ? <p className="takeover__error" role="alert">{error}</p> : null}
       {session ? (
-        <XtermHost session={session} transport={transport} />
+        <XtermHost session={session} transport={transport} taskId={item.id}
+          target={targetRef.current ?? undefined} sessionRef={sessionRef} activeRef={activeRef} />
       ) : walkers.length > 1 ? (
         <div className="takeover__chooser" data-takeover-chooser>
           <p className="takeover__chooser-title">选择工作机</p>
@@ -96,6 +103,8 @@ export function TakeoverPanel({ item, walkers, transport, onClose }: TakeoverPan
       ) : (
         <div className="takeover__empty">
           <p>{busy ? '正在打开交互会话…' : '该任务暂无可接管的工作机'}</p>
+          {/* Single walker that is not ready: show the ledger's reason, not a generic empty state. */}
+          {!busy && walkers.length === 1 && walkers[0].reason ? <p className="takeover__choice-reason">{walkers[0].reason}</p> : null}
           <p className="takeover__note">这是旁路会话，不会中断原任务；隔离配置目录未登录时会如实报错。</p>
         </div>
       )}

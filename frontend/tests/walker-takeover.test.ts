@@ -62,3 +62,30 @@ describe('takeover panel is a main-area surface with a walker chooser', () => {
     expect(css).toContain('.takeover__chooser {')
   })
 })
+
+describe('phase1 fix: honest reason + 60s reconnect surface', () => {
+  it('shows the ledger reason in the single-walker empty state', () => {
+    const html = renderToStaticMarkup(createElement(TakeoverPanel, {
+      item: item(), walkers: [{ ...walker(1), takeover_ready: false, reason: '该执行机尚未启用交互接管' }],
+      transport, onClose: () => undefined,
+    }))
+    expect(html).toContain('该执行机尚未启用交互接管')
+    expect(html).toContain('该任务暂无可接管的工作机')
+    expect(html).not.toContain('data-takeover-chooser')
+  })
+  it('keeps the bypass PTY copy and Leave wording for the reconnect window', () => {
+    const xterm = readFileSync(new URL('../src/features/mission/XtermHost.tsx', import.meta.url), 'utf8')
+    expect(xterm).toContain('RECONNECT_WINDOW_MS = 60_000')
+    expect(xterm).toContain('transport.openTerminal(taskId, target, current.terminal_id)')
+    expect(xterm).toContain('if (sessionRef) sessionRef.current = fresh')
+    expect(xterm).toContain('realExit = true')
+    expect(xterm).toContain('activeRef !== undefined && !activeRef.current')
+    expect(xterm).toContain('连接中断，正在重连…')
+    const transportSrc = readFileSync(new URL('../src/lib/transport.ts', import.meta.url), 'utf8')
+    expect(transportSrc).toContain('...(reissue ? { reissue } : {})')
+    const panel = readFileSync(new URL('../src/features/mission/TakeoverPanel.tsx', import.meta.url), 'utf8')
+    expect(panel).toContain('HONEST_COPY')
+    expect(panel).toContain('离开')
+    expect(panel).toContain('sessionRef={sessionRef} activeRef={activeRef}')
+  })
+})
