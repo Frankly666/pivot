@@ -309,7 +309,7 @@ def _settings_payload(ledger: Ledger, settings: AppSettings, catalog: ModelCatal
         ui_rows = [{"key": r.key, "schema": dict(r.value or {})} for r in db.query(S.Setting).filter(S.Setting.namespace == "ui_schema").all()]
         ch_rows = [{"name": r.key, **dict(r.value or {})} for r in db.query(S.Setting).filter(S.Setting.namespace == "channel").all()]
         paused = bool((paused_row.value or {}).get("paused", False)) if paused_row else False
-    model_view = SettingsView(model=selected_model(ledger, settings), model_catalog=catalog.current, model_console=catalog.console)
+    model_view = SettingsView(model=selected_model(ledger, settings), model_catalog=catalog.current, model_console=catalog.console_dto())
     return {"paused": paused, **model_view.model_dump(mode="json"), "ui_schema": ui_rows, "channels": ch_rows}
 
 

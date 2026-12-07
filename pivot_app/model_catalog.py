@@ -223,6 +223,7 @@ class ModelCatalog:
             self._failed("timeout", "模型目录请求超时；请稍后刷新，原选择保持不变。")
         except (httpx.HTTPError, ValueError, TypeError):
             self._failed("unavailable", "模型目录不可用；请检查网关与凭据，原选择保持不变。")
+        self._console = self.console_dto()
         return self._last
 
     @property
