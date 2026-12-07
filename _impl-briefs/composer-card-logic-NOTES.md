@@ -3,7 +3,7 @@
 - 执行日期：2026-12-07
 - 分支：`feat/console-visual-restoration`（仅本地 commit，未 push）
 - 依据：`_impl-briefs/composer-card-logic-2026-12-07.md`
-- 本地提交：补全 NOTES 的后续 amend 提交；实现提交为 `44b33068b212de98437813a30ea92b47a50c9260`（`fix(frontend): harden composer and card interaction states`），当前 HEAD 可用 `git log -1` 查看
+- 本地提交：`ec3ff1bb61ea99b8b319397b1bc608d714f392ce`（`fix(frontend): harden composer and card interaction states`）
 
 ## 改了什么
 
@@ -51,3 +51,8 @@
 ## 等设计稿 / 明确不做
 - 看板双列、新的卡片视觉态/动画/动效改版、停止按钮、舱/卡几何、主题 tokens、新的空态插画或徽标：全部按 brief「明确不做 / 等设计稿」跳过，未实施。
 - 本次所有缺陷项均不依赖新的视觉状态稿，无跳过项。
+
+## 交叉验证
+- Codex（Magpie Hy4）：`_impl-briefs/codex-review-composer-card-logic.md` — A–G 全 PASS，回归项 PASS。
+- Pi（Magpie Hy4）：`_impl-briefs/pi-review-composer-card-logic.md` — A–G 全 PASS，与 Codex 一致。
+- 本机复跑：`npm run typecheck` 通过；`npm test` 6 文件 / 70 例全绿。
