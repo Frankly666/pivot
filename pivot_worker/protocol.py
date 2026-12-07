@@ -60,9 +60,9 @@ class WorkerHttpClient:
         self.secret = str(data["secret"])
         return self.worker_id, self.secret
 
-    def claim(self, free_slots: int, labels: dict[str, Any], executors: list[dict[str, Any]], *, wait_s: int = 0) -> dict[str, Any] | None:
+    def claim(self, free_slots: int, labels: dict[str, Any], executors: list[dict[str, Any]], *, wait_s: int = 0, capabilities: dict[str, bool] | None = None) -> dict[str, Any] | None:
         path = "/api/v1/worker/claim"
-        body = json.dumps({"free_slots": free_slots, "labels": labels, "executors": executors}, separators=(",", ":")).encode("utf-8")
+        body = json.dumps({"free_slots": free_slots, "labels": labels, "executors": executors, "capabilities": capabilities or {}}, separators=(",", ":")).encode("utf-8")
         headers = self._signed_headers("POST", path, body, {"Content-Type": "application/json"})
         url = f"{self.base_url}{path}?wait_s={wait_s}" if wait_s > 0 else f"{self.base_url}{path}"
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
@@ -89,6 +89,16 @@ class WorkerHttpClient:
         )
         if status >= 400:
             raise RuntimeError(f"upload_artifact failed {status}: {raw.decode('utf-8', 'ignore')}")
+        return json.loads(raw.decode("utf-8"))
+
+    def sync_terminals(self, frames_out: list[dict[str, Any]], acks: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+        """Outbound terminal frame channel; works with no active Job."""
+        body = json.dumps({"frames_out": frames_out, "acks": acks or []}, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        status, raw = self._request("POST", "/api/v1/worker/terminals/sync", body, {"Content-Type": "application/json"})
+        if status == 401:
+            raise RuntimeError(f"terminal sync unauthorized {status}")
+        if status >= 400:
+            return None
         return json.loads(raw.decode("utf-8"))
 
     def ensure_plugin_cached(self, name: str, sha256_val: str, bundle_uri: str, cache_root: Path) -> Path | None:

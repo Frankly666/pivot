@@ -35,6 +35,7 @@ class ClaimReq(BaseModel):
     free_slots: int = Field(ge=0, le=32)
     labels: dict[str, Any] = Field(default_factory=dict)
     executors: list[dict[str, Any]] = Field(default_factory=list)
+    capabilities: dict[str, bool] = Field(default_factory=dict)
 
 
 def _verify_worker_hmac(ledger: Ledger, *, worker_id: str, nonce: str, timestamp: str, signature: str, method: str, path: str, body: bytes) -> None:
@@ -69,7 +70,7 @@ async def _auth_worker(request: Request, ledger: Ledger) -> tuple[str, bytes]:
     return wid, body
 
 
-def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus, projector: ActionProjector) -> None:
+def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus, projector: ActionProjector, terminals: Any | None = None) -> None:
     @router.post("/enroll")
     def enroll(req: EnrollReq) -> dict[str, Any]:
         try:
@@ -82,6 +83,10 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus,
         wid, body = await _auth_worker(request, ledger)
         req = ClaimReq.model_validate_json(body or b"{}")
         merged = {**req.labels, **{f"executor:{ex['name']}": str(ex.get("version") or "1") for ex in req.executors if isinstance(ex, dict) and ex.get("name")}}
+        if req.capabilities.get("terminal"):
+            merged["terminal"] = True
+        if req.capabilities.get("readonly_only"):
+            merged["readonly_only"] = True
         if any(isinstance(ex, dict) and ex.get("attachment_input") is True for ex in req.executors):
             merged["attachment_input"] = True
         ledger.update_worker_presence(wid, labels=merged)
@@ -107,7 +112,10 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus,
                 j = db.get(S.Job, payload.get("job_id"))
             if j is not None:
                 projector.publish(bus, j.task_id, gates=True)
-        return ack.model_dump(mode="json")
+        reply = ack.model_dump(mode="json")
+        if terminals is not None:
+            reply["commands"] = [*reply["commands"], *terminals.pop_commands(wid)]
+        return reply
 
 
 def _register_blobs(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, settings: AppSettings) -> None:
@@ -154,8 +162,13 @@ def _register_blobs(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, 
         return Response(content=raw, media_type="application/gzip")
 
 
-def make_worker_router(ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings) -> APIRouter:
+def make_worker_router(ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, terminals: Any | None = None) -> APIRouter:
+    from pivot_app.api.takeover import register_worker_sync
+    from pivot_app.terminals import TerminalRegistry
+
     router = APIRouter(prefix="/api/v1/worker", tags=["worker"])
-    _register_claim_and_events(router, ledger, bus, bind(bus, ledger, plugins))
+    reg = terminals or TerminalRegistry()
+    _register_claim_and_events(router, ledger, bus, bind(bus, ledger, plugins), reg)
     _register_blobs(router, ledger, plugins, settings)
+    register_worker_sync(router, ledger, reg)
     return router

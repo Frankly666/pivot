@@ -222,6 +222,27 @@ export interface JoinCodeRevokeDto {
   readonly revoked: boolean
 }
 
+/** One Job→Worker pairing behind a task; the only source for the takeover chooser. */
+export interface WalkerDto {
+  readonly job_id: string
+  readonly worker_id: string | null
+  readonly worker_name: string | null
+  readonly executor: string
+  readonly state: string
+  readonly iteration: number
+  readonly access: WorkItemDto['access']
+  readonly readonly_only: boolean
+  readonly takeover_ready: boolean
+  readonly reason?: string | null
+}
+
+/** Short-lived bypass interactive session (same workspace, NOT a live -p attach). */
+export interface TerminalSessionDto {
+  readonly terminal_id: string
+  readonly ws_url: string
+  readonly expires_at: string
+}
+
 /**
  * Generic card action (M2-0 shape). The frontend renders by `kind` only and never interprets
  * labels or ids; the kernel may attach `actions` to a task later, until then they are projected.

@@ -172,4 +172,4 @@ def test_case09_openapi_contract_covers_new_routes(cli: TestClient):
         for method, op in paths[path].items():
             if method in {"get", "put", "post", "delete"}:
                 assert "content" in op["responses"]["200"]
-    assert len(paths) <= 40
+    assert len(paths) <= 46

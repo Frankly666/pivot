@@ -18,9 +18,10 @@ export interface MissionBoardColumnProps {
   readonly connected: boolean
   readonly onRunAction: (item: WorkItemDto, action: CardAction, text?: string) => void
   readonly onOpenDetail: (item: WorkItemDto) => void
+  readonly onEnterWalker?: (item: WorkItemDto) => void
 }
 
-export function MissionBoardColumn({ section, gates, connected, onRunAction, onOpenDetail }: MissionBoardColumnProps) {
+export function MissionBoardColumn({ section, gates, connected, onRunAction, onOpenDetail, onEnterWalker }: MissionBoardColumnProps) {
   const ordered = [...section.items].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
   // Only the finished column is capped; archived outcomes are few and must stay countable.
   const visible = section.bucket === 'completed' ? ordered.slice(0, COMPLETED_RENDER_LIMIT) : ordered
@@ -44,6 +45,7 @@ export function MissionBoardColumn({ section, gates, connected, onRunAction, onO
               connected={connected}
               onRunAction={(action, text) => onRunAction(item, action, text)}
               onOpenDetail={onOpenDetail}
+              onEnterWalker={onEnterWalker}
             />
           ))}
         </AnimatePresence>

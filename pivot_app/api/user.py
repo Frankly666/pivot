@@ -402,13 +402,16 @@ def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRe
         return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type"))
 
 
-def make_user_router(ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, settings: AppSettings, catalog: ModelCatalog | None = None) -> APIRouter:
+def make_user_router(ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, settings: AppSettings, catalog: ModelCatalog | None = None, terminals: Any | None = None) -> APIRouter:
     router = APIRouter(prefix="/api/v1/user", tags=["user"])
     _register_chat_routes(router, ledger, plugins, runner, bus, settings)
     _register_attachment_routes(router, ledger, settings)
     _register_task_routes(router, ledger, plugins, bus, settings, bind(bus, ledger, plugins))
     _register_config_routes(router, ledger, plugins, bus, settings, catalog)
     from pivot_app.api.executors import register_executor_routes
+    from pivot_app.api.takeover import register_takeover_routes
+    from pivot_app.terminals import TerminalRegistry
 
     register_executor_routes(router, ledger)
+    register_takeover_routes(router, ledger, settings, terminals or TerminalRegistry())
     return router

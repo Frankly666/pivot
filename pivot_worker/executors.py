@@ -37,6 +37,7 @@ class ParsedOutput:
     detail: dict[str, Any]
     question: str | None = None
     report: str = ""  # full conclusion text; the host uploads it as the Job's report artifact
+    session_id: str | None = None  # parsed from `system/init`; the host persists it for --resume
 
 
 class ExecutorAdapter(Protocol):
@@ -84,9 +85,9 @@ def fold_line(text: str, limit: int) -> str:
 _CLI_NOISE = ("[claude-code:", "Warning: no stdin data received")
 
 
-def _progress(summary: str) -> ParsedOutput:
+def _progress(summary: str, *, session_id: str | None = None) -> ParsedOutput:
     s = fold_line(summary, 180)
-    return ParsedOutput(kind="progress", summary=s, detail={"headline": s[:80], "points": [], "risks": []})
+    return ParsedOutput(kind="progress", summary=s, detail={"headline": s[:80], "points": [], "risks": []}, session_id=session_id)
 
 
 # The task wall shows progress headlines as-is. A raw tool call (`调用工具 Read: {"file_path": ...}`) is
@@ -299,6 +300,9 @@ class ClaudeCodeExecutor:
                     yield _progress(f"网关重试 {obj.get('attempt')}/{obj.get('max_retries')} status={obj.get('error_status')}")
                 elif obj.get("subtype") == "model_fallback":
                     yield _progress(f"主模型不可用，已降级到 {self._fallback_model or '备选模型'}")
+                elif obj.get("subtype") == "init" and obj.get("session_id"):
+                    # The -p run's own session id: a later sibling session can `claude --resume` it.
+                    yield ParsedOutput(kind="progress", summary="", detail={"headline": "", "points": [], "risks": []}, session_id=str(obj["session_id"])[:128])
             elif etype == "result":
                 if obj.get("is_error"):
                     yield _terminal("terminal_failure", str(obj.get("result") or "result_is_error"))

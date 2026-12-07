@@ -90,12 +90,13 @@ def _run(config: Path | None, once: bool) -> int:
     try:
         while True:
             try:
-                worked = host.run_once(wait_s=20)
+                worked = host.run_once(wait_s=5)
             except Exception as exc:  # noqa: BLE001 - an unreachable control plane must not kill the resident Worker
                 print(f"claim failed: {type(exc).__name__}", flush=True)
                 worked = False
             if not worked:
-                time.sleep(1.0)
+                host.sync_terminals()
+                time.sleep(0.5)
     except SystemExit:
         pass
     finally:

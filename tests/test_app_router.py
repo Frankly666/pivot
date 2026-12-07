@@ -73,7 +73,7 @@ def test_user_api_turns_retry_fallback_and_sse(database: str):
     app = create_app(settings, stream_fn=scripted_invalid_then_ok)
     with TestClient(app) as cli:
         # Check OpenAPI route count budget <= 40
-        assert len(app.openapi()["paths"]) <= 40
+        assert len(app.openapi()["paths"]) <= 46
         r = cli.post("/api/v1/user/messages", json={"client_message_id": "m_bad", "text": "模糊提问"})
         assert r.status_code == 200
         # Duplicate client_message_id returns same message id

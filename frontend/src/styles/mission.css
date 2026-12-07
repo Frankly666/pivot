@@ -570,3 +570,28 @@
 @media (prefers-reduced-motion: reduce) {
   .mission-composer__menu-search { transition: none; }
 }
+
+/* ───── walker-takeover phase1 (append-only; main-area panel, no new CSS file) ───── */
+.card__entry-row { gap: 6px; align-items: center; }
+.card__walker-jump { display: inline-flex; gap: 4px; margin-right: auto; padding: 0 8px; color: var(--text-secondary); font-size: 11px; }
+.card__walker-jump svg { flex: none; }
+.card__entry { margin-left: auto; }
+.takeover { flex: none; display: flex; flex-direction: column; gap: 8px; width: min(656px, 100% - 48px); max-height: 46vh; margin: 0 auto; padding: 10px; border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-card); }
+.takeover__bar { display: flex; align-items: center; gap: 8px; min-width: 0; height: 24px; color: var(--text-secondary); font-size: 12px; }
+.takeover__bar > svg { flex: none; color: var(--link); }
+.takeover__goal { min-width: 0; overflow: hidden; color: var(--text-primary); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.takeover__meta, .takeover__honest { flex: none; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.takeover__honest { color: var(--text-muted); }
+.takeover__leave { flex: none; margin-left: auto; padding: 0 8px; border: 0; border-radius: 999px; background: var(--surface-inset); color: var(--text-primary); font-size: 11px; cursor: pointer; }
+.takeover__close { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; }
+.takeover__error, .takeover__note { margin: 0; color: var(--text-muted); font-size: 11px; line-height: 18px; }
+.takeover__terminal { flex: 1 1 auto; min-height: 220px; overflow: hidden; border-radius: var(--radius-lg); background: var(--surface-inset); }
+.takeover__xterm { width: 100%; height: 100%; padding: 6px; }
+.takeover__chooser { flex: 1 1 auto; min-height: 0; width: 320px; max-width: 100%; padding: 8px; border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: var(--surface-inset); }
+.takeover__chooser-title { margin: 0 0 6px; color: var(--text-secondary); font-size: 12px; }
+.takeover__chooser-list { display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow: auto; }
+.takeover__choice { display: flex; flex-direction: column; gap: 2px; min-height: 36px; padding: 6px 8px; border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: var(--surface); color: var(--text-primary); font-size: 11px; text-align: left; cursor: pointer; }
+.takeover__choice:disabled { opacity: 0.5; cursor: default; }
+.takeover__choice-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.takeover__choice-reason { color: var(--text-muted); }
+.takeover__empty { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; gap: 6px; min-height: 120px; padding: 12px; color: var(--text-secondary); font-size: 12px; }

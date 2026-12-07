@@ -18,6 +18,7 @@ from pivot_app.model_catalog import ModelCatalog, console_origin
 from pivot_app.runner import TurnRunner
 from pivot_app.settings import AppSettings
 from pivot_app.sse import EventBus
+from pivot_app.terminals import TerminalRegistry
 from pivot_ledger import Ledger
 
 
@@ -27,18 +28,21 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
     plugins = PluginRegistry(search_dirs)
     ledger = Ledger(cfg.database_url, plugin_exists=plugins.exists)
     bus = EventBus()
+    terminals = TerminalRegistry()
     catalog = catalog or ModelCatalog(cfg)
     runner = TurnRunner(ledger, plugins, bus, cfg, stream_fn=stream_fn, stream_for_model=stream_for_model, catalog=catalog)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         await runner.recover()
+        terminals.bind(asyncio.get_running_loop())
 
         async def _expire_loop() -> None:
             while True:
                 try:
                     ledger.expire()
                     AttachmentStore(ledger, cfg).expire()
+                    terminals.expire()
                     await runner.recover()
                 except Exception:
                     pass
@@ -67,13 +71,14 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
     app.state.bus = bus
     app.state.runner = runner
     app.state.settings = cfg
+    app.state.terminals = terminals
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         return {"ok": True, "contract": "pivot2", "plugins": len(plugins.list_views())}
 
-    app.include_router(make_user_router(ledger, plugins, runner, bus, cfg, catalog))
-    app.include_router(make_worker_router(ledger, plugins, bus, cfg))
+    app.include_router(make_user_router(ledger, plugins, runner, bus, cfg, catalog, terminals))
+    app.include_router(make_worker_router(ledger, plugins, bus, cfg, terminals))
     app.include_router(make_admin_router(ledger, plugins, cfg))
     return app
 

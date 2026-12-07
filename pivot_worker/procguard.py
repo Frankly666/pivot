@@ -64,6 +64,14 @@ def spawn_contained(cmd: list[str], *, cwd: str, env: dict[str, str]) -> subproc
     )
 
 
+def spawn_terminal_contained(cmd: list[str], *, cwd: str, env: dict[str, str], slave_fd: int) -> subprocess.Popen[bytes]:
+    """Same four containment layers as a Job executor, but stdin/stdout/stderr go to a PTY."""
+    return subprocess.Popen(
+        cmd, cwd=cwd, env=env, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd,
+        start_new_session=True, preexec_fn=parent_death_preexec(),
+    )
+
+
 def _stat_fields(pid: int) -> list[str] | None:
     try:
         return Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()

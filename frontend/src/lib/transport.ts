@@ -7,7 +7,7 @@
  */
 /** Sole network boundary in frontend/src (F1 enforced by check_shape.py). */
 
-import type { AttachmentDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, JoinCodeRevokeDto, JoinCodeViewDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, WorkItemDto } from '../contracts/api'
+import type { AttachmentDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, JoinCodeRevokeDto, JoinCodeViewDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkItemDto } from '../contracts/api'
 import { STREAM_STALE_MS } from './reconnect'
 
 declare const __PIVOT_API_BASE__: string | undefined
@@ -110,6 +110,29 @@ export class KernelTransport {
     const withoutOrigin = href.startsWith('/api/v1') ? href.slice('/api/v1'.length) : href
     if (!withoutOrigin.startsWith('/')) return href
     return `${this.base}${withoutOrigin}`
+  }
+
+  /** Sole WebSocket boundary: rebase the backend-root-relative ticket URL onto this.base, then ws(s). */
+  terminalSocket(session: TerminalSessionDto): WebSocket {
+    const href = this.resolveHref(session.ws_url)
+    if (/^wss?:/i.test(href)) return new WebSocket(href)
+    const url = new URL(href, window.location.href)
+    return new WebSocket(`${url.protocol === 'https:' ? 'wss:' : 'ws:'}//${url.host}${url.pathname}${url.search}`)
+  }
+
+  fetchWalkers(taskId: string, signal?: AbortSignal): Promise<readonly WalkerDto[]> {
+    return this.req<WalkerDto[]>(`/user/tasks/${encodeURIComponent(taskId)}/walkers`, { signal })
+  }
+
+  openTerminal(taskId: string, target: { job_id: string; worker_id: string | null }): Promise<TerminalSessionDto> {
+    return this.req<TerminalSessionDto>(`/user/tasks/${encodeURIComponent(taskId)}/terminals`, {
+      method: 'POST',
+      body: JSON.stringify({ job_id: target.job_id, worker_id: target.worker_id }),
+    })
+  }
+
+  closeTerminal(terminalId: string): Promise<unknown> {
+    return this.req(`/user/terminals/${encodeURIComponent(terminalId)}`, { method: 'DELETE' })
   }
 
   stopTurn(turnId: string): Promise<{ turn_id: string; status: MessageReceiptDto['status']; aborted: boolean }> {

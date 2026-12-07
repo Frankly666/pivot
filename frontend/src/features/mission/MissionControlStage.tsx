@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
 import { LayoutGroup } from 'motion/react'
-import type { CardAction, CardActionRequest, MessageDto, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
+import type { CardAction, CardActionRequest, MessageDto, MessageSubmissionDto, WalkerDto, WorkItemDto } from '../../contracts/api'
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
 import { Button, PivotMark } from '../../ui/primitives'
@@ -15,6 +15,7 @@ import { actionContext, openGateFor } from './cardActions'
 import { MissionBoardColumn } from './MissionBoardColumn'
 import { MissionComposer } from './MissionComposer'
 import { MissionTaskModal } from './MissionTaskModal'
+import { TakeoverPanel } from './TakeoverPanel'
 import { buildMissionProjection, type MissionFilter } from './missionProjection'
 
 function taskRefOf(message: MessageDto): string | null {
@@ -30,6 +31,8 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   const [streamOpen, setStreamOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [failedSubmission, setFailedSubmission] = useState<MessageSubmissionDto | null>(null)
+  // idle | chooser | panel: the takeover panel lives in the main area, never in the 320×240 card host.
+  const [takeover, setTakeover] = useState<{ item: WorkItemDto; walkers: readonly WalkerDto[] } | null>(null)
   const taskTriggerRef = useRef<HTMLElement | null>(null)
   const wallRef = useRef<HTMLDivElement>(null)
   const dockRef = useRef<HTMLDivElement>(null)
@@ -40,6 +43,12 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
     taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setSelectedId(item.id)
   }, [])
+  const enterWalker = useCallback((item: WorkItemDto) => {
+    void transport.fetchWalkers(item.id).then((walkers) => {
+      setTakeover({ item, walkers })
+    }).catch(() => setTakeover({ item, walkers: [] }))
+  }, [transport])
+  const closeTakeover = useCallback(() => setTakeover(null), [])
   const closeTask = useCallback(() => {
     setSelectedId(null)
     taskTriggerRef.current?.focus()
@@ -119,6 +128,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
                   connected={view.connected}
                   onRunAction={runAction}
                   onOpenDetail={openTask}
+                  onEnterWalker={enterWalker}
                 />
               ))}
             </div>
@@ -134,7 +144,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
                   <div className="archive-fold__body">
                     <MissionBoardColumn
                       section={{ bucket: 'archived', title: '已归档', items: proj.archived.items }}
-                      gates={view.gates} connected={view.connected} onRunAction={runAction} onOpenDetail={openTask}
+                      gates={view.gates} connected={view.connected} onRunAction={runAction} onOpenDetail={openTask} onEnterWalker={enterWalker}
                     />
                   </div>
                 ) : null}
@@ -143,6 +153,10 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           </LayoutGroup>
         </div>
       </div>
+
+      {takeover ? (
+        <TakeoverPanel item={takeover.item} walkers={takeover.walkers} transport={transport} onClose={closeTakeover} />
+      ) : null}
 
       <div className="dock-wrap" ref={dockRef}>
         <Turnbar messages={view.messages} items={view.items} activeTurnStatus={view.activeTurnStatus} lastTurnStatus={view.lastTurnStatus} open={streamOpen} onToggle={() => setStreamOpen((value) => !value)} onOpenDetail={openTask} />

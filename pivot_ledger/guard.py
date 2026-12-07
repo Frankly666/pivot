@@ -197,6 +197,8 @@ def _compute_next(db: Session, task: S.Task, job: S.Job, ev: WorkerEventV2, head
 
 
 def _apply_transition(db: Session, *, worker_id: str, task: S.Task, job: S.Job, ev: WorkerEventV2, clean_sum: str, clean_det: dict[str, Any], now: Any) -> None:
+    if ev.session_id:
+        job.envelope = {**dict(job.envelope or {}), "session_id": ev.session_id}
     headline = fold_clip(clean_det.get("headline") or clean_sum)
     artifacts = [a.model_dump(mode="json") for a in ev.artifacts]
     st, lr, bl, na, notify = _compute_next(db, task, job, ev, headline, clean_sum, clean_det, artifacts, now)

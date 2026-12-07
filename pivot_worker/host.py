@@ -28,6 +28,7 @@ from pivot_worker.executors import (
 from pivot_worker.guardrails import apply_git_boundary_config, ensure_boundary_guard_shims, strip_control_plane_secrets
 from pivot_worker.procguard import ChildGroupRegistry, ChildRecordStore, JobChild, kill_group_if_ours, reap_orphans, spawn_contained, start_guardian, stop_guardian
 from pivot_worker.protocol import WorkerHttpClient
+from pivot_worker.terminal import TerminalManager
 from pivot_worker.watchdog import WatchdogMonitor
 from pivot_worker.workspace import materialize_claude_config, prepare_workspace
 
@@ -40,7 +41,7 @@ def _iso_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _make_event(job: dict[str, Any], kind: str, summary: str, detail: dict[str, Any], *, question: str | None = None, artifacts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def _make_event(job: dict[str, Any], kind: str, summary: str, detail: dict[str, Any], *, question: str | None = None, artifacts: list[dict[str, Any]] | None = None, session_id: str | None = None) -> dict[str, Any]:
     return {
         "schema": "pivot.worker-event/v2",
         "event_id": f"evt_{uuid.uuid4().hex[:14]}",
@@ -49,7 +50,8 @@ def _make_event(job: dict[str, Any], kind: str, summary: str, detail: dict[str, 
         "kind": kind,
         "occurred_at": _iso_now(),
         "summary": summary[:200],
-        "detail": detail,
+        "detail": {k: v for k, v in detail.items() if k != "session_id"},
+        "session_id": session_id,
         "question": question,
         "artifacts": artifacts or [],
     }
@@ -60,11 +62,13 @@ def _is_refused(ack: dict[str, Any]) -> bool:
     return bool(ack.get("cancel")) or str(ack.get("status") or "").startswith("rejected_")
 
 
-def _pump_output(adapter: ExecutorAdapter, proc: subprocess.Popen[str], outbox: queue.Queue[Any]) -> None:
+def _pump_output(adapter: ExecutorAdapter, proc: subprocess.Popen[str], outbox: queue.Queue[Any], on_session: Callable[[str], None] | None = None) -> None:
     """Read the executor stream off the main loop so heartbeats never depend on stdout."""
     try:
         assert proc.stdout is not None
         for parsed in adapter.parse(iter(proc.stdout.readline, "")):
+            if on_session is not None and parsed.session_id:
+                on_session(parsed.session_id)
             outbox.put(parsed)
     except Exception as exc:  # noqa: BLE001 - a broken parser is a missing receipt, never a success
         outbox.put(("parse_error", repr(exc)[:120]))
@@ -154,6 +158,7 @@ class WorkerHost:
         self.child_records = ChildRecordStore(cfg.state_dir)  # what a crash leaves for the next start to reap
         # A signal handler kills the groups and deletes their records in one go, before the process leaves.
         self.children = ChildGroupRegistry(on_release=lambda child: self.child_records.remove(child.job_id))  # executor process groups this Worker is responsible for
+        self.terminals = TerminalManager(cfg.state_dir, self.children, self.child_records)
 
     @staticmethod
     def _discover(cfg: WorkerConfig) -> dict[str, ExecutorAdapter]:
@@ -173,11 +178,38 @@ class WorkerHost:
         return out
 
     def run_once(self, *, wait_s: int = 0) -> bool:
-        job = self.client.claim(free_slots=1, labels=self.cfg.labels, executors=self.executor_inventory(), wait_s=wait_s)
+        self.sync_terminals()
+        job = self._claim(wait_s)
         if not job:
+            self.sync_terminals()
             return False
+        for cmd in job.get("commands") or []:
+            self.handle_command(cmd)
         self.execute_job(job)
         return True
+
+    def _claim(self, wait_s: int) -> dict[str, Any] | None:
+        caps = {"terminal": True, "readonly_only": self.cfg.readonly_only}
+        try:
+            return self.client.claim(free_slots=1, labels=self.cfg.labels, executors=self.executor_inventory(), wait_s=wait_s, capabilities=caps)
+        except TypeError:  # legacy test doubles
+            return self.client.claim(free_slots=1, labels=self.cfg.labels, executors=self.executor_inventory(), wait_s=wait_s)
+
+    def sync_terminals(self) -> None:
+        """One outbound sync: push PTY output, pull commands and key strokes."""
+        try:
+            reply = self.client.sync_terminals(self.terminals.frames())
+        except Exception:  # noqa: BLE001 - unreachable control plane must not kill the Worker
+            return
+        if reply is None:
+            return
+        for cmd in reply.get("commands") or []:
+            self.handle_command(cmd)
+        self.terminals.accept(reply.get("frames_in") or [])
+        self.terminals.accept(reply.get("frames_out") or [])
+
+    def handle_command(self, command: dict[str, Any]) -> None:
+        self.terminals.handle(command)
 
     def _prepare_job(self, job: dict[str, Any]) -> tuple[dict[str, Any], ExecutorAdapter]:
         ex_name = str(job.get("executor") or "")
@@ -194,7 +226,8 @@ class WorkerHost:
         return reap_orphans(self.child_records, log=lambda line: print(line, flush=True))
 
     def kill_children(self) -> None:
-        """The Worker's last act: no executor process group outlives it."""
+        """The Worker's last act: no executor or bypass PTY group outlives it."""
+        self.terminals.close_all()
         self.children.kill_all()
 
     def _spawn(self, job: dict[str, Any], adapter: ExecutorAdapter) -> subprocess.Popen[str]:
@@ -238,10 +271,12 @@ class WorkerHost:
         self.child_records.remove(child.job_id)
 
     def _send(self, job: dict[str, Any], lease: str, kind: str, summary: str, detail: dict[str, Any], *, question: str | None = None, artifacts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-        ack = self.client.send_event(_make_event(job, kind, summary, detail, question=question, artifacts=artifacts), lease_token=lease)
+        ack = self.client.send_event(_make_event(job, kind, summary, detail, question=question, artifacts=artifacts, session_id=detail.get("session_id")), lease_token=lease)
         for c in ack.get("commands") or []:
             if c.get("kind") == "inject" and self.on_inject:
                 self.on_inject(str((c.get("payload") or {}).get("text") or ""))
+            else:
+                self.handle_command(c)
         return ack
 
     def _stream(self, job: dict[str, Any], lease: str, adapter: ExecutorAdapter, proc: subprocess.Popen[str], watchdog: WatchdogMonitor, outbox: queue.Queue[Any], beat: _Heartbeat) -> tuple[ParsedOutput | None, dict[str, Any]]:
@@ -258,13 +293,17 @@ class WorkerHost:
             if isinstance(parsed, tuple):
                 detail = {"headline": "解析器异常", "points": [], "risks": ["parser_error"]}
                 return None, self._send(job, lease, "progress", f"解析器异常: {parsed[1]}", detail)
+            if not parsed.summary and parsed.session_id:
+                self._store_session(self.cfg.state_dir / "configs" / str(job["job_id"]), parsed.session_id)
+                continue  # a metadata-only frame is not a progress receipt
             warn = watchdog.record_output(parsed.summary)
             if warn and warn != warned:
                 warned = warn
                 self._send(job, lease, "progress", warn, {"headline": warn, "points": [], "risks": [warn]})
             if parsed.kind in FINAL_KINDS:
                 return parsed, ack
-            ack = self._send(job, lease, parsed.kind, parsed.summary, parsed.detail, question=parsed.question)
+            detail = {**parsed.detail, **({"session_id": parsed.session_id} if parsed.session_id else {})}
+            ack = self._send(job, lease, parsed.kind, parsed.summary, detail, question=parsed.question)
             if _is_refused(ack):
                 with self._cancel_lock:
                     adapter.cancel(proc)
@@ -293,6 +332,14 @@ class WorkerHost:
         refs = [self.client.upload_artifact(data, job_id=job["job_id"], lease_token=lease, kind=kind, title=title) for kind, title, data in artifacts]
         return self._send(job, lease, "completed", final.summary, final.detail, question=final.question, artifacts=refs)
 
+    @staticmethod
+    def _store_session(config_dir: Path, session_id: str) -> None:
+        try:
+            config_dir.mkdir(parents=True, exist_ok=True)
+            (config_dir / "session_id").write_text(session_id, encoding="utf-8")
+        except OSError:
+            pass
+
     def _refuse(self, job: dict[str, Any], lease: str, headline: str, summary: str, risk: str) -> dict[str, Any]:
         """Close a leased Job this Worker will not or cannot run, with a reason the user can read."""
         detail = {"headline": headline, "points": [], "risks": [risk]}
@@ -314,7 +361,8 @@ class WorkerHost:
         child = self.children.get(getattr(proc, "pid", None))
         watchdog = WatchdogMonitor(silence_timeout_s=self.silence_timeout_s)
         outbox: queue.Queue[Any] = queue.Queue()
-        threading.Thread(target=_pump_output, args=(adapter, proc, outbox), daemon=True).start()
+        cfg_dir = self.cfg.state_dir / "configs" / str(job["job_id"])
+        threading.Thread(target=_pump_output, args=(adapter, proc, outbox, partial(self._store_session, cfg_dir)), daemon=True).start()
         beat = _Heartbeat(partial(self._send, job, lease), adapter, proc, watchdog, self.heartbeat_interval_s, self._cancel_lock)
         beat.start()
         try:
