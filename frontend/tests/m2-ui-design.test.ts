@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { CardAction, GateDto, WorkItemDto } from '../src/contracts/api'
+import type { CardAction, GateDto, MessageReceiptDto, WorkItemDto } from '../src/contracts/api'
 import { actionContext, cardActions, entryLabel } from '../src/features/mission/cardActions'
 import { MissionCard, twoLines } from '../src/features/mission/MissionCard'
 import { CardSheet, sheetTitle } from '../src/features/mission/CardSheet'
 import { MissionBoardColumn } from '../src/features/mission/MissionBoardColumn'
 import MissionControlStage from '../src/features/mission/MissionControlStage'
 import { MissionComposer } from '../src/features/mission/MissionComposer'
+import { ComposerContext } from '../src/features/mission/ComposerContext'
+import type { ComposerAttachment } from '../src/features/mission/composerAttachments'
+import { composerStatusLine, type ComposerStatusArgs } from '../src/features/mission/composerStatus'
+import { composerEnterIntent, sheetKeyIntent } from '../src/features/mission/keyboardIntent'
 import { classifyBucket } from '../src/lib/missionCounts'
 import { buildMissionProjection } from '../src/features/mission/missionProjection'
 import { activeWorkerCount, ConsoleTopbar } from '../src/ui/ConsoleTopbar'
@@ -31,7 +35,7 @@ const ids = (actions: readonly CardAction[]) => actions.map((a) => a.id)
 const card = (it: WorkItemDto, gates: readonly GateDto[] = []) => renderToStaticMarkup(createElement(MissionCard, {
   item: it, gates, connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
 }))
-const noopComposer = {
+const noopComposer: Parameters<typeof MissionComposer>[0] = {
   connected: true, activeTurnId: null, seedText: '', tasks: [], preferences: {},
   transport: { attachmentPreview: () => '' }, onUpload: async () => ({ handle: 'h', title: 't', media_type: 'text/plain' as const, size: 1 }),
   onSend: async () => ({ message_id: 'm', session_id: 's', client_message_id: 'c', turn_id: 't', status: 'pending' as const, duplicate: false }),
@@ -116,6 +120,7 @@ describe('official E5 silent card', () => {
     expect(html).toContain('capsule__clip')
     expect(html).toContain('capsule__send')
     expect(html).not.toContain('card-action--primary')
+    expect(html).not.toContain('card__quick-input" disabled=""')
     expect(html).not.toContain('确认批准')
   })
   it('splits long body copy evenly without orphan characters', () => {
@@ -157,6 +162,20 @@ describe('official confirmation sheet', () => {
     expect(html).toContain('card-action--danger')
     expect(html).toContain('card-sheet__title')
   })
+  it('prefers the action input placeholder over the default wording', () => {
+    const answer = cardActions(item({ state: 'waiting' }), [gate('clarify')])[0]
+    expect(sheet(answer)).toContain('placeholder="回答这个问题…"')
+    expect(sheet(answer)).not.toContain('placeholder="补充说明…"')
+  })
+  it('disables the CTA offline but keeps the supplemental input editable', () => {
+    const html = renderToStaticMarkup(createElement(CardSheet, {
+      item: item(), gate: undefined, actions: [], initial: cardActions(item({ state: 'working' }), [])[0],
+      connected: false, onRun: () => undefined, onClose: () => undefined,
+    }))
+    expect(html).toContain('card-sheet__cta')
+    expect(html).toContain('disabled=""')
+    expect(html).not.toContain('<input disabled=""')
+  })
 })
 
 describe('official bottom composer', () => {
@@ -184,6 +203,112 @@ describe('official bottom composer', () => {
     const html = render({ connected: false })
     expect(html).toContain('控制面未连接，暂不可发送')
     expect(html).toContain('disabled=""')
+    expect(html).toContain('mission-composer__submit" aria-label="发送" disabled=""')
+    // Offline drafting stays allowed: the textarea keeps its normal placeholder attribute.
+    expect(html).not.toContain('textarea disabled=""')
+  })
+  it('still queues a send while another turn is active and never adds a stop button', () => {
+    const html = render({ activeTurnId: 't1', activeTurnStatus: 'processing', seedText: '继续' })
+    expect(html).toContain('运行中：下一条指令将排队')
+    expect(html).not.toContain('mission-composer__submit" aria-label="发送" disabled=""')
+    expect(html).not.toContain('>停止</button>')
+  })
+})
+
+describe('composer status line priority', () => {
+  const receipt = (status: MessageReceiptDto['status'], turnId = 't1'): MessageReceiptDto => ({ message_id: 'm', session_id: 's', client_message_id: 'c', turn_id: turnId, status, duplicate: false })
+  const base: ComposerStatusArgs = {
+    connected: true, sending: false, error: null, hint: null, hasFailedAttachment: false,
+    activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: null, receipt: null,
+  }
+  const line = (overrides: Partial<ComposerStatusArgs>) => composerStatusLine({ ...base, ...overrides })
+
+  it('follows the strict priority order of the official wording', () => {
+    expect(line({ sending: true, activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('done') })).toBe('发送中…')
+    expect(line({ error: '发送失败，原提交已保留，可用同一身份重试。', hint: '↑↓ 翻历史指令 · Esc 还原草稿', connected: false })).toBe('发送失败，原提交已保留，可用同一身份重试。')
+    expect(line({ hint: '↑↓ 翻历史指令 · Esc 还原草稿', connected: false })).toBe('↑↓ 翻历史指令 · Esc 还原草稿')
+    expect(line({ connected: false, activeTurnId: 't1', receipt: receipt('done') })).toBe('控制面未连接，暂不可发送')
+    expect(line({ hasFailedAttachment: true, activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('done', 't1') })).toBe('有附件上传失败，可点重试')
+    expect(line({ activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('done', 't1') })).toBe('主脑处理中')
+    expect(line({ activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('done', 'other') })).toBe('已直答')
+    expect(line({ activeTurnId: 't2', activeTurnStatus: 'processing', receipt: receipt('done', 't1') })).toBe('已直答')
+    expect(line({ activeTurnId: 't2', receipt: receipt('done', 't1') })).toBe('已直答')
+    for (const [status, expected] of [['aborted', '已停止'], ['failed', '处理失败'], ['done', '已直答']] as const) {
+      expect(line({ activeTurnId: 't2', activeTurnStatus: 'pending', receipt: receipt(status, 't1') })).toBe(expected)
+    }
+    expect(line({ activeTurnId: 't1' })).toBe('运行中：下一条指令将排队')
+    expect(line({})).toBe('')
+  })
+
+  it('keeps receipt-specific wording ahead of the generic queued line and dispatched wording scoped to the receipt', () => {
+    expect(line({ activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('pending', 't1') })).toBe('主脑处理中')
+    expect(line({ activeTurnId: 't2', activeTurnStatus: 'pending', receipt: receipt('processing', 't1'), dispatchedTurnId: 't1' })).toBe('已派单')
+    // The dispatched-turn wording only applies to the receipt for this turn, never on its own.
+    expect(line({ activeTurnId: 't2', dispatchedTurnId: 't3' })).toBe('运行中：下一条指令将排队')
+    expect(line({ dispatchedTurnId: 't2' })).toBe('')
+    expect(line({ dispatchedTurnId: 't2', receipt: receipt('processing', 't2') })).toBe('已派单')
+    expect(line({ dispatchedTurnId: 't3', receipt: receipt('pending', 't2') })).toBe('服务端已收件 · 排队中')
+  })
+
+  it('parenthesizes the pending semantics: a pending receipt OR a matching pending active turn', () => {
+    expect(line({ activeTurnId: 't1', activeTurnStatus: 'pending', receipt: receipt('processing', 't1') })).toBe('服务端已收件 · 排队中')
+    expect(line({ activeTurnId: 't2', activeTurnStatus: 'processing', receipt: receipt('pending', 't1') })).toBe('服务端已收件 · 排队中')
+    expect(line({ activeTurnId: 't2', activeTurnStatus: 'pending', receipt: receipt('done', 't1') })).toBe('已直答')
+  })
+
+  it('disconnected wins over an active turn and running-specific wording', () => {
+    expect(line({ connected: false, activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('done', 't1'), dispatchedTurnId: 't1' })).toBe('控制面未连接，暂不可发送')
+  })
+})
+
+describe('keyboard intents', () => {
+  const key = (overrides: Partial<Parameters<typeof composerEnterIntent>[0]> = {}) => ({ key: 'Enter', shiftKey: false, ctrlKey: false, metaKey: false, repeat: false, ...overrides })
+  it('sends on plain desktop Enter and on Ctrl/Cmd+Enter for coarse pointers', () => {
+    expect(composerEnterIntent(key(), false)).toEqual({ prevent: true, submit: true })
+    expect(composerEnterIntent(key({ ctrlKey: true }), true)).toEqual({ prevent: true, submit: true })
+    expect(composerEnterIntent(key({ metaKey: true }), true)).toEqual({ prevent: true, submit: true })
+    expect(composerEnterIntent(key(), true)).toEqual({ prevent: false, submit: false })
+    expect(composerEnterIntent(key({ ctrlKey: true }), false)).toEqual({ prevent: false, submit: false })
+    expect(composerEnterIntent(key({ metaKey: true }), false)).toEqual({ prevent: false, submit: false })
+    expect(composerEnterIntent(key({ repeat: true }), false)).toEqual({ prevent: true, submit: false })
+    expect(composerEnterIntent(key({ repeat: true, ctrlKey: true }), true)).toEqual({ prevent: true, submit: false })
+    expect(composerEnterIntent(key({ shiftKey: true }), false)).toEqual({ prevent: false, submit: false })
+    expect(composerEnterIntent(key({ shiftKey: true, ctrlKey: true }), true)).toEqual({ prevent: false, submit: false })
+    expect(composerEnterIntent(key({ key: 'Escape' }), false)).toEqual({ prevent: false, submit: false })
+  })
+  it('guards IME, repeats and offline Enter while keeping Escape close', () => {
+    const state = { key: 'Enter', repeat: false, isComposing: false, composing: false, keyCode: 0 }
+    const intent = (overrides: Partial<typeof state>, connected = true) => sheetKeyIntent({ ...state, ...overrides }, connected)
+    expect(intent({})).toEqual({ prevent: true, submit: true, close: false })
+    expect(intent({ isComposing: true })).toEqual({ prevent: false, submit: false, close: false })
+    expect(intent({ composing: true })).toEqual({ prevent: false, submit: false, close: false })
+    expect(intent({ keyCode: 229 })).toEqual({ prevent: false, submit: false, close: false })
+    expect(intent({ repeat: true })).toEqual({ prevent: true, submit: false, close: false })
+    expect(intent({}, false)).toEqual({ prevent: true, submit: false, close: false })
+    expect(intent({ key: 'Escape' })).toEqual({ prevent: true, submit: false, close: true })
+    expect(intent({ key: 'a' })).toEqual({ prevent: false, submit: false, close: false })
+  })
+})
+
+describe('attachment interaction wording', () => {
+  const attachment = (state: ComposerAttachment['state']): ComposerAttachment => ({ key: 'a', state, file: { name: 'a.txt', size: 12 } as File })
+  const html = (state: ComposerAttachment['state']) => renderToStaticMarkup(createElement(ComposerContext, {
+    target: null, attachments: [attachment(state)], onRemoveTarget: () => undefined, onRemove: () => undefined,
+    onRetry: () => undefined, onPreview: () => undefined, previewUrl: () => '',
+  }))
+  it('offers a retry button for failed uploads and keeps filename click semantics aligned', () => {
+    const failed = html('failed')
+    expect(failed).toContain('重试</button>')
+    expect(failed).toContain('上传失败')
+    expect(failed).toContain('mission-composer__file')
+    expect((failed.match(/disabled=""/g) ?? [])).toHaveLength(0)
+    expect(html('uploading')).toContain('disabled=""')
+  })
+  it('announces the retry wording rather than a click on the filename', () => {
+    expect(composerStatusLine({
+      connected: true, sending: false, error: null, hint: null, hasFailedAttachment: true,
+      activeTurnId: 't1', activeTurnStatus: 'processing', dispatchedTurnId: null, receipt: null,
+    })).toBe('有附件上传失败，可点重试')
   })
 })
 

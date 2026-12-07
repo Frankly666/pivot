@@ -6,10 +6,11 @@
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
 /** Official confirmation sheet: dimmed card underlay + almost-same-width floating sheet. */
-import { useState } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
 import { CloseGlyph } from '../../ui/primitives'
 import { statusOf, statusWord, StatusIcon } from '../../ui/StatusIcon'
+import { sheetKeyIntent } from './keyboardIntent'
 
 const SHEET_TITLE: Record<string, string> = {
   'gate:approve': '确认批准', 'gate:reject': '确认驳回', 'gate:accept': '确认验收',
@@ -47,12 +48,22 @@ export function CardSheet({ item, gate, actions, initial, connected, onRun, onCl
 }) {
   const [action, setAction] = useState(initial)
   const [text, setText] = useState('')
+  const composing = useRef(false)
   const status = statusOf(item, gate)
   const priority = item.priority === 0 ? 'P0' : item.priority === 1 ? 'P1' : null
   const dangerous = action.tone === 'danger'
   const lines = captions(action, item, gate)
   const required = !!action.input && !text.trim()
   const fire = (value?: string) => { if (!connected || (!!action.input && !value?.trim())) return; onRun(action, value) }
+  const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    const intent = sheetKeyIntent({
+      key: event.key, repeat: event.repeat, isComposing: event.nativeEvent.isComposing,
+      composing: composing.current, keyCode: event.nativeEvent.keyCode,
+    }, connected)
+    if (intent.prevent) event.preventDefault()
+    if (intent.close) { event.stopPropagation(); onClose() }
+    if (intent.submit) fire(text.trim() || undefined)
+  }
   return (
     <div className="card-sheet" role="dialog" aria-label={sheetTitle(action)} data-sheet-kind={action.id} onClick={(event) => event.stopPropagation()}>
       <div className="card-sheet__head">
@@ -69,14 +80,14 @@ export function CardSheet({ item, gate, actions, initial, connected, onRun, onCl
       <div className="card-sheet__footer">
         <div className="card-sheet__capsule">
           <button type="button" className="capsule__clip" aria-label="添加资料" onClick={() => undefined}><ClipGlyph /></button>
-          <input value={text} placeholder="补充说明…" aria-label="补充说明" onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); fire(text.trim() || undefined) } if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() } }} />
+          <input value={text} placeholder={action.input?.placeholder ?? '补充说明…'} aria-label="补充说明" onChange={(event) => setText(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={onInputKeyDown} />
         </div>
         <button type="button" className={`card-action card-sheet__cta ${dangerous ? 'card-action--danger' : 'card-action--primary'}`} disabled={!connected || required} onClick={() => fire(text.trim() || undefined)}>{ctaLabel(action)}</button>
       </div>
       {actions.length > 1 ? (
         <div className="card-sheet__alternates" aria-label="其他操作">
           {actions.filter((other) => other.id !== action.id).map((other) => (
-            <button type="button" key={other.id} className="card-sheet__alternate" onClick={() => setAction(other)}>{sheetTitle(other)}</button>
+            <button type="button" key={other.id} className="card-sheet__alternate" onClick={() => { setAction(other); setText('') }}>{sheetTitle(other)}</button>
           ))}
         </div>
       ) : null}

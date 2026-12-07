@@ -13,6 +13,8 @@ import type { ConsoleDispatch } from '../../registry/types'
 import { ComposerContext } from './ComposerContext'
 import { ComposerMenu } from './ComposerMenu'
 import { attachmentKey, MAX_COMPOSER_ATTACHMENTS, MAX_COMPOSER_BYTES, validateFile, type ComposerAttachment } from './composerAttachments'
+import { composerStatusLine } from './composerStatus'
+import { composerEnterIntent } from './keyboardIntent'
 
 const MAIN_KEY = 'model.main'
 const WORKER_KEY = 'model.worker'
@@ -180,18 +182,16 @@ export function MissionComposer({
       setHint(next >= 0 ? '↑↓ 翻历史指令 · Esc 还原草稿' : null)
       return
     }
-    const touch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
-    if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && (!touch || event.ctrlKey || event.metaKey)) {
-      event.preventDefault()
-      if (event.repeat) return
-      void submit()
-    }
+    const touch = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+    const intent = composerEnterIntent(event, touch)
+    if (intent.prevent) event.preventDefault()
+    if (intent.submit) void submit()
   }
   useEffect(() => {
     if (lastTurnStatus) setReceipt((current) => current?.turn_id === lastTurnStatus.turnId ? { ...current, status: lastTurnStatus.status, duplicate: true } : current)
   }, [lastTurnStatus])
   const failed = attachments.some((item) => item.state === 'failed')
-  const status = sending ? '发送中…' : error ? error : hint ? hint : !connected ? '控制面未连接，暂不可发送' : activeTurnId ? '运行中：下一条指令将排队' : failed ? '有附件上传失败，点文件名可重试' : dispatchedTurnId && receipt?.turn_id === dispatchedTurnId ? '已派单' : receipt?.status === 'aborted' ? '已停止' : activeTurnStatus === 'processing' && activeTurnId === receipt?.turn_id ? '主脑处理中' : receipt?.status === 'pending' || activeTurnStatus === 'pending' && activeTurnId === receipt?.turn_id ? '服务端已收件 · 排队中' : receipt?.status === 'failed' ? '处理失败' : receipt?.status === 'done' ? '已直答' : ''
+  const status = composerStatusLine({ connected, sending, error, hint, hasFailedAttachment: failed, activeTurnId, activeTurnStatus, dispatchedTurnId, receipt })
   const ready = connected && (draft.trim() || attachments.some((item) => item.state === 'ready')) && !sending && !uploading && !failed
   const pick = (kind: 'main' | 'worker', value: string) => {
     setPicker(null)
@@ -199,7 +199,7 @@ export function MissionComposer({
   }
   return (
     <div className="mission-composer-dock" data-mission-composer>
-      <form className={`mission-composer ${compact ? 'is-compact' : ''}`} onSubmit={(event: FormEvent) => { event.preventDefault(); void submit() }} onDragOver={(event: DragEvent) => event.preventDefault()} onDrop={(event: DragEvent) => { event.preventDefault(); addFiles(Array.from(event.dataTransfer.files)) }}>
+      <form className={`mission-composer ${compact ? 'is-compact' : ''} ${sending ? 'is-sending' : ''}`} aria-busy={sending || undefined} onSubmit={(event: FormEvent) => { event.preventDefault(); void submit() }} onDragOver={(event: DragEvent) => event.preventDefault()} onDrop={(event: DragEvent) => { event.preventDefault(); addFiles(Array.from(event.dataTransfer.files)) }}>
         <ComposerContext target={target} attachments={attachments} previewUrl={transport.attachmentPreview} onRemoveTarget={() => setTarget(null)} onRemove={remove} onRetry={upload} onPreview={(item) => { if (item.uploaded) { previewTrigger.current = document.activeElement as HTMLElement; setPreview(item.uploaded) } }} />
         <textarea ref={textareaRef} className="mission-composer__textarea" aria-label="下发任务或提问" rows={1} value={draft} placeholder={connected ? '下发指令，可添加资料或 @ 引用任务…' : '控制面未连接，暂不可发送'} onChange={(event: ChangeEvent<HTMLTextAreaElement>) => { setDraft(event.target.value); setError(null); setHint(null); setHistIndex(-1) }} onKeyDown={onKeyDown} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onPaste={(event: ClipboardEvent<HTMLTextAreaElement>) => { const files = Array.from(event.clipboardData.files); if (files.length) { event.preventDefault(); addFiles(files) } }} />
         <div className="mission-composer__toolbar">
