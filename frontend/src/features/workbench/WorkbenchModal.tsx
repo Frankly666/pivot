@@ -79,8 +79,10 @@ export function WorkbenchModal({
     }
   }, [onClose])
 
+  // Magpie official console only recognizes light|dark; all product light themes map to light.
+  const embedTheme = 'light'
   const embedUrl = consoleView?.embed_url
-    ? `${consoleView.embed_url}${consoleView.embed_url.includes('?') ? '&' : '?'}theme=${screenProps.theme}`
+    ? `${consoleView.embed_url}${consoleView.embed_url.includes('?') ? '&' : '?'}theme=${embedTheme}`
     : null
   const blocked = consoleView !== null && !embedUrl
 
