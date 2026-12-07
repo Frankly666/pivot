@@ -59,6 +59,10 @@ export class FakeNode {
   set value(text: string) { this.fieldValue = text; this.attributes.set('value', text) }
   style: Record<string, string> = {}
   scrollHeight = 48
+  /** Motion's projection measures layout; the double has no real boxes. */
+  getBoundingClientRect() {
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) }
+  }
   checked = false
   private focusHandler: (() => void) | null = null
 

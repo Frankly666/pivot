@@ -11,6 +11,7 @@ import { statusOf, statusWord, StatusIcon } from '../../ui/StatusIcon'
 import { ClipGlyph, SendGlyph } from '../../ui/primitives'
 import { CardSheet } from './CardSheet'
 import { cardActions, entryAction, entryLabel } from './cardActions'
+import { AnimatePresence, cardLayout, motion, useReduceMotion } from './boardMotion'
 
 export interface MissionCardProps {
   readonly item: WorkItemDto
@@ -39,7 +40,9 @@ export function twoLines(text: string): readonly string[] {
 export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail }: MissionCardProps) {
   const [sheetAction, setSheetAction] = useState<CardAction | null>(null)
   const [draft, setDraft] = useState('')
+  const [sending, setSending] = useState(false)
   const composing = useRef(false)
+  const reduce = useReduceMotion()
   const inputRef = useRef<HTMLInputElement>(null)
   const busy = item.state === 'queued' || item.state === 'working'
   const gate = gates.find((candidate) => candidate.task_id === item.id && candidate.state === 'open')
@@ -67,11 +70,18 @@ export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail 
   }, [sheetActions, sheetAction])
   const openSheet = (action: CardAction) => { setSheetAction(action); }
   const sendQuick = () => {
-    if (!connected || busy || !draft.trim() || !quick) return
+    if (!connected || busy || !draft.trim() || !quick || sending) return
     const text = draft.trim()
     setDraft('')
+    setSending(true)
     onRunAction(quick, text)
   }
+  // Fold the press acknowledgement back into the existing pill rhythm (--dur-fast, no new spinner).
+  useEffect(() => {
+    if (!sending) return
+    const timer = setTimeout(() => setSending(false), 120)
+    return () => clearTimeout(timer)
+  }, [sending])
   const onQuickKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     event.stopPropagation()
     if (event.nativeEvent.isComposing || composing.current || event.nativeEvent.keyCode === 229) return
@@ -79,7 +89,7 @@ export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail 
     if (event.key === 'Escape') { event.preventDefault(); setDraft('') }
   }
   return (
-    <article className="card" data-mission-card-id={item.id} data-mission-card-state={item.state} tabIndex={0} aria-label={`查看任务：${item.goal}`} onClick={() => onOpenDetail(item)} onKeyDown={(event) => {
+    <motion.article className="card" data-mission-card-id={item.id} data-mission-card-state={item.state} tabIndex={0} aria-label={`查看任务：${item.goal}`} {...cardLayout(item.id, reduce)} onClick={() => onOpenDetail(item)} onKeyDown={(event) => {
       if (event.key === 'Enter' && event.target === event.currentTarget) { event.preventDefault(); onOpenDetail(item) }
     }}>
       <div className="card__host" data-sheet-open={sheetAction ? 'true' : 'false'}>
@@ -97,21 +107,24 @@ export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail 
           <div className="card__input-capsule" onClick={(event) => event.stopPropagation()}>
             <button type="button" className="capsule__clip" aria-label="添加资料" onClick={() => inputRef.current?.focus()}><ClipGlyph /></button>
             <input ref={inputRef} className="card__quick-input" aria-label={`追加指令：${item.goal}`} placeholder="追加指令，或派发后续任务…" value={draft} onChange={(event) => setDraft(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={onQuickKeyDown} />
-            <button type="button" className="capsule__send" aria-label={`发送：${item.goal}`} disabled={!connected || !quick || busy || !draft.trim()} onClick={sendQuick}><SendGlyph /></button>
+            <button type="button" className="capsule__send" aria-label={`发送：${item.goal}`} aria-busy={sending || undefined} data-sending={sending ? 'true' : undefined} disabled={!connected || !quick || busy || !draft.trim() || sending} onClick={sendQuick}><SendGlyph /></button>
           </div>
         </div>
-        {sheetAction ? (
-          <CardSheet
-            item={item}
-            gate={gate}
-            actions={sheetActions}
-            initial={sheetAction}
-            connected={connected}
-            onRun={(action, text) => { setSheetAction(null); onRunAction(action, text) }}
-            onClose={() => setSheetAction(null)}
-          />
-        ) : null}
+        <AnimatePresence>
+          {sheetAction ? (
+            <CardSheet
+              key={sheetAction.id}
+              item={item}
+              gate={gate}
+              actions={sheetActions}
+              initial={sheetAction}
+              connected={connected}
+              onRun={(action, text) => { setSheetAction(null); onRunAction(action, text) }}
+              onClose={() => setSheetAction(null)}
+            />
+          ) : null}
+        </AnimatePresence>
       </div>
-    </article>
+    </motion.article>
   )
 }

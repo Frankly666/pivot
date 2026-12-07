@@ -6,6 +6,7 @@
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
+import { LayoutGroup } from 'motion/react'
 import type { CardAction, CardActionRequest, MessageDto, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
@@ -108,36 +109,38 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
             </div>
           ) : null}
 
-          <div className="board" data-mission-board data-mission-filter={filter}>
-            {proj.sections.map((section) => (
-              <MissionBoardColumn
-                key={section.bucket}
-                section={section}
-                gates={view.gates}
-                connected={view.connected}
-                onRunAction={runAction}
-                onOpenDetail={openTask}
-              />
-            ))}
-          </div>
-
-          {filter === 'all' || filter === 'archived' ? (
-            <div className="archive-fold" data-mission-archive-fold>
-              <button type="button" className="archive-fold__toggle" aria-expanded={archiveOpen} onClick={() => setArchiveOpen((value) => !value)}>
-                <span>归档</span>
-                <span className="archive-fold__count">{proj.archived.items.length}</span>
-                <span>{archiveOpen ? '收起' : '展开'}</span>
-              </button>
-              {archiveOpen ? (
-                <div className="archive-fold__body">
-                  <MissionBoardColumn
-                    section={{ bucket: 'archived', title: '已归档', items: proj.archived.items }}
-                    gates={view.gates} connected={view.connected} onRunAction={runAction} onOpenDetail={openTask}
-                  />
-                </div>
-              ) : null}
+          <LayoutGroup id="mission-board">
+            <div className="board" data-mission-board data-mission-filter={filter}>
+              {proj.sections.map((section) => (
+                <MissionBoardColumn
+                  key={section.bucket}
+                  section={section}
+                  gates={view.gates}
+                  connected={view.connected}
+                  onRunAction={runAction}
+                  onOpenDetail={openTask}
+                />
+              ))}
             </div>
-          ) : null}
+
+            {filter === 'all' || filter === 'archived' ? (
+              <div className="archive-fold" data-mission-archive-fold>
+                <button type="button" className="archive-fold__toggle" aria-expanded={archiveOpen} onClick={() => setArchiveOpen((value) => !value)}>
+                  <span>归档</span>
+                  <span className="archive-fold__count">{proj.archived.items.length}</span>
+                  <span>{archiveOpen ? '收起' : '展开'}</span>
+                </button>
+                {archiveOpen ? (
+                  <div className="archive-fold__body">
+                    <MissionBoardColumn
+                      section={{ bucket: 'archived', title: '已归档', items: proj.archived.items }}
+                      gates={view.gates} connected={view.connected} onRunAction={runAction} onOpenDetail={openTask}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </LayoutGroup>
         </div>
       </div>
 

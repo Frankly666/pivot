@@ -11,6 +11,7 @@ import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
 import { ClipGlyph, CloseGlyph } from '../../ui/primitives'
 import { statusOf, statusWord, StatusIcon } from '../../ui/StatusIcon'
 import { sheetKeyIntent } from './keyboardIntent'
+import { motion, sheetPresence, useReduceMotion } from './boardMotion'
 
 const SHEET_TITLE: Record<string, string> = {
   'gate:approve': '确认批准', 'gate:reject': '确认驳回', 'gate:accept': '确认验收',
@@ -49,6 +50,8 @@ export function CardSheet({ item, gate, actions, initial, connected, onRun, onCl
   const [action, setAction] = useState(initial)
   const [text, setText] = useState('')
   const composing = useRef(false)
+  const reduce = useReduceMotion()
+  const presence = sheetPresence(reduce)
   const status = statusOf(item, gate)
   const priority = item.priority === 0 ? 'P0' : item.priority === 1 ? 'P1' : null
   const dangerous = action.tone === 'danger'
@@ -69,7 +72,7 @@ export function CardSheet({ item, gate, actions, initial, connected, onRun, onCl
     if (intent.submit) fire(text.trim() || undefined)
   }
   return (
-    <div className="card-sheet" role="dialog" aria-label={sheetTitle(action)} data-sheet-kind={action.id} onClick={(event) => event.stopPropagation()}>
+    <motion.div className="card-sheet" role="dialog" aria-label={sheetTitle(action)} data-sheet-kind={action.id} {...presence} onClick={(event) => event.stopPropagation()}>
       <div className="card-sheet__head">
         <StatusIcon kind={status} />
         <span className="card-sheet__status">{statusWord(status)}</span>
@@ -96,6 +99,6 @@ export function CardSheet({ item, gate, actions, initial, connected, onRun, onCl
         </div>
       ) : null}
       {action.input ? <p className="card-sheet__hint">在左下输入框填写{action.kind === 'sheet' ? '补充说明' : action.label}内容</p> : null}
-    </div>
+    </motion.div>
   )
 }

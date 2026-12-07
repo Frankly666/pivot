@@ -9,8 +9,19 @@ import type { FakeNode } from './fakeDom'
 import { document, installFakeDom, type FakeEvent } from './fakeDom'
 
 installFakeDom()
+// Motion's JS animation clock needs a frame driver; Node has no requestAnimationFrame.
+// The fake DOM has no real layout, so projection snapshots are zero boxes.
+if (typeof globalThis.requestAnimationFrame === 'undefined') {
+  Object.assign(globalThis, {
+    requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 16) as unknown as number,
+    cancelAnimationFrame: (id: number) => clearTimeout(id),
+  })
+}
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { createRoot } = await import('react-dom/client')
+// Load the lazily-fetched layout feature once so interaction tests don't race its import.
+const { preloadFeatures } = await import('motion/react')
+await preloadFeatures()
 
 export { document, setCoarsePointer } from './fakeDom'
 export type { FakeEvent }
@@ -21,7 +32,11 @@ export async function mount(element: ReactElement): Promise<{ host: FakeNode; re
   await act(async () => { root.render(element) })
   return {
     host,
-    rerender: async (next: ReactElement) => { await act(async () => { root.render(next) }) },
+    rerender: async (next: ReactElement) => {
+      await act(async () => { root.render(next) })
+      // Exit / layout animations finish on Motion's frame clock, so let them settle.
+      await new Promise((resolve) => setTimeout(resolve, 240))
+    },
     unmount: () => act(() => root.unmount()),
   }
 }
@@ -29,6 +44,8 @@ export async function mount(element: ReactElement): Promise<{ host: FakeNode; re
 export async function fire(node: FakeNode, type: string, init: Partial<FakeEvent> = {}): Promise<FakeEvent> {
   let event: FakeEvent | null = null
   await act(async () => { event = node.dispatch(type, init) })
+  // Motion's JS animations need wall-clock frames to reach their exit callbacks.
+  await new Promise((resolve) => setTimeout(resolve, 240))
   return event!
 }
 

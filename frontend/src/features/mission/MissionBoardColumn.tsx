@@ -8,6 +8,7 @@
 import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
 import { MissionCard } from './MissionCard'
 import type { BucketSection } from './missionProjection'
+import { AnimatePresence, useReduceMotion } from './boardMotion'
 
 const COMPLETED_RENDER_LIMIT = 20
 
@@ -24,6 +25,7 @@ export function MissionBoardColumn({ section, gates, connected, onRunAction, onO
   // Only the finished column is capped; archived outcomes are few and must stay countable.
   const visible = section.bucket === 'completed' ? ordered.slice(0, COMPLETED_RENDER_LIMIT) : ordered
   const hidden = ordered.length - visible.length
+  const reduce = useReduceMotion()
 
   return (
     <section className={`col ${section.items.length === 0 ? 'is-empty' : ''}`} data-mission-section={section.bucket}>
@@ -33,16 +35,18 @@ export function MissionBoardColumn({ section, gates, connected, onRunAction, onO
         <span className="col__count">{section.items.length}</span>
       </header>
       <div className="col__list">
-        {visible.map((item) => (
-          <MissionCard
-            key={item.id}
-            item={item}
-            gates={gates}
-            connected={connected}
-            onRunAction={(action, text) => onRunAction(item, action, text)}
-            onOpenDetail={onOpenDetail}
-          />
-        ))}
+        <AnimatePresence mode={reduce ? 'sync' : 'popLayout'} initial={false}>
+          {visible.map((item) => (
+            <MissionCard
+              key={item.id}
+              item={item}
+              gates={gates}
+              connected={connected}
+              onRunAction={(action, text) => onRunAction(item, action, text)}
+              onOpenDetail={onOpenDetail}
+            />
+          ))}
+        </AnimatePresence>
       </div>
       {hidden > 0 ? <p className="col__more">还有 {hidden} 条已完成任务</p> : null}
       {section.items.length === 0 ? <p className="col__hint">{section.bucket === 'attention' ? '没有需要你拍板的任务' : section.bucket === 'running' ? '暂时没有后台任务' : section.bucket === 'archived' ? '没有已取消或已失败的任务' : '还没有已完成的任务'}</p> : null}
