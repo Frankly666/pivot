@@ -74,6 +74,10 @@
   --space-5: 20px;
   --space-6: 24px;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Shared motion rhythm: fast = hover/press, med = panels/reveals, slow = height. */
+  --dur-fast: 120ms;
+  --dur-med: 180ms;
+  --dur-slow: 240ms;
   --font-sans: "Noto Sans SC", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --sheet-radius: 10px;
