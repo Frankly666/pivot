@@ -8,17 +8,17 @@
 /** Official confirmation sheet: dimmed card underlay + almost-same-width floating sheet. */
 import { useRef, useState, type KeyboardEvent } from 'react'
 import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
-import { CloseGlyph } from '../../ui/primitives'
+import { ClipGlyph, CloseGlyph } from '../../ui/primitives'
 import { statusOf, statusWord, StatusIcon } from '../../ui/StatusIcon'
 import { sheetKeyIntent } from './keyboardIntent'
 
 const SHEET_TITLE: Record<string, string> = {
   'gate:approve': '确认批准', 'gate:reject': '确认驳回', 'gate:accept': '确认验收',
-  'gate:rework': '确认返工', 'gate:answer': '确认回答', cancel: '确认中断',
+  'gate:rework': '确认返工', 'gate:answer': '确认回答', 'sheet:supplement': '发送补充', 'sheet:detail': '查看详情',
 }
 const CTA_LABEL: Record<string, string> = {
   'gate:approve': '确认批准', 'gate:reject': '确认驳回', 'gate:accept': '采纳',
-  'gate:rework': '确认返工', 'gate:answer': '确认回答', cancel: '确认中断',
+  'gate:rework': '确认返工', 'gate:answer': '确认回答', 'sheet:supplement': '发送', 'sheet:detail': '查看详情',
 }
 export function sheetTitle(action: CardAction): string { return SHEET_TITLE[action.id] ?? `确认${action.label}` }
 /** 两行均衡正文只取真实投影的四字段与门禁 payload，不写任何业务硬编码。 */
@@ -54,7 +54,11 @@ export function CardSheet({ item, gate, actions, initial, connected, onRun, onCl
   const dangerous = action.tone === 'danger'
   const lines = captions(action, item, gate)
   const required = !!action.input && !text.trim()
-  const fire = (value?: string) => { if (!connected || (!!action.input && !value?.trim())) return; onRun(action, value) }
+  const fire = (value?: string) => {
+    if (!connected || (!!action.input && !value?.trim())) return
+    if (action.kind === 'sheet') { onClose(); onRun({ ...action, kind: 'followup' }, value) ; return }
+    onRun(action, value)
+  }
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     const intent = sheetKeyIntent({
       key: event.key, repeat: event.repeat, isComposing: event.nativeEvent.isComposing,
@@ -91,11 +95,7 @@ export function CardSheet({ item, gate, actions, initial, connected, onRun, onCl
           ))}
         </div>
       ) : null}
-      {action.input ? <p className="card-sheet__hint">在左下输入框填写{action.label}内容</p> : null}
+      {action.input ? <p className="card-sheet__hint">在左下输入框填写{action.kind === 'sheet' ? '补充说明' : action.label}内容</p> : null}
     </div>
   )
-}
-
-function ClipGlyph() {
-  return <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
 }

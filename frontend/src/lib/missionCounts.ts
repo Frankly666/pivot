@@ -38,6 +38,14 @@ export function classifyBucket(item: WorkItemDto): MissionBucket {
   return 'completed'
 }
 
+/**
+ * A non-terminal task carrying a blocker is 受阻: a card STATUS drawn inside the 进行中
+ * section, never a fifth filter bucket. Terminal failed/cancelled rows keep their archive icon.
+ */
+export function isBlocked(item: WorkItemDto): boolean {
+  return !!item.blocker && (item.state === 'queued' || item.state === 'working')
+}
+
 export function countMissionBuckets(items: readonly WorkItemDto[]): Record<MissionFilter, number> {
   const counts: Record<MissionFilter, number> = { all: items.length, attention: 0, running: 0, completed: 0, archived: 0 }
   for (const item of items) counts[classifyBucket(item)] += 1

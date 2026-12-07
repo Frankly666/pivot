@@ -128,6 +128,10 @@
   /* Text */
   --text-primary: var(--theme-ink);
   --ink: var(--theme-ink);
+  /* Official CTA/Send fill is ink, never the bright accent blue. */
+  --cta: var(--theme-ink);
+  --cta-hover: color-mix(in srgb, var(--theme-ink) 85%, var(--theme-muted) 15%);
+  --cta-contrast: var(--theme-surface);
   --text-secondary: color-mix(in srgb, var(--theme-ink) 72%, var(--theme-muted) 28%);
   --text-muted: var(--theme-muted);
   --text-placeholder: var(--theme-muted);

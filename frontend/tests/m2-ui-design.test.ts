@@ -54,17 +54,18 @@ describe('cardActions projection', () => {
     expect(clarify[0].input).toMatchObject({ required: true })
   })
 
-  it('projects cancel only while running, links for artifacts, and the quick input only for continuable states', () => {
-    expect(ids(cardActions(item({ state: 'working' }), []))).toEqual(['cancel'])
-    expect(cardActions(item({ state: 'working' }), [])[0]).toMatchObject({ tone: 'danger' })
-    expect(ids(cardActions(item({ state: 'queued' }), []))).toEqual(['cancel'])
+  it('opens supplemental sheets while running, links for artifacts, and keeps the quick input', () => {
+    expect(ids(cardActions(item({ state: 'working' }), []))).toEqual(['sheet:supplement', 'quick'])
+    expect(cardActions(item({ state: 'working' }), [])[0]).toMatchObject({ kind: 'sheet', tone: 'default' })
+    expect(ids(cardActions(item({ state: 'queued' }), []))).toEqual(['sheet:supplement', 'quick'])
+    expect(ids(cardActions(item({ state: 'working' }), [])).join()).not.toContain('cancel')
     const withArtifacts = cardActions(item({ artifacts: [
       { kind: 'report', uri: '/api/v1/user/artifacts/a', sha256: 'a', title: '报告' },
       { kind: 'file', uri: '/api/v1/user/artifacts/b', sha256: 'b', title: '附件' },
     ] }), [])
-    expect(ids(withArtifacts)).toEqual(['artifact:a', 'artifact:b', 'quick'])
-    expect(ids(cardActions(item({ state: 'done' }), []))).toEqual(['quick'])
-    expect(cardActions(item({ state: 'done' }), [])[0].label).toBe('补充说明')
+    expect(ids(withArtifacts)).toEqual(['sheet:detail', 'artifact:a', 'artifact:b', 'quick'])
+    expect(ids(cardActions(item({ state: 'done' }), []))).toEqual(['sheet:detail', 'quick'])
+    expect(cardActions(item({ state: 'done' }), []).find((action) => action.kind === 'followup')?.label).toBe('补充说明')
   })
 
   it('ignores closed gates and gates of other tasks', () => {
@@ -77,13 +78,18 @@ describe('cardActions projection', () => {
     expect(actionContext(item({ state: 'waiting' }), [gate('approval')], approval[0])).toEqual({ taskId: 'tsk_1', gateId: 'gat_approval', decision: 'approve' })
   })
 
-  it('gives each silent card exactly one short entry capsule', () => {
-    expect(entryLabel(item({ state: 'waiting' }), [gate('approval')])).toBe('批准')
-    expect(entryLabel(item({ state: 'waiting' }), [gate('review')])).toBe('验收')
-    expect(entryLabel(item({ state: 'waiting' }), [gate('clarify')])).toBe('回答')
-    expect(entryLabel(item({ state: 'working' }), [])).toBe('中断')
-    expect(entryLabel(item({ state: 'done' }), [])).toBeNull()
-    expect((card(item({ state: 'waiting', priority: 0 }), [gate('approval')]).match(/class="card-action card-action--default card__entry"/g) ?? []).length).toBe(1)
+  it('gives each silent card exactly one short EntryCapsule', () => {
+    expect(entryLabel(item({ state: 'waiting' }), [gate('approval')])).toBe('打开拍板…')
+    expect(entryLabel(item({ state: 'waiting' }), [gate('review')])).toBe('打开验收…')
+    expect(entryLabel(item({ state: 'waiting' }), [gate('clarify')])).toBe('补充说明…')
+    expect(entryLabel(item({ state: 'working' }), [])).toBe('补充说明…')
+    expect(entryLabel(item({ state: 'working', blocker: '缺凭据' }), [])).toBe('补充说明…')
+    expect(entryLabel(item({ state: 'done' }), [])).toBe('查看详情…')
+    expect((card(item({ state: 'waiting', priority: 0 }), [gate('approval')]).match(/class="card-action card__entry card-action--default"/g) ?? []).length).toBe(1)
+    const blocked = card(item({ state: 'working', blocker: '缺凭据' }), [])
+    expect(blocked).toContain('card-action--danger')
+    expect(blocked).toContain('补充说明…')
+    expect(blocked).toContain('受阻')
     expect(card(item({ state: 'waiting', priority: 0 }), [gate('approval')])).toContain('P0')
     expect(card(item({ state: 'done', priority: 2 }), [])).not.toContain('P2')
   })
@@ -151,10 +157,10 @@ describe('official confirmation sheet', () => {
     expect(html).toContain('card-action--primary')
     expect(html).not.toContain('取消</button>')
   })
-  it('covers approval / reject / accept / interrupt / rework / answer titles', () => {
-    const kinds = ['gate:approve', 'gate:reject', 'gate:accept', 'cancel', 'gate:rework', 'gate:answer']
-    for (const id of kinds) expect(sheetTitle({ id, kind: 'command', label: '', tone: 'default' })).toMatch(/^确认/)
-    expect(sheet(cardActions(item({ state: 'working' }), [])[0])).toContain('确认中断')
+  it('covers approval / reject / accept / rework / answer titles and local supplemental sheets', () => {
+    const kinds = ['gate:approve', 'gate:reject', 'gate:accept', 'sheet:detail', 'sheet:supplement', 'gate:rework', 'gate:answer']
+    for (const id of kinds.filter((id) => id.startsWith('gate:'))) expect(sheetTitle({ id, kind: 'command', label: '', tone: 'default' })).toMatch(/^确认/)
+    expect(sheet(cardActions(item({ state: 'working' }), [])[0])).toContain('发送补充')
   })
   it('uses danger ink only on the CTA, never on the title', () => {
     const html = sheet(cardActions(item({ state: 'waiting' }), [gate('approval')])[1])
@@ -189,7 +195,7 @@ describe('official bottom composer', () => {
     expect(html).not.toContain('停止')
     expect(html).not.toContain('mission-composer__stop')
     expect(html).toContain('mission-composer__status')
-    expect(html).toContain('下发指令，可添加资料或 @ 引用任务…')
+    expect(html).toContain('下发指令，@ 引用任务，/ 快捷操作…')
   })
   it('has no product-word labels and lets both model pickers select', () => {
     const html = render({ preferences: { 'model.available.a': '模型甲', 'model.main': '模型甲' } })
@@ -209,7 +215,7 @@ describe('official bottom composer', () => {
   })
   it('still queues a send while another turn is active and never adds a stop button', () => {
     const html = render({ activeTurnId: 't1', activeTurnStatus: 'processing', seedText: '继续' })
-    expect(html).toContain('运行中：下一条指令将排队')
+    expect(html).toContain('运行中·下一条指令将排队')
     expect(html).not.toContain('mission-composer__submit" aria-label="发送" disabled=""')
     expect(html).not.toContain('>停止</button>')
   })
@@ -229,30 +235,30 @@ describe('composer status line priority', () => {
     expect(line({ hint: '↑↓ 翻历史指令 · Esc 还原草稿', connected: false })).toBe('↑↓ 翻历史指令 · Esc 还原草稿')
     expect(line({ connected: false, activeTurnId: 't1', receipt: receipt('done') })).toBe('控制面未连接，暂不可发送')
     expect(line({ hasFailedAttachment: true, activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('done', 't1') })).toBe('有附件上传失败，可点重试')
-    expect(line({ activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('done', 't1') })).toBe('主脑处理中')
+    expect(line({ activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('done', 't1') })).toBe('运行中·下一条指令将排队')
     expect(line({ activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('done', 'other') })).toBe('已直答')
     expect(line({ activeTurnId: 't2', activeTurnStatus: 'processing', receipt: receipt('done', 't1') })).toBe('已直答')
     expect(line({ activeTurnId: 't2', receipt: receipt('done', 't1') })).toBe('已直答')
-    for (const [status, expected] of [['aborted', '已停止'], ['failed', '处理失败'], ['done', '已直答']] as const) {
+    for (const [status, expected] of [['aborted', '已中止'], ['failed', '处理失败'], ['done', '已直答']] as const) {
       expect(line({ activeTurnId: 't2', activeTurnStatus: 'pending', receipt: receipt(status, 't1') })).toBe(expected)
     }
-    expect(line({ activeTurnId: 't1' })).toBe('运行中：下一条指令将排队')
+    expect(line({ activeTurnId: 't1' })).toBe('运行中·下一条指令将排队')
     expect(line({})).toBe('')
   })
 
   it('keeps receipt-specific wording ahead of the generic queued line and dispatched wording scoped to the receipt', () => {
-    expect(line({ activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('pending', 't1') })).toBe('主脑处理中')
+    expect(line({ activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('pending', 't1') })).toBe('运行中·下一条指令将排队')
     expect(line({ activeTurnId: 't2', activeTurnStatus: 'pending', receipt: receipt('processing', 't1'), dispatchedTurnId: 't1' })).toBe('已派单')
     // The dispatched-turn wording only applies to the receipt for this turn, never on its own.
-    expect(line({ activeTurnId: 't2', dispatchedTurnId: 't3' })).toBe('运行中：下一条指令将排队')
+    expect(line({ activeTurnId: 't2', dispatchedTurnId: 't3' })).toBe('运行中·下一条指令将排队')
     expect(line({ dispatchedTurnId: 't2' })).toBe('')
     expect(line({ dispatchedTurnId: 't2', receipt: receipt('processing', 't2') })).toBe('已派单')
-    expect(line({ dispatchedTurnId: 't3', receipt: receipt('pending', 't2') })).toBe('服务端已收件 · 排队中')
+    expect(line({ dispatchedTurnId: 't3', receipt: receipt('pending', 't2') })).toBe('已排队·将在当前任务内发送')
   })
 
   it('parenthesizes the pending semantics: a pending receipt OR a matching pending active turn', () => {
-    expect(line({ activeTurnId: 't1', activeTurnStatus: 'pending', receipt: receipt('processing', 't1') })).toBe('服务端已收件 · 排队中')
-    expect(line({ activeTurnId: 't2', activeTurnStatus: 'processing', receipt: receipt('pending', 't1') })).toBe('服务端已收件 · 排队中')
+    expect(line({ activeTurnId: 't1', activeTurnStatus: 'pending', receipt: receipt('processing', 't1') })).toBe('已排队·将在当前任务内发送')
+    expect(line({ activeTurnId: 't2', activeTurnStatus: 'processing', receipt: receipt('pending', 't1') })).toBe('已排队·将在当前任务内发送')
     expect(line({ activeTurnId: 't2', activeTurnStatus: 'pending', receipt: receipt('done', 't1') })).toBe('已直答')
   })
 
@@ -321,16 +327,18 @@ describe('wall rendering', () => {
     expect((html.match(/data-mission-card-id=/g) ?? []).length).toBe(20)
     expect(html).toContain('还有 11 条已完成任务')
   })
-  it('keeps the homepage free of banners and the two columns when disconnected', () => {
+  it('stacks three vertical category sections and keeps the offline banner in the wall', () => {
     const view = { ...INITIAL_STATE, connected: true, items: [item()], gates: [gate('clarify', null)] }
     const html = renderToStaticMarkup(createElement(MissionControlStage, { view, dispatch: {} as never, theme: 'light-frost' }))
     expect(html).not.toContain('data-clarify-gate')
     expect(html).not.toContain('mission-clarify')
     expect(html).not.toContain('等待回答')
-    expect((html.match(/data-mission-section=/g) ?? []).length).toBe(2)
+    expect((html.match(/data-mission-section=/g) ?? []).length).toBe(3)
+    expect(html.match(/data-mission-section="[^"]+"/g)).toEqual(['data-mission-section="attention"', 'data-mission-section="running"', 'data-mission-section="completed"'])
     const offline = renderToStaticMarkup(createElement(MissionControlStage, { view: { ...view, connected: false }, dispatch: {} as never, theme: 'light-frost' }))
     expect(offline).toContain('data-mission-offline')
     expect(offline).toContain('archive-fold')
+    expect(offline).toContain('<strong>控制面未连接</strong> — 暂不可发送或派发任务')
     expect(offline).toContain('data-mission-board="true"')
   })
 })

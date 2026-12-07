@@ -13,21 +13,34 @@
 
 import type { CardAction, CardActionContext, DecisionChoice, GateDto, WorkItemDto } from '../../contracts/api'
 
-const FOLLOWUP_STATES: ReadonlySet<WorkItemDto['state']> = new Set(['done', 'waiting', 'failed', 'cancelled'])
+/** Continuable rows carry the supplemental quick input; running rows stay live but need no interrupt. */
+const FOLLOWUP_STATES: ReadonlySet<WorkItemDto['state']> = new Set(['done', 'waiting', 'failed', 'cancelled', 'queued', 'working'])
 
 export function openGateFor(item: WorkItemDto, gates: readonly GateDto[]): GateDto | undefined {
   return gates.find((gate) => gate.task_id === item.id && gate.state === 'open')
 }
 
-/** Short official wording for the single entry capsule on a silent card. */
+/** Short official wording for the single EntryCapsule on a silent card. */
 export function entryLabel(item: WorkItemDto, gates: readonly GateDto[]): string | null {
   const gate = openGateFor(item, gates)
-  if (gate?.kind === 'approval') return '批准'
-  if (gate?.kind === 'review') return '验收'
-  if (gate?.kind === 'clarify') return '回答'
-  if (item.state === 'queued' || item.state === 'working') return '中断'
+  if (gate?.kind === 'approval') return '打开拍板…'
+  if (gate?.kind === 'review') return '打开验收…'
+  if (gate?.kind === 'clarify') return '补充说明…'
+  if (item.state === 'queued' || item.state === 'working') return '补充说明…'
+  if (item.state === 'done' || item.state === 'cancelled') return '查看详情…'
+  if (item.state === 'failed') return '补充说明…'
   return null
 }
+
+/** The single local sheet opened by an EntryCapsule; other gate commands are alternates. */
+export function entryAction(item: WorkItemDto, gates: readonly GateDto[]): CardAction | null {
+  const actions = cardActions(item, gates).filter((action) => action.kind === 'command' || action.kind === 'sheet')
+  return actions.find((action) => action.kind === 'sheet') ?? actions.find((action) => action.kind === 'command') ?? null
+}
+
+/** The synthetic sheet kind used by the supplemental / detail confirmations. */
+const SUPPLEMENT_SHEET = 'sheet:supplement'
+const DETAIL_SHEET = 'sheet:detail'
 
 export function cardActions(item: WorkItemDto, gates: readonly GateDto[]): readonly CardAction[] {
   const actions: CardAction[] = []
@@ -45,8 +58,10 @@ export function cardActions(item: WorkItemDto, gates: readonly GateDto[]): reado
     )
   } else if (gate?.kind === 'clarify') {
     actions.push({ id: 'gate:answer', kind: 'command', label: '回答', tone: 'primary', input: { placeholder: '回答这个问题…', required: true } })
-  } else if (item.state === 'queued' || item.state === 'working') {
-    actions.push({ id: 'cancel', kind: 'command', label: '中断', tone: 'danger', confirm: '中断后无法恢复，确认中断？' })
+  } else if (item.state === 'done' || item.state === 'cancelled') {
+    actions.push({ id: DETAIL_SHEET, kind: 'sheet', label: '查看详情', tone: 'default' })
+  } else if (item.state === 'queued' || item.state === 'working' || item.state === 'failed') {
+    actions.push({ id: SUPPLEMENT_SHEET, kind: 'sheet', label: '发送补充', tone: 'default', input: { placeholder: '补充说明…', required: true } })
   }
 
   for (const artifact of item.artifacts) {

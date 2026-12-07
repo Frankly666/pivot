@@ -52,7 +52,7 @@ const EVENT_LABELS: Readonly<Record<string, string>> = {
   lease_expired: '租约过期',
   upstream_failed: '上游失败',
   turn_recorded: '主脑回合',
-  turn_stop_requested: '请求停止',
+  turn_stop_requested: '请求中止',
   gate_approve: '已批准',
   gate_reject: '已驳回',
   gate_accept: '已采纳',

@@ -8,10 +8,12 @@
 /** Official 12px Lucide status glyphs. Status colour lives only on the icon. */
 import { Check, CircleAlert, CircleDot, CircleX, ClipboardCheck, LoaderCircle, MessageCircle } from 'lucide-react'
 import type { GateDto, WorkItemDto } from '../contracts/api'
+import { isBlocked } from '../lib/missionCounts'
 
 export type StatusKind = 'approval' | 'review' | 'clarify' | 'running' | 'blocked' | 'done' | 'cancelled'
 
 export function statusOf(item: WorkItemDto, gate?: GateDto): StatusKind {
+  if (isBlocked(item)) return 'blocked'
   if (item.state === 'failed') return 'blocked'
   if (item.state === 'cancelled') return 'cancelled'
   if (item.state === 'done') return 'done'

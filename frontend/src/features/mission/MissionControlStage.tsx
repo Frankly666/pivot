@@ -5,7 +5,7 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
 import type { CardAction, CardActionRequest, MessageDto, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
@@ -103,16 +103,12 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           {!view.connected ? (
             <div className="offline-bar" role="status" data-mission-offline>
               <span className="dot" data-state="archived" aria-hidden="true" />
-              <span><strong>控制面未连接</strong> · 下面是你断开前最后看到的内容，状态可能已过时。</span>
+              <span><strong>控制面未连接</strong> — 暂不可发送或派发任务</span>
               <Button onClick={dispatch.retryConnect}>重新连接</Button>
             </div>
           ) : null}
 
-          <div
-            className={`board ${proj.sections.length === 2 ? 'is-two' : ''} ${filter !== 'all' ? 'is-filtered' : ''}`}
-            style={{ '--cols': proj.sections.length } as CSSProperties}
-            data-mission-board
-          >
+          <div className="board" data-mission-board data-mission-filter={filter}>
             {proj.sections.map((section) => (
               <MissionBoardColumn
                 key={section.bucket}
@@ -125,21 +121,23 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
             ))}
           </div>
 
-          <div className="archive-fold">
-            <button type="button" className="archive-fold__toggle" aria-expanded={archiveOpen} onClick={() => setArchiveOpen((value) => !value)}>
-              <span>归档</span>
-              <span className="archive-fold__count">{proj.counts.completed + proj.counts.archived}</span>
-              <span>{archiveOpen ? '收起' : '展开'}</span>
-            </button>
-            {archiveOpen ? (
-              <div className="archive-fold__body">
-                <MissionBoardColumn
-                  section={{ bucket: 'completed', title: '已完成', items: view.items.filter((it) => ['done', 'failed', 'cancelled'].includes(it.state)) }}
-                  gates={view.gates} connected={view.connected} onRunAction={runAction} onOpenDetail={openTask}
-                />
-              </div>
-            ) : null}
-          </div>
+          {filter === 'all' || filter === 'archived' ? (
+            <div className="archive-fold" data-mission-archive-fold>
+              <button type="button" className="archive-fold__toggle" aria-expanded={archiveOpen} onClick={() => setArchiveOpen((value) => !value)}>
+                <span>归档</span>
+                <span className="archive-fold__count">{proj.archived.items.length}</span>
+                <span>{archiveOpen ? '收起' : '展开'}</span>
+              </button>
+              {archiveOpen ? (
+                <div className="archive-fold__body">
+                  <MissionBoardColumn
+                    section={{ bucket: 'archived', title: '已归档', items: proj.archived.items }}
+                    gates={view.gates} connected={view.connected} onRunAction={runAction} onOpenDetail={openTask}
+                  />
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -196,10 +194,10 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
 }
 
 function turnStatusText(status: MessageDto['status']): string {
-  if (status === 'pending') return '服务端已收件 · 排队中'
-  if (status === 'processing') return '主脑处理中'
+  if (status === 'pending') return '已排队·将在当前任务内发送'
+  if (status === 'processing') return '运行中·下一条指令将排队'
   if (status === 'done') return '已完成'
-  if (status === 'aborted') return '已停止'
+  if (status === 'aborted') return '已中止'
   return '处理失败'
 }
 
@@ -216,7 +214,7 @@ function Turnbar({ messages, items, activeTurnStatus, lastTurnStatus, open, onTo
   const status = !latest
     ? null
     : activeTurnStatus
-      ? activeTurnStatus === 'processing' ? '主脑处理中' : '服务端已收件 · 排队中'
+      ? activeTurnStatus === 'processing' ? '运行中·下一条指令将排队' : '已排队·将在当前任务内发送'
       : lastTurnStatus && lastTurnStatus.turnId === latest.turn_id
         ? turnStatusText(lastTurnStatus.status)
         : turnStatusText(latest.status)

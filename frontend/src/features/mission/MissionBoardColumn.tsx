@@ -45,7 +45,7 @@ export function MissionBoardColumn({ section, gates, connected, onRunAction, onO
         ))}
       </div>
       {hidden > 0 ? <p className="col__more">还有 {hidden} 条已完成任务</p> : null}
-      <p className="col__hint">{section.bucket === 'attention' ? '没有需要你拍板的任务' : section.bucket === 'running' ? '暂时没有后台任务' : section.bucket === 'archived' ? '没有已取消或已失败的任务' : '还没有完成的任务'}</p>
+      {section.items.length === 0 ? <p className="col__hint">{section.bucket === 'attention' ? '没有需要你拍板的任务' : section.bucket === 'running' ? '暂时没有后台任务' : section.bucket === 'archived' ? '没有已取消或已失败的任务' : '还没有已完成的任务'}</p> : null}
     </section>
   )
 }

@@ -8,8 +8,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
 import { statusOf, statusWord, StatusIcon } from '../../ui/StatusIcon'
+import { ClipGlyph, SendGlyph } from '../../ui/primitives'
 import { CardSheet } from './CardSheet'
-import { cardActions, entryLabel } from './cardActions'
+import { cardActions, entryAction, entryLabel } from './cardActions'
 
 export interface MissionCardProps {
   readonly item: WorkItemDto
@@ -43,7 +44,7 @@ export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail 
   const busy = item.state === 'queued' || item.state === 'working'
   const gate = gates.find((candidate) => candidate.task_id === item.id && candidate.state === 'open')
   const actions = cardActions(item, gates)
-  const commands = actions.filter((action) => action.kind === 'command')
+  const sheetActions = actions.filter((action) => action.kind === 'command' || action.kind === 'sheet')
   const quick = actions.find((action) => action.kind === 'followup')
   const status = statusOf(item, gate)
   const entry = entryLabel(item, gates)
@@ -56,14 +57,14 @@ export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail 
         : item.state === 'waiting' || item.state === 'failed'
           ? item.blocker || item.next_action || item.latest_result || ''
           : item.state === 'queued' || item.state === 'working'
-            ? item.latest_result || item.next_action || '正在执行任务，等待最新结果'
+            ? item.blocker || item.latest_result || item.next_action || '正在执行任务，等待最新结果'
             : item.latest_result || ''
   const priority = item.priority === 0 ? 'P0' : item.priority === 1 ? 'P1' : null
-  const entryAction = commands.find((action) => action.kind === 'command' && (action.id.startsWith('gate:') || action.id === 'cancel'))
-  // A task/gate change can invalidate an open confirmation (cancel after done, resolved gate).
+  const capsuleAction = entryAction(item, gates)
+  // A task/gate change can invalidate an open confirmation (a resolved gate, a terminal state).
   useEffect(() => {
-    if (sheetAction && !commands.some((action) => action.id === sheetAction.id)) setSheetAction(null)
-  }, [commands, sheetAction])
+    if (sheetAction && !sheetActions.some((action) => action.id === sheetAction.id)) setSheetAction(null)
+  }, [sheetActions, sheetAction])
   const openSheet = (action: CardAction) => { setSheetAction(action); }
   const sendQuick = () => {
     if (!connected || busy || !draft.trim() || !quick) return
@@ -91,19 +92,19 @@ export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail 
           <div className="card__goal" title={item.goal}>{item.goal}</div>
           <div className="card__body" title={summary}>{twoLines(summary).map((line, index) => <span className="card__line" key={index}>{line}</span>)}</div>
           <div className="card__entry-row">
-            {entry && entryAction ? <button type="button" className="card-action card-action--default card__entry" onClick={(event) => { event.stopPropagation(); openSheet(entryAction) }}>{entry}</button> : null}
+            {entry && capsuleAction ? <button type="button" className={`card-action card__entry ${status === 'blocked' ? 'card-action--danger' : 'card-action--default'}`} onClick={(event) => { event.stopPropagation(); openSheet(capsuleAction) }}>{entry}</button> : null}
           </div>
           <div className="card__input-capsule" onClick={(event) => event.stopPropagation()}>
             <button type="button" className="capsule__clip" aria-label="添加资料" onClick={() => inputRef.current?.focus()}><ClipGlyph /></button>
             <input ref={inputRef} className="card__quick-input" aria-label={`追加指令：${item.goal}`} placeholder="追加指令，或派发后续任务…" value={draft} onChange={(event) => setDraft(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={onQuickKeyDown} />
-            <button type="button" className="capsule__send" aria-label={`发送：${item.goal}`} disabled={!connected || !quick || busy || !draft.trim()} onClick={sendQuick}><ArrowGlyph /></button>
+            <button type="button" className="capsule__send" aria-label={`发送：${item.goal}`} disabled={!connected || !quick || busy || !draft.trim()} onClick={sendQuick}><SendGlyph /></button>
           </div>
         </div>
         {sheetAction ? (
           <CardSheet
             item={item}
             gate={gate}
-            actions={commands}
+            actions={sheetActions}
             initial={sheetAction}
             connected={connected}
             onRun={(action, text) => { setSheetAction(null); onRunAction(action, text) }}
@@ -113,11 +114,4 @@ export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail 
       </div>
     </article>
   )
-}
-
-function ClipGlyph() {
-  return <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
-}
-function ArrowGlyph() {
-  return <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
 }

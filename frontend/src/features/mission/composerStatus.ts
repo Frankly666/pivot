@@ -32,13 +32,13 @@ export function composerStatusLine(args: ComposerStatusArgs): string {
   if (!connected) return '控制面未连接，暂不可发送'
   if (hasFailedAttachment) return '有附件上传失败，可点重试'
   if (receipt) {
-    if (activeTurnStatus === 'processing' && activeTurnId === receipt.turn_id) return '主脑处理中'
-    if (receipt.status === 'pending' || (activeTurnStatus === 'pending' && activeTurnId === receipt.turn_id)) return '服务端已收件 · 排队中'
+    if (activeTurnStatus === 'processing' && activeTurnId === receipt.turn_id) return '运行中·下一条指令将排队'
+    if (receipt.status === 'pending' || (activeTurnStatus === 'pending' && activeTurnId === receipt.turn_id)) return '已排队·将在当前任务内发送'
     if (dispatchedTurnId && receipt.turn_id === dispatchedTurnId) return '已派单'
-    if (receipt.status === 'aborted') return '已停止'
+    if (receipt.status === 'aborted') return '已中止'
     if (receipt.status === 'failed') return '处理失败'
     if (receipt.status === 'done') return '已直答'
   }
-  if (activeTurnId) return '运行中：下一条指令将排队'
+  if (activeTurnId) return '运行中·下一条指令将排队'
   return ''
 }

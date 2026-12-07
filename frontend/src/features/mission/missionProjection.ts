@@ -17,6 +17,7 @@ export function buildMissionProjection(
   query: string,
 ): {
   readonly sections: readonly BucketSection[]
+  readonly archived: BucketSection
   readonly counts: Readonly<Record<MissionFilter, number>>
 } {
   const q = query.trim().toLowerCase()
@@ -35,11 +36,12 @@ export function buildMissionProjection(
     { bucket: 'completed', title: '已完成', items: buckets.completed },
     { bucket: 'archived', title: '已归档', items: buckets.archived },
   ]
-  // The homepage is exactly two columns: 待拍板 and 进行中. Finished outcomes live in the
-  // collapse below the wall; they only become a column when their filter is selected.
-  const visible = filter === 'all' ? allSections.filter((s) => s.bucket === 'attention' || s.bucket === 'running') : allSections.filter((s) => s.bucket === filter)
+  // 全部 renders 待拍板 → 进行中 → 已完成 as vertically stacked sections; 已归档 only appears
+  // in the bottom archive fold (or as a section when its own filter is selected).
+  const visible = filter === 'all' ? allSections.filter((s) => s.bucket !== 'archived') : allSections.filter((s) => s.bucket === filter)
   return {
     sections: visible,
+    archived: allSections[3],
     counts: {
       all: items.length,
       attention: buckets.attention.length,

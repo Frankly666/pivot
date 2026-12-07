@@ -86,7 +86,7 @@ describe('composer Enter behaviour', () => {
   it('keeps sending allowed while another turn is active, but stays silent offline', async () => {
     const props = composerProps()
     const { host } = await mount(el(MissionComposer, { ...props, activeTurnId: 't1', activeTurnStatus: 'processing' }))
-    expect(statusText(host)).toBe('运行中：下一条指令将排队')
+    expect(statusText(host)).toBe('运行中·下一条指令将排队')
     const area = host.querySelector('textarea')!
     await type(area, '排个队')
     await keydown(area)
@@ -99,12 +99,12 @@ describe('composer Enter behaviour', () => {
     expect(props.onSend).toHaveBeenCalledTimes(1)
   })
 
-  it('shows the matching processing state instead of the generic queue wording', async () => {
+  it('uses the official running sentence after a processing receipt', async () => {
     const props = composerProps()
     const { host, unmount } = await mount(el(MissionComposer, { ...props, activeTurnId: 't1', activeTurnStatus: 'processing', onSend: async () => receipt('pending') }))
     await type(host.querySelector('textarea')!, '开跑')
     await keydown(host.querySelector('textarea')!)
-    expect(statusText(host)).toBe('主脑处理中')
+    expect(statusText(host)).toBe('运行中·下一条指令将排队')
     unmount()
   })
 })
