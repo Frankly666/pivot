@@ -78,6 +78,22 @@ class ProfileView(BaseModel):
     updated_at: str
 
 
+class LocalSetupReq(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    classes: list[str] = Field(min_length=1, max_length=3)
+    also_enroll_worker: bool = True
+
+
+class LocalSetupResult(BaseModel):
+    """Same-host Magpie + worker setup (ADR-0005 §2 loopback exception)."""
+    ok: bool
+    classes: list[str]
+    models: dict[str, str]
+    steps: list[dict[str, Any]]
+    error: str | None = None
+    command: str | None = None  # copyable fallback only when ok is false
+
+
 def _seed_profiles(ledger: Ledger) -> dict[str, dict[str, Any]]:
     """Seed missing settings(namespace="executor", key=<class>) rows (ADR §1)."""
     with ledger.readonly() as db:
@@ -114,6 +130,21 @@ def _server_of(request: Request) -> str:
     return onboarding.validate_server(f"{scheme}://{request.url.netloc}")
 
 
+def _mint_local_enrollment(ledger: Ledger, classes: list[str]) -> tuple[str, str]:
+    """Issue a one-shot join code and enroll a local worker; join_code never returned to the client."""
+    code = f"jc_{secrets.token_urlsafe(12)}"
+    code_id = f"jcd_{uuid.uuid4().hex[:12]}"
+    try:
+        ledger.issue_join_code(
+            code_id=code_id, digest=sha256_text(code), ttl_s=onboarding.JOIN_CODE_TTL_S,
+            uses=1, classes=classes, note="executor-local-setup",
+        )
+        cred = ledger.enroll(code, "worker-local", {"os": "linux", "source": "executor-local-setup"}, 2)
+    except LedgerError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from exc
+    return cred.worker_id, cred.secret
+
+
 def _register_profile_routes(router: APIRouter, ledger: Ledger) -> None:
     @router.get("/executor-profiles", response_model=ProfilesView)
     def get_executor_profiles() -> dict[str, Any]:
@@ -122,12 +153,57 @@ def _register_profile_routes(router: APIRouter, ledger: Ledger) -> None:
     @router.put("/executor-profiles/{executor_class}", response_model=ProfileView)
     def put_executor_profile(executor_class: str, body: ProfileReq, x_command_id: str = Header(default="")) -> dict[str, Any]:
         if executor_class not in onboarding.KNOWN_CLASSES:
-            raise HTTPException(status_code=404, detail=f"unknown executor class: {executor_class}")
+            raise HTTPException(status_code=404, detail=f"未知工具类：{executor_class}")
         if not x_command_id.strip():
-            raise HTTPException(status_code=422, detail="X-Command-Id required")
+            raise HTTPException(status_code=422, detail="缺少 X-Command-Id")
         profile = {**body.model_dump(mode="json"), "updated_at": utcnow().isoformat()}
         ledger.upsert_setting("executor", executor_class, profile)
         return profile
+
+    @router.post("/executor-local-setup", response_model=LocalSetupResult)
+    def executor_local_setup(
+        request: Request,
+        body: LocalSetupReq,
+        x_command_id: str = Header(default=""),
+    ) -> dict[str, Any]:
+        """Same-host Magpie CLI bind + local worker enroll/setup (ADR-0005 §2 loopback exception).
+
+        Magpie :3425 has no HTTP set-agent API — subprocess CLI only. Does not use
+        materialize_claude_config (job isolation). On failure returns ok=false + copyable command.
+        """
+        if not x_command_id.strip():
+            raise HTTPException(status_code=422, detail="缺少 X-Command-Id")
+        try:
+            classes = onboarding.validate_classes(body.classes)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc) or "工具类无效") from exc
+        profiles = _seed_profiles(ledger)
+        models = {
+            cls: str((profiles.get(cls) or {}).get("model") or onboarding.DEFAULT_MODEL)
+            for cls in classes
+        }
+        server = _server_of(request)
+        enroll_credential = None
+        if body.also_enroll_worker:
+            state = onboarding.LOCAL_WORKER_STATE.expanduser().resolve()
+            if not (state / "enrollment.json").is_file():
+                enroll_credential = _mint_local_enrollment(ledger, classes)
+        result = onboarding.local_executor_setup(
+            classes,
+            models,
+            server=server,
+            also_enroll_worker=body.also_enroll_worker,
+            enroll_credential=enroll_credential,
+        )
+        # Never echo join_code. command only when ok is false (UI copy fallback).
+        return {
+            "ok": bool(result.get("ok")),
+            "classes": list(result.get("classes") or classes),
+            "models": dict(result.get("models") or models),
+            "steps": list(result.get("steps") or []),
+            "error": result.get("error"),
+            "command": result.get("command") if not result.get("ok") else None,
+        }
 
 
 def _register_join_code_routes(router: APIRouter, ledger: Ledger) -> None:
@@ -171,7 +247,7 @@ def _register_join_code_routes(router: APIRouter, ledger: Ledger) -> None:
     @router.delete("/join-codes/{code_id}", response_model=RevokeResult)
     def revoke_join_code(code_id: str) -> dict[str, Any]:
         if not ledger.revoke_join_code(code_id):
-            raise HTTPException(status_code=404, detail="join code not found")
+            raise HTTPException(status_code=404, detail="接入码不存在或已撤销")
         return {"code_id": code_id, "revoked": True}
 
 

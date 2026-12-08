@@ -20,7 +20,7 @@ const PANE_ICONS: Readonly<Record<string, typeof Palette>> = {
 
 const PANE_HINTS: Readonly<Record<string, string>> = {
   appearance: '从六套官方外观里选一套。',
-  executors: '按工具类一键接入 Magpie 并形成执行机；远程复制配置说明即可。',
+  executors: '选择工具类后，本机一键写入 Magpie；远程请复制配置说明。',
   safety: '控制是否继续接收新任务，以及记住的偏好。',
 }
 

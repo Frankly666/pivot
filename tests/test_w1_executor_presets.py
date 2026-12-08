@@ -167,6 +167,7 @@ def test_case09_openapi_contract_covers_new_routes(cli: TestClient):
     spec: dict[str, Any] = cli.app.openapi()
     paths = spec["paths"]
     for path in ("/api/v1/user/executor-profiles", "/api/v1/user/executor-profiles/{executor_class}",
+                 "/api/v1/user/executor-local-setup",
                  "/api/v1/user/join-codes", "/api/v1/user/join-codes/{code_id}",
                  "/api/v1/user/worker-bootstrap.sh", "/api/v1/user/worker-package"):
         assert path in paths

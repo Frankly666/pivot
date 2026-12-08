@@ -1,6 +1,7 @@
 """Executor class presets and one-click onboarding renderers (ADR-0005 §1-3, §9).
 
 All product copy lives here; the UI only displays the returned command/prompt.
+Local executor-local-setup writes Magpie + worker state on this machine (no clipboard).
 """
 
 from __future__ import annotations
@@ -8,9 +9,14 @@ from __future__ import annotations
 import gzip
 import hashlib
 import io
+import json
+import os
+import shutil
+import subprocess
 import tarfile
 from functools import lru_cache
 from pathlib import Path
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 KNOWN_CLASSES: tuple[str, ...] = ("claude-code", "codex", "pi")
@@ -41,7 +47,7 @@ _REMOTE_TEMPLATE = """你是这台远程 Linux 机器上的配置助手。请把
 
 【步骤】
 1. 确认模型网关 Magpie
-   已安装则直接进入第 2 步；否则用已批准的 AI 代理栈安装包（Magpie + WorkBuddy）按默认方案安装。
+   已安装则直接进入第 2 步；否则用已批准的 Magpie 安装包按默认方案安装。
    完成后 `magpie status` 应显示网关在 127.0.0.1:3425。
 
 2. 让这台机器跟随主控的模型目录，保证模型 ID 与控制面一致
@@ -238,3 +244,273 @@ def package_sha256() -> str:
 
 def render_bootstrap_script() -> str:
     return _BOOTSTRAP_TEMPLATE.replace("__PKG_SHA256__", package_sha256())
+
+
+
+# --- Local one-click setup (ADR-0005 §2 same-host exception) -------------------
+# ADR-0005 §2 normally rejects "control plane runs pivot_worker setup server-side".
+# Same-host loopback (control plane + Magpie on 127.0.0.1) is an explicit exception:
+# POST /api/v1/user/executor-local-setup may subprocess Magpie CLI + enroll/setup the
+# local worker. Remote machines still use join-code prompts only. Magpie :3425 has no
+# HTTP "set agent model" API — CLI is the source of truth. materialize_claude_config
+# remains job-isolation only and is NOT used by this Settings path. Never guide /login.
+
+MODEL_LABELS: dict[str, str] = {
+    "workbuddy/hy4std": "混元4 标准",
+    "workbuddy/hy4flash": "混元4 快速",
+}
+
+LOCAL_WORKER_STATE = Path.home() / ".config" / "pivot2" / "worker"
+_VENDOR_PREFIXES = ("magpie/workbuddy/", "workbuddy/", "magpie/")
+
+
+class LocalSetupError(RuntimeError):
+    """Step failure with Chinese message; caller may still return fallback command."""
+
+    def __init__(self, message: str, steps: list[dict[str, Any]] | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.steps = list(steps or [])
+
+
+# Back-compat alias used by early SA-20 drafts
+ApplyLocalError = LocalSetupError
+
+
+def friendly_model_label(model: str) -> str:
+    """UI-only label: never surface vendor prefixes like workbuddy/."""
+    raw = (model or "").strip()
+    if not raw:
+        return "自定义模型"
+    if raw in MODEL_LABELS:
+        return MODEL_LABELS[raw]
+    rest = raw
+    for prefix in _VENDOR_PREFIXES:
+        if rest.startswith(prefix):
+            rest = rest[len(prefix):]
+            break
+    if rest in MODEL_LABELS:
+        return MODEL_LABELS[rest]
+    if rest in {"hy4std"}:
+        return "混元4 标准"
+    if rest in {"hy4flash"}:
+        return "混元4 快速"
+    if "/" in raw and rest == raw:
+        return "自定义模型"
+    return rest or "自定义模型"
+
+
+def resolve_magpie_bin(explicit: str | None = None) -> str:
+    candidate = (explicit or os.environ.get("PIVOT_MAGPIE_BIN") or "").strip()
+    if candidate:
+        return candidate
+    found = shutil.which("magpie")
+    if not found:
+        raise LocalSetupError("未找到 magpie 命令，请确认本机已安装 Magpie 且在 PATH 中。")
+    return found
+
+
+def bind_magpie(
+    executor_class: str,
+    model: str,
+    *,
+    magpie_bin: str | None = None,
+    runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+) -> dict[str, Any]:
+    """Run `magpie {agent} {model}` on this machine (CLI is the config source of truth)."""
+    known = validate_classes([executor_class])[0]
+    agent = MAGPIE_AGENTS[known]
+    safe_model = _class_model([known], {known: model})
+    bin_path = resolve_magpie_bin(magpie_bin)
+    cmd = [bin_path, agent, safe_model]
+    cmd_display = f"magpie {agent} {safe_model}"
+    run = runner or subprocess.run
+    try:
+        completed = run(cmd, check=False, capture_output=True, text=True, timeout=120)
+    except FileNotFoundError as exc:
+        raise LocalSetupError(f"无法启动 magpie：{exc}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise LocalSetupError("magpie 绑定超时，请稍后重试。") from exc
+    stderr = (completed.stderr or "").strip()
+    stdout = (completed.stdout or "").strip()
+    if completed.returncode != 0:
+        err = stderr or stdout or f"退出码 {completed.returncode}"
+        raise LocalSetupError(
+            f"Magpie 绑定失败：{err[:400]}",
+            steps=[{"cmd": cmd_display, "ok": False, "stderr_excerpt": err[:400]}],
+        )
+    return {
+        "cmd": cmd_display,
+        "ok": True,
+        "stderr_excerpt": (stderr or stdout)[:400],
+    }
+
+
+def _read_existing_executors(state_dir: Path) -> list[str]:
+    path = state_dir / "pivot2.toml"
+    if not path.is_file():
+        return []
+    out: list[str] = []
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if not stripped.startswith("executors"):
+                continue
+            _, _, rhs = stripped.partition("=")
+            for token in rhs.replace("[", " ").replace("]", " ").replace(",", " ").replace('"', " ").split():
+                if token in KNOWN_CLASSES and token not in out:
+                    out.append(token)
+            break
+    except OSError:
+        return []
+    return out
+
+
+def write_local_worker_config(
+    server: str,
+    classes: list[str],
+    *,
+    state_dir: Path | None = None,
+    worker_id: str = "",
+    secret: str = "",
+) -> dict[str, Any]:
+    """Idempotent merge of classes into ~/.config/pivot2/worker (pivot_worker setup equivalent)."""
+    root = validate_server(server)
+    known = validate_classes(classes)
+    target = (state_dir or LOCAL_WORKER_STATE).expanduser().resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    target.chmod(0o700)
+    if worker_id and secret:
+        enrollment = target / "enrollment.json"
+        enrollment.write_text(
+            json.dumps({"server_url": root, "worker_id": worker_id, "secret": secret}, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        enrollment.chmod(0o600)
+    merged = _read_existing_executors(target)
+    for cls in known:
+        if cls not in merged:
+            merged.append(cls)
+    ordered = [c for c in KNOWN_CLASSES if c in merged]
+    lines = [
+        f'server_url = "{root}"',
+        'name = "worker-local"',
+        f'state_dir = "{target}"',
+        'gateway_url = "http://127.0.0.1:3425"',
+        "executors = [" + ", ".join(f'"{c}"' for c in ordered) + "]",
+        "heartbeat_interval_s = 5.0",
+        "readonly_only = true",
+        "",
+    ]
+    toml_path = target / "pivot2.toml"
+    toml_path.write_text("\n".join(lines), encoding="utf-8")
+    toml_path.chmod(0o600)
+    return {
+        "cmd": f"pivot_worker setup --executors {','.join(ordered)}",
+        "ok": True,
+        "stderr_excerpt": f"state_dir={target} executors={','.join(ordered)}",
+    }
+
+
+def local_executor_setup(
+    classes: list[str],
+    models: dict[str, str],
+    *,
+    server: str,
+    also_enroll_worker: bool = True,
+    state_dir: Path | None = None,
+    magpie_bin: str | None = None,
+    runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+    enroll_credential: tuple[str, str] | None = None,
+    join_code_for_fallback: str = "jc_LOCAL",
+) -> dict[str, Any]:
+    """Same-host Magpie bind + worker setup. On failure, includes copyable `command` fallback.
+
+    Does not call materialize_claude_config (job isolation only). Does not guide /login.
+    """
+    known = validate_classes(classes)
+    resolved_models = {c: _class_model([c], {c: models.get(c, DEFAULT_MODEL)}) for c in known}
+    steps: list[dict[str, Any]] = []
+    # Fallback is Magpie CLI lines only — never invent a fake join_code for clipboard.
+    # Full bootstrap still requires a real join-code via remote「复制远程配置说明」.
+    fallback = " && ".join(magpie_lines(known, resolved_models))
+    try:
+        for cls in known:
+            steps.append(bind_magpie(cls, resolved_models[cls], magpie_bin=magpie_bin, runner=runner))
+        if also_enroll_worker:
+            wid, sec = enroll_credential or ("", "")
+            target = (state_dir or LOCAL_WORKER_STATE).expanduser().resolve()
+            if not wid and not (target / "enrollment.json").is_file():
+                raise LocalSetupError(
+                    "本机执行机尚未登记。请先完成一次接入，或由控制面在本机签发登记凭据后再试。",
+                    steps=steps,
+                )
+            steps.append(
+                write_local_worker_config(
+                    server, known, state_dir=state_dir, worker_id=wid, secret=sec,
+                )
+            )
+    except LocalSetupError as exc:
+        merged_steps = list(exc.steps) if exc.steps else list(steps)
+        # Prefer the exception's failing step when steps already contain it
+        if not exc.steps:
+            pass
+        return {
+            "ok": False,
+            "classes": known,
+            "models": resolved_models,
+            "steps": merged_steps or steps,
+            "error": exc.message,
+            "command": fallback,
+        }
+    except ValueError as exc:
+        return {
+            "ok": False,
+            "classes": known,
+            "models": resolved_models,
+            "steps": steps,
+            "error": str(exc),
+            "command": fallback,
+        }
+    return {
+        "ok": True,
+        "classes": known,
+        "models": resolved_models,
+        "steps": steps,
+        "error": None,
+        "command": None,
+    }
+
+
+def apply_local_executor(
+    executor_class: str,
+    model: str,
+    *,
+    server: str,
+    also_enroll_worker: bool = True,
+    state_dir: Path | None = None,
+    magpie_bin: str | None = None,
+    runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+    enroll_credential: tuple[str, str] | None = None,
+) -> dict[str, Any]:
+    """Single-class wrapper kept for unit helpers; prefer local_executor_setup."""
+    result = local_executor_setup(
+        [executor_class],
+        {executor_class: model},
+        server=server,
+        also_enroll_worker=also_enroll_worker,
+        state_dir=state_dir,
+        magpie_bin=magpie_bin,
+        runner=runner,
+        enroll_credential=enroll_credential,
+    )
+    if not result["ok"]:
+        raise LocalSetupError(result.get("error") or "本机配置失败", steps=list(result.get("steps") or []))
+    known = result["classes"][0]
+    return {
+        "ok": True,
+        "class": known,
+        "magpie_agent": MAGPIE_AGENTS[known],
+        "model": result["models"][known],
+        "steps": result["steps"],
+    }

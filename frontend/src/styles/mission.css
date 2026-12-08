@@ -532,16 +532,65 @@
   .card__input-capsule, .card-sheet__capsule { min-height: 44px; }
 }
 
-/* 执行机：按工具类分组的档案卡片，沿用 settings-row 的排版与按钮。 */
-.settings-exec-list { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 14px; }
-.settings-exec-card { padding: 12px 14px; border: 1px solid var(--hairline); border-radius: 9px; background: var(--surface); }
-.settings-exec-card .settings-row { border-bottom: 0; min-height: 0; padding: 0; }
-.settings-exec-card__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
-.settings-exec-card__actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.settings-exec-card__actions .pivot-btn { min-height: 30px; white-space: nowrap; }
-.settings-exec-card__status { color: var(--text-secondary); font-size: 12px; line-height: 18px; }
-.settings-exec-card__status.is-error { color: var(--status-blocked); }
-.settings-exec-hint { margin: 0 0 4px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
+/* 执行机：左列表 / 右详情（SA-20）；弃用三卡片堆叠。 */
+.settings-exec-hint { margin: 0 0 10px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
+.settings-exec-layout {
+  display: flex; align-items: stretch; gap: 0;
+  min-height: 280px; border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden;
+  background: var(--surface);
+}
+.settings-exec-layout__rail {
+  flex: 0 0 220px; max-width: 240px; display: flex; flex-direction: column; gap: 2px;
+  padding: 8px; border-right: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--surface) 88%, var(--canvas) 12%);
+  overflow: auto;
+}
+.settings-exec-layout__row {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 8px 10px; border: 0; border-radius: 8px; border-left: 2px solid transparent;
+  background: transparent; color: var(--text-primary); text-align: left; cursor: pointer;
+}
+.settings-exec-layout__row:hover { background: color-mix(in srgb, var(--ink) 5%, var(--surface)); }
+.settings-exec-layout__row.is-selected {
+  background: color-mix(in srgb, var(--ink) 6%, var(--surface));
+  border-left-color: var(--ink);
+}
+.settings-exec-layout__row-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.settings-exec-layout__row-text b { font-size: 13px; font-weight: 600; line-height: 18px; }
+.settings-exec-layout__row-meta { color: var(--text-muted); font-size: 11px; line-height: 14px; }
+.settings-exec-layout__dot {
+  flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%;
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
+}
+.settings-exec-layout__dot.is-on { background: var(--status-running); }
+.settings-exec-icon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; line-height: 0; color: var(--ink); }
+.settings-exec-icon img { display: block; width: 100%; height: 100%; }
+.settings-exec-icon--fallback {
+  border-radius: 8px; background: color-mix(in srgb, var(--ink) 8%, var(--surface));
+  font-size: 13px; font-weight: 600; color: var(--ink);
+}
+.settings-exec-fallback { margin-top: 2px; display: flex; flex-direction: column; gap: 8px; }
+.settings-exec-fallback__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
+.settings-exec-layout__detail {
+  flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 12px;
+  padding: 14px 16px 16px;
+}
+.settings-exec-layout__detail-head {
+  display: flex; align-items: center; gap: 12px;
+}
+.settings-exec-layout__detail-head .settings-row__label { flex: 1 1 auto; min-width: 0; }
+.settings-exec-layout__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-exec-layout__actions .pivot-btn { min-height: 32px; white-space: nowrap; }
+.settings-exec-layout__status { min-height: 18px; margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 18px; }
+.settings-exec-layout__status.is-error { color: var(--status-blocked); }
+@media (max-width: 720px) {
+  .settings-exec-layout { flex-direction: column; }
+  .settings-exec-layout__rail {
+    flex: 0 0 auto; max-width: none; border-right: 0; border-bottom: 1px solid var(--hairline);
+    flex-direction: row; overflow-x: auto;
+  }
+  .settings-exec-layout__row { min-width: 148px; }
+}
 
 /* ───── Composer + picker material craft (append-only overrides) ─────
  * Appended at the end so parallel board / settings edits in the middle of this
@@ -718,7 +767,7 @@
 .takeover__empty { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; gap: 6px; min-height: 120px; padding: 12px; color: var(--text-secondary); font-size: 12px; }
 
 /* 设置「执行机」：远程配置说明预览（追加在末尾，避免与并行的看板样式改动冲突）。 */
-.settings-exec-remote { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--hairline); border-radius: 9px; background: var(--surface); }
+.settings-exec-remote { margin-top: 4px; padding: 12px 14px; border: 1px solid var(--hairline); border-radius: 9px; background: color-mix(in srgb, var(--surface) 70%, var(--canvas) 30%); }
 .settings-exec-remote__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .settings-exec-remote__head .settings-row__label span { font-size: 12px; line-height: 18px; }
 .settings-exec-remote__meta { margin: 8px 0 6px; color: var(--text-secondary); font-size: 12px; line-height: 18px; }
@@ -729,7 +778,8 @@
   color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; line-height: 17px;
   white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; user-select: text;
 }
-.settings-exec-card__actions .pivot-btn[data-copied='true'],
+.settings-exec-layout__actions .pivot-btn[data-copied='true'],
+.settings-exec-fallback .pivot-btn[data-copied='true'],
 .settings-exec-remote .pivot-btn[data-copied='true'] { color: var(--status-running); }
 
 /* ───── Chat presentation transplant (donor display layer; Pivot BEM / neutral data-slot) ─────

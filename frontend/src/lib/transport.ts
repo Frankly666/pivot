@@ -7,7 +7,7 @@
  */
 /** Sole network boundary in frontend/src (F1 enforced by check_shape.py). */
 
-import type { AttachmentDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, JoinCodeRevokeDto, JoinCodeViewDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkItemDto } from '../contracts/api'
+import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, JoinCodeRevokeDto, JoinCodeViewDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkItemDto } from '../contracts/api'
 import { STREAM_STALE_MS } from './reconnect'
 
 declare const __PIVOT_API_BASE__: string | undefined
@@ -21,7 +21,21 @@ export function resolveApiBase(): string {
 
 async function errorMessage(res: Response): Promise<string> {
   let message = `HTTP ${res.status}`
-  try { const body = await res.json() as { detail?: string }; if (body.detail) message = body.detail } catch { /* non-JSON upstream error */ }
+  try {
+    const body = await res.json() as { detail?: unknown }
+    if (typeof body.detail === 'string' && body.detail.trim()) message = body.detail.trim()
+    else if (Array.isArray(body.detail)) {
+      const parts = body.detail.map((item) => {
+        if (typeof item === 'string') return item
+        if (item && typeof item === 'object' && 'msg' in item) return String((item as { msg: unknown }).msg)
+        return ''
+      }).filter(Boolean)
+      if (parts.length) message = parts.join('；')
+    }
+  } catch { /* non-JSON upstream error */ }
+  if (message === 'Not Found' || message === 'not found') {
+    message = '未找到对应接口或资源，请确认控制面已更新后重试'
+  }
   return message
 }
 
@@ -183,6 +197,15 @@ export class KernelTransport {
       method: 'PUT',
       headers: { 'X-Command-Id': commandId },
       body: JSON.stringify(profile),
+    })
+  }
+
+  /** 本机真一键：POST /user/executor-local-setup（同机 Magpie CLI + worker）；成功路径不经剪贴板。 */
+  localExecutorSetup(classes: readonly string[], commandId: string, alsoEnrollWorker = true): Promise<LocalSetupResultDto> {
+    return this.req<LocalSetupResultDto>('/user/executor-local-setup', {
+      method: 'POST',
+      headers: { 'X-Command-Id': commandId },
+      body: JSON.stringify({ classes: [...classes], also_enroll_worker: alsoEnrollWorker }),
     })
   }
 

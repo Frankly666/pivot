@@ -195,6 +195,23 @@ export interface ExecutorProfilesDto {
   readonly profiles: Readonly<Record<string, ExecutorProfileDto>>
 }
 
+
+/** 本机一键：`POST /user/executor-local-setup`；失败时才带可复制 command 回落。 */
+export interface LocalSetupStepDto {
+  readonly cmd: string
+  readonly ok: boolean
+  readonly stderr_excerpt?: string
+}
+
+export interface LocalSetupResultDto {
+  readonly ok: boolean
+  readonly classes: readonly string[]
+  readonly models: Readonly<Record<string, string>>
+  readonly steps: readonly LocalSetupStepDto[]
+  readonly error?: string | null
+  readonly command?: string | null
+}
+
 /** 一次性接入码创建结果；`command` / `prompt` 由服务端渲染，界面只复制。 */
 export interface JoinCodeCreatedDto {
   readonly code_id: string
