@@ -1,4 +1,4 @@
-/** SA-45 · Multica settings chrome: shell structure, registry panes, CSS island. */
+/** SA-45 · Multica settings chrome: full-page shell, AppearanceTab IA, CSS island. */
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -18,9 +18,12 @@ import { SETTINGS_PANES } from '../src/registry/settings'
 import { INITIAL_STATE } from '../src/lib/store'
 
 const settingsCss = readFileSync(new URL('../src/styles/settings-multica.css', import.meta.url), 'utf8')
+const missionCss = readFileSync(new URL('../src/styles/mission.css', import.meta.url), 'utf8')
 const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
 const modalSrc = readFileSync(new URL('../src/features/settings/SettingsModal.tsx', import.meta.url), 'utf8')
 const chromeSrc = readFileSync(new URL('../src/features/settings/settingsChrome.tsx', import.meta.url), 'utf8')
+const appShellSrc = readFileSync(new URL('../src/features/shell/AppShell.tsx', import.meta.url), 'utf8')
+const appearanceSrc = readFileSync(new URL('../src/features/settings/SchemaSettingsPane.tsx', import.meta.url), 'utf8')
 
 const noopDispatch = {
   setTheme: () => undefined,
@@ -39,7 +42,7 @@ describe('SA-45 · Multica settings chrome shell', () => {
     expect(modalSrc).not.toContain('MembersTab')
   })
 
-  it('renders Multica two-column shell: grouped nav, page header, autosave foot', () => {
+  it('renders Multica full-page shell: search, grouped nav, page header — no modal scrim', () => {
     const html = renderToStaticMarkup(createElement(SettingsModal, {
       view: INITIAL_STATE,
       dispatch: noopDispatch,
@@ -48,14 +51,19 @@ describe('SA-45 · Multica settings chrome shell', () => {
       initialPane: 'appearance',
     }))
     expect(html).toContain('data-mc="settings"')
-    expect(html).toContain('settings-dialog__nav')
+    expect(html).toContain('settings-page')
+    expect(html).not.toContain('pivot-modal-backdrop')
+    expect(html).not.toContain('aria-modal')
+    expect(html).toContain('settings-page__nav')
+    expect(html).toContain('settings-page__search-input')
+    expect(html).toContain('settings-navigation')
     expect(html).toContain('mc-settings-nav-group')
     expect(html).toContain('个人')
     expect(html).toContain('工作台')
     expect(html).toContain('外观')
     expect(html).toContain('执行机')
     expect(html).toContain('安全与记忆')
-    expect(html).toContain('settings-dialog__head-title')
+    expect(html).toContain('settings-page__head-title')
     expect(html).toContain('mc-settings-scope')
     expect(html).toContain('本机')
     expect(html).toContain('所有更改已自动保存')
@@ -63,28 +71,36 @@ describe('SA-45 · Multica settings chrome shell', () => {
     expect(html).toContain('aria-label="关闭"')
   })
 
-  it('ports settings-layout helpers with Multica class recipes and --ds-* CSS island', () => {
+  it('AppShell mounts settings as full page panel, not overlay dialog', () => {
+    expect(appShellSrc).toContain('sa41-card--settings')
+    expect(appShellSrc).toContain('Multica full-page settings')
+    expect(appShellSrc).not.toMatch(/settingsOpen \? \(\s*<Suspense[\s\S]*SettingsModalHost[\s\S]*\) : null/)
+  })
+
+  it('ports settings-layout helpers; content pad 32/40; nav min-height 32; no mission 36px win', () => {
     expect(chromeSrc).toContain('settings-layout.tsx')
     expect(main).toContain("import './styles/settings-multica.css'")
     expect(settingsCss).toContain('--mc-settings-nav-w: 280px')
-    expect(settingsCss).toContain('var(--ds-surface-selected)')
-    expect(settingsCss).toContain('var(--ds-radius-card)')
-    expect(settingsCss).toContain('.mc-settings-row')
-    expect(settingsCss).toContain('.mc-settings-card')
+    expect(settingsCss).toContain('padding: 32px 40px')
+    expect(settingsCss).toContain('min-height: 32px')
+    expect(settingsCss).toContain('height: 32px; /* h-8 */')
+    expect(settingsCss).not.toContain('1100px')
+    expect(settingsCss).not.toContain('720px')
     expect(settingsCss).not.toContain('@apply')
+    expect(missionCss).not.toMatch(/\.settings-nav-item \{[^}]*height:\s*36px/)
+    expect(missionCss).toContain('min-height: 32px')
 
     const section = renderToStaticMarkup(createElement(SettingsSection, {
-      title: '主题', description: 'desc', anchor: 'theme', children: createElement('div', null, 'body'),
+      title: '颜色', description: 'desc', anchor: 'color', children: createElement('div', null, 'body'),
     }))
     expect(section).toContain('mc-settings-section')
-    expect(section).toContain('data-settings-anchor="theme"')
+    expect(section).toContain('data-settings-anchor="color"')
 
     const card = renderToStaticMarkup(createElement(SettingsCard, {
       children: createElement(SettingsRow, { label: '行', description: '说明', children: 'ctrl' }),
     }))
     expect(card).toContain('mc-settings-card')
     expect(card).toContain('mc-settings-row')
-    expect(card).toContain('行')
 
     const badge = renderToStaticMarkup(createElement(SettingsScopeBadge, { scope: 'device' }))
     expect(badge).toContain('mc-settings-scope')
@@ -96,7 +112,14 @@ describe('SA-45 · Multica settings chrome shell', () => {
     expect(tab).toContain('mc-settings-tab__title')
   })
 
-  it('wraps appearance + safety panes in Multica sections without inventing Multica-only tabs', () => {
+  it('Appearance IA: SegmentedToggle mode + ThemeSwatch picker + import — no six-card grid', () => {
+    expect(appearanceSrc).toContain('SegmentedToggle')
+    expect(appearanceSrc).toContain('ThemeSwatch')
+    expect(appearanceSrc).toContain('导入主题')
+    expect(appearanceSrc).not.toContain('appearance-grid')
+    expect(appearanceSrc).not.toContain('appearance-card')
+    expect(appearanceSrc).not.toContain('THEME_CARDS')
+
     const appearance = renderToStaticMarkup(createElement(SchemaSettingsPane, {
       view: {
         ...INITIAL_STATE,
@@ -114,11 +137,18 @@ describe('SA-45 · Multica settings chrome shell', () => {
     }))
     expect(appearance).toContain('mc-settings-tab')
     expect(appearance).toContain('mc-settings-section')
-    expect(appearance).toContain('appearance-card__name')
-    expect(appearance.match(/appearance-card__name/g)).toHaveLength(6)
+    expect(appearance).toContain('颜色')
+    expect(appearance).toContain('模式')
+    expect(appearance).toContain('mc-segmented')
+    expect(appearance).toContain('data-theme-swatch')
+    expect(appearance).toContain('霜玻璃')
+    expect(appearance).toContain('导入主题')
     expect(appearance).toContain('并发上限')
     expect(appearance).toContain('界面参数')
+    expect(appearance).not.toContain('appearance-card__name')
+  })
 
+  it('wraps safety panes in Multica sections without inventing Multica-only tabs', () => {
     const safety = renderToStaticMarkup(createElement(SafetySettingsPane, {
       view: { ...INITIAL_STATE, connected: true, paused: false, preferences: {} },
       dispatch: noopDispatch,
