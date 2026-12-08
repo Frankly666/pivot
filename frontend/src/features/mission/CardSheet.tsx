@@ -23,9 +23,11 @@ const CTA_LABEL: Record<string, string> = {
 }
 export function sheetTitle(action: CardAction): string { return SHEET_TITLE[action.id] ?? `确认${action.label}` }
 /** 两行均衡正文只取真实投影的四字段与门禁 payload；只按空白/标点/CJK 字边界切，不切拉丁词。 */
-function twoLines(text: string): readonly string[] {
+export function twoLines(text: string): readonly string[] {
   const clean = text.replace(/\s+/g, ' ').trim()
   if (clean.length < 2) return ['确认后将继续推进这项任务。', '操作完成后不可自动撤回。']
+  // Confirm-sheet short captions (e.g. 待批准) must stay one line — never mid-label split.
+  if (clean.length <= 4) return [clean]
   const cut = Math.ceil(clean.length / 2)
   const boundaries: number[] = []
   for (let index = 0; index < clean.length; index += 1) {
@@ -35,8 +37,10 @@ function twoLines(text: string): readonly string[] {
   }
   if (boundaries.length === 0) return [clean]
   let split = boundaries.reduce((best, index) => Math.abs(index - cut) < Math.abs(best - cut) ? index : best, boundaries[0]) + 1
-  split = Math.max(1, Math.min(clean.length - 1, split))
-  return [clean.slice(0, split), clean.slice(split)].map((line) => line.trim()).filter(Boolean)
+  // Never orphan a single character on either line (blocks 待批/准).
+  split = Math.max(2, Math.min(clean.length - 2, split))
+  const lines = [clean.slice(0, split), clean.slice(split)].map((line) => line.trim()).filter(Boolean)
+  return lines.length >= 2 ? lines : [clean]
 }
 function captions(action: CardAction, item: WorkItemDto, gate?: GateDto): readonly string[] {
   const question = gate?.payload && typeof gate.payload === 'object' && 'question' in gate.payload ? String(gate.payload.question ?? '') : ''

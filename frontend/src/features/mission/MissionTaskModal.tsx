@@ -44,7 +44,7 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
     onActivity(activity ? { summary: activity.summary, actor: activity.actor } : null)
   }, [events, status, onActivity])
   const result = item.blocker || item.latest_result || item.next_action || '进行中'
-  const resultLabel = item.blocker ? '受阻原因' : item.latest_result ? '最新结果' : item.next_action ? '下一步' : '任务状态'
+  const resultLabel = item.state === 'failed' ? '失败原因' : item.state === 'cancelled' ? '取消原因' : item.blocker ? '受阻原因' : item.latest_result ? '最新结果' : item.next_action ? '下一步' : '任务状态'
   const updated = new Date(item.updated_at).toLocaleString('zh-CN', { hour12: false })
   return (
     <div className="mission-modal-body__page" ref={contentRef}>
