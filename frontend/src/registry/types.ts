@@ -38,7 +38,8 @@ export interface MissionViewControls {
   readonly onNotesTextChange: (text: string) => void
   readonly onSendNotesToComposer: (text: string) => void
   readonly onOpenWorkbench: () => void
-  readonly onOpenSettingsPane: (pane: string) => void
+  /** Open settings shell; pass a pane id to jump, or omit to reopen the last/default pane. */
+  readonly onOpenSettingsPane: (pane?: string) => void
 }
 
 export interface ScreenProps {

@@ -221,7 +221,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
             onSendNotesToComposer={mission?.onSendNotesToComposer ?? (() => undefined)}
             onOpenWorkbench={mission?.onOpenWorkbench ?? (() => undefined)}
             onOpenAppearance={settingsPane ? () => settingsPane('appearance') : () => undefined}
-            onOpenSettings={settingsPane ? () => settingsPane('appearance') : () => undefined}
+            onOpenSettings={settingsPane ? () => settingsPane() : () => undefined}
           />
 
           <LayoutGroup id="mission-board">

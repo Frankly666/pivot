@@ -20,8 +20,9 @@ const PANE_HINTS: Readonly<Record<string, string>> = {
 export default function SettingsModal({
   onClose,
   initialPane,
+  onPaneChange,
   ...screenProps
-}: ScreenProps & { readonly onClose: () => void; readonly initialPane?: string }) {
+}: ScreenProps & { readonly onClose: () => void; readonly initialPane?: string; readonly onPaneChange?: (pane: string) => void }) {
   const ordered = [...SETTINGS_PANES].sort((a, b) => a.order - b.order)
   const [activeId, setActiveId] = useState(() => ordered.find((p) => p.id === initialPane)?.id ?? ordered[0]?.id ?? '')
   const current = ordered.find((p) => p.id === activeId) ?? ordered[0]
@@ -34,6 +35,9 @@ export default function SettingsModal({
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [onClose])
+  useEffect(() => {
+    if (activeId) onPaneChange?.(activeId)
+  }, [activeId, onPaneChange])
   const trapFocus = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key !== 'Tab') return
     const host = event.currentTarget

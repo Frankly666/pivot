@@ -207,7 +207,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     onNotesTextChange: setNotesText,
     onSendNotesToComposer: sendNotesToComposer,
     onOpenWorkbench: openWorkbenchTrigger,
-    onOpenSettingsPane: (pane) => { setSettingsPane(pane); setSettingsOpen(true) },
+    onOpenSettingsPane: (pane) => { if (pane) setSettingsPane(pane); setSettingsOpen(true) },
   }), [searchQuery, notesSeedText, notesSeedRevision, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger])
   return (
     <div className="pivot-shell super-shell" data-pivot-shell>
@@ -230,7 +230,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
 
       {settingsOpen ? (
         <Suspense fallback={null}>
-          <SettingsModalHost view={state} dispatch={dispatch} theme={theme} initialPane={settingsPane} onClose={() => setSettingsOpen(false)} />
+          <SettingsModalHost view={state} dispatch={dispatch} theme={theme} initialPane={settingsPane} onPaneChange={setSettingsPane} onClose={() => setSettingsOpen(false)} />
         </Suspense>
       ) : null}
       {workbenchState.open ? <Suspense fallback={null}><WorkbenchModalHost view={state} dispatch={dispatch} theme={theme} onVerify={verifyWorkbench} onClose={closeWorkbench} initialPickerExpanded={workbenchState.initialPickerExpanded} /></Suspense> : null}
