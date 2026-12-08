@@ -118,7 +118,7 @@ describe('column order persistence (localStorage only, no task-state change)', (
   })
 })
 
-describe('quiet topbar + four entries; board-subbar owns counts/search', () => {
+describe('quiet topbar + four entries; counts live in the header filter popover', () => {
   const topbar = (extra: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(ConsoleTopbar, {
     connected: true, paused: false, onlineWorkers: 2, workerTotal: 2, plugins: [],
     counts: { all: 0, attention: 0, running: 0, completed: 0, archived: 0 },
@@ -136,18 +136,20 @@ describe('quiet topbar + four entries; board-subbar owns counts/search', () => {
     expect(shellCss).toContain('height: var(--pivot-topbar-h)')
     expect(shellCss).toContain('@media (max-width: 1100px)')
   })
-  it('never renders the content-area toolbar; read-only counts live in board-subbar', () => {
+  it('never renders the content-area toolbar or a permanent count strip', () => {
     const html = stage([item({ state: 'working' }), item({ id: 'w', state: 'waiting' })], {
       searchQuery: '', onSearchChange: () => undefined,
     })
     expect(html).not.toContain('class="tools"')
     expect(html).not.toContain('aria-label="内容区工具"')
     expect(html).toContain('data-mission-board="true"')
-    expect(html).toContain('class="board-subbar"')
-    expect(html).toContain('class="board-subbar__filters"')
-    expect(html).toContain('aria-label="搜索任务"')
-    expect(html).toContain('class="board-subbar__search-kbd">⌘K')
-    for (const label of ['全部', '待你处理', '进行中', '已归档']) expect(html).toContain(label)
+    expect(html).not.toContain('class="board-subbar"')
+    expect(html).not.toContain('class="board-subbar__filters"')
+    expect(html).not.toContain('aria-label="搜索任务"')
+    expect(html).not.toContain('class="board-subbar__search-kbd">⌘K')
+    const chrome = readFileSync(new URL('../src/features/shell/MulticaChrome.tsx', import.meta.url), 'utf8')
+    for (const label of ['全部', '待你处理', '进行中', '已归档']) expect(chrome).toContain(label)
+    expect(chrome).toContain('data-mc="filter-popover"')
     expect(html).not.toContain('role="tablist"')
     expect(html).not.toContain('class="icon-btn"')
     expect(html).not.toContain('把注意力，留给重要的决定')

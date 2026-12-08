@@ -44,7 +44,7 @@ const column = (bucket: 'attention' | 'running' | 'completed' | 'archived', item
   section: { bucket, title: bucket, items }, gates: [], connected: true, onOpenDetail: () => undefined,
 }))
 
-describe('quiet topbar with header entries; board-subbar owns counts + search', () => {
+describe('quiet topbar with header entries; counts live in the header filter popover', () => {
   const topbar = (extra: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(ConsoleTopbar, {
     connected: true, paused: false, onlineWorkers: 1, workerTotal: 1, plugins: [],
     counts: countMissionBuckets([]), ...extra,
@@ -61,7 +61,7 @@ describe('quiet topbar with header entries; board-subbar owns counts + search', 
     for (const word of ['阻塞', 'T3', 'Orca', 'Stop']) expect(html).not.toContain(word)
     expect(topbar({ connected: false })).toContain('离线 · 无真实数据')
   })
-  it('puts four entries after the status pill; counts + ⌘K search live in board-subbar', () => {
+  it('puts four entries after the status pill; counts + ⌘K search live in header-triggered menus', () => {
     const html = topbar({ counts: countMissionBuckets([item({ state: 'working' }), item({ id: 'w', state: 'waiting' }), item({ id: 'd', state: 'done' })]) })
     expect(html).toContain('class="topbar__nav"')
     expect(html).not.toContain('class="topbar__divider"')
@@ -77,14 +77,21 @@ describe('quiet topbar with header entries; board-subbar owns counts + search', 
     const stageHtml = stage({ connected: true, items: [item({ state: 'working' }), item({ id: 'w', state: 'waiting' }), item({ id: 'd', state: 'done' })] }, {
       searchQuery: '', onSearchChange: () => undefined,
     })
-    expect(stageHtml).toContain('class="board-subbar"')
-    expect(stageHtml).toContain('class="board-subbar__filters"')
-    expect(stageHtml).toContain('aria-label="搜索任务"')
-    expect(stageHtml).toContain('placeholder="搜索任务…"')
-    expect(stageHtml).toContain('class="board-subbar__search-kbd">⌘K')
-    for (const label of ['全部', '待你处理', '进行中', '已归档']) expect(stageHtml).toContain(label)
-    expect((stageHtml.match(/class="board-subbar__filter" data-filter=/g) ?? []).length).toBe(4)
-    expect(stageHtml).toContain('lucide-search')
+    // SA-42 D: no permanent count strip; counts live in the header filter popover,
+    // search in the rail-triggered palette (both closed in static markup).
+    expect(stageHtml).not.toContain('class="board-subbar"')
+    expect(stageHtml).not.toContain('data-board-subbar')
+    expect(stageHtml).not.toContain('aria-label="搜索任务"')
+    expect(stageHtml).not.toContain('placeholder="搜索任务…"')
+    expect(stageHtml).not.toContain('⌘K')
+    const chrome = readFileSync(new URL('../src/features/shell/MulticaChrome.tsx', import.meta.url), 'utf8')
+    for (const label of ['全部', '待你处理', '进行中', '已归档']) expect(chrome).toContain(label)
+    expect(chrome).toContain('data-mc="filter-popover"')
+    expect(chrome).toContain('data-mc="display-popover"')
+    const palette = readFileSync(new URL('../src/features/search/SearchCommand.tsx', import.meta.url), 'utf8')
+    expect(palette).toContain('aria-label="搜索任务"')
+    expect(palette).toContain('placeholder="搜索任务…"')
+    expect(stageHtml).toContain('data-mission-board')
     expect(stageHtml).not.toContain('class="tools"')
     expect(stageHtml).not.toContain('aria-label="内容区工具"')
     expect(stageHtml).not.toContain('class="topbar__filters"')
@@ -150,7 +157,7 @@ describe('three vertical kanban columns / fluid board', () => {
     expect(layoutTokens).toContain('--pivot-cabin-w: 46rem;')
     expect(layoutTokens).toContain('--pivot-page-margin: 388px;')
     expect(layoutTokens).toContain('--pivot-cabin-side-inset-vs-board: 136px;')
-    expect(css).toContain('.board-subbar')
+    expect(css).not.toContain('.board-subbar')
     expect(css).toMatch(/\.col__hint \{[^}]*justify-content: flex-start/)
     expect(css).not.toMatch(/\.col__list \{[^}]*grid-template-columns: 320px 320px/)
   })
@@ -310,10 +317,13 @@ describe('§A / §B structural assertions', () => {
     expect(topbar).not.toContain('TOPBAR_MOTTO')
     expect(topbar).not.toContain('topbar__filters')
     const stageSrc = readFileSync(new URL('../src/features/mission/MissionControlStage.tsx', import.meta.url), 'utf8')
-    expect(stageSrc).toContain('<BoardSubbar')
-    const subbar = readFileSync(new URL('../src/features/mission/BoardSubbar.tsx', import.meta.url), 'utf8')
-    expect(subbar).toContain('endedColumnCount(counts.completed, counts.archived)')
-    expect(subbar).toContain('board-subbar')
+    expect(stageSrc).not.toContain('<BoardSubbar')
+    expect(stageSrc).toContain('<SearchCommand')
+    const palette = readFileSync(new URL('../src/features/search/SearchCommand.tsx', import.meta.url), 'utf8')
+    expect(palette).toContain('buildMissionProjection(items, query)')
+    expect(palette).toContain('data-mc="command-palette"')
+    const chrome = readFileSync(new URL('../src/features/shell/MulticaChrome.tsx', import.meta.url), 'utf8')
+    expect(chrome).toContain('data-mc="display-popover"')
     const card = readFileSync(new URL('../src/features/mission/MissionCard.tsx', import.meta.url), 'utf8')
     expect(card).toContain('<SummaryMarkdown text={summary} className="card__line" />')
     expect(css).toMatch(/\.card__line \{[^}]*-webkit-line-clamp: 2/)

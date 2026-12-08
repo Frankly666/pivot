@@ -6,10 +6,13 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { readFileSync } from 'node:fs'
 import type { WorkItemDto } from '../src/contracts/api'
 import { AppRail, WorkPanel, PageHeader, workProjects, WORK_VIEW_KEYS } from '../src/features/shell/MulticaChrome'
+import MissionControlStage from '../src/features/mission/MissionControlStage'
+import { SearchCommand, searchRows } from '../src/features/search/SearchCommand'
 import { MissionCard } from '../src/features/mission/MissionCard'
 import { MissionBoardColumn } from '../src/features/mission/MissionBoardColumn'
 import { buildMissionProjection } from '../src/features/mission/missionProjection'
 import { countMissionBuckets } from '../src/lib/missionCounts'
+import { INITIAL_STATE } from '../src/lib/store'
 
 const shellCss = readFileSync(new URL('../src/styles/multica-shell.css', import.meta.url), 'utf8')
 const missionCss = readFileSync(new URL('../src/styles/mission.css', import.meta.url), 'utf8')
@@ -67,16 +70,68 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
     expect(shellCss).not.toContain('@apply')
     expect(chrome).not.toContain('from "tailwindcss"')
   })
-  it('re-attaches Pivot kernel fields to the Multica page header', () => {
+  it('SA-42 D: converges PageHeader to the live Multica 2-icon right cluster', () => {
     const html = renderToStaticMarkup(createElement(PageHeader, {
-      title: '全部任务', counts: countMissionBuckets([]), connected: true,
-      onlineWorkers: 2, workerTotal: 3, searchQuery: '', onSearchChange: () => undefined,
+      title: '全部任务', counts: countMissionBuckets([]), connected: true, paused: false,
+      onlineWorkers: 2, workerTotal: 3,
     }))
-    expect(html).toContain('在线 · 2 执行机')
-    expect(html).toContain('data-kernel-pulse')
-    expect(html).toContain('搜索任务')
     expect(html).toContain('mc-page-header__tools')
+    expect(html).toContain('data-mc="display-trigger"')
+    expect(html).toContain('aria-label="新建任务"')
+    // Exactly two icon buttons in the right tools cluster (Display + New).
+    const tools = html.slice(html.indexOf('mc-page-header__tools'), html.indexOf('</header>', html.indexOf('mc-page-header__tools')))
+    expect((tools.match(/class="mc-page-header__icon"/g) ?? []).length).toBe(2)
+    expect(html).not.toContain('mc-page-header__search')
+    expect(html).not.toContain('<input')
+    expect(html).not.toContain('data-kernel-pulse')
+    expect(html).not.toContain('在线 · 2 执行机') // pulse moved into the display popover
+    for (const word of ['工作台', '外观', '设置', '最近任务']) expect(html).not.toContain(word)
     expect(shellCss).toContain('--mc-page-header-h: 48px;')
+    expect(shellCss).toContain('.mc-page-header__tools { display: inline-flex; flex: none; align-items: center; gap: 4px; }')
+  })
+  it('SA-42 D: removes the permanent subbar so the board starts at header bottom', () => {
+    expect(stage).not.toContain('<BoardSubbar')
+    expect(stage).toContain('<SearchCommand')
+    expect(shellCss).not.toContain('.board-subbar {')
+    expect(missionCss).not.toContain('.board-subbar {')
+    expect(layoutTokens).not.toContain('--pivot-board-subbar-h')
+    const html = renderToStaticMarkup(createElement(MissionControlStage, {
+      view: { ...INITIAL_STATE, connected: true, items: [item()] }, dispatch: {} as never, theme: 'light-frost',
+    } as never))
+    expect(html).not.toContain('class="board-subbar"')
+    expect(html).not.toContain('data-board-subbar')
+    expect(html).toContain('data-mission-board')
+    expect(html).toContain('data-mission-archive-fold')
+    const headerEnd = html.indexOf('</header>')
+    expect(html.indexOf('class="board"')).toBeGreaterThan(headerEnd)
+  })
+  it('SA-42 D: relocates kernel fields into the display popover + rail search palette', () => {
+    const html = renderToStaticMarkup(createElement(PageHeader, {
+      title: '全部任务', counts: countMissionBuckets([item()]), connected: true, paused: false,
+      onlineWorkers: 2, workerTotal: 3, notesOpen: true, notesText: '想法',
+    }))
+    // Static markup has the popover closed; kernel fields must be wired, not in the row.
+    expect(chrome).toContain('data-mc="display-popover"')
+    expect(chrome).toContain('mc-display__action')
+    expect(chrome).toContain('mc-display__pad')
+    expect(chrome).toContain('statusText')
+    expect(chrome).toContain('活跃节点')
+    expect(html).not.toContain('mc-display')
+    expect(appShell).toContain('onSearch={openSearch}')
+    expect(stage).toContain('onClose={mission?.onCloseSearch')
+    const palette = renderToStaticMarkup(createElement(SearchCommand, {
+      open: true, query: '任务', onQueryChange: () => undefined, onClose: () => undefined,
+      items: [item({ goal: '任务目标' })], onOpenDetail: () => undefined,
+    }))
+    expect(palette).toContain('data-mc="search-command"')
+    expect(palette).toContain('aria-modal="true"')
+    expect(palette).toContain('data-mc="command-palette"')
+    expect(palette).toContain('aria-label="搜索任务"')
+    expect(palette).toContain('data-search-result-id="tsk_1"')
+    expect(shellCss).toContain('margin-top: 20vh')
+    expect(shellCss).toContain('width: min(640px, calc(100% - 32px))')
+    expect(searchRows([item()], '任务').map((r) => r.id)).toEqual(['tsk_1'])
+    expect(searchRows([item()], 'nomatch')).toEqual([])
   })
 })
 

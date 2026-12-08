@@ -7,7 +7,8 @@
  */
 /** Quiet 48px topbar: brand + status pill left; 便签/工作台/外观/设置 pinned far right
  * (.topbar__right). SA-23 kept the four entries left after the status pill — user reject moved them right.
- * Count capsules + search live in `.board-subbar` (MissionControlStage), not here.
+ * SA-42 D: this legacy topbar is not mounted in the Multica shell; the status pulse and
+ * the four entries live in the PageHeader display popover, search in the rail palette.
  */
 
 import { useEffect, useState } from 'react'
@@ -68,7 +69,7 @@ export function ConsoleTopbar({
   const statusText = !connected ? '离线 · 无真实数据' : paused ? '已暂停接收' : `在线 · ${onlineWorkers} 执行机`
   const dotState = !connected ? 'archived' : paused ? 'attention' : 'done'
   const pulseState = !connected ? '离线' : paused ? '已暂停' : '运行中'
-  // Esc closes the notes popover (⌘K lives on `.board-subbar` search).
+  // Esc closes the notes popover (⌘K opens the rail search palette).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && notesOpen) onToggleNotes?.()

@@ -29,7 +29,7 @@ button:disabled, input:disabled, textarea:disabled { cursor: not-allowed; }
 .tool__word { font-weight: 500; white-space: nowrap; }
 .topbar__nav .pop { top: calc(100% + 8px); }
 .topbar__divider { flex: none; width: 1px; height: 16px; margin-left: 8px; background: var(--hairline); }
-/* Legacy topbar count/search selectors (unused after SA-23; live UI is `.board-subbar`). */
+/* Legacy topbar count/search selectors (unused after SA-23). */
 .topbar__filters { display: inline-flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; padding: 2px; border-radius: var(--radius-pill); background: var(--canvas); }
 .topbar__filter { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--radius-pill); color: var(--text-secondary); font-size: 12px; line-height: 19px; white-space: nowrap; }
 .topbar__filter-count { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -119,7 +119,7 @@ button:disabled, input:disabled, textarea:disabled { cursor: not-allowed; }
   .topbar__left { gap: 10px; }
 }
 @media (max-width: 560px) {
-  /* Brand + entry icons on one 48px row; counts/search live in `.board-subbar`. */
+  /* Brand + entry icons on one 48px row. */
   .topbar { display: flex; align-items: center; height: 48px; padding: 0 10px 0 14px; gap: 6px; }
   .brand { height: 48px; font-size: 16px; }
   .brand svg { width: 20px; height: 20px; }

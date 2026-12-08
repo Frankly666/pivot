@@ -39,6 +39,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const [settingsPane, setSettingsPane] = useState('appearance')
   const [workbenchState, setWorkbenchState] = useState<{ readonly open: boolean; readonly initialPickerExpanded: boolean }>({ open: false, initialPickerExpanded: false })
   const [searchQuery, setSearchQuery] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
   const [notesOpen, setNotesOpen] = useState(false)
   const [notesText, setNotesText] = useState('')
   const [notesSeedText, setNotesSeedText] = useState('')
@@ -200,13 +201,29 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const openSettings = useCallback(() => setSettingsOpen(true), [])
   const openAppearance = useCallback(() => { setSettingsPane('appearance'); setSettingsOpen(true) }, [])
   const focusDispatch = useCallback(() => document.querySelector<HTMLTextAreaElement>('.mc-panel__dispatch textarea')?.focus(), [])
-  const focusSearch = useCallback(() => document.querySelector<HTMLInputElement>('.mc-page-header__search input')?.focus(), [])
+  // SA-42 D: the rail SearchButton (and ⌘K) opens the Multica command palette,
+  // which owns the one search input bound to the projection's query.
+  const openSearch = useCallback(() => setSearchOpen(true), [])
+  const closeSearch = useCallback(() => setSearchOpen(false), [])
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setSearchOpen((open) => !open)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
 
   const mission: MissionViewControls = useMemo(() => ({
     searchQuery,
     seedText: notesSeedText,
     seedRevision: notesSeedRevision,
     onSearchChange: setSearchQuery,
+    searchOpen,
+    onOpenSearch: openSearch,
+    onCloseSearch: closeSearch,
     notesOpen,
     notesText,
     onToggleNotes: () => setNotesOpen((open) => !open),
@@ -214,7 +231,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     onSendNotesToComposer: sendNotesToComposer,
     onOpenWorkbench: openWorkbenchTrigger,
     onOpenSettingsPane: (pane) => { if (pane) setSettingsPane(pane); setSettingsOpen(true) },
-  }), [searchQuery, notesSeedText, notesSeedRevision, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger])
+  }), [searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger])
 
   const shellChrome = useMemo(() => ({
     counts,
@@ -230,9 +247,9 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     onOpenSettings: openSettings,
     onOpenSettingsPane: (pane?: string) => { if (pane) setSettingsPane(pane); setSettingsOpen(true) },
     onFocusDispatch: focusDispatch,
-    onFocusSearch: focusSearch,
+    onOpenSearch: openSearch,
     onBrandClick: () => setActiveScreenId('console'),
-  }), [counts, state.connected, state.paused, state.plugins.length, onlineWorkers, state.workers.length, theme, dispatch, openWorkbenchTrigger, openAppearance, openSettings, focusDispatch, focusSearch])
+  }), [counts, state.connected, state.paused, state.plugins.length, onlineWorkers, state.workers.length, theme, dispatch, openWorkbenchTrigger, openAppearance, openSettings, focusDispatch, openSearch])
 
   return (
     <div className="pivot-shell super-shell sa41-shell" data-pivot-shell data-sa41-shell>
@@ -241,7 +258,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         onOpenSettings={openSettings}
         onOpenAppearance={() => openAppearance()}
         onOpenWorkbench={openWorkbenchTrigger}
-        onSearch={focusSearch}
+        onSearch={openSearch}
         onDispatchFocus={focusDispatch}
         attentionCount={counts.attention}
       />

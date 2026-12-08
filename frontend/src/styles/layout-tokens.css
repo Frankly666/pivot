@@ -11,7 +11,6 @@
   --pivot-board-page-w: 1440px;
   --pivot-board-page-h: 900px;
   --pivot-topbar-h: 48px;
-  --pivot-board-subbar-h: 40px;
   /* Fluid fill: no centered max width; board uses the entire content area. */
   --pivot-board-w: none;
   --pivot-board-side-inset: 32px;

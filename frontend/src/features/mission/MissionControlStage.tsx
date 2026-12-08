@@ -15,7 +15,7 @@ import type { ScreenProps } from '../../registry/types'
 import { Button } from '../../ui/primitives'
 import { actionContext, openGateFor } from './cardActions'
 import { BoardArchiveFold, MissionBoardColumn } from './MissionBoardColumn'
-import { BoardSubbar } from './BoardSubbar'
+import { SearchCommand } from '../search/SearchCommand'
 import { MissionComposer } from './MissionComposer'
 import { MissionTaskModal } from './MissionTaskModal'
 import { TakeoverPanel } from './TakeoverPanel'
@@ -199,8 +199,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
     shiftColumn(id, event.key === 'ArrowLeft' ? -1 : 1)
   }
 
-  const recent = useMemo(() => [...view.items].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()).slice(0, 6), [view.items])
-
   return (
     <div className="mission-stage" data-mission-control-stage data-peek-open={selectedItem ? 'true' : undefined} onFocusCapture={handleTaskFocus}>
       {/* space-panel.tsx / work-panel.tsx: real 视图 + 项目 tree, dispatch at the bottom. */}
@@ -241,21 +239,24 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
       </WorkPanel>
 
       <div className="mission-page">
-        {/* page-header.tsx: Multica 48px title/filter/display bar; Pivot kernel fields re-attached here. */}
+        {/* page-header.tsx: single 48px Multica row (title + filter | display + new).
+         * Kernel fields live in the display popover; search lives in the rail palette. */}
         <PageHeader
           title={activeView === 'all_issues' ? '全部任务' : WORK_VIEW_META[activeView].label}
           counts={boardCounts}
           connected={view.connected}
-          onlineWorkers={shellChrome?.onlineWorkers}
-          workerTotal={shellChrome?.workerTotal}
-          searchQuery={searchQuery}
-          onSearchChange={onSearchChange}
+          paused={shellChrome?.paused ?? false}
+          onlineWorkers={shellChrome?.onlineWorkers ?? 0}
+          workerTotal={shellChrome?.workerTotal ?? 0}
+          notesOpen={mission?.notesOpen}
+          notesText={mission?.notesText}
           onToggleNotes={mission?.onToggleNotes}
+          onNotesTextChange={mission?.onNotesTextChange}
+          onSendNotesToComposer={mission?.onSendNotesToComposer}
           onOpenWorkbench={shellChrome?.onOpenWorkbench}
           onOpenSettings={shellChrome?.onOpenSettings}
           onOpenAppearance={shellChrome?.onOpenAppearance}
-          onOpenDetail={openTask}
-          recent={recent}
+          onTogglePause={shellChrome?.onTogglePause}
         />
 
         <div className="scroll" ref={wallRef}>
@@ -267,8 +268,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
                 <Button onClick={dispatch.retryConnect}>重新连接</Button>
               </div>
             ) : null}
-
-            <BoardSubbar counts={boardCounts} searchQuery={searchQuery} onSearchChange={onSearchChange} />
 
             {/* board-view.tsx: flex flex-1 min-h-0 gap-4 overflow-x-auto p-2 + trailing peek spacer. */}
             <LayoutGroup id="mission-board">
@@ -327,6 +326,16 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
       {takeover ? (
         <TakeoverPanel item={takeover.item} walkers={takeover.walkers} transport={transport} onClose={closeTakeover} />
       ) : null}
+
+      {/* SA-42 D: Multica SearchCommand palette, opened by rail SearchButton / ⌘K. */}
+      <SearchCommand
+        open={mission?.searchOpen ?? false}
+        query={searchQuery}
+        onQueryChange={onSearchChange}
+        onClose={mission?.onCloseSearch ?? (() => undefined)}
+        items={view.items}
+        onOpenDetail={openTask}
+      />
 
       <AnimatePresence initial={false}>
       {selectedItem ? (

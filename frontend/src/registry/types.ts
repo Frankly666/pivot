@@ -41,6 +41,10 @@ export interface MissionViewControls {
   readonly onOpenWorkbench: () => void
   /** Open settings shell; pass a pane id to jump, or omit to reopen the last/default pane. */
   readonly onOpenSettingsPane: (pane?: string) => void
+  /** SA-42 D: the rail SearchButton opens the Multica-style command palette. */
+  readonly onOpenSearch: () => void
+  readonly onCloseSearch: () => void
+  readonly searchOpen: boolean
 }
 
 /** SA-41: kernel state re-attached to the Multica page header / rail (AppShell → screen).
@@ -59,7 +63,8 @@ export interface ShellChrome {
   readonly onOpenSettings: () => void
   readonly onOpenSettingsPane: (pane?: string) => void
   readonly onFocusDispatch: () => void
-  readonly onFocusSearch: () => void
+  /** SA-42 D: opens the Multica-style command palette (rail search / ⌘K). */
+  readonly onOpenSearch: () => void
   readonly onBrandClick: () => void
 }
 

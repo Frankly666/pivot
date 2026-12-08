@@ -19,11 +19,11 @@
  * plain CSS in multica-shell.css using the existing --ds-* variables. Pivot kernel data is
  * wired in place of Multica's Query stores (see kernel hooks in IMPLEMENTATION-NOTES.md).
  */
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Bot, CircleHelp, CircleUser, FolderKanban, Inbox, LayoutPanelLeft, ListTodo,
-  MessageSquare, MoreHorizontal, Plus, Search, Settings, SlidersHorizontal,
-  SquarePen, Users, Zap, ChevronDown, PanelRight, PenLine,
+  MessageSquare, Palette, Plus, Search, Settings, SlidersHorizontal, StickyNote,
+  SquarePen, Users, Zap, ChevronDown, PanelRight,
 } from 'lucide-react'
 import type { WorkItemDto } from '../../contracts/api'
 import type { MissionViewControls } from '../../registry/types'
@@ -248,78 +248,101 @@ export function WorkPanel({
 
 export interface PageHeaderProps {
   readonly title: string
-  readonly subtitle?: string
   readonly counts: Readonly<Record<MissionFilter, number>>
   readonly connected: boolean
-  readonly onlineWorkers?: number
-  readonly workerTotal?: number
-  readonly searchQuery: string
-  readonly onSearchChange: (query: string) => void
+  readonly paused: boolean
+  readonly onlineWorkers: number
+  readonly workerTotal: number
+  readonly notesOpen?: boolean
+  readonly notesText?: string
   readonly onToggleNotes?: () => void
+  readonly onNotesTextChange?: (text: string) => void
+  readonly onSendNotesToComposer?: (text: string) => void
   readonly onOpenWorkbench?: () => void
   readonly onOpenSettings?: () => void
   readonly onOpenAppearance?: () => void
-  readonly onOpenDetail?: (item: WorkItemDto) => void
-  readonly recent?: readonly WorkItemDto[]
-  readonly now?: number
+  readonly onTogglePause?: () => void
 }
 
-/** page-header.tsx PageHeader: flex h-12 shrink-0 items-center gap-2 border-b + PAGE_GUTTER,
- * plus the live Multica issues header's title/filter/display/new-issue affordances.
- * Kernel fields (在线 · N 执行机 / counts / ⌘K search) are re-attached here, not in the old topbar. */
+/** page-header.tsx PageHeader: flex h-12 shrink-0 items-center gap-2 border-b + PAGE_GUTTER.
+ * SA-42 D: the live Multica issues header content is 1:1 — left = view icon + title +
+ * chevron + ONE filter icon; right cluster `flex shrink-0 items-center gap-1` =
+ * IssueDisplayControls iconOnly (PanelRight-style LayoutIcon) + new-issue IconButton
+ * (SquarePen), nothing else. Kernel fields (在线脉搏 / counts / 工作台 / 外观 / 设置 /
+ * 便签 / 最近任务 / counts) moved into the display popover — Multica
+ * `PopoverContent align="end" className="w-88 p-3"` shape with spacing-separated
+ * sections and no dividers. Search moved to the rail SearchButton + ⌘K palette. */
 export function PageHeader({
-  title, subtitle, counts, connected, onlineWorkers = 0, workerTotal = 0,
-  searchQuery, onSearchChange, onToggleNotes, onOpenWorkbench, onOpenSettings,
-  onOpenAppearance, onOpenDetail, recent = [], now = Date.now(),
+  title, counts, connected, paused, onlineWorkers, workerTotal,
+  notesOpen = false, notesText = '', onToggleNotes, onNotesTextChange,
+  onSendNotesToComposer, onOpenWorkbench, onOpenSettings, onOpenAppearance, onTogglePause,
 }: PageHeaderProps) {
-  const [pulseOpen, setPulseOpen] = useState(false)
-  const [recentOpen, setRecentOpen] = useState(false)
+  const [displayOpen, setDisplayOpen] = useState(false)
+  const [filterOpen, setFilterOpen] = useState(false)
+  const hostRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!displayOpen && !filterOpen) return
+    const onPointer = (event: PointerEvent) => {
+      if (!hostRef.current?.contains(event.target as Node)) { setDisplayOpen(false); setFilterOpen(false) }
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setDisplayOpen(false); setFilterOpen(false) }
+    }
+    document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey) }
+  }, [displayOpen, filterOpen])
+  const statusText = !connected ? '离线 · 无真实数据' : paused ? '已暂停接收' : `在线 · ${onlineWorkers} 执行机`
   return (
-    <header className="mc-page-header" data-mc="page-header">
+    <header className="mc-page-header" data-mc="page-header" ref={hostRef}>
       <button type="button" className="mc-page-header__title" aria-expanded="true" title={title}>
         <ListTodo size={16} aria-hidden="true" /><span>{title}</span><ChevronDown size={12} aria-hidden="true" />
       </button>
-      <button type="button" className="mc-page-header__icon" aria-label="筛选" title="筛选"><SlidersHorizontal size={14} /></button>
-      <button type="button" className="mc-page-header__status" data-kernel-pulse aria-expanded={pulseOpen} aria-label="任务脉搏" title="任务脉搏" onClick={() => setPulseOpen((v) => !v)}>
-        <span className="mc-page-header__status-dot" data-state={connected ? 'done' : 'archived'} aria-hidden="true" />
-        <span>{connected ? `在线 · ${onlineWorkers} 执行机` : '离线 · 无真实数据'}</span>
-      </button>
-      {pulseOpen ? (
-        <div className="mc-pulse" role="dialog" aria-label="任务脉搏">
-          <div className="mc-pulse__row"><span>执行中的任务</span><span>{counts.running}</span></div>
-          <div className="mc-pulse__row"><span>等待决定</span><span>{counts.attention}</span></div>
-          <div className="mc-pulse__row"><span>已收尾的任务</span><span>{counts.completed}</span></div>
-          <div className="mc-pulse__foot">活跃节点 {connected ? `${onlineWorkers} / ${workerTotal} 在线` : '未连接'}</div>
+      <button type="button" className="mc-page-header__icon" aria-label="筛选" title="筛选" aria-expanded={filterOpen} onClick={() => { setFilterOpen((open) => !open); setDisplayOpen(false) }}><SlidersHorizontal size={14} /></button>
+      <div className="mc-page-header__spacer" />
+      {/* view-header.tsx right cluster: exactly two icon buttons (Display + New). */}
+      <div className="mc-page-header__tools">
+        <button type="button" className="mc-page-header__icon" data-mc="display-trigger" aria-label="显示选项" title="显示选项" aria-expanded={displayOpen} onClick={() => { setDisplayOpen((open) => !open); setFilterOpen(false) }}><PanelRight size={16} /></button>
+        <button type="button" className="mc-page-header__icon" aria-label="新建任务" title="新建任务" onClick={() => document.querySelector<HTMLTextAreaElement>('.mc-panel__dispatch textarea')?.focus()}><SquarePen size={16} /></button>
+      </div>
+      {filterOpen ? (
+        /* Count info may only live in a header-triggered menu, never as a permanent row. */
+        <div className="mc-display" data-mc="filter-popover" role="dialog" aria-label="筛选与计数">
+          <div className="mc-display__section">
+            <div className="mc-display__row"><span>全部</span><span className="mc-display__num">{counts.all}</span></div>
+            <div className="mc-display__row"><span>待你处理</span><span className="mc-display__num">{counts.attention}</span></div>
+            <div className="mc-display__row"><span>进行中</span><span className="mc-display__num">{counts.running}</span></div>
+            <div className="mc-display__row"><span>已收尾的任务</span><span className="mc-display__num">{counts.completed}</span></div>
+            <div className="mc-display__row"><span>已归档</span><span className="mc-display__num">{counts.archived}</span></div>
+          </div>
         </div>
       ) : null}
-      <div className="mc-page-header__spacer" />
-      <label className="mc-page-header__search">
-        <Search size={14} aria-hidden="true" />
-        <input type="search" value={searchQuery} placeholder="搜索任务…" aria-label="搜索任务" onChange={(event) => onSearchChange(event.target.value)} />
-        <kbd>⌘K</kbd>
-      </label>
-      <div className="mc-page-header__tools">
-        <button type="button" className="mc-page-header__icon" aria-label="显示选项" title="显示选项" onClick={onToggleNotes}><PanelRight size={16} /></button>
-        <button type="button" className="mc-page-header__icon" aria-label="工作台" title="工作台" onClick={onOpenWorkbench}><LayoutPanelLeft size={16} /></button>
-        <button type="button" className="mc-page-header__icon" aria-label="外观" title="外观" onClick={onOpenAppearance}><SlidersHorizontal size={16} /></button>
-        <button type="button" className="mc-page-header__icon" aria-label="设置" title="设置" onClick={onOpenSettings}><Settings size={16} /></button>
-        <button type="button" className="mc-page-header__icon" aria-label="新建任务" title="新建任务" onClick={() => document.querySelector<HTMLTextAreaElement>('.mc-panel__dispatch textarea')?.focus()}><PenLine size={16} /></button>
-        {recent.length > 0 ? (
-          <div className="mc-recent">
-            <button type="button" className="mc-page-header__icon" aria-label="最近任务" aria-expanded={recentOpen} onClick={() => setRecentOpen((v) => !v)}><MoreHorizontal size={16} /></button>
-            {recentOpen ? (
-              <div className="mc-recent__menu" role="menu" aria-label="最近任务">
-                {recent.slice(0, 6).map((item) => (
-                  <button type="button" role="menuitem" key={item.id} className="mc-recent__row" onClick={() => { setRecentOpen(false); onOpenDetail?.(item) }}>
-                    <span className="mc-recent__label">{item.goal}</span><span className="mc-recent__time">{relativeTime(item.updated_at, now)}</span>
-                  </button>
-                ))}
+      {displayOpen ? (
+        /* issues-header.tsx IssueDisplayControls: align="end" w-88 p-3, space-y-3
+         * sections (spacing separates sections — no dividers). */
+        <div className="mc-display" data-mc="display-popover" role="dialog" aria-label="显示选项">
+          <div className="mc-display__section">
+            <div className="mc-display__row"><span className="mc-display__status-dot" data-state={connected ? 'done' : 'archived'} aria-hidden="true" /><span>{statusText}</span></div>
+            <div className="mc-display__row"><span>执行中的任务</span><span className="mc-display__num">{counts.running}</span></div>
+            <div className="mc-display__row"><span>等待决定</span><span className="mc-display__num">{counts.attention}</span></div>
+            <div className="mc-display__row"><span>已收尾的任务</span><span className="mc-display__num">{counts.completed}</span></div>
+            <div className="mc-display__foot"><span>活跃节点</span><span>{connected ? `${onlineWorkers} / ${workerTotal} 在线` : '未连接'}</span></div>
+            <div className="mc-display__foot"><span>接收新任务</span><button type="button" className="mc-display__btn" disabled={!connected} onClick={onTogglePause}>{paused ? '恢复' : '暂停'}</button></div>
+          </div>
+          <div className="mc-display__section">
+            <button type="button" className="mc-display__action" onClick={onOpenWorkbench}><LayoutPanelLeft size={14} aria-hidden="true" /><span>工作台</span></button>
+            <button type="button" className="mc-display__action" onClick={onOpenAppearance}><Palette size={14} aria-hidden="true" /><span>外观</span></button>
+            <button type="button" className="mc-display__action" onClick={onOpenSettings}><Settings size={14} aria-hidden="true" /><span>设置</span></button>
+            <button type="button" className="mc-display__action" aria-expanded={notesOpen} onClick={onToggleNotes}><StickyNote size={14} aria-hidden="true" /><span>便签</span></button>
+            {notesOpen ? (
+              <div className="mc-display__notes">
+                <textarea className="mc-display__pad" value={notesText} placeholder="记下临时想法或任务要点…" onChange={(event) => onNotesTextChange?.(event.target.value)} />
+                <button type="button" className="mc-display__btn" disabled={!notesText.trim()} onClick={() => onSendNotesToComposer?.(notesText.trim())}>送入输入框</button>
               </div>
             ) : null}
           </div>
-        ) : null}
-      </div>
-      {subtitle ? <span className="mc-page-header__subtitle" hidden>{subtitle}</span> : null}
+        </div>
+      ) : null}
     </header>
   )
 }
