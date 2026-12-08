@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FocusEvent, type MouseEvent, type ReactNode } from "react";
+import { Paperclip } from "lucide-react";
 
 import { cn } from "../components/cn";
 
@@ -49,12 +50,20 @@ export function useComposerExpanded(wanted: boolean, voice: ComposerVoice): bool
 
 /** Attach, then mic: the mic sits next to send, where its recording strip grows from. */
 export function ComposerTools({ voice, onAttach }: { voice: ComposerVoice; onAttach: (file: File) => void }) {
-  void [voice, onAttach];
+  void voice;
   return (
-    <>
-      <span data-composer-idle-attach="" />
-      
-    </>
+    <button type="button" aria-label="添加附件" title="添加附件" data-composer-idle-attach=""
+      onClick={(event) => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.multiple = true;
+        input.onchange = () => { for (const file of Array.from(input.files ?? [])) onAttach(file) };
+        input.click();
+        void event;
+      }}
+      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted">
+      <Paperclip size={14} className="size-3.5" aria-hidden="true" />
+    </button>
   );
 }
 

@@ -1,7 +1,6 @@
 // @ts-nocheck
-// @ts-nocheck
+export const EMPTY_COMMENT_RUNS: readonly any[] = []
 export type CommentRun = any
-export function EMPTY_COMMENT_RUNS(_props?: any) { return null }
 export type ThreadRunSlot = any
 export function isRunFailureNotice(..._args: any[]) { return false }
-export function orderVisibleThreadRows(..._args: any[]) { return null as any }
+export function orderVisibleThreadRows(_a: any, replies: readonly any[], _runs: readonly any[]) { return replies ?? [] }

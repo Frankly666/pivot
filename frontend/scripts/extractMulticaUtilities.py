@@ -27,6 +27,7 @@ COMP_OUT = VENDOR / 'multica-components.css'
 
 # Extra className tokens used by the port but written as string constants /
 # cn() arguments rather than literal className="..." in vendored files.
+# Lines starting with `#` are comments and are filtered out in class_tokens().
 EXTRA_TOKENS = """
 QUIET disabled:opacity-100 disabled:bg-muted disabled:text-faint-foreground
 aria-disabled:opacity-100 aria-disabled:bg-muted aria-disabled:text-faint-foreground
@@ -67,6 +68,11 @@ stroke-destructive/60 stroke-brand origin-bottom origin-left shadow-[var(--surfa
 resize-none outline-none bg-transparent size-10 rounded-card size-6 size-3.5 min-w-4.5
 placeholder:text-muted-foreground focus-visible:ring-2 ring-foreground/25
 border-surface-border bg-surface text-surface-foreground rounded-card
+# SA-58: "important" utilities the donor CommentCardImpl actually puts on <Card>.
+# Tailwind's escape for a leading `!` is `\\!`; these rules must beat the Card's
+# own py-4 / gap-4 defaults (see packages/views/issues/components/comment-card.tsx).
+!py-0 !gap-0 !p-0 !pt-0 !pb-0 !px-0 !m-0 !rounded-none !bg-muted !block
+!w-full !h-auto !size-3 !text-white !container
 data-[size=sm]:gap-3 data-[size=sm]:rounded-lg data-[size=sm]:py-3
 flex flex-col gap-4 overflow-hidden py-4 text-body has-data-[slot=card-footer]:pb-0
 
@@ -78,7 +84,11 @@ ring-border ring-foreground/25 bg-brand/5
 """.split()
 
 def class_tokens():
-    tokens = set(EXTRA_TOKENS)
+    # EXTRA_TOKENS carries `#` comment lines alongside the whitespace-separated
+    # class tokens; keep only real tokens (a donor utility selector always
+    # starts with a letter, `[`, `-` or `!`).
+    tokens = set(t for t in EXTRA_TOKENS
+                 if not t.startswith('#') and re.fullmatch(r'[!A-Za-z\[\-][^\s]*', t))
     roots = [VENDOR, ROOT / 'frontend/src/features/mission']
     for root in roots:
         for f in root.rglob('*.tsx'):

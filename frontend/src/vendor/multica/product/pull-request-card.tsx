@@ -1,8 +1,8 @@
-/** SA-57: PR/Commit mounts using donor pull-request-list / chips class trees. */
+/** SA-58: remaining hero-blocks recipes (commit row + PR chip).
+ *  PR rows are painted by donor pull-request-list.tsx via donor-mounts.tsx;
+ *  the local hero PullRequestCard below is no longer the visible paint path. */
 import { CircleCheck, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from 'lucide-react'
 import { cn } from '../components/cn'
-import './pull-request-list'
-import './pull-request-chips'
 
 export function PullRequestCard({
   number, title, added = 0, removed = 0, checks = [], state = 'open', htmlUrl,

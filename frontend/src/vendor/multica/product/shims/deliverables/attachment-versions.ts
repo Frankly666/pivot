@@ -1,3 +1,3 @@
 // @ts-nocheck
-// @ts-nocheck
-export function useAttachmentVersions(..._args: any[]) { return {} as any }
+// SA-58: donor AttachmentList does `versions?.get(a.id)`.
+export function useAttachmentVersions(..._args: any[]) { return new Map<string, any>() }

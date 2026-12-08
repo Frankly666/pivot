@@ -20,6 +20,17 @@ export interface TimelineEntry {
   content?: string
   coalesced_count?: number
   parent_id?: string | null
+  attachments?: readonly Attachment[]
+  reactions?: readonly unknown[]
+  revision?: number
+  pinned_at?: string | null
+  pinned_by_id?: string | null
+  pinned_by_type?: string | null
+  resolved_at?: string | null
+  source_task_id?: string
+  comment_type?: string
+  snapshot_stale?: boolean
+  snapshot_fetched_at?: string
 }
 
 export interface Attachment {
@@ -51,6 +62,14 @@ export interface IssuePullRequestSummary {
 
 export interface GitHubPullRequest extends IssuePullRequestSummary {
   checks?: readonly { name: string; conclusion?: string }[]
+  // SA-58 demo PR fixtures (pull-request-list.tsx donor row/menu/tooltip).
+  repo_owner?: string
+  repo_name?: string
+  author_login?: string
+  changed_files?: number
+  merged_at?: string
+  closed_at?: string
+  snapshot_fetched_at?: string
 }
 
 export function contentReferencesAttachment(_content: string, _attachmentId: string): boolean {

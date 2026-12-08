@@ -1,4 +1,3 @@
 // @ts-nocheck
-// @ts-nocheck
-export function VirtualThreadRow(_props?: any) { return null }
+export function VirtualThreadRow({ children }: any) { return children?.() ?? null }
 export function shouldVirtualizeThreadRows(..._args: any[]) { return false }

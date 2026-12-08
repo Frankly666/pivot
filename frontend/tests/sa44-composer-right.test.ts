@@ -99,7 +99,7 @@ describe('SA-44 REWORK · IA 钉死: right drawer owns all conversation input', 
     expect(html).not.toContain('mission-composer__textarea')
     expect(html).toContain('right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))]')
     expect(html).toContain('rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border above-chat-launcher')
-    expect(html).toContain('data-mc="unused-donor-blocks"')
+    expect(html).toContain('data-mc="activity-blocks"')
     expect(globalFeed(INITIAL_STATE).length).toBe(MULTICA_TRIAGE_FEED.length)
     expect(stage).not.toContain('composer={')
   })
@@ -128,6 +128,12 @@ describe('SA-44 REWORK · REAL Multica source port (no hand-authored CSS)', () =
     expect(utilitiesCss).toContain('.disabled\\:opacity-100')
     expect(utilitiesCss).toContain('.animate-in')
     expect(utilitiesCss).toContain('.rich-text-editor') // multica-components.css
+    // SA-58: donor CommentCard's !py-0 / !gap-0 must beat Card py-4 / gap-4.
+    expect(extractor).toContain('!py-0 !gap-0')
+    expect(utilitiesCss).toContain('.\\!py-0 {')
+    expect(utilitiesCss).toContain('padding-block: calc(var(--spacing) * 0) !important')
+    expect(utilitiesCss).toContain('.\\!gap-0 {')
+    expect(utilitiesCss).toContain('gap: calc(var(--spacing) * 0) !important')
   })
   it('uses HERO_PROVIDERS / PROVIDER_MARKS instead of Unicode glyph stand-ins', () => {
     expect(HERO_PROVIDERS.length).toBe(14)
@@ -140,9 +146,20 @@ describe('SA-44 REWORK · REAL Multica source port (no hand-authored CSS)', () =
   })
   it('renders the full donor display shell (comments/charts/PR/status/Sent/composer)', () => {
     const html = renderToStaticMarkup(createElement(MulticaActivityFeed, { entries: buildFeed(), onSubmit: () => undefined }))
+    // SA-58: donor product trees in the live JSX render path, not adapters.
+    expect(feedComponent).toContain('DonorCommentCard')
+    expect(feedComponent).toContain('DonorProcessBlock')
+    expect(feedComponent).toContain('DonorPullRequestList')
+    expect(feedComponent).toContain('DonorCommentInput')
+    expect(html).toContain('data-donor-symbols="CommentCardImpl,PullRequestList')
+    expect(html).toContain('data-comment-image-list')
+    expect(html).toContain('data-find-unit')
+    expect(html).toContain('data-comment-actions')
+    expect(html).toContain('data-process-group')
+    expect(html).toContain('data-composer-idle-attach')
     expect(html).toContain('data-mc="comment"')
     expect(html).toContain('data-mc="attachment-chart"')
-    expect(html).toContain('data-mc="pull-request-card"')
+    expect(html).toContain('data-testid="pull-request-row"')
     expect(html).toContain('data-mc="sent-list"')
     expect(html).toContain('+96')
     expect(html).toContain('−31')
@@ -158,7 +175,7 @@ describe('SA-44 REWORK · REAL Multica source port (no hand-authored CSS)', () =
     expect(html).toContain('data-timeline-filter')
     expect(html).toContain('动态')
     expect(html).toContain('data-mc="comment-composer"')
-    expect(html).toContain('data-composer-toolbar')
+    expect(html).toContain('flex h-9 items-center gap-1 px-1.5 pb-1')
     expect(html).toContain('sticky bottom-0 z-10 bg-background pb-4')
     expect((html.match(/data-mc="comment-composer"/g) ?? []).length).toBe(1)
   })
@@ -184,7 +201,7 @@ describe('SA-44 REWORK · REAL Multica source port (no hand-authored CSS)', () =
   it('renders a status-change row with the real status-icon geometry + handoff', () => {
     const entry = MULTICA_TRIAGE_FEED.find((e) => e.id === 'feed-status-fix')!
     const html = renderToStaticMarkup(createElement(FeedEntryRow, { entry }))
-    expect(html).toContain('data-process-event-row')
+    expect(html).toContain('data-process-group')
     expect(html).toContain('QA Agent')
     expect(html).toContain('状态从 复现 改为 修复')
     expect(html).toContain('Backend Agent')

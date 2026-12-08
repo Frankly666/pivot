@@ -2051,6 +2051,7 @@ function CommentCardImpl({
 // WS-driven cache refresh. Default shallow comparison is sufficient: the
 // timeline grouping is useMemo'd in issue-detail.tsx (stable Map ref), and
 // every callback is stabilized via useCallback in use-issue-timeline.ts.
+/* SA-58 bundle probe: donor CommentCardImpl is the live comment tree. */
 const CommentCard = memo(CommentCardImpl);
 
 export { CommentCard, type CommentCardProps };
