@@ -95,9 +95,12 @@ describe('lightweight Markdown (React elements, no innerHTML)', () => {
     expect(html).toContain('<code class="md-inline-code">code</code>')
     expect(html).toContain('<ul class="md-list"><li>甲</li><li>乙</li></ul>')
     expect(html).toContain('<ol class="md-list"><li>一</li><li>二</li></ol>')
-    expect(html).toContain('<pre class="md-code" data-lang="py">')
+    expect(html).toContain('class="md-code" data-lang="py"')
+    expect(html).toContain('class="md-code__header"')
+    expect(html).toContain('class="md-code__pre"')
     // Code blocks are text, never markup.
     expect(html).toContain('&lt;b&gt;原样&lt;/b&gt;')
+    expect(html).toContain('class="chat-md-table md-table-scroll"')
     expect(html).toContain('<table class="md-table">')
     expect(html).toContain('<td>已完成</td>')
     // Only http/https become anchors; they open in a new window with rel=noreferrer.
