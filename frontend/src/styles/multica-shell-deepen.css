@@ -1,0 +1,117 @@
+/* SA-47 · Shell chrome token/primitive deepening — ADDITIVE only.
+ *
+ * Imported from main.tsx AFTER multica-shell.css; no line in multica-shell.css is changed
+ * (SA-44 owns that file mid-edit). Every value below is copied from
+ *   /workspace/multica/packages/views/layout/{app-rail,rail-styles,page-header,dashboard-layout,
+ *     animated-right-sidebar,space-panel,panel-nav}.tsx
+ *   /workspace/multica/packages/ui/styles/base.css
+ * and read through --mc-* / --ds-* tokens from multica-tokens.css.
+ *
+ * What this layer fixes (token/primitive-level residuals only):
+ *   1. SA-41 hard-coded geometry literals → derived --mc-* geometry tokens.
+ *   2. Rail/panel rows use vendor public role tokens (--mc-rail-item*, --mc-nav-item*)
+ *      instead of spelling the derived colour inline.
+ *   3. Focus-visible outlines from RAIL_ICON_BUTTON_CLASS / PANEL_ROW_CLASS
+ *      (`outline-2 outline-solid outline-ring`) were missing on Pivot shell controls.
+ *   4. Vendor base + layout motion/cursor contracts (sidebar resizing, dnd, right panel).
+ *   5. Page card ring reads --mc-page-border / --mc-page-shadow (theme-variable public names).
+ */
+
+:root {
+  /* Geometry aliases: vendor constants → --mc-* names (values already in multica-shell.css). */
+  --mc-rail-icon-size: 36px;          /* RAIL_ICON_BUTTON_CLASS size-9 */
+  --mc-rail-space-size: 48px;         /* RailSpaceLink size-12 */
+  --mc-rail-workspace-size: 34px;     /* app-rail.tsx workspace tile */
+  --mc-page-header-icon-size: 28px;   /* PageHeader trailing icon buttons */
+  --mc-panel-header-pr: 10px;         /* PanelHeader pr-2.5 = 10px */
+  --mc-panel-header-pl: 20px;         /* PanelHeader pl-5 = 20px */
+  --mc-panel-section-head-h: 28px;    /* PanelSection h-7 */
+  --mc-tree-nested-inset: 20px;       /* sidebar-tree.tsx ml-5 */
+  --mc-right-sidebar-panel-transition: 220ms; /* animated-right-sidebar.tsx */
+  --mc-right-sidebar-panel-easing: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ── dashboard-layout.tsx AppShellCard ──
+ * md:rounded-page / md:shadow-[var(--page-shadow,var(--surface-shadow))] / md:ring-1 md:ring-page-border */
+.sa41-card {
+  box-shadow: 0 0 0 1px var(--mc-page-border), var(--mc-page-shadow);
+}
+
+/* ── app-rail.tsx / rail-styles.ts · role tokens + focus outline ── */
+.mc-rail__icon,
+.mc-rail__space { outline: none; }
+.mc-rail__icon:focus-visible,
+.mc-rail__space:focus-visible,
+.mc-page-header__icon:focus-visible,
+.mc-row:focus-visible {
+  outline: 2px solid var(--mc-ring);
+  outline-style: solid;
+}
+.mc-rail__icon:hover:not(:disabled),
+.mc-rail__icon[data-popup-open],
+.mc-rail__icon[aria-current='page'] {
+  background: var(--mc-rail-item-active);
+  color: var(--mc-rail-item-active-foreground);
+}
+.mc-rail__space:hover { background: var(--mc-rail-item-hover); color: var(--mc-rail-item-active-foreground); }
+.mc-rail__space[aria-current='page'] {
+  background: var(--mc-rail-item-active);
+  color: var(--mc-rail-item-active-foreground);
+}
+/* app-rail.tsx badge: text-[10px] leading-none font-medium tabular-nums, ring = app-shell shadow. */
+.mc-rail__badge {
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--mc-app-shell);
+}
+
+/* ── panel-nav.tsx PANEL_ROW_CLASS / panelRowStateClass ── */
+.mc-row { color: var(--mc-nav-item); }
+button.mc-row:hover { background: var(--mc-nav-item-hover); color: var(--mc-nav-item-hover-foreground); }
+.mc-row[data-active='true'], button.mc-row[data-active='true']:hover {
+  background: var(--mc-nav-item-active);
+  color: var(--mc-nav-item-active-foreground);
+}
+/* PANEL_ROW_CLASS min-h-[var(--nav-item-height,2rem)] py-[var(--nav-item-padding-y,0.375rem)] */
+.mc-row { min-height: var(--mc-nav-item-height); padding-block: var(--mc-nav-item-padding-y); }
+.mc-panel__body { overscroll-behavior: contain; }
+
+/* ── base.css · sidebar resize / row dnd cursor contracts ── */
+html[data-sidebar-resizing='true'],
+html[data-sidebar-resizing='true'] * { cursor: ew-resize !important; user-select: none !important; }
+html[data-dnd-dragging='true'],
+html[data-dnd-dragging='true'] * { cursor: grabbing !important; user-select: none !important; }
+[data-sidebar-resizing='true'] [data-slot='sidebar-gap'],
+[data-sidebar-resizing='true'] [data-slot='sidebar-container'],
+[data-sidebar-resizing='true'] [data-sidebar-resize-consumer],
+[data-sidebar-resizing='true'] [data-slot='space-panel'],
+[data-sidebar-resizing='true'] [data-slot='list-column'] { transition: none !important; }
+[data-sidebar-resizing='true'] [data-sidebar='rail']::after { background-color: var(--mc-sidebar-border); }
+[data-sidebar-resizing='true'] [data-slot='space-panel-resize']::after {
+  background-color: color-mix(in oklab, var(--mc-ring) 60%, transparent);
+}
+/* base.css · open dropdown/popover triggers in the sidebar get the active background */
+[data-sidebar='menu-button'][data-popup-open] {
+  background-color: var(--mc-sidebar-accent);
+  color: var(--mc-sidebar-accent-foreground);
+}
+
+/* ── base.css · right detail sidebars (animated-right-sidebar.tsx) ── */
+[data-right-sidebar-panel][data-right-sidebar-motion='enabled'] {
+  transition-property: flex-grow;
+  transition-duration: var(--mc-right-sidebar-panel-transition);
+  transition-timing-function: var(--mc-right-sidebar-panel-easing);
+}
+html[data-resizing='col'] * { cursor: col-resize; }
+html[data-resizing='row'] * { cursor: row-resize; }
+html[data-resizing] [data-right-sidebar-panel] { transition: none; }
+
+/* ── base.css · rail-styles NAV_COLUMN_MOTION_CLASS ──
+ * transition-[width] duration-(--nav-panel-duration) ease-(--nav-panel-easing) */
+[data-mc='nav-column'] {
+  transition: width var(--mc-nav-panel-duration) var(--mc-nav-panel-easing);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-mc='nav-column'], [data-right-sidebar-panel] { transition: none; }
+  [data-slot='sheet-overlay'], [data-slot='sheet-content'],
+  [data-slot='dialog-overlay'], [data-slot='dialog-content'] { animation: none !important; }
+}
