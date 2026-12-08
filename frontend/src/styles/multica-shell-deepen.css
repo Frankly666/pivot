@@ -47,11 +47,15 @@
   outline: 2px solid var(--mc-ring);
   outline-style: solid;
 }
-.mc-rail__icon:hover:not(:disabled),
+/* RAIL_ICON_BUTTON_CLASS: hover = sidebar-accent/70; only popup-open / current = full accent */
+.mc-rail__icon:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--mc-sidebar-accent) 70%, transparent);
+  color: var(--mc-sidebar-accent-foreground);
+}
 .mc-rail__icon[data-popup-open],
 .mc-rail__icon[aria-current='page'] {
-  background: var(--mc-rail-item-active);
-  color: var(--mc-rail-item-active-foreground);
+  background: var(--mc-sidebar-accent);
+  color: var(--mc-sidebar-accent-foreground);
 }
 .mc-rail__space:hover { background: var(--mc-rail-item-hover); color: var(--mc-rail-item-active-foreground); }
 .mc-rail__space[aria-current='page'] {
@@ -110,6 +114,18 @@ html[data-resizing] [data-right-sidebar-panel] { transition: none; }
 [data-mc='nav-column'] {
   transition: width var(--mc-nav-panel-duration) var(--mc-nav-panel-easing);
 }
+
+/* ── board-card.tsx · border-[0.5px] border-board-card-border ──
+ * mission.css still declares 1px/--hairline; deepen (last) must win with Multica token. */
+.card__underlay {
+  border: 0.5px solid var(--mc-board-card-border);
+  border-radius: var(--mc-radius-board-card);
+  box-shadow: var(--mc-board-card-shadow, var(--mc-surface-shadow));
+}
+.card:hover .card__underlay {
+  border-color: color-mix(in oklab, var(--mc-foreground) 15%, transparent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-mc='nav-column'], [data-right-sidebar-panel] { transition: none; }
   [data-slot='sheet-overlay'], [data-slot='sheet-content'],
