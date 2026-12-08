@@ -147,53 +147,24 @@
   --ds-scrollbar-thumb-hover: oklch(1 0 0 / 18%);
 }
 
-/* ═════════════ Shell: left 「工作」rail (global dispatch) + board + right side peek ═════════════ */
+/* ═════════════ SA-41 · Multica shell (app-rail + space-panel + page + right peek) ═════════════
+ * The old 300px dispatch-only .work-rail and centered-664 spacer are abolished. Chrome CSS lives
+ * in multica-shell.css; this layer keeps the peek + board/card vendor recipes on --ds-* tokens. */
 .mission-stage { flex-direction: row; }
 
-.work-rail {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  width: 300px;
-  min-height: 0;
-  border-right: 1px solid var(--ds-sidebar-border);
-  background: var(--ds-sidebar);
-  color: var(--ds-sidebar-foreground);
-}
-.work-rail__head { flex: none; display: flex; align-items: center; height: 44px; padding: 0 14px; }
-.work-rail__title { font-size: var(--ds-text-label); line-height: var(--ds-text-label-lh); font-weight: 500; color: var(--ds-sidebar-foreground); }
-.work-rail__dock {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 0 10px 12px;
-}
-.work-rail .turnbar { width: 100%; flex: none; }
-.work-rail .dock {
-  width: 100%;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  border-radius: var(--ds-radius-xl);
-}
-/* Global turn log grows upward inside the rail while expanded. */
-.work-rail .dock.is-open { flex: 1 1 auto; }
-.work-rail .dock.is-open .stream { display: block; flex: 1 1 auto; max-height: none; min-height: 0; }
-
-/* Board area keeps its centred 1008 wall; it is centred in the space left of the peek. */
-.mission-stage > .scroll { flex: 1 1 auto; min-width: 0; }
+/* AppShellCard's page column holds header + scroll viewport. */
+.mission-stage > .mission-page > .scroll { flex: 1 1 auto; min-width: 0; }
 
 /* ═════════════ Side peek (floating right panel) ═════════════ */
+/* issue-peek.tsx: right-2 top-2, w-[min(var(--issue-peek-width),calc(100%-1rem))],
+ * rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border,
+ * above-chat-launcher (panel stops above the dashboard's bottom-right corner). */
 .mission-peek {
   position: absolute;
   z-index: 30;
   top: var(--ds-peek-inset);
   right: var(--ds-peek-inset);
-  bottom: var(--ds-peek-inset);
+  bottom: 56px;
   display: flex;
   flex-direction: column;
   width: min(var(--ds-peek-width), calc(100% - 2 * var(--ds-peek-inset)));
@@ -212,39 +183,22 @@
 .mission-peek .mission-modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; background: var(--ds-surface); }
 .mission-peek .mission-modal-composer { flex: none; border-top: 1px solid var(--ds-border); background: var(--ds-surface); }
 
-/* Trailing spacer = panel width: the centred wall re-centres in the remaining space, and when
- * that space is narrower than the 1008 board the board area scrolls horizontally so every
- * column can clear the panel. Column tracks stay fixed 320 (no SA-28 rule change). */
-/* .scroll becomes a horizontal flex row (wall + trailing spacer) so the spacer sits beside the
- * board, not below it. Wall fills the row height as before. */
-.mission-stage > .scroll { overflow-x: auto; flex-direction: row; align-items: stretch; padding-inline: 0; }
-/* The wall keeps its 1008 width (320×3 + 24×2) and never shrinks; when the space beside the
- * left rail / peek is narrower, .scroll scrolls horizontally instead of squeezing columns. */
-/* SA-33: centred 664 wall (320×2 + 24). flex-grow 0 so the wall never stretches past 664;
- * auto inline margins centre it in the space left of the rail / peek spacer. */
-.mission-stage > .scroll > .wall { flex: 0 0 var(--pivot-board-w); width: var(--pivot-board-w); max-width: var(--pivot-board-w); min-width: var(--pivot-board-w); margin-inline: auto; }
-.mission-stage > .scroll::after {
-  content: '';
-  flex: none;
-  align-self: stretch;
-  width: 0;
-  transition: width var(--ds-dur-standard) var(--ds-ease-out);
-}
-.mission-stage[data-peek-open='true'] > .scroll::after {
-  width: calc(var(--ds-peek-width) + var(--ds-peek-inset));
-}
+/* SA-41: the wall fills the whole content area; only the board scroller (board-view.tsx)
+ * scrolls horizontally, with a peek-width trailing spacer for column clearance. */
+.mission-stage > .mission-page > .scroll { padding-inline: 0; }
+.mission-stage > .mission-page > .scroll > .wall { flex: 1 1 auto; width: 100%; max-width: none; min-width: 0; margin-inline: 0; }
 
-/* ═════════════ Board column + card recipes (board-column.tsx / board-card.tsx) ═════════════ */
+/* ═════════════ Board column + card recipes (board-column.tsx / board-card.tsx) ═════════════
+ * BOARD_COL_WIDTH 280, p-2 8px, rounded-board-column 12px; card width 256. */
 .col {
+  flex: 1 1 auto;
+  padding: 8px;
   border-radius: var(--ds-radius-board-column);
   background: var(--ds-board-column);
 }
-.col__head { padding: 0 8px; }
-/* No horizontal column padding: the 320 card fills its 320 track exactly. */
-.card { border-radius: var(--ds-radius-board-card); background: transparent; }
-/* Board column + card recipes (board-column.tsx / board-card.tsx): no fixed card slot height.
- * The dead clickable zone under the visible info shell is gone (SA-38 rework). */
-.card__host { min-height: 0; border-radius: var(--ds-radius-board-card); }
+.card { width: var(--pivot-card-w); max-width: 100%; border-radius: var(--ds-radius-board-card); background: transparent; }
+/* Board column + card recipes: no fixed card slot height (SA-38 rework). */
+.card__host { width: 100%; min-height: 0; border-radius: var(--ds-radius-board-card); }
 .card__underlay {
   border: 0.5px solid var(--ds-board-card-border);
   border-radius: var(--ds-radius-board-card);
@@ -296,23 +250,22 @@
 .settings-dialog__content::-webkit-scrollbar-thumb:hover { background: var(--ds-scrollbar-thumb-hover); }
 
 @media (prefers-reduced-motion: reduce) {
-  .mission-stage > .scroll::after { transition: none; }
   .card__underlay { transition: none; }
 }
 
 @media (max-width: 900px) {
   .mission-stage { flex-direction: column; }
-  .work-rail { width: 100%; max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--ds-sidebar-border); }
+  .mc-panel { width: 100%; max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--ds-sidebar-border); }
 }
 
 @media (max-width: 560px) {
   /* Narrow stacked layout keeps its own rules. */
-  .mission-stage > .scroll > .wall { flex: 1 1 auto; width: 100%; min-width: 0; }
-  .mission-stage > .scroll::after { display: none; }
+  .mission-stage > .mission-page > .scroll > .wall { flex: 1 1 auto; width: 100%; min-width: 0; }
+  .mission-stage[data-peek-open='true'] .board::after { display: none; }
 }
 
-/* ═════════════ Left 「工作」rail = global dispatch ONLY (ref composer-sidebar-ref/left-dispatch-only.png) ═════════════
- * No 视图 / 项目树 / 全部项目 navigation. One white dispatch card pinned to the rail bottom. */
+/* ═════════════ Work panel bottom = global Super Agent dispatch (dual-input rule) ═════════════
+ * Left panel dispatch = global Super Agent; right peek footer = current-task chat only. */
 .work-rail__dispatch {
   width: 100%;
   border-radius: var(--ds-radius-xl);
@@ -405,7 +358,8 @@
  * Padding py 0.75rem / px 0.625rem (board-card-padding-y/x defaults).
  * SA-38: kernel action rows / quick input are GONE from the card; they live in the peek. */
 .card__underlay { gap: 0; padding: 12px 10px; }
-.card__head { gap: 6px; height: auto; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); line-height: var(--ds-text-caption-lh); font-weight: 400; }
+.card__head { gap: 6px; justify-content: space-between; height: auto; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); line-height: var(--ds-text-caption-lh); font-weight: 400; }
+.card__head > .card__identifier { margin-right: auto; }
 .card__goal {
   display: -webkit-box;
   -webkit-box-orient: vertical;

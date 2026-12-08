@@ -7,7 +7,8 @@
  */
 /** Shared props interface for registry-driven screens & settings panels (02 §3.8). */
 
-import type { CardActionRequest, DecisionChoice, MessageReceiptDto, MessageSubmissionDto } from '../contracts/api'
+import type { CardActionRequest, DecisionChoice, MessageReceiptDto, MessageSubmissionDto, PluginCatalogDto } from '../contracts/api'
+import type { MissionFilter } from '../lib/missionCounts'
 import type { ConsoleState } from '../lib/store'
 import type { ThemeMode } from '../lib/prefs'
 
@@ -42,6 +43,26 @@ export interface MissionViewControls {
   readonly onOpenSettingsPane: (pane?: string) => void
 }
 
+/** SA-41: kernel state re-attached to the Multica page header / rail (AppShell → screen).
+ * Optional so existing screens/tests keep compiling. */
+export interface ShellChrome {
+  readonly counts: Readonly<Record<MissionFilter, number>>
+  readonly connected: boolean
+  readonly paused: boolean
+  readonly onlineWorkers: number
+  readonly workerTotal: number
+  readonly plugins: readonly PluginCatalogDto[]
+  readonly theme: ThemeMode
+  readonly onTogglePause: () => void
+  readonly onOpenWorkbench: () => void
+  readonly onOpenAppearance: () => void
+  readonly onOpenSettings: () => void
+  readonly onOpenSettingsPane: (pane?: string) => void
+  readonly onFocusDispatch: () => void
+  readonly onFocusSearch: () => void
+  readonly onBrandClick: () => void
+}
+
 export interface ScreenProps {
   readonly view: ConsoleState
   readonly dispatch: ConsoleDispatch
@@ -51,4 +72,6 @@ export interface ScreenProps {
   readonly runCardAction?: (request: CardActionRequest) => Promise<void>
   /** Content toolbar / composer controls; optional so existing screens/tests keep compiling. */
   readonly mission?: MissionViewControls
+  /** SA-41 Multica shell chrome kernel fields; optional for legacy callers/tests. */
+  readonly shellChrome?: ShellChrome
 }

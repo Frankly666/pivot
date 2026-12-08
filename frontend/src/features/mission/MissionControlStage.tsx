@@ -1,9 +1,11 @@
-/* UX-TWO · 逐文件照抄出处（A 阶段 FILE-features__mission__MissionControlStage.md）
- * 权威成品：.artifacts/ui-explore/js/app.js:898 (data-act="cancel")；
- * 内核契约：.artifacts/ui-explore/js/kernel.js:178,205,345（6 态 / 3 门禁 / 5 回合态）；
- * 词表与动效：.artifacts/ui-explore/styles/app.css、styles/tokens.css；
- * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
- * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
+/* SA-41 · Multica shell 1:1 re-copy on top of the Pivot kernel.
+ * Sources: /workspace/multica packages/views/layout/{dashboard-layout,app-rail,space-panel,
+ *   panels/work-panel,panels/views-section,panels/work-tree,page-header}.tsx,
+ *   packages/views/issues/components/{board-view,board-column,board-card,issue-peek}.tsx,
+ *   packages/ui/styles/{tokens,theme-variables}.css; live shots in multica-shell-1to1/live-multica.
+ * Board is now a fluid flex strip between the Work panel and the right peek — the centered
+ * 664 wall and the dispatch-only left shell are abolished. Pivot kernel hooks are preserved:
+ * MissionComposer global dispatch, enterWalker, continueTask, timeline, SA-38 no card actions.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { LayoutGroup } from 'motion/react'
@@ -20,7 +22,8 @@ import { TakeoverPanel } from './TakeoverPanel'
 import { buildMissionProjection, type ColumnSection, type MissionBoardColumnId } from './missionProjection'
 import { AnimatePresence, columnLayoutTransition, motion, useReduceMotion } from './boardMotion'
 import { loadColumnOrder, moveColumn, persistColumnOrder } from './columnOrder'
-import { countMissionBuckets } from '../../lib/missionCounts'
+import { countMissionBuckets, classifyBucket } from '../../lib/missionCounts'
+import { PageHeader, WorkPanel, WORK_VIEW_META, type WorkViewKey } from '../shell/MulticaChrome'
 
 type DragState = {
   readonly id: MissionBoardColumnId
@@ -42,13 +45,16 @@ export function orderColumns(sections: readonly ColumnSection[], order: readonly
   return order.map((id) => sections.find((section) => section.id === id)).filter((section): section is ColumnSection => !!section)
 }
 
-export default function MissionControlStage({ view, dispatch, openWorkbench, runCardAction, mission }: ScreenProps) {
+export default function MissionControlStage({ view, dispatch, openWorkbench, runCardAction, mission, shellChrome }: ScreenProps) {
   const transport = useMemo(() => new KernelTransport(), [])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [columnOrder, setColumnOrder] = useState<readonly MissionBoardColumnId[]>(loadColumnOrder)
   const [drag, setDrag] = useState<DragState | null>(null)
   const [keyboardColumn, setKeyboardColumn] = useState<MissionBoardColumnId | null>(null)
+  // SA-41 kernel mapping: Multica view rows → Pivot filters / missionCounts / board projection.
+  const [activeView, setActiveView] = useState<WorkViewKey>('all_issues')
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
   // idle | chooser | panel: the takeover panel lives in the main area, never in the 320×240 card host.
   const [takeover, setTakeover] = useState<{ item: WorkItemDto; walkers: readonly WalkerDto[] } | null>(null)
   const taskTriggerRef = useRef<HTMLElement | null>(null)
@@ -102,12 +108,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
 
   const runAction = useCallback((item: WorkItemDto, action: CardAction, text?: string) => {
     const context = actionContext(item, view.gates, action)
-    if (action.kind !== 'followup') {
-      void execute({ action, context, commandId: '', text }).catch(() => undefined)
-      return
-    }
-    // SA-38 rework: the peek 「补充说明…」 sheet converts sheet → followup with typed text;
-    // forward it so the message is not sent empty (cardActionRunner uses `text ?? ''`).
+    // SA-38 rework: the peek 「补充说明…」 sheet converts sheet → followup with typed text.
     void execute({ action, context, commandId: '', text }).catch(() => undefined)
   }, [view.gates, execute])
 
@@ -121,11 +122,22 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   }, [])
 
   const proj = useMemo(() => buildMissionProjection(view.items, searchQuery), [view.items, searchQuery])
-  const sections = useMemo(() => orderColumns(proj.sections, columnOrder), [proj.sections, columnOrder])
-  const historySurfacedBySearch = searchQuery.trim().length > 0 && proj.history.count > 0
+  // Kernel hook: view row filter + project grouping narrow the card rows; column semantics stay Pivot.
+  const viewItems = useMemo(() => {
+    const filter = WORK_VIEW_META[activeView].filter
+    let items = view.items
+    if (filter && filter !== 'all') items = items.filter((item) => classifyBucket(item) === filter)
+    if (activeProjectId) {
+      const project = activeProjectId.replace(/^project:/, '')
+      items = items.filter((item) => (item.repo?.trim() || item.plugin?.trim() || '无项目') === project)
+    }
+    return items
+  }, [view.items, activeView, activeProjectId])
+  const viewProj = useMemo(() => buildMissionProjection(viewItems, searchQuery), [viewItems, searchQuery])
+  const sections = useMemo(() => orderColumns(viewProj.sections, columnOrder), [viewProj.sections, columnOrder])
+  const historySurfacedBySearch = searchQuery.trim().length > 0 && viewProj.history.count > 0
 
-  /** Geometry is read from the three layout slots (offsetLeft/offsetWidth are transform-free):
-   * the lifted ghost's translateX must never move the midlines used for the drop hit test. */
+  /** Geometry is read from the layout slots (offsetLeft/offsetWidth are transform-free). */
   const columnCenters = useCallback((): readonly number[] => {
     const board = boardRef.current
     if (!board) return []
@@ -187,101 +199,134 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
     shiftColumn(id, event.key === 'ArrowLeft' ? -1 : 1)
   }
 
+  const recent = useMemo(() => [...view.items].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()).slice(0, 6), [view.items])
+
   return (
     <div className="mission-stage" data-mission-control-stage data-peek-open={selectedItem ? 'true' : undefined} onFocusCapture={handleTaskFocus}>
-      {/* SA-33 architecture: left 「工作」rail = Super Agent global dispatch (moved out of the bottom-centre dock). */}
-      <aside className="work-rail" data-work-rail aria-label="工作">
-        <header className="work-rail__head"><span className="work-rail__title">工作</span></header>
-      <div className="dock-wrap work-rail__dock" ref={dockRef}>
-        <div className="dock work-rail__dispatch" data-left-dispatch>
-          <MissionComposer
-            connected={view.connected}
-            activeTurnId={view.activeTurnId}
-            activeTurnStatus={view.activeTurnStatus}
-            dispatchedTurnId={view.dispatchedTurnId}
-            lastTurnStatus={view.lastTurnStatus}
-            seedText={mission?.seedText ?? ''}
-            seedRevision={mission?.seedRevision ?? 0}
-            tasks={view.items}
-            preferences={view.preferences}
-            settings={view.settings}
-            dispatch={dispatch}
-            transport={transport}
-            onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)}
-            onSend={send}
-            onConfigureModel={openWorkbench ?? (() => undefined)}
-            dispatchRail
-          />
+      {/* space-panel.tsx / work-panel.tsx: real 视图 + 项目 tree, dispatch at the bottom. */}
+      <WorkPanel
+        items={view.items}
+        counts={boardCounts}
+        projection={proj}
+        activeView={activeView}
+        onSelectView={setActiveView}
+        activeProjectId={activeProjectId}
+        onSelectProject={setActiveProjectId}
+        onOpenDetail={openTask}
+        peekedId={selectedId}
+        mission={mission}
+      >
+        <div className="dock-wrap work-rail__dock" ref={dockRef}>
+          <div className="dock work-rail__dispatch" data-left-dispatch>
+            <MissionComposer
+              connected={view.connected}
+              activeTurnId={view.activeTurnId}
+              activeTurnStatus={view.activeTurnStatus}
+              dispatchedTurnId={view.dispatchedTurnId}
+              lastTurnStatus={view.lastTurnStatus}
+              seedText={mission?.seedText ?? ''}
+              seedRevision={mission?.seedRevision ?? 0}
+              tasks={view.items}
+              preferences={view.preferences}
+              settings={view.settings}
+              dispatch={dispatch}
+              transport={transport}
+              onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)}
+              onSend={send}
+              onConfigureModel={openWorkbench ?? (() => undefined)}
+              dispatchRail
+            />
+          </div>
         </div>
-      </div>
-      </aside>
-      <div className="scroll" ref={wallRef}>
-        <div className={`wall ${view.connected ? '' : 'is-stale'}`}>
-          {!view.connected ? (
-            <div className="offline-bar" role="status" data-mission-offline>
-              <span className="dot" data-state="archived" aria-hidden="true" />
-              <span><strong>控制面未连接</strong> — 暂不可发送或派发任务</span>
-              <Button onClick={dispatch.retryConnect}>重新连接</Button>
-            </div>
-          ) : null}
+      </WorkPanel>
 
-          <BoardSubbar counts={boardCounts} searchQuery={searchQuery} onSearchChange={onSearchChange} />
+      <div className="mission-page">
+        {/* page-header.tsx: Multica 48px title/filter/display bar; Pivot kernel fields re-attached here. */}
+        <PageHeader
+          title={activeView === 'all_issues' ? '全部任务' : WORK_VIEW_META[activeView].label}
+          counts={boardCounts}
+          connected={view.connected}
+          onlineWorkers={shellChrome?.onlineWorkers}
+          workerTotal={shellChrome?.workerTotal}
+          searchQuery={searchQuery}
+          onSearchChange={onSearchChange}
+          onToggleNotes={mission?.onToggleNotes}
+          onOpenWorkbench={shellChrome?.onOpenWorkbench}
+          onOpenSettings={shellChrome?.onOpenSettings}
+          onOpenAppearance={shellChrome?.onOpenAppearance}
+          onOpenDetail={openTask}
+          recent={recent}
+        />
 
-          <LayoutGroup id="mission-board">
-            <div className="board" ref={boardRef} data-mission-board data-mission-filter="all" data-mission-column-order={columnOrder.join(',')}>
-              {sections.map((section, index) => {
-                const dragging = drag?.id === section.id
-                const sourceIndex = drag ? columnOrder.indexOf(drag.id) : -1
-                const dropLine = !!drag && drag.targetIndex === index && index !== sourceIndex
-                const dropSlot = !!drag && drag.targetIndex === index
-                return (
-                  <motion.div
-                    key={section.id}
-                    className={`col-wrap${dragging ? ' is-dragging' : ''}${dropSlot ? ' is-drop-slot' : ''}`}
-                    data-mission-column-id={section.id}
-                    layout={reduce ? false : 'position'}
-                    animate={reduce || !dragging ? { x: 0 } : { x: drag.offset }}
-                    transition={reduce ? { duration: 0 } : columnLayoutTransition}
-                    style={{ ...(dragging ? { zIndex: 12 } : {}) }}
-                  >
-                    {dropLine ? <div className="board__drop-line" aria-hidden="true" data-mission-drop-line={index} /> : null}
-                    <MissionBoardColumn
-                      section={section}
-                      gates={view.gates}
-                      connected={view.connected}
-                      focused={keyboardColumn === section.id}
-                      dragging={dragging}
-                      dropTarget={dropSlot && !dragging}
-                      onGripPointerDown={(event) => startColumnDrag(section.id, event)}
-                      onGripPointerMove={moveColumnDrag}
-                      onGripPointerUp={() => endColumnDrag(false)}
-                      onGripKeyDown={(event) => onColumnKeyDown(section.id, event)}
-                      onGripFocus={() => setKeyboardColumn(section.id)}
-                      onOpenDetail={openTask}
-                      peekedId={selectedId}
-                    />
-                  </motion.div>
-                )
-              })}
-            </div>
-          </LayoutGroup>
-          {/* SA-33: history (已完成 + 已归档) lives in the board-level archive fold, collapsed by default. */}
-          <BoardArchiveFold
-            history={proj.history}
-            open={archiveOpen || historySurfacedBySearch}
-            onToggle={() => setArchiveOpen((value) => !value)}
-            gates={view.gates}
-            connected={view.connected}
-            onOpenDetail={openTask}
-            peekedId={selectedId}
-          />
+        <div className="scroll" ref={wallRef}>
+          <div className={`wall ${view.connected ? '' : 'is-stale'}`}>
+            {!view.connected ? (
+              <div className="offline-bar" role="status" data-mission-offline>
+                <span className="dot" data-state="archived" aria-hidden="true" />
+                <span><strong>控制面未连接</strong> — 暂不可发送或派发任务</span>
+                <Button onClick={dispatch.retryConnect}>重新连接</Button>
+              </div>
+            ) : null}
+
+            <BoardSubbar counts={boardCounts} searchQuery={searchQuery} onSearchChange={onSearchChange} />
+
+            {/* board-view.tsx: flex flex-1 min-h-0 gap-4 overflow-x-auto p-2 + trailing peek spacer. */}
+            <LayoutGroup id="mission-board">
+              <div className="board" ref={boardRef} data-mission-board data-mission-filter="all" data-mission-column-order={columnOrder.join(',')}>
+                {sections.map((section, index) => {
+                  const dragging = drag?.id === section.id
+                  const sourceIndex = drag ? columnOrder.indexOf(drag.id) : -1
+                  const dropLine = !!drag && drag.targetIndex === index && index !== sourceIndex
+                  const dropSlot = !!drag && drag.targetIndex === index
+                  return (
+                    <motion.div
+                      key={section.id}
+                      className={`col-wrap${dragging ? ' is-dragging' : ''}${dropSlot ? ' is-drop-slot' : ''}`}
+                      data-mission-column-id={section.id}
+                      layout={reduce ? false : 'position'}
+                      animate={reduce || !dragging ? { x: 0 } : { x: drag.offset }}
+                      transition={reduce ? { duration: 0 } : columnLayoutTransition}
+                      style={{ ...(dragging ? { zIndex: 12 } : {}) }}
+                    >
+                      {dropLine ? <div className="board__drop-line" aria-hidden="true" data-mission-drop-line={index} /> : null}
+                      <MissionBoardColumn
+                        section={section}
+                        gates={view.gates}
+                        connected={view.connected}
+                        focused={keyboardColumn === section.id}
+                        dragging={dragging}
+                        dropTarget={dropSlot && !dragging}
+                        onGripPointerDown={(event) => startColumnDrag(section.id, event)}
+                        onGripPointerMove={moveColumnDrag}
+                        onGripPointerUp={() => endColumnDrag(false)}
+                        onGripKeyDown={(event) => onColumnKeyDown(section.id, event)}
+                        onGripFocus={() => setKeyboardColumn(section.id)}
+                        onOpenDetail={openTask}
+                        peekedId={selectedId}
+                      />
+                    </motion.div>
+                  )
+                })}
+                {sections.every((section) => section.count === 0) ? <div className="board__no-issues" data-board-empty>No issues</div> : null}
+              </div>
+            </LayoutGroup>
+            {/* SA-33: history (已完成 + 已归档) lives in the board-level archive fold, collapsed by default. */}
+            <BoardArchiveFold
+              history={viewProj.history}
+              open={archiveOpen || historySurfacedBySearch}
+              onToggle={() => setArchiveOpen((value) => !value)}
+              gates={view.gates}
+              connected={view.connected}
+              onOpenDetail={openTask}
+              peekedId={selectedId}
+            />
+          </div>
         </div>
       </div>
 
       {takeover ? (
         <TakeoverPanel item={takeover.item} walkers={takeover.walkers} transport={transport} onClose={closeTakeover} />
       ) : null}
-
 
       <AnimatePresence initial={false}>
       {selectedItem ? (
@@ -313,4 +358,3 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
     </div>
   )
 }
-

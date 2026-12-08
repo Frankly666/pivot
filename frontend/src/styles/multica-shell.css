@@ -1,0 +1,170 @@
+/* SA-41 · Multica app-shell chrome CSS, translated utility-for-utility from
+ * /workspace/multica/packages/views/layout/* (full clone) into Pivot's --ds-* tokens.
+ *
+ * No Tailwind/shadcn stack: every Tailwind utility in the donor TSX is spelled out below
+ * (spacing uses the vendor's 4px scale; type uses --ds-text-*; colors use --ds-*).
+ *
+ * Layout geometry from source + live screenshot metrology (1440×900, DPR1):
+ *   app-rail.tsx      w-14 = 56px; workspace tile size-[34px]; RAIL_ICON_BUTTON_CLASS size-9 = 36px;
+ *                     RailSpaceLink size-12 = 48px, gap-1 = 4px, text-micro = 11px/15px; pt-[15px] pb-2.5
+ *   space-panel.tsx   w-(--sidebar-width), sidebar.tsx SIDEBAR_WIDTH_THEMED = clamp(200px, 280px, 320px)
+ *   panel-nav.tsx     PanelHeader h-12 = 48px pl-5 = 20px; PanelBody px-2 = 8px pb-4 = 16px;
+ *                     PanelSection mt-5 = 20px, h-7 = 28px, pl-3 = 12px;
+ *                     PANEL_ROW_CLASS min-h 2rem = 32px, gap-2.5 = 10px, px-3 = 12px,
+ *                     py 0.375rem = 6px, text-body = 14px, rounded-nav-item = 8px
+ *   board-view.tsx    flex flex-1 min-h-0 gap-4 = 16px overflow-x-auto p-2 = 8px
+ *   board-column.tsx  BOARD_COL_WIDTH = 280px, p-2 = 8px, rounded-board-column = 12px,
+ *                     mb-2 = 8px header, px-1.5 = 6px, text-caption = 12px font-semibold
+ *   board-card.tsx    BOARD_CARD_WIDTH = 256px, py 0.75rem = 12px, px 0.625rem = 10px,
+ *                     mt-1 = 4px, gap-1.5 = 6px, rounded-board-card = 8px
+ *   issue-peek.tsx    [--issue-peek-width:520px] right-2 top-2 = 8px, rounded-xl = 12px
+ *   dashboard-layout  md:mt-2 md:mr-2 = 8px, md:rounded-page = 12px, ring-1
+ *
+ * Screenshot metrology (MULTICA-TARGET.png, 2608×1598 @DPR1.3 → CSS 2000×1229):
+ *   rail 0–113 CSS(147 orig /1.3), panel 113–440, board 440–1272, peek 1272–1979
+ *   → rail 56/space panel 280/peek 520 at DPR1 (live 01-full-shell-issues: rail 0–56,
+ *     panel 56–336, columns at 344/652/948/1232 with 280 width + 16 gap).
+ */
+:root {
+  /* Geometry tokens (vendor TSX constants → CSS vars; used by shell + tests). */
+  --mc-rail-w: 56px;
+  --mc-space-panel-w: 280px;
+  --mc-page-header-h: 48px;
+  --mc-page-gutter: 16px;      /* PAGE_GUTTER var(--space-md,1rem) */
+  --mc-board-gap: 16px;        /* board-view.tsx gap-4 */
+  --mc-board-pad: 8px;         /* board-view.tsx p-2 */
+  --mc-col-w: 280px;           /* BOARD_COL_WIDTH */
+  --mc-card-w: 256px;          /* BOARD_CARD_WIDTH = 280 - 16 - 8 */
+  --mc-card-gap: 8px;          /* --board-card-gap var(--space-xs,0.5rem) */
+  --mc-nav-item-h: 32px;       /* --nav-item-height, 2rem */
+  --mc-nav-item-py: 6px;       /* --nav-item-padding-y, 0.375rem */
+  --mc-peek-w: 520px;          /* --issue-peek-width */
+  --mc-peek-inset: 8px;        /* right-2 / top-2 */
+  --mc-radius-page: 12px;      /* --ds-radius-page */
+  --mc-radius-rail-item: 12px; /* --radius-rail-item */
+  --mc-radius-nav-item: 8px;   /* --radius-nav-item */
+  --mc-radius-board-column: 12px;
+  --mc-radius-board-card: 8px;
+}
+
+.sa41-shell { display: flex; flex-direction: row; width: 100%; height: 100dvh; min-height: 0; overflow: hidden; background: var(--ds-app-shell); }
+.sa41-shell__content { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
+/* dashboard-layout.tsx AppShellCard: one rounded page card on the app shell, 8px top/right margin. */
+.sa41-card { position: relative; display: flex; flex: 1 1 auto; flex-direction: row; min-width: 0; min-height: 0; margin-top: 8px; margin-right: 8px; overflow: hidden; border-radius: var(--mc-radius-page); background: var(--ds-page-canvas); box-shadow: 0 0 0 1px var(--ds-surface-border), var(--ds-surface-shadow); }
+.sa41-card__page { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+
+/* ═══════════ app-rail.tsx / rail-styles.ts ═══════════ */
+.mc-rail { display: flex; flex: none; flex-direction: column; align-items: center; width: var(--mc-rail-w); height: 100%; padding: 15px 0 10px; overflow-x: hidden; overflow-y: auto; background: var(--ds-app-shell); scrollbar-width: none; }
+.mc-rail::-webkit-scrollbar { display: none; }
+.mc-rail__workspace { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--ds-surface-border); border-radius: var(--ds-radius-lg); background: var(--ds-surface); box-shadow: var(--ds-surface-shadow); color: var(--ds-foreground); font-size: var(--ds-text-body); font-weight: 500; cursor: default; }
+.mc-rail__actions { display: flex; flex: none; flex-direction: column; align-items: center; gap: 4px; margin: 8px 0; }
+.mc-rail__icon { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--ds-radius-lg); background: transparent; color: var(--ds-muted-foreground); cursor: pointer; transition: background-color var(--ds-dur-fast) var(--ds-ease-out), color var(--ds-dur-fast) var(--ds-ease-out); }
+.mc-rail__icon:hover:not(:disabled) { background: color-mix(in oklab, var(--ds-sidebar-accent) 70%, transparent); color: var(--ds-sidebar-accent-foreground); }
+.mc-rail__icon:disabled { opacity: 0.55; cursor: default; }
+.mc-rail__spaces { display: flex; flex: none; flex-direction: column; align-items: center; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.mc-rail__spaces li { display: flex; }
+.mc-rail__space { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 48px; height: 48px; padding: 0; border: 0; border-radius: var(--mc-radius-rail-item); background: transparent; color: var(--ds-muted-foreground); cursor: pointer; transition: background-color var(--ds-dur-fast) var(--ds-ease-out), color var(--ds-dur-fast) var(--ds-ease-out); }
+.mc-rail__space:hover { background: var(--ds-rail-item-hover, color-mix(in oklab, var(--ds-sidebar-accent) 60%, transparent)); color: var(--ds-sidebar-accent-foreground); }
+.mc-rail__space[aria-current='page'] { background: var(--ds-sidebar-accent); color: var(--ds-sidebar-accent-foreground); font-weight: 500; }
+.mc-rail__space[aria-disabled='true'] { cursor: default; }
+.mc-rail__space-label { max-width: 100%; padding: 0 2px; overflow: hidden; font-size: var(--ds-text-micro); line-height: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.mc-rail__badge { position: absolute; top: 0; right: 1px; display: flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--ds-brand); color: var(--ds-brand-foreground); font-size: 10px; font-weight: 500; line-height: 1; box-shadow: 0 0 0 2px var(--ds-app-shell); font-variant-numeric: tabular-nums; }
+.mc-rail__footer { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: auto; padding-top: 8px; }
+.mc-rail__avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 999px; background: #26262b; color: #fff; font-size: var(--ds-text-caption); font-weight: 500; cursor: pointer; }
+
+/* ═══════════ space-panel.tsx / work-panel.tsx / panel-nav.tsx ═══════════ */
+.mc-panel { display: flex; flex: none; flex-direction: column; width: var(--mc-space-panel-w); min-height: 0; border-right: 1px solid var(--ds-border); background: var(--ds-page-canvas); color: var(--ds-foreground); }
+.mc-panel__header { display: flex; flex: none; align-items: center; gap: 4px; height: var(--mc-page-header-h); padding: 0 10px 0 20px; }
+.mc-panel__header h2 { margin: 0; color: var(--ds-foreground); font-size: var(--ds-text-title-sm); font-weight: 600; line-height: var(--ds-text-title-sm-lh); }
+.mc-panel__body { flex: 1 1 auto; min-height: 0; padding: 0 8px 16px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--ds-scrollbar-thumb) transparent; }
+.mc-panel__body::-webkit-scrollbar { width: 6px; }
+.mc-panel__body::-webkit-scrollbar-thumb { background: var(--ds-scrollbar-thumb); border-radius: 3px; }
+/* PanelSection: mt-5 (20px), first section mt-0; h-7 head, pl-3 pr-1. */
+.mc-section { margin-top: 20px; }
+.mc-section:first-child { margin-top: 0; }
+.mc-section__head { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px 0 12px; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); font-weight: 500; }
+.mc-section__head h3 { margin: 0; min-width: 0; font-size: var(--ds-text-caption); font-weight: 500; }
+.mc-section__toggle { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 4px 0 0; border: 0; border-radius: var(--ds-radius-sm); background: transparent; color: inherit; cursor: pointer; }
+.mc-section__toggle:hover, .mc-section__add:hover { color: var(--ds-foreground); }
+.mc-section__toggle svg { color: var(--ds-faint-foreground); transition: transform 150ms var(--ds-ease-out); transform: rotate(-90deg); }
+.mc-section__toggle svg.is-open { transform: none; }
+.mc-section__head-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--ds-faint-foreground); }
+.mc-section__add { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-left: auto; padding: 0; border: 0; border-radius: var(--ds-radius-sm); background: transparent; color: var(--ds-muted-foreground); cursor: pointer; }
+.mc-section__add:disabled { opacity: 0.5; cursor: default; }
+.mc-panel__list { margin: 0; padding: 0; list-style: none; }
+.mc-panel__list > li + li { margin-top: 1px; }
+/* PANEL_ROW_CLASS / panelRowStateClass(active). */
+.mc-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--mc-nav-item-h); padding: var(--mc-nav-item-py) 12px; border: 0; border-radius: var(--mc-radius-nav-item); background: transparent; color: var(--ds-muted-foreground); font-size: var(--ds-text-body); text-align: left; cursor: pointer; transition: background-color var(--ds-dur-fast) var(--ds-ease-out), color var(--ds-dur-fast) var(--ds-ease-out); }
+.mc-row > svg { flex: none; }
+button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreground); }
+.mc-row[data-active='true'], button.mc-row[data-active='true']:hover { background: var(--ds-surface-selected); color: var(--ds-surface-selected-foreground); }
+.mc-row__label { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-row__count { flex: none; color: var(--ds-faint-foreground); font-size: var(--ds-text-caption); font-variant-numeric: tabular-nums; }
+.mc-row__icon-spacer { flex: none; width: 16px; }
+.mc-row--foot { color: var(--ds-faint-foreground); font-size: var(--ds-text-caption); cursor: default; }
+/* inbox-section.tsx tabs + empty state */
+.mc-inbox__tabs { display: flex; align-items: center; gap: 10px; padding: 2px 12px; color: var(--ds-faint-foreground); font-size: var(--ds-text-caption); }
+.mc-inbox__tab { white-space: nowrap; }
+.mc-inbox__tab.is-active { color: var(--ds-foreground); }
+.mc-inbox__empty { margin: 10px 0 0; padding: 0 12px; color: var(--ds-faint-foreground); font-size: var(--ds-text-caption); }
+/* sidebar-tree.tsx TREE_CHILD_ROW_CLASS + nested issue list (mb-2 ml-5 border-l pl-[9px]) */
+.mc-tree__row { gap: 8px; padding-right: 4px; }
+.mc-tree__caret { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 0; background: transparent; color: var(--ds-faint-foreground); cursor: pointer; }
+.mc-tree__caret svg { transition: transform 150ms var(--ds-ease-out); transform: rotate(-90deg); }
+.mc-tree__caret svg.is-open { transform: none; }
+.mc-tree__link { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; min-height: 26px; padding: 3px 0; border: 0; background: transparent; color: inherit; font-size: var(--ds-text-label); text-align: left; cursor: pointer; }
+.mc-tree__link > svg { flex: none; }
+.mc-tree__children { margin: 0 0 8px 20px; padding: 0 0 0 9px; border-left: 1px solid var(--ds-surface-border); list-style: none; }
+.mc-tree__issue { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 26px; padding: 3px 8px; border: 0; border-radius: var(--ds-radius-sm); background: transparent; color: var(--ds-faint-foreground); font-size: var(--ds-text-caption); text-align: left; cursor: pointer; }
+.mc-tree__issue:hover, .mc-tree__issue[data-active='true'] { background: var(--ds-surface-selected); color: var(--ds-foreground); }
+.mc-tree__issue-dot { flex: none; width: 12px; height: 12px; border: 1px solid var(--ds-faint-foreground); border-radius: 999px; }
+.mc-tree__more { padding: 3px 8px; color: var(--ds-faint-foreground); font-size: var(--ds-text-caption); }
+/* Work panel bottom = global dispatch (dual-input rule: peek footer owns current-task chat). */
+.mc-panel__dispatch { flex: none; padding: 8px 10px 12px; border-top: 1px solid var(--ds-border); background: var(--ds-page-canvas); }
+.mc-panel__dispatch .dock-wrap { padding: 0; }
+.mc-panel__dispatch .dock, .mc-panel__dispatch .work-rail__dispatch { width: 100%; }
+.mc-panel__dispatch .mission-composer__status { padding: 4px 4px 0; }
+
+/* ═══════════ page-header.tsx / issues-header.tsx ═══════════ */
+.mc-page-header { position: relative; display: flex; flex: none; align-items: center; gap: 8px; height: var(--mc-page-header-h); padding: 0 var(--mc-page-gutter); border-bottom: 1px solid var(--ds-border); background: var(--ds-page-canvas); }
+.mc-page-header__title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 6px; border: 0; border-radius: var(--ds-radius-sm); background: transparent; color: var(--ds-foreground); font-size: var(--ds-text-body); font-weight: 500; cursor: default; }
+.mc-page-header__title > svg:last-child { color: var(--ds-faint-foreground); }
+.mc-page-header__icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--ds-radius-sm); background: transparent; color: var(--ds-muted-foreground); cursor: pointer; }
+.mc-page-header__icon:hover { background: var(--ds-surface-hover); color: var(--ds-foreground); }
+.mc-page-header__status { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border: 0; border-radius: 999px; background: var(--ds-muted); color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); cursor: pointer; }
+.mc-page-header__status-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--ds-info); }
+.mc-page-header__status-dot[data-state='archived'] { background: var(--ds-faint-foreground); }
+.mc-page-header__spacer { flex: 1 1 auto; }
+.mc-page-header__search { display: inline-flex; flex: none; align-items: center; gap: 6px; width: 220px; height: 30px; padding: 0 8px; border-radius: var(--ds-radius-lg); background: var(--ds-surface); box-shadow: inset 0 0 0 1px var(--ds-border); color: var(--ds-muted-foreground); }
+.mc-page-header__search input { flex: 1 1 auto; min-width: 0; border: 0; outline: none; background: transparent; color: var(--ds-foreground); font-size: var(--ds-text-caption); }
+.mc-page-header__search kbd { flex: none; padding: 0 4px; border-radius: 4px; background: var(--ds-muted); color: var(--ds-faint-foreground); font-family: var(--font-sans); font-size: 10.5px; line-height: 18px; }
+.mc-page-header__tools { display: inline-flex; flex: none; align-items: center; gap: 2px; }
+.mc-page-header__subtitle { display: none; }
+.mc-pulse { position: absolute; top: calc(100% + 6px); left: var(--mc-page-gutter); z-index: 40; width: 240px; padding: 8px; border-radius: var(--ds-radius-lg); background: var(--ds-surface); box-shadow: var(--ds-menu-shadow), 0 0 0 1px var(--ds-border); }
+.mc-pulse__row { display: flex; justify-content: space-between; padding: 6px 8px; color: var(--ds-foreground); font-size: var(--ds-text-caption); }
+.mc-pulse__row > span:last-child { color: var(--ds-muted-foreground); font-variant-numeric: tabular-nums; }
+.mc-pulse__foot { margin-top: 6px; padding: 8px; border-top: 1px solid var(--ds-border); color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); }
+.mc-recent { position: relative; }
+.mc-recent__menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; width: 280px; padding: 4px; border-radius: var(--ds-radius-lg); background: var(--ds-surface); box-shadow: var(--ds-menu-shadow), 0 0 0 1px var(--ds-border); }
+.mc-recent__row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--ds-radius-sm); background: transparent; color: var(--ds-foreground); font-size: var(--ds-text-caption); text-align: left; cursor: pointer; }
+.mc-recent__row:hover { background: var(--ds-surface-hover); }
+.mc-recent__label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-recent__time { flex: none; color: var(--ds-faint-foreground); }
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-rail__icon, .mc-rail__space, .mc-row, .mc-section__toggle svg, .mc-tree__caret svg { transition: none; }
+}
+
+/* ═══════════ SA-41 · board-subbar / archive fold inside the fluid Multica strip ═══════════
+ * board-view.tsx p-2 (8px) is the scroller's own padding; the Pivot count strip and archive
+ * fold read the same gutter so cards, headers and fold share one left edge. */
+.board-subbar { margin: 0 0 8px; padding: 0 var(--mc-board-pad, 8px); height: 32px; }
+.board-subbar__search { display: none; }
+.board-archive { padding: 0 var(--mc-board-pad, 8px) 12px; }
+.board-archive__body { display: flex; gap: var(--pivot-board-gutter); justify-content: flex-start; max-height: 40vh; overflow-x: auto; overflow-y: auto; }
+.board-archive__group { flex: none; width: var(--pivot-col-w); }
+.offline-bar { margin-left: var(--mc-board-pad, 8px); margin-right: var(--mc-board-pad, 8px); width: auto; }
+
+/* issue-detail.tsx metadata row: property pills read as a quiet inline list, not a
+ * homemade pill wall; kept vendor-shaped (24px height, 0.5px border, 999px radius). */
+.mission-peek__pills { gap: 6px; margin-top: 12px; }

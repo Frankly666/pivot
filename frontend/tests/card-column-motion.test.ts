@@ -106,7 +106,7 @@ describe('sheet enter + exit and the official running loader', () => {
     expect(missionCss).toMatch(/\.col__list \{[^}]*display: flex; flex-direction: column; gap: var\(--pivot-card-stack-gap\)/)
     expect(missionCss).not.toContain('656px')
     expect(missionCss).toContain(".card__host[data-sheet-open='true'] { height: 240px; }")
-    expect(missionCss).toMatch(/\.card \{[^}]*width: 320px;/)
+    expect(missionCss).toMatch(/\.card \{[^}]*width: var\(--pivot-card-w\)/)
     expect(css).not.toContain('grid-template-columns')
     expect(css).toContain('@media (prefers-reduced-motion: reduce)')
     expect(css).toContain('var(--dur-fast) var(--ease-out)')

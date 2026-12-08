@@ -7,7 +7,7 @@
  */
 /** One vertical 320 active column (进行中 / 待你处理). History lives in BoardArchiveFold below the board. */
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
-import { GripVertical } from 'lucide-react'
+import { MoreHorizontal, Plus } from 'lucide-react'
 import { PivotMark } from '../../ui/primitives'
 import type { GateDto, WorkItemDto } from '../../contracts/api'
 import { MissionCard } from './MissionCard'
@@ -85,24 +85,32 @@ export function MissionBoardColumn({
       aria-label={`${section.title} · ${section.count} 项任务`}
       data-mission-column={section.id}
     >
+      {/* board-column.tsx: mb-2 flex items-center justify-between gap-2 px-1.5;
+       * StatusHeading (color dot + name) + count pill, then the trailing ... / + icon affordances. */}
       <header className="col__head">
-        <button
-          type="button"
-          className="col__grip"
-          aria-label={`拖动调整列顺序：${section.title}`}
-          title="拖动调整列顺序 · Alt+←/→ 换序 · Esc 取消"
-          data-focused={focused ? 'true' : undefined}
-          onPointerDown={onGripPointerDown}
-          onPointerMove={onGripPointerMove}
-          onPointerUp={onGripPointerUp}
-          onPointerCancel={onGripPointerUp}
-          onKeyDown={onGripKeyDown}
-          onFocus={onGripFocus}
-        >
-          <GripVertical size={14} aria-hidden="true" />
-        </button>
-        <span className="col__title">{section.title}</span>
-        <span className="col__count" data-mission-column-count={section.id}>{section.count}</span>
+        <div className="col__heading">
+          <button
+            type="button"
+            className="col__grip"
+            aria-label={`拖动调整列顺序：${section.title}`}
+            title="拖动调整列顺序 · Alt+←/→ 换序 · Esc 取消"
+            data-focused={focused ? 'true' : undefined}
+            onPointerDown={onGripPointerDown}
+            onPointerMove={onGripPointerMove}
+            onPointerUp={onGripPointerUp}
+            onPointerCancel={onGripPointerUp}
+            onKeyDown={onGripKeyDown}
+            onFocus={onGripFocus}
+          >
+            <span className="col__status-dot" data-bucket={section.bucket} aria-hidden="true" />
+          </button>
+          <span className="col__title">{section.title}</span>
+          <span className="col__count" data-mission-column-count={section.id}>{section.count}</span>
+        </div>
+        <div className="col__affordances">
+          <button type="button" className="col__icon-btn" aria-label="更多操作" title="更多操作" disabled><MoreHorizontal size={14} /></button>
+          <button type="button" className="col__icon-btn" aria-label="新建任务" title="新建任务" onClick={() => document.querySelector<HTMLTextAreaElement>('.mc-panel__dispatch textarea')?.focus()}><Plus size={14} /></button>
+        </div>
       </header>
       <motion.div className="col__scroll" layoutScroll>
         {ordered.length > 0 ? <CardStack items={ordered} {...stack} /> : null}

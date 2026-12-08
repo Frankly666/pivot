@@ -3,7 +3,8 @@
  * 内核契约：.artifacts/ui-explore/js/kernel.js:178,205,345（6 态 / 3 门禁 / 5 回合态）；
  * 词表与动效：.artifacts/ui-explore/styles/app.css、styles/tokens.css；
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
- * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
+ * SA-41: dashboard-layout.tsx / app-rail.tsx shell is mounted here, kernel fields attached
+ *        to Multica's page header via ScreenProps.mission instead of Pivot's old centered topbar.
  */
 /** Registry-driven AppShell: NEVER imports features/* (F2 enforced). */
 
@@ -21,7 +22,8 @@ import { SCREENS } from '../../registry/screens'
 import { SettingsModalHost } from '../../registry/settings'
 import { WorkbenchModalHost } from '../../registry/workbench'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
-import { activeWorkerCount, ConsoleTopbar } from '../../ui/ConsoleTopbar'
+import { activeWorkerCount } from '../../ui/ConsoleTopbar'
+import { AppRail } from './MulticaChrome'
 
 const STREAM_LOST = '控制面连接已断开'
 const CONTROL_PLANE_DOWN = '控制面未连接'
@@ -195,6 +197,10 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     setNotesSeedText(text)
     setNotesSeedRevision((value) => value + 1)
   }, [])
+  const openSettings = useCallback(() => setSettingsOpen(true), [])
+  const openAppearance = useCallback(() => { setSettingsPane('appearance'); setSettingsOpen(true) }, [])
+  const focusDispatch = useCallback(() => document.querySelector<HTMLTextAreaElement>('.mc-panel__dispatch textarea')?.focus(), [])
+  const focusSearch = useCallback(() => document.querySelector<HTMLInputElement>('.mc-page-header__search input')?.focus(), [])
 
   const mission: MissionViewControls = useMemo(() => ({
     searchQuery,
@@ -209,31 +215,44 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     onOpenWorkbench: openWorkbenchTrigger,
     onOpenSettingsPane: (pane) => { if (pane) setSettingsPane(pane); setSettingsOpen(true) },
   }), [searchQuery, notesSeedText, notesSeedRevision, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger])
-  return (
-    <div className="pivot-shell super-shell" data-pivot-shell>
-      <ConsoleTopbar
-        connected={state.connected}
-        paused={state.paused}
-        onlineWorkers={onlineWorkers}
-        workerTotal={state.workers.length}
-        plugins={state.plugins}
-        counts={counts}
-        notesOpen={notesOpen}
-        notesText={notesText}
-        onToggleNotes={() => setNotesOpen((open) => !open)}
-        onNotesTextChange={setNotesText}
-        onSendNotesToComposer={sendNotesToComposer}
-        onOpenWorkbench={openWorkbenchTrigger}
-        onOpenAppearance={() => { setSettingsPane('appearance'); setSettingsOpen(true) }}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onTogglePause={() => { void dispatch.setPaused(!state.paused) }}
-        onBrandClick={() => setActiveScreenId('console')}
-      />
 
-      <div className="pivot-main">
-        <Suspense fallback={<div className="mission-empty"><p>页面加载中…</p></div>}>
-          {ScreenComponent ? <ScreenComponent view={state} dispatch={dispatch} theme={theme} openWorkbench={openWorkbenchFromComposer} runCardAction={runCardAction} mission={mission} /> : null}
-        </Suspense>
+  const shellChrome = useMemo(() => ({
+    counts,
+    connected: state.connected,
+    paused: state.paused,
+    onlineWorkers,
+    workerTotal: state.workers.length,
+    plugins: state.plugins,
+    theme,
+    onTogglePause: () => { void dispatch.setPaused(!state.paused) },
+    onOpenWorkbench: openWorkbenchTrigger,
+    onOpenAppearance: openAppearance,
+    onOpenSettings: openSettings,
+    onOpenSettingsPane: (pane?: string) => { if (pane) setSettingsPane(pane); setSettingsOpen(true) },
+    onFocusDispatch: focusDispatch,
+    onFocusSearch: focusSearch,
+    onBrandClick: () => setActiveScreenId('console'),
+  }), [counts, state.connected, state.paused, state.plugins.length, onlineWorkers, state.workers.length, theme, dispatch, openWorkbenchTrigger, openAppearance, openSettings, focusDispatch, focusSearch])
+
+  return (
+    <div className="pivot-shell super-shell sa41-shell" data-pivot-shell data-sa41-shell>
+      {/* Multica dashboard-layout.tsx: AppRail + AppShellCard (space panel + page). */}
+      <AppRail
+        onOpenSettings={openSettings}
+        onOpenAppearance={() => openAppearance()}
+        onOpenWorkbench={openWorkbenchTrigger}
+        onSearch={focusSearch}
+        onDispatchFocus={focusDispatch}
+        attentionCount={counts.attention}
+      />
+      <div className="sa41-shell__content">
+        <main className="sa41-card" data-mc="page">
+          <div className="sa41-card__page">
+            <Suspense fallback={<div className="mission-empty"><p>页面加载中…</p></div>}>
+              {ScreenComponent ? <ScreenComponent view={state} dispatch={dispatch} theme={theme} openWorkbench={openWorkbenchFromComposer} runCardAction={runCardAction} mission={mission} shellChrome={shellChrome} /> : null}
+            </Suspense>
+          </div>
+        </main>
       </div>
 
       {settingsOpen ? (

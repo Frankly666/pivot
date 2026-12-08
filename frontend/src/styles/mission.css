@@ -8,7 +8,9 @@
 /* User reject of SA-23 fluid bleed: the 1008 board (320×3 + 24×2) is centred again with
  * side margins. Three fixed 320 column tracks on desktop; cards stay 320 left-aligned.
  * Vertical behaviour from SA-23 (wall fills viewport, columns scroll above in-flow dock) is kept. */
-.mission-stage { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--canvas); }
+/* SA-41: dashboard-layout.tsx AppShellCard — Work panel | page column | floating right peek. */
+.mission-stage { position: relative; display: flex; flex-direction: row; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--ds-page-canvas); }
+.mission-page { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 /* Side inset on .scroll keeps L/R equal. Scroll is a flex viewport: wall is capped to
  * client height so columns fill above the dock and .col__scroll scrolls internally
  * (BRIEF §3.4 / A7). Avoid `scrollbar-gutter: stable` (LTR right-only reserve). */
@@ -22,12 +24,12 @@
   padding: 0 var(--pivot-board-side-inset, 32px);
   box-sizing: border-box;
 }
-/* Wall fills the scroll viewport (not content-tall). Board stretches equal-height columns. */
+/* SA-41: wall fills the content area between Work panel and right peek — no centered cap.
+ * board-view.tsx scroller lives inside this column; header / offline / subbar share its edges. */
 .wall {
-  /* One centred 1008 container: offline banner + board-subbar + three columns share its edges. */
   width: 100%;
-  max-width: var(--pivot-board-w);
-  margin: 0 auto;
+  max-width: none;
+  margin: 0;
   padding: var(--pivot-main-pad-top, 16px) 0 0;
   display: flex;
   flex-direction: column;
@@ -105,22 +107,30 @@
 .board-subbar__search input::-webkit-search-cancel-button { appearance: none; }
 .board-subbar__search-kbd { flex: none; padding: 0 5px; border-radius: 4px; background: var(--surface-inset); color: var(--text-muted); font-family: var(--font-sans); font-size: 10.5px; line-height: 18px; white-space: nowrap; }
 
+/* board-view.tsx: flex flex-1 min-h-0 gap-4 overflow-x-auto p-2 + trailing peek spacer. */
 .board {
   position: relative;
-  display: grid;
-  /* Fixed 320 tracks (not 1fr): columns never stretch across the viewport. */
-  grid-template-columns: repeat(2, minmax(0, var(--pivot-col-w)));
-  column-gap: var(--pivot-board-gutter);
-  justify-content: center;
+  display: flex;
+  gap: var(--pivot-board-gutter);
   align-items: stretch;
   width: 100%;
+  padding: var(--mc-board-pad, 8px);
   margin: 0;
   flex: 1 1 auto;
   min-height: 0;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ds-scrollbar-thumb) transparent;
 }
-/* Cabin stays page-centred at 46rem; the 1008 board shares the same page centre. */
-.col-wrap { position: relative; min-width: 0; width: auto; height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.board::-webkit-scrollbar { height: 6px; }
+.board::-webkit-scrollbar-thumb { background: var(--ds-scrollbar-thumb); border-radius: 3px; }
+/* While a side peek is open, a trailing spacer as wide as the panel lets every column
+ * scroll clear of it (board-view.tsx group-data-[peek-open]/peek:after:w-(--issue-peek-width)). */
+.mission-stage[data-peek-open='true'] .board::after { content: ''; flex: none; width: var(--mc-peek-w, 520px); }
+.board__no-issues { flex: 1 1 auto; display: flex; align-items: flex-start; justify-content: center; padding-top: 24px; color: var(--ds-muted-foreground); font-size: var(--ds-text-body); }
+/* Each column is a fixed 280 track (BOARD_COL_WIDTH); no fluid 1fr stretch. */
+.col-wrap { position: relative; flex: none; width: var(--pivot-col-w); min-width: var(--pivot-col-w); height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .col-wrap.is-dragging { z-index: 12; }
 /* Source column becomes the lifted ghost (opacity ~0.92, ≤1.5° rotation, deeper shadow);
  * its grid cell stays occupied as the quiet empty trough / placeholder. */
@@ -162,22 +172,45 @@
 }
 
 .col__group-empty { margin: 0; padding: 2px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
-.col__head { display: flex; align-items: center; gap: 6px; flex: none; height: var(--pivot-col-head-h); padding: 0; color: var(--text-primary); font-size: 13px; font-weight: 500; line-height: 20px; user-select: none; }
-.col__grip { display: inline-flex; align-items: center; justify-content: flex-start; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: grab; touch-action: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
-.col__grip:hover, .col__grip[data-focused='true'], .col.is-dragging .col__grip { background: var(--surface-inset); color: var(--text-primary); }
+/* board-column.tsx header: mb-2 flex items-center justify-between gap-2 px-1.5;
+ * StatusHeading = 12px semibold + 12px status dot + muted count; trailing icon-sm buttons. */
+.col__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; height: var(--pivot-col-head-h); margin-bottom: 8px; padding: 0 6px; color: var(--ds-foreground); font-size: var(--ds-text-caption); font-weight: 600; line-height: 20px; user-select: none; }
+.col__heading { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.col__grip { display: inline-flex; align-items: center; justify-content: flex-start; flex: none; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ds-muted-foreground); cursor: grab; touch-action: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.col__grip:hover, .col__grip[data-focused='true'], .col.is-dragging .col__grip { background: var(--ds-surface-selected); }
 .col__grip:active { cursor: grabbing; }
-.col__title { color: var(--text-primary); font-size: 12px; font-weight: 500; }
-.col__count { margin-left: 2px; color: var(--text-muted); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.col__status-dot { display: inline-block; width: 12px; height: 12px; border: 1.5px solid currentColor; border-radius: 999px; }
+.col__status-dot[data-bucket='running'] { color: var(--ds-warning); background: color-mix(in oklab, var(--ds-warning) 45%, transparent); }
+.col__status-dot[data-bucket='attention'] { color: var(--ds-brand); background: transparent; }
+.col__status-dot[data-bucket='completed'] { color: var(--ds-info); background: var(--ds-info); }
+.col__status-dot[data-bucket='archived'] { color: var(--ds-faint-foreground); background: var(--ds-faint-foreground); }
+.col__title { color: var(--ds-foreground); font-size: var(--ds-text-caption); font-weight: 600; }
+.col__count { color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); font-weight: 400; font-variant-numeric: tabular-nums; }
+.col__affordances { display: inline-flex; flex: none; align-items: center; gap: 4px; }
+.col__icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--ds-radius-sm); background: transparent; color: var(--ds-muted-foreground); cursor: pointer; }
+.col__icon-btn:hover:not(:disabled) { background: var(--ds-surface-selected); color: var(--ds-foreground); }
+.col__icon-btn:disabled { opacity: 0.45; cursor: default; }
+/* board-column.tsx meta row, card__meta: assignee left, relative time right. */
+.card__meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; min-width: 0; }
+.card__assignee { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--ds-foreground); font-size: var(--ds-text-caption); }
+.card__avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1px solid var(--ds-surface-border); border-radius: 999px; background: var(--ds-muted); color: var(--ds-muted-foreground); font-size: 8px; font-weight: 600; line-height: 1; }
+.card__agent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card__time { flex: none; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); white-space: nowrap; }
+.card__activity { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); }
+.card__activity .status-icon { width: 12px; height: 12px; }
+.card__activity-word { white-space: nowrap; }
+.card__priority-icon { flex: none; color: var(--ds-priority-high); }
+.card__priority { flex: none; color: var(--ds-muted-foreground); font-size: var(--ds-text-micro); line-height: var(--ds-text-micro-lh); }
 .col__group-label { padding: 0; color: var(--text-secondary); font-size: 10px; font-weight: 500; letter-spacing: 0.04em; }
-/* Cards stay 320 wide, left-aligned inside their 320 column track. */
-.col__list { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); align-items: flex-start; min-height: 0; width: 100%; max-width: 100%; }
+/* board-column.tsx droppable area: 256 cards fill the 280 column minus p-2/p-1. */
+.col__list { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); align-items: stretch; min-height: 0; width: 100%; max-width: 100%; }
 .col__hint { display: flex; align-items: center; justify-content: flex-start; gap: 8px; margin: 0; padding: 0; color: var(--text-muted); font-size: 12px; line-height: 18px; }
 .col__hint-mark { display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--text-muted); opacity: 0.7; }
 .col__hint-mark svg { width: 20px; height: 20px; }
 .col__more { margin: 0; padding: 4px; color: var(--text-muted); font-size: 12px; }
 /* 已经结束: 已归档 fold is an inset row inside the column, never a fourth column. */
 .col__archive { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); }
-.archive-fold { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; max-width: var(--pivot-col-w); height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--surface-inset) 70%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hairline) 80%, transparent); color: var(--text-secondary); font-size: 11px; cursor: pointer; }
+.archive-fold { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: var(--pivot-col-w); max-width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--surface-inset) 70%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hairline) 80%, transparent); color: var(--text-secondary); font-size: 11px; cursor: pointer; }
 .archive-fold em { font-style: normal; color: var(--link); }
 .archive-fold__body { display: flex; flex-direction: column; }
 .board__drop-line { position: absolute; top: 14%; left: -13px; width: 3px; height: 72%; border-radius: 2px; background: var(--focus-ring); box-shadow: 0 0 0 3px var(--focus-halo); z-index: 15; pointer-events: none; }
@@ -187,13 +220,14 @@
  * Kernel action rows (进入工作机 / 补充说明 / 追加指令) moved into MissionTaskModal peek chrome.
  * Below .card-action* / .card__quick* / .capsule__* recipes still serve CardSheet and CardActionBar
  * inside the peek; they no longer style anything on the card face. */
-.card { position: relative; width: 320px; flex: none; border: 0; border-radius: var(--radius-card); background: var(--surface); cursor: pointer; }
+/* board-card.tsx: BOARD_CARD_WIDTH 256, py 0.75rem / px 0.625rem, rounded-board-card 8px. */
+.card { position: relative; width: var(--pivot-card-w); max-width: 100%; flex: none; border: 0; border-radius: var(--ds-radius-board-card); background: var(--surface); cursor: pointer; }
 /* SA-38 rework: no U1 162px minimum slot — the host is exactly the visible info shell height. */
-.card__host { position: relative; width: 320px; border-radius: var(--radius-card); overflow: hidden; }
-.card__underlay { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow-card-quiet); transition: box-shadow var(--dur-med) var(--ease-out); }
+.card__host { position: relative; width: 320px; max-width: 100%; border-radius: var(--radius-card); overflow: hidden; }
+.card__underlay { position: relative; display: flex; flex-direction: column; gap: 0; padding: 12px 10px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow-card-quiet); transition: box-shadow var(--dur-med) var(--ease-out); }
 /* Hover only lifts the shadow: no width/transform changes, so a future two-column / card-state spec stays independent. */
 .card:hover .card__underlay { box-shadow: var(--shadow-card-hover); }
-.card__head { display: flex; align-items: center; gap: 6px; min-width: 0; height: 17px; color: var(--text-primary); font-size: 12px; font-weight: 500; line-height: 17px; }
+.card__head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; height: 17px; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); font-weight: 400; line-height: 17px; }
 .status-icon { flex: none; width: 12px; height: 12px; color: var(--status-muted); }
 .status-icon[data-status='approval'] { color: var(--status-approval); }
 .status-icon[data-status='review'], .status-icon[data-status='clarify'] { color: var(--status-review); }

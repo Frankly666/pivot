@@ -167,11 +167,11 @@ describe('quiet topbar + four entries; board-subbar owns counts/search', () => {
     expect(shellCss).toMatch(/\.topbar__right \{[^}]*margin-left: auto/)
     expect(shellCss).not.toMatch(/\.topbar__right \{ display: none; \}/)
   })
-  it('keeps centred 664 board (320×2 + 24) + 320/24/46rem geometry and leaves the 656 axis behind', () => {
-    expect(layoutTokens).toContain('--pivot-board-w: 664px;')
+  it('SA-41 keeps Multica fluid board (280×2 + 16) geometry and leaves the 656 axis behind', () => {
+    expect(layoutTokens).toContain('--pivot-board-w: none;')
     expect(layoutTokens).toContain('--pivot-board-side-inset: 32px;')
-    expect(layoutTokens).toContain('--pivot-board-gutter: 24px;')
-    expect(layoutTokens).toContain('--pivot-col-w: 320px;')
+    expect(layoutTokens).toContain('--pivot-board-gutter: 16px;')
+    expect(layoutTokens).toContain('--pivot-col-w: 280px;')
     expect(layoutTokens).toContain('--pivot-cabin-w: 46rem;')
     expect(layoutTokens).toContain('--pivot-page-margin: 388px;')
     expect(layoutTokens).toContain('--pivot-cabin-side-inset-vs-board: 136px;')
@@ -179,8 +179,8 @@ describe('quiet topbar + four entries; board-subbar owns counts/search', () => {
     expect(css).not.toContain('656')
     expect(boardMotionCss).not.toContain('656')
     expect(css).toMatch(/\.dock \{[^}]*width: min\(var\(--pivot-cabin-w\), 100%\)/)
-    expect(css).toMatch(/\n\.board \{[^}]*grid-template-columns: repeat\(2, minmax\(0, var\(--pivot-col-w\)\)\)/)
-    expect(css).toMatch(/\n\.wall \{[^}]*max-width: var\(--pivot-board-w\);[^}]*margin: 0 auto;/)
+    expect(css).toMatch(/\n\.board \{[^}]*display: flex;/)
+    expect(css).toMatch(/\n\.wall \{[^}]*max-width: none;/)
     expect(css).toContain('--pivot-board-side-inset')
   })
   it('introduces no competitor wording or Stop anywhere in the product source', () => {
