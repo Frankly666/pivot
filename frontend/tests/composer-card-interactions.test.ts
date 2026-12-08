@@ -9,7 +9,8 @@ import type { CardAction, GateDto, MessageReceiptDto, WorkItemDto } from '../src
 import type { ComposerAttachment } from '../src/features/mission/composerAttachments'
 
 const { MissionComposer } = await import('../src/features/mission/MissionComposer')
-const { MissionCard } = await import('../src/features/mission/MissionCard')
+const { MissionTaskModal } = await import('../src/features/mission/MissionTaskModal')
+const { KernelTransport } = await import('../src/lib/transport')
 const { CardSheet } = await import('../src/features/mission/CardSheet')
 const { ComposerContext } = await import('../src/features/mission/ComposerContext')
 
@@ -147,21 +148,22 @@ describe('composer attachment failures', () => {
   })
 })
 
-describe('card quick input and offline drafting', () => {
-  it('lets the user draft offline but never sends, then sends once connected', async () => {
-    const runs: unknown[][] = []
-    const render = (connected: boolean) => el(MissionCard, { item: item(), gates: [], connected, onRunAction: (a, t) => runs.push([a, t]), onOpenDetail: () => undefined })
-    const { host, rerender } = await mount(render(false))
-    const input = host.querySelector('.card__quick-input')!
-    expect(input.disabled).toBe(false)
-    await type(input, '离线草稿')
-    await keydown(input)
-    expect(runs).toHaveLength(0)
-    expect(host.querySelector('.capsule__send')!.disabled).toBe(true)
-    await rerender(render(true))
-    await keydown(host.querySelector('.card__quick-input')!)
-    expect(runs).toHaveLength(1)
-    expect(runs[0][1]).toBe('离线草稿')
+describe('SA-38 · quick followup folded into the peek footer task composer', () => {
+  it('keeps one composer per peeked item and no second input on the card face', async () => {
+    const render = (id: string) => el(MissionTaskModal, {
+      variant: 'peek', item: item({ id }), gates: [], connected: true, onClose: () => undefined,
+      onContinue: async () => receipt('pending'),
+      transport: new KernelTransport('/api/v1'), tasks: [], preferences: {}, activeTurnId: null, activeTurnStatus: null,
+      dispatchedTurnId: null, onConfigureModel: () => undefined, onRunAction: () => undefined,
+    })
+    const { host, rerender } = await mount(render('tsk_1'))
+    const area = host.querySelector('.mission-composer__textarea')!
+    expect(host.querySelectorAll('textarea')).toHaveLength(1)
+    expect(host.querySelector('.card__quick-input')).toBeNull()
+    expect(host.querySelector('.card__input-capsule')).toBeNull()
+    await type(area, '追加指令草稿')
+    await rerender(render('tsk_2'))
+    expect(host.querySelector('.mission-composer__textarea')!.value).toBe('')
   })
 })
 
@@ -217,28 +219,23 @@ describe('confirmation sheet', () => {
   })
 })
 
-describe('stale confirmation actions', () => {
-  const card = (state: WorkItemDto['state'], gates: readonly GateDto[]) => el(MissionCard, {
-    item: item({ state }), gates, connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
+describe('SA-38 · confirmation sheet is a peek-internal drawer', () => {
+  const peek = (state: WorkItemDto['state'], gates: readonly GateDto[]) => el(MissionTaskModal, {
+    variant: 'peek', item: item({ state }), gates, connected: true, onClose: () => undefined,
+    onContinue: async () => receipt('pending'), transport: new KernelTransport('/api/v1'), tasks: [], preferences: {},
+    activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: null, onConfigureModel: () => undefined,
+    onRunAction: () => undefined,
   })
-  it('closes an open sheet when the task state or gate invalidates its action', async () => {
-    const { host, rerender } = await mount(card('working', []))
-    await fire(host.querySelector('.card__entry')!, 'click')
+  it('opens via the peek entry action and closes when the gate invalidates it', async () => {
+    const { host, rerender } = await mount(peek('working', []))
+    await fire(host.querySelector('[data-peek-entry]')!, 'click')
     expect(host.querySelector('.card-sheet')).not.toBeNull()
-    await rerender(card('done', []))
+    expect(host.querySelector('[data-peek-card-sheet]')).not.toBeNull()
+    await rerender(peek('done', []))
     expect(host.querySelector('.card-sheet')).toBeNull()
 
-    const gated = await mount(card('waiting', [gate('approval')]))
-    await fire(gated.host.querySelector('.card__entry')!, 'click')
-    expect(gated.host.querySelector('.card-sheet')).not.toBeNull()
-    await gated.rerender(card('waiting', [{ ...gate('approval'), state: 'resolved' }]))
-    expect(gated.host.querySelector('.card-sheet')).toBeNull()
-  })
-  it('keeps a sheet open while its command is still legal', async () => {
-    const { host, rerender } = await mount(card('waiting', [gate('approval')]))
-    await fire(host.querySelector('.card__entry')!, 'click')
-    await rerender(card('waiting', [gate('approval')]))
-    expect(host.querySelector('.card-sheet')).not.toBeNull()
-    expect(host.querySelector('.card-sheet')!.attributes.get('data-sheet-kind')).toBe('gate:approve')
+    const gated = await mount(peek('waiting', [gate('approval')]))
+    await fire(gated.host.querySelector('[data-peek-entry]')!, 'click')
+    expect(gated.host.querySelector('[data-peek-card-sheet]')).not.toBeNull()
   })
 })

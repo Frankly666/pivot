@@ -26,10 +26,10 @@ function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
   }
 }
 const column = (bucket: 'attention' | 'running' | 'completed' | 'archived', items: readonly WorkItemDto[]) => renderToStaticMarkup(createElement(MissionBoardColumn, {
-  section: { bucket, title: bucket, items }, gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
+  section: { bucket, title: bucket, items }, gates: [], connected: true, onOpenDetail: () => undefined,
 }))
 const card = (it: WorkItemDto) => renderToStaticMarkup(createElement(MissionCard, {
-  item: it, gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
+  item: it, gates: [], connected: true, onOpenDetail: () => undefined,
 }))
 /** The section an item's stable data-mission-card-id is projected into. */
 function bucketOf(html: string, id: string): string | null {

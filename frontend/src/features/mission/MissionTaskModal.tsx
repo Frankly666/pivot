@@ -11,10 +11,12 @@ import type { KernelTransport } from '../../lib/transport'
 import type { ConsoleDispatch } from '../../registry/types'
 import { ACCESS_LABELS, gateLabel, STATE_LABELS } from '../../lib/labels'
 import { Markdown } from '../../lib/markdown'
+import { Terminal as TerminalIcon } from 'lucide-react'
 import { ArtifactCard } from './ArtifactCard'
 import { CloseGlyph } from '../../ui/primitives'
 import { CardActionBar } from '../../ui/CardActionBar'
-import { actionContext, cardActions } from './cardActions'
+import { actionContext, cardActions, entryAction, entryLabel } from './cardActions'
+import { CardSheet } from './CardSheet'
 import { MissionComposer } from './MissionComposer'
 import { TaskTimeline, processActivity } from './TaskTimeline'
 import { useTaskEvents } from './useTaskEvents'
@@ -29,6 +31,16 @@ function stateTone(state: WorkItemDto['state']): string {
   if (state === 'failed' || state === 'cancelled') return 'archived'
   return 'done'
 }
+
+/* SA-38 · Multica vendor copy for peek-internal controls:
+ * packages/views/issues/components/issue-peek.tsx (IssuePeekNav / IssuePeekTrailingActions,
+ * buttonVariants ghost size="icon-sm", h-12 shrink-0 gap-1 border-b, PAGE_GUTTER, key={issueId});
+ * packages/views/issues/components/issue-detail.tsx (BreadcrumbHeader `actions` group, Button
+ * variant="outline" size="sm", after:ml-1 after:h-4 after:w-px after:bg-border, DetailStateBar,
+ * CommentInput key={id} / sticky bottom-0 bg-background pb-4, composer dock);
+ * packages/ui/styles/tokens.css + theme-variables.css (--ds-button-height-sm, --ds-radius-button-sm,
+ * --ds-text-caption, --ds-border, --ds-surface, --ds-ease-out, --ds-dur-fast).
+ * Kernel handlers are reconnected, not invented: enterWalker / continueTask / cardActions. */
 
 /** 任务要求 / 最新结果 / 产物 / 进度 / 底部元信息。 */
 function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivity, peek = false }: {
@@ -153,6 +165,8 @@ export function MissionTaskModal({
   lastTurnStatus = null,
   onConfigureModel,
   onRunAction,
+  onEnterWalker,
+  gates = [],
   revision = '',
   variant = 'modal',
 }: {
@@ -172,6 +186,9 @@ export function MissionTaskModal({
   readonly lastTurnStatus?: { turnId: string; status: MessageReceiptDto['status'] } | null
   readonly onConfigureModel: () => void
   readonly onRunAction?: (action: CardAction, text?: string) => void
+  /** SA-38: kernel hooks moved off the board card into the peek. */
+  readonly onEnterWalker?: (item: WorkItemDto) => void
+  readonly gates?: readonly GateDto[]
   /** Stamp of the open task row; it changes on every SSE task push for this task, so the timeline refreshes in place. */
   readonly revision?: string
   /** SA-33: `peek` renders the same detail shell as a floating right side panel (no backdrop,
@@ -186,9 +203,22 @@ export function MissionTaskModal({
   // M4: the current step is reported up from the timeline's event data; the strip is pinned
   // above the compact composer and never enters the message flow.
   const [activity, setActivity] = useState<{ readonly summary: string; readonly actor: string } | null>(null)
+  // SA-38: the card's local confirmation sheet is now a peek-internal drawer.
+  const [sheetAction, setSheetAction] = useState<CardAction | null>(null)
   const onActivity = useCallback((next: { readonly summary: string; readonly actor: string } | null) => setActivity(next), [])
   const running = !!(activeTurnId || activeTurnStatus)
   const actions = gate ? cardActions(item, [gate]).filter((action) => action.kind === 'command') : []
+  const peekActions = cardActions(item, gates)
+  const sheetActions = peekActions.filter((action) => action.kind === 'command' || action.kind === 'sheet')
+  const capsuleAction = entryAction(item, gates)
+  const entry = entryLabel(item, gates)
+  useEffect(() => {
+    if (sheetAction && !sheetActions.some((action) => action.id === sheetAction.id)) setSheetAction(null)
+  }, [sheetActions, sheetAction])
+  const prevItemId = useRef(item.id)
+  useEffect(() => {
+    if (prevItemId.current !== item.id) { prevItemId.current = item.id; setSheetAction(null) }
+  }, [item.id])
   const gateText = gateLabel(gate?.kind)
   const identity = item.repo || 'Pivot'
   const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -247,6 +277,31 @@ export function MissionTaskModal({
           </button>
         </header>
 
+        {/* SA-38 · kernel action strip moved off the board card. Vendor recipe: issue-detail.tsx
+         * BreadcrumbHeader `actions` group (flex h-12 shrink-0 items-center gap-2 border-b,
+         * Button variant="outline" size="sm", after:ml-1 after:h-4 after:w-px after:bg-border),
+         * issue-peek.tsx IssuePeekTrailingActions / IssuePeekNav ghost icon buttons.
+         * No new chrome: --ds-button-height-sm, --ds-radius-button-sm, --ds-* palette only. */}
+        {isPeek && (onEnterWalker || (entry && capsuleAction) || (sheetActions.length > 0 && onRunAction)) ? (
+          <div className="mission-peek__actions" data-peek-kernel-actions>
+            {onEnterWalker ? (
+              <button type="button" className="mission-peek__action" data-mission-walker-jump title="打开与该任务相同工作区的交互会话" onClick={() => onEnterWalker(item)}>
+                <TerminalIcon size={12} aria-hidden="true" />进入工作机…
+              </button>
+            ) : null}
+            {entry && capsuleAction ? (
+              <button type="button" className={`mission-peek__action${capsuleAction.tone === 'danger' ? ' is-danger' : ''}`} data-peek-entry onClick={() => setSheetAction(capsuleAction)}>{entry}</button>
+            ) : null}
+            {sheetActions.length > 0 && onRunAction ? (
+              <div className="mission-peek__action-alt" aria-label="其他操作">
+                {sheetActions.filter((action) => action.id !== capsuleAction?.id).map((action) => (
+                  <button type="button" key={action.id} className="mission-peek__action is-quiet" onClick={() => setSheetAction(action)}>{action.label}</button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
         <div className="mission-modal-body" ref={scrollRef}>
           <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} peek={isPeek} />
           <AnimatePresence initial={false}>
@@ -270,12 +325,29 @@ export function MissionTaskModal({
           ) : null}
         </div>
 
+        {/* SA-38 · the card's confirmation sheet is now a peek-internal drawer (same CardSheet
+         * kernel component, vendor issue-detail.tsx dialog/drawer treatment). */}
+        {sheetAction && onRunAction ? (
+          <div className="mission-peek__sheet" data-peek-card-sheet>
+            <CardSheet
+              key={sheetAction.id}
+              item={item}
+              gate={gate}
+              actions={sheetActions}
+              initial={sheetAction}
+              connected={connected}
+              onRun={(action, text) => { setSheetAction(null); onRunAction(action, text) }}
+              onClose={() => setSheetAction(null)}
+            />
+          </div>
+        ) : null}
+
         <RunningStrip activity={activity} reduce={reduce} running={running} />
 
         {/* The single task detail shell ALWAYS carries the same-family compact composer:
          * every state can continue the conversation or queue a follow-up; no read-only fork. */}
         <div className="mission-modal-composer">
-          <MissionComposer connected={connected} activeTurnId={activeTurnId} activeTurnStatus={activeTurnStatus} dispatchedTurnId={dispatchedTurnId} lastTurnStatus={lastTurnStatus} seedText="" tasks={tasks} preferences={preferences} settings={settings} dispatch={dispatch} transport={transport} onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)} initialTarget={item} onSend={onContinue} onConfigureModel={onConfigureModel} onTextareaKeyDown={handleComposerKeyDown} compact lockTarget={isPeek} />
+          <MissionComposer key={item.id} connected={connected} activeTurnId={activeTurnId} activeTurnStatus={activeTurnStatus} dispatchedTurnId={dispatchedTurnId} lastTurnStatus={lastTurnStatus} seedText="" tasks={tasks} preferences={preferences} settings={settings} dispatch={dispatch} transport={transport} onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)} initialTarget={item} onSend={onContinue} onConfigureModel={onConfigureModel} onTextareaKeyDown={handleComposerKeyDown} compact lockTarget={isPeek} />
         </div>
     </>
   )

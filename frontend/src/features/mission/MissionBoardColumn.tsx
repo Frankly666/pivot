@@ -9,7 +9,7 @@
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { GripVertical } from 'lucide-react'
 import { PivotMark } from '../../ui/primitives'
-import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
+import type { GateDto, WorkItemDto } from '../../contracts/api'
 import { MissionCard } from './MissionCard'
 import type { BoardArchive, BucketSection, ColumnSection, MissionBoardColumnId } from './missionProjection'
 import { AnimatePresence, motion, useReduceMotion } from './boardMotion'
@@ -28,19 +28,15 @@ export interface MissionBoardColumnProps {
   readonly onGripPointerUp?: (event: ReactPointerEvent<HTMLButtonElement>) => void
   readonly onGripKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void
   readonly onGripFocus?: () => void
-  readonly onRunAction: (item: WorkItemDto, action: CardAction, text?: string) => void
   readonly onOpenDetail: (item: WorkItemDto) => void
-  readonly onEnterWalker?: (item: WorkItemDto) => void
   readonly peekedId?: string | null
 }
 
-function CardStack({ items, gates, connected, onRunAction, onOpenDetail, onEnterWalker, peekedId }: {
+function CardStack({ items, gates, connected, onOpenDetail, peekedId }: {
   readonly items: readonly WorkItemDto[]
   readonly gates: readonly GateDto[]
   readonly connected: boolean
-  readonly onRunAction: (item: WorkItemDto, action: CardAction, text?: string) => void
   readonly onOpenDetail: (item: WorkItemDto) => void
-  readonly onEnterWalker?: (item: WorkItemDto) => void
   readonly peekedId?: string | null
 }) {
   const reduce = useReduceMotion()
@@ -53,9 +49,7 @@ function CardStack({ items, gates, connected, onRunAction, onOpenDetail, onEnter
             item={item}
             gates={gates}
             connected={connected}
-            onRunAction={(action, text) => onRunAction(item, action, text)}
             onOpenDetail={onOpenDetail}
-            onEnterWalker={onEnterWalker}
             peeked={peekedId === item.id}
           />
         ))}
@@ -78,12 +72,12 @@ export function MissionBoardColumn({
   section: rawSection, gates, connected,
   focused = false, dragging = false, dropTarget = false,
   onGripPointerDown, onGripPointerMove, onGripPointerUp, onGripKeyDown, onGripFocus,
-  onRunAction, onOpenDetail, onEnterWalker, peekedId = null,
+  onOpenDetail, peekedId = null,
 }: MissionBoardColumnProps) {
   const section = asColumnSection(rawSection)
   const ordered = [...section.items].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
   const empty = section.count === 0
-  const stack = { gates, connected, onRunAction, onOpenDetail, onEnterWalker, peekedId }
+  const stack = { gates, connected, onOpenDetail, peekedId }
   return (
     <section
       className={`col${empty ? ' is-empty' : ''}${dragging ? ' is-dragging' : ''}${dropTarget ? ' is-drop-target' : ''}`}
@@ -125,18 +119,16 @@ function byUpdatedDesc(a: WorkItemDto, b: WorkItemDto): number {
 /** SA-33 (owner locked): board-level archive fold under the two active columns. Collapsed by default.
  * Holds every 已完成 task and the 已归档 (failed/cancelled) outcomes; a search that matches history
  * opens it so filters can surface past tasks. Reuses the existing .archive-fold control. */
-export function BoardArchiveFold({ history, open, onToggle, gates, connected, onRunAction, onOpenDetail, onEnterWalker, peekedId }: {
+export function BoardArchiveFold({ history, open, onToggle, gates, connected, onOpenDetail, peekedId }: {
   readonly history: BoardArchive
   readonly open: boolean
   readonly onToggle: () => void
   readonly gates: readonly GateDto[]
   readonly connected: boolean
-  readonly onRunAction: (item: WorkItemDto, action: CardAction, text?: string) => void
   readonly onOpenDetail: (item: WorkItemDto) => void
-  readonly onEnterWalker?: (item: WorkItemDto) => void
   readonly peekedId?: string | null
 }) {
-  const stack = { gates, connected, onRunAction, onOpenDetail, onEnterWalker, peekedId }
+  const stack = { gates, connected, onOpenDetail, peekedId }
   const completed = [...history.completed].sort(byUpdatedDesc)
   const archived = [...history.archived].sort(byUpdatedDesc)
   const visibleCompleted = completed.slice(0, COMPLETED_RENDER_LIMIT)

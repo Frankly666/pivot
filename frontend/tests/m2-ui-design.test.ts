@@ -33,7 +33,7 @@ function gate(kind: GateDto['kind'], taskId: string | null = 'tsk_1'): GateDto {
 
 const ids = (actions: readonly CardAction[]) => actions.map((a) => a.id)
 const card = (it: WorkItemDto, gates: readonly GateDto[] = []) => renderToStaticMarkup(createElement(MissionCard, {
-  item: it, gates, connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
+  item: it, gates, connected: true, onOpenDetail: () => undefined,
 }))
 const noopComposer: Parameters<typeof MissionComposer>[0] = {
   connected: true, activeTurnId: null, seedText: '', tasks: [], preferences: {},
@@ -78,17 +78,16 @@ describe('cardActions projection', () => {
     expect(actionContext(item({ state: 'waiting' }), [gate('approval')], approval[0])).toEqual({ taskId: 'tsk_1', gateId: 'gat_approval', decision: 'approve' })
   })
 
-  it('gives each silent card exactly one short EntryCapsule', () => {
+  it('keeps the official entry wording in cardActions/entryLabel, not on the card face', () => {
     expect(entryLabel(item({ state: 'waiting' }), [gate('approval')])).toBe('打开拍板…')
     expect(entryLabel(item({ state: 'waiting' }), [gate('review')])).toBe('打开验收…')
     expect(entryLabel(item({ state: 'waiting' }), [gate('clarify')])).toBe('补充说明…')
     expect(entryLabel(item({ state: 'working' }), [])).toBe('补充说明…')
     expect(entryLabel(item({ state: 'working', blocker: '缺凭据' }), [])).toBe('补充说明…')
     expect(entryLabel(item({ state: 'done' }), [])).toBe('查看详情…')
-    expect((card(item({ state: 'waiting', priority: 0 }), [gate('approval')]).match(/class="card-action card__entry card-action--default"/g) ?? []).length).toBe(1)
+    expect(card(item({ state: 'waiting', priority: 0 }), [gate('approval')])).not.toContain('card-action')
     const blocked = card(item({ state: 'working', blocker: '缺凭据' }), [])
-    expect(blocked).toContain('card-action--danger')
-    expect(blocked).toContain('补充说明…')
+    expect(blocked).not.toContain('补充说明…')
     expect(blocked).toContain('受阻')
     expect(card(item({ state: 'waiting', priority: 0 }), [gate('approval')])).toContain('P0')
     expect(card(item({ state: 'done', priority: 2 }), [])).not.toContain('P2')
@@ -115,19 +114,14 @@ describe('CardActionBar renders by kind only', () => {
 })
 
 describe('official E5 silent card', () => {
-  it('keeps the fixed structure: head, two body lines, one entry, one input capsule', () => {
+  it('keeps only the info shell: head / title / body lines, no kernel chrome', () => {
     const html = card(item({ state: 'working', priority: 1 }))
     expect(html).toContain('status-icon')
     expect(html).toContain('进行中')
     expect(html).toContain('P1')
     expect(html).toContain('card__line')
-    expect(html).toContain('card__entry')
-    expect(html).toContain('card__input-capsule')
-    expect(html).toContain('capsule__clip')
-    expect(html).toContain('capsule__send')
-    expect(html).not.toContain('card-action--primary')
-    expect(html).not.toContain('card__quick-input" disabled=""')
-    expect(html).not.toContain('确认批准')
+    expect(html).toContain('card__identifier')
+    for (const word of ['card__entry', 'card__input-capsule', 'capsule__clip', 'capsule__send', 'card-action--primary', 'card__quick-input', '确认批准']) expect(html).not.toContain(word)
   })
   it('splits long body copy evenly without orphan characters', () => {
     const lines = twoLines('将授权工人向 staging 推送鉴权中间件修复，批准后不可自动撤回。')
@@ -324,7 +318,7 @@ describe('wall rendering', () => {
   it('caps the 已完成 group inside the archive fold at 20 cards and says how many are hidden', () => {
     const many = Array.from({ length: 31 }, (_, index) => item({ id: `tsk_${index}`, updated_at: `2026-12-05T00:${String(index).padStart(2, '0')}:00Z` }))
     const html = renderToStaticMarkup(createElement(BoardArchiveFold, {
-      history: { completed: many, archived: [], count: many.length }, open: true, onToggle: () => undefined, gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
+      history: { completed: many, archived: [], count: many.length }, open: true, onToggle: () => undefined, gates: [], connected: true, onOpenDetail: () => undefined,
     }))
     expect((html.match(/data-mission-card-id=/g) ?? []).length).toBe(20)
     expect(html).toContain('还有 11 条已完成任务')

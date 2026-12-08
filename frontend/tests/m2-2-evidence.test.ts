@@ -161,12 +161,13 @@ describe('surfaces', () => {
 
   it('card: official 12px status glyph and short state word', () => {
     const html = renderToStaticMarkup(createElement(MissionCard, {
-      item, gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
+      item, gates: [], connected: true, onOpenDetail: () => undefined,
     }))
     expect(html).toContain('data-status="failed"')
     expect(html).toContain('已失败')
     expect(html).not.toContain('受阻')
-    expect(html).toContain('card__input-capsule')
+    expect(html).toContain('card__identifier')
+    expect(html).not.toContain('card__input-capsule')
     expect(html).toContain('本机 Worker 只接只读任务')
     expect(html).not.toContain('followup')
   })

@@ -183,7 +183,10 @@
 .board__drop-line { position: absolute; top: 14%; left: -13px; width: 3px; height: 72%; border-radius: 2px; background: var(--focus-ring); box-shadow: 0 0 0 3px var(--focus-halo); z-index: 15; pointer-events: none; }
 
 
-/* ───── 1. E5 task card (silent width 320) ───── */
+/* ───── 1. SA-38 task card (Multica board-card.tsx info shell only) ─────
+ * Kernel action rows (进入工作机 / 补充说明 / 追加指令) moved into MissionTaskModal peek chrome.
+ * Below .card-action* / .card__quick* / .capsule__* recipes still serve CardSheet and CardActionBar
+ * inside the peek; they no longer style anything on the card face. */
 .card { position: relative; width: 320px; flex: none; border: 0; border-radius: var(--radius-card); background: var(--surface); cursor: pointer; }
 .card__host { position: relative; width: 320px; min-height: 162px; border-radius: var(--radius-card); overflow: hidden; }
 .card__underlay { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow-card-quiet); transition: box-shadow var(--dur-med) var(--ease-out); }
@@ -203,16 +206,10 @@
 /* No mid-word Latin breaks and no CJK single-character wraps; title holds the full text. */
 /* Single SummaryMarkdown line, clamped to two lines (no block list, no per-line spans). */
 .card__line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; overflow-wrap: break-word; word-break: normal; line-break: strict; }
-.card__entry-row { display: flex; justify-content: flex-end; min-height: 24px; margin-top: 2px; }
-.card__entry { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
-.card__input-capsule { display: flex; align-items: center; gap: 8px; height: 28px; margin-top: auto; padding: 0 4px 0 8px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); color: var(--text-muted); transition: border-color var(--dur-med) var(--ease-out), box-shadow var(--dur-med) var(--ease-out); }
-.card__input-capsule:focus-within, .card-sheet__capsule:focus-within { border-color: var(--focus-ring); box-shadow: 0 0 0 2px var(--focus-halo); }
+.card-sheet__capsule:focus-within { border-color: var(--focus-ring); box-shadow: 0 0 0 2px var(--focus-halo); }
 .capsule__clip { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; min-width: 18px; min-height: 18px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; transition: color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 .capsule__clip:hover { color: var(--text-primary); }
 .capsule__clip:active { transform: scale(0.98); }
-.card__quick-input { flex: 1 1 auto; min-width: 0; height: 26px; border: 0; outline: 0; background: transparent; color: var(--text-primary); font-size: 12px; text-overflow: ellipsis; }
-.card__quick-input::placeholder { color: var(--text-secondary); }
-.card__quick-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: 999px; }
 .capsule__send { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 999px; background: var(--cta); color: var(--cta-contrast); cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 .capsule__send:hover:not(:disabled) { background: var(--cta-hover); }
 .capsule__send:active:not(:disabled) { transform: scale(0.98); }
@@ -231,7 +228,7 @@
   .status-icon[data-status='running'], .spinner, .stream, .mission-composer__menu, .mission-composer__picker, .card, .card-sheet, .pivot-modal-backdrop, .mission-modal-dialog, .settings-dialog, .model-drawer__panel { animation: none; }
   .status-icon[data-status='running'], .spinner { border-top-color: var(--status-running); background: var(--surface-inset); }
   /* Local belt-and-braces for the newly added transitions/keyframes (shell.css has a global reduce rule). */
-  .card__underlay, .card__input-capsule, .card-sheet__capsule, .capsule__clip, .capsule__send, .card-action, .card__host, .dock,
+  .card__underlay, .card-sheet__capsule, .capsule__clip, .capsule__send, .card-action, .card__host, .dock,
   .mission-composer__submit, .mission-composer__add-btn, .mission-composer__model, .mission-composer__menu > button,
   .mission-composer__picker button, .mission-modal-bar__btn, .card-sheet__alternate,
   .card__quick, .card__quick-send, .appearance-card, .pop__row, .pivot-btn { transition: none; }
@@ -640,7 +637,7 @@
 
 @media (max-width: 560px) {
   .capsule__clip, .capsule__send { width: 44px; height: 44px; }
-  .card__input-capsule, .card-sheet__capsule { min-height: 44px; }
+  .card-sheet__capsule { min-height: 44px; }
 }
 
 /* 执行机：左列表 / 右详情（SA-20）；弃用三卡片堆叠。 */
@@ -867,10 +864,7 @@
 }
 
 /* ───── walker-takeover phase1 (append-only; main-area panel, no new CSS file) ───── */
-.card__entry-row { gap: 6px; align-items: center; }
-.card__walker-jump { display: inline-flex; gap: 4px; margin-right: auto; padding: 0 8px; color: var(--text-secondary); font-size: 11px; }
-.card__walker-jump svg { flex: none; }
-.card__entry { margin-left: auto; }
+/* SA-38: card face has no entry row / walker jump; those controls are in the peek action strip. */
 .takeover { flex: none; display: flex; flex-direction: column; gap: 8px; width: calc(100% - 2 * var(--pivot-board-side-inset, 32px)); max-height: 46vh; margin: 0 auto; padding: 10px; border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-card); }
 .takeover__bar { display: flex; align-items: center; gap: 8px; min-width: 0; height: 24px; color: var(--text-secondary); font-size: 12px; }
 .takeover__bar > svg { flex: none; color: var(--link); }

@@ -255,9 +255,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
                       onGripPointerUp={() => endColumnDrag(false)}
                       onGripKeyDown={(event) => onColumnKeyDown(section.id, event)}
                       onGripFocus={() => setKeyboardColumn(section.id)}
-                      onRunAction={runAction}
                       onOpenDetail={openTask}
-                      onEnterWalker={enterWalker}
                       peekedId={selectedId}
                     />
                   </motion.div>
@@ -272,9 +270,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
             onToggle={() => setArchiveOpen((value) => !value)}
             gates={view.gates}
             connected={view.connected}
-            onRunAction={runAction}
             onOpenDetail={openTask}
-            onEnterWalker={enterWalker}
             peekedId={selectedId}
           />
         </div>
@@ -305,7 +301,9 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           settings={view.settings}
           dispatch={dispatch}
           onConfigureModel={openWorkbench ?? (() => undefined)}
+          onEnterWalker={enterWalker}
           onRunAction={(action, text) => runAction(selectedItem, action, text)}
+          gates={view.gates}
           revision={selectedStamp}
         />
       ) : null}

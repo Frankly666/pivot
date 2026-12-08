@@ -41,7 +41,7 @@ const stage = (overrides: Record<string, unknown> = {}, mission?: Record<string,
 }))
 const sectionsOf = (html: string) => [...html.matchAll(/data-mission-section="([^"]+)"/g)].map((m) => m[1])
 const column = (bucket: 'attention' | 'running' | 'completed' | 'archived', items: readonly WorkItemDto[]) => renderToStaticMarkup(createElement(MissionBoardColumn, {
-  section: { bucket, title: bucket, items }, gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
+  section: { bucket, title: bucket, items }, gates: [], connected: true, onOpenDetail: () => undefined,
 }))
 
 describe('quiet topbar with header entries; board-subbar owns counts + search', () => {
@@ -198,15 +198,15 @@ describe('受阻 = card status, placed in 待你处理', () => {
   })
   it('shows 进行中 and 受阻 cards together in the 进行中 section', () => {
     const html = renderToStaticMarkup(createElement(MissionCard, {
-      item: blocked, gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
+      item: blocked, gates: [], connected: true, onOpenDetail: () => undefined,
     }))
     expect(html).toContain('data-status="blocked"')
     expect(html).toContain('受阻')
     expect(html).toContain('circle-alert')
-    expect(html).toContain('补充说明…')
+    expect(html).not.toContain('补充说明…')
     const section = renderToStaticMarkup(createElement(MissionBoardColumn, {
       section: { bucket: 'running', title: '进行中', items: [blocked, item({ id: 'x', state: 'working' })] },
-      gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
+      gates: [], connected: true, onOpenDetail: () => undefined,
     }))
     expect(section).toContain('data-mission-section="running"')
     expect(section).toContain('受阻')
@@ -216,14 +216,15 @@ describe('受阻 = card status, placed in 待你处理', () => {
 })
 
 describe('E5 silent card and 320×240 confirmation host', () => {
-  it('keeps header / body / one EntryCapsule / InputCapsule and no DecisionBar or solid approval CTA', () => {
+  it('keeps only header / body info shell and no kernel action rows or input capsule', () => {
     const html = renderToStaticMarkup(createElement(MissionCard, {
-      item: item({ state: 'done' }), gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
+      item: item({ state: 'done' }), gates: [], connected: true, onOpenDetail: () => undefined,
     }))
     expect(html).toContain('card__head')
     expect(html).toContain('card__line')
-    expect((html.match(/class="card-action card__entry/g) ?? []).length).toBe(1)
-    expect(html).toContain('card__input-capsule')
+    expect(html).toContain('card__identifier')
+    expect(html).not.toContain('card-action card__entry')
+    expect(html).not.toContain('card__input-capsule')
     expect(html).not.toContain('card-action--primary')
     expect(html).not.toContain('decision-bar')
     expect(html).not.toContain('DecisionBar')

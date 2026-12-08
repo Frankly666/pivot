@@ -39,9 +39,9 @@ const modal = (it: WorkItemDto, connected = true) => renderToStaticMarkup(create
   dispatchedTurnId: null, onConfigureModel: () => undefined,
 }))
 const card = (it: WorkItemDto) => renderToStaticMarkup(createElement(MissionCard, {
-  item: it, gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
+  item: it, gates: [], connected: true, onOpenDetail: () => undefined,
 }))
-const noopColumn = { gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined } as const
+const noopColumn = { gates: [], connected: true, onOpenDetail: () => undefined } as const
 
 describe('B1 · one task shell with the same-family composer for every state', () => {
   it('renders + / 主脑 / 工作机 / Send and no read-only footer even when failed, cancelled, working or queued', () => {
@@ -65,13 +65,17 @@ describe('B1 · one task shell with the same-family composer for every state', (
     expect(modalSource).toContain('initialTarget={item}')
     expect(modalSource).toContain('onSend={onContinue}')
   })
-  it('routes 「查看详情…」 to onOpenDetail while keeping the in-card gate confirmations', () => {
-    expect(cardSource).toContain("if (capsuleAction.id === 'sheet:detail') onOpenDetail(item); else openSheet(capsuleAction)")
+  it('SA-38: card click opens the peek; entry wording / gate confirmations live in the peek', () => {
     const html = card(item({ state: 'done' }))
-    expect(html).toContain('查看详情…')
+    expect(cardSource).toContain('onOpenDetail(item)')
+    expect(cardSource).not.toContain('capsuleAction')
+    expect(html).not.toContain('查看详情…')
+    expect(html).not.toContain('card-action')
     expect(cardActions(item({ state: 'done' }), [])[0].id).toBe('sheet:detail')
-    // Gate confirmations still live only on the 320×240 card host.
-    expect(card(item({ state: 'failed' }))).toContain('补充说明…')
+    expect(card(item({ state: 'failed' }))).not.toContain('补充说明…')
+    // CardSheet is now a peek-internal drawer over the same kernel confirmation component.
+    expect(modalSource).toContain('<CardSheet')
+    expect(modalSource).toContain('data-peek-card-sheet')
     expect(missionCss).toContain(".card__host[data-sheet-open='true'] { height: 240px; }")
   })
   it('does not present the bottom dock as a second task chat home', () => {

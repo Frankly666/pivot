@@ -397,7 +397,7 @@
  * Row 2: title  mt-1 text-body font-medium leading-snug, line-clamp-2
  * Row 3: preview mt-1 text-caption muted-foreground
  * Padding py 0.75rem / px 0.625rem (board-card-padding-y/x defaults).
- * Pivot kernel rows kept below: entry row (进入工作机 / 补充说明) and the in-card quick input. */
+ * SA-38: kernel action rows / quick input are GONE from the card; they live in the peek. */
 .card__underlay { gap: 0; padding: 12px 10px; }
 .card__head { gap: 6px; height: auto; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); line-height: var(--ds-text-caption-lh); font-weight: 400; }
 .card__goal {
@@ -413,12 +413,70 @@
   font-weight: 500;
 }
 .card__body { margin-top: 4px; min-height: 0; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); line-height: var(--ds-text-caption-lh); }
-.card__entry-row { margin-top: 8px; }
+/* board-card.tsx Row 1: identifier `text-caption text-muted-foreground truncate`,
+ * priority chip next to it. Status icon + word are Pivot's status/identifier row. */
+.card__identifier { min-width: 0; overflow: hidden; color: var(--ds-muted-foreground); font-family: var(--font-mono); font-size: var(--ds-text-caption); line-height: var(--ds-text-caption-lh); text-overflow: ellipsis; white-space: nowrap; }
+.card__priority { flex: none; margin-left: auto; color: var(--ds-muted-foreground); font-size: var(--ds-text-micro); line-height: var(--ds-text-micro-lh); }
+
+/* ═════════════ SA-38 · peek kernel action strip
+ * vendor/packages/views/issues/components/issue-detail.tsx (BreadcrumbHeader actions, Button
+ * variant="outline" size="sm", DetailStateBar h-12 border-b, dialog/drawer treatment),
+ * vendor/packages/views/issues/components/issue-peek.tsx (IssuePeekNav / IssuePeekTrailingActions
+ * ghost icon buttons, h-12 shrink-0 gap-1 border-b, PAGE_GUTTER),
+ * vendor/packages/ui/styles/tokens.css + theme-variables.css (button geometry, type scale, radius).
+ * ═══════════════════════════════════════════════════════════════════════════════════════════
+ * BreadcrumbHeader actions: flex h-12 shrink-0 items-center gap-2 border-b + PAGE_GUTTER,
+ * Button variant outline size sm (--ds-button-height-sm / --ds-radius-button-sm,
+ * --ds-border / --ds-surface), ghost icon buttons from IssuePeekTrailingActions.
+ * Tokens.css button geometry + type scale; no new radius, capsule or spacing. */
+.mission-peek__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 48px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+  overflow-x: auto;
+}
+.mission-peek__actions::after { content: ''; flex: none; }
+.mission-peek__action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-button-gap-xs);
+  height: var(--ds-button-height-sm);
+  padding: 0 var(--ds-button-padding-sm);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-button-sm);
+  background: var(--ds-surface);
+  color: var(--ds-foreground);
+  font-size: var(--ds-text-caption);
+  line-height: var(--ds-text-caption-lh);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--ds-dur-fast) var(--ds-ease-out), color var(--ds-dur-fast) var(--ds-ease-out);
+}
+.mission-peek__action:hover { background: var(--ds-surface-hover); }
+.mission-peek__action:disabled { opacity: 0.4; cursor: default; }
+.mission-peek__action.is-danger { color: var(--ds-destructive); }
+.mission-peek__action.is-quiet { border-color: transparent; background: transparent; color: var(--ds-muted-foreground); }
+.mission-peek__action.is-quiet:hover { background: var(--ds-muted); }
+/* BreadcrumbHeader `after:ml-1 after:h-4 after:w-px after:bg-border` hairline. */
+.mission-peek__action-alt { display: flex; flex: none; align-items: center; gap: 2px; padding-left: 6px; border-left: 1px solid var(--ds-border); }
+/* vendor issue-detail.tsx dialog/drawer treatment: floating surface over the peek column. */
+.mission-peek__sheet { position: absolute; z-index: 4; right: 16px; bottom: 96px; width: 320px; }
+.mission-peek__sheet .card-sheet { position: relative; inset: auto; width: 100%; }
 
 /* ═════════════ Peek footer composer = vendor comment input (refs/user-multica-drawer.png) ═════════════
  * One rounded field: placeholder on the left, attach (+) and send (↑) on the right of the same row.
- * Pivot kernel controls kept but visually quiet: the locked 「接续 #id」 chip sits above the row;
- * 主脑 / 工作机 model pickers stay reachable as muted caption text (no chip fill). */
+ * SA-38: the card's 「追加指令」 quick input is folded into this one task composer
+ * (vendor issue-detail.tsx CommentInput `key={id}`, sticky bottom-0 bg-background pb-4);
+ * MissionComposer is keyed by item.id so drafts never bleed across peeked cards.
+ * The locked 「接续 #id」 chip sits above the row; model pickers stay reachable but quiet. */
 .mission-peek .mission-modal-composer { padding: 12px 16px 16px; border-top: 0; background: var(--ds-surface); }
 .mission-peek .mission-modal-composer .mission-composer-dock,
 .mission-peek .mission-modal-composer .mission-composer-dock[data-slot='composer-shell'] {
