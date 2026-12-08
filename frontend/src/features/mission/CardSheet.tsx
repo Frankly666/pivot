@@ -11,7 +11,7 @@ import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
 import { ClipGlyph, CloseGlyph } from '../../ui/primitives'
 import { statusOf, statusWord, StatusIcon } from '../../ui/StatusIcon'
 import { sheetKeyIntent } from './keyboardIntent'
-import { motion, sheetPresence, useReduceMotion } from './boardMotion'
+import { armBoardCardLayoutFlying, motion, sheetPresence, useReduceMotion } from './boardMotion'
 
 const SHEET_TITLE: Record<string, string> = {
   'gate:approve': '确认批准', 'gate:reject': '确认驳回', 'gate:accept': '确认验收',
@@ -71,6 +71,8 @@ export function CardSheet({ item, gate, actions, initial, connected, onRun, onCl
   const fire = (value?: string) => {
     if (!connected || (!!action.input && !value?.trim())) return
     if (action.kind === 'sheet') { onClose(); onRun({ ...action, kind: 'followup' }, value) ; return }
+    // Gate resolve remounts the card in another column — unlock overflow before the jump paints.
+    if (action.id.startsWith('gate:')) armBoardCardLayoutFlying()
     onRun(action, value)
   }
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {

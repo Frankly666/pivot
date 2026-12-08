@@ -79,6 +79,13 @@ function setBoardCardLayoutFlying(active: boolean) {
   }, Math.round(MOTION_DUR.slow * 1000) + 40)
 }
 
+
+/** Call before a status change that will remount a card in another column, so the
+ * first projected frame is not clipped before onLayoutAnimationStart runs. */
+export function armBoardCardLayoutFlying() {
+  setBoardCardLayoutFlying(true)
+}
+
 /** Card layout props: stable layoutId, calm 240ms reflow, no projection when reduced motion is on.
  * Cross-column Play must open `.col__scroll` overflow (see mission.css) or the gutter is clipped. */
 export function cardLayout(id: string, reduce: boolean) {

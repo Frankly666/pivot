@@ -64,12 +64,16 @@
   overflow: visible;
 }
 .board[data-card-layout-flying='true'] .col-wrap {
+  /* Let projected cards paint across the 24px gutter above sibling columns. */
+  overflow: visible;
   z-index: 1;
 }
-.board[data-card-layout-flying='true'] .card[data-projection-id],
+.board[data-card-layout-flying='true'] {
+  overflow: visible;
+}
 .board[data-card-layout-flying='true'] .card {
-  /* Motion elevates the shared projection; keep stacks below the flying body. */
   position: relative;
+  z-index: 4;
 }
 
 .col__group-empty { margin: 0; padding: 2px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
