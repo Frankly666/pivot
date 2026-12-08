@@ -29,6 +29,7 @@ import type { WorkItemDto } from '../../contracts/api'
 import type { MissionViewControls } from '../../registry/types'
 import type { MissionFilter } from '../../lib/missionCounts'
 import type { MissionProjection } from '../mission/missionProjection'
+import { requestGlobalDispatch } from '../mission/globalDispatch'
 
 export type WorkViewKey = 'my_issues' | 'my_agents' | 'all_issues'
 export const WORK_VIEW_KEYS: readonly WorkViewKey[] = ['my_issues', 'my_agents', 'all_issues']
@@ -145,14 +146,13 @@ export interface WorkPanelProps {
   readonly onOpenDetail: (item: WorkItemDto) => void
   readonly peekedId: string | null
   readonly mission?: MissionViewControls
-  readonly children?: React.ReactNode
   readonly now?: number
 }
 
 /** work-panel.tsx + space-panel.tsx: 280px panel, h-12 header, Inbox / 视图 / 项目, bottom dispatch. */
 export function WorkPanel({
   items, counts, projection, activeView, onSelectView, activeProjectId, onSelectProject,
-  onOpenDetail, peekedId, mission, children, now = Date.now(),
+  onOpenDetail, peekedId, mission, now = Date.now(),
 }: WorkPanelProps) {
   const [viewsOpen, setViewsOpen] = useState(true)
   const [projectsOpen, setProjectsOpen] = useState(true)
@@ -239,8 +239,7 @@ export function WorkPanel({
           ) : null}
         </section>
       </div>
-      {/* Dual-input rule (SA-41 §2): global Super Agent dispatch lives at the bottom of THIS panel. */}
-      <div className="mc-panel__dispatch" data-left-dispatch>{children}</div>
+      {/* SA-44 · Reserved fixed tab shell (视图 / 项目): no conversation input here. */}
       {mission?.onOpenSettingsPane ? <span className="mc-panel__kernel-hook" data-work-panel-settings-hook hidden /> : null}
     </aside>
   )
@@ -303,7 +302,7 @@ export function PageHeader({
       {/* view-header.tsx right cluster: exactly two icon buttons (Display + New). */}
       <div className="mc-page-header__tools">
         <button type="button" className="mc-page-header__icon" data-mc="display-trigger" aria-label="显示选项" title="显示选项" aria-expanded={displayOpen} onClick={() => { setDisplayOpen((open) => !open); setFilterOpen(false) }}><PanelRight size={16} /></button>
-        <button type="button" className="mc-page-header__icon" aria-label="新建任务" title="新建任务" onClick={() => document.querySelector<HTMLTextAreaElement>('.mc-panel__dispatch textarea')?.focus()}><SquarePen size={16} /></button>
+        <button type="button" className="mc-page-header__icon" aria-label="新建任务" title="新建任务" onClick={requestGlobalDispatch}><SquarePen size={16} /></button>
       </div>
       {filterOpen ? (
         /* Count info may only live in a header-triggered menu, never as a permanent row. */

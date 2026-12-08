@@ -1,0 +1,331 @@
+/* SA-44 · FULL Multica activity-feed style port (utility-for-utility onto --ds-*).
+ *
+ * Sources — every value below is spelled out in the donor TSX/CSS; nothing is invented:
+ *   apps/web/features/landing/site/demo/hero-board.tsx (IssuePeek / TimelineRow / Pill)
+ *   apps/web/features/landing/site/demo/hero-blocks.tsx (Block / PR / chart / Replies)
+ *   packages/views/issues/components/comment-card.tsx (data-mc="comment" card)
+ *   packages/views/issues/components/comment-input.tsx + composer-frame.tsx
+ *   packages/views/issues/components/process-activity-block.tsx
+ *   packages/views/issues/components/issue-detail.tsx (activity section, sticky composer)
+ *   packages/ui/styles/tokens.css + theme-variables.css (--ds-* mapping in design-system.css)
+ *
+ * Tailwind utility → CSS translation (vendor 4px scale, --ds-text-* type roles):
+ *   rounded-xl=12px, rounded-lg=8px, rounded-md=6px, rounded-sm=4px, rounded-full=999px
+ *   border=1px solid var(--ds-border), ring-1=0 0 0 1px, bg-card=var(--ds-surface),
+ *   bg-muted=var(--ds-muted), bg-background=var(--ds-surface),
+ *   bg-muted/30=color-mix(in oklab, var(--ds-muted) 30%, transparent)
+ *   px-4=16px, px-3=12px, px-6=24px, pt-3=12px, pb-3=12px, pb-2=8px,
+ *   py-2=8px, py-1.5=6px, py-5=20px, pt-6=24px, mt-8=32px, mt-2.5=10px,
+ *   mt-1.5=6px, mt-4=16px, mb-2.5=10px, gap-1=4px, gap-1.5=6px, gap-2=8px,
+ *   gap-2.5=10px, gap-3=12px, -space-x-1=-4px, -space-x-1.5=-6px,
+ *   ml-6=24px, mr-2=8px, size-3.5=14px, size-3=12px, size-4=16px, size-2=8px,
+ *   size-6=24px, w-4=16px, h-9=36px, h-24=96px, h-2=8px, h-7=28px,
+ *   text-body=14px/20px, text-caption=12px/16px, text-label=13px/18px,
+ *   text-micro=11px/15px, text-title-sm=16px/24px semibold, text-title-lg=20px/28px 600
+ */
+
+/* ─── Type roles + utility atoms used verbatim by the ported className strings ─── */
+.mc-feed, .mc-feed * { box-sizing: border-box; }
+.mc-feed { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; color: var(--ds-foreground); font-family: var(--font-sans); }
+.mc-feed__scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.mc-feed .px-6 { padding-left: 24px; padding-right: 24px; }
+.mc-feed .py-5 { padding-top: 20px; padding-bottom: 20px; }
+.mc-feed .px-4 { padding-left: 16px; padding-right: 16px; }
+.mc-feed .px-3 { padding-left: 12px; padding-right: 12px; }
+.mc-feed .px-1\.5 { padding-left: 6px; padding-right: 6px; }
+.mc-feed .pt-3 { padding-top: 12px; }
+.mc-feed .pt-2 { padding-top: 8px; }
+.mc-feed .pt-6 { padding-top: 24px; }
+.mc-feed .pb-1 { padding-bottom: 4px; }
+.mc-feed .pb-1\.5 { padding-bottom: 6px; }
+.mc-feed .pb-2 { padding-bottom: 8px; }
+.mc-feed .pb-3 { padding-bottom: 12px; }
+.mc-feed .pb-4 { padding-bottom: 16px; }
+.mc-feed .py-2 { padding-top: 8px; padding-bottom: 8px; }
+.mc-feed .py-1\.5 { padding-top: 6px; padding-bottom: 6px; }
+.mc-feed .mt-8 { margin-top: 32px; }
+.mc-feed .mt-4 { margin-top: 16px; }
+.mc-feed .mt-2\.5 { margin-top: 10px; }
+.mc-feed .mt-1 { margin-top: 4px; }
+.mc-feed .mt-1\.5 { margin-top: 6px; }
+.mc-feed .mb-2\.5 { margin-bottom: 10px; }
+.mc-feed .ml-6 { margin-left: 24px; }
+.mc-feed .ml-auto { margin-left: auto; }
+.mc-feed .mr-2 { margin-right: 8px; }
+.mc-feed .-mx-2 { margin-left: -8px; margin-right: -8px; }
+.mc-feed .flex { display: flex; }
+.mc-feed .inline-flex { display: inline-flex; }
+.mc-feed .flex-col { flex-direction: column; }
+.mc-feed .flex-wrap { flex-wrap: wrap; }
+.mc-feed .flex-1 { flex: 1 1 0%; }
+.mc-feed .min-h-0 { min-height: 0; }
+.mc-feed .min-w-0 { min-width: 0; }
+.mc-feed .max-w-full { max-width: 100%; }
+.mc-feed .shrink-0 { flex-shrink: 0; }
+.mc-feed .items-center { align-items: center; }
+.mc-feed .items-start { align-items: flex-start; }
+.mc-feed .items-end { align-items: flex-end; }
+.mc-feed .justify-between { justify-content: space-between; }
+.mc-feed .justify-center { justify-content: center; }
+.mc-feed .gap-0\.5 { gap: 2px; }
+.mc-feed .gap-1 { gap: 4px; }
+.mc-feed .gap-1\.5 { gap: 6px; }
+.mc-feed .gap-2 { gap: 8px; }
+.mc-feed .gap-2\.5 { gap: 10px; }
+.mc-feed .gap-3 { gap: 12px; }
+.mc-feed .gap-x-1\.5 { column-gap: 6px; }
+.mc-feed .gap-y-1 { row-gap: 4px; }
+.mc-feed .flex-col\.gap-1\.5 { flex-direction: column; gap: 6px; }
+.mc-feed .-space-x-1 > * + * { margin-left: -4px; }
+.mc-feed .-space-x-1\.5 > * + * { margin-left: -6px; }
+.mc-feed .relative { position: relative; }
+.mc-feed .absolute { position: absolute; }
+.mc-feed .z-10 { z-index: 10; }
+.mc-feed .w-full { width: 100%; }
+.mc-feed .w-4 { width: 16px; }
+.mc-feed .w-fit { width: fit-content; }
+.mc-feed .h-9 { height: 36px; }
+.mc-feed .h-24 { height: 96px; }
+.mc-feed .h-2 { height: 8px; }
+.mc-feed .h-7 { height: 28px; }
+.mc-feed .h-full { height: 100%; }
+.mc-feed .size-2 { width: 8px; height: 8px; }
+.mc-feed .size-3 { width: 12px; height: 12px; }
+.mc-feed .size-3\.5 { width: 14px; height: 14px; }
+.mc-feed .size-4 { width: 16px; height: 16px; }
+.mc-feed .size-6 { width: 24px; height: 24px; }
+.mc-feed .size-3\.5 svg { width: 14px; height: 14px; }
+.mc-feed .size-3 svg { width: 12px; height: 12px; }
+.mc-feed .rounded-sm { border-radius: var(--ds-radius-sm); }
+.mc-feed .rounded-md { border-radius: var(--ds-radius-md); }
+.mc-feed .rounded-lg { border-radius: var(--ds-radius-lg); }
+.mc-feed .rounded-xl { border-radius: var(--ds-radius-xl); }
+.mc-feed .rounded-full { border-radius: 999px; }
+.mc-feed .rounded-\[2px\] { border-radius: 2px; }
+.mc-feed .rounded-t-\[2px\] { border-radius: 2px 2px 0 0; }
+.mc-feed .overflow-clip { overflow: clip; }
+.mc-feed .overflow-hidden { overflow: hidden; }
+.mc-feed .overflow-y-auto { overflow-y: auto; }
+.mc-feed .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-feed .whitespace-nowrap { white-space: nowrap; }
+.mc-feed .text-left { text-align: left; }
+.mc-feed .text-right { text-align: right; }
+.mc-feed .tabular-nums { font-variant-numeric: tabular-nums; }
+.mc-feed .origin-bottom { transform-origin: bottom; }
+.mc-feed .origin-left { transform-origin: left; }
+.mc-feed .grid { display: grid; }
+.mc-feed .grid-cols-\[128px_1fr_24px\] { grid-template-columns: 128px 1fr 24px; }
+.mc-feed .text-micro { font-size: var(--ds-text-micro); line-height: var(--ds-text-micro-lh); }
+.mc-feed .text-caption { font-size: var(--ds-text-caption); line-height: var(--ds-text-caption-lh); }
+.mc-feed .text-label { font-size: var(--ds-text-label); line-height: var(--ds-text-label-lh); }
+.mc-feed .text-body { font-size: var(--ds-text-body); line-height: var(--ds-text-body-lh); }
+.mc-feed .text-title-sm { font-size: var(--ds-text-title-sm); line-height: var(--ds-text-title-sm-lh); }
+.mc-feed .text-\[10px\] { font-size: 10px; }
+.mc-feed .font-medium { font-weight: 500; }
+.mc-feed .font-semibold { font-weight: 600; }
+.mc-feed .leading-relaxed { line-height: 1.625; }
+.mc-feed .text-muted-foreground { color: var(--ds-muted-foreground); }
+.mc-feed .text-faint-foreground { color: var(--ds-faint-foreground); }
+.mc-feed .text-foreground { color: var(--ds-foreground); }
+.mc-feed .text-success { color: var(--ds-success); }
+.mc-feed .text-info { color: var(--ds-info); }
+.mc-feed .text-destructive { color: var(--ds-destructive); }
+.mc-feed .bg-card { background: var(--ds-surface); }
+.mc-feed .bg-background { background: var(--ds-surface); }
+.mc-feed .bg-muted { background: var(--ds-muted); }
+.mc-feed .bg-muted\/30 { background: color-mix(in oklab, var(--ds-muted) 30%, transparent); }
+.mc-feed .bg-muted\/60 { background: color-mix(in oklab, var(--ds-muted) 60%, transparent); }
+.mc-feed .bg-brand { background: var(--ds-brand); }
+.mc-feed .bg-brand\/5 { background: color-mix(in oklab, var(--ds-brand) 5%, transparent); }
+.mc-feed .bg-destructive\/60 { background: color-mix(in oklab, var(--ds-destructive) 60%, transparent); }
+.mc-feed .bg-sky-500 { background: #0ea5e9; }
+.mc-feed .bg-indigo-500 { background: #6366f1; }
+.mc-feed .text-white { color: #fff; }
+.mc-feed .border { border: 1px solid var(--ds-border); }
+.mc-feed .border-t { border-top: 1px solid var(--ds-border); }
+.mc-feed .border-b { border-bottom: 1px solid var(--ds-border); }
+.mc-feed .border-dashed { border-style: dashed; }
+.mc-feed .border-border { border-color: var(--ds-border); }
+.mc-feed .border-foreground\/40 { border-color: color-mix(in oklab, var(--ds-foreground) 40%, transparent); }
+.mc-feed .ring-1 { box-shadow: 0 0 0 1px var(--ds-surface-border); }
+.mc-feed .ring-foreground\/25 { box-shadow: 0 0 0 1px color-mix(in oklab, var(--ds-foreground) 25%, transparent); }
+.mc-feed .ring-border { box-shadow: 0 0 0 1px var(--ds-border); }
+.mc-feed .ring-\[1\.5px\] { box-shadow: 0 0 0 1.5px var(--ds-surface); }
+.mc-feed .ring-2 { box-shadow: 0 0 0 2px var(--ds-surface); }
+.mc-feed .ring-background { box-shadow: 0 0 0 2px var(--ds-surface); }
+.mc-feed .shadow-\[var\(--surface-shadow\)\] { box-shadow: var(--ds-surface-shadow); }
+.mc-feed .stroke-destructive\/60 { stroke: color-mix(in oklab, var(--ds-destructive) 60%, transparent); }
+.mc-feed .stroke-brand { stroke: var(--ds-brand); }
+.mc-feed .fill-none { fill: none; }
+.mc-feed .fill-destructive { fill: var(--ds-destructive); }
+.mc-feed .fill-muted-foreground { fill: var(--ds-muted-foreground); }
+.mc-feed .block { display: block; }
+.mc-feed .overflow-visible { overflow: visible; }
+.mc-feed .inset-x-0 { left: 0; right: 0; }
+.mc-feed .-top-4 { top: -16px; }
+.mc-feed .left-0 { left: 0; }
+.mc-feed .cursor-default { cursor: default; }
+.mc-feed .cursor-pointer { cursor: pointer; }
+.mc-feed .p-0\.5 { padding: 2px; }
+.mc-feed .p-3 { padding: 12px; }
+.mc-feed .p-2 { padding: 8px; }
+.mc-feed .pt-1\.5 { padding-top: 6px; }
+.mc-feed .py-0\.5 { padding-top: 2px; padding-bottom: 2px; }
+.mc-feed .px-2 { padding-left: 8px; padding-right: 8px; }
+.mc-feed .px-1\.5 { padding-left: 6px; padding-right: 6px; }
+.mc-feed .pb-1 { padding-bottom: 4px; }
+.mc-feed .grid-cols-\[repeat\(auto-fill\,minmax\(min\(15rem\,100\%\)\,1fr\)\)\] { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
+.mc-feed .flex-col { flex-direction: column; }
+
+/* Avatar (mock-kit.tsx Avatar / packages/ui/components/common/actor-avatar.tsx) */
+.mc-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; border: 1px solid var(--ds-surface-border); border-radius: 999px; background: var(--ds-surface); color: var(--ds-foreground); font-size: var(--ds-text-micro); font-weight: 500; line-height: 1; }
+.mc-avatar--member { background: #26262b; color: #fff; }
+.mc-avatar--agent > span { font-size: var(--ds-text-body); line-height: 1; }
+
+/* CustomStatusIcon (status-icon.tsx / hero-board.tsx) */
+.mc-status-icon { display: inline-block; flex: none; width: 16px; height: 16px; border: 2px solid currentColor; border-radius: 999px; }
+.mc-status-icon[data-glyph='dotted'] { border-style: dotted; }
+.mc-status-icon[data-glyph='half'] { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+.mc-status-icon[data-glyph='three_quarters'] { background: conic-gradient(currentColor 0 75%, transparent 75%); }
+.mc-status-icon[data-glyph='check'] { background: currentColor; }
+
+/* comment-card.tsx CommentCard shell + hero-board.tsx TimelineRow comment */
+.mc-feed [data-mc='comment'] { border-radius: var(--ds-radius-xl); border: 1px solid var(--ds-border); background: var(--ds-surface); }
+.mc-feed [data-comment-header] { padding: 12px 16px 8px; }
+.mc-feed [data-comment-content] { padding: 0 16px 12px; }
+
+/* process-activity-block.tsx ProcessEventRow */
+.mc-feed [data-process-event-row] { padding-bottom: 12px; }
+
+/* issue-detail.tsx timeline filter tabs (data-timeline-filter) */
+.mc-feed__tab { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 0; border-radius: var(--ds-radius-sm); background: transparent; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); font-weight: 500; white-space: nowrap; cursor: pointer; transition: color var(--ds-dur-fast) var(--ds-ease-out), background-color var(--ds-dur-fast) var(--ds-ease-out); }
+.mc-feed__tab:hover { color: var(--ds-foreground); }
+.mc-feed__tab.is-active { background: var(--ds-surface); color: var(--ds-foreground); box-shadow: var(--ds-surface-shadow); }
+
+/* composer-frame.tsx ComposerToolbar + issue-detail.tsx sticky bottom composer */
+.mc-feed__comment-input { display: block; width: 100%; min-height: 20px; max-height: 40vh; padding: 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--ds-foreground); font-family: inherit; font-size: var(--ds-text-body); line-height: 1.625; }
+.mc-feed__comment-input::placeholder { color: var(--ds-muted-foreground); }
+.mc-feed__tool, .mc-feed__send { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--ds-radius-md, 6px); background: transparent; color: var(--ds-muted-foreground); cursor: pointer; }
+.mc-feed__tool:hover { background: var(--ds-surface-hover); color: var(--ds-foreground); }
+.mc-feed__send { background: var(--ds-muted); color: var(--ds-faint-foreground); }
+.mc-feed__send:not(:disabled) { background: var(--ds-primary); color: var(--ds-primary-foreground); }
+.mc-feed [data-mc='peek-composer'] { flex: none; background: var(--ds-surface); }
+.mc-feed [data-mc='comment-composer'] { transition: box-shadow var(--ds-dur-fast) var(--ds-ease-out); }
+
+/* hero-board.tsx IssuePeek: rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 */
+.mc-feed-drawer { position: absolute; z-index: 30; top: var(--mc-peek-inset, 8px); right: var(--mc-peek-inset, 8px); bottom: var(--mc-peek-inset, 8px); display: flex; flex-direction: column; width: min(var(--mc-peek-w, 520px), calc(100% - 2 * var(--mc-peek-inset, 8px))); overflow: hidden; border-radius: var(--ds-radius-xl); background: var(--ds-surface); color: var(--ds-foreground); box-shadow: 0 0 0 1px var(--ds-floating-border), var(--ds-floating-shadow); }
+.mc-feed-drawer__header { display: flex; flex: none; align-items: center; gap: 8px; height: 48px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--ds-border); background: var(--ds-surface); font-size: var(--ds-text-body); }
+.mc-feed-drawer__crumb { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: 6px; overflow: hidden; }
+.mc-feed-drawer__crumb > .mc-feed-drawer__project { display: flex; min-width: 0; align-items: center; gap: 4px; color: var(--ds-muted-foreground); }
+.mc-feed-drawer__crumb > .mc-feed-drawer__project > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-feed-drawer__leaf { flex: none; font-weight: 500; }
+.mc-feed-drawer__tools { display: flex; flex: none; align-items: center; gap: 4px; }
+.mc-feed-drawer__icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--ds-radius-sm); background: transparent; color: var(--ds-muted-foreground); cursor: pointer; }
+.mc-feed-drawer__icon:hover { background: var(--ds-surface-hover); color: var(--ds-foreground); }
+.mc-feed-drawer__title { margin: 0; color: var(--ds-foreground); font-size: var(--ds-text-title-lg); line-height: 1.375; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.mc-feed-drawer__pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+.mc-feed-drawer__pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border: 0; border-radius: var(--ds-radius-md); color: var(--ds-foreground); font-size: var(--ds-text-caption); white-space: nowrap; }
+.mc-feed-drawer__description { margin-top: 20px; font-size: var(--ds-text-body); line-height: 1.625; }
+
+/* SA-44 global Super Agent drawer: Multica chat-input.tsx / comment-input.tsx composer.
+ * The composer is the ONLY conversation input for the global SA surface; it sits
+ * at the bottom of the right drawer (issue-detail.tsx sticky bottom-0 pb-4). */
+.mc-sa-drawer__composer { flex: none; padding: 8px 24px 16px; background: var(--ds-surface); }
+.mc-sa-drawer__composer [data-mc='comment-composer'] { border-radius: var(--ds-radius-lg); }
+.mc-sa-drawer__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.mc-sa-drawer__head { padding: 20px 24px 0; }
+.mc-sa-drawer__subtitle { margin: 8px 0 0; color: var(--ds-muted-foreground); font-size: var(--ds-text-body); line-height: var(--ds-text-body-lh); }
+.mc-sa-drawer__turns { display: flex; flex-direction: column; gap: 12px; padding: 20px 24px; }
+.mc-sa-drawer__turn { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius-lg); background: var(--ds-surface); font-size: var(--ds-text-body); line-height: var(--ds-text-body-lh); }
+.mc-sa-drawer__turn[data-role='user'] { background: color-mix(in oklab, var(--ds-muted) 40%, transparent); }
+.mc-sa-drawer__turn-meta { display: flex; align-items: center; gap: 8px; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); }
+.mc-sa-drawer__empty { padding: 24px; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); }
+
+@media (max-width: 900px) {
+  .mc-feed-drawer { left: var(--mc-peek-inset, 8px); width: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mc-feed__tab { transition: none; }
+}
+
+/* ─── SA-44 right-drawer kernel composer (MissionComposer dispatchRail moved right) ───
+ * comment-input.tsx: rounded-lg bg-card ring-1; composer-frame.tsx ComposerToolbar h-9
+ * gap-1 px-1.5 pb-1; QUIET_SEND_CLASS disabled:bg-muted text-faint-foreground.
+ * One-line row: placeholder left, attach + send right (hero-board.tsx IssuePeek footer). */
+.mc-sa-drawer__composer .mission-composer-dock,
+.mc-sa-drawer__composer .mission-composer-dock[data-slot='composer-shell'] {
+  border-radius: var(--ds-radius-lg);
+  background: var(--ds-surface);
+  box-shadow: 0 0 0 1px var(--ds-border), var(--ds-surface-shadow);
+}
+.mc-sa-drawer__composer .mission-composer.is-right-drawer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: 40px;
+}
+.mc-sa-drawer__composer .mission-composer.is-right-drawer > .mission-composer__context,
+.mc-sa-drawer__composer .mission-composer.is-right-drawer > .mission-composer__picker,
+.mc-sa-drawer__composer .mission-composer.is-right-drawer > .mission-composer__file-input,
+.mc-sa-drawer__composer .mission-composer.is-right-drawer > .composer-drop-overlay { grid-column: 1 / -1; }
+.mc-sa-drawer__composer .mission-composer.is-right-drawer .mission-composer__textarea {
+  grid-column: 1;
+  height: 40px;
+  min-height: 40px;
+  padding: 9px 8px 9px 12px;
+  font-size: var(--ds-text-body);
+  line-height: var(--ds-text-body-lh);
+}
+.mc-sa-drawer__composer .mission-composer.is-right-drawer .mission-composer__textarea::placeholder { color: var(--ds-muted-foreground); }
+.mc-sa-drawer__composer .mission-composer.is-right-drawer .mission-composer__toolbar {
+  grid-column: 2;
+  height: 36px;
+  padding: 0 6px 0 0;
+  gap: 4px;
+}
+.mc-sa-drawer__composer .mission-composer.is-right-drawer .mission-composer__controls { gap: 4px; }
+/* composer-frame.tsx QUIET_SEND_CLASS: send stays a light tint until there is something to send. */
+.mc-sa-drawer__composer .mission-composer.is-right-drawer .mission-composer__submit {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-muted);
+  color: var(--ds-faint-foreground);
+  opacity: 1;
+}
+.mc-sa-drawer__composer .mission-composer.is-right-drawer .mission-composer__submit:not(:disabled) {
+  background: var(--ds-primary);
+  color: var(--ds-primary-foreground);
+}
+.mc-sa-drawer__composer .mission-composer.is-right-drawer .mission-composer__add-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--ds-radius-md);
+  background: transparent;
+  color: var(--ds-muted-foreground);
+}
+.mc-sa-drawer__composer .mission-composer.is-right-drawer .mission-composer__model {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.mc-sa-drawer__composer .mission-composer.is-right-drawer .mission-composer__picker {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  clip: auto;
+  width: min(340px, calc(100vw - 32px));
+  height: auto;
+}
+
+/* Multica feed inside the task peek: the same 动态 section shell, no third layout. */
+.mc-feed-in-peek { margin-top: 24px; border-top: 1px solid var(--ds-border); }
+.mc-feed-in-peek .mc-feed { max-height: 60vh; }
+.mc-feed-in-peek .mc-feed__scroll { overflow-y: visible; }
+.mc-feed-in-peek [data-mc='peek-composer'] { padding-bottom: 0; }
+.mc-feed-in-peek .mt-8 { margin-top: 0; }
+.mc-feed-in-peek .border-t { border-top: 0; }

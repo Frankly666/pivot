@@ -119,11 +119,8 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
 .mc-tree__issue:hover, .mc-tree__issue[data-active='true'] { background: var(--ds-surface-selected); color: var(--ds-foreground); }
 .mc-tree__issue-dot { flex: none; width: 12px; height: 12px; border: 1px solid var(--ds-faint-foreground); border-radius: 999px; }
 .mc-tree__more { padding: 3px 8px; color: var(--ds-faint-foreground); font-size: var(--ds-text-caption); }
-/* Work panel bottom = global dispatch (dual-input rule: peek footer owns current-task chat). */
-.mc-panel__dispatch { flex: none; padding: 8px 10px 12px; border-top: 1px solid var(--ds-border); background: var(--ds-page-canvas); }
-.mc-panel__dispatch .dock-wrap { padding: 0; }
-.mc-panel__dispatch .dock, .mc-panel__dispatch .work-rail__dispatch { width: 100%; }
-.mc-panel__dispatch .mission-composer__status { padding: 4px 4px 0; }
+/* SA-44 · Left panel bottom is EMPTY reserved space (USER-MULTICA-LEFT-PANEL.png):
+ * global Super Agent dispatch + task chat both live in the right drawer. */
 
 /* ═══════════ page-header.tsx / issues-header.tsx ═══════════ */
 .mc-page-header { position: relative; display: flex; flex: none; align-items: center; gap: 8px; height: var(--mc-page-header-h); padding: 0 var(--mc-page-gutter); border-bottom: 1px solid var(--ds-border); background: var(--ds-page-canvas); }

@@ -80,7 +80,8 @@ describe('B1 · one task shell with the same-family composer for every state', (
   })
   it('does not present the bottom dock as a second task chat home', () => {
     // SA-33 tighten: left 「工作」rail is dispatch-only; the global turn log no longer renders there.
-    expect(stageSource).toContain('data-left-dispatch')
+    expect(stageSource).not.toContain('data-left-dispatch')
+    expect(stageSource).toContain('GlobalSuperAgentDrawer')
     expect(stageSource).not.toContain('<Turnbar')
     expect(stageSource).not.toContain('展开对话')
   })

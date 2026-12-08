@@ -24,6 +24,8 @@ import { AnimatePresence, columnLayoutTransition, motion, useReduceMotion } from
 import { loadColumnOrder, moveColumn, persistColumnOrder } from './columnOrder'
 import { countMissionBuckets, classifyBucket } from '../../lib/missionCounts'
 import { PageHeader, WorkPanel, WORK_VIEW_META, type WorkViewKey } from '../shell/MulticaChrome'
+import { GlobalSuperAgentDrawer } from './GlobalSuperAgentDrawer'
+import { subscribeGlobalDispatch } from './globalDispatch'
 
 type DragState = {
   readonly id: MissionBoardColumnId
@@ -48,6 +50,8 @@ export function orderColumns(sections: readonly ColumnSection[], order: readonly
 export default function MissionControlStage({ view, dispatch, openWorkbench, runCardAction, mission, shellChrome }: ScreenProps) {
   const transport = useMemo(() => new KernelTransport(), [])
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  // SA-44: no selection → the global Super Agent conversation lives in the RIGHT drawer.
+  const [globalDrawerOpen, setGlobalDrawerOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [columnOrder, setColumnOrder] = useState<readonly MissionBoardColumnId[]>(loadColumnOrder)
   const [drag, setDrag] = useState<DragState | null>(null)
@@ -69,8 +73,14 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
 
   const openTask = useCallback((item: WorkItemDto) => {
     taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setGlobalDrawerOpen(false)
     setSelectedId((current) => (current === item.id ? null : item.id))
   }, [])
+  // SA-44 focus path: New / rail compose / column + / AppShell.focusDispatch all
+  // open the global right drawer, then the composer's own focus fn runs.
+  const openGlobalDrawer = useCallback(() => { setSelectedId(null); setGlobalDrawerOpen(true) }, [])
+  const closeGlobalDrawer = useCallback(() => setGlobalDrawerOpen(false), [])
+  useEffect(() => subscribeGlobalDispatch(openGlobalDrawer), [openGlobalDrawer])
   const enterWalker = useCallback((item: WorkItemDto) => {
     void transport.fetchWalkers(item.id).then((walkers) => {
       setTakeover({ item, walkers })
@@ -200,7 +210,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   }
 
   return (
-    <div className="mission-stage" data-mission-control-stage data-peek-open={selectedItem ? 'true' : undefined} onFocusCapture={handleTaskFocus}>
+    <div className="mission-stage" data-mission-control-stage data-peek-open={selectedItem || globalDrawerOpen ? 'true' : undefined} data-right-drawer={selectedItem || globalDrawerOpen ? 'open' : undefined} onFocusCapture={handleTaskFocus}>
       {/* space-panel.tsx / work-panel.tsx: real 视图 + 项目 tree, dispatch at the bottom. */}
       <WorkPanel
         items={view.items}
@@ -213,34 +223,11 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
         onOpenDetail={openTask}
         peekedId={selectedId}
         mission={mission}
-      >
-        <div className="dock-wrap work-rail__dock" ref={dockRef}>
-          <div className="dock work-rail__dispatch" data-left-dispatch>
-            <MissionComposer
-              connected={view.connected}
-              activeTurnId={view.activeTurnId}
-              activeTurnStatus={view.activeTurnStatus}
-              dispatchedTurnId={view.dispatchedTurnId}
-              lastTurnStatus={view.lastTurnStatus}
-              seedText={mission?.seedText ?? ''}
-              seedRevision={mission?.seedRevision ?? 0}
-              tasks={view.items}
-              preferences={view.preferences}
-              settings={view.settings}
-              dispatch={dispatch}
-              transport={transport}
-              onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)}
-              onSend={send}
-              onConfigureModel={openWorkbench ?? (() => undefined)}
-              dispatchRail
-            />
-          </div>
-        </div>
-      </WorkPanel>
+      />
+      {/* SA-44: the left Work tree is a reserved 视图/项目 shell — NO composer. */}
 
       <div className="mission-page">
-        {/* page-header.tsx: single 48px Multica row (title + filter | display + new).
-         * Kernel fields live in the display popover; search lives in the rail palette. */}
+        {/* page-header.tsx: single 48px Multica row (title + filter | display + new). */}
         <PageHeader
           title={activeView === 'all_issues' ? '全部任务' : WORK_VIEW_META[activeView].label}
           counts={boardCounts}
@@ -258,7 +245,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           onOpenAppearance={shellChrome?.onOpenAppearance}
           onTogglePause={shellChrome?.onTogglePause}
         />
-
         <div className="scroll" ref={wallRef}>
           <div className={`wall ${view.connected ? '' : 'is-stale'}`}>
             {!view.connected ? (
@@ -336,6 +322,37 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
         items={view.items}
         onOpenDetail={openTask}
       />
+
+      {/* SA-44 · Global Super Agent conversation / dispatch: right drawer only. */}
+      {globalDrawerOpen && !selectedItem ? (
+        <GlobalSuperAgentDrawer
+          state={view}
+          onSend={send}
+          onClose={closeGlobalDrawer}
+          onConfigureModel={openWorkbench ?? (() => undefined)}
+          composer={
+            <MissionComposer
+              connected={view.connected}
+              activeTurnId={view.activeTurnId}
+              activeTurnStatus={view.activeTurnStatus}
+              dispatchedTurnId={view.dispatchedTurnId}
+              lastTurnStatus={view.lastTurnStatus}
+              seedText={mission?.seedText ?? ''}
+              seedRevision={mission?.seedRevision ?? 0}
+              tasks={view.items}
+              preferences={view.preferences}
+              settings={view.settings}
+              dispatch={dispatch}
+              transport={transport}
+              onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)}
+              onSend={send}
+              onConfigureModel={openWorkbench ?? (() => undefined)}
+              dispatchRail
+              rightDrawer
+            />
+          }
+        />
+      ) : null}
 
       <AnimatePresence initial={false}>
       {selectedItem ? (

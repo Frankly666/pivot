@@ -241,10 +241,9 @@ describe('parent wiring of live settings', () => {
   const view = { ...INITIAL_STATE, connected: true, settings: settings() }
   it('MissionControlStage forwards view.settings to the dock composer', () => {
     const html = renderToStaticMarkup(createElement(MissionControlStage, { view, dispatch: {} as never, theme: 'light-frost' }))
-    // SA-33 tighten: left rail dispatch shows the ref chips 「Super Agent」 / 「@worker」 (settings still forwarded).
-    expect(html).toContain('data-left-dispatch')
-    expect(html).toContain('Super<br/>Agent')
-    expect(html).toContain('@worker')
+    // SA-44: the same kernel composer moved from the left rail into the global right drawer.
+    expect(html).not.toContain('data-left-dispatch')
+    expect(stageSource).toContain('rightDrawer')
     expect(stageSource).toContain('settings={view.settings}')
   })
   it('MissionTaskModal forwards settings to its compact composer', () => {

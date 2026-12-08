@@ -5,7 +5,7 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { CardAction, GateDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, WorkItemDto } from '../../contracts/api'
 import type { KernelTransport } from '../../lib/transport'
 import type { ConsoleDispatch } from '../../registry/types'
@@ -24,6 +24,9 @@ import { useStickToBottom } from './useStickToBottom'
 import { BackToBottomButton, RunningStrip, TimelineSkeleton } from './DialogueMotionParts'
 import { AnimatePresence, dialogueMotion, dialogueTransition, motion, peekPanelMotion, useReduceMotion } from './boardMotion'
 import { useIsPresent } from 'motion/react'
+import { MulticaActivityFeed, FeedWorkingChip } from './MulticaActivityFeed'
+import { FEED_ACTORS, buildFeed } from './activityFeedAdapter'
+import { feedKernelActivity } from './feedKernelActivity'
 
 function stateTone(state: WorkItemDto['state']): string {
   if (state === 'working' || state === 'queued') return 'running'
@@ -43,7 +46,7 @@ function stateTone(state: WorkItemDto['state']): string {
  * Kernel handlers are reconnected, not invented: enterWalker / continueTask / cardActions. */
 
 /** 任务要求 / 最新结果 / 产物 / 进度 / 底部元信息。 */
-function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivity, peek = false }: {
+function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivity, peek = false, feed, onFeedComment }: {
   /** SA-33: side peek lays the same kernel data out as the vendor detail peek —
    * title (text-title-lg semibold) → wrapping property pills → description → 动态. */
   readonly peek?: boolean
@@ -53,6 +56,9 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
   readonly revision: string
   readonly contentRef: (node: HTMLElement | null) => void
   readonly onActivity: (activity: { readonly summary: string; readonly actor: string } | null) => void
+  /** SA-44: Multica activity feed display entries (mock + kernel adapter). */
+  readonly feed: readonly import('./activityFeedAdapter').FeedEntry[]
+  readonly onFeedComment?: (text: string) => void
 }) {
   const { events, status } = useTaskEvents(transport, item.id, revision)
   useEffect(() => {
@@ -97,6 +103,11 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
           {status === 'failed' ? <p className="timeline__empty is-error" role="alert">执行步骤读取失败，请稍后重试。</p> : null}
           {status === 'ready' ? <TaskTimeline events={events} /> : null}
         </section>
+        {/* SA-44 · Full Multica activity display shell, in the SAME right drawer:
+         * agent comment bubbles / charts / PR / status / Sent / Leave a comment. */}
+        <div className="mc-feed-in-peek" data-mc="peek-activity-feed">
+          <MulticaActivityFeed entries={feed} onComment={onFeedComment} />
+        </div>
         <dl className="mission-task-facts mission-peek__facts">
           <div><dt>任务编号</dt><dd>{item.id}</dd></div>
         </dl>
@@ -206,6 +217,9 @@ export function MissionTaskModal({
   // SA-38: the card's local confirmation sheet is now a peek-internal drawer.
   const [sheetAction, setSheetAction] = useState<CardAction | null>(null)
   const onActivity = useCallback((next: { readonly summary: string; readonly actor: string } | null) => setActivity(next), [])
+  // SA-44 kernel adapter: the display feed can be switched from the Multica story
+  // to real task events by flipping buildFeed's includeStory flag; both are mapped.
+  const feed = useMemo(() => buildFeed(feedKernelActivity(item, []), true), [item])
   const running = !!(activeTurnId || activeTurnStatus)
   const actions = gate ? cardActions(item, [gate]).filter((action) => action.kind === 'command') : []
   const peekActions = cardActions(item, gates)
@@ -275,6 +289,7 @@ export function MissionTaskModal({
               </>
             )}
           </div>
+          {isPeek ? <FeedWorkingChip actor={FEED_ACTORS.TRIAGE} /> : null}
           {/* 「查看详情…」 inside the already-open detail peek is redundant: no confirm sheet for it. */}
           {isPeek && (onEnterWalker || (entry && capsuleAction && capsuleAction.id !== 'sheet:detail') || (sheetActions.length > 0 && onRunAction)) ? (
             <div className="mission-peek__actions" data-peek-kernel-actions>
@@ -301,7 +316,7 @@ export function MissionTaskModal({
         </header>
 
         <div className="mission-modal-body" ref={scrollRef}>
-          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} peek={isPeek} />
+          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} peek={isPeek} feed={feed} onFeedComment={(text) => { void onContinue({ client_message_id: `sa44-${Date.now()}`, text, task_ref: item.id, attachments: [] }).catch(() => undefined) }} />
           <AnimatePresence initial={false}>
             {showButton ? (
               <motion.div key="back-to-bottom" className="mission-modal-bottom-anchor" initial={reduce ? false : dialogueMotion.bottomButton.initial} animate={dialogueMotion.bottomButton.animate} exit={dialogueMotion.bottomButton.exit} transition={dialogueTransition('bottomButton', reduce)}>
