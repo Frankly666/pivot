@@ -39,7 +39,7 @@
   --mc-nav-item-h: 32px;       /* --nav-item-height, 2rem */
   --mc-nav-item-py: 6px;       /* --nav-item-padding-y, 0.375rem */
   --mc-peek-w: 520px;          /* --issue-peek-width */
-  --mc-peek-inset: 8px;        /* right-2 / top-2 */
+  --mc-peek-inset: 8px;        /* right-2 / top-2 / bottom-2 (issue-peek.tsx above-chat-launcher at md+) */
   --mc-radius-page: 12px;      /* --ds-radius-page */
   --mc-radius-rail-item: 12px; /* --radius-rail-item */
   --mc-radius-nav-item: 8px;   /* --radius-nav-item */

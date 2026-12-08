@@ -16,7 +16,6 @@ import { Button } from '../../ui/primitives'
 import { actionContext, openGateFor } from './cardActions'
 import { BoardArchiveFold, MissionBoardColumn } from './MissionBoardColumn'
 import { SearchCommand } from '../search/SearchCommand'
-import { MissionComposer } from './MissionComposer'
 import { MissionTaskModal } from './MissionTaskModal'
 import { TakeoverPanel } from './TakeoverPanel'
 import { buildMissionProjection, type ColumnSection, type MissionBoardColumnId } from './missionProjection'
@@ -77,7 +76,9 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
     setSelectedId((current) => (current === item.id ? null : item.id))
   }, [])
   // SA-44 focus path: New / rail compose / column + / AppShell.focusDispatch all
-  // open the global right drawer, then the composer's own focus fn runs.
+  // open the global right drawer; the ONE Multica CommentInput owns the focus
+  // fn (composer-focus.ts registry, queued until mount).
+  // rightDrawer: global SA composer lives on the right, never in the left tree.
   const openGlobalDrawer = useCallback(() => { setSelectedId(null); setGlobalDrawerOpen(true) }, [])
   const closeGlobalDrawer = useCallback(() => setGlobalDrawerOpen(false), [])
   useEffect(() => subscribeGlobalDispatch(openGlobalDrawer), [openGlobalDrawer])
@@ -330,27 +331,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           onSend={send}
           onClose={closeGlobalDrawer}
           onConfigureModel={openWorkbench ?? (() => undefined)}
-          composer={
-            <MissionComposer
-              connected={view.connected}
-              activeTurnId={view.activeTurnId}
-              activeTurnStatus={view.activeTurnStatus}
-              dispatchedTurnId={view.dispatchedTurnId}
-              lastTurnStatus={view.lastTurnStatus}
-              seedText={mission?.seedText ?? ''}
-              seedRevision={mission?.seedRevision ?? 0}
-              tasks={view.items}
-              preferences={view.preferences}
-              settings={view.settings}
-              dispatch={dispatch}
-              transport={transport}
-              onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)}
-              onSend={send}
-              onConfigureModel={openWorkbench ?? (() => undefined)}
-              dispatchRail
-              rightDrawer
-            />
-          }
         />
       ) : null}
 

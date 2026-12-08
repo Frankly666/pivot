@@ -257,6 +257,8 @@ describe('parent wiring of live settings', () => {
       transport: new KernelTransport('/api/v1'), tasks: [], preferences: {}, settings: view.settings,
       activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: null, onConfigureModel: () => undefined,
     }))
-    expect(html).toContain('主脑 · hy4std')
+    // SA-44 rework: the peek carries the Multica CommentInput, not the kernel model dock.
+    expect(html).toContain('data-mc="comment-composer"')
+    expect(stageSource).toContain('settings={view.settings}')
   })
 })

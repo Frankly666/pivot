@@ -17,16 +17,16 @@ import { CloseGlyph } from '../../ui/primitives'
 import { CardActionBar } from '../../ui/CardActionBar'
 import { actionContext, cardActions, entryAction, entryLabel } from './cardActions'
 import { CardSheet } from './CardSheet'
-import { MissionComposer } from './MissionComposer'
 import { TaskTimeline, processActivity } from './TaskTimeline'
 import { useTaskEvents } from './useTaskEvents'
 import { useStickToBottom } from './useStickToBottom'
 import { BackToBottomButton, RunningStrip, TimelineSkeleton } from './DialogueMotionParts'
 import { AnimatePresence, dialogueMotion, dialogueTransition, motion, peekPanelMotion, useReduceMotion } from './boardMotion'
 import { useIsPresent } from 'motion/react'
-import { MulticaActivityFeed, FeedWorkingChip } from './MulticaActivityFeed'
-import { FEED_ACTORS, buildFeed } from './activityFeedAdapter'
+import { MulticaActivityFeed, MulticaCommentComposer, MulticaUnusedBlocksGallery, FeedWorkingChip } from './MulticaActivityFeed'
+import { FEED_ACTORS, MULTICA_UNUSED_BLOCKS, buildFeed } from './activityFeedAdapter'
 import { feedKernelActivity } from './feedKernelActivity'
+import type { TaskEventDto } from '../../contracts/api'
 
 function stateTone(state: WorkItemDto['state']): string {
   if (state === 'working' || state === 'queued') return 'running'
@@ -46,7 +46,7 @@ function stateTone(state: WorkItemDto['state']): string {
  * Kernel handlers are reconnected, not invented: enterWalker / continueTask / cardActions. */
 
 /** 任务要求 / 最新结果 / 产物 / 进度 / 底部元信息。 */
-function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivity, peek = false, feed, onFeedComment }: {
+function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivity, onContinue, peek = false, feed, onEvents }: {
   /** SA-33: side peek lays the same kernel data out as the vendor detail peek —
    * title (text-title-lg semibold) → wrapping property pills → description → 动态. */
   readonly peek?: boolean
@@ -56,15 +56,17 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
   readonly revision: string
   readonly contentRef: (node: HTMLElement | null) => void
   readonly onActivity: (activity: { readonly summary: string; readonly actor: string } | null) => void
+  readonly onContinue: (submission: MessageSubmissionDto) => Promise<MessageReceiptDto>
   /** SA-44: Multica activity feed display entries (mock + kernel adapter). */
   readonly feed: readonly import('./activityFeedAdapter').FeedEntry[]
-  readonly onFeedComment?: (text: string) => void
+  readonly onEvents: (events: readonly TaskEventDto[]) => void
 }) {
   const { events, status } = useTaskEvents(transport, item.id, revision)
   useEffect(() => {
     const activity = status === 'ready' ? processActivity(events) : null
     onActivity(activity ? { summary: activity.summary, actor: activity.actor } : null)
-  }, [events, status, onActivity])
+    if (status === 'ready') onEvents(events)
+  }, [events, status, onActivity, onEvents])
   const result = item.blocker || item.latest_result || item.next_action || '进行中'
   const resultLabel = item.state === 'failed' ? '失败原因' : item.state === 'cancelled' ? '取消原因' : item.blocker ? '受阻原因' : item.latest_result ? '最新结果' : item.next_action ? '下一步' : '任务状态'
   const updated = new Date(item.updated_at).toLocaleString('zh-CN', { hour12: false })
@@ -97,17 +99,9 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
             </div>
           </section>
         ) : null}
-        <section className="mission-task-steps mission-peek__activity" aria-labelledby="mission-task-steps-label">
-          <h2 id="mission-task-steps-label" className="mission-peek__section-title">动态</h2>
-          {status === 'loading' ? <TimelineSkeleton /> : null}
-          {status === 'failed' ? <p className="timeline__empty is-error" role="alert">执行步骤读取失败，请稍后重试。</p> : null}
-          {status === 'ready' ? <TaskTimeline events={events} /> : null}
-        </section>
-        {/* SA-44 · Full Multica activity display shell, in the SAME right drawer:
-         * agent comment bubbles / charts / PR / status / Sent / Leave a comment. */}
-        <div className="mc-feed-in-peek" data-mc="peek-activity-feed">
-          <MulticaActivityFeed entries={feed} onComment={onFeedComment} />
-        </div>
+        {/* ONE Multica activity surface — no second 动态 section. The sticky
+            bottom composer is the drawer footer below. */}
+        <MulticaActivityFeed entries={feed} onSubmit={() => undefined} composer={false} />
         <dl className="mission-task-facts mission-peek__facts">
           <div><dt>任务编号</dt><dd>{item.id}</dd></div>
         </dl>
@@ -116,6 +110,11 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
   }
   return (
     <div className="mission-modal-body__page" ref={contentRef}>
+      {/* SA-44 REWORK: ONE Multica activity surface with ONE sticky bottom
+          composer (issue-detail.tsx / comment-input.tsx port). */}
+      <MulticaActivityFeed entries={feed} issueId={item.id} onSubmit={async (text) => {
+    await onContinue({ client_message_id: `sa44-${Date.now()}`, text, task_ref: item.id, attachments: [] })
+  }} />
       <div className="mission-task-meta">
         <span className={`mission-action-badge is-${stateTone(item.state)}`}><span className="mission-action-badge__dot" aria-hidden="true" />{gateLabel(gate?.kind) ?? STATE_LABELS[item.state]}</span>
         <time className="mission-task-meta__time" dateTime={item.updated_at}>{updated}</time>
@@ -206,6 +205,7 @@ export function MissionTaskModal({
    * non-modal, copied slide motion) instead of the centred dialog. */
   readonly variant?: 'modal' | 'peek'
 }) {
+  void [tasks, preferences, settings, dispatch, dispatchedTurnId, lastTurnStatus, onConfigureModel]
   const isPeek = variant === 'peek'
   const closeRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -219,7 +219,15 @@ export function MissionTaskModal({
   const onActivity = useCallback((next: { readonly summary: string; readonly actor: string } | null) => setActivity(next), [])
   // SA-44 kernel adapter: the display feed can be switched from the Multica story
   // to real task events by flipping buildFeed's includeStory flag; both are mapped.
-  const feed = useMemo(() => buildFeed(feedKernelActivity(item, []), true), [item])
+  // SA-44 REWORK: real useTaskEvents events feed the Multica activity adapter.
+  const [kernelEvents, setKernelEvents] = useState<readonly TaskEventDto[]>([])
+  const onEvents = useCallback((events: readonly TaskEventDto[]) => setKernelEvents(events), [])
+  const feed = useMemo(() => buildFeed(feedKernelActivity(item, kernelEvents), true), [item, kernelEvents])
+  /** ONE kernel submit adapter for the peek's Multica CommentInput. */
+  // ONE kernel submit adapter (dispatch.sendMessage with task_ref pinned).
+  const feedSubmit = useCallback(async (text: string) => {
+    await onContinue({ client_message_id: `sa44-${Date.now()}`, text, task_ref: item.id, attachments: [] })
+  }, [onContinue, item.id])
   const running = !!(activeTurnId || activeTurnStatus)
   const actions = gate ? cardActions(item, [gate]).filter((action) => action.kind === 'command') : []
   const peekActions = cardActions(item, gates)
@@ -242,6 +250,7 @@ export function MissionTaskModal({
       onClose()
     }
   }
+  void handleComposerKeyDown
 
   useEffect(() => {
     closeRef.current?.focus()
@@ -316,7 +325,7 @@ export function MissionTaskModal({
         </header>
 
         <div className="mission-modal-body" ref={scrollRef}>
-          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} peek={isPeek} feed={feed} onFeedComment={(text) => { void onContinue({ client_message_id: `sa44-${Date.now()}`, text, task_ref: item.id, attachments: [] }).catch(() => undefined) }} />
+          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} onContinue={onContinue} peek={isPeek} feed={feed} onEvents={onEvents} />
           <AnimatePresence initial={false}>
             {showButton ? (
               <motion.div key="back-to-bottom" className="mission-modal-bottom-anchor" initial={reduce ? false : dialogueMotion.bottomButton.initial} animate={dialogueMotion.bottomButton.animate} exit={dialogueMotion.bottomButton.exit} transition={dialogueTransition('bottomButton', reduce)}>
@@ -357,11 +366,14 @@ export function MissionTaskModal({
 
         <RunningStrip activity={activity} reduce={reduce} running={running} />
 
-        {/* The single task detail shell ALWAYS carries the same-family compact composer:
-         * every state can continue the conversation or queue a follow-up; no read-only fork. */}
-        <div className="mission-modal-composer">
-          <MissionComposer key={item.id} connected={connected} activeTurnId={activeTurnId} activeTurnStatus={activeTurnStatus} dispatchedTurnId={dispatchedTurnId} lastTurnStatus={lastTurnStatus} seedText="" tasks={tasks} preferences={preferences} settings={settings} dispatch={dispatch} transport={transport} onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)} initialTarget={item} onSend={onContinue} onConfigureModel={onConfigureModel} onTextareaKeyDown={handleComposerKeyDown} compact lockTarget={isPeek} />
+        {/* SA-44 REWORK · ONE sticky Multica CommentInput on the right surface.
+         * issue-detail.tsx sticky bottom-0 bg-background pb-4; the Multica
+         * comment-input.tsx frame + h-9 toolbar + QUIET_SEND_CLASS. Kernel:
+         * onContinue → dispatch.sendMessage with task_ref pinned to this task. */}
+        <div className="sticky bottom-0 z-10 bg-background pb-4 shrink-0 px-6 pt-2 mission-modal-composer" data-mc="peek-composer">
+          <MulticaCommentComposer key={item.id} issueId={item.id} onSubmit={feedSubmit} disabled={!connected} />
         </div>
+        <MulticaUnusedBlocksGallery blocks={MULTICA_UNUSED_BLOCKS} />
     </>
   )
   if (isPeek) {

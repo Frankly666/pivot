@@ -1,0 +1,105 @@
+/* SA-44 REWORK · token bridge only — no utility rules, no radii/shadows.
+ *
+ * The vendored Multica CSS reads Multica's public token names. Pivot already
+ * owns the shell palette in --ds-* (design-system.css, copied 1:1 from the
+ * same packages/ui/styles/tokens.css), so the bridge points Multica's names
+ * at those existing values: no new palette, radius, spacing or shadow.
+ * "Bridge onto existing --ds-* ONLY where Pivot already owns the shell". */
+:root {
+  --font-scale: 1;
+  --content-scale: 1;
+  --radius: var(--ds-radius);
+  --spacing: 0.25rem;
+  --text-micro: var(--ds-text-micro);
+  --text-micro--line-height: var(--ds-text-micro-lh);
+  --text-caption: var(--ds-text-caption);
+  --text-caption--line-height: var(--ds-text-caption-lh);
+  --text-label: var(--ds-text-label);
+  --text-label--line-height: var(--ds-text-label-lh);
+  --text-body: var(--ds-text-body);
+  --text-body--line-height: var(--ds-text-body-lh);
+  --text-body-lg: var(--ds-text-body-lg);
+  --text-body-lg--line-height: var(--ds-text-body-lg-lh);
+  --text-title-sm: var(--ds-text-title-sm);
+  --text-title-sm--line-height: var(--ds-text-title-sm-lh);
+  --text-title: var(--ds-text-title);
+  --text-title--line-height: var(--ds-text-title-lh);
+  --text-title-lg: var(--ds-text-title-lg);
+  --text-title-lg--line-height: var(--ds-text-title-lg-lh);
+  --text-title-lg--letter-spacing: -0.015em;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --leading-relaxed: 1.625;
+  --leading-snug: 1.375;
+  --tracking-tight: -0.025em;
+  --default-transition-duration: var(--ds-dur-fast);
+  --default-transition-timing-function: var(--ds-ease-out);
+
+  --background: var(--ds-page-canvas);
+  --foreground: var(--ds-foreground);
+  --card: var(--ds-surface);
+  --card-foreground: var(--ds-surface-foreground);
+  --border: var(--ds-border);
+  --input: var(--ds-input);
+  --ring: var(--ds-ring);
+  --muted: var(--ds-muted);
+  --muted-foreground: var(--ds-muted-foreground);
+  --faint-foreground: var(--ds-faint-foreground);
+  --accent: var(--ds-accent);
+  --accent-foreground: var(--ds-accent-foreground);
+  --primary: var(--ds-primary);
+  --primary-foreground: var(--ds-primary-foreground);
+  --secondary: var(--ds-secondary);
+  --destructive: var(--ds-destructive);
+  --success: var(--ds-success);
+  --warning: var(--ds-warning);
+  --info: var(--ds-info);
+  --brand: var(--ds-brand);
+  --brand-foreground: var(--ds-brand-foreground);
+  --surface-border: var(--ds-surface-border);
+  --surface-shadow: var(--ds-surface-shadow);
+  --floating-shadow: var(--ds-floating-shadow);
+  --floating-border-color: var(--ds-floating-border);
+  --page-canvas: var(--ds-page-canvas);
+  --surface: var(--ds-surface);
+  --surface-hover: var(--ds-surface-hover);
+  --surface-selected: var(--ds-surface-selected);
+  --popover: var(--ds-popover);
+  --tooltip: var(--ds-tooltip);
+  --radius-lg: var(--ds-radius);
+  --radius-xl: calc(var(--ds-radius) * 1.5);
+  --radius-md: calc(var(--ds-radius) * 0.75);
+  --radius-sm: calc(var(--ds-radius) * 0.5);
+  --radius-xs: calc(var(--ds-radius) * 0.375);
+  --avatar-radius: calc(infinity * 1px);
+  --chat-launcher-size: 2.5rem;
+  --chat-launcher-inset: 0.5rem;
+  --chat-launcher-clearance: calc(var(--chat-launcher-size) + var(--chat-launcher-inset) * 2);
+  --issue-peek-width: var(--ds-peek-width);
+  --animate-site-grow-x: site-grow-x .7s cubic-bezier(.22, 1, .36, 1) both;
+  --animate-site-grow-y: site-grow-y .6s cubic-bezier(.22, 1, .36, 1) both;
+  --animate-site-draw: site-draw 1.2s cubic-bezier(.45, 0, .25, 1) both;
+  --font-sans: var(--font-ui, ui-sans-serif, system-ui, sans-serif);
+  --font-content: var(--font-sans);
+}
+@media (min-width: 48rem) {
+  :root { --chat-launcher-clearance: 0px; }
+}
+
+/* ── Right surfaces: Multica issue-peek class strings, ONE bottom inset. ──
+ * Both drawers use `right-2 top-2 ... above-chat-launcher` from
+ * issue-peek.tsx; `above-chat-launcher` (donor utility) resolves to 8px at
+ * md+ (clearance 0), i.e. bottom-2 = the same inset as top/right. The
+ * .mission-peek shell's bottom was 56px (an old chat-launcher clearance);
+ * align it to the same value so global drawer and card peek share geometry. */
+.mission-peek { bottom: calc(var(--chat-launcher-clearance) + var(--chat-launcher-inset)); }
+
+/* The one sticky composer is `sticky bottom-0 z-10 bg-background pb-4`
+ * (issue-detail.tsx:4664-4676) living inside each right surface's scroll
+ * column. The host column must not own a second footer. */
+[data-mc="issue-activity"] { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+[data-mc="issue-activity"] > [data-mc="activity-scroll"] { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+[data-mc="activity-scroll"] > .px-6 { padding-inline: calc(var(--spacing) * 6); }
+
+/* Provider MaskMark assets: the donor's root-absolute /images/providers/* is
+ * served from the deploy root (same origin as /pivot2/), so no base rewrite. */

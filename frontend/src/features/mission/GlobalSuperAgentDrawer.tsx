@@ -1,55 +1,63 @@
-/* SA-44 · Global Super Agent dispatch / conversation — RIGHT drawer only.
+/* SA-44 REWORK · Global Super Agent dispatch / conversation — RIGHT drawer only.
  *
- * IA: no selection → this right drawer is the global Super Agent surface;
- * a selected task → the existing MissionTaskModal peek (see MissionControlStage).
- * Left Multica Work tree is a reserved tab shell with NO conversation input.
+ * The right surface is Multica's issue-peek floating shell (donor classNames):
+ *   `right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))]
+ *    rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1
+ *    ring-floating-border above-chat-launcher` (issue-peek.tsx:346)
+ *   `flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4 text-body`
+ *   (hero-board.tsx IssuePeek header, mock-kit.tsx BreadcrumbHeader)
+ * The activity column is the vendored Multica port with ONE sticky
+ * `comment-composer` bottom input wired to the kernel submit adapter.
  *
- * Multica sources for this surface:
- *   packages/views/issues/components/issue-peek.tsx (floating side peek shell,
- *     IssuePeekNav h-12 breadcrumb, trailing actions, close)
- *   apps/web/features/landing/site/demo/hero-board.tsx (IssuePeek header/footer)
- *   packages/views/chat/components/chat-input.tsx (chat composer shape: editor
- *     area px-3 py-2, ComposerToolbar, SubmitButton)
- *   packages/views/issues/components/comment-input.tsx + composer-frame.tsx
- *     (data-mc="comment-composer", rounded-lg bg-card ring-1, toolbar h-9)
- *   packages/views/issues/components/composer-focus.ts (registerComposerFocus:
- *     "The mounted comment composers, by issue, so a shortcut can reach the one
- *      for the issue in front of the user. The newest mount answers")
- *   packages/views/issues/hooks/use-issue-timeline.ts (issueTimelineOptions)
- *   packages/core/types/activity.ts (timeline rows for the mock turn thread)
- *
- * Kernel hooks: MissionComposer (dispatchRail) → dispatch.sendMessage,
- * ConsoleState.messages (MessageDto → messageToFeedEntry), activeTurnId /
- * lastTurnStatus, seedText from notes → composer path. The turn thread can stay
- * mock / existing events; MulticaActivityFeed is the full display port.
+ * Sources: packages/views/issues/components/issue-peek.tsx,
+ * apps/web/features/landing/site/demo/{hero-board,mock-kit}.tsx,
+ * packages/views/issues/components/issue-detail.tsx (sticky composer),
+ * packages/views/issues/components/composer-frame.tsx (QUIET_SEND_CLASS),
+ * packages/views/issues/components/composer-focus.ts (focus registry).
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo } from 'react'
 import { ChevronRight, Folder, MoreHorizontal, X } from 'lucide-react'
+import { cn } from '../../vendor/multica/components/cn'
+import { HeaderButton } from '../../vendor/multica/demo/mock-kit'
 import type { MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import type { ConsoleState } from '../../lib/store'
-import { MulticaActivityFeed, FeedWorkingChip } from './MulticaActivityFeed'
-import { FEED_ACTORS, buildFeed, messageToFeedEntry, type FeedEntry } from './activityFeedAdapter'
+import { MulticaActivityFeed, FeedWorkingChip, MulticaUnusedBlocksGallery } from './MulticaActivityFeed'
+import { composerFocusFor } from '../../vendor/multica/product/composer-focus'
+import { FEED_ACTORS, MULTICA_UNUSED_BLOCKS, buildFeed, messageToFeedEntry, type FeedEntry } from './activityFeedAdapter'
+import { requestGlobalDispatch, subscribeGlobalDispatch } from './globalDispatch'
 
 export interface GlobalSuperAgentDrawerProps {
   readonly state: ConsoleState
   readonly onSend: (submission: MessageSubmissionDto) => Promise<unknown>
   readonly onClose: () => void
   readonly onConfigureModel?: () => void
-  /** MissionComposer with dispatchRail — the same kernel composer, moved right. */
-  readonly composer: ReactNode
 }
 
-/** A Multica-shaped comment thread from kernel messages (display-only adapter). */
+/** Turn-scoped kernel messages (M4 / "dedup global drawer error-wall").
+ * The shipped kernel snapshot repeats one gateway error N times; group by
+ * turn_id + text + role so the conversation reads as a thread, and cap the
+ * visible wall at the newest turn's messages. */
 export function globalFeed(state: ConsoleState, items: readonly WorkItemDto[] = []): readonly FeedEntry[] {
   void items
-  return buildFeed(state.messages.map(messageToFeedEntry), true)
+  const messages = state.messages
+  const turns = messages.map((m) => m.turn_id ?? m.client_message_id)
+  const newestTurn = turns.length ? turns[turns.length - 1] : null
+  const scoped = newestTurn ? messages.filter((m) => (m.turn_id ?? m.client_message_id) === newestTurn) : messages
+  const seen = new Set<string>()
+  const deduped = scoped.filter((m) => {
+    const key = `${m.role}|${m.text}|${m.status}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  return buildFeed(deduped.map(messageToFeedEntry), true)
 }
 
-export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureModel, composer }: GlobalSuperAgentDrawerProps) {
-  const [localTurns, setLocalTurns] = useState<readonly FeedEntry[]>([])
-  const turnSeq = useRef(0)
-  const turns = useMemo(() => [...state.messages.map(messageToFeedEntry), ...localTurns], [state.messages, localTurns])
-  const feed = useMemo(() => buildFeed(turns, true), [turns])
+export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureModel }: GlobalSuperAgentDrawerProps) {
+  const feed = useMemo(() => globalFeed(state), [state.messages])
+  // composer-focus.ts: the mounted composer for "global" owns the focus path;
+  // requestGlobalDispatch queues focus when the composer isn't mounted yet.
+  useEffect(() => subscribeGlobalDispatch(() => { const focus = composerFocusFor('global'); if (focus) focus() }), [])
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -59,45 +67,39 @@ export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureMode
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const submit = (text: string) => {
-    const stamp = new Date().toISOString()
-    turnSeq.current += 1
-    const id = `sa-drawer-${turnSeq.current}`
-    setLocalTurns((current) => [...current, {
-      type: 'comment', id, actor_type: 'member', actor_id: 'user:primary', actor_name: '胥帅',
-      created_at: stamp, content: text, comment_type: 'comment',
-      actor: { type: 'member', id: 'user:primary', name: '胥帅', initials: 'MC' },
-    }])
-    // Kernel hook: the global Super Agent turn goes through dispatch.sendMessage
-    // via the same createSubmission contract as MissionComposer.
-    void onSend({ client_message_id: `sa44-${Date.now()}`, text, task_ref: null, attachments: [] }).catch(() => undefined)
+  /** ONE kernel submit adapter: Multica's Leave-a-comment → dispatch.sendMessage. */
+  const submit = async (text: string) => {
+    await onSend({ client_message_id: `sa44-${Date.now()}`, text, task_ref: null, attachments: [] })
   }
 
   return (
-    <aside className="mc-feed-drawer mc-sa-drawer" data-mc="global-super-agent-drawer" data-right-drawer="global" role="dialog" aria-modal="false" aria-label="Super Agent 全局对话">
-      {/* issue-peek.tsx IssuePeekNav / hero-board.tsx IssuePeek header. */}
-      <header className="mc-feed-drawer__header">
-        <span className="mc-feed-drawer__crumb">
-          <span className="mc-feed-drawer__project"><Folder size={14} className="size-3.5 shrink-0" aria-hidden="true" /><span>Super Agent</span></span>
-          <ChevronRight size={12} className="size-3 shrink-0 text-faint-foreground" aria-hidden="true" />
-          <span className="mc-feed-drawer__leaf">全局对话</span>
+    <aside className={cn(
+      'absolute z-30 flex flex-col right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))] overflow-hidden',
+      'rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border above-chat-launcher',
+    )} data-mc="global-super-agent-drawer" data-right-drawer="global" role="dialog" aria-modal="false" aria-label="Super Agent 全局对话">
+      {/* hero-board.tsx IssuePeek header / mock-kit.tsx BreadcrumbHeader. */}
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-4 text-body">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+          <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+            <Folder className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Super Agent</span>
+          </span>
+          <ChevronRight className="size-3 shrink-0 text-faint-foreground" aria-hidden="true" />
+          <span className="shrink-0 font-medium">全局对话</span>
         </span>
-        <span className="mc-feed-drawer__tools">
+        <span className="flex shrink-0 items-center gap-1">
           <FeedWorkingChip actor={FEED_ACTORS.TRIAGE} />
-          <button type="button" className="mc-feed-drawer__icon" aria-label="更多操作" title="更多操作" onClick={onConfigureModel}><MoreHorizontal size={16} /></button>
-          <button type="button" className="mc-feed-drawer__icon" aria-label="关闭" title="关闭 (Esc)" onClick={onClose}><X size={16} /></button>
+          <button type="button" aria-label="更多操作" title="更多操作" onClick={onConfigureModel} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><MoreHorizontal size={16} /></button>
+          <button type="button" aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><X size={16} /></button>
+          <span hidden><HeaderButton icon={MoreHorizontal} /></span>
         </span>
-      </header>
-      <div className="mc-sa-drawer__body">
-        <div className="mc-sa-drawer__head">
-          <h2 className="mc-feed-drawer__title">Super Agent 全局派发</h2>
-          <p className="mc-sa-drawer__subtitle">在这里向主脑下发指令或提问；点看板卡片时，任务对话会在同一个右侧抽屉里打开。</p>
-        </div>
-        {/* Full Multica activity display shell — feed is mock / existing kernel events for now. */}
-        <MulticaActivityFeed entries={feed} onComment={submit} />
       </div>
-      {/* chat-input.tsx / comment-input.tsx: the one global conversation input, right drawer. */}
-      <div className="mc-sa-drawer__composer" data-right-composer="global">{composer}</div>
+      {/* ONE Multica activity surface with ONE sticky bottom composer. */}
+      <MulticaActivityFeed entries={feed} onSubmit={submit} issueId="global" />
+      <MulticaUnusedBlocksGallery blocks={MULTICA_UNUSED_BLOCKS} />
     </aside>
   )
 }
+
+/** Re-export the focus request so the rail/header New path stays a single call. */
+export { requestGlobalDispatch }

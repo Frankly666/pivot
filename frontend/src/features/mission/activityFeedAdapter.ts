@@ -204,8 +204,9 @@ export function issueSurfaceActivity(state: ConsoleState, issueId: string): { ru
  * shapes from hero-blocks.tsx. USER-MULTICA-ACTIVITY-FEED.png is the ACM-151
  * activity feed open state; this is its Multica source, not a screenshot guess. */
 
-const NOW = '2026-12-08T12:00:00Z'
-const ago = (index: number) => new Date(Date.parse(NOW) - (11 - index) * 60000).toISOString()
+/* demo-zh.ts app.ago.now: the ACM-151 story reads 「刚刚」 like the donor
+ * hero-board.tsx TimelineRow; no frozen wall-clock stamp. */
+const ago = (_index: number) => new Date().toISOString()
 
 /** The full 9-entry triage story (created + 4 agent comments + 4 status rows). */
 export const MULTICA_TRIAGE_FEED: readonly FeedEntry[] = [
@@ -267,7 +268,7 @@ export const MULTICA_TRIAGE_FEED: readonly FeedEntry[] = [
     type: 'comment', id: 'feed-replied', actor_type: 'agent', actor_id: FEED_ACTORS.TRIAGE.id,
     actor_name: FEED_ACTORS.TRIAGE.name, created_at: ago(7),
     content: '已逐一通知反馈的人。', actor: FEED_ACTORS.TRIAGE,
-    attachments: [{ kind: 'sent', people: [{ initials: 'NF', name: 'Northwind' }, { initials: 'G', name: 'Globex' }, { initials: 'DA', name: '@dana' }] }],
+    attachments: [{ kind: 'sent', people: [{ initials: 'NR', name: 'Northwind' }, { initials: 'GX', name: 'Globex' }, { initials: 'DA', name: '@dana' }] }],
   },
   {
     type: 'activity', id: 'feed-status-resolved', actor_type: 'agent', actor_id: FEED_ACTORS.TRIAGE.id,

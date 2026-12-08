@@ -131,7 +131,7 @@ describe('Pivot2 console store & registries', () => {
     expect(html).toContain('mission-modal-dialog')
     expect(html).toContain('mission-modal-bar')
     expect(html).toContain('focus-prompt-card')
-    expect(html).toContain('接续 #tsk_detail')
+    expect(html).toContain('data-mc="comment-composer"')
     expect(html).not.toContain('>基于此项继续</button>')
     expect(html).not.toContain('class="pivot-modal"')
   })

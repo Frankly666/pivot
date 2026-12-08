@@ -15,5 +15,6 @@
     "noEmit": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests"],
+  "exclude": ["src/vendor/multica/product", "src/vendor/multica/demo/hero-demo.tsx", "src/vendor/multica/demo/hero-board.tsx"]
 }

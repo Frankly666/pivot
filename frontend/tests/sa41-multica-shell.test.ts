@@ -171,7 +171,10 @@ describe('SA-41 · Multica fluid board geometry', () => {
   it('keeps Pivot kernel hooks: enterWalker / continueTask / MissionComposer / SA-38 card shell', () => {
     expect(stage).toContain('onEnterWalker={enterWalker}')
     expect(stage).toContain('onContinue={continueTask}')
-    expect(stage).toContain('<MissionComposer')
+    // SA-44 rework: the global right drawer now uses ONE Multica CommentInput
+    // wired to dispatch.sendMessage; MissionComposer stays in the task peek.
+    expect(stage).toContain('<MissionTaskModal')
+    expect(stage).toContain('<GlobalSuperAgentDrawer')
     expect(stage).toContain('<BoardArchiveFold')
     expect(stage).toContain('buildMissionProjection(viewItems, searchQuery)')
     expect(stage).toContain('WORK_VIEW_META[activeView].filter')

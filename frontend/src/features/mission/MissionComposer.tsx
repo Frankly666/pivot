@@ -22,7 +22,6 @@ import { attachmentKey, MAX_COMPOSER_ATTACHMENTS, MAX_COMPOSER_BYTES, validateFi
 import { composerStatusLine } from './composerStatus'
 import { composerEnterIntent } from './keyboardIntent'
 import { composerModelView, filterComposerModels, modelMarker, persistModelChoice, selectedModel, shortModelId, type PickerKind } from './composerModels'
-import { registerGlobalComposerFocus } from './globalDispatch'
 
 export function MissionComposer({
   connected,
@@ -166,8 +165,6 @@ export function MissionComposer({
     el.style.height = `${Math.min(compact ? 116 : 180, Math.max(48, el.scrollHeight))}px`
   }, [draft, compact])
   useEffect(() => () => { uploadVersions.current.clear(); uploads.current.forEach((controller) => controller.abort()); uploads.current.clear() }, [])
-  // composer-focus.ts (ported in globalDispatch.ts): right drawer composer owns its focus path.
-  useEffect(() => { if (rightDrawer) return registerGlobalComposerFocus(() => textareaRef.current?.focus()); return undefined }, [rightDrawer])
   useEffect(() => {
     if (!preview) return
     const close = (event: globalThis.KeyboardEvent) => {

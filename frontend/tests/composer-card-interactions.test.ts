@@ -157,13 +157,13 @@ describe('SA-38 · quick followup folded into the peek footer task composer', ()
       dispatchedTurnId: null, onConfigureModel: () => undefined, onRunAction: () => undefined,
     })
     const { host, rerender } = await mount(render('tsk_1'))
-    const area = host.querySelector('.mission-composer__textarea')!
+    const area = host.querySelector('[data-mc="comment-composer-input"]')!
     expect(host.querySelectorAll('textarea')).toHaveLength(1)
     expect(host.querySelector('.card__quick-input')).toBeNull()
     expect(host.querySelector('.card__input-capsule')).toBeNull()
     await type(area, '追加指令草稿')
     await rerender(render('tsk_2'))
-    expect(host.querySelector('.mission-composer__textarea')!.value).toBe('')
+    expect(host.querySelector('[data-mc="comment-composer-input"]')!.value).toBe('')
   })
 })
 

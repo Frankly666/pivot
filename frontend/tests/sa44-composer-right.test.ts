@@ -1,13 +1,17 @@
-/** SA-44 · composer → right drawer, left tree reserved, Multica activity feed port. */
+/** SA-44 REWORK · composer → right drawer, left tree reserved, REAL Multica source port. */
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 // @ts-ignore -- Node builtin types are not in the app tsconfig; Vitest runs this file in Node.
 import { readFileSync } from 'node:fs'
 import { WorkPanel, PageHeader } from '../src/features/shell/MulticaChrome'
-import { MulticaActivityFeed, FeedEntryRow } from '../src/features/mission/MulticaActivityFeed'
+import { MulticaActivityFeed, FeedEntryRow, MulticaCommentComposer, FeedWorkingChip } from '../src/features/mission/MulticaActivityFeed'
 import { GlobalSuperAgentDrawer, globalFeed } from '../src/features/mission/GlobalSuperAgentDrawer'
-import { requestGlobalDispatch, subscribeGlobalDispatch } from '../src/features/mission/globalDispatch'
+import { requestGlobalDispatch, subscribeGlobalDispatch, registerGlobalComposerFocus } from '../src/features/mission/globalDispatch'
+import { composerFocusFor } from '../src/vendor/multica/product/composer-focus'
+import { HERO_PROVIDERS } from '../src/vendor/multica/components/provider-marks'
+import { PROVIDER_MARKS } from '../src/vendor/multica/demo/mock-kit'
+import { QUIET_SEND_CLASS } from '../src/vendor/multica/product/composer-frame'
 import { buildFeed, MULTICA_TRIAGE_FEED, MULTICA_UNUSED_BLOCKS, feedTimeAgo, messageToFeedEntry, taskEventToFeedEntry, itemStatusDetail, sortFeedEntries } from '../src/features/mission/activityFeedAdapter'
 import { feedKernelActivity, eventAttachment } from '../src/features/mission/feedKernelActivity'
 import { countMissionBuckets } from '../src/lib/missionCounts'
@@ -19,11 +23,15 @@ const stage = readFileSync(new URL('../src/features/mission/MissionControlStage.
 const chrome = readFileSync(new URL('../src/features/shell/MulticaChrome.tsx', import.meta.url), 'utf8')
 const appShell = readFileSync(new URL('../src/features/shell/AppShell.tsx', import.meta.url), 'utf8')
 const shellCss = readFileSync(new URL('../src/styles/multica-shell.css', import.meta.url), 'utf8')
-const feedCss = readFileSync(new URL('../src/styles/sa44-activity-feed.css', import.meta.url), 'utf8')
+const portCss = readFileSync(new URL('../src/vendor/multica/multica-port.css', import.meta.url), 'utf8')
+const utilitiesCss = readFileSync(new URL('../src/vendor/multica/multica-utilities.css', import.meta.url), 'utf8')
 const feedComponent = readFileSync(new URL('../src/features/mission/MulticaActivityFeed.tsx', import.meta.url), 'utf8')
+const peek = readFileSync(new URL('../src/features/mission/MissionTaskModal.tsx', import.meta.url), 'utf8')
 const adapter = readFileSync(new URL('../src/features/mission/activityFeedAdapter.ts', import.meta.url), 'utf8')
 const column = readFileSync(new URL('../src/features/mission/MissionBoardColumn.tsx', import.meta.url), 'utf8')
 const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
+const focus = readFileSync(new URL('../src/features/mission/globalDispatch.ts', import.meta.url), 'utf8')
+const extractor = readFileSync(new URL('../scripts/extractMulticaUtilities.py', import.meta.url), 'utf8')
 
 function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
   return {
@@ -33,7 +41,7 @@ function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
   }
 }
 
-describe('SA-44 · IA 钉死: right drawer owns all conversation input', () => {
+describe('SA-44 REWORK · IA 钉死: right drawer owns all conversation input', () => {
   it('left Work panel is a tree-only reserved shell (no dispatch DOM)', () => {
     const html = renderToStaticMarkup(createElement(WorkPanel, {
       items: [item()], counts: countMissionBuckets([]), projection: buildMissionProjection([]),
@@ -56,46 +64,86 @@ describe('SA-44 · IA 钉死: right drawer owns all conversation input', () => {
   it('opens the global Super Agent drawer on New / rail compose / column +', () => {
     expect(stage).toContain('<GlobalSuperAgentDrawer')
     expect(stage).toContain('subscribeGlobalDispatch(openGlobalDrawer)')
-    expect(stage).toContain('rightDrawer')
     expect(stage).toContain('data-right-drawer')
     expect(chrome).toContain('onClick={requestGlobalDispatch}')
     expect(appShell).toContain('requestGlobalDispatch()')
     expect(column).toContain('onClick={requestGlobalDispatch}')
-    // PageHeader New is still the second icon in the two-icon cluster.
     const header = renderToStaticMarkup(createElement(PageHeader, {
       title: '全部任务', counts: countMissionBuckets([]), connected: true, paused: false, onlineWorkers: 0, workerTotal: 0,
     }))
     expect(header).toContain('aria-label="新建任务"')
   })
-  it('focus registry is Multica composer-focus.ts shaped, not a DOM selector', () => {
+  it('queues focus until the composer mounts (composer-focus.ts registry)', () => {
     const opened: string[] = []
     const unsub = subscribeGlobalDispatch(() => opened.push('open'))
     requestGlobalDispatch()
     expect(opened).toEqual(['open'])
+    expect(composerFocusFor('global')).toBeNull()
+    let focused = 0
+    const unregister = registerGlobalComposerFocus('global', () => { focused += 1 })
+    expect(focused).toBe(1)
+    expect(composerFocusFor('global')).not.toBeNull()
+    unregister()
     unsub()
-    requestGlobalDispatch()
-    expect(opened).toEqual(['open'])
+    expect(focus).toContain('pendingFocus')
+    expect(focus).toContain('composerFocusFor')
   })
-  it('global drawer renders the right composer + full Multica feed', () => {
+  it('global drawer has ONE Multica comment-composer, no kernel MissionComposer', () => {
     const html = renderToStaticMarkup(createElement(GlobalSuperAgentDrawer, {
       state: INITIAL_STATE, onSend: async () => undefined, onClose: () => undefined,
-      composer: createElement('span', { 'data-right-composer': 'global' }),
     }))
     expect(html).toContain('data-mc="global-super-agent-drawer"')
     expect(html).toContain('data-mc="issue-activity"')
-    expect(html).toContain('data-right-composer="global"')
-    expect(html).toContain('Super Agent 全局派发')
+    expect((html.match(/data-mc="comment-composer"/g) ?? []).length).toBe(1)
+    expect((html.match(/<textarea/g) ?? []).length).toBe(1)
+    expect(html).not.toContain('mission-composer__textarea')
+    expect(html).toContain('right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))]')
+    expect(html).toContain('rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border above-chat-launcher')
+    expect(html).toContain('data-mc="unused-donor-blocks"')
     expect(globalFeed(INITIAL_STATE).length).toBe(MULTICA_TRIAGE_FEED.length)
+    expect(stage).not.toContain('composer={')
+  })
+  it('card peek has ONE Multica comment-composer and no duplicate 动态 section', () => {
+    expect((peek.match(/MulticaCommentComposer/g) ?? []).length).toBe(2) // import + footer
+    expect(peek).toContain('data-mc="peek-composer"')
+    expect(peek).not.toContain('<MissionComposer')
+    expect(peek).not.toContain('mission-peek__activity')
+    expect(peek).toContain('onSubmit={feedSubmit}')
+    expect(peek).toContain('feedKernelActivity(item, kernelEvents)')
+    expect(peek).toContain('onEvents={onEvents}')
+    expect(peek).toContain('useTaskEvents')
   })
 })
 
-describe('SA-44 · Multica activity display full port', () => {
-  it('renders agent bubbles, charts/attachments, PR/commit, status rows, Sent list, Leave a comment', () => {
-    const html = renderToStaticMarkup(createElement(MulticaActivityFeed, { entries: buildFeed() }))
-    expect(html).toContain('data-mc="comment"')            // comment-card.tsx
-    expect(html).toContain('data-mc="attachment-chart"')    // hero-blocks.tsx TimeoutChart
-    expect(html).toContain('data-mc="pull-request-card"')   // PR +/- checks
-    expect(html).toContain('data-mc="sent-list"')           // Replies 已发送
+describe('SA-44 REWORK · REAL Multica source port (no hand-authored CSS)', () => {
+  it('vendors the donor TSX and extracted donor CSS', () => {
+    expect(portCss).toContain("multica-utilities.css")
+    expect(portCss).toContain("styles/tokens.css")
+    expect(portCss).toContain('sa44-port-bridge.css')
+    expect(main).toContain("import './vendor/multica/multica-port.css'")
+    expect(main).not.toContain('sa44-activity-feed.css')
+    expect(extractor).toContain('apps_web_app_globals_css_1igg3k2-ikub5._.single.css')
+    expect(utilitiesCss).toContain('.text-caption {')
+    expect(utilitiesCss).toContain('.max-md\\:px-3')
+    expect(utilitiesCss).toContain('.disabled\\:opacity-100')
+    expect(utilitiesCss).toContain('.animate-in')
+    expect(utilitiesCss).toContain('.rich-text-editor') // multica-components.css
+  })
+  it('uses HERO_PROVIDERS / PROVIDER_MARKS instead of Unicode glyph stand-ins', () => {
+    expect(HERO_PROVIDERS.length).toBe(14)
+    expect(PROVIDER_MARKS.get('Codex')).toBeTruthy()
+    expect(PROVIDER_MARKS.get('OpenCode')).toBeTruthy()
+    expect(feedComponent).not.toContain('PROVIDER_GLYPH')
+    const chip = renderToStaticMarkup(createElement(FeedWorkingChip, { actor: { type: 'agent', id: 'a', name: 'Triage Agent', provider: 'OpenCode' } }))
+    expect(chip).toContain('inline-flex shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground')
+    expect(chip).toContain('viewBox="0 0 24 24"')
+  })
+  it('renders the full donor display shell (comments/charts/PR/status/Sent/composer)', () => {
+    const html = renderToStaticMarkup(createElement(MulticaActivityFeed, { entries: buildFeed(), onSubmit: () => undefined }))
+    expect(html).toContain('data-mc="comment"')
+    expect(html).toContain('data-mc="attachment-chart"')
+    expect(html).toContain('data-mc="pull-request-card"')
+    expect(html).toContain('data-mc="sent-list"')
     expect(html).toContain('+96')
     expect(html).toContain('−31')
     expect(html).toContain('148 个测试')
@@ -104,33 +152,48 @@ describe('SA-44 · Multica activity display full port', () => {
     expect(html).toContain('状态从 复现 改为 修复')
     expect(html).toContain('已交给')
     expect(html).toContain('并开始运行')
-    expect(html).toContain('留下评论...')
+    expect(html).toContain('留下评论')
     expect(html).toContain('添加附件')
     expect(html).toContain('data-mc="activity-timeline"')
     expect(html).toContain('data-timeline-filter')
     expect(html).toContain('动态')
-    expect(html).toContain('data-mc="peek-composer"')
+    expect(html).toContain('data-mc="comment-composer"')
+    expect(html).toContain('data-composer-toolbar')
+    expect(html).toContain('sticky bottom-0 z-10 bg-background pb-4')
+    expect((html.match(/data-mc="comment-composer"/g) ?? []).length).toBe(1)
   })
-  it('ports unused style blocks too (checklist / bar list / load chart / commit / file)', () => {
+  it('QUIET_SEND_CLASS semantics come from composer-frame.tsx', () => {
+    const html = renderToStaticMarkup(createElement(MulticaCommentComposer, { onSubmit: () => undefined }))
+    expect(html).toContain('data-mc="comment-composer"')
+    expect(html).toContain('data-mc="comment-composer-input"')
+    expect(html).toContain('rounded-lg bg-card ring-1')
+    expect(html).toContain('flex h-9 items-center gap-1 px-1.5 pb-1')
+    expect(QUIET_SEND_CLASS).toContain('disabled:bg-muted')
+    expect(html).toContain('disabled:bg-muted')
+    expect(html).toContain('disabled:text-faint-foreground')
+  })
+  it('ports unused display blocks too (checklist / bar list / load chart / commit / file)', () => {
     expect(MULTICA_UNUSED_BLOCKS.map((b) => b.kind)).toEqual(['checklist', 'bar-list', 'load-chart', 'commit', 'file'])
-    for (const token of ['hero-blocks.tsx', 'comment-card.tsx', 'comment-input.tsx', 'composer-frame.tsx', 'process-activity-block.tsx', 'pull-request-list.tsx', 'issue-detail.tsx', 'activity-text.ts', 'mock-kit.tsx', 'demo-zh.ts']) {
-      expect(feedComponent).toContain(token)
-    }
-    expect(feedCss).toContain('.mc-feed [data-mc=\'comment\']')
-    expect(main).toContain("import './styles/sa44-activity-feed.css'")
+    const html = renderToStaticMarkup(createElement(MulticaActivityFeed, { entries: [{ ...MULTICA_TRIAGE_FEED[1], attachments: MULTICA_UNUSED_BLOCKS }], onSubmit: () => undefined }))
+    expect(html).toContain('夜间失败分布')
+    expect(html).toContain('开发计划')
+    expect(html).toContain('预发环境每分钟请求数')
+    expect(html).toContain('scratch-diff.txt')
+    expect(html).toContain('data-comment-image-list')
   })
-  it('renders a single status-change row with the Multica status icon + handoff', () => {
+  it('renders a status-change row with the real status-icon geometry + handoff', () => {
     const entry = MULTICA_TRIAGE_FEED.find((e) => e.id === 'feed-status-fix')!
     const html = renderToStaticMarkup(createElement(FeedEntryRow, { entry }))
     expect(html).toContain('data-process-event-row')
     expect(html).toContain('QA Agent')
     expect(html).toContain('状态从 复现 改为 修复')
     expect(html).toContain('Backend Agent')
-    expect(html).toContain('mc-status-icon')
+    expect(html).toContain('data-mc="status-icon"')
+    expect(html).toContain('viewBox="0 0 14 14"')
   })
 })
 
-describe('SA-44 · kernel hooks / adapters', () => {
+describe('SA-44 REWORK · kernel hooks / adapters', () => {
   it('maps MessageDto / TaskEventDto / WorkItemDto / ArtifactDto to Multica TimelineEntry', () => {
     expect(adapter).toContain('packages/core/types/activity.ts')
     expect(adapter).toContain('packages/views/issues/hooks/use-issue-timeline.ts')
@@ -147,5 +210,10 @@ describe('SA-44 · kernel hooks / adapters', () => {
     expect(eventAttachment({ id: 'e2', kind: 'x', summary: 'x', actor: 'w', occurred_at: '' })).toBeNull()
     expect(feedTimeAgo(new Date().toISOString())).toBe('刚刚')
     expect(sortFeedEntries([{ ...msg, created_at: '2026-12-08T12:01:00Z', id: 'b' }, { ...msg, id: 'a' }])[0].id).toBe('a')
+  })
+  it('dedups the global drawer error wall by turn + text', () => {
+    const base = { id: 'm', session_id: 's', channel: 'c', client_message_id: 'c', role: 'assistant' as const, text: '主脑网关凭据未配置', blocks: [], status: 'done' as const, turn_id: 'trn_1', created_at: new Date().toISOString() }
+    const messages = Array.from({ length: 48 }, (_, i) => ({ ...base, id: `m${i}` }))
+    expect(globalFeed({ ...INITIAL_STATE, messages }).length).toBe(MULTICA_TRIAGE_FEED.length + 1)
   })
 })
