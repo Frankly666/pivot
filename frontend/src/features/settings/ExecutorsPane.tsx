@@ -5,7 +5,6 @@ import { uid } from '../../lib/ids'
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
 import { Button } from '../../ui/primitives'
-import '../../styles/settings-executors.css'
 
 const CLASS_LABELS: Readonly<Record<string, string>> = { 'claude-code': 'Claude Code', codex: 'Codex', pi: 'Pi' }
 const FALLBACK_CLASSES: readonly string[] = ['claude-code', 'codex', 'pi']
