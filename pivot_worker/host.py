@@ -241,7 +241,7 @@ class WorkerHost:
             self.cfg.state_dir / "plugins",
         )
         ws = prepare_workspace(job, self.cfg.state_dir)
-        cfg_dir = materialize_claude_config(self.cfg.state_dir / "configs" / job["job_id"], template_dir=self.cfg.template_dir, plugin_dir=plugin_dir)
+        cfg_dir = materialize_claude_config(self.cfg.state_dir / "configs" / job["job_id"], template_dir=self.cfg.template_dir, plugin_dir=plugin_dir, job_model=job.get("model"))
         env = dict(os.environ)
         strip_control_plane_secrets(env)
         guard_bin = ensure_boundary_guard_shims(self.cfg.state_dir / "guard_bin")

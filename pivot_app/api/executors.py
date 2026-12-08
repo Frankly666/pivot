@@ -147,10 +147,15 @@ def _register_join_code_routes(router: APIRouter, ledger: Ledger) -> None:
             )
         except LedgerError as exc:
             raise HTTPException(status_code=exc.status, detail=exc.message)
+        # Keep the one-click「按工具类一键接入 Magpie」wiring on the same model ids that
+        # dispatch writes into job envelopes (executor profiles), so command and real job agree.
+        with ledger.readonly() as db:
+            rows = db.scalars(select(S.Setting).where(S.Setting.namespace == "executor")).all()
+        models = {r.key: str((r.value or {}).get("model") or "") for r in rows}
         return {
             **created, "join_code": code, "uses": 1, "ttl_s": onboarding.JOIN_CODE_TTL_S,
-            "command": onboarding.render_local_command(server, code, classes),
-            "prompt": onboarding.render_remote_prompt(server, code, classes),
+            "command": onboarding.render_local_command(server, code, classes, models),
+            "prompt": onboarding.render_remote_prompt(server, code, classes, models),
             "package_sha256": onboarding.package_sha256(), "classes": classes,
         }
 

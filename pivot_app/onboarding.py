@@ -130,8 +130,16 @@ def validate_server(server: str) -> str:
     return server.rstrip("/")
 
 
-def magpie_lines(classes: list[str]) -> list[str]:
-    return [f"magpie {MAGPIE_AGENTS[cls]} {DEFAULT_MODEL}" for cls in validate_classes(classes)]
+def _class_model(classes: list[str], models: dict[str, str]) -> str:
+    """The configured profile model, when every class agrees; otherwise the hy4 default."""
+    ids = {str(models.get(c, DEFAULT_MODEL) or DEFAULT_MODEL) for c in validate_classes(classes)}
+    only = next(iter(ids)) if len(ids) == 1 else ""
+    return only if only and all(ch.isalnum() or ch in "/._-@" for ch in only) and len(only) <= 128 else DEFAULT_MODEL
+
+
+def magpie_lines(classes: list[str], models: dict[str, str] | None = None) -> list[str]:
+    model = _class_model(classes, models or {})
+    return [f"magpie {MAGPIE_AGENTS[cls]} {model}" for cls in validate_classes(classes)]
 
 
 def bootstrap_command(server: str, join_code: str, classes: list[str]) -> str:
@@ -141,13 +149,13 @@ def bootstrap_command(server: str, join_code: str, classes: list[str]) -> str:
     )
 
 
-def render_local_command(server: str, join_code: str, classes: list[str]) -> str:
+def render_local_command(server: str, join_code: str, classes: list[str], models: dict[str, str] | None = None) -> str:
     """One shell-friendly line: Magpie class wiring, then the form-the-walker bootstrap."""
     validate_server(server)
-    return " && ".join([*magpie_lines(classes), bootstrap_command(server, join_code, classes)])
+    return " && ".join([*magpie_lines(classes, models), bootstrap_command(server, join_code, classes)])
 
 
-def render_remote_prompt(server: str, join_code: str, classes: list[str]) -> str:
+def render_remote_prompt(server: str, join_code: str, classes: list[str], models: dict[str, str] | None = None) -> str:
     """One maintained prompt (ADR §3), extended with the third class and Magpie routing."""
     known = validate_classes(classes)
     checks = {"claude-code": "claude --version", "codex": "codex --version", "pi": "pi --version"}
@@ -155,7 +163,7 @@ def render_remote_prompt(server: str, join_code: str, classes: list[str]) -> str
         server=validate_server(server),
         join_code=join_code,
         classes=",".join(known),
-        magpie_lines="\n".join(f"   `magpie {MAGPIE_AGENTS[c]} {DEFAULT_MODEL}`" for c in known),
+        magpie_lines="\n".join(f"   `magpie {MAGPIE_AGENTS[c]} {_class_model(known, models or {})}`" for c in known),
         version_checks="、".join(f"`{checks[c]}`" for c in known),
         command="   " + bootstrap_command(server, join_code, known),
     )

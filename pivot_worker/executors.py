@@ -215,8 +215,8 @@ def readonly_tool_args(access: str, readonly_only: bool) -> list[str]:
 # a model the gateway blocks, HTTP 502, and the CLI retried until the job timed out). An alias may only be used
 # when it maps to a verified full id; otherwise the gateway id below is passed verbatim.
 MODEL_ALIASES = {"sonnet", "opus", "haiku", "fable", "default", "sonnet[1m]", "opus[1m]", "haiku[1m]"}
-DEFAULT_READONLY_MODEL = "workbuddy/kimi-k3.1-pro"
-DEFAULT_READONLY_FALLBACK_MODEL = "workbuddy/minimax-m4"
+DEFAULT_READONLY_MODEL = "workbuddy/hy4std"
+DEFAULT_READONLY_FALLBACK_MODEL = "workbuddy/hy4flash"
 
 
 def _result_points(obj: dict[str, Any]) -> list[str]:

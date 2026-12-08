@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from pivot_ledger import schema as S
 from pivot_app.actions import publish_task
 from pivot_app.decision import Answer, Clarify, Decision, Dispatch, Lookup, Remember
 from pivot_app.plugin import PluginRegistry
@@ -13,7 +14,42 @@ from pivot_ledger.turn_commit import TurnCommit, TurnEffect
 from pivot_tools import lookup_payload
 
 
-def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, attachments: tuple[dict[str, Any], ...] = (), original=None) -> TaskSpec:
+WORKER_MODEL_PREF_KEY = "model.worker"
+
+# Executor names in plugin manifests -> settings(namespace="executor") profile keys.
+EXECUTOR_PROFILE_KEYS = {"claude-code": "claude-code", "codex": "codex", "pi": "pi"}
+
+
+def _full_model_id(raw: Any) -> str | None:
+    """Only a full/gateway id (`provider/name`) may be written into the job envelope."""
+    val = str(raw or "").strip()
+    if not val or "/" not in val or any(ch.isspace() for ch in val):
+        return None
+    provider, name = val.split("/", 1)
+    return val if provider and name else None
+
+
+def resolve_worker_model(ledger, executor: str, plugin_model: str | None) -> str | None:
+    """Composer 工作机 preference -> executor profile -> plugin manifest model.
+
+    The resolved value is passed to the Worker as the job envelope's model, so the
+    Worker's CLI uses the same gateway id the operator selected.
+    """
+    if ledger is not None:
+        with ledger.readonly() as db:
+            pref = db.get(S.Setting, ("preference", WORKER_MODEL_PREF_KEY))
+            preferred = (pref.value or {}).get("value") if pref is not None else None
+            profile_key = EXECUTOR_PROFILE_KEYS.get(executor)
+            profile = db.get(S.Setting, ("executor", profile_key)) if profile_key else None
+            profile_model = (profile.value or {}).get("model") if profile is not None else None
+        for candidate in (preferred, profile_model):
+            full = _full_model_id(candidate)
+            if full:
+                return full
+    return str(plugin_model or "").strip() or None
+
+
+def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, attachments: tuple[dict[str, Any], ...] = (), original=None, *, ledger=None) -> TaskSpec:
     lp = plugins.get(d.plugin)
     if lp is None:
         raise ValueError(f"unknown plugin: {d.plugin}")
@@ -27,7 +63,8 @@ def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, att
                     access=access, requires=tuple(lp.manifest.requires),
                     plugin_sha256=lp.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{lp.manifest.name}/{lp.sha256}.tar",
                     executor=lp.manifest.runner.executor, timeout_s=lp.manifest.runner.timeout_s,
-                    model=lp.manifest.runner.model, attachments=attachments)
+                    model=resolve_worker_model(ledger, lp.manifest.runner.executor, lp.manifest.runner.model),
+                    attachments=attachments)
 
 
 def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugins: PluginRegistry, *, target: str | None = None, ledger=None, message=None) -> TurnCommit:
@@ -49,7 +86,7 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
             attachments = tuple({"handle": handle, "media_type": meta["media_type"], "digest": meta["digest"], "size": meta["size"]} for handle in handles_from_message(message) if (meta := attachment_meta(db, handle, session_id=message.session_id)) is not None)
         if len(attachments) != len(handles_from_message(message)):
             raise ValueError("source attachment is not available")
-    effects = [TurnEffect(kind="dispatch", task=_dispatch_spec(d, plugins, target, attachments, original if d.continue_task else None)) for d in dispatches]
+    effects = [TurnEffect(kind="dispatch", task=_dispatch_spec(d, plugins, target, attachments, original if d.continue_task else None, ledger=ledger)) for d in dispatches]
     if isinstance(decision, Clarify):
         effects = [TurnEffect(kind="clarify", question=decision.question)]
     if isinstance(decision, Remember):
