@@ -16,7 +16,7 @@ import { ChevronRight, Wrench } from 'lucide-react'
 import type { TaskEventDto } from '../../contracts/api'
 import { actorLabel, eventLabel, formatClock, isHeartbeatEvent, sortEvents } from '../../lib/labels'
 import { InlineMarkdown } from '../../lib/markdown'
-import { formatDiffCount, readDiffHint, workGroupFailure, type DiffHint } from './timelineDiff'
+import { formatDiffCount, hasDiffCounts, readDiffHint, workGroupFailure, type DiffHint } from './timelineDiff'
 import { AnimatePresence, dialogueMotion, dialogueTransition, motion, useReduceMotion } from './boardMotion'
 
 export const TIMELINE_COLLAPSED = 8
@@ -50,18 +50,20 @@ export function toolLine(summary: string): string {
   return [...clean].length <= 60 ? clean : `${[...clean].slice(0, 59).join('')}…`
 }
 
-/** +N / −M on addition/deletion tokens; renders only real (best-effort) summary hints. */
+/** +N/−M when both counts exist (structured DTO preferred). */
 function DiffStatLabel({ hint }: { readonly hint: DiffHint }) {
+  if (!hasDiffCounts(hint) || hint.additions === null || hint.deletions === null) {
+    return <span className="diff-stat is-unavailable" data-diff-stat="unavailable" aria-label="该事件未上报差异统计">无差异统计</span>
+  }
   return (
-    <span className="diff-stat" role="group" aria-label={`新增 ${hint.additions}，删除 ${hint.deletions}`} data-diff-stat="present">
+    <span className="diff-stat" role="group" aria-label={`新增 ${hint.additions}，删除 ${hint.deletions}`} data-diff-stat={hint.structured ? "structured" : "present"} data-diff-source={hint.structured ? "dto" : "summary"}>
       <span className="diff-stat__addition" aria-hidden="true">+{formatDiffCount(hint.additions)}</span>
       <span className="diff-stat__deletion" aria-hidden="true">−{formatDiffCount(hint.deletions)}</span>
     </span>
   )
 }
 
-/** The current DTO has no structured work items; the item list is the ledger line, with an
- * honest empty/unavailable shell when there is nothing to show. */
+
 function WorkGroupItems({ event }: { readonly event: TaskEventDto }) {
   const hint = readDiffHint(event)
   const failed = workGroupFailure(event.summary) || workGroupFailure(event.kind)

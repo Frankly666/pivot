@@ -96,6 +96,10 @@ export interface TaskEventDto {
   readonly summary: string
   readonly actor: string
   readonly occurred_at: string
+  /** Optional DiffStat fields from ledger events.detail; absent when producer did not supply them. */
+  readonly path?: string | null
+  readonly additions?: number | null
+  readonly deletions?: number | null
 }
 
 export interface TaskDetailDto {

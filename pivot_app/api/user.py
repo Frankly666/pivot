@@ -96,6 +96,10 @@ class EventView(BaseModel):
     summary: str
     actor: str
     occurred_at: str
+    # Optional DiffStat fields mapped from ledger events.detail (JSONB). Absent when producer did not supply them.
+    path: str | None = None
+    additions: int | None = None
+    deletions: int | None = None
 
 
 class TaskDetail(BaseModel):

@@ -136,7 +136,7 @@ describe('HARD 4 · Markdown table and code chrome', () => {
 
 describe('HARD 5 · diff +N/−M and work group', () => {
   it('parses only real summary hints, never invents a diff', () => {
-    expect(readDiffHint(event({ summary: '修改 src/app/main.ts +12 -3' }))).toEqual({ additions: 12, deletions: 3, path: 'src/app/main.ts', failed: false })
+    expect(readDiffHint(event({ summary: '修改 src/app/main.ts +12 -3' }))).toEqual({ additions: 12, deletions: 3, path: 'src/app/main.ts', failed: false, structured: false })
     expect(readDiffHint(event({ summary: '工作机领取了任务租约' }))).toBeNull()
     expect(formatDiffCount(1200)).toBe('1.2k')
     expect(formatDiffCount(12)).toBe('12')
@@ -169,12 +169,13 @@ describe('HARD 5 · diff +N/−M and work group', () => {
     expect(failedHost.host.querySelector('[data-diff-stat="unavailable"]')).not.toBeNull()
     failedHost.unmount()
   })
-  it('keeps the DTO schema narrow', () => {
+  it('exposes optional DiffStat fields on TaskEventDto (structured path/+N/−M)', () => {
     const dto = readFileSync(new URL('../src/contracts/api.ts', import.meta.url), 'utf8')
     const body = dto.slice(dto.indexOf('export interface TaskEventDto'), dto.indexOf('export interface TaskDetailDto'))
     expect(body).toContain('readonly summary: string')
-    expect(body).not.toContain('additions')
-    expect(body).not.toContain('deletions')
+    expect(body).toContain('readonly path?: string | null')
+    expect(body).toContain('readonly additions?: number | null')
+    expect(body).toContain('readonly deletions?: number | null')
   })
 })
 

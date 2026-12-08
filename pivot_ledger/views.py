@@ -71,6 +71,33 @@ def list_tasks(db: Session, *, state: str | None = None, limit: int = 50, sessio
     return [task_to_view(r) for r in db.scalars(stmt.order_by(desc(S.Task.updated_at)).limit(limit)).all()]
 
 
+
+def event_diff_fields(detail: dict | None) -> dict[str, object]:
+    """Pull optional path/+N/−M from event.detail without inventing values.
+
+    Recognized keys: path|file_path|file; additions; deletions.
+    `changed_files` (int count) is NOT mapped to additions/deletions.
+    """
+    d = detail if isinstance(detail, dict) else {}
+    out: dict[str, object] = {"path": None, "additions": None, "deletions": None}
+    path = d.get("path")
+    if path is None:
+        path = d.get("file_path")
+    if path is None:
+        path = d.get("file")
+    if isinstance(path, str) and path.strip():
+        out["path"] = path.strip()
+    for key in ("additions", "deletions"):
+        val = d.get(key)
+        if isinstance(val, bool):
+            continue
+        if isinstance(val, int):
+            out[key] = val
+        elif isinstance(val, float) and val == int(val):
+            out[key] = int(val)
+    return out
+
+
 def get_task(db: Session, task_id: str, session_id: str | None = None) -> dict[str, Any] | None:
     row = db.get(S.Task, task_id)
     if row is None or session_id is not None and row.session_id != session_id:
@@ -79,7 +106,7 @@ def get_task(db: Session, task_id: str, session_id: str | None = None) -> dict[s
     gates = list(db.scalars(select(S.Gate).where(S.Gate.task_id == task_id).order_by(desc(S.Gate.created_at))).all())
     return {
         "task": task_to_view(row).model_dump(mode="json"),
-        "events": [{"id": e.id, "kind": e.kind, "summary": e.summary, "actor": e.actor, "occurred_at": e.occurred_at.isoformat()} for e in evs],
+        "events": [{**{"id": e.id, "kind": e.kind, "summary": e.summary, "actor": e.actor, "occurred_at": e.occurred_at.isoformat()}, **event_diff_fields(e.detail)} for e in evs],
         "gates": [gate_to_view(g).model_dump(mode="json") for g in gates],
     }
 
