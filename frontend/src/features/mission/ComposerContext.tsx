@@ -10,10 +10,11 @@ import { CloseGlyph } from '../../ui/primitives'
 import { attachmentSize } from './composerAttachments'
 import type { ComposerAttachment } from './composerAttachments'
 
-export function ComposerContext({ target, attachments, onRemoveTarget, onRemove, onRetry, onPreview, previewUrl }: {
+export function ComposerContext({ target, attachments, onRemoveTarget, onRemove, onRetry, onPreview, previewUrl, lockTarget = false }: {
   readonly target: WorkItemDto | null
   readonly attachments: readonly ComposerAttachment[]
   readonly onRemoveTarget: () => void
+  readonly lockTarget?: boolean
   readonly onRemove: (key: string) => void
   readonly onRetry: (item: ComposerAttachment) => void
   readonly onPreview: (item: ComposerAttachment) => void
@@ -21,7 +22,7 @@ export function ComposerContext({ target, attachments, onRemoveTarget, onRemove,
 }) {
   if (!target && !attachments.length) return null
   return <div className="mission-composer__context">
-    {target ? <span className="mission-composer__chip">接续 #{target.id}<button type="button" aria-label="移除任务引用" onClick={onRemoveTarget}><CloseGlyph /></button></span> : null}
+    {target ? <span className="mission-composer__chip">接续 #{target.id}{lockTarget ? null : <button type="button" aria-label="移除任务引用" onClick={onRemoveTarget}><CloseGlyph /></button>}</span> : null}
     {attachments.map((item) => <span className={`mission-composer__chip is-${item.state}`} key={item.key}>
       {item.uploaded?.media_type.startsWith('image/') ? <img className="mission-composer__thumb" src={previewUrl(item.uploaded.handle)} alt="" /> : null}
       <span className="mission-composer__file-info"><button type="button" className="mission-composer__file" onClick={() => { if (item.state === 'failed') onRetry(item); else if (item.state === 'ready') onPreview(item) }} disabled={item.state !== 'ready' && item.state !== 'failed'}>{item.file.name}</button></span>

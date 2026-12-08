@@ -13,7 +13,7 @@ import { ClipGlyph, SendGlyph } from '../../ui/primitives'
 import { SummaryMarkdown } from '../../lib/markdown'
 import { CardSheet } from './CardSheet'
 import { cardActions, entryAction, entryLabel } from './cardActions'
-import { AnimatePresence, cardLayout, motion, useReduceMotion } from './boardMotion'
+import { AnimatePresence, cardLayout, cardPresenceMotion, motion, useReduceMotion } from './boardMotion'
 
 export interface MissionCardProps {
   readonly item: WorkItemDto
@@ -22,6 +22,8 @@ export interface MissionCardProps {
   readonly onRunAction: (action: CardAction, text?: string) => void
   readonly onOpenDetail: (item: WorkItemDto) => void
   readonly onEnterWalker?: (item: WorkItemDto) => void
+  /** SA-33: this card is the one shown in the side peek → brand selection ring (snap, no fade). */
+  readonly peeked?: boolean
 }
 
 /** Balanced two-line body copy: split only at whitespace or punctuation, never inside a Latin word. */
@@ -46,7 +48,7 @@ export function twoLines(text: string): readonly string[] {
   return second ? [first, second] : [clean]
 }
 
-export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail, onEnterWalker }: MissionCardProps) {
+export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail, onEnterWalker, peeked = false }: MissionCardProps) {
   const [sheetAction, setSheetAction] = useState<CardAction | null>(null)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
@@ -98,7 +100,7 @@ export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail,
     if (event.key === 'Escape') { event.preventDefault(); setDraft('') }
   }
   return (
-    <motion.article className="card" data-mission-card-id={item.id} data-mission-card-state={item.state} tabIndex={0} aria-label={`查看任务：${item.goal}`} {...cardLayout(item.id, reduce)} onClick={() => onOpenDetail(item)} onKeyDown={(event) => {
+    <motion.article className="card" data-mission-card-id={item.id} data-mission-card-state={item.state} data-peeked={peeked ? 'true' : undefined} tabIndex={0} aria-label={`查看任务：${item.goal}`} {...cardLayout(item.id, reduce)} {...cardPresenceMotion(reduce)} onClick={() => onOpenDetail(item)} onKeyDown={(event) => {
       if (event.key === 'Enter' && event.target === event.currentTarget) { event.preventDefault(); onOpenDetail(item) }
     }}>
       <div className="card__host" data-sheet-open={sheetAction ? 'true' : 'false'}>

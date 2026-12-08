@@ -32,9 +32,9 @@ export function BoardSubbar({ counts, searchQuery, onSearchChange }: BoardSubbar
 
   const capsules: readonly { readonly id: string; readonly label: string; readonly count: number }[] = [
     { id: 'all', label: '全部', count: counts.all },
-    { id: 'attention', label: '需要审批', count: counts.attention },
+    { id: 'attention', label: '待你处理', count: counts.attention },
     { id: 'running', label: '进行中', count: counts.running },
-    { id: 'ended', label: '已经结束', count: endedColumnCount(counts.completed, counts.archived) },
+    { id: 'archived', label: '已归档', count: endedColumnCount(counts.completed, counts.archived) },
   ]
 
   return (

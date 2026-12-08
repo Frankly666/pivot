@@ -20,7 +20,8 @@ import { TaskTimeline, processActivity } from './TaskTimeline'
 import { useTaskEvents } from './useTaskEvents'
 import { useStickToBottom } from './useStickToBottom'
 import { BackToBottomButton, RunningStrip, TimelineSkeleton } from './DialogueMotionParts'
-import { AnimatePresence, dialogueMotion, dialogueTransition, motion, useReduceMotion } from './boardMotion'
+import { AnimatePresence, dialogueMotion, dialogueTransition, motion, peekPanelMotion, useReduceMotion } from './boardMotion'
+import { useIsPresent } from 'motion/react'
 
 function stateTone(state: WorkItemDto['state']): string {
   if (state === 'working' || state === 'queued') return 'running'
@@ -30,7 +31,10 @@ function stateTone(state: WorkItemDto['state']): string {
 }
 
 /** 任务要求 / 最新结果 / 产物 / 进度 / 底部元信息。 */
-function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivity }: {
+function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivity, peek = false }: {
+  /** SA-33: side peek lays the same kernel data out as the vendor detail peek —
+   * title (text-title-lg semibold) → wrapping property pills → description → 动态. */
+  readonly peek?: boolean
   readonly item: WorkItemDto
   readonly gate?: GateDto
   readonly transport: KernelTransport
@@ -46,6 +50,47 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
   const result = item.blocker || item.latest_result || item.next_action || '进行中'
   const resultLabel = item.state === 'failed' ? '失败原因' : item.state === 'cancelled' ? '取消原因' : item.blocker ? '受阻原因' : item.latest_result ? '最新结果' : item.next_action ? '下一步' : '任务状态'
   const updated = new Date(item.updated_at).toLocaleString('zh-CN', { hour12: false })
+  if (peek) {
+    const description = item.blocker || item.latest_result || item.next_action || null
+    return (
+      <div className="mission-modal-body__page mission-peek__page" ref={contentRef} data-peek-detail>
+        <h1 className="mission-peek__title" id="mission-peek-title">{item.goal}</h1>
+        <div className="mission-peek__pills" data-peek-pills>
+          <span className={`mission-peek__pill mission-action-badge is-${stateTone(item.state)}`}><span className="mission-action-badge__dot" aria-hidden="true" />{gateLabel(gate?.kind) ?? STATE_LABELS[item.state]}</span>
+          <span className="mission-peek__pill">P{item.priority}</span>
+          <span className="mission-peek__pill">{item.plugin}</span>
+          {item.repo ? <span className="mission-peek__pill">{item.repo}</span> : null}
+          <span className="mission-peek__pill">{ACCESS_LABELS[item.access]}</span>
+          <time className="mission-peek__pill" dateTime={item.updated_at}>{updated}</time>
+          {item.iteration > 1 ? <span className="mission-peek__pill">第 {item.iteration} 轮</span> : null}
+        </div>
+        {description ? (
+          <section className="mission-peek__description" aria-label={resultLabel}>
+            <Markdown className="focus-turn__prose" text={description} />
+          </section>
+        ) : null}
+        {item.artifacts.length > 0 ? (
+          <section className="mission-task-evidence" aria-labelledby="mission-task-artifacts-label">
+            <h3 id="mission-task-artifacts-label" className="focus-prompt-card__label">任务产物</h3>
+            <div className="mission-card__evidence" data-task-artifact-cards>
+              {item.artifacts.map((artifact) => (
+                <ArtifactCard key={artifact.sha256} artifact={artifact} href={transport.resolveHref(artifact.uri)} transport={transport} />
+              ))}
+            </div>
+          </section>
+        ) : null}
+        <section className="mission-task-steps mission-peek__activity" aria-labelledby="mission-task-steps-label">
+          <h2 id="mission-task-steps-label" className="mission-peek__section-title">动态</h2>
+          {status === 'loading' ? <TimelineSkeleton /> : null}
+          {status === 'failed' ? <p className="timeline__empty is-error" role="alert">执行步骤读取失败，请稍后重试。</p> : null}
+          {status === 'ready' ? <TaskTimeline events={events} /> : null}
+        </section>
+        <dl className="mission-task-facts mission-peek__facts">
+          <div><dt>任务编号</dt><dd>{item.id}</dd></div>
+        </dl>
+      </div>
+    )
+  }
   return (
     <div className="mission-modal-body__page" ref={contentRef}>
       <div className="mission-task-meta">
@@ -109,6 +154,7 @@ export function MissionTaskModal({
   onConfigureModel,
   onRunAction,
   revision = '',
+  variant = 'modal',
 }: {
   readonly item: WorkItemDto
   readonly gate?: GateDto
@@ -128,7 +174,11 @@ export function MissionTaskModal({
   readonly onRunAction?: (action: CardAction, text?: string) => void
   /** Stamp of the open task row; it changes on every SSE task push for this task, so the timeline refreshes in place. */
   readonly revision?: string
+  /** SA-33: `peek` renders the same detail shell as a floating right side panel (no backdrop,
+   * non-modal, copied slide motion) instead of the centred dialog. */
+  readonly variant?: 'modal' | 'peek'
 }) {
+  const isPeek = variant === 'peek'
   const closeRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const reduce = useReduceMotion()
@@ -158,7 +208,7 @@ export function MissionTaskModal({
         onClose()
         return
       }
-      if (event.key !== 'Tab') return
+      if (event.key !== 'Tab' || isPeek) return
       const focusable = dialogRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')
       if (!focusable?.length) return
       const first = focusable[0]
@@ -175,15 +225,22 @@ export function MissionTaskModal({
     return () => {
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [onClose])
+  }, [onClose, isPeek])
 
-  return (
-    <div className="pivot-modal-backdrop mission-modal-backdrop" data-mission-task-modal="open" onClick={onClose}>
-      <div ref={dialogRef} className="mission-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="mission-task-modal-title" onClick={(event) => event.stopPropagation()}>
+  // While the exit animation plays the closing panel no longer takes clicks.
+  const isPresent = useIsPresent()
+  const body = (
+    <>
         <header className="mission-modal-bar">
           <div className="mission-modal-bar__title-wrap">
-            <h2 id="mission-task-modal-title" title={item.goal}>{item.goal}</h2>
-            <span className="mission-modal-bar__meta">{identity}{item.iteration > 1 ? ` · 第 ${item.iteration} 轮` : ''}</span>
+            {isPeek ? (
+              <span className="mission-peek__crumb" id="mission-task-modal-title" title={item.goal}>{identity}<span className="mission-peek__crumb-sep" aria-hidden="true">›</span><span className="mission-peek__crumb-id">{item.id}</span></span>
+            ) : (
+              <>
+                <h2 id="mission-task-modal-title" title={item.goal}>{item.goal}</h2>
+                <span className="mission-modal-bar__meta">{identity}{item.iteration > 1 ? ` · 第 ${item.iteration} 轮` : ''}</span>
+              </>
+            )}
           </div>
           <button ref={closeRef} type="button" className="mission-modal-bar__btn" aria-label="关闭" title="关闭弹窗 (Esc)" onClick={onClose}>
             <CloseGlyph />
@@ -191,7 +248,7 @@ export function MissionTaskModal({
         </header>
 
         <div className="mission-modal-body" ref={scrollRef}>
-          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} />
+          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} peek={isPeek} />
           <AnimatePresence initial={false}>
             {showButton ? (
               <motion.div key="back-to-bottom" className="mission-modal-bottom-anchor" initial={reduce ? false : dialogueMotion.bottomButton.initial} animate={dialogueMotion.bottomButton.animate} exit={dialogueMotion.bottomButton.exit} transition={dialogueTransition('bottomButton', reduce)}>
@@ -218,8 +275,34 @@ export function MissionTaskModal({
         {/* The single task detail shell ALWAYS carries the same-family compact composer:
          * every state can continue the conversation or queue a follow-up; no read-only fork. */}
         <div className="mission-modal-composer">
-          <MissionComposer connected={connected} activeTurnId={activeTurnId} activeTurnStatus={activeTurnStatus} dispatchedTurnId={dispatchedTurnId} lastTurnStatus={lastTurnStatus} seedText="" tasks={tasks} preferences={preferences} settings={settings} dispatch={dispatch} transport={transport} onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)} initialTarget={item} onSend={onContinue} onConfigureModel={onConfigureModel} onTextareaKeyDown={handleComposerKeyDown} compact />
+          <MissionComposer connected={connected} activeTurnId={activeTurnId} activeTurnStatus={activeTurnStatus} dispatchedTurnId={dispatchedTurnId} lastTurnStatus={lastTurnStatus} seedText="" tasks={tasks} preferences={preferences} settings={settings} dispatch={dispatch} transport={transport} onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)} initialTarget={item} onSend={onContinue} onConfigureModel={onConfigureModel} onTextareaKeyDown={handleComposerKeyDown} compact lockTarget={isPeek} />
         </div>
+    </>
+  )
+  if (isPeek) {
+    const pm = peekPanelMotion(reduce)
+    return (
+      <motion.aside
+        ref={dialogRef}
+        className="mission-peek"
+        data-mission-peek="open"
+        data-mission-task-modal="peek"
+        role="dialog"
+        aria-modal="false"
+        aria-labelledby="mission-task-modal-title"
+        style={isPresent ? undefined : { pointerEvents: 'none' }}
+        initial={pm.initial}
+        animate={pm.animate}
+        exit={pm.exit}
+      >
+        {body}
+      </motion.aside>
+    )
+  }
+  return (
+    <div className="pivot-modal-backdrop mission-modal-backdrop" data-mission-task-modal="open" onClick={onClose}>
+      <div ref={dialogRef} className="mission-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="mission-task-modal-title" onClick={(event) => event.stopPropagation()}>
+        {body}
       </div>
     </div>
   )

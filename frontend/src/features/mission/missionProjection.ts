@@ -5,7 +5,7 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-/** spec-lib-25-kanban projection: 3 columns × 320, 进行中 · 需要审批 · 已经结束. */
+/** SA-33 projection: 2 active columns × 320 (进行中 · 待你处理) + board-level archive fold (已完成 + 已归档). */
 import type { WorkItemDto } from '../../contracts/api'
 import {
   classifyBucket, COLUMN_TITLES, DEFAULT_COLUMN_ORDER, countMissionBuckets, endedColumnCount,
@@ -19,8 +19,16 @@ export interface MissionProjection {
   /** The three columns, always in the DEFAULT (state) order; the view reorders them for display. */
   readonly sections: readonly ColumnSection[]
   readonly counts: Readonly<Record<MissionFilter, number>>
-  /** Legacy alias for the ended column's folded archive bucket (no separate archive column). */
+  /** Legacy alias for the archive fold's failed/cancelled bucket (no separate archive column). */
   readonly archived: BucketSection
+  /** Board-level archive fold (collapsed by default): 已完成 + 已归档. Never a column. */
+  readonly history: BoardArchive
+}
+
+export interface BoardArchive {
+  readonly completed: readonly WorkItemDto[]
+  readonly archived: readonly WorkItemDto[]
+  readonly count: number
 }
 
 /**
@@ -46,14 +54,13 @@ export function buildMissionProjection(
   const byId: Record<MissionBoardColumnId, ColumnSection> = {
     running: { id: 'running', bucket: 'running', title: COLUMN_TITLES.running, count: buckets.running.length, items: buckets.running, archived },
     attention: { id: 'attention', bucket: 'attention', title: COLUMN_TITLES.attention, count: buckets.attention.length, items: buckets.attention, archived },
-    ended: {
-      id: 'ended', bucket: 'completed', title: COLUMN_TITLES.ended,
-      count: endedColumnCount(buckets.completed.length, buckets.archived.length),
-      items: buckets.completed,
-      archived,
-    },
   }
-  return { sections: DEFAULT_COLUMN_ORDER.map((id) => byId[id]), counts: countMissionBuckets(items), archived }
+  const history: BoardArchive = {
+    completed: buckets.completed,
+    archived: buckets.archived,
+    count: endedColumnCount(buckets.completed.length, buckets.archived.length),
+  }
+  return { sections: DEFAULT_COLUMN_ORDER.map((id) => byId[id]), counts: countMissionBuckets(items), archived, history }
 }
 
 function isMissionFilter(value: string): value is MissionFilter {

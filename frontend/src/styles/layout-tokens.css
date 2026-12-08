@@ -9,8 +9,9 @@
   --pivot-board-page-h: 900px;
   --pivot-topbar-h: 48px;
   --pivot-board-subbar-h: 40px;
-  /* Centred board/wall max-width = 320*3 + 24*2. */
-  --pivot-board-w: 1008px;
+  /* SA-33 (owner locked): two active columns. Centred board/wall max-width = 320*2 + 24*1 = 664.
+   * (Was 1008 = 320*3 + 24*2 when 已经结束 was a third column.) */
+  --pivot-board-w: 664px;
   --pivot-board-side-inset: 32px;
   --pivot-board-gutter: 24px;
   --pivot-col-w: 320px;
@@ -23,6 +24,6 @@
   --pivot-confirm-host-w: 320px;
   --pivot-confirm-host-h: 240px;
   /* 1440 reference side margins of the centred 1008 board. */
-  --pivot-page-margin: 216px; /* (1440-1008)/2 — documentation only */
+  --pivot-page-margin: 388px; /* (1440-664)/2 — documentation only */
   --pivot-cabin-side-inset-vs-board: 136px; /* (1008-736)/2 — documentation only when board was fixed */
 }

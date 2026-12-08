@@ -5,7 +5,7 @@ import type { CardAction, GateDto, MessageReceiptDto, WorkItemDto } from '../src
 import { actionContext, cardActions, entryLabel } from '../src/features/mission/cardActions'
 import { MissionCard, twoLines } from '../src/features/mission/MissionCard'
 import { CardSheet, sheetTitle } from '../src/features/mission/CardSheet'
-import { MissionBoardColumn } from '../src/features/mission/MissionBoardColumn'
+import { BoardArchiveFold } from '../src/features/mission/MissionBoardColumn'
 import MissionControlStage from '../src/features/mission/MissionControlStage'
 import { MissionComposer } from '../src/features/mission/MissionComposer'
 import { ComposerContext } from '../src/features/mission/ComposerContext'
@@ -321,22 +321,22 @@ describe('attachment interaction wording', () => {
 })
 
 describe('wall rendering', () => {
-  it('caps the completed column at 20 cards and says how many are hidden', () => {
+  it('caps the 已完成 group inside the archive fold at 20 cards and says how many are hidden', () => {
     const many = Array.from({ length: 31 }, (_, index) => item({ id: `tsk_${index}`, updated_at: `2026-12-05T00:${String(index).padStart(2, '0')}:00Z` }))
-    const html = renderToStaticMarkup(createElement(MissionBoardColumn, {
-      section: { bucket: 'completed', title: '已完成', items: many }, gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
+    const html = renderToStaticMarkup(createElement(BoardArchiveFold, {
+      history: { completed: many, archived: [], count: many.length }, open: true, onToggle: () => undefined, gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
     }))
     expect((html.match(/data-mission-card-id=/g) ?? []).length).toBe(20)
     expect(html).toContain('还有 11 条已完成任务')
   })
-  it('stacks three vertical category sections and keeps the offline banner in the wall', () => {
+  it('stacks two vertical active columns and keeps the offline banner in the wall', () => {
     const view = { ...INITIAL_STATE, connected: true, items: [item()], gates: [gate('clarify', null)] }
     const html = renderToStaticMarkup(createElement(MissionControlStage, { view, dispatch: {} as never, theme: 'light-frost' }))
     expect(html).not.toContain('data-clarify-gate')
     expect(html).not.toContain('mission-clarify')
     expect(html).not.toContain('等待回答')
-    expect((html.match(/data-mission-section=/g) ?? []).length).toBe(3)
-    expect(html.match(/data-mission-section="[^"]+"/g)).toEqual(['data-mission-section="running"', 'data-mission-section="attention"', 'data-mission-section="completed"'])
+    expect((html.match(/data-mission-section=/g) ?? []).length).toBe(2)
+    expect(html.match(/data-mission-section="[^"]+"/g)).toEqual(['data-mission-section="running"', 'data-mission-section="attention"'])
     const offline = renderToStaticMarkup(createElement(MissionControlStage, { view: { ...view, connected: false }, dispatch: {} as never, theme: 'light-frost' }))
     expect(offline).toContain('data-mission-offline')
     expect(offline).toContain('archive-fold')

@@ -109,7 +109,7 @@
   position: relative;
   display: grid;
   /* Fixed 320 tracks (not 1fr): columns never stretch across the viewport. */
-  grid-template-columns: repeat(3, minmax(0, var(--pivot-col-w)));
+  grid-template-columns: repeat(2, minmax(0, var(--pivot-col-w)));
   column-gap: var(--pivot-board-gutter);
   justify-content: center;
   align-items: stretch;
@@ -565,7 +565,7 @@
 @media (max-width: 1080px) {
   .scroll { padding: 0 16px; }
   .wall { width: 100%; }
-  .board { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 12px; }
+  .board { width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; }
   .col-wrap, .col { width: 100%; max-width: none; }
   .col__list { width: 100%; }
   .card, .card__host { width: var(--pivot-col-w); max-width: 100%; }

@@ -7,20 +7,18 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { LayoutGroup } from 'motion/react'
-import type { CardAction, CardActionRequest, MessageDto, MessageSubmissionDto, WalkerDto, WorkItemDto } from '../../contracts/api'
+import type { CardAction, CardActionRequest, MessageSubmissionDto, WalkerDto, WorkItemDto } from '../../contracts/api'
 import { KernelTransport } from '../../lib/transport'
-import { Markdown } from '../../lib/markdown'
 import type { ScreenProps } from '../../registry/types'
-import { Button, PivotMark } from '../../ui/primitives'
+import { Button } from '../../ui/primitives'
 import { actionContext, openGateFor } from './cardActions'
-import { CopyButton } from './CopyButton'
-import { MissionBoardColumn } from './MissionBoardColumn'
+import { BoardArchiveFold, MissionBoardColumn } from './MissionBoardColumn'
 import { BoardSubbar } from './BoardSubbar'
 import { MissionComposer } from './MissionComposer'
 import { MissionTaskModal } from './MissionTaskModal'
 import { TakeoverPanel } from './TakeoverPanel'
 import { buildMissionProjection, type ColumnSection, type MissionBoardColumnId } from './missionProjection'
-import { columnLayoutTransition, motion, useReduceMotion } from './boardMotion'
+import { AnimatePresence, columnLayoutTransition, motion, useReduceMotion } from './boardMotion'
 import { loadColumnOrder, moveColumn, persistColumnOrder } from './columnOrder'
 import { countMissionBuckets } from '../../lib/missionCounts'
 
@@ -44,19 +42,10 @@ export function orderColumns(sections: readonly ColumnSection[], order: readonly
   return order.map((id) => sections.find((section) => section.id === id)).filter((section): section is ColumnSection => !!section)
 }
 
-function taskRefOf(message: MessageDto): string | null {
-  for (const block of message.blocks) {
-    if (block.kind === 'task_ref' && typeof block.task_id === 'string') return block.task_id
-  }
-  return null
-}
-
 export default function MissionControlStage({ view, dispatch, openWorkbench, runCardAction, mission }: ScreenProps) {
   const transport = useMemo(() => new KernelTransport(), [])
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [streamOpen, setStreamOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
-  const [failedSubmission, setFailedSubmission] = useState<MessageSubmissionDto | null>(null)
   const [columnOrder, setColumnOrder] = useState<readonly MissionBoardColumnId[]>(loadColumnOrder)
   const [drag, setDrag] = useState<DragState | null>(null)
   const [keyboardColumn, setKeyboardColumn] = useState<MissionBoardColumnId | null>(null)
@@ -74,7 +63,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
 
   const openTask = useCallback((item: WorkItemDto) => {
     taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    setSelectedId(item.id)
+    setSelectedId((current) => (current === item.id ? null : item.id))
   }, [])
   const enterWalker = useCallback((item: WorkItemDto) => {
     void transport.fetchWalkers(item.id).then((walkers) => {
@@ -103,17 +92,9 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   const send = useCallback(async (submission: MessageSubmissionDto) => {
     try { return await dispatch.sendMessage(submission) }
     catch (cause) {
-      setFailedSubmission(submission)
       throw cause
     }
   }, [dispatch])
-  const retryFailed = useCallback(() => {
-    const submission = failedSubmission
-    if (!submission) return
-    setFailedSubmission(null)
-    void send(submission).catch(() => undefined)
-  }, [failedSubmission, send])
-
   const execute = useCallback(async (request: CardActionRequest) => {
     if (!runCardAction) throw new Error('当前界面不支持卡片动作')
     await runCardAction(request)
@@ -139,6 +120,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
 
   const proj = useMemo(() => buildMissionProjection(view.items, searchQuery), [view.items, searchQuery])
   const sections = useMemo(() => orderColumns(proj.sections, columnOrder), [proj.sections, columnOrder])
+  const historySurfacedBySearch = searchQuery.trim().length > 0 && proj.history.count > 0
 
   /** Geometry is read from the three layout slots (offsetLeft/offsetWidth are transform-free):
    * the lifted ghost's translateX must never move the midlines used for the drop hit test. */
@@ -204,7 +186,33 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   }
 
   return (
-    <div className="mission-stage" data-mission-control-stage onFocusCapture={handleTaskFocus}>
+    <div className="mission-stage" data-mission-control-stage data-peek-open={selectedItem ? 'true' : undefined} onFocusCapture={handleTaskFocus}>
+      {/* SA-33 architecture: left 「工作」rail = Super Agent global dispatch (moved out of the bottom-centre dock). */}
+      <aside className="work-rail" data-work-rail aria-label="工作">
+        <header className="work-rail__head"><span className="work-rail__title">工作</span></header>
+      <div className="dock-wrap work-rail__dock" ref={dockRef}>
+        <div className="dock work-rail__dispatch" data-left-dispatch>
+          <MissionComposer
+            connected={view.connected}
+            activeTurnId={view.activeTurnId}
+            activeTurnStatus={view.activeTurnStatus}
+            dispatchedTurnId={view.dispatchedTurnId}
+            lastTurnStatus={view.lastTurnStatus}
+            seedText={mission?.seedText ?? ''}
+            seedRevision={mission?.seedRevision ?? 0}
+            tasks={view.items}
+            preferences={view.preferences}
+            settings={view.settings}
+            dispatch={dispatch}
+            transport={transport}
+            onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)}
+            onSend={send}
+            onConfigureModel={openWorkbench ?? (() => undefined)}
+            dispatchRail
+          />
+        </div>
+      </div>
+      </aside>
       <div className="scroll" ref={wallRef}>
         <div className={`wall ${view.connected ? '' : 'is-stale'}`}>
           {!view.connected ? (
@@ -239,8 +247,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
                       section={section}
                       gates={view.gates}
                       connected={view.connected}
-                      archiveOpen={archiveOpen}
-                      onToggleArchive={() => setArchiveOpen((value) => !value)}
                       focused={keyboardColumn === section.id}
                       dragging={dragging}
                       dropTarget={dropSlot && !dragging}
@@ -252,12 +258,25 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
                       onRunAction={runAction}
                       onOpenDetail={openTask}
                       onEnterWalker={enterWalker}
+                      peekedId={selectedId}
                     />
                   </motion.div>
                 )
               })}
             </div>
           </LayoutGroup>
+          {/* SA-33: history (已完成 + 已归档) lives in the board-level archive fold, collapsed by default. */}
+          <BoardArchiveFold
+            history={proj.history}
+            open={archiveOpen || historySurfacedBySearch}
+            onToggle={() => setArchiveOpen((value) => !value)}
+            gates={view.gates}
+            connected={view.connected}
+            onRunAction={runAction}
+            onOpenDetail={openTask}
+            onEnterWalker={enterWalker}
+            peekedId={selectedId}
+          />
         </div>
       </div>
 
@@ -265,35 +284,12 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
         <TakeoverPanel item={takeover.item} walkers={takeover.walkers} transport={transport} onClose={closeTakeover} />
       ) : null}
 
-      <div className="dock-wrap" ref={dockRef}>
-        <Turnbar messages={view.messages} items={view.items} activeTurnStatus={view.activeTurnStatus} lastTurnStatus={view.lastTurnStatus} open={streamOpen} onToggle={() => setStreamOpen((value) => !value)} onOpenDetail={openTask} />
-        <div className={`dock ${streamOpen ? 'is-open' : ''}`}>
-          <ConversationStream messages={view.messages} items={view.items} activeTurnStatus={view.activeTurnStatus} lastTurnStatus={view.lastTurnStatus} onRetry={retryFailed} onBottom={() => {
-            const node = dockRef.current?.querySelector('.stream')
-            node?.scrollTo({ top: node.scrollHeight, behavior: 'smooth' })
-          }} />
-          <MissionComposer
-            connected={view.connected}
-            activeTurnId={view.activeTurnId}
-            activeTurnStatus={view.activeTurnStatus}
-            dispatchedTurnId={view.dispatchedTurnId}
-            lastTurnStatus={view.lastTurnStatus}
-            seedText={mission?.seedText ?? ''}
-            seedRevision={mission?.seedRevision ?? 0}
-            tasks={view.items}
-            preferences={view.preferences}
-            settings={view.settings}
-            dispatch={dispatch}
-            transport={transport}
-            onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)}
-            onSend={send}
-            onConfigureModel={openWorkbench ?? (() => undefined)}
-          />
-        </div>
-      </div>
 
+      <AnimatePresence initial={false}>
       {selectedItem ? (
         <MissionTaskModal
+          key="mission-peek"
+          variant="peek"
           item={selectedItem}
           gate={openGateFor(selectedItem, view.gates)}
           connected={view.connected}
@@ -313,110 +309,8 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           revision={selectedStamp}
         />
       ) : null}
+      </AnimatePresence>
     </div>
   )
 }
 
-function turnStatusText(status: MessageDto['status']): string {
-  if (status === 'pending') return '已排队·将在当前任务内发送'
-  if (status === 'processing') return '运行中·下一条指令将排队'
-  if (status === 'done') return '已完成'
-  if (status === 'aborted') return '已中止'
-  return '处理失败'
-}
-
-function Turnbar({ messages, items, activeTurnStatus, lastTurnStatus, open, onToggle, onOpenDetail }: {
-  readonly messages: readonly MessageDto[]
-  readonly items: readonly WorkItemDto[]
-  readonly activeTurnStatus: 'pending' | 'processing' | null
-  readonly lastTurnStatus: { turnId: string; status: MessageDto['status'] } | null
-  readonly open: boolean
-  readonly onToggle: () => void
-  readonly onOpenDetail: (item: WorkItemDto) => void
-}) {
-  const latest = messages.filter((message) => message.role === 'user').slice(-1)[0]
-  const status = !latest
-    ? null
-    : activeTurnStatus
-      ? activeTurnStatus === 'processing' ? '运行中·下一条指令将排队' : '已排队·将在当前任务内发送'
-      : lastTurnStatus && lastTurnStatus.turnId === latest.turn_id
-        ? turnStatusText(lastTurnStatus.status)
-        : turnStatusText(latest.status)
-  const text = latest ? latest.text || '（仅附件）' : '还没有回合，在下方直接提问或下发任务'
-  const ref = latest ? taskRefOf(latest) : null
-  const target = ref ? items.find((item) => item.id === ref) : undefined
-  const busy = activeTurnStatus !== null
-  return (
-    <div className="turnbar">
-      <span className="turnbar__glyph">{busy ? <span className="spinner" aria-hidden="true" /> : <PivotMark />}</span>
-      <span className="turnbar__text" title={status ? `${text} · ${status}` : text}>{text}</span>
-      {status ? <span className="turnbar__status">{status}</span> : null}
-      {target ? <button type="button" className="turnbar__task" title="打开此任务的对话" onClick={() => onOpenDetail(target)}>#{target.goal}</button> : null}
-      {/* The dock only shows GLOBAL turn log; the task-internal dialogue lives in MissionTaskModal. */}
-      <button type="button" className="turnbar__toggle" aria-expanded={open} aria-label={open ? '收起全局流水' : '展开全局流水'} onClick={onToggle}>
-        <span>{open ? '收起全局流水' : '展开全局流水'}</span>
-      </button>
-    </div>
-  )
-}
-
-function ConversationStream({ messages, items, onRetry, onBottom, activeTurnStatus, lastTurnStatus }: {
-  readonly messages: readonly MessageDto[]
-  readonly items: readonly WorkItemDto[]
-  readonly onRetry: () => void
-  readonly onBottom: () => void
-  readonly activeTurnStatus: 'pending' | 'processing' | null
-  readonly lastTurnStatus: { turnId: string; status: MessageDto['status'] } | null
-}) {
-  const turns = useMemo(() => {
-    const groups = new Map<string, MessageDto[]>()
-    for (const message of messages) {
-      const key = message.turn_id ?? message.id
-      const group = groups.get(key)
-      if (group) group.push(message)
-      else groups.set(key, [message])
-    }
-    return [...groups.values()].slice(-12)
-  }, [messages])
-  if (turns.length === 0) return null
-  const failed = messages.some((message) => message.role === 'user' && message.status === 'failed')
-  return (
-    <div className="stream" data-mission-messages>
-      {turns.map((turn) => {
-        const user = turn.find((message) => message.role === 'user')
-        const replies = turn.filter((message) => message.role === 'assistant')
-        const ref = user ? taskRefOf(user) : null
-        const target = ref ? items.find((item) => item.id === ref) : undefined
-        const turnId = turn[0].turn_id ?? turn[0].id
-        const terminal = lastTurnStatus?.turnId === turnId ? lastTurnStatus.status : null
-        const done = !activeTurnStatus && (terminal === 'done' || replies.every((reply) => reply.status === 'done'))
-        return (
-          <div key={turn[0].id} className="turn" data-turn-id={turnId}>
-            <div className="chat-content-lane">
-              {user ? (
-                <div className="turn__user">
-                  <div className="turn__bubble" data-user-message-bubble="">{user.text || '（仅附件）'}</div>
-                  {target ? <span className="turn__refs"><span className="chip">接续 #{target.id}</span></span> : null}
-                  <div className={`turn__receipt ${user.status === 'failed' ? 'is-error' : ''}`}>{turnStatusText(user.status)}</div>
-                </div>
-              ) : null}
-              {replies.map((reply) => (
-                <div key={reply.id} className="turn__reply" data-assistant-row>
-                  <span className="sr-only">助手</span>
-                  <Markdown className="chat-markdown" text={reply.text} />
-                  {done && reply.text.trim() ? (
-                    <div className="turn__meta" data-assistant-meta>
-                      <CopyButton className="turn__copy" text={reply.text} />
-                    </div>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          </div>
-        )
-      })}
-      {failed ? <div className="turn__retry"><button type="button" className="pivot-btn" onClick={onRetry}>用同一提交身份重试</button></div> : null}
-      <button type="button" className="stream__bottom" onClick={onBottom}>↓ 回到底部</button>
-    </div>
-  )
-}

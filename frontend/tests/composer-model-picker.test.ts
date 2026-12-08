@@ -5,12 +5,15 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
+// @ts-ignore -- Node builtin types are not in the app tsconfig; Vitest runs this file in Node.
+import { readFileSync } from 'node:fs'
 import type { ConsoleDispatch } from '../src/registry/types'
 import type { MessageReceiptDto, ModelCatalogDto, SettingsDto, WorkItemDto } from '../src/contracts/api'
 import { INITIAL_STATE } from '../src/lib/store'
 import { KernelTransport } from '../src/lib/transport'
 import { composerModelView, DEFAULT_MODEL_ID, filterComposerModels, modelMarker, persistModelChoice, selectedModel } from '../src/features/mission/composerModels'
 import MissionControlStage from '../src/features/mission/MissionControlStage'
+const stageSource = readFileSync(new URL('../src/features/mission/MissionControlStage.tsx', import.meta.url), 'utf8')
 import { MissionTaskModal } from '../src/features/mission/MissionTaskModal'
 import { el, fire, fireDocument, mount, type } from './interactionHarness'
 
@@ -238,8 +241,11 @@ describe('parent wiring of live settings', () => {
   const view = { ...INITIAL_STATE, connected: true, settings: settings() }
   it('MissionControlStage forwards view.settings to the dock composer', () => {
     const html = renderToStaticMarkup(createElement(MissionControlStage, { view, dispatch: {} as never, theme: 'light-frost' }))
-    expect(html).toContain('主脑 · hy4std')
-    expect(html).toContain('工作机')
+    // SA-33 tighten: left rail dispatch shows the ref chips 「Super Agent」 / 「@worker」 (settings still forwarded).
+    expect(html).toContain('data-left-dispatch')
+    expect(html).toContain('Super<br/>Agent')
+    expect(html).toContain('@worker')
+    expect(stageSource).toContain('settings={view.settings}')
   })
   it('MissionTaskModal forwards settings to its compact composer', () => {
     const item: WorkItemDto = {

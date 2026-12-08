@@ -57,10 +57,9 @@ describe('HARD 1 · single turn bubble definition', () => {
 
 describe('HARD 2 · assistant copy meta', () => {
   it('appears after the turn ends with Chinese aria labels and a fast rhythm', () => {
-    expect(stage).toContain('data-assistant-meta')
-    expect(stage).toContain('<CopyButton className="turn__copy" text={reply.text} />')
-    expect(stage).toContain('const done = !activeTurnStatus')
-    expect(stage).toContain('activeTurnStatus={view.activeTurnStatus}')
+    // SA-33 tighten: the global turn log (assistant copy meta) no longer lives in the left dispatch rail.
+    expect(stage).toContain('data-left-dispatch')
+    expect(stage).not.toContain('data-assistant-meta')
     expect(css).toMatch(/\.turn__meta \{[^}]*transition: opacity var\(--dur-fast\)/)
     const html = renderToStaticMarkup(createElement(CopyButton, { text: '正文' }))
     expect(html).toContain('aria-label="复制"')

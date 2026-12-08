@@ -17,13 +17,14 @@
 import type { WorkItemDto } from '../contracts/api'
 
 export type MissionBucket = 'attention' | 'running' | 'completed' | 'archived'
-/** The three official board columns (default left→right order). */
-export type MissionBoardColumnId = 'running' | 'attention' | 'ended'
-export const DEFAULT_COLUMN_ORDER: readonly MissionBoardColumnId[] = ['running', 'attention', 'ended']
+/** SA-33 (owner locked): TWO active board columns (default left→right order).
+ * 进行中 = worker running / queued; 待你处理 = former 需要审批 (waiting) + blocked (受阻).
+ * There is no permanent 已经结束 column: completed + archived live in the board archive fold. */
+export type MissionBoardColumnId = 'running' | 'attention'
+export const DEFAULT_COLUMN_ORDER: readonly MissionBoardColumnId[] = ['running', 'attention']
 export const COLUMN_TITLES: Readonly<Record<MissionBoardColumnId, string>> = {
   running: '进行中',
-  attention: '需要审批',
-  ended: '已经结束',
+  attention: '待你处理',
 }
 /** Legacy filter type retained for the pulse popover / registry compatibility; no filter UI on the topbar. */
 export type MissionFilter = 'all' | MissionBucket
@@ -55,16 +56,17 @@ export const MISSION_FILTERS: readonly { readonly id: MissionFilter; readonly la
   { id: 'archived', label: '已归档' },
 ]
 
+/** A non-terminal task carrying a blocker is 受阻: needs a human, so it sits in 待你处理. */
+export function isBlocked(item: WorkItemDto): boolean {
+  return !!item.blocker && (item.state === 'queued' || item.state === 'working')
+}
+
 export function classifyBucket(item: WorkItemDto): MissionBucket {
   if (item.state === 'waiting') return 'attention'
+  if (isBlocked(item)) return 'attention'
   if (item.state === 'queued' || item.state === 'working') return 'running'
   if (item.state === 'failed' || item.state === 'cancelled') return 'archived'
   return 'completed'
-}
-
-/** A non-terminal task carrying a blocker is 受阻: a card STATUS drawn inside the 进行中 column. */
-export function isBlocked(item: WorkItemDto): boolean {
-  return !!item.blocker && (item.state === 'queued' || item.state === 'working')
 }
 
 export function countMissionBuckets(items: readonly WorkItemDto[]): Record<MissionFilter, number> {
@@ -73,7 +75,7 @@ export function countMissionBuckets(items: readonly WorkItemDto[]): Record<Missi
   return counts
 }
 
-/** 已经结束 column head = visible 已完成 cards + every task inside the collapsed 已归档 fold. */
+/** Archive-fold head (former 已经结束 column head) = visible 已完成 cards + every task inside the collapsed 已归档 fold. */
 export function endedColumnCount(completed: number, archived: number): number {
   return completed + archived
 }

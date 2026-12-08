@@ -7,13 +7,13 @@ import { readFileSync } from 'node:fs'
 import type { WorkItemDto } from '../src/contracts/api'
 import { MissionCard, twoLines } from '../src/features/mission/MissionCard'
 import { CardSheet } from '../src/features/mission/CardSheet'
-import { MissionBoardColumn } from '../src/features/mission/MissionBoardColumn'
+import { BoardArchiveFold } from '../src/features/mission/MissionBoardColumn'
 import { MissionTaskModal } from '../src/features/mission/MissionTaskModal'
 import { cardActions } from '../src/features/mission/cardActions'
 import { statusOf, statusWord } from '../src/ui/StatusIcon'
 import { classifyBucket, isBlocked } from '../src/lib/missionCounts'
 import { buildMissionProjection } from '../src/features/mission/missionProjection'
-import { cardLayout, columnLayoutTransition, MOTION_DUR, MOTION_EASE } from '../src/features/mission/boardMotion'
+import { cardLayout, columnLayoutTransition, UI_EASE_OUT } from '../src/features/mission/boardMotion'
 import { isToolEventRunning } from '../src/features/mission/TaskTimeline'
 import { KernelTransport } from '../src/lib/transport'
 
@@ -75,15 +75,15 @@ describe('B1 · one task shell with the same-family composer for every state', (
     expect(missionCss).toContain(".card__host[data-sheet-open='true'] { height: 240px; }")
   })
   it('does not present the bottom dock as a second task chat home', () => {
-    expect(stageSource).toContain("'展开全局流水'")
-    expect(stageSource).toContain("'收起全局流水'")
+    // SA-33 tighten: left 「工作」rail is dispatch-only; the global turn log no longer renders there.
+    expect(stageSource).toContain('data-left-dispatch')
+    expect(stageSource).not.toContain('<Turnbar')
     expect(stageSource).not.toContain('展开对话')
-    expect(stageSource).toContain("title=\"打开此任务的对话\"")
   })
 })
 
 describe('B2 · 受阻 only for isBlocked; failed is a terminal outcome', () => {
-  it('maps failed → failed/已失败 and keeps it in 已经结束·已归档', () => {
+  it('maps failed → failed/已失败 and keeps it in the board archive fold·已归档', () => {
     const failed = item({ state: 'failed', blocker: '额度不足' })
     expect(statusOf(failed)).toBe('failed')
     expect(statusWord('failed')).toBe('已失败')
@@ -92,21 +92,21 @@ describe('B2 · 受阻 only for isBlocked; failed is a terminal outcome', () => 
     expect(html).toContain('data-status="failed"')
     expect(html).toContain('已失败')
     expect(html).not.toContain('>受阻<')
-    expect(buildMissionProjection([failed]).sections[2].archived.items.map((i) => i.id)).toEqual(['tsk_1'])
+    expect(buildMissionProjection([failed]).history.archived.map((i) => i.id)).toEqual(['tsk_1'])
   })
-  it('keeps a non-terminal blocker as 受阻 inside 进行中', () => {
+  it('keeps a non-terminal blocker labelled 受阻 and moves it to 待你处理', () => {
     const blocked = item({ state: 'working', blocker: '缺预发凭证' })
     expect(isBlocked(blocked)).toBe(true)
     expect(statusOf(blocked)).toBe('blocked')
-    expect(classifyBucket(blocked)).toBe('running')
+    expect(classifyBucket(blocked)).toBe('attention')
     expect(card(blocked)).toContain('受阻')
   })
 })
 
-describe('B3 · 已经结束 always has the 已完成 group structure', () => {
-  const ended = buildMissionProjection([item({ state: 'failed' })]).sections[2]
+describe('B3 · board archive fold always has the 已完成 group structure (when open)', () => {
+  const ended = buildMissionProjection([item({ state: 'failed' })]).history
   it('shows the group label and a quiet empty state when every item is archived', () => {
-    const html = renderToStaticMarkup(createElement(MissionBoardColumn, { section: ended, ...noopColumn }))
+    const html = renderToStaticMarkup(createElement(BoardArchiveFold, { history: ended, open: true, onToggle: () => undefined, ...noopColumn }))
     expect(html).toContain('data-mission-completed-group')
     expect(html).toContain('已完成')
     expect(html).toContain('data-mission-completed-empty')
@@ -116,8 +116,8 @@ describe('B3 · 已经结束 always has the 已完成 group structure', () => {
     expect(columnSource).not.toContain('ended && visible.length > 0')
   })
   it('keeps the label with real completed cards and does not duplicate the empty hint', () => {
-    const withDone = buildMissionProjection([item({ id: 'done', state: 'done' }), item({ id: 'failed', state: 'failed' })]).sections[2]
-    const html = renderToStaticMarkup(createElement(MissionBoardColumn, { section: withDone, ...noopColumn }))
+    const withDone = buildMissionProjection([item({ id: 'done', state: 'done' }), item({ id: 'failed', state: 'failed' })]).history
+    const html = renderToStaticMarkup(createElement(BoardArchiveFold, { history: withDone, open: true, onToggle: () => undefined, ...noopColumn }))
     expect(html).toContain('data-mission-completed-group')
     expect(html).not.toContain('data-mission-completed-empty')
     expect(html).toContain('data-mission-card-id="done"')
@@ -184,10 +184,10 @@ describe('B6 · true column FLIP and stable card identity', () => {
   it('enables Motion layout on col-wrap with the shared 240ms ease rhythm', () => {
     expect(stageSource).toContain("layout={reduce ? false : 'position'}")
     expect(stageSource).toContain('transition={reduce ? { duration: 0 } : columnLayoutTransition}')
-    expect(columnLayoutTransition.layout).toEqual({ duration: MOTION_DUR.slow, ease: MOTION_EASE })
+    // SA-33: column reorder settles with the copied drop timing (170ms, UI_EASE_OUT).
+    expect(columnLayoutTransition.layout).toEqual({ duration: 0.17, ease: UI_EASE_OUT })
     expect(columnLayoutTransition.x).toEqual({ duration: 0 })
-    expect(MOTION_DUR.slow).toBe(0.24)
-    expect(MOTION_EASE).toEqual([0.2, 0.8, 0.2, 1])
+    expect(UI_EASE_OUT).toEqual([0.23, 1, 0.32, 1])
   })
   it('measures drop midlines from transform-free layout offsets, not the ghost rect', () => {
     expect(stageSource).toContain('node.offsetLeft + node.offsetWidth / 2')

@@ -5,13 +5,13 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-/** spec-lib-25-kanban: one vertical 320 column; 已经结束 nests 已完成 + 已归档 fold. */
+/** One vertical 320 active column (进行中 / 待你处理). History lives in BoardArchiveFold below the board. */
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { GripVertical } from 'lucide-react'
 import { PivotMark } from '../../ui/primitives'
 import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
 import { MissionCard } from './MissionCard'
-import type { BucketSection, ColumnSection, MissionBoardColumnId } from './missionProjection'
+import type { BoardArchive, BucketSection, ColumnSection, MissionBoardColumnId } from './missionProjection'
 import { AnimatePresence, motion, useReduceMotion } from './boardMotion'
 
 const COMPLETED_RENDER_LIMIT = 20
@@ -20,8 +20,6 @@ export interface MissionBoardColumnProps {
   readonly section: ColumnSection | BucketSection
   readonly gates: readonly GateDto[]
   readonly connected: boolean
-  readonly archiveOpen?: boolean
-  readonly onToggleArchive?: () => void
   readonly focused?: boolean
   readonly dragging?: boolean
   readonly dropTarget?: boolean
@@ -33,15 +31,17 @@ export interface MissionBoardColumnProps {
   readonly onRunAction: (item: WorkItemDto, action: CardAction, text?: string) => void
   readonly onOpenDetail: (item: WorkItemDto) => void
   readonly onEnterWalker?: (item: WorkItemDto) => void
+  readonly peekedId?: string | null
 }
 
-function CardStack({ items, gates, connected, onRunAction, onOpenDetail, onEnterWalker }: {
+function CardStack({ items, gates, connected, onRunAction, onOpenDetail, onEnterWalker, peekedId }: {
   readonly items: readonly WorkItemDto[]
   readonly gates: readonly GateDto[]
   readonly connected: boolean
   readonly onRunAction: (item: WorkItemDto, action: CardAction, text?: string) => void
   readonly onOpenDetail: (item: WorkItemDto) => void
   readonly onEnterWalker?: (item: WorkItemDto) => void
+  readonly peekedId?: string | null
 }) {
   const reduce = useReduceMotion()
   return (
@@ -56,6 +56,7 @@ function CardStack({ items, gates, connected, onRunAction, onOpenDetail, onEnter
             onRunAction={(action, text) => onRunAction(item, action, text)}
             onOpenDetail={onOpenDetail}
             onEnterWalker={onEnterWalker}
+            peeked={peekedId === item.id}
           />
         ))}
       </AnimatePresence>
@@ -65,7 +66,7 @@ function CardStack({ items, gates, connected, onRunAction, onOpenDetail, onEnter
 
 function asColumnSection(section: ColumnSection | BucketSection): ColumnSection {
   if ('id' in section) return section
-  const id: MissionBoardColumnId = section.bucket === 'running' ? 'running' : section.bucket === 'attention' ? 'attention' : 'ended'
+  const id: MissionBoardColumnId = section.bucket === 'running' ? 'running' : 'attention'
   return {
     id, bucket: section.bucket, title: section.title,
     count: section.items.length, items: section.items,
@@ -74,20 +75,15 @@ function asColumnSection(section: ColumnSection | BucketSection): ColumnSection 
 }
 
 export function MissionBoardColumn({
-  section: rawSection, gates, connected, archiveOpen = false, onToggleArchive,
+  section: rawSection, gates, connected,
   focused = false, dragging = false, dropTarget = false,
   onGripPointerDown, onGripPointerMove, onGripPointerUp, onGripKeyDown, onGripFocus,
-  onRunAction, onOpenDetail, onEnterWalker,
+  onRunAction, onOpenDetail, onEnterWalker, peekedId = null,
 }: MissionBoardColumnProps) {
   const section = asColumnSection(rawSection)
   const ordered = [...section.items].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
-  // Only the finished group is capped; archived outcomes are few and must stay countable.
-  const visible = section.id === 'ended' ? ordered.slice(0, COMPLETED_RENDER_LIMIT) : ordered
-  const hidden = ordered.length - visible.length
-  const ended = section.id === 'ended'
-  const archived = ended ? [...section.archived.items].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()) : []
   const empty = section.count === 0
-  const stack = { gates, connected, onRunAction, onOpenDetail, onEnterWalker }
+  const stack = { gates, connected, onRunAction, onOpenDetail, onEnterWalker, peekedId }
   return (
     <section
       className={`col${empty ? ' is-empty' : ''}${dragging ? ' is-dragging' : ''}${dropTarget ? ' is-drop-target' : ''}`}
@@ -115,21 +111,55 @@ export function MissionBoardColumn({
         <span className="col__count" data-mission-column-count={section.id}>{section.count}</span>
       </header>
       <motion.div className="col__scroll" layoutScroll>
-        {ended && !empty ? <div className="col__group-label" data-mission-completed-group>已完成</div> : null}
-        {!empty ? <CardStack items={visible} {...stack} /> : null}
-        {hidden > 0 ? <p className="col__more">还有 {hidden} 条已完成任务</p> : null}
-        {ended && visible.length === 0 && !empty ? <p className="col__group-empty" data-mission-completed-empty>暂无已完成</p> : null}
+        {ordered.length > 0 ? <CardStack items={ordered} {...stack} /> : null}
         {empty ? <p className="col__hint" data-mission-empty-column={section.id}><span className="col__hint-mark"><PivotMark /></span>此列暂无任务</p> : null}
-        {ended ? (
-          <div className="col__archive" data-mission-archive-fold>
-            <button type="button" className="archive-fold" aria-expanded={archiveOpen} onClick={onToggleArchive}>
-              <span>已归档 {section.archived.items.length}</span>
-              <em>{archiveOpen ? '收起' : '展开'}</em>
-            </button>
-            {archiveOpen ? <div className="archive-fold__body"><CardStack items={archived} {...stack} /></div> : null}
-          </div>
-        ) : null}
       </motion.div>
     </section>
+  )
+}
+
+function byUpdatedDesc(a: WorkItemDto, b: WorkItemDto): number {
+  return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+}
+
+/** SA-33 (owner locked): board-level archive fold under the two active columns. Collapsed by default.
+ * Holds every 已完成 task and the 已归档 (failed/cancelled) outcomes; a search that matches history
+ * opens it so filters can surface past tasks. Reuses the existing .archive-fold control. */
+export function BoardArchiveFold({ history, open, onToggle, gates, connected, onRunAction, onOpenDetail, onEnterWalker, peekedId }: {
+  readonly history: BoardArchive
+  readonly open: boolean
+  readonly onToggle: () => void
+  readonly gates: readonly GateDto[]
+  readonly connected: boolean
+  readonly onRunAction: (item: WorkItemDto, action: CardAction, text?: string) => void
+  readonly onOpenDetail: (item: WorkItemDto) => void
+  readonly onEnterWalker?: (item: WorkItemDto) => void
+  readonly peekedId?: string | null
+}) {
+  const stack = { gates, connected, onRunAction, onOpenDetail, onEnterWalker, peekedId }
+  const completed = [...history.completed].sort(byUpdatedDesc)
+  const archived = [...history.archived].sort(byUpdatedDesc)
+  const visibleCompleted = completed.slice(0, COMPLETED_RENDER_LIMIT)
+  const hidden = completed.length - visibleCompleted.length
+  return (
+    <div className="board-archive" data-mission-archive-fold data-archive-open={open ? 'true' : 'false'}>
+      <button type="button" className="archive-fold" aria-expanded={open} onClick={onToggle}>
+        <span>已归档 {history.count}</span>
+        <em>{open ? '收起' : '展开'}</em>
+      </button>
+      {open ? (
+        <div className="archive-fold__body board-archive__body">
+          <div className="board-archive__group" data-mission-completed-group>
+            <div className="col__group-label">已完成 {completed.length}</div>
+            {visibleCompleted.length > 0 ? <CardStack items={visibleCompleted} {...stack} /> : <p className="col__group-empty" data-mission-completed-empty>暂无已完成</p>}
+            {hidden > 0 ? <p className="col__more">还有 {hidden} 条已完成任务</p> : null}
+          </div>
+          <div className="board-archive__group" data-mission-archived-group>
+            <div className="col__group-label">已归档 {archived.length}</div>
+            {archived.length > 0 ? <CardStack items={archived} {...stack} /> : <p className="col__group-empty">暂无已归档</p>}
+          </div>
+        </div>
+      ) : null}
+    </div>
   )
 }
