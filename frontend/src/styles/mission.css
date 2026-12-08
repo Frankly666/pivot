@@ -187,9 +187,7 @@
 @keyframes stream-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes menu-in { from { opacity: 0; transform: translateY(4px) scale(0.99); } to { opacity: 1; transform: none; } }
 .turn { padding: 0 0 16px; }
-.turn + .turn { padding-top: 16px; border-top: 1px solid var(--hairline-soft); }
 .turn__user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.turn__bubble { max-width: 78%; padding: 8px 12px; border-radius: 10px 10px 5px 10px; background: var(--surface-inset); color: var(--text-primary); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .turn__refs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .turn__receipt { color: var(--text-muted); font-size: 11.5px; text-align: right; }
 .turn__receipt.is-error { color: var(--status-blocked); }
@@ -398,15 +396,24 @@
 .md-list { margin: 0 0 8px; padding-left: 20px; }
 .md-list li { margin: 2px 0; }
 .md-inline-code { padding: 1px 4px; border-radius: 4px; background: var(--surface-sunken); color: var(--text-primary); font-family: var(--font-mono); font-size: 0.92em; }
-.md-code { margin: 0 0 10px; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--hairline-soft); border-radius: var(--radius-md); background: var(--surface-inset); }
+.md-code { margin: 0 0 10px; overflow: hidden; border: 1px solid var(--hairline-soft); border-radius: var(--radius-md); background: var(--surface-inset); }
+.md-code__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding: 2px 6px 2px 12px; border-bottom: 1px solid var(--hairline-soft); color: var(--text-secondary); }
+.md-code__lang { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.02em; }
+.md-code__pre { margin: 0; padding: 8px 12px 10px; overflow-x: auto; }
 .md-code__text { color: var(--text-primary); font-family: var(--font-mono); font-size: 12px; line-height: 1.6; white-space: pre; }
 .md a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
-.md-table-wrap { margin: 0 0 10px; overflow-x: auto; border: 1px solid var(--hairline-soft); border-radius: var(--radius-md); }
-.md-table { width: 100%; border-collapse: collapse; color: var(--text-primary); font-size: 12.5px; line-height: 1.55; }
+.md-table-wrap { margin: 0 0 10px; border: 1px solid var(--hairline-soft); border-radius: var(--radius-md); overflow: hidden; }
+.chat-md-table.md-table-scroll { max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+.chat-md-table:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.md-table { width: 100%; min-width: max-content; border-collapse: collapse; color: var(--text-primary); font-size: 12.5px; line-height: 1.55; }
 .md-table th, .md-table td { padding: 6px 10px; border-bottom: 1px solid var(--hairline-soft); text-align: left; vertical-align: top; }
 .md-table th { background: var(--surface-sunken); font-weight: 500; white-space: nowrap; }
 .md-table tr:last-child td { border-bottom: 0; }
 .md-table td:first-child { white-space: nowrap; }
+.md-table-wrap__foot { display: flex; justify-content: flex-end; align-items: center; min-height: 26px; padding: 0 6px 2px; border-top: 1px solid var(--hairline-soft); }
+.copy-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 24px; height: 24px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font-size: 11px; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out); }
+.copy-button:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-primary); }
+.copy-button[data-copy-state='copied'] { color: var(--status-running); opacity: 1; cursor: default; }
 .focus-turn__prose.md { padding: 4px 2px; color: var(--text-primary); font-size: 13px; line-height: 1.62; }
 .mission-task-steps { display: flex; flex-direction: column; gap: 8px; }
 .timeline { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
@@ -804,4 +811,56 @@
 
 @media (prefers-reduced-motion: reduce) {
   .mission-composer__menu, .mission-composer__picker, .stream, .turn, .turn__bubble, .turn__reply { animation: none !important; transition: none !important; }
+}
+
+/* ───── §B hard polish: assistant meta, artifact cards, diff/work group, drop overlay ───── */
+/* Single-definition rule for the transplanted row geometry: no early .turn__bubble /
+ * .turn + .turn rules. The donor section near the end of this file owns them. */
+.turn__meta { display: flex; align-items: center; gap: 6px; min-height: 24px; margin-top: 4px; color: var(--text-muted); font-size: 11px; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.turn__reply:hover .turn__meta, .turn__meta:focus-within, .turn__reply:focus-within .turn__meta { opacity: 1; }
+@media (pointer: coarse) { .turn__meta { opacity: 1; } }
+
+/* Collapsible artifact / plan cards: neutral BEM, no flat evidence wall. */
+.mission-card__evidence { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.mission-card__evidence .chip { max-width: 100%; }
+.mission-card__evidence:has(.report) { display: flex; }
+.artifact-card { min-width: 0; border: 1px solid var(--hairline-soft); border-radius: var(--radius-md); background: var(--surface); overflow: hidden; }
+.artifact-card__head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; background: transparent; color: var(--text-primary); font-size: 12.5px; text-align: left; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out); }
+.artifact-card__head:hover { background: var(--surface-hover); }
+.artifact-card__chevron { flex: none; color: var(--text-secondary); transition: transform var(--dur-fast) var(--ease-out); }
+.artifact-card[data-artifact-card='open'] .artifact-card__chevron { transform: rotate(90deg); }
+.artifact-card__title { min-width: 0; flex: 1 1 auto; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-card__count { flex: none; color: var(--text-muted); font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
+.artifact-card__action { flex: none; color: var(--link); font-size: 11px; }
+.artifact-card__body { padding: 8px 10px 12px; border-top: 1px solid var(--hairline-soft); animation: artifact-fold-in var(--dur-fast) var(--ease-out); }
+.artifact-card__body .report { border: 0; padding: 0; background: transparent; }
+.artifact-card__empty { margin: 0; color: var(--text-secondary); font-size: 12px; }
+@keyframes artifact-fold-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+
+/* Diff +N / −M and the work group item list; unavailable is an honest state, not a zero diff. */
+.diff-stat { display: inline-grid; grid-template-columns: 3ch 3ch; gap: 4px; flex: none; align-items: center; font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
+.diff-stat__addition { color: var(--pivot-diff-addition); text-align: right; }
+.diff-stat__deletion { color: var(--pivot-diff-deletion); text-align: right; }
+.diff-stat.is-unavailable { display: inline-flex; color: var(--text-muted); font-family: var(--font-sans); font-size: 10px; white-space: nowrap; }
+.tool-activity-card__path { min-width: 0; overflow: hidden; color: var(--text-secondary); font-family: var(--font-mono); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.work-group { margin-top: 6px; border-top: 1px solid var(--hairline-soft); }
+.work-group__list { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 0; padding: 0; list-style: none; }
+.work-group__item { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; min-width: 0; padding: 3px 0; color: var(--text-secondary); font-size: 11.5px; line-height: 18px; }
+.work-group__dot { flex: none; width: 5px; height: 5px; border-radius: 999px; background: var(--state-archived); }
+.work-group__item.is-failed .work-group__dot { background: var(--status-blocked); }
+.work-group__text { min-width: 0; flex: 1 1 120px; overflow-wrap: anywhere; }
+.work-group__path { flex: none; max-width: 180px; overflow: hidden; font-family: var(--font-mono); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.work-group__tag { flex: none; color: var(--status-blocked); font-size: 10px; }
+.work-group__actor, .work-group__time { flex: none; color: var(--text-muted); font-size: 10px; }
+.work-group__time { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.work-group__empty { color: var(--text-muted); font-size: 11px; }
+
+/* Drag overlay: dashed frame + centred pill, cleared on drop / full leave. */
+.mission-composer.is-drag-over { border-radius: var(--pivot-radius-2xl); }
+.composer-drop-overlay { position: absolute; inset: 2px; z-index: 40; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--link); border-radius: var(--pivot-radius-2xl); background: color-mix(in srgb, var(--surface) 92%, var(--theme-accent) 8%); pointer-events: none; }
+.composer-drop-overlay__pill { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); color: var(--text-primary); font-size: 12px; font-weight: 500; box-shadow: var(--shadow-pop); }
+
+@media (prefers-reduced-motion: reduce) {
+  .turn__meta, .copy-button, .artifact-card__head, .artifact-card__chevron { transition: none !important; }
+  .artifact-card__body { animation: none !important; }
 }

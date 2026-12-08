@@ -14,6 +14,12 @@
  */
 
 import type { ReactNode } from 'react'
+import { CopyButton } from '../features/mission/CopyButton'
+
+/** Neutral BEM hooks for the enhanced Markdown chrome (no vendor class names). */
+export const MD_CODE_CLASS = 'md-code'
+export const MD_CODE_HEADER_CLASS = 'md-code__header'
+export const MD_TABLE_SCROLL_CLASS = 'chat-md-table'
 
 const INLINE = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]*)\]\(([^)\s]+)\)/g
 const FENCE = /^\s*(`{3,}|~{3,})\s*([\w.+-]*)\s*$/
@@ -172,12 +178,23 @@ function parseBlocks(source: string): Block[] {
   return blocks
 }
 
+/** GFM pipe rows back to Markdown source, so the table copy is plain text, never markup. */
+export function tableToMarkdown(head: readonly string[], rows: readonly (readonly string[])[]): string {
+  const line = (cells: readonly string[]) => `| ${head.map((_, at) => cells[at] ?? '').join(' | ')} |`
+  return [line(head), `| ${head.map(() => '---').join(' | ')} |`, ...rows.map(line)].join('\n')
+}
+
 function renderBlock(block: Block, key: number): ReactNode {
   if (block.kind === 'code') {
+    const text = block.lines.join('\n')
     return (
-      <pre key={key} className="md-code" data-lang={block.lang || undefined}>
-        <code className="md-code__text">{block.lines.join('\n')}</code>
-      </pre>
+      <div key={key} className="md-code" data-lang={block.lang || undefined}>
+        <div className="md-code__header">
+          <span className="md-code__lang">{block.lang || '纯文本'}</span>
+          <CopyButton className="md-code__copy" text={text} label="复制代码" copiedLabel="已复制代码" />
+        </div>
+        <pre className="md-code__pre"><code className="md-code__text">{text}</code></pre>
+      </div>
     )
   }
   if (block.kind === 'heading') {
@@ -195,14 +212,19 @@ function renderBlock(block: Block, key: number): ReactNode {
   if (block.kind === 'table') {
     return (
       <div key={key} className="md-table-wrap">
-        <table className="md-table">
-          <thead><tr>{block.head.map((cell, at) => <th key={at}>{renderInline(cell)}</th>)}</tr></thead>
-          <tbody>
-            {block.rows.map((row, at) => (
-              <tr key={at}>{block.head.map((_, column) => <td key={column}>{renderInline(row[column] ?? '')}</td>)}</tr>
-            ))}
-          </tbody>
-        </table>
+        <div className={`${MD_TABLE_SCROLL_CLASS} md-table-scroll`} role="region" aria-label="可横向滚动的表格" tabIndex={0}>
+          <table className="md-table">
+            <thead><tr>{block.head.map((cell, at) => <th key={at}>{renderInline(cell)}</th>)}</tr></thead>
+            <tbody>
+              {block.rows.map((row, at) => (
+                <tr key={at}>{block.head.map((_, column) => <td key={column}>{renderInline(row[column] ?? '')}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="md-table-wrap__foot">
+          <CopyButton className="md-table-wrap__copy" text={tableToMarkdown(block.head, block.rows)} label="复制表格" copiedLabel="已复制表格" title="复制为 Markdown" />
+        </div>
       </div>
     )
   }

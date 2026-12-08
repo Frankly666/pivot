@@ -5,13 +5,13 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-import { Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { CardAction, GateDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, WorkItemDto } from '../../contracts/api'
 import type { KernelTransport } from '../../lib/transport'
 import type { ConsoleDispatch } from '../../registry/types'
 import { ACCESS_LABELS, gateLabel, STATE_LABELS } from '../../lib/labels'
 import { Markdown } from '../../lib/markdown'
-import { resolveArtifactRenderer } from '../../registry/renderers'
+import { ArtifactCard } from './ArtifactCard'
 import { CloseGlyph } from '../../ui/primitives'
 import { CardActionBar } from '../../ui/CardActionBar'
 import { actionContext, cardActions } from './cardActions'
@@ -66,15 +66,10 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
       {item.artifacts.length > 0 ? (
         <section className="mission-task-evidence" aria-labelledby="mission-task-artifacts-label">
           <h3 id="mission-task-artifacts-label" className="focus-prompt-card__label">任务产物</h3>
-          <div className="mission-card__evidence">
-            {item.artifacts.map((artifact) => {
-              const Renderer = resolveArtifactRenderer(artifact.kind)
-              return (
-                <Suspense key={artifact.sha256} fallback={<span className="chip">{artifact.title || artifact.kind}</span>}>
-                  <Renderer artifact={artifact} href={transport.resolveHref(artifact.uri)} transport={transport} />
-                </Suspense>
-              )
-            })}
+          <div className="mission-card__evidence" data-task-artifact-cards>
+            {item.artifacts.map((artifact) => (
+              <ArtifactCard key={artifact.sha256} artifact={artifact} href={transport.resolveHref(artifact.uri)} transport={transport} />
+            ))}
           </div>
         </section>
       ) : null}

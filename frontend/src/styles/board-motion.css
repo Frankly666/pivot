@@ -32,3 +32,9 @@
    * shell.css globally kills CSS animation/transition. No extra keyframes here. */
   .capsule__send[data-sending='true'] { transition: none; }
 }
+
+/* §B hard polish: neutral chroma tokens kept in one place so both themes stay quiet. */
+:root {
+  --pivot-diff-addition: var(--status-running);
+  --pivot-diff-deletion: var(--status-blocked);
+}

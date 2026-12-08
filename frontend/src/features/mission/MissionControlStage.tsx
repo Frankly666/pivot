@@ -13,6 +13,7 @@ import { Markdown } from '../../lib/markdown'
 import type { ScreenProps } from '../../registry/types'
 import { Button, PivotMark } from '../../ui/primitives'
 import { actionContext, openGateFor } from './cardActions'
+import { CopyButton } from './CopyButton'
 import { MissionBoardColumn } from './MissionBoardColumn'
 import { MissionComposer } from './MissionComposer'
 import { MissionTaskModal } from './MissionTaskModal'
@@ -261,7 +262,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
       <div className="dock-wrap" ref={dockRef}>
         <Turnbar messages={view.messages} items={view.items} activeTurnStatus={view.activeTurnStatus} lastTurnStatus={view.lastTurnStatus} open={streamOpen} onToggle={() => setStreamOpen((value) => !value)} onOpenDetail={openTask} />
         <div className={`dock ${streamOpen ? 'is-open' : ''}`}>
-          <ConversationStream messages={view.messages} items={view.items} onRetry={retryFailed} onBottom={() => {
+          <ConversationStream messages={view.messages} items={view.items} activeTurnStatus={view.activeTurnStatus} lastTurnStatus={view.lastTurnStatus} onRetry={retryFailed} onBottom={() => {
             const node = dockRef.current?.querySelector('.stream')
             node?.scrollTo({ top: node.scrollHeight, behavior: 'smooth' })
           }} />
@@ -353,11 +354,13 @@ function Turnbar({ messages, items, activeTurnStatus, lastTurnStatus, open, onTo
   )
 }
 
-function ConversationStream({ messages, items, onRetry, onBottom }: {
+function ConversationStream({ messages, items, onRetry, onBottom, activeTurnStatus, lastTurnStatus }: {
   readonly messages: readonly MessageDto[]
   readonly items: readonly WorkItemDto[]
   readonly onRetry: () => void
   readonly onBottom: () => void
+  readonly activeTurnStatus: 'pending' | 'processing' | null
+  readonly lastTurnStatus: { turnId: string; status: MessageDto['status'] } | null
 }) {
   const turns = useMemo(() => {
     const groups = new Map<string, MessageDto[]>()
@@ -378,8 +381,11 @@ function ConversationStream({ messages, items, onRetry, onBottom }: {
         const replies = turn.filter((message) => message.role === 'assistant')
         const ref = user ? taskRefOf(user) : null
         const target = ref ? items.find((item) => item.id === ref) : undefined
+        const turnId = turn[0].turn_id ?? turn[0].id
+        const terminal = lastTurnStatus?.turnId === turnId ? lastTurnStatus.status : null
+        const done = !activeTurnStatus && (terminal === 'done' || replies.every((reply) => reply.status === 'done'))
         return (
-          <div key={turn[0].id} className="turn" data-turn-id={turn[0].turn_id ?? turn[0].id}>
+          <div key={turn[0].id} className="turn" data-turn-id={turnId}>
             <div className="chat-content-lane">
               {user ? (
                 <div className="turn__user">
@@ -389,9 +395,14 @@ function ConversationStream({ messages, items, onRetry, onBottom }: {
                 </div>
               ) : null}
               {replies.map((reply) => (
-                <div key={reply.id} className="turn__reply">
+                <div key={reply.id} className="turn__reply" data-assistant-row>
                   <span className="sr-only">助手</span>
                   <Markdown className="chat-markdown" text={reply.text} />
+                  {done && reply.text.trim() ? (
+                    <div className="turn__meta" data-assistant-meta>
+                      <CopyButton className="turn__copy" text={reply.text} />
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>

@@ -72,6 +72,8 @@ export function MissionComposer({
   const histDraft = useRef('')
   const [picker, setPicker] = useState<PickerKind | null>(null)
   const [modelQuery, setModelQuery] = useState('')
+  const [dragActive, setDragActive] = useState(false)
+  const dragDepth = useRef(0)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const pickerRef = useRef<HTMLDivElement>(null)
@@ -93,6 +95,20 @@ export function MissionComposer({
     setModelQuery('')
   }
   const closePicker = () => { setPicker(null); setModelQuery('') }
+  // Nested dragenter/dragleave pairs are counted so the dashed frame only clears when the
+  // pointer really leaves the host. relatedTarget is ignored: it is unreliable during DnD.
+  const onDragEnter = (event: DragEvent) => {
+    event.preventDefault()
+    if (!event.dataTransfer?.types.includes('Files')) return
+    dragDepth.current += 1
+    setDragActive(true)
+  }
+  const onDragLeave = (event: DragEvent) => {
+    event.preventDefault()
+    dragDepth.current = Math.max(0, dragDepth.current - 1)
+    if (dragDepth.current === 0) setDragActive(false)
+  }
+  const clearDragOverlay = () => { dragDepth.current = 0; setDragActive(false) }
   // Donor footer popup behaviour: outside press closes; the trigger buttons are excluded so a
   // second press still toggles. Esc is captured at document level so a modal's first Esc only
   // closes the picker. renderToStaticMarkup never runs effects, so SSR stays safe.
@@ -243,7 +259,7 @@ export function MissionComposer({
   }
   return (
     <div className="mission-composer-dock" data-mission-composer data-slot="composer-shell">
-      <form className={`mission-composer ${compact ? 'is-compact' : ''} ${sending ? 'is-sending' : ''}`} data-slot="composer-host" aria-busy={sending || undefined} onSubmit={(event: FormEvent) => { event.preventDefault(); void submit() }} onDragOver={(event: DragEvent) => event.preventDefault()} onDrop={(event: DragEvent) => { event.preventDefault(); addFiles(Array.from(event.dataTransfer.files)) }}>
+      <form className={`mission-composer ${compact ? 'is-compact' : ''} ${sending ? 'is-sending' : ''}${dragActive ? ' is-drag-over' : ''}`} data-slot="composer-host" data-composer-drag-over={dragActive ? 'true' : undefined} aria-busy={sending || undefined} onSubmit={(event: FormEvent) => { event.preventDefault(); void submit() }} onDragEnter={onDragEnter} onDragOver={(event: DragEvent) => event.preventDefault()} onDragLeave={onDragLeave} onDrop={(event: DragEvent) => { event.preventDefault(); clearDragOverlay(); addFiles(Array.from(event.dataTransfer.files)) }}>
         <ComposerContext target={target} attachments={attachments} previewUrl={transport.attachmentPreview} onRemoveTarget={() => setTarget(null)} onRemove={remove} onRetry={upload} onPreview={(item) => { if (item.uploaded) { previewTrigger.current = document.activeElement as HTMLElement; setPreview(item.uploaded) } }} />
         <textarea ref={textareaRef} className="mission-composer__textarea" aria-label="下发任务或提问" rows={1} value={draft} placeholder={connected ? (compact ? TASK_COMPOSER_PLACEHOLDER : '下发指令，@ 引用任务，/ 快捷操作…') : '控制面未连接，暂不可发送'} onChange={(event: ChangeEvent<HTMLTextAreaElement>) => { setDraft(event.target.value); setError(null); setHint(null); setHistIndex(-1) }} onKeyDown={onKeyDown} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onPaste={(event: ClipboardEvent<HTMLTextAreaElement>) => { const files = Array.from(event.clipboardData.files); if (files.length) { event.preventDefault(); addFiles(files) } }} />
         <div className="mission-composer__toolbar">
@@ -269,6 +285,11 @@ export function MissionComposer({
           </div>
         ) : null}
         <input ref={fileRef} className="mission-composer__file-input" type="file" accept=".png,.jpg,.jpeg,.txt,.md,.markdown,image/png,image/jpeg,text/plain,text/markdown" multiple onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
+        {dragActive ? (
+          <div className="composer-drop-overlay" data-composer-drop-overlay="true" aria-hidden="false">
+            <span className="composer-drop-overlay__pill" role="status">松开以添加文件</span>
+          </div>
+        ) : null}
       </form>
       <p className={`mission-composer__status${error || failed ? ' is-attention' : ''}${hint ? ' is-hint' : ''}`} role={error ? 'alert' : 'status'} title={status}>{status}</p>
       {preview ? <div className="mission-composer__preview" role="dialog" aria-label="附件预览"><Button aria-label="关闭附件预览" onClick={() => setPreview(null)}><CloseGlyph /></Button>{preview.media_type.startsWith('image/') ? <img src={transport.attachmentPreview(preview.handle)} alt={preview.title} /> : <p>文本附件已上传，可在发送后由主脑读取。</p>}</div> : null}
