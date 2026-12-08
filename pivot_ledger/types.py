@@ -123,6 +123,10 @@ class WorkerEventDetail(BaseModel):
     points: list[str] = Field(default_factory=list)
     risks: list[str] = Field(default_factory=list)
     changed_files: int = 0
+    # Optional DiffStat for timeline UI (event_diff_fields). Absent/None when unknown — never invent counts.
+    path: str | None = None
+    additions: int | None = None
+    deletions: int | None = None
 
 
 class WorkerEventV2(BaseModel):

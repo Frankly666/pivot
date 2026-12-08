@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import shutil
@@ -85,9 +86,68 @@ def fold_line(text: str, limit: int) -> str:
 _CLI_NOISE = ("[claude-code:", "Warning: no stdin data received")
 
 
-def _progress(summary: str, *, session_id: str | None = None) -> ParsedOutput:
+def _progress(summary: str, *, session_id: str | None = None, detail_extra: dict[str, Any] | None = None) -> ParsedOutput:
     s = fold_line(summary, 180)
-    return ParsedOutput(kind="progress", summary=s, detail={"headline": s[:80], "points": [], "risks": []}, session_id=session_id)
+    detail: dict[str, Any] = {"headline": s[:80], "points": [], "risks": []}
+    if detail_extra:
+        for key, value in detail_extra.items():
+            if value is None:
+                continue
+            detail[key] = value
+    return ParsedOutput(kind="progress", summary=s, detail=detail, session_id=session_id)
+
+
+def line_diff_counts(old: str, new: str) -> tuple[int, int]:
+    """Honest line-level +N/−M from old→new text (SequenceMatcher opcodes)."""
+    old_lines = old.splitlines()
+    new_lines = new.splitlines()
+    additions = deletions = 0
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=old_lines, b=new_lines).get_opcodes():
+        if tag == "insert":
+            additions += j2 - j1
+        elif tag == "delete":
+            deletions += i2 - i1
+        elif tag == "replace":
+            deletions += i2 - i1
+            additions += j2 - j1
+    return additions, deletions
+
+
+def tool_diff_fields(name: Any, tool_input: Any) -> dict[str, Any]:
+    """Structured path/+N/−M for WorkerEventDetail from Claude/Magpie tool_use input.
+
+    Only emits counts when the tool payload supplies enough text to measure.
+    Never invents numbers; never maps changed_files.
+    """
+    out: dict[str, Any] = {}
+    if not isinstance(tool_input, dict):
+        return out
+    tool = str(name or "").strip()
+    path = _tool_argument(tool_input, ("file_path", "path", "notebook_path", "file"))
+    if path:
+        # Prefer a workspace-relative-looking path when absolute; keep basename+parents short for UI.
+        out["path"] = path.replace("\\", "/")
+    if tool in {"Edit", "NotebookEdit"}:
+        old = tool_input.get("old_string")
+        new = tool_input.get("new_string")
+        if isinstance(old, str) and isinstance(new, str):
+            add, dele = line_diff_counts(old, new)
+            out["additions"] = add
+            out["deletions"] = dele
+        return out
+    if tool == "Write":
+        content = tool_input.get("content")
+        if isinstance(content, str):
+            # Write supplies the new file body only — additions are measurable; deletions are unknown.
+            lines = content.splitlines() or ([content] if content else [])
+            out["additions"] = len(lines)
+        return out
+    return out
+
+
+def tool_progress(name: Any, tool_input: Any) -> ParsedOutput:
+    """Progress receipt for a tool_use frame, with DiffStat fields when knowable."""
+    return _progress(tool_headline(name, tool_input), detail_extra=tool_diff_fields(name, tool_input))
 
 
 # The task wall shows progress headlines as-is. A raw tool call (`调用工具 Read: {"file_path": ...}`) is
@@ -304,7 +364,7 @@ class ClaudeCodeExecutor:
                         yield _progress(last_text)
                     elif blk.get("type") == "tool_use":
                         # A real tool call is the only progress that proves work; text alone can be a plan.
-                        yield _progress(tool_headline(blk.get("name"), blk.get("input")))
+                        yield tool_progress(blk.get("name"), blk.get("input"))
             elif etype == "system":
                 # Gateway retries / model fallback are invisible to the control plane otherwise; the CLI retries
                 # a blocked model up to 9 times and then hangs until the job times out.
