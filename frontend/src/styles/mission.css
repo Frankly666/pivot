@@ -5,8 +5,9 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-/* SA-23: fluid board (side inset 32); three 1fr columns; cards stay 320 left-aligned.
- * 1008 remains min comfort only — not a desktop max-width ceiling. */
+/* User reject of SA-23 fluid bleed: the 1008 board (320×3 + 24×2) is centred again with
+ * side margins. Three fixed 320 column tracks on desktop; cards stay 320 left-aligned.
+ * Vertical behaviour from SA-23 (wall fills viewport, columns scroll above in-flow dock) is kept. */
 .mission-stage { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--canvas); }
 /* Side inset on .scroll keeps L/R equal. Scroll is a flex viewport: wall is capped to
  * client height so columns fill above the dock and .col__scroll scrolls internally
@@ -23,9 +24,10 @@
 }
 /* Wall fills the scroll viewport (not content-tall). Board stretches equal-height columns. */
 .wall {
+  /* One centred 1008 container: offline banner + board-subbar + three columns share its edges. */
   width: 100%;
-  max-width: none;
-  margin: 0;
+  max-width: var(--pivot-board-w);
+  margin: 0 auto;
   padding: var(--pivot-main-pad-top, 16px) 0 0;
   display: flex;
   flex-direction: column;
@@ -42,7 +44,7 @@
 .offline-bar strong { color: var(--text-primary); font-weight: 500; }
 .offline-bar .pivot-btn { margin-left: auto; min-height: 30px; }
 
-/* Board-subbar: readonly counts left + search right; edges = wall/board edges. */
+/* Board-subbar: readonly counts left + search right; edges = centred wall/board edges. */
 .board-subbar {
   display: flex;
   align-items: center;
@@ -106,17 +108,18 @@
 .board {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Fixed 320 tracks (not 1fr): columns never stretch across the viewport. */
+  grid-template-columns: repeat(3, minmax(0, var(--pivot-col-w)));
   column-gap: var(--pivot-board-gutter);
+  justify-content: center;
   align-items: stretch;
   width: 100%;
-  max-width: none;
   margin: 0;
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
 }
-/* Cabin stays page-centred at 46rem; board is fluid. */
+/* Cabin stays page-centred at 46rem; the 1008 board shares the same page centre. */
 .col-wrap { position: relative; min-width: 0; width: auto; height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .col-wrap.is-dragging { z-index: 12; }
 /* Source column becomes the lifted ghost (opacity ~0.92, ≤1.5° rotation, deeper shadow);
@@ -166,7 +169,7 @@
 .col__title { color: var(--text-primary); font-size: 12px; font-weight: 500; }
 .col__count { margin-left: 2px; color: var(--text-muted); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .col__group-label { padding: 0; color: var(--text-secondary); font-size: 10px; font-weight: 500; letter-spacing: 0.04em; }
-/* Cards stay 320 wide, left-aligned inside the fluid column track (SA-23 / parent hard rule). */
+/* Cards stay 320 wide, left-aligned inside their 320 column track. */
 .col__list { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); align-items: flex-start; min-height: 0; width: 100%; max-width: 100%; }
 .col__hint { display: flex; align-items: center; justify-content: flex-start; gap: 8px; margin: 0; padding: 0; color: var(--text-muted); font-size: 12px; line-height: 18px; }
 .col__hint-mark { display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--text-muted); opacity: 0.7; }

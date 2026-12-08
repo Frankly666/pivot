@@ -1,14 +1,15 @@
 /* Pivot2 spec-lib-25-kanban — layout tokens only.
  * Colors remain in spec-handoff-v1/tokens.css / product tokens.css.
- * SA-23: desktop board is fluid (side inset 32); 1008 remains the three-column
- * minimum comfort axis, NOT a desktop max-width cap.
+ * User reject of SA-23 fluid bleed: 1008 (= 320×3 + 24×2) is again the desktop
+ * max-width cap of the centred board/wall; --pivot-board-side-inset is the minimum
+ * gutter on narrower viewports (.scroll padding).
  */
 :root {
   --pivot-board-page-w: 1440px;
   --pivot-board-page-h: 900px;
   --pivot-topbar-h: 48px;
   --pivot-board-subbar-h: 40px;
-  /* Min comfort = 320*3 + 24*2; desktop wall uses fluid width, not this as a ceiling. */
+  /* Centred board/wall max-width = 320*3 + 24*2. */
   --pivot-board-w: 1008px;
   --pivot-board-side-inset: 32px;
   --pivot-board-gutter: 24px;
@@ -21,7 +22,7 @@
   --pivot-cabin-w: 46rem;
   --pivot-confirm-host-w: 320px;
   --pivot-confirm-host-h: 240px;
-  /* Historical 1440 reference margins (kept for notes); live layout uses side-inset. */
+  /* 1440 reference side margins of the centred 1008 board. */
   --pivot-page-margin: 216px; /* (1440-1008)/2 — documentation only */
   --pivot-cabin-side-inset-vs-board: 136px; /* (1008-736)/2 — documentation only when board was fixed */
 }

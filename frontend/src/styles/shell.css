@@ -21,7 +21,7 @@ button:disabled, input:disabled, textarea:disabled { cursor: not-allowed; }
 .topbar { position: relative; z-index: 20; flex: none; display: flex; align-items: center; gap: 12px; height: var(--pivot-topbar-h); padding: 0 28px; background: var(--glass); border-bottom: 1px solid var(--hairline-soft); }
 .topbar__left { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 auto; }
 .topbar__right { margin-left: auto; display: flex; align-items: center; gap: 12px; flex: none; }
-/* Four labelled entries after the status pill, then a 1px vertical divider. */
+/* Four labelled entries pinned to the far right of the topbar (.topbar__right). */
 .topbar__nav { display: flex; align-items: center; gap: 4px; flex: none; margin-left: 4px; }
 .tool { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
 .tool:hover, .tool.is-on, .tool[aria-expanded='true'] { background: var(--surface-inset); color: var(--text-primary); }
@@ -125,7 +125,7 @@ button:disabled, input:disabled, textarea:disabled { cursor: not-allowed; }
   .brand svg { width: 20px; height: 20px; }
   .status-pill, .topbar__divider, .topbar__left > .pop-host { display: none; }
   .topbar__nav .tool { height: 44px; width: 44px; }
-  .topbar__right { display: none; }
+  /* .topbar__right now holds the four entries (user reject: pin far right) — must stay visible. */
   .pop { width: min(320px, calc(100vw - 20px)); right: -44px; }
   .pop--left { right: auto; left: -44px; }
   .pop--menu { width: 200px; right: 0; }

@@ -5,7 +5,8 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-/** SA-23 quiet 48px topbar: brand + status pill + four entries only.
+/** Quiet 48px topbar: brand + status pill left; 便签/工作台/外观/设置 pinned far right
+ * (.topbar__right). SA-23 kept the four entries left after the status pill — user reject moved them right.
  * Count capsules + search live in `.board-subbar` (MissionControlStage), not here.
  */
 
@@ -113,14 +114,16 @@ export function ConsoleTopbar({
             </div>
           ) : null}
         </div>
+      </div>
 
+      <div className="topbar__right">
         <nav className="topbar__nav" aria-label="总控台入口">
           <div className="pop-host">
             <button type="button" className={`tool${notesOpen ? ' is-on' : ''}`} aria-label="便签" aria-expanded={notesOpen} title="便签" onClick={onToggleNotes}>
               <StickyNote size={15} aria-hidden="true" /><span className="tool__word">便签</span>
             </button>
             {notesOpen ? (
-              <div className="pop pop--wide pop--left" role="dialog" aria-label="随手便签">
+              <div className="pop pop--wide" role="dialog" aria-label="随手便签">
                 <div className="pop__head"><span>随手便签</span><em>内存暂存</em></div>
                 <textarea className="pop__pad" value={notesText} placeholder="记下临时想法或任务要点…" onChange={(event) => onNotesTextChange?.(event.target.value)} />
                 <div className="pop__actions">

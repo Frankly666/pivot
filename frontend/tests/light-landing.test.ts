@@ -131,9 +131,12 @@ describe('three vertical kanban columns / fluid board', () => {
     expect(ended.items.map((i) => i.id)).toEqual(['d'])
     expect(endedColumnCount(ended.items.length, ended.archived.items.length)).toBe(3)
   })
-  it('locks fluid wall + 1fr×3 board, 320 cards left-aligned, 46rem cabin, 28px head', () => {
+  it('locks centred 1008 wall + fixed 320×3 board, 320 cards left-aligned, 46rem cabin, 28px head', () => {
     expect(css).toContain('padding: 0 var(--pivot-board-side-inset, 32px)')
-    expect(css).toMatch(/\.board \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/)
+    expect(css).toMatch(/\n\.wall \{[^}]*max-width: var\(--pivot-board-w\);[^}]*margin: 0 auto;/)
+    expect(css).toMatch(/\n\.board \{[^}]*grid-template-columns: repeat\(3, minmax\(0, var\(--pivot-col-w\)\)\)/)
+    expect(css).not.toMatch(/\n\.board \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/)
+    expect(css).not.toMatch(/\n\.wall \{[^}]*max-width: none/)
     expect(css).toMatch(/\.board \{[^}]*column-gap: var\(--pivot-board-gutter\)/)
     expect(css).toMatch(/\.col \{[^}]*width: 100%/)
     expect(css).toMatch(/\.col__head \{[^}]*height: var\(--pivot-col-head-h\)/)

@@ -154,7 +154,20 @@ describe('quiet topbar + four entries; board-subbar owns counts/search', () => {
     const head = topbar({ counts: { all: 2, attention: 1, running: 1, completed: 0, archived: 0 } })
     expect(head).not.toContain('class="topbar__filters"')
   })
-  it('keeps fluid board + 320/24/46rem geometry and leaves the 656 axis behind', () => {
+  it('pins the four entries in a far-right cluster; brand + status stay left', () => {
+    const html = topbar()
+    const left = html.indexOf('class="topbar__left"')
+    const right = html.indexOf('class="topbar__right"')
+    const nav = html.indexOf('class="topbar__nav"')
+    expect(left).toBeGreaterThan(-1)
+    expect(right).toBeGreaterThan(left)
+    expect(nav).toBeGreaterThan(right)
+    expect(html.indexOf('class="status-pill"')).toBeLessThan(right)
+    expect(html.indexOf('class="status-pill"')).toBeGreaterThan(left)
+    expect(shellCss).toMatch(/\.topbar__right \{[^}]*margin-left: auto/)
+    expect(shellCss).not.toMatch(/\.topbar__right \{ display: none; \}/)
+  })
+  it('keeps centred 1008 board + 320/24/46rem geometry and leaves the 656 axis behind', () => {
     expect(layoutTokens).toContain('--pivot-board-w: 1008px;')
     expect(layoutTokens).toContain('--pivot-board-side-inset: 32px;')
     expect(layoutTokens).toContain('--pivot-board-gutter: 24px;')
@@ -166,7 +179,8 @@ describe('quiet topbar + four entries; board-subbar owns counts/search', () => {
     expect(css).not.toContain('656')
     expect(boardMotionCss).not.toContain('656')
     expect(css).toMatch(/\.dock \{[^}]*width: min\(var\(--pivot-cabin-w\), 100%\)/)
-    expect(css).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))')
+    expect(css).toMatch(/\n\.board \{[^}]*grid-template-columns: repeat\(3, minmax\(0, var\(--pivot-col-w\)\)\)/)
+    expect(css).toMatch(/\n\.wall \{[^}]*max-width: var\(--pivot-board-w\);[^}]*margin: 0 auto;/)
     expect(css).toContain('--pivot-board-side-inset')
   })
   it('introduces no competitor wording or Stop anywhere in the product source', () => {
