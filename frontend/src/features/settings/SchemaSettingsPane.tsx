@@ -1,25 +1,22 @@
-/* UX-TWO · 逐文件照抄出处（A 阶段 FILE-features__settings__SchemaSettingsPane.md）
- * 权威成品：.artifacts/ui-explore/js/app.js:573 (data-act="locate")；
- * 内核契约：.artifacts/ui-explore/js/kernel.js:178,205,345（6 态 / 3 门禁 / 5 回合态）；
- * 词表与动效：.artifacts/ui-explore/styles/app.css、styles/tokens.css；
- * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
- * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
+/* SA-45 · Appearance pane remounted into Multica SettingsSection / SettingsCard chrome.
+ * Theme cards remain Pivot kernel (six official appearances); Multica AppearanceTab
+ * product controls (mode segmented / theme gallery import) are NOT invented here.
+ * Provenance chrome: settings-layout.tsx SettingsSection/SettingsCard/SettingsRow.
  */
 import type { CSSProperties } from 'react'
 import type { ScreenProps } from '../../registry/types'
 import type { ThemeMode } from '../../lib/prefs'
+import { SettingsCard, SettingsRow, SettingsSection, SettingsTab } from './settingsChrome'
 
 interface ThemeCard {
   readonly name: string
   readonly description: string
   readonly mode: ThemeMode | 'dark-blue' | 'dark-pure' | 'dark-carbon'
   readonly available: boolean
-  /** Paint used for the preview swatch; light previews use their own canvas solid. */
   readonly canvas: string
   readonly ink: string
 }
 
-/* Six official appearances in a 2×3 grid; the three dark ones are display-only. */
 const THEME_CARDS: readonly ThemeCard[] = [
   { name: '浅色·霜玻璃', description: '冷调浅灰画布，轻玻璃质感', mode: 'light-frost', available: true, canvas: 'var(--theme-frost-canvas)', ink: 'var(--theme-frost-ink)' },
   { name: '深色·蓝黑', description: '尚未完成', mode: 'dark-blue', available: false, canvas: 'var(--theme-dark-blue-canvas)', ink: 'var(--theme-dark-blue-ink)' },
@@ -36,46 +33,59 @@ function isCurrent(card: ThemeCard, theme: ThemeMode): boolean {
 export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProps) {
   const schemaItems = view.settings?.ui_schema ?? []
   return (
-    <div>
-      <div className="appearance-grid" role="group" aria-label="外观主题">
-        {THEME_CARDS.map((card) => {
-          const current = isCurrent(card, theme)
-          const style = { background: card.canvas, color: card.ink } as CSSProperties
-          return (
-            <button
-              key={card.name}
-              type="button"
-              className={`appearance-card${current ? ' is-current' : ''}${card.available ? '' : ' is-disabled'}`}
-              disabled={!card.available}
-              aria-pressed={card.available ? current : undefined}
-              onClick={card.available ? () => dispatch.setTheme(card.mode as ThemeMode) : undefined}
-            >
-              <span className="appearance-card__preview" style={style} aria-hidden="true">
-                <span className="appearance-card__preview-side" />
-                <span className="appearance-card__preview-title" />
-                <span className="appearance-card__preview-panel" />
-              </span>
-              <span className="appearance-card__meta">
-                <span className="appearance-card__name">{card.name}</span>
-                {current ? <span className="appearance-card__badge">当前使用</span> : null}
-              </span>
-              <span className="appearance-card__desc">{card.description}</span>
-              <span className="appearance-card__state">{current ? '当前' : card.available ? '可切换' : '尚未完成'}</span>
-            </button>
-          )
-        })}
-      </div>
-      {schemaItems.map((it) => (
-        <div key={it.key} className="settings-row">
-          <div className="settings-row__label"><b>{it.schema.title || it.key}</b><span>由服务端下发的界面参数。</span></div>
-          <input
-            className="settings-row__input"
-            aria-label={it.schema.title || it.key}
-            defaultValue={String(it.schema.description || '')}
-            onBlur={(e) => void dispatch.saveUiSetting(it.key, { ...it.schema, value: e.target.value })}
-          />
+    <SettingsTab title="外观" description="从六套官方外观里选一套。深色外观尚未完成。" scope="device">
+      <SettingsSection title="主题" description="当前可用的浅色外观；深色为占位。" anchor="theme">
+        <div className="appearance-grid" role="group" aria-label="外观主题">
+          {THEME_CARDS.map((card) => {
+            const current = isCurrent(card, theme)
+            const style = { background: card.canvas, color: card.ink } as CSSProperties
+            return (
+              <button
+                key={card.name}
+                type="button"
+                className={`appearance-card${current ? ' is-current' : ''}${card.available ? '' : ' is-disabled'}`}
+                disabled={!card.available}
+                aria-pressed={card.available ? current : undefined}
+                onClick={card.available ? () => dispatch.setTheme(card.mode as ThemeMode) : undefined}
+              >
+                <span className="appearance-card__preview" style={style} aria-hidden="true">
+                  <span className="appearance-card__preview-side" />
+                  <span className="appearance-card__preview-title" />
+                  <span className="appearance-card__preview-panel" />
+                </span>
+                <span className="appearance-card__meta">
+                  <span className="appearance-card__name">{card.name}</span>
+                  {current ? <span className="appearance-card__badge">当前使用</span> : null}
+                </span>
+                <span className="appearance-card__desc">{card.description}</span>
+                <span className="appearance-card__state">{current ? '当前' : card.available ? '可切换' : '尚未完成'}</span>
+              </button>
+            )
+          })}
         </div>
-      ))}
-    </div>
+      </SettingsSection>
+
+      {schemaItems.length > 0 ? (
+        <SettingsSection title="界面参数" description="由服务端下发的界面参数。" anchor="schema">
+          <SettingsCard>
+            {schemaItems.map((it) => (
+              <SettingsRow
+                key={it.key}
+                label={it.schema.title || it.key}
+                description="由服务端下发的界面参数。"
+                anchor={it.key}
+              >
+                <input
+                  className="settings-row__input"
+                  aria-label={it.schema.title || it.key}
+                  defaultValue={String(it.schema.description || '')}
+                  onBlur={(e) => void dispatch.saveUiSetting(it.key, { ...it.schema, value: e.target.value })}
+                />
+              </SettingsRow>
+            ))}
+          </SettingsCard>
+        </SettingsSection>
+      ) : null}
+    </SettingsTab>
   )
 }
