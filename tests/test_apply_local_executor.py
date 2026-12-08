@@ -114,6 +114,49 @@ def test_local_setup_magpie_failure_returns_fallback_command(cli, monkeypatch: p
     assert "jc_" not in body["command"]  # no fake join code in fallback
 
 
+def test_local_setup_cursor_binds_magpie_agent_and_enrolls(cli, monkeypatch: pytest.MonkeyPatch):
+    client, state = cli
+    calls: list[list[str]] = []
+    def spy(cmd, check=False, capture_output=True, text=True, timeout=120):  # noqa: ANN001
+        calls.append([str(c) for c in cmd])
+        cp = MagicMock()
+        cp.returncode = 0
+        cp.stdout = "ok"
+        cp.stderr = ""
+        return cp
+    monkeypatch.setattr(onboarding.subprocess, "run", spy)
+    r = client.post(
+        "/api/v1/user/executor-local-setup",
+        json={"classes": ["cursor"], "also_enroll_worker": True},
+        headers={"X-Command-Id": "cmd_cursor"},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["ok"] is True and body["classes"] == ["cursor"]
+    assert calls[0][1:] == ["cursor", "workbuddy/hy4std"]
+    assert 'executors = ["cursor"]' in (state / "pivot2.toml").read_text(encoding="utf-8")
+    assert client.put("/api/v1/user/executor-profiles/cursor", json=onboarding.default_profile(), headers={"X-Command-Id": "cmd_profile_cursor"}).status_code == 200
+
+
+def test_catalog_excludes_competitor_product_names():
+    """The public executor catalog is KNOWN_CLASSES only; no competitor product ids."""
+    from pathlib import Path as _Path
+    text = (_Path(ROOT) / "frontend" / "src" / "features" / "settings" / "executorCatalog.ts").read_text(encoding="utf-8")
+    for banned in ("t3", "aionui", "orca", "workbuddy"):
+        assert f"id: '{banned}'" not in text
+    assert set(onboarding.KNOWN_CLASSES) <= {"claude-code", "codex", "pi", "cursor"}
+    assert onboarding.MAGPIE_AGENTS["cursor"] == "cursor"
+    assert onboarding.CLASS_LABELS["cursor"] == "Cursor CLI"
+    assert onboarding.CLASS_VERSION_CHECKS["cursor"] == "cursor-agent --version"
+    assert onboarding.validate_classes(list(onboarding.KNOWN_CLASSES)) == list(onboarding.KNOWN_CLASSES)
+    with pytest.raises(ValueError):
+        onboarding.validate_classes(["t3"])
+    with pytest.raises(ValueError):
+        onboarding.validate_classes(["aionui"])
+    assert "magpie cursor workbuddy/hy4std" in onboarding.render_local_command("http://127.0.0.1:8441", "jc_x", ["cursor"])
+    assert "cursor-agent --version" in onboarding.render_remote_prompt("http://127.0.0.1:8441", "jc_x", ["cursor"])
+
+
 def test_join_code_remote_path_still_works(cli):
     client, _ = cli
     r = client.post("/api/v1/user/join-codes", json={"classes": ["codex"]})

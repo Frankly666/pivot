@@ -37,7 +37,9 @@ def _setup(server: str, join_code: str, executors: list[str], state_dir: Path) -
         rc = _enroll(server, join_code, f"worker-{uuid.uuid4().hex[:6]}", target)
         if rc != 0:
             return rc
-    classes = [c for c in executors if c in {"claude-code", "codex", "pi"}] or ["claude-code"]
+    # Kept in sync with pivot_app.onboarding.KNOWN_CLASSES; worker package must not import pivot_app.
+    known = {"claude-code", "codex", "pi", "cursor"}
+    classes = [c for c in executors if c in known] or ["claude-code"]
     lines = [
         f'server_url = "{server}"',
         f'name = "worker-local"',

@@ -4,13 +4,16 @@
   "version": "2.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview --host 127.0.0.1",
-    "typecheck": "tsc -b --pretty false",
+    "dev": "node scripts/generateLobeIcons.mjs && vite --host 127.0.0.1",
+    "build": "node scripts/generateLobeIcons.mjs && tsc -b && vite build",
+    "preview": "node scripts/generateLobeIcons.mjs && vite preview --host 127.0.0.1",
+    "typecheck": "node scripts/generateLobeIcons.mjs && tsc -b --pretty false",
     "test": "vitest run"
   },
   "dependencies": {
+    "@lobehub/icons": "^6.21.0",
+    "@mantine/core": "^9.9.0",
+    "@mantine/hooks": "^9.9.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "lucide-react": "1.72.0",

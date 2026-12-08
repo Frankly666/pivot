@@ -7,6 +7,7 @@
  */
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import '@mantine/core/styles.css'
 import './styles/tokens.css'
 import './styles/shell.css'
 import './styles/layout-tokens.css'
@@ -14,10 +15,14 @@ import './styles/mission.css'
 import './styles/board-motion.css'
 import './styles/dialogue-motion.css'
 import './styles/model-settings.css'
+import { MantineProvider } from '@mantine/core'
 import { AppShell } from './features/shell/AppShell'
+import { pivotTheme } from './theme/pivotTheme'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AppShell />
+    <MantineProvider theme={pivotTheme}>
+      <AppShell />
+    </MantineProvider>
   </StrictMode>,
 )

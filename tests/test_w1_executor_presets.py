@@ -31,11 +31,12 @@ def _assert_no_forbidden(text: str) -> None:
         assert bad not in text, f"forbidden product copy: {bad}"
 
 
-def test_case01_defaults_seeded_for_three_classes(cli: TestClient):
+def test_case01_defaults_seeded_for_known_classes(cli: TestClient):
     r = cli.get("/api/v1/user/executor-profiles")
     assert r.status_code == 200
     body = r.json()
-    assert body["known_classes"] == ["claude-code", "codex", "pi"]
+    assert body["known_classes"] == list(onboarding.KNOWN_CLASSES)
+    assert "cursor" in body["known_classes"]  # SA-24 first wave
     assert set(body["profiles"]) == set(body["known_classes"])
     for cls, p in body["profiles"].items():
         assert p["model"] == "workbuddy/hy4std"
@@ -151,7 +152,7 @@ def test_case08_renderers_pure_and_setup_writes_toml(tmp_path: Path):
     with pytest.raises(ValueError):
         onboarding.validate_server("http://bad host/")
     with pytest.raises(ValueError):
-        onboarding.validate_classes(["claude-code", "claude-code", "codex", "pi", "pi"])
+        onboarding.validate_classes(["claude-code", "codex", "pi", "cursor", "unknown"])
     from pivot_worker.cli import main
 
     state = tmp_path / "worker"

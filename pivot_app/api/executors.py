@@ -80,7 +80,7 @@ class ProfileView(BaseModel):
 
 class LocalSetupReq(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    classes: list[str] = Field(min_length=1, max_length=3)
+    classes: list[str] = Field(min_length=1, max_length=len(onboarding.KNOWN_CLASSES))
     also_enroll_worker: bool = True
 
 

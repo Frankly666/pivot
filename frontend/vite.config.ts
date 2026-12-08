@@ -48,6 +48,9 @@ function apiProxy(): Record<string, ProxyOptions> {
 
 export default defineConfig({
   base: '/pivot2/',
+  // Only the concrete Color/Mono icon modules are imported, so the aggregated
+  // @lobehub/icons barrel (which needs the optional @lobehub/ui peer) is never resolved.
+  // scripts/generateLobeIcons.mjs mirrors those seven modules into src/vendor/lobe-icons.
   plugins: [react()],
   define: {
     __PIVOT_API_BASE__: JSON.stringify('/pivot2/api/v1'),

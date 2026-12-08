@@ -1,37 +1,25 @@
-/** Per-class glyph for executors settings. Own SVG assets — no competitor brand logos. */
+/** Real @lobehub/icons marks per executor class (SA-24 ICON-MAP); letter avatar only for unknown ids. */
 import type { CSSProperties } from 'react'
-import claudeCodeIcon from '../../assets/executors/claude-code.svg'
-import codexIcon from '../../assets/executors/codex.svg'
-import piIcon from '../../assets/executors/pi.svg'
+import { LOBE_MARKS } from '../../vendor/lobe-icons/index'
+import { CATALOG_LABELS } from './executorCatalog'
 
 const SIZE_DEFAULT = 32
-
-const ICONS: Readonly<Record<string, string>> = {
-  'claude-code': claudeCodeIcon,
-  codex: codexIcon,
-  pi: piIcon,
-}
-
-const LABELS: Readonly<Record<string, string>> = {
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
-  pi: 'Pi',
-}
+export type IconSize = 28 | 32 | 40 | 48
 
 interface Props {
   readonly executorClass: string
-  readonly size?: 28 | 32
+  readonly size?: IconSize
   readonly className?: string
 }
 
 export default function ExecutorAgentIcon({ executorClass, size = SIZE_DEFAULT, className }: Props) {
-  const src = ICONS[executorClass]
-  const label = LABELS[executorClass] ?? executorClass
+  const Icon = LOBE_MARKS[executorClass]
+  const label = CATALOG_LABELS[executorClass] ?? executorClass
   const style: CSSProperties = { width: size, height: size }
-  if (src) {
+  if (Icon) {
     return (
       <span className={`settings-exec-icon${className ? ` ${className}` : ''}`} style={style} role="img" aria-label={label}>
-        <img src={src} width={size} height={size} alt="" draggable={false} />
+        <Icon size={size} aria-hidden="true" />
       </span>
     )
   }

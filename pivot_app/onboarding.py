@@ -19,16 +19,22 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-KNOWN_CLASSES: tuple[str, ...] = ("claude-code", "codex", "pi")
-MAGPIE_AGENTS = {"claude-code": "claude", "codex": "codex", "pi": "pi"}
+KNOWN_CLASSES: tuple[str, ...] = ("claude-code", "codex", "pi", "cursor")
+MAGPIE_AGENTS = {"claude-code": "claude", "codex": "codex", "pi": "pi", "cursor": "cursor"}
 DEFAULT_MODEL = "workbuddy/hy4std"
 FALLBACK_MODEL = "workbuddy/hy4flash"
 JOIN_CODE_TTL_S = 1800
 MAX_ACTIVE_JOIN_CODES = 5
 ROOT = Path(__file__).resolve().parents[1]
 
-CLASS_LABELS = {"claude-code": "Claude Code", "codex": "Codex", "pi": "Pi"}
-CLASS_VERSION_CHECKS = {"claude-code": "claude --version", "codex": "codex --version", "pi": "pi --version"}
+CLASS_LABELS = {"claude-code": "Claude Code", "codex": "Codex", "pi": "Pi", "cursor": "Cursor CLI"}
+CLASS_VERSION_CHECKS = {
+    "claude-code": "claude --version",
+    "codex": "codex --version",
+    "pi": "pi --version",
+    # `cursor-agent --version` is the CLI shipped by Cursor; the `cursor` GUI binary is not a CLI.
+    "cursor": "cursor-agent --version",
+}
 
 _REMOTE_TEMPLATE = """你是这台远程 Linux 机器上的配置助手。请把这台机器接入 Pivot2 的执行机体系。模型线路与控制面本机统一：都经这台机器自己的 Magpie 网关（127.0.0.1:3425）。不要单独登录 Claude Code、Codex 或 Pi（不要执行 /login，不要绑定厂商官方账号），也不要改接其它模型网关。
 
@@ -151,7 +157,7 @@ def default_profile() -> dict:
 
 
 def validate_classes(classes: list[str] | tuple[str, ...]) -> list[str]:
-    """Order-preserving de-duplication; ±3 known classes, nothing else."""
+    """Order-preserving de-duplication; any known class (up to len(KNOWN_CLASSES)), nothing else."""
     out: list[str] = []
     for cls in classes:
         if cls not in KNOWN_CLASSES or len(out) >= len(KNOWN_CLASSES):

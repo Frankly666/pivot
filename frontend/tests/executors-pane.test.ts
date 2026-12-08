@@ -1,11 +1,14 @@
-/** 设置「执行机」：左列表/右详情；本机走 executor-local-setup，远程才复制。 */
+/** 设置「执行机」：左列表/右详情；本机走 executor-local-setup，远程才复制；目录加入 Cursor 等。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MantineProvider } from '@mantine/core'
 import type { ExecutorProfileDto, ExecutorProfilesDto, JoinCodeCreatedDto, LocalSetupResultDto } from '../src/contracts/api'
 import type { KernelTransport } from '../src/lib/transport'
 import ExecutorsPane from '../src/features/settings/ExecutorsPane'
+import { EXECUTOR_CATALOG, WORKER_CLASSES } from '../src/features/settings/executorCatalog'
 import { SETTINGS_PANES } from '../src/registry/settings'
 import { INITIAL_STATE } from '../src/lib/store'
 import type { ConsoleDispatch } from '../src/registry/types'
+import { pivotTheme } from '../src/theme/pivotTheme'
 import { el, fire, mount } from './interactionHarness'
 
 const profile = (enabled: boolean): ExecutorProfileDto => ({
@@ -38,10 +41,14 @@ function fakeTransport(overrides: Record<string, unknown> = {}) {
 }
 
 const noopDispatch = { setTheme: () => undefined } as unknown as ConsoleDispatch
-const pane = (transport: KernelTransport) => el(ExecutorsPane, { view: INITIAL_STATE, dispatch: noopDispatch, theme: 'light', transport })
+const pane = (transport: KernelTransport) => el(MantineProvider, { theme: pivotTheme, env: 'test' },
+  el(ExecutorsPane, { view: INITIAL_STATE, dispatch: noopDispatch, theme: 'light', transport }))
 const buttonWith = (host: { querySelectorAll: (s: string) => unknown[] }, text: string) =>
   (host.querySelectorAll('button') as unknown as { textContent: string }[]).find((b) => b.textContent === text)!
 const detail = (host: { querySelector: (s: string) => unknown }) => host.querySelector('.settings-exec-layout__detail') as { textContent: string; querySelectorAll(s: string): unknown[]; querySelector(s: string): unknown }
+const catalogRow = (host: { querySelectorAll: (s: string) => unknown[] }, id: string) =>
+  (host.querySelectorAll('[data-class]') as unknown as { getAttribute(n: string): string | null; textContent: string; querySelectorAll(s: string): unknown[] }[])
+    .find((r) => r.getAttribute('data-class') === id)!
 
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -57,10 +64,83 @@ describe('执行机面板', () => {
     expect(host.querySelector('.settings-exec-card')).toBeNull()
     expect(host.textContent).not.toContain('一键配置全部已启用类')
     expect(host.querySelector('.settings-exec-hint')!.textContent).toContain('本机一键会写入 Magpie')
+    expect(host.querySelector('.settings-exec-hint')!.textContent).toContain('目录加入更多工具类')
     expect(host.textContent).toContain('混元4 标准')
     expect(host.textContent).not.toContain('workbuddy/hy4std')
     expect(host.textContent).not.toMatch(/WorkBuddy|Orca|AionUI|T3|\/login/)
     expect(host.textContent).not.toContain('wrk_')
+    expect(host.textContent).toContain('+ 选择其他工具类')
+  })
+
+  it('列表/详情命中 Lobe 真标，不再是自研 SVG 路径或字母占位', async () => {
+    const transport = fakeTransport()
+    const { host } = await mount(pane(transport))
+    const iconSlots = host.querySelectorAll('[role="img"]') as unknown as { tagName: string; getAttribute(n: string): string | null; querySelectorAll(s: string): unknown[] }[]
+    expect(iconSlots).toHaveLength(4)
+    expect(iconSlots.every((slot) => slot.querySelectorAll('svg').length === 1)).toBe(true)
+    expect(iconSlots.filter((slot) => slot.getAttribute('aria-label') === 'Claude Code')).toHaveLength(2)
+    expect(host.querySelector('.settings-exec-icon--fallback')).toBeNull()
+    expect(host.textContent).not.toContain('/assets/executors/')
+    const head = host.querySelector('.settings-exec-layout__detail-head')!
+    expect(head.querySelectorAll('[role="img"]')).toHaveLength(1)
+  })
+
+  it('目录只允许约定的工具类，次波灰态且竞品产品名禁入', async () => {
+    expect(EXECUTOR_CATALOG.map((e) => e.id)).toEqual(['claude-code', 'codex', 'pi', 'cursor', 'gemini', 'opencode', 'goose'])
+    expect(WORKER_CLASSES).toEqual(['claude-code', 'codex', 'pi', 'cursor'])
+    expect(EXECUTOR_CATALOG.map((e) => e.label).join('|')).not.toMatch(/T3|Aion|Orca|WorkBuddy/)
+    const transport = fakeTransport()
+    const { host } = await mount(pane(transport))
+    await fire(buttonWith(host, '+ 选择其他工具类') as never, 'click')
+    expect(host.textContent).toContain('选择其他工具类')
+    expect(host.querySelectorAll('[data-class]')).toHaveLength(EXECUTOR_CATALOG.length)
+    expect(catalogRow(host, 'claude-code').textContent).toContain('已加入')
+    expect(catalogRow(host, 'cursor').textContent).toContain('加入')
+    expect(catalogRow(host, 'gemini').textContent).toContain('即将支持')
+    expect(host.textContent).not.toMatch(/WorkBuddy|Orca|AionUI|T3 Code|T3/)
+  })
+
+  it('目录加入 Cursor 后左栏选中，真一键走 localExecutorSetup([\'cursor\'])', async () => {
+    const writeText = vi.fn(async () => undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const transport = fakeTransport()
+    const { host } = await mount(pane(transport))
+    await fire(buttonWith(host, '+ 选择其他工具类') as never, 'click')
+    const join = (catalogRow(host, 'cursor').querySelectorAll('button') as unknown as { textContent: string }[]).find((b) => b.textContent === '加入')!
+    await fire(join as never, 'click')
+    expect(host.querySelectorAll('.settings-exec-layout__row')).toHaveLength(4)
+    expect(host.querySelector('.settings-exec-layout__detail')!.getAttribute('aria-label')).toBe('Cursor CLI')
+    expect(host.textContent).toContain('已加入「Cursor CLI」')
+    await fire(buttonWith(detail(host), '一键配置本机') as never, 'click')
+    expect(transport.localExecutorSetup).toHaveBeenCalledWith(['cursor'], expect.stringMatching(/^cmd_/), true)
+    expect(transport.createJoinCode).not.toHaveBeenCalled()
+    expect(writeText).not.toHaveBeenCalled()
+    expect(detail(host).textContent).toContain('已在本机接好 Magpie 并形成执行机')
+    expect(host.textContent).not.toMatch(/WorkBuddy|Orca|AionUI|T3/)
+  })
+
+  it('「即将支持」类不可加入、不会伪造执行机登记', async () => {
+    const transport = fakeTransport()
+    const { host } = await mount(pane(transport))
+    await fire(buttonWith(host, '+ 选择其他工具类') as never, 'click')
+    const soon = catalogRow(host, 'goose')
+    const button = (soon.querySelectorAll('button') as unknown as { textContent: string; getAttribute(n: string): string | null }[])[0]
+    expect(button.textContent).toContain('即将支持')
+    expect(button.getAttribute('disabled')).not.toBeNull()
+    await fire(button as never, 'click')
+    expect(host.querySelectorAll('.settings-exec-layout__row')).toHaveLength(3)
+    expect(transport.localExecutorSetup).not.toHaveBeenCalled()
+    expect(transport.putExecutorProfile).not.toHaveBeenCalled()
+  })
+
+  it('profiles 返回 cursor 时与已加入集合合并，不重复行', async () => {
+    const transport = fakeTransport({ fetchExecutorProfiles: vi.fn(async () => ({
+      known_classes: [...profiles.known_classes, 'cursor'], profiles: profiles.profiles,
+    })) })
+    const { host } = await mount(pane(transport))
+    expect(host.querySelectorAll('.settings-exec-layout__row')).toHaveLength(4)
+    const rows = host.querySelectorAll('.settings-exec-layout__row') as unknown as { textContent: string }[]
+    expect(rows.filter((r) => r.textContent.includes('Cursor CLI'))).toHaveLength(1)
   })
 
   it('点「一键配置本机」走 localExecutorSetup，不调 clipboard / join-codes', async () => {
@@ -121,7 +201,8 @@ describe('执行机面板', () => {
   it('停用/启用走 PUT 且携带 X-Command-Id，详情状态跟随服务端', async () => {
     const transport = fakeTransport()
     const { host } = await mount(pane(transport))
-    await fire(buttonWith(detail(host), '停用') as never, 'click')
+    const switchNode = host.querySelector('input[type="checkbox"]')!
+    await fire(switchNode as never, 'click')
     const [cls, body, commandId] = (transport.putExecutorProfile as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as unknown as [string, ExecutorProfileDto, string]
     expect(cls).toBe('claude-code')
     expect(body.enabled).toBe(false)
@@ -129,7 +210,7 @@ describe('执行机面板', () => {
     expect(body).not.toHaveProperty('updated_at')
     expect(detail(host).textContent).toContain('已停用')
     expect(detail(host).textContent).toContain('「Claude Code」已停用。')
-    await fire(buttonWith(detail(host), '启用') as never, 'click')
+    await fire(host.querySelector('input[type="checkbox"]')! as never, 'click')
     expect(detail(host).textContent).toContain('已启用')
   })
 

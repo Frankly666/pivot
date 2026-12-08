@@ -57,7 +57,11 @@ export class FakeNode {
   private fieldValue = ''
   get value(): string { return this.fieldValue }
   set value(text: string) { this.fieldValue = text; this.attributes.set('value', text) }
-  style: Record<string, string> = {}
+  /** React 19 writes inline styles via CSSStyleDeclaration.setProperty for custom props. */
+  style = Object.assign({} as Record<string, string>, {
+    setProperty(this: Record<string, string>, name: string, value: string) { this[name] = value },
+    removeProperty(this: Record<string, string>, name: string) { delete this[name] },
+  })
   scrollHeight = 48
   /** Motion's projection measures layout; the double has no real boxes. */
   getBoundingClientRect() {
@@ -187,13 +191,19 @@ class FakeDocument extends FakeNode {
 }
 
 export const document = new FakeDocument()
+/** Motion's DOM keyframe resolver and Mantine ScrollArea read computed styles. */
+const computedStyle = () => ({ getPropertyValue: () => '', opacity: '1', height: 'auto' })
+
 export const window = {
   document,
   HTMLIFrameElement: class HTMLIFrameElement {},
   CompositionEvent: class CompositionEvent {},
-  /** Motion's DOM keyframe resolver measures computed styles for auto-valued keyframes. */
-  getComputedStyle: () => ({ getPropertyValue: () => '', opacity: '1', height: 'auto' }),
+  getComputedStyle: computedStyle,
   matchMedia: (query: string) => ({ matches: coarsePointer && query === '(pointer: coarse)', media: query, addEventListener() { /* noop */ }, removeEventListener() { /* noop */ } }),
+  setTimeout,
+  clearTimeout,
+  requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 16) as unknown as number,
+  cancelAnimationFrame: (id: number) => clearTimeout(id),
   addEventListener() { /* noop */ },
   removeEventListener() { /* noop */ },
 }
@@ -202,6 +212,11 @@ export function setCoarsePointer(value: boolean) { coarsePointer = value }
 
 /** Install the double on globalThis before importing react-dom/client. */
 export function installFakeDom() {
-  Object.assign(globalThis, { window, document, HTMLElement: FakeNode, Element: FakeNode, Node: FakeNode, Event: FakeEventImpl, MutationObserver: class { observe() { /* noop */ } disconnect() { /* noop */ } } })
+  Object.assign(globalThis, {
+    window, document, HTMLElement: FakeNode, Element: FakeNode, Node: FakeNode, Event: FakeEventImpl,
+    getComputedStyle: computedStyle,
+    MutationObserver: class { observe() { /* noop */ } disconnect() { /* noop */ } },
+    ResizeObserver: class { observe() { /* noop */ } unobserve() { /* noop */ } disconnect() { /* noop */ } },
+  })
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 }
