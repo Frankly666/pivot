@@ -169,11 +169,16 @@ describe('Pivot2 console store & registries', () => {
     expect(settingsHtml).toContain('并发上限')
     expect(settingsHtml.match(/appearance-card__name/g)).toHaveLength(6)
     expect(settingsHtml).toContain('尚未完成')
+    expect((settingsHtml.match(/class="appearance-card__preview"/g) ?? []).length).toBe(6)
+    expect((settingsHtml.match(/class="appearance-card__desc"/g) ?? []).length).toBe(6)
+    expect(settingsHtml).toContain('当前使用')
     expect(settingsHtml).not.toContain('跟随系统')
 
     const shellHtml = renderToStaticMarkup(createElement(AppShell))
     expect(shellHtml).toContain('离线 · 无真实数据')
-    expect(shellHtml).toContain('把注意力，留给重要的决定')
+    expect(shellHtml).not.toContain('把注意力，留给重要的决定')
+    expect(shellHtml).toContain('class="topbar__nav"')
+    expect(shellHtml).toContain('aria-label="搜索任务"')
     expect(shellHtml).not.toContain('role="tablist"')
     const settingsState = { ...INITIAL_STATE, settings: { paused: false, model: null, model_catalog: { state: 'unverified' as const, models: [], checked_at: null, message: '尚未刷新' }, model_console: { state: 'unconfigured' as const, embed_url: null, open_url: null, message: '' }, ui_schema: [], channels: [] } }
     const viewProps = { view: settingsState, dispatch: noopDispatch, theme: 'light-frost' as const }

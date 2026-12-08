@@ -44,36 +44,42 @@ const column = (bucket: 'attention' | 'running' | 'completed' | 'archived', item
   section: { bucket, title: bucket, items }, gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
 }))
 
-describe('quiet topbar and labelled content toolbar', () => {
+describe('quiet topbar with header entries and right-side search', () => {
   const topbar = (extra: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(ConsoleTopbar, {
     connected: true, paused: false, onlineWorkers: 1, workerTotal: 1, plugins: [],
     counts: countMissionBuckets([]), ...extra,
     onTogglePause: () => undefined, onBrandClick: () => undefined,
   } as never))
-  it('keeps only the wordmark, status pill and motto, with no filter pills or icon stack', () => {
+  it('keeps wordmark + status pill, drops the motto, and never renders a tablist', () => {
     const html = topbar()
     expect(html).toContain('Pivot')
     expect(html).toContain('在线 · 1 执行机')
-    expect(html).toContain('把注意力，留给重要的决定')
+    expect(html).not.toContain('把注意力，留给重要的决定')
+    expect(html).not.toContain('topbar__motto')
     expect(html).not.toContain('role="tablist"')
-    expect(html).not.toContain('aria-label="随手便签"')
     expect(html).not.toContain('aria-label="Magpie 工作台"')
-    expect(html).not.toContain('aria-label="搜索任务"')
     for (const word of ['阻塞', 'T3', 'Orca', 'Stop']) expect(html).not.toContain(word)
     expect(topbar({ connected: false })).toContain('离线 · 无真实数据')
   })
-  it('puts search plus one Lucide + one short Chinese word per tool in the content toolbar', () => {
-    const html = stage({ connected: true, items: [] })
-    expect(html).toContain('class="tools" aria-label="内容区工具"')
+  it('puts four entries after the status pill, count capsules and ⌘K search in the topbar', () => {
+    const html = topbar({ counts: countMissionBuckets([item({ state: 'working' }), item({ id: 'w', state: 'waiting' }), item({ id: 'd', state: 'done' })]) })
+    expect(html).toContain('class="topbar__nav"')
+    expect(html).toContain('class="topbar__divider"')
+    expect(html).toContain('class="topbar__filters"')
     expect(html).toContain('aria-label="搜索任务"')
-    expect(html).toContain('placeholder="搜索任务或关键字…"')
+    expect(html).toContain('placeholder="搜索任务…"')
+    expect(html).toContain('class="topbar__search-kbd">⌘K')
     for (const word of ['便签', '工作台', '外观', '设置']) expect(html).toContain(`<span class="tool__word">${word}</span>`)
-    expect((html.match(/class="tool"/g) ?? []).length).toBe(4)
+    for (const label of ['全部', '需要审批', '进行中', '已经结束']) expect(html).toContain(label)
+    expect((html.match(/class="topbar__filter" data-filter=/g) ?? []).length).toBe(4)
     expect(html).toContain('lucide-sticky-note')
     expect(html).toContain('lucide-layout-panel-left')
     expect(html).toContain('lucide-palette')
     expect(html).toContain('lucide-settings')
     expect(html).toContain('lucide-search')
+    const stageHtml = stage({ connected: true, items: [] })
+    expect(stageHtml).not.toContain('class="tools"')
+    expect(stageHtml).not.toContain('aria-label="内容区工具"')
   })
   it('keeps the legacy four-bucket catalogue but never renders it as a filter surface', () => {
     expect(MISSION_FILTERS.map((f) => f.id)).toEqual(['all', 'attention', 'running', 'completed', 'archived'])
@@ -117,7 +123,7 @@ describe('three vertical kanban columns / 1008 board', () => {
     expect(ended.items.map((i) => i.id)).toEqual(['d'])
     expect(endedColumnCount(ended.items.length, ended.archived.items.length)).toBe(3)
   })
-  it('locks the 1008 = 320×3 + 24×2 grid, 640 cabin on the same centre, 28px head', () => {
+  it('locks the 1008 = 320×3 + 24×2 grid, 46rem cabin on the same centre, 28px head', () => {
     expect(css).toContain('.wall { width: min(var(--pivot-board-w), 100% - 48px);')
     expect(css).toMatch(/\.board \{[^}]*grid-template-columns: var\(--pivot-col-w\) var\(--pivot-col-w\) var\(--pivot-col-w\)/)
     expect(css).toMatch(/\.board \{[^}]*column-gap: var\(--pivot-board-gutter\)/)
@@ -125,13 +131,13 @@ describe('three vertical kanban columns / 1008 board', () => {
     expect(css).toMatch(/\.col__head \{[^}]*height: var\(--pivot-col-head-h\)/)
     expect(css).toMatch(/\.col__list \{[^}]*display: flex; flex-direction: column; gap: var\(--pivot-card-stack-gap\)/)
     expect(css).toMatch(/\.card \{[^}]*width: 320px;/)
-    expect(css).toMatch(/\.dock \{[^}]*width: min\(640px, 100%\)/)
+    expect(css).toMatch(/\.dock \{[^}]*width: min\(var\(--pivot-cabin-w\), 100%\)/)
     expect(layoutTokens).toContain('--pivot-board-w: 1008px;')
     expect(layoutTokens).toContain('--pivot-col-w: 320px;')
     expect(layoutTokens).toContain('--pivot-board-gutter: 24px;')
-    expect(layoutTokens).toContain('--pivot-cabin-w: 640px;')
+    expect(layoutTokens).toContain('--pivot-cabin-w: 46rem;')
     expect(layoutTokens).toContain('--pivot-page-margin: 216px;')
-    expect(layoutTokens).toContain('--pivot-cabin-side-inset-vs-board: 184px;')
+    expect(layoutTokens).toContain('--pivot-cabin-side-inset-vs-board: 136px;')
     expect(css).not.toMatch(/\.col__list \{[^}]*grid-template-columns: 320px 320px/)
     expect(css).not.toMatch(/\.col__list \{[^}]*1fr/)
   })
@@ -246,8 +252,8 @@ describe('cabin / disconnect copy', () => {
     expect(css).toMatch(/\.card-action--primary \{[^}]*background: var\(--cta\)/)
     expect(css).toMatch(/\.capsule__send \{[^}]*background: var\(--cta\)/)
     expect(tokens).toContain('--cta: var(--theme-ink);')
-    expect(css).toMatch(/\.dock \{[^}]*width: min\(640px, 100%\)/)
-    expect(css).toContain('.turnbar { display: flex; align-items: center; gap: 8px; width: min(640px, 100%);')
+    expect(css).toMatch(/\.dock \{[^}]*width: min\(var\(--pivot-cabin-w\), 100%\)/)
+    expect(css).toContain('.turnbar { display: flex; align-items: center; gap: 8px; width: min(var(--pivot-cabin-w), 100%);')
   })
   it('does not repeat the offline line below the cabin and keeps just one optional banner', () => {
     const html = stage({ connected: false, items: [] })
@@ -275,5 +281,36 @@ describe('themes and typography', () => {
     expect(tokens).toContain('--radius-card: 10px;')
     expect(tokens).toContain('--font-sans: "Noto Sans SC", "Inter"')
     expect(tokens).toContain('--font-mono: "JetBrains Mono"')
+  })
+})
+
+describe('§A / §B structural assertions', () => {
+  it('wires the topbar from AppShell and renders card summaries as one clamped SummaryMarkdown', () => {
+    const shell = readFileSync(new URL('../src/features/shell/AppShell.tsx', import.meta.url), 'utf8')
+    for (const key of ['searchQuery={searchQuery}', 'onOpenAppearance={() =>', 'onOpenWorkbench={openWorkbenchTrigger}']) expect(shell).toContain(key)
+    const topbar = readFileSync(new URL('../src/ui/ConsoleTopbar.tsx', import.meta.url), 'utf8')
+    expect(topbar).toContain('endedColumnCount(counts.completed, counts.archived)')
+    expect(topbar).not.toContain('TOPBAR_MOTTO')
+    const card = readFileSync(new URL('../src/features/mission/MissionCard.tsx', import.meta.url), 'utf8')
+    expect(card).toContain('<SummaryMarkdown text={summary} className="card__line" />')
+    expect(css).toMatch(/\.card__line \{[^}]*-webkit-line-clamp: 2/)
+  })
+  it('transplants the chat/composer presentation without a second shell or interrupt control', () => {
+    const stage = readFileSync(new URL('../src/features/mission/MissionControlStage.tsx', import.meta.url), 'utf8')
+    expect(stage).not.toContain('BoardTools')
+    expect(stage).toContain('className="chat-content-lane"')
+    expect(stage).toContain('data-user-message-bubble=""')
+    expect(stage).toContain('className="chat-markdown"')
+    const composer = readFileSync(new URL('../src/features/mission/MissionComposer.tsx', import.meta.url), 'utf8')
+    expect(composer).not.toContain('打开主脑模型工作台')
+    expect(composer).toContain("document.addEventListener('pointerdown', onPointerDown, true)")
+    expect(composer).toContain("document.addEventListener('keydown', onEscape, true)")
+    expect(composer).toContain('data-slot="composer-shell"')
+    expect(composer).toContain('is-picker-open')
+    for (const word of ['T3', 'Orca', 'Stop', 'WorkBuddy', 'Atom']) {
+      expect(stage).not.toContain(word)
+      expect(composer).not.toContain(word)
+      expect(css).not.toContain(word)
+    }
   })
 })

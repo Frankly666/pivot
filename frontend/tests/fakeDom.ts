@@ -108,6 +108,13 @@ export class FakeNode {
   removeEventListener(type: string, listener: Listener, _options?: boolean | { capture?: boolean }) {
     this.listeners.set(type, (this.listeners.get(type) ?? []).filter((l) => l !== listener))
   }
+  /** Document-level keydown/pointerdown capture: doc listeners run before the bubble path. */
+  dispatchDocument(type: string, init: Partial<FakeEvent> & { target: FakeNode }): FakeEvent {
+    const event = new FakeEventImpl(type, init)
+    event.currentTarget = this
+    for (const listener of this.listeners.get(type) ?? []) listener(event)
+    return event
+  }
   focus() { document.activeElement = this; this.focusHandler?.(); this.dispatch('focusin') }
   set onfocus(handler: (() => void) | null) { this.focusHandler = handler }
   get firstChild(): FakeNode | null { return this.children[0] ?? null }

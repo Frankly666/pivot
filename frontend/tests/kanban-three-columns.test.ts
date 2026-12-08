@@ -6,7 +6,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { readFileSync } from 'node:fs'
 import type { WorkItemDto } from '../src/contracts/api'
 import MissionControlStage, { dropIndexAt, orderColumns } from '../src/features/mission/MissionControlStage'
-import { BoardTools } from '../src/features/mission/BoardTools'
 import { COLUMN_ORDER_KEY, loadColumnOrder, moveColumn, parseColumnOrder, persistColumnOrder } from '../src/features/mission/columnOrder'
 import { buildMissionProjection, DEFAULT_COLUMN_ORDER } from '../src/features/mission/missionProjection'
 import { classifyBucket, endedColumnCount } from '../src/lib/missionCounts'
@@ -119,50 +118,50 @@ describe('column order persistence (localStorage only, no task-state change)', (
   })
 })
 
-describe('quiet topbar + labelled content tools', () => {
-  const tools = () => renderToStaticMarkup(createElement(BoardTools, {
-    searchQuery: '', onSearchChange: () => undefined, notesOpen: false, notesText: '',
-    onToggleNotes: () => undefined, onNotesTextChange: () => undefined, onSendNotesToComposer: () => undefined,
-    onOpenWorkbench: () => undefined, onOpenAppearance: () => undefined, onOpenSettings: () => undefined,
-  }))
-  it('renders one Lucide + one short Chinese word for each tool', () => {
-    const html = tools()
-    expect(html).toContain('aria-label="内容区工具"')
-    expect(html).toContain('aria-label="搜索任务"')
-    for (const word of ['便签', '工作台', '外观', '设置']) expect(html).toContain(word)
+describe('quiet topbar + four entries inside the header', () => {
+  const topbar = (extra: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(ConsoleTopbar, {
+    connected: true, paused: false, onlineWorkers: 2, workerTotal: 2, plugins: [],
+    counts: { all: 0, attention: 0, running: 0, completed: 0, archived: 0 },
+    onTogglePause: () => undefined, onBrandClick: () => undefined, ...extra,
+  } as never))
+  it('renders one Lucide + one short Chinese word for each topbar entry', () => {
+    const html = topbar()
+    expect(html).toContain('class="topbar__nav"')
+    for (const word of ['便签', '工作台', '外观', '设置']) expect(html).toContain(`<span class="tool__word">${word}</span>`)
     expect((html.match(/class="tool__word"/g) ?? []).length).toBe(4)
     for (const icon of ['lucide-sticky-note', 'lucide-layout-panel-left', 'lucide-palette', 'lucide-settings', 'lucide-search']) expect(html).toContain(icon)
+    expect(html).toContain('aria-label="搜索任务"')
+    expect(html).toContain('class="topbar__search-kbd">⌘K')
     expect(shellCss).toContain('height: var(--pivot-topbar-h)')
-    expect(layoutTokens).toContain('--pivot-tools-h: 36px;')
+    expect(shellCss).toContain('@media (max-width: 1100px)')
   })
-  it('keeps the quiet 48px topbar free of filter pills, search and bare icons', () => {
-    const html = renderToStaticMarkup(createElement(ConsoleTopbar, {
-      connected: true, paused: false, onlineWorkers: 2, workerTotal: 2, plugins: [],
-      counts: { all: 0, attention: 0, running: 0, completed: 0, archived: 0 },
-      onTogglePause: () => undefined, onBrandClick: () => undefined,
-    }))
-    expect(html).toContain('Pivot')
-    expect(html).toContain('在线 · 2 执行机')
-    expect(html).not.toContain('role="tablist"')
-    expect(html).not.toContain('aria-label="搜索任务"')
-    expect(html).not.toContain('aria-label="随手便签"')
-    expect(html).not.toContain('class="icon-btn"')
+  it('never renders the content-area toolbar again and keeps read-only count capsules', () => {
+    const html = stage([item({ state: 'working' }), item({ id: 'w', state: 'waiting' })])
+    expect(html).not.toContain('class="tools"')
+    expect(html).not.toContain('aria-label="内容区工具"')
+    expect(html).toContain('data-mission-board="true"')
+    const head = topbar({ counts: { all: 2, attention: 1, running: 1, completed: 0, archived: 0 } })
+    expect(head).toContain('class="topbar__filters"')
+    for (const label of ['全部', '需要审批', '进行中', '已经结束']) expect(head).toContain(label)
+    expect(head).not.toContain('role="tablist"')
+    expect(head).not.toContain('class="icon-btn"')
+    expect(head).not.toContain('把注意力，留给重要的决定')
   })
-  it('keeps the 1008/320/24/640 geometry and leaves the 656 axis behind', () => {
+  it('keeps the 1008/320/24/46rem geometry and leaves the 656 axis behind', () => {
     expect(layoutTokens).toContain('--pivot-board-w: 1008px;')
     expect(layoutTokens).toContain('--pivot-board-gutter: 24px;')
     expect(layoutTokens).toContain('--pivot-col-w: 320px;')
-    expect(layoutTokens).toContain('--pivot-cabin-w: 640px;')
+    expect(layoutTokens).toContain('--pivot-cabin-w: 46rem;')
     expect(layoutTokens).toContain('--pivot-page-margin: 216px;')
-    expect(layoutTokens).toContain('--pivot-cabin-side-inset-vs-board: 184px;')
+    expect(layoutTokens).toContain('--pivot-cabin-side-inset-vs-board: 136px;')
     expect(main).toContain("import './styles/layout-tokens.css'")
     expect(css).not.toContain('656')
     expect(boardMotionCss).not.toContain('656')
-    expect(css).toMatch(/\.dock \{[^}]*width: min\(640px, 100%\)/)
+    expect(css).toMatch(/\.dock \{[^}]*width: min\(var\(--pivot-cabin-w\), 100%\)/)
     expect(css).toContain('--pivot-board-w')
   })
   it('introduces no competitor wording or Stop anywhere in the product source', () => {
-    const sources = [stage([item({ state: 'working' })]), tools(), css, shellCss, boardMotionCss, layoutTokens]
+    const sources = [stage([item({ state: 'working' })]), topbar(), css, shellCss, boardMotionCss, layoutTokens]
     for (const word of ['T3', 'Orca', 'Stop', '停止', '中断']) {
       for (const source of sources) expect(source).not.toContain(word)
     }

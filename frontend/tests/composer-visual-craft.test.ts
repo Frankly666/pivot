@@ -1,5 +1,5 @@
 /**
- * 输入舱 / 选模弹层的展示材质：只用 tokens，保留 640 舱与 catalog 选模逻辑。
+ * 输入舱 / 选模弹层的展示材质：只用 tokens，保留 46rem 舱与 catalog 选模逻辑。
  * 静态断言覆盖追加在 mission.css 末尾的 craft 覆盖段与组件 class 钩子。
  */
 import { describe, expect, it } from 'vitest'
@@ -12,6 +12,8 @@ import { ComposerMenu } from '../src/features/mission/ComposerMenu'
 
 const css = readFileSync(new URL('../src/styles/mission.css', import.meta.url), 'utf8')
 const tokens = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8')
+const layoutTokens = readFileSync(new URL('../src/styles/layout-tokens.css', import.meta.url), 'utf8')
+const chatTokens = readFileSync(new URL('../src/styles/board-motion.css', import.meta.url), 'utf8')
 const composer = readFileSync(new URL('../src/features/mission/MissionComposer.tsx', import.meta.url), 'utf8')
 const menu = readFileSync(new URL('../src/features/mission/ComposerMenu.tsx', import.meta.url), 'utf8')
 const craft = css.slice(css.indexOf('/* ───── Composer + picker material craft'))
@@ -28,7 +30,7 @@ describe('cabin material', () => {
   it('keeps the craft overrides appended after the original composer section', () => {
     expect(craft.length).toBeGreaterThan(1000)
     expect(css.indexOf('/* ───── 3. Floating composer capsule ───── */')).toBeLessThan(css.indexOf('/* ───── Composer + picker material craft'))
-    expect(css).toMatch(/\.dock \{[^}]*width: min\(640px, 100%\)/)
+    expect(css).toMatch(/\.dock \{[^}]*width: min\(var\(--pivot-cabin-w\), 100%\)/)
     expect(css).toMatch(/\.mission-composer__submit \{[^}]*background: var\(--cta\)/)
     expect(tokens).toContain('--cta: var(--theme-ink);')
   })
@@ -100,5 +102,31 @@ describe('picker and @/+ menu material', () => {
     expect(composer).toContain('mission-composer__picker-list')
     expect(composer).toContain('filterComposerModels')
     expect(composer).toContain('下发指令，@ 引用任务，/ 快捷操作…')
+  })
+})
+
+describe('chat presentation transplant', () => {
+  it('aligns the cabin to the donor 46rem axis and neutral composer slots', () => {
+    expect(layoutTokens).toContain('--pivot-cabin-w: 46rem;')
+    expect(chatTokens).toContain('--pivot-chat-content-max-width: 46rem')
+    expect(chatTokens).toContain('--pivot-shadow-composer: 0 1px 2px rgb(0 0 0 / 5%)')
+    expect(chatTokens).toContain('--pivot-glass-blur: 12px')
+    expect(css).toContain(".mission-composer-dock[data-slot='composer-shell']")
+    expect(css).toContain('border-radius: var(--pivot-radius-2xl)')
+    expect(css).toContain('.mission-composer__model.is-main.is-picker-open')
+    expect(css).toContain('.chat-content-lane { width: 100%; max-width: var(--pivot-chat-content-max-width)')
+    expect(composer).toContain('data-slot="composer-shell"')
+    expect(composer).toContain('data-slot="composer-host"')
+    for (const word of ['T3', 'Orca', 'Stop']) expect(css).not.toContain(word)
+  })
+  it('uses a rounded-2xl message-surface user bubble and a colourless assistant markdown row', () => {
+    expect(css).toMatch(/\.turn__bubble \{[^}]*max-width: 80%/)
+    expect(css).toMatch(/\.turn__bubble \{[^}]*background: var\(--pivot-message-surface\)/)
+    expect(css).toMatch(/\.turn__reply \{[^}]*background: transparent/)
+    expect(css).toContain('.chat-markdown > :first-child')
+    expect(css).toContain('.mission-composer__picker-list { max-height: 240px; }')
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)/)
+    const html = renderToStaticMarkup(createElement(MissionComposer, noopComposer))
+    expect(html).not.toContain('停止')
   })
 })

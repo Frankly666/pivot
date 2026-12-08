@@ -114,6 +114,8 @@ describe('lightweight Markdown (React elements, no innerHTML)', () => {
   it('keeps card summaries to inline styles and strips block markers', () => {
     expect(flattenForSummary('# 标题一\n\n正文 **粗体**\n- 列表项\n```py\ncode\n```\n| a | b |\n| --- | --- |\n| 1 | 2 |')).toBe('标题一 正文 **粗体** 列表项 a · b 1 · 2')
     expect(flattenForSummary('## 列表与代码\n1. 有序一\n> 引用')).toBe('列表与代码 有序一 引用')
+    expect(flattenForSummary('t1-scratch 待办事项共 **1 项**:\n- [ ] **12 月中旬前**: 完成全量发布评审。')).toBe('t1-scratch 待办事项共 **1 项**: · **12 月中旬前**: 完成全量发布评审。')
+    expect(flattenForSummary('计划:\n- [x] 灰度\n* [ ] 回归\n+ [ ] 发布\n1. [ ] 复盘')).toBe('计划: · 灰度 · 回归 · 发布 · 复盘')
     const html = renderToStaticMarkup(createElement('p', { className: 'card__summary' }, renderInline(flattenForSummary(sample))))
     expect(html).not.toContain('md-paragraph')
     expect(html).not.toContain('<h2')

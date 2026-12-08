@@ -24,6 +24,14 @@ const { preloadFeatures } = await import('motion/react')
 await preloadFeatures()
 
 export { document, setCoarsePointer } from './fakeDom'
+
+
+/** Document-level capture event (outside press / Esc) wrapped in act so React flushes. */
+export async function fireDocument(type: string, target: FakeNode, init: Partial<FakeEvent> = {}): Promise<FakeEvent> {
+  let event: FakeEvent | null = null
+  await act(async () => { event = document.dispatchDocument(type, { ...init, target }) })
+  return event!
+}
 export type { FakeEvent }
 
 export async function mount(element: ReactElement, options: { readonly settle?: boolean } = {}): Promise<{ host: FakeNode; rerender: (next: ReactElement) => Promise<void>; unmount: () => void }> {

@@ -12,7 +12,7 @@ import { KernelTransport } from '../src/lib/transport'
 import { composerModelView, DEFAULT_MODEL_ID, filterComposerModels, modelMarker, persistModelChoice, selectedModel } from '../src/features/mission/composerModels'
 import MissionControlStage from '../src/features/mission/MissionControlStage'
 import { MissionTaskModal } from '../src/features/mission/MissionTaskModal'
-import { el, fire, mount, type } from './interactionHarness'
+import { el, fire, fireDocument, mount, type } from './interactionHarness'
 
 const { MissionComposer } = await import('../src/features/mission/MissionComposer')
 
@@ -118,7 +118,6 @@ describe('composer picker behaviour', () => {
     expect(picker).toBeTruthy()
     expect(host.querySelector('.mission-composer__picker-current')!.textContent).toContain(DEFAULT_MODEL_ID)
     expect(items(host).map((n) => n.textContent)).toEqual([
-      '打开主脑模型工作台…',
       `${DEFAULT_MODEL_ID} · 已选 · 默认`,
       'workbuddy/hy4flash',
       'workbuddy/auto',
@@ -128,11 +127,12 @@ describe('composer picker behaviour', () => {
     expect(host.querySelector('.mission-composer__menu-search')).toBeTruthy()
   })
 
-  it('keeps the workbench entry for 主脑 only and searches without losing the scroll list', async () => {
+  it('drops the model workbench entry and searches without losing the scroll list', async () => {
     const props = composerProps()
     const { host } = await mount(el(MissionComposer, props))
     await openPicker(host, '工作机')
     expect(items(host).some((n) => n.textContent.includes('打开主脑模型工作台…'))).toBe(false)
+    expect(props.onConfigureModel).not.toHaveBeenCalled()
     expect(items(host).map((n) => n.textContent)).toContain(`${DEFAULT_MODEL_ID} · 默认`)
     const input = host.querySelector('input[aria-label="搜索模型"]') ?? host.querySelector('.mission-composer__picker-search input')!
     await type(input, 'HY4FLASH')
@@ -173,7 +173,7 @@ describe('composer picker behaviour', () => {
       const spy = dispatchSpy()
       const { host, unmount } = await mount(el(MissionComposer, composerProps({ settings: settings({ model_catalog: catalog({ state, models: [] }) }), dispatch: spy as unknown as ConsoleDispatch })))
       await openPicker(host, '主脑')
-      expect(items(host).map((n) => n.textContent)).toEqual(['打开主脑模型工作台…', '刷新目录'])
+      expect(items(host).map((n) => n.textContent)).toEqual(['刷新目录'])
       expect(host.querySelector('.mission-composer__picker')!.textContent).toContain(expected)
       await fire(byText(host, '刷新目录') as never, 'click')
       expect(spy.refreshModels).toHaveBeenCalledTimes(1)
@@ -190,7 +190,7 @@ describe('composer picker behaviour', () => {
     await openPicker(host, '主脑')
     expect(host.querySelector('.mission-composer__picker')!.textContent).toContain('暂无可选模型')
     for (const word of ['T3', 'Orca', 'Stop']) expect(buttons(host).map((n) => n.textContent).join()).not.toContain(word)
-    expect(items(host).map((n) => n.textContent)).toEqual(['打开主脑模型工作台…'])
+    expect(items(host)).toHaveLength(0)
   })
 
   it('labels the buttons from settings.model and the worker preference', async () => {
@@ -198,6 +198,39 @@ describe('composer picker behaviour', () => {
     const labels = buttons(host).map((n) => n.textContent)
     expect(labels.some((t) => t.includes('主脑 · hy4std'))).toBe(true)
     expect(labels.some((t) => t.includes('工作机 · auto'))).toBe(true)
+  })
+})
+
+
+describe('picker open/close (donor footer popup behaviour)', () => {
+  it('closes on an outside pointerdown, but a press on a trigger still toggles', async () => {
+    const { host } = await mount(el(MissionComposer, composerProps()))
+    await openPicker(host, '主脑')
+    expect(host.querySelector('.mission-composer__picker')).toBeTruthy()
+    await fireDocument('pointerdown', host.querySelector('textarea')!)
+    expect(host.querySelector('.mission-composer__picker')).toBeNull()
+    await openPicker(host, '主脑')
+    expect(host.querySelector('.mission-composer__picker')).toBeTruthy()
+    // A pointerdown on the main trigger is excluded, so the click toggles closed.
+    await fire(byText(host, '主脑') as never, 'pointerdown')
+    await fire(byText(host, '主脑') as never, 'click')
+    expect(host.querySelector('.mission-composer__picker')).toBeNull()
+  })
+
+  it('Esc is captured first: closes the picker, clears modelQuery and keeps the draft', async () => {
+    const { host } = await mount(el(MissionComposer, composerProps()))
+    const area = host.querySelector('textarea')!
+    await type(area, '保留这段历史草稿')
+    await openPicker(host, '主脑')
+    await type(host.querySelector('input[aria-label="搜索模型"]')!, 'HY4FLASH')
+    expect(items(host).map((n) => n.textContent)).toEqual(['workbuddy/hy4flash'])
+    const event = await fireDocument('keydown', area, { key: 'Escape' })
+    expect(event.defaultPrevented).toBe(true)
+    expect(event.cancelBubble).toBe(true)
+    expect(host.querySelector('.mission-composer__picker')).toBeNull()
+    expect(area.value).toBe('保留这段历史草稿')
+    await openPicker(host, '主脑')
+    expect(items(host).map((n) => n.textContent)).toContain(`${DEFAULT_MODEL_ID} · 已选 · 默认`)
   })
 })
 
