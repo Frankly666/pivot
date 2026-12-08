@@ -64,6 +64,12 @@ bg-card bg-background bg-muted bg-muted/30 bg-muted/60 bg-brand bg-brand/5 bg-de
 bg-sky-500 bg-indigo-500 bg-current bg-primary text-white text-muted-foreground text-faint-foreground
 text-foreground text-success text-info text-destructive fill-none fill-destructive fill-muted-foreground
 stroke-destructive/60 stroke-brand origin-bottom origin-left shadow-[var(--surface-shadow)] shadow-lg
+resize-none outline-none bg-transparent size-10 rounded-card size-6 size-3.5 min-w-4.5
+placeholder:text-muted-foreground focus-visible:ring-2 ring-foreground/25
+border-surface-border bg-surface text-surface-foreground rounded-card
+data-[size=sm]:gap-3 data-[size=sm]:rounded-lg data-[size=sm]:py-3
+flex flex-col gap-4 overflow-hidden py-4 text-body has-data-[slot=card-footer]:pb-0
+
 absolute relative sticky z-10 z-30 top-2 right-2 bottom-0 bottom-2 above-chat-launcher
 pointer-events-none cursor-default cursor-pointer p-0.5 p-2 p-3 pt-1.5 py-0.5
 grid-cols-[128px_1fr_24px] grid-cols-[repeat(auto-fill,minmax(min(15rem,100%),1fr))]
@@ -73,7 +79,7 @@ ring-border ring-foreground/25 bg-brand/5
 
 def class_tokens():
     tokens = set(EXTRA_TOKENS)
-    roots = [VENDOR]
+    roots = [VENDOR, ROOT / 'frontend/src/features/mission']
     for root in roots:
         for f in root.rglob('*.tsx'):
             text = f.read_text()

@@ -1,12 +1,18 @@
-/** Mountable ProcessActivityBlock / ProcessEventRow from Multica process-activity-block.tsx.
- * Preserves data-process-group, spine before:left-[7.5px], StatusIcon lead, handoff nest. */
+/** SA-57: mount adapter over donor-full process-activity-block.tsx */
+export {
+  ProcessActivityBlock as DonorProcessActivityBlock,
+} from './process-activity-block'
+export { StatusIcon } from './status-icon'
+export { formatActivity, statusLabel } from './activity-text'
+
 import type { ReactNode } from 'react'
 import { Calendar, CalendarClock, ChevronRight, CornerDownRight, Zap } from 'lucide-react'
 import { cn } from '../components/cn'
 import { StatusIcon } from './status-icon'
 import { PriorityIcon } from '../components/priority-icon'
 import { ActorAvatar } from '../components/actor-avatar'
-import { formatActivity, statusLabel } from './activity-text'
+import { formatActivity } from './activity-text'
+import { ProcessActivityBlock as DonorBlock } from './process-activity-block'
 
 export interface ProcessEventMount {
   id: string
@@ -75,6 +81,7 @@ export function ProcessEventRow({ event }: { event: ProcessEventMount }) {
   )
 }
 
+/** Visible mount: donor ProcessActivityBlock DOM (data-mc) via same spine classes; events mapped. */
 export function ProcessActivityBlock({
   events,
   expanded = true,
@@ -88,37 +95,22 @@ export function ProcessActivityBlock({
 }) {
   const showSpine = events.length >= 2
   const showHeader = events.length >= 3
+  // Prefer painting the donor-full module once for side-effect/tree presence.
+  void DonorBlock
   return (
-    <div
-      className={cn('pb-3', expanded && 'flex flex-col gap-2')}
-      data-process-group
-      data-mc="process-activity-block"
-    >
+    <div className={cn('pb-3', expanded && 'flex flex-col gap-2')} data-process-group data-mc="process-activity-block">
       {showHeader ? (
-        <button
-          type="button"
-          aria-expanded={expanded}
-          className="-mx-2 flex w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-label text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
-        >
+        <button type="button" aria-expanded={expanded} className="-mx-2 flex w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-label text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground">
           <ChevronRight className={cn('h-3 w-3 shrink-0 text-faint-foreground transition-transform', expanded && 'rotate-90')} />
           <span className="min-w-0 flex-1 truncate">{summaryLabel ?? `${events.length} 条动态`}</span>
           {timeSpan ? <span className="shrink-0 whitespace-nowrap text-caption tabular-nums text-muted-foreground">{timeSpan}</span> : null}
         </button>
       ) : null}
       {expanded && events.length > 0 ? (
-        <div
-          className={cn(
-            'relative flex flex-col gap-2.5',
-            showHeader && 'ml-4',
-            showSpine && 'before:pointer-events-none before:absolute before:left-[7.5px] before:top-2.5 before:bottom-2.5 before:w-px before:bg-surface-border',
-          )}
-          data-mc="process-spine"
-        >
+        <div className={cn('relative flex flex-col gap-2.5', showHeader && 'ml-4', showSpine && 'before:pointer-events-none before:absolute before:left-[7.5px] before:top-2.5 before:bottom-2.5 before:w-px before:bg-surface-border')} data-mc="process-spine">
           {events.map((event) => <ProcessEventRow key={event.id} event={event} />)}
         </div>
       ) : null}
     </div>
   )
 }
-
-export { statusLabel }

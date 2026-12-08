@@ -101,7 +101,9 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
         ) : null}
         {/* ONE Multica activity surface — no second 动态 section. The sticky
             bottom composer is the drawer footer below. */}
-        <MulticaActivityFeed entries={feed} onSubmit={() => undefined} composer={false} />
+        <MulticaActivityFeed entries={feed} issueId={item.id} onSubmit={async (text) => {
+          await onContinue({ client_message_id: `sa44-${Date.now()}`, text, task_ref: item.id, attachments: [] })
+        }} composer />
         <dl className="mission-task-facts mission-peek__facts">
           <div><dt>任务编号</dt><dd>{item.id}</dd></div>
         </dl>
@@ -114,7 +116,7 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
           composer (issue-detail.tsx / comment-input.tsx port). */}
       <MulticaActivityFeed entries={feed} issueId={item.id} onSubmit={async (text) => {
     await onContinue({ client_message_id: `sa44-${Date.now()}`, text, task_ref: item.id, attachments: [] })
-  }} />
+  }} composer={false} />
       <div className="mission-task-meta">
         <span className={`mission-action-badge is-${stateTone(item.state)}`}><span className="mission-action-badge__dot" aria-hidden="true" />{gateLabel(gate?.kind) ?? STATE_LABELS[item.state]}</span>
         <time className="mission-task-meta__time" dateTime={item.updated_at}>{updated}</time>
@@ -370,9 +372,11 @@ export function MissionTaskModal({
          * issue-detail.tsx sticky bottom-0 bg-background pb-4; the Multica
          * comment-input.tsx frame + h-9 toolbar + QUIET_SEND_CLASS. Kernel:
          * onContinue → dispatch.sendMessage with task_ref pinned to this task. */}
+        {!isPeek ? (
         <div className="sticky bottom-0 z-10 bg-background pb-4 shrink-0 px-6 pt-2 mission-modal-composer" data-mc="peek-composer">
           <MulticaCommentComposer key={item.id} issueId={item.id} onSubmit={feedSubmit} disabled={!connected} />
         </div>
+        ) : null}
     </>
   )
   if (isPeek) {

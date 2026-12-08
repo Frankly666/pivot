@@ -181,7 +181,10 @@
   background: var(--ds-surface);
 }
 .mission-peek .mission-modal-bar h2 { font-size: var(--ds-text-title-sm); line-height: var(--ds-text-title-sm-lh); font-weight: 500; }
-.mission-peek .mission-modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; background: var(--ds-surface); }
+.mission-peek .mission-modal-body { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; background: var(--ds-surface); }
+.mission-peek .mission-modal-body__page { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.mission-peek .mission-modal-body__page > [data-mc="issue-activity"] { flex: 1 1 auto; min-height: 0; }
+.mission-peek .mission-modal-composer { display: none; } /* composer lives inside activity-scroll sticky dock (donor issue-detail) */
 .mission-peek .mission-modal-composer { flex: none; border-top: 1px solid var(--ds-border); background: var(--ds-surface); }
 
 /* SA-41: the wall fills the whole content area; only the board scroller (board-view.tsx)

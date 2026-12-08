@@ -58,3 +58,6 @@ export function contentReferencesAttachment(_content: string, _attachmentId: str
 }
 
 export const SQUAD_HANDOFF_ROUND_LIMIT = 3
+
+// SA-57 extra stubs
+export type PRAutoComplete = any

@@ -25,8 +25,9 @@ import {
 } from '../../vendor/multica/demo/hero-blocks'
 import { QUIET_SEND_CLASS, useComposerFocus } from '../../vendor/multica/product/composer-frame'
 import { ComposerDock, JumpToLatestButton } from '../../vendor/multica/product/composer-dock'
+import '../../vendor/multica/product/comment-input'
 import { StatusIcon } from '../../vendor/multica/product/status-icon'
-import { CommentCard, CommentReply } from '../../vendor/multica/product/comment-card'
+import { CommentCard, CommentReply } from '../../vendor/multica/product/comment-card-mount'
 import { ProcessActivityBlock, ProcessEventRow, type ProcessEventMount } from '../../vendor/multica/product/process-activity'
 import { PullRequestCard, CommitCard, PullRequestChip } from '../../vendor/multica/product/pull-request-card'
 import { registerGlobalComposerFocus } from './composerFocusBridge'
@@ -198,6 +199,7 @@ export function MulticaCommentComposer({ onSubmit, issueId = 'global', placehold
   const fileRef = useRef<HTMLInputElement>(null)
   const canSend = !!text.trim() && !sending && !disabled
   useEffect(() => registerGlobalComposerFocus(issueId, () => editorRef.current?.focus()), [issueId])
+  useEffect(() => { setText(''); setSending(false) }, [issueId])
   const submit = async () => {
     if (!canSend) return
     const clean = text.trim()
@@ -265,8 +267,7 @@ export function MulticaUnusedBlocksGallery({ blocks }: { readonly blocks: readon
     },
   ]
   return (
-    <div data-mc="unused-donor-blocks" className="mt-6 flex flex-col gap-3 border-t border-dashed border-border pt-4" aria-label="Multica unused display blocks">
-      <div className="text-caption font-medium text-muted-foreground">Multica 展示块（默认可验）</div>
+    <div data-mc="unused-donor-blocks" className="mt-4 flex flex-col gap-3" aria-label="Multica activity blocks">
       {/* Process spine + status rows + handoff */}
       <ProcessActivityBlock events={processDemo} expanded summaryLabel="3 条动态 · 含交接" timeSpan="刚刚" />
       {/* Image-style comment + reply */}
@@ -305,7 +306,7 @@ export function MulticaUnusedBlocksGallery({ blocks }: { readonly blocks: readon
       <DonorPullRequest number={192} title="限流仪表盘" added={88} removed={4} checks={['构建', '类型检查']} />
       <AttachmentList attachments={blocks} />
       {/* ComposerDock + JumpToLatest painted (product composer-dock.tsx) */}
-      <div className="relative h-14 rounded-lg border border-dashed border-border" data-mc="composer-dock-demo">
+      <div className="relative h-14" data-mc="composer-dock-demo">
         <ComposerDock
           className="bottom-1"
           jump={<JumpToLatestButton onClick={() => undefined} label="跳到最新" count={3} />}
@@ -381,7 +382,7 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId, placeholder, d
                   className="bottom-full mb-1"
                   jump={<JumpToLatestButton onClick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })} label="跳到最新" count={0} />}
                 />
-                <MulticaCommentComposer issueId={issueId} onSubmit={onSubmit} placeholder={placeholder} disabled={disabled} />
+                <MulticaCommentComposer key={issueId ?? "global"} issueId={issueId} onSubmit={onSubmit} placeholder={placeholder} disabled={disabled} />
               </div>
             </StickyComposer>
           ) : null}
