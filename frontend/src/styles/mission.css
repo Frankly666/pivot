@@ -58,6 +58,20 @@
   padding-right: 2px;
   scrollbar-gutter: stable;
 }
+/* Cross-column layoutId Play paints through the gutter. CSS cannot keep overflow-x:visible
+ * with overflow-y:auto (both compute to auto), so unlock both axes only while a card FLIPs. */
+.board[data-card-layout-flying='true'] .col__scroll {
+  overflow: visible;
+}
+.board[data-card-layout-flying='true'] .col-wrap {
+  z-index: 1;
+}
+.board[data-card-layout-flying='true'] .card[data-projection-id],
+.board[data-card-layout-flying='true'] .card {
+  /* Motion elevates the shared projection; keep stacks below the flying body. */
+  position: relative;
+}
+
 .col__group-empty { margin: 0; padding: 2px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
 .col__head { display: flex; align-items: center; gap: 6px; height: var(--pivot-col-head-h); padding: 0 2px; color: var(--text-primary); font-size: 13px; font-weight: 500; line-height: 20px; user-select: none; }
 .col__grip { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: grab; touch-action: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }

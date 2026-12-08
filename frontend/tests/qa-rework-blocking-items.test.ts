@@ -190,9 +190,20 @@ describe('B6 · true column FLIP and stable card identity', () => {
     expect(stageSource).not.toContain('box.left + box.width / 2')
   })
   it('keeps the card cross-column layoutId + LayoutGroup contract', () => {
-    expect(cardLayout('tsk_move', false)).toMatchObject({ layout: true, layoutId: 'mission-card:tsk_move' })
+    const props = cardLayout('tsk_move', false) as {
+      layout: boolean
+      layoutId: string
+      onLayoutAnimationStart?: unknown
+      onLayoutAnimationComplete?: unknown
+    }
+    expect(props).toMatchObject({ layout: true, layoutId: 'mission-card:tsk_move' })
+    expect(typeof props.onLayoutAnimationStart).toBe('function')
+    expect(typeof props.onLayoutAnimationComplete).toBe('function')
     expect(stageSource).toContain('LayoutGroup id="mission-board"')
     expect(columnSource).toContain("mode={reduce ? 'sync' : 'popLayout'}")
+    expect(columnSource).toContain('layoutScroll')
+    expect(missionCss).toContain("data-card-layout-flying='true'")
+    expect(missionCss).toMatch(/\.board\[data-card-layout-flying='true'\] \.col__scroll \{[^}]*overflow: visible/)
   })
 })
 

@@ -11,7 +11,8 @@ export const MOTION_EASE = [0.2, 0.8, 0.2, 1] as const
 
 /** Layout FLIP for cards (including cross-column layoutId handoff) and sibling reflow. */
 export const cardLayoutTransition: Transition = {
-  layout: { duration: MOTION_DUR.slow, ease: MOTION_EASE },
+  layout: { type: 'tween', duration: MOTION_DUR.slow, ease: MOTION_EASE },
+  opacity: { type: 'tween', duration: MOTION_DUR.slow, ease: MOTION_EASE },
 }
 /** Column drag: follow the pointer with no tween; on drop the order commit is a 240ms
  * layout FLIP for the source AND its sibling columns (no x→0 + DOM swap double offset). */
@@ -52,11 +53,43 @@ export const instantTransition: Transition = { duration: 0 }
 /** Motion runs JS transforms, so CSS `animation: none` cannot reach it — read the OS setting here. */
 export const useReduceMotion = (): boolean => useReducedMotion() ?? false
 
-/** Card layout props: stable layoutId, calm 240ms reflow, no projection when reduced motion is on. */
+/** Refcount so sibling reflow + the jumping card keep overflow open for the whole Play. */
+let layoutFlyingCount = 0
+let layoutFlyingTimer: ReturnType<typeof setTimeout> | null = null
+
+function setBoardCardLayoutFlying(active: boolean) {
+  if (typeof document === 'undefined') return
+  const board = document.querySelector<HTMLElement>('[data-mission-board]')
+  if (!board) return
+  if (active) {
+    layoutFlyingCount += 1
+    if (layoutFlyingTimer) {
+      clearTimeout(layoutFlyingTimer)
+      layoutFlyingTimer = null
+    }
+    board.setAttribute('data-card-layout-flying', 'true')
+    return
+  }
+  layoutFlyingCount = Math.max(0, layoutFlyingCount - 1)
+  if (layoutFlyingCount > 0) return
+  // Hold a beat past MOTION_DUR.slow so the last paint is not clipped as overflow restores.
+  layoutFlyingTimer = setTimeout(() => {
+    layoutFlyingTimer = null
+    if (layoutFlyingCount === 0) board.removeAttribute('data-card-layout-flying')
+  }, Math.round(MOTION_DUR.slow * 1000) + 40)
+}
+
+/** Card layout props: stable layoutId, calm 240ms reflow, no projection when reduced motion is on.
+ * Cross-column Play must open `.col__scroll` overflow (see mission.css) or the gutter is clipped. */
 export function cardLayout(id: string, reduce: boolean) {
-  return reduce
-    ? { layout: false as const }
-    : { layout: true as const, layoutId: `mission-card:${id}`, transition: cardLayoutTransition }
+  if (reduce) return { layout: false as const }
+  return {
+    layout: true as const,
+    layoutId: `mission-card:${id}`,
+    transition: cardLayoutTransition,
+    onLayoutAnimationStart: () => setBoardCardLayoutFlying(true),
+    onLayoutAnimationComplete: () => setBoardCardLayoutFlying(false),
+  }
 }
 
 /** Sheet presence props: CSS `sheet-in` still handles enter; Motion only keeps the exit alive. */

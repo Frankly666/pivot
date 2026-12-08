@@ -11,7 +11,7 @@ import { GripVertical } from 'lucide-react'
 import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
 import { MissionCard } from './MissionCard'
 import type { BucketSection, ColumnSection, MissionBoardColumnId } from './missionProjection'
-import { AnimatePresence, useReduceMotion } from './boardMotion'
+import { AnimatePresence, motion, useReduceMotion } from './boardMotion'
 
 const COMPLETED_RENDER_LIMIT = 20
 
@@ -113,7 +113,7 @@ export function MissionBoardColumn({
         <span className="col__title">{section.title}</span>
         <span className="col__count" data-mission-column-count={section.id}>{section.count}</span>
       </header>
-      <div className="col__scroll">
+      <motion.div className="col__scroll" layoutScroll>
         {ended ? <div className="col__group-label" data-mission-completed-group>已完成</div> : null}
         <CardStack items={visible} {...stack} />
         {hidden > 0 ? <p className="col__more">还有 {hidden} 条已完成任务</p> : null}
@@ -128,7 +128,7 @@ export function MissionBoardColumn({
             {archiveOpen ? <div className="archive-fold__body"><CardStack items={archived} {...stack} /></div> : null}
           </div>
         ) : null}
-      </div>
+      </motion.div>
     </section>
   )
 }
