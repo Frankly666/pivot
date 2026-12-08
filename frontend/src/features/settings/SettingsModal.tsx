@@ -28,8 +28,9 @@ export default function SettingsModal({
   onClose,
   initialPane,
   onPaneChange,
+  onOpenWorker,
   ...screenProps
-}: ScreenProps & { readonly onClose: () => void; readonly initialPane?: string; readonly onPaneChange?: (pane: string) => void }) {
+}: ScreenProps & { readonly onClose: () => void; readonly initialPane?: string; readonly onPaneChange?: (pane: string) => void; readonly onOpenWorker?: () => void }) {
   const ordered = [...SETTINGS_PANES].sort((a, b) => a.order - b.order)
   const [activeId, setActiveId] = useState(() => ordered.find((p) => p.id === initialPane)?.id ?? ordered[0]?.id ?? '')
   const current = ordered.find((p) => p.id === activeId) ?? ordered[0]
@@ -45,6 +46,9 @@ export default function SettingsModal({
   useEffect(() => {
     if (activeId) onPaneChange?.(activeId)
   }, [activeId, onPaneChange])
+  useEffect(() => {
+    if (initialPane === 'executors' && onOpenWorker) onOpenWorker()
+  }, [initialPane, onOpenWorker])
   const trapFocus = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key !== 'Tab') return
     const host = event.currentTarget
@@ -64,7 +68,10 @@ export default function SettingsModal({
             {ordered.map((entry) => {
               const Icon = PANE_ICONS[entry.id] ?? Palette
               return (
-                <button key={entry.id} type="button" className={`settings-nav-item ${entry.id === current?.id ? 'is-active' : ''}`} aria-current={entry.id === current?.id ? 'page' : undefined} onClick={() => setActiveId(entry.id)}>
+                <button key={entry.id} type="button" className={`settings-nav-item ${entry.id === current?.id ? 'is-active' : ''}`} aria-current={entry.id === current?.id ? 'page' : undefined} onClick={() => {
+                  if (entry.id === 'executors' && onOpenWorker) { onOpenWorker(); return }
+                  setActiveId(entry.id)
+                }}>
                   <Icon size={16} aria-hidden="true" /><span>{entry.title}</span>
                 </button>
               )

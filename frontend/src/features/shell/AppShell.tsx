@@ -8,7 +8,7 @@
  */
 /** Registry-driven AppShell: NEVER imports features/* (F2 enforced). */
 
-import { Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState , lazy} from 'react'
 import type { CardActionRequest, DecisionChoice, SettingsDto } from '../../contracts/api'
 import { executeCardAction } from '../../lib/cardActionRunner'
 import { uid } from '../../lib/ids'
@@ -20,6 +20,7 @@ import { submitWithReconciliation } from '../../lib/submissions'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import { SCREENS } from '../../registry/screens'
 import { SettingsModalHost } from '../../registry/settings'
+const WorkerSurface = lazy(() => import('../settings/ExecutorsPane'))
 import { WorkbenchModalHost } from '../../registry/workbench'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import { activeWorkerCount } from '../../ui/ConsoleTopbar'
@@ -37,6 +38,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const [activeScreenId, setActiveScreenId] = useState<string>(() => SCREENS[0]?.id ?? 'console')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsPane, setSettingsPane] = useState('appearance')
+  const [workerOpen, setWorkerOpen] = useState(false)
   const [workbenchState, setWorkbenchState] = useState<{ readonly open: boolean; readonly initialPickerExpanded: boolean }>({ open: false, initialPickerExpanded: false })
   const [searchQuery, setSearchQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
@@ -230,7 +232,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     onNotesTextChange: setNotesText,
     onSendNotesToComposer: sendNotesToComposer,
     onOpenWorkbench: openWorkbenchTrigger,
-    onOpenSettingsPane: (pane) => { if (pane) setSettingsPane(pane); setSettingsOpen(true) },
+    onOpenSettingsPane: (pane) => { if (pane === 'executors') { setWorkerOpen(true); return }; if (pane) setSettingsPane(pane); setSettingsOpen(true) },
   }), [searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger])
 
   const shellChrome = useMemo(() => ({
@@ -245,7 +247,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     onOpenWorkbench: openWorkbenchTrigger,
     onOpenAppearance: openAppearance,
     onOpenSettings: openSettings,
-    onOpenSettingsPane: (pane?: string) => { if (pane) setSettingsPane(pane); setSettingsOpen(true) },
+    onOpenSettingsPane: (pane?: string) => { if (pane === 'executors') { setWorkerOpen(true); return }; if (pane) setSettingsPane(pane); setSettingsOpen(true) },
     onFocusDispatch: focusDispatch,
     onOpenSearch: openSearch,
     onBrandClick: () => setActiveScreenId('console'),
@@ -274,7 +276,23 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
 
       {settingsOpen ? (
         <Suspense fallback={null}>
-          <SettingsModalHost view={state} dispatch={dispatch} theme={theme} initialPane={settingsPane} onPaneChange={setSettingsPane} onClose={() => setSettingsOpen(false)} />
+          <SettingsModalHost
+            view={state}
+            dispatch={dispatch}
+            theme={theme}
+            initialPane={settingsPane}
+            onPaneChange={(pane) => {
+              if (pane === 'executors') { setSettingsOpen(false); setWorkerOpen(true); return }
+              setSettingsPane(pane)
+            }}
+            onOpenWorker={() => { setSettingsOpen(false); setWorkerOpen(true) }}
+            onClose={() => setSettingsOpen(false)}
+          />
+        </Suspense>
+      ) : null}
+      {workerOpen ? (
+        <Suspense fallback={null}>
+          <WorkerSurface view={state} dispatch={dispatch} theme={theme} fullPage onClose={() => setWorkerOpen(false)} />
         </Suspense>
       ) : null}
       {workbenchState.open ? <Suspense fallback={null}><WorkbenchModalHost view={state} dispatch={dispatch} theme={theme} onVerify={verifyWorkbench} onClose={closeWorkbench} initialPickerExpanded={workbenchState.initialPickerExpanded} /></Suspense> : null}

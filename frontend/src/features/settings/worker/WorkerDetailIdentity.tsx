@@ -1,31 +1,29 @@
-/** Multica ObjectIdentity chrome (layout/object-page.tsx) for worker detail head. */
+/** Multica ObjectIdentity (layout/object-page.tsx): mark 48 + icon size-5; h1 title. */
 import type { ReactNode } from 'react'
 import ExecutorAgentIcon from '../ExecutorAgentIcon'
 
 interface Props {
   readonly executorClass: string
   readonly title: string
-  readonly description: ReactNode
+  readonly description?: ReactNode
   readonly trailing?: ReactNode
-  readonly enableControl?: ReactNode
 }
 
 export default function WorkerDetailIdentity({
-  executorClass, title, description, trailing, enableControl,
+  executorClass, title, description, trailing,
 }: Props) {
   return (
-    <header className="worker-identity settings-exec-layout__detail-head">
-      <div className="worker-identity__mark" aria-hidden={false}>
-        <ExecutorAgentIcon executorClass={executorClass} size={40} className="worker-icon" />
+    <div className="worker-identity settings-exec-layout__detail-head">
+      <div className="worker-identity__mark">
+        <ExecutorAgentIcon executorClass={executorClass} size={20} className="worker-mark-20" />
       </div>
-      <div className="worker-identity__body settings-row__label">
+      <div className="worker-identity__body">
         <div className="worker-identity__title-row">
-          <b className="worker-identity__title">{title}</b>
+          <h1 className="worker-identity__title">{title}</h1>
           {trailing}
         </div>
-        <span className="worker-identity__meta">{description}</span>
+        {description ? <p className="worker-identity__meta">{description}</p> : null}
       </div>
-      {enableControl}
-    </header>
+    </div>
   )
 }

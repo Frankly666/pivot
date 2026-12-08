@@ -1,3 +1,3 @@
-export { default as WorkerRailRow } from './WorkerRailRow'
 export { default as WorkerDetailIdentity } from './WorkerDetailIdentity'
-export { WorkerSettingsCard, WorkerSettingsRow } from './WorkerSettingsCard'
+export { default as WorkerCollectionRow, WorkerRailRow } from './WorkerRailRow'
+export { WorkerSettingsCard, WorkerSettingsRow, WorkerVisibilityBadge } from './WorkerSettingsCard'

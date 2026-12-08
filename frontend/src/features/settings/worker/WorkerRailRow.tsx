@@ -1,40 +1,44 @@
-/** Multica CompactRuntimeRow chrome (runtimes/components/compact-runtime-row.tsx) for worker rail. */
-import type { ReactNode } from 'react'
+/** Multica CollectionList row (collection-list.tsx h-9 / ROW_HEIGHT=36) + CollectionNameCell. */
 import ExecutorAgentIcon from '../ExecutorAgentIcon'
 
 interface Props {
   readonly executorClass: string
   readonly label: string
-  readonly meta: string
+  readonly status: string
+  readonly model: string
   readonly selected: boolean
+  readonly active: boolean
   readonly enabled: boolean
   readonly onSelect: () => void
 }
 
-export default function WorkerRailRow({
-  executorClass, label, meta, selected, enabled, onSelect,
+export default function WorkerCollectionRow({
+  executorClass, label, status, model, selected, active, enabled, onSelect,
 }: Props) {
   return (
     <button
       type="button"
-      role="option"
-      aria-selected={selected}
-      className={`worker-rail__row settings-exec-layout__row${selected ? ' is-selected' : ''}`}
+      role="row"
+      data-selected={selected ? 'true' : undefined}
+      data-active={active ? 'true' : undefined}
+      className="worker-collection__row settings-exec-layout__row"
       onClick={onSelect}
     >
-      <ExecutorAgentIcon executorClass={executorClass} size={28} className="worker-icon" />
-      <span className="worker-rail__row-text settings-exec-layout__row-text">
-        <b>{label}</b>
-        <span className="worker-rail__row-meta settings-exec-layout__row-meta">{meta}</span>
+      <span aria-hidden="true" />
+      <span className="worker-collection__cell worker-name-cell">
+        <ExecutorAgentIcon executorClass={executorClass} size={20} className="worker-mark-20" />
+        <span className="worker-name-cell__label">{label}</span>
       </span>
-      <span
-        className={`worker-rail__dot settings-exec-layout__dot${enabled ? ' is-on' : ''}`}
-        aria-label={enabled ? '已启用' : '已停用'}
-      />
+      <span className="worker-collection__cell worker-collection__cell--muted">
+        <span className={`worker-dot${enabled ? ' is-on' : ''}`} aria-hidden="true" />
+        {' '}{status}
+      </span>
+      <span className="worker-collection__cell worker-collection__cell--muted">{model}</span>
+      <span aria-hidden="true" />
+      <span aria-hidden="true" />
     </button>
   )
 }
 
-export function WorkerRailList({ children }: { readonly children: ReactNode }) {
-  return <>{children}</>
-}
+/** @deprecated name kept for index export compatibility during SA-46 rework */
+export { WorkerCollectionRow as WorkerRailRow }

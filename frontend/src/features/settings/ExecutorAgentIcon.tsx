@@ -4,7 +4,7 @@ import { LOBE_MARKS } from '../../vendor/lobe-icons/index'
 import { CATALOG_LABELS } from './executorCatalog'
 
 const SIZE_DEFAULT = 32
-export type IconSize = 28 | 32 | 40 | 48
+export type IconSize = 20 | 28 | 32 | 40 | 48
 
 interface Props {
   readonly executorClass: string
@@ -16,16 +16,20 @@ export default function ExecutorAgentIcon({ executorClass, size = SIZE_DEFAULT, 
   const Icon = LOBE_MARKS[executorClass]
   const label = CATALOG_LABELS[executorClass] ?? executorClass
   const style: CSSProperties = { width: size, height: size }
+  const bare = Boolean(className && className.includes('worker-mark-20'))
+  const slot = bare
+    ? `worker-mark-20${className && className !== 'worker-mark-20' ? ` ${className}` : ''}`
+    : `settings-exec-icon worker-mark-20${className ? ` ${className}` : ''}`
   if (Icon) {
     return (
-      <span className={`settings-exec-icon${className ? ` ${className}` : ''}`} style={style} role="img" aria-label={label}>
+      <span className={slot} style={style} role="img" aria-label={label}>
         <Icon size={size} aria-hidden="true" />
       </span>
     )
   }
   const letter = (executorClass || '?').slice(0, 1).toUpperCase()
   return (
-    <span className={`settings-exec-icon settings-exec-icon--fallback${className ? ` ${className}` : ''}`} style={style} role="img" aria-label={label || letter}>
+    <span className={`${slot} worker-mark-20--fallback settings-exec-icon--fallback`} style={style} role="img" aria-label={label || letter}>
       <span aria-hidden="true">{letter}</span>
     </span>
   )

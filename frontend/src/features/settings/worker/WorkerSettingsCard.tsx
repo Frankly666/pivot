@@ -1,13 +1,14 @@
-/** Multica SettingsCard / SettingsRow chrome (settings/components/settings-layout.tsx). */
+/** Multica SettingsCard / SettingsRow + VisibilityBadge ports. */
 import type { ReactNode } from 'react'
+import { Globe, Lock } from 'lucide-react'
 
 export function WorkerSettingsCard({ children, className }: {
   readonly children: ReactNode
   readonly className?: string
 }) {
   return (
-    <div className={`worker-card worker-settings-card${className ? ` ${className}` : ''}`}>
-      <div className="worker-card__body">{children}</div>
+    <div className={`worker-settings-card${className ? ` ${className}` : ''}`}>
+      <div className="worker-settings-card__body">{children}</div>
     </div>
   )
 }
@@ -21,12 +22,28 @@ export function WorkerSettingsRow({
   readonly className?: string
 }) {
   return (
-    <div className={`worker-row worker-settings-row${className ? ` ${className}` : ''}`}>
-      <div className="worker-row__label">
-        <div className="worker-row__label-title">{label}</div>
-        {description ? <div className="worker-row__label-desc">{description}</div> : null}
+    <div className={`worker-settings-row${className ? ` ${className}` : ''}`}>
+      <div className="worker-settings-row__label">
+        <div className="worker-settings-row__title">{label}</div>
+        {description ? <div className="worker-settings-row__desc">{description}</div> : null}
       </div>
-      <div className="worker-row__control">{children}</div>
+      <div className="worker-settings-row__control">{children}</div>
     </div>
+  )
+}
+
+/** Multica VisibilityBadge — text + icon, not a filled pill. */
+export function WorkerVisibilityBadge({
+  label, locked = false,
+}: {
+  readonly label: string
+  readonly locked?: boolean
+}) {
+  const Icon = locked ? Lock : Globe
+  return (
+    <span className="worker-visibility">
+      <Icon aria-hidden="true" />
+      <span>{label}</span>
+    </span>
   )
 }

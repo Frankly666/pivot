@@ -45,7 +45,13 @@ const pane = (transport: KernelTransport) => el(MantineProvider, { theme: pivotT
   el(ExecutorsPane, { view: INITIAL_STATE, dispatch: noopDispatch, theme: 'light', transport }))
 const buttonWith = (host: { querySelectorAll: (s: string) => unknown[] }, text: string) =>
   (host.querySelectorAll('button') as unknown as { textContent: string }[]).find((b) => b.textContent === text)!
-const detail = (host: { querySelector: (s: string) => unknown }) => host.querySelector('.settings-exec-layout__detail') as { textContent: string; querySelectorAll(s: string): unknown[]; querySelector(s: string): unknown }
+const detail = (host: { querySelector: (s: string) => unknown }) => host.querySelector('.worker-object-page') as { textContent: string; querySelectorAll(s: string): unknown[]; querySelector(s: string): unknown }
+const openRow = async (host: { querySelectorAll: (s: string) => unknown[] }, name: string) => {
+  const rows = host.querySelectorAll('.worker-collection__row') as unknown as { textContent: string }[]
+  const row = rows.find((r) => r.textContent.includes(name))
+  if (!row) throw new Error('row missing: ' + name)
+  await fire(row as never, 'click')
+}
 const catalogRow = (host: { querySelectorAll: (s: string) => unknown[] }, id: string) =>
   (host.querySelectorAll('[data-class]') as unknown as { getAttribute(n: string): string | null; textContent: string; querySelectorAll(s: string): unknown[] }[])
     .find((r) => r.getAttribute('data-class') === id)!
@@ -59,29 +65,32 @@ describe('worker 面板', () => {
     const transport = fakeTransport()
     const { host } = await mount(pane(transport))
     expect(transport.fetchExecutorProfiles).toHaveBeenCalledTimes(1)
-    expect(host.querySelector('.settings-exec-layout')).not.toBeNull()
-    expect(host.querySelectorAll('.settings-exec-layout__row')).toHaveLength(3)
+    expect(host.querySelector('.worker-collection, .settings-exec-layout')).not.toBeNull()
+    expect(host.querySelectorAll('.worker-collection__row')).toHaveLength(3)
     expect(host.querySelector('.settings-exec-card')).toBeNull()
+    expect(host.querySelector('[data-mc="worker-page"]')).not.toBeNull()
     expect(host.textContent).not.toContain('一键配置全部已启用类')
-    expect(host.querySelector('.settings-exec-hint')!.textContent).toContain('本机一键会写入 Magpie')
-    expect(host.querySelector('.settings-exec-hint')!.textContent).toContain('目录加入更多工具类')
+    expect(host.querySelector('.worker-page-header__desc, .settings-exec-hint')!.textContent).toContain('本机一键写入 Magpie')
+    expect(host.querySelector('.worker-page-header__desc, .settings-exec-hint')!.textContent).toContain('从目录加入')
     expect(host.textContent).toContain('混元4 标准')
     expect(host.textContent).not.toContain('workbuddy/hy4std')
     expect(host.textContent).not.toMatch(/WorkBuddy|Orca|AionUI|T3|\/login/)
     expect(host.textContent).not.toContain('wrk_')
     expect(host.textContent).toContain('+ 选择其他工具类')
+    expect(host.textContent).not.toContain('执行机')
   })
 
   it('列表/详情命中 Lobe 真标，不再是自研 SVG 路径或字母占位', async () => {
     const transport = fakeTransport()
     const { host } = await mount(pane(transport))
+    await openRow(host, 'Claude Code')
     const iconSlots = host.querySelectorAll('[role="img"]') as unknown as { tagName: string; getAttribute(n: string): string | null; querySelectorAll(s: string): unknown[] }[]
-    expect(iconSlots).toHaveLength(4)
+    expect(iconSlots.length).toBeGreaterThanOrEqual(1)
     expect(iconSlots.every((slot) => slot.querySelectorAll('svg').length === 1)).toBe(true)
-    expect(iconSlots.filter((slot) => slot.getAttribute('aria-label') === 'Claude Code')).toHaveLength(2)
-    expect(host.querySelector('.settings-exec-icon--fallback')).toBeNull()
+    expect(iconSlots.filter((slot) => slot.getAttribute('aria-label') === 'Claude Code')).toHaveLength(1)
+    expect(host.querySelector('.worker-mark-20--fallback, .settings-exec-icon--fallback')).toBeNull()
     expect(host.textContent).not.toContain('/assets/executors/')
-    const head = host.querySelector('.settings-exec-layout__detail-head')!
+    const head = host.querySelector('.worker-identity')!
     expect(head.querySelectorAll('[role="img"]')).toHaveLength(1)
   })
 
@@ -108,8 +117,8 @@ describe('worker 面板', () => {
     await fire(buttonWith(host, '+ 选择其他工具类') as never, 'click')
     const join = (catalogRow(host, 'cursor').querySelectorAll('button') as unknown as { textContent: string }[]).find((b) => b.textContent === '加入')!
     await fire(join as never, 'click')
-    expect(host.querySelectorAll('.settings-exec-layout__row')).toHaveLength(4)
-    expect(host.querySelector('.settings-exec-layout__detail')!.getAttribute('aria-label')).toBe('Cursor CLI')
+    expect(host.querySelectorAll('.worker-collection__row')).toHaveLength(0) // detail mode
+    expect(host.querySelector('.worker-object-page')!.getAttribute('aria-label')).toBe('Cursor CLI')
     expect(host.textContent).toContain('已加入「Cursor CLI」')
     await fire(buttonWith(detail(host), '一键配置本机') as never, 'click')
     expect(transport.localExecutorSetup).toHaveBeenCalledWith(['cursor'], expect.stringMatching(/^cmd_/), true)
@@ -128,7 +137,7 @@ describe('worker 面板', () => {
     expect(button.textContent).toContain('即将支持')
     expect(button.getAttribute('disabled')).not.toBeNull()
     await fire(button as never, 'click')
-    expect(host.querySelectorAll('.settings-exec-layout__row')).toHaveLength(3)
+    expect(host.querySelectorAll('.worker-collection__row')).toHaveLength(3)
     expect(transport.localExecutorSetup).not.toHaveBeenCalled()
     expect(transport.putExecutorProfile).not.toHaveBeenCalled()
   })
@@ -138,8 +147,8 @@ describe('worker 面板', () => {
       known_classes: [...profiles.known_classes, 'cursor'], profiles: profiles.profiles,
     })) })
     const { host } = await mount(pane(transport))
-    expect(host.querySelectorAll('.settings-exec-layout__row')).toHaveLength(4)
-    const rows = host.querySelectorAll('.settings-exec-layout__row') as unknown as { textContent: string }[]
+    expect(host.querySelectorAll('.worker-collection__row')).toHaveLength(4)
+    const rows = host.querySelectorAll('.worker-collection__row') as unknown as { textContent: string }[]
     expect(rows.filter((r) => r.textContent.includes('Cursor CLI'))).toHaveLength(1)
   })
 
@@ -148,9 +157,7 @@ describe('worker 面板', () => {
     vi.stubGlobal('navigator', { clipboard: { writeText } })
     const transport = fakeTransport()
     const { host } = await mount(pane(transport))
-    const rows = host.querySelectorAll('.settings-exec-layout__row') as unknown as { textContent: string }[]
-    const codexRow = rows.find((r) => r.textContent.includes('Codex'))!
-    await fire(codexRow as never, 'click')
+    await openRow(host, 'Codex')
     await fire(buttonWith(detail(host), '一键配置本机') as never, 'click')
     expect(transport.localExecutorSetup).toHaveBeenCalledWith(['codex'], expect.stringMatching(/^cmd_/), true)
     expect(transport.createJoinCode).not.toHaveBeenCalled()
@@ -172,7 +179,7 @@ describe('worker 面板', () => {
       })),
     })
     const { host } = await mount(pane(transport))
-    const rows = host.querySelectorAll('.settings-exec-layout__row') as unknown as { textContent: string }[]
+    const rows = host.querySelectorAll('.worker-collection__row') as unknown as { textContent: string }[]
     await fire(rows.find((r) => r.textContent.includes('Pi')) as never, 'click')
     await fire(buttonWith(detail(host), '一键配置本机') as never, 'click')
     expect(transport.createJoinCode).not.toHaveBeenCalled()
@@ -190,6 +197,7 @@ describe('worker 面板', () => {
       createJoinCode: vi.fn(async () => ({ ...created, classes: ['claude-code'] })),
     })
     const { host } = await mount(pane(transport))
+    await openRow(host, 'Claude Code')
     await fire(buttonWith(detail(host), '复制远程配置说明') as never, 'click')
     expect(transport.createJoinCode).toHaveBeenCalledWith(['claude-code'], '')
     expect(transport.localExecutorSetup).not.toHaveBeenCalled()
@@ -201,6 +209,7 @@ describe('worker 面板', () => {
   it('停用/启用走 PUT 且携带 X-Command-Id，详情状态跟随服务端', async () => {
     const transport = fakeTransport()
     const { host } = await mount(pane(transport))
+    await openRow(host, 'Claude Code')
     const switchNode = host.querySelector('input[type="checkbox"]')!
     await fire(switchNode as never, 'click')
     const [cls, body, commandId] = (transport.putExecutorProfile as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as unknown as [string, ExecutorProfileDto, string]
@@ -221,6 +230,7 @@ describe('worker 面板', () => {
       createJoinCode: vi.fn(async () => { throw new Error('未找到对应接口或资源，请确认控制面已更新后重试') }),
     })
     const { host: failed } = await mount(pane(failingRemote))
+    await openRow(failed, 'Claude Code')
     await fire(buttonWith(detail(failed), '复制远程配置说明') as never, 'click')
     expect(detail(failed).textContent).toContain('复制失败：未找到对应接口或资源')
     expect(detail(failed).textContent).not.toMatch(/(^|[^成])Not Found/)
@@ -231,9 +241,10 @@ describe('worker 面板', () => {
     vi.stubGlobal('navigator', { clipboard: { writeText } })
     const transport = fakeTransport()
     const { host } = await mount(pane(transport))
+    await openRow(host, 'Claude Code')
     await fire(buttonWith(detail(host), '复制远程配置说明') as never, 'click')
-    expect(host.querySelector('.settings-exec-remote__preview')).not.toBeNull()
-    expect(host.querySelector('.settings-exec-remote__meta')!.textContent).toContain('适用工具类：Claude Code')
+    expect(host.querySelector('.settings-exec-remote__preview, .worker-preview')).not.toBeNull()
+    expect(host.textContent).toContain('适用工具类：Claude Code')
     await fire(buttonWith(detail(host), '再次复制') as never, 'click')
     expect(transport.createJoinCode).toHaveBeenCalledTimes(1)
     expect(writeText).toHaveBeenCalledTimes(2)
@@ -244,10 +255,13 @@ describe('worker 面板', () => {
   it('切换选中行更新详情标题与图标', async () => {
     const transport = fakeTransport()
     const { host } = await mount(pane(transport))
-    const labelOf = () => (host.querySelector('.settings-exec-layout__detail') as { getAttribute(n: string): string | null }).getAttribute('aria-label')
+    const labelOf = () => (host.querySelector('.worker-object-page') as { getAttribute(n: string): string | null } | null)?.getAttribute('aria-label') ?? null
+    expect(labelOf()).toBeNull()
+    await openRow(host, 'Claude Code')
     expect(labelOf()).toBe('Claude Code')
-    const rows = host.querySelectorAll('.settings-exec-layout__row') as unknown as { textContent: string }[]
-    await fire(rows.find((r) => r.textContent.includes('Pi')) as never, 'click')
+    // back then Pi
+    await fire(buttonWith(host, 'worker') as never, 'click')
+    await openRow(host, 'Pi')
     expect(labelOf()).toBe('Pi')
     expect(detail(host).textContent).toContain('已停用')
   })

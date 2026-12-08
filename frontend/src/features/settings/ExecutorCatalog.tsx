@@ -1,4 +1,4 @@
-/** 「选择其他工具类」Mantine Drawer: worker-capable rows can join; soon rows stay gray/disabled. */
+/** Catalog Drawer: Multica CompactRuntimeRow chrome; portal to document.body (in-viewport). */
 import { Alert, Button, Drawer, ScrollArea, Text } from '@mantine/core'
 import ExecutorAgentIcon from './ExecutorAgentIcon'
 import { CATALOG_GROUPS, EXECUTOR_CATALOG, type ExecutorCatalogEntry } from './executorCatalog'
@@ -18,13 +18,18 @@ export default function ExecutorCatalog({ opened, added, onClose, onJoin, onSele
       onClose={onClose}
       title="选择其他工具类"
       className="worker-catalog settings-exec-catalog"
+      position="right"
+      size={440}
+      withinPortal
+      portalProps={{ target: typeof document !== 'undefined' ? document.body : undefined }}
+      zIndex={400}
       closeButtonProps={{ 'aria-label': '关闭目录' }}
       transitionProps={{ duration: 0 }}
       trapFocus={false}
       lockScroll={false}
       withCloseButton
     >
-      <ScrollArea.Autosize mah={420} type="auto" aria-label="工具类目录">
+      <ScrollArea.Autosize mah="calc(100dvh - 72px)" type="auto" aria-label="工具类目录">
         {CATALOG_GROUPS.map((group) => (
           <section className="worker-catalog__group settings-exec-catalog__group" key={group.key} aria-label={group.label}>
             <Text className="worker-catalog__group-title settings-exec-catalog__group-title" size="xs" c="dimmed">{group.label}</Text>
@@ -33,12 +38,14 @@ export default function ExecutorCatalog({ opened, added, onClose, onJoin, onSele
               const isSoon = group.key === 'magpie-soon'
               return (
                 <div
-                  className={`worker-catalog__row settings-exec-catalog__row${isSoon ? ' is-soon' : ''}${isAdded ? ' is-added' : ''}`}
+                  className={`worker-catalog-row settings-exec-catalog__row${isSoon ? ' is-soon' : ''}${isAdded ? ' is-added' : ''}`}
                   key={entry.id}
                   data-class={entry.id}
+                  role="button"
+                  aria-pressed={isAdded}
                 >
-                  <ExecutorAgentIcon executorClass={entry.iconKey} size={32} />
-                  <span className="worker-catalog__row-text settings-exec-catalog__row-text">
+                  <ExecutorAgentIcon executorClass={entry.iconKey} size={20} className="worker-mark-20" />
+                  <span className="worker-catalog-row__text settings-exec-catalog__row-text">
                     <b>{entry.label}</b>
                     <span>{isSoon ? 'worker 适配准备中' : (isAdded ? '已加入' : '可接入 worker')}</span>
                   </span>
