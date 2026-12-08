@@ -53,8 +53,13 @@ const openRow = async (host: { querySelectorAll: (s: string) => unknown[] }, nam
   await fire(row as never, 'click')
 }
 const catalogRow = (host: { querySelectorAll: (s: string) => unknown[] }, id: string) =>
-  (host.querySelectorAll('[data-class]') as unknown as { getAttribute(n: string): string | null; textContent: string; querySelectorAll(s: string): unknown[] }[])
+  (host.querySelectorAll('[data-class]') as unknown as { getAttribute(n: string): string | null; textContent: string }[])
     .find((r) => r.getAttribute('data-class') === id)!
+const openCatalog = async (host: { querySelector: (s: string) => unknown }) => {
+  const btn = host.querySelector('[aria-label="选择其他工具类"]')
+  if (!btn) throw new Error('catalog open missing')
+  await fire(btn as never, 'click')
+}
 
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -76,7 +81,7 @@ describe('worker 面板', () => {
     expect(host.textContent).not.toContain('workbuddy/hy4std')
     expect(host.textContent).not.toMatch(/WorkBuddy|Orca|AionUI|T3|\/login/)
     expect(host.textContent).not.toContain('wrk_')
-    expect(host.textContent).toContain('+ 选择其他工具类')
+    expect(host.querySelector('[aria-label="选择其他工具类"]')).not.toBeNull()
     expect(host.textContent).not.toContain('执行机')
   })
 
@@ -100,7 +105,7 @@ describe('worker 面板', () => {
     expect(EXECUTOR_CATALOG.map((e) => e.label).join('|')).not.toMatch(/T3|Aion|Orca|WorkBuddy/)
     const transport = fakeTransport()
     const { host } = await mount(pane(transport))
-    await fire(buttonWith(host, '+ 选择其他工具类') as never, 'click')
+    await openCatalog(host)
     expect(host.textContent).toContain('选择其他工具类')
     expect(host.querySelectorAll('[data-class]')).toHaveLength(EXECUTOR_CATALOG.length)
     expect(catalogRow(host, 'claude-code').textContent).toContain('已加入')
@@ -114,8 +119,9 @@ describe('worker 面板', () => {
     vi.stubGlobal('navigator', { clipboard: { writeText } })
     const transport = fakeTransport()
     const { host } = await mount(pane(transport))
-    await fire(buttonWith(host, '+ 选择其他工具类') as never, 'click')
-    const join = (catalogRow(host, 'cursor').querySelectorAll('button') as unknown as { textContent: string }[]).find((b) => b.textContent === '加入')!
+    await openCatalog(host)
+    const join = catalogRow(host, 'cursor')
+    expect(join.textContent).toContain('加入')
     await fire(join as never, 'click')
     expect(host.querySelectorAll('.worker-collection__row')).toHaveLength(0) // detail mode
     expect(host.querySelector('.worker-object-page')!.getAttribute('aria-label')).toBe('Cursor CLI')
@@ -131,12 +137,11 @@ describe('worker 面板', () => {
   it('「即将支持」类不可加入、不会伪造 worker 登记', async () => {
     const transport = fakeTransport()
     const { host } = await mount(pane(transport))
-    await fire(buttonWith(host, '+ 选择其他工具类') as never, 'click')
+    await openCatalog(host)
     const soon = catalogRow(host, 'goose')
-    const button = (soon.querySelectorAll('button') as unknown as { textContent: string; getAttribute(n: string): string | null }[])[0]
-    expect(button.textContent).toContain('即将支持')
-    expect(button.getAttribute('disabled')).not.toBeNull()
-    await fire(button as never, 'click')
+    expect(soon.textContent).toContain('即将支持')
+    expect(soon.getAttribute('disabled')).not.toBeNull()
+    await fire(soon as never, 'click')
     expect(host.querySelectorAll('.worker-collection__row')).toHaveLength(3)
     expect(transport.localExecutorSetup).not.toHaveBeenCalled()
     expect(transport.putExecutorProfile).not.toHaveBeenCalled()

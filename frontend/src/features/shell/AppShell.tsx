@@ -257,10 +257,10 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     <div className="pivot-shell super-shell sa41-shell" data-pivot-shell data-sa41-shell>
       {/* Multica dashboard-layout.tsx: AppRail + AppShellCard (space panel + page). */}
       <AppRail
-        onOpenSettings={openSettings}
-        onOpenAppearance={() => openAppearance()}
-        onOpenWorkbench={openWorkbenchTrigger}
-        onSearch={openSearch}
+        onOpenSettings={() => { setWorkerOpen(false); openSettings() }}
+        onOpenAppearance={() => { setWorkerOpen(false); openAppearance() }}
+        onOpenWorkbench={() => { setWorkerOpen(false); openWorkbenchTrigger() }}
+        onSearch={() => { setWorkerOpen(false); openSearch() }}
         onDispatchFocus={focusDispatch}
         attentionCount={counts.attention}
       />
@@ -268,7 +268,11 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         <main className="sa41-card" data-mc="page">
           <div className="sa41-card__page">
             <Suspense fallback={<div className="mission-empty"><p>页面加载中…</p></div>}>
-              {ScreenComponent ? <ScreenComponent view={state} dispatch={dispatch} theme={theme} openWorkbench={openWorkbenchFromComposer} runCardAction={runCardAction} mission={mission} shellChrome={shellChrome} /> : null}
+              {workerOpen ? (
+                <WorkerSurface view={state} dispatch={dispatch} theme={theme} fullPage onClose={() => setWorkerOpen(false)} />
+              ) : ScreenComponent ? (
+                <ScreenComponent view={state} dispatch={dispatch} theme={theme} openWorkbench={openWorkbenchFromComposer} runCardAction={runCardAction} mission={mission} shellChrome={shellChrome} />
+              ) : null}
             </Suspense>
           </div>
         </main>
@@ -288,11 +292,6 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
             onOpenWorker={() => { setSettingsOpen(false); setWorkerOpen(true) }}
             onClose={() => setSettingsOpen(false)}
           />
-        </Suspense>
-      ) : null}
-      {workerOpen ? (
-        <Suspense fallback={null}>
-          <WorkerSurface view={state} dispatch={dispatch} theme={theme} fullPage onClose={() => setWorkerOpen(false)} />
         </Suspense>
       ) : null}
       {workbenchState.open ? <Suspense fallback={null}><WorkbenchModalHost view={state} dispatch={dispatch} theme={theme} onVerify={verifyWorkbench} onClose={closeWorkbench} initialPickerExpanded={workbenchState.initialPickerExpanded} /></Suspense> : null}

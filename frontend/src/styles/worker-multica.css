@@ -13,28 +13,28 @@
  *   ui/card.tsx rounded-card border bg-surface
  */
 
+/* In-shell CollectionPage: fills sa41-card__page; AppRail stays visible (no fixed overlay). */
 .worker-surface {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: color-mix(in oklab, var(--ds-app-shell, var(--canvas)) 92%, transparent);
-}
-
-.worker-surface__card {
   position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  margin: 8px 8px 8px 0; /* dashboard-layout AppShellCard md:mt-2 md:mr-2 */
+  width: 100%;
+  height: 100%;
   overflow: hidden;
-  border-radius: var(--ds-radius-page, 12px);
   background: var(--ds-page-canvas, var(--surface));
-  box-shadow: 0 0 0 1px var(--ds-surface-border, var(--hairline)), var(--ds-surface-shadow, none);
+  z-index: 0;
+}
+
+.worker-embed {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
 }
 
 /* PageHeader h-12 pl-5 — breadcrumb-header / collection page header */
@@ -51,9 +51,10 @@
 
 .worker-page-header__title {
   margin: 0;
-  font-size: var(--ds-text-title-sm, 16px);
-  font-weight: 600;
-  line-height: var(--ds-text-title-sm-lh, 24px);
+  /* CollectionPageHeader: text-body font-medium */
+  font-size: var(--ds-text-body, 14px);
+  font-weight: 500;
+  line-height: var(--ds-text-body-lh, 20px);
   color: var(--ds-foreground, var(--text-primary));
 }
 
@@ -98,11 +99,12 @@
 .worker-collection__header,
 .worker-collection__row {
   display: grid;
+  /* EDGE4 + name + status + model + trailing + EDGE4; gap-x-3=12; px-2=8 → name content ~24 */
   grid-template-columns: 4px minmax(200px, 1fr) 120px 160px 24px 4px;
   column-gap: 12px; /* GAP = 12 */
   align-items: center;
   height: 36px; /* ROW_HEIGHT / h-9 */
-  padding: 0;
+  padding: 0 8px; /* px-2 — Multica collection-list grid */
   border: 0;
   border-radius: var(--ds-radius-md, 6px); /* rounded-md */
   background: transparent;
@@ -191,19 +193,16 @@
   font-weight: 600;
 }
 
-.worker-collection__toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px;
-}
+.worker-collection__toolbar { display: none; }
 
 /* ═══════════ ObjectPage (object-page.tsx) ═══════════ */
 .worker-object-page {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
 .worker-breadcrumb {
@@ -413,8 +412,8 @@
 
 .worker-catalog-row[aria-pressed='true'],
 .worker-catalog-row.is-added {
-  border-color: var(--ds-brand, var(--accent));
-  box-shadow: 0 0 0 1px var(--ds-brand, var(--accent));
+  border-color: var(--ds-primary, var(--ink)); /* Multica border-primary near-black */
+  box-shadow: 0 0 0 1px var(--ds-primary, var(--ink));
 }
 
 .worker-catalog-row.is-soon { opacity: 0.6; }
@@ -438,13 +437,16 @@
   font-size: var(--ds-text-caption, 12px);
 }
 
-/* Online / enabled dot — CompactRuntimeRow h-2 w-2 */
+/* agents-page availability: size-1.5 (6px) visible dots */
 .worker-dot {
+  display: inline-block;
   flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
+  width: 6px;  /* size-1.5 */
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: middle;
   border-radius: 999px;
-  background: color-mix(in oklab, var(--ds-muted-foreground, var(--text-muted)) 40%, transparent);
+  background: color-mix(in oklab, var(--ds-muted-foreground, var(--text-muted)) 55%, transparent);
 }
 .worker-dot.is-on { background: var(--ds-success, var(--status-running)); }
 
@@ -474,42 +476,59 @@
   font-size: var(--ds-text-caption, 12px);
 }
 
-/* Catalog Drawer — body portal; keep in viewport */
-.worker-catalog.mantine-Drawer-root,
-.worker-catalog .mantine-Drawer-root {
-  position: fixed;
-}
-.worker-catalog .mantine-Drawer-inner {
+/* Catalog panel — body portal that paints (root has real h; clicks hit panel). */
+.worker-catalog {
   position: fixed;
   inset: 0;
-  display: flex;
-  justify-content: flex-end;
+  z-index: 400;
+  display: block;
   pointer-events: none;
 }
-.worker-catalog .mantine-Drawer-content {
+.worker-catalog__scrim {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: color-mix(in oklab, var(--ds-foreground, #000) 28%, transparent);
+  cursor: pointer;
   pointer-events: auto;
-  width: min(440px, 100vw) !important;
-  max-width: 100vw;
-  height: 100dvh !important;
-  max-height: 100dvh;
-  background: var(--ds-surface, var(--surface));
-  color: var(--ds-foreground, var(--text-primary));
+}
+.worker-catalog__panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(440px, 100vw);
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  background: var(--ds-surface, var(--surface));
+  color: var(--ds-foreground, var(--text-primary));
+  box-shadow: -8px 0 24px color-mix(in oklab, var(--ds-foreground, #000) 12%, transparent);
+  pointer-events: auto;
 }
-.worker-catalog .mantine-Drawer-header {
+.worker-catalog__header {
+  display: flex;
   flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 48px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--ds-surface-border, var(--hairline));
 }
-.worker-catalog .mantine-Drawer-body {
+.worker-catalog__title {
+  margin: 0;
+  font-size: var(--ds-text-body, 14px);
+  font-weight: 600;
+  line-height: 20px;
+}
+.worker-catalog__body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding-bottom: 24px;
-}
-.worker-catalog .mantine-Drawer-title {
-  font-size: var(--ds-text-body, 14px);
-  font-weight: 600;
+  padding: 12px 16px 24px;
 }
 
 .worker-catalog__group { padding: 8px 0 16px; }
@@ -537,3 +556,163 @@
 .settings-exec-layout__detail { display: contents; }
 .settings-exec-icon { /* alias */ }
 .settings-exec-remote__preview { /* alias to preview */ }
+
+
+/* CollectionCreateButton / PanelRight — Multica IconButton sm */
+.worker-icon-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ds-radius-md, 6px);
+  background: transparent;
+  color: var(--ds-muted-foreground, var(--text-muted));
+  cursor: pointer;
+}
+.worker-icon-btn:hover { background: var(--ds-surface-hover, var(--surface-hover)); color: var(--ds-foreground, var(--ink)); }
+.worker-icon-btn.is-on,
+.worker-icon-btn[aria-pressed='true'] {
+  background: var(--ds-muted, var(--surface-inset));
+  color: var(--ds-foreground, var(--ink));
+}
+
+/* ObjectPage ResizablePanelGroup (object-page.tsx) */
+.worker-resizable {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: row;
+  min-height: 0;
+  width: 100%;
+}
+.worker-resizable__content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.worker-resizable__handle {
+  flex: none;
+  width: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  position: relative;
+}
+.worker-resizable__handle::after {
+  content: '';
+  position: absolute;
+  inset: 0 1px;
+  background: var(--ds-surface-border, var(--hairline));
+}
+.worker-resizable__handle[data-separator='active']::after,
+.worker-resizable__handle:hover::after {
+  background: var(--ds-foreground, var(--ink));
+  opacity: 0.35;
+}
+.worker-resizable__sidebar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  border-left: 1px solid var(--ds-surface-border, var(--hairline));
+  background: var(--ds-page-canvas, var(--surface));
+}
+
+.worker-properties {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+}
+.worker-properties__block { display: flex; flex-direction: column; gap: 4px; }
+.worker-properties__label {
+  color: var(--ds-muted-foreground, var(--text-muted));
+  font-size: var(--ds-text-caption, 12px);
+  line-height: 16px;
+}
+.worker-properties__value {
+  font-size: var(--ds-text-body, 14px);
+  line-height: 20px;
+  color: var(--ds-foreground, var(--text-primary));
+}
+
+/* Multica Button / Switch token override inside worker surface (near-black primary; h32 / 18.4×32) */
+.worker-surface .mantine-Button-root,
+.worker-embed .mantine-Button-root,
+.settings-exec .mantine-Button-root {
+  --button-height: 32px;
+  height: 32px;
+  min-height: 32px;
+  font-size: 14px;
+  font-weight: 500;
+  border-radius: 8px;
+}
+.worker-surface .mantine-Button-root[data-variant='filled'],
+.worker-embed .mantine-Button-root[data-variant='filled'],
+.settings-exec .mantine-Button-root[data-variant='filled'] {
+  background: var(--ds-primary, var(--ink));
+  color: var(--ds-primary-foreground, #fff);
+  border-color: transparent;
+}
+.worker-surface .mantine-Button-root[data-variant='filled']:hover,
+.worker-embed .mantine-Button-root[data-variant='filled']:hover,
+.settings-exec .mantine-Button-root[data-variant='filled']:hover {
+  background: color-mix(in oklab, var(--ds-primary, var(--ink)) 90%, transparent);
+}
+.worker-surface .mantine-Button-root[data-variant='light'],
+.worker-embed .mantine-Button-root[data-variant='light'],
+.settings-exec .mantine-Button-root[data-variant='light'] {
+  background: var(--ds-muted, var(--surface-inset));
+  color: var(--ds-foreground, var(--ink));
+}
+.worker-surface .mantine-Switch-track,
+.worker-embed .mantine-Switch-track,
+.settings-exec .mantine-Switch-track {
+  width: 32px !important;
+  min-width: 32px !important;
+  height: 18.4px !important;
+  border-radius: 999px;
+}
+.worker-surface .mantine-Switch-thumb,
+.worker-embed .mantine-Switch-thumb,
+.settings-exec .mantine-Switch-thumb {
+  width: 14px !important;
+  height: 14px !important;
+}
+.worker-surface .mantine-Switch-input:checked + .mantine-Switch-track,
+.worker-embed .mantine-Switch-input:checked + .mantine-Switch-track,
+.settings-exec .mantine-Switch-input:checked + .mantine-Switch-track,
+.worker-surface .mantine-Switch-track[data-checked],
+.worker-embed .mantine-Switch-track[data-checked],
+.settings-exec .mantine-Switch-track[data-checked] {
+  background: var(--ds-primary, var(--ink));
+  border-color: var(--ds-primary, var(--ink));
+}
+
+/* Catalog row action chip text (inside <button>) */
+.worker-catalog-row__action {
+  flex: none;
+  margin-left: auto;
+  color: var(--ds-muted-foreground, var(--text-muted));
+  font-size: var(--ds-text-caption, 12px);
+  font-weight: 500;
+}
+.worker-catalog-row {
+  width: 100%;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+.worker-catalog-row:disabled {
+  cursor: not-allowed;
+}
