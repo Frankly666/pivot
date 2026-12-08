@@ -17,11 +17,30 @@ button:disabled, input:disabled, textarea:disabled { cursor: not-allowed; }
 .pivot-shell { display: flex; flex-direction: column; width: 100%; height: 100dvh; overflow: hidden; background: var(--canvas); }
 .pivot-main { flex: 1 1 0%; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 
-/* ───────────── Quiet topbar (spec-lib-25-kanban: 48px, no filter pills / icon stack) ───────────── */
-.topbar { position: relative; z-index: 20; flex: none; display: flex; align-items: center; gap: 30px; height: var(--pivot-topbar-h); padding: 0 28px; background: var(--glass); border-bottom: 1px solid var(--hairline-soft); }
+/* ───────────── Quiet topbar (spec-lib-25-kanban: 48px; four entries + count capsules + search) ───────────── */
+.topbar { position: relative; z-index: 20; flex: none; display: flex; align-items: center; gap: 12px; height: var(--pivot-topbar-h); padding: 0 28px; background: var(--glass); border-bottom: 1px solid var(--hairline-soft); }
 .topbar__left { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 auto; }
-.topbar__motto { margin-left: 8px; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
 .topbar__right { margin-left: auto; display: flex; align-items: center; gap: 12px; flex: none; }
+/* Four labelled entries after the status pill, then a 1px vertical divider. */
+.topbar__nav { display: flex; align-items: center; gap: 4px; flex: none; margin-left: 4px; }
+.tool { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
+.tool:hover, .tool.is-on, .tool[aria-expanded='true'] { background: var(--surface-inset); color: var(--text-primary); }
+.tool svg { flex: none; }
+.tool__word { font-weight: 500; white-space: nowrap; }
+.topbar__nav .pop { top: calc(100% + 8px); }
+.topbar__divider { flex: none; width: 1px; height: 16px; margin-left: 8px; background: var(--hairline); }
+/* Read-only segmented count capsules: never a filter surface. */
+.topbar__filters { display: inline-flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; padding: 2px; border-radius: var(--radius-pill); background: var(--canvas); }
+.topbar__filter { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--radius-pill); color: var(--text-secondary); font-size: 12px; line-height: 19px; white-space: nowrap; }
+.topbar__filter-count { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+/* Right-side search with a keyboard hint; ⌘/Ctrl+K focuses it. */
+.topbar__search { display: inline-flex; align-items: center; gap: 7px; flex: none; width: 240px; height: 32px; padding: 0 8px 0 10px; border-radius: 9px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hairline); color: var(--text-muted); cursor: text; transition: box-shadow var(--dur-fast) var(--ease-out); }
+.topbar__search:focus-within { box-shadow: inset 0 0 0 1px var(--focus-ring), 0 0 0 2px var(--focus-halo); }
+.topbar__search > svg { flex: none; color: var(--text-secondary); }
+.topbar__search input { width: 100%; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font-size: 12px; }
+.topbar__search input::placeholder { color: var(--text-placeholder); }
+.topbar__search input::-webkit-search-cancel-button { appearance: none; }
+.topbar__search-kbd { flex: none; padding: 0 5px; border-radius: 4px; background: var(--surface-inset); color: var(--text-muted); font-family: var(--font-sans); font-size: 10.5px; line-height: 18px; white-space: nowrap; }
 .brand { display: inline-flex; align-items: center; gap: 12px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font-size: 19px; font-weight: 500; line-height: 29px; cursor: pointer; }
 .brand svg { width: 23px; height: 23px; flex: none; }
 .status-pill { display: inline-flex; align-items: center; gap: 8px; height: 25px; padding: 0 10px; border: 0; border-radius: var(--radius-pill); background: var(--canvas); color: var(--text-secondary); font-size: 11px; line-height: 17px; white-space: nowrap; cursor: pointer; transition: box-shadow 150ms; }
@@ -90,27 +109,35 @@ button:disabled, input:disabled, textarea:disabled { cursor: not-allowed; }
 .chip[data-tone='archived'] { color: var(--text-muted); background: transparent; }
 .chip[data-tone='accent'] { color: var(--accent-contrast); background: var(--accent); border-color: var(--accent); }
 
+@media (max-width: 1280px) {
+  .topbar__search { width: 200px; }
+}
+@media (max-width: 1100px) {
+  /* Four entries collapse to icons; aria-label/title keeps the Chinese name available. */
+  .topbar__nav .tool__word { display: none; }
+  .topbar__nav .tool { width: 32px; padding: 0; justify-content: center; }
+}
 @media (max-width: 900px) {
   .topbar { gap: 10px; padding: 0 14px; }
   .topbar__left { gap: 10px; }
   .topbar__right { gap: 8px; }
-  .topbar-search { width: 150px; }
-  .icon-btn--text span { display: none; }
-  .icon-btn--text { padding: 0 7px; }
-  .topbar-more { display: block; }
-  .filter { padding: 0 8px; }
+  .topbar__search { width: 160px; }
+  .topbar__filter { padding: 0 8px; }
 }
 @media (max-width: 560px) {
-  /* Two rows: brand + entry icons, then the filter pills. Everything stays in normal flow (no clipping). */
+  /* Two rows: brand + entry icons + search, then the four count capsules. */
   .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'brand right' 'filters filters'; height: auto; padding: 0 10px 8px 14px; row-gap: 8px; column-gap: 6px; }
   .topbar__left { display: contents; }
   .brand { grid-area: brand; height: 48px; font-size: 16px; }
   .brand svg { width: 20px; height: 20px; }
-  .status-pill, .topbar-search, .icon-btn--text { display: none; }
+  .status-pill, .topbar__divider, .topbar__left > .pop-host { display: none; }
+  .topbar__nav { grid-area: brand; justify-self: end; margin-right: 4px; }
+  .topbar__nav .tool { height: 44px; width: 44px; }
   .topbar__right { grid-area: right; height: 48px; gap: 0; margin-left: 0; }
-  .filters { grid-area: filters; display: grid; grid-template-columns: repeat(var(--filter-cols, 4), minmax(0, 1fr)); gap: 2px; }
-  .filter { height: 44px; padding: 0 2px; justify-content: center; gap: 3px; font-size: 12px; }
-  .icon-btn { height: 44px; min-width: 44px; padding: 0; border-radius: 11px; }
+  .topbar__search { width: 120px; height: 44px; }
+  .topbar__search-kbd { display: none; }
+  .topbar__filters { grid-area: filters; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
+  .topbar__filter { height: 44px; padding: 0 2px; justify-content: center; gap: 3px; }
   .pop { width: min(320px, calc(100vw - 20px)); right: -44px; }
   .pop--left { right: auto; left: -44px; }
   .pop--menu { width: 200px; right: 0; }

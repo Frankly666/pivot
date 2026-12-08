@@ -9,6 +9,18 @@
  * keyframe's final state once the enter finishes (and the global reduce rule
  * already kills every CSS animation). No second timing system is introduced. */
 
+/* Chat presentation tokens transplanted from the donor display layer:
+ * --chat-content-max-width 46rem, --shadow-composer 0 1px 2px rgb(0 0 0 / 5%),
+ * --glass-blur 12px, --glass-opacity 80%, message surface + foreground. */
+:root {
+  --pivot-chat-content-max-width: 46rem;
+  --pivot-glass-blur: 12px;
+  --pivot-glass-opacity: 80%;
+  --pivot-shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
+  --pivot-message-surface: var(--theme-message);
+  --pivot-message-foreground: var(--theme-ink);
+}
+
 /* Quick-send acknowledgement: 120ms pill dim, same rhythm as the :active press; no new spinner. */
 .capsule__send[data-sending='true'] {
   opacity: 0.72;

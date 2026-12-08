@@ -9,10 +9,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, typ
 import { LayoutGroup } from 'motion/react'
 import type { CardAction, CardActionRequest, MessageDto, MessageSubmissionDto, WalkerDto, WorkItemDto } from '../../contracts/api'
 import { KernelTransport } from '../../lib/transport'
+import { Markdown } from '../../lib/markdown'
 import type { ScreenProps } from '../../registry/types'
 import { Button, PivotMark } from '../../ui/primitives'
 import { actionContext, openGateFor } from './cardActions'
-import { BoardTools } from './BoardTools'
 import { MissionBoardColumn } from './MissionBoardColumn'
 import { MissionComposer } from './MissionComposer'
 import { MissionTaskModal } from './MissionTaskModal'
@@ -198,8 +198,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
     shiftColumn(id, event.key === 'ArrowLeft' ? -1 : 1)
   }
 
-  const settingsPane = mission?.onOpenSettingsPane
-
   return (
     <div className="mission-stage" data-mission-control-stage onFocusCapture={handleTaskFocus}>
       <div className="scroll" ref={wallRef}>
@@ -211,19 +209,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
               <Button onClick={dispatch.retryConnect}>重新连接</Button>
             </div>
           ) : null}
-
-          <BoardTools
-            searchQuery={searchQuery}
-            onSearchChange={mission?.onSearchChange ?? (() => undefined)}
-            notesOpen={mission?.notesOpen ?? false}
-            notesText={mission?.notesText ?? ''}
-            onToggleNotes={mission?.onToggleNotes ?? (() => undefined)}
-            onNotesTextChange={mission?.onNotesTextChange ?? (() => undefined)}
-            onSendNotesToComposer={mission?.onSendNotesToComposer ?? (() => undefined)}
-            onOpenWorkbench={mission?.onOpenWorkbench ?? (() => undefined)}
-            onOpenAppearance={settingsPane ? () => settingsPane('appearance') : () => undefined}
-            onOpenSettings={settingsPane ? () => settingsPane() : () => undefined}
-          />
 
           <LayoutGroup id="mission-board">
             <div className="board" ref={boardRef} data-mission-board data-mission-filter="all" data-mission-column-order={columnOrder.join(',')}>
@@ -395,14 +380,21 @@ function ConversationStream({ messages, items, onRetry, onBottom }: {
         const target = ref ? items.find((item) => item.id === ref) : undefined
         return (
           <div key={turn[0].id} className="turn" data-turn-id={turn[0].turn_id ?? turn[0].id}>
-            {user ? (
-              <div className="turn__user">
-                <div className="turn__bubble">{user.text || '（仅附件）'}</div>
-                {target ? <span className="turn__refs"><span className="chip">接续 #{target.id}</span></span> : null}
-                <div className={`turn__receipt ${user.status === 'failed' ? 'is-error' : ''}`}>{turnStatusText(user.status)}</div>
-              </div>
-            ) : null}
-            {replies.map((reply) => <div key={reply.id} className="turn__reply">{reply.text}</div>)}
+            <div className="chat-content-lane">
+              {user ? (
+                <div className="turn__user">
+                  <div className="turn__bubble" data-user-message-bubble="">{user.text || '（仅附件）'}</div>
+                  {target ? <span className="turn__refs"><span className="chip">接续 #{target.id}</span></span> : null}
+                  <div className={`turn__receipt ${user.status === 'failed' ? 'is-error' : ''}`}>{turnStatusText(user.status)}</div>
+                </div>
+              ) : null}
+              {replies.map((reply) => (
+                <div key={reply.id} className="turn__reply">
+                  <span className="sr-only">助手</span>
+                  <Markdown className="chat-markdown" text={reply.text} />
+                </div>
+              ))}
+            </div>
           </div>
         )
       })}

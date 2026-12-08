@@ -218,6 +218,16 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         workerTotal={state.workers.length}
         plugins={state.plugins}
         counts={counts}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        notesOpen={notesOpen}
+        notesText={notesText}
+        onToggleNotes={() => setNotesOpen((open) => !open)}
+        onNotesTextChange={setNotesText}
+        onSendNotesToComposer={sendNotesToComposer}
+        onOpenWorkbench={openWorkbenchTrigger}
+        onOpenAppearance={() => { setSettingsPane('appearance'); setSettingsOpen(true) }}
+        onOpenSettings={() => setSettingsOpen(true)}
         onTogglePause={() => { void dispatch.setPaused(!state.paused) }}
         onBrandClick={() => setActiveScreenId('console')}
       />
