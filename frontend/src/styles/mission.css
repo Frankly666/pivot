@@ -8,8 +8,12 @@
 /* spec-lib-25-kanban: 1008 board = 320×3 + 24×2; the old two-column axis is gone. */
 .mission-stage { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--canvas); }
 .scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overflow-x: hidden; scrollbar-gutter: stable; }
-/* One centred 1008 container: toolbar + three columns + offline banner + cabin axis. */
-.wall { width: min(var(--pivot-board-w), 100% - 48px); margin: 0 auto; padding: var(--pivot-main-pad-top, 16px) 0 calc(var(--dock-h, 132px) + 16px); }
+/* One centred 1008 container: toolbar + three columns + offline banner + cabin axis.
+ * The board viewport stops above the fixed dock-wrap; long columns scroll INSIDE the wall,
+ * never under the topbar or behind the 640 cabin (see .col__scroll below). */
+.wall { width: min(var(--pivot-board-w), 100% - 48px); margin: 0 auto; padding: var(--pivot-main-pad-top, 16px) 0 0; }
+.wall { display: flex; flex-direction: column; min-height: 0; }
+.wall > .tools, .wall > .offline-bar { flex: none; }
 .wall.is-stale .board { opacity: 0.55; transition: opacity var(--dur-med) var(--ease-out); }
 .offline-bar { display: flex; align-items: center; gap: 10px; width: var(--pivot-board-w); max-width: 100%; margin: 0 auto 12px; padding: 9px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface-inset); color: var(--text-secondary); font-size: 12px; }
 .offline-bar strong { color: var(--text-primary); font-weight: 500; }
@@ -41,6 +45,20 @@
 .col-wrap.is-dragging > .col { position: relative; z-index: 1; }
 .col-wrap.is-drop-slot:not(.is-dragging) > .col { outline: 1.5px dashed var(--focus-ring); outline-offset: 6px; border-radius: 10px; background: color-mix(in srgb, var(--focus-halo) 30%, transparent); }
 .col { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); min-width: 0; width: var(--pivot-col-w); min-height: 40px; }
+/* Each column head stays put while its own card list scrolls: viewport = scroll height
+ * minus topbar / toolbar / dock. No card is swallowed by the topbar or the fixed cabin. */
+.col__scroll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pivot-card-stack-gap);
+  min-height: 0;
+  max-height: calc(100dvh - var(--pivot-topbar-h, 48px) - var(--pivot-main-pad-top, 16px) - var(--pivot-tools-h, 36px) - 12px - var(--pivot-col-head-h, 28px) - var(--dock-h, 132px) - 16px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+  scrollbar-gutter: stable;
+}
+.col__group-empty { margin: 0; padding: 2px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
 .col__head { display: flex; align-items: center; gap: 6px; height: var(--pivot-col-head-h); padding: 0 2px; color: var(--text-primary); font-size: 13px; font-weight: 500; line-height: 20px; user-select: none; }
 .col__grip { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: grab; touch-action: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .col__grip:hover, .col__grip[data-focused='true'], .col.is-dragging .col__grip { background: var(--surface-inset); color: var(--text-primary); }
@@ -72,12 +90,14 @@
 .status-icon[data-status='review'], .status-icon[data-status='clarify'] { color: var(--status-review); }
 .status-icon[data-status='running'] { color: var(--status-running); animation: status-spin 1s linear infinite; }
 .status-icon[data-status='blocked'] { color: var(--status-blocked); }
-.status-icon[data-status='done'], .status-icon[data-status='cancelled'] { color: var(--status-muted); }
+.status-icon[data-status='done'], .status-icon[data-status='failed'], .status-icon[data-status='cancelled'] { color: var(--status-muted); }
 @keyframes status-spin { to { transform: rotate(-360deg); } }
 .card__state { flex: none; }
 .card__goal { min-width: 0; overflow: hidden; color: var(--text-primary); font-size: 13px; font-weight: 500; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
-.card__body { display: flex; flex-direction: column; gap: 0; min-width: 0; min-height: 36px; color: var(--text-secondary); font-size: 12px; line-height: 18px; }
-.card__line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card__body { display: flex; flex-direction: column; gap: 0; min-width: 0; min-height: 36px; color: var(--text-secondary); font-size: 12px; line-height: 18px; overflow-wrap: break-word; word-break: normal; line-break: strict; }
+/* No mid-word Latin breaks and no CJK single-character wraps: each balanced line is one
+ * natural line, clipped with an ellipsis if it cannot fit (title holds the full text). */
+.card__line { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: break-word; word-break: normal; line-break: strict; }
 .card__entry-row { display: flex; justify-content: flex-end; min-height: 24px; margin-top: 2px; }
 .card__entry { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .card__input-capsule { display: flex; align-items: center; gap: 8px; height: 28px; margin-top: auto; padding: 0 4px 0 8px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); color: var(--text-muted); transition: border-color var(--dur-med) var(--ease-out), box-shadow var(--dur-med) var(--ease-out); }
@@ -127,10 +147,10 @@
 .card-sheet__priority { font-family: var(--font-mono); font-size: 11px; }
 .card-sheet__goal { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-sheet__title-row { position: relative; z-index: 1; justify-content: space-between; height: 20px; margin-bottom: 6px; }
-.card-sheet__title { margin: 0; font-size: 13px; font-weight: 500; }
+.card-sheet__title { margin: 0; min-width: 0; font-size: 13px; font-weight: 500; white-space: nowrap; overflow-wrap: break-word; word-break: normal; line-break: strict; }
 .card-sheet__close { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; }
 .card-sheet__body { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 0; min-width: 0; margin-bottom: 8px; color: var(--text-secondary); font-size: 12px; line-height: 18px; }
-.card-sheet__line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-sheet__line { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: break-word; word-break: normal; line-break: strict; }
 .card-sheet__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; position: relative; z-index: 1; }
 .card-sheet__capsule { opacity: 1; visibility: visible; position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 4px 0 8px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); color: var(--text-muted); transition: border-color var(--dur-med) var(--ease-out), box-shadow var(--dur-med) var(--ease-out); }
 .card-sheet__capsule input { flex: 1 1 auto; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font-size: 12px; }
@@ -421,7 +441,7 @@
   .col-wrap, .col, .col__list, .card, .card__host { width: 100%; max-width: var(--pivot-col-w); }
 }
 @media (max-width: 900px) {
-  .wall { width: calc(100% - 32px); padding: 22px 0 calc(var(--dock-h, 132px) + 32px); }
+  .wall { width: calc(100% - 32px); padding: 22px 0 0; }
   .settings-dialog { grid-template-columns: 176px minmax(0, 1fr); }
   .settings-dialog__head { padding: 18px 20px 12px; }
   .settings-dialog__content { padding: 0 20px 16px; }
@@ -429,7 +449,8 @@
 }
 @media (max-width: 560px) {
   .scroll { scrollbar-gutter: auto; }
-  .wall { width: calc(100% - 24px); padding: 8px 0 24px; }
+  .wall { width: calc(100% - 24px); padding: 8px 0 0; }
+  .col__scroll { max-height: none; }
   .col { gap: 4px; }
   .col__head { height: 28px; padding: 0 2px; }
   /* Narrow screens keep one fixed 320 column, never stretched to a 1fr card. */

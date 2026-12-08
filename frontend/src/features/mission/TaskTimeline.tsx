@@ -27,6 +27,11 @@ export function isToolEvent(kind: string): boolean {
   return TOOL_EVENT_KINDS.includes(kind)
 }
 
+/** The current DTO has no running flag; a recorded ledger event is therefore a finished step. */
+export function isToolEventRunning(_event: TaskEventDto): boolean {
+  return false
+}
+
 export function visibleEvents(events: readonly TaskEventDto[]): TaskEventDto[] {
   return sortEvents(events).filter((event) => !isHeartbeatEvent(event.kind))
 }
@@ -60,13 +65,16 @@ function ToolActivityCard({ event }: { readonly event: TaskEventDto }) {
     setOpen((value) => !value)
   }
   const label = event.kind.replace(/_/g, ' ')
+  // The ledger event is a finished step: STATES.md says tool completion loses the live dot.
+  // Only an event kind carrying an explicit running status may show 进行中 + live.
+  const running = isToolEventRunning(event)
   return (
     <div className="tool-activity-card" data-event-kind={event.kind} data-tool-card-open={open}>
       <button type="button" className="tool-activity-card__head" aria-expanded={open} onClick={toggle}>
         <Wrench size={14} aria-hidden="true" />
         <span className="tool-activity-card__name">{label}</span>
         <span className="tool-activity-card__line">{toolLine(event.summary)}</span>
-        <span className="tool-activity-card__live" aria-label="进行中"><i aria-hidden="true" />进行中</span>
+        {running ? <span className="tool-activity-card__live" aria-label="进行中"><i aria-hidden="true" />进行中</span> : null}
         <ChevronRight size={13} className="tool-activity-card__chevron" aria-hidden="true" />
       </button>
       <AnimatePresence initial={false}>

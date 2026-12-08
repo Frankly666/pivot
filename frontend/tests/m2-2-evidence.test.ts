@@ -158,8 +158,9 @@ describe('surfaces', () => {
     const html = renderToStaticMarkup(createElement(MissionCard, {
       item, gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
     }))
-    expect(html).toContain('data-status="blocked"')
-    expect(html).toContain('受阻')
+    expect(html).toContain('data-status="failed"')
+    expect(html).toContain('已失败')
+    expect(html).not.toContain('受阻')
     expect(html).toContain('card__input-capsule')
     expect(html).toContain('本机 Worker 只接只读任务')
     expect(html).not.toContain('followup')
@@ -178,6 +179,9 @@ describe('surfaces', () => {
     expect(html).toContain('<dt>插件</dt><dd>code-change</dd>')
     expect(html).not.toContain('readonly')
     expect(html).not.toContain('mission-task-meta__plugin')
-    expect(html).toContain('mission-modal-foot__state')
+    // Terminal states keep the same-family composer instead of a read-only footer.
+    expect(html).toContain('mission-modal-composer')
+    expect(html).toContain('针对此任务继续说明')
+    expect(html).not.toContain('mission-modal-foot__state')
   })
 })

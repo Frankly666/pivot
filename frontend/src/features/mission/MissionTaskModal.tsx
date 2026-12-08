@@ -12,7 +12,7 @@ import type { ConsoleDispatch } from '../../registry/types'
 import { ACCESS_LABELS, gateLabel, STATE_LABELS } from '../../lib/labels'
 import { Markdown } from '../../lib/markdown'
 import { resolveArtifactRenderer } from '../../registry/renderers'
-import { Button, CloseGlyph } from '../../ui/primitives'
+import { CloseGlyph } from '../../ui/primitives'
 import { CardActionBar } from '../../ui/CardActionBar'
 import { actionContext, cardActions } from './cardActions'
 import { MissionComposer } from './MissionComposer'
@@ -143,7 +143,6 @@ export function MissionTaskModal({
   const [activity, setActivity] = useState<{ readonly summary: string; readonly actor: string } | null>(null)
   const onActivity = useCallback((next: { readonly summary: string; readonly actor: string } | null) => setActivity(next), [])
   const running = !!(activeTurnId || activeTurnStatus)
-  const canContinue = connected && (item.state === 'done' || item.state === 'waiting')
   const actions = gate ? cardActions(item, [gate]).filter((action) => action.kind === 'command') : []
   const gateText = gateLabel(gate?.kind)
   const identity = item.repo || 'Pivot'
@@ -221,16 +220,11 @@ export function MissionTaskModal({
 
         <RunningStrip activity={activity} reduce={reduce} running={running} />
 
-        {canContinue ? (
-          <div className="mission-modal-composer">
-            <MissionComposer connected={connected} activeTurnId={activeTurnId} activeTurnStatus={activeTurnStatus} dispatchedTurnId={dispatchedTurnId} lastTurnStatus={lastTurnStatus} seedText="" tasks={tasks} preferences={preferences} settings={settings} dispatch={dispatch} transport={transport} onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)} initialTarget={item} onSend={onContinue} onConfigureModel={onConfigureModel} onTextareaKeyDown={handleComposerKeyDown} compact />
-          </div>
-        ) : (
-          <footer className="mission-modal-foot">
-            <span className="mission-modal-foot__state">{item.next_action || STATE_LABELS[item.state]}</span>
-            <Button onClick={onClose}>关闭</Button>
-          </footer>
-        )}
+        {/* The single task detail shell ALWAYS carries the same-family compact composer:
+         * every state can continue the conversation or queue a follow-up; no read-only fork. */}
+        <div className="mission-modal-composer">
+          <MissionComposer connected={connected} activeTurnId={activeTurnId} activeTurnStatus={activeTurnStatus} dispatchedTurnId={dispatchedTurnId} lastTurnStatus={lastTurnStatus} seedText="" tasks={tasks} preferences={preferences} settings={settings} dispatch={dispatch} transport={transport} onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)} initialTarget={item} onSend={onContinue} onConfigureModel={onConfigureModel} onTextareaKeyDown={handleComposerKeyDown} compact />
+        </div>
       </div>
     </div>
   )

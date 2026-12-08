@@ -10,11 +10,12 @@ import { Check, CircleAlert, CircleDot, CircleX, ClipboardCheck, LoaderCircle, M
 import type { GateDto, WorkItemDto } from '../contracts/api'
 import { isBlocked } from '../lib/missionCounts'
 
-export type StatusKind = 'approval' | 'review' | 'clarify' | 'running' | 'blocked' | 'done' | 'cancelled'
+export type StatusKind = 'approval' | 'review' | 'clarify' | 'running' | 'blocked' | 'done' | 'failed' | 'cancelled'
 
+/** 受阻 is ONLY a non-terminal card status (isBlocked); terminal failures are 已失败 / archived. */
 export function statusOf(item: WorkItemDto, gate?: GateDto): StatusKind {
   if (isBlocked(item)) return 'blocked'
-  if (item.state === 'failed') return 'blocked'
+  if (item.state === 'failed') return 'failed'
   if (item.state === 'cancelled') return 'cancelled'
   if (item.state === 'done') return 'done'
   if (gate?.kind === 'approval') return 'approval'
@@ -25,7 +26,7 @@ export function statusOf(item: WorkItemDto, gate?: GateDto): StatusKind {
 
 const GLYPHS = {
   approval: CircleDot, review: ClipboardCheck, clarify: MessageCircle, running: LoaderCircle,
-  blocked: CircleAlert, done: Check, cancelled: CircleX,
+  blocked: CircleAlert, done: Check, failed: CircleX, cancelled: CircleX,
 } as const
 
 export function StatusIcon({ kind }: { readonly kind: StatusKind }) {
@@ -37,7 +38,7 @@ export function StatusIcon({ kind }: { readonly kind: StatusKind }) {
 export function statusWord(kind: StatusKind): string {
   return {
     approval: '拍板', review: '验收', clarify: '补充', running: '进行中',
-    blocked: '受阻', done: '已完成', cancelled: '已取消',
+    blocked: '受阻', done: '已完成', failed: '已失败', cancelled: '已取消',
   }[kind]
 }
 

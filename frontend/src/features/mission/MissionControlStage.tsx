@@ -18,7 +18,7 @@ import { MissionComposer } from './MissionComposer'
 import { MissionTaskModal } from './MissionTaskModal'
 import { TakeoverPanel } from './TakeoverPanel'
 import { buildMissionProjection, type ColumnSection, type MissionBoardColumnId } from './missionProjection'
-import { cardLayoutTransition, motion, useReduceMotion } from './boardMotion'
+import { columnLayoutTransition, motion, useReduceMotion } from './boardMotion'
 import { loadColumnOrder, moveColumn, persistColumnOrder } from './columnOrder'
 
 type DragState = {
@@ -135,14 +135,15 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   const proj = useMemo(() => buildMissionProjection(view.items, searchQuery), [view.items, searchQuery])
   const sections = useMemo(() => orderColumns(proj.sections, columnOrder), [proj.sections, columnOrder])
 
-  /** Geometry is read live from the three column heads; no second layout system is introduced. */
+  /** Geometry is read from the three layout slots (offsetLeft/offsetWidth are transform-free):
+   * the lifted ghost's translateX must never move the midlines used for the drop hit test. */
   const columnCenters = useCallback((): readonly number[] => {
     const board = boardRef.current
     if (!board) return []
+    const origin = board.getBoundingClientRect().left
     return columnOrder.map((id) => {
       const node = board.querySelector<HTMLElement>(`[data-mission-column-id="${id}"]`)
-      const box = node?.getBoundingClientRect()
-      return box ? box.left + box.width / 2 : 0
+      return node ? origin + node.offsetLeft + node.offsetWidth / 2 : 0
     })
   }, [columnOrder])
 
@@ -236,8 +237,9 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
                     key={section.id}
                     className={`col-wrap${dragging ? ' is-dragging' : ''}${dropSlot ? ' is-drop-slot' : ''}`}
                     data-mission-column-id={section.id}
+                    layout={reduce ? false : 'position'}
                     animate={reduce || !dragging ? { x: 0 } : { x: drag.offset }}
-                    transition={reduce ? { duration: 0 } : cardLayoutTransition}
+                    transition={reduce ? { duration: 0 } : columnLayoutTransition}
                     style={{ ...(dragging ? { zIndex: 12 } : {}) }}
                   >
                     {dropLine ? <div className="board__drop-line" aria-hidden="true" data-mission-drop-line={index} /> : null}
@@ -357,9 +359,10 @@ function Turnbar({ messages, items, activeTurnStatus, lastTurnStatus, open, onTo
       <span className="turnbar__glyph">{busy ? <span className="spinner" aria-hidden="true" /> : <PivotMark />}</span>
       <span className="turnbar__text" title={status ? `${text} · ${status}` : text}>{text}</span>
       {status ? <span className="turnbar__status">{status}</span> : null}
-      {target ? <button type="button" className="turnbar__task" title="定位到任务卡" onClick={() => onOpenDetail(target)}>#{target.goal}</button> : null}
-      <button type="button" className="turnbar__toggle" aria-expanded={open} aria-label={open ? '收起对话' : '展开对话'} onClick={onToggle}>
-        <span>{open ? '收起对话' : '展开对话'}</span>
+      {target ? <button type="button" className="turnbar__task" title="打开此任务的对话" onClick={() => onOpenDetail(target)}>#{target.goal}</button> : null}
+      {/* The dock only shows GLOBAL turn log; the task-internal dialogue lives in MissionTaskModal. */}
+      <button type="button" className="turnbar__toggle" aria-expanded={open} aria-label={open ? '收起全局流水' : '展开全局流水'} onClick={onToggle}>
+        <span>{open ? '收起全局流水' : '展开全局流水'}</span>
       </button>
     </div>
   )

@@ -1,0 +1,208 @@
+/** spec-lib-25-kanban Designer FAIL rework · blocking items 1–6 + soft follow-ups. */
+import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+// @ts-ignore -- Node builtin types are not in the app tsconfig; Vitest runs this file in Node.
+import { readFileSync } from 'node:fs'
+import type { WorkItemDto } from '../src/contracts/api'
+import { MissionCard, twoLines } from '../src/features/mission/MissionCard'
+import { CardSheet } from '../src/features/mission/CardSheet'
+import { MissionBoardColumn } from '../src/features/mission/MissionBoardColumn'
+import { MissionTaskModal } from '../src/features/mission/MissionTaskModal'
+import { cardActions } from '../src/features/mission/cardActions'
+import { statusOf, statusWord } from '../src/ui/StatusIcon'
+import { classifyBucket, isBlocked } from '../src/lib/missionCounts'
+import { buildMissionProjection } from '../src/features/mission/missionProjection'
+import { cardLayout, columnLayoutTransition, MOTION_DUR, MOTION_EASE } from '../src/features/mission/boardMotion'
+import { isToolEventRunning } from '../src/features/mission/TaskTimeline'
+import { KernelTransport } from '../src/lib/transport'
+
+const missionCss = readFileSync(new URL('../src/styles/mission.css', import.meta.url), 'utf8')
+const modalSource = readFileSync(new URL('../src/features/mission/MissionTaskModal.tsx', import.meta.url), 'utf8')
+const cardSource = readFileSync(new URL('../src/features/mission/MissionCard.tsx', import.meta.url), 'utf8')
+const sheetSource = readFileSync(new URL('../src/features/mission/CardSheet.tsx', import.meta.url), 'utf8')
+const stageSource = readFileSync(new URL('../src/features/mission/MissionControlStage.tsx', import.meta.url), 'utf8')
+const columnSource = readFileSync(new URL('../src/features/mission/MissionBoardColumn.tsx', import.meta.url), 'utf8')
+const topbarSource = readFileSync(new URL('../src/ui/ConsoleTopbar.tsx', import.meta.url), 'utf8')
+const settingsSource = readFileSync(new URL('../src/features/settings/SettingsModal.tsx', import.meta.url), 'utf8')
+
+function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
+  return {
+    id: 'tsk_1', session_id: 'user:primary', state: 'done', plugin: 'x', access: 'readonly', repo: null, priority: 2,
+    goal: '任务目标', latest_result: '结论', blocker: null, next_action: null, artifacts: [], iteration: 1,
+    parent_task_id: null, after_task_id: null, created_at: '', updated_at: '', ...overrides,
+  }
+}
+const modal = (it: WorkItemDto, connected = true) => renderToStaticMarkup(createElement(MissionTaskModal, {
+  item: it, connected, onClose: () => undefined, onContinue: async () => ({ message_id: 'm', session_id: 's', client_message_id: 'c', turn_id: 't', status: 'pending' as const, duplicate: false }),
+  transport: new KernelTransport('/api/v1'), tasks: [], preferences: {}, activeTurnId: null, activeTurnStatus: null,
+  dispatchedTurnId: null, onConfigureModel: () => undefined,
+}))
+const card = (it: WorkItemDto) => renderToStaticMarkup(createElement(MissionCard, {
+  item: it, gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
+}))
+const noopColumn = { gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined } as const
+
+describe('B1 · one task shell with the same-family composer for every state', () => {
+  it('renders + / 主脑 / 工作机 / Send and no read-only footer even when failed, cancelled, working or queued', () => {
+    for (const state of ['queued', 'working', 'waiting', 'done', 'failed', 'cancelled'] as const) {
+      const html = modal(item({ state }))
+      expect(html).toContain('mission-modal-composer')
+      expect(html).toContain('mission-composer__add-btn')
+      expect(html).toContain('主脑')
+      expect(html).toContain('工作机')
+      expect(html).toContain('mission-composer__submit')
+      expect(html).toContain('针对此任务继续说明')
+      expect(html).not.toContain('mission-modal-foot')
+      expect(html).not.toContain('>关闭</button>')
+      expect(html).not.toContain('Stop')
+    }
+    expect(modalSource).not.toContain('canContinue')
+  })
+  it('sends the composer through onContinue with the open task as its locked target', () => {
+    const html = modal(item({ state: 'failed' }))
+    expect(html).toContain('接续 #tsk_1')
+    expect(modalSource).toContain('initialTarget={item}')
+    expect(modalSource).toContain('onSend={onContinue}')
+  })
+  it('routes 「查看详情…」 to onOpenDetail while keeping the in-card gate confirmations', () => {
+    expect(cardSource).toContain("if (capsuleAction.id === 'sheet:detail') onOpenDetail(item); else openSheet(capsuleAction)")
+    const html = card(item({ state: 'done' }))
+    expect(html).toContain('查看详情…')
+    expect(cardActions(item({ state: 'done' }), [])[0].id).toBe('sheet:detail')
+    // Gate confirmations still live only on the 320×240 card host.
+    expect(card(item({ state: 'failed' }))).toContain('补充说明…')
+    expect(missionCss).toContain(".card__host[data-sheet-open='true'] { height: 240px; }")
+  })
+  it('does not present the bottom dock as a second task chat home', () => {
+    expect(stageSource).toContain("'展开全局流水'")
+    expect(stageSource).toContain("'收起全局流水'")
+    expect(stageSource).not.toContain('展开对话')
+    expect(stageSource).toContain("title=\"打开此任务的对话\"")
+  })
+})
+
+describe('B2 · 受阻 only for isBlocked; failed is a terminal outcome', () => {
+  it('maps failed → failed/已失败 and keeps it in 已经结束·已归档', () => {
+    const failed = item({ state: 'failed', blocker: '额度不足' })
+    expect(statusOf(failed)).toBe('failed')
+    expect(statusWord('failed')).toBe('已失败')
+    expect(classifyBucket(failed)).toBe('archived')
+    const html = card(failed)
+    expect(html).toContain('data-status="failed"')
+    expect(html).toContain('已失败')
+    expect(html).not.toContain('>受阻<')
+    expect(buildMissionProjection([failed]).sections[2].archived.items.map((i) => i.id)).toEqual(['tsk_1'])
+  })
+  it('keeps a non-terminal blocker as 受阻 inside 进行中', () => {
+    const blocked = item({ state: 'working', blocker: '缺预发凭证' })
+    expect(isBlocked(blocked)).toBe(true)
+    expect(statusOf(blocked)).toBe('blocked')
+    expect(classifyBucket(blocked)).toBe('running')
+    expect(card(blocked)).toContain('受阻')
+  })
+})
+
+describe('B3 · 已经结束 always has the 已完成 group structure', () => {
+  const ended = buildMissionProjection([item({ state: 'failed' })]).sections[2]
+  it('shows the group label and a quiet empty state when every item is archived', () => {
+    const html = renderToStaticMarkup(createElement(MissionBoardColumn, { section: ended, ...noopColumn }))
+    expect(html).toContain('data-mission-completed-group')
+    expect(html).toContain('已完成')
+    expect(html).toContain('data-mission-completed-empty')
+    expect(html).toContain('暂无已完成')
+    expect(html).toContain('data-mission-archive-fold')
+    expect(html).toContain('已归档 1')
+    expect(columnSource).not.toContain('ended && visible.length > 0')
+  })
+  it('keeps the label with real completed cards and does not duplicate the empty hint', () => {
+    const withDone = buildMissionProjection([item({ id: 'done', state: 'done' }), item({ id: 'failed', state: 'failed' })]).sections[2]
+    const html = renderToStaticMarkup(createElement(MissionBoardColumn, { section: withDone, ...noopColumn }))
+    expect(html).toContain('data-mission-completed-group')
+    expect(html).not.toContain('data-mission-completed-empty')
+    expect(html).toContain('data-mission-card-id="done"')
+  })
+})
+
+describe('B4 · long columns scroll inside their own viewport', () => {
+  it('wraps the stack in a scrollable region bounded by topbar / toolbar / dock height', () => {
+    expect(columnSource).toContain('className="col__scroll"')
+    expect(missionCss).toMatch(/\.col__scroll \{[^}]*overflow-y: auto/)
+    expect(missionCss).toMatch(/\.col__scroll \{[^}]*max-height: calc\(100dvh - var\(--pivot-topbar-h/)
+    expect(missionCss).toContain('--dock-h, 132px)')
+    expect(missionCss).toMatch(/\.wall \{[^}]*margin: 0 auto; padding: var\(--pivot-main-pad-top, 16px\) 0 0;/)
+  })
+})
+
+describe('B5 · no mid-word Latin breaks and no CJK single-character wraps', () => {
+  const LATIN = /[A-Za-z][A-Za-z0-9_-]*/
+  it('splits only at whitespace, punctuation or CJK character edges', () => {
+    const cases = [
+      'API Error: Request rejected (429) · WorkBuddy: 当前无可用Token额度',
+      'Not logged in · Please run /login',
+      'WorkBuddy token exhausted please retry later with another model',
+      'Worker 领取了任务租约，等待工作机开始执行',
+      '将授权工人向 staging 推送鉴权中间件修复，批准后不可自动撤回。',
+    ]
+    for (const text of cases) {
+      const lines = twoLines(text)
+      expect(lines.join('').replace(/\s/g, '')).toBe(lines.length > 1 ? text.replace(/\s+/g, ' ').trim().replace(/\s/g, '') : text.replace(/\s+/g, ' ').trim().replace(/\s/g, ''))
+      for (const line of lines) {
+        // A Latin word from the input is never cut across the two lines.
+        for (const word of text.match(LATIN) ?? []) {
+          if (!lines.join(' ').includes(word)) throw new Error(`lost Latin word ${word}`)
+        }
+        expect(line).not.toMatch(/^[A-Za-z]+[A-Za-z]*\/[A-Za-z]/)
+      }
+    }
+    const mid = twoLines('API Error: Request rejected (429) · WorkBuddy: 当前无可用Token额度')
+    expect(mid[0]).not.toContain('WorkB')
+    expect(mid[1]).not.toMatch(/^uddy/)
+  })
+  it('uses break-word / normal word-break / strict line-break on card and sheet copy', () => {
+    for (const selector of ['.card__line', '.card-sheet__line', '.card-sheet__title']) {
+      expect(missionCss).toMatch(new RegExp(selector.replace('.', '\\.') + ' \\{[^}]*overflow-wrap: break-word'))
+      expect(missionCss).toMatch(new RegExp(selector.replace('.', '\\.') + ' \\{[^}]*word-break: normal'))
+      expect(missionCss).toMatch(new RegExp(selector.replace('.', '\\.') + ' \\{[^}]*line-break: strict'))
+    }
+    expect(missionCss).not.toMatch(/\.card__line \{[^}]*overflow-wrap: anywhere/)
+    expect(sheetSource).toContain('只按空白/标点/CJK 字边界切，不切拉丁词')
+    const sheet = renderToStaticMarkup(createElement(CardSheet, {
+      item: item(), gate: undefined, actions: cardActions(item(), []),
+      initial: cardActions(item(), [])[0], connected: true, onRun: () => undefined, onClose: () => undefined,
+    }))
+    expect(sheet).toContain('查看详情')
+    expect(sheet).not.toContain('待</h4>')
+  })
+})
+
+describe('B6 · true column FLIP and stable card identity', () => {
+  it('enables Motion layout on col-wrap with the shared 240ms ease rhythm', () => {
+    expect(stageSource).toContain("layout={reduce ? false : 'position'}")
+    expect(stageSource).toContain('transition={reduce ? { duration: 0 } : columnLayoutTransition}')
+    expect(columnLayoutTransition.layout).toEqual({ duration: MOTION_DUR.slow, ease: MOTION_EASE })
+    expect(columnLayoutTransition.x).toEqual({ duration: 0 })
+    expect(MOTION_DUR.slow).toBe(0.24)
+    expect(MOTION_EASE).toEqual([0.2, 0.8, 0.2, 1])
+  })
+  it('measures drop midlines from transform-free layout offsets, not the ghost rect', () => {
+    expect(stageSource).toContain('node.offsetLeft + node.offsetWidth / 2')
+    expect(stageSource).not.toContain('box.left + box.width / 2')
+  })
+  it('keeps the card cross-column layoutId + LayoutGroup contract', () => {
+    expect(cardLayout('tsk_move', false)).toMatchObject({ layout: true, layoutId: 'mission-card:tsk_move' })
+    expect(stageSource).toContain('LayoutGroup id="mission-board"')
+    expect(columnSource).toContain("mode={reduce ? 'sync' : 'popLayout'}")
+  })
+})
+
+describe('soft follow-ups', () => {
+  it('drops the 进行中 live badge on finished tool cards', () => {
+    expect(isToolEventRunning({ id: 'e', kind: 'job_leased', summary: '领取', actor: 'wrk_1', occurred_at: '' })).toBe(false)
+  })
+  it('uses neutral pulse readouts and the 外观 shell title', () => {
+    expect(topbarSource).toContain('等待决定')
+    expect(topbarSource).not.toContain("label: '待拍板'")
+    expect(settingsSource).toContain("initialPane === 'appearance' ? '外观' : '设置'")
+  })
+})

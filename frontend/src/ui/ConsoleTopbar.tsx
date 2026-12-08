@@ -17,10 +17,11 @@ import { accessLabel } from '../lib/labels'
 import { ChevronDownGlyph, PivotMark } from './primitives'
 
 const ACTIVE_WINDOW_MS = 10 * 60 * 1000
+/** Neutral readouts (not filters): no status-selection vocabulary in the quiet topbar. */
 const PULSE_ROWS: readonly { readonly id: MissionFilter; readonly label: string }[] = [
-  { id: 'attention', label: '待拍板' },
-  { id: 'running', label: '进行中' },
-  { id: 'completed', label: '已完成' },
+  { id: 'attention', label: '等待决定' },
+  { id: 'running', label: '执行中的任务' },
+  { id: 'completed', label: '已收尾的任务' },
 ]
 export const TOPBAR_MOTTO = '把注意力，留给重要的决定'
 

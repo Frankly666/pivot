@@ -13,6 +13,12 @@ export const MOTION_EASE = [0.2, 0.8, 0.2, 1] as const
 export const cardLayoutTransition: Transition = {
   layout: { duration: MOTION_DUR.slow, ease: MOTION_EASE },
 }
+/** Column drag: follow the pointer with no tween; on drop the order commit is a 240ms
+ * layout FLIP for the source AND its sibling columns (no x→0 + DOM swap double offset). */
+export const columnLayoutTransition = {
+  x: { duration: 0 },
+  layout: { duration: MOTION_DUR.slow, ease: MOTION_EASE },
+} as const satisfies Transition
 /** Enter + exit of the in-card confirmation sheet. */
 export const sheetTransition: Transition = { duration: MOTION_DUR.med, ease: MOTION_EASE }
 /** Presence variants for the in-task dialogue motion (M1–M4). All values use the seconds

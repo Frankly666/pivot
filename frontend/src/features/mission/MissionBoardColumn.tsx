@@ -113,19 +113,22 @@ export function MissionBoardColumn({
         <span className="col__title">{section.title}</span>
         <span className="col__count" data-mission-column-count={section.id}>{section.count}</span>
       </header>
-      {ended && visible.length > 0 ? <div className="col__group-label">已完成</div> : null}
-      <CardStack items={visible} {...stack} />
-      {hidden > 0 ? <p className="col__more">还有 {hidden} 条已完成任务</p> : null}
-      {empty ? <p className="col__hint" data-mission-empty-column={section.id}>此列暂无任务</p> : null}
-      {ended ? (
-        <div className="col__archive" data-mission-archive-fold>
-          <button type="button" className="archive-fold" aria-expanded={archiveOpen} onClick={onToggleArchive}>
-            <span>已归档 {section.archived.items.length}</span>
-            <em>{archiveOpen ? '收起' : '展开'}</em>
-          </button>
-          {archiveOpen ? <div className="archive-fold__body"><CardStack items={archived} {...stack} /></div> : null}
-        </div>
-      ) : null}
+      <div className="col__scroll">
+        {ended ? <div className="col__group-label" data-mission-completed-group>已完成</div> : null}
+        <CardStack items={visible} {...stack} />
+        {hidden > 0 ? <p className="col__more">还有 {hidden} 条已完成任务</p> : null}
+        {ended && visible.length === 0 && !empty ? <p className="col__group-empty" data-mission-completed-empty>暂无已完成</p> : null}
+        {empty ? <p className="col__hint" data-mission-empty-column={section.id}>此列暂无任务</p> : null}
+        {ended ? (
+          <div className="col__archive" data-mission-archive-fold>
+            <button type="button" className="archive-fold" aria-expanded={archiveOpen} onClick={onToggleArchive}>
+              <span>已归档 {section.archived.items.length}</span>
+              <em>{archiveOpen ? '收起' : '展开'}</em>
+            </button>
+            {archiveOpen ? <div className="archive-fold__body"><CardStack items={archived} {...stack} /></div> : null}
+          </div>
+        ) : null}
+      </div>
     </section>
   )
 }

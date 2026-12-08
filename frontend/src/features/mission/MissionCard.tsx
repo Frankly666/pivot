@@ -23,20 +23,26 @@ export interface MissionCardProps {
   readonly onEnterWalker?: (item: WorkItemDto) => void
 }
 
-/** Balanced two-line body copy: split once near the middle, never orphan a single character. */
+/** Balanced two-line body copy: split only at whitespace or punctuation, never inside a Latin word. */
 export function twoLines(text: string): readonly string[] {
   const clean = text.replace(/\s+/g, ' ').trim()
   if (clean.length <= 26) return [clean]
   const cut = Math.floor(clean.length / 2)
-  let before = -1
-  let after = -1
-  for (const mark of ['。', '；', '，', '、', ' ']) {
-    before = clean.lastIndexOf(mark, cut)
-    after = clean.indexOf(mark, cut)
-    if (before >= 0 || after >= 0) break
+  // Candidate boundaries: whitespace / punctuation, plus CJK character edges (CJK can wrap normally).
+  const boundaries: number[] = []
+  for (let index = 0; index < clean.length; index += 1) {
+    const char = clean[index]
+    if (/\s|[.,;:!?，。；、！？：·)）\]】]/u.test(char)) boundaries.push(index)
+    else if (/[㐀-鿿぀-ヿ]/u.test(char)) boundaries.push(index)
   }
-  const index = after >= 0 && after <= cut + 8 ? after : before > cut - 10 ? before : cut
-  return [clean.slice(0, index + 1), clean.slice(index + 1)]
+  if (boundaries.length === 0) return [clean]
+  // Prefer the boundary closest to the middle; split AFTER that character.
+  let split = boundaries.reduce((best, index) => Math.abs(index - cut) < Math.abs(best - cut) ? index : best, boundaries[0]) + 1
+  // Keep both lines readable; never orphan a single character.
+  split = Math.max(2, Math.min(clean.length - 2, split))
+  const first = clean.slice(0, split).trim()
+  const second = clean.slice(split).trim()
+  return second ? [first, second] : [clean]
 }
 
 export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail, onEnterWalker }: MissionCardProps) {
@@ -105,7 +111,7 @@ export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail,
           <div className="card__body" title={summary}>{twoLines(summary).map((line, index) => <span className="card__line" key={index}>{line}</span>)}</div>
           <div className="card__entry-row">
             {onEnterWalker ? <button type="button" className="card-action card-action--default card__walker-jump" data-mission-walker-jump title="打开与该任务相同工作区的交互会话" onClick={(event) => { event.stopPropagation(); onEnterWalker(item) }}><TerminalIcon size={12} aria-hidden="true" />进入工作机…</button> : null}
-            {entry && capsuleAction ? <button type="button" className={`card-action card__entry ${status === 'blocked' ? 'card-action--danger' : 'card-action--default'}`} onClick={(event) => { event.stopPropagation(); openSheet(capsuleAction) }}>{entry}</button> : null}
+            {entry && capsuleAction ? <button type="button" className={`card-action card__entry ${status === 'blocked' ? 'card-action--danger' : 'card-action--default'}`} onClick={(event) => { event.stopPropagation(); if (capsuleAction.id === 'sheet:detail') onOpenDetail(item); else openSheet(capsuleAction) }}>{entry}</button> : null}
           </div>
           <div className="card__input-capsule" onClick={(event) => event.stopPropagation()}>
             <button type="button" className="capsule__clip" aria-label="添加资料" onClick={() => inputRef.current?.focus()}><ClipGlyph /></button>

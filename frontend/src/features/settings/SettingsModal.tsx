@@ -50,9 +50,9 @@ export default function SettingsModal({
 
   return (
     <div className="pivot-modal-backdrop" onClick={onClose}>
-      <section className="settings-dialog" role="dialog" onKeyDown={trapFocus} aria-modal="true" aria-label="设置" onClick={(event) => event.stopPropagation()}>
+      <section className="settings-dialog" role="dialog" onKeyDown={trapFocus} aria-modal="true" aria-label={initialPane === 'appearance' ? '外观' : '设置'} onClick={(event) => event.stopPropagation()}>
         <nav className="settings-dialog__nav" aria-label="设置分类">
-          <div className="settings-dialog__nav-head"><h2>设置</h2></div>
+          <div className="settings-dialog__nav-head"><h2>{initialPane === 'appearance' ? '外观' : '设置'}</h2></div>
           <div className="settings-dialog__nav-list">
             {ordered.map((entry) => (
               <button key={entry.id} type="button" className={`settings-nav-item ${entry.id === current?.id ? 'is-active' : ''}`} aria-current={entry.id === current?.id ? 'page' : undefined} onClick={() => setActiveId(entry.id)}>

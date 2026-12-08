@@ -22,13 +22,20 @@ const CTA_LABEL: Record<string, string> = {
   'gate:rework': '确认返工', 'gate:answer': '确认回答', 'sheet:supplement': '发送', 'sheet:detail': '查看详情',
 }
 export function sheetTitle(action: CardAction): string { return SHEET_TITLE[action.id] ?? `确认${action.label}` }
-/** 两行均衡正文只取真实投影的四字段与门禁 payload，不写任何业务硬编码。 */
+/** 两行均衡正文只取真实投影的四字段与门禁 payload；只按空白/标点/CJK 字边界切，不切拉丁词。 */
 function twoLines(text: string): readonly string[] {
   const clean = text.replace(/\s+/g, ' ').trim()
   if (clean.length < 2) return ['确认后将继续推进这项任务。', '操作完成后不可自动撤回。']
   const cut = Math.ceil(clean.length / 2)
-  let split = clean.lastIndexOf('，', cut) >= 0 ? clean.lastIndexOf('，', cut) + 1 : cut
-  if (clean.length - split < 2) split = Math.max(1, cut - 1)
+  const boundaries: number[] = []
+  for (let index = 0; index < clean.length; index += 1) {
+    const char = clean[index]
+    if (/\s|[.,;:!?，。；、！？：·)）\]】]/u.test(char)) boundaries.push(index)
+    else if (/[㐀-鿿぀-ヿ]/u.test(char)) boundaries.push(index)
+  }
+  if (boundaries.length === 0) return [clean]
+  let split = boundaries.reduce((best, index) => Math.abs(index - cut) < Math.abs(best - cut) ? index : best, boundaries[0]) + 1
+  split = Math.max(1, Math.min(clean.length - 1, split))
   return [clean.slice(0, split), clean.slice(split)].map((line) => line.trim()).filter(Boolean)
 }
 function captions(action: CardAction, item: WorkItemDto, gate?: GateDto): readonly string[] {

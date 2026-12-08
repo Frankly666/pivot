@@ -136,7 +136,9 @@ describe('official E5 silent card', () => {
     expect(lines[1].length).toBeGreaterThan(1)
   })
   it('uses official 12px status glyph colours only on the icon', () => {
-    expect(card(item({ state: 'failed' }), [])).toContain('data-status="blocked"')
+    expect(card(item({ state: 'failed' }), [])).toContain('data-status="failed"')
+    expect(card(item({ state: 'failed' }), [])).toContain('已失败')
+    expect(card(item({ state: 'failed' }), [])).not.toContain('受阻')
     expect(card(item({ state: 'waiting' }), [gate('review')])).toContain('data-status="review"')
     expect(card(item({ state: 'done' }), [])).toContain('data-status="done"')
   })
