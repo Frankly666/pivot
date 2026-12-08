@@ -1,3 +1,5 @@
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig, loadEnv, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -46,7 +48,52 @@ function apiProxy(): Record<string, ProxyOptions> {
   }
 }
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
 export default defineConfig({
+  resolve: {
+    alias: {
+      // SA-44 B1: stub @multica/* so Multica product components can mount without the monorepo.
+      // Longer paths first so Vite matches specific stubs over package roots.
+      '@multica/core/issues/config': path.resolve(__dirname, 'src/vendor/multica/stubs/core/issues/config.ts'),
+      '@multica/core/issues/date': path.resolve(__dirname, 'src/vendor/multica/stubs/core/issues/date.ts'),
+      '@multica/core/issues/canonical-id': path.resolve(__dirname, 'src/vendor/multica/stubs/core/issues/canonical-id.ts'),
+      '@multica/core/issues/stores': path.resolve(__dirname, 'src/vendor/multica/stubs/core/issues/stores.ts'),
+      '@multica/core/issues/comment-deletion': path.resolve(__dirname, 'src/vendor/multica/stubs/core/issues/comment-deletion.ts'),
+      '@multica/core/issues/pinned-comments': path.resolve(__dirname, 'src/vendor/multica/stubs/core/issues/pinned-comments.ts'),
+      '@multica/core/issues/run-steering': path.resolve(__dirname, 'src/vendor/multica/stubs/core/issues/run-steering.ts'),
+      '@multica/core/issues': path.resolve(__dirname, 'src/vendor/multica/stubs/core/issues/index.ts'),
+      '@multica/core/issue-statuses': path.resolve(__dirname, 'src/vendor/multica/stubs/core/issue-statuses/index.ts'),
+      '@multica/core/appearance': path.resolve(__dirname, 'src/vendor/multica/stubs/core/appearance.ts'),
+      '@multica/core/types': path.resolve(__dirname, 'src/vendor/multica/stubs/core/types.ts'),
+      '@multica/core/hooks': path.resolve(__dirname, 'src/vendor/multica/stubs/core/hooks.ts'),
+      '@multica/core/paths': path.resolve(__dirname, 'src/vendor/multica/stubs/core/paths.ts'),
+      '@multica/core/permissions': path.resolve(__dirname, 'src/vendor/multica/stubs/core/permissions.ts'),
+      '@multica/core/shortcuts': path.resolve(__dirname, 'src/vendor/multica/stubs/core/shortcuts.ts'),
+      '@multica/core/github': path.resolve(__dirname, 'src/vendor/multica/stubs/core/github.ts'),
+      '@multica/core/config': path.resolve(__dirname, 'src/vendor/multica/stubs/core/config.ts'),
+      '@multica/core/api': path.resolve(__dirname, 'src/vendor/multica/stubs/core/api.ts'),
+      '@multica/core/workspace/hooks': path.resolve(__dirname, 'src/vendor/multica/stubs/core/workspace/hooks.ts'),
+      '@multica/core/drafts/reply-annotation': path.resolve(__dirname, 'src/vendor/multica/stubs/core/drafts/reply-annotation.ts'),
+      '@multica/core/attachments/image-sequence': path.resolve(__dirname, 'src/vendor/multica/stubs/core/attachments/image-sequence.ts'),
+      '@multica/ui/lib/utils': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/lib/utils.ts'),
+      '@multica/ui/lib/motion': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/lib/motion.ts'),
+      '@multica/ui/lib/clipboard': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/lib/clipboard.ts'),
+      '@multica/ui/icons': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/icons.ts'),
+      '@multica/ui/components/ui/button': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/components/ui/button.tsx'),
+      '@multica/ui/components/ui/card': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/components/ui/card.tsx'),
+      '@multica/ui/components/ui/tooltip': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/components/ui/tooltip.tsx'),
+      '@multica/ui/components/ui/dropdown-menu': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/components/ui/dropdown-menu.tsx'),
+      '@multica/ui/components/ui/alert-dialog': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/components/ui/alert-dialog.tsx'),
+      '@multica/ui/components/common/icon-button': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/components/common/icon-button.tsx'),
+      '@multica/ui/components/common/tooltip-hint': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/components/common/tooltip-hint.tsx'),
+      '@multica/ui/components/common/submit-button': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/components/common/submit-button.tsx'),
+      '@multica/ui/components/common/reaction-bar': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/components/common/reaction-bar.tsx'),
+      '@multica/ui/components/common/quick-emoji-picker': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/components/common/quick-emoji-picker.tsx'),
+      '@multica/ui/components/common/file-upload-button': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/components/common/file-upload-button.tsx'),
+    },
+  },
+
   base: '/pivot2/',
   // Only the concrete Color/Mono icon modules are imported, so the aggregated
   // @lobehub/icons barrel (which needs the optional @lobehub/ui peer) is never resolved.

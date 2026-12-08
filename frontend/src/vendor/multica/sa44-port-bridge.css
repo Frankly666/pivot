@@ -1,10 +1,18 @@
-/* SA-44 REWORK · token bridge only — no utility rules, no radii/shadows.
+/* SA-44 B1 · token bridge ONLY.
  *
- * The vendored Multica CSS reads Multica's public token names. Pivot already
- * owns the shell palette in --ds-* (design-system.css, copied 1:1 from the
- * same packages/ui/styles/tokens.css), so the bridge points Multica's names
- * at those existing values: no new palette, radius, spacing or shadow.
- * "Bridge onto existing --ds-* ONLY where Pivot already owns the shell". */
+ * Multica donor CSS reads Multica public token names. Pivot already owns the
+ * shell palette in --ds-* (design-system.css, copied 1:1 from Multica
+ * packages/ui/styles/tokens.css). This file only aliases Multica --color-* /
+ * --radius-* / --text-* / chat-launcher vars onto those existing --ds-* values.
+ * No authored layout, radii, or shadows. Layout comes from extracted donor
+ * utilities (multica-utilities.css) + Multica product class strings.
+ *
+ * Remaining lines (all token aliases; Multica source citations):
+ *   --background..--popover ← packages/ui/styles/theme-variables.css :root
+ *   --text-* / --radius-*   ← packages/ui/styles/tokens.css
+ *   --chat-launcher-* / --issue-peek-width ← packages/ui/styles/tokens.css
+ *   --animate-site-*        ← landing demo keyframes (already in multica-components)
+ */
 :root {
   --font-scale: 1;
   --content-scale: 1;
@@ -85,21 +93,3 @@
 @media (min-width: 48rem) {
   :root { --chat-launcher-clearance: 0px; }
 }
-
-/* ── Right surfaces: Multica issue-peek class strings, ONE bottom inset. ──
- * Both drawers use `right-2 top-2 ... above-chat-launcher` from
- * issue-peek.tsx; `above-chat-launcher` (donor utility) resolves to 8px at
- * md+ (clearance 0), i.e. bottom-2 = the same inset as top/right. The
- * .mission-peek shell's bottom was 56px (an old chat-launcher clearance);
- * align it to the same value so global drawer and card peek share geometry. */
-.mission-peek { bottom: calc(var(--chat-launcher-clearance) + var(--chat-launcher-inset)); }
-
-/* The one sticky composer is `sticky bottom-0 z-10 bg-background pb-4`
- * (issue-detail.tsx:4664-4676) living inside each right surface's scroll
- * column. The host column must not own a second footer. */
-[data-mc="issue-activity"] { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
-[data-mc="issue-activity"] > [data-mc="activity-scroll"] { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-[data-mc="activity-scroll"] > .px-6 { padding-inline: calc(var(--spacing) * 6); }
-
-/* Provider MaskMark assets: the donor's root-absolute /images/providers/* is
- * served from the deploy root (same origin as /pivot2/), so no base rewrite. */

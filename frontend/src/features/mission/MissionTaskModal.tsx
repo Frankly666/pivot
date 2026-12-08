@@ -23,8 +23,8 @@ import { useStickToBottom } from './useStickToBottom'
 import { BackToBottomButton, RunningStrip, TimelineSkeleton } from './DialogueMotionParts'
 import { AnimatePresence, dialogueMotion, dialogueTransition, motion, peekPanelMotion, useReduceMotion } from './boardMotion'
 import { useIsPresent } from 'motion/react'
-import { MulticaActivityFeed, MulticaCommentComposer, MulticaUnusedBlocksGallery, FeedWorkingChip } from './MulticaActivityFeed'
-import { FEED_ACTORS, MULTICA_UNUSED_BLOCKS, buildFeed } from './activityFeedAdapter'
+import { MulticaActivityFeed, MulticaCommentComposer, FeedWorkingChip } from './MulticaActivityFeed'
+import { FEED_ACTORS, buildFeed } from './activityFeedAdapter'
 import { feedKernelActivity } from './feedKernelActivity'
 import type { TaskEventDto } from '../../contracts/api'
 
@@ -373,7 +373,6 @@ export function MissionTaskModal({
         <div className="sticky bottom-0 z-10 bg-background pb-4 shrink-0 px-6 pt-2 mission-modal-composer" data-mc="peek-composer">
           <MulticaCommentComposer key={item.id} issueId={item.id} onSubmit={feedSubmit} disabled={!connected} />
         </div>
-        <MulticaUnusedBlocksGallery blocks={MULTICA_UNUSED_BLOCKS} />
     </>
   )
   if (isPeek) {

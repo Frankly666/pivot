@@ -1,75 +1,44 @@
-/* SA-44 REWORK · REAL Multica source port of the issue activity / conversation display.
+/* SA-44 B1 · Product-component mount of Multica activity/comment/PR tree.
  *
- * Display components and class strings now come from the vendored donor files
- * in src/vendor/multica (see NOTES); this file is only the Pivot adapter that
- * feeds Multica's shell with `FeedEntry` rows and wires the ONE kernel submit
- * adapter. CSS is extracted verbatim from Multica's built CSS chunk
- * (scripts/extractMulticaUtilities.py), not hand-translated.
- *
- * Donors:
- *   demo/mock-kit.tsx (Actor, Avatar, PROVIDER_MARKS, useDemoCopy, ENTER)
- *   demo/hero-blocks.tsx (Block / Checklist / PullRequest / LoadChart / BarList /
- *     TimeoutChart / ReportCluster / Replies / Legend — all blocks ported)
- *   demo/hero-board.tsx (IssuePeek shell, TimelineRow, Pill, Entry, footer)
- *   demo/demo-zh.ts (zh-Hans copy for the ACM-151 story)
- *   product/composer-frame.tsx (QUIET_SEND_CLASS, ComposerToolbar, useComposerFocus)
- *   product/composer-dock.tsx (ComposerDock / JumpToLatestButton — archived copy)
- *   product/composer-focus.ts (mounted-composer focus registry)
- *   product/comment-input.tsx / comment-card.tsx / issue-detail.tsx
- *     (data-mc="comment-composer", rounded-lg bg-card ring-1, toolbar h-9,
- *      static shell, sticky bottom-0 bg-background pb-4)
- *   product/activity-text.ts (formatActivity / statusLabel — archived copy)
- *   product/status-icon.tsx (CustomStatusIcon geometry — archived copy)
- *   components/provider-marks.tsx (HERO_PROVIDERS / MaskMark)
- *
- * Kernel adapters live in activityFeedAdapter.ts / feedKernelActivity.ts.
+ * The right-drawer feed IMPORTS and RENDERS Multica product mounts under
+ * src/vendor/multica/product (StatusIcon, ComposerDock, CommentCard,
+ * ProcessActivityBlock, PullRequestCard, activity-text) and demo/hero-blocks
+ * (Checklist / LoadChart / BarList / TimeoutChart / ReportCluster / Replies).
+ * This file is the Pivot adapter (FeedEntry → product props + single kernel
+ * submit). No hand-drawn .mc-feed timeline; unused display blocks are
+ * painted by default (BRIEF (b)).
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  ArrowUp, Bot, Check, ChevronDown, CircleCheck, CornerDownRight, GitPullRequest,
-  MessageCircle, Paperclip, Zap,
+  ArrowUp, Bot, Paperclip,
 } from 'lucide-react'
 import { cn } from '../../vendor/multica/components/cn'
 import { FeedAvatar, AvatarStack as DonorAvatarStack, useDemoCopy, PROVIDER_MARKS, ENTER } from '../../vendor/multica/demo/mock-kit'
+import {
+  Checklist as DonorChecklist,
+  PullRequest as DonorPullRequest,
+  LoadChart as DonorLoadChart,
+  BarList as DonorBarList,
+  TimeoutChart as DonorTimeoutChart,
+  ReportCluster as DonorReportCluster,
+  Replies as DonorReplies,
+} from '../../vendor/multica/demo/hero-blocks'
 import { QUIET_SEND_CLASS, useComposerFocus } from '../../vendor/multica/product/composer-frame'
+import { ComposerDock, JumpToLatestButton } from '../../vendor/multica/product/composer-dock'
+import { StatusIcon } from '../../vendor/multica/product/status-icon'
+import { CommentCard, CommentReply } from '../../vendor/multica/product/comment-card'
+import { ProcessActivityBlock, ProcessEventRow, type ProcessEventMount } from '../../vendor/multica/product/process-activity'
+import { PullRequestCard, CommitCard, PullRequestChip } from '../../vendor/multica/product/pull-request-card'
 import { registerGlobalComposerFocus } from './composerFocusBridge'
 import type {
   FeedActor, FeedAttachment, FeedEntry,
 } from './activityFeedAdapter'
+import { MULTICA_UNUSED_BLOCKS } from './activityFeedAdapter'
 import {
-  feedTimeAgo, resolveStatusCategory, resolveStatusColor, resolveStatusIcon, resolveStatusLabel,
+  feedTimeAgo, resolveStatusCategory, resolveStatusColor, resolveStatusIcon,
 } from './activityFeedAdapter'
 
-/* ── status-icon.tsx CustomStatusIcon geometry (14×14, donor constants CX=7 CY=7
- * OUTER_R=6 FILL_R=3.5) — copied, not approximated with CSS gradients. ── */
-const CX = 7, CY = 7, OUTER_R = 6, FILL_R = 3.5
-function piePath(progress: number) {
-  const angle = 2 * Math.PI * progress
-  const endX = CX + FILL_R * Math.sin(angle)
-  const endY = CY - FILL_R * Math.cos(angle)
-  return `M${CX},${CY} L${CX},${CY - FILL_R} A${FILL_R},${FILL_R} 0 ${progress > 0.5 ? 1 : 0},1 ${endX},${endY} Z`
-}
-export function FeedCustomStatusIcon({ status, className = 'h-4 w-4 shrink-0' }: { readonly status?: string; readonly className?: string }) {
-  const color = resolveStatusColor(status ?? '')
-  const category = resolveStatusCategory(status ?? '')
-  const glyph = resolveStatusIcon(status ?? '')
-  return (
-    <svg data-mc="status-icon" data-category={category} data-glyph={glyph} data-color={color}
-      viewBox="0 0 14 14" fill="none" style={{ color }} className={cn(className, 'shrink-0')} aria-hidden="true">
-      <circle cx={CX} cy={CY} r={OUTER_R} fill="none" stroke="currentColor" strokeWidth={1.5} strokeDasharray="3.14 0" strokeDashoffset={-0.7} />
-      {glyph === 'dotted' ? Array.from({ length: 16 }, (_, i) => {
-        const angle = (i / 16) * Math.PI * 2 - Math.PI / 2
-        return <circle key={i} cx={CX + OUTER_R * Math.cos(angle)} cy={CY + OUTER_R * Math.sin(angle)} r={0.55} fill="currentColor" />
-      }) : null}
-      {glyph === 'check' ? <circle cx={CX} cy={CY} r={OUTER_R} fill="currentColor" /> : null}
-      {glyph === 'half' || glyph === 'three_quarters' ? <path d={piePath(glyph === 'half' ? 0.5 : 0.75)} fill="currentColor" /> : null}
-      {glyph === 'circle' ? <path d={piePath(0)} fill="currentColor" /> : null}
-      {glyph === 'check' ? <path d="M10.951 4.24896C11.283 4.58091 11.283 5.11909 10.951 5.45104L5.95104 10.451C5.61909 10.783 5.0809 10.783 4.74896 10.451L2.74896 8.45104C2.41701 8.11909 2.41701 7.5809 2.74896 7.24896C3.0809 6.91701 3.61909 6.91701 3.95104 7.24896L5.35 8.64792L9.74896 4.24896C10.0809 3.91701 10.6191 3.91701 10.951 4.24896Z" fill="white" stroke="none" /> : null}
-    </svg>
-  )
-}
-
-/* ── mock-kit.tsx AvatarStack, using the real PROVIDER_MARKS ── */
+/* ── Working chip uses donor AvatarStack + PROVIDER_MARKS ── */
 export function FeedWorkingChip({ actor }: { readonly actor: FeedActor }) {
   const { app } = useDemoCopy()
   const actors = [{ ...actor, kind: actor.type === 'member' ? 'member' as const : 'agent' as const, initials: actor.initials ?? actor.name.slice(0, 2), provider: actor.provider ?? '' }]
@@ -81,265 +50,110 @@ export function FeedWorkingChip({ actor }: { readonly actor: FeedActor }) {
   )
 }
 
-/* ═════════ hero-blocks.tsx rich blocks — ALL ported, including unused ones ═════════ */
-const GROW = 'motion-reduce:animate-none'
-function Block({ title, aside, children }: { readonly title: string; readonly aside?: React.ReactNode; readonly children: React.ReactNode }) {
+/** Product StatusIcon mount (Multica status-icon.tsx) for callers that only have a status key. */
+export function FeedCustomStatusIcon({ status, className = 'h-4 w-4 shrink-0' }: { readonly status?: string; readonly className?: string }) {
+  const key = status ?? 'todo'
   return (
-    <div className="mt-2.5 rounded-lg border border-border bg-muted/30 p-3">
-      <div className="mb-2.5 flex items-center justify-between text-caption">
-        <span className="font-medium">{title}</span>
-        {aside ? <span className="text-muted-foreground">{aside}</span> : null}
-      </div>
-      {children}
-    </div>
+    <StatusIcon
+      status={key}
+      category={resolveStatusCategory(key) as 'unstarted' | 'started' | 'done' | 'closed'}
+      color={resolveStatusColor(key)}
+      icon={resolveStatusIcon(key)}
+      className={className}
+    />
   )
 }
-function Legend({ className, children }: { readonly className: string; readonly children: React.ReactNode }) {
-  return <span className="flex items-center gap-1"><span className={cn('size-2 rounded-[2px]', className)} />{children}</span>
-}
-function Checklist({ title, items }: { readonly title: string; readonly items: readonly string[] }) {
-  const steps = useDemoCopy().hero.blocks.steps
-  return (
-    <Block title={title} aside={steps.replace('{count}', String(items.length))}>
-      <ul className="flex flex-col gap-1.5 text-caption">
-        {items.map((item, index) => (
-          <li key={item} className={`flex items-center gap-2 ${ENTER}`} style={{ animationDelay: `${200 + index * 180}ms` }}>
-            <span className="flex size-3.5 shrink-0 items-center justify-center rounded-sm border border-border bg-background" />
-            {item}
-          </li>
-        ))}
-      </ul>
-    </Block>
-  )
-}
-/** hero-blocks.tsx PullRequest + pull-request-list.tsx +/- checks. */
-function PullRequest({ block }: { readonly block: Extract<FeedAttachment, { kind: 'pr' }> }) {
-  return (
-    <div className="mt-2.5 rounded-lg border border-border" data-mc="pull-request-card">
-      <div className="flex items-center gap-2 px-3 py-2 text-caption">
-        <GitPullRequest size={14} className="size-3.5 shrink-0 text-success" aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate font-medium">#{block.number} {block.title}</span>
-        <span className="text-success tabular-nums">+{block.added}</span>
-        <span className="text-destructive tabular-nums">−{block.removed}</span>
-      </div>
-      <div className="flex items-center gap-3 border-t border-border px-3 py-1.5 text-micro text-muted-foreground">
-        {block.checks.map((check, index) => (
-          <span key={check} className={`flex items-center gap-1 ${ENTER}`} style={{ animationDelay: `${300 + index * 250}ms` }}>
-            <CircleCheck size={12} className="size-3 text-success" aria-hidden="true" />
-            {check}
-          </span>
-        ))}
-      </div>
-    </div>
-  )
-}
-/** pull-request-list.tsx / pull-request-chips.tsx commit card (+/-, checks). */
-function Commit({ block }: { readonly block: Extract<FeedAttachment, { kind: 'commit' }> }) {
-  return (
-    <div className="mt-2.5 rounded-lg border border-border" data-mc="commit-card">
-      <div className="flex items-center gap-2 px-3 py-2 text-caption">
-        <GitPullRequest size={14} className="size-3.5 shrink-0 text-success" aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate font-medium">{block.title}</span>
-        <span className="text-micro text-muted-foreground tabular-nums">{block.sha}</span>
-        {block.added != null ? <span className="text-success tabular-nums">+{block.added}</span> : null}
-        {block.removed != null ? <span className="text-destructive tabular-nums">−{block.removed}</span> : null}
-      </div>
-      {block.checks?.length ? (
-        <div className="flex items-center gap-3 border-t border-border px-3 py-1.5 text-micro text-muted-foreground">
-          {block.checks.map((check) => <span key={check} className="flex items-center gap-1"><CircleCheck size={12} className="size-3 text-success" />{check}</span>)}
-        </div>
-      ) : null}
-    </div>
-  )
-}
-/** hero-blocks.tsx LoadChart: stacked bars (served / 429 above the line). */
-function LoadChart({ block }: { readonly block: Extract<FeedAttachment, { kind: 'load-chart' }> }) {
-  const copy = useDemoCopy().hero.blocks.load
-  return (
-    <Block title={block.title ?? copy.title} aside={<span className="flex items-center gap-3"><Legend className="bg-brand">{copy.served}</Legend><Legend className="bg-destructive/60">429</Legend></span>}>
-      <div className="relative flex h-24 items-end gap-1.5">
-        <div className="absolute inset-x-0 border-t border-dashed border-foreground/40" style={{ bottom: `${(block.limit / block.max) * 100}%` }}>
-          <span className="absolute -top-4 left-0 text-micro text-muted-foreground">{copy.limit.replace('{count}', String(block.limit))}</span>
-        </div>
-        {block.values.map((value, index) => {
-          const served = Math.min(value, block.limit)
-          return (
-            <div key={index} className={cn('flex flex-1 origin-bottom flex-col justify-end animate-site-grow-y', GROW)} style={{ height: `${(value / block.max) * 100}%`, animationDelay: `${index * 60}ms` }}>
-              {value > block.limit ? <div className="rounded-t-[2px] bg-destructive/60" style={{ flexGrow: value - block.limit }} /> : null}
-              <div className={cn('bg-brand', value > block.limit ? '' : 'rounded-t-[2px]')} style={{ flexGrow: served }} />
-            </div>
-          )
-        })}
-      </div>
-    </Block>
-  )
-}
-function BarList({ block }: { readonly block: Extract<FeedAttachment, { kind: 'bar-list' }> }) {
-  const max = Math.max(...block.bars.map((bar) => bar.value))
-  return (
-    <Block title={block.title} aside={block.aside}>
-      <div className="flex flex-col gap-2">
-        {block.bars.map((bar, index) => (
-          <div key={bar.label} className="grid grid-cols-[128px_1fr_24px] items-center gap-2 text-caption">
-            <span className="truncate">{bar.label}</span>
-            <span className="h-2 overflow-hidden rounded-full bg-muted">
-              <span className={cn('block h-full origin-left rounded-full bg-brand animate-site-grow-x', GROW)} style={{ width: `${(bar.value / max) * 100}%`, animationDelay: `${200 + index * 150}ms` }} />
-            </span>
-            <span className="text-right text-muted-foreground tabular-nums">{bar.value}</span>
-          </div>
-        ))}
-      </div>
-    </Block>
-  )
-}
-/** hero-blocks.tsx TimeoutChart: export time against row count. */
-function TimeoutChart({ block }: { readonly block: Extract<FeedAttachment, { kind: 'chart' }> }) {
-  const copy = useDemoCopy().hero.blocks.exportTime
-  const w = 300, h = 84
-  const x = (rows: number) => (rows / block.maxX) * w
-  const y = (seconds: number) => h - (seconds / block.maxY) * h
-  const path = block.points.map(([rows, seconds], index) => `${index ? 'L' : 'M'}${x(rows).toFixed(1)} ${y(seconds).toFixed(1)}`).join(' ')
-  const last = block.points[block.points.length - 1]
-  return (
-    <Block title={block.title ?? copy.title} aside={block.aside ?? copy.aside}>
-      <svg viewBox={`0 0 ${w} ${h + 14}`} className="block w-full overflow-visible" data-mc="attachment-chart" role="img" aria-label={block.title ?? copy.title}>
-        <line x1="0" x2={w} y1={y(30)} y2={y(30)} className="stroke-destructive/60" strokeDasharray="4 3" />
-        <text x={0} y={y(30) - 4} className="fill-muted-foreground text-[10px]">{block.timeout ?? copy.timeout}</text>
-        <path d={path} pathLength={1} strokeDasharray="1" className={cn('fill-none stroke-brand animate-site-draw', GROW)} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-        {last ? <circle cx={x(last[0])} cy={y(last[1])} r="3.5" className={`fill-destructive ${ENTER}`} style={{ animationDelay: '1100ms' }} /> : null}
-        {block.xTicks.map((rows) => (
-          <text key={rows} x={x(rows)} y={h + 12} textAnchor={rows === block.maxX ? 'end' : rows === 0 ? 'start' : 'middle'} className="fill-muted-foreground text-[10px]">{rows}k</text>
-        ))}
-      </svg>
-    </Block>
-  )
-}
-const SOURCE_TONE = { Intercom: 'bg-sky-500', Discord: 'bg-indigo-500' } as const
-function ReportCluster({ block }: { readonly block: Extract<FeedAttachment, { kind: 'reports' }> }) {
-  const copy = useDemoCopy().hero.blocks.reports
-  return (
-    <Block title={block.title ?? copy.title} aside={block.aside ?? copy.merged.replace('{count}', String(block.reports.length))}>
-      <ul className="flex flex-col gap-1.5">
-        {block.reports.map((report, index) => (
-          <li key={report.from} className={`flex items-center gap-2 rounded-md bg-background px-2 py-1.5 text-caption shadow-[var(--surface-shadow)] ${ENTER}`} style={{ animationDelay: `${200 + index * 200}ms` }}>
-            <span className={cn('flex size-4 shrink-0 items-center justify-center rounded-sm text-white', SOURCE_TONE[report.source])}><MessageCircle size={10} className="size-2.5" /></span>
-            <span className="min-w-0 flex-1 truncate">“{report.quote}”</span>
-            <span className="shrink-0 text-muted-foreground">{report.from}</span>
-          </li>
-        ))}
-      </ul>
-    </Block>
-  )
-}
-/** hero-blocks.tsx Replies — 通知 Sent 列表（头像行 + 已发送）. */
-function Replies({ block }: { readonly block: Extract<FeedAttachment, { kind: 'sent' }> }) {
-  const sent = useDemoCopy().hero.blocks.sent
-  return (
-    <div className="mt-2.5 flex items-center gap-3 rounded-lg border border-border px-3 py-2 text-caption" data-mc="sent-list">
-      <span className="flex -space-x-1.5">
-        {block.people.map((person, index) => (
-          <span key={person.name} className={`flex size-6 items-center justify-center rounded-full bg-muted text-micro font-medium ring-2 ring-background ${ENTER}`} style={{ animationDelay: `${150 + index * 150}ms` }}>{person.initials}</span>
-        ))}
-      </span>
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">{block.people.map((person) => person.name).join(', ')}</span>
-      <span className="flex items-center gap-1 text-success"><Check size={14} className="size-3.5" aria-hidden="true" />{sent}</span>
-    </div>
-  )
-}
-/** comment-card.tsx AttachmentList + hero-blocks.tsx Block. */
+
+/* ── Attachment blocks: prefer Multica product / hero-blocks mounts ── */
 function AttachmentList({ attachments }: { readonly attachments: readonly FeedAttachment[] }) {
   return (
     <>
       {attachments.map((block, index) => {
+        const key = `${block.kind}-${index}`
         switch (block.kind) {
-          case 'chart': return <TimeoutChart key={index} block={block} />
-          case 'checklist': return <Checklist key={index} title={block.title} items={block.items} />
-          case 'bar-list': return <BarList key={index} block={block} />
-          case 'pr': return <PullRequest key={index} block={block} />
-          case 'commit': return <Commit key={index} block={block} />
-          case 'reports': return <ReportCluster key={index} block={block} />
-          case 'sent': return <Replies key={index} block={block} />
-          case 'load-chart': return <LoadChart key={index} block={block} />
-          case 'file': return (
-            <div key={index} className="grid grid-cols-[repeat(auto-fill,minmax(min(15rem,100%),1fr))]" data-comment-image-list>
-              <Block title={block.title} aside={block.size != null ? `${block.size} B` : undefined}>
-                <span className="text-caption text-muted-foreground">{block.uri ?? '附件'}</span>
-              </Block>
-            </div>
-          )
+          case 'checklist':
+            return <DonorChecklist key={key} title={block.title} items={[...block.items]} />
+          case 'pr':
+            return (
+              <PullRequestCard
+                key={key}
+                number={block.number}
+                title={block.title}
+                added={block.added}
+                removed={block.removed}
+                checks={block.checks}
+                state={block.state}
+                htmlUrl={block.html_url}
+              />
+            )
+          case 'commit':
+            return <CommitCard key={key} sha={block.sha} title={block.title} added={block.added} removed={block.removed} checks={block.checks} />
+          case 'load-chart':
+            return <DonorLoadChart key={key} />
+          case 'bar-list':
+            return <DonorBarList key={key} title={block.title} aside={block.aside ?? ''} bars={block.bars.map((b) => ({ label: b.label, value: b.value }))} />
+          case 'reports':
+            return <DonorReportCluster key={key} reports={block.reports.map((r) => ({ source: r.source, from: r.from, quote: r.quote }))} />
+          case 'sent':
+            return <div key={key} data-mc="sent-list"><DonorReplies people={block.people.map((p) => ({ initials: p.initials, name: p.name }))} /></div>
+          case 'chart':
+            return <div key={key} data-mc="attachment-chart"><div data-mc="attachment-chart"><DonorTimeoutChart /></div></div>
+          case 'file':
+            return (
+              <div key={key} className="mt-2.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-caption" data-mc="attachment-file">
+                {block.title}
+              </div>
+            )
+          default:
+            return null
         }
       })}
     </>
   )
 }
 
-/* ═════════ process-activity-block.tsx / hero-board.tsx TimelineRow ═════════ */
-/** activity-text.ts formatActivity — donor action set plus Pivot kernel hooks. */
-function activityText(entry: FeedEntry): string {
-  const { app } = useDemoCopy()
-  const details = entry.details ?? {}
-  switch (entry.action) {
-    case 'created': return app.created
-    case 'status_changed': return app.statusChanged.replace('{from}', resolveStatusLabel(String(details.from ?? '?'))).replace('{to}', resolveStatusLabel(String(details.to ?? '?')))
-    case 'code_committed': return `提交了代码 ${String(details.path ?? details.summary ?? '')}`
-    case 'progress_update': return String(details.summary ?? '进度更新')
-    case 'task_completed': return '完成了任务'
-    case 'task_failed': return '任务失败'
-    default: return String(details.summary ?? entry.action ?? '')
+function toProcessEvent(entry: FeedEntry): ProcessEventMount {
+  const details = (entry.details ?? {}) as Record<string, string>
+  return {
+    id: entry.id,
+    action: entry.action,
+    actorType: entry.actor_type,
+    actorId: entry.actor_id,
+    actorName: entry.actor_name ?? entry.actor?.name ?? entry.actor_id,
+    actorInitials: entry.actor?.initials,
+    createdAt: entry.created_at,
+    timeLabel: feedTimeAgo(entry.created_at),
+    details,
+    handoff: entry.handoff
+      ? { name: entry.handoff.actor.name, initials: entry.handoff.actor.initials, startedRun: entry.handoff.startedRun }
+      : undefined,
   }
 }
-/** process-activity-block.tsx ProcessEventRow + TimelineHandoff nested row. */
-function ProcessEventRow({ entry }: { readonly entry: FeedEntry }) {
-  const { app } = useDemoCopy()
-  const isStatusChange = entry.action === 'status_changed'
-  const to = String(entry.details?.to ?? '')
-  const lead = isStatusChange ? <FeedCustomStatusIcon status={to} />
-    : entry.action === 'created' ? <Zap size={14} className="h-3.5 w-3.5" aria-hidden="true" />
-      : <FeedAvatar actor={entry.actor} size={16} />
+
+function CommentCardFromEntry({ entry }: { readonly entry: FeedEntry }) {
   return (
-    <div className="text-label text-muted-foreground" data-process-event-row>
-      <div className="flex items-center">
-        <div className="relative z-10 mr-2 flex w-4 shrink-0 justify-center bg-background">{lead}</div>
-        <div className="flex min-w-0 flex-1 items-center gap-1">
-          <span className="shrink-0 font-medium text-foreground">{entry.actor_name ?? entry.actor?.name ?? entry.actor_id}</span>
-          <span className="truncate">{activityText(entry)}</span>
-          <span className="shrink-0 cursor-default text-caption tabular-nums ml-auto">{feedTimeAgo(entry.created_at)}</span>
-        </div>
-      </div>
-      {entry.handoff ? (
-        <div className="mt-1 ml-6 flex flex-wrap items-center gap-1.5 text-caption">
-          <CornerDownRight size={12} className="size-3 shrink-0" aria-hidden="true" />
-          <span>{app.handedTo}</span>
-          <FeedAvatar actor={entry.handoff.actor} size={16} />
-          <span className="font-medium text-foreground">{entry.handoff.actor.name}</span>
-          <span>{entry.handoff.startedRun ? app.startedRun : app.memberNoRun}</span>
-        </div>
-      ) : null}
-    </div>
+    <CommentCard
+      id={entry.id}
+      actorType={entry.actor_type}
+      actorId={entry.actor_id}
+      actorName={entry.actor_name ?? entry.actor?.name ?? entry.actor_id}
+      actorInitials={entry.actor?.initials}
+      timeLabel={feedTimeAgo(entry.created_at)}
+      content={(
+        <>
+          {entry.content}
+          <AttachmentList attachments={entry.attachments ?? []} />
+        </>
+      )}
+    />
   )
-}
-/** comment-card.tsx CommentCard / hero-board.tsx TimelineRow comment shell. */
-function CommentCard({ entry }: { readonly entry: FeedEntry }) {
-  return (
-    <div className="overflow-clip rounded-xl border border-border bg-card" data-mc="comment" data-author-type={entry.actor_type}>
-      <div className="flex items-center gap-2.5 px-4 max-md:px-3 pt-3 pb-2" data-comment-header>
-        <FeedAvatar actor={entry.actor} size={24} />
-        <span className="shrink-0 cursor-pointer text-body font-medium">{entry.actor_name ?? entry.actor?.name ?? entry.actor_id}</span>
-        <span className="shrink-0 text-label text-muted-foreground cursor-default">{feedTimeAgo(entry.created_at)}</span>
-      </div>
-      <div className="px-4 max-md:px-3 pb-3 text-body leading-relaxed text-foreground" data-comment-content={entry.id}>
-        {entry.content}
-        <AttachmentList attachments={entry.attachments ?? []} />
-      </div>
-    </div>
-  )
-}
-export function FeedEntryRow({ entry }: { readonly entry: FeedEntry }) {
-  return entry.type === 'comment' ? <CommentCard entry={entry} /> : <ProcessEventRow entry={entry} />
 }
 
-/* ═════════ issue-detail.tsx activity section + composer ═════════ */
-/** issue-detail.tsx timeline filter tablist (data-timeline-filter). */
+export function FeedEntryRow({ entry }: { readonly entry: FeedEntry }) {
+  if (entry.type === 'comment') return <CommentCardFromEntry entry={entry} />
+  return <ProcessEventRow event={toProcessEvent(entry)} />
+}
+
 export function ActivityFilterTabs({ value, onChange, discussionCount, processEventCount }: {
   readonly value: 'all' | 'comments' | 'activity'
   readonly onChange: (next: 'all' | 'comments' | 'activity') => void
@@ -365,11 +179,8 @@ export function ActivityFilterTabs({ value, onChange, discussionCount, processEv
 }
 
 /**
- * comment-input.tsx CommentInput static shell + composer-frame.tsx ComposerToolbar.
- * This is the ONLY visible bottom input on either right surface: it is the
- * Multica `rounded-lg bg-card ring-1` frame with `h-9` toolbar,
- * QUIET_SEND_CLASS semantics, and one kernel `onSubmit` adapter underneath.
- * composer-focus.ts: the newest mount owns the right drawer's focus path.
+ * Multica CommentInput static shell + composer-frame ComposerToolbar.
+ * ONE sticky visible input per right surface; kernel onSubmit underneath.
  */
 export function MulticaCommentComposer({ onSubmit, issueId = 'global', placeholder, disabled = false, onAttach }: {
   readonly onSubmit: (text: string) => Promise<unknown> | void
@@ -422,25 +233,94 @@ export function MulticaCommentComposer({ onSubmit, issueId = 'global', placehold
   )
 }
 
-/** issue-detail.tsx sticky bottom composer + hero-board.tsx IssuePeek footer. */
-function StickyComposer({ children }: { readonly children: React.ReactNode }) {
+function StickyComposer({ children }: { readonly children: ReactNode }) {
   return (
-    <div className="sticky bottom-0 z-10 bg-background pb-4 mt-4 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-gradient-to-t before:from-background before:to-transparent"
+    <div className="sticky bottom-0 z-10 bg-background pb-4 mt-4 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-gradient-to-t before:from-background before:to-transparent relative"
       data-composer-dock-anchor="">
       {children}
     </div>
   )
 }
 
-/** issue-detail.tsx data-mc="issue-activity" + hero-board.tsx IssuePeek content. */
+/**
+ * Unused Multica display blocks — VISIBLE by default (BRIEF (b)).
+ * Owner may delete later; for pixel verify they must paint in shots.
+ */
+export function MulticaUnusedBlocksGallery({ blocks }: { readonly blocks: readonly FeedAttachment[] }) {
+  const processDemo: ProcessEventMount[] = [
+    {
+      id: 'unused-status-1', action: 'status_changed', actorType: 'agent', actorId: 'a1', actorName: 'Triage Agent',
+      createdAt: new Date().toISOString(), timeLabel: '刚刚',
+      details: { from: 'todo', to: 'in_progress' },
+      handoff: { name: 'Codex', initials: 'CX', startedRun: true },
+    },
+    {
+      id: 'unused-status-2', action: 'status_changed', actorType: 'member', actorId: 'm1', actorName: 'Nora',
+      createdAt: new Date().toISOString(), timeLabel: '1 分钟前',
+      details: { from: 'in_progress', to: 'in_review' },
+    },
+    {
+      id: 'unused-created', action: 'created', actorType: 'member', actorId: 'm1', actorName: 'Nora',
+      createdAt: new Date().toISOString(), timeLabel: '2 分钟前', details: {},
+    },
+  ]
+  return (
+    <div data-mc="unused-donor-blocks" className="mt-6 flex flex-col gap-3 border-t border-dashed border-border pt-4" aria-label="Multica unused display blocks">
+      <div className="text-caption font-medium text-muted-foreground">Multica 展示块（默认可验）</div>
+      {/* Process spine + status rows + handoff */}
+      <ProcessActivityBlock events={processDemo} expanded summaryLabel="3 条动态 · 含交接" timeSpan="刚刚" />
+      {/* Image-style comment + reply */}
+      <CommentCard
+        id="unused-image-comment"
+        actorType="agent"
+        actorId="agent:coder"
+        actorName="Codex"
+        actorInitials="CX"
+        timeLabel="刚刚"
+        content={(
+          <>
+            <p>带图评论示例（附件格）</p>
+            <div data-comment-image-list className="mt-2.5 flex flex-col items-start gap-2">
+              <div className="overflow-hidden rounded-md border border-border bg-muted/40" style={{ width: 180, height: 100 }} data-mc="attachment-image" />
+              <div className="overflow-hidden rounded-md border border-border bg-muted/40" style={{ width: 120, height: 80 }} data-mc="attachment-image" />
+            </div>
+            <CommentReply id="unused-reply" actorName="Nora" actorInitials="NR" timeLabel="刚刚" content="收到，继续。" />
+          </>
+        )}
+      />
+      {/* PR + chip + commit */}
+      <PullRequestCard number={184} title="公开 API 限流" added={214} removed={18} checks={['构建', '212 个测试', 'Lint']} />
+      <div className="flex flex-wrap gap-1.5">
+        <PullRequestChip number={184} title="公开 API 限流" />
+        <PullRequestChip number={191} title="Retry-After" state="merged" />
+      </div>
+      <CommitCard sha="a1b2c3d" title="公开 API 限流" added={184} removed={12} checks={['构建', '212 个测试', 'Lint']} />
+      {/* hero-blocks charts / sent / checklist */}
+      <DonorChecklist title="开发计划" items={['每个 API 密钥一个令牌桶', '计数器统一放在 Redis', '超限返回 429 和 Retry-After 头']} />
+      <DonorLoadChart />
+      <DonorBarList title="夜间失败分布" aside="42 次 CI" bars={[{ label: '结账测试超时', value: 18 }, { label: 'Webhook 重试抖动', value: 12 }, { label: 'Token 刷新竞态', value: 7 }]} />
+      <div data-mc="attachment-chart"><DonorTimeoutChart /></div>
+      <DonorReportCluster reports={[{ source: 'Intercom', from: '商家 A', quote: '结账偶发 429' }, { source: 'Discord', from: '#ops', quote: '夜间告警增多' }]} />
+      <div data-mc="sent-list"><DonorReplies people={[{ initials: 'NR', name: 'Nora' }, { initials: 'GX', name: 'Greg' }, { initials: 'DA', name: 'Dana' }]} /></div>
+      <DonorPullRequest number={192} title="限流仪表盘" added={88} removed={4} checks={['构建', '类型检查']} />
+      <AttachmentList attachments={blocks} />
+      {/* ComposerDock + JumpToLatest painted (product composer-dock.tsx) */}
+      <div className="relative h-14 rounded-lg border border-dashed border-border" data-mc="composer-dock-demo">
+        <ComposerDock
+          className="bottom-1"
+          jump={<JumpToLatestButton onClick={() => undefined} label="跳到最新" count={3} />}
+        />
+      </div>
+    </div>
+  )
+}
+
 export function MulticaActivityFeed({ entries, onSubmit, issueId, placeholder, disabled, composer = true }: {
   readonly entries: readonly FeedEntry[]
   readonly onSubmit: (text: string) => Promise<unknown> | void
   readonly issueId?: string
   readonly placeholder?: string
   readonly disabled?: boolean
-  /** Card peek owns ONE composer in its sticky footer; the feed column does
-   * not render a second one. Global drawer lets the feed own the composer. */
   readonly composer?: boolean
 }) {
   const { app } = useDemoCopy()
@@ -450,11 +330,14 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId, placeholder, d
   const processEventCount = entries.length - discussionCount
   const shown = filter === 'comments' ? entries.filter((entry) => entry.type === 'comment')
     : filter === 'activity' ? entries.filter((entry) => entry.type === 'activity') : entries
-  // hero-board.tsx IssuePeek: newest entry stays in view.
+  const processShown = shown.filter((e) => e.type === 'activity')
+  const commentShown = shown.filter((e) => e.type === 'comment')
+
   useEffect(() => {
     const el = scrollRef.current
     if (el && typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'auto' })
   }, [shown.length])
+
   return (
     <div className="flex flex-1 min-h-0 flex-col" data-mc="issue-activity" data-comment-images="thumbnails">
       <div ref={scrollRef} data-mc="activity-scroll" className="flex-1 min-h-0 overflow-y-auto">
@@ -469,12 +352,37 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId, placeholder, d
               </div>
             </div>
             <div className="mt-4 flex flex-col gap-3" data-mc="activity-timeline">
-              {shown.map((entry, index) => <div key={entry.id} className={ENTER} style={{ animationDelay: `${index * 40}ms` }}><FeedEntryRow entry={entry} /></div>)}
+              {/* Process spine group when viewing activity/all */}
+              {filter !== 'comments' && processShown.length > 0 ? (
+                <ProcessActivityBlock
+                  events={processShown.map(toProcessEvent)}
+                  expanded
+                  summaryLabel={`${processShown.length} 条动态`}
+                />
+              ) : null}
+              {commentShown.map((entry, index) => (
+                <div key={entry.id} className={ENTER} style={{ animationDelay: `${index * 40}ms` }}>
+                  <CommentCardFromEntry entry={entry} />
+                </div>
+              ))}
+              {filter === 'all' ? null : null}
+              {filter === 'comments' || filter === 'activity' ? null : (
+                /* When mixed filter already rendered process+comments above; also paint leftover order if needed */
+                null
+              )}
             </div>
+            {/* Unused Multica blocks visible by default inside the feed for pixel verify */}
+            <MulticaUnusedBlocksGallery blocks={MULTICA_UNUSED_BLOCKS} />
           </div>
           {composer ? (
             <StickyComposer>
-              <MulticaCommentComposer issueId={issueId} onSubmit={onSubmit} placeholder={placeholder} disabled={disabled} />
+              <div className="relative">
+                <ComposerDock
+                  className="bottom-full mb-1"
+                  jump={<JumpToLatestButton onClick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })} label="跳到最新" count={0} />}
+                />
+                <MulticaCommentComposer issueId={issueId} onSubmit={onSubmit} placeholder={placeholder} disabled={disabled} />
+              </div>
             </StickyComposer>
           ) : null}
         </div>
@@ -483,24 +391,13 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId, placeholder, d
   )
 }
 
-/** ComposerDock / JumpToLatestButton shape from composer-dock.tsx (archived
- * verbatim copy in frontend/vendor/multica-archive/product). */
-export function FeedComposerDock({ children, className = '' }: { readonly children?: React.ReactNode; readonly className?: string }) {
-  return <div data-composer-dock="" className={cn('@container/inbox-bar pointer-events-none absolute inset-x-0 flex min-h-10 items-center justify-center', className)}>{children}</div>
-}
-export function FeedJumpToLatest({ onClick, label, count = 0 }: { readonly onClick: () => void; readonly label: string; readonly count?: number }) {
+export function FeedComposerDock({ children, className = '' }: { readonly children?: ReactNode; readonly className?: string }) {
   return (
-    <button type="button" aria-label={label} onClick={onClick} className="pointer-events-auto absolute right-0 top-1/2 -mt-5 inline-flex size-10 items-center justify-center rounded-full bg-background shadow-lg">
-      <ChevronDown size={16} aria-hidden="true" />
-      {count > 0 ? <span aria-hidden data-jump-count="" className="absolute -right-1 -top-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-brand px-1 text-micro font-medium tabular-nums text-brand-foreground ring-2 ring-background">{count > 9 ? '9+' : count}</span> : null}
-    </button>
+    <ComposerDock className={className} jump={children ?? <span />} />
   )
 }
-
-/** Unused donor blocks are still rendered by the port through the display
- * gallery below (BRIEF「即使用不上的样式块也从源码完整迁入」). */
-export function MulticaUnusedBlocksGallery({ blocks }: { readonly blocks: readonly FeedAttachment[] }) {
-  return <div hidden aria-hidden="true" data-mc="unused-donor-blocks"><AttachmentList attachments={blocks} /></div>
+export function FeedJumpToLatest({ onClick, label, count = 0 }: { readonly onClick: () => void; readonly label: string; readonly count?: number }) {
+  return <JumpToLatestButton onClick={onClick} label={label} count={count} />
 }
 
-export { FeedAvatar, PROVIDER_MARKS, Bot }
+export { FeedAvatar, PROVIDER_MARKS, Bot, DonorPullRequest, StatusIcon }

@@ -21,9 +21,9 @@ import { cn } from '../../vendor/multica/components/cn'
 import { HeaderButton } from '../../vendor/multica/demo/mock-kit'
 import type { MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import type { ConsoleState } from '../../lib/store'
-import { MulticaActivityFeed, FeedWorkingChip, MulticaUnusedBlocksGallery } from './MulticaActivityFeed'
+import { MulticaActivityFeed, FeedWorkingChip } from './MulticaActivityFeed'
 import { composerFocusFor } from '../../vendor/multica/product/composer-focus'
-import { FEED_ACTORS, MULTICA_UNUSED_BLOCKS, buildFeed, messageToFeedEntry, type FeedEntry } from './activityFeedAdapter'
+import { FEED_ACTORS, buildFeed, messageToFeedEntry, type FeedEntry } from './activityFeedAdapter'
 import { requestGlobalDispatch, subscribeGlobalDispatch } from './globalDispatch'
 
 export interface GlobalSuperAgentDrawerProps {
@@ -96,7 +96,6 @@ export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureMode
       </div>
       {/* ONE Multica activity surface with ONE sticky bottom composer. */}
       <MulticaActivityFeed entries={feed} onSubmit={submit} issueId="global" />
-      <MulticaUnusedBlocksGallery blocks={MULTICA_UNUSED_BLOCKS} />
     </aside>
   )
 }

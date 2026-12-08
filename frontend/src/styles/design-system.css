@@ -164,7 +164,8 @@
   z-index: 30;
   top: var(--ds-peek-inset);
   right: var(--ds-peek-inset);
-  bottom: 56px;
+  /* Multica issue-peek above-chat-launcher (packages/ui tokens + utilities) */
+  bottom: calc(var(--chat-launcher-clearance, 0px) + var(--chat-launcher-inset, var(--ds-peek-inset)));
   display: flex;
   flex-direction: column;
   width: min(var(--ds-peek-width), calc(100% - 2 * var(--ds-peek-inset)));
