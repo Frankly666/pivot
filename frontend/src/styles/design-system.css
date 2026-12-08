@@ -242,7 +242,9 @@
 .col__head { padding: 0 8px; }
 /* No horizontal column padding: the 320 card fills its 320 track exactly. */
 .card { border-radius: var(--ds-radius-board-card); background: transparent; }
-.card__host { border-radius: var(--ds-radius-board-card); }
+/* Board column + card recipes (board-column.tsx / board-card.tsx): no fixed card slot height.
+ * The dead clickable zone under the visible info shell is gone (SA-38 rework). */
+.card__host { min-height: 0; border-radius: var(--ds-radius-board-card); }
 .card__underlay {
   border: 0.5px solid var(--ds-board-card-border);
   border-radius: var(--ds-radius-board-card);
@@ -366,7 +368,11 @@
 /* ═════════════ Side peek content = vendor issue-detail.tsx variant="peek" ═════════════
  * Breadcrumb bar (identifier leaf) · title text-title-lg semibold · IssuePropertyPills row ·
  * description · 动态 (activity) · sticky footer composer. Content gutter px-6 py-5. */
-.mission-peek .mission-modal-bar { min-height: 44px; padding: 6px 8px 6px 24px; }
+/* vendor DetailStateBar: flex h-12 shrink-0 items-center gap-2 border-b + PAGE_GUTTER;
+ * trailing group ml-auto flex shrink-0 items-center gap-1 (issue-detail.tsx:957-968). */
+.mission-peek .mission-modal-bar { gap: 8px; min-height: 48px; padding: 0 8px 0 24px; }
+.mission-peek .mission-modal-bar__title-wrap { flex: 0 1 auto; }
+.mission-peek .mission-modal-bar__btn { margin-left: auto; }
 .mission-peek__crumb { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--ds-muted-foreground); font-size: var(--ds-text-label); line-height: var(--ds-text-label-lh); }
 .mission-peek__crumb-sep { opacity: 0.6; }
 .mission-peek__crumb-id { color: var(--ds-foreground); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -418,29 +424,25 @@
 .card__identifier { min-width: 0; overflow: hidden; color: var(--ds-muted-foreground); font-family: var(--font-mono); font-size: var(--ds-text-caption); line-height: var(--ds-text-caption-lh); text-overflow: ellipsis; white-space: nowrap; }
 .card__priority { flex: none; margin-left: auto; color: var(--ds-muted-foreground); font-size: var(--ds-text-micro); line-height: var(--ds-text-micro-lh); }
 
-/* ═════════════ SA-38 · peek kernel action strip
- * vendor/packages/views/issues/components/issue-detail.tsx (BreadcrumbHeader actions, Button
- * variant="outline" size="sm", DetailStateBar h-12 border-b, dialog/drawer treatment),
- * vendor/packages/views/issues/components/issue-peek.tsx (IssuePeekNav / IssuePeekTrailingActions
- * ghost icon buttons, h-12 shrink-0 gap-1 border-b, PAGE_GUTTER),
+/* ═════════════ SA-38 · peek kernel actions in the ONE vendor h-12 header ═════════════
+ * vendor/packages/views/issues/components/issue-detail.tsx (DetailStateBar h-12 border-b
+ * gap-2, BreadcrumbHeader `actions` group gap-0.5 + `after:ml-1 after:h-4 after:w-px
+ * after:bg-border`, Button variant="outline" size="sm"),
+ * vendor/packages/views/issues/components/issue-peek.tsx (IssuePeekTrailingActions
+ * `ml-auto flex shrink-0 items-center gap-1`, ghost icon buttons),
  * vendor/packages/ui/styles/tokens.css + theme-variables.css (button geometry, type scale, radius).
  * ═══════════════════════════════════════════════════════════════════════════════════════════
- * BreadcrumbHeader actions: flex h-12 shrink-0 items-center gap-2 border-b + PAGE_GUTTER,
- * Button variant outline size sm (--ds-button-height-sm / --ds-radius-button-sm,
- * --ds-border / --ds-surface), ghost icon buttons from IssuePeekTrailingActions.
- * Tokens.css button geometry + type scale; no new radius, capsule or spacing. */
+ * No second 48px bar, no 6px gap, no overflow-x spacer. Button outline sm recipe:
+ * --ds-button-height-sm / --ds-radius-button-sm, --ds-border / --ds-surface. */
 .mission-peek__actions {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   align-items: center;
-  gap: 6px;
-  height: 48px;
-  padding: 0 24px;
-  border-bottom: 1px solid var(--ds-border);
-  background: var(--ds-surface);
-  overflow-x: auto;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
 }
-.mission-peek__actions::after { content: ''; flex: none; }
+
 .mission-peek__action {
   display: inline-flex;
   flex: none;
@@ -465,11 +467,95 @@
 .mission-peek__action.is-danger { color: var(--ds-destructive); }
 .mission-peek__action.is-quiet { border-color: transparent; background: transparent; color: var(--ds-muted-foreground); }
 .mission-peek__action.is-quiet:hover { background: var(--ds-muted); }
-/* BreadcrumbHeader `after:ml-1 after:h-4 after:w-px after:bg-border` hairline. */
-.mission-peek__action-alt { display: flex; flex: none; align-items: center; gap: 2px; padding-left: 6px; border-left: 1px solid var(--ds-border); }
-/* vendor issue-detail.tsx dialog/drawer treatment: floating surface over the peek column. */
-.mission-peek__sheet { position: absolute; z-index: 4; right: 16px; bottom: 96px; width: 320px; }
-.mission-peek__sheet .card-sheet { position: relative; inset: auto; width: 100%; }
+/* BreadcrumbHeader actions group: gap-0.5 + `after:ml-1 after:h-4 after:w-px after:bg-border`. */
+.mission-peek__action-alt { display: flex; flex: none; align-items: center; gap: 2px; margin-left: 4px; }
+.mission-peek__action-alt::after { content: ''; height: 16px; width: 1px; background: var(--ds-border); }
+
+/* ═════════════ Peek CardSheet = vendor SheetContent side="right" (issue-detail.tsx:4789-4796)
+ * `w-[320px] overflow-y-auto [scrollbar-gutter:stable] px-2 py-4`, on the peek panel's
+ * `rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border`
+ * surface (issue-peek.tsx:340-357). Desktop sidebar gutter `px-2 pt-2.5 pb-4` (:4808-4825).
+ * No 320×156 floating capsule sheet, no fixed height, no Pivot bottom/right magic numbers. */
+.mission-peek__sheet {
+  position: absolute;
+  z-index: 4;
+  right: 8px;
+  top: 48px;
+  width: 320px;
+  max-height: calc(100% - 48px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 0 8px 16px;
+  border-radius: var(--ds-radius-xl);
+  background: var(--ds-surface);
+  box-shadow: 0 0 0 1px var(--ds-floating-border), var(--ds-floating-shadow);
+}
+.mission-peek__sheet .card-sheet {
+  position: relative;
+  inset: auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 10px 8px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+  cursor: default;
+}
+/* h-12 header (DetailStateBar) + trailing close (ghost icon-sm). */
+.mission-peek__sheet .card-sheet__head,
+.mission-peek__sheet .card-sheet__title-row {
+  gap: 8px;
+  height: auto;
+  min-height: 48px;
+  color: var(--ds-foreground);
+  font-size: var(--ds-text-caption);
+  line-height: var(--ds-text-caption-lh);
+}
+.mission-peek__sheet .card-sheet__head { flex: none; margin: 0; border-bottom: 1px solid var(--ds-border); }
+/* The vendor has one h-12 state bar: the sheet's own status head is that bar, so the
+ * title row is a compact content line (text-title-sm) rather than a second 48px header. */
+.mission-peek__sheet .card-sheet__title-row { flex: none; min-height: 0; margin: 12px 0 0; }
+.mission-peek__sheet .card-sheet__title { font-size: var(--ds-text-title-sm); line-height: var(--ds-text-title-sm-lh); font-weight: 600; }
+.mission-peek__sheet .card-sheet__goal { color: var(--ds-muted-foreground); }
+.mission-peek__sheet .card-sheet__close { margin-left: auto; width: 28px; height: 28px; border-radius: var(--ds-radius-button-sm); color: var(--ds-muted-foreground); }
+.mission-peek__sheet .card-sheet__close:hover { background: var(--ds-surface-hover); }
+/* Body gutter px-6 py-5 (issue-detail.tsx:3968). */
+.mission-peek__sheet .card-sheet__body { margin: 0; padding: 20px 0; color: var(--ds-muted-foreground); font-size: var(--ds-text-body); line-height: var(--ds-text-body-lh); }
+.mission-peek__sheet .card-sheet__line { white-space: normal; overflow: visible; text-overflow: clip; }
+/* Sticky bottom-0 bg-background pb-4 composer dock (issue-detail.tsx:4674-4703),
+ * CommentInput rounded field: --ds-radius-lg, --ds-input ring, 40px text row. */
+.mission-peek__sheet .card-sheet__footer { position: sticky; bottom: 0; gap: 8px; padding-bottom: 16px; background: var(--ds-surface); }
+.mission-peek__sheet .card-sheet__capsule {
+  height: 40px;
+  padding: 0 8px 0 14px;
+  border: 0;
+  border-radius: var(--ds-radius-lg);
+  background: var(--ds-surface);
+  box-shadow: 0 0 0 1px var(--ds-input), var(--ds-surface-shadow);
+}
+.mission-peek__sheet .card-sheet__capsule input { font-size: var(--ds-text-body); line-height: var(--ds-text-body-lh); }
+.mission-peek__sheet .card-sheet__cta {
+  height: var(--ds-button-height-sm);
+  padding: 0 var(--ds-button-padding-sm);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-button-sm);
+  background: var(--ds-surface);
+  color: var(--ds-foreground);
+  font-size: var(--ds-text-caption);
+  line-height: var(--ds-text-caption-lh);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.mission-peek__sheet .card-sheet__cta:hover:not(:disabled) { background: var(--ds-surface-hover); }
+.mission-peek__sheet .card-sheet__alternates { gap: 4px; margin-top: 8px; }
+.mission-peek__sheet .card-sheet__alternate { padding: 0 var(--ds-button-padding-xs); height: var(--ds-button-height-xs); border-radius: var(--ds-radius-button-sm); color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); }
+.mission-peek__sheet .card-sheet__alternate:hover { background: var(--ds-muted); }
+.mission-peek__sheet .card-sheet__hint { margin: 8px 0 0; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); }
 
 /* ═════════════ Peek footer composer = vendor comment input (refs/user-multica-drawer.png) ═════════════
  * One rounded field: placeholder on the left, attach (+) and send (↑) on the right of the same row.

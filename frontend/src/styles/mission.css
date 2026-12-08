@@ -188,7 +188,8 @@
  * Below .card-action* / .card__quick* / .capsule__* recipes still serve CardSheet and CardActionBar
  * inside the peek; they no longer style anything on the card face. */
 .card { position: relative; width: 320px; flex: none; border: 0; border-radius: var(--radius-card); background: var(--surface); cursor: pointer; }
-.card__host { position: relative; width: 320px; min-height: 162px; border-radius: var(--radius-card); overflow: hidden; }
+/* SA-38 rework: no U1 162px minimum slot — the host is exactly the visible info shell height. */
+.card__host { position: relative; width: 320px; border-radius: var(--radius-card); overflow: hidden; }
 .card__underlay { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow-card-quiet); transition: box-shadow var(--dur-med) var(--ease-out); }
 /* Hover only lifts the shadow: no width/transform changes, so a future two-column / card-state spec stays independent. */
 .card:hover .card__underlay { box-shadow: var(--shadow-card-hover); }

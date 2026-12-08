@@ -16,7 +16,8 @@
   --pivot-board-gutter: 24px;
   --pivot-col-w: 320px;
   --pivot-card-w: 320px;
-  --pivot-card-stack-gap: 12px;
+  /* Multica board-column.tsx card gap: pt-[var(--board-card-gap,var(--space-xs,0.5rem))] = 8px. */
+  --pivot-card-stack-gap: 8px;
   --pivot-col-head-h: 28px;
   --pivot-tools-h: 36px;
   /* donor --chat-content-max-width: 46rem (16px root → 736px); cabin stays centred on the page. */

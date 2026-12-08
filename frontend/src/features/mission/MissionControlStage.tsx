@@ -106,7 +106,9 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
       void execute({ action, context, commandId: '', text }).catch(() => undefined)
       return
     }
-    void execute({ action, context, commandId: '' }).catch(() => undefined)
+    // SA-38 rework: the peek 「补充说明…」 sheet converts sheet → followup with typed text;
+    // forward it so the message is not sent empty (cardActionRunner uses `text ?? ''`).
+    void execute({ action, context, commandId: '', text }).catch(() => undefined)
   }, [view.gates, execute])
 
   useEffect(() => {

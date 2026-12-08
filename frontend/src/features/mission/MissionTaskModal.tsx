@@ -261,6 +261,9 @@ export function MissionTaskModal({
   const isPresent = useIsPresent()
   const body = (
     <>
+        {/* Vendor DetailStateBar / BreadcrumbHeader: ONE h-12 header holds the breadcrumb leaf
+         * and the trailing actions group (issue-detail.tsx:961, :3864/:3884; issue-peek.tsx
+         * IssuePeekTrailingActions gap-1). SA-38 kernel buttons live in that same group. */}
         <header className="mission-modal-bar">
           <div className="mission-modal-bar__title-wrap">
             {isPeek ? (
@@ -272,35 +275,30 @@ export function MissionTaskModal({
               </>
             )}
           </div>
+          {/* 「查看详情…」 inside the already-open detail peek is redundant: no confirm sheet for it. */}
+          {isPeek && (onEnterWalker || (entry && capsuleAction && capsuleAction.id !== 'sheet:detail') || (sheetActions.length > 0 && onRunAction)) ? (
+            <div className="mission-peek__actions" data-peek-kernel-actions>
+              {onEnterWalker ? (
+                <button type="button" className="mission-peek__action" data-mission-walker-jump title="打开与该任务相同工作区的交互会话" onClick={() => onEnterWalker(item)}>
+                  <TerminalIcon size={12} aria-hidden="true" />进入工作机…
+                </button>
+              ) : null}
+              {entry && capsuleAction && capsuleAction.id !== 'sheet:detail' ? (
+                <button type="button" className={`mission-peek__action${capsuleAction.tone === 'danger' ? ' is-danger' : ''}`} data-peek-entry onClick={() => setSheetAction(capsuleAction)}>{entry}</button>
+              ) : null}
+              {sheetActions.length > 0 && onRunAction ? (
+                <div className="mission-peek__action-alt" aria-label="其他操作">
+                  {sheetActions.filter((action) => action.id !== capsuleAction?.id).map((action) => (
+                    <button type="button" key={action.id} className="mission-peek__action is-quiet" onClick={() => setSheetAction(action)}>{action.label}</button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <button ref={closeRef} type="button" className="mission-modal-bar__btn" aria-label="关闭" title="关闭弹窗 (Esc)" onClick={onClose}>
             <CloseGlyph />
           </button>
         </header>
-
-        {/* SA-38 · kernel action strip moved off the board card. Vendor recipe: issue-detail.tsx
-         * BreadcrumbHeader `actions` group (flex h-12 shrink-0 items-center gap-2 border-b,
-         * Button variant="outline" size="sm", after:ml-1 after:h-4 after:w-px after:bg-border),
-         * issue-peek.tsx IssuePeekTrailingActions / IssuePeekNav ghost icon buttons.
-         * No new chrome: --ds-button-height-sm, --ds-radius-button-sm, --ds-* palette only. */}
-        {isPeek && (onEnterWalker || (entry && capsuleAction) || (sheetActions.length > 0 && onRunAction)) ? (
-          <div className="mission-peek__actions" data-peek-kernel-actions>
-            {onEnterWalker ? (
-              <button type="button" className="mission-peek__action" data-mission-walker-jump title="打开与该任务相同工作区的交互会话" onClick={() => onEnterWalker(item)}>
-                <TerminalIcon size={12} aria-hidden="true" />进入工作机…
-              </button>
-            ) : null}
-            {entry && capsuleAction ? (
-              <button type="button" className={`mission-peek__action${capsuleAction.tone === 'danger' ? ' is-danger' : ''}`} data-peek-entry onClick={() => setSheetAction(capsuleAction)}>{entry}</button>
-            ) : null}
-            {sheetActions.length > 0 && onRunAction ? (
-              <div className="mission-peek__action-alt" aria-label="其他操作">
-                {sheetActions.filter((action) => action.id !== capsuleAction?.id).map((action) => (
-                  <button type="button" key={action.id} className="mission-peek__action is-quiet" onClick={() => setSheetAction(action)}>{action.label}</button>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
 
         <div className="mission-modal-body" ref={scrollRef}>
           <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} peek={isPeek} />
