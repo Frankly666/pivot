@@ -17,7 +17,7 @@ export default function ExecutorCatalog({ opened, added, onClose, onJoin, onSele
       opened={opened}
       onClose={onClose}
       title="选择其他工具类"
-      className="settings-exec-catalog"
+      className="worker-catalog settings-exec-catalog"
       closeButtonProps={{ 'aria-label': '关闭目录' }}
       transitionProps={{ duration: 0 }}
       trapFocus={false}
@@ -26,21 +26,21 @@ export default function ExecutorCatalog({ opened, added, onClose, onJoin, onSele
     >
       <ScrollArea.Autosize mah={420} type="auto" aria-label="工具类目录">
         {CATALOG_GROUPS.map((group) => (
-          <section className="settings-exec-catalog__group" key={group.key} aria-label={group.label}>
-            <Text className="settings-exec-catalog__group-title" size="xs" c="dimmed">{group.label}</Text>
+          <section className="worker-catalog__group settings-exec-catalog__group" key={group.key} aria-label={group.label}>
+            <Text className="worker-catalog__group-title settings-exec-catalog__group-title" size="xs" c="dimmed">{group.label}</Text>
             {EXECUTOR_CATALOG.filter((entry) => entry.group === group.key).map((entry) => {
               const isAdded = added.includes(entry.id)
               const isSoon = group.key === 'magpie-soon'
               return (
                 <div
-                  className={`settings-exec-catalog__row${isSoon ? ' is-soon' : ''}${isAdded ? ' is-added' : ''}`}
+                  className={`worker-catalog__row settings-exec-catalog__row${isSoon ? ' is-soon' : ''}${isAdded ? ' is-added' : ''}`}
                   key={entry.id}
                   data-class={entry.id}
                 >
                   <ExecutorAgentIcon executorClass={entry.iconKey} size={32} />
-                  <span className="settings-exec-catalog__row-text">
+                  <span className="worker-catalog__row-text settings-exec-catalog__row-text">
                     <b>{entry.label}</b>
-                    <span>{isSoon ? '执行机适配准备中' : (isAdded ? '已加入' : '可接入执行机')}</span>
+                    <span>{isSoon ? 'worker 适配准备中' : (isAdded ? '已加入' : '可接入 worker')}</span>
                   </span>
                   {isSoon ? (
                     <Button variant="default" size="xs" disabled>即将支持</Button>
@@ -54,8 +54,8 @@ export default function ExecutorCatalog({ opened, added, onClose, onJoin, onSele
             })}
           </section>
         ))}
-        <Alert color="gray" variant="light" className="settings-exec-catalog__note">
-          加入后可用「一键配置本机」写入 Magpie 并登记执行机；「即将支持」的类不会登记执行机。
+        <Alert color="gray" variant="light" className="worker-catalog__note settings-exec-catalog__note">
+          加入后可用「一键配置本机」写入 Magpie 并登记 worker；「即将支持」的类不会登记 worker。
         </Alert>
       </ScrollArea.Autosize>
     </Drawer>

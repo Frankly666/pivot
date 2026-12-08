@@ -605,79 +605,8 @@
   .card-sheet__capsule { min-height: 44px; }
 }
 
-/* 执行机：左列表 / 右详情（SA-20）；弃用三卡片堆叠。 */
-.settings-exec-hint { margin: 0 0 10px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
-.settings-exec-layout {
-  display: flex; align-items: stretch; gap: 0;
-  min-height: 280px; border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden;
-  background: var(--surface);
-}
-.settings-exec-layout__rail {
-  flex: 0 0 240px; max-width: 280px; display: flex; flex-direction: column; gap: 2px;
-  padding: 8px; border-right: 1px solid var(--hairline);
-  background: color-mix(in srgb, var(--surface) 88%, var(--canvas) 12%);
-  overflow: auto;
-}
-.settings-exec-layout__rail-scroll { flex: 0 1 auto; }
-.settings-exec-layout__rail-scroll .mantine-ScrollArea-viewport > div { display: flex; flex-direction: column; gap: 2px; }
-.settings-exec-layout__catalog { flex: 0 0 auto; margin-top: 8px; width: 100%; min-height: 40px; }
-.settings-exec-layout__row {
-  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px;
-  padding: 8px 10px; border: 0; border-radius: var(--radius-md); border-left: 2px solid transparent;
-  background: transparent; color: var(--text-primary); text-align: left; cursor: pointer;
-  transition: background 150ms ease;
-}
-.settings-exec-layout__row:hover { background: color-mix(in srgb, var(--ink) 5%, var(--surface)); }
-.settings-exec-layout__row.is-selected {
-  background: var(--surface-selected);
-  border-left-color: var(--accent);
-}
-.settings-exec-layout__row-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.settings-exec-layout__row-text b { font-size: 13px; font-weight: 600; line-height: 18px; }
-.settings-exec-layout__row-meta { color: var(--text-muted); font-size: 11px; line-height: 14px; }
-.settings-exec-layout__dot {
-  flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%;
-  background: color-mix(in srgb, var(--ink) 18%, transparent);
-}
-.settings-exec-layout__dot.is-on { background: var(--status-running); }
-.settings-exec-icon {
-  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; line-height: 0;
-  padding: 4px; border-radius: 8px; background: var(--surface-inset);
-  border: 1px solid var(--hairline-soft); color: var(--ink); box-sizing: content-box;
-}
-.settings-exec-icon svg { display: block; width: 100%; height: 100%; }
-.settings-exec-icon--fallback {
-  background: color-mix(in srgb, var(--ink) 8%, var(--surface));
-  font-size: 13px; font-weight: 600; color: var(--ink); box-sizing: border-box;
-}
-.settings-exec-fallback { margin-top: 2px; display: flex; flex-direction: column; gap: 8px; }
-.settings-exec-fallback__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
-.settings-exec-layout__detail {
-  flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 12px;
-  padding: 14px 16px 16px;
-}
-.settings-exec-layout__detail-head {
-  display: flex; align-items: center; gap: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline);
-}
-.settings-exec-layout__detail-head .settings-row__label { flex: 1 1 auto; min-width: 0; }
-.settings-exec-layout__detail-head .settings-row__label b { font-size: 15px; line-height: 22px; }
-.settings-exec-layout__actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.settings-exec-layout__actions .mantine-Button-root { min-height: 36px; white-space: nowrap; }
-.settings-exec-layout__status { min-height: 36px; margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 18px; }
-.settings-exec-layout__status .mantine-Alert-message { font-size: 12px; line-height: 18px; }
-.settings-exec-layout__status.is-error { color: var(--status-blocked); }
-.settings-exec-layout__status:not(.is-error) { background: var(--surface-inset); border-color: var(--hairline); }
-@media (max-width: 720px) {
-  .settings-exec-layout { flex-direction: column; }
-  .settings-exec-layout__rail {
-    flex: 0 0 auto; max-width: none; border-right: 0; border-bottom: 1px solid var(--hairline);
-    flex-direction: row; flex-wrap: wrap; overflow-x: auto;
-  }
-  .settings-exec-layout__rail-scroll { flex: 1 1 auto; }
-  .settings-exec-layout__rail-scroll .mantine-ScrollArea-viewport > div { flex-direction: row; }
-  .settings-exec-layout__row { min-width: 148px; }
-  .settings-exec-layout__catalog { width: auto; }
-}
+/* SA-46: settings-exec / worker chrome moved to styles/worker-multica.css (Multica source port). */
+
 
 /* ───── Composer + picker material craft (append-only overrides) ─────
  * Appended at the end so parallel board / settings edits in the middle of this
@@ -850,42 +779,7 @@
 .takeover__choice-reason { color: var(--text-muted); }
 .takeover__empty { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; gap: 6px; min-height: 120px; padding: 12px; color: var(--text-secondary); font-size: 12px; }
 
-/* 设置「执行机」：远程配置说明预览（追加在末尾，避免与并行的看板样式改动冲突）。 */
-.settings-exec-remote { margin-top: 4px; padding: 12px 14px; border: 1px solid var(--hairline); border-radius: 9px; background: color-mix(in srgb, var(--surface) 70%, var(--canvas) 30%); }
-.settings-exec-remote__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.settings-exec-remote__head .settings-row__label span { font-size: 12px; line-height: 18px; }
-.settings-exec-remote__meta { margin: 8px 0 6px; color: var(--text-secondary); font-size: 12px; line-height: 18px; }
-.settings-exec-remote__empty { margin: 8px 0 0; color: var(--text-muted); font-size: 12px; line-height: 18px; }
-.settings-exec-remote__preview {
-  margin: 0; padding: 10px 12px; max-height: 280px; overflow: auto;
-  border: 1px solid var(--hairline); border-radius: 8px; background: var(--surface-sunken, var(--surface));
-  color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; line-height: 17px;
-  white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; user-select: text;
-}
-.settings-exec-layout__actions [data-copied='true'],
-.settings-exec-fallback [data-copied='true'],
-.settings-exec-remote [data-copied='true'] { color: var(--status-running); }
-
-/* SA-24 「选择其他工具类」目录抽屉：行卡、灰态次波、Official Light tokens。 */
-.settings-exec-catalog .mantine-Drawer-content { background: var(--surface); color: var(--text-primary); }
-.settings-exec-catalog .mantine-Drawer-header { border-bottom: 1px solid var(--hairline); background: var(--surface); }
-.settings-exec-catalog .mantine-Drawer-title { font-size: 14px; font-weight: 600; }
-.settings-exec-catalog__group { padding: 8px 0 12px; }
-.settings-exec-catalog__group-title {
-  padding: 4px 2px 8px; font-size: 11px; font-weight: 600; letter-spacing: .04em;
-  color: var(--text-muted); border-bottom: 1px solid var(--hairline-soft); margin-bottom: 6px;
-}
-.settings-exec-catalog__row {
-  display: flex; align-items: center; gap: 12px; min-height: 52px;
-  padding: 8px 10px; border-bottom: 1px solid var(--hairline-soft); border-radius: var(--radius-md);
-}
-.settings-exec-catalog__row:hover { background: var(--surface-hover); }
-.settings-exec-catalog__row.is-soon { opacity: .55; }
-.settings-exec-catalog__row.is-added { background: color-mix(in srgb, var(--ink) 4%, var(--surface)); }
-.settings-exec-catalog__row-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.settings-exec-catalog__row-text b { font-size: 13px; font-weight: 600; line-height: 18px; }
-.settings-exec-catalog__row-text span { color: var(--text-muted); font-size: 11px; line-height: 14px; }
-.settings-exec-catalog__note { margin-top: 12px; font-size: 12px; line-height: 18px; }
+/* SA-46: remote/catalog chrome moved to styles/worker-multica.css. */
 
 /* ───── Chat presentation transplant (donor display layer; Pivot BEM / neutral data-slot) ─────
  * Structure + rhythm only: rounded-2xl shell/host, message-surface user bubble at 80%,

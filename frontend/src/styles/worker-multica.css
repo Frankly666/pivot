@@ -1,0 +1,631 @@
+/* SA-46 · Worker page Multica chrome CSS island
+ *
+ * Translated utility-for-utility from Multica source (no invented aesthetics):
+ *   packages/views/runtimes/components/compact-runtime-row.tsx
+ *   packages/views/settings/components/settings-layout.tsx  (SettingsCard / SettingsRow / SettingsSection)
+ *   packages/views/layout/object-page.tsx                   (ObjectIdentity / ObjectIconMark / ObjectSectionCard)
+ *   packages/views/agents/components/agent-profile-card.tsx
+ *   packages/views/agents/components/visibility-badge.tsx
+ *   packages/ui/components/ui/card.tsx
+ *
+ * Colors/type/radius map to Pivot --ds-* tokens (same bridge as SA-41 multica-shell).
+ * Legacy BEM hooks `.settings-exec-*` are aliased so existing tests/selectors keep working.
+ */
+
+/* ── Multica type + surface aliases scoped to the worker pane ── */
+.worker-pane,
+.settings-exec {
+  --worker-text-micro: var(--ds-text-micro, 11px);
+  --worker-text-caption: var(--ds-text-caption, 12px);
+  --worker-text-label: var(--ds-text-label, 13px);
+  --worker-text-body: var(--ds-text-body, 14px);
+  --worker-text-body-lg: var(--ds-text-body-lg, 15px);
+  --worker-text-title: var(--ds-text-title, 18px);
+  --worker-radius-lg: var(--ds-radius-lg, 8px);
+  --worker-radius-xl: var(--ds-radius-xl, 12px);
+  --worker-radius-card: var(--ds-radius-card, 12px);
+  --worker-surface: var(--ds-surface, var(--surface));
+  --worker-surface-border: var(--ds-surface-border, var(--hairline));
+  --worker-surface-selected: var(--ds-surface-selected, var(--surface-selected));
+  --worker-surface-hover: var(--ds-surface-hover, var(--surface-hover));
+  --worker-muted: var(--ds-muted, var(--surface-inset));
+  --worker-muted-fg: var(--ds-muted-foreground, var(--text-muted));
+  --worker-fg: var(--ds-foreground, var(--text-primary));
+  --worker-primary: var(--ds-brand, var(--accent));
+  --worker-ring: var(--ds-ring, var(--accent));
+  --worker-success: var(--ds-success, var(--status-running));
+  --worker-card-shadow: var(--ds-surface-shadow, none);
+}
+
+.worker-pane,
+.settings-exec {
+  display: flex;
+  flex-direction: column;
+  gap: 12px; /* space-y-3 from SettingsSection */
+  min-height: 0;
+}
+
+/* settings-layout.tsx SettingsPage intro: max-w-2xl text-body leading-6 text-muted-foreground */
+.worker-pane__hint,
+.settings-exec-hint {
+  margin: 0;
+  max-width: 42rem;
+  color: var(--worker-muted-fg);
+  font-size: var(--worker-text-body);
+  line-height: 1.5; /* leading-6 */
+}
+
+/* ObjectSectionCard / SettingsCard shell:
+ *   divide-y overflow-hidden rounded-lg|rounded-card border bg-card|bg-surface shadow-none
+ * Layout keeps Multica agents/runtimes left-list / right-detail split. */
+.worker-pane__layout,
+.settings-exec-layout {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  min-height: 280px;
+  overflow: hidden;
+  border: 1px solid var(--worker-surface-border);
+  border-radius: var(--worker-radius-card);
+  background: var(--worker-surface);
+  box-shadow: var(--worker-card-shadow);
+}
+
+/* Left rail — quiet inset well (panel body feel from Multica collection/side lists) */
+.worker-rail,
+.settings-exec-layout__rail {
+  flex: 0 0 240px;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px; /* gap-2 */
+  padding: 12px; /* p-3 */
+  border-right: 1px solid var(--worker-surface-border);
+  background: color-mix(in oklab, var(--worker-surface) 88%, var(--ds-page-canvas, var(--canvas)) 12%);
+  overflow: auto;
+}
+
+.worker-rail__scroll,
+.settings-exec-layout__rail-scroll { flex: 0 1 auto; min-height: 0; }
+
+.worker-rail__scroll .mantine-ScrollArea-viewport > div,
+.settings-exec-layout__rail-scroll .mantine-ScrollArea-viewport > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px; /* gap-2 between CompactRuntimeRow-like cards */
+}
+
+/* compact-runtime-row.tsx:
+ *   flex w-full flex-row items-center gap-3 rounded-lg border bg-card p-4 text-left transition-colors
+ *   focus-visible:ring-2 focus-visible:ring-ring
+ *   selected → border-primary ring-1 ring-primary
+ *   else → hover:border-foreground/20
+ */
+.worker-rail__row,
+.settings-exec-layout__row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px; /* gap-3 */
+  width: 100%;
+  min-height: 56px; /* p-4 + content */
+  padding: 12px 16px; /* p-4 */
+  border: 1px solid var(--worker-surface-border);
+  border-radius: var(--worker-radius-lg); /* rounded-lg */
+  background: var(--worker-surface); /* bg-card */
+  color: var(--worker-fg);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--ds-dur-fast, 150ms) var(--ds-ease-out, ease),
+              box-shadow var(--ds-dur-fast, 150ms) var(--ds-ease-out, ease),
+              background-color var(--ds-dur-fast, 150ms) var(--ds-ease-out, ease);
+}
+
+.worker-rail__row:hover,
+.settings-exec-layout__row:hover {
+  border-color: color-mix(in oklab, var(--worker-fg) 20%, transparent); /* hover:border-foreground/20 */
+}
+
+.worker-rail__row:focus-visible,
+.settings-exec-layout__row:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--worker-ring); /* focus-visible:ring-2 ring-ring */
+}
+
+.worker-rail__row.is-selected,
+.settings-exec-layout__row.is-selected {
+  border-color: var(--worker-primary); /* border-primary */
+  box-shadow: 0 0 0 1px var(--worker-primary); /* ring-1 ring-primary */
+  background: var(--worker-surface);
+}
+
+.worker-rail__row-text,
+.settings-exec-layout__row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.worker-rail__row-text b,
+.settings-exec-layout__row-text b {
+  overflow: hidden;
+  font-size: var(--worker-text-body); /* text-body font-medium */
+  font-weight: 500;
+  line-height: var(--ds-text-body-lh, 20px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worker-rail__row-meta,
+.settings-exec-layout__row-meta {
+  overflow: hidden;
+  color: var(--worker-muted-fg); /* text-caption text-muted-foreground */
+  font-size: var(--worker-text-caption);
+  line-height: var(--ds-text-caption-lh, 16px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* online indicator: h-2 w-2 shrink-0 rounded-full bg-success | bg-muted-foreground/40 */
+.worker-rail__dot,
+.settings-exec-layout__dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--worker-muted-fg) 40%, transparent);
+}
+
+.worker-rail__dot.is-on,
+.settings-exec-layout__dot.is-on {
+  background: var(--worker-success);
+}
+
+.worker-rail__catalog,
+.settings-exec-layout__catalog {
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 36px; /* button height-default-ish */
+  margin-top: 4px;
+}
+
+/* Icon slot — ObjectIconMark / profile media:
+ *   flex size-* items-center justify-center rounded-xl border bg-muted/50
+ * Lobe mark sits inside; sizes 28/32/40 from ICON-MAP. */
+.worker-icon,
+.settings-exec-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  padding: 6px;
+  border: 1px solid var(--worker-surface-border);
+  border-radius: var(--worker-radius-xl); /* rounded-xl */
+  background: color-mix(in oklab, var(--worker-muted) 50%, transparent); /* bg-muted/50 */
+  color: var(--worker-muted-fg);
+  box-sizing: content-box;
+}
+
+.worker-icon svg,
+.settings-exec-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.worker-icon--fallback,
+.settings-exec-icon--fallback {
+  background: color-mix(in oklab, var(--worker-fg) 8%, var(--worker-surface));
+  font-size: var(--worker-text-label);
+  font-weight: 600;
+  color: var(--worker-fg);
+  box-sizing: border-box;
+}
+
+/* Detail column — OBJECT_PAGE_BODY space-y rhythm */
+.worker-detail,
+.settings-exec-layout__detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px; /* space-y-4 */
+  padding: 16px; /* p-4 */
+}
+
+/* ObjectIdentity: flex items-center gap-3; title text-title font-semibold;
+ * description mt-0.5 text-body text-muted-foreground */
+.worker-identity,
+.settings-exec-layout__detail-head {
+  display: flex;
+  align-items: center;
+  gap: 12px; /* gap-3 */
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.worker-identity__mark {
+  flex: 0 0 auto;
+  display: flex;
+  width: 48px; /* size-12 */
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--worker-surface-border);
+  border-radius: var(--worker-radius-xl); /* rounded-xl */
+  background: color-mix(in oklab, var(--worker-muted) 50%, transparent);
+}
+
+.worker-identity__mark .worker-icon,
+.worker-identity__mark .settings-exec-icon {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.worker-identity__body,
+.settings-exec-layout__detail-head .settings-row__label,
+.worker-identity .settings-row__label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ObjectIdentity title row: flex min-w-0 items-center gap-2 */
+.worker-identity__title-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px; /* gap-2 */
+}
+
+.worker-identity__title,
+.settings-exec-layout__detail-head .settings-row__label b,
+.worker-identity .settings-row__label b {
+  display: block;
+  overflow: hidden;
+  font-size: var(--worker-text-title); /* text-title */
+  font-weight: 600;
+  line-height: var(--ds-text-title-lh, 28px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worker-identity__meta,
+.settings-exec-layout__detail-head .settings-row__label span,
+.worker-identity .settings-row__label span {
+  display: block;
+  margin-top: 2px; /* mt-0.5 */
+  color: var(--worker-muted-fg);
+  font-size: var(--worker-text-body);
+  line-height: var(--ds-text-body-lh, 20px);
+}
+
+/* visibility-badge compact: rounded-md bg-muted px-1.5 py-0.5 text-micro */
+.worker-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--ds-radius-md, 6px);
+  background: var(--worker-muted);
+  padding: 2px 6px; /* px-1.5 py-0.5 */
+  color: var(--worker-muted-fg);
+  font-size: var(--worker-text-micro);
+  font-weight: 500;
+  line-height: var(--ds-text-micro-lh, 15px);
+}
+
+/* SettingsCard: Card gap-0 py-0 shadow-none + CardContent divide-y px-0 */
+.worker-card,
+.worker-settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--worker-surface-border);
+  border-radius: var(--worker-radius-card);
+  background: var(--worker-surface);
+  box-shadow: none;
+}
+
+.worker-card__body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+
+.worker-card__body > * + * {
+  border-top: 1px solid var(--worker-surface-border); /* divide-y divide-surface-border */
+}
+
+/* SettingsRow: flex min-h-16 gap-4 px-4 py-3.5 … items-center justify-between */
+.worker-row,
+.worker-settings-row {
+  display: flex;
+  min-height: 4rem; /* min-h-16 */
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px; /* gap-4 */
+  padding: 14px 16px; /* py-3.5 px-4 */
+  transition: background-color 700ms ease;
+}
+
+.worker-row__label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.worker-row__label-title {
+  color: var(--worker-fg);
+  font-size: var(--worker-text-body);
+  font-weight: 500;
+}
+
+.worker-row__label-desc {
+  margin-top: 2px;
+  color: var(--worker-muted-fg);
+  font-size: var(--worker-text-caption);
+  line-height: 1.25rem; /* leading-5 */
+}
+
+.worker-row__control {
+  flex: 0 0 auto;
+  max-width: 56%;
+}
+
+/* Actions cluster — still SettingsRow-shaped, buttons keep Mantine */
+.worker-actions,
+.settings-exec-layout__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px; /* gap-2 */
+  padding: 14px 16px;
+}
+
+.worker-actions .mantine-Button-root,
+.settings-exec-layout__actions .mantine-Button-root {
+  min-height: 36px;
+  white-space: nowrap;
+}
+
+.worker-status,
+.settings-exec-layout__status {
+  min-height: 36px;
+  margin: 0 16px 16px;
+  color: var(--worker-muted-fg);
+  font-size: var(--worker-text-caption);
+  line-height: 18px;
+}
+
+.worker-status .mantine-Alert-message,
+.settings-exec-layout__status .mantine-Alert-message {
+  font-size: var(--worker-text-caption);
+  line-height: 18px;
+}
+
+.worker-status.is-error,
+.settings-exec-layout__status.is-error {
+  color: var(--ds-destructive, var(--status-blocked));
+}
+
+.worker-status:not(.is-error),
+.settings-exec-layout__status:not(.is-error) {
+  background: var(--worker-muted);
+  border-color: var(--worker-surface-border);
+}
+
+/* Fallback / remote panels — SettingsCard + muted meta (connect-remote-dialog chrome) */
+.worker-fallback,
+.settings-exec-fallback {
+  margin: 0 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.worker-fallback__head,
+.settings-exec-fallback__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--worker-muted-fg);
+  font-size: var(--worker-text-caption);
+  line-height: 18px;
+}
+
+.worker-remote,
+.settings-exec-remote {
+  margin: 0 16px 16px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--worker-surface-border);
+  border-radius: var(--worker-radius-lg);
+  background: var(--worker-surface);
+}
+
+.worker-remote__head,
+.settings-exec-remote__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px; /* SettingsRow padding */
+  border-bottom: 1px solid var(--worker-surface-border);
+}
+
+.worker-remote__head .settings-row__label span,
+.settings-exec-remote__head .settings-row__label span {
+  font-size: var(--worker-text-caption);
+  line-height: 18px;
+  color: var(--worker-muted-fg);
+}
+
+.worker-remote__meta,
+.settings-exec-remote__meta {
+  margin: 8px 16px 6px;
+  color: var(--worker-muted-fg);
+  font-size: var(--worker-text-caption);
+  line-height: 18px;
+}
+
+.worker-remote__empty,
+.settings-exec-remote__empty {
+  margin: 8px 16px 0;
+  color: var(--worker-muted-fg);
+  font-size: var(--worker-text-caption);
+  line-height: 18px;
+}
+
+.worker-remote__preview,
+.settings-exec-remote__preview {
+  margin: 0 16px 16px;
+  padding: 10px 12px;
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--worker-surface-border);
+  border-radius: var(--worker-radius-lg);
+  background: color-mix(in oklab, var(--worker-muted) 70%, var(--worker-surface));
+  color: var(--worker-fg);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--worker-text-micro);
+  line-height: 17px;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  user-select: text;
+}
+
+.worker-actions [data-copied='true'],
+.worker-fallback [data-copied='true'],
+.worker-remote [data-copied='true'],
+.settings-exec-layout__actions [data-copied='true'],
+.settings-exec-fallback [data-copied='true'],
+.settings-exec-remote [data-copied='true'] {
+  color: var(--worker-success);
+}
+
+/* Catalog drawer — SettingsSection groups + CompactRuntimeRow-like rows */
+.worker-catalog .mantine-Drawer-content,
+.settings-exec-catalog .mantine-Drawer-content {
+  background: var(--worker-surface);
+  color: var(--worker-fg);
+}
+
+.worker-catalog .mantine-Drawer-header,
+.settings-exec-catalog .mantine-Drawer-header {
+  border-bottom: 1px solid var(--worker-surface-border);
+  background: var(--worker-surface);
+}
+
+.worker-catalog .mantine-Drawer-title,
+.settings-exec-catalog .mantine-Drawer-title {
+  font-size: var(--worker-text-body);
+  font-weight: 600;
+}
+
+.worker-catalog__group,
+.settings-exec-catalog__group {
+  padding: 8px 0 12px;
+}
+
+.worker-catalog__group-title,
+.settings-exec-catalog__group-title {
+  padding: 4px 2px 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--worker-surface-border);
+  color: var(--worker-muted-fg);
+  font-size: var(--worker-text-micro);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.worker-catalog__row,
+.settings-exec-catalog__row {
+  display: flex;
+  align-items: center;
+  gap: 12px; /* gap-3 */
+  min-height: 52px;
+  margin: 0 0 8px;
+  padding: 12px 16px; /* CompactRuntimeRow p-4-ish */
+  border: 1px solid var(--worker-surface-border);
+  border-radius: var(--worker-radius-lg);
+  background: var(--worker-surface);
+  transition: border-color var(--ds-dur-fast, 150ms) var(--ds-ease-out, ease),
+              background-color var(--ds-dur-fast, 150ms) var(--ds-ease-out, ease);
+}
+
+.worker-catalog__row:hover,
+.settings-exec-catalog__row:hover {
+  border-color: color-mix(in oklab, var(--worker-fg) 20%, transparent);
+  background: var(--worker-surface-hover);
+}
+
+.worker-catalog__row.is-soon,
+.settings-exec-catalog__row.is-soon {
+  opacity: 0.55;
+}
+
+.worker-catalog__row.is-added,
+.settings-exec-catalog__row.is-added {
+  border-color: var(--worker-primary);
+  box-shadow: 0 0 0 1px var(--worker-primary);
+}
+
+.worker-catalog__row-text,
+.settings-exec-catalog__row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.worker-catalog__row-text b,
+.settings-exec-catalog__row-text b {
+  font-size: var(--worker-text-body);
+  font-weight: 500;
+  line-height: var(--ds-text-body-lh, 20px);
+}
+
+.worker-catalog__row-text span,
+.settings-exec-catalog__row-text span {
+  color: var(--worker-muted-fg);
+  font-size: var(--worker-text-caption);
+  line-height: var(--ds-text-caption-lh, 16px);
+}
+
+.worker-catalog__note,
+.settings-exec-catalog__note {
+  margin-top: 12px;
+  font-size: var(--worker-text-caption);
+  line-height: 18px;
+}
+
+@media (max-width: 720px) {
+  .worker-pane__layout,
+  .settings-exec-layout {
+    flex-direction: column;
+  }
+  .worker-rail,
+  .settings-exec-layout__rail {
+    flex: 0 0 auto;
+    max-width: none;
+    border-right: 0;
+    border-bottom: 1px solid var(--worker-surface-border);
+    flex-direction: row;
+    flex-wrap: wrap;
+    overflow-x: auto;
+  }
+  .worker-rail__scroll,
+  .settings-exec-layout__rail-scroll { flex: 1 1 auto; }
+  .worker-rail__scroll .mantine-ScrollArea-viewport > div,
+  .settings-exec-layout__rail-scroll .mantine-ScrollArea-viewport > div {
+    flex-direction: row;
+  }
+  .worker-rail__row,
+  .settings-exec-layout__row { min-width: 168px; }
+  .worker-rail__catalog,
+  .settings-exec-layout__catalog { width: auto; }
+}

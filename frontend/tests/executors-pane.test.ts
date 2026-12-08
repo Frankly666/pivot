@@ -1,4 +1,4 @@
-/** 设置「执行机」：左列表/右详情；本机走 executor-local-setup，远程才复制；目录加入 Cursor 等。 */
+/** 设置「worker」：左列表/右详情；本机走 executor-local-setup，远程才复制；目录加入 Cursor 等。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MantineProvider } from '@mantine/core'
 import type { ExecutorProfileDto, ExecutorProfilesDto, JoinCodeCreatedDto, LocalSetupResultDto } from '../src/contracts/api'
@@ -52,10 +52,10 @@ const catalogRow = (host: { querySelectorAll: (s: string) => unknown[] }, id: st
 
 afterEach(() => { vi.unstubAllGlobals() })
 
-describe('执行机面板', () => {
+describe('worker 面板', () => {
   it('注册为第三栏且为左列表/右详情，没有三卡片与批量双按钮', async () => {
     expect(SETTINGS_PANES.map((p) => p.id)).toEqual(['appearance', 'executors', 'safety'])
-    expect(SETTINGS_PANES.find((p) => p.id === 'executors')).toMatchObject({ title: '执行机', order: 25 })
+    expect(SETTINGS_PANES.find((p) => p.id === 'executors')).toMatchObject({ title: 'worker', order: 25 })
     const transport = fakeTransport()
     const { host } = await mount(pane(transport))
     expect(transport.fetchExecutorProfiles).toHaveBeenCalledTimes(1)
@@ -115,11 +115,11 @@ describe('执行机面板', () => {
     expect(transport.localExecutorSetup).toHaveBeenCalledWith(['cursor'], expect.stringMatching(/^cmd_/), true)
     expect(transport.createJoinCode).not.toHaveBeenCalled()
     expect(writeText).not.toHaveBeenCalled()
-    expect(detail(host).textContent).toContain('已在本机接好 Magpie 并形成执行机')
+    expect(detail(host).textContent).toContain('已在本机接好 Magpie 并形成 worker')
     expect(host.textContent).not.toMatch(/WorkBuddy|Orca|AionUI|T3/)
   })
 
-  it('「即将支持」类不可加入、不会伪造执行机登记', async () => {
+  it('「即将支持」类不可加入、不会伪造 worker 登记', async () => {
     const transport = fakeTransport()
     const { host } = await mount(pane(transport))
     await fire(buttonWith(host, '+ 选择其他工具类') as never, 'click')
@@ -155,7 +155,7 @@ describe('执行机面板', () => {
     expect(transport.localExecutorSetup).toHaveBeenCalledWith(['codex'], expect.stringMatching(/^cmd_/), true)
     expect(transport.createJoinCode).not.toHaveBeenCalled()
     expect(writeText).not.toHaveBeenCalled()
-    expect(detail(host).textContent).toContain('已在本机接好 Magpie 并形成执行机')
+    expect(detail(host).textContent).toContain('已在本机接好 Magpie 并形成 worker')
     expect(detail(host).textContent).toContain('混元4 标准')
     expect(host.textContent).not.toContain(created.command)
   })
