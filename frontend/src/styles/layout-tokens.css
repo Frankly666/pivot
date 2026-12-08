@@ -1,0 +1,20 @@
+/* Pivot2 spec-lib-25-kanban — layout tokens only.
+ * Colors remain in spec-handoff-v1/tokens.css / product tokens.css.
+ */
+:root {
+  --pivot-board-page-w: 1440px;
+  --pivot-board-page-h: 900px;
+  --pivot-topbar-h: 48px;
+  --pivot-board-w: 1008px; /* 320*3 + 24*2 — replaces the old double-column axis */
+  --pivot-board-gutter: 24px;
+  --pivot-col-w: 320px;
+  --pivot-card-w: 320px;
+  --pivot-card-stack-gap: 12px;
+  --pivot-col-head-h: 28px;
+  --pivot-tools-h: 36px;
+  --pivot-cabin-w: 640px;
+  --pivot-confirm-host-w: 320px;
+  --pivot-confirm-host-h: 240px;
+  --pivot-page-margin: 216px; /* (1440-1008)/2 */
+  --pivot-cabin-side-inset-vs-board: 184px; /* (1008-640)/2 */
+}

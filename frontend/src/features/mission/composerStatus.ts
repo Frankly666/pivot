@@ -7,6 +7,9 @@
  */
 import type { MessageReceiptDto } from '../../contracts/api'
 
+/** spec-lib-25-kanban / COMPONENTS.md: task-scoped placeholder, same family as the outer cabin. */
+export const TASK_COMPOSER_PLACEHOLDER = '针对此任务继续说明… @ 文件，$ 技能，/ 命令'
+
 export interface ComposerStatusArgs {
   readonly connected: boolean
   readonly sending: boolean

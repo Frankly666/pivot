@@ -5,30 +5,60 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-/* Official E5 card / 320×240 sheet / floating dock. Colours only from tokens.css. */
+/* spec-lib-25-kanban: 1008 board = 320×3 + 24×2; the old two-column axis is gone. */
 .mission-stage { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--canvas); }
 .scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overflow-x: hidden; scrollbar-gutter: stable; }
-/* Vertical category stack on one 656 axis: 320 + 16 + 320. Scrolls with the page, never locked to 900. */
-.wall { width: min(656px, 100% - 48px); margin: 0 auto; padding: 24px 0 calc(var(--dock-h, 132px) + 16px); }
+/* One centred 1008 container: toolbar + three columns + offline banner + cabin axis. */
+.wall { width: min(var(--pivot-board-w), 100% - 48px); margin: 0 auto; padding: var(--pivot-main-pad-top, 16px) 0 calc(var(--dock-h, 132px) + 16px); }
 .wall.is-stale .board { opacity: 0.55; transition: opacity var(--dur-med) var(--ease-out); }
-.offline-bar { display: flex; align-items: center; gap: 10px; width: 656px; max-width: 100%; margin: 0 auto 16px; padding: 9px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface-inset); color: var(--text-secondary); font-size: 12px; }
+.offline-bar { display: flex; align-items: center; gap: 10px; width: var(--pivot-board-w); max-width: 100%; margin: 0 auto 12px; padding: 9px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface-inset); color: var(--text-secondary); font-size: 12px; }
 .offline-bar strong { color: var(--text-primary); font-weight: 500; }
 .offline-bar .pivot-btn { margin-left: auto; min-height: 30px; }
-.board { display: flex; flex-direction: column; gap: 28px; width: 656px; max-width: 100%; margin: 0 auto; }
-/* The 640 cabin sits on the same 656 axis, inset 8 on each side. */
-.archive-fold { width: 656px; max-width: 100%; margin: 28px auto 0; }
-.archive-fold__toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: var(--surface-inset); color: var(--text-secondary); font-size: 12px; cursor: pointer; }
-.archive-fold__count { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.archive-fold__toggle > span:last-child { margin-left: auto; color: var(--link); }
-.archive-fold__body { padding-top: 10px; }
-.col { min-width: 0; width: 656px; max-width: 100%; display: flex; flex-direction: column; gap: 10px; }
-.col__head { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 2px; color: var(--text-primary); font-size: 13px; font-weight: 500; line-height: 20px; }
-.col__count { color: var(--text-secondary); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
-/* Two fixed 320 columns with a 16 gutter; one card keeps the left cell and never stretches to 656. */
-.col__list { display: grid; grid-template-columns: 320px 320px; gap: 16px; justify-content: start; align-items: start; min-height: 0; width: 656px; max-width: 100%; }
-.col__hint { display: none; grid-column: 1 / -1; margin: 0; padding: 0 2px; color: var(--text-muted); font-size: 12px; }
-.col.is-empty .col__hint { display: block; }
+
+/* Content toolbar: 36 high, inside the container, 12 above the columns. */
+.tools { position: relative; display: flex; align-items: center; gap: 6px; height: var(--pivot-tools-h); margin-bottom: 12px; padding: 0 2px; }
+.tools__search { display: inline-flex; align-items: center; gap: 8px; flex: none; width: 220px; height: 32px; padding: 0 10px; border-radius: 9px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hairline); color: var(--text-muted); font-size: 12px; }
+.tools__search:focus-within { box-shadow: inset 0 0 0 1px var(--focus-ring), 0 0 0 2px var(--focus-halo); }
+.tools__search svg { flex: none; color: var(--text-secondary); }
+.tools__search input { width: 100%; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font-size: 12px; }
+.tools__search input::placeholder { color: var(--text-placeholder); }
+.tools__spacer { flex: 1 1 auto; }
+.tool { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
+.tool:hover, .tool.is-on { background: var(--surface-inset); color: var(--text-primary); }
+.tool svg { flex: none; }
+.tool__word { font-weight: 500; }
+.tools .pop { top: calc(100% + 6px); }
+
+.board { position: relative; display: grid; grid-template-columns: var(--pivot-col-w) var(--pivot-col-w) var(--pivot-col-w); column-gap: var(--pivot-board-gutter); align-items: start; width: var(--pivot-board-w); max-width: 100%; margin: 0 auto; }
+/* The 640 cabin shares the 1008 board's page centre: (1008-640)/2 = 184 visual inset. */
+.col-wrap { position: relative; min-width: 0; width: var(--pivot-col-w); }
+.col-wrap.is-dragging { z-index: 12; }
+/* Source column becomes the lifted ghost (opacity ~0.92, ≤1.5° rotation, deeper shadow);
+ * its grid cell stays occupied as the quiet empty trough / placeholder. */
+.col-wrap.is-dragging { isolation: isolate; }
+.col-wrap.is-dragging > .col { opacity: 0.92; transform: rotate(1.2deg); box-shadow: var(--shadow-card); background: var(--canvas); }
+.col-wrap.is-dragging::before { content: ''; position: absolute; inset: 0 0 -12px; border-radius: 10px; background: color-mix(in srgb, var(--focus-halo) 18%, transparent); }
+.col-wrap.is-dragging > .col { position: relative; z-index: 1; }
+.col-wrap.is-drop-slot:not(.is-dragging) > .col { outline: 1.5px dashed var(--focus-ring); outline-offset: 6px; border-radius: 10px; background: color-mix(in srgb, var(--focus-halo) 30%, transparent); }
+.col { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); min-width: 0; width: var(--pivot-col-w); min-height: 40px; }
+.col__head { display: flex; align-items: center; gap: 6px; height: var(--pivot-col-head-h); padding: 0 2px; color: var(--text-primary); font-size: 13px; font-weight: 500; line-height: 20px; user-select: none; }
+.col__grip { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: grab; touch-action: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.col__grip:hover, .col__grip[data-focused='true'], .col.is-dragging .col__grip { background: var(--surface-inset); color: var(--text-primary); }
+.col__grip:active { cursor: grabbing; }
+.col__title { color: var(--text-primary); font-size: 12px; font-weight: 500; }
+.col__count { margin-left: 2px; color: var(--text-muted); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.col__group-label { padding: 0 2px; color: var(--text-secondary); font-size: 10px; font-weight: 500; letter-spacing: 0.04em; }
+/* One 320 vertical card stack per column, 12px between cards; no double grid. */
+.col__list { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); align-items: flex-start; min-height: 0; width: var(--pivot-col-w); max-width: 100%; }
+.col__hint { margin: 4px 2px 0; padding: 0; color: var(--text-muted); font-size: 12px; line-height: 18px; }
 .col__more { margin: 0; padding: 4px; color: var(--text-muted); font-size: 12px; }
+/* 已经结束: 已归档 fold is an inset row inside the column, never a fourth column. */
+.col__archive { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); }
+.archive-fold { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--surface-inset) 70%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hairline) 80%, transparent); color: var(--text-secondary); font-size: 11px; cursor: pointer; }
+.archive-fold em { font-style: normal; color: var(--link); }
+.archive-fold__body { display: flex; flex-direction: column; }
+.board__drop-line { position: absolute; top: 14%; left: -13px; width: 3px; height: 72%; border-radius: 2px; background: var(--focus-ring); box-shadow: 0 0 0 3px var(--focus-halo); z-index: 15; pointer-events: none; }
+
 
 /* ───── 1. E5 task card (silent width 320) ───── */
 .card { position: relative; width: 320px; flex: none; border: 0; border-radius: var(--radius-card); background: var(--surface); cursor: pointer; }
@@ -231,9 +261,24 @@
 .mission-task-facts > div { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .mission-task-facts dt { color: var(--text-muted); font-size: 11px; }
 .mission-task-facts dd { margin: 0; color: var(--text-secondary); font-family: var(--font-mono); font-size: 11px; overflow-wrap: anywhere; }
-.mission-modal-composer { flex: 0 0 auto; padding: 8px 16px 14px; border-top: 1px solid var(--hairline-soft); background: var(--canvas); }
+.mission-modal-composer { flex: 0 0 auto; padding: 10px 16px 14px; border-top: 1px solid var(--hairline-soft); background: var(--canvas); }
+/* Task-inner input belongs to the same cabin family as the 640 outer dock: radius 16 (−4). */
+.mission-modal-composer .mission-composer-dock {
+  border-radius: 16px;
+  background: var(--cabin-glass-solid);
+  box-shadow: inset 0 0 0 1px var(--cabin-glass-line), inset 0 1px 0 0 var(--cabin-glass-highlight), var(--shadow-dock);
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .mission-modal-composer .mission-composer-dock {
+    background: var(--cabin-glass);
+    -webkit-backdrop-filter: var(--cabin-glass-blur);
+    backdrop-filter: var(--cabin-glass-blur);
+  }
+}
+.mission-modal-composer .mission-composer-dock:focus-within { box-shadow: inset 0 0 0 1px var(--cabin-glass-line), 0 0 0 3px var(--focus-halo); }
 .mission-modal-composer .mission-composer__textarea { padding: 12px 14px 6px; font-size: 13px; }
 .mission-modal-composer .mission-composer__toolbar { height: 40px; padding: 0 10px 6px; }
+.mission-modal-composer .mission-composer__status { padding: 0 14px 10px; }
 .mission-modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; flex-shrink: 0; padding: 9px 16px; border-top: 1px solid var(--hairline-soft); background: var(--canvas); }
 .mission-modal-foot .pivot-btn { min-height: 30px; }
 .mission-modal-foot__state { min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
@@ -325,6 +370,7 @@
 .mission-task-steps { display: flex; flex-direction: column; gap: 8px; }
 .timeline { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .timeline__list { display: flex; flex-direction: column; gap: 0; width: 100%; margin: 0; padding: 0; list-style: none; }
+.timeline__step.is-tool { display: grid; grid-template-columns: 64px minmax(0, 1fr); }
 .timeline__step { position: relative; display: grid; grid-template-columns: 64px minmax(0, 1fr) auto auto; align-items: baseline; gap: 8px; padding: 7px 0 7px 16px; border-left: 1px solid var(--hairline); }
 .timeline__step::before { content: ''; position: absolute; left: -3px; top: 13px; width: 5px; height: 5px; border-radius: 999px; background: var(--state-archived); }
 .timeline__kind { color: var(--text-secondary); font-size: 12px; font-weight: 500; line-height: 19px; }
@@ -344,12 +390,38 @@
 .report__body { color: var(--text-primary); font-size: 13px; line-height: 1.62; }
 .report__status, .report__more { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 19px; }
 .report__more a { color: var(--link); }
+/* spec-lib-25-kanban / COMPONENTS.md: task-scoped process cards. Only real ledger events
+ * are rendered (WorkerStatusStrip + ToolActivityCard); CodeChangeCard needs a real event
+ * schema for paths / +N·−M, so no fabricated diff module is invented here. */
+.worker-strip { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--surface-inset); color: var(--text-secondary); font-size: 11px; }
+.worker-strip svg { flex: none; color: var(--link); }
+.worker-strip strong { color: var(--text-primary); font-weight: 500; }
+.worker-strip__live { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: var(--status-running); font-size: 10px; font-weight: 500; }
+.worker-strip__live i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--status-running); }
+.tool-activity-card { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 10px 12px; border-radius: 9px; background: color-mix(in srgb, var(--canvas) 70%, var(--surface)); box-shadow: inset 0 0 0 1px var(--hairline); }
+.tool-activity-card__head { display: flex; align-items: center; gap: 8px; color: var(--text-primary); font-size: 12px; font-weight: 500; }
+.tool-activity-card__head svg { flex: none; color: var(--text-secondary); }
+.tool-activity-card__name { font-family: var(--font-mono); font-size: 12px; }
+.tool-activity-card__live { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: var(--status-running); font-size: 10px; font-weight: 500; }
+.tool-activity-card__live i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--status-running); }
+.tool-activity-card__body { color: var(--text-secondary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.tool-activity-card__body .mono { font-family: var(--font-mono); }
+.tool-activity-card__toggle { align-self: flex-start; padding: 0; border: 0; background: transparent; color: var(--link); font-size: 11px; cursor: pointer; }
+.tool-activity-card__toggle:hover { color: var(--text-primary); }
+.mission-modal-body__page { gap: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .worker-strip__live i, .tool-activity-card__live i { animation: none; }
+}
 .mission-modal-decision { max-width: 780px; margin: 0 auto; padding: 0 32px 24px; }
 .mission-task-facts dd { font-family: var(--font-sans); }
 
+@media (max-width: 1080px) {
+  .wall, .board { width: min(var(--pivot-board-w), 100% - 32px); }
+  .board { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 12px; }
+  .col-wrap, .col, .col__list, .card, .card__host { width: 100%; max-width: var(--pivot-col-w); }
+}
 @media (max-width: 900px) {
   .wall { width: calc(100% - 32px); padding: 22px 0 calc(var(--dock-h, 132px) + 32px); }
-  .board { gap: 14px; }
   .settings-dialog { grid-template-columns: 176px minmax(0, 1fr); }
   .settings-dialog__head { padding: 18px 20px 12px; }
   .settings-dialog__content { padding: 0 20px 16px; }
@@ -458,7 +530,7 @@
 /* Hairline between the stream and the editor stays soft on glass. */
 .stream { border-bottom-color: var(--cabin-glass-line); }
 
-/* Toolbar row: 8px from the cabin edge matches the 640/656 inset; quiet pills. */
+/* Toolbar row: quiet pills on the 640 cabin, centred on the 1008 board axis. */
 .mission-composer__textarea { padding: 16px 18px 10px; }
 .mission-composer__toolbar { height: 46px; padding: 0 12px 10px 12px; }
 .mission-composer__controls { gap: 4px; }
@@ -576,7 +648,7 @@
 .card__walker-jump { display: inline-flex; gap: 4px; margin-right: auto; padding: 0 8px; color: var(--text-secondary); font-size: 11px; }
 .card__walker-jump svg { flex: none; }
 .card__entry { margin-left: auto; }
-.takeover { flex: none; display: flex; flex-direction: column; gap: 8px; width: min(656px, 100% - 48px); max-height: 46vh; margin: 0 auto; padding: 10px; border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-card); }
+.takeover { flex: none; display: flex; flex-direction: column; gap: 8px; width: min(var(--pivot-board-w), 100% - 48px); max-height: 46vh; margin: 0 auto; padding: 10px; border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-card); }
 .takeover__bar { display: flex; align-items: center; gap: 8px; min-width: 0; height: 24px; color: var(--text-secondary); font-size: 12px; }
 .takeover__bar > svg { flex: none; color: var(--link); }
 .takeover__goal { min-width: 0; overflow: hidden; color: var(--text-primary); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }

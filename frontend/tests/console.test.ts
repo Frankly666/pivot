@@ -173,7 +173,8 @@ describe('Pivot2 console store & registries', () => {
 
     const shellHtml = renderToStaticMarkup(createElement(AppShell))
     expect(shellHtml).toContain('离线 · 无真实数据')
-    expect(shellHtml).toContain('Magpie 工作台')
+    expect(shellHtml).toContain('把注意力，留给重要的决定')
+    expect(shellHtml).not.toContain('role="tablist"')
     const settingsState = { ...INITIAL_STATE, settings: { paused: false, model: null, model_catalog: { state: 'unverified' as const, models: [], checked_at: null, message: '尚未刷新' }, model_console: { state: 'unconfigured' as const, embed_url: null, open_url: null, message: '' }, ui_schema: [], channels: [] } }
     const viewProps = { view: settingsState, dispatch: noopDispatch, theme: 'light-frost' as const }
     const verify = async () => ({ state: 'blocked' as const, embed_url: null, open_url: null, message: 'blocked' })

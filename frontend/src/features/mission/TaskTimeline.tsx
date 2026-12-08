@@ -5,17 +5,52 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-/** Progress timeline: the ledger events of one task, oldest first, heartbeats dropped. */
+/** Progress timeline: the ledger events of one task, oldest first, heartbeats dropped.
+ * spec-lib-25-kanban / COMPONENTS.md: the real `worker`/`tool` ledger events get the same
+ * WorkerStatusStrip / ToolActivityCard density as the process cards in the dialogue boards.
+ * No diff module is invented: `CodeChangeCard` needs a real path/+N·−M event schema.
+ */
 
 import { useMemo, useState } from 'react'
+import { Wrench } from 'lucide-react'
 import type { TaskEventDto } from '../../contracts/api'
 import { actorLabel, eventLabel, formatClock, isHeartbeatEvent, sortEvents } from '../../lib/labels'
 import { InlineMarkdown } from '../../lib/markdown'
 
 export const TIMELINE_COLLAPSED = 8
 
+/** Ledger kinds that are real worker/tool activity rather than ordinary prose steps. */
+export const TOOL_EVENT_KINDS: readonly string[] = ['job_leased']
+
+export function isToolEvent(kind: string): boolean {
+  return TOOL_EVENT_KINDS.includes(kind)
+}
+
 export function visibleEvents(events: readonly TaskEventDto[]): TaskEventDto[] {
   return sortEvents(events).filter((event) => !isHeartbeatEvent(event.kind))
+}
+
+/** The last worker/tool ledger line summarised: "正在做什么" for the strip. */
+export function processActivity(events: readonly TaskEventDto[]): { readonly kind: string; readonly summary: string; readonly actor: string } | null {
+  const steps = visibleEvents(events)
+  const last = [...steps].reverse().find((event) => isToolEvent(event.kind))
+  return last ? { kind: last.kind, summary: last.summary, actor: last.actor } : null
+}
+
+function ToolActivityCard({ event }: { readonly event: TaskEventDto }) {
+  const [open, setOpen] = useState(true)
+  const label = event.kind.replace(/_/g, ' ')
+  return (
+    <div className="tool-activity-card" data-event-kind={event.kind}>
+      <div className="tool-activity-card__head">
+        <Wrench size={14} aria-hidden="true" />
+        <span className="tool-activity-card__name">{label}</span>
+        <span className="tool-activity-card__live" aria-label="进行中"><i aria-hidden="true" />进行中</span>
+      </div>
+      {open ? <div className="tool-activity-card__body">{eventLabel(event.kind)} · <InlineMarkdown text={event.summary} /></div> : null}
+      <button type="button" className="tool-activity-card__toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? '收起' : '展开'}</button>
+    </div>
+  )
 }
 
 export function TaskTimeline({ events }: { readonly events: readonly TaskEventDto[] }) {
@@ -24,13 +59,25 @@ export function TaskTimeline({ events }: { readonly events: readonly TaskEventDt
   const hidden = Math.max(0, steps.length - TIMELINE_COLLAPSED)
   // Expanded shows the whole list; collapsed shows the most recent steps, still in time order.
   const shown = expanded ? steps : steps.slice(hidden)
+  const activity = useMemo(() => processActivity(events), [events])
+  const worker = activity?.actor.startsWith('wrk_') ? activity.actor : null
   if (steps.length === 0) {
     return <p className="timeline__empty" data-task-timeline="empty">还没有执行步骤。</p>
   }
   return (
     <div className="timeline" data-task-timeline={expanded ? 'expanded' : 'collapsed'}>
+      {activity ? (
+        <div className="worker-strip" data-task-worker-strip>
+          <Wrench size={14} aria-hidden="true" />
+          <span>工作机 {worker ? <strong>{worker}</strong> : null} · 执行中</span>
+          <span className="worker-strip__live"><i aria-hidden="true" />实时</span>
+        </div>
+      ) : null}
       <ol className="timeline__list">
         {shown.map((event) => {
+          if (isToolEvent(event.kind)) {
+            return <li key={event.id} className="timeline__step is-tool" data-event-kind={event.kind}><span className="timeline__kind">{eventLabel(event.kind)}</span><span className="timeline__summary"><ToolActivityCard event={event} /></span></li>
+          }
           const actor = actorLabel(event.actor)
           const time = formatClock(event.occurred_at)
           return (

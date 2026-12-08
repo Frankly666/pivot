@@ -6,15 +6,26 @@
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
 /**
- * Mission bucketing shared by the wall projection and the topbar counters (search-independent).
+ * Mission bucketing shared by the three-column wall projection and the status counters.
  *
- * `failed` and `cancelled` are terminal outcomes, not "done" work: they get their own bucket so the
- * completed column only holds tasks that actually finished, and each card carries its state label.
+ * spec-lib-25-kanban: the four state buckets fold into THREE columns — `attention` is renamed
+ * 「需要审批」, and `completed` + `archived` share 「已经结束」 with an in-column archive fold.
+ * `failed` / `cancelled` remain terminal, archived outcomes; a blocker on a non-terminal task is
+ * a 受阻 card STATUS inside 进行中, never a fifth bucket.
  */
 
 import type { WorkItemDto } from '../contracts/api'
 
 export type MissionBucket = 'attention' | 'running' | 'completed' | 'archived'
+/** The three official board columns (default left→right order). */
+export type MissionBoardColumnId = 'running' | 'attention' | 'ended'
+export const DEFAULT_COLUMN_ORDER: readonly MissionBoardColumnId[] = ['running', 'attention', 'ended']
+export const COLUMN_TITLES: Readonly<Record<MissionBoardColumnId, string>> = {
+  running: '进行中',
+  attention: '需要审批',
+  ended: '已经结束',
+}
+/** Legacy filter type retained for the pulse popover / registry compatibility; no filter UI on the topbar. */
 export type MissionFilter = 'all' | MissionBucket
 
 export interface BucketSection {
@@ -23,9 +34,22 @@ export interface BucketSection {
   readonly items: readonly WorkItemDto[]
 }
 
+/** One rendered column; `archived` is the in-column fold content, never a fourth column. */
+export interface ColumnSection {
+  readonly id: MissionBoardColumnId
+  readonly bucket: MissionBucket
+  readonly title: string
+  /** All tasks of this column, INCLUDING the hidden archived ones, for the head count. */
+  readonly count: number
+  readonly items: readonly WorkItemDto[]
+  readonly archived: BucketSection
+}
+
+/** Legacy filter catalogue (no filter UI is rendered anymore); kept for old callers. */
+/** @deprecated no filter UI is rendered; kept only for legacy callers/tests. */
 export const MISSION_FILTERS: readonly { readonly id: MissionFilter; readonly label: string }[] = [
   { id: 'all', label: '全部' },
-  { id: 'attention', label: '待拍板' },
+  { id: 'attention', label: '需要审批' },
   { id: 'running', label: '进行中' },
   { id: 'completed', label: '已完成' },
   { id: 'archived', label: '已归档' },
@@ -38,10 +62,7 @@ export function classifyBucket(item: WorkItemDto): MissionBucket {
   return 'completed'
 }
 
-/**
- * A non-terminal task carrying a blocker is 受阻: a card STATUS drawn inside the 进行中
- * section, never a fifth filter bucket. Terminal failed/cancelled rows keep their archive icon.
- */
+/** A non-terminal task carrying a blocker is 受阻: a card STATUS drawn inside the 进行中 column. */
 export function isBlocked(item: WorkItemDto): boolean {
   return !!item.blocker && (item.state === 'queued' || item.state === 'working')
 }
@@ -50,4 +71,9 @@ export function countMissionBuckets(items: readonly WorkItemDto[]): Record<Missi
   const counts: Record<MissionFilter, number> = { all: items.length, attention: 0, running: 0, completed: 0, archived: 0 }
   for (const item of items) counts[classifyBucket(item)] += 1
   return counts
+}
+
+/** 已经结束 column head = visible 已完成 cards + every task inside the collapsed 已归档 fold. */
+export function endedColumnCount(completed: number, archived: number): number {
+  return completed + archived
 }

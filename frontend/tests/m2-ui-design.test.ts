@@ -334,7 +334,7 @@ describe('wall rendering', () => {
     expect(html).not.toContain('mission-clarify')
     expect(html).not.toContain('等待回答')
     expect((html.match(/data-mission-section=/g) ?? []).length).toBe(3)
-    expect(html.match(/data-mission-section="[^"]+"/g)).toEqual(['data-mission-section="attention"', 'data-mission-section="running"', 'data-mission-section="completed"'])
+    expect(html.match(/data-mission-section="[^"]+"/g)).toEqual(['data-mission-section="running"', 'data-mission-section="attention"', 'data-mission-section="completed"'])
     const offline = renderToStaticMarkup(createElement(MissionControlStage, { view: { ...view, connected: false }, dispatch: {} as never, theme: 'light-frost' }))
     expect(offline).toContain('data-mission-offline')
     expect(offline).toContain('archive-fold')

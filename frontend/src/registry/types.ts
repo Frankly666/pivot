@@ -8,7 +8,6 @@
 /** Shared props interface for registry-driven screens & settings panels (02 §3.8). */
 
 import type { CardActionRequest, DecisionChoice, MessageReceiptDto, MessageSubmissionDto } from '../contracts/api'
-import type { MissionFilter } from '../lib/missionCounts'
 import type { ConsoleState } from '../lib/store'
 import type { ThemeMode } from '../lib/prefs'
 
@@ -28,13 +27,18 @@ export interface ConsoleDispatch {
 }
 
 export interface MissionViewControls {
-  readonly filter: MissionFilter
-  readonly counts: Readonly<Record<MissionFilter, number>>
+  /** Search-only: the three columns are the status surface; filter pills are gone. */
   readonly searchQuery: string
   readonly seedText: string
   readonly seedRevision: number
-  readonly onSelectFilter: (filter: MissionFilter) => void
   readonly onSearchChange: (query: string) => void
+  readonly notesOpen: boolean
+  readonly notesText: string
+  readonly onToggleNotes: () => void
+  readonly onNotesTextChange: (text: string) => void
+  readonly onSendNotesToComposer: (text: string) => void
+  readonly onOpenWorkbench: () => void
+  readonly onOpenSettingsPane: (pane: string) => void
 }
 
 export interface ScreenProps {
@@ -44,6 +48,6 @@ export interface ScreenProps {
   readonly openWorkbench?: () => void
   /** Executes a generic card action; optional so existing screens/tests keep compiling. */
   readonly runCardAction?: (request: CardActionRequest) => Promise<void>
-  /** Topbar-owned wall controls; optional so existing screens/tests keep compiling. */
+  /** Content toolbar / composer controls; optional so existing screens/tests keep compiling. */
   readonly mission?: MissionViewControls
 }

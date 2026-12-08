@@ -5,54 +5,62 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
+/** spec-lib-25-kanban projection: 3 columns × 320, 进行中 · 需要审批 · 已经结束. */
 import type { WorkItemDto } from '../../contracts/api'
-import { classifyBucket, countMissionBuckets, type BucketSection, type MissionBucket, type MissionFilter } from '../../lib/missionCounts'
+import {
+  classifyBucket, COLUMN_TITLES, DEFAULT_COLUMN_ORDER, countMissionBuckets, endedColumnCount,
+  type BucketSection, type ColumnSection, type MissionBoardColumnId, type MissionBucket, type MissionFilter,
+} from '../../lib/missionCounts'
 
-export type { BucketSection, MissionBucket, MissionFilter }
-export { classifyBucket }
+export type { BucketSection, ColumnSection, MissionBoardColumnId, MissionBucket, MissionFilter }
+export { classifyBucket, COLUMN_TITLES, DEFAULT_COLUMN_ORDER, endedColumnCount }
 
+export interface MissionProjection {
+  /** The three columns, always in the DEFAULT (state) order; the view reorders them for display. */
+  readonly sections: readonly ColumnSection[]
+  readonly counts: Readonly<Record<MissionFilter, number>>
+  /** Legacy alias for the ended column's folded archive bucket (no separate archive column). */
+  readonly archived: BucketSection
+}
+
+/**
+ * Search is the only remaining filter (the three columns ARE the status surface).
+ * `filter` is accepted as an optional legacy argument so older callers still compile, but it
+ * never hides a column anymore.
+ */
 export function buildMissionProjection(
   items: readonly WorkItemDto[],
-  filter: MissionFilter,
-  query: string,
-): {
-  readonly sections: readonly BucketSection[]
-  readonly archived: BucketSection
-  readonly counts: Readonly<Record<MissionFilter, number>>
-} {
+  filterOrQuery: MissionFilter | string = 'all',
+  legacyQuery = '',
+): MissionProjection {
+  const query = typeof filterOrQuery === 'string' && !isMissionFilter(filterOrQuery) ? filterOrQuery : legacyQuery
   const q = query.trim().toLowerCase()
   const matched = q
     ? items.filter((it) => `${it.id} ${it.goal} ${it.plugin} ${it.latest_result ?? ''}`.toLowerCase().includes(q))
     : items
 
   const buckets: Record<MissionBucket, WorkItemDto[]> = { attention: [], running: [], completed: [], archived: [] }
-  for (const item of matched) {
-    buckets[classifyBucket(item)].push(item)
-  }
+  for (const item of matched) buckets[classifyBucket(item)].push(item)
 
-  const allSections: BucketSection[] = [
-    { bucket: 'attention', title: '待拍板', items: buckets.attention },
-    { bucket: 'running', title: '进行中', items: buckets.running },
-    { bucket: 'completed', title: '已完成', items: buckets.completed },
-    { bucket: 'archived', title: '已归档', items: buckets.archived },
-  ]
-  // 全部 renders 待拍板 → 进行中 → 已完成 as vertically stacked sections; 已归档 only appears
-  // in the bottom archive fold (or as a section when its own filter is selected).
-  const visible = filter === 'all' ? allSections.filter((s) => s.bucket !== 'archived') : allSections.filter((s) => s.bucket === filter)
-  return {
-    sections: visible,
-    archived: allSections[3],
-    counts: {
-      all: items.length,
-      attention: buckets.attention.length,
-      running: buckets.running.length,
-      completed: buckets.completed.length,
-      archived: buckets.archived.length,
+  const archived: BucketSection = { bucket: 'archived', title: '已归档', items: buckets.archived }
+  const byId: Record<MissionBoardColumnId, ColumnSection> = {
+    running: { id: 'running', bucket: 'running', title: COLUMN_TITLES.running, count: buckets.running.length, items: buckets.running, archived },
+    attention: { id: 'attention', bucket: 'attention', title: COLUMN_TITLES.attention, count: buckets.attention.length, items: buckets.attention, archived },
+    ended: {
+      id: 'ended', bucket: 'completed', title: COLUMN_TITLES.ended,
+      count: endedColumnCount(buckets.completed.length, buckets.archived.length),
+      items: buckets.completed,
+      archived,
     },
   }
+  return { sections: DEFAULT_COLUMN_ORDER.map((id) => byId[id]), counts: countMissionBuckets(items), archived }
 }
 
-/** Counters for the topbar: derived from all items, not from the search-filtered projection. */
+function isMissionFilter(value: string): value is MissionFilter {
+  return value === 'all' || value === 'attention' || value === 'running' || value === 'completed' || value === 'archived'
+}
+
+/** Counters for the status popover: derived from all items, not from the search-filtered projection. */
 export function missionCounts(items: readonly WorkItemDto[]): Readonly<Record<MissionFilter, number>> {
   return countMissionBuckets(items)
 }

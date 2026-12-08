@@ -5,18 +5,41 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { LayoutGroup } from 'motion/react'
 import type { CardAction, CardActionRequest, MessageDto, MessageSubmissionDto, WalkerDto, WorkItemDto } from '../../contracts/api'
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
 import { Button, PivotMark } from '../../ui/primitives'
 import { actionContext, openGateFor } from './cardActions'
+import { BoardTools } from './BoardTools'
 import { MissionBoardColumn } from './MissionBoardColumn'
 import { MissionComposer } from './MissionComposer'
 import { MissionTaskModal } from './MissionTaskModal'
 import { TakeoverPanel } from './TakeoverPanel'
-import { buildMissionProjection, type MissionFilter } from './missionProjection'
+import { buildMissionProjection, type ColumnSection, type MissionBoardColumnId } from './missionProjection'
+import { cardLayoutTransition, motion, useReduceMotion } from './boardMotion'
+import { loadColumnOrder, moveColumn, persistColumnOrder } from './columnOrder'
+
+type DragState = {
+  readonly id: MissionBoardColumnId
+  readonly startX: number
+  readonly offset: number
+  readonly targetIndex: number
+}
+
+/** Pointer x → insertion index using the three column midlines (MOTION.md). */
+export function dropIndexAt(centers: readonly number[], pointerX: number, sourceIndex: number): number {
+  let index = 0
+  for (const center of centers) if (pointerX >= center) index += 1
+  const insertion = Math.max(0, Math.min(centers.length, index))
+  return Math.max(0, Math.min(centers.length - 1, insertion > sourceIndex ? insertion - 1 : insertion))
+}
+
+/** Column reorder is display-only: the exact same task-state sections are returned in a new order. */
+export function orderColumns(sections: readonly ColumnSection[], order: readonly MissionBoardColumnId[]): readonly ColumnSection[] {
+  return order.map((id) => sections.find((section) => section.id === id)).filter((section): section is ColumnSection => !!section)
+}
 
 function taskRefOf(message: MessageDto): string | null {
   for (const block of message.blocks) {
@@ -31,12 +54,17 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   const [streamOpen, setStreamOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [failedSubmission, setFailedSubmission] = useState<MessageSubmissionDto | null>(null)
+  const [columnOrder, setColumnOrder] = useState<readonly MissionBoardColumnId[]>(loadColumnOrder)
+  const [drag, setDrag] = useState<DragState | null>(null)
+  const [keyboardColumn, setKeyboardColumn] = useState<MissionBoardColumnId | null>(null)
   // idle | chooser | panel: the takeover panel lives in the main area, never in the 320×240 card host.
   const [takeover, setTakeover] = useState<{ item: WorkItemDto; walkers: readonly WalkerDto[] } | null>(null)
   const taskTriggerRef = useRef<HTMLElement | null>(null)
   const wallRef = useRef<HTMLDivElement>(null)
   const dockRef = useRef<HTMLDivElement>(null)
-  const filter: MissionFilter = mission?.filter ?? 'all'
+  const boardRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<DragState | null>(null)
+  const reduce = useReduceMotion()
   const searchQuery = mission?.searchQuery ?? ''
 
   const openTask = useCallback((item: WorkItemDto) => {
@@ -104,7 +132,72 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
     return () => observer.disconnect()
   }, [])
 
-  const proj = useMemo(() => buildMissionProjection(view.items, filter, searchQuery), [view.items, filter, searchQuery])
+  const proj = useMemo(() => buildMissionProjection(view.items, searchQuery), [view.items, searchQuery])
+  const sections = useMemo(() => orderColumns(proj.sections, columnOrder), [proj.sections, columnOrder])
+
+  /** Geometry is read live from the three column heads; no second layout system is introduced. */
+  const columnCenters = useCallback((): readonly number[] => {
+    const board = boardRef.current
+    if (!board) return []
+    return columnOrder.map((id) => {
+      const node = board.querySelector<HTMLElement>(`[data-mission-column-id="${id}"]`)
+      const box = node?.getBoundingClientRect()
+      return box ? box.left + box.width / 2 : 0
+    })
+  }, [columnOrder])
+
+  const commitDrag = useCallback((state: DragState) => {
+    const next = moveColumn(columnOrder, state.id, state.targetIndex)
+    if (next.some((id, index) => id !== columnOrder[index])) {
+      setColumnOrder(next)
+      persistColumnOrder(next)
+    }
+  }, [columnOrder])
+
+  const setDragging = (state: DragState | null) => { dragRef.current = state; setDrag(state) }
+
+  const startColumnDrag = (id: MissionBoardColumnId, event: ReactPointerEvent<HTMLButtonElement>) => {
+    const sourceIndex = columnOrder.indexOf(id)
+    if (sourceIndex < 0 || event.button !== 0) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    setDragging({ id, startX: event.clientX, offset: 0, targetIndex: sourceIndex })
+  }
+  const moveColumnDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const state = dragRef.current
+    if (!state) return
+    const offset = event.clientX - state.startX
+    const targetIndex = dropIndexAt(columnCenters(), event.clientX, columnOrder.indexOf(state.id))
+    setDragging({ ...state, offset, targetIndex })
+  }
+  const endColumnDrag = (cancel = false) => {
+    const state = dragRef.current
+    setDragging(null)
+    if (state && !cancel) commitDrag(state)
+  }
+
+  useEffect(() => {
+    if (!drag) return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); endColumnDrag(true) } }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  })
+
+  const shiftColumn = (id: MissionBoardColumnId, delta: number) => {
+    const from = columnOrder.indexOf(id)
+    const to = Math.max(0, Math.min(columnOrder.length - 1, from + delta))
+    if (from < 0 || to === from) return
+    const next = moveColumn(columnOrder, id, to)
+    setColumnOrder(next)
+    persistColumnOrder(next)
+  }
+  const onColumnKeyDown = (id: MissionBoardColumnId, event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+    event.preventDefault()
+    shiftColumn(id, event.key === 'ArrowLeft' ? -1 : 1)
+  }
+
+  const settingsPane = mission?.onOpenSettingsPane
 
   return (
     <div className="mission-stage" data-mission-control-stage onFocusCapture={handleTaskFocus}>
@@ -118,38 +211,58 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
             </div>
           ) : null}
 
-          <LayoutGroup id="mission-board">
-            <div className="board" data-mission-board data-mission-filter={filter}>
-              {proj.sections.map((section) => (
-                <MissionBoardColumn
-                  key={section.bucket}
-                  section={section}
-                  gates={view.gates}
-                  connected={view.connected}
-                  onRunAction={runAction}
-                  onOpenDetail={openTask}
-                  onEnterWalker={enterWalker}
-                />
-              ))}
-            </div>
+          <BoardTools
+            searchQuery={searchQuery}
+            onSearchChange={mission?.onSearchChange ?? (() => undefined)}
+            notesOpen={mission?.notesOpen ?? false}
+            notesText={mission?.notesText ?? ''}
+            onToggleNotes={mission?.onToggleNotes ?? (() => undefined)}
+            onNotesTextChange={mission?.onNotesTextChange ?? (() => undefined)}
+            onSendNotesToComposer={mission?.onSendNotesToComposer ?? (() => undefined)}
+            onOpenWorkbench={mission?.onOpenWorkbench ?? (() => undefined)}
+            onOpenAppearance={settingsPane ? () => settingsPane('appearance') : () => undefined}
+            onOpenSettings={settingsPane ? () => settingsPane('appearance') : () => undefined}
+          />
 
-            {filter === 'all' || filter === 'archived' ? (
-              <div className="archive-fold" data-mission-archive-fold>
-                <button type="button" className="archive-fold__toggle" aria-expanded={archiveOpen} onClick={() => setArchiveOpen((value) => !value)}>
-                  <span>归档</span>
-                  <span className="archive-fold__count">{proj.archived.items.length}</span>
-                  <span>{archiveOpen ? '收起' : '展开'}</span>
-                </button>
-                {archiveOpen ? (
-                  <div className="archive-fold__body">
+          <LayoutGroup id="mission-board">
+            <div className="board" ref={boardRef} data-mission-board data-mission-filter="all" data-mission-column-order={columnOrder.join(',')}>
+              {sections.map((section, index) => {
+                const dragging = drag?.id === section.id
+                const sourceIndex = drag ? columnOrder.indexOf(drag.id) : -1
+                const dropLine = !!drag && drag.targetIndex === index && index !== sourceIndex
+                const dropSlot = !!drag && drag.targetIndex === index
+                return (
+                  <motion.div
+                    key={section.id}
+                    className={`col-wrap${dragging ? ' is-dragging' : ''}${dropSlot ? ' is-drop-slot' : ''}`}
+                    data-mission-column-id={section.id}
+                    animate={reduce || !dragging ? { x: 0 } : { x: drag.offset }}
+                    transition={reduce ? { duration: 0 } : cardLayoutTransition}
+                    style={{ ...(dragging ? { zIndex: 12 } : {}) }}
+                  >
+                    {dropLine ? <div className="board__drop-line" aria-hidden="true" data-mission-drop-line={index} /> : null}
                     <MissionBoardColumn
-                      section={{ bucket: 'archived', title: '已归档', items: proj.archived.items }}
-                      gates={view.gates} connected={view.connected} onRunAction={runAction} onOpenDetail={openTask} onEnterWalker={enterWalker}
+                      section={section}
+                      gates={view.gates}
+                      connected={view.connected}
+                      archiveOpen={archiveOpen}
+                      onToggleArchive={() => setArchiveOpen((value) => !value)}
+                      focused={keyboardColumn === section.id}
+                      dragging={dragging}
+                      dropTarget={dropSlot && !dragging}
+                      onGripPointerDown={(event) => startColumnDrag(section.id, event)}
+                      onGripPointerMove={moveColumnDrag}
+                      onGripPointerUp={() => endColumnDrag(false)}
+                      onGripKeyDown={(event) => onColumnKeyDown(section.id, event)}
+                      onGripFocus={() => setKeyboardColumn(section.id)}
+                      onRunAction={runAction}
+                      onOpenDetail={openTask}
+                      onEnterWalker={enterWalker}
                     />
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
+                  </motion.div>
+                )
+              })}
+            </div>
           </LayoutGroup>
         </div>
       </div>

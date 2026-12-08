@@ -13,7 +13,7 @@ import { CardSheet } from '../src/features/mission/CardSheet'
 import { cardActions } from '../src/features/mission/cardActions'
 import { composerStatusLine } from '../src/features/mission/composerStatus'
 import { buildMissionProjection } from '../src/features/mission/missionProjection'
-import { classifyBucket, isBlocked, MISSION_FILTERS, countMissionBuckets } from '../src/lib/missionCounts'
+import { classifyBucket, isBlocked, MISSION_FILTERS, countMissionBuckets, endedColumnCount } from '../src/lib/missionCounts'
 import { statusOf } from '../src/ui/StatusIcon'
 import { MISSION_FILTERS as TOPBAR_FILTERS } from '../src/lib/missionCounts'
 import { ConsoleTopbar } from '../src/ui/ConsoleTopbar'
@@ -21,6 +21,7 @@ import { INITIAL_STATE } from '../src/lib/store'
 
 const css = readFileSync(new URL('../src/styles/mission.css', import.meta.url), 'utf8')
 const tokens = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8')
+const layoutTokens = readFileSync(new URL('../src/styles/layout-tokens.css', import.meta.url), 'utf8')
 
 function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
   return {
@@ -43,37 +44,46 @@ const column = (bucket: 'attention' | 'running' | 'completed' | 'archived', item
   section: { bucket, title: bucket, items }, gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
 }))
 
-describe('official four filters, no fifth blocked bucket', () => {
-  it('keeps exactly 全部 / 待拍板 / 进行中 / 已完成 / 已归档', () => {
-    expect(MISSION_FILTERS.map((f) => f.label)).toEqual(['全部', '待拍板', '进行中', '已完成', '已归档'])
+describe('quiet topbar and labelled content toolbar', () => {
+  const topbar = (extra: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(ConsoleTopbar, {
+    connected: true, paused: false, onlineWorkers: 1, workerTotal: 1, plugins: [],
+    counts: countMissionBuckets([]), ...extra,
+    onTogglePause: () => undefined, onBrandClick: () => undefined,
+  } as never))
+  it('keeps only the wordmark, status pill and motto, with no filter pills or icon stack', () => {
+    const html = topbar()
+    expect(html).toContain('Pivot')
+    expect(html).toContain('在线 · 1 执行机')
+    expect(html).toContain('把注意力，留给重要的决定')
+    expect(html).not.toContain('role="tablist"')
+    expect(html).not.toContain('aria-label="随手便签"')
+    expect(html).not.toContain('aria-label="Magpie 工作台"')
+    expect(html).not.toContain('aria-label="搜索任务"')
+    for (const word of ['阻塞', 'T3', 'Orca', 'Stop']) expect(html).not.toContain(word)
+    expect(topbar({ connected: false })).toContain('离线 · 无真实数据')
+  })
+  it('puts search plus one Lucide + one short Chinese word per tool in the content toolbar', () => {
+    const html = stage({ connected: true, items: [] })
+    expect(html).toContain('class="tools" aria-label="内容区工具"')
+    expect(html).toContain('aria-label="搜索任务"')
+    expect(html).toContain('placeholder="搜索任务或关键字…"')
+    for (const word of ['便签', '工作台', '外观', '设置']) expect(html).toContain(`<span class="tool__word">${word}</span>`)
+    expect((html.match(/class="tool"/g) ?? []).length).toBe(4)
+    expect(html).toContain('lucide-sticky-note')
+    expect(html).toContain('lucide-layout-panel-left')
+    expect(html).toContain('lucide-palette')
+    expect(html).toContain('lucide-settings')
+    expect(html).toContain('lucide-search')
+  })
+  it('keeps the legacy four-bucket catalogue but never renders it as a filter surface', () => {
+    expect(MISSION_FILTERS.map((f) => f.id)).toEqual(['all', 'attention', 'running', 'completed', 'archived'])
     expect(TOPBAR_FILTERS.length).toBe(5)
     expect(MISSION_FILTERS.map((f) => f.id).includes('blocked' as never)).toBe(false)
     expect(Object.keys(countMissionBuckets([]))).toEqual(['all', 'attention', 'running', 'completed', 'archived'])
-    for (const word of ['阻塞', 'T3', 'Orca', 'Stop']) expect(renderToStaticMarkup(createElement(ConsoleTopbar, {
-      connected: true, paused: false, onlineWorkers: 1, workerTotal: 1, plugins: [], filter: 'all',
-      counts: countMissionBuckets([]), searchQuery: '', notesOpen: false, notesText: '', theme: 'light-frost',
-      onSelectFilter: () => undefined, onSearchChange: () => undefined, onToggleNotes: () => undefined,
-      onNotesTextChange: () => undefined, onSendNotesToComposer: () => undefined, onTogglePause: () => undefined,
-      onToggleTheme: () => undefined, onOpenWorkbench: () => undefined, onOpenSettings: () => undefined, onBrandClick: () => undefined,
-    }))).not.toContain(word)
-  })
-  it('keeps the search field and icon buttons in the topbar', () => {
-    const html = renderToStaticMarkup(createElement(ConsoleTopbar, {
-      connected: true, paused: false, onlineWorkers: 1, workerTotal: 1, plugins: [], filter: 'all',
-      counts: countMissionBuckets([]), searchQuery: '', notesOpen: false, notesText: '', theme: 'light-frost',
-      onSelectFilter: () => undefined, onSearchChange: () => undefined, onToggleNotes: () => undefined,
-      onNotesTextChange: () => undefined, onSendNotesToComposer: () => undefined, onTogglePause: () => undefined,
-      onToggleTheme: () => undefined, onOpenWorkbench: () => undefined, onOpenSettings: () => undefined, onBrandClick: () => undefined,
-    }))
-    expect(html).toContain('aria-label="搜索任务"')
-    expect(html).toContain('aria-label="随手便签"')
-    expect(html).toContain('aria-label="Magpie 工作台"')
-    expect(html).toContain('aria-label="设置"')
-    expect(html).toContain('aria-label="外观"')
   })
 })
 
-describe('vertical category board / 656 double grid', () => {
+describe('three vertical kanban columns / 1008 board', () => {
   const items = [
     item({ id: 'a', state: 'waiting' }),
     item({ id: 'b', state: 'working' }),
@@ -82,31 +92,53 @@ describe('vertical category board / 656 double grid', () => {
     item({ id: 'e', state: 'failed' }),
     item({ id: 'f', state: 'cancelled' }),
   ]
-  it('renders 待拍板 → 进行中 → 已完成 vertically, with archived only in the fold', () => {
+  it('renders 进行中 → 需要审批 → 已经结束 in that order, with no fourth column', () => {
     const html = stage({ connected: true, items })
-    expect(sectionsOf(html)).toEqual(['attention', 'running', 'completed'])
-    expect(html).toContain('data-mission-archive-fold')
-    expect(html).toContain('归档')
+    expect(sectionsOf(html)).toEqual(['running', 'attention', 'completed'])
+    expect((html.match(/data-mission-column-id=/g) ?? []).length).toBe(3)
+    expect(html).toContain('data-mission-column-order="running,attention,ended"')
+    expect(html).toContain('col__title">进行中')
+    expect(html).toContain('col__title">需要审批')
+    expect(html).toContain('col__title">已经结束')
     expect(html).toContain('data-mission-board="true"')
-    const proj = buildMissionProjection(items, 'all', '')
-    expect(proj.sections.map((s) => s.bucket)).toEqual(['attention', 'running', 'completed'])
+    const proj = buildMissionProjection(items)
+    expect(proj.sections.map((s) => s.id)).toEqual(['running', 'attention', 'ended'])
     expect(proj.archived.items.map((i) => i.id)).toEqual(['e', 'f'])
     expect(proj.counts.archived).toBe(2)
-    expect(html).toContain('class="archive-fold__count">2<')
   })
-  it('locks the 656 = 320 + 16 + 320 grid, vertical stack, 656 section head, 28 spacing', () => {
-    expect(css).toMatch(/\.wall \{[^}]*width: min\(656px, 100% - 48px\)/)
-    expect(css).toMatch(/\.board \{[^}]*display: flex; flex-direction: column; gap: 28px;[^}]*width: 656px/)
-    expect(css).toMatch(/\.col \{[^}]*width: 656px/)
-    expect(css).toMatch(/\.col__head \{[^}]*height: 28px/)
-    expect(css).toMatch(/\.col__list \{[^}]*display: grid; grid-template-columns: 320px 320px; gap: 16px; justify-content: start;/)
+  it('counts the ended column including the collapsed archive fold', () => {
+    const html = stage({ connected: true, items })
+    expect(html).toContain('data-mission-column-count="ended">3<')
+    expect(html).toContain('已归档 2')
+    expect(html).toContain('展开')
+    expect(html).toContain('data-mission-archive-fold')
+    const ended = buildMissionProjection(items).sections[2]
+    expect(ended.count).toBe(3)
+    expect(ended.items.map((i) => i.id)).toEqual(['d'])
+    expect(endedColumnCount(ended.items.length, ended.archived.items.length)).toBe(3)
+  })
+  it('locks the 1008 = 320×3 + 24×2 grid, 640 cabin on the same centre, 28px head', () => {
+    expect(css).toContain('.wall { width: min(var(--pivot-board-w), 100% - 48px);')
+    expect(css).toMatch(/\.board \{[^}]*grid-template-columns: var\(--pivot-col-w\) var\(--pivot-col-w\) var\(--pivot-col-w\)/)
+    expect(css).toMatch(/\.board \{[^}]*column-gap: var\(--pivot-board-gutter\)/)
+    expect(css).toMatch(/\.col \{[^}]*width: var\(--pivot-col-w\)/)
+    expect(css).toMatch(/\.col__head \{[^}]*height: var\(--pivot-col-head-h\)/)
+    expect(css).toMatch(/\.col__list \{[^}]*display: flex; flex-direction: column; gap: var\(--pivot-card-stack-gap\)/)
     expect(css).toMatch(/\.card \{[^}]*width: 320px;/)
-    expect(css).toContain('.archive-fold { width: 656px;')
-  })
-  it('never stretches a single card and never locks the wall to 900', () => {
+    expect(css).toMatch(/\.dock \{[^}]*width: min\(640px, 100%\)/)
+    expect(layoutTokens).toContain('--pivot-board-w: 1008px;')
+    expect(layoutTokens).toContain('--pivot-col-w: 320px;')
+    expect(layoutTokens).toContain('--pivot-board-gutter: 24px;')
+    expect(layoutTokens).toContain('--pivot-cabin-w: 640px;')
+    expect(layoutTokens).toContain('--pivot-page-margin: 216px;')
+    expect(layoutTokens).toContain('--pivot-cabin-side-inset-vs-board: 184px;')
+    expect(css).not.toMatch(/\.col__list \{[^}]*grid-template-columns: 320px 320px/)
     expect(css).not.toMatch(/\.col__list \{[^}]*1fr/)
+  })
+  it('leaves the 656 axis entirely, never locks the wall to 900', () => {
+    expect(css).not.toContain('656px')
+    expect(css).not.toContain('width: 656px')
     expect(css).not.toContain('grid-template-columns: repeat(var(--cols')
-    expect(css).not.toMatch(/\.board\.is-filtered \{[^}]*320px;/)
     expect(css).not.toMatch(/\.scroll \{[^}]*height: 900/)
     expect(css).toMatch(/\.scroll \{[^}]*overflow: auto/)
     expect(column('running', [item({ state: 'working' })])).toContain('class="col__list"><article')
@@ -115,23 +147,10 @@ describe('vertical category board / 656 double grid', () => {
     expect((wrapped.match(/data-mission-card-id=/g) ?? []).length).toBe(5)
     expect(wrapped).toContain('class="col__list"')
   })
-  it('keeps one 656 two-column section when filtered to a single category', () => {
-    for (const filter of ['attention', 'running', 'completed', 'archived'] as const) {
-      const proj = buildMissionProjection(items, filter, '')
-      expect(proj.sections).toHaveLength(1)
-      expect(proj.sections[0].bucket).toBe(filter)
-      const html = stage({ connected: true, items }, { filter })
-      expect(sectionsOf(html)).toEqual([filter])
-      expect(html).toContain('class="col__list"')
-      expect(html).toContain(`data-mission-filter="${filter}"`)
-      expect((html.match(/class="board"/g) ?? []).length).toBe(1)
-    }
-    expect(css).not.toMatch(/\.board\.is-filtered/)
-  })
-  it('uses one quiet line for empty sections and no dashed empty-state box', () => {
+  it('uses one quiet line for empty columns and no dashed empty-state box', () => {
     const html = stage({ connected: true, items: [] })
     expect((html.match(/class="col__hint"/g) ?? []).length).toBe(3)
-    expect(html).toContain('没有需要你拍板的任务')
+    expect((html.match(/此列暂无任务/g) ?? []).length).toBe(3)
     expect(html).not.toContain('border-style: dashed')
     expect(css).not.toMatch(/\.col__hint \{[^}]*border/)
   })
@@ -149,8 +168,8 @@ describe('受阻 = card status inside 进行中', () => {
     expect(classifyBucket(item({ state: 'failed', blocker: '失败' }))).toBe('archived')
     expect(classifyBucket(item({ state: 'cancelled' }))).toBe('archived')
     expect(statusOf(item({ state: 'failed' }))).toBe('blocked')
-    const proj = buildMissionProjection([blocked, item({ id: 'x', state: 'working' })], 'all', '')
-    expect(proj.sections[1].items.map((i) => i.id)).toEqual(['b', 'x'])
+    const proj = buildMissionProjection([blocked, item({ id: 'x', state: 'working' })])
+    expect(proj.sections[0].items.map((i) => i.id)).toEqual(['b', 'x'])
     expect(proj.counts.running).toBe(2)
     expect(tokens).toContain('--status-blocked: #B91C1C;')
     expect(css).toContain(".status-icon[data-status='blocked'] { color: var(--status-blocked); }")

@@ -1,5 +1,5 @@
 /* board-motion.css — additive layer for the card-column-motion task (SA-13 isolation).
- * Imported after mission.css from main.tsx; geometry (656 board / 320 card / 320×240 host)
+ * Imported after mission.css from main.tsx; geometry (1008 board / 320 card / 320×240 host)
  * and the composer/picker blocks are untouched. Only motion-specific selectors live here.
  * Rhythm comes from the existing --dur-* tokens + --ease-out (see boardMotion.tsx for the
  * seconds mirror Motion needs for its JS transforms).

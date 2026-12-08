@@ -11,7 +11,7 @@ import { Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState
 import type { CardActionRequest, DecisionChoice, SettingsDto } from '../../contracts/api'
 import { executeCardAction } from '../../lib/cardActionRunner'
 import { uid } from '../../lib/ids'
-import { countMissionBuckets, type MissionFilter } from '../../lib/missionCounts'
+import { countMissionBuckets } from '../../lib/missionCounts'
 import { applyTheme, loadTheme, type ThemeMode } from '../../lib/prefs'
 import { reconnectDelay } from '../../lib/reconnect'
 import { INITIAL_STATE, reduceConsoleState } from '../../lib/store'
@@ -36,7 +36,6 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsPane, setSettingsPane] = useState('appearance')
   const [workbenchState, setWorkbenchState] = useState<{ readonly open: boolean; readonly initialPickerExpanded: boolean }>({ open: false, initialPickerExpanded: false })
-  const [missionFilter, setMissionFilter] = useState<MissionFilter>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [notesOpen, setNotesOpen] = useState(false)
   const [notesText, setNotesText] = useState('')
@@ -190,15 +189,6 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const ScreenComponent = currentScreen?.mount
   const counts = useMemo(() => countMissionBuckets(state.items), [state.items])
   const onlineWorkers = useMemo(() => activeWorkerCount(state.workers, Date.now()), [state.workers])
-  const mission: MissionViewControls = useMemo(() => ({
-    filter: missionFilter,
-    counts,
-    searchQuery,
-    seedText: notesSeedText,
-    seedRevision: notesSeedRevision,
-    onSelectFilter: setMissionFilter,
-    onSearchChange: setSearchQuery,
-  }), [missionFilter, counts, searchQuery, notesSeedText, notesSeedRevision])
   const sendNotesToComposer = useCallback((text: string) => {
     setNotesText('')
     setNotesOpen(false)
@@ -206,6 +196,19 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     setNotesSeedRevision((value) => value + 1)
   }, [])
 
+  const mission: MissionViewControls = useMemo(() => ({
+    searchQuery,
+    seedText: notesSeedText,
+    seedRevision: notesSeedRevision,
+    onSearchChange: setSearchQuery,
+    notesOpen,
+    notesText,
+    onToggleNotes: () => setNotesOpen((open) => !open),
+    onNotesTextChange: setNotesText,
+    onSendNotesToComposer: sendNotesToComposer,
+    onOpenWorkbench: openWorkbenchTrigger,
+    onOpenSettingsPane: (pane) => { setSettingsPane(pane); setSettingsOpen(true) },
+  }), [searchQuery, notesSeedText, notesSeedRevision, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger])
   return (
     <div className="pivot-shell super-shell" data-pivot-shell>
       <ConsoleTopbar
@@ -214,23 +217,9 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         onlineWorkers={onlineWorkers}
         workerTotal={state.workers.length}
         plugins={state.plugins}
-        filter={missionFilter}
         counts={counts}
-        searchQuery={searchQuery}
-        notesOpen={notesOpen}
-        notesText={notesText}
-        theme={theme}
-        onSelectFilter={setMissionFilter}
-        onSearchChange={setSearchQuery}
-        onToggleNotes={() => setNotesOpen((open) => !open)}
-        onNotesTextChange={setNotesText}
-        onSendNotesToComposer={sendNotesToComposer}
         onTogglePause={() => { void dispatch.setPaused(!state.paused) }}
-        onToggleTheme={() => { setSettingsPane('appearance'); setSettingsOpen(true) }}
-        onOpenWorkbench={openWorkbenchTrigger}
-        onOpenSettings={() => { setSettingsPane('appearance'); setSettingsOpen(true) }}
         onBrandClick={() => setActiveScreenId('console')}
-        workbenchTriggerRef={workbenchTriggerRef}
       />
 
       <div className="pivot-main">
