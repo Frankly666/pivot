@@ -1,0 +1,14 @@
+/* 设置「执行机」：远程配置说明预览。独立文件，避免与看板样式并行改动冲突。 */
+.settings-exec-remote { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--hairline); border-radius: 9px; background: var(--surface); }
+.settings-exec-remote__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.settings-exec-remote__head .settings-row__label span { font-size: 12px; line-height: 18px; }
+.settings-exec-remote__meta { margin: 8px 0 6px; color: var(--text-secondary); font-size: 12px; line-height: 18px; }
+.settings-exec-remote__empty { margin: 8px 0 0; color: var(--text-muted); font-size: 12px; line-height: 18px; }
+.settings-exec-remote__preview {
+  margin: 0; padding: 10px 12px; max-height: 280px; overflow: auto;
+  border: 1px solid var(--hairline); border-radius: 8px; background: var(--surface-sunken, var(--surface));
+  color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; line-height: 17px;
+  white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; user-select: text;
+}
+.settings-exec-card__actions .pivot-btn[data-copied='true'],
+.settings-exec-remote .pivot-btn[data-copied='true'] { color: var(--status-running); }

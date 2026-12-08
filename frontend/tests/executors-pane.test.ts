@@ -49,8 +49,8 @@ describe('执行机面板', () => {
     const { host } = await mount(pane(transport))
     expect(transport.fetchExecutorProfiles).toHaveBeenCalledTimes(1)
     expect(host.querySelectorAll('section').map((s: unknown) => (s as { getAttribute(n: string): string | null }).getAttribute('aria-label')))
-      .toEqual(['Claude Code', 'Codex', 'Pi'])
-    expect(host.querySelector('.settings-exec-hint')!.textContent).toContain('按工具类一键接入 Magpie 并形成执行机；远程复制提示词即可。')
+      .toEqual(['Claude Code', 'Codex', 'Pi', '远程配置说明'])
+    expect(host.querySelector('.settings-exec-hint')!.textContent).toContain('按工具类一键接入 Magpie 并形成执行机；远程机器复制「远程配置说明」交给那边的 AI 完成配置。')
     expect(host.querySelector('.settings-exec-hint')!.textContent).toContain('以后新增工具')
     const html = host.querySelectorAll('[class]').map((n: unknown) => (n as { className: string }).className).join(' ')
     expect(host.textContent).not.toContain('wrk_')
@@ -66,21 +66,21 @@ describe('执行机面板', () => {
     await fire(buttonWith(cardOf(host, 'Codex'), '一键本机配置') as never, 'click')
     expect(transport.createJoinCode).toHaveBeenCalledWith(['codex'], '')
     expect(writeText).toHaveBeenCalledWith(created.command)
-    expect(cardOf(host, 'Codex').textContent).toContain('本机配置命令已复制，粘贴到终端执行即可。')
+    expect(cardOf(host, 'Codex').textContent).toContain('已复制「Codex」本机配置命令，粘贴到本机终端执行即可。')
     // 服务端渲染的命令与提示词全文都不落到界面上。
     expect(host.textContent).not.toContain(created.command)
     expect(host.textContent).not.toContain(created.prompt)
   })
 
-  it('点「复制远程提示词」复制 prompt，并给出中文反馈', async () => {
+  it('点「复制远程配置说明」复制 prompt，并给出中文反馈', async () => {
     const writeText = vi.fn(async () => undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText } })
     const transport = fakeTransport()
     const { host } = await mount(pane(transport))
-    await fire(buttonWith(cardOf(host, 'Claude Code'), '复制远程提示词') as never, 'click')
+    await fire(buttonWith(cardOf(host, 'Claude Code'), '复制远程配置说明') as never, 'click')
     expect(transport.createJoinCode).toHaveBeenCalledWith(['claude-code'], '')
     expect(writeText).toHaveBeenCalledWith(created.prompt)
-    expect(cardOf(host, 'Claude Code').textContent).toContain('远程提示词已复制')
+    expect(cardOf(host, 'Claude Code').textContent).toContain('已复制「Claude Code」远程配置说明，请粘贴给远程机器上的 AI，由它完成配置。')
   })
 
   it('停用/启用走 PUT 且携带 X-Command-Id，卡片状态跟随服务端', async () => {
@@ -110,8 +110,38 @@ describe('执行机面板', () => {
 
     const failing = fakeTransport({ createJoinCode: vi.fn(async () => { throw new Error('接入码已达上限') }) })
     const { host: failed } = await mount(pane(failing))
-    await fire(buttonWith(cardOf(failed, 'Pi'), '复制远程提示词') as never, 'click')
+    await fire(buttonWith(cardOf(failed, 'Pi'), '复制远程配置说明') as never, 'click')
     expect(cardOf(failed, 'Pi').textContent).toContain('复制失败：接入码已达上限')
     expect(writeText).toHaveBeenCalledTimes(1)
+  })
+
+  it('远程配置说明：复制后展示全文预览与适用工具类，再次复制沿用同一接入码', async () => {
+    const writeText = vi.fn(async () => undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const transport = fakeTransport()
+    const { host } = await mount(pane(transport))
+    const remoteSection = () => (host.querySelectorAll('section') as unknown as { getAttribute(n: string): string | null; textContent: string; querySelector(s: string): unknown }[])
+      .find((n) => n.getAttribute('aria-label') === '远程配置说明')!
+    expect(remoteSection().textContent).toContain('这里会显示说明全文')
+    await fire(buttonWith(cardOf(host, 'Claude Code'), '复制远程配置说明') as never, 'click')
+    expect(host.querySelector('.settings-exec-remote__preview')).not.toBeNull()
+    expect((host.querySelector('.settings-exec-remote__preview') as { textContent: string }).textContent).toBe(created.prompt)
+    expect(remoteSection().textContent).toContain('适用工具类：Claude Code')
+    expect(remoteSection().textContent).toContain('接入码有效期至')
+    expect(buttonWith(cardOf(host, 'Claude Code'), '已复制')).toBeTruthy()
+    await fire(buttonWith(remoteSection() as never, '再次复制') as never, 'click')
+    expect(transport.createJoinCode).toHaveBeenCalledTimes(1)
+    expect(writeText).toHaveBeenCalledTimes(2)
+    expect(writeText).toHaveBeenLastCalledWith(created.prompt)
+    expect(remoteSection().textContent).toContain('已再次复制「Claude Code」远程配置说明（沿用同一接入码）。')
+  })
+
+  it('剪贴板失败时仍保留远程配置说明预览，提示手动复制', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn(async () => { throw new Error('denied') }) } })
+    const transport = fakeTransport()
+    const { host } = await mount(pane(transport))
+    await fire(buttonWith(cardOf(host, 'Pi'), '复制远程配置说明') as never, 'click')
+    expect(cardOf(host, 'Pi').textContent).toContain('远程配置说明已生成，但未能写入剪贴板')
+    expect(host.querySelector('.settings-exec-remote__preview')!.textContent).toBe(created.prompt)
   })
 })

@@ -13,7 +13,7 @@ import { Button, CloseGlyph } from '../../ui/primitives'
 
 const PANE_HINTS: Readonly<Record<string, string>> = {
   appearance: '从六套官方外观里选一套。',
-  executors: '按工具类一键接入 Magpie 并形成执行机；远程复制提示词即可。',
+  executors: '按工具类一键接入 Magpie 并形成执行机；远程复制配置说明即可。',
   safety: '控制是否继续接收新任务，以及记住的偏好。',
 }
 

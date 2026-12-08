@@ -73,7 +73,8 @@ def test_case03_join_code_command_and_prompt_wire_magpie(cli: TestClient):
     assert "--executors claude-code,pi" in body["command"]
     assert "/api/v1/user/worker-bootstrap.sh" in body["command"]
     assert body["command"].count("--join-code") == 1
-    assert "magpie finalize" in body["prompt"] and "magpie webdav follow on" in body["prompt"]
+    assert "magpie ls" in body["prompt"] and "magpie webdav follow on" in body["prompt"]
+    assert "magpie finalize" not in body["prompt"]  # not a real magpie subcommand
     assert "pi --version" in body["prompt"] and "codex --version" not in body["prompt"]
     assert body["join_code"] in body["prompt"] and "/api/v1/user/worker-bootstrap.sh" in body["prompt"]
     _assert_no_forbidden(body["command"] + body["prompt"])
@@ -146,7 +147,7 @@ def test_case08_renderers_pure_and_setup_writes_toml(tmp_path: Path):
     assert "--server http://127.0.0.1:8441 --join-code jc_test" in cmd
     prompt = onboarding.render_remote_prompt("http://127.0.0.1:8441", "jc_test", ["pi"])
     _assert_no_forbidden(cmd + prompt)
-    assert "pi --version" in prompt and "magpie finalize" in prompt
+    assert "pi --version" in prompt and "magpie ls" in prompt
     with pytest.raises(ValueError):
         onboarding.validate_server("http://bad host/")
     with pytest.raises(ValueError):
