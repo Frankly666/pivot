@@ -33,22 +33,35 @@ function link(label: string, url: string, key: string): ReactNode {
   return <a key={key} href={url} target="_blank" rel="noreferrer">{label || url}</a>
 }
 
-/** Block markers of a multi-line text flattened for a one-line summary: headings, fences, quotes, list bullets. */
-const BLOCK_PREFIX = /^\s*(?:#{1,6}\s+|(?:[-*+]|\d+[.)])\s+|>\s*)/
+/** Block markers of a multi-line text flattened for a one-line summary: headings, fences, quotes, list bullets.
+ * GFM task-list checkboxes (`- [ ]`, `- [x]`, `* [ ]`, `+ [ ]`, `1. [ ]`) are dropped too. */
+const BLOCK_PREFIX = /^\s*(?:#{1,6}\s+|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s*)?|>\s*)/
+const LIST_LINE = /^\s*(?:[-*+]|\d+[.)])\s+/
 const FENCE_LINE = /^\s*(?:`{3,}|~{3,}).*$/
 
-/** Card summaries are one clampable line of inline text: drop block markers, keep the words. */
+/** Card summaries are one clampable line of inline text: drop block markers, keep the words.
+ * A list under a `:` / `：` lead-in reads as one dot-separated run of inline items. */
 export function flattenForSummary(text: string): string {
   const lines = text.replace(/\r\n?/g, '\n').split('\n')
-  const kept: string[] = []
+  const kept: { readonly text: string; readonly list: boolean }[] = []
   let inFence = false
   for (const line of lines) {
     if (FENCE_LINE.test(line)) { inFence = !inFence; continue }
     if (inFence || TABLE_DELIMITER.test(line)) continue
     const clean = line.replace(BLOCK_PREFIX, '').replace(/\s*\|\s*/g, ' · ').replace(/^\s*·\s*/, '').replace(/\s*·\s*$/, '').trim()
-    if (clean) kept.push(clean)
+    if (clean) kept.push({ text: clean, list: LIST_LINE.test(line) })
   }
-  return kept.join(' ').replace(/\s+/g, ' ').trim()
+  let out = ''
+  for (let index = 0; index < kept.length; index += 1) {
+    const entry = kept[index]
+    if (index === 0) { out = entry.text; continue }
+    // A dot-separated run starts after a `:` / `：` lead-in and continues through
+    // consecutive list items (so a whole task list reads as one inline run).
+    const previous = kept[index - 1]
+    const afterColon = entry.list && (/[:：]$/.test(previous.text) || (previous.list && out.endsWith(' · ' + previous.text)))
+    out += `${afterColon ? ' · ' : ' '}${entry.text}`
+  }
+  return out.replace(/\s+/g, ' ').trim()
 }
 
 /** Inline-only rendering: bold, code and links. Used for card summaries and single-line facts. */

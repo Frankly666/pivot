@@ -10,6 +10,7 @@ import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
 import { statusOf, statusWord, StatusIcon } from '../../ui/StatusIcon'
 import { Terminal as TerminalIcon } from 'lucide-react'
 import { ClipGlyph, SendGlyph } from '../../ui/primitives'
+import { SummaryMarkdown } from '../../lib/markdown'
 import { CardSheet } from './CardSheet'
 import { cardActions, entryAction, entryLabel } from './cardActions'
 import { AnimatePresence, cardLayout, motion, useReduceMotion } from './boardMotion'
@@ -108,7 +109,7 @@ export function MissionCard({ item, gates, connected, onRunAction, onOpenDetail,
             {priority ? <span className="card__priority">{priority}</span> : null}
           </div>
           <div className="card__goal" title={item.goal}>{item.goal}</div>
-          <div className="card__body" title={summary}>{twoLines(summary).map((line, index) => <span className="card__line" key={index}>{line}</span>)}</div>
+          <div className="card__body" title={summary}><SummaryMarkdown text={summary} className="card__line" /></div>
           <div className="card__entry-row">
             {onEnterWalker ? <button type="button" className="card-action card-action--default card__walker-jump" data-mission-walker-jump title="打开与该任务相同工作区的交互会话" onClick={(event) => { event.stopPropagation(); onEnterWalker(item) }}><TerminalIcon size={12} aria-hidden="true" />进入工作机…</button> : null}
             {entry && capsuleAction ? <button type="button" className={`card-action card__entry ${status === 'blocked' ? 'card-action--danger' : 'card-action--default'}`} onClick={(event) => { event.stopPropagation(); if (capsuleAction.id === 'sheet:detail') onOpenDetail(item); else openSheet(capsuleAction) }}>{entry}</button> : null}

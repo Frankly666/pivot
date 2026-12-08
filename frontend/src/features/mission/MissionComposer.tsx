@@ -35,7 +35,6 @@ export function MissionComposer({
   initialTarget = null,
   onUpload,
   onSend,
-  onConfigureModel,
   onTextareaKeyDown,
   compact = false,
 }: {
@@ -54,7 +53,8 @@ export function MissionComposer({
   readonly onUpload: (file: Blob, name: string, signal?: AbortSignal) => Promise<AttachmentDto>
   readonly initialTarget?: WorkItemDto | null
   readonly onSend: (submission: MessageSubmissionDto) => Promise<MessageReceiptDto>
-  readonly onConfigureModel: () => void
+  /** Kept for API compatibility with older callers; the picker no longer opens a model workbench. */
+  readonly onConfigureModel?: () => void
   readonly onTextareaKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void
   readonly compact?: boolean
 }) {
@@ -74,6 +74,9 @@ export function MissionComposer({
   const [modelQuery, setModelQuery] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const pickerRef = useRef<HTMLDivElement>(null)
+  const mainTriggerRef = useRef<HTMLButtonElement>(null)
+  const workerTriggerRef = useRef<HTMLButtonElement>(null)
   const uploadVersions = useRef(new Map<string, object>())
   const uploads = useRef(new Map<string, AbortController>())
   const composing = useRef(false)
@@ -89,6 +92,34 @@ export function MissionComposer({
     setPicker((current) => current === kind ? null : kind)
     setModelQuery('')
   }
+  const closePicker = () => { setPicker(null); setModelQuery('') }
+  // Donor footer popup behaviour: outside press closes; the trigger buttons are excluded so a
+  // second press still toggles. Esc is captured at document level so a modal's first Esc only
+  // closes the picker. renderToStaticMarkup never runs effects, so SSR stays safe.
+  useEffect(() => {
+    if (!picker) return
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      const target = event.target
+      if (!(target instanceof Element)) { closePicker(); return }
+      if (pickerRef.current?.contains(target)) return
+      if (mainTriggerRef.current?.contains(target) || workerTriggerRef.current?.contains(target)) return
+      closePicker()
+    }
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      closePicker()
+      const trigger = picker === 'main' ? mainTriggerRef.current : workerTriggerRef.current
+      trigger?.focus()
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('keydown', onEscape, true)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('keydown', onEscape, true)
+    }
+  }, [picker])
 
   useEffect(() => {
     if (!seedRevision) return
@@ -211,22 +242,21 @@ export function MissionComposer({
     persistModelChoice(kind, value, dispatch, setError)
   }
   return (
-    <div className="mission-composer-dock" data-mission-composer>
-      <form className={`mission-composer ${compact ? 'is-compact' : ''} ${sending ? 'is-sending' : ''}`} aria-busy={sending || undefined} onSubmit={(event: FormEvent) => { event.preventDefault(); void submit() }} onDragOver={(event: DragEvent) => event.preventDefault()} onDrop={(event: DragEvent) => { event.preventDefault(); addFiles(Array.from(event.dataTransfer.files)) }}>
+    <div className="mission-composer-dock" data-mission-composer data-slot="composer-shell">
+      <form className={`mission-composer ${compact ? 'is-compact' : ''} ${sending ? 'is-sending' : ''}`} data-slot="composer-host" aria-busy={sending || undefined} onSubmit={(event: FormEvent) => { event.preventDefault(); void submit() }} onDragOver={(event: DragEvent) => event.preventDefault()} onDrop={(event: DragEvent) => { event.preventDefault(); addFiles(Array.from(event.dataTransfer.files)) }}>
         <ComposerContext target={target} attachments={attachments} previewUrl={transport.attachmentPreview} onRemoveTarget={() => setTarget(null)} onRemove={remove} onRetry={upload} onPreview={(item) => { if (item.uploaded) { previewTrigger.current = document.activeElement as HTMLElement; setPreview(item.uploaded) } }} />
         <textarea ref={textareaRef} className="mission-composer__textarea" aria-label="下发任务或提问" rows={1} value={draft} placeholder={connected ? (compact ? TASK_COMPOSER_PLACEHOLDER : '下发指令，@ 引用任务，/ 快捷操作…') : '控制面未连接，暂不可发送'} onChange={(event: ChangeEvent<HTMLTextAreaElement>) => { setDraft(event.target.value); setError(null); setHint(null); setHistIndex(-1) }} onKeyDown={onKeyDown} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onPaste={(event: ClipboardEvent<HTMLTextAreaElement>) => { const files = Array.from(event.clipboardData.files); if (files.length) { event.preventDefault(); addFiles(files) } }} />
         <div className="mission-composer__toolbar">
           <div className="mission-composer__controls">
             <ComposerMenu tasks={tasks} onAttach={() => fileRef.current?.click()} onTarget={setTarget} />
-            <button type="button" className="mission-composer__model" aria-expanded={picker === 'main'} onClick={() => togglePicker('main')}>主脑{mainModel ? ` · ${shortModelId(mainModel)}` : ''}<ChevronDownGlyph /></button>
-            <button type="button" className="mission-composer__model" aria-expanded={picker === 'worker'} onClick={() => togglePicker('worker')}>工作机{workerModel ? ` · ${shortModelId(workerModel)}` : ''}<ChevronDownGlyph /></button>
+            <button ref={mainTriggerRef} type="button" className={`mission-composer__model is-main${picker === 'main' ? ' is-picker-open' : ''}`} aria-expanded={picker === 'main'} onClick={() => togglePicker('main')}>主脑{mainModel ? ` · ${shortModelId(mainModel)}` : ''}<ChevronDownGlyph /></button>
+            <button ref={workerTriggerRef} type="button" className={`mission-composer__model is-secondary${picker === 'worker' ? ' is-picker-open' : ''}`} aria-expanded={picker === 'worker'} onClick={() => togglePicker('worker')}>工作机{workerModel ? ` · ${shortModelId(workerModel)}` : ''}<ChevronDownGlyph /></button>
           </div>
           <button type="submit" className="mission-composer__submit" aria-label="发送" disabled={!ready}><SendSlotIcon state={slot} /></button>
         </div>
         {picker ? (
-          <div className={`mission-composer__picker ${catalog.models.length ? 'has-models' : ''}`} role="menu" aria-label={picker === 'main' ? '选择主脑模型' : '选择工作机模型'}>
+          <div ref={pickerRef} className={`mission-composer__picker ${catalog.models.length ? 'has-models' : ''}`} role="menu" aria-label={picker === 'main' ? '选择主脑模型' : '选择工作机模型'}>
             <p className="mission-composer__picker-current">{picker === 'main' ? '当前主脑模型' : '当前工作机模型'}{currentModel ? ` · ${currentModel}` : ' · 未选择'}</p>
-            {picker === 'main' ? <button type="button" role="menuitem" onClick={() => { setPicker(null); onConfigureModel() }}>打开主脑模型工作台…</button> : null}
             <label className="mission-composer__menu-search mission-composer__picker-search"><span className="mission-composer__search-icon"><SearchGlyph /></span><input aria-label="搜索模型" placeholder="搜索模型…" value={modelQuery} onChange={(event) => setModelQuery(event.target.value)} /></label>
             <div className="mission-composer__picker-list">
               {visibleModels.map((model) => {

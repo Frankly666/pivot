@@ -7,9 +7,16 @@
  */
 /** Registry-driven settings shell (design 3-918): left nav lists only the panes the registry really has. */
 import { Suspense, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { Palette, ShieldCheck, Terminal } from 'lucide-react'
 import { SETTINGS_PANES } from '../../registry/settings'
 import type { ScreenProps } from '../../registry/types'
 import { Button, CloseGlyph } from '../../ui/primitives'
+
+const PANE_ICONS: Readonly<Record<string, typeof Palette>> = {
+  appearance: Palette,
+  executors: Terminal,
+  safety: ShieldCheck,
+}
 
 const PANE_HINTS: Readonly<Record<string, string>> = {
   appearance: '从六套官方外观里选一套。',
@@ -54,17 +61,20 @@ export default function SettingsModal({
         <nav className="settings-dialog__nav" aria-label="设置分类">
           <div className="settings-dialog__nav-head"><h2>{initialPane === 'appearance' ? '外观' : '设置'}</h2></div>
           <div className="settings-dialog__nav-list">
-            {ordered.map((entry) => (
-              <button key={entry.id} type="button" className={`settings-nav-item ${entry.id === current?.id ? 'is-active' : ''}`} aria-current={entry.id === current?.id ? 'page' : undefined} onClick={() => setActiveId(entry.id)}>
-                {entry.title}
-              </button>
-            ))}
+            {ordered.map((entry) => {
+              const Icon = PANE_ICONS[entry.id] ?? Palette
+              return (
+                <button key={entry.id} type="button" className={`settings-nav-item ${entry.id === current?.id ? 'is-active' : ''}`} aria-current={entry.id === current?.id ? 'page' : undefined} onClick={() => setActiveId(entry.id)}>
+                  <Icon size={16} aria-hidden="true" /><span>{entry.title}</span>
+                </button>
+              )
+            })}
           </div>
         </nav>
         <div className="settings-dialog__main">
           <header className="settings-dialog__head">
             <div className="settings-row__label"><b className="settings-dialog__title">{current?.title}</b><span>{current ? PANE_HINTS[current.id] : ''}</span></div>
-            <Button ref={closeRef} aria-label="关闭" onClick={onClose}><CloseGlyph /></Button>
+            <Button ref={closeRef} className="settings-dialog__close" aria-label="关闭" onClick={onClose}><CloseGlyph /></Button>
           </header>
           <div className="settings-dialog__content">
             <Suspense fallback={<p className="card__summary">加载中…</p>}>{Pane ? <Pane {...screenProps} /> : null}</Suspense>

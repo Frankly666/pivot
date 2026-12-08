@@ -8,6 +8,7 @@
 /** spec-lib-25-kanban: one vertical 320 column; 已经结束 nests 已完成 + 已归档 fold. */
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { GripVertical } from 'lucide-react'
+import { PivotMark } from '../../ui/primitives'
 import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
 import { MissionCard } from './MissionCard'
 import type { BucketSection, ColumnSection, MissionBoardColumnId } from './missionProjection'
@@ -118,7 +119,7 @@ export function MissionBoardColumn({
         <CardStack items={visible} {...stack} />
         {hidden > 0 ? <p className="col__more">还有 {hidden} 条已完成任务</p> : null}
         {ended && visible.length === 0 && !empty ? <p className="col__group-empty" data-mission-completed-empty>暂无已完成</p> : null}
-        {empty ? <p className="col__hint" data-mission-empty-column={section.id}>此列暂无任务</p> : null}
+        {empty ? <p className="col__hint" data-mission-empty-column={section.id}><span className="col__hint-mark"><PivotMark /></span>此列暂无任务</p> : null}
         {ended ? (
           <div className="col__archive" data-mission-archive-fold>
             <button type="button" className="archive-fold" aria-expanded={archiveOpen} onClick={onToggleArchive}>

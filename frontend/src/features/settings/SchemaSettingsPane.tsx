@@ -11,6 +11,7 @@ import type { ThemeMode } from '../../lib/prefs'
 
 interface ThemeCard {
   readonly name: string
+  readonly description: string
   readonly mode: ThemeMode | 'dark-blue' | 'dark-pure' | 'dark-carbon'
   readonly available: boolean
   /** Paint used for the preview swatch; light previews use their own canvas solid. */
@@ -20,12 +21,12 @@ interface ThemeCard {
 
 /* Six official appearances in a 2×3 grid; the three dark ones are display-only. */
 const THEME_CARDS: readonly ThemeCard[] = [
-  { name: '浅色·霜玻璃', mode: 'light-frost', available: true, canvas: 'var(--theme-frost-canvas)', ink: 'var(--theme-frost-ink)' },
-  { name: '深色·蓝黑', mode: 'dark-blue', available: false, canvas: 'var(--theme-dark-blue-canvas)', ink: 'var(--theme-dark-blue-ink)' },
-  { name: '浅色·白纸', mode: 'light-paper', available: true, canvas: 'var(--theme-paper-canvas)', ink: 'var(--theme-paper-ink)' },
-  { name: '深色·纯黑', mode: 'dark-pure', available: false, canvas: 'var(--theme-dark-pure-canvas)', ink: 'var(--theme-dark-pure-ink)' },
-  { name: '浅色·纯白', mode: 'light-pure', available: true, canvas: 'var(--theme-pure-canvas)', ink: 'var(--theme-pure-ink)' },
-  { name: '深色·碳黑', mode: 'dark-carbon', available: false, canvas: 'var(--theme-dark-carbon-canvas)', ink: 'var(--theme-dark-carbon-ink)' },
+  { name: '浅色·霜玻璃', description: '冷调浅灰画布，轻玻璃质感', mode: 'light-frost', available: true, canvas: 'var(--theme-frost-canvas)', ink: 'var(--theme-frost-ink)' },
+  { name: '深色·蓝黑', description: '尚未完成', mode: 'dark-blue', available: false, canvas: 'var(--theme-dark-blue-canvas)', ink: 'var(--theme-dark-blue-ink)' },
+  { name: '浅色·白纸', description: '中性白纸，克制的边界线', mode: 'light-paper', available: true, canvas: 'var(--theme-paper-canvas)', ink: 'var(--theme-paper-ink)' },
+  { name: '深色·纯黑', description: '尚未完成', mode: 'dark-pure', available: false, canvas: 'var(--theme-dark-pure-canvas)', ink: 'var(--theme-dark-pure-ink)' },
+  { name: '浅色·纯白', description: '纯白画布，墨色文字', mode: 'light-pure', available: true, canvas: 'var(--theme-pure-canvas)', ink: 'var(--theme-pure-ink)' },
+  { name: '深色·碳黑', description: '尚未完成', mode: 'dark-carbon', available: false, canvas: 'var(--theme-dark-carbon-canvas)', ink: 'var(--theme-dark-carbon-ink)' },
 ]
 
 function isCurrent(card: ThemeCard, theme: ThemeMode): boolean {
@@ -45,12 +46,20 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
               key={card.name}
               type="button"
               className={`appearance-card${current ? ' is-current' : ''}${card.available ? '' : ' is-disabled'}`}
-              style={style}
               disabled={!card.available}
               aria-pressed={card.available ? current : undefined}
               onClick={card.available ? () => dispatch.setTheme(card.mode as ThemeMode) : undefined}
             >
-              <span className="appearance-card__name">{card.name}</span>
+              <span className="appearance-card__preview" style={style} aria-hidden="true">
+                <span className="appearance-card__preview-side" />
+                <span className="appearance-card__preview-title" />
+                <span className="appearance-card__preview-panel" />
+              </span>
+              <span className="appearance-card__meta">
+                <span className="appearance-card__name">{card.name}</span>
+                {current ? <span className="appearance-card__badge">当前使用</span> : null}
+              </span>
+              <span className="appearance-card__desc">{card.description}</span>
               <span className="appearance-card__state">{current ? '当前' : card.available ? '可切换' : '尚未完成'}</span>
             </button>
           )
