@@ -11,11 +11,12 @@
  * No diff module is invented: `CodeChangeCard` needs a real path/+N·−M event schema.
  */
 
-import { useMemo, useState } from 'react'
-import { Wrench } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronRight, Wrench } from 'lucide-react'
 import type { TaskEventDto } from '../../contracts/api'
 import { actorLabel, eventLabel, formatClock, isHeartbeatEvent, sortEvents } from '../../lib/labels'
 import { InlineMarkdown } from '../../lib/markdown'
+import { AnimatePresence, dialogueMotion, dialogueTransition, motion, useReduceMotion } from './boardMotion'
 
 export const TIMELINE_COLLAPSED = 8
 
@@ -37,18 +38,52 @@ export function processActivity(events: readonly TaskEventDto[]): { readonly kin
   return last ? { kind: last.kind, summary: last.summary, actor: last.actor } : null
 }
 
+/** M2 · one human-readable line, at most 60 Han characters (counted as characters elsewhere too). */
+export function toolLine(summary: string): string {
+  const clean = summary.replace(/\s+/g, ' ').trim()
+  return [...clean].length <= 60 ? clean : `${[...clean].slice(0, 59).join('')}…`
+}
+
 function ToolActivityCard({ event }: { readonly event: TaskEventDto }) {
-  const [open, setOpen] = useState(true)
+  const reduce = useReduceMotion()
+  const [open, setOpen] = useState(false)
+  // A running tool opens once; after the user toggles, later events never force it open again.
+  const userToggled = useRef(false)
+  const autoExpanded = useRef(false)
+  useEffect(() => {
+    if (autoExpanded.current || userToggled.current) return
+    autoExpanded.current = true
+    setOpen(true)
+  }, [])
+  const toggle = () => {
+    userToggled.current = true
+    setOpen((value) => !value)
+  }
   const label = event.kind.replace(/_/g, ' ')
   return (
-    <div className="tool-activity-card" data-event-kind={event.kind}>
-      <div className="tool-activity-card__head">
+    <div className="tool-activity-card" data-event-kind={event.kind} data-tool-card-open={open}>
+      <button type="button" className="tool-activity-card__head" aria-expanded={open} onClick={toggle}>
         <Wrench size={14} aria-hidden="true" />
         <span className="tool-activity-card__name">{label}</span>
+        <span className="tool-activity-card__line">{toolLine(event.summary)}</span>
         <span className="tool-activity-card__live" aria-label="进行中"><i aria-hidden="true" />进行中</span>
-      </div>
-      {open ? <div className="tool-activity-card__body">{eventLabel(event.kind)} · <InlineMarkdown text={event.summary} /></div> : null}
-      <button type="button" className="tool-activity-card__toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? '收起' : '展开'}</button>
+        <ChevronRight size={13} className="tool-activity-card__chevron" aria-hidden="true" />
+      </button>
+      <AnimatePresence initial={false}>
+        {open ? (
+          <motion.div
+            key="tool-detail"
+            className="tool-activity-card__detail"
+            initial={reduce ? false : dialogueMotion.strip.initial}
+            animate={dialogueMotion.strip.animate}
+            exit={dialogueMotion.strip.exit}
+            transition={dialogueTransition('content', reduce)}
+          >
+            <div className="tool-activity-card__body">{eventLabel(event.kind)} · <InlineMarkdown text={event.summary} /></div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+      <button type="button" className="tool-activity-card__toggle" aria-expanded={open} onClick={toggle}>{open ? '收起' : '展开'}</button>
     </div>
   )
 }

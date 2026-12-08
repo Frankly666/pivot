@@ -1,0 +1,145 @@
+/* dialogue-motion.css — M1–M5 in-task dialogue layer.
+ * Additive: board geometry, column order and the three official themes are untouched.
+ * Motion rhythm comes only from --dur-fast/med/slow + --ease-out (mirrored in boardMotion.tsx);
+ * the two long loops here (1.6s opacity breath / shimmer) animate only opacity or background-position.
+ * Uses Pivot tokens exclusively; shell.css's global reduce rule kills all CSS animation/transition.
+ */
+
+/* ───── M1 · back-to-bottom round button ───── */
+/* Anchored to the lower edge of the scrolling body, above the composer/foot. */
+.mission-modal-body { position: relative; }
+.mission-modal-body > .mission-modal-bottom-anchor {
+  position: sticky;
+  bottom: 12px;
+  z-index: 4;
+  float: right;
+  width: 40px;
+  height: 40px;
+  margin: -40px 12px 0 0;
+  transform: translateY(-40px);
+  pointer-events: none;
+}
+.timeline-back-to-bottom {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-pop);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.timeline-back-to-bottom:hover { background: var(--surface-hover); color: var(--text-primary); }
+.timeline-back-to-bottom:active { transform: scale(0.98); }
+
+/* ───── M2 · tool card: chevron rotation + one human-readable line ───── */
+.tool-activity-card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.tool-activity-card__line {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-activity-card__live { flex: none; }
+.tool-activity-card__chevron {
+  flex: none;
+  color: var(--text-muted);
+  transform: rotate(0deg);
+  transition: transform var(--dur-med) var(--ease-out);
+}
+.tool-activity-card[data-tool-card-open='true'] .tool-activity-card__chevron { transform: rotate(90deg); }
+.tool-activity-card__detail { overflow: hidden; }
+
+/* ───── M3 · one round send slot ───── */
+.mission-composer__send-slot { display: inline-grid; place-items: center; width: 15px; height: 15px; }
+.mission-composer__send-slot-icon { display: inline-grid; place-items: center; }
+.mission-composer__submit { position: relative; }
+.mission-composer__submit .mission-composer__send-slot { grid-area: 1 / 1; }
+.mission-composer__submit .mission-composer__send-slot-icon { grid-area: 1 / 1; }
+
+/* ───── M4 · running strip above the compact composer ───── */
+.mission-running-strip {
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-top: 1px solid var(--hairline-soft);
+  background: var(--canvas);
+}
+.mission-running-strip__inner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 780px;
+  min-height: 30px;
+  margin: 0 auto;
+  padding: 5px 32px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.mission-running-strip__live { flex: none; display: inline-grid; place-items: center; width: 6px; height: 6px; }
+.mission-running-strip__live i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--status-running);
+  animation: dialogue-live-breathe 1.6s ease-in-out infinite alternate;
+}
+@keyframes dialogue-live-breathe { from { opacity: 0.4; } to { opacity: 1; } }
+.mission-running-strip__label { flex: none; color: var(--text-secondary); font-weight: 500; }
+.mission-running-strip__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mission-running-strip__worker { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: var(--text-muted); font-family: var(--font-mono); font-size: 10px; }
+
+/* The 6px tool/worker status dots use the same opacity-only breath. */
+.worker-strip__live i, .tool-activity-card__live i { animation: dialogue-live-breathe 1.6s ease-in-out infinite alternate; }
+
+/* ───── M5 · first-load event skeleton (left/right alternating bubbles) ───── */
+.timeline-skeleton { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.timeline-skeleton__row { display: flex; align-items: center; gap: 10px; width: 100%; }
+.timeline-skeleton__row.is-right { flex-direction: row-reverse; }
+.timeline-skeleton__kind { flex: none; width: 64px; height: 8px; border-radius: var(--radius-sm); }
+.timeline-skeleton__bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+}
+.timeline-skeleton__row.is-right .timeline-skeleton__bubble { width: 82%; }
+.timeline-skeleton__bubble i { display: block; height: 8px; border-radius: var(--radius-sm); }
+.timeline-skeleton__bubble i:last-child { width: 62%; }
+.timeline-skeleton__kind, .timeline-skeleton__bubble i {
+  background: linear-gradient(90deg, var(--canvas) 0%, var(--hairline) 50%, var(--canvas) 100%);
+  background-size: 200% 100%;
+  animation: dialogue-skeleton-shimmer 1.6s linear infinite;
+}
+@keyframes dialogue-skeleton-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  /* Static colour blocks; the JS presence still switches instantly via useReduceMotion(). */
+  .timeline-skeleton__kind, .timeline-skeleton__bubble i { animation: none; background: var(--surface-inset); }
+  .mission-running-strip__live i, .worker-strip__live i, .tool-activity-card__live i { animation: none; opacity: 1; }
+  .tool-activity-card__chevron { transition: none; }
+}

@@ -184,6 +184,8 @@ export const window = {
   document,
   HTMLIFrameElement: class HTMLIFrameElement {},
   CompositionEvent: class CompositionEvent {},
+  /** Motion's DOM keyframe resolver measures computed styles for auto-valued keyframes. */
+  getComputedStyle: () => ({ getPropertyValue: () => '', opacity: '1', height: 'auto' }),
   matchMedia: (query: string) => ({ matches: coarsePointer && query === '(pointer: coarse)', media: query, addEventListener() { /* noop */ }, removeEventListener() { /* noop */ } }),
   addEventListener() { /* noop */ },
   removeEventListener() { /* noop */ },

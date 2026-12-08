@@ -5,7 +5,7 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-import { Suspense, useEffect, useRef, type KeyboardEvent } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { CardAction, GateDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, WorkItemDto } from '../../contracts/api'
 import type { KernelTransport } from '../../lib/transport'
 import type { ConsoleDispatch } from '../../registry/types'
@@ -16,8 +16,11 @@ import { Button, CloseGlyph } from '../../ui/primitives'
 import { CardActionBar } from '../../ui/CardActionBar'
 import { actionContext, cardActions } from './cardActions'
 import { MissionComposer } from './MissionComposer'
-import { TaskTimeline } from './TaskTimeline'
+import { TaskTimeline, processActivity } from './TaskTimeline'
 import { useTaskEvents } from './useTaskEvents'
+import { useStickToBottom } from './useStickToBottom'
+import { BackToBottomButton, RunningStrip, TimelineSkeleton } from './DialogueMotionParts'
+import { AnimatePresence, dialogueMotion, dialogueTransition, motion, useReduceMotion } from './boardMotion'
 
 function stateTone(state: WorkItemDto['state']): string {
   if (state === 'working' || state === 'queued') return 'running'
@@ -27,18 +30,24 @@ function stateTone(state: WorkItemDto['state']): string {
 }
 
 /** 任务要求 / 最新结果 / 产物 / 进度 / 底部元信息。 */
-function TaskDetailBody({ item, gate, transport, revision }: {
+function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivity }: {
   readonly item: WorkItemDto
   readonly gate?: GateDto
   readonly transport: KernelTransport
   readonly revision: string
+  readonly contentRef: (node: HTMLElement | null) => void
+  readonly onActivity: (activity: { readonly summary: string; readonly actor: string } | null) => void
 }) {
   const { events, status } = useTaskEvents(transport, item.id, revision)
+  useEffect(() => {
+    const activity = status === 'ready' ? processActivity(events) : null
+    onActivity(activity ? { summary: activity.summary, actor: activity.actor } : null)
+  }, [events, status, onActivity])
   const result = item.blocker || item.latest_result || item.next_action || '进行中'
   const resultLabel = item.blocker ? '受阻原因' : item.latest_result ? '最新结果' : item.next_action ? '下一步' : '任务状态'
   const updated = new Date(item.updated_at).toLocaleString('zh-CN', { hour12: false })
   return (
-    <div className="mission-modal-body__page">
+    <div className="mission-modal-body__page" ref={contentRef}>
       <div className="mission-task-meta">
         <span className={`mission-action-badge is-${stateTone(item.state)}`}><span className="mission-action-badge__dot" aria-hidden="true" />{gateLabel(gate?.kind) ?? STATE_LABELS[item.state]}</span>
         <time className="mission-task-meta__time" dateTime={item.updated_at}>{updated}</time>
@@ -72,7 +81,7 @@ function TaskDetailBody({ item, gate, transport, revision }: {
 
       <section className="mission-task-steps" aria-labelledby="mission-task-steps-label">
         <h3 id="mission-task-steps-label" className="focus-prompt-card__label">执行进度</h3>
-        {status === 'loading' ? <p className="timeline__empty" role="status">正在读取执行步骤…</p> : null}
+        {status === 'loading' ? <TimelineSkeleton /> : null}
         {status === 'failed' ? <p className="timeline__empty is-error" role="alert">执行步骤读取失败，请稍后重试。</p> : null}
         {status === 'ready' ? <TaskTimeline events={events} /> : null}
       </section>
@@ -127,6 +136,13 @@ export function MissionTaskModal({
 }) {
   const closeRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
+  const reduce = useReduceMotion()
+  const { scrollRef, contentRef, showButton, scrollToBottom } = useStickToBottom()
+  // M4: the current step is reported up from the timeline's event data; the strip is pinned
+  // above the compact composer and never enters the message flow.
+  const [activity, setActivity] = useState<{ readonly summary: string; readonly actor: string } | null>(null)
+  const onActivity = useCallback((next: { readonly summary: string; readonly actor: string } | null) => setActivity(next), [])
+  const running = !!(activeTurnId || activeTurnStatus)
   const canContinue = connected && (item.state === 'done' || item.state === 'waiting')
   const actions = gate ? cardActions(item, [gate]).filter((action) => action.kind === 'command') : []
   const gateText = gateLabel(gate?.kind)
@@ -180,8 +196,15 @@ export function MissionTaskModal({
           </button>
         </header>
 
-        <div className="mission-modal-body">
-          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} />
+        <div className="mission-modal-body" ref={scrollRef}>
+          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} />
+          <AnimatePresence initial={false}>
+            {showButton ? (
+              <motion.div key="back-to-bottom" className="mission-modal-bottom-anchor" initial={reduce ? false : dialogueMotion.bottomButton.initial} animate={dialogueMotion.bottomButton.animate} exit={dialogueMotion.bottomButton.exit} transition={dialogueTransition('bottomButton', reduce)}>
+                <BackToBottomButton onClick={scrollToBottom} />
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
 
           {gate && actions.length > 0 && onRunAction ? (
             <div className="mission-modal-decision">
@@ -195,6 +218,8 @@ export function MissionTaskModal({
             </div>
           ) : null}
         </div>
+
+        <RunningStrip activity={activity} reduce={reduce} running={running} />
 
         {canContinue ? (
           <div className="mission-modal-composer">

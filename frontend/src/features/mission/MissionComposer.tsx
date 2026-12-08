@@ -8,7 +8,8 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
 import type { AttachmentDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, WorkItemDto } from '../../contracts/api'
 import { createSubmission, sameSubmission } from '../../lib/submissions'
-import { Button, CloseGlyph, SendGlyph, ChevronDownGlyph, SearchGlyph } from '../../ui/primitives'
+import { Button, CloseGlyph, ChevronDownGlyph, SearchGlyph } from '../../ui/primitives'
+import { SendSlotIcon, sendSlotState } from './DialogueMotionParts'
 import { TASK_COMPOSER_PLACEHOLDER } from './composerStatus'
 import type { ConsoleDispatch } from '../../registry/types'
 import { ComposerContext } from './ComposerContext'
@@ -200,7 +201,10 @@ export function MissionComposer({
   }, [lastTurnStatus])
   const failed = attachments.some((item) => item.state === 'failed')
   const status = composerStatusLine({ connected, sending, error, hint, hasFailedAttachment: failed, activeTurnId, activeTurnStatus, dispatchedTurnId, receipt })
-  const ready = connected && (draft.trim() || attachments.some((item) => item.state === 'ready')) && !sending && !uploading && !failed
+  const hasDraft = !!(draft.trim() || attachments.some((item) => item.state === 'ready'))
+  const ready = connected && hasDraft && !sending && !uploading && !failed
+  // M3: one round slot, three Pivot states. No abort-style control; running turns still queue sends.
+  const slot = sendSlotState({ sending, hasDraft, activeTurnId, activeTurnStatus })
   const pick = (kind: PickerKind, value: string) => {
     setPicker(null)
     setModelQuery('')
@@ -217,7 +221,7 @@ export function MissionComposer({
             <button type="button" className="mission-composer__model" aria-expanded={picker === 'main'} onClick={() => togglePicker('main')}>主脑{mainModel ? ` · ${shortModelId(mainModel)}` : ''}<ChevronDownGlyph /></button>
             <button type="button" className="mission-composer__model" aria-expanded={picker === 'worker'} onClick={() => togglePicker('worker')}>工作机{workerModel ? ` · ${shortModelId(workerModel)}` : ''}<ChevronDownGlyph /></button>
           </div>
-          <button type="submit" className="mission-composer__submit" aria-label="发送" disabled={!ready}><SendGlyph /></button>
+          <button type="submit" className="mission-composer__submit" aria-label="发送" disabled={!ready}><SendSlotIcon state={slot} /></button>
         </div>
         {picker ? (
           <div className={`mission-composer__picker ${catalog.models.length ? 'has-models' : ''}`} role="menu" aria-label={picker === 'main' ? '选择主脑模型' : '选择工作机模型'}>

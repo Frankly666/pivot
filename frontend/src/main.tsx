@@ -12,6 +12,7 @@ import './styles/shell.css'
 import './styles/layout-tokens.css'
 import './styles/mission.css'
 import './styles/board-motion.css'
+import './styles/dialogue-motion.css'
 import './styles/model-settings.css'
 import { AppShell } from './features/shell/AppShell'
 

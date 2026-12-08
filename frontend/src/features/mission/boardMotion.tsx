@@ -15,6 +15,24 @@ export const cardLayoutTransition: Transition = {
 }
 /** Enter + exit of the in-card confirmation sheet. */
 export const sheetTransition: Transition = { duration: MOTION_DUR.med, ease: MOTION_EASE }
+/** Presence variants for the in-task dialogue motion (M1–M4). All values use the seconds
+ * mirror above; only opacity, y, scale (0.9→1, no overshoot) and height are animated. */
+export const dialogueMotion = {
+  /** Round "back to bottom" button: opacity + y 4→0, slow 240ms. */
+  bottomButton: { initial: { opacity: 0, y: 4 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, y: 4 } },
+  /** Primary action slot icon: cross-fade with a slight scale-in, fast 120ms, no overshoot. */
+  slotIcon: { initial: { opacity: 0, scale: 0.9 }, animate: { opacity: 1, scale: 1 }, exit: { opacity: 0, scale: 0.9 } },
+  /** Running strip / collapsible content: height + opacity, med 180ms for the strip, slow for content. */
+  strip: { initial: { opacity: 0, height: 0 }, animate: { opacity: 1, height: 'auto' }, exit: { opacity: 0, height: 0 } },
+} as const
+
+/** Duration / ease for a specific dialogue variant; reduced motion keeps the presence but skips transform. */
+export function dialogueTransition(key: 'bottomButton' | 'slotIcon' | 'strip' | 'content', reduce: boolean): Transition {
+  if (reduce) return instantTransition
+  const duration = key === 'slotIcon' ? MOTION_DUR.fast : key === 'strip' ? MOTION_DUR.med : MOTION_DUR.slow
+  return { duration, ease: MOTION_EASE }
+}
+
 /** initial / animate / exit target for the confirmation sheet (mirrors the sheet-in keyframes). */
 export const sheetMotion = {
   initial: { opacity: 0, y: 4 },

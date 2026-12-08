@@ -26,7 +26,7 @@ await preloadFeatures()
 export { document, setCoarsePointer } from './fakeDom'
 export type { FakeEvent }
 
-export async function mount(element: ReactElement): Promise<{ host: FakeNode; rerender: (next: ReactElement) => Promise<void>; unmount: () => void }> {
+export async function mount(element: ReactElement, options: { readonly settle?: boolean } = {}): Promise<{ host: FakeNode; rerender: (next: ReactElement) => Promise<void>; unmount: () => void }> {
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host as unknown as Element)
   await act(async () => { root.render(element) })
@@ -34,8 +34,9 @@ export async function mount(element: ReactElement): Promise<{ host: FakeNode; re
     host,
     rerender: async (next: ReactElement) => {
       await act(async () => { root.render(next) })
-      // Exit / layout animations finish on Motion's frame clock, so let them settle.
-      await new Promise((resolve) => setTimeout(resolve, 240))
+      // Exit / layout animations finish on Motion's frame clock, so let them settle;
+      // callers that assert on in-flight presence can opt out.
+      if (options.settle !== false) await new Promise((resolve) => setTimeout(resolve, 240))
     },
     unmount: () => act(() => root.unmount()),
   }
