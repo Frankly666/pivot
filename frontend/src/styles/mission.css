@@ -5,23 +5,119 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-/* spec-lib-25-kanban: 1008 board = 320×3 + 24×2; the old two-column axis is gone. */
+/* SA-23: fluid board (side inset 32); three 1fr columns; cards stay 320 left-aligned.
+ * 1008 remains min comfort only — not a desktop max-width ceiling. */
 .mission-stage { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--canvas); }
-.scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overflow-x: hidden; scrollbar-gutter: stable; }
-/* One centred 1008 container: three columns + offline banner + cabin axis.
- * The board viewport stops above the fixed dock-wrap; long columns scroll INSIDE the wall,
- * never under the topbar or behind the 46rem cabin (see .col__scroll below). */
-.wall { width: min(var(--pivot-board-w), 100% - 48px); margin: 0 auto; padding: var(--pivot-main-pad-top, 16px) 0 0; }
-.wall { display: flex; flex-direction: column; min-height: 0; }
+/* Side inset on .scroll keeps L/R equal. Scroll is a flex viewport: wall is capped to
+ * client height so columns fill above the dock and .col__scroll scrolls internally
+ * (BRIEF §3.4 / A7). Avoid `scrollbar-gutter: stable` (LTR right-only reserve). */
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overflow-x: hidden;
+  padding: 0 var(--pivot-board-side-inset, 32px);
+  box-sizing: border-box;
+}
+/* Wall fills the scroll viewport (not content-tall). Board stretches equal-height columns. */
+.wall {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: var(--pivot-main-pad-top, 16px) 0 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+}
 .wall > .offline-bar { flex: none; }
+.wall > .board-subbar { flex: none; }
 .wall.is-stale .board { opacity: 0.55; transition: opacity var(--dur-med) var(--ease-out); }
-.offline-bar { display: flex; align-items: center; gap: 10px; width: var(--pivot-board-w); max-width: 100%; margin: 0 auto 12px; padding: 9px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface-inset); color: var(--text-secondary); font-size: 12px; }
+.offline-bar { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 100%; margin: 0 0 12px; padding: 9px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface-inset); color: var(--text-secondary); font-size: 12px; }
 .offline-bar strong { color: var(--text-primary); font-weight: 500; }
 .offline-bar .pivot-btn { margin-left: auto; min-height: 30px; }
 
-.board { position: relative; display: grid; grid-template-columns: var(--pivot-col-w) var(--pivot-col-w) var(--pivot-col-w); column-gap: var(--pivot-board-gutter); align-items: start; width: var(--pivot-board-w); max-width: 100%; margin: 0 auto; }
-/* The 46rem cabin shares the 1008 board's page centre: (1008-736)/2 = 136 visual inset. */
-.col-wrap { position: relative; min-width: 0; width: var(--pivot-col-w); }
+/* Board-subbar: readonly counts left + search right; edges = wall/board edges. */
+.board-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: var(--pivot-board-subbar-h, 40px);
+  width: 100%;
+  margin: 0 0 12px;
+  min-width: 0;
+}
+.board-subbar__filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--canvas);
+}
+.board-subbar__filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.board-subbar__filter-count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+.board-subbar__search {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  width: 240px;
+  max-width: 40%;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text-muted);
+  cursor: text;
+  transition: box-shadow var(--dur-fast) var(--ease-out);
+}
+.board-subbar__search:focus-within { box-shadow: inset 0 0 0 1px var(--focus-ring), 0 0 0 2px var(--focus-halo); }
+.board-subbar__search > svg { flex: none; color: var(--text-secondary); }
+.board-subbar__search input { width: 100%; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font-size: 12px; }
+.board-subbar__search input::placeholder { color: var(--text-placeholder); }
+.board-subbar__search input::-webkit-search-cancel-button { appearance: none; }
+.board-subbar__search-kbd { flex: none; padding: 0 5px; border-radius: 4px; background: var(--surface-inset); color: var(--text-muted); font-family: var(--font-sans); font-size: 10.5px; line-height: 18px; white-space: nowrap; }
+
+.board {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: var(--pivot-board-gutter);
+  align-items: stretch;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+/* Cabin stays page-centred at 46rem; board is fluid. */
+.col-wrap { position: relative; min-width: 0; width: auto; height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .col-wrap.is-dragging { z-index: 12; }
 /* Source column becomes the lifted ghost (opacity ~0.92, ≤1.5° rotation, deeper shadow);
  * its grid cell stays occupied as the quiet empty trough / placeholder. */
@@ -30,15 +126,15 @@
 .col-wrap.is-dragging::before { content: ''; position: absolute; inset: 0 0 -12px; border-radius: 10px; background: color-mix(in srgb, var(--focus-halo) 18%, transparent); }
 .col-wrap.is-dragging > .col { position: relative; z-index: 1; }
 .col-wrap.is-drop-slot:not(.is-dragging) > .col { outline: 1.5px dashed var(--focus-ring); outline-offset: 6px; border-radius: 10px; background: color-mix(in srgb, var(--focus-halo) 30%, transparent); }
-.col { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); min-width: 0; width: var(--pivot-col-w); min-height: 40px; }
-/* Each column head stays put while its own card list scrolls: viewport = scroll height
- * minus topbar / toolbar / dock. No card is swallowed by the topbar or the fixed cabin. */
+.col { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); min-width: 0; width: 100%; height: 100%; min-height: 40px; }
+/* Column head stays put; card list fills remaining height and scrolls inside the column. */
 .col__scroll {
   display: flex;
   flex-direction: column;
   gap: var(--pivot-card-stack-gap);
+  flex: 1 1 auto;
   min-height: 0;
-  max-height: calc(100dvh - var(--pivot-topbar-h, 48px) - var(--pivot-main-pad-top, 16px) - var(--pivot-col-head-h, 28px) - var(--dock-h, 132px) - 16px);
+  max-height: none;
   overflow-y: auto;
   overflow-x: hidden;
   padding-right: 2px;
@@ -63,22 +159,22 @@
 }
 
 .col__group-empty { margin: 0; padding: 2px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
-.col__head { display: flex; align-items: center; gap: 6px; height: var(--pivot-col-head-h); padding: 0 2px; color: var(--text-primary); font-size: 13px; font-weight: 500; line-height: 20px; user-select: none; }
-.col__grip { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: grab; touch-action: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.col__head { display: flex; align-items: center; gap: 6px; flex: none; height: var(--pivot-col-head-h); padding: 0; color: var(--text-primary); font-size: 13px; font-weight: 500; line-height: 20px; user-select: none; }
+.col__grip { display: inline-flex; align-items: center; justify-content: flex-start; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: grab; touch-action: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .col__grip:hover, .col__grip[data-focused='true'], .col.is-dragging .col__grip { background: var(--surface-inset); color: var(--text-primary); }
 .col__grip:active { cursor: grabbing; }
 .col__title { color: var(--text-primary); font-size: 12px; font-weight: 500; }
 .col__count { margin-left: 2px; color: var(--text-muted); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
-.col__group-label { padding: 0 2px; color: var(--text-secondary); font-size: 10px; font-weight: 500; letter-spacing: 0.04em; }
-/* One 320 vertical card stack per column, 12px between cards; no double grid. */
-.col__list { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); align-items: flex-start; min-height: 0; width: var(--pivot-col-w); max-width: 100%; }
-.col__hint { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 24px 2px 0; color: var(--text-muted); font-size: 12px; line-height: 18px; }
+.col__group-label { padding: 0; color: var(--text-secondary); font-size: 10px; font-weight: 500; letter-spacing: 0.04em; }
+/* Cards stay 320 wide, left-aligned inside the fluid column track (SA-23 / parent hard rule). */
+.col__list { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); align-items: flex-start; min-height: 0; width: 100%; max-width: 100%; }
+.col__hint { display: flex; align-items: center; justify-content: flex-start; gap: 8px; margin: 0; padding: 0; color: var(--text-muted); font-size: 12px; line-height: 18px; }
 .col__hint-mark { display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--text-muted); opacity: 0.7; }
 .col__hint-mark svg { width: 20px; height: 20px; }
 .col__more { margin: 0; padding: 4px; color: var(--text-muted); font-size: 12px; }
 /* 已经结束: 已归档 fold is an inset row inside the column, never a fourth column. */
 .col__archive { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); }
-.archive-fold { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--surface-inset) 70%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hairline) 80%, transparent); color: var(--text-secondary); font-size: 11px; cursor: pointer; }
+.archive-fold { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; max-width: var(--pivot-col-w); height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--surface-inset) 70%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hairline) 80%, transparent); color: var(--text-secondary); font-size: 11px; cursor: pointer; }
 .archive-fold em { font-style: normal; color: var(--link); }
 .archive-fold__body { display: flex; flex-direction: column; }
 .board__drop-line { position: absolute; top: 14%; left: -13px; width: 3px; height: 72%; border-radius: 2px; background: var(--focus-ring); box-shadow: 0 0 0 3px var(--focus-halo); z-index: 15; pointer-events: none; }
@@ -464,29 +560,41 @@
 .mission-task-facts dd { font-family: var(--font-sans); }
 
 @media (max-width: 1080px) {
-  .wall, .board { width: min(var(--pivot-board-w), 100% - 32px); }
-  .board { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 12px; }
-  .col-wrap, .col, .col__list, .card, .card__host { width: 100%; max-width: var(--pivot-col-w); }
+  .scroll { padding: 0 16px; }
+  .wall { width: 100%; }
+  .board { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 12px; }
+  .col-wrap, .col { width: 100%; max-width: none; }
+  .col__list { width: 100%; }
+  .card, .card__host { width: var(--pivot-col-w); max-width: 100%; }
+  .board-subbar__search { width: 200px; }
 }
 @media (max-width: 900px) {
-  .wall { width: calc(100% - 32px); padding: 22px 0 0; }
+  .scroll { padding: 0 16px; }
+  .wall { width: 100%; padding: 22px 0 0; }
+  .board-subbar__search { width: 160px; }
+  .board-subbar__search-kbd { display: none; }
   .settings-dialog { grid-template-columns: 176px minmax(0, 1fr); }
   .settings-dialog__head { padding: 18px 20px 12px; }
   .settings-dialog__content { padding: 0 20px 16px; }
   .settings-dialog__foot { padding: 10px 20px 14px; }
 }
 @media (max-width: 560px) {
-  .scroll { scrollbar-gutter: auto; }
-  .wall { width: calc(100% - 24px); padding: 8px 0 0; }
+  .scroll { padding: 0 12px; }
+  .wall { width: 100%; padding: 8px 0 0; }
   .col__scroll { max-height: none; }
   .col { gap: 4px; }
-  .col__head { height: 28px; padding: 0 2px; }
-  /* Narrow screens keep one fixed 320 column, never stretched to a 1fr card. */
-  .col__list { grid-template-columns: 320px; max-width: 100%; gap: 7px; justify-content: start; }
-  .board, .board.has-empty { display: flex; flex-direction: column; gap: 18px; align-items: center; }
-  .board > .col { flex: 0 0 auto; width: 100%; max-width: 100%; }
+  .col__head { height: 28px; padding: 0; }
+  /* Narrow screens stack columns; cards stay 320 left-aligned. */
+  .col__list { max-width: 100%; gap: 7px; align-items: flex-start; }
+  .board, .board.has-empty { display: flex; flex-direction: column; gap: 18px; align-items: stretch; }
+  .board > .col-wrap { flex: 0 0 auto; width: 100%; max-width: 100%; height: auto; }
   .col.is-empty { max-width: none; order: 9; opacity: 0.7; }
   .col.is-empty .col__head { height: 36px; }
+  .board-subbar { flex-wrap: wrap; height: auto; gap: 8px; }
+  .board-subbar__filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; }
+  .board-subbar__filter { height: 44px; justify-content: center; padding: 0 2px; }
+  .board-subbar__search { width: 100%; max-width: none; height: 44px; }
+  .board-subbar__search-kbd { display: none; }
   .card-action, .card__inline-form input { height: 44px; }
   .card-action { min-width: 44px; }
   .dock-wrap { gap: 6px; padding: 0 8px 8px; }
@@ -746,7 +854,7 @@
 .card__walker-jump { display: inline-flex; gap: 4px; margin-right: auto; padding: 0 8px; color: var(--text-secondary); font-size: 11px; }
 .card__walker-jump svg { flex: none; }
 .card__entry { margin-left: auto; }
-.takeover { flex: none; display: flex; flex-direction: column; gap: 8px; width: min(var(--pivot-board-w), 100% - 48px); max-height: 46vh; margin: 0 auto; padding: 10px; border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-card); }
+.takeover { flex: none; display: flex; flex-direction: column; gap: 8px; width: calc(100% - 2 * var(--pivot-board-side-inset, 32px)); max-height: 46vh; margin: 0 auto; padding: 10px; border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-card); }
 .takeover__bar { display: flex; align-items: center; gap: 8px; min-width: 0; height: 24px; color: var(--text-secondary); font-size: 12px; }
 .takeover__bar > svg { flex: none; color: var(--link); }
 .takeover__goal { min-width: 0; overflow: hidden; color: var(--text-primary); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }

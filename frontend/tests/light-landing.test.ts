@@ -44,7 +44,7 @@ const column = (bucket: 'attention' | 'running' | 'completed' | 'archived', item
   section: { bucket, title: bucket, items }, gates: [], connected: true, onRunAction: () => undefined, onOpenDetail: () => undefined,
 }))
 
-describe('quiet topbar with header entries and right-side search', () => {
+describe('quiet topbar with header entries; board-subbar owns counts + search', () => {
   const topbar = (extra: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(ConsoleTopbar, {
     connected: true, paused: false, onlineWorkers: 1, workerTotal: 1, plugins: [],
     counts: countMissionBuckets([]), ...extra,
@@ -61,25 +61,33 @@ describe('quiet topbar with header entries and right-side search', () => {
     for (const word of ['阻塞', 'T3', 'Orca', 'Stop']) expect(html).not.toContain(word)
     expect(topbar({ connected: false })).toContain('离线 · 无真实数据')
   })
-  it('puts four entries after the status pill, count capsules and ⌘K search in the topbar', () => {
+  it('puts four entries after the status pill; counts + ⌘K search live in board-subbar', () => {
     const html = topbar({ counts: countMissionBuckets([item({ state: 'working' }), item({ id: 'w', state: 'waiting' }), item({ id: 'd', state: 'done' })]) })
     expect(html).toContain('class="topbar__nav"')
-    expect(html).toContain('class="topbar__divider"')
-    expect(html).toContain('class="topbar__filters"')
-    expect(html).toContain('aria-label="搜索任务"')
-    expect(html).toContain('placeholder="搜索任务…"')
-    expect(html).toContain('class="topbar__search-kbd">⌘K')
+    expect(html).not.toContain('class="topbar__divider"')
+    expect(html).not.toContain('class="topbar__filters"')
+    expect(html).not.toContain('aria-label="搜索任务"')
+    expect(html).not.toContain('class="topbar__search-kbd"')
     for (const word of ['便签', '工作台', '外观', '设置']) expect(html).toContain(`<span class="tool__word">${word}</span>`)
-    for (const label of ['全部', '需要审批', '进行中', '已经结束']) expect(html).toContain(label)
-    expect((html.match(/class="topbar__filter" data-filter=/g) ?? []).length).toBe(4)
     expect(html).toContain('lucide-sticky-note')
     expect(html).toContain('lucide-layout-panel-left')
     expect(html).toContain('lucide-palette')
     expect(html).toContain('lucide-settings')
-    expect(html).toContain('lucide-search')
-    const stageHtml = stage({ connected: true, items: [] })
+    expect(html).not.toContain('lucide-search')
+    const stageHtml = stage({ connected: true, items: [item({ state: 'working' }), item({ id: 'w', state: 'waiting' }), item({ id: 'd', state: 'done' })] }, {
+      searchQuery: '', onSearchChange: () => undefined,
+    })
+    expect(stageHtml).toContain('class="board-subbar"')
+    expect(stageHtml).toContain('class="board-subbar__filters"')
+    expect(stageHtml).toContain('aria-label="搜索任务"')
+    expect(stageHtml).toContain('placeholder="搜索任务…"')
+    expect(stageHtml).toContain('class="board-subbar__search-kbd">⌘K')
+    for (const label of ['全部', '需要审批', '进行中', '已经结束']) expect(stageHtml).toContain(label)
+    expect((stageHtml.match(/class="board-subbar__filter" data-filter=/g) ?? []).length).toBe(4)
+    expect(stageHtml).toContain('lucide-search')
     expect(stageHtml).not.toContain('class="tools"')
     expect(stageHtml).not.toContain('aria-label="内容区工具"')
+    expect(stageHtml).not.toContain('class="topbar__filters"')
   })
   it('keeps the legacy four-bucket catalogue but never renders it as a filter surface', () => {
     expect(MISSION_FILTERS.map((f) => f.id)).toEqual(['all', 'attention', 'running', 'completed', 'archived'])
@@ -89,7 +97,7 @@ describe('quiet topbar with header entries and right-side search', () => {
   })
 })
 
-describe('three vertical kanban columns / 1008 board', () => {
+describe('three vertical kanban columns / fluid board', () => {
   const items = [
     item({ id: 'a', state: 'waiting' }),
     item({ id: 'b', state: 'working' }),
@@ -123,30 +131,32 @@ describe('three vertical kanban columns / 1008 board', () => {
     expect(ended.items.map((i) => i.id)).toEqual(['d'])
     expect(endedColumnCount(ended.items.length, ended.archived.items.length)).toBe(3)
   })
-  it('locks the 1008 = 320×3 + 24×2 grid, 46rem cabin on the same centre, 28px head', () => {
-    expect(css).toContain('.wall { width: min(var(--pivot-board-w), 100% - 48px);')
-    expect(css).toMatch(/\.board \{[^}]*grid-template-columns: var\(--pivot-col-w\) var\(--pivot-col-w\) var\(--pivot-col-w\)/)
+  it('locks fluid wall + 1fr×3 board, 320 cards left-aligned, 46rem cabin, 28px head', () => {
+    expect(css).toContain('padding: 0 var(--pivot-board-side-inset, 32px)')
+    expect(css).toMatch(/\.board \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/)
     expect(css).toMatch(/\.board \{[^}]*column-gap: var\(--pivot-board-gutter\)/)
-    expect(css).toMatch(/\.col \{[^}]*width: var\(--pivot-col-w\)/)
+    expect(css).toMatch(/\.col \{[^}]*width: 100%/)
     expect(css).toMatch(/\.col__head \{[^}]*height: var\(--pivot-col-head-h\)/)
     expect(css).toMatch(/\.col__list \{[^}]*display: flex; flex-direction: column; gap: var\(--pivot-card-stack-gap\)/)
     expect(css).toMatch(/\.card \{[^}]*width: 320px;/)
     expect(css).toMatch(/\.dock \{[^}]*width: min\(var\(--pivot-cabin-w\), 100%\)/)
     expect(layoutTokens).toContain('--pivot-board-w: 1008px;')
+    expect(layoutTokens).toContain('--pivot-board-side-inset: 32px;')
     expect(layoutTokens).toContain('--pivot-col-w: 320px;')
     expect(layoutTokens).toContain('--pivot-board-gutter: 24px;')
     expect(layoutTokens).toContain('--pivot-cabin-w: 46rem;')
     expect(layoutTokens).toContain('--pivot-page-margin: 216px;')
     expect(layoutTokens).toContain('--pivot-cabin-side-inset-vs-board: 136px;')
+    expect(css).toContain('.board-subbar')
+    expect(css).toMatch(/\.col__hint \{[^}]*justify-content: flex-start/)
     expect(css).not.toMatch(/\.col__list \{[^}]*grid-template-columns: 320px 320px/)
-    expect(css).not.toMatch(/\.col__list \{[^}]*1fr/)
   })
   it('leaves the 656 axis entirely, never locks the wall to 900', () => {
     expect(css).not.toContain('656px')
     expect(css).not.toContain('width: 656px')
     expect(css).not.toContain('grid-template-columns: repeat(var(--cols')
     expect(css).not.toMatch(/\.scroll \{[^}]*height: 900/)
-    expect(css).toMatch(/\.scroll \{[^}]*overflow: auto/)
+    expect(css).toMatch(/\.scroll \{[^}]*overflow: hidden/)
     expect(column('running', [item({ state: 'working' })])).toContain('class="col__list"><article')
     expect((column('running', [item({ state: 'working' })]).match(/data-mission-card-id=/g) ?? []).length).toBe(1)
     const wrapped = column('running', Array.from({ length: 5 }, (_, i) => item({ id: `w${i}`, state: 'working' })))
@@ -287,10 +297,17 @@ describe('themes and typography', () => {
 describe('§A / §B structural assertions', () => {
   it('wires the topbar from AppShell and renders card summaries as one clamped SummaryMarkdown', () => {
     const shell = readFileSync(new URL('../src/features/shell/AppShell.tsx', import.meta.url), 'utf8')
-    for (const key of ['searchQuery={searchQuery}', 'onOpenAppearance={() =>', 'onOpenWorkbench={openWorkbenchTrigger}']) expect(shell).toContain(key)
+    for (const key of ['searchQuery,', 'onOpenAppearance={() =>', 'onOpenWorkbench={openWorkbenchTrigger}']) expect(shell).toContain(key)
+    expect(shell).toContain('onSearchChange: setSearchQuery')
     const topbar = readFileSync(new URL('../src/ui/ConsoleTopbar.tsx', import.meta.url), 'utf8')
-    expect(topbar).toContain('endedColumnCount(counts.completed, counts.archived)')
+    expect(topbar).not.toContain('endedColumnCount(counts.completed, counts.archived)')
     expect(topbar).not.toContain('TOPBAR_MOTTO')
+    expect(topbar).not.toContain('topbar__filters')
+    const stageSrc = readFileSync(new URL('../src/features/mission/MissionControlStage.tsx', import.meta.url), 'utf8')
+    expect(stageSrc).toContain('<BoardSubbar')
+    const subbar = readFileSync(new URL('../src/features/mission/BoardSubbar.tsx', import.meta.url), 'utf8')
+    expect(subbar).toContain('endedColumnCount(counts.completed, counts.archived)')
+    expect(subbar).toContain('board-subbar')
     const card = readFileSync(new URL('../src/features/mission/MissionCard.tsx', import.meta.url), 'utf8')
     expect(card).toContain('<SummaryMarkdown text={summary} className="card__line" />')
     expect(css).toMatch(/\.card__line \{[^}]*-webkit-line-clamp: 2/)

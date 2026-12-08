@@ -125,12 +125,16 @@ describe('B3 · 已经结束 always has the 已完成 group structure', () => {
 })
 
 describe('B4 · long columns scroll inside their own viewport', () => {
-  it('wraps the stack in a scrollable region bounded by topbar / toolbar / dock height', () => {
+  it('wraps the stack in a scrollable region that fills the fluid column above the dock', () => {
     expect(columnSource).toContain('className="col__scroll"')
     expect(missionCss).toMatch(/\.col__scroll \{[^}]*overflow-y: auto/)
-    expect(missionCss).toMatch(/\.col__scroll \{[^}]*max-height: calc\(100dvh - var\(--pivot-topbar-h/)
-    expect(missionCss).toContain('--dock-h, 132px)')
-    expect(missionCss).toMatch(/\.wall \{[^}]*margin: 0 auto; padding: var\(--pivot-main-pad-top, 16px\) 0 0;/)
+    expect(missionCss).toMatch(/\.col__scroll \{[^}]*flex: 1 1 auto/)
+    expect(missionCss).toMatch(/\.col__scroll \{[^}]*max-height: none/)
+    expect(missionCss).toContain('--pivot-board-side-inset')
+    expect(missionCss).toMatch(/\.scroll \{[^}]*overflow: hidden/)
+    expect(missionCss).toMatch(/\.wall \{[^}]*height: 100%/)
+    expect(missionCss).toMatch(/\.wall \{[^}]*min-height: 0/)
+    expect(missionCss).toMatch(/\.col__head \{[^}]*flex: none/)
   })
 })
 

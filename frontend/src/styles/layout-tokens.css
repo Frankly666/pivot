@@ -1,21 +1,27 @@
 /* Pivot2 spec-lib-25-kanban — layout tokens only.
  * Colors remain in spec-handoff-v1/tokens.css / product tokens.css.
+ * SA-23: desktop board is fluid (side inset 32); 1008 remains the three-column
+ * minimum comfort axis, NOT a desktop max-width cap.
  */
 :root {
   --pivot-board-page-w: 1440px;
   --pivot-board-page-h: 900px;
   --pivot-topbar-h: 48px;
-  --pivot-board-w: 1008px; /* 320*3 + 24*2 — replaces the old double-column axis */
+  --pivot-board-subbar-h: 40px;
+  /* Min comfort = 320*3 + 24*2; desktop wall uses fluid width, not this as a ceiling. */
+  --pivot-board-w: 1008px;
+  --pivot-board-side-inset: 32px;
   --pivot-board-gutter: 24px;
   --pivot-col-w: 320px;
   --pivot-card-w: 320px;
   --pivot-card-stack-gap: 12px;
   --pivot-col-head-h: 28px;
   --pivot-tools-h: 36px;
-  /* donor --chat-content-max-width: 46rem (16px root → 736px); the 920 cabin axis yields. */
+  /* donor --chat-content-max-width: 46rem (16px root → 736px); cabin stays centred on the page. */
   --pivot-cabin-w: 46rem;
   --pivot-confirm-host-w: 320px;
   --pivot-confirm-host-h: 240px;
-  --pivot-page-margin: 216px; /* (1440-1008)/2 */
-  --pivot-cabin-side-inset-vs-board: 136px; /* (1008 - 46rem_in_px)/2 = (1008-736)/2 */
+  /* Historical 1440 reference margins (kept for notes); live layout uses side-inset. */
+  --pivot-page-margin: 216px; /* (1440-1008)/2 — documentation only */
+  --pivot-cabin-side-inset-vs-board: 136px; /* (1008-736)/2 — documentation only when board was fixed */
 }

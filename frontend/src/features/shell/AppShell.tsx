@@ -218,8 +218,6 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         workerTotal={state.workers.length}
         plugins={state.plugins}
         counts={counts}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
         notesOpen={notesOpen}
         notesText={notesText}
         onToggleNotes={() => setNotesOpen((open) => !open)}

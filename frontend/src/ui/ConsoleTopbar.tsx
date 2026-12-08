@@ -5,16 +5,15 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-/** spec-lib-25-kanban quiet 48px topbar: brand + status pill + four entries +
- * read-only count capsules + right-side search. The content-area toolbar is gone.
+/** SA-23 quiet 48px topbar: brand + status pill + four entries only.
+ * Count capsules + search live in `.board-subbar` (MissionControlStage), not here.
  */
 
-import { useEffect, useRef, useState } from 'react'
-import { LayoutPanelLeft, Palette, Search, Settings, StickyNote } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { LayoutPanelLeft, Palette, Settings, StickyNote } from 'lucide-react'
 import type { PluginCatalogDto } from '../contracts/api'
 import type { ConsoleState } from '../lib/store'
 import type { MissionFilter } from '../lib/missionCounts'
-import { endedColumnCount } from '../lib/missionCounts'
 import { accessLabel } from '../lib/labels'
 import { Button, ChevronDownGlyph, PivotMark } from './primitives'
 
@@ -59,39 +58,23 @@ export interface ConsoleTopbarProps {
 
 export function ConsoleTopbar({
   connected, paused, onlineWorkers, workerTotal, plugins, counts,
-  searchQuery = '', onSearchChange, notesOpen = false, notesText = '',
+  notesOpen = false, notesText = '',
   onToggleNotes, onNotesTextChange, onSendNotesToComposer,
   onOpenWorkbench, onOpenAppearance, onOpenSettings,
   onTogglePause, onBrandClick,
 }: ConsoleTopbarProps) {
   const [pulseOpen, setPulseOpen] = useState(false)
-  const searchRef = useRef<HTMLInputElement>(null)
   const statusText = !connected ? '离线 · 无真实数据' : paused ? '已暂停接收' : `在线 · ${onlineWorkers} 执行机`
   const dotState = !connected ? 'archived' : paused ? 'attention' : 'done'
   const pulseState = !connected ? '离线' : paused ? '已暂停' : '运行中'
-  // ⌘/Ctrl+K focuses the right-side search; Esc clears the search / closes the notes popover.
+  // Esc closes the notes popover (⌘K lives on `.board-subbar` search).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        if ((document as Document).querySelector?.('[aria-modal="true"]')) return
-        event.preventDefault()
-        searchRef.current?.focus()
-      }
-      if (event.key === 'Escape') {
-        if (document.activeElement === searchRef.current) { onSearchChange?.(''); searchRef.current?.blur() }
-        if (notesOpen) onToggleNotes?.()
-      }
+      if (event.key === 'Escape' && notesOpen) onToggleNotes?.()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [notesOpen, onToggleNotes, onSearchChange])
-
-  const capsules: readonly { readonly id: string; readonly label: string; readonly count: number }[] = [
-    { id: 'all', label: '全部', count: counts.all },
-    { id: 'attention', label: '需要审批', count: counts.attention },
-    { id: 'running', label: '进行中', count: counts.running },
-    { id: 'ended', label: '已经结束', count: endedColumnCount(counts.completed, counts.archived) },
-  ]
+  }, [notesOpen, onToggleNotes])
 
   return (
     <header className="topbar">
@@ -156,21 +139,6 @@ export function ConsoleTopbar({
             <Settings size={15} aria-hidden="true" /><span className="tool__word">设置</span>
           </button>
         </nav>
-        <span className="topbar__divider" aria-hidden="true" />
-        <div className="topbar__filters" aria-label="任务计数">
-          {capsules.map((capsule) => (
-            <span key={capsule.id} className="topbar__filter" data-filter={capsule.id}>
-              <span>{capsule.label}</span><span className="topbar__filter-count">{capsule.count}</span>
-            </span>
-          ))}
-        </div>
-      </div>
-      <div className="topbar__right">
-        <label className="topbar__search">
-          <Search size={14} aria-hidden="true" />
-          <input ref={searchRef} type="search" value={searchQuery} placeholder="搜索任务…" aria-label="搜索任务" onChange={(event) => onSearchChange?.(event.target.value)} />
-          <kbd className="topbar__search-kbd">⌘K</kbd>
-        </label>
       </div>
     </header>
   )

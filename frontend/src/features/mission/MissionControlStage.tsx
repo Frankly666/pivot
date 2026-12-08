@@ -15,12 +15,14 @@ import { Button, PivotMark } from '../../ui/primitives'
 import { actionContext, openGateFor } from './cardActions'
 import { CopyButton } from './CopyButton'
 import { MissionBoardColumn } from './MissionBoardColumn'
+import { BoardSubbar } from './BoardSubbar'
 import { MissionComposer } from './MissionComposer'
 import { MissionTaskModal } from './MissionTaskModal'
 import { TakeoverPanel } from './TakeoverPanel'
 import { buildMissionProjection, type ColumnSection, type MissionBoardColumnId } from './missionProjection'
 import { columnLayoutTransition, motion, useReduceMotion } from './boardMotion'
 import { loadColumnOrder, moveColumn, persistColumnOrder } from './columnOrder'
+import { countMissionBuckets } from '../../lib/missionCounts'
 
 type DragState = {
   readonly id: MissionBoardColumnId
@@ -67,6 +69,8 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   const dragRef = useRef<DragState | null>(null)
   const reduce = useReduceMotion()
   const searchQuery = mission?.searchQuery ?? ''
+  const onSearchChange = mission?.onSearchChange ?? (() => undefined)
+  const boardCounts = useMemo(() => countMissionBuckets(view.items), [view.items])
 
   const openTask = useCallback((item: WorkItemDto) => {
     taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -210,6 +214,8 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
               <Button onClick={dispatch.retryConnect}>重新连接</Button>
             </div>
           ) : null}
+
+          <BoardSubbar counts={boardCounts} searchQuery={searchQuery} onSearchChange={onSearchChange} />
 
           <LayoutGroup id="mission-board">
             <div className="board" ref={boardRef} data-mission-board data-mission-filter="all" data-mission-column-order={columnOrder.join(',')}>

@@ -118,7 +118,7 @@ describe('column order persistence (localStorage only, no task-state change)', (
   })
 })
 
-describe('quiet topbar + four entries inside the header', () => {
+describe('quiet topbar + four entries; board-subbar owns counts/search', () => {
   const topbar = (extra: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(ConsoleTopbar, {
     connected: true, paused: false, onlineWorkers: 2, workerTotal: 2, plugins: [],
     counts: { all: 0, attention: 0, running: 0, completed: 0, archived: 0 },
@@ -129,26 +129,34 @@ describe('quiet topbar + four entries inside the header', () => {
     expect(html).toContain('class="topbar__nav"')
     for (const word of ['便签', '工作台', '外观', '设置']) expect(html).toContain(`<span class="tool__word">${word}</span>`)
     expect((html.match(/class="tool__word"/g) ?? []).length).toBe(4)
-    for (const icon of ['lucide-sticky-note', 'lucide-layout-panel-left', 'lucide-palette', 'lucide-settings', 'lucide-search']) expect(html).toContain(icon)
-    expect(html).toContain('aria-label="搜索任务"')
-    expect(html).toContain('class="topbar__search-kbd">⌘K')
+    for (const icon of ['lucide-sticky-note', 'lucide-layout-panel-left', 'lucide-palette', 'lucide-settings']) expect(html).toContain(icon)
+    expect(html).not.toContain('lucide-search')
+    expect(html).not.toContain('aria-label="搜索任务"')
+    expect(html).not.toContain('class="topbar__search-kbd"')
     expect(shellCss).toContain('height: var(--pivot-topbar-h)')
     expect(shellCss).toContain('@media (max-width: 1100px)')
   })
-  it('never renders the content-area toolbar again and keeps read-only count capsules', () => {
-    const html = stage([item({ state: 'working' }), item({ id: 'w', state: 'waiting' })])
+  it('never renders the content-area toolbar; read-only counts live in board-subbar', () => {
+    const html = stage([item({ state: 'working' }), item({ id: 'w', state: 'waiting' })], {
+      searchQuery: '', onSearchChange: () => undefined,
+    })
     expect(html).not.toContain('class="tools"')
     expect(html).not.toContain('aria-label="内容区工具"')
     expect(html).toContain('data-mission-board="true"')
+    expect(html).toContain('class="board-subbar"')
+    expect(html).toContain('class="board-subbar__filters"')
+    expect(html).toContain('aria-label="搜索任务"')
+    expect(html).toContain('class="board-subbar__search-kbd">⌘K')
+    for (const label of ['全部', '需要审批', '进行中', '已经结束']) expect(html).toContain(label)
+    expect(html).not.toContain('role="tablist"')
+    expect(html).not.toContain('class="icon-btn"')
+    expect(html).not.toContain('把注意力，留给重要的决定')
     const head = topbar({ counts: { all: 2, attention: 1, running: 1, completed: 0, archived: 0 } })
-    expect(head).toContain('class="topbar__filters"')
-    for (const label of ['全部', '需要审批', '进行中', '已经结束']) expect(head).toContain(label)
-    expect(head).not.toContain('role="tablist"')
-    expect(head).not.toContain('class="icon-btn"')
-    expect(head).not.toContain('把注意力，留给重要的决定')
+    expect(head).not.toContain('class="topbar__filters"')
   })
-  it('keeps the 1008/320/24/46rem geometry and leaves the 656 axis behind', () => {
+  it('keeps fluid board + 320/24/46rem geometry and leaves the 656 axis behind', () => {
     expect(layoutTokens).toContain('--pivot-board-w: 1008px;')
+    expect(layoutTokens).toContain('--pivot-board-side-inset: 32px;')
     expect(layoutTokens).toContain('--pivot-board-gutter: 24px;')
     expect(layoutTokens).toContain('--pivot-col-w: 320px;')
     expect(layoutTokens).toContain('--pivot-cabin-w: 46rem;')
@@ -158,7 +166,8 @@ describe('quiet topbar + four entries inside the header', () => {
     expect(css).not.toContain('656')
     expect(boardMotionCss).not.toContain('656')
     expect(css).toMatch(/\.dock \{[^}]*width: min\(var\(--pivot-cabin-w\), 100%\)/)
-    expect(css).toContain('--pivot-board-w')
+    expect(css).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))')
+    expect(css).toContain('--pivot-board-side-inset')
   })
   it('introduces no competitor wording or Stop anywhere in the product source', () => {
     const sources = [stage([item({ state: 'working' })]), topbar(), css, shellCss, boardMotionCss, layoutTokens]

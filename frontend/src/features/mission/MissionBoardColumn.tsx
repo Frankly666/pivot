@@ -115,8 +115,8 @@ export function MissionBoardColumn({
         <span className="col__count" data-mission-column-count={section.id}>{section.count}</span>
       </header>
       <motion.div className="col__scroll" layoutScroll>
-        {ended ? <div className="col__group-label" data-mission-completed-group>已完成</div> : null}
-        <CardStack items={visible} {...stack} />
+        {ended && !empty ? <div className="col__group-label" data-mission-completed-group>已完成</div> : null}
+        {!empty ? <CardStack items={visible} {...stack} /> : null}
         {hidden > 0 ? <p className="col__more">还有 {hidden} 条已完成任务</p> : null}
         {ended && visible.length === 0 && !empty ? <p className="col__group-empty" data-mission-completed-empty>暂无已完成</p> : null}
         {empty ? <p className="col__hint" data-mission-empty-column={section.id}><span className="col__hint-mark"><PivotMark /></span>此列暂无任务</p> : null}
