@@ -222,6 +222,9 @@
   padding: 0;
   border: 0;
   background: transparent;
+  /* BreadcrumbHeader: text-body (上级链接与当前页同字号，靠颜色/字重区分) */
+  font-size: var(--ds-text-body, 14px);
+  line-height: var(--ds-text-body-lh, 20px);
   color: var(--ds-muted-foreground, var(--text-muted));
   cursor: pointer;
 }
