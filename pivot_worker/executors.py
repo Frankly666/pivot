@@ -271,6 +271,27 @@ def readonly_tool_args(access: str, readonly_only: bool) -> list[str]:
     tools = ",".join(READONLY_TOOLS)
     return ["--tools", tools, "--allowedTools", tools,
             "--disallowedTools", ",".join(WRITE_TOOLS), "--permission-prompts", "none"]
+
+
+# The only access tiers that may write inside their own job workspace. Anything else
+# (including an unknown value) gets neither the readonly boundary nor write permission.
+WRITABLE_ACCESS = ("worktree", "external")
+
+
+def write_permission_args(access: str) -> list[str]:
+    """Write permission for a non-readonly job: nobody answers prompts in `-p` mode.
+
+    2026-12-09 e2e evidence (VERIFY 11-fail-cause-chain): a non-readonly `claude -p`
+    ran with the default permission mode, so Write / mkdir / `printf >` redirections
+    were all denied (16 denials, every one a write). `bypassPermissions` is used
+    rather than acceptEdits because the denials were not only file edits — Bash
+    (mkdir, shell redirection) needs the same lift, and per-job containment (own
+    workspace cwd, guard shims, git boundary, stripped secrets) is what keeps the
+    blast radius at "this job's workspace".
+    """
+    if access not in WRITABLE_ACCESS:
+        return []
+    return ["--permission-mode", "bypassPermissions"]
 # `--model sonnet` is an alias that resolves through the inherited ANTHROPIC_DEFAULT_SONNET_MODEL (it landed on
 # a model the gateway blocks, HTTP 502, and the CLI retried until the job timed out). An alias may only be used
 # when it maps to a verified full id; otherwise the gateway id below is passed verbatim.
@@ -338,6 +359,10 @@ class ClaudeCodeExecutor:
             cmd.extend(readonly_tool_args(access, False))
             if self._fallback_model and self._fallback_model != self.resolve_model(job.get("model")):
                 cmd.extend(["--fallback-model", self._fallback_model])
+        else:
+            # Non-readonly jobs must be able to write inside their own workspace without an
+            # interactive approver; the readonly tool boundary above stays untouched for readonly.
+            cmd.extend(write_permission_args(access))
         if plugin_dir and (plugin_dir / "mcp.json").is_file():
             cmd.extend(["--mcp-config", str(plugin_dir / "mcp.json")])
         return cmd

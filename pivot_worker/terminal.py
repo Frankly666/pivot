@@ -19,7 +19,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Callable
 
-from pivot_worker.executors import readonly_tool_args
+from pivot_worker.executors import readonly_tool_args, write_permission_args
 from pivot_worker.guardrails import apply_git_boundary_config, ensure_boundary_guard_shims, strip_control_plane_secrets
 from pivot_worker.procguard import JobChild, kill_group_if_ours, spawn_terminal_contained, start_guardian, stop_guardian
 from pivot_worker.workspace import prepare_workspace
@@ -57,6 +57,10 @@ def build_interactive_cmd(access: str, readonly_only: bool, session_id: str | No
     # Same argv boundary as `-p` (allow-list + no permission prompts), so an interactive
     # session cannot answer its own prompt or `!` shell into a write tool.
     cmd.extend(readonly_tool_args(access, readonly_only))
+    # A non-readonly takeover gets write permission in its job workspace (mirrors `-p`);
+    # the readonly argv above is never touched.
+    if not readonly_only:
+        cmd.extend(write_permission_args(access))
     return cmd
 
 

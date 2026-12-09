@@ -282,6 +282,28 @@ def test_interactive_cmd_matches_p_readonly_boundary():
     assert p_cmd[p_cmd.index("--tools"):p_cmd.index("--fallback-model")] == readonly_tool_args("readonly", False)
 
 
+def test_interactive_cmd_non_readonly_gets_bypass_readonly_untouched():
+    """Step-0 rework: non-readonly takeover may write in its job workspace; readonly argv never changes."""
+    # Non-readonly (and not readonly_only): bypassPermissions, no read-only boundary.
+    for access in ("worktree", "external"):
+        cmd = build_interactive_cmd(access, False, None, binary="claude")
+        assert "--permission-mode" in cmd and cmd[cmd.index("--permission-mode") + 1] == "bypassPermissions", (access, cmd)
+        assert "--allowedTools" not in cmd and "--permission-prompts" not in cmd
+    # readonly_only keeps the boundary even for worktree: no bypass on top of it.
+    wt_ro = build_interactive_cmd("worktree", True, None, binary="claude")
+    assert "--permission-mode" not in wt_ro and "--allowedTools" in wt_ro
+    # Readonly is byte-for-byte the same argv as before the rework.
+    ro = build_interactive_cmd("readonly", False, None, binary="claude")
+    assert "--permission-mode" not in ro
+    assert "--allowedTools" in ro and "--permission-prompts" in ro and "--disallowedTools" in ro
+    # The -p path gets the same bypass for non-readonly, and never for readonly.
+    from pivot_worker.executors import ClaudeCodeExecutor
+
+    p_ex = ClaudeCodeExecutor()
+    assert "--permission-mode" in p_ex.build_cmd({"goal": "x", "access": "worktree"}, Path("/tmp"))
+    assert "--permission-mode" not in p_ex.build_cmd({"goal": "x", "access": "readonly"}, Path("/tmp"))
+
+
 def test_local_only_rejects_cross_site_post_ws_get_delete(database: str, tmp_path: Path):
     """Finding 2: GET walkers / POST / DELETE / WS all use same_origin_request + Host checks."""
     settings = _settings(database, tmp_path)

@@ -67,6 +67,42 @@ def test_non_readonly_job_keeps_the_full_tool_set():
     assert _flag(cmd, "--model") == DEFAULT_READONLY_MODEL
 
 
+def test_non_readonly_job_gets_bypass_permissions():
+    """Step-0 rework: a non-readonly `claude -p` needs write permission; nobody answers prompts in -p mode.
+
+    Evidence 2026-12-09 (VERIFY 11-fail-cause-chain): Write / mkdir / `printf >` redirection
+    were denied 16 times because the session ran with permissionMode=default.
+    """
+    ex = ClaudeCodeExecutor()
+    for access in ("worktree", "external"):
+        cmd = ex.build_cmd({"goal": "g", "model": "sonnet", "access": access}, Path("/tmp"))
+        assert "--permission-mode" in cmd, (access, cmd)
+        assert _flag(cmd, "--permission-mode") == "bypassPermissions"
+        # The full tool set stays; no read-only boundary is applied.
+        assert "--tools" not in cmd and "--permission-prompts" not in cmd
+    # An access value outside the writable tiers gets neither boundary nor bypass.
+    odd = ex.build_cmd({"goal": "g", "model": "sonnet", "access": "bogus"}, Path("/tmp"))
+    assert "--permission-mode" not in odd and "--tools" not in odd
+
+
+def test_readonly_job_never_gets_bypass_permissions():
+    """The readonly boundary is untouched by the rework: allow-list, no prompts, no bypass."""
+    from pivot_worker.executors import write_permission_args
+
+    ex = ClaudeCodeExecutor()
+    cmd = ex.build_cmd({"goal": "g", "model": "sonnet", "access": "readonly"}, Path("/tmp"))
+    assert _flag(cmd, "--tools") == ",".join(READONLY_TOOLS)
+    assert _flag(cmd, "--allowedTools") == ",".join(READONLY_TOOLS)
+    assert _flag(cmd, "--disallowedTools") == ",".join(WRITE_TOOLS)
+    assert _flag(cmd, "--permission-prompts") == "none"
+    assert "--permission-mode" not in cmd, cmd
+    # The helper itself refuses readonly / unknown tiers.
+    assert write_permission_args("readonly") == []
+    assert write_permission_args("") == []
+    assert write_permission_args("worktree") == ["--permission-mode", "bypassPermissions"]
+    assert write_permission_args("external") == ["--permission-mode", "bypassPermissions"]
+
+
 # ---------------------------------------------------------------- ② ④ parsing the real stream
 def test_recorded_success_stream_parses_to_progress_then_completed_with_usage():
     ex = ClaudeCodeExecutor()
