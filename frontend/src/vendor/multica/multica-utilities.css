@@ -3,6 +3,9 @@
  * by scripts/extractMulticaUtilities.py (selector-token filter, no authored CSS).
  * Import after multica-layers.css / tokens.css so @layer order matches the donor. */
 @layer utilities {
+  .\@container\/run {
+    container: run / inline-size;
+  }
   .pointer-events-none {
     pointer-events: none;
   }
@@ -321,6 +324,9 @@
   .h-48 {
     height: calc(var(--spacing) * 48);
   }
+  .h-\[15px\] {
+    height: 15px;
+  }
   .h-full {
     height: 100%;
   }
@@ -329,6 +335,12 @@
   }
   .min-h-0 {
     min-height: calc(var(--spacing) * 0);
+  }
+  .min-h-7 {
+    min-height: calc(var(--spacing) * 7);
+  }
+  .min-h-72 {
+    min-height: calc(var(--spacing) * 72);
   }
   .\!w-full {
     width: 100% !important;
@@ -360,6 +372,9 @@
   .w-49 {
     width: calc(var(--spacing) * 49);
   }
+  .w-\[15px\] {
+    width: 15px;
+  }
   .w-\[min\(var\(--issue-peek-width\)\,calc\(100\%-1rem\)\)\] {
     width: min(var(--issue-peek-width), calc(100% - 1rem));
   }
@@ -368,6 +383,15 @@
   }
   .w-full {
     width: 100%;
+  }
+  .max-w-\[30\%\] {
+    max-width: 30%;
+  }
+  .max-w-\[40\%\] {
+    max-width: 40%;
+  }
+  .max-w-\[50\%\] {
+    max-width: 50%;
   }
   .max-w-full {
     max-width: 100%;
@@ -408,6 +432,9 @@
   .origin-left {
     transform-origin: 0;
   }
+  .rotate-90 {
+    rotate: 90deg;
+  }
   .animate-caret-blink {
     animation: 1.25s ease-out infinite caret-blink;
   }
@@ -446,6 +473,9 @@
   }
   .resize-none {
     resize: none;
+  }
+  .list-none {
+    list-style-type: none;
   }
   .appearance-none {
     appearance: none;
@@ -638,6 +668,21 @@
   }
   .gap-10 {
     gap: calc(var(--spacing) * 10);
+  }
+  :where(.space-y-1 > :not(:last-child)) {
+    --tw-space-y-reverse: 0;
+    margin-block-start: calc(calc(var(--spacing) * 1) * var(--tw-space-y-reverse));
+    margin-block-end: calc(calc(var(--spacing) * 1) * calc(1 - var(--tw-space-y-reverse)));
+  }
+  :where(.space-y-1\.5 > :not(:last-child)) {
+    --tw-space-y-reverse: 0;
+    margin-block-start: calc(calc(var(--spacing) * 1.5) * var(--tw-space-y-reverse));
+    margin-block-end: calc(calc(var(--spacing) * 1.5) * calc(1 - var(--tw-space-y-reverse)));
+  }
+  :where(.space-y-10 > :not(:last-child)) {
+    --tw-space-y-reverse: 0;
+    margin-block-start: calc(calc(var(--spacing) * 10) * var(--tw-space-y-reverse));
+    margin-block-end: calc(calc(var(--spacing) * 10) * calc(1 - var(--tw-space-y-reverse)));
   }
   .gap-x-1\.5 {
     column-gap: calc(var(--spacing) * 1.5);
@@ -1795,6 +1840,9 @@
   .pl-4\.5 {
     padding-left: calc(var(--spacing) * 4.5);
   }
+  .pl-8 {
+    padding-left: calc(var(--spacing) * 8);
+  }
   .text-left {
     text-align: left;
   }
@@ -2099,6 +2147,11 @@
       --tw-ring-color: color-mix(in oklab, var(--foreground) 25%, transparent);
     }
   }
+  .transition-colors {
+    transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to;
+    transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
+    transition-duration: var(--tw-duration, var(--default-transition-duration));
+  }
   .transition-shadow {
     transition-property: box-shadow;
     transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
@@ -2143,6 +2196,61 @@
   }
   .zoom-in {
     --tw-enter-scale: 0;
+  }
+  .group-focus-within\/row\:opacity-0:is(:where(.group\/row):focus-within *) {
+    opacity: 0;
+  }
+  .group-focus-within\/row\:opacity-100:is(:where(.group\/row):focus-within *) {
+    opacity: 1;
+  }
+  @media (hover: hover) {
+    .group-hover\/row\:flex:is(:where(.group\/row):hover *) {
+      display: flex;
+    }
+  }
+  @media (hover: hover) {
+    .group-hover\/row\:hidden:is(:where(.group\/row):hover *) {
+      display: none;
+    }
+  }
+  @media (hover: hover) {
+    .group-hover\/row\:text-foreground:is(:where(.group\/row):hover *) {
+      color: var(--foreground);
+    }
+  }
+  @media (hover: hover) {
+    .group-hover\/row\:opacity-0:is(:where(.group\/row):hover *) {
+      opacity: 0;
+    }
+  }
+  @media (hover: hover) {
+    .group-hover\/row\:opacity-100:is(:where(.group\/row):hover *) {
+      opacity: 1;
+    }
+  }
+  .group-has-\[\:focus-visible\]\/row\:flex:is(:where(.group\/row):has(:focus-visible) *) {
+    display: flex;
+  }
+  .group-has-\[\:focus-visible\]\/row\:hidden:is(:where(.group\/row):has(:focus-visible) *) {
+    display: none;
+  }
+  .group-has-\[\:focus-visible\]\/row\:opacity-0:is(:where(.group\/row):has(:focus-visible) *) {
+    opacity: 0;
+  }
+  .group-has-\[\:focus-visible\]\/row\:opacity-100:is(:where(.group\/row):has(:focus-visible) *) {
+    opacity: 1;
+  }
+  .group-has-\[\[data-popup-open\]\]\/row\:opacity-0:is(:where(.group\/row):has([data-popup-open]) *) {
+    opacity: 0;
+  }
+  .group-data-menu-open\/row\:flex:is(:where(.group\/row)[data-menu-open] *) {
+    display: flex;
+  }
+  .group-data-menu-open\/row\:hidden:is(:where(.group\/row)[data-menu-open] *) {
+    display: none;
+  }
+  .group-data-menu-open\/row\:opacity-100:is(:where(.group\/row)[data-menu-open] *) {
+    opacity: 1;
   }
   .placeholder\:text-muted-foreground::placeholder {
     color: var(--muted-foreground);
@@ -2368,9 +2476,59 @@
     content: var(--tw-content);
     -webkit-mask-image: linear-gradient(#000, #0000);
   }
+  @media (hover: hover) {
+    .hover\:bg-accent\/50:hover {
+      background-color: var(--accent);
+    }
+
+    @supports (color: color-mix(in lab, red, red)) {
+      .hover\:bg-accent\/50:hover {
+        background-color: color-mix(in oklab, var(--accent) 50%, transparent);
+      }
+    }
+  }
+  @media (hover: hover) {
+    .hover\:text-foreground:hover {
+      color: var(--foreground);
+    }
+  }
+  @media (hover: hover) {
+    .hover\:text-foreground\/80:hover {
+      color: var(--foreground);
+    }
+
+    @supports (color: color-mix(in lab, red, red)) {
+      .hover\:text-foreground\/80:hover {
+        color: color-mix(in oklab, var(--foreground) 80%, transparent);
+      }
+    }
+  }
   .focus-visible\:ring-2:focus-visible {
     --tw-ring-shadow: var(--tw-ring-inset, ) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  .focus-visible\:ring-ring:focus-visible {
+    --tw-ring-color: var(--ring);
+  }
+  .focus-visible\:ring-ring\/50:focus-visible {
+    --tw-ring-color: var(--ring);
+  }
+  @supports (color: color-mix(in lab, red, red)) {
+    .focus-visible\:ring-ring\/50:focus-visible {
+      --tw-ring-color: color-mix(in oklab, var(--ring) 50%, transparent);
+    }
+  }
+  .focus-visible\:ring-ring\/70:focus-visible {
+    --tw-ring-color: var(--ring);
+  }
+  @supports (color: color-mix(in lab, red, red)) {
+    .focus-visible\:ring-ring\/70:focus-visible {
+      --tw-ring-color: color-mix(in oklab, var(--ring) 70%, transparent);
+    }
+  }
+  .focus-visible\:outline-none:focus-visible {
+    --tw-outline-style: none;
+    outline-style: none;
   }
   .active\:scale-95:active {
     --tw-scale-x: 95%;
@@ -2771,6 +2929,11 @@
       padding-inline: calc(var(--spacing) * 3);
     }
   }
+  @container run not (min-width: 32rem) {
+    .\@max-\[32rem\]\/run\:hidden {
+      display: none;
+    }
+  }
   .\[\.border-b\]\:pb-2.border-b {
     padding-bottom: calc(var(--spacing) * 2);
   }
@@ -2782,6 +2945,18 @@
   }
   .\[\.border-t\]\:pt-2.border-t {
     padding-top: calc(var(--spacing) * 2);
+  }
+  @media (hover: hover) {
+    .\[\@media\(hover\:hover\)\]\:group-focus-within\/row\:flex:is(:where(.group\/row):focus-within *) {
+      display: flex;
+    }
+  }
+  @media (hover: hover) {
+    @media (hover: hover) {
+      .\[\@media\(hover\:hover\)\]\:group-hover\/row\:flex:is(:where(.group\/row):hover *) {
+        display: flex;
+      }
+    }
   }
 }
 
