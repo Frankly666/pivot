@@ -1,7 +1,7 @@
 /** SA-46 rework: Multica CollectionList + ObjectPage worker surface (not settings-modal rail). */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, ScrollArea, Switch } from '@mantine/core'
-import { Plus } from 'lucide-react'
+import { ChevronRight, Plus } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto } from '../../contracts/api'
 import { uid } from '../../lib/ids'
 import { KernelTransport } from '../../lib/transport'
@@ -95,12 +95,13 @@ export type ExecutorsPaneProps = ScreenProps & {
   readonly transport?: KernelTransport
   /** In-shell CollectionPage host (AppRail stays visible; no fixed overlay / X). */
   readonly fullPage?: boolean
-  /** Optional leave hook (rail navigation); never rendered as an X control. */
+  /** Optional leave hook (rail navigation); on the in-shell full page it also backs the
+   * breadcrumb root link, so the page has a visible way back to the board. Never an X control. */
   readonly onClose?: () => void
 }
 
 export default function ExecutorsPane({
-  transport: injected, fullPage = false,
+  transport: injected, fullPage = false, onClose,
 }: ExecutorsPaneProps) {
   const fallback = useMemo(() => new KernelTransport(), [])
   const transport = injected ?? fallback
@@ -409,10 +410,25 @@ export default function ExecutorsPane({
     </WorkerObjectShell>
   ) : null
 
+  /* Multica BreadcrumbHeader (layout/breadcrumb-header.tsx): `{ancestor ›} leaf [actions]` — the
+   * leading crumb is the thing's real container and clicking it navigates up. On the in-shell
+   * CollectionPage the container is the board, so the root crumb leaves for the board (onClose).
+   * Detail pages keep WorkerObjectShell's own breadcrumb (worker › class), whose root is this list.
+   * Classes are the already-ported .worker-breadcrumb / __link / __chevron / __leaf / __actions
+   * (styles/worker-multica.css), so list and detail headers line up; nothing here is a dialog X. */
+  const listCrumb = fullPage && onClose ? (
+    <div className="worker-breadcrumb">
+      <button type="button" className="worker-breadcrumb__link" onClick={onClose}>看板</button>
+      <ChevronRight className="worker-breadcrumb__chevron" aria-hidden="true" />
+      <span className="worker-breadcrumb__leaf">worker</span>
+    </div>
+  ) : null
+
   const inner = (
     <>
       {!detailMode ? (
         <>
+          {listCrumb}
           <header className="worker-page-header">
             <h1 className="worker-page-header__title">worker</h1>
             <p className="worker-page-header__desc settings-exec-hint">{PAGE_DESC}</p>

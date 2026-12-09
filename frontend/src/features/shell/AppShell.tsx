@@ -19,20 +19,17 @@ import { INITIAL_STATE, reduceConsoleState } from '../../lib/store'
 import { submitWithReconciliation } from '../../lib/submissions'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import { SCREENS } from '../../registry/screens'
-import { SettingsModalHost, WorkerSurfaceHost } from '../../registry/settings'
 import { WorkbenchModalHost } from '../../registry/workbench'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import { activeWorkerCount } from '../../ui/ConsoleTopbar'
 import { AppRail } from './MulticaChrome'
+import MainSurface, { type MainView } from './MainSurface'
 import { requestGlobalDispatch } from '../mission/globalDispatch'
 
 const STREAM_LOST = '控制面连接已断开'
 const CONTROL_PLANE_DOWN = '控制面未连接'
 const ACTION_EXPIRED = '按钮已过期，请刷新'
 const ACTION_FAILED = '动作执行失败'
-
-/** Main content area: board (default) / SA-45 settings full page / SA-46 in-shell worker page. */
-type MainView = 'board' | 'settings' | 'worker'
 
 export function AppShell({ transport: injectedTransport }: { readonly transport?: KernelTransport }) {
   const transport = useMemo(() => injectedTransport ?? new KernelTransport(), [injectedTransport])
@@ -41,7 +38,8 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const [activeScreenId, setActiveScreenId] = useState<string>(() => SCREENS[0]?.id ?? 'console')
   /* Main content is exactly one of three mutually exclusive pages (board / SA-45 settings full
    * page / SA-46 in-shell worker CollectionPage). A single value makes the illegal "both open"
-   * combination unrepresentable instead of relying on every setter pairing its own clears. */
+   * combination unrepresentable instead of relying on every setter pairing its own clears.
+   * MainSurface renders the one page `mainView` names; this file keeps the state machine. */
   const [mainView, setMainView] = useState<MainView>('board')
   const [settingsPane, setSettingsPane] = useState('appearance')
   const [workbenchState, setWorkbenchState] = useState<{ readonly open: boolean; readonly initialPickerExpanded: boolean }>({ open: false, initialPickerExpanded: false })
@@ -285,42 +283,24 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         onDispatchFocus={focusDispatch}
         attentionCount={counts.attention}
       />
-      <div className="sa41-shell__content">
-        {mainView === 'settings' ? (
-          /* SA-45: Multica full-page settings (no modal scrim / fixed 1100×720 dialog).
-           * SA-46: the `executors` nav entry leaves this page for the in-shell worker page. */
-          <main className="sa41-card sa41-card--settings" data-mc="page">
-            <Suspense fallback={null}>
-              <SettingsModalHost
-                view={state}
-                dispatch={dispatch}
-                theme={theme}
-                initialPane={settingsPane}
-                onPaneChange={handleSettingsPaneChange}
-                onOpenWorker={openWorker}
-                onClose={closeSurface}
-              />
-            </Suspense>
-          </main>
-        ) : mainView === 'worker' ? (
-          /* SA-46: in-shell Multica CollectionPage — fills sa41-card__page, AppRail stays visible. */
-          <main className="sa41-card" data-mc="page">
-            <div className="sa41-card__page">
-              <Suspense fallback={<div className="mission-empty"><p>页面加载中…</p></div>}>
-                <WorkerSurfaceHost view={state} dispatch={dispatch} theme={theme} fullPage onClose={closeSurface} />
-              </Suspense>
-            </div>
-          </main>
-        ) : (
-          <main className="sa41-card" data-mc="page">
-            <div className="sa41-card__page">
-              <Suspense fallback={<div className="mission-empty"><p>页面加载中…</p></div>}>
-                {ScreenComponent ? <ScreenComponent view={state} dispatch={dispatch} theme={theme} openWorkbench={openWorkbenchFromComposer} runCardAction={runCardAction} mission={mission} shellChrome={shellChrome} /> : null}
-              </Suspense>
-            </div>
-          </main>
-        )}
-      </div>
+      {/* Main content is MainSurface's job: exactly one of the three mutually exclusive pages —
+       * SA-45 settings on `sa41-card sa41-card--settings` (Multica full-page settings, no scrim),
+       * SA-46 in-shell worker page on `sa41-card`, or the board screen on `sa41-card`. */}
+      <MainSurface
+        mainView={mainView}
+        view={state}
+        dispatch={dispatch}
+        theme={theme}
+        screen={ScreenComponent}
+        settingsPane={settingsPane}
+        onSettingsPaneChange={handleSettingsPaneChange}
+        onOpenWorker={openWorker}
+        onClose={closeSurface}
+        openWorkbench={openWorkbenchFromComposer}
+        runCardAction={runCardAction}
+        mission={mission}
+        shellChrome={shellChrome}
+      />
       {workbenchState.open ? <Suspense fallback={null}><WorkbenchModalHost view={state} dispatch={dispatch} theme={theme} onVerify={verifyWorkbench} onClose={closeWorkbench} initialPickerExpanded={workbenchState.initialPickerExpanded} /></Suspense> : null}
     </div>
   )

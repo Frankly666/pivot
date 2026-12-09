@@ -3,7 +3,7 @@
  * ListColumn nav (280) + search h-8 + mobile <select> + content md:px-10 md:py-8.
  * SA-46: executors nav / initialPane jumps to in-shell worker page via onOpenWorker.
  */
-import { Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import { Palette, Search, ShieldCheck, Terminal, X } from 'lucide-react'
 import { SETTINGS_PANES } from '../../registry/settings'
 import type { ScreenProps } from '../../registry/types'
@@ -50,16 +50,12 @@ export default function SettingsModal({
   const [activeResult, setActiveResult] = useState(0)
   const current = ordered.find((p) => p.id === activeId) ?? ordered[0]
   const Pane = current?.pane
-  const closeRef = useRef<HTMLButtonElement>(null)
   const ActiveIcon = PANE_ICONS[current?.id ?? ''] ?? Palette
   const scope = current ? PANE_SCOPE[current.id] : undefined
 
-  useEffect(() => {
-    closeRef.current?.focus()
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  /* This is a full page, not a dialog (SA-45: `settings-page`, `role="region"`, no scrim): no focus
+   * trap, no focus stealing on open, no document-level Escape close — Tab has to be able to leave
+   * the page and reach the AppRail. The visible 关闭 button below is the only close control. */
   useEffect(() => {
     if (activeId) onPaneChange?.(activeId)
   }, [activeId, onPaneChange])
@@ -73,16 +69,6 @@ export default function SettingsModal({
       return
     }
     setActiveId(id)
-  }
-
-  const trapFocus = (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.key !== 'Tab') return
-    const host = event.currentTarget
-    const items = Array.from(host.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]'))
-    if (!items.length) return
-    const first = items[0]; const last = items[items.length - 1]
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
   }
 
   const groups = NAV_GROUPS.map((group) => ({
@@ -120,7 +106,6 @@ export default function SettingsModal({
       data-mc="settings"
       role="region"
       aria-label={pageLabel}
-      onKeyDown={trapFocus}
     >
       <aside className="settings-page__nav" aria-label="设置">
         <div className="settings-page__nav-head">
@@ -261,7 +246,6 @@ export default function SettingsModal({
             </span>
           </div>
           <button
-            ref={closeRef}
             type="button"
             className="settings-page__close"
             aria-label="关闭"

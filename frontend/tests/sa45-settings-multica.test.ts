@@ -61,7 +61,7 @@ describe('SA-45 · Multica settings chrome shell', () => {
     expect(html).toContain('个人')
     expect(html).toContain('工作台')
     expect(html).toContain('外观')
-    expect(html).toContain('执行机')
+    expect(html).toContain('worker')
     expect(html).toContain('安全与记忆')
     expect(html).toContain('settings-page__head-title')
     expect(html).toContain('mc-settings-scope')
