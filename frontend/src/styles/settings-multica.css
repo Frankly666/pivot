@@ -295,18 +295,43 @@
 }
 @keyframes mc-settings-spin { to { transform: rotate(360deg); } }
 
-/* SegmentedToggle — Multica grid auto-cols-fr gap-1 rounded-md bg-muted p-1 */
+/* SegmentedToggle — Multica grid auto-cols-fr gap-1 rounded-md bg-muted p-1
+ * grid-auto-columns 取 donor .auto-cols-fr 原文（multica-utilities.css:489-491）。 */
 .mc-segmented {
-  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px;
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px;
   padding: 4px; border-radius: 6px; background: var(--ds-muted);
 }
+/* donor 按钮 "relative rounded-sm font-medium transition-colors" + Tailwind preflight：
+ *   border: 0 solid（preflight `*, :after, :before { border: 0 solid }`，multica-layers.css:323-328）
+ *   appearance: button（preflight `button { appearance: button }`，multica-layers.css:547-549）
+ *   cursor：donor 无 .cursor-pointer，按钮继承 UA 的 default，所以这里不声明。
+ * transition 取 donor .transition-colors 原文（multica-utilities.css:2165-2169）。它引用的
+ * --default-transition-duration / --default-transition-timing-function 在 SA-44 桥里被重映射成 --ds-dur-fast / --ds-ease-out
+ * （sa44-port-bridge.css:43-44），所以把 donor theme 的 token 原文（multica-layers.css:94-95）在这里声明回来，只作用于分段按钮，
+ * 不动桥、不动全局。 */
 .mc-segmented__btn {
-  position: relative; border: 0; border-radius: 4px; background: transparent;
-  font-weight: 500; cursor: pointer; color: var(--ds-muted-foreground);
-  padding: 4px 8px; font-size: var(--ds-text-caption); transition: color var(--ds-dur-fast) var(--ds-ease-out);
+  --default-transition-duration: .15s;
+  --default-transition-timing-function: cubic-bezier(.4, 0, .2, 1);
+  position: relative; border: 0 solid; border-radius: 4px; background: transparent;
+  font-weight: 500; color: var(--ds-muted-foreground);
+  padding: 4px 8px; font-size: var(--ds-text-caption);
+  appearance: button;
+  transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to;
+  transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
+  transition-duration: var(--tw-duration, var(--default-transition-duration));
 }
+/* donor html { font-family: var(--font-sans) }，按钮靠继承拿到 Inter + CJK 栈。
+ * Pivot 的 --font-sans 在 SA-44 桥里是 ui-sans-serif 栈（sa44-port-bridge.css:90），所以这里把 donor :root 的字族组成
+ * （apps/web/app/globals.css:36-40 + next/font 的 --font-inter）原样落在分段按钮上，不动全局，也不去掉 CJK。 */
+.mc-segmented__btn {
+  --font-inter: "Inter", "Inter Fallback";
+  --font-cjk-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", sans-serif;
+  --font-sans: var(--font-ui, var(--font-inter)), var(--font-cjk, var(--font-cjk-sans));
+  font-family: var(--font-sans);
+}
+/* donor 模式按钮 buttonClassName="flex items-center gap-1.5 px-2.5 py-1 text-label"：没有 justify-center。 */
 .mc-segmented__btn--mode {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: 6px;
   padding-inline: calc(var(--spacing) * 2.5); padding-block: calc(var(--spacing) * 1);
   font-size: var(--text-label); line-height: var(--tw-leading, var(--text-label--line-height));
 }
@@ -324,8 +349,10 @@
 .mc-segmented__btn:hover { color: var(--ds-foreground); }
 .mc-segmented__indicator {
   position: absolute; inset: 0; border-radius: 4px;
-  background: var(--ds-page-canvas); box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
-  pointer-events: none;
+  background: var(--ds-page-canvas); pointer-events: none;
+  /* donor 指示条 shadow-sm 原文（实机 CSS `.shadow-sm`）：两层 0.1 黑色投影，不是单层 6%。 */
+  --tw-shadow: 0 1px 3px 0 var(--tw-shadow-color, #0000001a), 0 1px 2px -1px var(--tw-shadow-color, #0000001a);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
 }
 .mc-segmented__label {
   position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
