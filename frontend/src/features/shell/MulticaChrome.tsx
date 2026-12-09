@@ -159,7 +159,8 @@ export function WorkPanel({
   const [expandedProject, setExpandedProject] = useState<string | null>(null)
   const projects = workProjects(items)
   const attention = counts.attention
-  const openCount = projection.sections.reduce((sum, section) => sum + section.count, 0)
+  // Open (non-terminal) columns only: the 已归档 column must not inflate the 进行中 figure.
+  const openCount = projection.sections.reduce((sum, section) => sum + (section.id === 'archived' ? 0 : section.count), 0)
   const toggleProject = useCallback((id: string) => setExpandedProject((current) => current === id ? null : id), [])
   return (
     <aside className="mc-panel" data-mc="sidebar" data-state="expanded" aria-label="工作">

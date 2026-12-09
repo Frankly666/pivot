@@ -5,7 +5,7 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-/** One vertical 320 active column (进行中 / 待你处理). History lives in BoardArchiveFold below the board. */
+/** One vertical 280 column (进行中 / 待你处理 / 已归档). 已完成 lives in BoardArchiveFold below the board. */
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { MoreHorizontal, Plus } from 'lucide-react'
 import { PivotMark } from '../../ui/primitives'
@@ -61,7 +61,7 @@ function CardStack({ items, gates, connected, onOpenDetail, peekedId }: {
 
 function asColumnSection(section: ColumnSection | BucketSection): ColumnSection {
   if ('id' in section) return section
-  const id: MissionBoardColumnId = section.bucket === 'running' ? 'running' : 'attention'
+  const id: MissionBoardColumnId = section.bucket === 'running' ? 'running' : section.bucket === 'archived' ? 'archived' : 'attention'
   return {
     id, bucket: section.bucket, title: section.title,
     count: section.items.length, items: section.items,
@@ -125,9 +125,9 @@ function byUpdatedDesc(a: WorkItemDto, b: WorkItemDto): number {
   return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
 }
 
-/** SA-33 (owner locked): board-level archive fold under the two active columns. Collapsed by default.
- * Holds every 已完成 task and the 已归档 (failed/cancelled) outcomes; a search that matches history
- * opens it so filters can surface past tasks. Reuses the existing .archive-fold control. */
+/** Board-level fold under the columns. Collapsed by default. The 已归档 (failed/cancelled) cards
+ * moved into their own board column, so this fold now holds 已完成 only and is titled accordingly.
+ * Reuses the existing .archive-fold control; a search that matches history opens it. */
 export function BoardArchiveFold({ history, open, onToggle, gates, connected, onOpenDetail, peekedId }: {
   readonly history: BoardArchive
   readonly open: boolean
@@ -139,13 +139,12 @@ export function BoardArchiveFold({ history, open, onToggle, gates, connected, on
 }) {
   const stack = { gates, connected, onOpenDetail, peekedId }
   const completed = [...history.completed].sort(byUpdatedDesc)
-  const archived = [...history.archived].sort(byUpdatedDesc)
   const visibleCompleted = completed.slice(0, COMPLETED_RENDER_LIMIT)
   const hidden = completed.length - visibleCompleted.length
   return (
     <div className="board-archive" data-mission-archive-fold data-archive-open={open ? 'true' : 'false'}>
       <button type="button" className="archive-fold" aria-expanded={open} onClick={onToggle}>
-        <span>已归档 {history.count}</span>
+        <span>已完成 {completed.length}</span>
         <em>{open ? '收起' : '展开'}</em>
       </button>
       {open ? (
@@ -154,10 +153,6 @@ export function BoardArchiveFold({ history, open, onToggle, gates, connected, on
             <div className="col__group-label">已完成 {completed.length}</div>
             {visibleCompleted.length > 0 ? <CardStack items={visibleCompleted} {...stack} /> : <p className="col__group-empty" data-mission-completed-empty>暂无已完成</p>}
             {hidden > 0 ? <p className="col__more">还有 {hidden} 条已完成任务</p> : null}
-          </div>
-          <div className="board-archive__group" data-mission-archived-group>
-            <div className="col__group-label">已归档 {archived.length}</div>
-            {archived.length > 0 ? <CardStack items={archived} {...stack} /> : <p className="col__group-empty">暂无已归档</p>}
           </div>
         </div>
       ) : null}

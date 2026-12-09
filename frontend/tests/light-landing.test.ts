@@ -113,26 +113,30 @@ describe('three vertical kanban columns / fluid board', () => {
     item({ id: 'e', state: 'failed' }),
     item({ id: 'f', state: 'cancelled' }),
   ]
-  it('renders two active columns 进行中 → 待你处理, and history only in the board archive fold', () => {
+  it('renders 进行中 → 待你处理 → 已归档 columns, with 已完成 only in the board fold', () => {
     const html = stage({ connected: true, items })
-    expect(sectionsOf(html)).toEqual(['running', 'attention'])
-    expect((html.match(/data-mission-column-id=/g) ?? []).length).toBe(2)
-    expect(html).toContain('data-mission-column-order="running,attention"')
+    expect(sectionsOf(html)).toEqual(['running', 'attention', 'archived'])
+    expect((html.match(/data-mission-column-id=/g) ?? []).length).toBe(3)
+    expect(html).toContain('data-mission-column-order="running,attention,archived"')
     expect(html).toContain('col__title">进行中')
     expect(html).toContain('col__title">待你处理')
+    expect(html).toContain('col__title">已归档')
     expect(html).not.toContain('col__title">已经结束')
     expect(html).toContain('data-mission-board="true"')
     const proj = buildMissionProjection(items)
-    expect(proj.sections.map((s) => s.id)).toEqual(['running', 'attention'])
+    expect(proj.sections.map((s) => s.id)).toEqual(['running', 'attention', 'archived'])
+    expect(proj.sections[2].items.map((i) => i.id)).toEqual(['e', 'f'])
     expect(proj.archived.items.map((i) => i.id)).toEqual(['e', 'f'])
     expect(proj.counts.archived).toBe(2)
   })
-  it('counts the collapsed board archive fold (已完成 + 已归档)', () => {
+  it('counts the collapsed board fold by 已完成 only (已归档 is a column now)', () => {
     const html = stage({ connected: true, items })
     expect(html).not.toContain('data-mission-column-count="ended"')
-    expect(html).toContain('已归档 3')
+    expect(html).toContain('已完成 1')
+    expect(html).not.toContain('已归档 3')
     expect(html).toContain('data-archive-open="false"')
     expect(html).toContain('data-mission-archive-fold')
+    expect(html).not.toContain('data-mission-archived-group')
     const history = buildMissionProjection(items).history
     expect(history.count).toBe(3)
     expect(history.completed.map((i) => i.id)).toEqual(['d'])
@@ -175,8 +179,8 @@ describe('three vertical kanban columns / fluid board', () => {
   })
   it('uses one quiet line for empty columns and no dashed empty-state box', () => {
     const html = stage({ connected: true, items: [] })
-    expect((html.match(/class="col__hint"/g) ?? []).length).toBe(2)
-    expect((html.match(/此列暂无任务/g) ?? []).length).toBe(2)
+    expect((html.match(/class="col__hint"/g) ?? []).length).toBe(3)
+    expect((html.match(/此列暂无任务/g) ?? []).length).toBe(3)
     expect(html).not.toContain('border-style: dashed')
     expect(css).not.toMatch(/\.col__hint \{[^}]*border/)
   })

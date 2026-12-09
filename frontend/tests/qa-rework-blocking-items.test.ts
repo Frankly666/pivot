@@ -108,16 +108,20 @@ describe('B2 · 受阻 only for isBlocked; failed is a terminal outcome', () => 
   })
 })
 
-describe('B3 · board archive fold always has the 已完成 group structure (when open)', () => {
+describe('B3 · board fold always has the 已完成 group structure (when open)', () => {
   const ended = buildMissionProjection([item({ state: 'failed' })]).history
-  it('shows the group label and a quiet empty state when every item is archived', () => {
+  it('shows the group label and a quiet empty state when there is no completed task', () => {
     const html = renderToStaticMarkup(createElement(BoardArchiveFold, { history: ended, open: true, onToggle: () => undefined, ...noopColumn }))
     expect(html).toContain('data-mission-completed-group')
     expect(html).toContain('已完成')
     expect(html).toContain('data-mission-completed-empty')
     expect(html).toContain('暂无已完成')
     expect(html).toContain('data-mission-archive-fold')
-    expect(html).toContain('已归档 1')
+    // The fold is titled 已完成 and counts 已完成 only; the archived card is in its column, not here.
+    expect(html).toContain('已完成 0')
+    expect(html).not.toContain('已归档')
+    expect(html).not.toContain('data-mission-archived-group')
+    expect(html).not.toContain('data-mission-card-id')
     expect(columnSource).not.toContain('ended && visible.length > 0')
   })
   it('keeps the label with real completed cards and does not duplicate the empty hint', () => {
@@ -126,6 +130,7 @@ describe('B3 · board archive fold always has the 已完成 group structure (whe
     expect(html).toContain('data-mission-completed-group')
     expect(html).not.toContain('data-mission-completed-empty')
     expect(html).toContain('data-mission-card-id="done"')
+    expect(html).not.toContain('data-mission-card-id="failed"')
   })
 })
 

@@ -6,10 +6,11 @@
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
 /**
- * Mission bucketing shared by the three-column wall projection and the status counters.
+ * Mission bucketing shared by the board projection and the status counters.
  *
- * spec-lib-25-kanban: the four state buckets fold into THREE columns — `attention` is renamed
- * 「需要审批」, and `completed` + `archived` share 「已经结束」 with an in-column archive fold.
+ * The four state buckets map onto the board columns — `attention` is renamed 「需要审批」 and
+ * shares 待你处理 with blocked; `archived` (failed / cancelled) is its own trailing column;
+ * `completed` stays in the board-level 已完成 fold below the board.
  * `failed` / `cancelled` remain terminal, archived outcomes; a blocker on a non-terminal task is
  * a 受阻 card STATUS inside 进行中, never a fifth bucket.
  */
@@ -17,14 +18,16 @@
 import type { WorkItemDto } from '../contracts/api'
 
 export type MissionBucket = 'attention' | 'running' | 'completed' | 'archived'
-/** SA-33 (owner locked): TWO active board columns (default left→right order).
- * 进行中 = worker running / queued; 待你处理 = former 需要审批 (waiting) + blocked (受阻).
- * There is no permanent 已经结束 column: completed + archived live in the board archive fold. */
-export type MissionBoardColumnId = 'running' | 'attention'
-export const DEFAULT_COLUMN_ORDER: readonly MissionBoardColumnId[] = ['running', 'attention']
+/** THREE board columns (default left→right order), matching Multica board-view.tsx buildGroups:
+ * one column per visible status, in `visibleStatuses` order.
+ * 进行中 = worker running / queued; 待你处理 = former 需要审批 (waiting) + blocked (受阻);
+ * 已归档 = failed / cancelled only. There is no 已经结束 column: completed lives in the fold. */
+export type MissionBoardColumnId = 'running' | 'attention' | 'archived'
+export const DEFAULT_COLUMN_ORDER: readonly MissionBoardColumnId[] = ['running', 'attention', 'archived']
 export const COLUMN_TITLES: Readonly<Record<MissionBoardColumnId, string>> = {
   running: '进行中',
   attention: '待你处理',
+  archived: '已归档',
 }
 /** Legacy filter type retained for the pulse popover / registry compatibility; no filter UI on the topbar. */
 export type MissionFilter = 'all' | MissionBucket
@@ -35,12 +38,13 @@ export interface BucketSection {
   readonly items: readonly WorkItemDto[]
 }
 
-/** One rendered column; `archived` is the in-column fold content, never a fourth column. */
+/** One rendered column. `archived` is the legacy in-column fold slot; the 已归档 column itself
+ * carries the archived items in `items` and keeps an empty slot. */
 export interface ColumnSection {
   readonly id: MissionBoardColumnId
   readonly bucket: MissionBucket
   readonly title: string
-  /** All tasks of this column, INCLUDING the hidden archived ones, for the head count. */
+  /** All tasks of this column, for the head count. */
   readonly count: number
   readonly items: readonly WorkItemDto[]
   readonly archived: BucketSection

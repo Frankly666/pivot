@@ -5,16 +5,20 @@ import { DEFAULT_COLUMN_ORDER, type MissionBoardColumnId } from '../../lib/missi
 
 export const COLUMN_ORDER_KEY = 'pivot2:board-column-order:v1'
 
-/** A stored order is accepted only when it is a permutation of the three official columns. */
+/** A stored order is accepted when it is a permutation of the official columns. Legacy orders
+ * stored before 已归档 became a column are a permutation of a SUBSET: the missing columns are
+ * appended in DEFAULT order, so an old two-column local order survives instead of being reset. */
 export function parseColumnOrder(raw: string | null): readonly MissionBoardColumnId[] | null {
   if (!raw) return null
   let parsed: unknown
   try { parsed = JSON.parse(raw) } catch { return null }
-  if (!Array.isArray(parsed) || parsed.length !== DEFAULT_COLUMN_ORDER.length) return null
+  if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > DEFAULT_COLUMN_ORDER.length) return null
   const ids = parsed as unknown[]
   if (ids.some((id) => typeof id !== 'string' || !DEFAULT_COLUMN_ORDER.includes(id as MissionBoardColumnId))) return null
-  if (new Set(ids).size !== DEFAULT_COLUMN_ORDER.length) return null
-  return ids as MissionBoardColumnId[]
+  if (new Set(ids).size !== ids.length) return null
+  const stored = ids as MissionBoardColumnId[]
+  const missing = DEFAULT_COLUMN_ORDER.filter((id) => !stored.includes(id))
+  return [...stored, ...missing]
 }
 
 export function loadColumnOrder(): readonly MissionBoardColumnId[] {
@@ -26,7 +30,7 @@ export function persistColumnOrder(order: readonly MissionBoardColumnId[]): void
   try { window.localStorage.setItem(COLUMN_ORDER_KEY, JSON.stringify(order)) } catch { /* storage unavailable */ }
 }
 
-/** Move one column to a target index, leaving the other two in their relative order. */
+/** Move one column to a target index, leaving the others in their relative order. */
 export function moveColumn(order: readonly MissionBoardColumnId[], id: MissionBoardColumnId, index: number): readonly MissionBoardColumnId[] {
   const from = order.indexOf(id)
   const to = Math.max(0, Math.min(order.length - 1, index))

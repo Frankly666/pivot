@@ -60,10 +60,10 @@ describe('cross-column FLIP keeps a stable card identity', () => {
     expect(cardLayout('tsk_sibling', false).layoutId).not.toBe(cardLayout('tsk_move', false).layoutId)
     expect(initial.match(/data-mission-card-id=/g)).toHaveLength(2)
   })
-  it('keeps 受阻 as a card status and places it in 待你处理 (two active columns)', () => {
+  it('keeps 受阻 as a card status and places it in 待你处理 (three columns)', () => {
     const blocked = item({ id: 'tsk_blocked', state: 'working', blocker: '缺凭据' })
     const proj = buildMissionProjection([blocked], 'all', '')
-    expect(proj.sections.map((s) => s.id)).toEqual(['running', 'attention'])
+    expect(proj.sections.map((s) => s.id)).toEqual(['running', 'attention', 'archived'])
     expect(proj.sections[1].items.map((i) => i.id)).toEqual(['tsk_blocked'])
     expect(statusOf(blocked)).toBe('blocked')
     expect(column('running', [blocked])).toContain('data-status="blocked"')

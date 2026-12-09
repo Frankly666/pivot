@@ -39,38 +39,48 @@ describe('state → three-column projection', () => {
     item({ id: 'failed', state: 'failed' }),
     item({ id: 'cancelled', state: 'cancelled' }),
   ]
-  it('maps queued/working → running, waiting + blocked → attention (待你处理), done/failed/cancelled → archive fold', () => {
+  it('maps queued/working → running, waiting + blocked → attention (待你处理), failed/cancelled → 已归档 column, done → 已完成 fold', () => {
     for (const id of ['queued', 'working']) expect(classifyBucket(items.find((i) => i.id === id)!)).toBe('running')
     for (const id of ['waiting', 'blocked']) expect(classifyBucket(items.find((i) => i.id === id)!)).toBe('attention')
     expect(classifyBucket(items.find((i) => i.id === 'done')!)).toBe('completed')
     for (const id of ['failed', 'cancelled']) expect(classifyBucket(items.find((i) => i.id === id)!)).toBe('archived')
     const proj = buildMissionProjection(items)
-    expect(proj.sections.map((s) => s.id)).toEqual(['running', 'attention'])
-    expect(proj.sections.map((s) => s.title)).toEqual(['进行中', '待你处理'])
+    expect(proj.sections.map((s) => s.id)).toEqual(['running', 'attention', 'archived'])
+    expect(proj.sections.map((s) => s.title)).toEqual(['进行中', '待你处理', '已归档'])
     expect(proj.sections[0].items.map((i) => i.id)).toEqual(['queued', 'working'])
     expect(proj.history.archived.map((i) => i.id)).toEqual(['failed', 'cancelled'])
     expect(proj.sections[1].items.map((i) => i.id)).toEqual(['blocked', 'waiting'])
+    // The third column carries failed/cancelled only — never a 已完成 card.
+    expect(proj.sections[2].items.map((i) => i.id)).toEqual(['failed', 'cancelled'])
+    expect(proj.sections[2].count).toBe(2)
     expect(proj.history.completed.map((i) => i.id)).toEqual(['done'])
     expect(proj.archived.items.map((i) => i.id)).toEqual(['failed', 'cancelled'])
   })
-  it('counts the ended head including the collapsed archive (2 + 2 = 4 example)', () => {
+  it('keeps the 已归档 column behind the two active ones and leaves 已完成 in the fold only', () => {
     const four = [...items, item({ id: 'done2', state: 'done' })]
     const proj = buildMissionProjection(four)
     expect(proj.history.count).toBe(4)
     expect(endedColumnCount(2, 2)).toBe(4)
     const html = stage(four)
-    expect(html).toContain('已归档 4')
+    // Fold head now counts 已完成 only (2); the 2 archived cards live in the column.
+    expect(html).toContain('已完成 2')
+    expect(html).not.toContain('已归档 4')
     expect(html).toContain('data-archive-open="false"')
-    // Two active columns only: exactly two column wrappers / heads.
-    expect((html.match(/data-mission-column-id=/g) ?? []).length).toBe(2)
-    expect((html.match(/class="col__grip"/g) ?? []).length).toBe(2)
+    // Three column wrappers / heads, 已归档 last.
+    expect((html.match(/data-mission-column-id=/g) ?? []).length).toBe(3)
+    expect((html.match(/class="col__grip"/g) ?? []).length).toBe(3)
+    expect(html).toContain('data-mission-column-order="running,attention,archived"')
+    // No archived card is duplicated in the fold.
+    expect((html.match(/data-mission-card-id="failed"/g) ?? []).length).toBe(1)
+    expect((html.match(/data-mission-card-id="cancelled"/g) ?? []).length).toBe(1)
+    expect(html).not.toContain('data-mission-archived-group')
   })
   it('search filters cards but never hides a column', () => {
     const proj = buildMissionProjection(items, '任务目标')
-    expect(proj.sections).toHaveLength(2)
+    expect(proj.sections).toHaveLength(3)
     const html = stage(items, { searchQuery: 'zzz-not-found' })
-    expect((html.match(/data-mission-column-id=/g) ?? []).length).toBe(2)
-    expect((html.match(/此列暂无任务/g) ?? []).length).toBe(2)
+    expect((html.match(/data-mission-column-id=/g) ?? []).length).toBe(3)
+    expect((html.match(/此列暂无任务/g) ?? []).length).toBe(3)
     expect(html).not.toContain('border-style: dashed')
   })
 })
@@ -78,13 +88,17 @@ describe('state → three-column projection', () => {
 describe('column order persistence (localStorage only, no task-state change)', () => {
   it('uses the recommended key and falls back to the default order', () => {
     expect(COLUMN_ORDER_KEY).toBe('pivot2:board-column-order:v1')
-    expect(DEFAULT_COLUMN_ORDER).toEqual(['running', 'attention'])
+    expect(DEFAULT_COLUMN_ORDER).toEqual(['running', 'attention', 'archived'])
     expect(parseColumnOrder(null)).toBeNull()
     expect(parseColumnOrder('not json')).toBeNull()
-    // A stored three-column order (with 已经结束) is rejected → default two-column order.
+    expect(parseColumnOrder('[]')).toBeNull()
+    // An unknown column id is still rejected → default three-column order.
     expect(parseColumnOrder('["running","attention","ended"]')).toBeNull()
     expect(parseColumnOrder('["running","running"]')).toBeNull()
-    expect(parseColumnOrder('["attention","running"]')).toEqual(['attention', 'running'])
+    expect(parseColumnOrder('["running","attention","archived"]')).toEqual(['running', 'attention', 'archived'])
+    // A legacy two-column local order is NOT dropped: 已归档 is appended, the old order kept.
+    expect(parseColumnOrder('["attention","running"]')).toEqual(['attention', 'running', 'archived'])
+    expect(parseColumnOrder('["running","attention"]')).toEqual(['running', 'attention', 'archived'])
   })
   it('round-trips through localStorage and swaps only display order', () => {
     const values = new Map<string, string>()
@@ -95,18 +109,23 @@ describe('column order persistence (localStorage only, no task-state change)', (
     vi.stubGlobal('window', { localStorage: storage })
     try {
       expect(loadColumnOrder()).toEqual(DEFAULT_COLUMN_ORDER)
-      persistColumnOrder(['attention', 'running'])
-      expect(values.get(COLUMN_ORDER_KEY)).toBe('["attention","running"]')
-      expect(loadColumnOrder()).toEqual(['attention', 'running'])
+      // A pre-existing two-column value keeps its order and gains the new column.
+      values.set(COLUMN_ORDER_KEY, '["attention","running"]')
+      expect(loadColumnOrder()).toEqual(['attention', 'running', 'archived'])
+      persistColumnOrder(['attention', 'running', 'archived'])
+      expect(values.get(COLUMN_ORDER_KEY)).toBe('["attention","running","archived"]')
+      expect(loadColumnOrder()).toEqual(['attention', 'running', 'archived'])
     } finally { vi.unstubAllGlobals() }
-    expect(moveColumn(DEFAULT_COLUMN_ORDER, 'running', 1)).toEqual(['attention', 'running'])
-    expect(moveColumn(DEFAULT_COLUMN_ORDER, 'attention', 0)).toEqual(['attention', 'running'])
+    expect(moveColumn(DEFAULT_COLUMN_ORDER, 'running', 1)).toEqual(['attention', 'running', 'archived'])
+    expect(moveColumn(DEFAULT_COLUMN_ORDER, 'attention', 0)).toEqual(['attention', 'running', 'archived'])
     expect(moveColumn(DEFAULT_COLUMN_ORDER, 'running', 0)).toEqual(DEFAULT_COLUMN_ORDER)
+    expect(moveColumn(DEFAULT_COLUMN_ORDER, 'archived', 0)).toEqual(['archived', 'running', 'attention'])
     const proj = buildMissionProjection([item({ id: 'w', state: 'working' }), item({ id: 'a', state: 'waiting' })])
-    const reordered = orderColumns(proj.sections, ['attention', 'running'])
-    expect(reordered.map((s) => s.id)).toEqual(['attention', 'running'])
+    const reordered = orderColumns(proj.sections, ['attention', 'running', 'archived'])
+    expect(reordered.map((s) => s.id)).toEqual(['attention', 'running', 'archived'])
     expect(reordered[0].items.map((i) => i.state)).toEqual(['waiting'])
     expect(reordered[1].items.map((i) => i.state)).toEqual(['working'])
+    expect(reordered[2].items.map((i) => i.state)).toEqual([])
   })
   it('divides the drop index by the three column midlines', () => {
     const centers = [160, 504, 848] // 320 wide, 24 gutter, board starting at x=0

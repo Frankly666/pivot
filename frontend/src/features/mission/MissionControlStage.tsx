@@ -37,7 +37,7 @@ type DragState = {
   readonly targetIndex: number
 }
 
-/** Pointer x → insertion index using the three column midlines (MOTION.md). */
+/** Pointer x → insertion index using the column midlines (MOTION.md). */
 export function dropIndexAt(centers: readonly number[], pointerX: number, sourceIndex: number): number {
   let index = 0
   for (const center of centers) if (pointerX >= center) index += 1
@@ -162,7 +162,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   }, [boardItems, activeView, activeProjectId])
   const viewProj = useMemo(() => buildMissionProjection(viewItems, searchQuery), [viewItems, searchQuery])
   const sections = useMemo(() => orderColumns(viewProj.sections, columnOrder), [viewProj.sections, columnOrder])
-  const historySurfacedBySearch = searchQuery.trim().length > 0 && viewProj.history.count > 0
+  const historySurfacedBySearch = searchQuery.trim().length > 0 && viewProj.history.completed.length > 0
 
   /** Geometry is read from the layout slots (offsetLeft/offsetWidth are transform-free). */
   const columnCenters = useCallback((): readonly number[] => {
@@ -312,7 +312,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
                 {sections.every((section) => section.count === 0) ? <div className="board__no-issues" data-board-empty>No issues</div> : null}
               </div>
             </LayoutGroup>
-            {/* SA-33: history (已完成 + 已归档) lives in the board-level archive fold, collapsed by default. */}
+            {/* 已完成 fold below the board; 已归档 is the third column inside the scroller. */}
             <BoardArchiveFold
               history={viewProj.history}
               open={archiveOpen || historySurfacedBySearch}
