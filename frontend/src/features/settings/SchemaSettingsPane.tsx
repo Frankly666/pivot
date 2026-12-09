@@ -234,7 +234,7 @@ function ThemeImportRow() {
           <span className="mc-settings-badge">Beta</span>
         </span>
       }
-      description="从 .zip 或文件夹导入主题，或从当前主题的副本开始。自定义主题安装接线仍是 residual。"
+      description="在对话或任务里让任意智能体帮你做一个，从 .zip 或文件夹导入主题，或从当前主题的副本开始。"
       anchor="theme-import"
     >
       <div className="mc-theme-import" ref={rootRef}>
@@ -470,6 +470,7 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
               <SegmentedToggle<LeadingChoice>
                 value={contentLeading}
                 onChange={setContentLeading}
+                buttonClassName="px-3 py-1 text-label"
                 options={[
                   ['compact', '紧凑'],
                   ['default', '标准'],
@@ -485,11 +486,16 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
         * Pivot has no appearance store, so density / reduce-motion / contrast are not persisted. */}
       <SettingsSection title="布局与辅助功能" anchor="layout">
         <SettingsCard>
-          <SettingsRow label="信息密度" anchor="density">
+          <SettingsRow
+            label="信息密度"
+            description="任务列表、搜索结果和侧边栏的行高，以及看板的间距。"
+            anchor="density"
+          >
             <div role="group" aria-label="信息密度">
               <SegmentedToggle<DensityChoice>
                 value={density}
                 onChange={setDensity}
+                buttonClassName="px-3 py-1 text-label"
                 options={[
                   ['compact', '紧凑'],
                   ['default', '标准'],
@@ -498,14 +504,22 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
               />
             </div>
           </SettingsRow>
-          <SettingsRow label="减少动态效果" anchor="reduce-motion">
+          <SettingsRow
+            label="减少动态效果"
+            description="关闭动画和过渡效果。未开启此选项时，仍遵循系统设置。"
+            anchor="reduce-motion"
+          >
             <McSwitch
               aria-label="减少动态效果"
               checked={reduceMotion}
               onClick={() => setReduceMotion((v) => !v)}
             />
           </SettingsRow>
-          <SettingsRow label="提高对比度" anchor="high-contrast">
+          <SettingsRow
+            label="提高对比度"
+            description="次要文字更深，边框更明显。"
+            anchor="high-contrast"
+          >
             <McSwitch
               aria-label="提高对比度"
               checked={highContrast}

@@ -3005,6 +3005,9 @@
   .py-3\.5 {
     padding-block: calc(var(--spacing) * 3.5);
   }
+  .py-1 {
+    padding-block: calc(var(--spacing) * 1);
+  }
 }
 
 /* Verbatim unlayered donor rule */
