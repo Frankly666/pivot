@@ -2944,6 +2944,26 @@
       padding-inline: calc(var(--spacing) * 3);
     }
   }
+  @media (min-width: 48rem) {
+    .md\:h-7 {
+      height: calc(var(--spacing) * 7);
+    }
+  }
+  @media (min-width: 48rem) {
+    .md\:min-w-0 {
+      min-width: calc(var(--spacing) * 0);
+    }
+  }
+  @media (min-width: 48rem) {
+    .md\:justify-start {
+      justify-content: flex-start;
+    }
+  }
+  @media (min-width: 48rem) {
+    .md\:px-1\.5 {
+      padding-inline: calc(var(--spacing) * 1.5);
+    }
+  }
   @container run not (min-width: 32rem) {
     .\@max-\[32rem\]\/run\:hidden {
       display: none;
