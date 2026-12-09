@@ -1,21 +1,25 @@
 /* SA-44 · Kernel → Multica activity feed hook map (display-only seam).
  *
+ * SA-62 W0 W-A01–A04/A08/A09: this is now the ONLY source for the live peek
+ * feed. `useTaskEvents` → `TaskDetailDto.events` (+ gates/task) → this adapter
+ * → `buildFeed(..., false)` → the vendored Multica donor feed JSX.
+ *
  * Sources: packages/views/issues/hooks/use-issue-timeline.ts (issueTimelineOptions
  * + commentToTimelineEntry), packages/views/issues/surface/activity.ts
  * (deriveIssueSurfaceActivity), packages/views/issues/components/activity-text.ts
  * (formatActivity), packages/views/issues/components/pull-request-list.tsx
  * (PR +/- checks), packages/core/issues/queries.ts issueKeys.timeline.
- *
- * Pivot's kernel already exposes TaskEventDto via useTaskEvents; the adapter
- * converts those rows into Multica TimelineEntry "activity" rows and lifts the
- * structured diff counts into a PR/commit card, so the display shell can later
- * be fed by nothing but real events. WorkItemDto.artifacts become attachment
- * blocks; state/iteration/updated_at become status_changed details.
  */
-import type { ArtifactDto, TaskEventDto, WorkItemDto } from '../../contracts/api'
-import { artifactToFeedAttachment, itemStatusDetail, taskEventToFeedEntry, type FeedAttachment, type FeedEntry } from './activityFeedAdapter'
+import type { ArtifactDto, GateDto, MessageDto, TaskDetailDto, TaskEventDto, WorkItemDto } from '../../contracts/api'
+import {
+  artifactToFeedAttachment, feedGates, itemStatusDetail, kernelEventsWithoutHeartbeats,
+  kernelStateLabel, sortFeedEntries, taskEventToFeedEntry, taskMessagesToFeedEntries,
+  type FeedAttachment, type FeedEntry,
+} from './activityFeedAdapter'
 
-/** One kernel event may carry a diff → a Multica PR/commit attachment block. */
+/** One kernel event may carry a DiffStat → a Multica commit attachment block.
+ * W-A10 (cheap DiffStat-only downgrade): +/- only when the event really has
+ * them; no PR URL, no invented checks. */
 export function eventAttachment(event: TaskEventDto): FeedAttachment | null {
   if (event.additions == null && event.deletions == null) return null
   return {
@@ -24,14 +28,28 @@ export function eventAttachment(event: TaskEventDto): FeedAttachment | null {
   }
 }
 
+export interface KernelFeedInput {
+  readonly item: WorkItemDto
+  readonly events: readonly TaskEventDto[]
+  /** `TaskDetailDto.gates` (open gates → status/gate rows, W-A03). */
+  readonly gates?: readonly GateDto[]
+  /** `store.messages` with task_ref / blocks (W-A09, optional W1). */
+  readonly messages?: readonly MessageDto[]
+}
+
 /** Full kernel projection for ONE task. Conversations can stay mock; this maps
  * the real hooks so the right drawer can be switched over later. */
-export function feedKernelActivity(item: WorkItemDto, events: readonly TaskEventDto[], now = new Date().toISOString()): readonly FeedEntry[] {
-  const rows: FeedEntry[] = events.map((event) => {
+export function feedKernelActivity(input: KernelFeedInput): readonly FeedEntry[] {
+  const { item, events, gates = [], messages = [] } = input
+  // W-A02: heartbeats are dropped in the adapter path, not only TaskTimeline.
+  const rows: FeedEntry[] = kernelEventsWithoutHeartbeats(events).map((event) => {
     const base = taskEventToFeedEntry(event)
     const attachment = eventAttachment(event)
     return attachment ? { ...base, attachments: [attachment] } : base
   })
+  // W-A03: open gate rows ride the feed; resolution stays in the peek sheet.
+  rows.push(...feedGates(gates, item.id))
+  // W-A04: WorkItemDto.artifacts → attachment blocks with the real kernel uri.
   const artifacts: readonly FeedAttachment[] = item.artifacts.map(artifactToFeedAttachment)
   if (artifacts.length) {
     rows.push({
@@ -41,12 +59,21 @@ export function feedKernelActivity(item: WorkItemDto, events: readonly TaskEvent
       actor: { type: 'agent', id: item.plugin || 'worker', name: '工作机' },
     })
   }
+  // W-A09: kernel conversation messages bound to this task become comment bubbles.
+  rows.push(...taskMessagesToFeedEntries(messages, item.id))
+  // W-A08: one status row, anchored to the task's real updated_at (not now()).
   rows.push({
     type: 'activity', id: `${item.id}-state-${item.iteration}`, actor_type: 'system', actor_id: 'kernel',
-    actor_name: '内核', created_at: now, action: 'status_changed', details: itemStatusDetail(item),
+    actor_name: '内核', created_at: item.updated_at, action: 'status_changed',
+    details: { ...itemStatusDetail(item), to_label: kernelStateLabel(item.state) },
     actor: { type: 'system', id: 'kernel', name: '内核' },
   })
-  return rows
+  return sortFeedEntries(rows)
+}
+
+/** W-A01 seam for `TaskDetailDto` (the whole GET /user/tasks/{id} body). */
+export function feedFromTaskDetail(detail: TaskDetailDto, messages: readonly MessageDto[] = []): readonly FeedEntry[] {
+  return feedKernelActivity({ item: detail.task, events: detail.events, gates: detail.gates, messages })
 }
 
 /** Multica issueKeys.timeline equivalent: a stable per-task key for invalidation. */

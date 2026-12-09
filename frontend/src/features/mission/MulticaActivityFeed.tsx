@@ -28,6 +28,8 @@ import { StatusIcon } from '../../vendor/multica/product/status-icon'
 import { CommitCard, PullRequestChip } from '../../vendor/multica/product/pull-request-card'
 import { registerGlobalComposerFocus } from './composerFocusBridge'
 import { registerComposerFocus } from '../../vendor/multica/product/composer-focus'
+import type { CardAction } from '../../contracts/api'
+import { KernelTransport } from '../../lib/transport'
 import {
   CommentCard, CommentInput, ProcessActivityBlock, PullRequestList, PullRequestInlineSummary,
   DonorCommentCard, DonorProcessBlock, DonorPullRequestList, DonorPullRequestInlineSummary,
@@ -71,6 +73,18 @@ export function FeedCustomStatusIcon({ status, className = 'h-4 w-4 shrink-0' }:
   )
 }
 
+/** W-A04: kernel `ArtifactDto.uri` → donor AttachmentList file block with the
+ * SOLE transport href resolver (no new HTTP client). Same donor classes. */
+function AttachmentFile({ block }: { readonly block: Extract<FeedAttachment, { kind: 'file' }> }) {
+  const href = block.uri ? new KernelTransport().resolveHref(block.uri) : undefined
+  return (
+    <div className="mt-2.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-caption" data-mc="attachment-file">
+      {href ? <a href={href} target="_blank" rel="noopener noreferrer" data-kernel-artifact="file" title={block.title}>{block.title}</a> : block.title}
+      {block.size != null ? <span className="ml-1.5 text-muted-foreground">{block.size} B</span> : null}
+    </div>
+  )
+}
+
 /* ── Attachment blocks: donor hero-blocks / PR list for PR entries ── */
 function AttachmentList({ attachments }: { readonly attachments: readonly FeedAttachment[] }) {
   return (
@@ -101,9 +115,7 @@ function AttachmentList({ attachments }: { readonly attachments: readonly FeedAt
             return <div key={key} data-mc="attachment-chart"><div data-mc="attachment-chart"><DonorTimeoutChart /></div></div>
           case 'file':
             return (
-              <div key={key} className="mt-2.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-caption" data-mc="attachment-file">
-                {block.title}
-              </div>
+              <AttachmentFile key={key} block={block} />
             )
           default:
             return null
@@ -183,6 +195,32 @@ export function MulticaCommentComposer({ onSubmit, issueId = 'global', placehold
     const unregisterDonor = registerComposerFocus(issueId, focus)
     return () => { unregister(); unregisterDonor() }
   }, [issueId])
+  // W-A04: the donor's h-9 toolbar attach button (data-composer-idle-attach)
+  // opens the native file picker; only the SOLE KernelTransport upload path
+  // handles the bytes. Donor CSS/JSX untouched.
+  useEffect(() => {
+    if (!onAttach) return
+    const host = document.querySelector<HTMLElement>('[data-mc="comment-composer-host"]')
+    const button = host?.querySelector<HTMLButtonElement>('[data-composer-idle-attach]')
+    if (!button) return
+    const input = document.createElement('input')
+    input.setAttribute('type', 'file')
+    input.setAttribute('multiple', '')
+    input.setAttribute('class', 'sr-only')
+    input.setAttribute('data-kernel-upload', 'true')
+    button.parentElement?.appendChild(input)
+    const onClick = (event: MouseEvent) => { event.preventDefault(); event.stopPropagation(); input.click() }
+    const onChange = () => { if (input.files?.length) onAttach(Array.from(input.files)); input.value = '' }
+    button.addEventListener('click', onClick, true)
+    input.addEventListener('change', onChange)
+    return () => {
+      button.removeEventListener('click', onClick, true)
+      input.removeEventListener('change', onChange)
+      // Fake DOM harnesses may only implement removeChild (no .remove()).
+      if (typeof input.remove === 'function') input.remove()
+      else input.parentElement?.removeChild?.(input)
+    }
+  }, [onAttach])
   return (
     <div data-mc="comment-composer-host" data-testid="comment-composer-shell">
       <DonorCommentInput key={issueId} issueId={issueId} onSubmit={onSubmit} placeholder={placeholder} />
@@ -244,13 +282,23 @@ export function MulticaUnusedBlocksGallery({ blocks, issueId = 'global' }: { rea
   )
 }
 
-export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', placeholder, disabled, composer = true }: {
+export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', placeholder, disabled, composer = true, kernel = false, status = 'ready', gateAction, onGateAction, onUpload }: {
   readonly entries: readonly FeedEntry[]
   readonly onSubmit: (text: string) => Promise<unknown> | void
   readonly issueId?: string
   readonly placeholder?: string
   readonly disabled?: boolean
   readonly composer?: boolean
+  /** SA-62 W-A01: true on the live kernel peek path — suppress demo story /
+   *  gallery / ACM-151 PR fixture so only real events are shown. */
+  readonly kernel?: boolean
+  /** W-A01 optional empty state: useTaskEvents status. */
+  readonly status?: 'loading' | 'ready' | 'failed'
+  /** W-A03: gate row → peek CardSheet (resolveGate via cardActionRunner). */
+  readonly gateAction?: CardAction | null
+  readonly onGateAction?: (action: CardAction) => void
+  /** W-A04: donor ComposerDoc file button → KernelTransport.uploadAttachment. */
+  readonly onUpload?: (files: readonly File[]) => void
 }) {
   const { app } = useDemoCopy()
   const [filter, setFilter] = useState<'all' | 'comments' | 'activity'>('all')
@@ -289,11 +337,22 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
                   <CommentCardFromEntry entry={entry} issueId={issueId} />
                 </div>
               ))}
-              {/* Donor PR section interleaved in the timeline (donor issue-detail
-                  sidebar list, not a separate museum). */}
-              <DonorPullRequestList issueId={issueId} identifier="ACM-151" />
+              {/* SA-62 W-A01: the demo ACM-151 PR fixture and unused-blocks
+                  gallery are demo-only. On the live kernel peek path they must
+                  never replace or obscure real events; DiffStat-only commit
+                  cards still come from the real event attachments above. */}
+              {!kernel ? <DonorPullRequestList issueId={issueId} identifier="ACM-151" /> : null}
             </div>
-            <MulticaUnusedBlocksGallery blocks={MULTICA_UNUSED_BLOCKS} issueId={issueId} />
+            {kernel && status === 'loading' ? <p className="text-caption text-muted-foreground" data-kernel-feed="loading">正在读取任务事件…</p> : null}
+            {kernel && status === 'failed' ? <p className="text-caption text-muted-foreground" role="alert" data-kernel-feed="failed">任务事件读取失败，请稍后重试。</p> : null}
+            {kernel && status === 'ready' && entries.length === 0 ? <p className="text-caption text-muted-foreground" data-kernel-feed="empty">暂无任务事件</p> : null}
+            {kernel ? (
+              <div className="mt-2" data-kernel-feed="events" data-kernel-feed-count={entries.length} />
+            ) : null}
+            {kernel && gateAction && onGateAction ? (
+              <button type="button" className="inline-flex items-center gap-1.5 rounded-md bg-brand/5 px-2 py-1 text-caption text-info" data-kernel-gate-action onClick={() => onGateAction(gateAction)}>{gateAction.label}</button>
+            ) : null}
+            {!kernel ? <MulticaUnusedBlocksGallery blocks={MULTICA_UNUSED_BLOCKS} issueId={issueId} /> : null}
           </div>
           {composer ? (
             <StickyComposer>
@@ -302,7 +361,7 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
                   className="bottom-full mb-1"
                   jump={<JumpToLatestButton onClick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })} label="跳到最新" count={0} />}
                 />
-                <MulticaCommentComposer key={issueId} issueId={issueId} onSubmit={onSubmit} placeholder={placeholder} disabled={disabled} />
+                <MulticaCommentComposer key={issueId} issueId={issueId} onSubmit={onSubmit} placeholder={placeholder} disabled={disabled} onAttach={onUpload} />
               </div>
             </StickyComposer>
           ) : null}

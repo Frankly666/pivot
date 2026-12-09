@@ -63,6 +63,11 @@ export function cardActions(item: WorkItemDto, gates: readonly GateDto[]): reado
   } else if (item.state === 'queued' || item.state === 'working' || item.state === 'failed') {
     actions.push({ id: SUPPLEMENT_SHEET, kind: 'sheet', label: '发送补充', tone: 'default', input: { placeholder: '补充说明…', required: true } })
   }
+  // SA-62 W-A07: cancel lives in the peek sheet ONLY (card face has no action
+  // row). `command` with no gate → cardActionRunner.cancelWorkItem.
+  if (item.state === 'queued' || item.state === 'working' || item.state === 'waiting' || item.state === 'failed') {
+    actions.push({ id: 'task:cancel', kind: 'command', label: '取消任务', tone: 'danger', confirm: '取消后任务进入归档，确认取消？' })
+  }
 
   for (const artifact of item.artifacts) {
     actions.push({ id: `artifact:${artifact.sha256}`, kind: 'link', label: artifact.title || artifact.kind, tone: 'default', href: artifact.uri })

@@ -35,7 +35,8 @@
  *     equivalent, so PR cards are fed through `FeedAttachment.pr` below.
  */
 
-import type { ArtifactDto, MessageDto, TaskEventDto, WorkItemDto } from '../../contracts/api'
+import type { ArtifactDto, GateDto, MessageDto, TaskEventDto, WorkItemDto } from '../../contracts/api'
+import { eventLabel, gateLabel, isHeartbeatEvent, STATE_LABELS } from '../../lib/labels'
 import type { ConsoleState } from '../../lib/store'
 
 /* ── Multica types, ported 1:1 (packages/core/types/activity.ts + comment.ts) ── */
@@ -108,8 +109,8 @@ export const FEED_ACTORS = {
 /** Multica hero statuses (triage workflow, demo-zh.ts `hero.triage.statuses`). */
 export const STATUS_NAMES: Readonly<Record<string, string>> = {
   inbox: '待处理', repro: '复现', fix: '修复', reply: '回复', resolved: '已解决',
-  queued: '排队中', working: '进行中', waiting: '待你处理', done: '已解决',
-  failed: '失败', cancelled: '已取消',
+  queued: STATE_LABELS.queued, working: STATE_LABELS.working, waiting: '待你处理',
+  done: STATE_LABELS.done, failed: STATE_LABELS.failed, cancelled: STATE_LABELS.cancelled,
 }
 export const resolveStatusLabel = (key: string): string => STATUS_NAMES[key] ?? key
 export const resolveStatusCategory = (key: string): string =>
@@ -139,6 +140,20 @@ export function sortFeedEntries(entries: readonly FeedEntry[]): readonly FeedEnt
   return [...entries].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
 }
 
+/** SA-62 W1 (W-A09): the kernel's `POST /user/messages` body carries `task_ref`
+ * but `MessageDto` has no dedicated field; `blocks` is the only ledger carrier
+ * shipped today (e.g. `{kind:'task', task_id}`). Read it defensively so a
+ * future DTO field works without another adapter change. */
+export function messageTaskRef(message: MessageDto): string | null {
+  const candidate = (message as MessageDto & { readonly task_ref?: string | null }).task_ref
+  if (typeof candidate === 'string' && candidate) return candidate
+  for (const block of message.blocks ?? []) {
+    const id = block.task_ref ?? block.task_id
+    if (typeof id === 'string' && id) return id
+  }
+  return null
+}
+
 /** commentToTimelineEntry: a kernel message becomes a Multica comment row. */
 export function messageToFeedEntry(message: MessageDto): FeedEntry {
   return {
@@ -156,19 +171,73 @@ export function messageToFeedEntry(message: MessageDto): FeedEntry {
   }
 }
 
-/** TaskEventDto → TimelineEntry "activity" (activity-text.ts formatActivity fields). */
+/** SA-62 W-A02: kernel ledger kinds → Multica donor process-row actions.
+ * `status_changed` is the donor's only status-machine row (StatusIcon + from/to
+ * label); gate/tool/terminal kinds become `task_completed` / `task_failed` /
+ * `created`; everything else is a `progress_update` tool row. */
+const KERNEL_ACTION: Readonly<Record<string, string>> = {
+  task_created: 'created',
+  job_leased: 'progress_update',
+  progress: 'progress_update',
+  artifact_registered: 'progress_update',
+  completed: 'task_completed',
+  terminal_failure: 'task_failed',
+  upstream_failed: 'task_failed',
+  lease_expired: 'task_failed',
+  event_rejected: 'task_failed',
+  task_cancelled: 'task_failed',
+  blocked: 'status_changed',
+  turn_recorded: 'progress_update',
+  turn_stop_requested: 'progress_update',
+  transient_error: 'progress_update',
+  gate_approve: 'task_completed',
+  gate_reject: 'task_completed',
+  gate_accept: 'task_completed',
+  gate_rework: 'task_completed',
+  gate_answer: 'task_completed',
+}
+
+/** SA-62 W-A03: a real open gate becomes a `status_changed` row (waiting state)
+ * carrying its gate id, so the peek sheet can resolve it by kernel id. */
+export function gateToFeedEntry(gate: GateDto): FeedEntry {
+  const label = gateLabel(gate.kind) ?? '待你处理'
+  return {
+    type: 'activity',
+    id: `gate:${gate.id}`,
+    actor_type: 'system',
+    actor_id: 'kernel',
+    actor_name: '内核',
+    created_at: gate.created_at,
+    action: 'status_changed',
+    details: {
+      from: 'working', to: 'waiting', to_label: label,
+      summary: label, kind: `gate_${gate.kind}`, gate_id: gate.id, gate_kind: gate.kind,
+    },
+    actor: { type: 'system', id: 'kernel', name: '内核' },
+  }
+}
+
+/** `GET /user/tasks/{id}` gates for this task, open ones first as gate rows. */
+export function feedGates(gates: readonly GateDto[], taskId: string): readonly FeedEntry[] {
+  return gates.filter((gate) => gate.task_id === taskId && gate.state === 'open').map(gateToFeedEntry)
+}
+
+/** TaskEventDto → TimelineEntry "activity" (activity-text.ts formatActivity fields).
+ * W-A02: heartbeats have no step information and are dropped at the adapter
+ * seam, not only in TaskTimeline; the raw kind + Chinese label ride in details. */
 export function taskEventToFeedEntry(event: TaskEventDto): FeedEntry {
   const diff = event.additions != null || event.deletions != null
   return {
     type: 'activity',
     id: event.id,
-    actor_type: 'agent',
+    actor_type: event.actor === 'user' || event.actor === 'router' ? 'system' : 'agent',
     actor_id: event.actor || 'worker',
     actor_name: event.actor || '工作机',
     created_at: event.occurred_at,
-    action: diff ? 'code_committed' : 'progress_update',
+    action: (diff ? 'code_committed' : KERNEL_ACTION[event.kind]) ?? 'progress_update',
     details: {
       summary: event.summary,
+      label: eventLabel(event.kind),
       path: event.path ?? undefined,
       additions: event.additions ?? undefined,
       deletions: event.deletions ?? undefined,
@@ -178,15 +247,30 @@ export function taskEventToFeedEntry(event: TaskEventDto): FeedEntry {
   }
 }
 
+/** W-A02 adapter-level heartbeat drop (labels.isHeartbeatEvent). */
+export function kernelEventsWithoutHeartbeats(events: readonly TaskEventDto[]): readonly TaskEventDto[] {
+  return events.filter((event) => !isHeartbeatEvent(event.kind))
+}
+
+/** `messageToFeedEntry` for a single task's conversation (W-A09). */
+export function taskMessagesToFeedEntries(messages: readonly MessageDto[], taskId: string): readonly FeedEntry[] {
+  return messages.filter((message) => messageTaskRef(message) === taskId).map(messageToFeedEntry)
+}
+
+/** W-A08: state label used in kernel status rows, same wording as the board. */
+export const kernelStateLabel = (state: WorkItemDto['state']): string => STATE_LABELS[state] ?? state
+
 /** WorkItemDto.state → Multica status_changed detail (state machine hook). */
 export function itemStatusDetail(item: WorkItemDto): Readonly<Record<string, unknown>> {
   return { from: 'inbox', to: item.state, source: 'kernel', identifier: item.id }
 }
 
-/** ArtifactDto → hero-blocks.tsx / comment-card.tsx AttachmentList file block. */
+/** ArtifactDto → hero-blocks.tsx / comment-card.tsx AttachmentList file block.
+ * W-A04: keep the kernel `uri` so the feed's file block can download via the
+ * sole transport href resolver. DiffStat-only: no fake PR checks are invented. */
 export function artifactToFeedAttachment(artifact: ArtifactDto): FeedAttachment {
-  const isPr = /pr|pull|github|commit|diff/i.test(`${artifact.kind} ${artifact.uri} ${artifact.title}`)
-  if (isPr) return { kind: 'commit', sha: artifact.sha256.slice(0, 7), title: artifact.title }
+  const isDiff = /pr|pull|github|commit|diff/i.test(`${artifact.kind} ${artifact.uri} ${artifact.title}`)
+  if (isDiff) return { kind: 'commit', sha: artifact.sha256.slice(0, 7), title: artifact.title }
   return { kind: 'file', title: artifact.title, uri: artifact.uri, size: artifact.size }
 }
 

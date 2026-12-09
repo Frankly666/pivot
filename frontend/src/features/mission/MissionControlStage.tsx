@@ -358,6 +358,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           onRunAction={(action, text) => runAction(selectedItem, action, text)}
           gates={view.gates}
           revision={selectedStamp}
+          messages={view.messages}
         />
       ) : null}
       </AnimatePresence>

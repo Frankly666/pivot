@@ -23,8 +23,9 @@ import type { MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import type { ConsoleState } from '../../lib/store'
 import { MulticaActivityFeed, FeedWorkingChip } from './MulticaActivityFeed'
 import { composerFocusFor } from '../../vendor/multica/product/composer-focus'
-import { FEED_ACTORS, buildFeed, messageToFeedEntry, type FeedEntry } from './activityFeedAdapter'
+import { FEED_ACTORS, buildFeed, messageTaskRef, messageToFeedEntry, type FeedEntry } from './activityFeedAdapter'
 import { requestGlobalDispatch, subscribeGlobalDispatch } from './globalDispatch'
+import { uid } from '../../lib/ids'
 
 export interface GlobalSuperAgentDrawerProps {
   readonly state: ConsoleState
@@ -39,7 +40,9 @@ export interface GlobalSuperAgentDrawerProps {
  * visible wall at the newest turn's messages. */
 export function globalFeed(state: ConsoleState, items: readonly WorkItemDto[] = []): readonly FeedEntry[] {
   void items
-  const messages = state.messages
+  // W-A06: the global drawer shows ONLY kernel `store.messages` with
+  // task_ref: null. KERNEL ONLY — no MULTICA_TRIAGE_FEED prepend.
+  const messages = state.messages.filter((message) => messageTaskRef(message) === null)
   const turns = messages.map((m) => m.turn_id ?? m.client_message_id)
   const newestTurn = turns.length ? turns[turns.length - 1] : null
   const scoped = newestTurn ? messages.filter((m) => (m.turn_id ?? m.client_message_id) === newestTurn) : messages
@@ -50,7 +53,7 @@ export function globalFeed(state: ConsoleState, items: readonly WorkItemDto[] = 
     seen.add(key)
     return true
   })
-  return buildFeed(deduped.map(messageToFeedEntry), true)
+  return buildFeed(deduped.map(messageToFeedEntry), false)
 }
 
 export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureModel }: GlobalSuperAgentDrawerProps) {
@@ -67,9 +70,10 @@ export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureMode
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  /** ONE kernel submit adapter: Multica's Leave-a-comment → dispatch.sendMessage. */
+  /** W-A06: ONE kernel submit adapter — Multica's Leave-a-comment →
+   * dispatch.sendMessage with `task_ref: null` (global Super Agent turn). */
   const submit = async (text: string) => {
-    await onSend({ client_message_id: `sa44-${Date.now()}`, text, task_ref: null, attachments: [] })
+    await onSend({ client_message_id: `sa62-${uid('msg')}`, text, task_ref: null, attachments: [] })
   }
 
   return (
@@ -94,8 +98,9 @@ export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureMode
           <span hidden><HeaderButton icon={MoreHorizontal} /></span>
         </span>
       </div>
-      {/* ONE Multica activity surface with ONE sticky bottom composer. */}
-      <MulticaActivityFeed entries={feed} onSubmit={submit} issueId="global" />
+      {/* W-A06: ONE kernel-only Multica activity surface (store.messages with
+          task_ref:null). Demo story/gallery/PR fixture stay off this path. */}
+      <MulticaActivityFeed entries={feed} onSubmit={submit} issueId="global" kernel />
     </aside>
   )
 }

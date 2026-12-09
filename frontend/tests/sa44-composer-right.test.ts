@@ -99,8 +99,11 @@ describe('SA-44 REWORK · IA 钉死: right drawer owns all conversation input', 
     expect(html).not.toContain('mission-composer__textarea')
     expect(html).toContain('right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))]')
     expect(html).toContain('rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border above-chat-launcher')
-    expect(html).toContain('data-mc="activity-blocks"')
-    expect(globalFeed(INITIAL_STATE).length).toBe(MULTICA_TRIAGE_FEED.length)
+    // SA-62 W-A06: demo gallery stays off the live global drawer path.
+    expect(html).not.toContain('data-mc="activity-blocks"')
+    expect(html).toContain('data-kernel-feed="events"')
+    // SA-62 W-A06: kernel-only global feed; empty kernel state has no story.
+    expect(globalFeed(INITIAL_STATE).length).toBe(0)
     expect(stage).not.toContain('composer={')
   })
   it('card peek has ONE Multica comment-composer and no duplicate 动态 section', () => {
@@ -109,8 +112,9 @@ describe('SA-44 REWORK · IA 钉死: right drawer owns all conversation input', 
     expect(peek).not.toContain('<MissionComposer')
     expect(peek).not.toContain('mission-peek__activity')
     expect(peek).toContain('onSubmit={feedSubmit}')
-    expect(peek).toContain('feedKernelActivity(item, kernelEvents)')
-    expect(peek).toContain('onEvents={onEvents}')
+    // SA-62 W-A01: kernel-only feed, no MULTICA_TRIAGE_FEED story prepend.
+    expect(peek).toContain('kernel')
+    expect(peek).toContain('onDetail={onDetail}')
     expect(peek).toContain('useTaskEvents')
   })
 })
@@ -221,7 +225,7 @@ describe('SA-44 REWORK · kernel hooks / adapters', () => {
     const ev = taskEventToFeedEntry(kernelEvent)
     expect(ev.action).toBe('code_committed')
     expect(itemStatusDetail(item()).to).toBe('working')
-    const feed = feedKernelActivity(item(), [kernelEvent])
+    const feed = feedKernelActivity({ item: item(), events: [kernelEvent] })
     expect(eventAttachment(kernelEvent)?.kind).toBe('commit')
     expect(feed.some((e) => e.attachments?.some((a) => a.kind === 'commit'))).toBe(true)
     expect(eventAttachment({ id: 'e2', kind: 'x', summary: 'x', actor: 'w', occurred_at: '' })).toBeNull()
@@ -231,6 +235,9 @@ describe('SA-44 REWORK · kernel hooks / adapters', () => {
   it('dedups the global drawer error wall by turn + text', () => {
     const base = { id: 'm', session_id: 's', channel: 'c', client_message_id: 'c', role: 'assistant' as const, text: '主脑网关凭据未配置', blocks: [], status: 'done' as const, turn_id: 'trn_1', created_at: new Date().toISOString() }
     const messages = Array.from({ length: 48 }, (_, i) => ({ ...base, id: `m${i}` }))
-    expect(globalFeed({ ...INITIAL_STATE, messages }).length).toBe(MULTICA_TRIAGE_FEED.length + 1)
+    expect(globalFeed({ ...INITIAL_STATE, messages }).length).toBe(1)
+    // W-A09: task-bound messages never enter the global drawer.
+    const bound = { ...base, id: 'mt', blocks: [{ kind: 'task', task_id: 'tsk_1' }] }
+    expect(globalFeed({ ...INITIAL_STATE, messages: [...messages, bound] }).length).toBe(1)
   })
 })

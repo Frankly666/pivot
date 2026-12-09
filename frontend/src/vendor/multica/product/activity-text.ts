@@ -30,12 +30,18 @@ export function formatActivity(
 ): string {
   const details = (entry.details ?? {}) as Record<string, string>
   const name = (type: string, id: string) => resolveActorName?.(type, id) ?? id
+  // SA-62 W-A02: kernel ledger rows carry their real summary + Chinese kind
+  // label in details. Show them on the donor status/tool row instead of the
+  // donor's generic "更新了任务" default; no new DOM/CSS.
+  if (details.label && details.summary) return `${details.label}：${details.summary}`
+  if (details.summary) return details.summary
+  if (details.label) return details.label
   switch (entry.action) {
     case 'created':
       return '创建了任务'
     case 'status_changed': {
       const from = statusLabel(details.from ?? '', undefined, resolveStatusLabel)
-      const to = statusLabel(details.to ?? '', undefined, resolveStatusLabel)
+      const to = details.to_label || statusLabel(details.to ?? '', undefined, resolveStatusLabel)
       return `状态从 ${from} 改为 ${to}`
     }
     case 'priority_changed':
