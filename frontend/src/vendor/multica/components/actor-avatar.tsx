@@ -3,7 +3,12 @@
  * `inline-flex shrink-0 items-center justify-center font-medium overflow-hidden`
  * + `bg-muted text-muted-foreground rounded-avatar` class strings; the
  * --avatar-slot-size / scaled() geometry is verbatim. Only imports and the
- * emoji/MulticaIcon branches (which need core packages) are removed. */
+ * emoji/MulticaIcon branches (which need core packages) are removed.
+ * Step3 cut3: the donor's isAgent branch is restored against the string
+ * `actorType` this repo's callers pass. The donor Bot glyph
+ * (packages/ui/icons/glyphs.ts) is inlined as <svg> with createIcon's defaults
+ * (viewBox 0 0 24 24, strokeWidth 2, round caps/joins) because the local
+ * @multica/ui/icons stub only re-exports lucide and has no Bot. */
 import { cn } from './cn'
 
 const AVATAR_SIZE_PX: Record<string, number> = { xs: 16, sm: 20, md: 24 }
@@ -22,7 +27,8 @@ export function ActorAvatar({ name, initials, size = DEFAULT_AVATAR_SIZE, classN
   readonly showStatusDot?: boolean
   readonly [k: string]: unknown
 }) {
-  void [actorType, actorId, avatarUrl, profileRequiresDirectoryEntry, enableHoverCard, showStatusDot, rest]
+  void [actorId, avatarUrl, profileRequiresDirectoryEntry, enableHoverCard, showStatusDot, rest]
+  const isAgent = actorType === 'agent'
   const safeName = name ?? String(actorId ?? "?")
   const safeInitials = initials ?? safeName.slice(0, 2)
   const diameter = `var(--avatar-slot-size, ${AVATAR_SIZE_PX[size]}px)`
@@ -31,11 +37,21 @@ export function ActorAvatar({ name, initials, size = DEFAULT_AVATAR_SIZE, classN
     <div
       data-slot="avatar"
       data-mc="avatar"
-      data-type="member"
+      data-type={isAgent ? 'agent' : 'member'}
       className={cn('inline-flex shrink-0 items-center justify-center font-medium overflow-hidden bg-muted text-muted-foreground', className, 'rounded-avatar')}
       style={{ width: diameter, height: diameter, fontSize: scaled(0.45) }}
     >
-      <span className="select-none leading-none" aria-label={safeName}>{safeInitials}</span>
+      {isAgent ? (
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ width: scaled(0.55), height: scaled(0.55) }}>
+          <path d="M3.5 13.25 C3.5 10.25 3.5 9.01 4.38 8.13 C5.26 7.25 6.5 7.25 9.5 7.25 L14.5 7.25 C17.5 7.25 18.74 7.25 19.62 8.13 C20.5 9.01 20.5 10.25 20.5 13.25 L20.5 14.75 C20.5 17.75 20.5 18.99 19.62 19.87 C18.74 20.75 17.5 20.75 14.5 20.75 L9.5 20.75 C6.5 20.75 5.26 20.75 4.38 19.87 C3.5 18.99 3.5 17.75 3.5 14.75 Z" className="icon-body" />
+          <path d="M12 7.25V4.5" />
+          <circle fill="currentColor" stroke="none" cx="12" cy="3.25" r="1.35" />
+          <path d="M9 12.75v2M15 12.75v2" className="icon-cut" />
+          <path d="M1.75 12.75v3M22.25 12.75v3" />
+        </svg>
+      ) : (
+        <span className="select-none leading-none" aria-label={safeName}>{safeInitials}</span>
+      )}
     </div>
   )
 }

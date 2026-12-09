@@ -345,6 +345,22 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
     : filter === 'activity' ? entries.filter((entry) => entry.type === 'activity') : entries
   const processShown = shown.filter((e) => e.type === 'activity')
   const commentShown = shown.filter((e) => e.type === 'comment')
+  /* Step3 cut3: under the 动态 (activity) tab the comment rows are filtered out,
+   * so the afterComment slot has no row to hang under and the task-dialog run
+   * block disappeared with it. Render the slot once here, after the process
+   * block, for the first comment it claims (the caller only claims the
+   * dispatch comment). `commentShown` is empty in this tab, so nothing is
+   * rendered twice; 全部 / 评论 keep using the map below. The global drawer
+   * passes no afterComment, so it is unaffected. */
+  const activitySlotNode = (() => {
+    if (filter !== 'activity' || !afterComment) return null
+    for (const entry of entries) {
+      if (entry.type !== 'comment') continue
+      const node = afterComment(entry)
+      if (node != null) return node
+    }
+    return null
+  })()
 
   useEffect(() => {
     const el = scrollRef.current
@@ -374,6 +390,9 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
                   {afterComment?.(entry) ?? null}
                 </div>
               ))}
+              {activitySlotNode != null ? (
+                <div className={ENTER}>{activitySlotNode}</div>
+              ) : null}
               {timelineFooter ?? null}
               {/* SA-62 W-A01: the demo ACM-151 PR fixture and unused-blocks
                   gallery are demo-only. On the live kernel peek path they must
