@@ -19,12 +19,13 @@ import { requestGlobalDispatch } from './globalDispatch'
 const COMPLETED_RENDER_LIMIT = 20
 
 /** Column → Multica built-in status key, so the column head shows the donor StatusIcon glyph
- * (status-heading.tsx:20). Same kernel mapping as SubTaskList.tsx KERNEL_STATUS_KEY: working →
- * in_progress, waiting → blocked, failed / cancelled → cancelled. */
+ * (status-heading.tsx:20). The three columns use the donor's unstarted → started glyph pair:
+ * 已归档 = backlog (dotted ring, BacklogIcon), 待你处理 = todo (hollow ring, TodoIcon),
+ * 进行中 = in_progress (half-filled, InProgressIcon). */
 const COLUMN_STATUS_KEY: Readonly<Record<MissionBoardColumnId, string>> = {
   running: 'in_progress',
-  attention: 'blocked',
-  archived: 'cancelled',
+  attention: 'todo',
+  archived: 'backlog',
 }
 
 /** Tap-vs-drag threshold on the column head. Copied from Multica
@@ -162,8 +163,10 @@ export function MissionBoardColumn({
           {/* status-heading.tsx:19-23 — `<div class="flex items-center gap-2">` > `<span class="inline-flex
            * items-center gap-1.5 text-caption font-semibold">` [StatusIcon h-3 w-3, label] + count span.
            * So icon→label is gap-1.5 (6px) and label→count is the outer gap-2 (8px); the two gaps are
-           * different values, hence the inner label group. */}
-          <span className="inline-flex items-center gap-1.5">
+           * different values, hence the inner label group. text-caption font-semibold are the donor's own
+           * classes: they hold this group (and the icon inside it) at 12px / 16px / 600 while the column
+           * head container carries the inherited 16px / 24px / 400 body text. */}
+          <span className="inline-flex items-center gap-1.5 text-caption font-semibold">
             <button
               type="button"
               className="col__grip"
