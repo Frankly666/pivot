@@ -1,16 +1,26 @@
-/** 设置「执行机」：左列表 / 右详情；本机真一键写 Magpie，远程单独复制说明；目录可加入其他工具类。 */
+/** SA-46 rework: Multica CollectionList + ObjectPage worker surface (not settings-modal rail). */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, ScrollArea, Switch } from '@mantine/core'
+import { Button, ScrollArea, Switch } from '@mantine/core'
+import { Plus } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto } from '../../contracts/api'
 import { uid } from '../../lib/ids'
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
-import ExecutorAgentIcon, { friendlyModelLabel } from './ExecutorAgentIcon'
+import { friendlyModelLabel } from './ExecutorAgentIcon'
 import ExecutorCatalog from './ExecutorCatalog'
 import {
   CATALOG_LABELS, DEFAULT_CLASSES, WORKER_CLASSES, catalogEntry,
   type ExecutorCatalogEntry,
 } from './executorCatalog'
+import {
+  WorkerCollectionRow,
+  WorkerDetailIdentity,
+  WorkerObjectShell,
+  WorkerPropertiesPanel,
+  WorkerSettingsCard,
+  WorkerSettingsRow,
+  WorkerVisibilityBadge,
+} from './worker'
 
 const FALLBACK_PROFILE: ExecutorProfileDto = {
   model: 'workbuddy/hy4std', fallback_model: 'workbuddy/hy4flash', allowed_access: ['readonly'],
@@ -18,9 +28,11 @@ const FALLBACK_PROFILE: ExecutorProfileDto = {
 }
 const REMOTE_LABEL = '复制远程配置说明'
 const LOCAL_LABEL = '一键配置本机'
-const CATALOG_LABEL = '+ 选择其他工具类'
+/** Multica CollectionCreateButton: icon-only Plus; accessible name (no toolbar text). */
+const CATALOG_ARIA = '选择其他工具类'
 const COPIED_FLASH_MS = 2400
-const HINT = '选择要接入的工具类，也可从目录加入更多工具类。本机一键会写入 Magpie 并登记执行机；远程机器请复制配置说明，交给那边的助手完成。同一工具类下可有多台执行机，此处按类配置。'
+/** Single page description — no shell+pane double stack. */
+const PAGE_DESC = '从目录加入工具类后，本机一键写入 Magpie 并登记 worker；远程机器请复制配置说明。'
 
 interface Status {
   readonly text: string
@@ -71,7 +83,6 @@ async function copyText(text: string): Promise<void> {
   if (!ok) throw new Error('无法复制')
 }
 
-/** Merge API known_classes and user-added ids; only worker-capable classes ever reach the rail. */
 function mergeClasses(known: readonly string[] | undefined, added: readonly string[]): string[] {
   const out: string[] = []
   for (const cls of [...(known?.length ? known : DEFAULT_CLASSES), ...added]) {
@@ -80,13 +91,23 @@ function mergeClasses(known: readonly string[] | undefined, added: readonly stri
   return out.length ? out : [...DEFAULT_CLASSES]
 }
 
-export default function ExecutorsPane({ transport: injected }: ScreenProps & { readonly transport?: KernelTransport }) {
+export type ExecutorsPaneProps = ScreenProps & {
+  readonly transport?: KernelTransport
+  /** In-shell CollectionPage host (AppRail stays visible; no fixed overlay / X). */
+  readonly fullPage?: boolean
+  /** Optional leave hook (rail navigation); never rendered as an X control. */
+  readonly onClose?: () => void
+}
+
+export default function ExecutorsPane({
+  transport: injected, fullPage = false,
+}: ExecutorsPaneProps) {
   const fallback = useMemo(() => new KernelTransport(), [])
   const transport = injected ?? fallback
   const [profiles, setProfiles] = useState<ExecutorProfilesDto | null>(null)
   const [added, setAdded] = useState<readonly string[]>([])
   const [catalogOpen, setCatalogOpen] = useState(false)
-  const [selected, setSelected] = useState<string>(DEFAULT_CLASSES[0])
+  const [selected, setSelected] = useState<string | null>(null)
   const [status, setStatus] = useState<Status | null>(null)
   const [busy, setBusy] = useState<'local' | 'remote' | 'toggle' | null>(null)
   const [remote, setRemote] = useState<RemoteCopy | null>(null)
@@ -103,8 +124,6 @@ export default function ExecutorsPane({ transport: injected }: ScreenProps & { r
         setProfiles(data)
         const known = data.known_classes ?? []
         setAdded((current) => current.filter((cls) => !known.includes(cls)))
-        const classes = mergeClasses(known, [])
-        setSelected((current) => (classes.includes(current) ? current : classes[0] ?? DEFAULT_CLASSES[0]))
       })
       .catch((cause: unknown) => {
         if (alive.current) setStatus({ text: `档案加载失败：${cause instanceof Error ? cause.message : '请稍后重试'}`, error: true })
@@ -117,9 +136,10 @@ export default function ExecutorsPane({ transport: injected }: ScreenProps & { r
 
   const classes = mergeClasses(profiles?.known_classes, added)
   const view = profiles?.profiles ?? {}
-  const activeClass = classes.includes(selected) ? selected : (classes[0] ?? DEFAULT_CLASSES[0])
-  const profile = view[activeClass] ?? FALLBACK_PROFILE
+  const activeClass = selected && classes.includes(selected) ? selected : null
+  const profile = activeClass ? (view[activeClass] ?? FALLBACK_PROFILE) : FALLBACK_PROFILE
   const pending = busy !== null
+  const detailMode = activeClass !== null
 
   const markCopied = (flashKey: string) => {
     setFlash(flashKey)
@@ -127,21 +147,32 @@ export default function ExecutorsPane({ transport: injected }: ScreenProps & { r
     flashTimer.current = setTimeout(() => { if (alive.current) setFlash(null) }, COPIED_FLASH_MS)
   }
 
-  const selectClass = (cls: string) => {
+  const openDetail = (cls: string) => {
     setSelected(cls)
     setStatus(null)
     setFallbackCommand(null)
+    setRemote(null)
   }
+
+  const backToList = () => {
+    setSelected(null)
+    setStatus(null)
+    setFallbackCommand(null)
+    setRemote(null)
+  }
+
+  const selectClass = (cls: string) => openDetail(cls)
 
   const joinClass = (entry: ExecutorCatalogEntry) => {
     if (entry.group !== 'worker') return
     setAdded((current) => current.includes(entry.id) ? current : [...current, entry.id])
-    selectClass(entry.id)
+    openDetail(entry.id)
     setCatalogOpen(false)
-    setStatus({ text: `已加入「${entry.label}」，可用下方「${LOCAL_LABEL}」写入 Magpie 并登记执行机。`, error: false })
+    setStatus({ text: `已加入「${entry.label}」，可用下方「${LOCAL_LABEL}」写入 Magpie 并登记 worker。`, error: false })
   }
 
   const toggle = async () => {
+    if (!activeClass) return
     setBusy('toggle')
     try {
       const saved = await transport.putExecutorProfile(activeClass, { ...editable(profile), enabled: !profile.enabled }, uid('cmd'))
@@ -156,6 +187,7 @@ export default function ExecutorsPane({ transport: injected }: ScreenProps & { r
   }
 
   const applyLocal = async () => {
+    if (!activeClass) return
     setBusy('local')
     setFallbackCommand(null)
     setStatus({ text: '正在配置本机…', error: false })
@@ -166,7 +198,7 @@ export default function ExecutorsPane({ transport: injected }: ScreenProps & { r
       const modelId = result.models?.[activeClass] || profile.model
       const modelLabel = friendlyModelLabel(modelId)
       if (result.ok) {
-        setStatus({ text: `已在本机接好 Magpie 并形成执行机：「${label}」（${modelLabel}）。`, error: false })
+        setStatus({ text: `已在本机接好 Magpie 并形成 worker：「${label}」（${modelLabel}）。`, error: false })
       } else {
         if (result.command) setFallbackCommand(result.command)
         setStatus({ text: `本机配置未完成：${result.error || '请查看步骤或复制命令手动执行'}`, error: true })
@@ -191,6 +223,7 @@ export default function ExecutorsPane({ transport: injected }: ScreenProps & { r
   }
 
   const copyRemote = async () => {
+    if (!activeClass) return
     setBusy('remote')
     setStatus({ text: '正在生成说明…', error: false })
     const names = classNames([activeClass])
@@ -232,118 +265,162 @@ export default function ExecutorsPane({ transport: injected }: ScreenProps & { r
 
   const expiry = remote ? formatExpiry(remote.expiresAt) : ''
   const modelLabel = friendlyModelLabel(profile.model)
-  const detailLabel = CATALOG_LABELS[activeClass] ?? activeClass
-  const isSoon = catalogEntry(activeClass)?.group === 'magpie-soon'
+  const detailLabel = activeClass ? (CATALOG_LABELS[activeClass] ?? activeClass) : 'worker'
+  const isSoon = activeClass ? catalogEntry(activeClass)?.group === 'magpie-soon' : false
 
-  return (
-    <div className="settings-exec">
-      <p className="settings-exec-hint">{HINT}</p>
-      <div className="settings-exec-layout">
-        <div className="settings-exec-layout__rail" role="listbox" aria-label="工具类列表">
-          <ScrollArea.Autosize mah={280} type="auto" className="settings-exec-layout__rail-scroll">
-            {classes.map((cls) => {
-              const row = view[cls] ?? FALLBACK_PROFILE
-              const selectedRow = cls === activeClass
-              return (
-                <button
-                  key={cls}
-                  type="button"
-                  role="option"
-                  aria-selected={selectedRow}
-                  className={`settings-exec-layout__row${selectedRow ? ' is-selected' : ''}`}
-                  onClick={() => selectClass(cls)}
-                >
-                  <ExecutorAgentIcon executorClass={cls} size={28} />
-                  <span className="settings-exec-layout__row-text">
-                    <b>{CATALOG_LABELS[cls] ?? cls}</b>
-                    <span className="settings-exec-layout__row-meta">{row.enabled ? '已启用' : '已停用'}</span>
-                  </span>
-                  <span className={`settings-exec-layout__dot${row.enabled ? ' is-on' : ''}`} aria-hidden="true" />
-                </button>
-              )
-            })}
-          </ScrollArea.Autosize>
-          <Button variant="light" className="settings-exec-layout__catalog" onClick={() => setCatalogOpen(true)}>
-            {CATALOG_LABEL}
-          </Button>
+  const catalogTrigger = (
+    <button
+      type="button"
+      className="worker-icon-btn"
+      aria-label={CATALOG_ARIA}
+      title={CATALOG_ARIA}
+      onClick={() => setCatalogOpen(true)}
+    >
+      <Plus size={16} aria-hidden="true" />
+    </button>
+  )
+
+  const list = (
+    <div className="worker-collection settings-exec-layout" role="table" aria-label="工具类列表">
+      <div className="worker-collection__table">
+        <div className="worker-collection__header" role="row">
+          <span aria-hidden="true" />
+          <span className="worker-collection__cell">名称</span>
+          <span className="worker-collection__cell">状态</span>
+          <span className="worker-collection__cell">模型</span>
+          <span aria-hidden="true" />
+          <span aria-hidden="true" />
         </div>
-
-        <section className="settings-exec-layout__detail" aria-label={detailLabel}>
-          <header className="settings-exec-layout__detail-head">
-            <ExecutorAgentIcon executorClass={activeClass} size={40} />
-            <div className="settings-row__label">
-              <b>{detailLabel}</b>
-              <span>{profile.enabled ? `已启用 · ${modelLabel}` : `已停用 · ${modelLabel}`}</span>
-            </div>
-            <Switch
-              aria-label={profile.enabled ? '停用' : '启用'}
-              aria-checked={profile.enabled}
-              checked={profile.enabled}
-              disabled={pending}
-              onChange={() => void toggle()}
+        {classes.map((cls) => {
+          const row = view[cls] ?? FALLBACK_PROFILE
+          return (
+            <WorkerCollectionRow
+              key={cls}
+              executorClass={cls}
+              label={CATALOG_LABELS[cls] ?? cls}
+              status={row.enabled ? '已启用' : '已停用'}
+              model={friendlyModelLabel(row.model)}
+              selected={cls === activeClass}
+              active={cls === activeClass}
+              enabled={row.enabled}
+              onSelect={() => openDetail(cls)}
             />
-          </header>
+          )
+        })}
+      </div>
+    </div>
+  )
 
-          <div className="settings-exec-layout__actions">
-            <Button variant="filled" disabled={pending || isSoon} onClick={() => void applyLocal()}>
-              {busy === 'local' ? '正在配置本机…' : LOCAL_LABEL}
-            </Button>
-            <Button
-              variant="default"
-              disabled={pending}
-              data-copied={flash === 'remote' ? 'true' : undefined}
-              onClick={() => void copyRemote()}
-            >
-              {busy === 'remote' ? '正在生成说明…' : (flash === 'remote' ? '已复制' : REMOTE_LABEL)}
+  const visibility = isSoon
+    ? <WorkerVisibilityBadge label="即将支持" locked />
+    : <WorkerVisibilityBadge label="可接 worker" />
+
+  const detail = activeClass ? (
+    <WorkerObjectShell
+      aria-label={detailLabel}
+      leaf={detailLabel}
+      onBack={backToList}
+      actions={catalogTrigger}
+      panel={
+        <WorkerPropertiesPanel
+          classLabel={detailLabel}
+          modelLabel={modelLabel}
+          enabled={profile.enabled}
+          visibility={visibility}
+        />
+      }
+    >
+      <WorkerDetailIdentity
+        executorClass={activeClass}
+        title={detailLabel}
+        description={profile.enabled ? `已启用 · ${modelLabel}` : `已停用 · ${modelLabel}`}
+        trailing={visibility}
+      />
+
+      <WorkerSettingsCard>
+        <WorkerSettingsRow label="启用" description="停用后主脑不再把新任务派给该类 worker。">
+          <Switch
+            aria-label={profile.enabled ? '停用' : '启用'}
+            aria-checked={profile.enabled}
+            checked={profile.enabled}
+            disabled={pending || isSoon}
+            onChange={() => void toggle()}
+          />
+        </WorkerSettingsRow>
+        <WorkerSettingsRow label="本机配置" description="一键写入 Magpie 并登记本机 worker（真 local-setup）。">
+          <Button variant="filled" disabled={pending || isSoon} loading={busy === 'local'} onClick={() => void applyLocal()}>
+            {busy === 'local' ? '正在配置本机…' : LOCAL_LABEL}
+          </Button>
+        </WorkerSettingsRow>
+        <WorkerSettingsRow label="远程配置" description="复制说明给远程机器上的助手；本机一键不走剪贴板。">
+          <Button
+            variant="default"
+            disabled={pending || isSoon}
+            loading={busy === 'remote'}
+            data-copied={flash === 'remote' ? 'true' : undefined}
+            onClick={() => void copyRemote()}
+          >
+            {flash === 'remote' ? '已复制' : REMOTE_LABEL}
+          </Button>
+        </WorkerSettingsRow>
+      </WorkerSettingsCard>
+
+      {status?.text ? (
+        <p
+          className={`worker-status-line settings-exec-layout__status${status.error ? ' is-error' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          {status.text}
+        </p>
+      ) : null}
+
+      {fallbackCommand ? (
+        <div className="worker-preview-block settings-exec-fallback" aria-label="本机配置命令回落">
+          <div className="worker-preview-block__head settings-exec-fallback__head">
+            <span>本机一键未完成时，可复制命令到本机终端手动执行。</span>
+            <Button variant="default" size="xs" data-copied={flash === 'fallback' ? 'true' : undefined} onClick={() => void copyFallbackCommand()}>
+              {flash === 'fallback' ? '已复制' : '复制命令'}
             </Button>
           </div>
+          <ScrollArea.Autosize mah={180} type="auto">
+            <pre className="worker-preview settings-exec-remote__preview" tabIndex={0}>{fallbackCommand}</pre>
+          </ScrollArea.Autosize>
+        </div>
+      ) : null}
 
-          <Alert
-            variant={status?.error ? 'light' : 'default'}
-            color={status?.error ? 'blocked' : 'pivot'}
-            className={`settings-exec-layout__status${status?.error ? ' is-error' : ''}`}
-            role="status"
-            aria-live="polite"
-          >
-            {status?.text ?? ''}
-          </Alert>
+      {remote ? (
+        <div className="worker-preview-block settings-exec-remote" aria-label="远程配置说明预览">
+          <div className="worker-preview-block__head settings-exec-remote__head">
+            <span>远程配置说明</span>
+            <Button variant="default" size="xs" disabled={pending} data-copied={flash === 'preview' ? 'true' : undefined} onClick={() => void recopyRemote()}>
+              {flash === 'preview' ? '已复制' : '再次复制'}
+            </Button>
+          </div>
+          <p className="settings-exec-remote__meta worker-collection__cell--muted">
+            适用工具类：{classNames(remote.classes)}
+            {expiry ? ` · 接入码有效期至 ${expiry}（北京时间），仅一次` : ''}
+          </p>
+          <ScrollArea.Autosize mah={280} type="auto">
+            <pre className="worker-preview settings-exec-remote__preview" tabIndex={0} aria-label="远程配置说明全文">{remote.prompt}</pre>
+          </ScrollArea.Autosize>
+        </div>
+      ) : null}
+    </WorkerObjectShell>
+  ) : null
 
-          {fallbackCommand ? (
-            <div className="settings-exec-fallback" aria-label="本机配置命令回落">
-              <div className="settings-exec-fallback__head">
-                <span>本机自动配置未成功时，可复制命令到终端手动执行。</span>
-                <Button variant="default" data-copied={flash === 'fallback' ? 'true' : undefined} onClick={() => void copyFallbackCommand()}>
-                  {flash === 'fallback' ? '已复制' : '复制命令'}
-                </Button>
-              </div>
-              <ScrollArea.Autosize mah={180} type="auto">
-                <pre className="settings-exec-remote__preview" tabIndex={0}>{fallbackCommand}</pre>
-              </ScrollArea.Autosize>
-            </div>
-          ) : null}
-
-          {remote ? (
-            <div className="settings-exec-remote" aria-label="远程配置说明预览">
-              <div className="settings-exec-remote__head">
-                <div className="settings-row__label">
-                  <b>远程配置说明</b>
-                  <span>仅在复制远程说明后显示；本机一键不会走剪贴板。</span>
-                </div>
-                <Button variant="default" disabled={pending} data-copied={flash === 'preview' ? 'true' : undefined} onClick={() => void recopyRemote()}>
-                  {flash === 'preview' ? '已复制' : '再次复制'}
-                </Button>
-              </div>
-              <p className="settings-exec-remote__meta">
-                适用工具类：{classNames(remote.classes)}
-                {expiry ? ` · 接入码有效期至 ${expiry}（北京时间），仅一次` : ''}
-              </p>
-              <ScrollArea.Autosize mah={280} type="auto">
-                <pre className="settings-exec-remote__preview" tabIndex={0} aria-label="远程配置说明全文">{remote.prompt}</pre>
-              </ScrollArea.Autosize>
-            </div>
-          ) : null}
-        </section>
-      </div>
+  const inner = (
+    <>
+      {!detailMode ? (
+        <>
+          <header className="worker-page-header">
+            <h1 className="worker-page-header__title">worker</h1>
+            <p className="worker-page-header__desc settings-exec-hint">{PAGE_DESC}</p>
+            <div className="worker-page-header__actions">{catalogTrigger}</div>
+          </header>
+          <div className="worker-page-body">{list}</div>
+        </>
+      ) : detail}
       <ExecutorCatalog
         opened={catalogOpen}
         added={classes}
@@ -351,6 +428,17 @@ export default function ExecutorsPane({ transport: injected }: ScreenProps & { r
         onJoin={joinClass}
         onSelect={selectClass}
       />
-    </div>
+    </>
   )
+
+  // In-shell CollectionPage: fills sa41-card__page; AppRail remains visible. No fixed overlay / X.
+  if (fullPage) {
+    return (
+      <div className="worker-surface settings-exec" data-mc="worker-page">
+        {inner}
+      </div>
+    )
+  }
+
+  return <div className="settings-exec worker-embed" data-mc="worker-page">{inner}</div>
 }

@@ -24,8 +24,12 @@ const SafetySettingsPane = lazy(() => import('../features/settings/SafetySetting
 
 export const SettingsModalHost = lazy(() => import('../features/settings/SettingsModal'))
 
+/** SA-46 · in-shell worker CollectionPage host. Exposed from the registry so AppShell
+ *  stays registry-driven (F2) instead of reaching into features/settings directly. */
+export const WorkerSurfaceHost = lazy(() => import('../features/settings/ExecutorsPane'))
+
 export const SETTINGS_PANES: readonly SettingsEntry[] = [
   { id: 'appearance', group: '外观', title: '外观', order: 20, pane: SchemaSettingsPane },
-  { id: 'executors', group: '执行机', title: '执行机', order: 25, pane: ExecutorsPane },
+  { id: 'executors', group: 'worker', title: 'worker', order: 25, pane: ExecutorsPane },
   { id: 'safety', group: '安全与记忆', title: '安全与记忆', order: 30, pane: SafetySettingsPane },
 ]

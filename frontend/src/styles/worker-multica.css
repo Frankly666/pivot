@@ -1,0 +1,718 @@
+/* SA-46 rework (SA-51 FAIL) · Multica CollectionList + ObjectPage CSS island
+ *
+ * Source recipes (utility-for-utility → --ds-*):
+ *   layout/collection-list/collection-list.tsx  ROW_HEIGHT=36, row h-9, header h-9,
+ *     hover:bg-surface-hover, data-selected:bg-surface-selected, data-active:ring-1 ring-inset
+ *   layout/collection-list/collection-cells.tsx CollectionNameCell gap-2
+ *   layout/object-page.tsx OBJECT_PAGE_BODY max-w-[760px] px-1.5rem py-2rem;
+ *     ObjectIdentity gap-3; ObjectIconMark size-12 + icon size-5; ObjectSectionCard rounded-lg border
+ *   layout/breadcrumb-header.tsx + page-header
+ *   settings/settings-layout.tsx SettingsCard/Row (min-h-16 px-4 py-3.5 divide-y)
+ *   agents/visibility-badge.tsx inline-flex gap-1 text-caption (NOT filled pill)
+ *   runtimes/compact-runtime-row.tsx p-4, logo h-5 w-5, aria-pressed (catalog rows)
+ *   ui/card.tsx rounded-card border bg-surface
+ */
+
+/* In-shell CollectionPage: fills sa41-card__page; AppRail stays visible (no fixed overlay). */
+.worker-surface {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ds-page-canvas, var(--surface));
+  z-index: 0;
+}
+
+.worker-embed {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* PageHeader h-12 pl-5 — breadcrumb-header / collection page header */
+.worker-page-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 48px; /* h-12 */
+  padding: 0 20px; /* pl-5 / pr-5 */
+  border-bottom: 1px solid var(--ds-surface-border, var(--hairline));
+  background: var(--ds-page-canvas, var(--surface));
+}
+
+.worker-page-header__title {
+  margin: 0;
+  /* CollectionPageHeader: text-body font-medium */
+  font-size: var(--ds-text-body, 14px);
+  font-weight: 500;
+  line-height: var(--ds-text-body-lh, 20px);
+  color: var(--ds-foreground, var(--text-primary));
+}
+
+.worker-page-header__desc {
+  margin: 0;
+  color: var(--ds-muted-foreground, var(--text-muted));
+  font-size: var(--ds-text-caption, 12px);
+  line-height: var(--ds-text-caption-lh, 16px);
+}
+
+.worker-page-header__actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.worker-page-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* ═══════════ CollectionList (collection-list.tsx) ═══════════ */
+.worker-collection {
+  --cl-pad: 8px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--cl-pad);
+}
+
+.worker-collection__table {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+.worker-collection__header,
+.worker-collection__row {
+  display: grid;
+  /* EDGE4 + name + status + model + trailing + EDGE4; gap-x-3=12; px-2=8 → name content ~24 */
+  grid-template-columns: 4px minmax(200px, 1fr) 120px 160px 24px 4px;
+  column-gap: 12px; /* GAP = 12 */
+  align-items: center;
+  height: 36px; /* ROW_HEIGHT / h-9 */
+  padding: 0 8px; /* px-2 — Multica collection-list grid */
+  border: 0;
+  border-radius: var(--ds-radius-md, 6px); /* rounded-md */
+  background: transparent;
+  color: var(--ds-foreground, var(--text-primary));
+  font-size: var(--ds-text-body, 14px);
+  line-height: var(--ds-text-body-lh, 20px);
+  text-align: left;
+}
+
+.worker-collection__header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: var(--ds-muted-foreground, var(--text-muted));
+  font-size: var(--ds-text-caption, 12px);
+  line-height: var(--ds-text-caption-lh, 16px);
+  background: var(--ds-page-canvas, var(--surface));
+}
+
+.worker-collection__row {
+  cursor: pointer;
+}
+
+.worker-collection__row:hover {
+  background: var(--ds-surface-hover, var(--surface-hover));
+}
+
+.worker-collection__row[data-selected='true'] {
+  background: var(--ds-surface-selected, var(--surface-selected));
+}
+
+.worker-collection__row[data-active='true'] {
+  box-shadow: inset 0 0 0 1px var(--ds-ring, var(--accent)); /* data-active:ring-1 ring-inset */
+}
+
+.worker-collection__cell {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worker-collection__cell--muted {
+  color: var(--ds-muted-foreground, var(--text-muted));
+  font-size: var(--ds-text-caption, 12px);
+}
+
+/* CollectionNameCell: flex min-w-0 flex-1 items-center gap-2 */
+.worker-name-cell {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px; /* gap-2 */
+  white-space: nowrap;
+}
+
+.worker-name-cell__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+/* ProviderLogo / list icon: h-5 w-5 = 20 — no padded slot */
+.worker-mark-20 {
+  flex: 0 0 auto;
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ds-foreground, var(--ink));
+}
+
+.worker-mark-20 svg { display: block; width: 20px; height: 20px; }
+
+.worker-mark-20--fallback {
+  border-radius: 4px;
+  background: var(--ds-muted, var(--surface-inset));
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.worker-collection__toolbar { display: none; }
+
+/* ═══════════ ObjectPage (object-page.tsx) ═══════════ */
+.worker-object-page {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.worker-breadcrumb {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px; /* gap-1.5 */
+  height: 48px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--ds-surface-border, var(--hairline));
+  background: var(--ds-page-canvas, var(--surface));
+  font-size: var(--ds-text-body, 14px);
+}
+
+.worker-breadcrumb__link {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ds-muted-foreground, var(--text-muted));
+  cursor: pointer;
+}
+
+.worker-breadcrumb__link:hover { color: var(--ds-foreground, var(--text-primary)); }
+
+.worker-breadcrumb__chevron {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  color: var(--ds-faint-foreground, var(--text-muted));
+}
+
+.worker-breadcrumb__leaf {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ds-foreground, var(--text-primary));
+  font-weight: 500;
+}
+
+.worker-breadcrumb__actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* OBJECT_PAGE_BODY: mx-auto w-full max-w-[760px] px-[1.5rem] py-[2rem] */
+.worker-object-page__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 32px; /* space-y-8 */
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 2rem 1.5rem;
+  box-sizing: border-box;
+}
+
+/* ObjectIdentity */
+.worker-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px; /* gap-3 */
+}
+
+.worker-identity__mark {
+  flex: 0 0 auto;
+  display: flex;
+  width: 48px; /* size-12 */
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ds-surface-border, var(--hairline));
+  border-radius: var(--ds-radius-xl, 12px); /* rounded-xl */
+  background: color-mix(in oklab, var(--ds-muted, var(--surface-inset)) 50%, transparent);
+  color: var(--ds-muted-foreground, var(--text-muted));
+}
+
+.worker-identity__mark .worker-mark-20 {
+  width: 20px;
+  height: 20px;
+}
+
+.worker-identity__body { flex: 1 1 auto; min-width: 0; }
+
+.worker-identity__title-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px; /* gap-2 */
+}
+
+.worker-identity__title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--ds-text-title, 18px);
+  font-weight: 600;
+  line-height: var(--ds-text-title-lh, 28px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worker-identity__meta {
+  margin: 2px 0 0;
+  color: var(--ds-muted-foreground, var(--text-muted));
+  font-size: var(--ds-text-body, 14px);
+  line-height: var(--ds-text-body-lh, 20px);
+}
+
+/* VisibilityBadge — NOT a filled pill */
+.worker-visibility {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px; /* gap-1 */
+  color: var(--ds-muted-foreground, var(--text-muted));
+  font-size: var(--ds-text-caption, 12px);
+  line-height: var(--ds-text-caption-lh, 16px);
+}
+
+.worker-visibility svg {
+  width: 12px; /* h-3 w-3 */
+  height: 12px;
+  flex: 0 0 auto;
+}
+
+/* SettingsCard → Card gap-0 py-0 shadow-none + CardContent divide-y px-0 */
+.worker-settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--ds-surface-border, var(--hairline));
+  border-radius: var(--ds-radius-card, 12px); /* rounded-card */
+  background: var(--ds-surface, var(--surface));
+  box-shadow: none;
+}
+
+.worker-settings-card__body { display: flex; flex-direction: column; padding: 0; }
+.worker-settings-card__body > * + * {
+  border-top: 1px solid var(--ds-surface-border, var(--hairline));
+}
+
+/* SettingsRow: flex min-h-16 gap-4 px-4 py-3.5 */
+.worker-settings-row {
+  display: flex;
+  min-height: 4rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px; /* py-3.5 px-4 */
+}
+
+.worker-settings-row__label { flex: 1 1 auto; min-width: 0; }
+.worker-settings-row__title {
+  color: var(--ds-foreground, var(--text-primary));
+  font-size: var(--ds-text-body, 14px);
+  font-weight: 500;
+}
+.worker-settings-row__desc {
+  margin-top: 2px;
+  color: var(--ds-muted-foreground, var(--text-muted));
+  font-size: var(--ds-text-caption, 12px);
+  line-height: 1.25rem;
+}
+.worker-settings-row__control {
+  flex: 0 0 auto;
+  max-width: 56%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* Status only when non-empty — SettingsSaveState-like caption, no empty gray bar */
+.worker-status-line {
+  margin: 0;
+  color: var(--ds-muted-foreground, var(--text-muted));
+  font-size: var(--ds-text-caption, 12px);
+  line-height: 18px;
+}
+.worker-status-line.is-error { color: var(--ds-destructive, var(--status-blocked)); }
+
+/* CompactRuntimeRow recipe — catalog picker rows (p-4, logo 20, aria-pressed) */
+.worker-catalog-row {
+  display: flex;
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px; /* p-4 = 16 all sides */
+  border: 1px solid var(--ds-surface-border, var(--hairline));
+  border-radius: var(--ds-radius-lg, 8px);
+  background: var(--ds-surface, var(--surface));
+  text-align: left;
+  transition: border-color var(--ds-dur-fast, 150ms) var(--ds-ease-out, ease),
+              box-shadow var(--ds-dur-fast, 150ms) var(--ds-ease-out, ease);
+}
+
+.worker-catalog-row:hover {
+  border-color: color-mix(in oklab, var(--ds-foreground, var(--ink)) 20%, transparent);
+}
+
+.worker-catalog-row[aria-pressed='true'],
+.worker-catalog-row.is-added {
+  border-color: var(--ds-primary, var(--ink)); /* Multica border-primary near-black */
+  box-shadow: 0 0 0 1px var(--ds-primary, var(--ink));
+}
+
+.worker-catalog-row.is-soon { opacity: 0.6; }
+
+.worker-catalog-row__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.worker-catalog-row__text b {
+  overflow: hidden;
+  font-size: var(--ds-text-body, 14px);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.worker-catalog-row__text span {
+  color: var(--ds-muted-foreground, var(--text-muted));
+  font-size: var(--ds-text-caption, 12px);
+}
+
+/* agents-page availability: size-1.5 (6px) visible dots */
+.worker-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 6px;  /* size-1.5 */
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ds-muted-foreground, var(--text-muted)) 55%, transparent);
+}
+.worker-dot.is-on { background: var(--ds-success, var(--status-running)); }
+
+/* Fallback / remote previews inside ObjectPage body */
+.worker-preview {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--ds-surface-border, var(--hairline));
+  border-radius: var(--ds-radius-lg, 8px);
+  background: color-mix(in oklab, var(--ds-muted, var(--surface-inset)) 70%, var(--ds-surface, var(--surface)));
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--ds-text-micro, 11px);
+  line-height: 17px;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.worker-preview-block { display: flex; flex-direction: column; gap: 8px; }
+.worker-preview-block__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--ds-muted-foreground, var(--text-muted));
+  font-size: var(--ds-text-caption, 12px);
+}
+
+/* Catalog panel — body portal that paints (root has real h; clicks hit panel). */
+.worker-catalog {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: block;
+  pointer-events: none;
+}
+.worker-catalog__scrim {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: color-mix(in oklab, var(--ds-foreground, #000) 28%, transparent);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.worker-catalog__panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(440px, 100vw);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--ds-surface, var(--surface));
+  color: var(--ds-foreground, var(--text-primary));
+  box-shadow: -8px 0 24px color-mix(in oklab, var(--ds-foreground, #000) 12%, transparent);
+  pointer-events: auto;
+}
+.worker-catalog__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--ds-surface-border, var(--hairline));
+}
+.worker-catalog__title {
+  margin: 0;
+  font-size: var(--ds-text-body, 14px);
+  font-weight: 600;
+  line-height: 20px;
+}
+.worker-catalog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px 24px;
+}
+
+.worker-catalog__group { padding: 8px 0 16px; }
+.worker-catalog__group-title {
+  padding: 4px 2px 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--ds-surface-border, var(--hairline));
+  color: var(--ds-muted-foreground, var(--text-muted));
+  font-size: var(--ds-text-micro, 11px);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.worker-catalog__group .worker-catalog-row { margin-bottom: 8px; }
+.worker-catalog__note {
+  margin-top: 12px;
+  font-size: var(--ds-text-caption, 12px);
+  line-height: 18px;
+}
+
+/* Legacy test hooks: map old BEM to new structure where still referenced */
+.settings-exec { /* no-op host */ }
+.settings-exec-hint { display: none; } /* ban double description stack */
+.settings-exec-layout { display: contents; }
+.settings-exec-layout__rail { display: contents; }
+.settings-exec-layout__detail { display: contents; }
+.settings-exec-icon { /* alias */ }
+.settings-exec-remote__preview { /* alias to preview */ }
+
+
+/* CollectionCreateButton / PanelRight — Multica IconButton sm */
+.worker-icon-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ds-radius-md, 6px);
+  background: transparent;
+  color: var(--ds-muted-foreground, var(--text-muted));
+  cursor: pointer;
+}
+.worker-icon-btn:hover { background: var(--ds-surface-hover, var(--surface-hover)); color: var(--ds-foreground, var(--ink)); }
+.worker-icon-btn.is-on,
+.worker-icon-btn[aria-pressed='true'] {
+  background: var(--ds-muted, var(--surface-inset));
+  color: var(--ds-foreground, var(--ink));
+}
+
+/* ObjectPage ResizablePanelGroup (object-page.tsx) */
+.worker-resizable {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: row;
+  min-height: 0;
+  width: 100%;
+}
+.worker-resizable__content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.worker-resizable__handle {
+  flex: none;
+  width: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  position: relative;
+}
+.worker-resizable__handle::after {
+  content: '';
+  position: absolute;
+  inset: 0 1px;
+  background: var(--ds-surface-border, var(--hairline));
+}
+.worker-resizable__handle[data-separator='active']::after,
+.worker-resizable__handle:hover::after {
+  background: var(--ds-foreground, var(--ink));
+  opacity: 0.35;
+}
+.worker-resizable__sidebar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  border-left: 1px solid var(--ds-surface-border, var(--hairline));
+  background: var(--ds-page-canvas, var(--surface));
+}
+
+.worker-properties {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+}
+.worker-properties__block { display: flex; flex-direction: column; gap: 4px; }
+.worker-properties__label {
+  color: var(--ds-muted-foreground, var(--text-muted));
+  font-size: var(--ds-text-caption, 12px);
+  line-height: 16px;
+}
+.worker-properties__value {
+  font-size: var(--ds-text-body, 14px);
+  line-height: 20px;
+  color: var(--ds-foreground, var(--text-primary));
+}
+
+/* Multica Button / Switch token override inside worker surface (near-black primary; h32 / 18.4×32) */
+.worker-surface .mantine-Button-root,
+.worker-embed .mantine-Button-root,
+.settings-exec .mantine-Button-root {
+  --button-height: 32px;
+  height: 32px;
+  min-height: 32px;
+  font-size: 14px;
+  font-weight: 500;
+  border-radius: 8px;
+}
+.worker-surface .mantine-Button-root[data-variant='filled'],
+.worker-embed .mantine-Button-root[data-variant='filled'],
+.settings-exec .mantine-Button-root[data-variant='filled'] {
+  background: var(--ds-primary, var(--ink));
+  color: var(--ds-primary-foreground, #fff);
+  border-color: transparent;
+}
+.worker-surface .mantine-Button-root[data-variant='filled']:hover,
+.worker-embed .mantine-Button-root[data-variant='filled']:hover,
+.settings-exec .mantine-Button-root[data-variant='filled']:hover {
+  background: color-mix(in oklab, var(--ds-primary, var(--ink)) 90%, transparent);
+}
+.worker-surface .mantine-Button-root[data-variant='light'],
+.worker-embed .mantine-Button-root[data-variant='light'],
+.settings-exec .mantine-Button-root[data-variant='light'] {
+  background: var(--ds-muted, var(--surface-inset));
+  color: var(--ds-foreground, var(--ink));
+}
+.worker-surface .mantine-Switch-track,
+.worker-embed .mantine-Switch-track,
+.settings-exec .mantine-Switch-track {
+  width: 32px !important;
+  min-width: 32px !important;
+  height: 18.4px !important;
+  border-radius: 999px;
+}
+.worker-surface .mantine-Switch-thumb,
+.worker-embed .mantine-Switch-thumb,
+.settings-exec .mantine-Switch-thumb {
+  width: 14px !important;
+  height: 14px !important;
+}
+.worker-surface .mantine-Switch-input:checked + .mantine-Switch-track,
+.worker-embed .mantine-Switch-input:checked + .mantine-Switch-track,
+.settings-exec .mantine-Switch-input:checked + .mantine-Switch-track,
+.worker-surface .mantine-Switch-track[data-checked],
+.worker-embed .mantine-Switch-track[data-checked],
+.settings-exec .mantine-Switch-track[data-checked] {
+  background: var(--ds-primary, var(--ink));
+  border-color: var(--ds-primary, var(--ink));
+}
+
+/* Catalog row action chip text (inside <button>) */
+.worker-catalog-row__action {
+  flex: none;
+  margin-left: auto;
+  color: var(--ds-muted-foreground, var(--text-muted));
+  font-size: var(--ds-text-caption, 12px);
+  font-weight: 500;
+}
+.worker-catalog-row {
+  width: 100%;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+.worker-catalog-row:disabled {
+  cursor: not-allowed;
+}

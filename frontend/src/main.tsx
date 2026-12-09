@@ -25,6 +25,8 @@ import './styles/multica-shell-deepen.css'
 import './vendor/multica/multica-port.css'
 /* SA-45 · Multica full-page settings. */
 import './styles/settings-multica.css'
+/* SA-46 · Multica in-shell worker CollectionPage. */
+import './styles/worker-multica.css'
 import { MantineProvider } from '@mantine/core'
 import { AppShell } from './features/shell/AppShell'
 import { pivotTheme } from './theme/pivotTheme'

@@ -19,7 +19,7 @@ import { INITIAL_STATE, reduceConsoleState } from '../../lib/store'
 import { submitWithReconciliation } from '../../lib/submissions'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import { SCREENS } from '../../registry/screens'
-import { SettingsModalHost } from '../../registry/settings'
+import { SettingsModalHost, WorkerSurfaceHost } from '../../registry/settings'
 import { WorkbenchModalHost } from '../../registry/workbench'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import { activeWorkerCount } from '../../ui/ConsoleTopbar'
@@ -31,12 +31,18 @@ const CONTROL_PLANE_DOWN = '控制面未连接'
 const ACTION_EXPIRED = '按钮已过期，请刷新'
 const ACTION_FAILED = '动作执行失败'
 
+/** Main content area: board (default) / SA-45 settings full page / SA-46 in-shell worker page. */
+type MainView = 'board' | 'settings' | 'worker'
+
 export function AppShell({ transport: injectedTransport }: { readonly transport?: KernelTransport }) {
   const transport = useMemo(() => injectedTransport ?? new KernelTransport(), [injectedTransport])
   const [state, act] = useReducer(reduceConsoleState, INITIAL_STATE)
   const [theme, setThemeState] = useState<ThemeMode>(() => loadTheme())
   const [activeScreenId, setActiveScreenId] = useState<string>(() => SCREENS[0]?.id ?? 'console')
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  /* Main content is exactly one of three mutually exclusive pages (board / SA-45 settings full
+   * page / SA-46 in-shell worker CollectionPage). A single value makes the illegal "both open"
+   * combination unrepresentable instead of relying on every setter pairing its own clears. */
+  const [mainView, setMainView] = useState<MainView>('board')
   const [settingsPane, setSettingsPane] = useState('appearance')
   const [workbenchState, setWorkbenchState] = useState<{ readonly open: boolean; readonly initialPickerExpanded: boolean }>({ open: false, initialPickerExpanded: false })
   const [searchQuery, setSearchQuery] = useState('')
@@ -54,8 +60,9 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   }, [])
   // ScreenProps callback (composer model button): open with picker expanded.
   const openWorkbenchFromComposer = useCallback(() => openWorkbench(true), [openWorkbench])
-  // Topbar Magpie trigger: default official native full area (picker collapsed).
-  const openWorkbenchTrigger = useCallback(() => openWorkbench(false), [openWorkbench])
+  /* Topbar / rail Magpie trigger: default official native full area (picker collapsed).
+   * Leaving the worker page first keeps the three main-content states mutually exclusive. */
+  const openWorkbenchTrigger = useCallback(() => { setMainView('board'); openWorkbench(false) }, [openWorkbench])
   const closeWorkbench = useCallback(() => {
     setWorkbenchState((current) => ({ ...current, open: false }))
     const target = workbenchReturnRef.current ?? workbenchTriggerRef.current
@@ -199,13 +206,27 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     setNotesSeedText(text)
     setNotesSeedRevision((value) => value + 1)
   }, [])
-  const openSettings = useCallback(() => setSettingsOpen(true), [])
-  const openAppearance = useCallback(() => { setSettingsPane('appearance'); setSettingsOpen(true) }, [])
+  /* Three-state main content (see MainView). Closing either non-board page returns to the board;
+   * there is no back-stack, so closing one never lands on the other. */
+  const openSettings = useCallback(() => setMainView('settings'), [])
+  const openAppearance = useCallback(() => { setSettingsPane('appearance'); setMainView('settings') }, [])
+  const openWorker = useCallback(() => setMainView('worker'), [])
+  const closeSurface = useCallback(() => setMainView('board'), [])
+  /** SA-46: the `executors` pane is a shell-level jump, never a settings-embedded pane. */
+  const openSettingsPane = useCallback((pane?: string) => {
+    if (pane === 'executors') { setMainView('worker'); return }
+    if (pane) setSettingsPane(pane)
+    setMainView('settings')
+  }, [])
+  const handleSettingsPaneChange = useCallback((pane: string) => {
+    if (pane === 'executors') { setMainView('worker'); return }
+    setSettingsPane(pane)
+  }, [])
   // SA-44: New / rail compose / column + / ⌘ focus all open the global RIGHT drawer.
   const focusDispatch = useCallback(() => requestGlobalDispatch(), [])
   // SA-42 D: the rail SearchButton (and ⌘K) opens the Multica command palette,
   // which owns the one search input bound to the projection's query.
-  const openSearch = useCallback(() => setSearchOpen(true), [])
+  const openSearch = useCallback(() => { setMainView('board'); setSearchOpen(true) }, [])
   const closeSearch = useCallback(() => setSearchOpen(false), [])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -232,8 +253,8 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     onNotesTextChange: setNotesText,
     onSendNotesToComposer: sendNotesToComposer,
     onOpenWorkbench: openWorkbenchTrigger,
-    onOpenSettingsPane: (pane) => { if (pane) setSettingsPane(pane); setSettingsOpen(true) },
-  }), [searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger])
+    onOpenSettingsPane: openSettingsPane,
+  }), [searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger, openSettingsPane])
 
   const shellChrome = useMemo(() => ({
     counts,
@@ -247,11 +268,11 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     onOpenWorkbench: openWorkbenchTrigger,
     onOpenAppearance: openAppearance,
     onOpenSettings: openSettings,
-    onOpenSettingsPane: (pane?: string) => { if (pane) setSettingsPane(pane); setSettingsOpen(true) },
+    onOpenSettingsPane: openSettingsPane,
     onFocusDispatch: focusDispatch,
     onOpenSearch: openSearch,
-    onBrandClick: () => setActiveScreenId('console'),
-  }), [counts, state.connected, state.paused, state.plugins.length, onlineWorkers, state.workers.length, theme, dispatch, openWorkbenchTrigger, openAppearance, openSettings, focusDispatch, openSearch])
+    onBrandClick: () => { setMainView('board'); setActiveScreenId('console') },
+  }), [counts, state.connected, state.paused, state.plugins.length, onlineWorkers, state.workers.length, theme, dispatch, openWorkbenchTrigger, openAppearance, openSettings, openSettingsPane, focusDispatch, openSearch])
 
   return (
     <div className="pivot-shell super-shell sa41-shell" data-pivot-shell data-sa41-shell>
@@ -265,12 +286,30 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         attentionCount={counts.attention}
       />
       <div className="sa41-shell__content">
-        {settingsOpen ? (
-          /* SA-45: Multica full-page settings (no modal scrim / fixed 1100×720 dialog). */
+        {mainView === 'settings' ? (
+          /* SA-45: Multica full-page settings (no modal scrim / fixed 1100×720 dialog).
+           * SA-46: the `executors` nav entry leaves this page for the in-shell worker page. */
           <main className="sa41-card sa41-card--settings" data-mc="page">
             <Suspense fallback={null}>
-              <SettingsModalHost view={state} dispatch={dispatch} theme={theme} initialPane={settingsPane} onPaneChange={setSettingsPane} onClose={() => setSettingsOpen(false)} />
+              <SettingsModalHost
+                view={state}
+                dispatch={dispatch}
+                theme={theme}
+                initialPane={settingsPane}
+                onPaneChange={handleSettingsPaneChange}
+                onOpenWorker={openWorker}
+                onClose={closeSurface}
+              />
             </Suspense>
+          </main>
+        ) : mainView === 'worker' ? (
+          /* SA-46: in-shell Multica CollectionPage — fills sa41-card__page, AppRail stays visible. */
+          <main className="sa41-card" data-mc="page">
+            <div className="sa41-card__page">
+              <Suspense fallback={<div className="mission-empty"><p>页面加载中…</p></div>}>
+                <WorkerSurfaceHost view={state} dispatch={dispatch} theme={theme} fullPage onClose={closeSurface} />
+              </Suspense>
+            </div>
           </main>
         ) : (
           <main className="sa41-card" data-mc="page">

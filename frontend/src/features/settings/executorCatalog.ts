@@ -12,7 +12,7 @@ export interface ExecutorCatalogEntry {
   readonly groupLabel: string
 }
 
-const WORKER_GROUP = '可接执行机'
+const WORKER_GROUP = '可接 worker'
 const SOON_GROUP = 'Magpie 可配'
 
 /** Ordered: first-wave worker-capable classes, then gray/soon classes. */

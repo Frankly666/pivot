@@ -1,6 +1,7 @@
 /* SA-45 rework · Multica full-page settings (not centered modal).
  * Provenance: packages/views/settings/components/settings-page.tsx
  * ListColumn nav (280) + search h-8 + mobile <select> + content md:px-10 md:py-8.
+ * SA-46: executors nav / initialPane jumps to in-shell worker page via onOpenWorker.
  */
 import { Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Palette, Search, ShieldCheck, Terminal, X } from 'lucide-react'
@@ -32,10 +33,19 @@ export default function SettingsModal({
   onClose,
   initialPane,
   onPaneChange,
+  onOpenWorker,
   ...screenProps
-}: ScreenProps & { readonly onClose: () => void; readonly initialPane?: string; readonly onPaneChange?: (pane: string) => void }) {
+}: ScreenProps & {
+  readonly onClose: () => void
+  readonly initialPane?: string
+  readonly onPaneChange?: (pane: string) => void
+  readonly onOpenWorker?: () => void
+}) {
   const ordered = useMemo(() => [...SETTINGS_PANES].sort((a, b) => a.order - b.order), [])
-  const [activeId, setActiveId] = useState(() => ordered.find((p) => p.id === initialPane)?.id ?? ordered[0]?.id ?? '')
+  const [activeId, setActiveId] = useState(() => {
+    if (initialPane === 'executors' && onOpenWorker) return ordered.find((p) => p.id !== 'executors')?.id ?? ordered[0]?.id ?? ''
+    return ordered.find((p) => p.id === initialPane)?.id ?? ordered[0]?.id ?? ''
+  })
   const [query, setQuery] = useState('')
   const [activeResult, setActiveResult] = useState(0)
   const current = ordered.find((p) => p.id === activeId) ?? ordered[0]
@@ -53,6 +63,17 @@ export default function SettingsModal({
   useEffect(() => {
     if (activeId) onPaneChange?.(activeId)
   }, [activeId, onPaneChange])
+  useEffect(() => {
+    if (initialPane === 'executors' && onOpenWorker) onOpenWorker()
+  }, [initialPane, onOpenWorker])
+
+  const openPane = (id: string) => {
+    if (id === 'executors' && onOpenWorker) {
+      onOpenWorker()
+      return
+    }
+    setActiveId(id)
+  }
 
   const trapFocus = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key !== 'Tab') return
@@ -86,7 +107,7 @@ export default function SettingsModal({
   const openResult = (position: number) => {
     const hit = results[position]
     if (!hit) return
-    setActiveId(hit.id)
+    openPane(hit.id)
     setQuery('')
   }
 
@@ -113,7 +134,7 @@ export default function SettingsModal({
             id="settings-navigation"
             className="settings-page__mobile-select"
             value={current?.id ?? ''}
-            onChange={(event) => setActiveId(event.target.value)}
+            onChange={(event) => openPane(event.target.value)}
           >
             {groups.map((group) => (
               <optgroup key={group.id} label={group.label}>
@@ -205,7 +226,7 @@ export default function SettingsModal({
                           type="button"
                           className={`settings-nav-item${active ? ' is-active' : ''}`}
                           aria-current={active ? 'page' : undefined}
-                          onClick={() => setActiveId(entry.id)}
+                          onClick={() => openPane(entry.id)}
                         >
                           <Icon size={16} aria-hidden="true" />
                           <span>{entry.title}</span>
