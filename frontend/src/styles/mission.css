@@ -117,8 +117,13 @@
 /* board-column.tsx header: mb-2 flex items-center justify-between gap-2 px-1.5 (donor adds no font
  * utility and no flex utility to the header), so the container itself keeps the inherited body
  * text token (title-sm = 16px / 24px, weight 400). The 12px / 600 caption lives on .col__title.
- * user-select: donor header has no select-none → live computed value is `auto`. */
-.col__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; height: var(--pivot-col-head-h); margin-bottom: 8px; padding: 0 6px; color: var(--ds-foreground); font-size: var(--ds-text-title-sm); font-weight: 400; line-height: var(--ds-text-title-sm-lh); user-select: auto; }
+ * user-select: donor header has no select-none → live computed value is `auto`.
+ * flex: the donor header has no flex / shrink-0 utility → live computed `0 1 auto` (it may shrink).
+ * font-family: donor root stack (Inter first, then the CJK fallbacks), applied to the container and every
+ * descendant of the header (heading, label group, count, grip, status icon svg, affordances, icon buttons).
+ * Scoped to the column head only; the global --font-sans is untouched. */
+.col__head, .col__head * { font-family: Inter, "Inter Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", sans-serif; }
+.col__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 1 auto; height: var(--pivot-col-head-h); margin-bottom: 8px; padding: 0 6px; color: var(--ds-foreground); font-family: Inter, "Inter Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", sans-serif; font-size: var(--ds-text-title-sm); font-weight: 400; line-height: var(--ds-text-title-sm-lh); user-select: auto; }
 /* status-heading.tsx:18 `flex items-center gap-2` — the `gap-2` utility class on the element; donor has
  * no min-width and no select-none on this wrapper. */
 .col__heading { display: flex; align-items: center; }
@@ -127,11 +132,15 @@
 .col__grip { display: inline-flex; align-items: center; justify-content: flex-start; flex: none; width: calc(var(--spacing) * 3); height: calc(var(--spacing) * 3); padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ds-muted-foreground); cursor: grab; touch-action: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .col__grip:hover, .col__grip[data-focused='true'], .col.is-dragging .col__grip { background: var(--ds-surface-selected); }
 .col__grip:active { cursor: grabbing; }
+/* The grip is a drag button, so its `cursor: grab` and the button default `text-align: center` reach the
+ * status glyph. Live computed svg: text-align start / cursor auto (user-select is already auto). Only the
+ * glyph is overridden; the grip keeps cursor: grab and its pointer handlers. */
+.col__grip svg[data-mc="status-icon"] { text-align: start; cursor: auto; }
 /* Bucket colour only; the glyph is the donor StatusIcon (currentColor, no fill of its own). */
 .col__grip[data-bucket='running'] { color: var(--ds-warning); }
 .col__grip[data-bucket='attention'] { color: var(--ds-muted-foreground); }
 .col__grip[data-bucket='completed'] { color: var(--ds-info); }
-.col__grip[data-bucket='archived'] { color: var(--ds-faint-foreground); }
+.col__grip[data-bucket='archived'] { color: var(--ds-muted-foreground); }
 /* status-heading.tsx:19-20 `text-caption font-semibold`: the label is 12px / 16px / 600 regardless of the
  * 24px line-height the header inherits, so the 16px is pinned here. font-family is the donor root stack
  * (Inter first, then the CJK fallbacks); it is scoped to the column title, the global --font-sans is untouched. */
