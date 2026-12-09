@@ -86,6 +86,21 @@ def _stopped(message: S.Message) -> TurnPublication:
     return TurnPublication(status="aborted", messages=[msg_to_view(message).model_dump(mode="json")])
 
 
+def _user_task_ref_ids(message: S.Message) -> list[str]:
+    """Task refs carried by this turn's user message; the frontend binds a message to its first task id."""
+    return [block["task_id"] for block in (message.blocks or [])
+            if isinstance(block, dict) and block.get("kind") == "task_ref"
+            and isinstance(block.get("task_id"), str) and block["task_id"]]
+
+
+def _assistant_task_ref_blocks(message: S.Message, dispatched: list[str]) -> list[dict[str, str]]:
+    ids = _user_task_ref_ids(message)
+    for tid in dispatched:
+        if tid not in ids:
+            ids.append(tid)
+    return [{"kind": "task_ref", "task_id": tid} for tid in ids]
+
+
 def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
     message = db.scalars(select(S.Message).where(S.Message.turn_id == plan.turn_id, S.Message.role == "user").with_for_update()).first()
     if message is None:
@@ -101,7 +116,7 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
     out = TurnPublication(status="failed" if plan.failed else "done", messages=[])
     for idx, effect in enumerate(plan.effects):
         _apply_effect(db, message, effect, idx, out)
-    assistant = S.Message(id=f"msg_{uuid.uuid4().hex[:16]}", session_id=message.session_id, channel=message.channel, client_message_id=f"asst_{plan.turn_id}", role="assistant", text=reply, blocks=[{"kind": "task_ref", "task_id": tid} for tid in out.task_ids], status="done", turn_id=plan.turn_id, created_at=utcnow())
+    assistant = S.Message(id=f"msg_{uuid.uuid4().hex[:16]}", session_id=message.session_id, channel=message.channel, client_message_id=f"asst_{plan.turn_id}", role="assistant", text=reply, blocks=_assistant_task_ref_blocks(message, out.task_ids), status="done", turn_id=plan.turn_id, created_at=utcnow())
     db.add(assistant)
     message.status = "failed" if plan.failed else "done"
     db.add(S.Event(id=f"evt_trn_{uuid.uuid4().hex[:12]}", kind="turn_recorded", notify=False, summary=reply[:180], detail={"turn_id": plan.turn_id, "tool_calls": redact_payload(plan.tool_calls), "usage": redact_payload(plan.usage)}, actor="router", occurred_at=utcnow(), ingested_at=utcnow()))
