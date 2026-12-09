@@ -23,7 +23,8 @@ import { useStickToBottom } from './useStickToBottom'
 import { BackToBottomButton, RunningStrip, TimelineSkeleton } from './DialogueMotionParts'
 import { AnimatePresence, dialogueMotion, dialogueTransition, motion, peekPanelMotion, useReduceMotion } from './boardMotion'
 import { useIsPresent } from 'motion/react'
-import { MulticaActivityFeed, MulticaCommentComposer, FeedWorkingChip, FEED_ACTORS_KERNEL_WORKER } from './MulticaActivityFeed'
+import { MulticaActivityFeed, MulticaCommentComposer } from './MulticaActivityFeed'
+import { ActorAvatar } from '../../vendor/multica/components/actor-avatar'
 import { buildFeed } from './activityFeedAdapter'
 import { feedKernelActivity } from './feedKernelActivity'
 import { attachmentKey, validateFile, type ComposerAttachment } from './composerAttachments'
@@ -35,6 +36,58 @@ function stateTone(state: WorkItemDto['state']): string {
   if (state === 'waiting') return 'attention'
   if (state === 'failed' || state === 'cancelled') return 'archived'
   return 'done'
+}
+
+/* Step3 cut4 · status-driven header chip for the task dialog peek.
+ * Shallow copy of packages/views/issues/components/issue-agent-header-chip.tsx
+ * (ActiveChip): avatar + label only. The donor's Popover / ActiveTaskRow /
+ * Transcript / BorderBeam are NOT ported — they need upstream queries this cut
+ * does not add. Data comes from props already in hand: the open `item` plus
+ * `tasks` whose parent_task_id is item.id (same scope as SubTaskList). */
+
+/** Same priority as SubTaskList's workerLabel (WorkItemDto has no worker_name / executor). */
+function workerLabel(item: WorkItemDto): string {
+  const extra = item as { worker_name?: string | null; executor?: string | null }
+  return extra.worker_name || extra.executor || 'worker'
+}
+
+export function PeekWorkingChip({ item, tasks }: {
+  readonly item: WorkItemDto
+  readonly tasks: readonly WorkItemDto[]
+}) {
+  const inScope = [item, ...tasks.filter((task) => task.parent_task_id === item.id)]
+  // stateTone already treats working + queued as the running bucket; `waiting`
+  // (待拍板), done, failed and cancelled are not in progress.
+  const running = inScope.filter((task) => task.state === 'working')
+  const queued = inScope.filter((task) => task.state === 'queued')
+  if (running.length === 0 && queued.length === 0) return null
+  const anyRunning = running.length > 0
+  // One display name = one executor.
+  const names = [...new Set([...running, ...queued].map(workerLabel))]
+  const label = names.length === 1
+    ? `${names[0]} ${anyRunning ? '在工作' : '排队中'}`
+    : `${names.length} 个智能体${anyRunning ? '工作中' : '排队中'}`
+  return (
+    <span
+      className={`relative flex h-9 min-w-9 max-w-[11rem] items-center justify-center gap-1.5 rounded-md px-2 text-muted-foreground outline-none transition-colors md:h-7 md:min-w-0 md:justify-start md:px-1.5${anyRunning ? ' bg-brand/4' : ''}`}
+      data-mc="issue-agent-header-chip"
+      data-chip-state={anyRunning ? 'running' : 'queued'}
+    >
+      {names.length === 1 ? (
+        <ActorAvatar name={names[0]} actorType="agent" size="sm" className={anyRunning ? undefined : 'opacity-50'} />
+      ) : (
+        <span className="flex shrink-0 items-center -space-x-1.5">
+          {names.slice(0, 3).map((name) => (
+            <span key={name} className="inline-flex rounded-full ring-2 ring-background">
+              <ActorAvatar name={name} actorType="agent" size="sm" className={anyRunning ? undefined : 'opacity-50'} />
+            </span>
+          ))}
+        </span>
+      )}
+      {/* No `hidden md:inline`: md is a viewport breakpoint and the peek is only 520px wide. */}
+      <span className={`min-w-0 truncate text-caption ${anyRunning ? 'text-brand' : 'text-muted-foreground'}`}>{label}</span>
+    </span>
+  )
 }
 
 /* SA-38 · Multica vendor copy for peek-internal controls:
@@ -361,7 +414,7 @@ export function MissionTaskModal({
               </>
             )}
           </div>
-          {isPeek ? <FeedWorkingChip actor={FEED_ACTORS_KERNEL_WORKER} label="Worker 在工作" /> : null}
+          {isPeek ? <PeekWorkingChip item={item} tasks={tasks} /> : null}
           {/* 「查看详情…」 inside the already-open detail peek is redundant: no confirm sheet for it. */}
           {isPeek && (onEnterWalker || (entry && capsuleAction && capsuleAction.id !== 'sheet:detail') || (sheetActions.length > 0 && onRunAction)) ? (
             <div className="mission-peek__actions" data-peek-kernel-actions>

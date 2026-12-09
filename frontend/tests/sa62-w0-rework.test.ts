@@ -16,6 +16,7 @@ import {
 import { cardActions, actionContext } from '../src/features/mission/cardActions'
 import { SessionGatePeek } from '../src/features/mission/SessionGatePeek'
 import { FeedWorkingChip, FEED_ACTORS_KERNEL_WORKER } from '../src/features/mission/MulticaActivityFeed'
+import { PeekWorkingChip } from '../src/features/mission/MissionTaskModal'
 import { executeCardAction } from '../src/lib/cardActionRunner'
 import type { KernelTransport } from '../src/lib/transport'
 
@@ -128,12 +129,47 @@ describe('must-fix 3 · kernel headers are product-neutral', () => {
     expect(html).toContain('inline-flex shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground')
   })
   it('kernel peek + global drawer use the neutral actor only', () => {
-    expect(peek).toContain('FEED_ACTORS_KERNEL_WORKER')
-    expect(peek).toContain('label="Worker 在工作"')
+    // Step3 cut4: the peek no longer hardcodes the chip; it is status-driven
+    // (PeekWorkingChip) and names the task's own worker, never a demo actor.
+    expect(peek).toContain('<PeekWorkingChip item={item} tasks={tasks} />')
+    expect(peek).not.toContain('FeedWorkingChip')
+    expect(peek).not.toContain('Worker 在工作')
     expect(drawer).toContain('FEED_ACTORS_KERNEL_WORKER')
     expect(drawer).toContain('label="Worker 在工作"')
     expect(peek).not.toContain('FEED_ACTORS.TRIAGE')
     expect(drawer).not.toContain('FEED_ACTORS.TRIAGE')
+    // the chip body itself (PeekWorkingChip .. end of that function) never says 小组长
+    const chipBody = peek.slice(peek.indexOf('function PeekWorkingChip'), peek.indexOf('/* SA-38 · Multica vendor copy'))
+    expect(chipBody).not.toContain('小组长')
+  })
+  it('peek working chip follows task state (working / queued / none)', () => {
+    const child = (id: string, state: WorkItemDto['state'], extra: Record<string, unknown> = {}) => item({ id, state, parent_task_id: 'tsk_1', ...extra })
+    // working parent, no worker_name → falls back to `worker`
+    let html = renderToStaticMarkup(createElement(PeekWorkingChip, { item: item({ state: 'working' }), tasks: [] }))
+    expect(html).toContain('worker 在工作')
+    expect(html).toContain('data-type="agent"')
+    expect(html).toContain('data-chip-state="running"')
+    // queued only → queued copy, no "在工作"
+    html = renderToStaticMarkup(createElement(PeekWorkingChip, { item: item({ state: 'queued', worker_name: 'alpha' } as Partial<WorkItemDto>), tasks: [] }))
+    expect(html).toContain('alpha 排队中')
+    expect(html).not.toContain('在工作')
+    expect(html).toContain('data-chip-state="queued"')
+    // parent done, one working sub-task → named after the sub-task's executor
+    html = renderToStaticMarkup(createElement(PeekWorkingChip, { item: item({ state: 'done' }), tasks: [child('tsk_2', 'working', { executor: 'beta' }), child('tsk_3', 'done')] }))
+    expect(html).toContain('beta 在工作')
+    // two distinct names → count copy
+    html = renderToStaticMarkup(createElement(PeekWorkingChip, { item: item({ state: 'working', worker_name: 'alpha' } as Partial<WorkItemDto>), tasks: [child('tsk_2', 'working', { worker_name: 'beta' })] }))
+    expect(html).toContain('2 个智能体工作中')
+    // same name twice → still one executor
+    html = renderToStaticMarkup(createElement(PeekWorkingChip, { item: item({ state: 'working', worker_name: 'alpha' } as Partial<WorkItemDto>), tasks: [child('tsk_2', 'queued', { worker_name: 'alpha' })] }))
+    expect(html).toContain('alpha 在工作')
+    // not in progress (waiting / done / failed / cancelled) → nothing
+    for (const state of ['waiting', 'done', 'failed', 'cancelled'] as const) {
+      expect(renderToStaticMarkup(createElement(PeekWorkingChip, { item: item({ state }), tasks: [child('tsk_2', 'done')] }))).toBe('')
+    }
+    // out of scope: the parent task and a sibling are never counted
+    html = renderToStaticMarkup(createElement(PeekWorkingChip, { item: item({ state: 'done' }), tasks: [item({ id: 'tsk_0', state: 'working' }), item({ id: 'tsk_9', state: 'working', parent_task_id: 'tsk_other' })] }))
+    expect(html).toBe('')
   })
 })
 

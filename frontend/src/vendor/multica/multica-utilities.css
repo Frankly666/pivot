@@ -384,6 +384,9 @@
   .w-full {
     width: 100%;
   }
+  .max-w-\[11rem\] {
+    max-width: 11rem;
+  }
   .max-w-\[30\%\] {
     max-width: 30%;
   }
@@ -401,6 +404,9 @@
   }
   .min-w-4\.5 {
     min-width: calc(var(--spacing) * 4.5);
+  }
+  .min-w-9 {
+    min-width: calc(var(--spacing) * 9);
   }
   .flex-1 {
     flex: 1;
@@ -2020,6 +2026,12 @@
   .\!text-white {
     color: var(--color-white) !important;
   }
+  .text-brand {
+    color: var(--brand);
+  }
+  .text-brand-foreground {
+    color: var(--brand-foreground);
+  }
   .text-destructive {
     color: var(--destructive);
   }
@@ -2097,6 +2109,9 @@
   }
   .accent-primary {
     accent-color: var(--primary);
+  }
+  .opacity-50 {
+    opacity: .5;
   }
   .opacity-60 {
     opacity: .6;
