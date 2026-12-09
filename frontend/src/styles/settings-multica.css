@@ -305,15 +305,20 @@
   font-weight: 500; cursor: pointer; color: var(--ds-muted-foreground);
   padding: 4px 8px; font-size: var(--ds-text-caption); transition: color var(--ds-dur-fast) var(--ds-ease-out);
 }
-.mc-segmented__btn--mode { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 10px; }
+.mc-segmented__btn--mode {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding-inline: calc(var(--spacing) * 2.5); padding-block: calc(var(--spacing) * 1);
+  font-size: var(--text-label); line-height: var(--tw-leading, var(--text-label--line-height));
+}
 /* 行高 / 信息密度 (SchemaSettingsPane buttonClassName="px-3 py-1 text-label") 用的 donor 尺寸。
  * .mc-segmented__btn 上面那条默认声明未分层，会压过 @layer utilities 里的 .px-3 / .py-1 / .text-label，
  * 所以这里用同样未分层、且只匹配同时带这三个类的按钮的规则，把 donor 原文原样落到计算样式上。
- * 颜色区模式切换 (.mc-segmented__btn--mode) 不带这三个类，不受影响。 */
+ * 颜色区模式切换走上面 .mc-segmented__btn--mode，不匹配本选择器。 */
 .mc-segmented__btn.px-3.py-1.text-label {
   padding-inline: calc(var(--spacing) * 3);
   padding-block: calc(var(--spacing) * 1);
   font-size: var(--text-label);
+  line-height: var(--tw-leading, var(--text-label--line-height));
 }
 .mc-segmented__btn.is-active,
 .mc-segmented__btn:hover { color: var(--ds-foreground); }
