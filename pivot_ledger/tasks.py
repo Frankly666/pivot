@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from pivot_ledger import schema as S
 from pivot_ledger.guard import _cascade_upstream_failure, approval_params, reuse_or_open_gate
 from pivot_ledger.placement import supersede_job
+from pivot_ledger.repos import repo_entry
 from pivot_ledger.types import (
     TERMINAL_TASK_STATES,
     GateResolution,
@@ -84,7 +85,7 @@ def create_task_in_tx(db: Session, key: str, spec: TaskSpec, clean_title: str, c
     env: dict[str, Any] = {
         "schema": "pivot.job/v2", "job_id": job_id, "task_id": task_row.id, "iteration": iteration,
         "fencing_token": 1, "plugin": {"name": spec.plugin, "sha256": spec.plugin_sha256, "bundle_uri": spec.plugin_bundle_uri},
-        "access": spec.access, "executor": spec.executor, "repo": {"key": spec.repo} if spec.repo else None,
+        "access": spec.access, "executor": spec.executor, "repo": repo_entry(spec.repo) or ({"key": spec.repo} if spec.repo else None),
         "goal": goal, "rework_note": rework_note, "upstream": [], "model": spec.model, "effort": spec.effort, "timeout_s": spec.timeout_s,
         "attachments": list(spec.attachments),
     }

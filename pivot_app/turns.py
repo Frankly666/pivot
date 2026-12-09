@@ -10,6 +10,7 @@ from pivot_app.plugin import PluginRegistry
 from pivot_app.message_input import handles_from_message
 from pivot_ledger.attachments import attachment_meta
 from pivot_ledger import TaskSpec
+from pivot_ledger.repos import DEFAULT_REPO_KEY
 from pivot_ledger.turn_commit import TurnCommit, TurnEffect
 from pivot_tools import lookup_payload
 
@@ -58,9 +59,12 @@ def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, att
     if d.continue_task and lp.manifest.name != d.plugin:
         raise ValueError("continuation plugin does not match original task")
     access = original["access"] if original is not None else lp.manifest.access
+    # worktree jobs need a registered repo to derive an isolated git worktree from;
+    # readonly jobs keep the empty repo (worker gives them a scratch dir either way).
+    repo = DEFAULT_REPO_KEY if access == "worktree" else None
     return TaskSpec(title=d.title, goal=d.goal, plugin=d.plugin, priority=d.priority,
                     continue_task=d.continue_task, after_task=d.after_task, task_ref=target,
-                    access=access, requires=tuple(lp.manifest.requires),
+                    access=access, requires=tuple(lp.manifest.requires), repo=repo,
                     plugin_sha256=lp.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{lp.manifest.name}/{lp.sha256}.tar",
                     executor=lp.manifest.runner.executor, timeout_s=lp.manifest.runner.timeout_s,
                     model=resolve_worker_model(ledger, lp.manifest.runner.executor, lp.manifest.runner.model),

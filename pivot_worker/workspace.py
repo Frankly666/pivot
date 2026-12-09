@@ -27,12 +27,24 @@ def _run_git(cwd: Path, *args: str) -> tuple[int, str]:
     return proc.returncode, (proc.stdout or "").strip()
 
 
+def _is_worktree_source(path: Path) -> bool:
+    """A usable source for `git worktree add`: a normal checkout (.git/) or a bare repository.
+
+    A bare clone has no `.git` subdirectory, so the old `.git`-exists check alone silently
+    dropped bare sources back to scratch.
+    """
+    if (path / ".git").exists():
+        return True
+    rc, out = _run_git(path, "rev-parse", "--is-bare-repository")
+    return rc == 0 and out == "true"
+
+
 def prepare_workspace(job: dict[str, Any], work_root: Path) -> Path:
     access = str(job.get("access") or "readonly")
     job_id = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(job.get("job_id") or "job"))[:48]
     repo_info = job.get("repo") or {}
     repo_path = Path(str(repo_info.get("path"))) if isinstance(repo_info, dict) and repo_info.get("path") else None
-    if access == "readonly" or repo_path is None or not (repo_path / ".git").exists():
+    if access == "readonly" or repo_path is None or not (repo_path.exists() and _is_worktree_source(repo_path)):
         ws = work_root / "scratch" / job_id
         ws.mkdir(parents=True, exist_ok=True)
         return ws
@@ -41,6 +53,10 @@ def prepare_workspace(job: dict[str, Any], work_root: Path) -> Path:
     wt_dir.parent.mkdir(parents=True, exist_ok=True)
     if wt_dir.exists():
         return wt_dir
+    # Drop stale registrations (worktree dirs deleted out from under us, e.g. a
+    # crashed run): `worktree add -B pivot/<job>` fails with "already used by
+    # worktree at ..." if a prunable entry lingers on the same branch name.
+    _run_git(repo_path, "worktree", "prune")
     base_ref = str(repo_info.get("base_ref") or "HEAD")
     rc, base_sha = _run_git(repo_path, "rev-parse", "--verify", f"{base_ref}^{{commit}}")
     if rc != 0 or not base_sha:

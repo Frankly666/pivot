@@ -24,6 +24,7 @@ from pivot_app.settings import AppSettings
 from pivot_app.sse import EventBus
 from pivot_ledger import Ledger, LedgerError, TaskSpec
 from pivot_ledger import schema as S
+from pivot_ledger.repos import DEFAULT_REPO_KEY
 from pivot_ledger.types import GateView, MessageView
 from pivot_ledger.views import get_task, list_tasks, list_workers, snapshot
 
@@ -290,7 +291,7 @@ def _register_task_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
         lp = plugins.get(req.plugin)
         if lp is None:
             raise HTTPException(status_code=422, detail=f"unknown plugin: {req.plugin}")
-        created = _call(ledger.create_task, req.command_id or f"fu_{uuid.uuid4().hex[:12]}", TaskSpec(title=req.title, goal=req.goal, plugin=req.plugin, after_task=task_id, session_id=sid, access=lp.manifest.access, requires=tuple(lp.manifest.requires), plugin_sha256=lp.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{lp.manifest.name}/{lp.sha256}.tar"))  # type: ignore[arg-type]
+        created = _call(ledger.create_task, req.command_id or f"fu_{uuid.uuid4().hex[:12]}", TaskSpec(title=req.title, goal=req.goal, plugin=req.plugin, after_task=task_id, session_id=sid, access=lp.manifest.access, requires=tuple(lp.manifest.requires), repo=DEFAULT_REPO_KEY if lp.manifest.access == "worktree" else None, plugin_sha256=lp.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{lp.manifest.name}/{lp.sha256}.tar"))  # type: ignore[arg-type]
         return projector.publish(bus, created.id)
 
     @router.post("/gates/{gate_id}/resolve", response_model=GateResolutionCard)

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from pivot_app.plugin import PluginRegistry
 from pivot_app.sse import EventBus
 from pivot_ledger import Ledger, TaskSpec, schema as S
+from pivot_ledger.repos import DEFAULT_REPO_KEY
 from pivot_ledger.types import TERMINAL_TASK_STATES, ArtifactItem, GateResolution, TaskView
 from pivot_ledger.views import gate_to_view, task_to_view
 
@@ -194,6 +195,7 @@ def _execute(projector: ActionProjector, bus: EventBus, ledger: Ledger, plugins:
         raise HTTPException(status_code=409, detail="按钮已过期，请刷新")
     created = ledger.create_task(req.command_id, TaskSpec(title=spec.label, goal=render_goal(spec.goal or spec.label, card), plugin=target.manifest.name, after_task=card.id,  # type: ignore[arg-type]
                                                          session_id=session_id, access=target.manifest.access, requires=tuple(target.manifest.requires),
+                                                         repo=DEFAULT_REPO_KEY if target.manifest.access == "worktree" else None,
                                                          plugin_sha256=target.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{target.manifest.name}/{target.sha256}.tar"))
     projector.publish(bus, created.id, gates=True)
     return created.id
