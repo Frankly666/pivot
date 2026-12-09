@@ -51,6 +51,25 @@ export type StoreAction =
   | { type: 'disconnect'; error?: string }
   | { type: 'sse'; kind: SseEventKind; payload: Record<string, unknown> }
 
+/**
+ * SA-62 W0 rework / W-B01: the SSE replay `?after=0` replays OLD task snapshots
+ * (live example: `tsk_9d453faa9edf46` state=working at cursors 1/2, while
+ * `/user/snapshot` and `/user/tasks/{id}` say failed at a LATER `updated_at`).
+ * An SSE `task` upsert is therefore only an authoritative update when it is at
+ * least as fresh as the row we already hold. `updated_at` is the kernel's own
+ * monotonic stamp for a task row; equal stamps keep the newest payload.
+ */
+function upsertTask(list: readonly WorkItemDto[], task: WorkItemDto): readonly WorkItemDto[] {
+  const idx = list.findIndex((x) => x.id === task.id)
+  if (idx === -1) return [task, ...list]
+  const current = new Date(list[idx].updated_at).getTime()
+  const incoming = new Date(task.updated_at).getTime()
+  if (Number.isFinite(current) && Number.isFinite(incoming) && incoming < current) return list
+  const next = [...list]
+  next[idx] = task
+  return next
+}
+
 function upsertById<T extends { readonly id: string }>(list: readonly T[], item: T): readonly T[] {
   const idx = list.findIndex((x) => x.id === item.id)
   if (idx === -1) return [item, ...list]
@@ -103,7 +122,7 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
     return { ...state, messages }
   }
   if (kind === 'task' && payload.task) {
-    return { ...state, items: upsertById(state.items, payload.task as WorkItemDto) }
+    return { ...state, items: upsertTask(state.items, payload.task as WorkItemDto) }
   }
   if (kind === 'gate' && payload.gate) {
     const g = payload.gate as GateDto

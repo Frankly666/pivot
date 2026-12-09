@@ -1,0 +1,388 @@
+/* SA-58 · Donor JSX mount of the Multica activity/comment/PR/composer trees.
+ *
+ * The right-drawer feed JSX-renders the real donor product components:
+ *   comment-card.tsx            → CommentCard (memo of CommentCardImpl)
+ *   process-activity-block.tsx  → ProcessActivityBlock
+ *   pull-request-list.tsx       → PullRequestList / PullRequestInlineSummary
+ *   comment-input.tsx           → CommentInput (the ONE visible textarea)
+ * via product/donor-mounts.tsx, which is a props/data adapter ONLY (no DOM).
+ * Cards, PR rows, process rows and the composer are painted by donor JSX; the
+ * adapter below only maps Pivot FeedEntry → donor TimelineEntry/ProcessEvent.
+ */
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Bot } from 'lucide-react'
+import { cn } from '../../vendor/multica/components/cn'
+import { FeedAvatar, AvatarStack as DonorAvatarStack, useDemoCopy, PROVIDER_MARKS, ENTER } from '../../vendor/multica/demo/mock-kit'
+import {
+  Checklist as DonorChecklist,
+  PullRequest as DonorPullRequest,
+  LoadChart as DonorLoadChart,
+  BarList as DonorBarList,
+  TimeoutChart as DonorTimeoutChart,
+  ReportCluster as DonorReportCluster,
+  Replies as DonorReplies,
+} from '../../vendor/multica/demo/hero-blocks'
+import { QUIET_SEND_CLASS } from '../../vendor/multica/product/composer-frame'
+import { ComposerDock, JumpToLatestButton } from '../../vendor/multica/product/composer-dock'
+import { StatusIcon } from '../../vendor/multica/product/status-icon'
+import { CommitCard, PullRequestChip } from '../../vendor/multica/product/pull-request-card'
+import { registerGlobalComposerFocus } from './composerFocusBridge'
+import { registerComposerFocus } from '../../vendor/multica/product/composer-focus'
+import type { CardAction } from '../../contracts/api'
+import { KernelTransport } from '../../lib/transport'
+import {
+  CommentCard, CommentInput, ProcessActivityBlock, PullRequestList, PullRequestInlineSummary,
+  DonorCommentCard, DonorProcessBlock, DonorPullRequestList, DonorPullRequestInlineSummary,
+  DonorCommentInput, feedAttachmentToPullRequest, DONOR_PROBE_SYMBOLS,
+} from '../../vendor/multica/product/donor-mounts'
+import type {
+  FeedActor, FeedAttachment, FeedEntry,
+} from './activityFeedAdapter'
+import { MULTICA_UNUSED_BLOCKS } from './activityFeedAdapter'
+import {
+  resolveStatusCategory, resolveStatusColor, resolveStatusIcon,
+} from './activityFeedAdapter'
+
+/* Keep donor symbols in this module's live import graph as type-level
+ * references to the JSX mounts above (Rollup tree-shake guard). */
+void [CommentCard, CommentInput, ProcessActivityBlock, PullRequestList, PullRequestInlineSummary]
+
+/* ── Working chip keeps the donor layout/classes (AvatarStack + isWorking frame) ── */
+/** SA-62 W0 rework: on the kernel path the actor is product-neutral (`Worker`,
+ * no provider mark) so no Multica demo actor / competitor name paints on a live
+ * header. Demo/gallery callers may still pass FEED_ACTORS.TRIAGE (kernel=false). */
+export const FEED_ACTORS_KERNEL_WORKER: FeedActor = {
+  type: 'agent', id: 'kernel:worker', name: 'Worker', provider: '',
+}
+
+export function FeedWorkingChip({ actor, label }: { readonly actor: FeedActor; readonly label?: string }) {
+  const { app } = useDemoCopy()
+  const actors = [{ ...actor, kind: actor.type === 'member' ? 'member' as const : 'agent' as const, initials: actor.initials ?? actor.name.slice(0, 2), provider: actor.provider ?? '' }]
+  return (
+    <span className="flex h-7 items-center gap-1.5 rounded-md bg-brand/5 px-1.5 animate-in fade-in duration-300 motion-reduce:animate-none" data-mc="issue-working-chip">
+      <DonorAvatarStack actors={actors as never} size={16} />
+      <span className="text-caption whitespace-nowrap text-info">{label ?? app.isWorking.replace('{name}', actor.name)}</span>
+    </span>
+  )
+}
+
+/** Product StatusIcon mount (Multica status-icon.tsx) for callers that only have a status key. */
+export function FeedCustomStatusIcon({ status, className = 'h-4 w-4 shrink-0' }: { readonly status?: string; readonly className?: string }) {
+  const key = status ?? 'todo'
+  return (
+    <StatusIcon
+      status={key}
+      category={resolveStatusCategory(key) as 'unstarted' | 'started' | 'done' | 'closed'}
+      color={resolveStatusColor(key)}
+      icon={resolveStatusIcon(key)}
+      className={className}
+    />
+  )
+}
+
+/** W-A04: kernel `ArtifactDto.uri` → donor AttachmentList file block with the
+ * SOLE transport href resolver (no new HTTP client). Same donor classes. */
+function AttachmentFile({ block }: { readonly block: Extract<FeedAttachment, { kind: 'file' }> }) {
+  const href = block.uri ? new KernelTransport().resolveHref(block.uri) : undefined
+  return (
+    <div className="mt-2.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-caption" data-mc="attachment-file">
+      {href ? <a href={href} target="_blank" rel="noopener noreferrer" data-kernel-artifact="file" title={block.title}>{block.title}</a> : block.title}
+      {block.size != null ? <span className="ml-1.5 text-muted-foreground">{block.size} B</span> : null}
+    </div>
+  )
+}
+
+/* ── Attachment blocks: donor hero-blocks / PR list for PR entries ── */
+function AttachmentList({ attachments }: { readonly attachments: readonly FeedAttachment[] }) {
+  return (
+    <>
+      {attachments.map((block, index) => {
+        const key = `${block.kind}-${index}`
+        switch (block.kind) {
+          case 'checklist':
+            return <DonorChecklist key={key} title={block.title} items={[...block.items]} />
+          case 'pr':
+            return (
+              <div key={key} data-mc="pull-request-attachment" className="mt-2.5 rounded-lg border border-border">
+                <span className="px-3 py-2"><DonorPullRequestInlineSummary pr={feedAttachmentToPullRequest(block)} /></span>
+                <PrAttachmentRecipe number={block.number} title={block.title} added={block.added} removed={block.removed} checks={block.checks} state={block.state} htmlUrl={block.html_url} />
+              </div>
+            )
+          case 'commit':
+            return <CommitCard key={key} sha={block.sha} title={block.title} added={block.added} removed={block.removed} checks={block.checks} />
+          case 'load-chart':
+            return <DonorLoadChart key={key} />
+          case 'bar-list':
+            return <DonorBarList key={key} title={block.title} aside={block.aside ?? ''} bars={block.bars.map((b) => ({ label: b.label, value: b.value }))} />
+          case 'reports':
+            return <DonorReportCluster key={key} reports={block.reports.map((r) => ({ source: r.source, from: r.from, quote: r.quote }))} />
+          case 'sent':
+            return <div key={key} data-mc="sent-list"><DonorReplies people={block.people.map((p) => ({ initials: p.initials, name: p.name }))} /></div>
+          case 'chart':
+            return <div key={key} data-mc="attachment-chart"><div data-mc="attachment-chart"><DonorTimeoutChart /></div></div>
+          case 'file':
+            return (
+              <AttachmentFile key={key} block={block} />
+            )
+          default:
+            return null
+        }
+      })}
+    </>
+  )
+}
+
+/** PR attachment card recipe (hero-blocks PullRequest), fed by donor PR summary. */
+function PrAttachmentRecipe({ number, title, added, removed, checks, state = 'open', htmlUrl }: {
+  readonly number: number; readonly title: string; readonly added: number; readonly removed: number
+  readonly checks: readonly string[]; readonly state?: string; readonly htmlUrl?: string
+}) {
+  void [state, htmlUrl]
+  return <DonorPullRequest number={number} title={title} added={added} removed={removed} checks={[...checks]} />
+}
+
+/** Thin data adapter: FeedEntry → donor JSX mount (no hand-painted DOM). */
+function CommentCardFromEntry({ entry, issueId }: { readonly entry: FeedEntry; readonly issueId?: string }) {
+  return (
+    <>
+      <DonorCommentCard entry={entry} issueId={issueId} />
+      <div data-mc="comment-attachments" className="mt-1.5 pl-8 max-md:pl-0">
+        <AttachmentList attachments={entry.attachments ?? []} />
+      </div>
+    </>
+  )
+}
+
+export function FeedEntryRow({ entry }: { readonly entry: FeedEntry }) {
+  if (entry.type === 'comment') return <CommentCardFromEntry entry={entry} />
+  return <DonorProcessBlock events={[entry]} />
+}
+
+export function ActivityFilterTabs({ value, onChange, discussionCount, processEventCount }: {
+  readonly value: 'all' | 'comments' | 'activity'
+  readonly onChange: (next: 'all' | 'comments' | 'activity') => void
+  readonly discussionCount: number
+  readonly processEventCount: number
+}) {
+  const tabs = [
+    { value: 'all' as const, label: '全部', count: null },
+    { value: 'comments' as const, label: '评论', count: discussionCount },
+    { value: 'activity' as const, label: '动态', count: processEventCount },
+  ]
+  return (
+    <div role="tablist" aria-label="筛选时间线" data-timeline-filter className="inline-flex items-center gap-0.5 rounded-md bg-muted p-0.5">
+      {tabs.map((tab) => (
+        <button key={tab.value} type="button" role="tab" aria-selected={value === tab.value} onClick={() => onChange(tab.value)}
+          className={cn('inline-flex items-center gap-1 rounded-xs px-2 py-0.5 text-caption font-medium transition-colors focus-visible:ring-2', value === tab.value ? 'bg-card text-foreground shadow-[var(--surface-shadow)]' : 'text-muted-foreground')}>
+          <span>{tab.label}</span>
+          {tab.count !== null ? <span className="text-micro tabular-nums text-muted-foreground">{tab.count}</span> : null}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * The visible composer is donor CommentInput (comment-input.tsx), wrapped by a
+ * registration effect for the focus bridge. `MulticaCommentComposer` is a
+ * backwards-compatible name for callers, not a local shell.
+ */
+export function MulticaCommentComposer({ onSubmit, issueId = 'global', placeholder, disabled = false, onAttach }: {
+  readonly onSubmit: (text: string) => Promise<unknown> | void
+  readonly issueId?: string
+  readonly placeholder?: string
+  readonly disabled?: boolean
+  readonly onAttach?: (files: readonly File[]) => void
+}) {
+  void onAttach
+  const focusRef = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    const focus = () => focusRef.current?.()
+    const unregister = registerGlobalComposerFocus(issueId, focus)
+    const unregisterDonor = registerComposerFocus(issueId, focus)
+    return () => { unregister(); unregisterDonor() }
+  }, [issueId])
+  // W-A04: the donor's h-9 toolbar attach button (data-composer-idle-attach)
+  // opens the native file picker; only the SOLE KernelTransport upload path
+  // handles the bytes. Donor CSS/JSX untouched.
+  useEffect(() => {
+    if (!onAttach) return
+    const host = document.querySelector<HTMLElement>('[data-mc="comment-composer-host"]')
+    const button = host?.querySelector<HTMLButtonElement>('[data-composer-idle-attach]')
+    if (!button) return
+    const input = document.createElement('input')
+    input.setAttribute('type', 'file')
+    input.setAttribute('multiple', '')
+    input.setAttribute('class', 'sr-only')
+    input.setAttribute('data-kernel-upload', 'true')
+    button.parentElement?.appendChild(input)
+    const onClick = (event: MouseEvent) => { event.preventDefault(); event.stopPropagation(); input.click() }
+    const onChange = () => { if (input.files?.length) onAttach(Array.from(input.files)); input.value = '' }
+    button.addEventListener('click', onClick, true)
+    input.addEventListener('change', onChange)
+    return () => {
+      button.removeEventListener('click', onClick, true)
+      input.removeEventListener('change', onChange)
+      // Fake DOM harnesses may only implement removeChild (no .remove()).
+      if (typeof input.remove === 'function') input.remove()
+      else input.parentElement?.removeChild?.(input)
+    }
+  }, [onAttach])
+  return (
+    <div data-mc="comment-composer-host" data-testid="comment-composer-shell">
+      <DonorCommentInput key={issueId} issueId={issueId} onSubmit={onSubmit} placeholder={placeholder} />
+      {disabled ? <span data-mc="composer-disabled" className="sr-only" /> : null}
+    </div>
+  )
+}
+
+function StickyComposer({ children }: { readonly children: ReactNode }) {
+  return (
+    <div className="sticky bottom-0 z-10 bg-background pb-4 mt-4 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-gradient-to-t before:from-background before:to-transparent relative"
+      data-composer-dock-anchor="">
+      {children}
+    </div>
+  )
+}
+
+/** Unused Multica display blocks embedded in the timeline context (no museum
+ *  sibling label / dashed gallery). All four donor product trees are painted
+ *  here too, so the donor JSX is visible in the default feed. */
+export function MulticaUnusedBlocksGallery({ blocks, issueId = 'global' }: { readonly blocks: readonly FeedAttachment[]; readonly issueId?: string }) {
+  const demoProcess: FeedEntry[] = [
+    { type: 'activity', id: 'unused-status-1', actor_type: 'agent', actor_id: 'a1', actor_name: 'Triage Agent', created_at: new Date().toISOString(), action: 'status_changed', details: { from: 'todo', to: 'in_progress', handoff_to_id: 'agent:coder', handoff_to_name: 'Codex' } },
+    { type: 'activity', id: 'unused-status-2', actor_type: 'member', actor_id: 'm1', actor_name: 'Nora', created_at: new Date().toISOString(), action: 'status_changed', details: { from: 'in_progress', to: 'in_review' } },
+    { type: 'activity', id: 'unused-created', actor_type: 'member', actor_id: 'm1', actor_name: 'Nora', created_at: new Date().toISOString(), action: 'created', details: {} },
+  ]
+  const demoComment: FeedEntry = {
+    type: 'comment', id: 'unused-image-comment', actor_type: 'agent', actor_id: 'agent:coder',
+    actor_name: 'Codex', created_at: new Date().toISOString(), content: '带图评论示例（附件格）',
+    attachments: [{ kind: 'file', title: 'screenshot.png' }, { kind: 'file', title: 'diagram.svg' }],
+  }
+  return (
+    <div data-mc="activity-blocks" className="mt-4 flex flex-col gap-3" aria-label="Multica activity blocks">
+      {/* donor process-activity-block.tsx */}
+      <DonorProcessBlock events={demoProcess} />
+      {/* donor comment-card.tsx (AttachmentList → data-comment-image-list) */}
+      <DonorCommentCard entry={demoComment} issueId={issueId} />
+      {/* donor pull-request-list.tsx + pull-request-chips.tsx */}
+      <DonorPullRequestList issueId={issueId} identifier="ACM-151" />
+      <div className="flex flex-wrap gap-1.5">
+        <PullRequestChip number={184} title="公开 API 限流" />
+        <PullRequestChip number={191} title="Retry-After" state="merged" />
+      </div>
+      <CommitCard sha="a1b2c3d" title="公开 API 限流" added={184} removed={12} checks={['构建', '212 个测试', 'Lint']} />
+      {/* hero-blocks charts / sent / checklist */}
+      <DonorChecklist title="开发计划" items={['每个 API 密钥一个令牌桶', '计数器统一放在 Redis', '超限返回 429 和 Retry-After 头']} />
+      <DonorLoadChart />
+      <DonorBarList title="夜间失败分布" aside="42 次 CI" bars={[{ label: '结账测试超时', value: 18 }, { label: 'Webhook 重试抖动', value: 12 }, { label: 'Token 刷新竞态', value: 7 }]} />
+      <div data-mc="attachment-chart"><DonorTimeoutChart /></div>
+      <DonorReportCluster reports={[{ source: 'Intercom', from: '商家 A', quote: '结账偶发 429' }, { source: 'Discord', from: '#ops', quote: '夜间告警增多' }]} />
+      <div data-mc="sent-list"><DonorReplies people={[{ initials: 'NR', name: 'Nora' }, { initials: 'GX', name: 'Greg' }, { initials: 'DA', name: 'Dana' }]} /></div>
+      <DonorPullRequest number={192} title="限流仪表盘" added={88} removed={4} checks={['构建', '类型检查']} />
+      <AttachmentList attachments={blocks} />
+      {/* ComposerDock + JumpToLatest (product composer-dock.tsx) */}
+      <div className="relative h-14" data-mc="composer-dock-demo">
+        <ComposerDock className="bottom-1" jump={<JumpToLatestButton onClick={() => undefined} label="跳到最新" count={3} />} />
+      </div>
+    </div>
+  )
+}
+
+export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', placeholder, disabled, composer = true, kernel = false, status = 'ready', gateAction, onGateAction, onUpload }: {
+  readonly entries: readonly FeedEntry[]
+  readonly onSubmit: (text: string) => Promise<unknown> | void
+  readonly issueId?: string
+  readonly placeholder?: string
+  readonly disabled?: boolean
+  readonly composer?: boolean
+  /** SA-62 W-A01: true on the live kernel peek path — suppress demo story /
+   *  gallery / ACM-151 PR fixture so only real events are shown. */
+  readonly kernel?: boolean
+  /** W-A01 optional empty state: useTaskEvents status. */
+  readonly status?: 'loading' | 'ready' | 'failed'
+  /** W-A03: gate row → peek CardSheet (resolveGate via cardActionRunner). */
+  readonly gateAction?: CardAction | null
+  readonly onGateAction?: (action: CardAction) => void
+  /** W-A04: donor ComposerDoc file button → KernelTransport.uploadAttachment. */
+  readonly onUpload?: (files: readonly File[]) => void
+}) {
+  const { app } = useDemoCopy()
+  const [filter, setFilter] = useState<'all' | 'comments' | 'activity'>('all')
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const discussionCount = entries.filter((entry) => entry.type === 'comment').length
+  const processEventCount = entries.length - discussionCount
+  const shown = filter === 'comments' ? entries.filter((entry) => entry.type === 'comment')
+    : filter === 'activity' ? entries.filter((entry) => entry.type === 'activity') : entries
+  const processShown = shown.filter((e) => e.type === 'activity')
+  const commentShown = shown.filter((e) => e.type === 'comment')
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el && typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'auto' })
+  }, [shown.length])
+
+  return (
+    <div className="flex flex-1 min-h-0 flex-col" data-mc="issue-activity" data-comment-images="thumbnails" data-donor-symbols={DONOR_PROBE_SYMBOLS.join(',')}>
+      <div ref={scrollRef} data-mc="activity-scroll" className="flex-1 min-h-0 overflow-y-auto">
+        <div className="px-6 py-5">
+          <div className="mt-8 border-t border-border pt-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-title-sm font-semibold">{app.activity}</h2>
+                {discussionCount > 0 && processEventCount > 0 ? (
+                  <ActivityFilterTabs value={filter} onChange={setFilter} discussionCount={discussionCount} processEventCount={processEventCount} />
+                ) : null}
+              </div>
+            </div>
+            <div className="mt-4 flex flex-col gap-3" data-mc="activity-timeline">
+              {filter !== 'comments' && processShown.length > 0 ? (
+                <DonorProcessBlock events={processShown} />
+              ) : null}
+              {commentShown.map((entry, index) => (
+                <div key={entry.id} className={ENTER} style={{ animationDelay: `${index * 40}ms` }}>
+                  <CommentCardFromEntry entry={entry} issueId={issueId} />
+                </div>
+              ))}
+              {/* SA-62 W-A01: the demo ACM-151 PR fixture and unused-blocks
+                  gallery are demo-only. On the live kernel peek path they must
+                  never replace or obscure real events; DiffStat-only commit
+                  cards still come from the real event attachments above. */}
+              {!kernel ? <DonorPullRequestList issueId={issueId} identifier="ACM-151" /> : null}
+            </div>
+            {kernel && status === 'loading' ? <p className="text-caption text-muted-foreground" data-kernel-feed="loading">正在读取任务事件…</p> : null}
+            {kernel && status === 'failed' ? <p className="text-caption text-muted-foreground" role="alert" data-kernel-feed="failed">任务事件读取失败，请稍后重试。</p> : null}
+            {kernel && status === 'ready' && entries.length === 0 ? <p className="text-caption text-muted-foreground" data-kernel-feed="empty">暂无任务事件</p> : null}
+            {kernel ? (
+              <div className="mt-2" data-kernel-feed="events" data-kernel-feed-count={entries.length} />
+            ) : null}
+            {kernel && gateAction && onGateAction ? (
+              <button type="button" className="inline-flex items-center gap-1.5 rounded-md bg-brand/5 px-2 py-1 text-caption text-info" data-kernel-gate-action onClick={() => onGateAction(gateAction)}>{gateAction.label}</button>
+            ) : null}
+            {!kernel ? <MulticaUnusedBlocksGallery blocks={MULTICA_UNUSED_BLOCKS} issueId={issueId} /> : null}
+          </div>
+          {composer ? (
+            <StickyComposer>
+              <div className="relative">
+                <ComposerDock
+                  className="bottom-full mb-1"
+                  jump={<JumpToLatestButton onClick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })} label="跳到最新" count={0} />}
+                />
+                <MulticaCommentComposer key={issueId} issueId={issueId} onSubmit={onSubmit} placeholder={placeholder} disabled={disabled} onAttach={onUpload} />
+              </div>
+            </StickyComposer>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function FeedComposerDock({ children, className = '' }: { readonly children?: ReactNode; readonly className?: string }) {
+  return <ComposerDock className={className} jump={children ?? <span />} />
+}
+export function FeedJumpToLatest({ onClick, label, count = 0 }: { readonly onClick: () => void; readonly label: string; readonly count?: number }) {
+  return <JumpToLatestButton onClick={onClick} label={label} count={count} />
+}
+
+export { FeedAvatar, PROVIDER_MARKS, Bot, DonorPullRequest, StatusIcon, QUIET_SEND_CLASS }

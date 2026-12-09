@@ -16,10 +16,12 @@ import { armBoardCardLayoutFlying, motion, sheetPresence, useReduceMotion } from
 const SHEET_TITLE: Record<string, string> = {
   'gate:approve': '确认批准', 'gate:reject': '确认驳回', 'gate:accept': '确认验收',
   'gate:rework': '确认返工', 'gate:answer': '确认回答', 'sheet:supplement': '发送补充', 'sheet:detail': '查看详情',
+  'task:cancel': '确认取消任务',
 }
 const CTA_LABEL: Record<string, string> = {
   'gate:approve': '确认批准', 'gate:reject': '确认驳回', 'gate:accept': '采纳',
   'gate:rework': '确认返工', 'gate:answer': '确认回答', 'sheet:supplement': '发送', 'sheet:detail': '查看详情',
+  'task:cancel': '取消任务',
 }
 export function sheetTitle(action: CardAction): string { return SHEET_TITLE[action.id] ?? `确认${action.label}` }
 /** 两行均衡正文只取真实投影的四字段与门禁 payload；只按空白/标点/CJK 字边界切，不切拉丁词。 */

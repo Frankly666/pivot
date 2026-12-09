@@ -43,22 +43,24 @@ const noopComposer: Parameters<typeof MissionComposer>[0] = {
 }
 
 describe('cardActions projection', () => {
+  // SA-62 W-A07: `task:cancel` is a peek-internal sheet command (card face
+  // still has no action row); these action-id lists are the peek projection.
+  const CANCEL = 'task:cancel'
   it('projects approval, review and clarify gates with their own shapes', () => {
     const approval = cardActions(item({ state: 'waiting' }), [gate('approval')])
-    expect(ids(approval)).toEqual(['gate:approve', 'gate:reject', 'quick'])
+    expect(ids(approval)).toEqual(['gate:approve', 'gate:reject', CANCEL, 'quick'])
     expect(approval[0]).toMatchObject({ kind: 'command', tone: 'primary' })
     expect(approval[1].confirm).toBeTruthy()
-    expect(ids(cardActions(item({ state: 'waiting' }), [gate('review')]))).toEqual(['gate:accept', 'gate:rework', 'quick'])
+    expect(ids(cardActions(item({ state: 'waiting' }), [gate('review')]))).toEqual(['gate:accept', 'gate:rework', CANCEL, 'quick'])
     const clarify = cardActions(item({ state: 'waiting' }), [gate('clarify')])
-    expect(ids(clarify)).toEqual(['gate:answer', 'quick'])
+    expect(ids(clarify)).toEqual(['gate:answer', CANCEL, 'quick'])
     expect(clarify[0].input).toMatchObject({ required: true })
   })
 
   it('opens supplemental sheets while running, links for artifacts, and keeps the quick input', () => {
-    expect(ids(cardActions(item({ state: 'working' }), []))).toEqual(['sheet:supplement', 'quick'])
+    expect(ids(cardActions(item({ state: 'working' }), []))).toEqual(['sheet:supplement', CANCEL, 'quick'])
     expect(cardActions(item({ state: 'working' }), [])[0]).toMatchObject({ kind: 'sheet', tone: 'default' })
-    expect(ids(cardActions(item({ state: 'queued' }), []))).toEqual(['sheet:supplement', 'quick'])
-    expect(ids(cardActions(item({ state: 'working' }), [])).join()).not.toContain('cancel')
+    expect(ids(cardActions(item({ state: 'queued' }), []))).toEqual(['sheet:supplement', CANCEL, 'quick'])
     const withArtifacts = cardActions(item({ artifacts: [
       { kind: 'report', uri: '/api/v1/user/artifacts/a', sha256: 'a', title: '报告' },
       { kind: 'file', uri: '/api/v1/user/artifacts/b', sha256: 'b', title: '附件' },
@@ -69,8 +71,8 @@ describe('cardActions projection', () => {
   })
 
   it('ignores closed gates and gates of other tasks', () => {
-    expect(ids(cardActions(item({ state: 'waiting' }), [{ ...gate('approval'), state: 'resolved' }]))).toEqual(['quick'])
-    expect(ids(cardActions(item({ state: 'waiting' }), [gate('approval', 'tsk_other')]))).toEqual(['quick'])
+    expect(ids(cardActions(item({ state: 'waiting' }), [{ ...gate('approval'), state: 'resolved' }]))).toEqual([CANCEL, 'quick'])
+    expect(ids(cardActions(item({ state: 'waiting' }), [gate('approval', 'tsk_other')]))).toEqual([CANCEL, 'quick'])
   })
 
   it('binds the execution context from the task and its open gate', () => {

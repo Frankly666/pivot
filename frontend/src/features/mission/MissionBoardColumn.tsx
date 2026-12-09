@@ -13,6 +13,7 @@ import type { GateDto, WorkItemDto } from '../../contracts/api'
 import { MissionCard } from './MissionCard'
 import type { BoardArchive, BucketSection, ColumnSection, MissionBoardColumnId } from './missionProjection'
 import { AnimatePresence, motion, useReduceMotion } from './boardMotion'
+import { requestGlobalDispatch } from './globalDispatch'
 
 const COMPLETED_RENDER_LIMIT = 20
 
@@ -109,7 +110,7 @@ export function MissionBoardColumn({
         </div>
         <div className="col__affordances">
           <button type="button" className="col__icon-btn" aria-label="更多操作" title="更多操作" disabled><MoreHorizontal size={14} /></button>
-          <button type="button" className="col__icon-btn" aria-label="新建任务" title="新建任务" onClick={() => document.querySelector<HTMLTextAreaElement>('.mc-panel__dispatch textarea')?.focus()}><Plus size={14} /></button>
+          <button type="button" className="col__icon-btn" aria-label="新建任务" title="新建任务" onClick={requestGlobalDispatch}><Plus size={14} /></button>
         </div>
       </header>
       <motion.div className="col__scroll" layoutScroll>

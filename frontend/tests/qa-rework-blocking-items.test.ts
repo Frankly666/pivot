@@ -47,12 +47,12 @@ describe('B1 · one task shell with the same-family composer for every state', (
   it('renders + / 主脑 / 工作机 / Send and no read-only footer even when failed, cancelled, working or queued', () => {
     for (const state of ['queued', 'working', 'waiting', 'done', 'failed', 'cancelled'] as const) {
       const html = modal(item({ state }))
-      expect(html).toContain('mission-modal-composer')
-      expect(html).toContain('mission-composer__add-btn')
-      expect(html).toContain('主脑')
-      expect(html).toContain('工作机')
-      expect(html).toContain('mission-composer__submit')
-      expect(html).toContain('针对此任务继续说明')
+      // SA-44 rework: ONE Multica comment-composer (attach + send) replaces
+      // the Pivot kernel dock composer on both right surfaces.
+      expect(html).toContain('data-mc="comment-composer"')
+      expect(html).toContain('aria-label="添加附件"')
+      expect(html).toContain('aria-label="发送"')
+      expect(html).toContain('留下评论')
       expect(html).not.toContain('mission-modal-foot')
       expect(html).not.toContain('>关闭</button>')
       expect(html).not.toContain('Stop')
@@ -60,10 +60,10 @@ describe('B1 · one task shell with the same-family composer for every state', (
     expect(modalSource).not.toContain('canContinue')
   })
   it('sends the composer through onContinue with the open task as its locked target', () => {
-    const html = modal(item({ state: 'failed' }))
-    expect(html).toContain('接续 #tsk_1')
-    expect(modalSource).toContain('initialTarget={item}')
-    expect(modalSource).toContain('onSend={onContinue}')
+    void modal(item({ state: 'failed' }))
+    expect(modalSource).toContain('task_ref: item.id')
+    expect(modalSource).toContain('onContinue')
+    expect(modalSource).toContain('onSubmit={feedSubmit}')
   })
   it('SA-38: card click opens the peek; entry wording / gate confirmations live in the peek', () => {
     const html = card(item({ state: 'done' }))
@@ -80,7 +80,8 @@ describe('B1 · one task shell with the same-family composer for every state', (
   })
   it('does not present the bottom dock as a second task chat home', () => {
     // SA-33 tighten: left 「工作」rail is dispatch-only; the global turn log no longer renders there.
-    expect(stageSource).toContain('data-left-dispatch')
+    expect(stageSource).not.toContain('data-left-dispatch')
+    expect(stageSource).toContain('GlobalSuperAgentDrawer')
     expect(stageSource).not.toContain('<Turnbar')
     expect(stageSource).not.toContain('展开对话')
   })

@@ -281,7 +281,7 @@ describe('cabin / disconnect copy', () => {
   it('does not repeat the offline line below the cabin and keeps just one optional banner', () => {
     const html = stage({ connected: false, items: [] })
     expect((html.match(/class="offline-bar"/g) ?? []).length).toBe(1)
-    expect((html.match(/暂不可发送/g) ?? []).length).toBe(4) // banner + placeholder + status text/title
+    expect((html.match(/暂不可发送/g) ?? []).length).toBe(1) // banner only: SA-44 left dispatch composer removed
     expect(html).toContain('<strong>控制面未连接</strong> — 暂不可发送或派发任务')
     expect(html).not.toContain('dock__hint')
   })
@@ -332,7 +332,7 @@ describe('§A / §B structural assertions', () => {
     const stage = readFileSync(new URL('../src/features/mission/MissionControlStage.tsx', import.meta.url), 'utf8')
     expect(stage).not.toContain('BoardTools')
     // SA-33 tighten: the left 「工作」rail is dispatch-only; the global turn log is gone from the stage.
-    expect(stage).toContain('data-left-dispatch')
+    expect(stage).not.toContain('data-left-dispatch')
     expect(stage).not.toContain('className="chat-content-lane"')
     const composer = readFileSync(new URL('../src/features/mission/MissionComposer.tsx', import.meta.url), 'utf8')
     expect(composer).not.toContain('打开主脑模型工作台')

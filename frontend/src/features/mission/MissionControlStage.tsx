@@ -13,17 +13,22 @@ import type { CardAction, CardActionRequest, MessageSubmissionDto, WalkerDto, Wo
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
 import { Button } from '../../ui/primitives'
-import { actionContext, openGateFor } from './cardActions'
+import { openGateFor } from './cardActions'
 import { BoardArchiveFold, MissionBoardColumn } from './MissionBoardColumn'
 import { SearchCommand } from '../search/SearchCommand'
-import { MissionComposer } from './MissionComposer'
 import { MissionTaskModal } from './MissionTaskModal'
+import { SessionGatePeek } from './SessionGatePeek'
 import { TakeoverPanel } from './TakeoverPanel'
+import {
+  gateForSessionCard, isSessionGateCard, sessionActionContext, withSessionGate,
+} from './sessionGates'
 import { buildMissionProjection, type ColumnSection, type MissionBoardColumnId } from './missionProjection'
 import { AnimatePresence, columnLayoutTransition, motion, useReduceMotion } from './boardMotion'
 import { loadColumnOrder, moveColumn, persistColumnOrder } from './columnOrder'
 import { countMissionBuckets, classifyBucket } from '../../lib/missionCounts'
 import { PageHeader, WorkPanel, WORK_VIEW_META, type WorkViewKey } from '../shell/MulticaChrome'
+import { GlobalSuperAgentDrawer } from './GlobalSuperAgentDrawer'
+import { subscribeGlobalDispatch } from './globalDispatch'
 
 type DragState = {
   readonly id: MissionBoardColumnId
@@ -48,6 +53,8 @@ export function orderColumns(sections: readonly ColumnSection[], order: readonly
 export default function MissionControlStage({ view, dispatch, openWorkbench, runCardAction, mission, shellChrome }: ScreenProps) {
   const transport = useMemo(() => new KernelTransport(), [])
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  // SA-44: no selection → the global Super Agent conversation lives in the RIGHT drawer.
+  const [globalDrawerOpen, setGlobalDrawerOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [columnOrder, setColumnOrder] = useState<readonly MissionBoardColumnId[]>(loadColumnOrder)
   const [drag, setDrag] = useState<DragState | null>(null)
@@ -69,8 +76,16 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
 
   const openTask = useCallback((item: WorkItemDto) => {
     taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setGlobalDrawerOpen(false)
     setSelectedId((current) => (current === item.id ? null : item.id))
   }, [])
+  // SA-44 focus path: New / rail compose / column + / AppShell.focusDispatch all
+  // open the global right drawer; the ONE Multica CommentInput owns the focus
+  // fn (composer-focus.ts registry, queued until mount).
+  // rightDrawer: global SA composer lives on the right, never in the left tree.
+  const openGlobalDrawer = useCallback(() => { setSelectedId(null); setGlobalDrawerOpen(true) }, [])
+  const closeGlobalDrawer = useCallback(() => setGlobalDrawerOpen(false), [])
+  useEffect(() => subscribeGlobalDispatch(openGlobalDrawer), [openGlobalDrawer])
   const enterWalker = useCallback((item: WorkItemDto) => {
     void transport.fetchWalkers(item.id).then((walkers) => {
       setTakeover({ item, walkers })
@@ -86,15 +101,25 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
       taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     }
   }, [])
+  // W-A03/W-B03 second rework: 待你处理 receives EVERY session-level
+  // (`task_id:null`) open clarify gate from the snapshot — one pseudo card per
+  // gate, each id bound to its own gate id. No new column / style, and no
+  // `/user/tasks/*` traffic for them.
+  const boardItems = useMemo(() => withSessionGate(view.items, view.gates), [view.items, view.gates])
   // The detail follows the live projection: the open task is always the current row, never a stale copy.
-  const selectedItem = useMemo(() => (selectedId ? view.items.find((item) => item.id === selectedId) ?? null : null), [view.items, selectedId])
+  const selectedItem = useMemo(() => (selectedId
+    ? boardItems.find((item) => item.id === selectedId) ?? null
+    : null), [boardItems, selectedId])
+  const isSessionPeek = !!selectedItem && isSessionGateCard(selectedItem.id)
+  // The open peek follows the selected card's own gate (never the first one).
+  const sessionGate = useMemo(() => (selectedItem ? gateForSessionCard(selectedItem, view.gates) : undefined), [selectedItem, view.gates])
   // Every accepted worker event rewrites the task row (`updated_at`), so a changed stamp means an SSE
   // task push for this task arrived and the open detail re-reads its timeline.
   const selectedStamp = selectedItem ? `${selectedItem.id}|${selectedItem.updated_at}|${selectedItem.state}|${selectedItem.iteration}|${selectedItem.artifacts.length}` : ''
   const continueTask = useCallback(async (submission: MessageSubmissionDto) => {
-    if (!selectedId) throw new Error('任务详情已关闭')
+    if (!selectedId || isSessionPeek) throw new Error('任务详情已关闭')
     return await dispatch.sendMessage(submission)
-  }, [dispatch, selectedId])
+  }, [dispatch, selectedId, isSessionPeek])
   const send = useCallback(async (submission: MessageSubmissionDto) => {
     try { return await dispatch.sendMessage(submission) }
     catch (cause) {
@@ -107,7 +132,9 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   }, [runCardAction])
 
   const runAction = useCallback((item: WorkItemDto, action: CardAction, text?: string) => {
-    const context = actionContext(item, view.gates, action)
+    // SA-62 W0 rework: the session clarify card carries no kernel task id; its
+    // context binds the real gate id so resolveGate is the only outbound path.
+    const context = sessionActionContext(item, view.gates, action)
     // SA-38 rework: the peek 「补充说明…」 sheet converts sheet → followup with typed text.
     void execute({ action, context, commandId: '', text }).catch(() => undefined)
   }, [view.gates, execute])
@@ -125,14 +152,14 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   // Kernel hook: view row filter + project grouping narrow the card rows; column semantics stay Pivot.
   const viewItems = useMemo(() => {
     const filter = WORK_VIEW_META[activeView].filter
-    let items = view.items
+    let items = boardItems
     if (filter && filter !== 'all') items = items.filter((item) => classifyBucket(item) === filter)
     if (activeProjectId) {
       const project = activeProjectId.replace(/^project:/, '')
       items = items.filter((item) => (item.repo?.trim() || item.plugin?.trim() || '无项目') === project)
     }
     return items
-  }, [view.items, activeView, activeProjectId])
+  }, [boardItems, activeView, activeProjectId])
   const viewProj = useMemo(() => buildMissionProjection(viewItems, searchQuery), [viewItems, searchQuery])
   const sections = useMemo(() => orderColumns(viewProj.sections, columnOrder), [viewProj.sections, columnOrder])
   const historySurfacedBySearch = searchQuery.trim().length > 0 && viewProj.history.count > 0
@@ -200,7 +227,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   }
 
   return (
-    <div className="mission-stage" data-mission-control-stage data-peek-open={selectedItem ? 'true' : undefined} onFocusCapture={handleTaskFocus}>
+    <div className="mission-stage" data-mission-control-stage data-peek-open={selectedItem || globalDrawerOpen ? 'true' : undefined} data-right-drawer={selectedItem || globalDrawerOpen ? 'open' : undefined} onFocusCapture={handleTaskFocus}>
       {/* space-panel.tsx / work-panel.tsx: real 视图 + 项目 tree, dispatch at the bottom. */}
       <WorkPanel
         items={view.items}
@@ -213,34 +240,11 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
         onOpenDetail={openTask}
         peekedId={selectedId}
         mission={mission}
-      >
-        <div className="dock-wrap work-rail__dock" ref={dockRef}>
-          <div className="dock work-rail__dispatch" data-left-dispatch>
-            <MissionComposer
-              connected={view.connected}
-              activeTurnId={view.activeTurnId}
-              activeTurnStatus={view.activeTurnStatus}
-              dispatchedTurnId={view.dispatchedTurnId}
-              lastTurnStatus={view.lastTurnStatus}
-              seedText={mission?.seedText ?? ''}
-              seedRevision={mission?.seedRevision ?? 0}
-              tasks={view.items}
-              preferences={view.preferences}
-              settings={view.settings}
-              dispatch={dispatch}
-              transport={transport}
-              onUpload={(file, name, signal) => transport.uploadAttachment(file, name, signal)}
-              onSend={send}
-              onConfigureModel={openWorkbench ?? (() => undefined)}
-              dispatchRail
-            />
-          </div>
-        </div>
-      </WorkPanel>
+      />
+      {/* SA-44: the left Work tree is a reserved 视图/项目 shell — NO composer. */}
 
       <div className="mission-page">
-        {/* page-header.tsx: single 48px Multica row (title + filter | display + new).
-         * Kernel fields live in the display popover; search lives in the rail palette. */}
+        {/* page-header.tsx: single 48px Multica row (title + filter | display + new). */}
         <PageHeader
           title={activeView === 'all_issues' ? '全部任务' : WORK_VIEW_META[activeView].label}
           counts={boardCounts}
@@ -258,7 +262,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           onOpenAppearance={shellChrome?.onOpenAppearance}
           onTogglePause={shellChrome?.onTogglePause}
         />
-
         <div className="scroll" ref={wallRef}>
           <div className={`wall ${view.connected ? '' : 'is-stale'}`}>
             {!view.connected ? (
@@ -337,8 +340,28 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
         onOpenDetail={openTask}
       />
 
+      {/* SA-44 · Global Super Agent conversation / dispatch: right drawer only. */}
+      {globalDrawerOpen && !selectedItem ? (
+        <GlobalSuperAgentDrawer
+          state={view}
+          onSend={send}
+          onClose={closeGlobalDrawer}
+          onConfigureModel={openWorkbench ?? (() => undefined)}
+        />
+      ) : null}
+
       <AnimatePresence initial={false}>
-      {selectedItem ? (
+      {selectedItem && isSessionPeek && sessionGate ? (
+        <SessionGatePeek
+          key={`session-gate-peek:${sessionGate.id}`}
+          item={selectedItem}
+          gate={sessionGate}
+          connected={view.connected}
+          onClose={closeTask}
+          onRunAction={(action, text) => runAction(selectedItem, action, text)}
+        />
+      ) : null}
+      {selectedItem && !isSessionPeek ? (
         <MissionTaskModal
           key="mission-peek"
           variant="peek"
@@ -361,6 +384,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           onRunAction={(action, text) => runAction(selectedItem, action, text)}
           gates={view.gates}
           revision={selectedStamp}
+          messages={view.messages}
         />
       ) : null}
       </AnimatePresence>

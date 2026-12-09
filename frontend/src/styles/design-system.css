@@ -164,7 +164,8 @@
   z-index: 30;
   top: var(--ds-peek-inset);
   right: var(--ds-peek-inset);
-  bottom: 56px;
+  /* Multica issue-peek above-chat-launcher (packages/ui tokens + utilities) */
+  bottom: calc(var(--chat-launcher-clearance, 0px) + var(--chat-launcher-inset, var(--ds-peek-inset)));
   display: flex;
   flex-direction: column;
   width: min(var(--ds-peek-width), calc(100% - 2 * var(--ds-peek-inset)));
@@ -180,7 +181,14 @@
   background: var(--ds-surface);
 }
 .mission-peek .mission-modal-bar h2 { font-size: var(--ds-text-title-sm); line-height: var(--ds-text-title-sm-lh); font-weight: 500; }
-.mission-peek .mission-modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; background: var(--ds-surface); }
+.mission-peek .mission-modal-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column; background: var(--ds-surface); }
+.mission-peek .mission-modal-body__page { flex: 1 1 auto; min-height: 0; min-width: 0; max-width: 100%; display: flex; flex-direction: column; }
+/* SA-62 W-A01: a kernel event summary can be a long unbroken worker line.
+ * Keep the ONE donor feed inside the 520px peek (flex children default to
+ * min-width:auto, which otherwise expands the page past the floating panel). */
+.mission-peek .mission-modal-body__page > [data-mc="issue-activity"] { flex: 1 1 auto; min-height: 0; min-width: 0; }
+.mission-peek .mission-modal-body__page > [data-mc="issue-activity"] > [data-mc="activity-scroll"] { min-width: 0; }
+.mission-peek .mission-modal-composer { display: none; } /* composer lives inside activity-scroll sticky dock (donor issue-detail) */
 .mission-peek .mission-modal-composer { flex: none; border-top: 1px solid var(--ds-border); background: var(--ds-surface); }
 
 /* SA-41: the wall fills the whole content area; only the board scroller (board-view.tsx)
@@ -329,7 +337,7 @@
 .mission-peek__crumb { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--ds-muted-foreground); font-size: var(--ds-text-label); line-height: var(--ds-text-label-lh); }
 .mission-peek__crumb-sep { opacity: 0.6; }
 .mission-peek__crumb-id { color: var(--ds-foreground); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mission-peek .mission-modal-body__page.mission-peek__page { display: flex; flex-direction: column; gap: 0; max-width: none; padding: 20px 24px; }
+.mission-peek .mission-modal-body__page.mission-peek__page { display: flex; flex-direction: column; gap: 0; max-width: 100%; padding: 20px 24px; }
 .mission-peek__title { margin: 0; color: var(--ds-foreground); font-size: var(--ds-text-title-lg); line-height: 1.375; font-weight: 600; overflow-wrap: anywhere; }
 .mission-peek__pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
 .mission-peek__pill {

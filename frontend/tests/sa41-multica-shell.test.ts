@@ -43,7 +43,7 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
     expect(shellCss).toContain('--mc-rail-w: 56px;')
     expect(shellCss).toContain('--mc-space-panel-w: 280px;')
   })
-  it('renders a real 视图 tree and 项目 tree, and keeps global dispatch at panel bottom', () => {
+  it('renders a real 视图 tree and 项目 tree as a reserved shell (no composer)', () => {
     const items = [item({ id: 'a', repo: 'API 平台' }), item({ id: 'b', repo: '用户反馈' }), item({ id: 'c', repo: 'API 平台' })]
     const html = renderToStaticMarkup(createElement(WorkPanel, {
       items, counts: countMissionBuckets(items), projection: buildMissionProjection(items),
@@ -52,13 +52,14 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
     }))
     for (const label of ['我的任务', '我的智能体在做', '全部任务', '全部视图', '项目', '全部 2 个项目', 'API 平台', '用户反馈']) expect(html).toContain(label)
     expect(WORK_VIEW_KEYS).toEqual(['my_issues', 'my_agents', 'all_issues'])
-    expect(html).toContain('data-left-dispatch')
-    expect(html).toContain('mc-panel__dispatch')
+    // SA-44: left dispatch removed; global Super Agent dispatch lives in the right drawer.
+    expect(html).not.toContain('data-left-dispatch')
+    expect(html).not.toContain('mc-panel__dispatch')
     const projects = workProjects(items)
     expect(projects.map((p) => p.title)).toEqual(['API 平台', '用户反馈'])
     expect(projects[0].count).toBe(2)
     expect(stage).toContain('<WorkPanel')
-    expect(stage).toContain('dispatchRail')
+    expect(stage).toContain('rightDrawer')
   })
   it('mounts Multica shell in AppShell, maps tokens into --ds-* without a Tailwind stack', () => {
     expect(appShell).toContain('<AppRail')
@@ -170,7 +171,10 @@ describe('SA-41 · Multica fluid board geometry', () => {
   it('keeps Pivot kernel hooks: enterWalker / continueTask / MissionComposer / SA-38 card shell', () => {
     expect(stage).toContain('onEnterWalker={enterWalker}')
     expect(stage).toContain('onContinue={continueTask}')
-    expect(stage).toContain('<MissionComposer')
+    // SA-44 rework: the global right drawer now uses ONE Multica CommentInput
+    // wired to dispatch.sendMessage; MissionComposer stays in the task peek.
+    expect(stage).toContain('<MissionTaskModal')
+    expect(stage).toContain('<GlobalSuperAgentDrawer')
     expect(stage).toContain('<BoardArchiveFold')
     expect(stage).toContain('buildMissionProjection(viewItems, searchQuery)')
     expect(stage).toContain('WORK_VIEW_META[activeView].filter')

@@ -186,8 +186,8 @@ describe('surfaces', () => {
     expect(html).not.toContain('readonly')
     expect(html).not.toContain('mission-task-meta__plugin')
     // Terminal states keep the same-family composer instead of a read-only footer.
-    expect(html).toContain('mission-modal-composer')
-    expect(html).toContain('针对此任务继续说明')
+    expect(html).toContain('data-mc="comment-composer"')
+    expect(html).toContain('留下评论')
     expect(html).not.toContain('mission-modal-foot__state')
   })
 })

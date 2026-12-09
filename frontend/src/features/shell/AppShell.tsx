@@ -24,6 +24,7 @@ import { WorkbenchModalHost } from '../../registry/workbench'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import { activeWorkerCount } from '../../ui/ConsoleTopbar'
 import { AppRail } from './MulticaChrome'
+import { requestGlobalDispatch } from '../mission/globalDispatch'
 
 const STREAM_LOST = '控制面连接已断开'
 const CONTROL_PLANE_DOWN = '控制面未连接'
@@ -200,7 +201,8 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   }, [])
   const openSettings = useCallback(() => setSettingsOpen(true), [])
   const openAppearance = useCallback(() => { setSettingsPane('appearance'); setSettingsOpen(true) }, [])
-  const focusDispatch = useCallback(() => document.querySelector<HTMLTextAreaElement>('.mc-panel__dispatch textarea')?.focus(), [])
+  // SA-44: New / rail compose / column + / ⌘ focus all open the global RIGHT drawer.
+  const focusDispatch = useCallback(() => requestGlobalDispatch(), [])
   // SA-42 D: the rail SearchButton (and ⌘K) opens the Multica command palette,
   // which owns the one search input bound to the projection's query.
   const openSearch = useCallback(() => setSearchOpen(true), [])

@@ -16,6 +16,8 @@ import { ComposerContext } from './ComposerContext'
 import { ComposerMenu } from './ComposerMenu'
 
 const DISPATCH_RAIL_PLACEHOLDER = '下发指令…'
+/** SA-44: Multica comment.leave_comment_placeholder (zh-Hans issues.json) for right-drawer global chat. */
+const RIGHT_DRAWER_PLACEHOLDER = '留下评论...'
 import { attachmentKey, MAX_COMPOSER_ATTACHMENTS, MAX_COMPOSER_BYTES, validateFile, type ComposerAttachment } from './composerAttachments'
 import { composerStatusLine } from './composerStatus'
 import { composerEnterIntent } from './keyboardIntent'
@@ -41,6 +43,7 @@ export function MissionComposer({
   compact = false,
   lockTarget = false,
   dispatchRail = false,
+  rightDrawer = false,
 }: {
   readonly connected: boolean
   readonly activeTurnId: string | null
@@ -64,7 +67,9 @@ export function MissionComposer({
   /** SA-33: task-only composer (side peek footer). The task reference stays pinned to
    * `initialTarget`: no remove button, and it is not cleared after a send. */
   readonly lockTarget?: boolean
-  /** SA-33 tighten: left 「工作」rail global dispatch block (ref left-dispatch-only.png):
+  /** SA-44: the right global drawer's composer (IA: no left composer). */
+  readonly rightDrawer?: boolean
+  /** SA-33 tighten (retargeted SA-44): global dispatch block (ref left-dispatch-only.png):
    * placeholder 「下发指令…」, Super Agent chip, @worker chip, 「派发」 primary button. No + menu. */
   readonly dispatchRail?: boolean
 }) {
@@ -269,16 +274,16 @@ export function MissionComposer({
   }
   return (
     <div className="mission-composer-dock" data-mission-composer data-slot="composer-shell">
-      <form className={`mission-composer ${compact ? 'is-compact' : ''} ${dispatchRail ? 'is-dispatch-rail' : ''} ${lockTarget ? 'is-peek-comment' : ''} ${sending ? 'is-sending' : ''}${dragActive ? ' is-drag-over' : ''}`} data-slot="composer-host" data-composer-drag-over={dragActive ? 'true' : undefined} aria-busy={sending || undefined} onSubmit={(event: FormEvent) => { event.preventDefault(); void submit() }} onDragEnter={onDragEnter} onDragOver={(event: DragEvent) => event.preventDefault()} onDragLeave={onDragLeave} onDrop={(event: DragEvent) => { event.preventDefault(); clearDragOverlay(); addFiles(Array.from(event.dataTransfer.files)) }}>
+      <form className={`mission-composer ${compact ? 'is-compact' : ''} ${dispatchRail ? 'is-dispatch-rail' : ''} ${rightDrawer ? 'is-right-drawer' : ''} ${lockTarget ? 'is-peek-comment' : ''} ${sending ? 'is-sending' : ''}${dragActive ? ' is-drag-over' : ''}`} data-slot="composer-host" data-composer-drag-over={dragActive ? 'true' : undefined} aria-busy={sending || undefined} onSubmit={(event: FormEvent) => { event.preventDefault(); void submit() }} onDragEnter={onDragEnter} onDragOver={(event: DragEvent) => event.preventDefault()} onDragLeave={onDragLeave} onDrop={(event: DragEvent) => { event.preventDefault(); clearDragOverlay(); addFiles(Array.from(event.dataTransfer.files)) }}>
         <ComposerContext target={target} attachments={attachments} previewUrl={transport.attachmentPreview} lockTarget={lockTarget} onRemoveTarget={() => { if (!lockTarget) setTarget(null) }} onRemove={remove} onRetry={upload} onPreview={(item) => { if (item.uploaded) { previewTrigger.current = document.activeElement as HTMLElement; setPreview(item.uploaded) } }} />
-        <textarea ref={textareaRef} className="mission-composer__textarea" aria-label="下发任务或提问" rows={1} value={draft} placeholder={connected ? (dispatchRail ? DISPATCH_RAIL_PLACEHOLDER : compact ? TASK_COMPOSER_PLACEHOLDER : '下发指令，@ 引用任务，/ 快捷操作…') : '控制面未连接，暂不可发送'} onChange={(event: ChangeEvent<HTMLTextAreaElement>) => { setDraft(event.target.value); setError(null); setHint(null); setHistIndex(-1) }} onKeyDown={onKeyDown} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onPaste={(event: ClipboardEvent<HTMLTextAreaElement>) => { const files = Array.from(event.clipboardData.files); if (files.length) { event.preventDefault(); addFiles(files) } }} />
+        <textarea ref={textareaRef} className="mission-composer__textarea" aria-label="下发任务或提问" rows={1} value={draft} placeholder={connected ? (rightDrawer ? RIGHT_DRAWER_PLACEHOLDER : dispatchRail ? DISPATCH_RAIL_PLACEHOLDER : compact ? TASK_COMPOSER_PLACEHOLDER : '下发指令，@ 引用任务，/ 快捷操作…') : '控制面未连接，暂不可发送'} onChange={(event: ChangeEvent<HTMLTextAreaElement>) => { setDraft(event.target.value); setError(null); setHint(null); setHistIndex(-1) }} onKeyDown={onKeyDown} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onPaste={(event: ClipboardEvent<HTMLTextAreaElement>) => { const files = Array.from(event.clipboardData.files); if (files.length) { event.preventDefault(); addFiles(files) } }} />
         <div className="mission-composer__toolbar">
           <div className="mission-composer__controls">
-            {dispatchRail ? null : <ComposerMenu tasks={tasks} onAttach={() => fileRef.current?.click()} onTarget={setTarget} />}
-            <button ref={mainTriggerRef} type="button" className={`mission-composer__model is-main${picker === 'main' ? ' is-picker-open' : ''}`} aria-expanded={picker === 'main'} onClick={() => togglePicker('main')}>{dispatchRail ? <span className="mission-composer__dispatch-label">Super<br />Agent</span> : <>主脑{mainModel ? ` · ${shortModelId(mainModel)}` : ''}</>}<ChevronDownGlyph /></button>
-            <button ref={workerTriggerRef} type="button" className={`mission-composer__model is-secondary${picker === 'worker' ? ' is-picker-open' : ''}`} aria-expanded={picker === 'worker'} onClick={() => togglePicker('worker')}>{dispatchRail ? '@worker' : <>工作机{workerModel ? ` · ${shortModelId(workerModel)}` : ''}</>}<ChevronDownGlyph /></button>
+            {dispatchRail && !rightDrawer ? null : <ComposerMenu tasks={tasks} onAttach={() => fileRef.current?.click()} onTarget={setTarget} />}
+            <button ref={mainTriggerRef} type="button" className={`mission-composer__model is-main${picker === 'main' ? ' is-picker-open' : ''}`} aria-expanded={picker === 'main'} onClick={() => togglePicker('main')}>{dispatchRail && !rightDrawer ? <span className="mission-composer__dispatch-label">Super<br />Agent</span> : <>主脑{mainModel ? ` · ${shortModelId(mainModel)}` : ''}</>}<ChevronDownGlyph /></button>
+            <button ref={workerTriggerRef} type="button" className={`mission-composer__model is-secondary${picker === 'worker' ? ' is-picker-open' : ''}`} aria-expanded={picker === 'worker'} onClick={() => togglePicker('worker')}>{dispatchRail && !rightDrawer ? '@worker' : <>工作机{workerModel ? ` · ${shortModelId(workerModel)}` : ''}</>}<ChevronDownGlyph /></button>
           </div>
-          {dispatchRail
+          {dispatchRail && !rightDrawer
             ? <button type="submit" className="mission-composer__submit is-dispatch" aria-label="派发" disabled={!ready}><span>派<br />发</span></button>
             : <button type="submit" className="mission-composer__submit" aria-label="发送" disabled={!ready}><SendSlotIcon state={slot} /></button>}
         </div>
@@ -303,7 +308,7 @@ export function MissionComposer({
           </div>
         ) : null}
       </form>
-      <p className={`mission-composer__status${error || failed ? ' is-attention' : ''}${hint ? ' is-hint' : ''}`} role={error ? 'alert' : 'status'} title={status}>{status}</p>
+      {rightDrawer ? null : <p className={`mission-composer__status${error || failed ? ' is-attention' : ''}${hint ? ' is-hint' : ''}`} role={error ? 'alert' : 'status'} title={status}>{status}</p>}
       {preview ? <div className="mission-composer__preview" role="dialog" aria-label="附件预览"><Button aria-label="关闭附件预览" onClick={() => setPreview(null)}><CloseGlyph /></Button>{preview.media_type.startsWith('image/') ? <img src={transport.attachmentPreview(preview.handle)} alt={preview.title} /> : <p>文本附件已上传，可在发送后由主脑读取。</p>}</div> : null}
     </div>
   )

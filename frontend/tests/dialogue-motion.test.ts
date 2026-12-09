@@ -83,7 +83,7 @@ describe('M1 · stick-to-bottom thresholds and back-to-bottom button', () => {
       transport: new KernelTransport('/api/v1'),
     }))
     expect(html).toContain('class="mission-modal-body"')
-    expect(html).toContain('mission-modal-composer')
+    expect(html).toContain('data-mc="comment-composer"')
   })
 })
 
@@ -208,9 +208,8 @@ describe('M4 · running strip above the composer, opacity-only breath', () => {
     expect(html).toContain('wrk_1')
     expect(html).not.toContain('timeline__step')
     expect(renderToStaticMarkup(createElement(RunningStrip, { activity: null, reduce: false, running: false }))).not.toContain('data-task-running-strip')
-    expect(modalSource.indexOf('<RunningStrip')).toBeLessThan(modalSource.indexOf('className="mission-modal-composer"'))
+    expect(modalSource.indexOf('<RunningStrip')).toBeLessThan(modalSource.indexOf('data-mc="peek-composer"'))
     expect(modalSource.indexOf('mission-modal-body" ref={scrollRef}')).toBeLessThan(modalSource.indexOf('<RunningStrip'))
-    expect(modalSource.indexOf('<RunningStrip')).toBeLessThan(modalSource.indexOf('className="mission-modal-composer"'))
   })
   it('breathes only opacity at ~1.6s and is disabled under reduced motion', () => {
     expect(css).toContain('animation: dialogue-live-breathe 1.6s ease-in-out infinite alternate')
