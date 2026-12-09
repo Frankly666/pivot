@@ -312,7 +312,7 @@ export function MulticaUnusedBlocksGallery({ blocks, issueId = 'global' }: { rea
   )
 }
 
-export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', placeholder, disabled, composer = true, kernel = false, status = 'ready', gateAction, onGateAction, onUpload }: {
+export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', placeholder, disabled, composer = true, kernel = false, status = 'ready', gateAction, onGateAction, onUpload, afterComment, timelineFooter }: {
   readonly entries: readonly FeedEntry[]
   readonly onSubmit: (text: string) => Promise<unknown> | void
   readonly issueId?: string
@@ -329,6 +329,12 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
   readonly onGateAction?: (action: CardAction) => void
   /** W-A04: donor ComposerDoc file button → KernelTransport.uploadAttachment. */
   readonly onUpload?: (files: readonly File[]) => void
+  /** Step3 cut2: task-dialog-only slot rendered directly under a comment row
+   * (the 小组长 assistant comment). Undefined on the global drawer, so the
+   * global drawer's feed is unchanged. */
+  readonly afterComment?: (entry: FeedEntry) => ReactNode
+  /** Step3 cut2: task-dialog-only slot at the bottom of the timeline (sub-tasks). */
+  readonly timelineFooter?: ReactNode
 }) {
   const { t } = useT('issues')
   const [filter, setFilter] = useState<'all' | 'comments' | 'activity'>('all')
@@ -365,8 +371,10 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
               {commentShown.map((entry, index) => (
                 <div key={entry.id} className={ENTER} style={{ animationDelay: `${index * 40}ms` }}>
                   <CommentCardFromEntry entry={entry} issueId={issueId} />
+                  {afterComment?.(entry) ?? null}
                 </div>
               ))}
+              {timelineFooter ?? null}
               {/* SA-62 W-A01: the demo ACM-151 PR fixture and unused-blocks
                   gallery are demo-only. On the live kernel peek path they must
                   never replace or obscure real events; DiffStat-only commit

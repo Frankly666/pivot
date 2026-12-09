@@ -6,7 +6,7 @@
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import type { CardAction, GateDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, TaskDetailDto, WorkItemDto } from '../../contracts/api'
+import type { CardAction, GateDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, TaskDetailDto, TaskEventDto, WorkItemDto } from '../../contracts/api'
 import type { KernelTransport } from '../../lib/transport'
 import type { ConsoleDispatch } from '../../registry/types'
 import { accessLabel, gateLabel, STATE_LABELS } from '../../lib/labels'
@@ -28,6 +28,7 @@ import { buildFeed } from './activityFeedAdapter'
 import { feedKernelActivity } from './feedKernelActivity'
 import { attachmentKey, validateFile, type ComposerAttachment } from './composerAttachments'
 import { uid } from '../../lib/ids'
+import { SubTaskList, TaskRunBlock } from './SubTaskList'
 
 function stateTone(state: WorkItemDto['state']): string {
   if (state === 'working' || state === 'queued') return 'running'
@@ -47,7 +48,7 @@ function stateTone(state: WorkItemDto['state']): string {
  * Kernel handlers are reconnected, not invented: enterWalker / continueTask / cardActions. */
 
 /** 任务要求 / 最新结果 / 产物 / 进度 / 底部元信息。 */
-function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivity, onContinue, peek = false, feed, onDetail, feedStatus, gateAction, onGateAction, onUpload, feedSubmit }: {
+function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivity, onContinue, peek = false, feed, onDetail, feedStatus, gateAction, onGateAction, onUpload, feedSubmit, tasks, kernelEvents, onSelectTask }: {
   /** SA-33: side peek lays the same kernel data out as the vendor detail peek —
    * title (text-title-lg semibold) → wrapping property pills → description → 动态. */
   readonly peek?: boolean
@@ -67,6 +68,12 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
   readonly onUpload?: (files: readonly File[]) => void
   /** ONE kernel submit adapter, shared by the peek feed composer and footer. */
   readonly feedSubmit: (text: string) => Promise<unknown>
+  /** Step3 cut2: sub-tasks of this task come from the board's existing `tasks`; no new request. */
+  readonly tasks: readonly WorkItemDto[]
+  /** Step3 cut2: the kernel events already fetched for this task (`kernelDetail.events`). */
+  readonly kernelEvents: readonly TaskEventDto[]
+  /** Step3 cut2: switch the open dialog to a sub-task in place (never opens a new page). */
+  readonly onSelectTask?: (child: WorkItemDto) => void
 }) {
   const { events, status, detail } = useTaskEvents(transport, item.id, revision)
   useEffect(() => {
@@ -75,6 +82,10 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
     onDetail(detail, status)
   }, [events, status, detail, onActivity, onDetail])
   const result = item.blocker || item.latest_result || item.next_action || '进行中'
+  /* Step3 cut2: the kernel messages carry no "dispatched this task" marker, so the
+   * run block hangs under the FIRST assistant comment in the timeline (the 小组长
+   * row), per the cut's fallback rule. */
+  const dispatchCommentId = feed.find((entry) => entry.type === 'comment' && entry.actor_id === 'super-agent')?.id ?? null
   const resultLabel = item.state === 'failed' ? '失败原因' : item.state === 'cancelled' ? '取消原因' : item.blocker ? '受阻原因' : item.latest_result ? '最新结果' : item.next_action ? '下一步' : '任务状态'
   const updated = new Date(item.updated_at).toLocaleString('zh-CN', { hour12: false })
   if (peek) {
@@ -116,7 +127,9 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
             fixture. The sticky bottom composer is the drawer footer below. */}
         <MulticaActivityFeed entries={feed} issueId={item.id} kernel status={feedStatus}
           gateAction={gateAction} onGateAction={onGateAction} onUpload={onUpload}
-          onSubmit={feedSubmit} composer />
+          onSubmit={feedSubmit} composer
+          afterComment={(entry) => (peek && entry.id === dispatchCommentId ? <TaskRunBlock item={item} events={kernelEvents} /> : null)}
+          timelineFooter={peek && onSelectTask ? <SubTaskList parent={item} tasks={tasks} onSelect={onSelectTask} /> : null} />
         <dl className="mission-task-facts mission-peek__facts">
           <div><dt>任务编号</dt><dd>{item.id}</dd></div>
         </dl>
@@ -193,6 +206,7 @@ export function MissionTaskModal({
   onConfigureModel,
   onRunAction,
   onEnterWalker,
+  onSelectTask,
   gates = [],
   revision = '',
   variant = 'modal',
@@ -216,6 +230,9 @@ export function MissionTaskModal({
   readonly onRunAction?: (action: CardAction, text?: string) => void
   /** SA-38: kernel hooks moved off the board card into the peek. */
   readonly onEnterWalker?: (item: WorkItemDto) => void
+  /** Step3 cut2: switch the open dialog to a sub-task in place; never goes through
+   * `openTask`, whose same-id toggle would close the dialog. */
+  readonly onSelectTask?: (child: WorkItemDto) => void
   readonly gates?: readonly GateDto[]
   /** Stamp of the open task row; it changes on every SSE task push for this task, so the timeline refreshes in place. */
   readonly revision?: string
@@ -225,7 +242,7 @@ export function MissionTaskModal({
   /** W-A09: `store.messages`; only messages bound to this task enter the feed. */
   readonly messages?: readonly MessageDto[]
 }) {
-  void [tasks, preferences, settings, dispatch, dispatchedTurnId, lastTurnStatus, onConfigureModel]
+  void [preferences, settings, dispatch, dispatchedTurnId, lastTurnStatus, onConfigureModel]
   const isPeek = variant === 'peek'
   const closeRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -371,7 +388,7 @@ export function MissionTaskModal({
         </header>
 
         <div className="mission-modal-body" ref={scrollRef}>
-          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} onContinue={onContinue} peek={isPeek} feed={feed} onDetail={onDetail} feedStatus={feedStatus} gateAction={gateAction} onGateAction={(action) => setSheetAction(action)} onUpload={onUpload} feedSubmit={feedSubmit} />
+          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} onContinue={onContinue} peek={isPeek} feed={feed} onDetail={onDetail} feedStatus={feedStatus} gateAction={gateAction} onGateAction={(action) => setSheetAction(action)} onUpload={onUpload} feedSubmit={feedSubmit} tasks={tasks} kernelEvents={kernelDetail?.events ?? []} onSelectTask={onSelectTask} />
           <AnimatePresence initial={false}>
             {showButton ? (
               <motion.div key="back-to-bottom" className="mission-modal-bottom-anchor" initial={reduce ? false : dialogueMotion.bottomButton.initial} animate={dialogueMotion.bottomButton.animate} exit={dialogueMotion.bottomButton.exit} transition={dialogueTransition('bottomButton', reduce)}>

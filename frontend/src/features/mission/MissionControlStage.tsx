@@ -381,6 +381,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           dispatch={dispatch}
           onConfigureModel={openWorkbench ?? (() => undefined)}
           onEnterWalker={enterWalker}
+          onSelectTask={(child) => setSelectedId(child.id)}
           onRunAction={(action, text) => runAction(selectedItem, action, text)}
           gates={view.gates}
           revision={selectedStamp}
