@@ -352,23 +352,55 @@
   font-size: var(--text-caption);
   line-height: var(--text-caption--line-height);
 }
-/* Step3 dialog rework · IssuePeekNav chevrons at the donor's muted colour.
+/* Step3 dialog rework · IssuePeekNav chevrons at the donor's computed values.
  *
- * The two nav buttons carry the donor's own `text-muted-foreground`
- * (issue-peek.tsx:578-624), but that rule lives in `@layer utilities`
- * (multica-utilities.css:2047) and the unlayered
- * `[data-slot='button'] { color: var(--mc-foreground) }`
- * (multica-primitives.css:27) outranks every layered rule, so the chevrons
- * rendered in the foreground colour while the `index / total` span next to
- * them stayed muted.
+ * The two nav buttons carry the donor's own class string (`text-muted-foreground
+ * hover:bg-muted hover:text-foreground`, `rounded-button-sm`,
+ * `transition-[color,background-color,border-color,box-shadow,translate]`;
+ * issue-peek.tsx:578-624 + button.tsx:40-41,55-56), but every one of those rules
+ * lives in `@layer utilities` (multica-utilities.css:2506, 3069, 3076) and the
+ * unlayered Pivot rules outrank all of them:
+ *   - `[data-slot='button'] { color; border-radius; cursor; transition }`
+ *     (multica-primitives.css:27-47)
+ *   - `button { appearance: none }` / `button:disabled { cursor: not-allowed }`
+ *     (shell.css:11,16)
+ *   - `sa44-port-bridge.css:43-44` re-points the donor's
+ *     `--default-transition-*` at `--ds-ease-out` / `--ds-dur-fast`.
+ * So the chevrons computed to 8px with a pointer / not-allowed cursor, no
+ * native button appearance and the Pivot easing, and the hover colour stayed
+ * muted, while live Multica renders them muted → foreground on hover, 6px,
+ * `cursor: default`, `appearance: button` and the donor default easing.
  *
  * Same kind of Pivot cascade fix as the tab caption rule above, so it stays
  * here: unlayered, scoped to the two buttons inside `[data-peek-nav]` and
- * nothing else. The global `[data-slot='button']` colour is NOT changed.
- * Colour is the donor token `--muted-foreground` (tokens.css:222), the one
- * `.text-muted-foreground` itself resolves to — no new value. */
+ * nothing else. The global `[data-slot='button']` rule is NOT changed.
+ *
+ * Every value is the donor's own, no new numbers:
+ *   color            `--muted-foreground` / `--foreground` (tokens.css:222,205)
+ *   border-radius    `.rounded-button-sm` (multica-utilities.css:3069)
+ *   transition       `.transition-[color,…]` (multica-utilities.css:3076) fed by
+ *                    the donor theme defaults (multica-layers.css:94-95)
+ *   appearance       donor base preflight (multica-layers.css:547)
+ *   cursor           `default` — live has no author cursor rule on these
+ *                    buttons, so this is the CSS initial keyword it computes to. */
 [data-peek-nav] > [data-slot='button'] {
   color: var(--muted-foreground);
+  border-radius: var(--button-radius-sm, calc(var(--radius) * .75));
+  cursor: default;
+  appearance: button;
+  -webkit-appearance: button;
+  /* Donor theme defaults, restated on the element because the bridge re-points
+   * them at the Pivot tokens on :root. The donor's own var() chain is kept. */
+  --default-transition-duration: .15s;
+  --default-transition-timing-function: cubic-bezier(.4, 0, .2, 1);
+  transition-property: color, background-color, border-color, box-shadow, translate;
+  transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
+  transition-duration: var(--tw-duration, var(--default-transition-duration));
+}
+@media (hover: hover) {
+  [data-peek-nav] > [data-slot='button']:hover {
+    color: var(--foreground);
+  }
 }
 .mission-peek__crumb { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--ds-muted-foreground); font-size: var(--ds-text-label); line-height: var(--ds-text-label-lh); }
 .mission-peek__crumb-sep { opacity: 0.6; }
