@@ -100,10 +100,12 @@ export function MissionCard({ item, gates, connected = true, onOpenDetail, peeke
       {/* board-card.tsx BoardCardContent: information rows only (status / identifier / title / preview / meta). */}
       <div className="card__host">
         <div className="card__underlay">
-          {/* Row 1: priority + identifier (left), agent activity / status signal (right). */}
+          {/* Row 1: priority + identifier (left), agent activity / status signal (right).
+           * The identifier is NOT rendered: donor `issue.identifier` is a MUL-123 product
+           * number (board-card.tsx:216) and Pivot has none, so `WorkItemDto.id` (tsk_…)
+           * must not stand in for it. */}
           <div className="card__head">
             <PriorityIcon priority={item.priority} />
-            <span className="card__identifier">{item.id}</span>
             {priority ? <span className="card__priority">{priority}</span> : null}
             <span className="card__activity" aria-label={statusWord(status)}>
               <StatusIcon kind={status} />

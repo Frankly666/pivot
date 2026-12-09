@@ -78,7 +78,8 @@ export function SearchCommand({ open, query, onQueryChange, onClose, items, onOp
                 data-search-result-id={row.id}
                 onClick={() => { onOpenDetail(row); onClose() }}
               >
-                <span className="mc-search__row-id">{row.id}</span>
+                {/* No identifier column: `row.id` is the kernel task id (tsk_…), not a
+                 * product number, and is still on the row as data-search-result-id. */}
                 <span className="mc-search__row-label">{row.goal}</span>
                 {row.plugin ? <span className="mc-search__row-meta">{row.plugin}</span> : null}
               </button>

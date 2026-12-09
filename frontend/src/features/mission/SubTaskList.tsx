@@ -6,6 +6,8 @@
  *      编号、`text-body truncate` 标题；行 `flex items-center gap-2.5 px-3 py-2 hover:bg-accent/50
  *      transition-colors group/row`）。上游的 StatusPicker / AssigneePicker / 优先级⇄checkbox /
  *      IssueActionsContextMenu / AppLink 一律不接：行内编辑、选择、右键菜单、新开页都不做。
+ *   - 上游编号列是 `issue.identifier`（产品编号）；Pivot 没有，编号列不渲染，`child.id`
+ *     （tsk_… 内部 id）不再顶替。
  *   - InlineCommentRun: ./shims/inline-comment-run（上游 inline-comment-run.tsx ~313–383 + ~248–260）。
  *
  * 没有自写样式：class 全部来自上游 vendor 树（Tailwind / token），无新增 CSS。
@@ -59,7 +61,6 @@ export function SubTaskRow({ child, onSelect }: { readonly child: WorkItemDto; r
       className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-accent/50 transition-colors group/row"
       data-sub-task-row={child.id}>
       <StatusIcon status={KERNEL_STATUS_KEY[child.state] ?? child.state} className="h-[15px] w-[15px] shrink-0" />
-      <span className="text-caption text-muted-foreground tabular-nums shrink-0">{child.id}</span>
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <span className={cn('text-body truncate', isDone ? 'text-muted-foreground' : 'group-hover/row:text-foreground')}>
           {child.goal}

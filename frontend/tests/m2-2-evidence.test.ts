@@ -166,7 +166,9 @@ describe('surfaces', () => {
     expect(html).toContain('data-status="failed"')
     expect(html).toContain('已失败')
     expect(html).not.toContain('受阻')
-    expect(html).toContain('card__identifier')
+    // Step3 dialog: the kernel task id (tsk_…) is not rendered in the identifier slot.
+    expect(html).not.toContain('card__identifier')
+    expect(html.replace(/ data-mission-card-id="[^"]*"/, '')).not.toContain('tsk_')
     expect(html).not.toContain('card__input-capsule')
     expect(html).toContain('本机 Worker 只接只读任务')
     expect(html).not.toContain('followup')

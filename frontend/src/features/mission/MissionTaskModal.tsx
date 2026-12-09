@@ -30,6 +30,7 @@ import { feedKernelActivity } from './feedKernelActivity'
 import { attachmentKey, validateFile, type ComposerAttachment } from './composerAttachments'
 import { uid } from '../../lib/ids'
 import { SubTaskList, TaskRunBlock } from './SubTaskList'
+import { useT } from '../../vendor/multica/product/shims/i18n'
 
 function stateTone(state: WorkItemDto['state']): string {
   if (state === 'working' || state === 'queued') return 'running'
@@ -183,9 +184,6 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
           onSubmit={feedSubmit} composer
           afterComment={(entry) => (peek && entry.id === dispatchCommentId ? <TaskRunBlock item={item} events={kernelEvents} /> : null)}
           timelineFooter={peek && onSelectTask ? <SubTaskList parent={item} tasks={tasks} onSelect={onSelectTask} /> : null} />
-        <dl className="mission-task-facts mission-peek__facts">
-          <div><dt>任务编号</dt><dd>{item.id}</dd></div>
-        </dl>
       </div>
     )
   }
@@ -232,7 +230,6 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
       </section>
 
       <dl className="mission-task-facts">
-        <div><dt>任务编号</dt><dd>{item.id}</dd></div>
         <div><dt>权限</dt><dd>{accessLabel(item.access)}</dd></div>
         <div><dt>优先级</dt><dd>P{item.priority}</dd></div>
         <div><dt>插件</dt><dd>{item.plugin}</dd></div>
@@ -297,6 +294,7 @@ export function MissionTaskModal({
 }) {
   void [preferences, settings, dispatch, dispatchedTurnId, lastTurnStatus, onConfigureModel]
   const isPeek = variant === 'peek'
+  const { t } = useT('issues')
   const closeRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const reduce = useReduceMotion()
@@ -402,18 +400,17 @@ export function MissionTaskModal({
     <>
         {/* Vendor DetailStateBar / BreadcrumbHeader: ONE h-12 header holds the breadcrumb leaf
          * and the trailing actions group (issue-detail.tsx:961, :3864/:3884; issue-peek.tsx
-         * IssuePeekTrailingActions gap-1). SA-38 kernel buttons live in that same group. */}
+         * IssuePeekTrailingActions gap-1). SA-38 kernel buttons live in that same group.
+         * Peek: the donor leaf is `issue.identifier` (a MUL-123 product number, issue-detail.tsx
+         * :3785-3789) and the segments are real containers only. Pivot has neither, so the
+         * peek renders no crumb — not a title, which the donor shows below the header. */}
         <header className="mission-modal-bar">
-          <div className="mission-modal-bar__title-wrap">
-            {isPeek ? (
-              <span className="mission-peek__crumb" id="mission-task-modal-title" title={item.goal}>{identity}<span className="mission-peek__crumb-sep" aria-hidden="true">›</span><span className="mission-peek__crumb-id">{item.id}</span></span>
-            ) : (
-              <>
-                <h2 id="mission-task-modal-title" title={item.goal}>{item.goal}</h2>
-                <span className="mission-modal-bar__meta">{identity}{item.iteration > 1 ? ` · 第 ${item.iteration} 轮` : ''}</span>
-              </>
-            )}
-          </div>
+          {!isPeek ? (
+            <div className="mission-modal-bar__title-wrap">
+              <h2 id="mission-task-modal-title" title={item.goal}>{item.goal}</h2>
+              <span className="mission-modal-bar__meta">{identity}{item.iteration > 1 ? ` · 第 ${item.iteration} 轮` : ''}</span>
+            </div>
+          ) : null}
           {isPeek ? <PeekWorkingChip item={item} tasks={tasks} /> : null}
           {/* 「查看详情…」 inside the already-open detail peek is redundant: no confirm sheet for it. */}
           {isPeek && (onEnterWalker || (entry && capsuleAction && capsuleAction.id !== 'sheet:detail') || (sheetActions.length > 0 && onRunAction)) ? (
@@ -503,7 +500,7 @@ export function MissionTaskModal({
         data-mission-task-modal="peek"
         role="dialog"
         aria-modal="false"
-        aria-labelledby="mission-task-modal-title"
+        aria-label={t(($: any) => $.peek.panel_label)}
         style={isPresent ? undefined : { pointerEvents: 'none' }}
         initial={pm.initial}
         animate={pm.animate}

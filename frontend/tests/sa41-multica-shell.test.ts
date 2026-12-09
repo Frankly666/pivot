@@ -159,7 +159,9 @@ describe('SA-41 · Multica fluid board geometry', () => {
     expect(column).toContain('col__affordances')
     const html = renderToStaticMarkup(createElement(MissionCard, { item: item(), gates: [], onOpenDetail: () => undefined }))
     expect(html).toContain('data-mc="priority-icon"')
-    expect(html).toContain('card__identifier')
+    // Step3 dialog: the kernel task id (tsk_…) is not rendered in the identifier slot.
+    expect(html).not.toContain('card__identifier')
+    expect(html.replace(/ data-mission-card-id="[^"]*"/, '')).not.toContain('tsk_')
     expect(html).toContain('card__goal')
     expect(html).toContain('card__line')
     expect(html).toContain('card__meta')
