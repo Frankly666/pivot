@@ -411,3 +411,141 @@
   .mc-settings-row { flex-direction: column; align-items: stretch; }
   .mc-settings-row__control { max-width: none; width: 100%; }
 }
+
+/* ═══════════ SA-45 · Appearance controls (select.tsx / slider.tsx recipes) ═══════════
+ * Utility-for-utility translation of
+ *   /workspace/multica/packages/ui/components/ui/select.tsx  (SelectTrigger size=sm, SelectContent,
+ *     SelectGroup, SelectLabel, SelectItem, SelectValue, ItemIndicator)
+ *   /workspace/multica/packages/ui/components/ui/slider.tsx  (Control, Track, Indicator, Thumb)
+ * into plain CSS on the --mc-* / --ds-* tokens, in the same style as styles/multica-primitives.css
+ * (the file's own convention: Tailwind `/N` alpha utilities → color-mix(in oklab, token N%, transparent);
+ * spacing on the donor 4px scale). 4px = 0.25rem.
+ * Geometry that needs a real positioner (align end, sideOffset, anchor width) is set inline by
+ * features/settings/appearanceControls.tsx. */
+
+/* SelectTrigger: "flex w-fit items-center justify-between gap-1.5 rounded-input border border-input
+ *  bg-transparent py-2 pr-2 pl-2.5 text-body whitespace-nowrap transition-colors outline-none select-none
+ *  hover:border-ring/70 hover:bg-muted/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50
+ *  data-[size=sm]:h-7 data-[size=sm]:rounded-md *:data-[slot=select-value]:line-clamp-1" */
+[data-slot='select-trigger'] {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 8px 8px 8px 10px;
+  border: 1px solid var(--mc-input);
+  border-radius: var(--mc-radius-input);
+  background: transparent;
+  color: var(--mc-foreground);
+  font-size: var(--mc-text-body); line-height: var(--mc-text-body--line-height);
+  white-space: nowrap;
+  outline: none;
+  user-select: none;
+  cursor: pointer;
+  transition: color var(--ds-dur-fast, 150ms) var(--ds-ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+              background-color var(--ds-dur-fast, 150ms) var(--ds-ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+              border-color var(--ds-dur-fast, 150ms) var(--ds-ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+              box-shadow var(--ds-dur-fast, 150ms) var(--ds-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+[data-slot='select-trigger'][data-size='sm'] { height: 28px; border-radius: var(--mc-radius-md); }
+[data-slot='select-trigger']:hover {
+  border-color: color-mix(in oklab, var(--mc-ring) 70%, transparent);
+  background: color-mix(in oklab, var(--mc-muted) 50%, transparent);
+}
+[data-slot='select-trigger']:focus-visible {
+  border-color: var(--mc-ring);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--mc-ring) 50%, transparent);
+}
+[data-slot='select-trigger'] svg { pointer-events: none; flex: none; }
+[data-slot='select-value'] { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; text-align: left; }
+[data-slot='select-value'] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* SelectContent: "relative isolate z-50 max-h-(--available-height) w-(--anchor-width) min-w-36
+ *  overflow-x-hidden overflow-y-auto rounded-menu bg-surface-raised text-popover-foreground
+ *  shadow-[var(--menu-shadow)] ring-1 ring-floating-border" + List "p-1.5" */
+[data-slot='select-content'] {
+  z-index: 50;
+  min-width: 144px;
+  overflow-x: hidden; overflow-y: auto;
+  border-radius: var(--mc-radius-menu);
+  background: var(--mc-surface-raised);
+  color: var(--mc-popover-foreground);
+  /* ring-1 ring-floating-border + shadow-[var(--menu-shadow)] */
+  box-shadow: 0 0 0 1px var(--mc-floating-border), var(--mc-menu-shadow);
+}
+[data-slot='select-list'] { padding: 6px; }
+/* SelectGroup "scroll-my-1 p-1" */
+[data-slot='select-group'] { padding: 4px; scroll-margin-block: 4px; }
+/* SelectLabel "px-2 py-1 text-caption text-muted-foreground" */
+[data-slot='select-label'] {
+  padding: 4px 8px;
+  font-size: var(--mc-text-caption); line-height: var(--mc-text-caption--line-height);
+  color: var(--mc-muted-foreground);
+}
+/* SelectItem: "relative flex w-full cursor-default items-center gap-2 rounded-menu-item py-1.5 pr-8 pl-2
+ *  text-body transition-colors outline-hidden select-none focus:bg-menu-item-hover
+ *  focus:text-menu-item-hover-foreground active:bg-surface-selected" */
+[data-slot='select-item'] {
+  position: relative; display: flex; width: 100%; align-items: center; gap: 8px;
+  padding: 6px 32px 6px 8px;
+  border: 0; border-radius: var(--mc-radius-menu-item); background: transparent;
+  color: inherit;
+  font-size: var(--mc-text-body); line-height: var(--mc-text-body--line-height);
+  text-align: left;
+  outline: none;
+  user-select: none;
+  cursor: default;
+  transition: color var(--ds-dur-fast, 150ms) var(--ds-ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+              background-color var(--ds-dur-fast, 150ms) var(--ds-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+[data-slot='select-item']:hover,
+[data-slot='select-item']:focus-visible {
+  background: var(--mc-menu-item-hover); color: var(--mc-menu-item-hover-foreground);
+}
+[data-slot='select-item']:active { background: var(--mc-surface-selected); }
+[data-slot='select-item-text'] { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+/* ItemIndicator "pointer-events-none absolute right-2 flex size-4 items-center justify-center" */
+[data-slot='select-item-indicator'] {
+  position: absolute; right: 8px; top: 50%; translate: 0 -50%;
+  display: flex; width: 16px; height: 16px; align-items: center; justify-content: center;
+  pointer-events: none;
+}
+
+/* Slider: Root "data-horizontal:w-full"; Control "relative flex w-full touch-none items-center select-none";
+ *  Track "relative grow overflow-hidden rounded-full bg-muted data-horizontal:h-1 data-horizontal:w-full";
+ *  Indicator "bg-primary data-horizontal:h-full"; Thumb "relative block size-3 shrink-0 rounded-full border
+ *  border-ring bg-white ring-ring/50 transition-[color,box-shadow] after:absolute after:-inset-2
+ *  hover:ring-3 focus-visible:ring-3 active:ring-3" */
+[data-slot='slider'] { width: 100%; }
+[data-slot='slider-control'] {
+  position: relative; display: flex; width: 100%; align-items: center;
+  height: 12px;
+  touch-action: none; user-select: none; cursor: pointer;
+}
+[data-slot='slider-track'] {
+  position: relative; flex-grow: 1; overflow: hidden;
+  height: 4px; width: 100%;
+  border-radius: var(--mc-radius-label);
+  background: var(--mc-muted);
+}
+[data-slot='slider-range'] { height: 100%; background: var(--mc-primary); }
+[data-slot='slider-thumb'] {
+  position: absolute; top: 50%; translate: 0 -50%;
+  display: block; width: 12px; height: 12px; flex: none;
+  border: 1px solid var(--mc-ring); border-radius: var(--mc-radius-label);
+  background: #fff;
+  box-shadow: 0 0 0 0 color-mix(in oklab, var(--mc-ring) 50%, transparent);
+  outline: none;
+  transition: color var(--ds-dur-fast, 150ms) var(--ds-ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+              box-shadow var(--ds-dur-fast, 150ms) var(--ds-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+[data-slot='slider-thumb']::after { content: ''; position: absolute; inset: -8px; }
+[data-slot='slider-thumb']:hover,
+[data-slot='slider-thumb']:active,
+[data-slot='slider-thumb']:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--mc-ring) 50%, transparent); }
+
+/* FontSizeSlider (appearance-tab.tsx:869,888): w-56 / min-w-24 are not in the extracted vendor
+ * utilities yet (see /workspace/pivot-review/style-fix-2026-12-09/PENDING-UTILITIES-settings.css).
+ * Same values on the donor 4px scale until the verbatim blocks land. */
+.mc-appearance-slider-row { width: 14rem; }
+.mc-appearance-slider-value { min-width: 6rem; }
+/* ContentTextSection sample "rich-text-editor bg-page-canvas px-4 py-3.5 text-body" — same fallback. */
+.mc-appearance-content-sample { background-color: var(--ds-page-canvas); padding-block: 0.875rem; }
+.mc-appearance-content-sample p { margin: 0; }
