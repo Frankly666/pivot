@@ -13,11 +13,15 @@ import type { CardAction, CardActionRequest, MessageSubmissionDto, WalkerDto, Wo
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
 import { Button } from '../../ui/primitives'
-import { actionContext, openGateFor } from './cardActions'
+import { openGateFor } from './cardActions'
 import { BoardArchiveFold, MissionBoardColumn } from './MissionBoardColumn'
 import { SearchCommand } from '../search/SearchCommand'
 import { MissionTaskModal } from './MissionTaskModal'
+import { SessionGatePeek } from './SessionGatePeek'
 import { TakeoverPanel } from './TakeoverPanel'
+import {
+  isSessionGateCard, openSessionGate, sessionActionContext, withSessionGate,
+} from './sessionGates'
 import { buildMissionProjection, type ColumnSection, type MissionBoardColumnId } from './missionProjection'
 import { AnimatePresence, columnLayoutTransition, motion, useReduceMotion } from './boardMotion'
 import { loadColumnOrder, moveColumn, persistColumnOrder } from './columnOrder'
@@ -97,15 +101,23 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
       taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     }
   }, [])
+  // W-A03/W-B03: 待你处理 receives the session-level (`task_id:null`) clarify
+  // gates from the snapshot. One pseudo card per session, in the attention column
+  // only; no new column / style, and no `/user/tasks/*` traffic for it.
+  const sessionGate = useMemo(() => openSessionGate(view.gates), [view.gates])
+  const boardItems = useMemo(() => withSessionGate(view.items, view.gates), [view.items, view.gates])
   // The detail follows the live projection: the open task is always the current row, never a stale copy.
-  const selectedItem = useMemo(() => (selectedId ? view.items.find((item) => item.id === selectedId) ?? null : null), [view.items, selectedId])
+  const selectedItem = useMemo(() => (selectedId
+    ? boardItems.find((item) => item.id === selectedId) ?? null
+    : null), [boardItems, selectedId])
+  const isSessionPeek = !!selectedItem && isSessionGateCard(selectedItem.id)
   // Every accepted worker event rewrites the task row (`updated_at`), so a changed stamp means an SSE
   // task push for this task arrived and the open detail re-reads its timeline.
   const selectedStamp = selectedItem ? `${selectedItem.id}|${selectedItem.updated_at}|${selectedItem.state}|${selectedItem.iteration}|${selectedItem.artifacts.length}` : ''
   const continueTask = useCallback(async (submission: MessageSubmissionDto) => {
-    if (!selectedId) throw new Error('任务详情已关闭')
+    if (!selectedId || isSessionPeek) throw new Error('任务详情已关闭')
     return await dispatch.sendMessage(submission)
-  }, [dispatch, selectedId])
+  }, [dispatch, selectedId, isSessionPeek])
   const send = useCallback(async (submission: MessageSubmissionDto) => {
     try { return await dispatch.sendMessage(submission) }
     catch (cause) {
@@ -118,7 +130,9 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   }, [runCardAction])
 
   const runAction = useCallback((item: WorkItemDto, action: CardAction, text?: string) => {
-    const context = actionContext(item, view.gates, action)
+    // SA-62 W0 rework: the session clarify card carries no kernel task id; its
+    // context binds the real gate id so resolveGate is the only outbound path.
+    const context = sessionActionContext(item, view.gates, action)
     // SA-38 rework: the peek 「补充说明…」 sheet converts sheet → followup with typed text.
     void execute({ action, context, commandId: '', text }).catch(() => undefined)
   }, [view.gates, execute])
@@ -136,14 +150,14 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   // Kernel hook: view row filter + project grouping narrow the card rows; column semantics stay Pivot.
   const viewItems = useMemo(() => {
     const filter = WORK_VIEW_META[activeView].filter
-    let items = view.items
+    let items = boardItems
     if (filter && filter !== 'all') items = items.filter((item) => classifyBucket(item) === filter)
     if (activeProjectId) {
       const project = activeProjectId.replace(/^project:/, '')
       items = items.filter((item) => (item.repo?.trim() || item.plugin?.trim() || '无项目') === project)
     }
     return items
-  }, [view.items, activeView, activeProjectId])
+  }, [boardItems, activeView, activeProjectId])
   const viewProj = useMemo(() => buildMissionProjection(viewItems, searchQuery), [viewItems, searchQuery])
   const sections = useMemo(() => orderColumns(viewProj.sections, columnOrder), [viewProj.sections, columnOrder])
   const historySurfacedBySearch = searchQuery.trim().length > 0 && viewProj.history.count > 0
@@ -335,7 +349,17 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
       ) : null}
 
       <AnimatePresence initial={false}>
-      {selectedItem ? (
+      {selectedItem && isSessionPeek && sessionGate ? (
+        <SessionGatePeek
+          key="session-gate-peek"
+          item={selectedItem}
+          gate={sessionGate}
+          connected={view.connected}
+          onClose={closeTask}
+          onRunAction={(action, text) => runAction(selectedItem, action, text)}
+        />
+      ) : null}
+      {selectedItem && !isSessionPeek ? (
         <MissionTaskModal
           key="mission-peek"
           variant="peek"

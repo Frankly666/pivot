@@ -15,6 +15,7 @@ import type { GateDto, WorkItemDto } from '../../contracts/api'
 import { statusOf, statusWord, StatusIcon } from '../../ui/StatusIcon'
 import { SummaryMarkdown } from '../../lib/markdown'
 import { cardLayout, cardPresenceMotion, motion, useReduceMotion } from './boardMotion'
+import { isSessionGateCard } from './sessionGates'
 
 export interface MissionCardProps {
   readonly item: WorkItemDto
@@ -73,7 +74,9 @@ export function relativeTime(iso: string, now: number): string {
 
 export function MissionCard({ item, gates, connected = true, onOpenDetail, peeked = false }: MissionCardProps) {
   const reduce = useReduceMotion()
-  const gate = gates.find((candidate) => candidate.task_id === item.id && candidate.state === 'open')
+  const gate = isSessionGateCard(item.id)
+    ? gates.find((candidate) => candidate.task_id === null && candidate.state === 'open')
+    : gates.find((candidate) => candidate.task_id === item.id && candidate.state === 'open')
   const status = statusOf(item, gate)
   const summary = gate?.kind === 'clarify'
     ? String(gate.payload.question ?? '')

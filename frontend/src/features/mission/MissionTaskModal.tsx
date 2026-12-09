@@ -23,8 +23,8 @@ import { useStickToBottom } from './useStickToBottom'
 import { BackToBottomButton, RunningStrip, TimelineSkeleton } from './DialogueMotionParts'
 import { AnimatePresence, dialogueMotion, dialogueTransition, motion, peekPanelMotion, useReduceMotion } from './boardMotion'
 import { useIsPresent } from 'motion/react'
-import { MulticaActivityFeed, MulticaCommentComposer, FeedWorkingChip } from './MulticaActivityFeed'
-import { FEED_ACTORS, buildFeed } from './activityFeedAdapter'
+import { MulticaActivityFeed, MulticaCommentComposer, FeedWorkingChip, FEED_ACTORS_KERNEL_WORKER } from './MulticaActivityFeed'
+import { buildFeed } from './activityFeedAdapter'
 import { feedKernelActivity } from './feedKernelActivity'
 import { attachmentKey, validateFile, type ComposerAttachment } from './composerAttachments'
 import { uid } from '../../lib/ids'
@@ -344,7 +344,7 @@ export function MissionTaskModal({
               </>
             )}
           </div>
-          {isPeek ? <FeedWorkingChip actor={FEED_ACTORS.TRIAGE} /> : null}
+          {isPeek ? <FeedWorkingChip actor={FEED_ACTORS_KERNEL_WORKER} label="Worker 在工作" /> : null}
           {/* 「查看详情…」 inside the already-open detail peek is redundant: no confirm sheet for it. */}
           {isPeek && (onEnterWalker || (entry && capsuleAction && capsuleAction.id !== 'sheet:detail') || (sheetActions.length > 0 && onRunAction)) ? (
             <div className="mission-peek__actions" data-peek-kernel-actions>

@@ -47,14 +47,21 @@ import {
  * references to the JSX mounts above (Rollup tree-shake guard). */
 void [CommentCard, CommentInput, ProcessActivityBlock, PullRequestList, PullRequestInlineSummary]
 
-/* ── Working chip uses donor AvatarStack + PROVIDER_MARKS ── */
-export function FeedWorkingChip({ actor }: { readonly actor: FeedActor }) {
+/* ── Working chip keeps the donor layout/classes (AvatarStack + isWorking frame) ── */
+/** SA-62 W0 rework: on the kernel path the actor is product-neutral (`Worker`,
+ * no provider mark) so no Multica demo actor / competitor name paints on a live
+ * header. Demo/gallery callers may still pass FEED_ACTORS.TRIAGE (kernel=false). */
+export const FEED_ACTORS_KERNEL_WORKER: FeedActor = {
+  type: 'agent', id: 'kernel:worker', name: 'Worker', provider: '',
+}
+
+export function FeedWorkingChip({ actor, label }: { readonly actor: FeedActor; readonly label?: string }) {
   const { app } = useDemoCopy()
   const actors = [{ ...actor, kind: actor.type === 'member' ? 'member' as const : 'agent' as const, initials: actor.initials ?? actor.name.slice(0, 2), provider: actor.provider ?? '' }]
   return (
     <span className="flex h-7 items-center gap-1.5 rounded-md bg-brand/5 px-1.5 animate-in fade-in duration-300 motion-reduce:animate-none" data-mc="issue-working-chip">
       <DonorAvatarStack actors={actors as never} size={16} />
-      <span className="text-caption whitespace-nowrap text-info">{app.isWorking.replace('{name}', actor.name)}</span>
+      <span className="text-caption whitespace-nowrap text-info">{label ?? app.isWorking.replace('{name}', actor.name)}</span>
     </span>
   )
 }

@@ -21,9 +21,9 @@ import { cn } from '../../vendor/multica/components/cn'
 import { HeaderButton } from '../../vendor/multica/demo/mock-kit'
 import type { MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import type { ConsoleState } from '../../lib/store'
-import { MulticaActivityFeed, FeedWorkingChip } from './MulticaActivityFeed'
+import { MulticaActivityFeed, FeedWorkingChip, FEED_ACTORS_KERNEL_WORKER } from './MulticaActivityFeed'
 import { composerFocusFor } from '../../vendor/multica/product/composer-focus'
-import { FEED_ACTORS, buildFeed, messageTaskRef, messageToFeedEntry, type FeedEntry } from './activityFeedAdapter'
+import { buildFeed, messageTaskRef, messageToFeedEntry, type FeedEntry } from './activityFeedAdapter'
 import { requestGlobalDispatch, subscribeGlobalDispatch } from './globalDispatch'
 import { uid } from '../../lib/ids'
 
@@ -92,7 +92,7 @@ export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureMode
           <span className="shrink-0 font-medium">全局对话</span>
         </span>
         <span className="flex shrink-0 items-center gap-1">
-          <FeedWorkingChip actor={FEED_ACTORS.TRIAGE} />
+          <FeedWorkingChip actor={FEED_ACTORS_KERNEL_WORKER} label="Worker 在工作" />
           <button type="button" aria-label="更多操作" title="更多操作" onClick={onConfigureModel} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><MoreHorizontal size={16} /></button>
           <button type="button" aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><X size={16} /></button>
           <span hidden><HeaderButton icon={MoreHorizontal} /></span>
