@@ -56,6 +56,8 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   // SA-44: no selection → the global Super Agent conversation lives in the RIGHT drawer.
   const [globalDrawerOpen, setGlobalDrawerOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
+  // 已归档 folds to its column head by default; a click on that head toggles it. Display-only, not persisted.
+  const [archivedCollapsed, setArchivedCollapsed] = useState(true)
   const [columnOrder, setColumnOrder] = useState<readonly MissionBoardColumnId[]>(loadColumnOrder)
   const [drag, setDrag] = useState<DragState | null>(null)
   const [keyboardColumn, setKeyboardColumn] = useState<MissionBoardColumnId | null>(null)
@@ -280,11 +282,13 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
                   const sourceIndex = drag ? columnOrder.indexOf(drag.id) : -1
                   const dropLine = !!drag && drag.targetIndex === index && index !== sourceIndex
                   const dropSlot = !!drag && drag.targetIndex === index
+                  const collapsed = section.id === 'archived' && archivedCollapsed
                   return (
                     <motion.div
                       key={section.id}
                       className={`col-wrap${dragging ? ' is-dragging' : ''}${dropSlot ? ' is-drop-slot' : ''}`}
                       data-mission-column-id={section.id}
+                      data-collapsed={collapsed ? 'true' : undefined}
                       layout={reduce ? false : 'position'}
                       animate={reduce || !dragging ? { x: 0 } : { x: drag.offset }}
                       transition={reduce ? { duration: 0 } : columnLayoutTransition}
@@ -303,6 +307,8 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
                         onGripPointerUp={() => endColumnDrag(false)}
                         onGripKeyDown={(event) => onColumnKeyDown(section.id, event)}
                         onGripFocus={() => setKeyboardColumn(section.id)}
+                        collapsed={collapsed}
+                        onToggleCollapsed={section.id === 'archived' ? () => setArchivedCollapsed((value) => !value) : undefined}
                         onOpenDetail={openTask}
                         peekedId={selectedId}
                       />

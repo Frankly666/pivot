@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { readFileSync } from 'node:fs'
 import type { WorkItemDto } from '../src/contracts/api'
 import MissionControlStage, { dropIndexAt, orderColumns } from '../src/features/mission/MissionControlStage'
+import { MissionBoardColumn } from '../src/features/mission/MissionBoardColumn'
 import { COLUMN_ORDER_KEY, loadColumnOrder, moveColumn, parseColumnOrder, persistColumnOrder } from '../src/features/mission/columnOrder'
 import { buildMissionProjection, DEFAULT_COLUMN_ORDER } from '../src/features/mission/missionProjection'
 import { classifyBucket, endedColumnCount } from '../src/lib/missionCounts'
@@ -70,9 +71,16 @@ describe('state → three-column projection', () => {
     expect((html.match(/data-mission-column-id=/g) ?? []).length).toBe(3)
     expect((html.match(/class="col__grip"/g) ?? []).length).toBe(3)
     expect(html).toContain('data-mission-column-order="running,attention,archived"')
-    // No archived card is duplicated in the fold.
-    expect((html.match(/data-mission-card-id="failed"/g) ?? []).length).toBe(1)
-    expect((html.match(/data-mission-card-id="cancelled"/g) ?? []).length).toBe(1)
+    // 已归档 is folded to its column head by default: the count stays, the cards are not mounted.
+    expect(html).toContain('data-mission-column-count="archived">2<')
+    expect(html).not.toContain('data-mission-card-id="failed"')
+    expect(html).not.toContain('data-mission-card-id="cancelled"')
+    // Unfolded, each archived card sits in its column exactly once and is never duplicated in the fold.
+    const open = renderToStaticMarkup(createElement(MissionBoardColumn, {
+      section: proj.sections[2], gates: [], connected: true, collapsed: false, onOpenDetail: () => undefined,
+    }))
+    expect((open.match(/data-mission-card-id="failed"/g) ?? []).length).toBe(1)
+    expect((open.match(/data-mission-card-id="cancelled"/g) ?? []).length).toBe(1)
     expect(html).not.toContain('data-mission-archived-group')
   })
   it('search filters cards but never hides a column', () => {
@@ -80,7 +88,9 @@ describe('state → three-column projection', () => {
     expect(proj.sections).toHaveLength(3)
     const html = stage(items, { searchQuery: 'zzz-not-found' })
     expect((html.match(/data-mission-column-id=/g) ?? []).length).toBe(3)
-    expect((html.match(/此列暂无任务/g) ?? []).length).toBe(3)
+    // The folded 已归档 column keeps its head (count 0) and shows no empty hint.
+    expect(html).toContain('data-mission-column-count="archived">0<')
+    expect((html.match(/此列暂无任务/g) ?? []).length).toBe(2)
     expect(html).not.toContain('border-style: dashed')
   })
 })

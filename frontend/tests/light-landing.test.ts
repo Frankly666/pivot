@@ -179,8 +179,10 @@ describe('three vertical kanban columns / fluid board', () => {
   })
   it('uses one quiet line for empty columns and no dashed empty-state box', () => {
     const html = stage({ connected: true, items: [] })
-    expect((html.match(/class="col__hint"/g) ?? []).length).toBe(3)
-    expect((html.match(/此列暂无任务/g) ?? []).length).toBe(3)
+    // 已归档 is folded to its head by default, so only the two open columns show the hint.
+    expect(html).toContain('data-mission-column-count="archived">0<')
+    expect((html.match(/class="col__hint"/g) ?? []).length).toBe(2)
+    expect((html.match(/此列暂无任务/g) ?? []).length).toBe(2)
     expect(html).not.toContain('border-style: dashed')
     expect(css).not.toMatch(/\.col__hint \{[^}]*border/)
   })

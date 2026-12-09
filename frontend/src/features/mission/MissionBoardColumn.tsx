@@ -6,7 +6,7 @@
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
 /** One vertical 280 column (进行中 / 待你处理 / 已归档). 已完成 lives in BoardArchiveFold below the board. */
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
+import { useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { MoreHorizontal, Plus } from 'lucide-react'
 import { PivotMark } from '../../ui/primitives'
 import type { GateDto, WorkItemDto } from '../../contracts/api'
@@ -16,6 +16,20 @@ import { AnimatePresence, motion, useReduceMotion } from './boardMotion'
 import { requestGlobalDispatch } from './globalDispatch'
 
 const COMPLETED_RENDER_LIMIT = 20
+
+/** Tap-vs-drag threshold on the column head. Copied from Multica
+ * packages/views/editor/hooks/use-drag-to-scroll.ts (MUL-4908): 4–6px, 5 in the middle —
+ * past the jitter of a real click, well under a deliberate drag. */
+const HEAD_DRAG_THRESHOLD_PX = 5
+
+/** One pointer press inside the column head. `dragged` latches: once the pointer travels
+ * past the threshold the gesture is a drag for good and releasing must not toggle. */
+type HeadGesture = {
+  readonly pointerId: number
+  readonly startX: number
+  readonly startY: number
+  dragged: boolean
+}
 
 export interface MissionBoardColumnProps {
   readonly section: ColumnSection | BucketSection
@@ -29,6 +43,10 @@ export interface MissionBoardColumnProps {
   readonly onGripPointerUp?: (event: ReactPointerEvent<HTMLButtonElement>) => void
   readonly onGripKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void
   readonly onGripFocus?: () => void
+  /** Folded to the column head: the card list is not rendered. Only 已归档 uses it. */
+  readonly collapsed?: boolean
+  /** Given → the head toggles the fold on a click that was not a drag. */
+  readonly onToggleCollapsed?: () => void
   readonly onOpenDetail: (item: WorkItemDto) => void
   readonly peekedId?: string | null
 }
@@ -73,29 +91,71 @@ export function MissionBoardColumn({
   section: rawSection, gates, connected,
   focused = false, dragging = false, dropTarget = false,
   onGripPointerDown, onGripPointerMove, onGripPointerUp, onGripKeyDown, onGripFocus,
+  collapsed = false, onToggleCollapsed,
   onOpenDetail, peekedId = null,
 }: MissionBoardColumnProps) {
   const section = asColumnSection(rawSection)
   const ordered = [...section.items].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
   const empty = section.count === 0
   const stack = { gates, connected, onOpenDetail, peekedId }
+  // Tap-vs-drag on the head (dot / title / count). The grip itself still owns the column
+  // reorder drag; these handlers only watch the same pointer events to tell a click from
+  // that drag. Refs, not state: a drag re-renders at pointermove rate.
+  const gestureRef = useRef<HeadGesture | null>(null)
+  const draggedRef = useRef(false)
+  const onHeadingPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    draggedRef.current = false
+    // Secondary buttons open the context menu; they are neither a tap nor a drag.
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    gestureRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, dragged: false }
+  }
+  const onHeadingPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const gesture = gestureRef.current
+    if (!gesture || gesture.pointerId !== event.pointerId) return
+    if (Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) > HEAD_DRAG_THRESHOLD_PX) gesture.dragged = true
+  }
+  const onHeadingPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const gesture = gestureRef.current
+    gestureRef.current = null
+    if (!gesture || gesture.pointerId !== event.pointerId) return
+    // The click that follows this pointerup reads the verdict.
+    draggedRef.current = gesture.dragged
+  }
+  const onHeadingPointerCancel = () => { gestureRef.current = null }
+  const onHeadingClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const dragged = draggedRef.current
+    draggedRef.current = false
+    // detail 0 = keyboard activation of the focused grip (Enter / Space): no pointer gesture
+    // preceded it, so the last pointer verdict must not swallow it.
+    if (!onToggleCollapsed || (dragged && event.detail !== 0)) return
+    onToggleCollapsed()
+  }
   return (
     <section
       className={`col${empty ? ' is-empty' : ''}${dragging ? ' is-dragging' : ''}${dropTarget ? ' is-drop-target' : ''}`}
       data-mission-section={section.bucket}
       aria-label={`${section.title} · ${section.count} 项任务`}
       data-mission-column={section.id}
+      data-collapsed={collapsed ? 'true' : undefined}
     >
       {/* board-column.tsx: mb-2 flex items-center justify-between gap-2 px-1.5;
        * StatusHeading (color dot + name) + count pill, then the trailing ... / + icon affordances. */}
       <header className="col__head">
-        <div className="col__heading">
+        <div
+          className="col__heading"
+          onPointerDown={onToggleCollapsed ? onHeadingPointerDown : undefined}
+          onPointerMove={onToggleCollapsed ? onHeadingPointerMove : undefined}
+          onPointerUp={onToggleCollapsed ? onHeadingPointerUp : undefined}
+          onPointerCancel={onToggleCollapsed ? onHeadingPointerCancel : undefined}
+          onClick={onToggleCollapsed ? onHeadingClick : undefined}
+        >
           <button
             type="button"
             className="col__grip"
             aria-label={`拖动调整列顺序：${section.title}`}
             title="拖动调整列顺序 · Alt+←/→ 换序 · Esc 取消"
             data-focused={focused ? 'true' : undefined}
+            aria-expanded={onToggleCollapsed ? !collapsed : undefined}
             onPointerDown={onGripPointerDown}
             onPointerMove={onGripPointerMove}
             onPointerUp={onGripPointerUp}
@@ -114,10 +174,13 @@ export function MissionBoardColumn({
           {section.id !== 'archived' ? <button type="button" className="col__icon-btn" aria-label="新建任务" title="新建任务" onClick={requestGlobalDispatch}><Plus size={14} /></button> : null}
         </div>
       </header>
-      <motion.div className="col__scroll" layoutScroll>
-        {ordered.length > 0 ? <CardStack items={ordered} {...stack} /> : null}
-        {empty ? <p className="col__hint" data-mission-empty-column={section.id}><span className="col__hint-mark"><PivotMark /></span>此列暂无任务</p> : null}
-      </motion.div>
+      {/* Folded: the head alone is rendered; the card list is not mounted. */}
+      {collapsed ? null : (
+        <motion.div className="col__scroll" layoutScroll>
+          {ordered.length > 0 ? <CardStack items={ordered} {...stack} /> : null}
+          {empty ? <p className="col__hint" data-mission-empty-column={section.id}><span className="col__hint-mark"><PivotMark /></span>此列暂无任务</p> : null}
+        </motion.div>
+      )}
     </section>
   )
 }
