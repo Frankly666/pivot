@@ -1,0 +1,576 @@
+/* SA-47 · Multica design-token deepening — additive, additive only.
+ *
+ * Verbatim value port of /workspace/multica/packages/ui/styles/{tokens,theme-variables,appearance,base}.css
+ * plus the public theme-variable defaults from
+ * /workspace/multica/packages/core/appearance/theme-variables.ts.
+ *
+ * Naming:
+ *   --mc-*  = Multica's own public token names, unchanged, so a sibling task can read
+ *             `var(--mc-surface)` / `var(--mc-text-body)` / `var(--mc-space-md)` exactly
+ *             as the donor does (no --ds- translation layer, no invented values).
+ *   --ds-*  = the SA-33/41 compatibility layer. Everything in design-system.css is
+ *             re-pointed at --mc-* here, so SA-44/45/46 can use either prefix and see
+ *             one palette, one type scale, one radius ladder.
+ *
+ * Import from main.tsx after tokens.css and before design-system.css / multica-shell.css.
+ * No Tailwind/@theme/@utility/@apply: plain custom properties only, so Vite ships them
+ * without a Tailwind build. Pivot's own --surface / --border / --accent / --radius-* in
+ * tokens.css are deliberately NOT redeclared (they belong to Pivot's legacy themes).
+ */
+
+:root {
+  /* ── tokens.css :root · Type scale (--font-scale is the Appearance font size) ── */
+  --mc-font-scale: 1;
+  --mc-font-heading: var(--mc-font-sans, var(--font-sans));
+  --mc-font-serif: var(--font-serif, serif);
+  --mc-font-mono: var(--font-mono);
+  --mc-text-micro: calc(11px * var(--mc-font-scale, 1));
+  --mc-text-micro--line-height: calc(15px * var(--mc-font-scale, 1));
+  --mc-text-caption: calc(12px * var(--mc-font-scale, 1));
+  --mc-text-caption--line-height: calc(16px * var(--mc-font-scale, 1));
+  --mc-text-label: calc(13px * var(--mc-font-scale, 1));
+  --mc-text-label--line-height: calc(18px * var(--mc-font-scale, 1));
+  --mc-text-body: calc(14px * var(--mc-font-scale, 1));
+  --mc-text-body--line-height: calc(20px * var(--mc-font-scale, 1));
+  --mc-text-body-lg: calc(15px * var(--mc-font-scale, 1));
+  --mc-text-body-lg--line-height: calc(22px * var(--mc-font-scale, 1));
+  --mc-text-title-sm: calc(16px * var(--mc-font-scale, 1));
+  --mc-text-title-sm--line-height: calc(24px * var(--mc-font-scale, 1));
+  --mc-text-title: calc(18px * var(--mc-font-scale, 1));
+  --mc-text-title--line-height: calc(28px * var(--mc-font-scale, 1));
+  --mc-text-title--letter-spacing: -0.01em;
+  --mc-text-title-lg: calc(20px * var(--mc-font-scale, 1));
+  --mc-text-title-lg--line-height: calc(28px * var(--mc-font-scale, 1));
+  --mc-text-title-lg--letter-spacing: -0.015em;
+  --mc-text-display-sm: calc(24px * var(--mc-font-scale, 1));
+  --mc-text-display-sm--line-height: calc(32px * var(--mc-font-scale, 1));
+  --mc-text-display-sm--letter-spacing: -0.02em;
+  --mc-text-display: calc(36px * var(--mc-font-scale, 1));
+  --mc-text-display--line-height: calc(40px * var(--mc-font-scale, 1));
+  --mc-text-display--letter-spacing: -0.025em;
+
+  /* ── tokens.css :root · Motion ── */
+  --mc-dialog-enter-duration: 100ms;
+  --mc-dialog-exit-duration: 100ms;
+  --mc-dialog-enter-easing: cubic-bezier(0.23, 1, 0.32, 1);
+  --mc-dialog-exit-easing: ease;
+  --mc-nav-panel-duration: 220ms;
+  --mc-nav-panel-easing: ease;
+
+  /* ── tokens.css :root · Button geometry ── */
+  --mc-button-height-xs: 1.5rem;
+  --mc-button-height-sm: 1.75rem;
+  --mc-button-height-default: 2rem;
+  --mc-button-height-lg: 2.25rem;
+  --mc-button-padding-xs: 0.5rem;
+  --mc-button-padding-sm: 0.625rem;
+  --mc-button-padding-default: 0.625rem;
+  --mc-button-padding-lg: 0.625rem;
+  --mc-button-gap-xs: 0.25rem;
+  --mc-button-gap-sm: 0.25rem;
+  --mc-button-gap-default: 0.375rem;
+  --mc-button-gap-lg: 0.375rem;
+
+  /* ── tokens.css :root · Spacing / layout (public defaults in theme-variables.ts) ── */
+  --mc-space-xs: 0.5rem;
+  --mc-space-sm: 0.75rem;
+  --mc-space-md: 1rem;
+  --mc-space-lg: 1.5rem;
+  --mc-space-xl: 2rem;
+  --mc-page-padding-x: var(--mc-space-md, 1rem);
+  --mc-sidebar-panel-width: 280px;
+  --mc-content-max-width: clamp(56rem, 70cqi, 70rem);
+  --mc-object-page-max-width: 760px;
+  --mc-issue-row-height: 36px;
+  --mc-issue-row-padding-x: 1rem;
+  --mc-issue-group-header-height: 2.5rem;
+  --mc-nav-item-height: 2rem;
+  --mc-nav-item-padding-y: 0.375rem;
+  --mc-board-card-padding-y: var(--mc-space-sm, 0.75rem);
+  --mc-board-card-padding-x: 0.625rem;
+  --mc-board-card-gap: var(--mc-space-xs, 0.5rem);
+
+  /* ── tokens.css :root · Chat-launcher geometry (public clearance for overlays) ── */
+  --mc-chat-launcher-size: 2.5rem;
+  --mc-chat-launcher-inset: 0.5rem;
+  --mc-chat-launcher-clearance: calc(var(--mc-chat-launcher-size) + var(--mc-chat-launcher-inset) * 2);
+
+  /* ── tokens.css :root · Surfaces / colours (light) ── */
+  --mc-app-shell: oklch(0.964435 0.001327 286.375);
+  --mc-page-canvas: oklch(0.988087 0 0);
+  --mc-surface: oklch(1 0 0);
+  --mc-surface-foreground: oklch(0.141 0.005 285.823);
+  --mc-surface-raised: oklch(1 0 0);
+  --mc-surface-hover: oklch(0.967 0.001 286.375);
+  --mc-surface-selected: oklch(0.95 0.002 286.375);
+  --mc-surface-selected-foreground: oklch(0.141 0.005 285.823);
+  --mc-surface-border: oklch(0.92 0.004 286.32);
+  --mc-backdrop-scrim: oklch(0 0 0 / 18%);
+  --mc-surface-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 1px rgb(15 23 42 / 0.03);
+  --mc-floating-shadow: 0 16px 40px rgb(15 23 42 / 0.14), 0 3px 10px rgb(15 23 42 / 0.08);
+  --mc-menu-shadow: 0 8px 24px rgb(15 23 42 / 0.08), 0 2px 6px rgb(15 23 42 / 0.05);
+  --mc-tooltip: oklch(0.21 0.006 285.885);
+  --mc-tooltip-shadow: 0 4px 12px rgb(15 23 42 / 0.16), 0 1px 3px rgb(15 23 42 / 0.12);
+  --mc-background: var(--mc-page-canvas);
+  --mc-foreground: oklch(0.141 0.005 285.823);
+  --mc-card: var(--mc-surface);
+  --mc-card-foreground: oklch(0.141 0.005 285.823);
+  --mc-popover: var(--mc-surface-raised);
+  --mc-popover-foreground: oklch(0.141 0.005 285.823);
+  --mc-primary: oklch(0.21 0.006 285.885);
+  --mc-primary-foreground: oklch(0.985 0 0);
+  --mc-secondary: oklch(0.967 0.001 286.375);
+  --mc-secondary-foreground: oklch(0.21 0.006 285.885);
+  --mc-muted: oklch(0.967 0.001 286.375);
+  --mc-muted-foreground: oklch(0.505 0.016 285.938);
+  --mc-faint-foreground: oklch(0.606 0.016 285.938);
+  --mc-accent: oklch(0.967 0.001 286.375);
+  --mc-accent-foreground: oklch(0.21 0.006 285.885);
+  --mc-destructive: oklch(0.577 0.245 27.325);
+  --mc-border: oklch(0.945 0.003 286.32);
+  --mc-input: oklch(0.92 0.004 286.32);
+  --mc-ring: oklch(0.705 0.015 286.067);
+  --mc-chart-1: oklch(0.55 0.16 255);
+  --mc-chart-2: oklch(0.66 0.13 255);
+  --mc-chart-3: oklch(0.76 0.10 255);
+  --mc-chart-4: oklch(0.85 0.06 255);
+  --mc-chart-5: oklch(0.92 0.03 255);
+  --mc-radius: 0.5rem;
+  --mc-sidebar: oklch(0.964435 0.001327 286.375);
+  --mc-sidebar-foreground: oklch(0.141 0.005 285.823);
+  --mc-sidebar-primary: oklch(0.21 0.006 285.885);
+  --mc-sidebar-primary-foreground: oklch(0.985 0 0);
+  --mc-sidebar-accent: oklch(0.935 0.003 286.375);
+  --mc-sidebar-accent-foreground: oklch(0.21 0.006 285.885);
+  --mc-sidebar-border: oklch(0.92 0.004 286.32);
+  --mc-sidebar-ring: oklch(0.705 0.015 286.067);
+  --mc-brand: oklch(0.56079497 0.19449888 256.41258418);
+  --mc-brand-foreground: oklch(0.985 0 0);
+  --mc-multica-ink: #0b0b0c;
+  --mc-multica-paper: #ffffff;
+  --mc-success: oklch(0.55 0.16 145);
+  --mc-warning: oklch(0.75 0.16 85);
+  --mc-info: oklch(0.55 0.18 250);
+  --mc-priority-high: oklch(0.68 0.18 50);
+  --mc-scrollbar-thumb: oklch(0 0 0 / 10%);
+  --mc-scrollbar-thumb-hover: oklch(0 0 0 / 18%);
+  --mc-scrollbar-track: transparent;
+  --mc-find-match: oklch(0.92 0.15 100);
+  --mc-find-match-active: oklch(0.82 0.17 62);
+  --mc-find-match-foreground: oklch(0.22 0.03 92);
+
+  /* ── tokens.css @theme inline · Radius ladder ── */
+  --mc-radius-xs: calc(var(--mc-radius) * 0.375);
+  --mc-radius-sm: calc(var(--mc-radius) * 0.5);
+  --mc-radius-md: calc(var(--mc-radius) * 0.75);
+  --mc-radius-lg: var(--mc-radius);
+  --mc-radius-xl: calc(var(--mc-radius) * 1.5);
+  --mc-radius-2xl: calc(var(--mc-radius) * 2);
+  --mc-radius-3xl: calc(var(--mc-radius) * 2.5);
+  --mc-radius-4xl: calc(var(--mc-radius) * 3);
+
+  /* ── theme-variables.css @theme inline · Component role radii ──
+   * Multica declares these as `var(--public-name, default)` so a theme may restate
+   * the public name on any ancestor. The public names are declared here (unset) and
+   * the aliases below resolve on the element that uses them. */
+  --mc-radius-page: var(--mc-page-radius, calc(var(--mc-radius) * 1.5));
+  --mc-radius-card: var(--mc-card-radius, calc(var(--mc-radius) * 1.5));
+  --mc-radius-menu: var(--mc-menu-radius, calc(var(--mc-radius) * 1.5));
+  --mc-radius-menu-item: var(--mc-menu-item-radius, calc(var(--mc-radius) * 0.75));
+  --mc-radius-popover: var(--mc-popover-radius, var(--mc-radius));
+  --mc-radius-dialog: var(--mc-dialog-radius, calc(var(--mc-radius) * 1.5));
+  --mc-radius-tooltip: var(--mc-tooltip-radius, var(--mc-radius));
+  --mc-radius-input: var(--mc-input-radius, var(--mc-radius));
+  --mc-radius-button: var(--mc-button-radius, var(--mc-radius));
+  --mc-radius-button-sm: var(--mc-button-radius-sm, calc(var(--mc-radius) * 0.75));
+  --mc-radius-avatar: var(--mc-avatar-radius, calc(infinity * 1px));
+  --mc-radius-nav-item: var(--mc-nav-item-radius, var(--mc-radius));
+  --mc-radius-rail-item: var(--mc-rail-item-radius, calc(var(--mc-radius) * 1.5));
+  --mc-radius-label: var(--mc-label-radius, calc(infinity * 1px));
+  --mc-radius-issue-group-header: var(--mc-issue-group-header-radius, var(--mc-radius));
+  --mc-radius-board-column: var(--mc-board-column-radius, calc(var(--mc-radius) * 1.5));
+  --mc-radius-board-card: var(--mc-board-card-radius, var(--mc-radius));
+
+  /* ── theme-variables.css @theme inline · Component colours ── */
+  --mc-page-border: var(--mc-page-border-color, var(--mc-surface-border));
+  --mc-floating-border: var(--mc-floating-border-color, color-mix(in oklab, var(--mc-surface-border), var(--mc-foreground) 6%));
+  --mc-menu-item-hover: var(--mc-menu-item-hover-background, var(--mc-accent));
+  --mc-menu-item-hover-foreground: var(--mc-menu-item-hover-color, var(--mc-accent-foreground));
+  --mc-tooltip-foreground: var(--mc-tooltip-foreground-color, var(--mc-foreground));
+  --mc-display-chip-pressed: var(--mc-display-chip-pressed-background, var(--mc-input));
+  --mc-display-chip-pressed-foreground: var(--mc-display-chip-pressed-color, var(--mc-foreground));
+  --mc-switch-checked: var(--mc-switch-checked-background, var(--mc-primary));
+  --mc-switch-unchecked: var(--mc-switch-unchecked-background, var(--mc-input));
+  --mc-switch-unchecked-dark: var(--mc-switch-unchecked-background, color-mix(in oklab, var(--mc-input) 80%, transparent));
+  --mc-switch-checked-thumb: var(--mc-switch-checked-thumb-color, var(--mc-background));
+  --mc-switch-checked-thumb-dark: var(--mc-switch-checked-thumb-color, var(--mc-primary-foreground));
+  --mc-switch-unchecked-thumb: var(--mc-switch-unchecked-thumb-color, var(--mc-background));
+  --mc-switch-unchecked-thumb-dark: var(--mc-switch-unchecked-thumb-color, var(--mc-foreground));
+  --mc-switch-border: var(--mc-switch-border-color, transparent);
+  --mc-nav-item: var(--mc-nav-item-color, var(--mc-muted-foreground));
+  --mc-nav-item-hover: var(--mc-nav-item-hover-background, var(--mc-surface-hover));
+  --mc-nav-item-hover-foreground: var(--mc-nav-item-hover-color, var(--mc-foreground));
+  --mc-nav-item-active: var(--mc-nav-item-active-background, var(--mc-surface-selected));
+  --mc-nav-item-active-foreground: var(--mc-nav-item-active-color, var(--mc-surface-selected-foreground));
+  --mc-rail-item: var(--mc-rail-item-color, var(--mc-muted-foreground));
+  --mc-rail-item-hover: var(--mc-rail-item-hover-background, color-mix(in oklab, var(--mc-sidebar-accent) 60%, transparent));
+  --mc-rail-item-active: var(--mc-rail-item-active-background, var(--mc-sidebar-accent));
+  --mc-rail-item-active-foreground: var(--mc-rail-item-active-color, var(--mc-sidebar-accent-foreground));
+
+  --mc-issue-row-hover: var(--mc-issue-row-hover-background, var(--mc-surface-hover));
+  --mc-issue-row-selected: var(--mc-issue-row-selected-background, var(--mc-surface-selected));
+  --mc-issue-row-identifier: var(--mc-issue-row-identifier-color, var(--mc-muted-foreground));
+  --mc-issue-group-header: var(--mc-issue-group-header-background, var(--mc-muted));
+  --mc-issue-group-header-hover: var(--mc-issue-group-header-hover-background, var(--mc-accent));
+  --mc-board-column: var(--mc-board-column-background, color-mix(in oklab, var(--mc-muted) 40%, transparent));
+  --mc-board-card: var(--mc-board-card-background, var(--mc-surface));
+  --mc-board-card-hover: var(--mc-board-card-hover-background, var(--mc-surface-hover));
+  --mc-board-card-border: var(--mc-board-card-border-color, var(--mc-surface-border));
+  --mc-board-card-shadow: var(--mc-board-card-shadow-color, var(--mc-surface-shadow));
+
+  --mc-status-backlog: var(--mc-status-backlog-color, var(--mc-muted-foreground));
+  --mc-status-todo: var(--mc-status-todo-color, var(--mc-muted-foreground));
+  --mc-status-in-progress: var(--mc-status-in-progress-color, var(--mc-warning));
+  --mc-status-in-review: var(--mc-status-in-review-color, var(--mc-success));
+  --mc-status-done: var(--mc-status-done-color, var(--mc-info));
+  --mc-status-blocked: var(--mc-status-blocked-color, var(--mc-destructive));
+  --mc-status-cancelled: var(--mc-status-cancelled-color, var(--mc-muted-foreground));
+  --mc-priority-urgent: var(--mc-priority-urgent-color, var(--mc-destructive));
+  --mc-priority-medium: var(--mc-priority-medium-color, var(--mc-warning));
+  --mc-priority-low: var(--mc-priority-low-color, var(--mc-info));
+  --mc-priority-none: var(--mc-priority-none-color, var(--mc-muted-foreground));
+  --mc-pr-open: var(--mc-pr-open-color, oklch(59.6% 0.145 163.225));
+  --mc-pr-open-dark: var(--mc-pr-open-color, oklch(76.5% 0.177 163.223));
+  --mc-pr-merged: var(--mc-pr-merged-color, oklch(54.1% 0.281 293.009));
+  --mc-pr-merged-dark: var(--mc-pr-merged-color, oklch(70.2% 0.183 293.541));
+  --mc-pr-merged-text: var(--mc-pr-merged-color, oklch(49.1% 0.27 292.581));
+  --mc-pr-closed: var(--mc-pr-closed-color, oklch(58.6% 0.253 17.585));
+  --mc-pr-closed-dark: var(--mc-pr-closed-color, oklch(71.2% 0.194 13.428));
+
+  /* ── theme-variables.ts · Shape / backdrop / page public defaults ── */
+  --mc-page-shadow: var(--mc-surface-shadow);
+  --mc-glass-opacity: 100%;
+  --mc-glass-blur: 0px;
+  --mc-frame-glass-opacity: var(--mc-glass-opacity, 100%);
+  --mc-frame-glass-blur: var(--mc-glass-blur, 0px);
+  --mc-backdrop-color: var(--mc-app-shell);
+  --mc-icon-stroke-width: 2;
+
+  /* ── appearance.css · CJK content type families ── */
+  --mc-font-cjk-serif: "Songti SC", "STSong", "Source Han Serif SC", "Noto Serif CJK SC",
+      "Noto Serif SC", "SimSun", "Apple Myungjo", "Noto Serif CJK KR", serif;
+  --mc-font-cjk-kai: "LXGW WenKai", "LXGW WenKai Screen", "Kaiti SC", "STKaiti", "KaiTi",
+      "Kaiti TC", "BiauKai", var(--mc-font-cjk-serif);
+  --mc-font-content: var(--mc-font-content-latin, var(--mc-font-ui, var(--font-sans))),
+      var(--mc-font-content-cjk, var(--mc-font-cjk, var(--font-sans)));
+
+  /* ── appearance.css · Primary button fill (only active under a theme) ── */
+  --mc-button-primary: var(--mc-primary);
+  --mc-button-primary-foreground: var(--mc-primary-foreground);
+  --mc-button-primary-border: transparent;
+
+  /* ═══════════ SA-33/41 --ds-* compatibility layer ═══════════
+   * Re-pointed at --mc-* values (except the side-peek + motion constants that have
+   * no Multica public name). Import after design-system.css so these win. */
+  --ds-radius: var(--mc-radius);
+  --ds-radius-xs: var(--mc-radius-xs);
+  --ds-radius-sm: var(--mc-radius-sm);
+  --ds-radius-md: var(--mc-radius-md);
+  --ds-radius-lg: var(--mc-radius-lg);
+  --ds-radius-xl: var(--mc-radius-xl);
+  --ds-radius-2xl: var(--mc-radius-2xl);
+  --ds-radius-3xl: var(--mc-radius-3xl);
+  --ds-radius-4xl: var(--mc-radius-4xl);
+  --ds-radius-page: var(--mc-radius-page);
+  --ds-radius-card: var(--mc-radius-card);
+  --ds-radius-menu: var(--mc-radius-menu);
+  --ds-radius-menu-item: var(--mc-radius-menu-item);
+  --ds-radius-popover: var(--mc-radius-popover);
+  --ds-radius-dialog: var(--mc-radius-dialog);
+  --ds-radius-tooltip: var(--mc-radius-tooltip);
+  --ds-radius-input: var(--mc-radius-input);
+  --ds-radius-button: var(--mc-radius-button);
+  --ds-radius-button-sm: var(--mc-radius-button-sm);
+  --ds-radius-nav-item: var(--mc-radius-nav-item);
+  --ds-radius-board-column: var(--mc-radius-board-column);
+  --ds-radius-board-card: var(--mc-radius-board-card);
+
+  --ds-text-micro: var(--mc-text-micro);           --ds-text-micro-lh: var(--mc-text-micro--line-height);
+  --ds-text-caption: var(--mc-text-caption);       --ds-text-caption-lh: var(--mc-text-caption--line-height);
+  --ds-text-label: var(--mc-text-label);           --ds-text-label-lh: var(--mc-text-label--line-height);
+  --ds-text-body: var(--mc-text-body);             --ds-text-body-lh: var(--mc-text-body--line-height);
+  --ds-text-body-lg: var(--mc-text-body-lg);       --ds-text-body-lg-lh: var(--mc-text-body-lg--line-height);
+  --ds-text-title-sm: var(--mc-text-title-sm);     --ds-text-title-sm-lh: var(--mc-text-title-sm--line-height);
+  --ds-text-title: var(--mc-text-title);           --ds-text-title-lh: var(--mc-text-title--line-height);
+  --ds-text-title-lg: var(--mc-text-title-lg);     --ds-text-title-lg-lh: var(--mc-text-title-lg--line-height);
+  --ds-text-display-sm: var(--mc-text-display-sm); --ds-text-display-sm-lh: var(--mc-text-display-sm--line-height);
+  --ds-text-display: var(--mc-text-display);       --ds-text-display-lh: var(--mc-text-display--line-height);
+
+  --ds-button-height-xs: var(--mc-button-height-xs);
+  --ds-button-height-sm: var(--mc-button-height-sm);
+  --ds-button-height-default: var(--mc-button-height-default);
+  --ds-button-height-lg: var(--mc-button-height-lg);
+  --ds-button-padding-xs: var(--mc-button-padding-xs);
+  --ds-button-padding-sm: var(--mc-button-padding-sm);
+  --ds-button-padding-default: var(--mc-button-padding-default);
+  --ds-button-padding-lg: var(--mc-button-padding-lg);
+  --ds-button-gap-xs: var(--mc-button-gap-xs);
+  --ds-button-gap-sm: var(--mc-button-gap-sm);
+  --ds-button-gap-default: var(--mc-button-gap-default);
+  --ds-button-gap-lg: var(--mc-button-gap-lg);
+
+  --ds-app-shell: var(--mc-app-shell);
+  --ds-page-canvas: var(--mc-page-canvas);
+  --ds-surface: var(--mc-surface);
+  --ds-surface-foreground: var(--mc-surface-foreground);
+  --ds-surface-raised: var(--mc-surface-raised);
+  --ds-surface-hover: var(--mc-surface-hover);
+  --ds-surface-selected: var(--mc-surface-selected);
+  --ds-surface-selected-foreground: var(--mc-surface-selected-foreground);
+  --ds-surface-border: var(--mc-surface-border);
+  --ds-backdrop-scrim: var(--mc-backdrop-scrim);
+  --ds-surface-shadow: var(--mc-surface-shadow);
+  --ds-floating-shadow: var(--mc-floating-shadow);
+  --ds-menu-shadow: var(--mc-menu-shadow);
+  --ds-tooltip: var(--mc-tooltip);
+  --ds-tooltip-shadow: var(--mc-tooltip-shadow);
+  --ds-background: var(--mc-background);
+  --ds-foreground: var(--mc-foreground);
+  --ds-card: var(--mc-card);
+  --ds-card-foreground: var(--mc-card-foreground);
+  --ds-popover: var(--mc-popover);
+  --ds-popover-foreground: var(--mc-popover-foreground);
+  --ds-primary: var(--mc-primary);
+  --ds-primary-foreground: var(--mc-primary-foreground);
+  --ds-secondary: var(--mc-secondary);
+  --ds-secondary-foreground: var(--mc-secondary-foreground);
+  --ds-muted: var(--mc-muted);
+  --ds-muted-foreground: var(--mc-muted-foreground);
+  --ds-faint-foreground: var(--mc-faint-foreground);
+  --ds-accent: var(--mc-accent);
+  --ds-accent-foreground: var(--mc-accent-foreground);
+  --ds-destructive: var(--mc-destructive);
+  --ds-border: var(--mc-border);
+  --ds-input: var(--mc-input);
+  --ds-ring: var(--mc-ring);
+  --ds-chart-1: var(--mc-chart-1);
+  --ds-chart-2: var(--mc-chart-2);
+  --ds-chart-3: var(--mc-chart-3);
+  --ds-chart-4: var(--mc-chart-4);
+  --ds-chart-5: var(--mc-chart-5);
+  --ds-sidebar: var(--mc-sidebar);
+  --ds-sidebar-foreground: var(--mc-sidebar-foreground);
+  --ds-sidebar-primary: var(--mc-sidebar-primary);
+  --ds-sidebar-primary-foreground: var(--mc-sidebar-primary-foreground);
+  --ds-sidebar-accent: var(--mc-sidebar-accent);
+  --ds-sidebar-accent-foreground: var(--mc-sidebar-accent-foreground);
+  --ds-sidebar-border: var(--mc-sidebar-border);
+  --ds-sidebar-ring: var(--mc-sidebar-ring);
+  --ds-brand: var(--mc-brand);
+  --ds-brand-foreground: var(--mc-brand-foreground);
+  --ds-success: var(--mc-success);
+  --ds-warning: var(--mc-warning);
+  --ds-info: var(--mc-info);
+  --ds-priority-high: var(--mc-priority-high);
+  --ds-scrollbar-thumb: var(--mc-scrollbar-thumb);
+  --ds-scrollbar-thumb-hover: var(--mc-scrollbar-thumb-hover);
+  --ds-scrollbar-track: var(--mc-scrollbar-track);
+  --ds-find-match: var(--mc-find-match);
+  --ds-find-match-active: var(--mc-find-match-active);
+  --ds-find-match-foreground: var(--mc-find-match-foreground);
+  --ds-floating-border: var(--mc-floating-border);
+  --ds-board-column: var(--mc-board-column);
+  --ds-board-card: var(--mc-board-card);
+  --ds-board-card-hover: var(--mc-board-card-hover);
+  --ds-board-card-border: var(--mc-board-card-border);
+  --ds-board-card-shadow: var(--mc-board-card-shadow);
+  --ds-nav-item-hover: var(--mc-nav-item-hover);
+  --ds-nav-item-active: var(--mc-nav-item-active);
+  --ds-rail-item-hover: var(--mc-rail-item-hover);
+  --ds-rail-item-active: var(--mc-rail-item-active);
+  --ds-dialog-enter-duration: var(--mc-dialog-enter-duration);
+  --ds-dialog-exit-duration: var(--mc-dialog-exit-duration);
+  --ds-dialog-enter-easing: var(--mc-dialog-enter-easing);
+  --ds-dialog-exit-easing: var(--mc-dialog-exit-easing);
+  --ds-nav-panel-duration: var(--mc-nav-panel-duration);
+  --ds-nav-panel-easing: var(--mc-nav-panel-easing);
+  --ds-space-xs: var(--mc-space-xs);
+  --ds-space-sm: var(--mc-space-sm);
+  --ds-space-md: var(--mc-space-md);
+  --ds-space-lg: var(--mc-space-lg);
+  --ds-space-xl: var(--mc-space-xl);
+}
+
+/* ── tokens.css · Chat-launcher clearance goes away from md up ── */
+@media (min-width: 48rem) {
+  :root { --mc-chat-launcher-clearance: 0px; }
+}
+
+/* ── appearance.css · CJK families keyed to <html lang> ── */
+html[lang|="ja"] {
+  --mc-font-cjk-serif: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif CJK JP",
+      "Noto Serif JP", "Songti SC", "SimSun", serif;
+  --mc-font-cjk-kai: var(--mc-font-cjk-serif);
+}
+html[lang="zh-TW"] {
+  --mc-font-cjk-serif: "Songti TC", "Source Han Serif TC", "Noto Serif CJK TC", "PMingLiU",
+      "Songti SC", "Noto Serif CJK SC", serif;
+  --mc-font-cjk-kai: "LXGW WenKai TC", "Kaiti TC", "BiauKai", "DFKai-SB", "LXGW WenKai",
+      "Kaiti SC", var(--mc-font-cjk-serif);
+}
+
+/* ── appearance.css · Content type scale on .rich-text-editor ──
+ * Custom properties that read var() resolve where declared, so the content scale has
+ * to be read on the content element rather than on :root. */
+.rich-text-editor {
+  --mc-content-size: var(--mc-content-scale, var(--mc-font-scale, 1));
+  --mc-text-micro: calc(11px * var(--mc-content-size));
+  --mc-text-micro--line-height: calc(15px * var(--mc-content-size));
+  --mc-text-caption: calc(12px * var(--mc-content-size));
+  --mc-text-caption--line-height: calc(16px * var(--mc-content-size));
+  --mc-text-label: calc(13px * var(--mc-content-size));
+  --mc-text-label--line-height: calc(18px * var(--mc-content-size));
+  --mc-text-body: calc(14px * var(--mc-content-size));
+  --mc-text-body--line-height: calc(20px * var(--mc-content-size));
+  --mc-text-body-lg: calc(15px * var(--mc-content-size));
+  --mc-text-body-lg--line-height: calc(22px * var(--mc-content-size));
+  --mc-text-title-sm: calc(16px * var(--mc-content-size));
+  --mc-text-title-sm--line-height: calc(24px * var(--mc-content-size));
+  --mc-text-title: calc(18px * var(--mc-content-size));
+  --mc-text-title--line-height: calc(28px * var(--mc-content-size));
+  --mc-text-display-sm: calc(24px * var(--mc-content-size));
+  --mc-text-display-sm--line-height: calc(32px * var(--mc-content-size));
+  font-family: var(--mc-font-content);
+}
+
+/* ── appearance.css · Primary button fill only under a theme ── */
+:root[data-theme] [data-slot="button"][data-variant="default"] {
+  background-color: var(--mc-button-primary);
+  color: var(--mc-button-primary-foreground);
+  border-color: var(--mc-button-primary-border);
+}
+:root[data-theme] [data-slot="button"][data-variant="default"]:not(:disabled):hover {
+  background-color: color-mix(in oklab, var(--mc-button-primary) 90%, var(--mc-foreground));
+}
+
+/* ── appearance.css · Backdrop / glass ── */
+#multica-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background-color: var(--mc-backdrop-color, var(--mc-app-shell));
+}
+#multica-backdrop > div {
+  position: absolute;
+  inset: calc(-2 * var(--mc-frame-glass-blur, var(--mc-glass-blur, 0px)));
+  filter: blur(var(--mc-frame-glass-blur, var(--mc-glass-blur, 0px)));
+}
+:root[data-backdrop] {
+  --mc-backdrop-frame-fill: color-mix(in oklab, var(--mc-app-shell) var(--mc-frame-glass-opacity, var(--mc-glass-opacity, 100%)), transparent);
+  --mc-backdrop-page-fill: color-mix(in oklab, var(--mc-page-canvas) var(--mc-glass-opacity, 100%), transparent);
+  --mc-backdrop-background-fill: color-mix(in oklab, var(--mc-background) var(--mc-glass-opacity, 100%), transparent);
+}
+:root[data-backdrop] [data-slot="sidebar-wrapper"] {
+  --mc-app-shell: var(--mc-backdrop-frame-fill);
+  --mc-page-canvas: var(--mc-backdrop-page-fill);
+  --mc-background: var(--mc-backdrop-background-fill);
+}
+:root[data-backdrop] [data-mc="page"] { isolation: isolate; }
+:root[data-backdrop] [data-mc="page"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(var(--mc-glass-blur, 0px));
+  backdrop-filter: blur(var(--mc-glass-blur, 0px));
+}
+
+/* ── base.css @layer base · Scrollbar + CJK + font legibility ──
+ * Only the token-derived parts are ported; Pivot's shell.css keeps box-sizing and
+ * its own focus ring so legacy controls do not change behaviour. */
+:root { color-scheme: light; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-track { background: var(--mc-scrollbar-track); }
+*::-webkit-scrollbar-thumb { background: var(--mc-scrollbar-thumb); border-radius: 3px; }
+*::-webkit-scrollbar-thumb:hover { background: var(--mc-scrollbar-thumb-hover); }
+html { text-autospace: ideograph-alpha ideograph-numeric; }
+code, kbd, samp, pre { font-feature-settings: normal; }
+/* Icon stroke: only glyphs drawn at the default width follow it. */
+svg.icon[stroke-width="2"] { stroke-width: var(--mc-icon-stroke-width, 2); }
+/* In-page find (CSS Custom Highlight API). */
+::highlight(multica-find) { background-color: var(--mc-find-match); color: var(--mc-find-match-foreground); }
+::highlight(multica-find-active) { background-color: var(--mc-find-match-active); color: var(--mc-find-match-foreground); }
+::highlight(doc-comment) { background-color: color-mix(in oklch, var(--mc-warning) 22%, transparent); }
+::highlight(doc-comment-active) { background-color: color-mix(in oklch, var(--mc-warning) 42%, transparent); }
+
+/* ── tokens.css .dark · Dark palette (verbatim; Pivot ships no dark theme yet) ──
+ * Declared on .dark and :root[data-theme^='dark'] so a sibling task can opt in. */
+:root[data-theme^='dark'], .dark {
+  color-scheme: dark;
+  --mc-app-shell: oklch(0.148 0.005 285.823);
+  --mc-page-canvas: oklch(0.175 0.005 285.823);
+  --mc-surface: oklch(0.205 0.006 285.885);
+  --mc-surface-foreground: oklch(0.985 0 0);
+  --mc-surface-raised: oklch(0.248 0.007 285.885);
+  --mc-surface-hover: oklch(0.286 0.006 286.033);
+  --mc-surface-selected: oklch(0.308 0.006 286.033);
+  --mc-surface-selected-foreground: oklch(0.985 0 0);
+  --mc-surface-border: oklch(1 0 0 / 9%);
+  --mc-backdrop-scrim: oklch(0 0 0 / 55%);
+  --mc-surface-shadow: 0 1px 2px rgb(0 0 0 / 0.26);
+  --mc-floating-shadow: 0 24px 56px -8px rgb(0 0 0 / 0.7), 0 8px 20px -4px rgb(0 0 0 / 0.44);
+  --mc-menu-shadow: 0 12px 32px -4px rgb(0 0 0 / 0.54), 0 4px 10px -2px rgb(0 0 0 / 0.32);
+  --mc-tooltip: oklch(0.3 0.006 286.033);
+  --mc-tooltip-shadow: 0 0 0 1px oklch(1 0 0 / 10%), 0 8px 24px rgb(0 0 0 / 0.4);
+  --mc-background: var(--mc-page-canvas);
+  --mc-foreground: oklch(0.985 0 0);
+  --mc-card: var(--mc-surface);
+  --mc-card-foreground: oklch(0.985 0 0);
+  --mc-popover: var(--mc-surface-raised);
+  --mc-popover-foreground: oklch(0.985 0 0);
+  --mc-primary: oklch(0.92 0.004 286.32);
+  --mc-primary-foreground: oklch(0.21 0.006 285.885);
+  --mc-secondary: oklch(0.286 0.006 286.033);
+  --mc-secondary-foreground: oklch(0.985 0 0);
+  --mc-muted: oklch(0.286 0.006 286.033);
+  --mc-muted-foreground: oklch(0.705 0.015 286.067);
+  --mc-faint-foreground: oklch(0.60 0.015 286.067);
+  --mc-accent: oklch(0.286 0.006 286.033);
+  --mc-accent-foreground: oklch(0.985 0 0);
+  --mc-destructive: oklch(0.704 0.191 22.216);
+  --mc-border: oklch(1 0 0 / 6%);
+  --mc-input: oklch(1 0 0 / 15%);
+  --mc-ring: oklch(0.552 0.016 285.938);
+  --mc-chart-1: oklch(0.72 0.16 255);
+  --mc-chart-2: oklch(0.62 0.13 255);
+  --mc-chart-3: oklch(0.52 0.10 255);
+  --mc-chart-4: oklch(0.42 0.06 255);
+  --mc-chart-5: oklch(0.32 0.03 255);
+  --mc-sidebar: oklch(0.205 0.006 285.885);
+  --mc-sidebar-foreground: oklch(0.985 0 0);
+  --mc-sidebar-primary: oklch(0.488 0.243 264.376);
+  --mc-sidebar-primary-foreground: oklch(0.985 0 0);
+  --mc-sidebar-accent: oklch(0.286 0.006 286.033);
+  --mc-sidebar-accent-foreground: oklch(0.985 0 0);
+  --mc-sidebar-border: oklch(1 0 0 / 10%);
+  --mc-sidebar-ring: oklch(0.552 0.016 285.938);
+  --mc-brand: oklch(0.65 0.16 255);
+  --mc-brand-foreground: oklch(0.985 0 0);
+  --mc-success: oklch(0.65 0.15 145);
+  --mc-warning: oklch(0.70 0.16 85);
+  --mc-info: oklch(0.65 0.18 250);
+  --mc-priority-high: oklch(0.72 0.17 50);
+  --mc-scrollbar-thumb: oklch(1 0 0 / 8%);
+  --mc-scrollbar-thumb-hover: oklch(1 0 0 / 18%);
+  --mc-scrollbar-track: transparent;
+  --mc-find-match: oklch(0.82 0.16 100);
+  --mc-find-match-active: oklch(0.76 0.18 60);
+  --mc-find-match-foreground: oklch(0.18 0.02 92);
+}
+/* Pivot themes are light; never inherit dark tokens from a legacy [data-theme] string. */
+:root[data-theme^='light'], :root[data-theme='light-frost'], :root[data-theme='light-paper'], :root[data-theme='light-pure'] {
+  color-scheme: light;
+}
