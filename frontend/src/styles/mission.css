@@ -116,7 +116,7 @@
 .col__group-empty { margin: 0; padding: 2px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
 /* board-column.tsx header: mb-2 flex items-center justify-between gap-2 px-1.5;
  * StatusHeading = 12px semibold + 12px status dot + muted count; trailing icon-sm buttons. */
-.col__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; height: var(--pivot-col-head-h); margin-bottom: 8px; padding: 0 6px; color: var(--ds-foreground); font-size: var(--ds-text-caption); font-weight: 600; line-height: 20px; user-select: none; }
+.col__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; height: var(--pivot-col-head-h); margin-bottom: 8px; padding: 0 6px; color: var(--ds-foreground); font-size: var(--ds-text-caption); font-weight: 600; line-height: var(--ds-text-caption-lh); user-select: none; }
 .col__heading { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .col__grip { display: inline-flex; align-items: center; justify-content: flex-start; flex: none; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ds-muted-foreground); cursor: grab; touch-action: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .col__grip:hover, .col__grip[data-focused='true'], .col.is-dragging .col__grip { background: var(--ds-surface-selected); }
@@ -129,7 +129,7 @@
 .col__title { color: var(--ds-foreground); font-size: var(--ds-text-caption); font-weight: 600; }
 .col__count { color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); font-weight: 400; font-variant-numeric: tabular-nums; }
 .col__affordances { display: inline-flex; flex: none; align-items: center; gap: 4px; }
-.col__icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--ds-radius-sm); background: transparent; color: var(--ds-muted-foreground); cursor: pointer; }
+.col__icon-btn { display: inline-flex; align-items: center; justify-content: center; width: var(--ds-button-height-sm); height: var(--ds-button-height-sm); padding: 0; border: 0; border-radius: var(--ds-radius-button-sm); background: transparent; color: var(--ds-muted-foreground); cursor: pointer; }
 .col__icon-btn:hover:not(:disabled) { background: var(--ds-surface-selected); color: var(--ds-foreground); }
 .col__icon-btn:disabled { opacity: 0.45; cursor: default; }
 /* board-column.tsx meta row, card__meta: assignee left, relative time right. */
