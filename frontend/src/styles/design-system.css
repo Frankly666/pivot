@@ -352,6 +352,24 @@
   font-size: var(--text-caption);
   line-height: var(--text-caption--line-height);
 }
+/* Step3 dialog rework · IssuePeekNav chevrons at the donor's muted colour.
+ *
+ * The two nav buttons carry the donor's own `text-muted-foreground`
+ * (issue-peek.tsx:578-624), but that rule lives in `@layer utilities`
+ * (multica-utilities.css:2047) and the unlayered
+ * `[data-slot='button'] { color: var(--mc-foreground) }`
+ * (multica-primitives.css:27) outranks every layered rule, so the chevrons
+ * rendered in the foreground colour while the `index / total` span next to
+ * them stayed muted.
+ *
+ * Same kind of Pivot cascade fix as the tab caption rule above, so it stays
+ * here: unlayered, scoped to the two buttons inside `[data-peek-nav]` and
+ * nothing else. The global `[data-slot='button']` colour is NOT changed.
+ * Colour is the donor token `--muted-foreground` (tokens.css:222), the one
+ * `.text-muted-foreground` itself resolves to — no new value. */
+[data-peek-nav] > [data-slot='button'] {
+  color: var(--muted-foreground);
+}
 .mission-peek__crumb { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--ds-muted-foreground); font-size: var(--ds-text-label); line-height: var(--ds-text-label-lh); }
 .mission-peek__crumb-sep { opacity: 0.6; }
 .mission-peek__crumb-id { color: var(--ds-foreground); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
