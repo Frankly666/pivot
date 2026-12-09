@@ -541,11 +541,4 @@
 [data-slot='slider-thumb']:active,
 [data-slot='slider-thumb']:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--mc-ring) 50%, transparent); }
 
-/* FontSizeSlider (appearance-tab.tsx:869,888): w-56 / min-w-24 are not in the extracted vendor
- * utilities yet (see /workspace/pivot-review/style-fix-2026-12-09/PENDING-UTILITIES-settings.css).
- * Same values on the donor 4px scale until the verbatim blocks land. */
-.mc-appearance-slider-row { width: 14rem; }
-.mc-appearance-slider-value { min-width: 6rem; }
-/* ContentTextSection sample "rich-text-editor bg-page-canvas px-4 py-3.5 text-body" — same fallback. */
-.mc-appearance-content-sample { background-color: var(--ds-page-canvas); padding-block: 0.875rem; }
 .mc-appearance-content-sample p { margin: 0; }

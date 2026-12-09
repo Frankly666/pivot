@@ -219,7 +219,7 @@ export function AppearanceSlider({
   }
 
   return (
-    <div className="mc-appearance-slider-row flex w-56 items-center gap-3">
+    <div className="flex w-56 items-center gap-3">
       <span aria-hidden="true" className="text-caption text-muted-foreground">
         A
       </span>
@@ -250,7 +250,7 @@ export function AppearanceSlider({
       <span aria-hidden="true" className="text-title-sm text-muted-foreground">
         A
       </span>
-      <span className="mc-appearance-slider-value min-w-24 shrink-0 whitespace-nowrap text-right text-caption tabular-nums text-muted-foreground">
+      <span className="min-w-24 shrink-0 whitespace-nowrap text-right text-caption tabular-nums text-muted-foreground">
         {isDefault ? `${value} px · 默认` : `${value} px`}
       </span>
     </div>
