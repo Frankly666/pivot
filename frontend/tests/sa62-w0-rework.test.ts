@@ -9,8 +9,9 @@ import { INITIAL_STATE, reduceConsoleState } from '../src/lib/store'
 import { classifyBucket } from '../src/lib/missionCounts'
 import { buildMissionProjection } from '../src/features/mission/missionProjection'
 import {
-  isSessionGateCard, openSessionGate, sessionActionContext, sessionCardActions,
-  sessionGateCard, withSessionGate, SESSION_GATE_CARD_ID,
+  gateForSessionCard, isSessionGateCard, openSessionGate, openSessionGates,
+  sessionActionContext, sessionCardActions,
+  sessionGateCard, sessionGateCardId, sessionGateId, withSessionGate,
 } from '../src/features/mission/sessionGates'
 import { cardActions, actionContext } from '../src/features/mission/cardActions'
 import { SessionGatePeek } from '../src/features/mission/SessionGatePeek'
@@ -38,29 +39,46 @@ const sessionGate = (id: string): GateDto => ({
 })
 const gates = [sessionGate('gat_de6d7083b7094d'), sessionGate('gat_77cfb42c424d43')]
 
-describe('W-A03 / W-B03 · session-level clarify gates are reachable', () => {
-  it('snapshot gates reach the attention column through the existing projection', () => {
+describe('W-A03 / W-B03 · EVERY session-level clarify gate is reachable AT ONCE', () => {
+  it('both snapshot gates reach the attention column, each with its own card id', () => {
     const board = withSessionGate([item()], gates)
-    const card = board.find((i) => i.id === SESSION_GATE_CARD_ID)!
-    expect(card.goal).toBe(String(gates[0].payload.question))
-    expect(classifyBucket(card)).toBe('attention')
+    const cards = board.filter((i) => isSessionGateCard(i.id))
+    expect(cards.map((i) => i.id)).toEqual([
+      'session:clarify:gat_de6d7083b7094d', 'session:clarify:gat_77cfb42c424d43',
+    ])
+    expect(cards.every((card) => card.goal === String(gates[0].payload.question))).toBe(true)
+    expect(cards.every((card) => classifyBucket(card) === 'attention')).toBe(true)
     const attention = buildMissionProjection(board).sections.find((s) => s.id === 'attention')!
-    expect(attention.items.map((i) => i.id)).toContain(SESSION_GATE_CARD_ID)
-    expect(attention.count).toBe(1)
+    expect(attention.items.map((i) => i.id)).toEqual(expect.arrayContaining(cards.map((c) => c.id)))
+    expect(attention.count).toBe(2)
+    expect(openSessionGates(gates).map((g) => g.id)).toEqual(['gat_de6d7083b7094d', 'gat_77cfb42c424d43'])
+    expect(openSessionGate(gates)?.id).toBe('gat_de6d7083b7094d')
+    expect(sessionGateId(cards[1].id)).toBe('gat_77cfb42c424d43')
+    expect(sessionGateCardId('gat_77cfb42c424d43')).toBe(cards[1].id)
+    expect(isSessionGateCard('tsk_1')).toBe(false)
+    expect(isSessionGateCard('session:clarify')).toBe(false) // dead single-gate id
     expect(stage).toContain('withSessionGate(view.items, view.gates)')
   })
-  it('the pseudo card projects ONLY a gate decide action bound to the kernel gate id', () => {
-    const card = sessionGateCard(gates[0])
-    const actions = sessionCardActions(card, gates)
-    expect(actions.map((a) => a.id)).toEqual(['gate:answer'])
-    const context = sessionActionContext(card, gates, actions[0])
-    expect(context).toEqual({ taskId: null, gateId: 'gat_de6d7083b7094d', decision: 'answer' })
+  it('each pseudo card projects ONLY a gate decide action bound to ITS OWN gate id', () => {
+    const contexts = openSessionGates(gates).map((gate) => {
+      const card = sessionGateCard(gate)
+      expect(gateForSessionCard(card, gates)?.id).toBe(gate.id)
+      const actions = sessionCardActions(card, gates)
+      expect(actions.map((a) => a.id)).toEqual(['gate:answer'])
+      return sessionActionContext(card, gates, actions[0])
+    })
+    expect(contexts).toEqual([
+      { taskId: null, gateId: 'gat_de6d7083b7094d', decision: 'answer' },
+      { taskId: null, gateId: 'gat_77cfb42c424d43', decision: 'answer' },
+    ])
     // Real cards keep the original projection (cancel / supplement / gate).
     expect(actionContext(item(), gates, cardActions(item(), gates)[0])).toEqual({ taskId: 'tsk_1', gateId: null })
-    expect(openSessionGate(gates)?.id).toBe('gat_de6d7083b7094d')
-    expect(isSessionGateCard('tsk_1')).toBe(false)
+    expect(gateForSessionCard(item(), gates)).toBeUndefined()
+    // A resolved gate's card stops projecting an answer action (no stale target).
+    const resolved = gates.map((g) => ({ ...g, state: 'resolved' }))
+    expect(sessionCardActions(sessionGateCard(gates[1]), resolved)).toEqual([])
   })
-  it('CardSheet → cardActionRunner → transport.resolveGate is the only outbound path', async () => {
+  it('each CardSheet → cardActionRunner → transport.resolveGate targets its own gate', async () => {
     const calls: string[] = []
     const fake = {
       resolveGate: (id: string, decisionId: string, decision: string, text?: string) => {
@@ -68,25 +86,35 @@ describe('W-A03 / W-B03 · session-level clarify gates are reachable', () => {
         return Promise.resolve({})
       },
     } as unknown as KernelTransport
-    const card = sessionGateCard(gates[0])
-    const action = sessionCardActions(card, gates)[0]
-    await executeCardAction(fake, { action, context: sessionActionContext(card, gates, action), commandId: 'dec_fixture', text: '只读调研' })
-    expect(calls).toEqual(['gat_de6d7083b7094d|answer|dec_fixture|只读调研'])
+    for (const gate of gates) {
+      const card = sessionGateCard(gate)
+      const action = sessionCardActions(card, gates)[0]
+      await executeCardAction(fake, { action, context: sessionActionContext(card, gates, action), commandId: `dec_${gate.id}`, text: '只读调研' })
+    }
+    expect(calls).toEqual([
+      'gat_de6d7083b7094d|answer|dec_gat_de6d7083b7094d|只读调研',
+      'gat_77cfb42c424d43|answer|dec_gat_77cfb42c424d43|只读调研',
+    ])
   })
-  it('the session peek renders the donor peek shell + CardSheet, no composer/detail GET', () => {
-    const card = sessionGateCard(gates[0])
-    const html = renderToStaticMarkup(createElement(SessionGatePeek, {
-      item: card, gate: gates[0], connected: true, onClose: () => undefined, onRunAction: () => undefined,
-    }))
-    expect(html).toContain('data-mission-session-gate-peek="gat_de6d7083b7094d"')
-    expect(html).toContain('data-peek-card-sheet')
-    expect(html).toContain('确认回答')
-    expect(html).toContain('等你回答')
-    expect(html).not.toContain('<textarea')
+  it('each session peek renders the donor shell + CardSheet for the clicked gate', () => {
+    const htmls = gates.map((gate) => renderToStaticMarkup(createElement(SessionGatePeek, {
+      item: sessionGateCard(gate), gate, connected: true, onClose: () => undefined, onRunAction: () => undefined,
+    })))
+    expect(htmls[0]).toContain('data-mission-session-gate-peek="gat_de6d7083b7094d"')
+    expect(htmls[1]).toContain('data-mission-session-gate-peek="gat_77cfb42c424d43"')
+    expect(htmls[0]).toContain('data-kernel-gate-id="gat_de6d7083b7094d"')
+    expect(htmls[1]).toContain('data-kernel-gate-id="gat_77cfb42c424d43"')
+    for (const html of htmls) {
+      expect(html).toContain('data-peek-card-sheet')
+      expect(html).toContain('确认回答')
+      expect(html).toContain('等你回答')
+      expect(html).not.toContain('<textarea')
+    }
     const source = readFileSync(new URL('../src/features/mission/SessionGatePeek.tsx', import.meta.url), 'utf8')
     expect(source).not.toContain('fetchTaskDetail')
     expect(source).toContain('mission-peek')
     expect(stage).toContain('<SessionGatePeek')
+    expect(stage).toContain('gateForSessionCard(selectedItem, view.gates)')
   })
 })
 

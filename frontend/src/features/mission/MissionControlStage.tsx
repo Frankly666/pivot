@@ -20,7 +20,7 @@ import { MissionTaskModal } from './MissionTaskModal'
 import { SessionGatePeek } from './SessionGatePeek'
 import { TakeoverPanel } from './TakeoverPanel'
 import {
-  isSessionGateCard, openSessionGate, sessionActionContext, withSessionGate,
+  gateForSessionCard, isSessionGateCard, sessionActionContext, withSessionGate,
 } from './sessionGates'
 import { buildMissionProjection, type ColumnSection, type MissionBoardColumnId } from './missionProjection'
 import { AnimatePresence, columnLayoutTransition, motion, useReduceMotion } from './boardMotion'
@@ -101,16 +101,18 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
       taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     }
   }, [])
-  // W-A03/W-B03: 待你处理 receives the session-level (`task_id:null`) clarify
-  // gates from the snapshot. One pseudo card per session, in the attention column
-  // only; no new column / style, and no `/user/tasks/*` traffic for it.
-  const sessionGate = useMemo(() => openSessionGate(view.gates), [view.gates])
+  // W-A03/W-B03 second rework: 待你处理 receives EVERY session-level
+  // (`task_id:null`) open clarify gate from the snapshot — one pseudo card per
+  // gate, each id bound to its own gate id. No new column / style, and no
+  // `/user/tasks/*` traffic for them.
   const boardItems = useMemo(() => withSessionGate(view.items, view.gates), [view.items, view.gates])
   // The detail follows the live projection: the open task is always the current row, never a stale copy.
   const selectedItem = useMemo(() => (selectedId
     ? boardItems.find((item) => item.id === selectedId) ?? null
     : null), [boardItems, selectedId])
   const isSessionPeek = !!selectedItem && isSessionGateCard(selectedItem.id)
+  // The open peek follows the selected card's own gate (never the first one).
+  const sessionGate = useMemo(() => (selectedItem ? gateForSessionCard(selectedItem, view.gates) : undefined), [selectedItem, view.gates])
   // Every accepted worker event rewrites the task row (`updated_at`), so a changed stamp means an SSE
   // task push for this task arrived and the open detail re-reads its timeline.
   const selectedStamp = selectedItem ? `${selectedItem.id}|${selectedItem.updated_at}|${selectedItem.state}|${selectedItem.iteration}|${selectedItem.artifacts.length}` : ''
@@ -351,7 +353,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
       <AnimatePresence initial={false}>
       {selectedItem && isSessionPeek && sessionGate ? (
         <SessionGatePeek
-          key="session-gate-peek"
+          key={`session-gate-peek:${sessionGate.id}`}
           item={selectedItem}
           gate={sessionGate}
           connected={view.connected}

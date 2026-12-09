@@ -1,10 +1,11 @@
-/* SA-62 W0 rework · W-A03 — session clarify surface.
+/* SA-62 W0 second rework · W-A03 — session clarify surface.
  *
- * The kernel's open clarify gates have `task_id: null`. The 待你处理 card
- * (sessionGates.ts) opens this peek, which reuses the SAME donor `.mission-peek`
- * shell, the peek pill classes and `CardSheet`: no new CSS / no new aesthetic.
+ * The kernel's open clarify gates have `task_id: null`. 待你处理 has ONE card
+ * per gate (sessionGates.ts); clicking one opens this peek for THAT gate, which
+ * reuses the SAME donor `.mission-peek` shell, the peek pill classes and
+ * `CardSheet`: no new CSS / no new aesthetic.
  * Resolve is ONLY `CardSheet` → onRunAction → cardActionRunner →
- * `KernelTransport.resolveGate` (stage binds the real gate id as context).
+ * `KernelTransport.resolveGate` (stage binds this gate's real id as context).
  * There is deliberately no composer, no task-detail GET, no artifact or walker
  * path — this is a session gate, not a task.
  */
@@ -62,7 +63,7 @@ export function SessionGatePeek({ item, gate, connected, onClose, onRunAction }:
         </div>
       </div>
       {sheet ? (
-        <div className="mission-peek__sheet" data-peek-card-sheet data-kernel-gate-sheet>
+        <div className="mission-peek__sheet" data-peek-card-sheet data-kernel-gate-sheet data-kernel-gate-id={gate.id}>
           <CardSheet
             key={sheet.id}
             item={item}
