@@ -5,7 +5,8 @@
  * Mode dark/system UI present; kernel ThemeMode remains light-only (residual).
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, FileArchive, FolderInput, Monitor, Moon, Sun } from 'lucide-react'
+import { ChevronDown, FileArchive, FolderInput } from 'lucide-react'
+import { Monitor, Moon, Sun } from './multicaModeIcons'
 import type { ScreenProps } from '../../registry/types'
 import type { ThemeMode } from '../../lib/prefs'
 import { SettingsCard, SettingsRow, SettingsSection, SettingsTab } from './settingsChrome'
@@ -292,10 +293,11 @@ function ThemeImportRow() {
   )
 }
 
+/* donor appearance-tab.tsx:218-220：<Sun className="size-3.5" /> / <Moon …/> / <Monitor …/>，来自 @multica/ui/icons。 */
 function modeIcon(choice: ModeChoice): ReactNode {
-  if (choice === 'light') return <><Sun aria-hidden="true" size={14} />浅色</>
-  if (choice === 'dark') return <><Moon aria-hidden="true" size={14} />深色</>
-  return <><Monitor aria-hidden="true" size={14} />跟随系统</>
+  if (choice === 'light') return <><Sun className="size-3.5" />浅色</>
+  if (choice === 'dark') return <><Moon className="size-3.5" />深色</>
+  return <><Monitor className="size-3.5" />跟随系统</>
 }
 
 export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProps) {
