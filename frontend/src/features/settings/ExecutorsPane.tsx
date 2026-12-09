@@ -410,26 +410,26 @@ export default function ExecutorsPane({
     </WorkerObjectShell>
   ) : null
 
-  /* Multica BreadcrumbHeader (layout/breadcrumb-header.tsx): `{ancestor ›} leaf [actions]` — the
-   * leading crumb is the thing's real container and clicking it navigates up. On the in-shell
-   * CollectionPage the container is the board, so the root crumb leaves for the board (onClose).
+  /* Multica CollectionPageHeader (layout/collection-page.tsx): a list page has ONE header row, so the
+   * board crumb sits inside the existing .worker-page-header, ahead of the title — not in a second
+   * 48px .worker-breadcrumb band above it. The leading crumb is the thing's real container and
+   * clicking it navigates up; on the in-shell CollectionPage that container is the board (onClose).
    * Detail pages keep WorkerObjectShell's own breadcrumb (worker › class), whose root is this list.
-   * Classes are the already-ported .worker-breadcrumb / __link / __chevron / __leaf / __actions
-   * (styles/worker-multica.css), so list and detail headers line up; nothing here is a dialog X. */
+   * Classes are the already-ported .worker-breadcrumb__link / __chevron (styles/worker-multica.css);
+   * nothing here is a dialog X. No crumb at all without onClose (non-fullPage embed). */
   const listCrumb = fullPage && onClose ? (
-    <div className="worker-breadcrumb">
+    <>
       <button type="button" className="worker-breadcrumb__link" onClick={onClose}>看板</button>
       <ChevronRight className="worker-breadcrumb__chevron" aria-hidden="true" />
-      <span className="worker-breadcrumb__leaf">worker</span>
-    </div>
+    </>
   ) : null
 
   const inner = (
     <>
       {!detailMode ? (
         <>
-          {listCrumb}
           <header className="worker-page-header">
+            {listCrumb}
             <h1 className="worker-page-header__title">worker</h1>
             <p className="worker-page-header__desc settings-exec-hint">{PAGE_DESC}</p>
             <div className="worker-page-header__actions">{catalogTrigger}</div>
