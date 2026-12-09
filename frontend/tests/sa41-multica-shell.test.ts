@@ -85,7 +85,7 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
     expect(html).not.toContain('mc-page-header__search')
     expect(html).not.toContain('<input')
     expect(html).not.toContain('data-kernel-pulse')
-    expect(html).not.toContain('在线 · 2 执行机') // pulse moved into the display popover
+    expect(html).not.toContain('在线 · 2 worker') // pulse moved into the display popover
     for (const word of ['工作台', '外观', '设置', '最近任务']) expect(html).not.toContain(word)
     expect(shellCss).toContain('--mc-page-header-h: 48px;')
     expect(shellCss).toContain('.mc-page-header__tools { display: inline-flex; flex: none; align-items: center; gap: 4px; }')

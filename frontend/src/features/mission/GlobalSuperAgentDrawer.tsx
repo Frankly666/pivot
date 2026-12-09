@@ -18,7 +18,7 @@
 import { useEffect, useMemo } from 'react'
 import { ChevronRight, Folder, MoreHorizontal, X } from 'lucide-react'
 import { cn } from '../../vendor/multica/components/cn'
-import { HeaderButton } from '../../vendor/multica/demo/mock-kit'
+import { McIconButton } from '../../ui/multica-primitives'
 import type { MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import type { ConsoleState } from '../../lib/store'
 import { MulticaActivityFeed, FeedWorkingChip, FEED_ACTORS_KERNEL_WORKER } from './MulticaActivityFeed'
@@ -95,7 +95,10 @@ export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureMode
           <FeedWorkingChip actor={FEED_ACTORS_KERNEL_WORKER} label="Worker 在工作" />
           <button type="button" aria-label="更多操作" title="更多操作" onClick={onConfigureModel} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><MoreHorizontal size={16} /></button>
           <button type="button" aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><X size={16} /></button>
-          <span hidden><HeaderButton icon={MoreHorizontal} /></span>
+          {/* Step 2: the demo mock-kit HeaderButton tree-shake guard is replaced
+              by the product icon-button port (packages/ui/components/common/
+              icon-button.tsx → ui/multica-primitives.tsx McIconButton). */}
+          <span hidden><McIconButton label="更多操作"><MoreHorizontal className="size-4.5" /></McIconButton></span>
         </span>
       </div>
       {/* W-A06: ONE kernel-only Multica activity surface (store.messages with

@@ -12,20 +12,34 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Bot } from 'lucide-react'
 import { cn } from '../../vendor/multica/components/cn'
-import { FeedAvatar, AvatarStack as DonorAvatarStack, useDemoCopy, PROVIDER_MARKS, ENTER } from '../../vendor/multica/demo/mock-kit'
+/* SA-58 step 2 · demo imports that STAY. Each was checked against
+ * /workspace/multica for a product counterpart and none is usable without
+ * losing visible display; see RESULT.md:
+ *   FeedAvatar / AvatarStack — the product avatar is ActorAvatar
+ *     (packages/ui/components/common/actor-avatar.tsx), but the vendored port
+ *     (components/actor-avatar.tsx) hardcodes data-type="member", voids
+ *     actorType/avatarUrl and always paints initials, so it cannot show the
+ *     agent Bot glyph / provider mark the demo Avatar paints.
+ *   PROVIDER_MARKS — product ProviderLogo is keyed by lowercase slug and
+ *     imports 7 static assets; no display-name → mark map exists.
+ *   ENTER — product inlines its own animate-in strings, no export.
+ *   Checklist / LoadChart / BarList / TimeoutChart / ReportCluster / Replies
+ *     — hero-blocks only; these carry live feed display, so they stay rather
+ *     than dropping the blocks from the UI. */
+import { FeedAvatar, AvatarStack as DonorAvatarStack, PROVIDER_MARKS, ENTER } from '../../vendor/multica/demo/mock-kit'
 import {
   Checklist as DonorChecklist,
-  PullRequest as DonorPullRequest,
   LoadChart as DonorLoadChart,
   BarList as DonorBarList,
   TimeoutChart as DonorTimeoutChart,
   ReportCluster as DonorReportCluster,
   Replies as DonorReplies,
 } from '../../vendor/multica/demo/hero-blocks'
+import { useT } from '../../vendor/multica/product/shims/i18n'
 import { QUIET_SEND_CLASS } from '../../vendor/multica/product/composer-frame'
 import { ComposerDock, JumpToLatestButton } from '../../vendor/multica/product/composer-dock'
 import { StatusIcon } from '../../vendor/multica/product/status-icon'
-import { CommitCard, PullRequestChip } from '../../vendor/multica/product/pull-request-card'
+import { CommitCard, PullRequestCard, PullRequestChip } from '../../vendor/multica/product/pull-request-card'
 import { registerGlobalComposerFocus } from './composerFocusBridge'
 import { registerComposerFocus } from '../../vendor/multica/product/composer-focus'
 import type { CardAction } from '../../contracts/api'
@@ -56,12 +70,12 @@ export const FEED_ACTORS_KERNEL_WORKER: FeedActor = {
 }
 
 export function FeedWorkingChip({ actor, label }: { readonly actor: FeedActor; readonly label?: string }) {
-  const { app } = useDemoCopy()
+  const { t } = useT('issues')
   const actors = [{ ...actor, kind: actor.type === 'member' ? 'member' as const : 'agent' as const, initials: actor.initials ?? actor.name.slice(0, 2), provider: actor.provider ?? '' }]
   return (
     <span className="flex h-7 items-center gap-1.5 rounded-md bg-brand/5 px-1.5 animate-in fade-in duration-300 motion-reduce:animate-none" data-mc="issue-working-chip">
       <DonorAvatarStack actors={actors as never} size={16} />
-      <span className="text-caption whitespace-nowrap text-info">{label ?? app.isWorking.replace('{name}', actor.name)}</span>
+      <span className="text-caption whitespace-nowrap text-info">{label ?? t(($: any) => $.agent_live.is_working, { name: actor.name })}</span>
     </span>
   )
 }
@@ -132,13 +146,15 @@ function AttachmentList({ attachments }: { readonly attachments: readonly FeedAt
   )
 }
 
-/** PR attachment card recipe (hero-blocks PullRequest), fed by donor PR summary. */
+/** PR attachment card, fed by the donor PR summary. Step 2: the demo
+ *  hero-blocks PullRequest recipe is replaced by the product card port
+ *  (product/pull-request-card.tsx) — same number/title, +added/−removed and
+ *  per-check rows, so no visible display is lost. */
 function PrAttachmentRecipe({ number, title, added, removed, checks, state = 'open', htmlUrl }: {
   readonly number: number; readonly title: string; readonly added: number; readonly removed: number
   readonly checks: readonly string[]; readonly state?: string; readonly htmlUrl?: string
 }) {
-  void [state, htmlUrl]
-  return <DonorPullRequest number={number} title={title} added={added} removed={removed} checks={[...checks]} />
+  return <PullRequestCard number={number} title={title} added={added} removed={removed} checks={[...checks]} state={state} htmlUrl={htmlUrl} />
 }
 
 /** Thin data adapter: FeedEntry → donor JSX mount (no hand-painted DOM). */
@@ -279,7 +295,7 @@ export function MulticaUnusedBlocksGallery({ blocks, issueId = 'global' }: { rea
       <div data-mc="attachment-chart"><DonorTimeoutChart /></div>
       <DonorReportCluster reports={[{ source: 'Intercom', from: '商家 A', quote: '结账偶发 429' }, { source: 'Discord', from: '#ops', quote: '夜间告警增多' }]} />
       <div data-mc="sent-list"><DonorReplies people={[{ initials: 'NR', name: 'Nora' }, { initials: 'GX', name: 'Greg' }, { initials: 'DA', name: 'Dana' }]} /></div>
-      <DonorPullRequest number={192} title="限流仪表盘" added={88} removed={4} checks={['构建', '类型检查']} />
+      <PullRequestCard number={192} title="限流仪表盘" added={88} removed={4} checks={['构建', '类型检查']} />
       <AttachmentList attachments={blocks} />
       {/* ComposerDock + JumpToLatest (product composer-dock.tsx) */}
       <div className="relative h-14" data-mc="composer-dock-demo">
@@ -307,7 +323,7 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
   /** W-A04: donor ComposerDoc file button → KernelTransport.uploadAttachment. */
   readonly onUpload?: (files: readonly File[]) => void
 }) {
-  const { app } = useDemoCopy()
+  const { t } = useT('issues')
   const [filter, setFilter] = useState<'all' | 'comments' | 'activity'>('all')
   const scrollRef = useRef<HTMLDivElement>(null)
   const discussionCount = entries.filter((entry) => entry.type === 'comment').length
@@ -329,7 +345,7 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
           <div className="mt-8 border-t border-border pt-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="text-title-sm font-semibold">{app.activity}</h2>
+                <h2 className="text-title-sm font-semibold">{t(($: any) => $.detail.activity_section)}</h2>
                 {discussionCount > 0 && processEventCount > 0 ? (
                   <ActivityFilterTabs value={filter} onChange={setFilter} discussionCount={discussionCount} processEventCount={processEventCount} />
                 ) : null}
@@ -385,4 +401,4 @@ export function FeedJumpToLatest({ onClick, label, count = 0 }: { readonly onCli
   return <JumpToLatestButton onClick={onClick} label={label} count={count} />
 }
 
-export { FeedAvatar, PROVIDER_MARKS, Bot, DonorPullRequest, StatusIcon, QUIET_SEND_CLASS }
+export { FeedAvatar, PROVIDER_MARKS, Bot, PullRequestCard, StatusIcon, QUIET_SEND_CLASS }

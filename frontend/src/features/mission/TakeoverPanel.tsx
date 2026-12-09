@@ -8,7 +8,7 @@ import { XtermHost } from './XtermHost'
 const HONEST_COPY = '打开与该任务相同工作区的交互会话'
 
 function walkerLine(w: WalkerDto): string {
-  const bits = [w.executor || '执行机', w.worker_name || w.worker_id || '未分配']
+  const bits = [w.executor || 'worker', w.worker_name || w.worker_id || '未分配']
   if (w.state) bits.push(w.state)
   if (w.iteration) bits.push(`第 ${w.iteration} 轮`)
   return bits.join(' · ')
@@ -50,7 +50,7 @@ export function TakeoverPanel({ item, walkers, transport, onClose }: TakeoverPan
 
   const enter = useCallback(async (target: WalkerDto) => {
     if (!target.takeover_ready || !target.worker_id) {
-      setError(target.reason || '该执行机暂不可接管')
+      setError(target.reason || '该 worker 暂不可接管')
       return
     }
     setWalker(target)

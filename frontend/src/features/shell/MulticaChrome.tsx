@@ -291,7 +291,7 @@ export function PageHeader({
     document.addEventListener('keydown', onKey)
     return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey) }
   }, [displayOpen, filterOpen])
-  const statusText = !connected ? '离线 · 无真实数据' : paused ? '已暂停接收' : `在线 · ${onlineWorkers} 执行机`
+  const statusText = !connected ? '离线 · 无真实数据' : paused ? '已暂停接收' : `在线 · ${onlineWorkers} worker`
   return (
     <header className="mc-page-header" data-mc="page-header" ref={hostRef}>
       <button type="button" className="mc-page-header__title" aria-expanded="true" title={title}>

@@ -66,7 +66,7 @@ export function ConsoleTopbar({
   onTogglePause, onBrandClick,
 }: ConsoleTopbarProps) {
   const [pulseOpen, setPulseOpen] = useState(false)
-  const statusText = !connected ? '离线 · 无真实数据' : paused ? '已暂停接收' : `在线 · ${onlineWorkers} 执行机`
+  const statusText = !connected ? '离线 · 无真实数据' : paused ? '已暂停接收' : `在线 · ${onlineWorkers} worker`
   const dotState = !connected ? 'archived' : paused ? 'attention' : 'done'
   const pulseState = !connected ? '离线' : paused ? '已暂停' : '运行中'
   // Esc closes the notes popover (⌘K opens the rail search palette).

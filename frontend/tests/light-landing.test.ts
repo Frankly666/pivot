@@ -53,7 +53,7 @@ describe('quiet topbar with header entries; counts live in the header filter pop
   it('keeps wordmark + status pill, drops the motto, and never renders a tablist', () => {
     const html = topbar()
     expect(html).toContain('Pivot')
-    expect(html).toContain('在线 · 1 执行机')
+    expect(html).toContain('在线 · 1 worker')
     expect(html).not.toContain('把注意力，留给重要的决定')
     expect(html).not.toContain('topbar__motto')
     expect(html).not.toContain('role="tablist"')

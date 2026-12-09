@@ -358,7 +358,7 @@ describe('topbar', () => {
     onOpenSettings: () => undefined, onBrandClick: () => undefined,
   }
   it('keeps the offline label and five filter pills', () => {
-    expect(renderToStaticMarkup(createElement(ConsoleTopbar, base))).toContain('在线 · 2 执行机')
+    expect(renderToStaticMarkup(createElement(ConsoleTopbar, base))).toContain('在线 · 2 worker')
     expect(renderToStaticMarkup(createElement(ConsoleTopbar, { ...base, connected: false }))).toContain('离线 · 无真实数据')
   })
   it('counts only workers usable and seen in the last 10 minutes', () => {

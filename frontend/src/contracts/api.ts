@@ -179,7 +179,7 @@ export interface SettingsDto {
 
 export type SseEventKind = 'message' | 'task' | 'gate' | 'turn' | 'runtime' | 'heartbeat'
 
-/** 执行机工具类档案：`GET/PUT /user/executor-profiles` 的 JSON 形状。 */
+/** worker 工具类档案：`GET/PUT /user/executor-profiles` 的 JSON 形状。 */
 export interface ExecutorProfileDto {
   readonly model: string
   readonly fallback_model: string
