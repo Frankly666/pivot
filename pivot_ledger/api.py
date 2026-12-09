@@ -375,8 +375,12 @@ class Ledger:
             register_artifact(db, job, sha256_val, kind, clean_title, size)
             return ArtifactRef(sha256=sha256_val, kind=kind, title=clean_title, size=size, uri=f"/api/v1/user/artifacts/{sha256_val}")
 
+    # Terminal job states for orphan detection. `cancelled` exists in the DB (set by ops/live probes)
+    # even though the JobState Literal omits it — treat it as terminal alongside dead/failed/done.
+    _TERMINAL_JOB_STATES = frozenset({"cancelled", "dead", "failed", "done"})
+
     def expire(self, now: datetime | None = None) -> ExpireReport:
-        cur, exp_leases, exp_gates = now or utcnow(), 0, 0
+        cur, exp_leases, exp_gates, orphans = now or utcnow(), 0, 0, 0
         with self._tx() as db:
             for job in db.scalars(select(S.Job).where(S.Job.state == "leased", S.Job.lease_until < cur).with_for_update()).all():
                 task = db.get(S.Task, job.task_id)
@@ -405,7 +409,28 @@ class Ledger:
                     supersede_job(db, g.task_id, "gate_expired")
                     db.execute(text("UPDATE tasks SET state = :st, blocker = :bl, next_action = NULL, updated_at = :now WHERE id = :tid"), {"st": "failed" if g.kind == "clarify" else "cancelled", "bl": "等待回答超时，请重发" if g.kind == "clarify" else "审批超时已取消", "now": cur, "tid": g.task_id})
                     _cascade_upstream_failure(db, g.task_id, cur)
-        return ExpireReport(expired_leases=exp_leases, expired_gates=exp_gates)
+            # Orphan reclaim: tasks stuck in working/queued whose only jobs are already terminal
+            # (e.g. a live SQL probe cancelled a leased job without touching tasks.state). Skip
+            # waiting tasks — the user gate may still be open.
+            orphaned = db.execute(
+                text(
+                    "SELECT t.id FROM tasks t WHERE t.state IN ('working', 'queued') "
+                    "AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.task_id = t.id AND j.state IN ('pending', 'leased')) "
+                    "FOR UPDATE OF t"
+                )
+            ).scalars().all()
+            for tid in orphaned:
+                orphans += 1
+                db.execute(text("UPDATE tasks SET state = 'failed', blocker = :bl, next_action = NULL, updated_at = :now WHERE id = :tid"), {"bl": "执行作业已终止，任务已回收", "now": cur, "tid": tid})
+                db.execute(
+                    text(
+                        "INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) "
+                        "VALUES (:id, :tid, NULL, 'job_orphaned', true, :sum, CAST(:det AS jsonb), 'ledger', :occ, :ing)"
+                    ),
+                    {"id": f"evt_{uuid.uuid4().hex[:16]}", "tid": tid, "sum": "执行作业已终止，任务已回收", "det": canonical_json({"reason": "no_live_job", "reclaimed_at": cur.isoformat()}), "occ": cur, "ing": cur},
+                )
+                _cascade_upstream_failure(db, tid, cur)
+        return ExpireReport(expired_leases=exp_leases, expired_gates=exp_gates, reclaimed_orphans=orphans)
 
     def project(self, session_id: str, budget: int = 8000, current_text: str = "") -> Projection:
         with self.readonly() as db:

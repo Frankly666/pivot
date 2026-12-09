@@ -189,6 +189,64 @@ def test_external_requires_approval_gate_and_rejects_invalid_decision(database: 
         ledger.dispose()
 
 
+def test_expire_reclaims_working_task_with_cancelled_job(database: str):
+    ledger = Ledger(database)
+    try:
+        wid = _enroll(ledger)
+        t = ledger.create_task("k_orphan", TaskSpec(title="孤儿", goal="做调研", plugin="research", access="readonly"))
+        claim = ledger.claim_job(wid, 1)
+        assert claim.job_id is not None
+        with ledger.readonly() as db:
+            st = db.execute(text("SELECT state FROM tasks WHERE id = :id"), {"id": t.id}).scalar_one()
+        assert st == "working"
+        # Mirror the live SQL accident: cancel the leased job directly, clear lease identity,
+        # leaving tasks.state untouched at 'working'.
+        with ledger._tx() as db:
+            db.execute(
+                text("UPDATE jobs SET state = 'cancelled', worker_id = NULL, lease_until = NULL, lease_token_hash = NULL WHERE id = :jid"),
+                {"jid": claim.job_id},
+            )
+        rep = ledger.expire()
+        assert rep.reclaimed_orphans == 1
+        assert rep.expired_leases == 0  # lease identity was cleared; reclaim, not lease-expiry, fires
+        with ledger.readonly() as db:
+            st, bl, na = db.execute(
+                text("SELECT state, blocker, next_action FROM tasks WHERE id = :id"), {"id": t.id}
+            ).one()
+            assert st == "failed"
+            assert bl == "执行作业已终止，任务已回收"
+            assert na is None
+            evt = db.execute(
+                text("SELECT kind, notify, actor FROM events WHERE task_id = :tid AND kind = 'job_orphaned'"), {"tid": t.id}
+            ).one()
+            assert evt.notify is True and evt.actor == "ledger"
+        # Idempotent: a second expire() run must not touch the now-failed task again.
+        assert ledger.expire().reclaimed_orphans == 0
+    finally:
+        ledger.dispose()
+
+
+def test_expire_does_not_reclaim_waiting_task(database: str):
+    ledger = Ledger(database)
+    try:
+        wid = _enroll(ledger)
+        t = ledger.create_task("k_wait", TaskSpec(title="等待", goal="做调研", plugin="research", access="readonly"))
+        claim = ledger.claim_job(wid, 1)
+        with ledger._tx() as db:
+            db.execute(
+                text("UPDATE jobs SET state = 'cancelled', worker_id = NULL, lease_until = NULL, lease_token_hash = NULL WHERE id = :jid"),
+                {"jid": claim.job_id},
+            )
+            db.execute(text("UPDATE tasks SET state = 'waiting' WHERE id = :tid"), {"tid": t.id})
+        rep = ledger.expire()
+        assert rep.reclaimed_orphans == 0
+        with ledger.readonly() as db:
+            st = db.execute(text("SELECT state FROM tasks WHERE id = :id"), {"id": t.id}).scalar_one()
+        assert st == "waiting"
+    finally:
+        ledger.dispose()
+
+
 def test_progress_headline_reaches_wall_but_heartbeat_does_not(database: str):
     ledger = Ledger(database)
     try:

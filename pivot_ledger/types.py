@@ -231,6 +231,7 @@ class ExpireReport:
     expired_leases: int = 0
     expired_gates: int = 0
     timed_out_jobs: int = 0
+    reclaimed_orphans: int = 0
     details: list[str] = field(default_factory=list)
 
 
