@@ -150,11 +150,12 @@ describe('SA-41 · Multica fluid board geometry', () => {
     expect(designSystem).not.toContain('flex: 0 0 var(--pivot-board-w)')
     expect(designSystem).toContain('max-width: none')
   })
-  it('copies column header (dot + name + count + affordances) and card contour', () => {
+  it('copies column header (status icon + name + count + affordances) and card contour', () => {
     const column = renderToStaticMarkup(createElement(MissionBoardColumn, {
       section: buildMissionProjection([item()]).sections[0], gates: [], connected: true, onOpenDetail: () => undefined,
     }))
-    expect(column).toContain('col__status-dot')
+    // status-heading.tsx:20 — the head icon is the donor StatusIcon glyph (data-mc="status-icon"), not a dot.
+    expect(column).toContain('data-mc="status-icon"')
     expect(column).toContain('col__count')
     expect(column).toContain('col__affordances')
     const html = renderToStaticMarkup(createElement(MissionCard, { item: item(), gates: [], onOpenDetail: () => undefined }))

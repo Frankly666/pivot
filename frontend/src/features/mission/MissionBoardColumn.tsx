@@ -11,11 +11,21 @@ import { MoreHorizontal, Plus } from 'lucide-react'
 import { PivotMark } from '../../ui/primitives'
 import type { GateDto, WorkItemDto } from '../../contracts/api'
 import { MissionCard } from './MissionCard'
+import { StatusIcon } from '../../vendor/multica/product/status-icon'
 import type { BoardArchive, BucketSection, ColumnSection, MissionBoardColumnId } from './missionProjection'
 import { AnimatePresence, motion, useReduceMotion } from './boardMotion'
 import { requestGlobalDispatch } from './globalDispatch'
 
 const COMPLETED_RENDER_LIMIT = 20
+
+/** Column → Multica built-in status key, so the column head shows the donor StatusIcon glyph
+ * (status-heading.tsx:20). Same kernel mapping as SubTaskList.tsx KERNEL_STATUS_KEY: working →
+ * in_progress, waiting → blocked, failed / cancelled → cancelled. */
+const COLUMN_STATUS_KEY: Readonly<Record<MissionBoardColumnId, string>> = {
+  running: 'in_progress',
+  attention: 'blocked',
+  archived: 'cancelled',
+}
 
 /** Tap-vs-drag threshold on the column head. Copied from Multica
  * packages/views/editor/hooks/use-drag-to-scroll.ts (MUL-4908): 4–6px, 5 in the middle —
@@ -139,37 +149,48 @@ export function MissionBoardColumn({
       data-collapsed={collapsed ? 'true' : undefined}
     >
       {/* board-column.tsx: mb-2 flex items-center justify-between gap-2 px-1.5;
-       * StatusHeading (color dot + name) + count pill, then the trailing ... / + icon affordances. */}
+       * StatusHeading (donor StatusIcon + name) + muted count, then the trailing ... / + icon affordances. */}
       <header className="col__head">
         <div
-          className="col__heading"
+          className="col__heading gap-2"
           onPointerDown={onToggleCollapsed ? onHeadingPointerDown : undefined}
           onPointerMove={onToggleCollapsed ? onHeadingPointerMove : undefined}
           onPointerUp={onToggleCollapsed ? onHeadingPointerUp : undefined}
           onPointerCancel={onToggleCollapsed ? onHeadingPointerCancel : undefined}
           onClick={onToggleCollapsed ? onHeadingClick : undefined}
         >
-          <button
-            type="button"
-            className="col__grip"
-            aria-label={`拖动调整列顺序：${section.title}`}
-            title="拖动调整列顺序 · Alt+←/→ 换序 · Esc 取消"
-            data-focused={focused ? 'true' : undefined}
-            aria-expanded={onToggleCollapsed ? !collapsed : undefined}
-            onPointerDown={onGripPointerDown}
-            onPointerMove={onGripPointerMove}
-            onPointerUp={onGripPointerUp}
-            onPointerCancel={onGripPointerUp}
-            onKeyDown={onGripKeyDown}
-            onFocus={onGripFocus}
-          >
-            <span className="col__status-dot" data-bucket={section.bucket} aria-hidden="true" />
-          </button>
-          <span className="col__title">{section.title}</span>
+          {/* status-heading.tsx:19-23 — `<div class="flex items-center gap-2">` > `<span class="inline-flex
+           * items-center gap-1.5 text-caption font-semibold">` [StatusIcon h-3 w-3, label] + count span.
+           * So icon→label is gap-1.5 (6px) and label→count is the outer gap-2 (8px); the two gaps are
+           * different values, hence the inner label group. */}
+          <span className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              className="col__grip"
+              data-bucket={section.bucket}
+              aria-label={`拖动调整列顺序：${section.title}`}
+              title="拖动调整列顺序 · Alt+←/→ 换序 · Esc 取消"
+              data-focused={focused ? 'true' : undefined}
+              aria-expanded={onToggleCollapsed ? !collapsed : undefined}
+              onPointerDown={onGripPointerDown}
+              onPointerMove={onGripPointerMove}
+              onPointerUp={onGripPointerUp}
+              onPointerCancel={onGripPointerUp}
+              onKeyDown={onGripKeyDown}
+              onFocus={onGripFocus}
+            >
+              {/* status-heading.tsx:20 `<StatusIcon ... className="h-3 w-3" />`. The ported utility
+               * layer has size-3 (= h-3 w-3, calc(var(--spacing) * 3)) but not h-3 / w-3.
+               * inheritColor: the port has no text-status-* utilities, so the bucket colour
+               * stays on .col__grip[data-bucket] and reaches the glyph through currentColor. */}
+              <StatusIcon status={COLUMN_STATUS_KEY[section.id]} className="size-3 shrink-0" inheritColor />
+            </button>
+            <span className="col__title">{section.title}</span>
+          </span>
           <span className="col__count" data-mission-column-count={section.id}>{section.count}</span>
         </div>
         <div className="col__affordances">
-          <button type="button" className="col__icon-btn" aria-label="更多操作" title="更多操作" disabled><MoreHorizontal size={14} /></button>
+          <button type="button" className="col__icon-btn" aria-label="更多操作" title="更多操作"><MoreHorizontal size={14} /></button>
           {/* board-column.tsx:306 `{onCreateIssue && !archived && (` — the archived column has no new-task +. */}
           {section.id !== 'archived' ? <button type="button" className="col__icon-btn" aria-label="新建任务" title="新建任务" onClick={requestGlobalDispatch}><Plus size={14} /></button> : null}
         </div>

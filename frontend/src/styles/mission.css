@@ -115,17 +115,20 @@
 
 .col__group-empty { margin: 0; padding: 2px; color: var(--text-muted); font-size: 12px; line-height: 18px; }
 /* board-column.tsx header: mb-2 flex items-center justify-between gap-2 px-1.5;
- * StatusHeading = 12px semibold + 12px status dot + muted count; trailing icon-sm buttons. */
+ * StatusHeading = 12px semibold + 12px donor StatusIcon + muted count; trailing icon-sm buttons. */
 .col__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; height: var(--pivot-col-head-h); margin-bottom: 8px; padding: 0 6px; color: var(--ds-foreground); font-size: var(--ds-text-caption); font-weight: 600; line-height: var(--ds-text-caption-lh); user-select: none; }
-.col__heading { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.col__grip { display: inline-flex; align-items: center; justify-content: flex-start; flex: none; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ds-muted-foreground); cursor: grab; touch-action: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+/* gap: donor status-heading.tsx:18 `flex items-center gap-2` → the `gap-2` utility class on the element. */
+.col__heading { display: flex; align-items: center; min-width: 0; }
+/* The grip is the status icon's own box: donor StatusIcon `h-3 w-3` = size-3 = calc(var(--spacing) * 3).
+ * Any slack here would be added to the icon→label gap. */
+.col__grip { display: inline-flex; align-items: center; justify-content: flex-start; flex: none; width: calc(var(--spacing) * 3); height: calc(var(--spacing) * 3); padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ds-muted-foreground); cursor: grab; touch-action: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .col__grip:hover, .col__grip[data-focused='true'], .col.is-dragging .col__grip { background: var(--ds-surface-selected); }
 .col__grip:active { cursor: grabbing; }
-.col__status-dot { display: inline-block; width: 12px; height: 12px; border: 1.5px solid currentColor; border-radius: 999px; }
-.col__status-dot[data-bucket='running'] { color: var(--ds-warning); background: color-mix(in oklab, var(--ds-warning) 45%, transparent); }
-.col__status-dot[data-bucket='attention'] { color: var(--ds-brand); background: transparent; }
-.col__status-dot[data-bucket='completed'] { color: var(--ds-info); background: var(--ds-info); }
-.col__status-dot[data-bucket='archived'] { color: var(--ds-faint-foreground); background: var(--ds-faint-foreground); }
+/* Bucket colour only; the glyph is the donor StatusIcon (currentColor, no fill of its own). */
+.col__grip[data-bucket='running'] { color: var(--ds-warning); }
+.col__grip[data-bucket='attention'] { color: var(--ds-brand); }
+.col__grip[data-bucket='completed'] { color: var(--ds-info); }
+.col__grip[data-bucket='archived'] { color: var(--ds-faint-foreground); }
 .col__title { color: var(--ds-foreground); font-size: var(--ds-text-caption); font-weight: 600; }
 .col__count { color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); font-weight: 400; font-variant-numeric: tabular-nums; }
 .col__affordances { display: inline-flex; flex: none; align-items: center; gap: 4px; }
