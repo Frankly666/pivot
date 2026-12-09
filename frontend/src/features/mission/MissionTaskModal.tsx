@@ -11,7 +11,7 @@ import type { KernelTransport } from '../../lib/transport'
 import type { ConsoleDispatch } from '../../registry/types'
 import { accessLabel, gateLabel, STATE_LABELS } from '../../lib/labels'
 import { Markdown } from '../../lib/markdown'
-import { Terminal as TerminalIcon } from 'lucide-react'
+import { Terminal as TerminalIcon, ChevronDown, ChevronUp } from 'lucide-react'
 import { ArtifactCard } from './ArtifactCard'
 import { CloseGlyph } from '../../ui/primitives'
 import { CardActionBar } from '../../ui/CardActionBar'
@@ -88,6 +88,78 @@ export function PeekWorkingChip({ item, tasks }: {
       {/* No `hidden md:inline`: md is a viewport breakpoint and the peek is only 520px wide. */}
       <span className={`min-w-0 truncate text-caption ${anyRunning ? 'text-brand' : 'text-muted-foreground'}`}>{label}</span>
     </span>
+  )
+}
+
+/* Step3 dialog rework · IssuePeekNav in the peek's leading slot.
+ *
+ * Donor: packages/views/issues/components/issue-peek.tsx:401 passes
+ * `<IssuePeekNav scopeLabel={scopeLabel} />` as IssueDetail's `leadingAction`;
+ * the component itself is :578-624. `scopeLabel` is undefined in Pivot (the
+ * donor's MessageSquare pill names a conversation scope Pivot has no concept
+ * of), so this is the donor's no-scopeLabel branch: ChevronUp / ChevronDown
+ * ghost icon-sm buttons in `text-muted-foreground`, then `index / total` in
+ * `ml-1 text-caption tabular-nums text-muted-foreground`.
+ *
+ * Position: donor reads `useIssuePeekPosition()` (surface/peek-context.tsx
+ * :85-110 `locateInColumns`), i.e. the 1-based index of the peeked issue in
+ * the column the view published, with prev/next as the neighbours in that
+ * column. Pivot has one ordered list — the `tasks` prop MissionControlStage
+ * already passes (`tasks={view.items}`, :374) — so index / total / prev / next
+ * come from the open `item`'s place in that list, and stepping calls the
+ * `onSelectTask` prop it already passes (:384). MissionControlStage is not
+ * touched.
+ *
+ * `disabled={!target}` and `onClick={() => target && actions.open(target)}`
+ * are the donor's own lines; a direction at the end of the list has no target.
+ *
+ * Not ported: `Maximize2` (donor :627-670 is a link to the full issue page —
+ * Pivot has no task page), the J / K shortcut keycaps, and the tooltip (the
+ * donor's Tooltip wrapper only adds the label + shortcut keycaps; the buttons
+ * keep `aria-label`). */
+const PEEK_NAV_BUTTON_BASE =
+  'group/button inline-flex shrink-0 items-center justify-center rounded-button border border-transparent bg-clip-padding text-body font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,translate] outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*=\'size-\'])]:size-4.5'
+const PEEK_NAV_BUTTON_GHOST =
+  'hover:bg-muted hover:text-foreground active:bg-surface-selected aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50'
+const PEEK_NAV_BUTTON_ICON_SM =
+  'size-[var(--button-height-sm)] rounded-button-sm in-data-[slot=button-group]:rounded-lg'
+
+export function IssuePeekNav({ item, tasks, onSelectTask }: {
+  readonly item: WorkItemDto
+  readonly tasks: readonly WorkItemDto[]
+  readonly onSelectTask?: (child: WorkItemDto) => void
+}) {
+  const { t } = useT('issues')
+  const index = tasks.findIndex((task) => task.id === item.id)
+  // No place in the list (the open task is not in the published order): the
+  // donor renders nothing in that case (`position &&`).
+  if (index < 0) return null
+  const previous = index > 0 ? tasks[index - 1] : null
+  const next = index < tasks.length - 1 ? tasks[index + 1] : null
+  const steps = [
+    { label: t(($: any) => $.peek.previous), icon: ChevronUp, target: previous },
+    { label: t(($: any) => $.peek.next), icon: ChevronDown, target: next },
+  ]
+  return (
+    <div className="flex shrink-0 items-center" data-peek-nav>
+      {steps.map(({ label, icon: Icon, target }) => (
+        <button
+          key={label}
+          type="button"
+          data-slot="button"
+          aria-label={label}
+          title={label}
+          disabled={!target}
+          onClick={() => target && onSelectTask?.(target)}
+          className={`${PEEK_NAV_BUTTON_BASE} ${PEEK_NAV_BUTTON_GHOST} ${PEEK_NAV_BUTTON_ICON_SM} text-muted-foreground`}
+        >
+          <Icon />
+        </button>
+      ))}
+      <span className="ml-1 text-caption tabular-nums text-muted-foreground">
+        {`${index + 1} / ${tasks.length}`}
+      </span>
+    </div>
   )
 }
 
@@ -411,6 +483,7 @@ export function MissionTaskModal({
               <span className="mission-modal-bar__meta">{identity}{item.iteration > 1 ? ` · 第 ${item.iteration} 轮` : ''}</span>
             </div>
           ) : null}
+          {isPeek && onSelectTask ? <IssuePeekNav item={item} tasks={tasks} onSelectTask={onSelectTask} /> : null}
           {isPeek ? <PeekWorkingChip item={item} tasks={tasks} /> : null}
           {/* 「查看详情…」 inside the already-open detail peek is redundant: no confirm sheet for it. */}
           {isPeek && (onEnterWalker || (entry && capsuleAction && capsuleAction.id !== 'sheet:detail') || (sheetActions.length > 0 && onRunAction)) ? (

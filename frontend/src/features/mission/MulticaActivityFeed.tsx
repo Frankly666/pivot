@@ -376,10 +376,20 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
     return null
   })()
 
-  useEffect(() => {
-    const el = scrollRef.current
-    if (el && typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'auto' })
-  }, [shown.length])
+  /* Step3 dialog rework · the feed opens at the TOP, like the donor.
+   *
+   * This used to be a `useEffect` that scrolled the activity scroller to
+   * `scrollHeight` on every `shown.length` change, so the tabs and the
+   * 「展开更早」 control started above the fold.
+   *
+   * Donor: packages/views/issues/components/issue-detail.tsx:3155-3168
+   *   useIssueDetailScrollRestore({ …, disabled: isPeek || pendingHighlight || !!readingAnchor })
+   *   // A peek always opens at the top: it is a glance, not a place to return to.
+   * and issue-detail.tsx:2078-2080 `skipRestore: isPeek` / `ownsTimelineScroll = isPeek …`.
+   * Donor never scrolls the timeline to the bottom on open — the only
+   * `align: "end"` jump (:2141) is a freshly POSTED comment, and the only
+   * `scrollTo` on the container (:2906) goes to top: 0. So the effect is gone.
+   * `scrollRef` stays: it is still the scroller for 「跳到最新」 below. */
 
   return (
     <div className="flex flex-1 min-h-0 flex-col" data-mc="issue-activity" data-comment-images="thumbnails" data-donor-symbols={DONOR_PROBE_SYMBOLS.join(',')}>

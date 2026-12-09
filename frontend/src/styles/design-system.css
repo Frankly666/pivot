@@ -334,6 +334,24 @@
 .mission-peek .mission-modal-bar { gap: 8px; min-height: 48px; padding: 0 8px 0 24px; }
 .mission-peek .mission-modal-bar__title-wrap { flex: 0 1 auto; }
 .mission-peek .mission-modal-bar__btn { margin-left: auto; }
+/* Step3 dialog rework · the three timeline filter tabs at donor caption size.
+ *
+ * The tabs carry the donor's own class string (`text-caption`, issue-detail.tsx
+ * :4432-4443), but that rule lives in `@layer utilities`
+ * (multica-utilities.css:1887) and the unlayered `button, input, textarea
+ * { font: inherit; }` in styles/shell.css:10 outranks every layered rule, so
+ * the tabs rendered at the inherited 16px instead of the donor's 12px.
+ *
+ * This is a Pivot cascade fix, NOT a donor rule, so it stays here and out of
+ * multica-utilities.css. It is scoped to the tab buttons inside the tablist
+ * (`[data-timeline-filter] > [role="tab"]`) and nothing else. The global
+ * `button { font: inherit }` rule is NOT changed. Size comes from the donor
+ * token `--text-caption` (multica-utilities.css:3066, calc(12px * …)), aliased
+ * to `--ds-text-caption` by sa44-port-bridge.css:23 — no new px value. */
+[data-timeline-filter] > button[role="tab"] {
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+}
 .mission-peek__crumb { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--ds-muted-foreground); font-size: var(--ds-text-label); line-height: var(--ds-text-label-lh); }
 .mission-peek__crumb-sep { opacity: 0.6; }
 .mission-peek__crumb-id { color: var(--ds-foreground); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
