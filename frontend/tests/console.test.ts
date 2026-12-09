@@ -167,12 +167,13 @@ describe('Pivot2 console store & registries', () => {
       }),
     )
     expect(settingsHtml).toContain('并发上限')
-    expect(settingsHtml.match(/appearance-card__name/g)).toHaveLength(6)
-    expect(settingsHtml).toContain('尚未完成')
-    expect((settingsHtml.match(/class="appearance-card__preview"/g) ?? []).length).toBe(6)
-    expect((settingsHtml.match(/class="appearance-card__desc"/g) ?? []).length).toBe(6)
-    expect(settingsHtml).toContain('当前使用')
-    expect(settingsHtml).not.toContain('跟随系统')
+    // SA-45 rework: Multica AppearanceTab IA (mode segment + ThemeSwatch), not six-card grid
+    expect(settingsHtml).toContain('mc-segmented')
+    expect(settingsHtml).toContain('跟随系统')
+    expect(settingsHtml).toContain('data-theme-swatch')
+    expect(settingsHtml).toContain('霜玻璃')
+    expect(settingsHtml).toContain('导入主题')
+    expect(settingsHtml).not.toContain('appearance-card__name')
 
     const shellHtml = renderToStaticMarkup(createElement(AppShell))
     expect(shellHtml).toContain('离线 · 无真实数据')

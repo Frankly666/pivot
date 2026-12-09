@@ -23,6 +23,8 @@ import './styles/multica-shell.css'
 import './styles/multica-shell-deepen.css'
 /* SA-44 · vendor Multica port (right drawer / activity). */
 import './vendor/multica/multica-port.css'
+/* SA-45 · Multica full-page settings. */
+import './styles/settings-multica.css'
 import { MantineProvider } from '@mantine/core'
 import { AppShell } from './features/shell/AppShell'
 import { pivotTheme } from './theme/pivotTheme'

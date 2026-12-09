@@ -265,20 +265,23 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         attentionCount={counts.attention}
       />
       <div className="sa41-shell__content">
-        <main className="sa41-card" data-mc="page">
-          <div className="sa41-card__page">
-            <Suspense fallback={<div className="mission-empty"><p>页面加载中…</p></div>}>
-              {ScreenComponent ? <ScreenComponent view={state} dispatch={dispatch} theme={theme} openWorkbench={openWorkbenchFromComposer} runCardAction={runCardAction} mission={mission} shellChrome={shellChrome} /> : null}
+        {settingsOpen ? (
+          /* SA-45: Multica full-page settings (no modal scrim / fixed 1100×720 dialog). */
+          <main className="sa41-card sa41-card--settings" data-mc="page">
+            <Suspense fallback={null}>
+              <SettingsModalHost view={state} dispatch={dispatch} theme={theme} initialPane={settingsPane} onPaneChange={setSettingsPane} onClose={() => setSettingsOpen(false)} />
             </Suspense>
-          </div>
-        </main>
+          </main>
+        ) : (
+          <main className="sa41-card" data-mc="page">
+            <div className="sa41-card__page">
+              <Suspense fallback={<div className="mission-empty"><p>页面加载中…</p></div>}>
+                {ScreenComponent ? <ScreenComponent view={state} dispatch={dispatch} theme={theme} openWorkbench={openWorkbenchFromComposer} runCardAction={runCardAction} mission={mission} shellChrome={shellChrome} /> : null}
+              </Suspense>
+            </div>
+          </main>
+        )}
       </div>
-
-      {settingsOpen ? (
-        <Suspense fallback={null}>
-          <SettingsModalHost view={state} dispatch={dispatch} theme={theme} initialPane={settingsPane} onPaneChange={setSettingsPane} onClose={() => setSettingsOpen(false)} />
-        </Suspense>
-      ) : null}
       {workbenchState.open ? <Suspense fallback={null}><WorkbenchModalHost view={state} dispatch={dispatch} theme={theme} onVerify={verifyWorkbench} onClose={closeWorkbench} initialPickerExpanded={workbenchState.initialPickerExpanded} /></Suspense> : null}
     </div>
   )
