@@ -14,7 +14,7 @@ import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
 import { Button } from '../../ui/primitives'
 import { openGateFor } from './cardActions'
-import { BoardArchiveFold, MissionBoardColumn } from './MissionBoardColumn'
+import { MissionBoardColumn } from './MissionBoardColumn'
 import { SearchCommand } from '../search/SearchCommand'
 import { MissionTaskModal } from './MissionTaskModal'
 import { SessionGatePeek } from './SessionGatePeek'
@@ -54,8 +54,7 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   const transport = useMemo(() => new KernelTransport(), [])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   // SA-44: no selection → the global Super Agent conversation lives in the RIGHT drawer.
-  const [globalDrawerOpen, setGlobalDrawerOpen] = useState(false)
-  const [archiveOpen, setArchiveOpen] = useState(false)
+  const [globalDrawerOpen, setGlobalDrawerOpen] = useState(true)
   // 已归档 folds to its column head by default; a click on that head toggles it. Display-only, not persisted.
   const [archivedCollapsed, setArchivedCollapsed] = useState(true)
   const [columnOrder, setColumnOrder] = useState<readonly MissionBoardColumnId[]>(loadColumnOrder)
@@ -164,7 +163,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   }, [boardItems, activeView, activeProjectId])
   const viewProj = useMemo(() => buildMissionProjection(viewItems, searchQuery), [viewItems, searchQuery])
   const sections = useMemo(() => orderColumns(viewProj.sections, columnOrder), [viewProj.sections, columnOrder])
-  const historySurfacedBySearch = searchQuery.trim().length > 0 && viewProj.history.completed.length > 0
 
   /** Geometry is read from the layout slots (offsetLeft/offsetWidth are transform-free). */
   const columnCenters = useCallback((): readonly number[] => {
@@ -318,16 +316,8 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
                 {sections.every((section) => section.count === 0) ? <div className="board__no-issues" data-board-empty>No issues</div> : null}
               </div>
             </LayoutGroup>
-            {/* 已完成 fold below the board; 已归档 is the third column inside the scroller. */}
-            <BoardArchiveFold
-              history={viewProj.history}
-              open={archiveOpen || historySurfacedBySearch}
-              onToggle={() => setArchiveOpen((value) => !value)}
-              gates={view.gates}
-              connected={view.connected}
-              onOpenDetail={openTask}
-              peekedId={selectedId}
-            />
+            {/* SA-84 #3: 已完成 is the last column INSIDE the horizontal scroller; the bottom
+             * 已完成 fold is gone. 已归档 / 已完成 are only reachable by scrolling right. */}
           </div>
         </div>
       </div>

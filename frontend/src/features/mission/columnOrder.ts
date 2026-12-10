@@ -3,7 +3,9 @@
  */
 import { DEFAULT_COLUMN_ORDER, type MissionBoardColumnId } from '../../lib/missionCounts'
 
-export const COLUMN_ORDER_KEY = 'pivot2:board-column-order:v1'
+/** SA-84 #3: v2 — the board went from three columns to five (Todo first, 已完成 last). A v1 order
+ * would otherwise be accepted as a subset and get Todo / 已完成 appended at the END. */
+export const COLUMN_ORDER_KEY = 'pivot2:board-column-order:v2'
 
 /** A stored order is accepted when it is a permutation of the official columns. Legacy orders
  * stored before 已归档 became a column are a permutation of a SUBSET: the missing columns are

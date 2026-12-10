@@ -1,7 +1,7 @@
 /** Real @lobehub/icons marks per executor class (SA-24 ICON-MAP); letter avatar only for unknown ids. */
 import type { CSSProperties } from 'react'
 import { LOBE_MARKS } from '../../vendor/lobe-icons/index'
-import { CATALOG_LABELS } from './executorCatalog'
+import { CATALOG_LABELS, catalogEntry } from './executorCatalog'
 
 const SIZE_DEFAULT = 32
 export type IconSize = 20 | 28 | 32 | 40 | 48
@@ -13,7 +13,10 @@ interface Props {
 }
 
 export default function ExecutorAgentIcon({ executorClass, size = SIZE_DEFAULT, className }: Props) {
-  const Icon = LOBE_MARKS[executorClass]
+  /* SA-84 #4 · the mark is the vendored LobeHub component itself (vendor/lobe-icons/*.mjs:
+   * ClaudeCode-Color / Codex-Color / Pi-Mono / Cursor-Mono …) — nothing is drawn here. A class id
+   * that is not a LOBE_MARKS key resolves through the catalog entry's iconKey. */
+  const Icon = LOBE_MARKS[executorClass] ?? LOBE_MARKS[catalogEntry(executorClass)?.iconKey ?? '']
   const label = CATALOG_LABELS[executorClass] ?? executorClass
   const style: CSSProperties = { width: size, height: size }
   const bare = Boolean(className && className.includes('worker-mark-20'))

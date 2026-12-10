@@ -87,11 +87,14 @@ export function WorkbenchModal({
   const blocked = consoleView !== null && !embedUrl
 
   return (
-    <div className="workbench-backdrop">
+    <div
+      className="workbench-backdrop"
+      onClick={(event) => { if (event.target === event.currentTarget) onClose() }}
+    >
       <section className="workbench-dialog" role="dialog" aria-modal="true" aria-labelledby="workbench-title" ref={dialogRef}>
         <header className="workbench-dialog__header">
           <div><h2 id="workbench-title">Magpie 工作台</h2><p>修改共享 Magpie 配置会影响使用同一实例的其他 Agent。</p></div>
-          <button ref={closeRef} type="button" className="workbench-dialog__close" aria-label="关闭 Magpie 工作台" onClick={onClose}><CloseGlyph /><span>关闭</span></button>
+          <button ref={closeRef} type="button" className="workbench-dialog__close" aria-label="关闭 Magpie 工作台" onClick={onClose}><CloseGlyph /></button>
         </header>
 
         <ModelSettingsDrawer {...screenProps} expanded={pickerExpanded} onToggle={togglePicker} />

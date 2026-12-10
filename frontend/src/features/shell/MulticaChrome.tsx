@@ -51,20 +51,29 @@ const RAIL_SPACES = [
 
 export interface AppRailProps {
   readonly onOpenSettings?: () => void
-  readonly onOpenAppearance?: () => void
-  readonly onOpenWorkbench?: () => void
   readonly onSearch?: () => void
   readonly onDispatchFocus?: () => void
   readonly attentionCount?: number
 }
 
-/** app-rail.tsx: 56px column, 34px workspace tile, two 36px icon actions, 48px space links, footer. */
-export function AppRail({ onOpenSettings, onOpenAppearance, onOpenWorkbench, onSearch, onDispatchFocus, attentionCount = 0 }: AppRailProps) {
+/** app-rail.tsx: 56px column, 34px workspace tile, two 36px icon actions, 48px space links, footer.
+ * SA-84 #4: no MC avatar in the footer; #12: the workspace letter is not a Magpie trigger. */
+export function AppRail({ onOpenSettings, onSearch, onDispatchFocus, attentionCount = 0 }: AppRailProps) {
+  const [draft, setDraft] = useState('')
+  /* SA-84 #2 · the rail's compose entry is a real input: type here, then Enter (or the SquarePen)
+   * opens the right drawer through the existing requestGlobalDispatch path and hands the typed
+   * text to the drawer's composer. An empty submit only opens the drawer (onDispatchFocus). */
+  const submit = () => {
+    const text = draft.trim()
+    setDraft('')
+    if (text) requestGlobalDispatch(text)
+    else onDispatchFocus?.()
+  }
   return (
     <nav className="mc-rail" data-mc="app-rail" aria-label="应用导航" data-kernel-status="离线 · 无真实数据">
-      <button type="button" className="mc-rail__workspace" data-mc="rail-workspace" aria-label="工作区：Pivot" title="Pivot 工作区" onClick={onOpenWorkbench}>A</button>
+      {/* SA-84 #12: the workspace letter is an identity mark only — it never opens Magpie. */}
+      <span className="mc-rail__workspace" data-mc="rail-workspace" aria-label="工作区：Pivot" title="Pivot 工作区">A</span>
       <div className="mc-rail__actions">
-        <button type="button" className="mc-rail__icon" data-action="new-issue" aria-label="新建任务" title="新建任务" onClick={onDispatchFocus}><SquarePen size={18} /></button>
         <button type="button" className="mc-rail__icon" data-action="search" aria-label="搜索" title="搜索 (⌘K)" onClick={onSearch}><Search size={18} /></button>
       </div>
       <ul className="mc-rail__spaces">
@@ -93,9 +102,27 @@ export function AppRail({ onOpenSettings, onOpenAppearance, onOpenWorkbench, onS
       </ul>
       <nav className="topbar__nav" aria-label="总控台入口" hidden />
       <div className="mc-rail__footer">
+        {/* SA-84 #2 · rail compose in the old MC avatar slot: a focusable, typeable textarea.
+         * Click it, type, Enter → the right drawer opens with the text in its composer. */}
+        <div className="mc-rail__compose" data-mc="rail-compose" data-action="new-issue">
+          <textarea
+            className="mc-rail__compose-input"
+            data-slot="input"
+            rows={3}
+            value={draft}
+            placeholder="输入…"
+            aria-label="新建任务 / 对话输入"
+            title="直接打字；回车在右侧对话中继续"
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submit() }
+            }}
+          />
+          <button type="button" className="mc-rail__icon" aria-label="在右侧对话中继续" title="在右侧对话中继续（回车）" onClick={submit}><SquarePen size={18} /></button>
+        </div>
         <button type="button" className="mc-rail__icon" aria-label="帮助" title="帮助" disabled><CircleHelp size={18} /></button>
         <button type="button" className="mc-rail__icon" data-rail-settings aria-label="设置" title="设置" onClick={onOpenSettings}><Settings size={18} /></button>
-        <button type="button" className="mc-rail__avatar" aria-label="账户与外观" title="账户与外观" onClick={onOpenAppearance}>MC</button>
       </div>
     </nav>
   )
@@ -151,29 +178,21 @@ export interface WorkPanelProps {
 
 /** work-panel.tsx + space-panel.tsx: 280px panel, h-12 header, Inbox / 视图 / 项目, bottom dispatch. */
 export function WorkPanel({
-  items, counts, projection, activeView, onSelectView, activeProjectId, onSelectProject,
+  items, counts, activeView, onSelectView, activeProjectId, onSelectProject,
   onOpenDetail, peekedId, mission, now = Date.now(),
 }: WorkPanelProps) {
   const [viewsOpen, setViewsOpen] = useState(true)
   const [projectsOpen, setProjectsOpen] = useState(true)
   const [expandedProject, setExpandedProject] = useState<string | null>(null)
   const projects = workProjects(items)
-  const attention = counts.attention
-  // Open (non-terminal) columns only: the 已归档 column must not inflate the 进行中 figure.
-  const openCount = projection.sections.reduce((sum, section) => sum + (section.id === 'archived' ? 0 : section.count), 0)
   const toggleProject = useCallback((id: string) => setExpandedProject((current) => current === id ? null : id), [])
   return (
     <aside className="mc-panel" data-mc="sidebar" data-state="expanded" aria-label="工作">
       <header className="mc-panel__header"><h2>工作</h2></header>
       <div className="mc-panel__body" data-mc="panel-body">
-        {/* inbox-section.tsx: Inbox heading + tabs + empty state. */}
-        <section className="mc-section mc-section--inbox" aria-labelledby="mc-inbox-heading">
-          <div className="mc-section__head"><h3 id="mc-inbox-heading">Inbox</h3><span className="mc-section__head-actions"><CircleHelp size={14} /><Inbox size={14} /></span></div>
-          <div className="mc-inbox__tabs"><span className="mc-inbox__tab is-active">Inbox</span><span className="mc-inbox__tab">Snoozed</span><span className="mc-inbox__tab">Archived</span></div>
-          <p className="mc-inbox__empty">{attention > 0 ? `${attention} 项待你处理 · ${openCount} 项进行中` : 'No notifications'}</p>
-        </section>
+        {/* SA-84 #9: the Inbox notification block is gone. */}
 
-        {/* views-section.tsx: PanelSection Views + built-in rows + All views footer. */}
+        {/* views-section.tsx: PanelSection Views + the three built-in rows. SA-84 #9: no 全部视图 footer. */}
         <section className="mc-section" aria-labelledby="mc-views-heading">
           <div className="mc-section__head">
             <button type="button" className="mc-section__toggle" aria-expanded={viewsOpen} aria-controls="mc-views-list" onClick={() => setViewsOpen((v) => !v)}><ChevronDown size={14} className={viewsOpen ? 'is-open' : ''} aria-hidden="true" /><h3 id="mc-views-heading">视图</h3></button>
@@ -193,12 +212,12 @@ export function WorkPanel({
                   </li>
                 )
               })}
-              <li><span className="mc-row mc-row--foot" data-mc="nav-item" data-active="false"><span className="mc-row__icon-spacer" /><span className="mc-row__label">全部视图</span><span className="mc-row__count">3</span></span></li>
             </ul>
           ) : null}
         </section>
 
-        {/* work-tree.tsx ProjectsSection: PanelSection 项目 + TreeRow + nested issue list + All N projects. */}
+        {/* work-tree.tsx ProjectsSection. SA-84 #9: an empty 项目 block is not rendered at all. */}
+        {projects.length > 0 ? (
         <section className="mc-section" aria-labelledby="mc-projects-heading">
           <div className="mc-section__head">
             <button type="button" className="mc-section__toggle" aria-expanded={projectsOpen} aria-controls="mc-projects-list" onClick={() => setProjectsOpen((v) => !v)}><ChevronDown size={14} className={projectsOpen ? 'is-open' : ''} aria-hidden="true" /><h3 id="mc-projects-heading">项目</h3></button>
@@ -206,9 +225,7 @@ export function WorkPanel({
           </div>
           {projectsOpen ? (
             <ul className="mc-panel__list" id="mc-projects-list" aria-label="项目">
-              {projects.length === 0 ? (
-                <li><span className="mc-row mc-row--foot" data-mc="nav-item" data-active="false"><FolderKanban size={16} /><span className="mc-row__label">无项目</span></span></li>
-              ) : projects.map((project) => {
+              {projects.map((project) => {
                 const active = activeProjectId === project.id
                 const expanded = expandedProject === project.id
                 return (
@@ -239,6 +256,7 @@ export function WorkPanel({
             </ul>
           ) : null}
         </section>
+        ) : null}
       </div>
       {/* SA-44 · Reserved fixed tab shell (视图 / 项目): no conversation input here. */}
       {mission?.onOpenSettingsPane ? <span className="mc-panel__kernel-hook" data-work-panel-settings-hook hidden /> : null}
@@ -258,10 +276,14 @@ export interface PageHeaderProps {
   readonly onToggleNotes?: () => void
   readonly onNotesTextChange?: (text: string) => void
   readonly onSendNotesToComposer?: (text: string) => void
-  readonly onOpenWorkbench?: () => void
   readonly onOpenSettings?: () => void
   readonly onOpenAppearance?: () => void
   readonly onTogglePause?: () => void
+  /** SA-84 #5 · main-brain model as ONE select in this header. `modelOptions` are the verified
+   * catalog ids; the saved model is always kept in the list even when the catalog is not verified. */
+  readonly model?: string | null
+  readonly modelOptions?: readonly string[]
+  readonly onChangeModel?: (model: string) => void
 }
 
 /** page-header.tsx PageHeader: flex h-12 shrink-0 items-center gap-2 border-b + PAGE_GUTTER.
@@ -275,7 +297,8 @@ export interface PageHeaderProps {
 export function PageHeader({
   title, counts, connected, paused, onlineWorkers, workerTotal,
   notesOpen = false, notesText = '', onToggleNotes, onNotesTextChange,
-  onSendNotesToComposer, onOpenWorkbench, onOpenSettings, onOpenAppearance, onTogglePause,
+  onSendNotesToComposer, onOpenSettings, onOpenAppearance, onTogglePause,
+  model = null, modelOptions = [], onChangeModel,
 }: PageHeaderProps) {
   const [displayOpen, setDisplayOpen] = useState(false)
   const [filterOpen, setFilterOpen] = useState(false)
@@ -300,6 +323,26 @@ export function PageHeader({
       </button>
       <button type="button" className="mc-page-header__icon" aria-label="筛选" title="筛选" aria-expanded={filterOpen} onClick={() => { setFilterOpen((open) => !open); setDisplayOpen(false) }}><SlidersHorizontal size={14} /></button>
       <div className="mc-page-header__spacer" />
+      {/* SA-84 #5 · the main-brain model is ONE plain select here (select.tsx SelectTrigger recipe,
+       * size=sm); choosing an option saves it through the kernel. Only verified catalog ids can be
+       * chosen; the saved model stays in the list even when the catalog is not verified. */}
+      <label className="mc-page-header__model" data-mc="main-brain-model">
+        <select
+          className="mc-page-header__model-select"
+          data-slot="select-trigger"
+          data-size="sm"
+          aria-label="主脑模型"
+          title="主脑模型（下一条消息生效）"
+          value={model ?? ''}
+          disabled={modelOptions.length === 0}
+          onChange={(event) => { if (event.target.value) onChangeModel?.(event.target.value) }}
+        >
+          {!model ? <option value="">未选择模型</option> : null}
+          {model && !modelOptions.includes(model) ? <option value={model}>{model}</option> : null}
+          {modelOptions.map((id) => <option key={id} value={id}>{id}</option>)}
+        </select>
+        <ChevronDown size={16} aria-hidden="true" className="mc-page-header__model-chevron" />
+      </label>
       {/* view-header.tsx right cluster: exactly two icon buttons (Display + New). */}
       <div className="mc-page-header__tools">
         <button type="button" className="mc-page-header__icon" data-mc="display-trigger" aria-label="显示选项" title="显示选项" aria-expanded={displayOpen} onClick={() => { setDisplayOpen((open) => !open); setFilterOpen(false) }}><PanelRight size={16} /></button>
@@ -330,7 +373,7 @@ export function PageHeader({
             <div className="mc-display__foot"><span>接收新任务</span><button type="button" className="mc-display__btn" disabled={!connected} onClick={onTogglePause}>{paused ? '恢复' : '暂停'}</button></div>
           </div>
           <div className="mc-display__section">
-            <button type="button" className="mc-display__action" onClick={onOpenWorkbench}><LayoutPanelLeft size={14} aria-hidden="true" /><span>工作台</span></button>
+            {/* SA-84 #5: the 工作台 entry is gone — the model lives in the header select. */}
             <button type="button" className="mc-display__action" onClick={onOpenAppearance}><Palette size={14} aria-hidden="true" /><span>外观</span></button>
             <button type="button" className="mc-display__action" onClick={onOpenSettings}><Settings size={14} aria-hidden="true" /><span>设置</span></button>
             <button type="button" className="mc-display__action" aria-expanded={notesOpen} onClick={onToggleNotes}><StickyNote size={14} aria-hidden="true" /><span>便签</span></button>

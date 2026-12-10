@@ -12,8 +12,11 @@ import { flushPendingGlobalFocus, registerGlobalComposerFocus } from './composer
 export { registerGlobalComposerFocus }
 
 type OpenFn = () => void
+type SeedFn = (text: string) => void
 const openers = new Set<OpenFn>()
+const seeders = new Set<SeedFn>()
 let pendingFocus = false
+let pendingSeed: string | null = null
 
 /** Mounted by MissionControlStage: opens the global right drawer. */
 export function subscribeGlobalDispatch(open: OpenFn): () => void {
@@ -21,9 +24,28 @@ export function subscribeGlobalDispatch(open: OpenFn): () => void {
   return () => { openers.delete(open) }
 }
 
-/** SA-44 focus path (AppShell.focusDispatch, PageHeader New, column +, rail New). */
-export function requestGlobalDispatch(): void {
+/** SA-84 #2: the mounted right drawer takes the rail input's text into its composer. */
+export function subscribeGlobalSeed(apply: SeedFn): () => void {
+  seeders.add(apply)
+  return () => { seeders.delete(apply) }
+}
+
+/** The text a submit left while the drawer was closed; the drawer consumes it once on mount. */
+export function takeGlobalSeed(): string | null {
+  const text = pendingSeed
+  pendingSeed = null
+  return text
+}
+
+/** SA-44 focus path (AppShell.focusDispatch, PageHeader New, column +, rail New).
+ *  SA-84 #2: an optional text is handed to the drawer's composer (rail input submit). */
+export function requestGlobalDispatch(seed?: string): void {
   openers.forEach((open) => open())
+  const text = typeof seed === 'string' ? seed.trim() : ''
+  if (text) {
+    if (seeders.size > 0) seeders.forEach((apply) => apply(text))
+    else pendingSeed = text
+  }
   const focus = composerFocusFor('global')
   if (focus) focus()
   else pendingFocus = true
