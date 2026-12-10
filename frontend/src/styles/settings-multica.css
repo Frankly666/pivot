@@ -23,25 +23,52 @@
 /* —— settings dialog —— *
  * MainSurface renders settings as McDialogOverlay + McDialogContent over the board. The shared
  * recipe in multica-primitives.css is for small confirm dialogs: at ≥40rem it caps max-width at
- * 24rem, too narrow for the 280px nav + content. Size against Multica themes-dialog.tsx's
- * DialogContent: max-h-[min(44rem,calc(100%-2rem))] sm:max-w-3xl p-0. Geometry only, no new
- * colours — radius / shadow / ring / surface stay on the shared recipe.
- * Imported after multica-primitives.css (main.tsx), same specificity, so these win. */
+ * 24rem, too narrow for the nav + content. Dialog geometry follows Multica
+ * themes-dialog.tsx's DialogContent: max-h-[min(44rem,calc(100%-2rem))] sm:max-w-3xl p-0
+ * (= 48rem, dialog.tsx sm:max-w-sm overridden by the themes dialog). Radius / shadow / ring /
+ * surface stay on the shared recipe. Imported after multica-primitives.css (main.tsx), same
+ * specificity, so these win.
+ *
+ * The body's widths are NOT derived from the 48rem dialog cap: Multica settings is a full
+ * page, where the ListColumn nav takes --sidebar-width and the body's centred
+ * --settings-column (56rem / 64rem) is padded md:px-10 (settings-page.tsx:590,624). The
+ * dialog's width is that same page geometry — nav + column + the column's 40px insets — so the
+ * right pane is wide enough for Multica's content before the viewport's 2rem gutter clamps it.
+ * Squeezing the page into 48rem is what made the 280px nav a third of the dialog and distorted
+ * the content. SettingsModal mirrors the active column onto :root as
+ * --mc-settings-dialog-column (the dialog is an ancestor of settings-page__main). The nav width
+ * and the column default live on :root for the same reason: custom properties inherit down. */
+:root {
+  /* sidebar.tsx SIDEBAR_WIDTH_DEFAULT / SIDEBAR_WIDTH_THEMED: ListColumn width="nav" is
+   * w-(--sidebar-width), i.e. clamp(200px, var(--sidebar-panel-width, 280px), 320px). */
+  --mc-settings-nav-w: 280px;
+  --mc-settings-nav-column-w: clamp(200px, var(--mc-sidebar-panel-width, var(--mc-settings-nav-w)), 320px);
+  /* Mirrored by SettingsModal when the wide `executors` pane is active (64rem). */
+  --mc-settings-dialog-column: 56rem;
+}
 .settings-dialog {
   display: flex; flex-direction: column; gap: 0;
+  /* themes-dialog.tsx: max-h-[min(44rem,calc(100%-2rem))]; dialog.tsx: max-w-[calc(100%-2rem)] */
   max-height: min(44rem, calc(100% - 2rem));
-  padding: 0;
+  width: calc(100% - 2rem);
+  max-width: calc(100% - 2rem);
+  padding: 0; /* themes-dialog.tsx p-0 */
   overflow: hidden;
 }
 @media (min-width: 40rem) {
-  .settings-dialog { max-width: 48rem; }
+  /* --sidebar-width nav (200–320, theme-set) + --settings-column + md:px-10 × 2.
+   * SettingsModal sets --mc-settings-dialog-column to 64rem for the wide executors pane. */
+  .settings-dialog {
+    width: calc(var(--mc-settings-nav-column-w) + var(--mc-settings-dialog-column) + 80px);
+    max-width: calc(100% - 2rem);
+  }
 }
 /* The body fills the dialog; its own nav / content scroll areas do the scrolling, so the
  * header and left nav stay put instead of the whole dialog scrolling. */
 .settings-dialog > [data-mc='settings'] { flex: 1 1 auto; min-height: 0; }
 
 [data-mc='settings'].settings-page {
-  --mc-settings-nav-w: 280px; /* Multica SIDEBAR_WIDTH_DEFAULT */
+  /* Inherits the sidebar width from :root (settings-page.tsx ListColumn → w-(--sidebar-width)). */
   --mc-settings-column: 56rem;
   display: flex;
   flex-direction: row;
@@ -58,8 +85,8 @@
   display: flex;
   flex-direction: column;
   flex: none;
-  width: var(--mc-settings-nav-w);
-  min-width: var(--mc-settings-nav-w);
+  width: var(--mc-settings-nav-column-w);
+  min-width: var(--mc-settings-nav-column-w);
   min-height: 0;
   border-right: 1px solid var(--ds-surface-border);
   background: var(--ds-page-canvas);
@@ -194,9 +221,16 @@
   background: var(--ds-page-canvas);
 }
 
+/* Multica SETTINGS_HEADER_RAIL (settings-page.tsx:117-122): the title shares the body's
+ * centred column edge (`--settings-column`, padded md:px-10) instead of the page gutter. The
+ * donor's PageHeader adds px-4 (PAGE_GUTTER) on each side and the h2 adds px-2, so the rail's
+ * pl/pr land the header's icon/actions on the column's 40px inset. Without this the header
+ * sits on a 24px gutter while the content it labels is centred further in. */
 [data-mc='settings'] .settings-page__head {
   display: flex; flex: none; align-items: center; gap: 8px;
-  height: 48px; padding: 0 24px;
+  height: 48px;
+  padding-left: max(24px, calc(50% - var(--mc-settings-column) / 2 + 32px));
+  padding-right: max(24px, calc(50% - var(--mc-settings-column) / 2 + 40px));
   border-bottom: 1px solid var(--ds-border); background: var(--ds-page-canvas);
 }
 [data-mc='settings'] .settings-page__head-rail {
