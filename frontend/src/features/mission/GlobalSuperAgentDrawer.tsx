@@ -1,21 +1,31 @@
-/* SA-44 REWORK · Global Super Agent dispatch / conversation — RIGHT drawer only.
+/* HY4 · Global Super Agent dispatch / conversation — RIGHT peek only.
  *
- * The right surface is Multica's issue-peek floating shell (donor classNames):
- *   `right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))]
- *    rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1
- *    ring-floating-border above-chat-launcher` (issue-peek.tsx:346)
+ * The right surface is Multica's IssuePeekHost / IssuePeekPanel shell, copied from
+ * packages/views/issues/components/issue-peek.tsx and the Chat page's dock layout
+ * (packages/views/chat/chat-page.tsx: `layout={isCompact ? "float" : "dock"}`):
+ *   host: `group/peek relative flex min-h-0 flex-1 [--issue-peek-width:520px]`
+ *   dock: content `marginRight: openId ? DOCK_WIDTH : 0`, panel
+ *         `inset-y-0 right-0 w-(--issue-peek-dock-render-width) border-l border-border bg-background`
+ *   DOCKED_PEEK_WIDTH min 380 / default 520 / max 880 (issue-opening-store.ts),
+ *   DOCK_MIN_CONTENT = 360, DOCK_MIN_HOST = 380 + 360, DOCK_DIVIDER_STEP = 16.
+ * A host narrower than DOCK_MIN_HOST falls back to the float panel (`right-2 top-2
+ * w-[min(var(--issue-peek-width),calc(100%-1rem))] rounded-xl ... above-chat-launcher`),
+ * and board-view.tsx's trailing spacer lets each column scroll clear of it.
  *   `flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4 text-body`
  *   (hero-board.tsx IssuePeek header, mock-kit.tsx BreadcrumbHeader)
  * The activity column is the vendored Multica port with ONE sticky
  * `comment-composer` bottom input wired to the kernel submit adapter.
  *
  * Sources: packages/views/issues/components/issue-peek.tsx,
+ * packages/views/issues/components/board-view.tsx,
+ * packages/views/chat/chat-page.tsx,
+ * packages/core/issues/stores/issue-opening-store.ts,
  * apps/web/features/landing/site/demo/{hero-board,mock-kit}.tsx,
  * packages/views/issues/components/issue-detail.tsx (sticky composer),
  * packages/views/issues/components/composer-frame.tsx (QUIET_SEND_CLASS),
  * packages/views/issues/components/composer-focus.ts (focus registry).
  */
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronRight, Folder, MoreHorizontal, X } from 'lucide-react'
 import { cn } from '../../vendor/multica/components/cn'
 import { McIconButton } from '../../ui/multica-primitives'
@@ -27,11 +37,189 @@ import { buildFeed, messageTaskRef, messageToFeedEntry, type FeedEntry } from '.
 import { requestGlobalDispatch, subscribeGlobalDispatch, subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
 import { uid } from '../../lib/ids'
 
+/** Multica DOCKED_PEEK_WIDTH (packages/core/issues/stores/issue-opening-store.ts). */
+export const DOCKED_PEEK_WIDTH = { min: 380, default: 520, max: 880 } as const
+export function clampDockedPeekWidth(width: number): number {
+  return Math.round(Math.min(DOCKED_PEEK_WIDTH.max, Math.max(DOCKED_PEEK_WIDTH.min, width)))
+}
+/** Room the content keeps beside a docked panel (issue-peek.tsx:73). */
+const DOCK_MIN_CONTENT = 360
+/** Narrower than this, a docked host floats its panel instead (issue-peek.tsx:75). */
+const DOCK_MIN_HOST = DOCKED_PEEK_WIDTH.min + DOCK_MIN_CONTENT
+/** The docked width as rendered: never more than leaves the content its room. */
+const DOCK_WIDTH = `min(var(--issue-peek-dock-width), calc(100% - ${DOCK_MIN_CONTENT}px))`
+const DOCK_DIVIDER_STEP = 16
+
+/** issue-peek.tsx IssuePeekHost: owns the surface's side peek, wraps the content so
+ * the panel can position against it, and (layout="dock") makes the content give up
+ * the panel's width with marginRight so both stay whole. Chat page's layout rule:
+ * `layout={isCompact ? "float" : "dock"}`; too-narrow hosts fall back to float. */
 export interface GlobalSuperAgentDrawerProps {
   readonly state: ConsoleState
   readonly onSend: (submission: MessageSubmissionDto) => Promise<unknown>
   readonly onClose: () => void
-  readonly onConfigureModel?: () => void
+  /** chat-page.tsx: compact / narrow hosts keep the float layout. */
+  readonly layout?: 'float' | 'dock'
+  readonly open?: boolean
+  /** The stage content the host gives width to. */
+  readonly page?: ReactNode
+}
+
+function IssuePeekHost({ children, layout, open, onClose, state, onSend }: {
+  children: ReactNode
+  layout: 'float' | 'dock'
+  open: boolean
+  onClose: () => void
+  readonly state: ConsoleState
+  readonly onSend: (submission: MessageSubmissionDto) => Promise<unknown>
+}) {
+  const hostRef = useRef<HTMLDivElement>(null)
+  const [tooNarrowToDock, setTooNarrowToDock] = useState(false)
+  useLayoutEffect(() => {
+    const host = hostRef.current
+    if (layout !== 'dock' || !host) return
+    const measure = () => {
+      const width = host.getBoundingClientRect().width
+      setTooNarrowToDock(width > 0 && width < DOCK_MIN_HOST)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(host)
+    return () => observer.disconnect()
+  }, [layout])
+  const docked = layout === 'dock' && !tooNarrowToDock
+  const [storedWidth, setStoredWidth] = useState<number>(DOCKED_PEEK_WIDTH.default)
+  // Follows the pointer while the divider is dragged; saved on release. Reaches the
+  // panel and content as a CSS variable, so a drag re-renders neither the panel nor
+  // the conversation inside it.
+  const [dragWidth, setDragWidth] = useState<number | null>(null)
+  const dockWidth = dragWidth ?? storedWidth
+  // issue-peek.tsx IssuePeekFollow / board-view.tsx peek spacer: publish the
+  // float state on the stage (board-view.tsx keys off the peek host), and when
+  // the float panel covers a card, scroll the board sideways by the covered
+  // amount (offsetLeft, not the panel's rect: the first frame's rect is still
+  // shifted by the slide-in animation).
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    host.querySelector('.mission-stage')?.setAttribute('data-peek-open', open && !docked ? 'true' : 'false')
+    if (!open || docked) return
+    const panel = host.querySelector<HTMLElement>('[data-mc="global-super-agent-drawer"]')
+    const card = host.querySelector<HTMLElement>('[data-mission-card-id]')
+    if (!panel || !card) return
+    const panelLeft = host.getBoundingClientRect().left + panel.offsetLeft
+    const covered = card.getBoundingClientRect().right - (panelLeft - 16)
+    const scroller = card.closest<HTMLElement>('[data-board-scroller], [data-mission-board]')
+    if (scroller && covered > 0) scroller.scrollBy?.({ left: covered, behavior: 'smooth' })
+  }, [open, docked, layout])
+
+  return (
+    <div
+      ref={hostRef}
+      data-peek-open={open ? '' : undefined}
+      data-peek-layout={docked ? 'dock' : 'float'}
+      style={{
+        ...(docked ? ({
+          '--issue-peek-dock-width': `${dockWidth}px`,
+          '--issue-peek-dock-render-width': DOCK_WIDTH,
+        } as CSSProperties) : {}),
+        // issue-peek.tsx `[--issue-peek-width:520px]` on the host — the extracted
+        // donor CSS has no generated utility for arbitrary properties, so the
+        // variable is published here; panel AND board spacer read the same value.
+        '--issue-peek-width': `${DOCKED_PEEK_WIDTH.default}px`,
+      } as CSSProperties}
+      className={cn(
+        'group/peek flex min-h-0 flex-1 [--issue-peek-width:520px]',
+        docked ? 'flex-row' : 'flex-col',
+      )}
+    >
+      {docked ? (
+        // The content gives up the panel's width, easing along with the panel's
+        // entry; it follows the divider without easing (issue-peek.tsx:268).
+        <div
+          data-resizing={dragWidth !== null ? '' : undefined}
+          data-peek-content=""
+          className="flex min-h-0 min-w-0 flex-1 flex-col transition-[margin] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none data-[resizing]:transition-none"
+          style={{
+            marginRight: open ? DOCK_WIDTH : 0,
+            ...(dragWidth !== null ? { transition: 'none' } : {}),
+          }}
+        >
+          {children}
+        </div>
+      ) : children}
+      {open ? (
+        <GlobalSuperAgentPanel
+          state={state}
+          onSend={onSend}
+          docked={docked}
+          width={dockWidth}
+          onClose={onClose}
+          onDockDrag={setDragWidth}
+          onDockWidthChange={setStoredWidth}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+/** issue-peek.tsx DockDivider: the docked panel's left edge, dragged (or moved with
+ * the arrow keys) to set its width; the content always keeps DOCK_MIN_CONTENT. */
+function DockDivider({ panelRef, width, onDrag, onWidthChange }: {
+  panelRef: React.RefObject<HTMLElement | null>
+  width: number
+  onDrag: (width: number | null) => void
+  onWidthChange: (width: number) => void
+}) {
+  const fit = (next: number) => {
+    const host = panelRef.current?.parentElement?.getBoundingClientRect().width ?? 0
+    return clampDockedPeekWidth(host > 0 ? Math.min(next, host - DOCK_MIN_CONTENT) : next)
+  }
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="调整对话宽度"
+      aria-valuenow={width}
+      tabIndex={0}
+      style={{
+        position: 'absolute', insetBlock: 0, left: -6, zIndex: 10, width: 12,
+        cursor: 'col-resize', touchAction: 'none', outline: 'none',
+      }}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return
+        event.preventDefault()
+        const handle = event.currentTarget
+        handle.setPointerCapture(event.pointerId)
+        const startX = event.clientX
+        const startWidth = width
+        let latest = startWidth
+        const onMove = (move: PointerEvent) => {
+          latest = fit(startWidth + startX - move.clientX)
+          onDrag(latest)
+        }
+        const onUp = () => {
+          handle.removeEventListener('pointermove', onMove)
+          handle.removeEventListener('pointerup', onUp)
+          handle.removeEventListener('pointercancel', onUp)
+          onWidthChange(latest)
+          onDrag(null)
+        }
+        handle.addEventListener('pointermove', onMove)
+        handle.addEventListener('pointerup', onUp)
+        handle.addEventListener('pointercancel', onUp)
+      }}
+      onKeyDown={(event) => {
+        const step = event.key === 'ArrowLeft' ? DOCK_DIVIDER_STEP : event.key === 'ArrowRight' ? -DOCK_DIVIDER_STEP : 0
+        if (!step) return
+        event.preventDefault()
+        onWidthChange(fit(width + step))
+      }}
+    >
+      <span style={{ position: 'absolute', insetBlock: 0, left: '50%', width: 1, transform: 'translateX(-50%)', background: 'color-mix(in oklab, var(--brand) 50%, transparent)' }} />
+    </div>
+  )
 }
 
 /** Turn-scoped kernel messages (M4 / "dedup global drawer error-wall").
@@ -56,7 +244,28 @@ export function globalFeed(state: ConsoleState, items: readonly WorkItemDto[] = 
   return buildFeed(deduped.map(messageToFeedEntry), false)
 }
 
-export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureModel }: GlobalSuperAgentDrawerProps) {
+/** HY4 · The right conversation is a docked Multica side peek. The host wraps the
+ * whole stage (page + board), which gives up its width with marginRight; the panel
+ * takes the host's full height at its right edge. No separate width scheme: the
+ * same --issue-peek-width / --issue-peek-dock-width variables drive the panel AND
+ * the board's trailing spacer / follow-scroll. */
+export function GlobalSuperAgentDrawer({ state, onSend, onClose, layout = 'float', open = true, page }: GlobalSuperAgentDrawerProps) {
+  return (
+    <IssuePeekHost layout={layout} open={open} onClose={onClose} state={state} onSend={onSend}>
+      {page}
+    </IssuePeekHost>
+  )
+}
+
+function GlobalSuperAgentPanel({ state, onSend, onClose, docked, width, onDockDrag, onDockWidthChange }: {
+  readonly state: ConsoleState
+  readonly onSend: (submission: MessageSubmissionDto) => Promise<unknown>
+  readonly onClose: () => void
+  readonly docked: boolean
+  readonly width: number
+  readonly onDockDrag: (width: number | null) => void
+  readonly onDockWidthChange: (width: number) => void
+}) {
   const feed = useMemo(() => globalFeed(state), [state.messages])
   const rootRef = useRef<HTMLElement>(null)
   /* SA-84 #2: the rail input's text lands in this drawer's donor composer. The vendored
@@ -90,10 +299,20 @@ export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureMode
   }
 
   return (
+    // issue-peek.tsx IssuePeekPanel: docked → full height of the host's right edge,
+    // divided from the content by a rule rather than floating over it; float →
+    // right-2 top-2 rounded-xl shadow ring above-chat-launcher.
     <aside className={cn(
-      'absolute z-30 flex flex-col right-2 top-2 bottom-2 w-[min(var(--issue-peek-width),calc(100%-1rem))] overflow-hidden',
-      'rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border above-chat-launcher',
-    )} data-mc="global-super-agent-drawer" data-right-drawer="global" ref={rootRef} role="dialog" aria-modal="false" aria-label="Super Agent 全局对话">
+      'z-30 flex flex-col [-webkit-app-region:no-drag]',
+      docked
+        ? 'inset-y-0 right-0 w-(--issue-peek-dock-render-width) border-l border-border bg-background'
+        : 'right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))] overflow-hidden rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border above-chat-launcher',
+    )} data-mc="global-super-agent-drawer" data-right-drawer="global" data-peek-panel={docked ? 'dock' : 'float'} style={{
+      position: 'absolute', zIndex: 30,
+      ...(docked ? { insetBlock: 0, right: 0, width: 'var(--issue-peek-dock-render-width)', borderLeft: '1px solid var(--border)', background: 'var(--background)' }
+        : { right: 8, top: 8, width: 'min(var(--issue-peek-width), calc(100% - 1rem))', overflow: 'hidden', borderRadius: 12, background: 'var(--background)' }),
+    }} ref={rootRef} role="dialog" aria-modal="false" aria-label="Super Agent 全局对话">
+      {docked ? <DockDivider panelRef={rootRef} width={width} onDrag={onDockDrag} onWidthChange={onDockWidthChange} /> : null}
       {/* hero-board.tsx IssuePeek header / mock-kit.tsx BreadcrumbHeader. */}
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-4 text-body">
         <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
@@ -105,7 +324,9 @@ export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureMode
           <span className="shrink-0 font-medium">全局对话</span>
         </span>
         <span className="flex shrink-0 items-center gap-1">
-          <button type="button" aria-label="更多操作" title="更多操作" onClick={onConfigureModel} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><MoreHorizontal size={16} /></button>
+          {/* HY4: the three dots keep their appearance but no longer open Magpie
+              (no onConfigureModel / openWorkbench on this button). */}
+          <button type="button" aria-label="更多操作" title="更多操作" className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><MoreHorizontal size={16} /></button>
           <button type="button" aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><X size={16} /></button>
           {/* Step 2: the demo mock-kit HeaderButton tree-shake guard is replaced
               by the product icon-button port (packages/ui/components/common/

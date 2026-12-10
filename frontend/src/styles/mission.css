@@ -64,8 +64,24 @@
 .board::-webkit-scrollbar { height: 6px; }
 .board::-webkit-scrollbar-thumb { background: var(--ds-scrollbar-thumb); border-radius: 3px; }
 /* While a side peek is open, a trailing spacer as wide as the panel lets every column
- * scroll clear of it (board-view.tsx group-data-[peek-open]/peek:after:w-(--issue-peek-width)). */
+ * scroll clear of it (board-view.tsx group-data-[peek-open]/peek:after:w-(--issue-peek-width)).
+ * HY4: only the float layout needs it. Docked content already yielded the panel's
+ * width with marginRight (issue-peek.tsx:271), so a spacer would double the gap.
+ * Compact / too-narrow hosts fall back to float and keep this spacer. */
 .mission-stage[data-peek-open='true'] .board::after { content: ''; flex: none; width: var(--mc-peek-w, 520px); }
+[data-peek-layout='dock'] .mission-stage[data-peek-open='true'] .board::after { content: none; }
+/* The peek host is now the stage's flex parent; the stage fills the content slot. */
+.mission-stage { flex: 1 1 auto; min-width: 0; }
+/* HY4 · issue-peek.tsx IssuePeekHost / content-slot geometry that the vendored
+ * Tailwind extract has no generated utility for (it was extracted from the
+ * float path only). No width scheme of our own: one --issue-peek-width /
+ * --issue-peek-dock-render-width drives the panel AND the board spacer. */
+.group\/peek { position: relative; display: flex; flex: 1 1 0%; min-height: 0; }
+.group\/peek.flex-row { flex-direction: row; }
+.group\/peek.flex-col { flex-direction: column; }
+.group\/peek > [data-peek-content] { display: flex; flex: 1 1 0%; flex-direction: column; min-width: 0; min-height: 0; transition: margin-right 200ms var(--ds-ease-out); }
+.group\/peek > [data-resizing] { transition: none; }
+@media (prefers-reduced-motion: reduce) { .group\/peek > [data-peek-content] { transition: none; } }
 .board__no-issues { flex: 1 1 auto; display: flex; align-items: flex-start; justify-content: center; padding-top: 24px; color: var(--ds-muted-foreground); font-size: var(--ds-text-body); }
 /* Each column is a fixed 280 track (BOARD_COL_WIDTH); no fluid 1fr stretch. */
 .col-wrap { position: relative; flex: none; width: var(--pivot-col-w); min-width: var(--pivot-col-w); height: 100%; display: flex; flex-direction: column; min-height: 0; }
