@@ -87,6 +87,17 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   const openGlobalDrawer = useCallback(() => { setSelectedId(null); setGlobalDrawerOpen(true) }, [])
   const closeGlobalDrawer = useCallback(() => setGlobalDrawerOpen(false), [])
   useEffect(() => subscribeGlobalDispatch(openGlobalDrawer), [openGlobalDrawer])
+  // chat-page.tsx: `layout={isCompact ? "float" : "dock"}` — useIsCompact's
+  // COMPACT_BREAKPOINT = 768 (`max-width: 767px`); too-narrow docked hosts fall
+  // back inside IssuePeekHost.
+  const [isCompact, setIsCompact] = useState<boolean | undefined>(undefined)
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 767px)')
+    const sync = () => setIsCompact(window.innerWidth < 768)
+    query.addEventListener('change', sync)
+    sync()
+    return () => query.removeEventListener('change', sync)
+  }, [])
   const enterWalker = useCallback((item: WorkItemDto) => {
     void transport.fetchWalkers(item.id).then((walkers) => {
       setTakeover({ item, walkers })
@@ -226,8 +237,14 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
     shiftColumn(id, event.key === 'ArrowLeft' ? -1 : 1)
   }
 
-  return (
-    <div className="mission-stage" data-mission-control-stage data-peek-open={selectedItem || globalDrawerOpen ? 'true' : undefined} data-right-drawer={selectedItem || globalDrawerOpen ? 'open' : undefined} onFocusCapture={handleTaskFocus}>
+  /* SA-44 · Global Super Agent conversation / dispatch: Multica's docked side peek
+      (chat-page.tsx `layout={isCompact ? "float" : "dock"}`). The host wraps the
+      whole stage (`page={stage}`): its content gives up the panel width with
+      marginRight, so Todo / 进行中 / 待你处理 stay whole and the board keeps its
+      own peek-width trailing spacer. `data-right-drawer="global"` stays on the
+      drawer panel, whose sticky comment-composer is keyed off that attribute. */
+  const stage = (
+    <div className="mission-stage" data-mission-control-stage data-right-drawer={globalDrawerOpen && !selectedItem ? 'global' : undefined} onFocusCapture={handleTaskFocus}>
       {/* space-panel.tsx / work-panel.tsx: real 视图 + 项目 tree, dispatch at the bottom. */}
       <WorkPanel
         items={view.items}
@@ -335,16 +352,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
         onOpenDetail={openTask}
       />
 
-      {/* SA-44 · Global Super Agent conversation / dispatch: right drawer only. */}
-      {globalDrawerOpen && !selectedItem ? (
-        <GlobalSuperAgentDrawer
-          state={view}
-          onSend={send}
-          onClose={closeGlobalDrawer}
-          onConfigureModel={openWorkbench ?? (() => undefined)}
-        />
-      ) : null}
-
       <AnimatePresence initial={false}>
       {selectedItem && isSessionPeek && sessionGate ? (
         <SessionGatePeek
@@ -385,5 +392,18 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
       ) : null}
       </AnimatePresence>
     </div>
+  )
+  /* chat-page.tsx `layout={isCompact ? "float" : "dock"}`: the host wraps the
+   * whole stage, so the board yields the docked panel's width with marginRight
+   * and Todo / 进行中 / 待你处理 stay whole. No separate width scheme. */
+  return (
+    <GlobalSuperAgentDrawer
+      state={view}
+      onSend={send}
+      onClose={closeGlobalDrawer}
+      layout={isCompact ? 'float' : 'dock'}
+      open={globalDrawerOpen && !selectedItem}
+      page={stage}
+    />
   )
 }
