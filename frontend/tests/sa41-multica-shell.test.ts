@@ -39,10 +39,14 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
     expect(html).not.toContain('mc-rail__badge')
     expect(html).not.toContain('mc-rail__workspace')
     expect(html).not.toContain('data-action="search"')
-    expect(html).toContain('data-action="new-issue"')
-    expect(html).toContain('mc-rail__compose-input')
+    // User 20:19 / HY4 D: the narrow rail has no compose input or new-issue button.
+    // The input lives at the bottom of the 工作 sidebar (shared MulticaCommentComposer).
+    expect(html).not.toContain('data-action="new-issue"')
+    expect(html).not.toContain('mc-rail__compose-input')
+    expect(html).toContain('data-rail-magpie')
     expect(html).toContain('mc-rail__footer')
     expect(html).toContain('aria-current="page"')
+    expect(chrome).toContain('data-mc="work-panel-composer"')
     expect(shellCss).toContain('--mc-rail-w: 56px;')
     expect(shellCss).toContain('--mc-space-panel-w: 280px;')
   })

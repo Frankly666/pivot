@@ -50,7 +50,11 @@ describe('SA-44 REWORK · IA 钉死: right drawer owns all conversation input', 
     }))
     expect(html).not.toContain('mc-panel__dispatch')
     expect(html).not.toContain('data-left-dispatch')
-    expect(html).not.toContain('<textarea')
+    // HY4 D: the 工作 sidebar owns the bottom input now — the SAME donor
+    // MulticaCommentComposer used by the right drawer. Only the narrow rail input is gone.
+    expect((html.match(/<textarea/g) ?? []).length).toBe(1)
+    expect(html).toContain('data-mc="work-panel-composer"')
+    expect(html).toContain('data-mc="comment-composer"')
     expect(html).not.toContain('mission-composer')
     expect(html).toContain('mc-panel__body')
     expect(html).toContain('视图')
