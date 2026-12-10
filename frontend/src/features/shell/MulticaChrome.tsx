@@ -21,9 +21,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Bot, CircleHelp, CircleUser, FolderKanban, Inbox, LayoutPanelLeft, ListTodo,
-  MessageSquare, Palette, Plus, Search, Settings, SlidersHorizontal, StickyNote,
-  SquarePen, Users, Zap, ChevronDown, PanelRight,
+  Bot, CircleHelp, CircleUser, FolderKanban, LayoutPanelLeft, ListTodo,
+  MessageSquare, Palette, Plus, Settings, SlidersHorizontal, StickyNote,
+  SquarePen, Zap, ChevronDown, PanelRight,
 } from 'lucide-react'
 import type { WorkItemDto } from '../../contracts/api'
 import type { MissionViewControls } from '../../registry/types'
@@ -40,25 +40,23 @@ export const WORK_VIEW_META: Readonly<Record<WorkViewKey, { label: string; Icon:
   all_issues: { label: '全部任务', Icon: ListTodo, filter: 'all' },
 }
 
-/** Multica rail space order (RAIL_SPACES), with the Chinese target's 收件箱 row first. */
+/** Multica rail space order (RAIL_SPACES). User 19:44: the rail keeps only 工作 / 聊天 / 自动化 —
+ * 收件箱 (with its badge) and 团队 are gone. */
 const RAIL_SPACES = [
-  { id: 'inbox', label: '收件箱', Icon: Inbox, badge: 3 },
   { id: 'work', label: '工作', Icon: LayoutPanelLeft },
-  { id: 'team', label: '团队', Icon: Users },
   { id: 'chat', label: '聊天', Icon: MessageSquare },
   { id: 'autopilots', label: '自动化', Icon: Zap },
 ] as const
 
 export interface AppRailProps {
   readonly onOpenSettings?: () => void
-  readonly onSearch?: () => void
   readonly onDispatchFocus?: () => void
-  readonly attentionCount?: number
 }
 
-/** app-rail.tsx: 56px column, 34px workspace tile, two 36px icon actions, 48px space links, footer.
- * SA-84 #4: no MC avatar in the footer; #12: the workspace letter is not a Magpie trigger. */
-export function AppRail({ onOpenSettings, onSearch, onDispatchFocus, attentionCount = 0 }: AppRailProps) {
+/** app-rail.tsx: 56px column, 48px space links, footer.
+ * SA-84 #4: no MC avatar in the footer. User 19:44: the rail shows only 工作 / 聊天 / 自动化 —
+ * no workspace letter, no search button, no 收件箱 / 团队. */
+export function AppRail({ onOpenSettings, onDispatchFocus }: AppRailProps) {
   const [draft, setDraft] = useState('')
   /* SA-84 #2 · the rail's compose entry is a real input: type here, then Enter (or the SquarePen)
    * opens the right drawer through the existing requestGlobalDispatch path and hands the typed
@@ -71,14 +69,9 @@ export function AppRail({ onOpenSettings, onSearch, onDispatchFocus, attentionCo
   }
   return (
     <nav className="mc-rail" data-mc="app-rail" aria-label="应用导航" data-kernel-status="离线 · 无真实数据">
-      {/* SA-84 #12: the workspace letter is an identity mark only — it never opens Magpie. */}
-      <span className="mc-rail__workspace" data-mc="rail-workspace" aria-label="工作区：Pivot" title="Pivot 工作区">A</span>
-      <div className="mc-rail__actions">
-        <button type="button" className="mc-rail__icon" data-action="search" aria-label="搜索" title="搜索 (⌘K)" onClick={onSearch}><Search size={18} /></button>
-      </div>
+      {/* User 19:44: the workspace letter (mc-rail__workspace) and the search button are gone. */}
       <ul className="mc-rail__spaces">
-        {RAIL_SPACES.map(({ id, label, Icon, ...rest }) => {
-          const badge = 'badge' in rest ? rest.badge : undefined
+        {RAIL_SPACES.map(({ id, label, Icon }) => {
           const inert = id !== 'work'
           return (
             <li key={id}>
@@ -93,8 +86,6 @@ export function AppRail({ onOpenSettings, onSearch, onDispatchFocus, attentionCo
               >
                 <Icon size={20} aria-hidden="true" />
                 <span className="mc-rail__space-label">{label}</span>
-                {id === 'inbox' && attentionCount > 0 ? <span className="mc-rail__badge" aria-hidden="true">{Math.min(attentionCount, 99)}</span> : null}
-                {id === 'inbox' && attentionCount === 0 && badge ? <span className="mc-rail__badge" aria-hidden="true">{badge}</span> : null}
               </button>
             </li>
           )

@@ -32,13 +32,16 @@ function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
 }
 
 describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
-  it('copies the five rail spaces, compose/search actions and help/settings/avatar footer', () => {
+  it('copies the rail spaces and the compose / help / settings footer (user 19:44: three tabs only)', () => {
     const html = renderToStaticMarkup(createElement(AppRail, {}))
-    for (const space of ['inbox', 'work', 'team', 'chat', 'autopilots']) expect(html).toContain(`data-space="${space}"`)
+    for (const space of ['work', 'chat', 'autopilots']) expect(html).toContain(`data-space="${space}"`)
+    for (const gone of ['inbox', 'team']) expect(html).not.toContain(`data-space="${gone}"`)
+    expect(html).not.toContain('mc-rail__badge')
+    expect(html).not.toContain('mc-rail__workspace')
+    expect(html).not.toContain('data-action="search"')
     expect(html).toContain('data-action="new-issue"')
-    expect(html).toContain('data-action="search"')
+    expect(html).toContain('mc-rail__compose-input')
     expect(html).toContain('mc-rail__footer')
-    expect(html).toContain('mc-rail__avatar')
     expect(html).toContain('aria-current="page"')
     expect(shellCss).toContain('--mc-rail-w: 56px;')
     expect(shellCss).toContain('--mc-space-panel-w: 280px;')
@@ -118,7 +121,8 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
     expect(chrome).toContain('statusText')
     expect(chrome).toContain('活跃节点')
     expect(html).not.toContain('mc-display')
-    expect(appShell).toContain('onSearch={openSearch}')
+    // User 19:44: the rail search button is gone; search stays on ⌘K → mission.onOpenSearch.
+    expect(appShell).toContain('onOpenSearch: openSearch')
     expect(stage).toContain('onClose={mission?.onCloseSearch')
     const palette = renderToStaticMarkup(createElement(SearchCommand, {
       open: true, query: '任务', onQueryChange: () => undefined, onClose: () => undefined,

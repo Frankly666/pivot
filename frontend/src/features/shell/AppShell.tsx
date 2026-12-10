@@ -274,12 +274,12 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     <div className="pivot-shell super-shell sa41-shell" data-pivot-shell data-sa41-shell>
       {/* Multica dashboard-layout.tsx: AppRail + AppShellCard (space panel + page). */}
       {/* SA-84 #11: AppRailProps no longer has onOpenAppearance / onOpenWorkbench —
-       * the rail never opens Magpie; the workspace letter is an identity mark only. */}
+       * the rail never opens Magpie. User 19:44: the rail has only 工作 / 聊天 / 自动化 plus the
+       * bottom compose input — no search button and no 收件箱 badge, so it takes neither
+       * onSearch nor attentionCount. Search stays on ⌘K (mission.onOpenSearch / shellChrome). */}
       <AppRail
         onOpenSettings={openSettings}
-        onSearch={openSearch}
         onDispatchFocus={focusDispatch}
-        attentionCount={counts.attention}
       />
       {/* Main content is MainSurface's job: SA-45 settings on `sa41-card sa41-card--settings`
        * (Multica full-page settings, no scrim; worker is its embedded `executors` pane) or the board
