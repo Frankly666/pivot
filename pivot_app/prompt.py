@@ -8,7 +8,7 @@ from typing import Iterable
 from zoneinfo import ZoneInfo
 
 from pivot_ledger import Projection
-from pivot_ledger.views import trim_projection
+from pivot_ledger.views import protected_projection_floor, trim_projection
 
 FORMAT_LINE = '输出格式：仅输出一个 JSON 对象（无解释、无多余花括号），kind 为 "answer" | "dispatch" | "clarify" | "lookup" | "remember"；字段与约束见上文「输出契约」。'
 TAIL_OVERHEAD = 64  # "\n\n## 当前用户消息\n" 及余量
@@ -90,7 +90,12 @@ def build_router_prompt(
     proj_text = projection.text
     # ## 本回合明确引用任务 shares the projection's budget instead of riding after it.
     target_block = (target_summary or "").strip("\n")
-    avail = max(MIN_PROJECTION, budget - len(system_prompt) - len(current_text) - len(att_block) - TAIL_OVERHEAD - len(target_block) - (2 if target_block else 0))
+    raw_avail = budget - len(system_prompt) - len(current_text) - len(att_block) - TAIL_OVERHEAD - len(target_block) - (2 if target_block else 0)
+    # A long current message can squeeze raw_avail below the protected tail (3 newest
+    # conversation lines + the last clarify question + the section headers). The floor
+    # is whole lines, never a character tail-cut, so a long current message must not
+    # buy its own room by cutting the newest context out of the projection.
+    avail = max(MIN_PROJECTION, raw_avail, len(protected_projection_floor(proj_text)))
     if len(proj_text) > avail:
         proj_text, _evicted = trim_projection(proj_text, avail)
 

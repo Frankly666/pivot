@@ -190,20 +190,40 @@ def _join_sections(sections: list[tuple[str, list[str]]]) -> str:
     return "\n".join(line for header, lines in sections for line in [header, *lines])
 
 
+def protected_projection_lines(sections: list[tuple[str, list[str]]]) -> set[int]:
+    """Line identities that must survive any trim: newest 3 messages + last clarify question."""
+    recent = next((lines for header, lines in sections if header == RECENT_SECTION), [])
+    return {id(line) for line in protected_recent_lines(recent)}
+
+
+def protected_projection_floor(text: str) -> str:
+    """The irreducible projection: every section header plus the protected recent lines.
+
+    Whole lines only, so there is never a half-line or a sliced `## ` title. A budget
+    smaller than this floor must be allowed to grow to it: the newest 3 conversation
+    messages, the last clarify question and the section titles outrank the budget.
+    """
+    sections = _sections(text)
+    protected = protected_projection_lines(sections)
+    for _header, lines in sections:
+        lines[:] = [line for line in lines if id(line) in protected]
+    return _join_sections(sections)
+
+
 def trim_projection(text: str, budget: int) -> tuple[str, int]:
     """Fit a projection into budget by evicting in a fixed order.
 
     Eviction order: old conversation lines (oldest first) -> finished tasks
     (oldest first) -> focus events (oldest first) -> active tasks from the lowest
     priority up (P3 -> P0), so a P0 active task is the last line to go.
-    Never tail-cut: the latest 3 conversation messages and the last clarify
-    question in 最近对话 are protected. Returns (text, evicted_line_count).
+    Never character-tail-cut: when the protected tail alone exceeds the budget,
+    keep whole lines and let the projection exceed that budget. Returns
+    (text, evicted_line_count).
     """
     if len(text) <= budget:
         return text, 0
     sections = _sections(text)
-    recent = next((lines for header, lines in sections if header == RECENT_SECTION), [])
-    protected = {id(line) for line in protected_recent_lines(recent)}
+    protected = protected_projection_lines(sections)
     evicted = 0
 
     def pop_first(section_lines: list[str]) -> bool:
@@ -249,8 +269,10 @@ def trim_projection(text: str, budget: int) -> tuple[str, int]:
             evicted += 1
     out = _join_sections(sections)
     if len(out) > budget:
-        # Only reachable when the protected tail alone exceeds the budget: keep its tail.
-        out = out[-budget:]
+        # Only reachable when the protected tail alone exceeds the budget. Never slice
+        # characters out of the middle of a line: keep whole protected lines and the
+        # section headers, even if that means the projection overruns this budget.
+        out = protected_projection_floor(text)
     return out, evicted
 
 

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pivot_ledger import Projection
 from pivot_ledger.views import CLARIFY_LINE_PREFIX, trim_projection
-from pivot_app.prompt import build_router_prompt
+from pivot_app.prompt import MIN_PROJECTION, TAIL_OVERHEAD, build_router_prompt
 
 ROOT = Path(__file__).resolve().parents[1]
 CLARIFY = f"{CLARIFY_LINE_PREFIX}请确认目标?"
@@ -179,3 +179,47 @@ def test_target_summary_counts_against_the_projection_budget():
     assert "关键任务" in with_target
     for line in (*recent, "## 当前用户消息"):
         assert line in with_target
+
+
+def test_long_current_message_keeps_newest_three_clarify_and_all_section_headers():
+    """D3: a 3900-char current message + 8 rounds of 300-char history.
+
+    The current message squeezes the projection's raw budget well below the 400-char
+    MIN_PROJECTION floor, and the protected tail alone is ~925 chars. Neither the
+    floor nor a character tail-cut may slice the newest context or the `## ` titles.
+    """
+    current = "长" * 3900
+    history = [f"user: 第{i}轮历史问题 " + "x" * 285 for i in range(8)]  # 300 chars each
+    clarify = f"{CLARIFY_LINE_PREFIX}上一轮的澄清问句?"
+    text = _body(["[tsk_p0](queued/research/P0) 关键任务 " + "目标" * 60],
+                 ["[tsk_d](done/research/P2) 已结束任务 " + "结果" * 60],
+                 ["focus_event(tsk_f): task_done 焦点事件 " + "很长" * 40],
+                 [*history, clarify])
+    projection = Projection(session_id="user:primary", text=text, active_count=1, done_count=1, message_count=9)
+    system, user = build_router_prompt(agent_dir=ROOT / "agent", catalog_lines=[], preferences={},
+                                       projection=projection, current_text=current, budget=8000)
+    proj = user.split("\n\n## 当前用户消息\n", 1)[0]
+
+    # This really is the D3 shape, not a budget parked comfortably above the floor.
+    raw_avail = 8000 - len(system) - len(current) - TAIL_OVERHEAD
+    assert raw_avail < MIN_PROJECTION
+    tail = "\n".join(["## 活跃任务", "## 最近已结束任务", "## 焦点事件", "## 最近对话", *history[-3:], clarify])
+    assert len(tail) > MIN_PROJECTION
+    assert len(proj) > MIN_PROJECTION  # the projection is allowed to overrun the floor
+
+    for header in ("## 活跃任务", "## 最近已结束任务", "## 最近对话"):
+        assert header in proj
+    for line in (*history[-3:], clarify):
+        assert line in proj
+    # No character tail-cut: the first line is a whole section header, every line of
+    # the projection is a real assembled line, and the current message is untouched.
+    assert proj.split("\n")[0] == "## 活跃任务"
+    assert all(not line.startswith("x") or line in history for line in proj.split("\n"))
+    assert user.endswith(current)
+    assert f"## 当前用户消息\n{current}" in user
+    # The ledger trimmer cannot character-tail-cut its way back to a bad projection.
+    for floor in (MIN_PROJECTION, 300, 50):
+        trimmed, _evicted = trim_projection(text, floor)
+        assert trimmed.split("\n")[0] == "## 活跃任务"
+        for line in (*history[-3:], clarify):
+            assert line in trimmed, floor
