@@ -65,11 +65,13 @@
 .board::-webkit-scrollbar-thumb { background: var(--ds-scrollbar-thumb); border-radius: 3px; }
 /* While a side peek is open, a trailing spacer as wide as the panel lets every column
  * scroll clear of it (board-view.tsx group-data-[peek-open]/peek:after:w-(--issue-peek-width)).
- * HY4: only the float layout needs it. Docked content already yielded the panel's
- * width with marginRight (issue-peek.tsx:271), so a spacer would double the gap.
- * Compact / too-narrow hosts fall back to float and keep this spacer. */
+ * The docked content already yielded the panel's width with marginRight, so the
+ * spacer is only the scroller's own leading/trailing breathing room — NOT extra
+ * layout width: the board is clipped to the yielded content slot and its columns
+ * are fixed tracks, so this spacer creates scroll range instead of visible gap.
+ * Compact / too-narrow hosts fall back to float and keep the full-width spacer. */
 .mission-stage[data-peek-open='true'] .board::after { content: ''; flex: none; width: var(--mc-peek-w, 520px); }
-[data-peek-layout='dock'] .mission-stage[data-peek-open='true'] .board::after { content: none; }
+[data-peek-layout='dock'] .mission-stage[data-peek-open='true'] .board::after { width: var(--peek-follow-gap, 16px); }
 /* The peek host is now the stage's flex parent; the stage fills the content slot. */
 .mission-stage { flex: 1 1 auto; min-width: 0; }
 /* HY4 · issue-peek.tsx IssuePeekHost / content-slot geometry that the vendored
