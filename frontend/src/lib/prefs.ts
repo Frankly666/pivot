@@ -7,6 +7,8 @@
  */
 /** Allowed browser-local preference helper (F3 whitelist). */
 
+import { applyAppearance, getAppearanceMode } from './appearance'
+
 const THEME_KEY = 'pivot2.theme'
 
 /** Three switchable light themes. `light` is kept as the legacy alias for frost. */
@@ -33,4 +35,7 @@ export function applyTheme(theme: ThemeMode): void {
   } catch {
     // ignore storage quota
   }
+  // The colour scheme above is always one of the three light sets; the saved
+  // light/dark mode is a separate axis and must survive this call.
+  applyAppearance(getAppearanceMode())
 }
