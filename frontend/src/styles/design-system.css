@@ -334,6 +334,109 @@
 .mission-peek .mission-modal-bar { gap: 8px; min-height: 48px; padding: 0 8px 0 24px; }
 .mission-peek .mission-modal-bar__title-wrap { flex: 0 1 auto; }
 .mission-peek .mission-modal-bar__btn { margin-left: auto; }
+/* Step3 dialog rework · the three timeline filter tabs at donor caption size.
+ *
+ * The tabs carry the donor's own class string (`text-caption`, issue-detail.tsx
+ * :4432-4443), but that rule lives in `@layer utilities`
+ * (multica-utilities.css:1887) and the unlayered `button, input, textarea
+ * { font: inherit; }` in styles/shell.css:10 outranks every layered rule, so
+ * the tabs rendered at the inherited 16px instead of the donor's 12px.
+ *
+ * This is a Pivot cascade fix, NOT a donor rule, so it stays here and out of
+ * multica-utilities.css. It is scoped to the tab buttons inside the tablist
+ * (`[data-timeline-filter] > [role="tab"]`) and nothing else. The global
+ * `button { font: inherit }` rule is NOT changed. Size comes from the donor
+ * token `--text-caption` (multica-utilities.css:3066, calc(12px * …)), aliased
+ * to `--ds-text-caption` by sa44-port-bridge.css:23 — no new px value. */
+[data-timeline-filter] > button[role="tab"] {
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+}
+/* Step3 dialog rework · IssuePeekNav chevrons at the donor's computed values.
+ *
+ * The two nav buttons carry the donor's own class string (`text-muted-foreground
+ * hover:bg-muted hover:text-foreground`, `rounded-button-sm`,
+ * `transition-[color,background-color,border-color,box-shadow,translate]`;
+ * issue-peek.tsx:578-624 + button.tsx:40-41,55-56), but every one of those rules
+ * lives in `@layer utilities` (multica-utilities.css:2506, 3069, 3076) and the
+ * unlayered Pivot rules outrank all of them:
+ *   - `[data-slot='button'] { color; border-radius; cursor; transition }`
+ *     (multica-primitives.css:27-47)
+ *   - `button { appearance: none }` / `button:disabled { cursor: not-allowed }`
+ *     (shell.css:11,16)
+ *   - `sa44-port-bridge.css:43-44` re-points the donor's
+ *     `--default-transition-*` at `--ds-ease-out` / `--ds-dur-fast`.
+ * So the chevrons computed to 8px with a pointer / not-allowed cursor, no
+ * native button appearance and the Pivot easing, and the hover colour stayed
+ * muted, while live Multica renders them muted → foreground on hover, 6px,
+ * `cursor: default`, `appearance: button` and the donor default easing.
+ *
+ * Same kind of Pivot cascade fix as the tab caption rule above, so it stays
+ * here: unlayered, scoped to the two buttons inside `[data-peek-nav]` and
+ * nothing else. The global `[data-slot='button']` rule is NOT changed.
+ *
+ * Every value is the donor's own, no new numbers:
+ *   color            `--muted-foreground` / `--foreground` (tokens.css:222,205)
+ *   border-radius    `.rounded-button-sm` (multica-utilities.css:3069)
+ *   transition       `.transition-[color,…]` (multica-utilities.css:3076) fed by
+ *                    the donor theme defaults (multica-layers.css:94-95)
+ *   appearance       donor base preflight (multica-layers.css:547)
+ *   cursor           `default` — live has no author cursor rule on these
+ *                    buttons, so this is the CSS initial keyword it computes to.
+ *
+ * Three more computed values were still Pivot's, measured against live Multica:
+ *   - `transition-delay` / `transition-behavior`: the donor utility above sets
+ *     only three longhands, so live computes the CSS initial `0s` / `normal`,
+ *     single values. Pivot's unlayered `[data-slot='button']` five-part
+ *     `transition` shorthand (multica-primitives.css:43-47) serialises both as
+ *     five-value lists. Restated here with those initial values.
+ *   - `outline-color`: live gets the donor base preflight
+ *     `outline-ring/50` (packages/ui/styles/base.css:627 →
+ *     multica-layers.css:569-575, `color-mix(in oklab, var(--ring) 50%,
+ *     transparent)`); the donor's own `outline-none` utility sits in
+ *     `@layer utilities` and loses to `@layer base`, so the ring colour stays
+ *     put on hover. In Pivot the unlayered `[data-slot='button'] { outline:
+ *     none }` (multica-primitives.css:40) resets it to `currentcolor`, so it
+ *     tracked muted → foreground. Restated here with the donor declaration.
+ *     `outline-style` stays `none` on both sides.
+ *   - `font-family`: the donor stack (apps/web/app/globals.css:36-40) is
+ *     `var(--font-ui, var(--font-inter)), var(--font-cjk, var(--font-cjk-sans))`
+ *     with `--font-inter` from next/font (app/layout.tsx:43-48) and the CJK
+ *     chain `--font-cjk-sans`; `sa44-port-bridge.css:90` re-points `--font-sans`
+ *     at `ui-sans-serif, system-ui, sans-serif`. The donor's own variables are
+ *     restated on the element and the chain is kept, CJK tail included. */
+[data-peek-nav] > [data-slot='button'] {
+  color: var(--muted-foreground);
+  border-radius: var(--button-radius-sm, calc(var(--radius) * .75));
+  cursor: default;
+  appearance: button;
+  -webkit-appearance: button;
+  /* Donor theme defaults, restated on the element because the bridge re-points
+   * them at the Pivot tokens on :root. The donor's own var() chain is kept. */
+  --default-transition-duration: .15s;
+  --default-transition-timing-function: cubic-bezier(.4, 0, .2, 1);
+  transition-property: color, background-color, border-color, box-shadow, translate;
+  transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
+  transition-duration: var(--tw-duration, var(--default-transition-duration));
+  /* The donor utility declares no delay / behavior, so live computes the CSS
+   * initial values, one each. */
+  transition-delay: 0s;
+  transition-behavior: normal;
+  /* Donor base preflight `outline-ring/50`. */
+  outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+  /* Donor font stack (globals.css:36-40 + layout.tsx next/font), scoped here. */
+  --font-inter: "Inter", "Inter Fallback";
+  --font-cjk-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei", "Noto Sans CJK SC", "Apple SD Gothic Neo", "Malgun Gothic",
+    "Noto Sans CJK KR", sans-serif;
+  --font-sans: var(--font-ui, var(--font-inter)), var(--font-cjk, var(--font-cjk-sans));
+  font-family: var(--font-sans);
+}
+@media (hover: hover) {
+  [data-peek-nav] > [data-slot='button']:hover {
+    color: var(--foreground);
+  }
+}
 .mission-peek__crumb { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--ds-muted-foreground); font-size: var(--ds-text-label); line-height: var(--ds-text-label-lh); }
 .mission-peek__crumb-sep { opacity: 0.6; }
 .mission-peek__crumb-id { color: var(--ds-foreground); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

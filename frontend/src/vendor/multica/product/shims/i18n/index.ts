@@ -5,8 +5,12 @@
 // interpolate {{count}} / {{name}} the way the donor's i18n helper does.
 import issuesZh from './issues.zh-Hans.json'
 import editorZh from './editor.zh-Hans.json'
+// Step3 dialog rework: the donor useTimeAgo reads `common` (time.just_now /
+// minutes_ago / hours_ago / days_ago). Verbatim copy of
+// packages/views/locales/zh-Hans/common.json.
+import commonZh from './common.zh-Hans.json'
 
-const DICTS: Record<string, any> = { issues: issuesZh, editor: editorZh }
+const DICTS: Record<string, any> = { issues: issuesZh, editor: editorZh, common: commonZh }
 
 function interpolate(template: string, vars?: Record<string, unknown>): string {
   return template.replace(/\{\{(\w+)\}\}/g, (_m, key) => String(vars?.[key] ?? ''))
@@ -55,8 +59,27 @@ export function useT(ns = 'issues') {
   return { t: makeT(DICTS[ns] ?? issuesZh) }
 }
 export function useLocale() { return 'zh-CN' }
+/* Step3 dialog rework · relative time, ported from
+ * packages/views/i18n/use-time-ago.ts (verbatim segmentation; the `common`
+ * locale strings are the donor's own). The old shim returned
+ * `toLocaleString('zh-CN')`, which is absolute time: in the process block's
+ * folded header it pushed the summary label out ("状态改为 进…" next to
+ * "2026/12/9 18:00:00 – 2026/12/9 18:07:00").
+ * Tooltips are NOT touched: comment-card.tsx / process-activity-block.tsx
+ * still render `new Date(...).toLocaleString(locale)` in TooltipContent,
+ * exactly as the donor does. */
 export function useTimeAgo() {
-  return (dateStr: string) => { try { return new Date(dateStr).toLocaleString('zh-CN', { hour12: false }) } catch { return dateStr } }
+  const { t } = useT('common')
+  return (dateStr: string): string => {
+    const diff = Date.now() - new Date(dateStr).getTime()
+    const minutes = Math.floor(diff / 60000)
+    if (minutes < 1) return t(($: any) => $.time.just_now)
+    if (minutes < 60) return t(($: any) => $.time.minutes_ago, { count: minutes })
+    const hours = Math.floor(minutes / 60)
+    if (hours < 24) return t(($: any) => $.time.hours_ago, { count: hours })
+    const days = Math.floor(hours / 24)
+    return t(($: any) => $.time.days_ago, { count: days })
+  }
 }
 export type ActivityT = ReturnType<typeof makeT>
 export type IssuesT = ActivityT

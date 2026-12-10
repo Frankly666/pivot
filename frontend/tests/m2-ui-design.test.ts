@@ -122,7 +122,7 @@ describe('official E5 silent card', () => {
     expect(html).toContain('进行中')
     expect(html).toContain('P1')
     expect(html).toContain('card__line')
-    expect(html).toContain('card__identifier')
+    expect(html).not.toContain('card__identifier')
     for (const word of ['card__entry', 'card__input-capsule', 'capsule__clip', 'capsule__send', 'card-action--primary', 'card__quick-input', '确认批准']) expect(html).not.toContain(word)
   })
   it('splits long body copy evenly without orphan characters', () => {

@@ -14,6 +14,7 @@
  * and rendered by MulticaActivityFeed so Rollup keeps the donor trees in the
  * served bundle.
  */
+import { useCallback, useState } from 'react'
 import { CommentCard, type CommentCardProps } from './comment-card'
 import { CommentInput } from './comment-input'
 import { ProcessActivityBlock, type ProcessActivityBlockProps, ActivityStreamBlock } from './process-activity-block'
@@ -126,10 +127,62 @@ export function DonorCommentCard({ entry, issueId = 'global', replies = [] }: {
   )
 }
 
-export function DonorProcessBlock({ events, isTrailing = true, manuallyExpanded = true }: {
+/**
+ * The donor's own fold state, copied from issue-detail.tsx:1457-1458 (two id sets),
+ * :1490-1522 (toggleActivityBlock / showOlderActivities) and :3739-3743 (props).
+ * The `id` passed to toggleActivityBlock / showOlderActivities is the block's
+ * group id; the feed passes one block id so every 动态 tab block keeps its state
+ * when the filter changes. Display state only — no fetch.
+ */
+export function useProcessFoldState() {
+  const [expandedActivityIds, setExpandedActivityIds] = useState<Set<string>>(() => new Set())
+  const [collapsedActivityIds, setCollapsedActivityIds] = useState<Set<string>>(() => new Set())
+  const [showOlderActivityIds, setShowOlderActivityIds] = useState<Set<string>>(() => new Set())
+  const toggleActivityBlock = useCallback((id: string, currentlyExpanded: boolean) => {
+    if (currentlyExpanded) {
+      setCollapsedActivityIds((prev) => {
+        const next = new Set(prev)
+        next.add(id)
+        return next
+      })
+      setExpandedActivityIds((prev) => {
+        if (!prev.has(id)) return prev
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+    } else {
+      setExpandedActivityIds((prev) => {
+        const next = new Set(prev)
+        next.add(id)
+        return next
+      })
+      setCollapsedActivityIds((prev) => {
+        if (!prev.has(id)) return prev
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+    }
+  }, [])
+  const showOlderActivities = useCallback((id: string) => {
+    setShowOlderActivityIds((prev) => {
+      if (prev.has(id)) return prev
+      const next = new Set(prev)
+      next.add(id)
+      return next
+    })
+  }, [])
+  return { expandedActivityIds, collapsedActivityIds, showOlderActivityIds, toggleActivityBlock, showOlderActivities }
+}
+
+export function DonorProcessBlock({ events, groupId = 'process-block', isTrailing = true, fold }: {
   readonly events: readonly FeedEntry[]
+  /** Group id this block's fold state is keyed by (donor: the activity-group item id). */
+  readonly groupId?: string
   readonly isTrailing?: boolean
-  readonly manuallyExpanded?: boolean
+  /** issue-detail.tsx:3739-3743 state; omitted (tests / one-off mounts) = donor defaults. */
+  readonly fold?: ReturnType<typeof useProcessFoldState>
 }) {
   const ctx = useProcessRenderContext()
   return (
@@ -137,11 +190,11 @@ export function DonorProcessBlock({ events, isTrailing = true, manuallyExpanded 
       {...ctx}
       events={events.map(feedEntryToProcessEvent)}
       isTrailing={isTrailing}
-      manuallyExpanded={manuallyExpanded}
-      manuallyCollapsed={false}
-      showOlder
-      onToggle={NOOP}
-      onToggleShowOlder={NOOP}
+      manuallyExpanded={fold ? fold.expandedActivityIds.has(groupId) : false}
+      manuallyCollapsed={fold ? fold.collapsedActivityIds.has(groupId) : false}
+      showOlder={fold ? fold.showOlderActivityIds.has(groupId) : false}
+      onToggle={(currentlyExpanded) => { fold?.toggleActivityBlock(groupId, currentlyExpanded) }}
+      onToggleShowOlder={() => { fold?.showOlderActivities(groupId) }}
     />
   )
 }

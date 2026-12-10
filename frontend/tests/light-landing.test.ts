@@ -235,7 +235,7 @@ describe('E5 silent card and 320×240 confirmation host', () => {
     }))
     expect(html).toContain('card__head')
     expect(html).toContain('card__line')
-    expect(html).toContain('card__identifier')
+    expect(html).not.toContain('card__identifier')
     expect(html).not.toContain('card-action card__entry')
     expect(html).not.toContain('card__input-capsule')
     expect(html).not.toContain('card-action--primary')

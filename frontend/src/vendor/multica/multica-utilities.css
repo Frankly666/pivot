@@ -3008,6 +3008,152 @@
   .py-1 {
     padding-block: calc(var(--spacing) * 1);
   }
+  .ml-4 {
+    margin-left: calc(var(--spacing) * 4);
+  }
+  .w-\[calc\(100\%\+1rem\)\] {
+    width: calc(100% + 1rem);
+  }
+  .max-w-48 {
+    max-width: calc(var(--spacing) * 48);
+  }
+  .max-w-\[calc\(100\%\+1rem\)\] {
+    max-width: calc(100% + 1rem);
+  }
+  .underline-offset-4 {
+    text-underline-offset: 4px;
+  }
+  .transition-transform {
+    transition-property: transform, translate, scale, rotate;
+    transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
+    transition-duration: var(--tw-duration, var(--default-transition-duration));
+  }
+  .duration-150 {
+    --tw-duration: .15s;
+    transition-duration: .15s;
+  }
+  .ease-\[cubic-bezier\(0\.23\,1\,0\.32\,1\)\] {
+    --tw-ease: cubic-bezier(.23,1,.32,1);
+    transition-timing-function: cubic-bezier(.23, 1, .32, 1);
+  }
+  .before\:top-2\.5:before {
+    content: var(--tw-content);
+    top: calc(var(--spacing) * 2.5);
+  }
+  .before\:bottom-2\.5:before {
+    content: var(--tw-content);
+    bottom: calc(var(--spacing) * 2.5);
+  }
+  .before\:left-\[7\.5px\]:before {
+    content: var(--tw-content);
+    left: 7.5px;
+  }
+  .before\:w-px:before {
+    content: var(--tw-content);
+    width: 1px;
+  }
+  .before\:bg-surface-border:before {
+    content: var(--tw-content);
+    background-color: var(--surface-border);
+  }
+  @media (hover: hover) {
+    .hover\:bg-surface-hover:hover {
+      background-color: var(--surface-hover);
+    }
+  }
+  @media (hover: hover) {
+    .hover\:underline:hover {
+      text-decoration-line: underline;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .motion-reduce\:transition-none {
+      transition-property: none;
+    }
+  }
+  .ml-1 {
+    margin-left: calc(var(--spacing) * 1);
+  }
+  .size-\[var\(--button-height-sm\)\] {
+    width: var(--button-height-sm);
+    height: var(--button-height-sm);
+  }
+  .rounded-button {
+    border-radius: var(--button-radius, var(--radius));
+  }
+  .rounded-button-sm {
+    border-radius: var(--button-radius-sm, calc(var(--radius) * .75));
+  }
+  .bg-clip-padding {
+    background-clip: padding-box;
+  }
+  .transition-\[color\,background-color\,border-color\,box-shadow\,translate\] {
+    transition-property: color, background-color, border-color, box-shadow, translate;
+    transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
+    transition-duration: var(--tw-duration, var(--default-transition-duration));
+  }
+  .select-none {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  @media (hover: hover) {
+    .hover\:bg-muted:hover {
+      background-color: var(--muted);
+    }
+  }
+  .focus-visible\:border-ring:focus-visible {
+    border-color: var(--ring);
+  }
+  .focus-visible\:ring-3:focus-visible {
+    --tw-ring-shadow: var(--tw-ring-inset, ) 0 0 0 calc(3px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  .disabled\:pointer-events-none:disabled {
+    pointer-events: none;
+  }
+  .disabled\:opacity-50:disabled {
+    opacity: .5;
+  }
+  :where([data-slot="button-group"]) .in-data-\[slot\=button-group\]\:rounded-lg {
+    border-radius: var(--radius);
+  }
+  @media (hover: hover) {
+    .dark\:hover\:bg-muted\/50:is(.dark *):where(:not(.landing-light, .landing-light *)):hover {
+      background-color: var(--muted);
+    }
+
+    @supports (color: color-mix(in lab, red, red)) {
+      .dark\:hover\:bg-muted\/50:is(.dark *):where(:not(.landing-light, .landing-light *)):hover {
+        background-color: color-mix(in oklab, var(--muted) 50%, transparent);
+      }
+    }
+  }
+  .dark\:aria-invalid\:border-destructive\/50:is(.dark *):where(:not(.landing-light, .landing-light *))[aria-invalid="true"] {
+    border-color: var(--destructive);
+  }
+  @supports (color: color-mix(in lab, red, red)) {
+    .dark\:aria-invalid\:border-destructive\/50:is(.dark *):where(:not(.landing-light, .landing-light *))[aria-invalid="true"] {
+      border-color: color-mix(in oklab, var(--destructive) 50%, transparent);
+    }
+  }
+  .dark\:aria-invalid\:ring-destructive\/40:is(.dark *):where(:not(.landing-light, .landing-light *))[aria-invalid="true"] {
+    --tw-ring-color: var(--destructive);
+  }
+  @supports (color: color-mix(in lab, red, red)) {
+    .dark\:aria-invalid\:ring-destructive\/40:is(.dark *):where(:not(.landing-light, .landing-light *))[aria-invalid="true"] {
+      --tw-ring-color: color-mix(in oklab, var(--destructive) 40%, transparent);
+    }
+  }
+  .\[\&_svg\]\:pointer-events-none svg {
+    pointer-events: none;
+  }
+  .\[\&_svg\]\:shrink-0 svg {
+    flex-shrink: 0;
+  }
+  .\[\&_svg\:not\(\[class\*\=\'size-\'\]\)\]\:size-4\.5 svg:not([class*="size-"]) {
+    width: calc(var(--spacing) * 4.5);
+    height: calc(var(--spacing) * 4.5);
+  }
 }
 
 /* Verbatim unlayered donor rule */

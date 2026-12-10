@@ -22,7 +22,9 @@ import { cn } from '../../vendor/multica/components/cn'
  *     agent Bot glyph / provider mark the demo Avatar paints.
  *   PROVIDER_MARKS — product ProviderLogo is keyed by lowercase slug and
  *     imports 7 static assets; no display-name → mark map exists.
- *   ENTER — product inlines its own animate-in strings, no export.
+ *   ENTER — landing-page entrance only. The product comment rows mount still and
+ *     reveal through revealElement (comment-card.tsx:1411, :1567; useRunCommentMotion),
+ *     so the 300ms slide-in + 40ms stagger is NOT applied to timeline rows.
  *   PullRequest (hero-blocks PR attachment card) — landing-page only, no
  *     product counterpart. product/pull-request-list.tsx
  *     (PullRequestInlineSummary / PullRequestList) and
@@ -33,7 +35,7 @@ import { cn } from '../../vendor/multica/components/cn'
  *   Checklist / LoadChart / BarList / TimeoutChart / ReportCluster / Replies
  *     — hero-blocks only; these carry live feed display, so they stay rather
  *     than dropping the blocks from the UI. */
-import { FeedAvatar, AvatarStack as DonorAvatarStack, PROVIDER_MARKS, ENTER } from '../../vendor/multica/demo/mock-kit'
+import { FeedAvatar, AvatarStack as DonorAvatarStack, PROVIDER_MARKS } from '../../vendor/multica/demo/mock-kit'
 import {
   Checklist as DonorChecklist,
   PullRequest as DonorPullRequest,
@@ -54,7 +56,7 @@ import type { CardAction } from '../../contracts/api'
 import { KernelTransport } from '../../lib/transport'
 import {
   CommentCard, CommentInput, ProcessActivityBlock, PullRequestList, PullRequestInlineSummary,
-  DonorCommentCard, DonorProcessBlock, DonorPullRequestList, DonorPullRequestInlineSummary,
+  DonorCommentCard, DonorProcessBlock, useProcessFoldState, DonorPullRequestList, DonorPullRequestInlineSummary,
   DonorCommentInput, feedAttachmentToPullRequest, DONOR_PROBE_SYMBOLS,
 } from '../../vendor/multica/product/donor-mounts'
 import type {
@@ -187,20 +189,29 @@ export function ActivityFilterTabs({ value, onChange, discussionCount, processEv
   readonly discussionCount: number
   readonly processEventCount: number
 }) {
+  const { t } = useT('issues')
+  // Labels and classes are the donor's own (issue-detail.tsx:4417-4421, :4432-4443):
+  // 全部 / 仅评论 / 系统动态 from locales/zh-Hans/issues.json timeline.filter_*.
   const tabs = [
-    { value: 'all' as const, label: '全部', count: null },
-    { value: 'comments' as const, label: '评论', count: discussionCount },
-    { value: 'activity' as const, label: '动态', count: processEventCount },
+    { value: 'all' as const, label: t(($: any) => $.timeline.filter_all), count: null },
+    { value: 'comments' as const, label: t(($: any) => $.timeline.filter_comments), count: discussionCount },
+    { value: 'activity' as const, label: t(($: any) => $.timeline.filter_activity), count: processEventCount },
   ]
   return (
-    <div role="tablist" aria-label="筛选时间线" data-timeline-filter className="inline-flex items-center gap-0.5 rounded-md bg-muted p-0.5">
-      {tabs.map((tab) => (
-        <button key={tab.value} type="button" role="tab" aria-selected={value === tab.value} onClick={() => onChange(tab.value)}
-          className={cn('inline-flex items-center gap-1 rounded-xs px-2 py-0.5 text-caption font-medium transition-colors focus-visible:ring-2', value === tab.value ? 'bg-card text-foreground shadow-[var(--surface-shadow)]' : 'text-muted-foreground')}>
-          <span>{tab.label}</span>
-          {tab.count !== null ? <span className="text-micro tabular-nums text-muted-foreground">{tab.count}</span> : null}
-        </button>
-      ))}
+    <div role="tablist" aria-label={t(($: any) => $.timeline.filter_label)} data-timeline-filter className="inline-flex items-center gap-0.5 rounded-md bg-muted p-0.5">
+      {tabs.map((tab) => {
+        const active = value === tab.value
+        return (
+          <button key={tab.value} type="button" role="tab" aria-selected={active} onClick={() => onChange(tab.value)}
+            className={cn(
+              'inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-2 py-0.5 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              active ? 'bg-surface text-foreground shadow-[var(--surface-shadow)]' : 'text-muted-foreground hover:text-foreground',
+            )}>
+            <span>{tab.label}</span>
+            {tab.count !== null ? <span className="text-micro tabular-nums text-muted-foreground">{tab.count}</span> : null}
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -338,6 +349,9 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
 }) {
   const { t } = useT('issues')
   const [filter, setFilter] = useState<'all' | 'comments' | 'activity'>('all')
+  // Step3 dialog: the process block's fold state lives with the feed, keyed by
+  // issueId (donor: the activity-group item id; this feed has ONE such block).
+  const fold = useProcessFoldState()
   const scrollRef = useRef<HTMLDivElement>(null)
   const discussionCount = entries.filter((entry) => entry.type === 'comment').length
   const processEventCount = entries.length - discussionCount
@@ -362,10 +376,20 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
     return null
   })()
 
-  useEffect(() => {
-    const el = scrollRef.current
-    if (el && typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'auto' })
-  }, [shown.length])
+  /* Step3 dialog rework · the feed opens at the TOP, like the donor.
+   *
+   * This used to be a `useEffect` that scrolled the activity scroller to
+   * `scrollHeight` on every `shown.length` change, so the tabs and the
+   * 「展开更早」 control started above the fold.
+   *
+   * Donor: packages/views/issues/components/issue-detail.tsx:3155-3168
+   *   useIssueDetailScrollRestore({ …, disabled: isPeek || pendingHighlight || !!readingAnchor })
+   *   // A peek always opens at the top: it is a glance, not a place to return to.
+   * and issue-detail.tsx:2078-2080 `skipRestore: isPeek` / `ownsTimelineScroll = isPeek …`.
+   * Donor never scrolls the timeline to the bottom on open — the only
+   * `align: "end"` jump (:2141) is a freshly POSTED comment, and the only
+   * `scrollTo` on the container (:2906) goes to top: 0. So the effect is gone.
+   * `scrollRef` stays: it is still the scroller for 「跳到最新」 below. */
 
   return (
     <div className="flex flex-1 min-h-0 flex-col" data-mc="issue-activity" data-comment-images="thumbnails" data-donor-symbols={DONOR_PROBE_SYMBOLS.join(',')}>
@@ -382,17 +406,15 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
             </div>
             <div className="mt-4 flex flex-col gap-3" data-mc="activity-timeline">
               {filter !== 'comments' && processShown.length > 0 ? (
-                <DonorProcessBlock events={processShown} />
+                <DonorProcessBlock events={processShown} groupId={issueId} fold={fold} />
               ) : null}
-              {commentShown.map((entry, index) => (
-                <div key={entry.id} className={ENTER} style={{ animationDelay: `${index * 40}ms` }}>
+              {commentShown.map((entry) => (
+                <div key={entry.id}>
                   <CommentCardFromEntry entry={entry} issueId={issueId} />
                   {afterComment?.(entry) ?? null}
                 </div>
               ))}
-              {activitySlotNode != null ? (
-                <div className={ENTER}>{activitySlotNode}</div>
-              ) : null}
+              {activitySlotNode}
               {timelineFooter ?? null}
               {/* SA-62 W-A01: the demo ACM-151 PR fixture and unused-blocks
                   gallery are demo-only. On the live kernel peek path they must

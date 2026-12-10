@@ -30,7 +30,20 @@ export function ActorAvatar({ name, initials, size = DEFAULT_AVATAR_SIZE, classN
   void [actorId, avatarUrl, profileRequiresDirectoryEntry, enableHoverCard, showStatusDot, rest]
   const isAgent = actorType === 'agent'
   const safeName = name ?? String(actorId ?? "?")
-  const safeInitials = initials ?? safeName.slice(0, 2)
+  /* Step3 dialog rework · initials fallback now matches the donor.
+   *
+   * Donor: packages/views/common/actor-avatar.tsx:117 passes
+   *   initials={getActorInitials(actorType, actorId, resolvedName)}
+   * and packages/core/workspace/hooks.ts:130-141 computes it as
+   *   name.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2)
+   * The donor UI avatar (packages/ui/components/common/actor-avatar.tsx:16)
+   * takes `initials` as a REQUIRED prop and renders it as-is (:96) — it has no
+   * fallback of its own. Pivot's callers pass no `initials`, so this port used
+   * to fall back to `safeName.slice(0, 2)`, which is a DIFFERENT algorithm: a
+   * two-character name with no space (「胥帅」) painted the whole name in the
+   * avatar next to the full name again. The fallback is now the donor's own
+   * computation (「胥帅」 → 「胥」); callers that pass `initials` are unchanged. */
+  const safeInitials = initials ?? safeName.split(' ').map((w) => w[0]).join('').toUpperCase().slice(0, 2)
   const diameter = `var(--avatar-slot-size, ${AVATAR_SIZE_PX[size]}px)`
   const scaled = (ratio: number) => `calc(${diameter} * ${ratio})`
   return (
