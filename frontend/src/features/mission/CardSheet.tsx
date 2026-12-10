@@ -50,6 +50,12 @@ function captions(action: CardAction, item: WorkItemDto, gate?: GateDto): readon
   return twoLines(detail || `${item.goal} · ${action.label}`)
 }
 function ctaLabel(action: CardAction): string { return CTA_LABEL[action.id] ?? action.label }
+/** `data-sheet-kind` is the style hook (mission.css keys the tall sheets on the decision): a kernel id
+ * `gate:<gate_id>:<decision>` keeps the decision-only value the selectors were written for. */
+function sheetKind(action: CardAction): string {
+  const kernel = /^gate:.+:(approve|reject|accept|rework|answer)$/.exec(action.id)
+  return kernel ? `gate:${kernel[1]}` : action.id
+}
 
 export function CardSheet({ item, gate, actions, initial, connected, onRun, onClose }: {
   readonly item: WorkItemDto
@@ -87,7 +93,7 @@ export function CardSheet({ item, gate, actions, initial, connected, onRun, onCl
     if (intent.submit) fire(text.trim() || undefined)
   }
   return (
-    <motion.div className="card-sheet" role="dialog" aria-label={sheetTitle(action)} data-sheet-kind={action.id} {...presence} onClick={(event) => event.stopPropagation()}>
+    <motion.div className="card-sheet" role="dialog" aria-label={sheetTitle(action)} data-sheet-kind={sheetKind(action)} {...presence} onClick={(event) => event.stopPropagation()}>
       <div className="card-sheet__head">
         <StatusIcon kind={status} />
         <span className="card-sheet__status">{statusWord(status)}</span>

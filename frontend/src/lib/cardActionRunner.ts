@@ -6,13 +6,17 @@
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
 /**
- * Transitional executor for generic card actions. It branches on `action.kind` and on what the
- * context binds (gate vs task), never on labels or action ids. When the kernel ships
- * `POST /tasks/{id}/actions/{action_id}`, this file is replaced by one call.
+ * Card action executor.
  *
- * `commandId` is the idempotency key of one execution: for a gate decision it is the
- * `decision_id`, for a cancel the `X-Command-Id`, for a followup the `client_message_id`
- * (so a retry after a failure keeps the same identity and the server can dedupe).
+ * A kernel action (`cancel`, `gate:<gate_id>:<decision>`, `followup:<i>`) is ONE call:
+ * `POST /user/tasks/{task_id}/actions/{action_id}` with `{command_id, text?}`, the id going back
+ * verbatim (ADR-0004 §5). `link` is opened by the frontend. A session-level gate has no kernel
+ * task, and an id from the local fallback projection (no `item.actions`) has no kernel counterpart;
+ * both keep the legacy endpoints until the kernel derives them.
+ *
+ * `commandId` is the idempotency key of one execution: it is the `command_id` body field of the
+ * action call, the `decision_id` of a legacy gate resolve, the `X-Command-Id` of a legacy cancel and
+ * the `client_message_id` of a legacy followup (so a retry keeps the same identity and the server dedupes).
  */
 
 import type { CardActionRequest } from '../contracts/api'
@@ -26,6 +30,18 @@ export class CardActionError extends Error {
   }
 }
 
+/** `gate:<gate_id>:<decision>` (ADR-0004 §2); the gate id may itself contain colons. */
+export function kernelGateAction(id: string): { readonly gateId: string; readonly decision: string } | null {
+  const parts = id.split(':')
+  if (parts[0] !== 'gate' || parts.length < 3 || !parts[parts.length - 1]) return null
+  return { gateId: parts.slice(1, -1).join(':'), decision: parts[parts.length - 1] }
+}
+
+/** Ids the kernel derives and executes: `cancel`, `gate:<gate_id>:<decision>`, `followup:<i>`. */
+export function isKernelActionId(id: string): boolean {
+  return id === 'cancel' || kernelGateAction(id) !== null || /^followup:\d+$/.test(id)
+}
+
 export async function executeCardAction(transport: KernelTransport, request: CardActionRequest): Promise<void> {
   const { action, context, commandId, text } = request
   if (action.kind === 'link') {
@@ -33,8 +49,20 @@ export async function executeCardAction(transport: KernelTransport, request: Car
     window.open(transport.resolveHref(action.href), '_blank', 'noopener,noreferrer')
     return
   }
+  if (!context.taskId) {
+    // Session-level gate (no kernel task to POST to): the legacy resolve endpoint is its only target.
+    if (context.gateId && context.decision) {
+      await transport.resolveGate(context.gateId, commandId, context.decision, text)
+      return
+    }
+    throw new CardActionError('动作没有可执行的目标。', false)
+  }
+  if (isKernelActionId(action.id)) {
+    await transport.runTaskAction(context.taskId, action.id, commandId, text)
+    return
+  }
+  // Transitional fallback ids (no `item.actions`): `quick` / `sheet:*` → message, `gate:<decision>` → resolve, else cancel.
   if (action.kind === 'followup') {
-    if (!context.taskId) throw new CardActionError('动作缺少目标任务。', false)
     const submission = { client_message_id: commandId, text: text ?? '', task_ref: context.taskId, attachments: [] }
     await submitWithReconciliation(transport, submission)
     return
@@ -43,11 +71,7 @@ export async function executeCardAction(transport: KernelTransport, request: Car
     await transport.resolveGate(context.gateId, commandId, context.decision, text)
     return
   }
-  if (context.taskId) {
-    await transport.cancelWorkItem(context.taskId, commandId)
-    return
-  }
-  throw new CardActionError('动作没有可执行的目标。', false)
+  await transport.cancelWorkItem(context.taskId, commandId)
 }
 
 export interface CardActionBatchResult {

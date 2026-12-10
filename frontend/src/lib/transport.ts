@@ -63,6 +63,12 @@ export interface StreamDisconnect {
   readonly cursor: number
 }
 
+/** `ActionResult` of the generic action endpoint: the fresh card (with recomputed `actions`) and, for a followup, the created task. */
+export interface TaskActionResultDto {
+  readonly task: WorkItemDto
+  readonly created_task?: WorkItemDto | null
+}
+
 export class KernelTransport {
   readonly base: string
   constructor(base = resolveApiBase()) {
@@ -162,6 +168,14 @@ export class KernelTransport {
 
   cancelWorkItem(id: string, commandId: string): Promise<unknown> {
     return this.req(`/user/tasks/${id}/cancel`, { method: 'POST', headers: { 'X-Command-Id': commandId } })
+  }
+
+  /** 通用动作入口（ADR-0004 §5）：内核给出的 action id 原样回传，一次 POST 执行；返回本任务最新卡片与 followup 新建的任务。 */
+  runTaskAction(taskId: string, actionId: string, commandId: string, text?: string): Promise<TaskActionResultDto> {
+    return this.req<TaskActionResultDto>(`/user/tasks/${encodeURIComponent(taskId)}/actions/${encodeURIComponent(actionId)}`, {
+      method: 'POST',
+      body: JSON.stringify({ command_id: commandId, ...(text ? { text } : {}) }),
+    })
   }
 
   setPaused(paused: boolean, commandId: string): Promise<SettingsDto> {

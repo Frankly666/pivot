@@ -415,8 +415,11 @@ export function MissionTaskModal({
     setUploads([])
   }, [onContinue, item.id, uploads])
   const running = !!(activeTurnId || activeTurnStatus)
-  const actions = gate ? cardActions(item, [gate]).filter((action) => action.kind === 'command') : []
+  // Kernel `item.actions` are the source for every surface below; their ids (`gate:<gate_id>:<decision>`,
+  // `cancel`, `followup:<i>`) reach the kernel untouched. The CardActionBar is the decision row, so it shows the
+  // open gate's actions only — a task-level `cancel` stays in the peek sheet (SA-62).
   const peekActions = cardActions(item, gates)
+  const actions = gate ? peekActions.filter((action) => action.kind === 'command' && action.id.startsWith('gate:')) : []
   const sheetActions = peekActions.filter((action) => action.kind === 'command' || action.kind === 'sheet')
   const capsuleAction = entryAction(item, gates)
   const entry = entryLabel(item, gates)
