@@ -19,17 +19,17 @@ export interface SettingsEntry {
 }
 
 const SchemaSettingsPane = lazy(() => import('../features/settings/SchemaSettingsPane'))
-const ExecutorsPane = lazy(() => import('../features/settings/ExecutorsPane'))
+const OrcaAgentsPane = lazy(() => import('../features/settings/OrcaAgentsPane'))
 const SafetySettingsPane = lazy(() => import('../features/settings/SafetySettingsPane'))
 
 export const SettingsModalHost = lazy(() => import('../features/settings/SettingsModal'))
 
 /** SA-46 · in-shell worker CollectionPage host. Exposed from the registry so AppShell
  *  stays registry-driven (F2) instead of reaching into features/settings directly. */
-export const WorkerSurfaceHost = lazy(() => import('../features/settings/ExecutorsPane'))
+export const WorkerSurfaceHost = lazy(() => import('../features/settings/OrcaAgentsPane'))
 
 export const SETTINGS_PANES: readonly SettingsEntry[] = [
   { id: 'appearance', group: '外观', title: '外观', order: 20, pane: SchemaSettingsPane },
-  { id: 'executors', group: 'worker', title: 'worker', order: 25, pane: ExecutorsPane },
+  { id: 'executors', group: 'worker', title: 'worker', order: 25, pane: OrcaAgentsPane },
   { id: 'safety', group: '安全与记忆', title: '安全与记忆', order: 30, pane: SafetySettingsPane },
 ]
