@@ -57,11 +57,12 @@ import { KernelTransport } from '../../lib/transport'
 import {
   CommentCard, CommentInput, ProcessActivityBlock, PullRequestList, PullRequestInlineSummary,
   DonorCommentCard, DonorProcessBlock, useProcessFoldState, DonorPullRequestList, DonorPullRequestInlineSummary,
-  DonorCommentInput, feedAttachmentToPullRequest, DONOR_PROBE_SYMBOLS,
+  DonorCommentInput, feedAttachmentToPullRequest, feedEntryToProcessEvent, DONOR_PROBE_SYMBOLS,
 } from '../../vendor/multica/product/donor-mounts'
 import type {
   FeedActor, FeedAttachment, FeedEntry,
 } from './activityFeedAdapter'
+import { resolveProcessGroupDisplay } from '../../vendor/multica/product/shims/utils/process-timeline'
 import { MULTICA_UNUSED_BLOCKS } from './activityFeedAdapter'
 import {
   resolveStatusCategory, resolveStatusColor, resolveStatusIcon,
@@ -359,6 +360,29 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
     : filter === 'activity' ? entries.filter((entry) => entry.type === 'activity') : entries
   const processShown = shown.filter((e) => e.type === 'activity')
   const commentShown = shown.filter((e) => e.type === 'comment')
+  /* W-A10: DiffStat-only downgrade cards for the activity rows. The kernel
+   * adapter hangs a `kind: 'commit'` block on the `type: 'activity'` row, but
+   * the donor process block paints the row text only, so the +/- card has to be
+   * mounted next to it. Only rows the block actually shows get a card: the
+   * donor's own fold rule decides that, so a collapsed block does not leak the
+   * cards of the events it hides. No card at all for a row without additions /
+   * deletions; no checks, no PR URL. */
+  const processCommitRows = (() => {
+    if (filter === 'comments' || processShown.length === 0) return []
+    const { visibleEvents } = resolveProcessGroupDisplay({
+      events: processShown.map(feedEntryToProcessEvent),
+      isTrailing: true,
+      manuallyExpanded: fold.expandedActivityIds.has(issueId),
+      manuallyCollapsed: fold.collapsedActivityIds.has(issueId),
+      showOlder: fold.showOlderActivityIds.has(issueId),
+    })
+    // The donor maps each row to a timeline entry (attachments become a plain
+    // list there), so match the visible rows back to the feed entries by id.
+    const visibleIds = new Set(
+      (visibleEvents as readonly { kind: 'activity'; entry: { id: string } }[]).map((event) => event.entry.id),
+    )
+    return processShown.filter((entry) => visibleIds.has(entry.id) && (entry.attachments ?? []).some((block) => block.kind === 'commit'))
+  })()
   /* Step3 cut3: under the 动态 (activity) tab the comment rows are filtered out,
    * so the afterComment slot has no row to hang under and the task-dialog run
    * block disappeared with it. Render the slot once here, after the process
@@ -406,7 +430,14 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
             </div>
             <div className="mt-4 flex flex-col gap-3" data-mc="activity-timeline">
               {filter !== 'comments' && processShown.length > 0 ? (
-                <DonorProcessBlock events={processShown} groupId={issueId} fold={fold} />
+                <>
+                  <DonorProcessBlock events={processShown} groupId={issueId} fold={fold} />
+                  {processCommitRows.map((entry) => (
+                    <div key={`commit-${entry.id}`} data-mc="activity-attachments" className="mt-1.5 pl-8 max-md:pl-0">
+                      <AttachmentList attachments={(entry.attachments ?? []).filter((block) => block.kind === 'commit')} />
+                    </div>
+                  ))}
+                </>
               ) : null}
               {commentShown.map((entry) => (
                 <div key={entry.id}>
