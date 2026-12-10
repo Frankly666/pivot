@@ -5,13 +5,68 @@
  * Mode dark/system UI present; kernel ThemeMode remains light-only (residual).
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, FileArchive, FolderInput, Monitor, Moon, Sun } from 'lucide-react'
+import { ChevronDown, FileArchive, FolderInput } from 'lucide-react'
+import { Monitor, Moon, Sun } from './multicaModeIcons'
 import type { ScreenProps } from '../../registry/types'
 import type { ThemeMode } from '../../lib/prefs'
 import { SettingsCard, SettingsRow, SettingsSection, SettingsTab } from './settingsChrome'
 import { SegmentedToggle } from './SegmentedToggle'
+import { McSwitch } from '../../ui/multica-primitives'
+import { AppearanceSelect, AppearanceSlider, type AppearanceOption } from './appearanceControls'
 
 type ModeChoice = 'light' | 'dark' | 'system'
+type DensityChoice = 'compact' | 'default' | 'comfortable'
+type LeadingChoice = 'compact' | 'default' | 'relaxed'
+type UiFont = 'inter' | 'system' | 'serif' | 'mono'
+type CjkFont = 'sans' | 'serif' | 'kai'
+type CodeFont = 'geist' | 'jetbrains' | 'system'
+/** packages/core/appearance/index.ts: FOLLOW_UI */
+const FOLLOW_UI = 'ui'
+
+/* packages/core/appearance/index.ts constants (copied, not invented). */
+const UI_FONTS: readonly UiFont[] = ['inter', 'system', 'serif', 'mono']
+const CJK_FONTS: readonly CjkFont[] = ['sans', 'serif', 'kai']
+const CODE_FONTS: readonly CodeFont[] = ['geist', 'jetbrains', 'system']
+const FONT_SIZES = [12, 13, 14, 15, 16] as const
+const DEFAULT_FONT_SIZE = 14
+const CONTENT_SIZES = [12, 13, 14, 15, 16, 17, 18] as const
+
+/* appearance-tab.tsx:107-122 name maps; zh-Hans settings.json ui_font / code_font hints. */
+const UI_FONT_NAME: Record<UiFont, string> = {
+  inter: 'Inter',
+  system: 'SF Pro / Segoe UI',
+  serif: 'Source Serif 4',
+  mono: 'Geist Mono',
+}
+const UI_FONT_HINT: Record<UiFont, string> = { inter: '默认', system: '系统', serif: '衬线', mono: '等宽' }
+const CODE_FONT_NAME: Record<CodeFont, string> = {
+  geist: 'Geist Mono',
+  jetbrains: 'JetBrains Mono',
+  system: 'SF Mono / Consolas',
+}
+const CODE_FONT_HINT: Record<CodeFont, string> = { geist: '默认', jetbrains: '连字', system: '系统等宽' }
+const CJK_FONT_NAME: Record<CjkFont, string> = { sans: '黑体', serif: '宋体', kai: '楷体' }
+const CJK_SAMPLE = '永和九年，岁在癸丑'
+
+/* core/appearance UI_FONT_FAMILIES / CJK_FONT_FAMILIES / CODE_FONT_SAMPLE, re-pointed at the
+ * tokens Pivot actually defines (multica-tokens.css / tokens.css). No new font protocol. */
+const UI_FONT_FAMILY: Record<UiFont, string | undefined> = {
+  inter: undefined,
+  system: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial',
+  serif: 'var(--mc-font-serif)',
+  mono: 'var(--mc-font-mono)',
+}
+const CJK_FONT_FAMILY: Record<CjkFont, string | undefined> = {
+  sans: undefined,
+  serif: 'var(--mc-font-cjk-serif)',
+  kai: 'var(--mc-font-cjk-kai)',
+}
+const CODE_FONT_FAMILY: Record<CodeFont, string | undefined> = {
+  geist: 'var(--mc-font-mono)',
+  jetbrains: 'var(--mc-font-mono)',
+  system: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+}
+
 
 interface BuiltInTheme {
   readonly id: ThemeMode
@@ -180,7 +235,7 @@ function ThemeImportRow() {
           <span className="mc-settings-badge">Beta</span>
         </span>
       }
-      description="从 .zip 或文件夹导入主题，或从当前主题的副本开始。自定义主题安装接线仍是 residual。"
+      description="在对话或任务里让任意智能体帮你做一个，从 .zip 或文件夹导入主题，或从当前主题的副本开始。"
       anchor="theme-import"
     >
       <div className="mc-theme-import" ref={rootRef}>
@@ -238,10 +293,11 @@ function ThemeImportRow() {
   )
 }
 
+/* donor appearance-tab.tsx:218-220：<Sun className="size-3.5" /> / <Moon …/> / <Monitor …/>，来自 @multica/ui/icons。 */
 function modeIcon(choice: ModeChoice): ReactNode {
-  if (choice === 'light') return <><Sun aria-hidden="true" size={14} />浅色</>
-  if (choice === 'dark') return <><Moon aria-hidden="true" size={14} />深色</>
-  return <><Monitor aria-hidden="true" size={14} />跟随系统</>
+  if (choice === 'light') return <><Sun className="size-3.5" />浅色</>
+  if (choice === 'dark') return <><Moon className="size-3.5" />深色</>
+  return <><Monitor className="size-3.5" />跟随系统</>
 }
 
 export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProps) {
@@ -253,6 +309,47 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
   )
   const [mode, setMode] = useState<ModeChoice>('light')
   const appliedMode: ModeChoice = mode === 'system' ? 'light' : mode
+  // Multica appearance defaults; local-only (no Pivot appearance store to persist into).
+  const [density, setDensity] = useState<DensityChoice>('default')
+  const [reduceMotion, setReduceMotion] = useState(false)
+  const [highContrast, setHighContrast] = useState(false)
+  const [uiFont, setUiFont] = useState<UiFont>('inter')
+  const [uiCjkFont, setUiCjkFont] = useState<CjkFont>('sans')
+  const [fontSize, setFontSize] = useState<number>(DEFAULT_FONT_SIZE)
+  const [contentFont, setContentFont] = useState<UiFont | typeof FOLLOW_UI>(FOLLOW_UI)
+  const [contentCjkFont, setContentCjkFont] = useState<CjkFont | typeof FOLLOW_UI>(FOLLOW_UI)
+  const [codeFont, setCodeFont] = useState<CodeFont>('geist')
+  const [contentSize, setContentSize] = useState<number | typeof FOLLOW_UI>(FOLLOW_UI)
+  const [contentLeading, setContentLeading] = useState<LeadingChoice>('default')
+
+  /* LatinFontSelect / CjkFontSelect option lists (appearance-tab.tsx:1015-1164). */
+  const latinOptions = (follow: boolean): AppearanceOption[] => [
+    ...(follow ? [{ value: FOLLOW_UI, label: '跟随界面' }] : []),
+    ...UI_FONTS.map((id) => ({
+      value: id,
+      label: UI_FONT_NAME[id],
+      family: UI_FONT_FAMILY[id],
+      hint: UI_FONT_HINT[id],
+    })),
+  ]
+  const cjkOptions = (follow: boolean): AppearanceOption[] => [
+    ...(follow ? [{ value: FOLLOW_UI, label: '跟随界面' }] : []),
+    ...CJK_FONTS.map((id) => ({
+      value: id,
+      label: CJK_FONT_NAME[id],
+      family: CJK_FONT_FAMILY[id],
+      hint: CJK_SAMPLE,
+      group: '内置',
+    })),
+  ]
+  const codeOptions: AppearanceOption[] = CODE_FONTS.map((id) => ({
+    value: id,
+    label: CODE_FONT_NAME[id],
+    family: CODE_FONT_FAMILY[id],
+    hint: CODE_FONT_HINT[id],
+  }))
+  const followUi = contentSize === FOLLOW_UI
+  const contentSizeValue = followUi ? fontSize : contentSize
 
   return (
     <SettingsTab title="外观" description="颜色、主题与界面参数。" scope="device">
@@ -285,6 +382,152 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
             </div>
           </SettingsRow>
           <ThemeImportRow />
+        </SettingsCard>
+      </SettingsSection>
+
+      {/* Multica InterfaceTextSection (appearance-tab.tsx:809-849). */}
+      <SettingsSection title="界面文字" description="菜单、按钮、列表、侧边栏和标题。" anchor="ui-text">
+        <SettingsCard>
+          <SettingsRow label="西文字体" anchor="ui-latin-font">
+            <AppearanceSelect
+              ariaLabel="西文字体"
+              value={uiFont}
+              options={latinOptions(false)}
+              onChange={(next) => setUiFont(next as UiFont)}
+            />
+          </SettingsRow>
+          <SettingsRow label="中文字体" description="汉字字形；日文、韩文跟着这里走。" anchor="ui-cjk-font">
+            <AppearanceSelect
+              ariaLabel="中文字体"
+              value={uiCjkFont}
+              options={cjkOptions(false)}
+              minMenuWidth={320}
+              onChange={(next) => setUiCjkFont(next as CjkFont)}
+            />
+          </SettingsRow>
+          <SettingsRow label="字号" description="只调整文字大小，间距和布局不变。" anchor="font-size">
+            <AppearanceSlider
+              label="字号"
+              sizes={FONT_SIZES}
+              value={fontSize}
+              isDefault={fontSize === DEFAULT_FONT_SIZE}
+              onChange={setFontSize}
+            />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+
+      {/* Multica ContentTextSection (appearance-tab.tsx:897-1011). */}
+      <SettingsSection title="内容文字" description="任务描述、评论、对话和文档里的正文。" anchor="content-text">
+        <SettingsCard>
+          <div
+            className="mc-appearance-content-sample rich-text-editor bg-page-canvas px-4 py-3.5 text-body"
+            data-appearance-content-sample=""
+          >
+            <p>描述和评论需要整段阅读，可以换成更适合阅读的字体；列表和按钮仍然保持紧凑。</p>
+          </div>
+          <SettingsRow label="西文字体" anchor="content-latin-font">
+            <AppearanceSelect
+              ariaLabel="西文字体"
+              value={contentFont}
+              options={latinOptions(true)}
+              onChange={(next) => setContentFont(next as UiFont | typeof FOLLOW_UI)}
+            />
+          </SettingsRow>
+          <SettingsRow label="中文字体" description="汉字字形；日文、韩文跟着这里走。" anchor="content-cjk-font">
+            <AppearanceSelect
+              ariaLabel="中文字体"
+              value={contentCjkFont}
+              options={cjkOptions(true)}
+              minMenuWidth={320}
+              onChange={(next) => setContentCjkFont(next as CjkFont | typeof FOLLOW_UI)}
+            />
+          </SettingsRow>
+          <SettingsRow label="代码字体" description="代码块、行内代码和日志。" anchor="code-font">
+            <AppearanceSelect
+              ariaLabel="代码字体"
+              value={codeFont}
+              options={codeOptions}
+              onChange={(next) => setCodeFont(next as CodeFont)}
+            />
+          </SettingsRow>
+          <SettingsRow label="字号" description="只改内容文字，默认跟随界面。" anchor="content-size">
+            <AppearanceSlider
+              label="字号"
+              sizes={CONTENT_SIZES}
+              value={contentSizeValue}
+              isDefault={followUi}
+              onChange={setContentSize}
+            />
+          </SettingsRow>
+          <SettingsRow label="跟随界面字号" anchor="content-size-follow">
+            <McSwitch
+              aria-label="跟随界面字号"
+              checked={followUi}
+              onClick={() => setContentSize(followUi ? fontSize : FOLLOW_UI)}
+            />
+          </SettingsRow>
+          <SettingsRow label="行高" anchor="content-leading">
+            <div role="group" aria-label="行高">
+              <SegmentedToggle<LeadingChoice>
+                value={contentLeading}
+                onChange={setContentLeading}
+                buttonClassName="px-3 py-1 text-label"
+                options={[
+                  ['compact', '紧凑'],
+                  ['default', '标准'],
+                  ['relaxed', '宽松'],
+                ]}
+              />
+            </div>
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+
+      {/* Multica LayoutSection (appearance-tab.tsx:1166-1217). Local display state only:
+        * Pivot has no appearance store, so density / reduce-motion / contrast are not persisted. */}
+      <SettingsSection title="布局与辅助功能" anchor="layout">
+        <SettingsCard>
+          <SettingsRow
+            label="信息密度"
+            description="任务列表、搜索结果和侧边栏的行高，以及看板的间距。"
+            anchor="density"
+          >
+            <div role="group" aria-label="信息密度">
+              <SegmentedToggle<DensityChoice>
+                value={density}
+                onChange={setDensity}
+                buttonClassName="px-3 py-1 text-label"
+                options={[
+                  ['compact', '紧凑'],
+                  ['default', '标准'],
+                  ['comfortable', '宽松'],
+                ]}
+              />
+            </div>
+          </SettingsRow>
+          <SettingsRow
+            label="减少动态效果"
+            description="关闭动画和过渡效果。未开启此选项时，仍遵循系统设置。"
+            anchor="reduce-motion"
+          >
+            <McSwitch
+              aria-label="减少动态效果"
+              checked={reduceMotion}
+              onClick={() => setReduceMotion((v) => !v)}
+            />
+          </SettingsRow>
+          <SettingsRow
+            label="提高对比度"
+            description="次要文字更深，边框更明显。"
+            anchor="high-contrast"
+          >
+            <McSwitch
+              aria-label="提高对比度"
+              checked={highContrast}
+              onClick={() => setHighContrast((v) => !v)}
+            />
+          </SettingsRow>
         </SettingsCard>
       </SettingsSection>
 
