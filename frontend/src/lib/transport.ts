@@ -178,6 +178,14 @@ export class KernelTransport {
     })
   }
 
+  setTaskPriority(taskId: string, priority: number, commandId: string): Promise<WorkItemDto> {
+    return this.req<WorkItemDto>(`/user/tasks/${encodeURIComponent(taskId)}/priority`, {
+      method: 'POST',
+      headers: { 'X-Command-Id': commandId },
+      body: JSON.stringify({ priority }),
+    })
+  }
+
   setPaused(paused: boolean, commandId: string): Promise<SettingsDto> {
     return this.req<SettingsDto>('/user/settings', {
       method: 'PUT',

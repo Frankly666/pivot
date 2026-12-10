@@ -39,6 +39,39 @@ function stateTone(state: WorkItemDto['state']): string {
   return 'done'
 }
 
+/** 内核优先级整数 0..3，0 为最高；文案与卡面一致。 */
+const PRIORITY_OPTIONS = [0, 1, 2, 3] as const
+
+/** Step4 W1 · peek 里的可写优先级 pill。点开后在 pill 旁列出 P0..P3，选中一项走
+ * transport.setTaskPriority(item.id, priority, uid('cmd'))；成功后卡片由内核已有的
+ * SSE task upsert 更新，这里不写任何本地 store。 */
+function PriorityPill({ item, transport }: {
+  readonly item: WorkItemDto
+  readonly transport: KernelTransport
+}) {
+  const [open, setOpen] = useState(false)
+  const [pending, setPending] = useState(false)
+  const choose = (priority: number) => {
+    setOpen(false)
+    setPending(true)
+    void transport.setTaskPriority(item.id, priority, uid('cmd'))
+      .catch(() => { /* 失败时卡片保持内核原值，由下一次 SSE 推送纠正 */ })
+      .finally(() => setPending(false))
+  }
+  return (
+    <>
+      <button type="button" className="mission-peek__pill" data-kernel-pill="priority" aria-haspopup="listbox" aria-expanded={open} disabled={pending} onClick={() => setOpen((value) => !value)}>P{item.priority}</button>
+      {open ? (
+        <span role="listbox" aria-label="优先级">
+          {PRIORITY_OPTIONS.map((priority) => (
+            <button key={priority} type="button" role="option" aria-selected={priority === item.priority} className="mission-peek__pill" data-kernel-priority-option={priority} onClick={() => choose(priority)}>P{priority}</button>
+          ))}
+        </span>
+      ) : null}
+    </>
+  )
+}
+
 /* Step3 cut4 · status-driven header chip for the task dialog peek.
  * Shallow copy of packages/views/issues/components/issue-agent-header-chip.tsx
  * (ActiveChip): avatar + label only. The donor's Popover / ActiveTaskRow /
@@ -223,7 +256,7 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
           {/* W-A08: pills all come from WorkItemDto, same labels as the board. */}
           <span className={`mission-peek__pill mission-action-badge is-${stateTone(item.state)}`} data-kernel-pill="state"><span className="mission-action-badge__dot" aria-hidden="true" />{gateLabel(gate?.kind) ?? STATE_LABELS[item.state]}</span>
           {item.blocker ? <span className="mission-peek__pill" data-kernel-pill="blocker" title={item.blocker}>受阻：{item.blocker}</span> : null}
-          <span className="mission-peek__pill" data-kernel-pill="priority">P{item.priority}</span>
+          <PriorityPill item={item} transport={transport} />
           <span className="mission-peek__pill">{item.plugin}</span>
           {item.repo ? <span className="mission-peek__pill">{item.repo}</span> : null}
           <span className="mission-peek__pill" data-kernel-pill="access">{accessLabel(item.access)}</span>
