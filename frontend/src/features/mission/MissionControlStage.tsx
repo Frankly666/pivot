@@ -257,7 +257,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           onToggleNotes={mission?.onToggleNotes}
           onNotesTextChange={mission?.onNotesTextChange}
           onSendNotesToComposer={mission?.onSendNotesToComposer}
-          onOpenWorkbench={shellChrome?.onOpenWorkbench}
           onOpenSettings={shellChrome?.onOpenSettings}
           onOpenAppearance={shellChrome?.onOpenAppearance}
           onTogglePause={shellChrome?.onTogglePause}

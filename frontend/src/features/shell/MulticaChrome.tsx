@@ -337,7 +337,7 @@ export function PageHeader({
       {/* view-header.tsx right cluster: exactly two icon buttons (Display + New). */}
       <div className="mc-page-header__tools">
         <button type="button" className="mc-page-header__icon" data-mc="display-trigger" aria-label="显示选项" title="显示选项" aria-expanded={displayOpen} onClick={() => { setDisplayOpen((open) => !open); setFilterOpen(false) }}><PanelRight size={16} /></button>
-        <button type="button" className="mc-page-header__icon" aria-label="新建任务" title="新建任务" onClick={requestGlobalDispatch}><SquarePen size={16} /></button>
+        <button type="button" className="mc-page-header__icon" aria-label="新建任务" title="新建任务" onClick={() => requestGlobalDispatch()}><SquarePen size={16} /></button>
       </div>
       {filterOpen ? (
         /* Count info may only live in a header-triggered menu, never as a permanent row. */

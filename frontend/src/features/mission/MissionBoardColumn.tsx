@@ -200,7 +200,7 @@ export function MissionBoardColumn({
         <div className="col__affordances">
           <button type="button" className="col__icon-btn" aria-label="更多操作" title="更多操作"><MoreHorizontal size={14} /></button>
           {/* board-column.tsx:306 `{onCreateIssue && !archived && (` — the archived column has no new-task +. */}
-          {section.id !== 'archived' ? <button type="button" className="col__icon-btn" aria-label="新建任务" title="新建任务" onClick={requestGlobalDispatch}><Plus size={14} /></button> : null}
+          {section.id !== 'archived' ? <button type="button" className="col__icon-btn" aria-label="新建任务" title="新建任务" onClick={() => requestGlobalDispatch()}><Plus size={14} /></button> : null}
         </div>
       </header>
       {/* Folded: the head alone is rendered; the card list is not mounted. */}
