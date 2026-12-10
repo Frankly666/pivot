@@ -2,6 +2,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, loadEnv, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 
 const env = loadEnv('PIVOT_', process.cwd(), '')
 const API_BASE = process.env.PIVOT_API_BASE || env.PIVOT_API_BASE || 'http://127.0.0.1:8441'
@@ -78,6 +79,8 @@ export default defineConfig({
       '@multica/core/drafts/reply-annotation': path.resolve(__dirname, 'src/vendor/multica/stubs/core/drafts/reply-annotation.ts'),
       '@multica/core/attachments/image-sequence': path.resolve(__dirname, 'src/vendor/multica/stubs/core/attachments/image-sequence.ts'),
       'sonner': path.resolve(__dirname, 'src/vendor/multica/stubs/sonner.ts'),
+      // Orca vendor: `@/` is Orca's renderer src root; relative imports stay in place.
+      '@': path.resolve(__dirname, 'src/vendor/orca/src/renderer/src'),
       '@multica/ui/lib/utils': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/lib/utils.ts'),
       '@multica/ui/lib/motion': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/lib/motion.ts'),
       '@multica/ui/lib/clipboard': path.resolve(__dirname, 'src/vendor/multica/stubs/ui/lib/clipboard.ts'),
@@ -100,7 +103,7 @@ export default defineConfig({
   // Only the concrete Color/Mono icon modules are imported, so the aggregated
   // @lobehub/icons barrel (which needs the optional @lobehub/ui peer) is never resolved.
   // scripts/generateLobeIcons.mjs mirrors those seven modules into src/vendor/lobe-icons.
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   define: {
     __PIVOT_API_BASE__: JSON.stringify('/pivot2/api/v1'),
   },
