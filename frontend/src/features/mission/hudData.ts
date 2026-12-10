@@ -47,6 +47,18 @@ export function buildTurns(messages: readonly MessageDto[]): readonly HudTurn[] 
 
 /* ── dispatch branches ── */
 
+/** `all` / `handoffs` / `failed` are three independent views of the same real
+ *  turn tree (EXPLORE.md §3.1 item 3 / §5 item 1):
+ *    - `all`: conversation trunk turns + the dispatch branches under them;
+ *    - `handoffs`: ONLY the dispatch branches (派发/互传), no turn trunk rows;
+ *    - `failed`: ONLY dispatch branches whose real task state is `failed`.
+ *  The kernel has no `exchanges[].direction: dispatch|report|handoff` projection
+ *  yet (EXPLORE.md §4.2 P1 item 6, `[推断]`), so the only verifiable real
+ *  "派发/互传" field is `Task.created_by_turn` (P0, turn_commit.py:65-85) that
+ *  anchors a child task to a turn in `buildDispatches`. No direction is guessed,
+ *  no exchange object / fixture is invented. */
+export type HudTimelineFilter = 'all' | 'handoffs' | 'failed'
+
 /** A Worker dispatch branch is a child task anchored by its OWN
  *  `created_by_turn` (ledger Task.created_by_turn → TaskView → WorkItemDto).
  *  No created_by_turn ⇒ no anchor, no guessing from timestamps or ordering. */
@@ -60,6 +72,12 @@ export interface HudDispatch {
   readonly durationMs: number | null
   readonly startedAt: string | null
   readonly completedAt: string | null
+}
+
+/** The single branch predicate used by counts, visible rows, +N fold and the
+ *  fold's expanded rows — every filter view uses the same 口径. */
+export function matchesTimelineFilter(dispatch: HudDispatch, filter: HudTimelineFilter): boolean {
+  return filter !== 'failed' || dispatch.failed
 }
 
 /** `active_job` / worker P0 fields, preferred over the task state for the
@@ -107,7 +125,10 @@ export function buildDispatches(tasks: readonly WorkItemDto[], parentId: string 
     .sort((a, b) => (a.startedAt ?? a.task.created_at).localeCompare(b.startedAt ?? b.task.created_at))
 }
 
-/** Turns with their real anchored branches; more than MAX_PARALLEL folds to +N. */
+/** Turns with their real anchored branches; more than MAX_PARALLEL folds to +N.
+ *  `dispatches` holds ALL branches of the turn (including ones behind +N), so a
+ *  filter can be applied to the same list before slicing instead of render-side
+ *  reaching into a separate unfiltered `folded` map. */
 export const MAX_PARALLEL_BRANCHES = 2
 export interface HudTimelineNode {
   readonly turn: HudTurn
@@ -120,26 +141,47 @@ export function buildTimelineNodes(turns: readonly HudTurn[], dispatches: readon
     const own = dispatches.filter((dispatch) => dispatch.turnId === turn.turnId)
     return {
       turn,
-      dispatches: own.slice(0, MAX_PARALLEL_BRANCHES),
+      dispatches: own,
       foldedCount: Math.max(0, own.length - MAX_PARALLEL_BRANCHES),
     }
   })
 }
 
-export type HudTimelineFilter = 'all' | 'handoffs' | 'failed'
-/** counts come from the same anchored branches, never from a mock list. */
-export function timelineFilterCounts(nodes: readonly HudTimelineNode[]): Readonly<Record<HudTimelineFilter, number>> {
-  let handoffs = 0
-  let failed = 0
-  for (const node of nodes) {
-    handoffs += node.dispatches.length + node.foldedCount
-    failed += node.dispatches.filter((dispatch) => dispatch.failed).length
-  }
-  return { all: handoffs, handoffs, failed }
+/** One filtered view: the SAME branch list feeds counts, visible rows, +N
+ *  fold and the fold's expanded rows. Only `all` renders the conversation trunk
+ *  turn rows; `handoffs` / `failed` render ONLY the dispatch branches hanging
+ *  under those turns (EXPLORE.md §3.1 item 3 / §5 item 1), so `派发互传` is not
+ *  an alias for `全部`. */
+export interface HudTimelineViewNode {
+  readonly node: HudTimelineNode
+  readonly showTurn: boolean
+  readonly branches: readonly HudDispatch[]
+  readonly visible: readonly HudDispatch[]
+  readonly folded: readonly HudDispatch[]
 }
 
-export function matchesTimelineFilter(dispatch: HudDispatch, filter: HudTimelineFilter): boolean {
-  return filter !== 'failed' || dispatch.failed
+export function filterTimeline(nodes: readonly HudTimelineNode[], filter: HudTimelineFilter): readonly HudTimelineViewNode[] {
+  return nodes.map((node) => {
+    const branches = filter === 'failed'
+      ? node.dispatches.filter((dispatch) => matchesTimelineFilter(dispatch, filter))
+      : node.dispatches
+    return {
+      node,
+      showTurn: filter === 'all',
+      branches,
+      visible: branches.slice(0, MAX_PARALLEL_BRANCHES),
+      folded: branches.slice(MAX_PARALLEL_BRANCHES),
+    }
+  }).filter((view) => view.showTurn || view.branches.length > 0)
+}
+
+/** Counts are derived from the filtered views, never from a separate mock list:
+ *  `all` counts trunk turns + branches; `handoffs` / `failed` count only the
+ *  branches that pass that view's own predicate (including folded ones). */
+export function timelineFilterCounts(nodes: readonly HudTimelineNode[]): Readonly<Record<HudTimelineFilter, number>> {
+  const count = (filter: HudTimelineFilter) => filterTimeline(nodes, filter)
+    .reduce((total, view) => total + (filter === 'all' && view.showTurn ? 1 : 0) + view.branches.length, 0)
+  return { all: count('all'), handoffs: count('handoffs'), failed: count('failed') }
 }
 
 /** Compact elapsed capsule, e.g. `2 分钟` / `4 分钟` in the reference structure. */

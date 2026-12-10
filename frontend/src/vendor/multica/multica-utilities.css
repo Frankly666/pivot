@@ -3154,6 +3154,97 @@
     width: calc(var(--spacing) * 4.5);
     height: calc(var(--spacing) * 4.5);
   }
+  .bg-foreground {
+    background-color: var(--foreground);
+  }
+  .group-data-horizontal\/tabs\:bottom-0:is(:where(.group\/tabs):where([data-orientation="horizontal"]) *) {
+    bottom: calc(var(--spacing) * 0);
+  }
+  .group-data-horizontal\/tabs\:left-0:is(:where(.group\/tabs):where([data-orientation="horizontal"]) *) {
+    left: calc(var(--spacing) * 0);
+  }
+  .group-data-horizontal\/tabs\:h-0\.5:is(:where(.group\/tabs):where([data-orientation="horizontal"]) *) {
+    height: calc(var(--spacing) * .5);
+  }
+  .group-data-horizontal\/tabs\:w-\(--active-tab-width\):is(:where(.group\/tabs):where([data-orientation="horizontal"]) *) {
+    width: var(--active-tab-width);
+  }
+  .group-data-horizontal\/tabs\:translate-x-\(--active-tab-left\):is(:where(.group\/tabs):where([data-orientation="horizontal"]) *) {
+    --tw-translate-x: var(--active-tab-left);
+    translate: var(--tw-translate-x) var(--tw-translate-y);
+  }
+  .group-data-vertical\/tabs\:top-0:is(:where(.group\/tabs):where([data-orientation="vertical"]) *) {
+    top: calc(var(--spacing) * 0);
+  }
+  .group-data-vertical\/tabs\:-right-1:is(:where(.group\/tabs):where([data-orientation="vertical"]) *) {
+    right: calc(var(--spacing) * -1);
+  }
+  .group-data-vertical\/tabs\:h-\(--active-tab-height\):is(:where(.group\/tabs):where([data-orientation="vertical"]) *) {
+    height: var(--active-tab-height);
+  }
+  .group-data-vertical\/tabs\:w-0\.5:is(:where(.group\/tabs):where([data-orientation="vertical"]) *) {
+    width: calc(var(--spacing) * .5);
+  }
+  .group-data-vertical\/tabs\:translate-y-\(--active-tab-top\):is(:where(.group\/tabs):where([data-orientation="vertical"]) *) {
+    --tw-translate-y: var(--active-tab-top);
+    translate: var(--tw-translate-x) var(--tw-translate-y);
+  }
+  .h-\(--active-tab-height\) {
+    height: var(--active-tab-height);
+  }
+  .w-\(--active-tab-width\) {
+    width: var(--active-tab-width);
+  }
+  .translate-x-\(--active-tab-left\) {
+    --tw-translate-x: var(--active-tab-left);
+    translate: var(--tw-translate-x) var(--tw-translate-y);
+  }
+  .translate-y-\(--active-tab-top\) {
+    --tw-translate-y: var(--active-tab-top);
+    translate: var(--tw-translate-x) var(--tw-translate-y);
+  }
+  .shadow-sm {
+    --tw-shadow: 0 1px 3px 0 var(--tw-shadow-color, #0000001a), 0 1px 2px -1px var(--tw-shadow-color, #0000001a);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  .rounded-\[calc\(var\(--radius\)-3px\)\] {
+    border-radius: calc(var(--radius) - 3px);
+  }
+  .data-\[variant\=line\]\:rounded-none[data-variant="line"] {
+    border-radius: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .motion-reduce\:transition-none\! {
+      transition-property: none !important;
+    }
+  }
+  .transition-\[translate\,width\,height\] {
+    transition-property: translate, width, height;
+    transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
+    transition-duration: var(--tw-duration, var(--default-transition-duration));
+  }
+  .group-data-horizontal\/tabs\:h-8:is(:where(.group\/tabs):where([data-orientation="horizontal"]) *) {
+    height: calc(var(--spacing) * 8);
+  }
+  .group-data-vertical\/tabs\:h-fit:is(:where(.group\/tabs):where([data-orientation="vertical"]) *) {
+    height: fit-content;
+  }
+  .group-data-vertical\/tabs\:flex-col:is(:where(.group\/tabs):where([data-orientation="vertical"]) *) {
+    flex-direction: column;
+  }
+  .group-data-vertical\/tabs\:w-full:is(:where(.group\/tabs):where([data-orientation="vertical"]) *) {
+    width: 100%;
+  }
+  .group-data-vertical\/tabs\:justify-start:is(:where(.group\/tabs):where([data-orientation="vertical"]) *) {
+    justify-content: flex-start;
+  }
+  .data-horizontal\:flex-col:where([data-orientation="horizontal"]) {
+    flex-direction: column;
+  }
+  .group-data-horizontal\/tabs\:h-\[26px\]:is(:where(.group\/tabs):where([data-orientation="horizontal"]) *) {
+    height: 26px;
+  }
+
 }
 
 /* Verbatim unlayered donor rule */

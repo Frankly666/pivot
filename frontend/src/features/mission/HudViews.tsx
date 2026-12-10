@@ -16,7 +16,7 @@
  *   SubTaskList / SubTaskRow (real WorkItemDto children)
  *   DeliverablesSection's FileRow (deliverables-section.tsx:112-160)
  */
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ChevronRight, Clock, FileText } from 'lucide-react'
 import type { ArtifactDto, GateDto, MessageDto, TaskEventDto, WorkItemDto } from '../../contracts/api'
 import { cn } from '../../vendor/multica/components/cn'
@@ -33,9 +33,9 @@ import { messageTaskRef, taskEventToFeedEntry } from './activityFeedAdapter'
 import { KernelTransport } from '../../lib/transport'
 import {
   MAX_PARALLEL_BRANCHES, buildDispatches, buildTimelineNodes, buildTurns, clarifyGateFor,
-  collectArtifacts, dispatchIdentity, formatDuration, hudFieldAvailability, matchesTimelineFilter,
+  collectArtifacts, dispatchIdentity, filterTimeline, formatDuration, hudFieldAvailability,
   processSummary, timelineFilterCounts,
-  type HudDispatch, type HudTimelineFilter, type HudTimelineNode,
+  type HudDispatch, type HudTimelineFilter, type HudTimelineViewNode,
 } from './hudData'
 
 export type HudTabValue = 'conversation' | 'timeline' | 'subtasks' | 'deliverables'
@@ -97,8 +97,11 @@ function TimelineFilterBar({ value, onChange, counts }: {
 }
 
 /* ── +N fold: SubIssuesAgentWorkingChip's rounded-full muted avatar stack ── */
-function BranchFold({ dispatches }: { readonly dispatches: readonly HudDispatch[] }) {
+function BranchFold({ dispatches, filter }: { readonly dispatches: readonly HudDispatch[]; readonly filter: HudTimelineFilter }) {
   const [open, setOpen] = useState(false)
+  // Switching the timeline filter changes the +N 口径; don't keep an expanded
+  // list rendered from the previous filter's branches.
+  useEffect(() => setOpen(false), [filter])
   const count = dispatches.length
   if (count === 0) return null
   return (
@@ -152,29 +155,20 @@ function DispatchBranch({ dispatch }: { readonly dispatch: HudDispatch }) {
   )
 }
 
-/** Own anchored branches of one turn, including the ones behind the +N fold. */
-function dispatchesForTurn(node: HudTimelineNode, folded: Readonly<Record<string, readonly HudDispatch[]>>): readonly HudDispatch[] {
-  return [...node.dispatches, ...(folded[node.turn.turnId] ?? [])]
-}
-
 /** Stepper's vertical separator/spine recipe (stepper.tsx:347-360 and
- *  process-activity-block.tsx's before:bg-surface-border spine). */
-function TimelineTrunk({ nodes, filter, folded }: {
-  readonly nodes: readonly HudTimelineNode[]
+ *  process-activity-block.tsx's before:bg-surface-border spine).
+ *  `views` is filterTimeline()'s single 口径: counts, visible rows, +N capsule
+ *  and its expanded rows all come from the same filtered branch list. */
+function TimelineTrunk({ views, filter }: {
+  readonly views: readonly HudTimelineViewNode[]
   readonly filter: HudTimelineFilter
-  readonly folded: Readonly<Record<string, readonly HudDispatch[]>>
 }) {
   return (
     <div className="relative flex flex-col gap-2.5 before:pointer-events-none before:absolute before:left-[7.5px] before:top-2.5 before:bottom-2.5 before:w-px before:bg-surface-border"
       data-hud-timeline-trunk>
-      {nodes.map((node) => {
-        const own = dispatchesForTurn(node, folded)
-        const branches = own.filter((dispatch) => matchesTimelineFilter(dispatch, filter))
-        const visible = branches.slice(0, MAX_PARALLEL_BRANCHES)
-        const extraFolded = branches.slice(MAX_PARALLEL_BRANCHES)
-        if (visible.length === 0 && extraFolded.length === 0 && filter !== 'all') return null
-        return (
-          <div key={node.turn.turnId} className="relative z-10 min-w-0" data-hud-turn={node.turn.turnId}>
+      {views.map(({ node, showTurn, visible, folded }) => (
+        <div key={node.turn.turnId} className="relative z-10 min-w-0" data-hud-turn={node.turn.turnId}>
+          {showTurn ? (
             <div className="flex min-w-0 items-center gap-2 text-label text-muted-foreground">
               <span className="relative z-10 flex w-4 shrink-0 justify-center bg-background">
                 <span className="size-2 rounded-full bg-brand" aria-hidden="true" />
@@ -186,13 +180,13 @@ function TimelineTrunk({ nodes, filter, folded }: {
                 {new Date(node.turn.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}
               </time>
             </div>
-            <div className="ml-6 mt-1.5 flex flex-col gap-1.5" data-hud-turn-branches>
-              {visible.map((dispatch) => <DispatchBranch key={dispatch.task.id} dispatch={dispatch} />)}
-              <BranchFold dispatches={extraFolded} />
-            </div>
+          ) : null}
+          <div className="ml-6 mt-1.5 flex flex-col gap-1.5" data-hud-turn-branches>
+            {visible.map((dispatch) => <DispatchBranch key={dispatch.task.id} dispatch={dispatch} />)}
+            <BranchFold dispatches={folded} filter={filter} />
           </div>
-        )
-      })}
+        </div>
+      ))}
     </div>
   )
 }
@@ -295,14 +289,7 @@ export function HudViews({ state, item = null, events = [], onSelectTask, conver
   const dispatches = useMemo(() => buildDispatches(state.items, item?.id ?? null, now), [state.items, item, now])
   const nodes = useMemo(() => buildTimelineNodes(turns, dispatches), [turns, dispatches])
   const counts = useMemo(() => timelineFilterCounts(nodes), [nodes])
-  const folded = useMemo(() => {
-    const map: Record<string, readonly HudDispatch[]> = {}
-    for (const node of nodes) {
-      const extra = dispatches.filter((dispatch) => dispatch.turnId === node.turn.turnId).slice(MAX_PARALLEL_BRANCHES)
-      if (extra.length > 0) map[node.turn.turnId] = extra
-    }
-    return map
-  }, [nodes, dispatches])
+  const views = useMemo(() => filterTimeline(nodes, filter), [nodes, filter])
   // P0 read-model availability + the task-level clarify gate binding are read
   // when the kernel emits them; absent fields never produce invented displays.
   const availability = useMemo(() => hudFieldAvailability(state.items), [state.items])
@@ -333,7 +320,7 @@ export function HudViews({ state, item = null, events = [], onSelectTask, conver
           {turns.length === 0 ? (
             <p className="text-caption text-muted-foreground" data-hud-timeline-empty>暂无对话回合</p>
           ) : (
-            <TimelineTrunk nodes={nodes} filter={filter} folded={folded} />
+            <TimelineTrunk views={views} filter={filter} />
           )}
         </div>
         {dispatches.length === 0 ? (

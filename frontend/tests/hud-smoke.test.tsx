@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { HudViews } from '../src/features/mission/HudViews'
-import { buildDispatches, buildTimelineNodes, buildTurns, processSummary, collectArtifacts, hudFieldAvailability } from '../src/features/mission/hudData'
+import { buildDispatches, buildTimelineNodes, buildTurns, filterTimeline, processSummary, collectArtifacts, hudFieldAvailability, timelineFilterCounts } from '../src/features/mission/hudData'
 import type { ConsoleState } from '../src/lib/store'
 import { INITIAL_STATE } from '../src/lib/store'
 import type { WorkItemDto } from '../src/contracts/api'
@@ -48,6 +48,36 @@ describe('HUD smoke', () => {
     expect(branch.durationMs).toBe(120_000)
     const turns = buildTurns([{ id: 'm1', session_id: 's', channel: 'web', client_message_id: 'c1', role: 'user', text: '派发', blocks: [], status: 'done', turn_id: 't1', created_at: '2026-12-10T00:00:00Z' }])
     expect(buildTimelineNodes(turns, [branch])[0].dispatches).toEqual([branch])
+  })
+  it('keeps 全部 / 派发互传 / 失败 independent and one filter 口径 for +N folds', () => {
+    const now = new Date('2026-12-10T00:05:00Z').getTime()
+    const branch = (id: string, turn: string, state: 'working' | 'failed') => ({
+      task: task(id, { created_by_turn: turn, state }), turnId: turn, label: `目标 ${id}`,
+      status: state, failed: state === 'failed', durationMs: 120_000,
+      startedAt: '2026-12-10T00:00:00Z', completedAt: '2026-12-10T00:02:00Z',
+    })
+    const dispatches = [branch('a', 't1', 'working'), branch('b', 't1', 'working'), branch('c', 't1', 'failed')]
+    const turns = buildTurns([
+      { id: 'm1', session_id: 's', channel: 'web', client_message_id: 'c1', role: 'user', text: '派发', blocks: [], status: 'done', turn_id: 't1', created_at: '2026-12-10T00:00:00Z' },
+      { id: 'm2', session_id: 's', channel: 'web', client_message_id: 'c2', role: 'user', text: '空回合', blocks: [], status: 'done', turn_id: 't2', created_at: '2026-12-10T00:01:00Z' },
+    ])
+    const nodes = buildTimelineNodes(turns, dispatches)
+    expect(timelineFilterCounts(nodes)).toEqual({ all: 5, handoffs: 3, failed: 1 })
+    const all = filterTimeline(nodes, 'all')
+    const handoffs = filterTimeline(nodes, 'handoffs')
+    const failed = filterTimeline(nodes, 'failed')
+    // 全部 keeps both trunk turns; 派发互传 / 失败 only keep the branches under turns.
+    expect(all.map((v) => v.showTurn)).toEqual([true, true])
+    expect(handoffs.map((v) => v.showTurn)).toEqual([false])
+    expect(failed.map((v) => v.showTurn)).toEqual([false])
+    // Counts, visible rows, +N capsule and fold-open rows all use one branch list.
+    expect(failed[0].branches.map((d) => d.task.id)).toEqual(['c'])
+    expect(failed[0].visible.map((d) => d.task.id)).toEqual(['c'])
+    expect(failed[0].folded).toEqual([])
+    expect(handoffs[0].visible.map((d) => d.task.id)).toEqual(['a', 'b'])
+    expect(handoffs[0].folded.map((d) => d.task.id)).toEqual(['c'])
+    expect(handoffs[0].branches.length).toBe(handoffs[0].visible.length + handoffs[0].folded.length)
+    expect(now).toBeGreaterThan(0)
   })
   it('never invents a process summary or an artifact row', () => {
     expect(processSummary([])).toBeNull()
