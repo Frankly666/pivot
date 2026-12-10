@@ -201,12 +201,14 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
         return {"message_id": mv.id, "session_id": sid, "client_message_id": mv.client_message_id, "turn_id": mv.turn_id, "status": mv.status, "duplicate": existing is not None}
 
     @router.post("/turns/abort", response_model=TurnAbortResult)
-    def abort_turn(turn_id: str = Query(min_length=1), sid: str = Depends(derive_session_id)) -> dict[str, Any]:
+    async def abort_turn(turn_id: str = Query(min_length=1), sid: str = Depends(derive_session_id)) -> dict[str, Any]:
+        # async route: runner.schedule() needs the running loop, not FastAPI's thread pool.
         stopped = _call(ledger.request_turn_stop, turn_id, sid)
         runner.request_stop(turn_id)
         if stopped.status == "aborted":
             bus.publish("message", {"message": stopped.model_dump(mode="json")}, session_id=sid, channel=stopped.channel)
             bus.publish("turn", {"phase": "end", "turn_id": turn_id, "status": "aborted", "task_ids": []}, session_id=sid, channel=stopped.channel)
+        runner.claim_next(sid)
         return {"aborted": stopped.status == "aborted", "status": stopped.status, "turn_id": turn_id, "session_id": sid}
 
     @router.get("/stream", response_class=StreamingResponse, responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}})

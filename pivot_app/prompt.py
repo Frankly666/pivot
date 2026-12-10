@@ -8,6 +8,7 @@ from typing import Iterable
 from zoneinfo import ZoneInfo
 
 from pivot_ledger import Projection
+from pivot_ledger.views import trim_projection
 
 FORMAT_LINE = '输出格式：仅输出一个 JSON 对象（无解释、无多余花括号），kind 为 "answer" | "dispatch" | "clarify" | "lookup" | "remember"；字段与约束见上文「输出契约」。'
 TAIL_OVERHEAD = 64  # "\n\n## 当前用户消息\n" 及余量
@@ -86,7 +87,7 @@ def build_router_prompt(
     proj_text = projection.text
     avail = max(MIN_PROJECTION, budget - len(system_prompt) - len(current_text) - len(att_block) - TAIL_OVERHEAD)
     if len(proj_text) > avail:
-        proj_text = proj_text[:avail]
+        proj_text, _evicted = trim_projection(proj_text, avail)
 
     user_prompt = f"{proj_text}{att_block}\n\n## 当前用户消息\n{current_text}"
     return system_prompt, user_prompt

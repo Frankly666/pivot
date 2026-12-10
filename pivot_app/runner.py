@@ -185,6 +185,7 @@ class TurnRunner:
             heartbeat.cancel()
             self._aborts.pop(turn_id, None)
             self._active.pop(turn_id, None)
+            self.claim_next(session_id)
 
     async def _renew_while_running(self, turn_id: str, owner: str, attempt: int) -> None:
         while True:
@@ -197,7 +198,7 @@ class TurnRunner:
             snap = ledger_snapshot(db, message.session_id)
             handles = handles_from_message(message)
             attachments = [attachment_meta(db, handle, session_id=message.session_id) or {} for handle in handles] if handles else None
-        projection = self._ledger.project(message.session_id, current_text=message.text)
+        projection = self._ledger.project(message.session_id, current_text=message.text, current_message_id=message.id)
         sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=snap["preferences"], projection=projection, current_text=message.text, attachments=attachments, now=self._now_fn())
         user_prompt += target_summary(self._ledger, message)
         content = load_message_content(self._ledger, self._settings, message, sys_prompt + user_prompt, self._catalog)
@@ -211,6 +212,29 @@ class TurnRunner:
                 # keep the first valid decision rather than failing the turn
         return make_plan(turn_id, owner, attempt, decision, self._plugins, target=target_from_blocks(message.blocks), ledger=self._ledger, message=message)
 
+    def _pending_channel(self, turn_id: str) -> str | None:
+        """A pending message's own channel, so IM turns are not republished as web."""
+        with self._ledger.readonly() as db:
+            from sqlalchemy import select
+            from pivot_ledger import schema as S
+            row = db.scalars(select(S.Message).where(S.Message.turn_id == turn_id, S.Message.role == "user")).first()
+            return row.channel if row else None
+
+    def claim_next(self, session_id: str) -> None:
+        """Hand the same session's next pending message to its own task.
+
+        The pending message's own channel is used, so IM turns are not republished
+        as web. No retry storm: claim_turn's predecessor check keeps the session
+        serial, and the 15s recover loop is the crash-safety net if this fails.
+        """
+        try:
+            next_turn = self._ledger.next_pending_turn(session_id)
+            pending_channel = self._pending_channel(next_turn) if next_turn else None
+            if next_turn and pending_channel:
+                self.schedule(next_turn, session_id=session_id, channel=pending_channel)
+        except Exception:
+            return
+
     def schedule(self, turn_id: str, *, session_id: str = "user:primary", channel: str = "web") -> None:
         current = self._active.get(turn_id)
         if current is not None and not current.done():
@@ -220,9 +244,12 @@ class TurnRunner:
         self._active[turn_id] = asyncio.create_task(self.process(turn_id, session_id=session_id, channel=channel))
 
     async def recover(self, session_id: str | None = None) -> None:
-        for turn_id in await asyncio.to_thread(self._ledger.recoverable_turns):
+        """Crash-safety sweep only: hand each recoverable turn to its own task, never await it."""
+        turn_ids = await asyncio.to_thread(self._ledger.recoverable_turns)
+        channels = {t: await asyncio.to_thread(self._pending_channel, t) for t in turn_ids}
+        for turn_id, pending_channel in channels.items():
             sid = session_id or self._session_id(turn_id)
-            await self.process(turn_id, session_id=sid)
+            self.schedule(turn_id, session_id=sid, channel=pending_channel or "web")
 
     async def run_session(self, session_id: str, *, channel: str = "web") -> None:
         await self.recover(session_id)

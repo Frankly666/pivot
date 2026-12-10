@@ -407,9 +407,9 @@ class Ledger:
                     _cascade_upstream_failure(db, g.task_id, cur)
         return ExpireReport(expired_leases=exp_leases, expired_gates=exp_gates)
 
-    def project(self, session_id: str, budget: int = 8000, current_text: str = "") -> Projection:
+    def project(self, session_id: str, budget: int = 8000, current_text: str = "", *, current_message_id: str | None = None, current_created_at: datetime | None = None) -> Projection:
         with self.readonly() as db:
-            return project_view(db, session_id, budget=budget, current_text=current_text)
+            return project_view(db, session_id, budget=budget, current_text=current_text, current_message_id=current_message_id, current_created_at=current_created_at)
 
     def upsert_setting(self, namespace: str, key: str, value: dict[str, Any]) -> None:
         with self._tx() as db:
