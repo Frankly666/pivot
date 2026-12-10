@@ -18,16 +18,19 @@
 import type { WorkItemDto } from '../contracts/api'
 
 export type MissionBucket = 'attention' | 'running' | 'completed' | 'archived'
-/** THREE board columns (default left→right order), matching Multica board-view.tsx buildGroups:
- * one column per visible status, in `visibleStatuses` order.
- * 进行中 = worker running / queued; 待你处理 = former 需要审批 (waiting) + blocked (受阻);
- * 已归档 = failed / cancelled only. There is no 已经结束 column: completed lives in the fold. */
-export type MissionBoardColumnId = 'running' | 'attention' | 'archived'
-export const DEFAULT_COLUMN_ORDER: readonly MissionBoardColumnId[] = ['running', 'attention', 'archived']
+/** SA-84 #3: five board columns (default left→right order):
+ * Todo · 进行中 · 待你处理 · 已归档 · 已完成.
+ * Todo has NO independent kernel data yet, so it renders first as an empty donor column;
+ * 待你处理 keeps its own cards and its `todo` status key. 已完成 is a column inside the
+ * horizontal scroller now (the bottom fold is gone). */
+export type MissionBoardColumnId = 'todo' | 'running' | 'attention' | 'archived' | 'completed'
+export const DEFAULT_COLUMN_ORDER: readonly MissionBoardColumnId[] = ['todo', 'running', 'attention', 'archived', 'completed']
 export const COLUMN_TITLES: Readonly<Record<MissionBoardColumnId, string>> = {
+  todo: 'Todo',
   running: '进行中',
   attention: '待你处理',
   archived: '已归档',
+  completed: '已完成',
 }
 /** Legacy filter type retained for the pulse popover / registry compatibility; no filter UI on the topbar. */
 export type MissionFilter = 'all' | MissionBucket
@@ -38,11 +41,14 @@ export interface BucketSection {
   readonly items: readonly WorkItemDto[]
 }
 
+/** A column's bucket. `todo` is a column without kernel data (SA-84 #3), not a task state. */
+export type MissionColumnBucket = MissionBucket | 'todo'
+
 /** One rendered column. `archived` is the legacy in-column fold slot; the 已归档 column itself
  * carries the archived items in `items` and keeps an empty slot. */
 export interface ColumnSection {
   readonly id: MissionBoardColumnId
-  readonly bucket: MissionBucket
+  readonly bucket: MissionColumnBucket
   readonly title: string
   /** All tasks of this column, for the head count. */
   readonly count: number

@@ -273,10 +273,10 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   return (
     <div className="pivot-shell super-shell sa41-shell" data-pivot-shell data-sa41-shell>
       {/* Multica dashboard-layout.tsx: AppRail + AppShellCard (space panel + page). */}
+      {/* SA-84 #11: AppRailProps no longer has onOpenAppearance / onOpenWorkbench —
+       * the rail never opens Magpie; the workspace letter is an identity mark only. */}
       <AppRail
         onOpenSettings={openSettings}
-        onOpenAppearance={() => openAppearance()}
-        onOpenWorkbench={openWorkbenchTrigger}
         onSearch={openSearch}
         onDispatchFocus={focusDispatch}
         attentionCount={counts.attention}

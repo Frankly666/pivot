@@ -6,6 +6,7 @@
  */
 import { Suspense, useEffect, useMemo, useState } from 'react'
 import { Palette, Search, ShieldCheck, Terminal, X } from 'lucide-react'
+import { MagpieMark } from '../shell/MagpieMark'
 import { SETTINGS_PANES } from '../../registry/settings'
 import type { ScreenProps } from '../../registry/types'
 import { SettingsHeaderContext, SettingsSaveState, type SettingsScope } from './settingsChrome'
@@ -21,6 +22,11 @@ const PANE_SCOPE: Readonly<Record<string, SettingsScope>> = {
   executors: 'device',
   safety: 'account',
 }
+
+/** SA-84 · the Magpie entry lives in this group of the left nav. It is a visual entry only
+ *  (MagpieMark + label): it has no pane and no kernel wiring, so it is not part of the
+ *  registry, the mobile <select> or the search index. */
+const MAGPIE_NAV_GROUP = 'workspace'
 
 /** Multica-style nav groups — map registry panes only. */
 const NAV_GROUPS: ReadonlyArray<{ readonly id: string; readonly label: string; readonly paneIds: readonly string[] }> = [
@@ -210,6 +216,14 @@ export default function SettingsModal({
                       </li>
                     )
                   })}
+                  {group.id === MAGPIE_NAV_GROUP ? (
+                    <li>
+                      <span className="settings-nav-item">
+                        <MagpieMark size={16} />
+                        <span>Magpie</span>
+                      </span>
+                    </li>
+                  ) : null}
                 </ul>
               </section>
             ))

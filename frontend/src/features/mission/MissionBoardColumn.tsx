@@ -19,13 +19,16 @@ import { requestGlobalDispatch } from './globalDispatch'
 const COMPLETED_RENDER_LIMIT = 20
 
 /** Column → Multica built-in status key, so the column head shows the donor StatusIcon glyph
- * (status-heading.tsx:20). The three columns use the donor's unstarted → started glyph pair:
- * 已归档 = backlog (dotted ring, BacklogIcon), 待你处理 = todo (hollow ring, TodoIcon),
- * 进行中 = in_progress (half-filled, InProgressIcon). */
+ * (status-heading.tsx:20). The donor's unstarted → started → done glyphs:
+ * 已归档 = backlog (dotted ring, BacklogIcon), 待你处理 = todo (hollow ring, TodoIcon) — unchanged —,
+ * 进行中 = in_progress (half-filled, InProgressIcon), 已完成 = done (check, DoneIcon).
+ * SA-84 #3: the new Todo column uses the same `todo` glyph; 待你处理's key is NOT renamed. */
 const COLUMN_STATUS_KEY: Readonly<Record<MissionBoardColumnId, string>> = {
+  todo: 'todo',
   running: 'in_progress',
   attention: 'todo',
   archived: 'backlog',
+  completed: 'done',
 }
 
 /** Tap-vs-drag threshold on the column head. Copied from Multica
@@ -90,7 +93,9 @@ function CardStack({ items, gates, connected, onOpenDetail, peekedId }: {
 
 function asColumnSection(section: ColumnSection | BucketSection): ColumnSection {
   if ('id' in section) return section
-  const id: MissionBoardColumnId = section.bucket === 'running' ? 'running' : section.bucket === 'archived' ? 'archived' : 'attention'
+  const id: MissionBoardColumnId = section.bucket === 'running' ? 'running'
+    : section.bucket === 'archived' ? 'archived'
+      : section.bucket === 'completed' ? 'completed' : 'attention'
   return {
     id, bucket: section.bucket, title: section.title,
     count: section.items.length, items: section.items,
@@ -202,7 +207,13 @@ export function MissionBoardColumn({
       {collapsed ? null : (
         <motion.div className="col__scroll" layoutScroll>
           {ordered.length > 0 ? <CardStack items={ordered} {...stack} /> : null}
-          {empty ? <p className="col__hint" data-mission-empty-column={section.id}><span className="col__hint-mark"><PivotMark /></span>此列暂无任务</p> : null}
+          {empty ? (
+            section.id === 'todo' ? (
+              /* board-column.tsx:451-454 — the donor's empty column: `py-8 text-center text-caption
+               * text-muted-foreground` + locales/zh-Hans/issues.json board.empty_column. */
+              <p className="py-8 text-center text-caption text-muted-foreground" data-mission-empty-column={section.id} data-mc="board-empty-column">无任务</p>
+            ) : <p className="col__hint" data-mission-empty-column={section.id}><span className="col__hint-mark"><PivotMark /></span>此列暂无任务</p>
+          ) : null}
         </motion.div>
       )}
     </section>

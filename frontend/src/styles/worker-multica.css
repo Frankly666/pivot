@@ -140,19 +140,31 @@
   box-shadow: inset 0 0 0 1px var(--ds-ring, var(--accent)); /* data-active:ring-1 ring-inset */
 }
 
+/* gridcell: "flex min-w-0 items-center" (collection-list.tsx:880); non-first cells add
+ * "gap-1.5 whitespace-nowrap text-caption text-muted-foreground" (:883). */
 .worker-collection__cell {
+  display: flex;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  align-items: center;
 }
 
 .worker-collection__cell--muted {
+  gap: 6px; /* gap-1.5 */
+  white-space: nowrap;
   color: var(--ds-muted-foreground, var(--text-muted));
   font-size: var(--ds-text-caption, 12px);
+  line-height: var(--ds-text-caption-lh, 16px);
 }
 
-/* CollectionNameCell: flex min-w-0 flex-1 items-center gap-2 */
+.worker-collection__cell--muted .worker-dot { margin-right: 0; }
+
+/* CollectionEmptyValue: "text-faint-foreground" — */
+.worker-collection__empty {
+  color: var(--ds-faint-foreground, var(--text-muted));
+}
+
+/* CollectionNameCell: flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap
+ *  › icon · "min-w-0 truncate font-medium" label · "flex-1" filler */
 .worker-name-cell {
   display: flex;
   min-width: 0;
@@ -168,6 +180,8 @@
   text-overflow: ellipsis;
   font-weight: 500;
 }
+
+.worker-name-cell__fill { flex: 1 1 auto; }
 
 /* ProviderLogo / list icon: h-5 w-5 = 20 — no padded slot */
 .worker-mark-20 {
@@ -312,8 +326,13 @@
   white-space: nowrap;
 }
 
+/* ObjectIdentity description: "mt-0.5 line-clamp-2 text-body text-muted-foreground" */
 .worker-identity__meta {
   margin: 2px 0 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   color: var(--ds-muted-foreground, var(--text-muted));
   font-size: var(--ds-text-body, 14px);
   line-height: var(--ds-text-body-lh, 20px);

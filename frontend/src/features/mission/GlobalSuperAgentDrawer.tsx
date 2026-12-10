@@ -15,16 +15,16 @@
  * packages/views/issues/components/composer-frame.tsx (QUIET_SEND_CLASS),
  * packages/views/issues/components/composer-focus.ts (focus registry).
  */
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { ChevronRight, Folder, MoreHorizontal, X } from 'lucide-react'
 import { cn } from '../../vendor/multica/components/cn'
 import { McIconButton } from '../../ui/multica-primitives'
 import type { MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import type { ConsoleState } from '../../lib/store'
-import { MulticaActivityFeed, FeedWorkingChip, FEED_ACTORS_KERNEL_WORKER } from './MulticaActivityFeed'
+import { MulticaActivityFeed } from './MulticaActivityFeed'
 import { composerFocusFor } from '../../vendor/multica/product/composer-focus'
 import { buildFeed, messageTaskRef, messageToFeedEntry, type FeedEntry } from './activityFeedAdapter'
-import { requestGlobalDispatch, subscribeGlobalDispatch } from './globalDispatch'
+import { requestGlobalDispatch, subscribeGlobalDispatch, subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
 import { uid } from '../../lib/ids'
 
 export interface GlobalSuperAgentDrawerProps {
@@ -58,6 +58,19 @@ export function globalFeed(state: ConsoleState, items: readonly WorkItemDto[] = 
 
 export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureModel }: GlobalSuperAgentDrawerProps) {
   const feed = useMemo(() => globalFeed(state), [state.messages])
+  const rootRef = useRef<HTMLElement>(null)
+  /* SA-84 #2: the rail input's text lands in this drawer's donor composer. The vendored
+   * ContentEditor is an uncontrolled textarea, so the value goes through the native value setter
+   * plus an `input` event — the donor's own onUpdate → draft store path then owns it. */
+  const applySeed = useCallback((text: string) => {
+    const input = rootRef.current?.querySelector<HTMLTextAreaElement>('[data-mc="comment-composer-input"]')
+    if (!input) return
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(input, text)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.focus()
+  }, [])
+  useEffect(() => subscribeGlobalSeed(applySeed), [applySeed])
+  useEffect(() => { const seed = takeGlobalSeed(); if (seed) applySeed(seed) }, [applySeed])
   // composer-focus.ts: the mounted composer for "global" owns the focus path;
   // requestGlobalDispatch queues focus when the composer isn't mounted yet.
   useEffect(() => subscribeGlobalDispatch(() => { const focus = composerFocusFor('global'); if (focus) focus() }), [])
@@ -78,9 +91,9 @@ export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureMode
 
   return (
     <aside className={cn(
-      'absolute z-30 flex flex-col right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))] overflow-hidden',
+      'absolute z-30 flex flex-col right-2 top-2 bottom-2 w-[min(var(--issue-peek-width),calc(100%-1rem))] overflow-hidden',
       'rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border above-chat-launcher',
-    )} data-mc="global-super-agent-drawer" data-right-drawer="global" role="dialog" aria-modal="false" aria-label="Super Agent 全局对话">
+    )} data-mc="global-super-agent-drawer" data-right-drawer="global" ref={rootRef} role="dialog" aria-modal="false" aria-label="Super Agent 全局对话">
       {/* hero-board.tsx IssuePeek header / mock-kit.tsx BreadcrumbHeader. */}
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-4 text-body">
         <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
@@ -92,7 +105,6 @@ export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureMode
           <span className="shrink-0 font-medium">全局对话</span>
         </span>
         <span className="flex shrink-0 items-center gap-1">
-          <FeedWorkingChip actor={FEED_ACTORS_KERNEL_WORKER} label="Worker 在工作" />
           <button type="button" aria-label="更多操作" title="更多操作" onClick={onConfigureModel} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><MoreHorizontal size={16} /></button>
           <button type="button" aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><X size={16} /></button>
           {/* Step 2: the demo mock-kit HeaderButton tree-shake guard is replaced
@@ -103,7 +115,11 @@ export function GlobalSuperAgentDrawer({ state, onSend, onClose, onConfigureMode
       </div>
       {/* W-A06: ONE kernel-only Multica activity surface (store.messages with
           task_ref:null). Demo story/gallery/PR fixture stay off this path. */}
-      <MulticaActivityFeed entries={feed} onSubmit={submit} issueId="global" kernel />
+      {/* SA-84 #1: the feed column fills the drawer; its sticky composer is pushed to the
+          bottom by [data-right-drawer="global"] CSS in styles/multica-shell.css. */}
+      <div className="flex flex-1 min-h-0 flex-col" data-sa84-drawer-feed="">
+        <MulticaActivityFeed entries={feed} onSubmit={submit} issueId="global" kernel />
+      </div>
     </aside>
   )
 }

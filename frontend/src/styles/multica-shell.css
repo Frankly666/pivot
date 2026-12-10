@@ -71,6 +71,11 @@
 .mc-rail__badge { position: absolute; top: 0; right: 1px; display: flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--ds-brand); color: var(--ds-brand-foreground); font-size: 10px; font-weight: 500; line-height: 1; box-shadow: 0 0 0 2px var(--ds-app-shell); font-variant-numeric: tabular-nums; }
 .mc-rail__footer { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: auto; padding-top: 8px; }
 .mc-rail__avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 999px; background: #26262b; color: #fff; font-size: var(--ds-text-caption); font-weight: 500; cursor: pointer; }
+/* SA-84 #2 · the rail compose entry is a real input, not an icon. It carries the donor input recipe
+ * (ui/input.tsx via data-slot="input" in multica-primitives.css) at the RailSpaceLink width (48px),
+ * in the footer slot the MC avatar used to hold; only the box geometry differs from h-8. */
+.mc-rail__compose { display: flex; flex: none; flex-direction: column; align-items: center; gap: 4px; }
+.mc-rail .mc-rail__compose-input { width: 48px; height: 64px; min-height: 64px; padding: 6px 4px; overflow-y: auto; resize: none; font-family: inherit; font-size: var(--mc-text-caption); line-height: var(--mc-text-caption--line-height); }
 
 /* ═══════════ space-panel.tsx / work-panel.tsx / panel-nav.tsx ═══════════ */
 .mc-panel { display: flex; flex: none; flex-direction: column; width: var(--mc-space-panel-w); min-height: 0; border-right: 1px solid var(--ds-border); background: var(--ds-page-canvas); color: var(--ds-foreground); }
@@ -131,6 +136,15 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
 .mc-page-header__spacer { flex: 1 1 auto; }
 /* view-header.tsx: flex shrink-0 items-center gap-1 — exactly two icon controls. */
 .mc-page-header__tools { display: inline-flex; flex: none; align-items: center; gap: 4px; }
+
+/* ═══════════ SA-84 #5 · main-brain model: ONE select in the page header ═══════════
+ * The trigger recipe is the donor select.tsx SelectTrigger (data-slot="select-trigger",
+ * data-size="sm", already ported in settings-multica.css: h-7, rounded-md, border-input,
+ * gap-1.5, pr-2 pl-2.5). A native <select> only needs the UA chrome removed and the donor
+ * chevron (size-4 text-muted-foreground) laid over it. */
+.mc-page-header__model { position: relative; display: inline-flex; flex: none; align-items: center; }
+.mc-page-header .mc-page-header__model-select { appearance: none; -webkit-appearance: none; max-width: 220px; padding-right: 28px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.mc-page-header__model-chevron { position: absolute; top: 50%; right: 8px; translate: 0 -50%; pointer-events: none; color: var(--ds-muted-foreground); }
 
 /* issues-header.tsx IssueDisplayControls: PopoverContent align="end" w-88 p-3
  * (w-88 = 22rem = 352px, p-3 = 12px), space-y-3 sections, no dividers. */
@@ -193,3 +207,13 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
 /* issue-detail.tsx metadata row: property pills read as a quiet inline list, not a
  * homemade pill wall; kept vendor-shaped (24px height, 0.5px border, 999px radius). */
 .mission-peek__pills { gap: 6px; margin-top: 12px; }
+
+/* ═══════════ SA-84 #1 · right drawer: the composer sits on the drawer bottom ═══════════
+ * issue-peek.tsx shell is `right-2 top-2 bottom-2`, so the drawer has a definite height and
+ * the feed column can fill it. The donor composer (`[data-composer-dock-anchor]`,
+ * comment-input.tsx sticky bottom-0) keeps its own sticky pin; `margin-top: auto` only
+ * pushes it down when the conversation is shorter than the drawer. */
+[data-right-drawer='global'] > [data-sa84-drawer-feed] { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+[data-right-drawer='global'] [data-sa84-drawer-feed] > [data-mc='issue-activity'] { flex: 1 1 auto; min-height: 0; }
+[data-right-drawer='global'] [data-mc='activity-scroll'] > div { display: flex; flex-direction: column; min-height: 100%; }
+[data-right-drawer='global'] [data-composer-dock-anchor] { margin-top: auto; }

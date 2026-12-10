@@ -54,9 +54,13 @@ export function buildMissionProjection(
 
   const archived: BucketSection = { bucket: 'archived', title: '已归档', items: buckets.archived }
   const byId: Record<MissionBoardColumnId, ColumnSection> = {
+    // SA-84 #3: the Todo column has no independent kernel data — it is always empty and never
+    // receives 待你处理 cards.
+    todo: { id: 'todo', bucket: 'todo', title: COLUMN_TITLES.todo, count: 0, items: [], archived },
     running: { id: 'running', bucket: 'running', title: COLUMN_TITLES.running, count: buckets.running.length, items: buckets.running, archived },
     attention: { id: 'attention', bucket: 'attention', title: COLUMN_TITLES.attention, count: buckets.attention.length, items: buckets.attention, archived },
     archived: { id: 'archived', bucket: 'archived', title: COLUMN_TITLES.archived, count: buckets.archived.length, items: buckets.archived, archived },
+    completed: { id: 'completed', bucket: 'completed', title: COLUMN_TITLES.completed, count: buckets.completed.length, items: buckets.completed, archived },
   }
   const history: BoardArchive = {
     completed: buckets.completed,

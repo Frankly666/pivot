@@ -139,6 +139,8 @@
 /* Bucket colour only; the glyph is the donor StatusIcon (currentColor, no fill of its own). */
 .col__grip[data-bucket='running'] { color: var(--ds-warning); }
 .col__grip[data-bucket='attention'] { color: var(--ds-muted-foreground); }
+/* SA-84 #3: the Todo column (no kernel data) uses the same quiet glyph colour as 待你处理. */
+.col__grip[data-bucket='todo'] { color: var(--ds-muted-foreground); }
 .col__grip[data-bucket='completed'] { color: var(--ds-info); }
 .col__grip[data-bucket='archived'] { color: var(--ds-muted-foreground); }
 /* status-heading.tsx:19-20 `text-caption font-semibold`: the label is 12px / 16px / 600 regardless of the
