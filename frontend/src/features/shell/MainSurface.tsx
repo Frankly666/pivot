@@ -25,8 +25,7 @@ interface MainSurfaceProps {
   readonly screen?: LazyExoticComponent<ComponentType<ScreenProps>>
   readonly settingsPane: string
   readonly onSettingsPaneChange: (pane: string) => void
-  readonly onOpenWorker: () => void
-  /** Closes settings or worker — both land on the board (there is no back-stack). */
+  /** Closes settings — lands on the board (there is no back-stack). */
   readonly onClose: () => void
   readonly openWorkbench: () => void
   readonly runCardAction: (request: CardActionRequest) => Promise<void>
@@ -36,14 +35,15 @@ interface MainSurfaceProps {
 
 export default function MainSurface({
   mainView, view, dispatch, theme, screen: ScreenComponent,
-  settingsPane, onSettingsPaneChange, onOpenWorker, onClose,
+  settingsPane, onSettingsPaneChange, onClose,
   openWorkbench, runCardAction, mission, shellChrome,
 }: MainSurfaceProps) {
   return (
     <div className="sa41-shell__content">
       {mainView === 'settings' ? (
         /* SA-45: Multica full-page settings (no modal scrim / fixed 1100×720 dialog).
-         * SA-46: the `executors` nav entry leaves this page for the in-shell worker page. */
+         * worker embed: the `executors` nav entry is a pane of this page — it renders the embedded
+         * ExecutorsPane in the right content area and the left settings nav stays. */
         <main className="sa41-card sa41-card--settings" data-mc="page">
           <Suspense fallback={null}>
             <SettingsModalHost
@@ -52,13 +52,13 @@ export default function MainSurface({
               theme={theme}
               initialPane={settingsPane}
               onPaneChange={onSettingsPaneChange}
-              onOpenWorker={onOpenWorker}
               onClose={onClose}
             />
           </Suspense>
         </main>
       ) : mainView === 'worker' ? (
-        /* SA-46: in-shell Multica CollectionPage — fills sa41-card__page, AppRail stays visible. */
+        /* SA-46 standalone worker CollectionPage. Kept as the shell's rendering path, but nothing
+         * routes to it any more: settings no longer jumps here (no rail entry ever did). */
         <main className="sa41-card" data-mc="page">
           <div className="sa41-card__page">
             <Suspense fallback={<div className="mission-empty"><p>页面加载中…</p></div>}>

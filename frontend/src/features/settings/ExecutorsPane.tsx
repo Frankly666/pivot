@@ -416,13 +416,17 @@ export default function ExecutorsPane({
    * clicking it navigates up; on the in-shell CollectionPage that container is the board (onClose).
    * Detail pages keep WorkerObjectShell's own breadcrumb (worker › class), whose root is this list.
    * Classes are the already-ported .worker-breadcrumb__link / __chevron (styles/worker-multica.css);
-   * nothing here is a dialog X. No crumb at all without onClose (non-fullPage embed). */
+   * nothing here is a dialog X. No crumb at all without onClose (non-fullPage embed).
+   * Embed also drops the `worker` h1: the settings page header (settings-page__head-title) already
+   * titles the pane, so the embed's header row keeps description + catalog action only. It is not
+   * rendered and then hidden with CSS — there is simply no second title node. */
   const listCrumb = fullPage && onClose ? (
     <>
       <button type="button" className="worker-breadcrumb__link" onClick={onClose}>看板</button>
       <ChevronRight className="worker-breadcrumb__chevron" aria-hidden="true" />
     </>
   ) : null
+  const listTitle = fullPage ? <h1 className="worker-page-header__title">worker</h1> : null
 
   const inner = (
     <>
@@ -430,7 +434,7 @@ export default function ExecutorsPane({
         <>
           <header className="worker-page-header">
             {listCrumb}
-            <h1 className="worker-page-header__title">worker</h1>
+            {listTitle}
             <p className="worker-page-header__desc settings-exec-hint">{PAGE_DESC}</p>
             <div className="worker-page-header__actions">{catalogTrigger}</div>
           </header>

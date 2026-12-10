@@ -208,16 +208,14 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
    * there is no back-stack, so closing one never lands on the other. */
   const openSettings = useCallback(() => setMainView('settings'), [])
   const openAppearance = useCallback(() => { setSettingsPane('appearance'); setMainView('settings') }, [])
-  const openWorker = useCallback(() => setMainView('worker'), [])
   const closeSurface = useCallback(() => setMainView('board'), [])
-  /** SA-46: the `executors` pane is a shell-level jump, never a settings-embedded pane. */
+  /** Settings panes are all embedded in the settings page — `executors` (worker) included. Neither the
+   * settings nav nor a pane change ever leaves settings, so mainView stays `settings`. */
   const openSettingsPane = useCallback((pane?: string) => {
-    if (pane === 'executors') { setMainView('worker'); return }
     if (pane) setSettingsPane(pane)
     setMainView('settings')
   }, [])
   const handleSettingsPaneChange = useCallback((pane: string) => {
-    if (pane === 'executors') { setMainView('worker'); return }
     setSettingsPane(pane)
   }, [])
   // SA-44: New / rail compose / column + / ⌘ focus all open the global RIGHT drawer.
@@ -283,9 +281,9 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         onDispatchFocus={focusDispatch}
         attentionCount={counts.attention}
       />
-      {/* Main content is MainSurface's job: exactly one of the three mutually exclusive pages —
-       * SA-45 settings on `sa41-card sa41-card--settings` (Multica full-page settings, no scrim),
-       * SA-46 in-shell worker page on `sa41-card`, or the board screen on `sa41-card`. */}
+      {/* Main content is MainSurface's job: SA-45 settings on `sa41-card sa41-card--settings`
+       * (Multica full-page settings, no scrim; worker is its embedded `executors` pane) or the board
+       * screen on `sa41-card`. `mainView` is never set to `worker` any more. */}
       <MainSurface
         mainView={mainView}
         view={state}
@@ -294,7 +292,6 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         screen={ScreenComponent}
         settingsPane={settingsPane}
         onSettingsPaneChange={handleSettingsPaneChange}
-        onOpenWorker={openWorker}
         onClose={closeSurface}
         openWorkbench={openWorkbenchFromComposer}
         runCardAction={runCardAction}
