@@ -21,14 +21,19 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Bot, CircleHelp, CircleUser, FolderKanban, LayoutPanelLeft, ListTodo,
+  Bot, CircleUser, FolderKanban, LayoutPanelLeft, ListTodo,
   MessageSquare, Palette, Plus, Settings, SlidersHorizontal, StickyNote,
   SquarePen, Zap, ChevronDown, PanelRight,
 } from 'lucide-react'
+import { uid } from '../../lib/ids'
+import { submitWithReconciliation } from '../../lib/submissions'
+import { KernelTransport } from '../../lib/transport'
 import type { WorkItemDto } from '../../contracts/api'
-import type { MissionViewControls } from '../../registry/types'
+import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import type { MissionFilter } from '../../lib/missionCounts'
 import type { MissionProjection } from '../mission/missionProjection'
+import { MulticaCommentComposer } from '../mission/MulticaActivityFeed'
+import { MagpieMark } from './MagpieMark'
 import { requestGlobalDispatch } from '../mission/globalDispatch'
 
 export type WorkViewKey = 'my_issues' | 'my_agents' | 'all_issues'
@@ -50,23 +55,15 @@ const RAIL_SPACES = [
 
 export interface AppRailProps {
   readonly onOpenSettings?: () => void
-  readonly onDispatchFocus?: () => void
+  /** User 20:22: the Magpie mark replaces the disabled 帮助 button in the footer.
+   * Clicking it swaps the whole content area right of the rail to the official iframe. */
+  readonly onOpenMagpie?: () => void
 }
 
 /** app-rail.tsx: 56px column, 48px space links, footer.
  * SA-84 #4: no MC avatar in the footer. User 19:44: the rail shows only 工作 / 聊天 / 自动化 —
- * no workspace letter, no search button, no 收件箱 / 团队. */
-export function AppRail({ onOpenSettings, onDispatchFocus }: AppRailProps) {
-  const [draft, setDraft] = useState('')
-  /* SA-84 #2 · the rail's compose entry is a real input: type here, then Enter (or the SquarePen)
-   * opens the right drawer through the existing requestGlobalDispatch path and hands the typed
-   * text to the drawer's composer. An empty submit only opens the drawer (onDispatchFocus). */
-  const submit = () => {
-    const text = draft.trim()
-    setDraft('')
-    if (text) requestGlobalDispatch(text)
-    else onDispatchFocus?.()
-  }
+ * no workspace letter, no search button, no 收件箱 / 团队. User 20:19: no compose input here. */
+export function AppRail({ onOpenSettings, onOpenMagpie }: AppRailProps) {
   return (
     <nav className="mc-rail" data-mc="app-rail" aria-label="应用导航" data-kernel-status="离线 · 无真实数据">
       {/* User 19:44: the workspace letter (mc-rail__workspace) and the search button are gone. */}
@@ -93,26 +90,16 @@ export function AppRail({ onOpenSettings, onDispatchFocus }: AppRailProps) {
       </ul>
       <nav className="topbar__nav" aria-label="总控台入口" hidden />
       <div className="mc-rail__footer">
-        {/* SA-84 #2 · rail compose in the old MC avatar slot: a focusable, typeable textarea.
-         * Click it, type, Enter → the right drawer opens with the text in its composer. */}
-        <div className="mc-rail__compose" data-mc="rail-compose" data-action="new-issue">
-          <textarea
-            className="mc-rail__compose-input"
-            data-slot="input"
-            rows={3}
-            value={draft}
-            placeholder="输入…"
-            aria-label="新建任务 / 对话输入"
-            title="直接打字；回车在右侧对话中继续"
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return
-              if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submit() }
-            }}
-          />
-          <button type="button" className="mc-rail__icon" aria-label="在右侧对话中继续" title="在右侧对话中继续（回车）" onClick={submit}><SquarePen size={18} /></button>
-        </div>
-        <button type="button" className="mc-rail__icon" aria-label="帮助" title="帮助" disabled><CircleHelp size={18} /></button>
+        {/* User 20:22 · the disabled 帮助 button is now the Magpie trigger. It is NOT a
+         * fourth space: the three tabs above stay 工作 / 聊天 / 自动化. */}
+        <button
+          type="button"
+          className="mc-rail__icon"
+          data-rail-magpie
+          aria-label="Magpie 官方工作台"
+          title="Magpie 官方工作台"
+          onClick={() => onOpenMagpie?.()}
+        ><MagpieMark size={18} /></button>
         <button type="button" className="mc-rail__icon" data-rail-settings aria-label="设置" title="设置" onClick={onOpenSettings}><Settings size={18} /></button>
       </div>
     </nav>
@@ -164,13 +151,24 @@ export interface WorkPanelProps {
   readonly onOpenDetail: (item: WorkItemDto) => void
   readonly peekedId: string | null
   readonly mission?: MissionViewControls
+  /** User 20:19 · the bottom composer is the SAME donor composer as the right drawer,
+   * so it needs the same kernel send adapter (global Super Agent turn). */
+  readonly onSendMessage?: (submission: Parameters<ConsoleDispatch['sendMessage']>[0]) => Promise<unknown>
   readonly now?: number
+}
+
+/** User 20:19 · same kernel submit adapter as GlobalSuperAgentDrawer.submit:
+ * Multica's Leave-a-comment → dispatch.sendMessage with `task_ref: null`. */
+function submitGlobalComment(onSendMessage: WorkPanelProps['onSendMessage'], text: string): Promise<unknown> | void {
+  if (onSendMessage) return onSendMessage({ client_message_id: `sa62-${uid('msg')}`, text, task_ref: null, attachments: [] })
+  const transport = new KernelTransport()
+  return submitWithReconciliation(transport, { client_message_id: `sa62-${uid('msg')}`, text, task_ref: null, attachments: [] })
 }
 
 /** work-panel.tsx + space-panel.tsx: 280px panel, h-12 header, Inbox / 视图 / 项目, bottom dispatch. */
 export function WorkPanel({
   items, counts, activeView, onSelectView, activeProjectId, onSelectProject,
-  onOpenDetail, peekedId, mission, now = Date.now(),
+  onOpenDetail, peekedId, mission, onSendMessage, now = Date.now(),
 }: WorkPanelProps) {
   const [viewsOpen, setViewsOpen] = useState(true)
   const [projectsOpen, setProjectsOpen] = useState(true)
@@ -249,6 +247,15 @@ export function WorkPanel({
         </section>
         ) : null}
       </div>
+      {/* User 20:19 · the Work panel BOTTOM owns the input now, not the narrow rail.
+       * Import-only reuse of the right drawer's MulticaCommentComposer (donor
+       * CommentInput, same attach/send/focus behavior); no rail-only mini input. */}
+      <footer className="mc-panel__footer" data-mc="work-panel-composer">
+        <MulticaCommentComposer
+          issueId="global"
+          onSubmit={(text) => submitGlobalComment(onSendMessage, text)}
+        />
+      </footer>
       {/* SA-44 · Reserved fixed tab shell (视图 / 项目): no conversation input here. */}
       {mission?.onOpenSettingsPane ? <span className="mc-panel__kernel-hook" data-work-panel-settings-hook hidden /> : null}
     </aside>

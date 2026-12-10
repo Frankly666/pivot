@@ -240,8 +240,9 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
         onOpenDetail={openTask}
         peekedId={selectedId}
         mission={mission}
+        onSendMessage={send}
       />
-      {/* SA-44: the left Work tree is a reserved 视图/项目 shell — NO composer. */}
+      {/* User 20:19: the Work panel footer owns the shared MulticaCommentComposer. */}
 
       <div className="mission-page">
         {/* page-header.tsx: single 48px Multica row (title + filter | display + new). */}
