@@ -8,10 +8,23 @@
  * via product/donor-mounts.tsx, which is a props/data adapter ONLY (no DOM).
  * Cards, PR rows, process rows and the composer are painted by donor JSX; the
  * adapter below only maps Pivot FeedEntry → donor TimelineEntry/ProcessEvent.
- */
+ *
+ * HY4 · the conversation column follows the donor issue-detail.tsx peek column
+ * (issue-detail.tsx:3968 `mx-auto w-full px-6 py-5`, :4404-4477 activity
+ * section, :4614 timeline, :4641-4703 sticky composer) and its donor children:
+ *   comment-card.tsx            → the message card (`data-mc="comment"` Card)
+ *   comment-input.tsx           → the 「留下评论...」 composer
+ *   composer-frame.tsx          → the h-9 toolbar / QUIET_SEND_CLASS
+ *   composer-dock.tsx           → the floating "jump to latest" dock
+ *   use-run-comment-motion.ts   → WAAPI reveal (fast/ease-out, reduced-motion)
+ * The donor's `my-8 border-t` divider (:4402) belongs AFTER the issue title,
+ * properties and description; a global conversation has none of those, so the
+ * `mt-8 border-t pt-6` wrapper that used to open the 动态 section is gone. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Bot } from 'lucide-react'
 import { cn } from '../../vendor/multica/components/cn'
+import { UI_MOTION_DURATION } from '../../vendor/multica/stubs/ui/lib/motion'
+import { revealElement } from '../../vendor/multica/product/shims/use-run-comment-motion'
 /* SA-58 step 2 · demo imports that STAY. Each was checked against
  * /workspace/multica for a product counterpart and none is usable without
  * losing visible display; see RESULT.md:
@@ -166,15 +179,38 @@ function PrAttachmentRecipe({ number, title, added, removed, checks, state = 'op
   return <DonorPullRequest number={number} title={title} added={added} removed={removed} checks={[...checks]} />
 }
 
-/** Thin data adapter: FeedEntry → donor JSX mount (no hand-painted DOM). */
+/** Thin data adapter: Pivot FeedEntry → donor card JSX (no hand-painted card).
+ *  The card itself is donor comment-card.tsx's `Card data-mc="comment"`. The
+ *  wrapper below is the donor timeline row: issue-detail.tsx:4614 `mt-4` +
+ *  Virtuoso's `flex flex-col gap-3`, and use-run-comment-motion.ts's
+ *  `revealElement(..., UI_MOTION_DURATION.fast * 1000, 4)` for an arriving row
+ *  (issue-detail.tsx:1637 useNewRunIds → comment-card.tsx:1280
+ *  useRunCommentMotion). First mount stays still, reduced motion is a no-op.
+ *  The attachment indent is the donor's own `mt-1.5 pl-12 pr-4
+ *  max-md:pl-3 max-md:pr-3` (comment-card.tsx:1175). */
 function CommentCardFromEntry({ entry, issueId }: { readonly entry: FeedEntry; readonly issueId?: string }) {
+  const rowRef = useRef<HTMLDivElement>(null)
+  const knownIds = useRef<Set<string> | null>(null)
+  // The feed owns the "which rows are new" state the donor's useNewRunIds
+  // would derive from commentTasks; same rule: no reveal on the initial mount.
+  const mounted = knownIds.current !== null
+  const newRow = mounted && !knownIds.current!.has(entry.id)
+  useEffect(() => {
+    const known = knownIds.current ?? (knownIds.current = new Set<string>())
+    known.add(entry.id)
+  }, [entry.id])
+  useEffect(() => {
+    if (!newRow) return
+    const anim = revealElement(rowRef.current, UI_MOTION_DURATION.fast * 1000, 4)
+    return () => { anim?.cancel() }
+  }, [newRow, entry.id])
   return (
-    <>
+    <div ref={rowRef} data-mc="comment-timeline-row">
       <DonorCommentCard entry={entry} issueId={issueId} />
-      <div data-mc="comment-attachments" className="mt-1.5 pl-8 max-md:pl-0">
+      <div data-mc="comment-attachments" className="mt-1.5 pl-12 pr-4 max-md:pl-3 max-md:pr-3">
         <AttachmentList attachments={entry.attachments ?? []} />
       </div>
-    </>
+    </div>
   )
 }
 
@@ -271,8 +307,13 @@ export function MulticaCommentComposer({ onSubmit, issueId = 'global', placehold
 }
 
 function StickyComposer({ children }: { readonly children: ReactNode }) {
+  // issue-detail.tsx:4674-4703 — `mt-4`, sticky bottom-0 and the 16px fade
+  // above (before:bottom-full before:h-4) exactly cover that gap at rest.
+  // -mb-5 is the peek's column-padding swallow (issue-detail.tsx:4682).
+  // `relative` is load-bearing: the donor `ComposerDock` is `absolute`, and
+  // `bottom-full` measures from this box's top edge.
   return (
-    <div className="sticky bottom-0 z-10 bg-background pb-4 mt-4 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-gradient-to-t before:from-background before:to-transparent relative"
+    <div className="sticky bottom-0 z-10 bg-background pb-4 mt-4 -mb-5 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-gradient-to-t before:from-background before:to-transparent relative"
       data-composer-dock-anchor="">
       {children}
     </div>
@@ -294,7 +335,7 @@ export function MulticaUnusedBlocksGallery({ blocks, issueId = 'global' }: { rea
     attachments: [{ kind: 'file', title: 'screenshot.png' }, { kind: 'file', title: 'diagram.svg' }],
   }
   return (
-    <div data-mc="activity-blocks" className="mt-4 flex flex-col gap-3" aria-label="Multica activity blocks">
+    <div data-mc="activity-blocks" className="flex flex-col gap-3" aria-label="Multica activity blocks">
       {/* donor process-activity-block.tsx */}
       <DonorProcessBlock events={demoProcess} />
       {/* donor comment-card.tsx (AttachmentList → data-comment-image-list) */}
@@ -352,7 +393,41 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
   // Step3 dialog: the process block's fold state lives with the feed, keyed by
   // issueId (donor: the activity-group item id; this feed has ONE such block).
   const fold = useProcessFoldState()
-  const scrollRef = useRef<HTMLDivElement>(null)
+  // issue-detail.tsx:1286-1300 callback ref + state: the scroller's element
+  // (not the ref) is what useJumpToLatest observes.
+  // issue-detail.tsx:2056 useJumpToLatest + :3800-3805 jumpToLatestButton:
+  // the dock's round button only exists while the reader is away from the
+  // newest row (more than one screen below, back within half a screen).
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null)
+  const [jumpVisible, setJumpVisible] = useState(false)
+  useEffect(() => {
+    const el = scrollEl
+    if (!el) { setJumpVisible(false); return }
+    let frame = 0
+    let away = false
+    const measure = () => {
+      frame = 0
+      const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+      away = distance > el.clientHeight * (away ? 0.5 : 1)
+      setJumpVisible(away)
+    }
+    const schedule = () => { if (frame === 0) frame = requestAnimationFrame(measure) }
+    measure()
+    el.addEventListener('scroll', schedule, { passive: true })
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
+    observer?.observe(el)
+    for (const child of Array.from(el.children)) observer?.observe(child)
+    return () => {
+      el.removeEventListener('scroll', schedule)
+      observer?.disconnect()
+      if (frame !== 0) cancelAnimationFrame(frame)
+    }
+  }, [scrollEl])
+  // useJumpToLatest.jump: pin the bottom directly (not a smooth animation).
+  const jumpToLatest = useCallback(() => {
+    const el = scrollEl
+    if (el) el.scrollTop = el.scrollHeight - el.clientHeight
+  }, [scrollEl])
   const discussionCount = entries.filter((entry) => entry.type === 'comment').length
   const processEventCount = entries.length - discussionCount
   const shown = filter === 'comments' ? entries.filter((entry) => entry.type === 'comment')
@@ -407,13 +482,18 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
    * Donor never scrolls the timeline to the bottom on open — the only
    * `align: "end"` jump (:2141) is a freshly POSTED comment, and the only
    * `scrollTo` on the container (:2906) goes to top: 0. So the effect is gone.
-   * `scrollRef` stays: it is still the scroller for 「跳到最新」 below. */
+   * `scrollEl` stays: it is still the scroller for 「跳到最新」 below,
+   * whose visibility follows use-jump-to-latest.ts. */
 
   return (
     <div className="flex flex-1 min-h-0 flex-col" data-mc="issue-activity" data-comment-images="thumbnails" data-donor-symbols={DONOR_PROBE_SYMBOLS.join(',')}>
-      <div ref={scrollRef} data-mc="activity-scroll" className="flex-1 min-h-0 overflow-y-auto">
+      <div ref={setScrollEl} data-mc="activity-scroll" className="flex-1 min-h-0 overflow-y-auto">
         <div className="px-6 py-5">
-          <div className="mt-8 border-t border-border pt-6">
+          {/* issue-detail.tsx:4404-4477. NO `my-8 border-t` / `mt-8 pt-6` here:
+              that divider belongs after the issue's title, properties and
+              description, which a conversation column does not have. The
+              peek's own `px-6 py-5` (:3968) is the only top gap. */}
+          <div data-mc="activity-section">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h2 className="text-title-sm font-semibold">{t(($: any) => $.detail.activity_section)}</h2>
@@ -422,6 +502,7 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
                 ) : null}
               </div>
             </div>
+            {/* issue-detail.tsx:4614 `mt-4` + TimelineSkeleton's `flex flex-col gap-3` (:536). */}
             <div className="mt-4 flex flex-col gap-3" data-mc="activity-timeline">
               {filter !== 'comments' && processShown.length > 0 ? (
                 <DonorProcessBlock
@@ -459,9 +540,11 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
           {composer ? (
             <StickyComposer>
               <div className="relative">
+                {/* issue-detail.tsx:4691 + composer-dock.tsx:13 (gap 12px):
+                    `bottom-full mb-3`, and the button only while away. */}
                 <ComposerDock
-                  className="bottom-full mb-1"
-                  jump={<JumpToLatestButton onClick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })} label="跳到最新" count={0} />}
+                  className="bottom-full mb-3"
+                  jump={jumpVisible ? <JumpToLatestButton onClick={jumpToLatest} label="跳到最新" count={0} /> : null}
                 />
                 <MulticaCommentComposer key={issueId} issueId={issueId} onSubmit={onSubmit} placeholder={placeholder} disabled={disabled} onAttach={onUpload} />
               </div>
