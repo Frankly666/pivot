@@ -1,7 +1,9 @@
-/* SA-45 rework · Multica full-page settings (not centered modal).
+/* Settings dialog body · Multica settings-page layout (left nav + right content).
  * Provenance: packages/views/settings/components/settings-page.tsx
  * ListColumn nav (280) + search h-8 + mobile <select> + content md:px-10 md:py-8.
- * worker embed: the `executors` nav entry is a normal pane — it only switches this page's right
+ * The dialog chrome (scrim + centered floating content, backdrop click closes) is MainSurface's
+ * job, using the McDialogOverlay / McDialogContent primitives; this file only renders the inside.
+ * worker embed: the `executors` nav entry is a normal pane — it only switches the right
  * content area to the embedded ExecutorsPane; it never leaves settings.
  */
 import { Suspense, useEffect, useMemo, useState } from 'react'
@@ -55,9 +57,9 @@ export default function SettingsModal({
   const ActiveIcon = PANE_ICONS[current?.id ?? ''] ?? Palette
   const scope = current ? PANE_SCOPE[current.id] : undefined
 
-  /* This is a full page, not a dialog (SA-45: `settings-page`, `role="region"`, no scrim): no focus
-   * trap, no focus stealing on open, no document-level Escape close — Tab has to be able to leave
-   * the page and reach the AppRail. The visible 关闭 button below is the only close control. */
+  /* This file only renders the dialog's contents: the dialog itself (scrim, backdrop click, close)
+   * is MainSurface's. No focus trap and no focus stealing on open here — the settings-page layout
+   * keeps `role="region"`, and the visible X button in the head is the close control. */
   useEffect(() => {
     if (activeId) onPaneChange?.(activeId)
   }, [activeId, onPaneChange])

@@ -1,11 +1,11 @@
-/* SA-45 rework · Multica settings FULL PAGE chrome (CSS island).
+/* Settings dialog chrome · Multica settings page (left nav + right content) inside a dialog.
  * Provenance:
  *   packages/views/settings/components/settings-page.tsx (ListColumn nav / search / content)
  *   packages/views/settings/components/settings-layout.tsx (section / card / row / scope / save)
  *   packages/views/layout/panel-nav.tsx PanelHeader (h-12 / pl-5)
  *   packages/views/common/segmented-toggle.tsx + appearance-tab ThemeSwatch
  * Mapped onto --ds-* tokens. No invented aesthetics.
- * Scoped under [data-mc='settings'] — NOT a centered 1100×720 modal.
+ * Scoped under [data-mc='settings'] — the settings body itself.
  */
 
 .sr-only {
@@ -13,11 +13,32 @@
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
 
-/* Full-bleed page inside Pivot sa41-card */
+/* Full-bleed page inside Pivot sa41-card (kept for the page variant; the dialog below is what
+ * MainSurface renders now). */
 .sa41-card--settings {
   display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0;
 }
 .sa41-card--settings > [data-mc='settings'] { flex: 1 1 auto; min-height: 0; }
+
+/* —— settings dialog —— *
+ * MainSurface renders settings as McDialogOverlay + McDialogContent over the board. The shared
+ * recipe in multica-primitives.css is for small confirm dialogs: at ≥40rem it caps max-width at
+ * 24rem, too narrow for the 280px nav + content. Size against Multica themes-dialog.tsx's
+ * DialogContent: max-h-[min(44rem,calc(100%-2rem))] sm:max-w-3xl p-0. Geometry only, no new
+ * colours — radius / shadow / ring / surface stay on the shared recipe.
+ * Imported after multica-primitives.css (main.tsx), same specificity, so these win. */
+.settings-dialog {
+  display: flex; flex-direction: column; gap: 0;
+  max-height: min(44rem, calc(100% - 2rem));
+  padding: 0;
+  overflow: hidden;
+}
+@media (min-width: 40rem) {
+  .settings-dialog { max-width: 48rem; }
+}
+/* The body fills the dialog; its own nav / content scroll areas do the scrolling, so the
+ * header and left nav stay put instead of the whole dialog scrolling. */
+.settings-dialog > [data-mc='settings'] { flex: 1 1 auto; min-height: 0; }
 
 [data-mc='settings'].settings-page {
   --mc-settings-nav-w: 280px; /* Multica SIDEBAR_WIDTH_DEFAULT */
