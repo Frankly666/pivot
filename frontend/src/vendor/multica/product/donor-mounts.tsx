@@ -14,7 +14,7 @@
  * and rendered by MulticaActivityFeed so Rollup keeps the donor trees in the
  * served bundle.
  */
-import { useCallback, useState } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { CommentCard, type CommentCardProps } from './comment-card'
 import { CommentInput } from './comment-input'
 import { ProcessActivityBlock, type ProcessActivityBlockProps, ActivityStreamBlock } from './process-activity-block'
@@ -176,13 +176,17 @@ export function useProcessFoldState() {
   return { expandedActivityIds, collapsedActivityIds, showOlderActivityIds, toggleActivityBlock, showOlderActivities }
 }
 
-export function DonorProcessBlock({ events, groupId = 'process-block', isTrailing = true, fold }: {
+export function DonorProcessBlock({ events, groupId = 'process-block', isTrailing = true, fold, renderRowAttachment }: {
   readonly events: readonly FeedEntry[]
   /** Group id this block's fold state is keyed by (donor: the activity-group item id). */
   readonly groupId?: string
   readonly isTrailing?: boolean
   /** issue-detail.tsx:3739-3743 state; omitted (tests / one-off mounts) = donor defaults. */
   readonly fold?: ReturnType<typeof useProcessFoldState>
+  /** W-A10: per-row body slot, painted INSIDE the row by ProcessEventRow.
+   *  Keyed by the row's timeline entry id (feedEntryToTimeline is lossy for
+   *  attachments, so the caller answers from its own FeedEntry). */
+  readonly renderRowAttachment?: (entryId: string) => ReactNode
 }) {
   const ctx = useProcessRenderContext()
   return (
@@ -195,6 +199,7 @@ export function DonorProcessBlock({ events, groupId = 'process-block', isTrailin
       showOlder={fold ? fold.showOlderActivityIds.has(groupId) : false}
       onToggle={(currentlyExpanded) => { fold?.toggleActivityBlock(groupId, currentlyExpanded) }}
       onToggleShowOlder={() => { fold?.showOlderActivities(groupId) }}
+      renderRowAttachment={renderRowAttachment ? (entry) => renderRowAttachment(entry.id) : undefined}
     />
   )
 }

@@ -112,6 +112,11 @@ interface ProcessRowRenderContext {
   timeAgo: (dateStr: string) => string;
   locale: string;
   requesterName?: string;
+  /** SA-58 W-A10 rework · optional per-row body slot, the process-row
+   * counterpart of comment-card.tsx's in-card AttachmentList (hero-demo.tsx
+   * puts <PullRequest/> inside the entry body). Return null for a row with
+   * nothing to attach. Undefined = donor default (row text only). */
+  renderRowAttachment?: (entry: TimelineEntry) => ReactNode;
 }
 
 function ProcessEventRow({
@@ -183,6 +188,9 @@ function ProcessEventRow({
   }
 
   const handoff = isStatusChange && !!details.handoff_to_id;
+  // The slot is a plain data → node function (no hooks), so calling it here
+  // keeps the row's own paint path the single place that decides visibility.
+  const rowAttachment = ctx.renderRowAttachment?.(entry) ?? null;
   return (
     <div className="text-label text-muted-foreground">
       <div className="flex items-center">
@@ -243,6 +251,13 @@ function ProcessEventRow({
           <TimelineHandoff details={details} />
         </div>
       )}
+      {/* W-A10: the row's own body slot. Nothing is painted for a row whose
+          slot returns null (no DiffStat → no empty box). */}
+      {rowAttachment != null && (
+        <div className="ml-6 max-md:ml-0" data-mc="activity-attachments" data-activity-entry-id={entry.id}>
+          {rowAttachment}
+        </div>
+      )}
     </div>
   );
 }
@@ -281,6 +296,7 @@ export function ProcessActivityBlock({
   timeAgo,
   locale,
   requesterName,
+  renderRowAttachment,
 }: ProcessActivityBlockProps) {
   const wakeupText = useWakeupText();
   const display = resolveProcessGroupDisplay({
@@ -430,6 +446,7 @@ export function ProcessActivityBlock({
                 timeAgo,
                 locale,
                 requesterName,
+                renderRowAttachment,
               }}
             />
           ))}
