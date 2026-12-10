@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
 from pivot_ledger.guard import _cascade_upstream_failure, approval_params, reuse_or_open_gate
+from pivot_ledger.messages import accept_message as accept_message_in_tx
 from pivot_ledger.placement import supersede_job
 from pivot_ledger.types import (
     TERMINAL_TASK_STATES,
@@ -133,9 +134,24 @@ def resolve_gate_in_tx(db: Session, gate_id: str, actor: str, decision: Literal[
     allowed_map = {"approval": {"approve", "reject"}, "clarify": {"answer"}, "review": {"accept", "rework"}}
     if decision not in allowed_map.get(gate.kind, set()):
         raise LedgerError("invalid_decision", f"门禁类型 {gate.kind} 不支持 {decision}", status=422)
+    # A session clarify (task_id IS NULL) has no task to resume: the answer becomes the next
+    # conversational turn instead of being swallowed. One message per gate: the stable
+    # client_message_id makes a repeated resolve a duplicate, never a second message.
+    answer_turn: str | None = None
+    if gate.kind == "clarify" and gate.task_id is None:
+        answer = (clean_note or "").strip()
+        if not answer:
+            raise LedgerError("empty_clarify_answer", "请填写回答后再提交。", status=422)
     now = utcnow()
     gate.state, gate.resolved_by, gate.resolved_at = "resolved", actor, now
     gate.payload = {**dict(gate.payload or {}), "decision": decision, "text": clean_note}
+    if gate.kind == "clarify" and gate.task_id is None:
+        sess = db.get(S.Session, gate.session_id)
+        answer_turn = accept_message_in_tx(
+            db, gate.session_id, f"clarify_answer:{gate.id}", answer,
+            channel=sess.channel if sess is not None else "web", peer_id=sess.peer_id if sess is not None else None,
+            task_ref=None, attachments=None,
+        ).view.turn_id
     task = db.scalars(select(S.Task).where(S.Task.id == gate.task_id).with_for_update()).first() if gate.task_id else None
     if task is not None:
         if decision == "approve":
@@ -153,7 +169,7 @@ def resolve_gate_in_tx(db: Session, gate_id: str, actor: str, decision: Literal[
             {"id": f"evt_{uuid.uuid4().hex[:16]}", "tid": task.id, "kind": f"gate_{decision}", "sum": f"门禁已处理: {decision}", "det": canonical_json({"gate_id": gate.id, "decision": decision}), "act": actor, "occ": now, "ing": now},
         )
         db.refresh(task)
-    return GateResolution(gate=gate_to_view(gate), task=task_to_view(task) if task else None, status="resolved")
+    return GateResolution(gate=gate_to_view(gate), task=task_to_view(task) if task else None, status="resolved", turn=answer_turn)
 
 
 def cancel_task_in_tx(db: Session, task_id: str, actor: str) -> TaskView:

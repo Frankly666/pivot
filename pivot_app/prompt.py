@@ -63,10 +63,13 @@ def build_router_prompt(
     attachments: list[dict] | None = None,
     budget: int = 8000,
     now: datetime | None = None,
+    target_summary: str = "",
 ) -> tuple[str, str]:
     """Build (system_prompt, user_prompt) strictly without event payload blobs.
 
     `now` exists so tests can inject a fixed moment; the runner passes the real one.
+    `target_summary` (## 本回合明确引用任务) is part of the projection budget: it is
+    trimmed as projection text instead of riding after it outside the budget.
     """
     rules_block = _read_agent_docs(agent_dir)
     cat_block = "\n".join(catalog_lines) or "(当前未加载插件)"
@@ -85,9 +88,12 @@ def build_router_prompt(
 
     att_block = _attachment_block(attachments)
     proj_text = projection.text
-    avail = max(MIN_PROJECTION, budget - len(system_prompt) - len(current_text) - len(att_block) - TAIL_OVERHEAD)
+    # ## 本回合明确引用任务 shares the projection's budget instead of riding after it.
+    target_block = (target_summary or "").strip("\n")
+    avail = max(MIN_PROJECTION, budget - len(system_prompt) - len(current_text) - len(att_block) - TAIL_OVERHEAD - len(target_block) - (2 if target_block else 0))
     if len(proj_text) > avail:
         proj_text, _evicted = trim_projection(proj_text, avail)
 
-    user_prompt = f"{proj_text}{att_block}\n\n## 当前用户消息\n{current_text}"
+    target_part = f"\n\n{target_block}" if target_block else ""
+    user_prompt = f"{proj_text}{target_part}{att_block}\n\n## 当前用户消息\n{current_text}"
     return system_prompt, user_prompt

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import desc, or_, select
+from sqlalchemy import and_, desc, or_, select
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
@@ -16,6 +17,10 @@ _REF_PATTERNS = ("那个", "刚才", "上次", "第二个", "它")
 _FINISHED_MSG_STATES = ("done", "failed", "aborted")
 PROTECTED_RECENT_MESSAGES = 3
 CLARIFY_LINE_PREFIX = "上一轮 clarify 问句: "
+PROJECTED_TURNS = 10
+PROJECTED_MESSAGES = 20
+_PRIORITY_TAG = re.compile(r"/P(\d+)\)")
+_STATUS_PREFIX = {"aborted": "已中止", "failed": "已失败"}
 
 
 def task_to_view(row: S.Task) -> TaskView:
@@ -145,8 +150,16 @@ def _format_task_line(t: S.Task) -> str:
     return " | ".join(parts)
 
 
-def _assemble(active_lines: list[str], done_lines: list[str], msg_lines: list[str]) -> str:
-    sections = ["## 活跃任务", *(active_lines or ["(无)"]), "## 最近已结束任务", *(done_lines or ["(无)"]), "## 最近对话", *(msg_lines or ["(无)"])]
+ACTIVE_SECTION, DONE_SECTION, FOCUS_SECTION, RECENT_SECTION = "## 活跃任务", "## 最近已结束任务", "## 焦点事件", "## 最近对话"
+FOCUS_LINE_PREFIX = "focus_event("
+
+
+def _assemble(active_lines: list[str], done_lines: list[str], msg_lines: list[str], focus_lines: list[str] | None = None) -> str:
+    """Focus events get their own section: they never take a 最近对话 protection slot."""
+    sections = [ACTIVE_SECTION, *(active_lines or ["(无)"]), DONE_SECTION, *(done_lines or ["(无)"])]
+    if focus_lines:
+        sections += [FOCUS_SECTION, *focus_lines]
+    sections += [RECENT_SECTION, *(msg_lines or ["(无)"])]
     return "\n".join(sections)
 
 
@@ -155,10 +168,10 @@ def protected_recent_lines(msg_lines: list[str]) -> list[str]:
 
     Both the ledger projection and the prompt budget trimmer use this same set, so
     neither can cut the newest context from the tail. Clarify questions are carried
-    inside 最近对话 as `上一轮 clarify 问句: ` lines.
+    inside 最近对话 as `上一轮 clarify 问句: ` lines and do not use a real slot.
     """
     clarify = next((line for line in reversed(msg_lines) if line.startswith(CLARIFY_LINE_PREFIX)), None)
-    recent = [line for line in msg_lines if not line.startswith(CLARIFY_LINE_PREFIX)][-PROTECTED_RECENT_MESSAGES:]
+    recent = [line for line in msg_lines if not line.startswith((CLARIFY_LINE_PREFIX, FOCUS_LINE_PREFIX))][-PROTECTED_RECENT_MESSAGES:]
     return [*recent, *([clarify] if clarify else [])]
 
 
@@ -178,31 +191,61 @@ def _join_sections(sections: list[tuple[str, list[str]]]) -> str:
 
 
 def trim_projection(text: str, budget: int) -> tuple[str, int]:
-    """Fit a projection into budget by dropping the *earlier* unprotected lines first.
+    """Fit a projection into budget by evicting in a fixed order.
 
-    Never tail-cut: the latest 3 conversation messages and the last clarify question
-    in 最近对话 are protected. Earlier conversation lines go first, then other
-    sections' data lines (oldest first). Returns (text, evicted_line_count).
+    Eviction order: old conversation lines (oldest first) -> finished tasks
+    (oldest first) -> focus events (oldest first) -> active tasks from the lowest
+    priority up (P3 -> P0), so a P0 active task is the last line to go.
+    Never tail-cut: the latest 3 conversation messages and the last clarify
+    question in 最近对话 are protected. Returns (text, evicted_line_count).
     """
     if len(text) <= budget:
         return text, 0
     sections = _sections(text)
-    recent = next((lines for header, lines in sections if header == "## 最近对话"), [])
+    recent = next((lines for header, lines in sections if header == RECENT_SECTION), [])
     protected = {id(line) for line in protected_recent_lines(recent)}
     evicted = 0
 
-    def pop_from(section_lines: list[str]) -> bool:
+    def pop_first(section_lines: list[str]) -> bool:
         idx = next((i for i, line in enumerate(section_lines) if id(line) not in protected), None)
         if idx is None:
             return False
         section_lines.pop(idx)
         return True
 
-    # 最近对话's older lines first, then the other sections from oldest line to newest.
-    ordered = [lines for header, lines in sections if header == "## 最近对话"]
-    ordered += [lines for header, lines in sections if header != "## 最近对话"]
-    for lines in ordered:
-        while len(_join_sections(sections)) > budget and pop_from(lines):
+    def pop_last(section_lines: list[str]) -> bool:
+        idx = next((i for i in range(len(section_lines) - 1, -1, -1) if id(section_lines[i]) not in protected), None)
+        if idx is None:
+            return False
+        section_lines.pop(idx)
+        return True
+
+    def pop_lowest_priority_active(section_lines: list[str]) -> bool:
+        victim, victim_key = None, None
+        for i, line in enumerate(section_lines):
+            if id(line) in protected:
+                continue
+            found = _PRIORITY_TAG.search(line)
+            # Largest priority number (least important) goes first; among equals, the newest line.
+            key = (int(found.group(1)) if found else -1, i)
+            if victim_key is None or key > victim_key:
+                victim, victim_key = i, key
+        if victim is None:
+            return False
+        section_lines.pop(victim)
+        return True
+
+    def lines_of(header: str) -> list[str]:
+        return next((lines for h, lines in sections if h == header), [])
+
+    # 最近对话 and 焦点事件 are oldest-first; 已结束任务 is newest-first, so its end is the oldest.
+    for section_lines, pop in (
+        (lines_of(RECENT_SECTION), pop_first),
+        (lines_of(DONE_SECTION), pop_last),
+        (lines_of(FOCUS_SECTION), pop_first),
+        (lines_of(ACTIVE_SECTION), pop_lowest_priority_active),
+    ):
+        while len(_join_sections(sections)) > budget and pop(section_lines):
             evicted += 1
     out = _join_sections(sections)
     if len(out) > budget:
@@ -211,42 +254,78 @@ def trim_projection(text: str, budget: int) -> tuple[str, int]:
     return out, evicted
 
 
+def _task_ref_ids(m: S.Message) -> list[str]:
+    return [str(block["task_id"]) for block in (m.blocks or [])
+            if isinstance(block, dict) and block.get("kind") == "task_ref" and isinstance(block.get("task_id"), str) and block["task_id"]]
+
+
+def _format_msg_line(m: S.Message, turn_status: str | None) -> str:
+    """`role[已中止]: ` / `role[任务 tsk_x]: ` so the main brain can tell stopped, failed and task-bound lines apart."""
+    marks = [*([_STATUS_PREFIX[turn_status]] if turn_status in _STATUS_PREFIX else []), *(f"任务 {tid}" for tid in _task_ref_ids(m))]
+    return f"{m.role}[{', '.join(marks)}]: {m.text[:300]}" if marks else f"{m.role}: {m.text[:300]}"
+
+
 def project(db: Session, session_id: str, budget: int = 8000, current_text: str = "", *, current_message_id: str | None = None, current_created_at: datetime | None = None) -> Projection:
     """Pure context projection from folded task rows + finished, earlier session window."""
     active_rows = list(db.scalars(select(S.Task).where(S.Task.session_id == session_id, S.Task.state.in_(ACTIVE_STATES)).order_by(S.Task.priority, desc(S.Task.updated_at)).limit(20)).all())
     cutoff = utcnow() - timedelta(days=7)
     done_rows = list(db.scalars(select(S.Task).where(S.Task.session_id == session_id, S.Task.state.notin_(ACTIVE_STATES), S.Task.updated_at >= cutoff).order_by(desc(S.Task.updated_at)).limit(10)).all())
-    # Only finished messages that strictly precede the current message by identity:
-    # the current message is already carried by 「## 当前用户消息」, and later queued
+    # Turn order, not assistant write time: a reply and its clarify gate are written when the
+    # turn commits, which can be *after* the next message was queued. A turn is "earlier" when
+    # its user message precedes the current one; the reply travels with it via turn_id.
+    # The current message is already carried by 「## 当前用户消息」, and later queued
     # messages must not be seen early (restart/recover used to include both).
-    msg_stmt = select(S.Message).where(S.Message.session_id == session_id, S.Message.status.in_(_FINISHED_MSG_STATES))
     current = db.get(S.Message, current_message_id) if current_message_id is not None else None
-    if current is not None:
-        msg_stmt = msg_stmt.where(S.Message.created_at <= current.created_at, S.Message.id != current.id)
-    elif current_created_at is not None:
-        msg_stmt = msg_stmt.where(S.Message.created_at < current_created_at)
     anchor = current.created_at if current is not None else current_created_at
-    msg_rows = list(db.scalars(msg_stmt.order_by(desc(S.Message.created_at), desc(S.Message.id)).limit(20)).all())
-    msg_rows.reverse()
+    user_stmt = select(S.Message).where(S.Message.session_id == session_id, S.Message.role == "user", S.Message.status.in_(_FINISHED_MSG_STATES))
+    if current is not None:
+        user_stmt = user_stmt.where(or_(S.Message.created_at < current.created_at, and_(S.Message.created_at == current.created_at, S.Message.id < current.id)))
+    elif anchor is not None:
+        user_stmt = user_stmt.where(S.Message.created_at < anchor)
+    user_rows = list(db.scalars(user_stmt.order_by(desc(S.Message.created_at), desc(S.Message.id)).limit(PROJECTED_TURNS)).all())
+    user_rows.reverse()
+    turn_order = {row.turn_id: (row.created_at, row.id) for row in user_rows if row.turn_id}
+    turn_status = {row.turn_id: row.status for row in user_rows if row.turn_id}
+    msg_rows: list[S.Message] = []
+    if turn_order:
+        msg_rows = list(db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.status.in_(_FINISHED_MSG_STATES), S.Message.turn_id.in_(turn_order))).all())
+        # Oldest turn first; inside a turn the user message, then its reply.
+        msg_rows.sort(key=lambda m: (*turn_order[m.turn_id], 0 if m.role == "user" else 1, m.created_at, m.id))
+        msg_rows = msg_rows[-PROJECTED_MESSAGES:]
 
     active_lines = [_format_task_line(t) for t in active_rows]
     done_lines = [_format_task_line(t) for t in done_rows]
-    msg_lines = [f"{m.role}: {m.text[:300]}" for m in msg_rows]
+    msg_lines = [_format_msg_line(m, turn_status.get(m.turn_id)) for m in msg_rows]
+    focus_lines: list[str] = []
     if any(tok in current_text for tok in _REF_PATTERNS):
         sess = db.get(S.Session, session_id)
         if sess and sess.focus_task_id:
             evs = list(db.scalars(select(S.Event).where(S.Event.task_id == sess.focus_task_id).order_by(desc(S.Event.occurred_at)).limit(3)).all())
-            msg_lines.extend(f"focus_event({sess.focus_task_id}): {ev.kind} {ev.summary[:120]}" for ev in reversed(evs))
-    # 上一轮 clarify: the latest open main-brain clarify gate before the current message.
+            focus_lines = [f"{FOCUS_LINE_PREFIX}{sess.focus_task_id}): {ev.kind} {ev.summary[:120]}" for ev in reversed(evs)]
+    # 上一轮 clarify: the latest open main-brain clarify gate belonging to an earlier turn.
+    # The gate is written at its turn's commit, so (like the reply) its created_at can be later
+    # than the queued current message. "Earlier" follows the asking turn, by turn_id when the
+    # gate carries one, else by the question it asked (older gates have no turn_id).
     clarify_stmt = select(S.Gate).where(S.Gate.session_id == session_id, S.Gate.kind == "clarify", S.Gate.state == "open", S.Gate.task_id.is_(None))
     if anchor is not None:
-        clarify_stmt = clarify_stmt.where(S.Gate.created_at < anchor)
-    clarify = db.scalars(clarify_stmt.order_by(desc(S.Gate.created_at)).limit(1)).first()
+        earlier_turns = set(turn_order)
+        asked_earlier = {m.text[:300] for m in msg_rows if m.role == "assistant"}
+        latest = list(db.scalars(clarify_stmt.order_by(desc(S.Gate.created_at)).limit(5)).all())
+
+        def _asked_earlier(gate: S.Gate) -> bool:
+            payload = gate.payload or {}
+            if payload.get("turn_id"):
+                return payload["turn_id"] in earlier_turns
+            return gate.created_at < anchor or str(payload.get("question") or "")[:300] in asked_earlier
+
+        clarify = next((g for g in latest if _asked_earlier(g)), None)
+    else:
+        clarify = db.scalars(clarify_stmt.order_by(desc(S.Gate.created_at)).limit(1)).first()
     if clarify and (clarify.payload or {}).get("question"):
         question = str(clarify.payload["question"])[:300]
         if not msg_lines or not msg_lines[-1].endswith(question):
             msg_lines.append(f"{CLARIFY_LINE_PREFIX}{question}")
 
-    full_text = _assemble(active_lines, done_lines, msg_lines)
+    full_text = _assemble(active_lines, done_lines, msg_lines, focus_lines)
     text_out, evicted = trim_projection(full_text, budget)
     return Projection(session_id=session_id, text=text_out, active_count=len(active_rows), done_count=len(done_rows), message_count=len(msg_lines), truncated=text_out != full_text, evicted=evicted)

@@ -194,6 +194,9 @@ class GateResolution(BaseModel):
     gate: GateView
     task: TaskView | None = None
     status: str = "resolved"
+    # A resolved session clarify (task_id NULL) becomes the next conversational turn;
+    # `turn` is that turn's id, None for every other gate.
+    turn: str | None = None
 
 
 class WorkerCredential(BaseModel):

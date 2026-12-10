@@ -62,7 +62,6 @@ class ActionResult(BaseModel):
 class GateResolutionCard(GateResolution):
     task: TaskCard | None = None
 
-
 def _as_dict(task: TaskView | dict[str, Any]) -> dict[str, Any]:
     return task if isinstance(task, dict) else task.model_dump(mode="json")
 
@@ -173,7 +172,11 @@ def resolve_gate_action(projector: ActionProjector, bus: EventBus, ledger: Ledge
     """Shared by the legacy resolve route and the generic action route; publishes gate, then the fresh card."""
     res = ledger.resolve_gate(decision_id, gate_id, "user", decision, text, session_id)  # type: ignore[arg-type]
     bus.publish("gate", {"gate": res.gate.model_dump(mode="json")}, session_id=res.gate.session_id, channel="web")
-    return GateResolutionCard(gate=res.gate, task=projector.publish(bus, res.task.id, gates=True) if res.task is not None else None, status=res.status)
+    # A session clarify answer becomes a conversational turn: publish its receipt like post_message does.
+    answer = ledger.clarify_answer_message(res.gate.id, res.gate.session_id) if res.turn else None
+    if answer is not None:
+        bus.publish("message", {"message": answer}, session_id=res.gate.session_id, channel=answer["channel"])
+    return GateResolutionCard(gate=res.gate, task=projector.publish(bus, res.task.id, gates=True) if res.task is not None else None, status=res.status, turn=res.turn)
 
 
 def _execute(projector: ActionProjector, bus: EventBus, ledger: Ledger, plugins: PluginRegistry, card: TaskCard, action_id: str, req: ActionReq, session_id: str) -> str | None:

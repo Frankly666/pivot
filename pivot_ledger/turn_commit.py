@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
@@ -60,7 +60,7 @@ def _remember(db: Session, key: str, value: str | None) -> None:
         db.add(S.Setting(namespace="preference", key=key, value={"value": clean}, updated_at=utcnow()))
 
 
-def _apply_effect(db: Session, message: S.Message, effect: TurnEffect, idx: int, out: TurnPublication) -> None:
+def _apply_effect(db: Session, message: S.Message, effect: TurnEffect, idx: int, out: TurnPublication, opened: list[str]) -> None:
     if effect.kind == "dispatch" and effect.task:
         spec = effect.task
         spec = TaskSpec(**{**spec.__dict__, "session_id": message.session_id, "created_by_turn": message.turn_id})
@@ -70,12 +70,50 @@ def _apply_effect(db: Session, message: S.Message, effect: TurnEffect, idx: int,
         for gate in db.scalars(select(S.Gate).where(S.Gate.task_id == view.id, S.Gate.state == "open")).all():
             out.gates.append(gate_to_view(gate).model_dump(mode="json"))
     elif effect.kind == "clarify":
-        gate = S.Gate(id=f"gat_{uuid.uuid4().hex[:14]}", session_id=message.session_id, kind="clarify", payload={"question": effect.question}, state="open", created_at=utcnow(), expires_at=utcnow() + timedelta(hours=24))
+        gate = S.Gate(id=f"gat_{uuid.uuid4().hex[:14]}", session_id=message.session_id, kind="clarify", payload={"question": effect.question, "turn_id": message.turn_id}, state="open", created_at=utcnow(), expires_at=utcnow() + timedelta(hours=24))
         db.add(gate)
         db.flush()
+        opened.append(gate.id)
         out.gates.append(gate_to_view(gate).model_dump(mode="json"))
     elif effect.kind == "remember":
         _remember(db, effect.key, effect.value)
+
+
+def _close_earlier_session_clarify(db: Session, message: S.Message, opened: list[str], out: TurnPublication) -> None:
+    """A new conversational turn (no task_ref) closes the session's earlier open clarify questions.
+
+    This runs at commit, i.e. *after* this turn built its projection, so the turn that
+    answers a clarify question still sees the question. Gates this turn just opened and
+    gates hanging on a task (task_id) are left alone.
+
+    "Earlier" follows the user-message order of the turn that asked, not the gate's
+    created_at: a gate is written when its turn commits, which can be later than a queued
+    message (the same trap the projection had). A gate whose asking turn is not earlier is
+    left open. Gates older than this rule carry no turn_id; they are recognised by the
+    question they asked, as in the projection.
+    """
+    if _user_task_ref_ids(message):
+        return
+    earlier_rows = db.scalars(select(S.Message).where(
+        S.Message.session_id == message.session_id,
+        or_(S.Message.created_at < message.created_at, and_(S.Message.created_at == message.created_at, S.Message.id < message.id)),
+    )).all()
+    earlier_turns = {row.turn_id for row in earlier_rows if row.role == "user"}
+    asked_earlier = {row.text[:300] for row in earlier_rows if row.role == "assistant"}
+    for gate in db.scalars(select(S.Gate).where(
+        S.Gate.session_id == message.session_id, S.Gate.kind == "clarify", S.Gate.state == "open",
+        S.Gate.task_id.is_(None), S.Gate.id.notin_(opened),
+    ).order_by(S.Gate.created_at).with_for_update()).all():
+        payload = gate.payload or {}
+        if payload.get("turn_id"):
+            asked_earlier_by_turn = payload["turn_id"] in earlier_turns
+        else:
+            asked_earlier_by_turn = str(payload.get("question") or "")[:300] in asked_earlier
+        if not asked_earlier_by_turn:
+            continue
+        gate.state, gate.resolved_by, gate.resolved_at = "cancelled", "superseded", utcnow()
+        gate.payload = {**dict(gate.payload or {}), "closed_by_turn": message.turn_id}
+        out.gates.append(gate_to_view(gate).model_dump(mode="json"))
 
 
 def _stop_requested(db: Session, turn_id: str) -> bool:
@@ -114,8 +152,12 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
         return _stopped(message)
     reply = redact_text(plan.reply or "(已处理)", field="turn.text")
     out = TurnPublication(status="failed" if plan.failed else "done", messages=[])
+    opened: list[str] = []
     for idx, effect in enumerate(plan.effects):
-        _apply_effect(db, message, effect, idx, out)
+        _apply_effect(db, message, effect, idx, out, opened)
+    # A failed turn did not really answer the question: leave it open for the user to retry.
+    if not plan.failed:
+        _close_earlier_session_clarify(db, message, opened, out)
     assistant = S.Message(id=f"msg_{uuid.uuid4().hex[:16]}", session_id=message.session_id, channel=message.channel, client_message_id=f"asst_{plan.turn_id}", role="assistant", text=reply, blocks=_assistant_task_ref_blocks(message, out.task_ids), status="done", turn_id=plan.turn_id, created_at=utcnow())
     db.add(assistant)
     message.status = "failed" if plan.failed else "done"

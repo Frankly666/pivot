@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from pathlib import Path
 from urllib.parse import unquote
@@ -203,7 +204,12 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
     @router.post("/turns/abort", response_model=TurnAbortResult)
     async def abort_turn(turn_id: str = Query(min_length=1), sid: str = Depends(derive_session_id)) -> dict[str, Any]:
         # async route: runner.schedule() needs the running loop, not FastAPI's thread pool.
-        stopped = _call(ledger.request_turn_stop, turn_id, sid)
+        # The stop request goes through the ledger first; only it decides whether this route
+        # publishes the aborted pair. process()'s cancel branch then commits without republishing.
+        try:
+            stopped = await asyncio.to_thread(_call, ledger.request_turn_stop, turn_id, sid)
+        except HTTPException:
+            raise
         runner.request_stop(turn_id)
         if stopped.status == "aborted":
             bus.publish("message", {"message": stopped.model_dump(mode="json")}, session_id=sid, channel=stopped.channel)
@@ -257,7 +263,7 @@ def _snapshot(db: Session, sid: str, plugins: PluginRegistry, projector: ActionP
     return snap
 
 
-def _register_task_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, projector: ActionProjector) -> None:
+def _register_task_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, projector: ActionProjector, runner: TurnRunner | None = None) -> None:
     @router.get("/tasks", response_model=list[TaskCard])
     def get_tasks(state: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200), sid: str = Depends(derive_session_id)) -> list[TaskCard]:
         with ledger.readonly() as db:
@@ -296,8 +302,10 @@ def _register_task_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
         return projector.publish(bus, created.id)
 
     @router.post("/gates/{gate_id}/resolve", response_model=GateResolutionCard)
-    def resolve_gate(gate_id: str, req: ResolveGateReq, sid: str = Depends(derive_session_id)) -> GateResolutionCard:
-        return _call(resolve_gate_action, projector, bus, ledger, req.decision_id, gate_id, req.decision, req.text, sid)
+    async def resolve_gate(gate_id: str, req: ResolveGateReq, sid: str = Depends(derive_session_id)) -> GateResolutionCard:
+        # A session clarify answer becomes a turn; the ledger hands it to the runner right after
+        # its transaction commits (bound scheduler, the app's own loop).
+        return await asyncio.to_thread(_call, resolve_gate_action, projector, bus, ledger, req.decision_id, gate_id, req.decision, req.text, sid)
 
     @router.get("/artifacts/{sha256}", response_class=FileResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
     def get_artifact(sha256: str, sid: str = Depends(derive_session_id)) -> FileResponse:
@@ -412,7 +420,7 @@ def make_user_router(ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner
     router = APIRouter(prefix="/api/v1/user", tags=["user"])
     _register_chat_routes(router, ledger, plugins, runner, bus, settings)
     _register_attachment_routes(router, ledger, settings)
-    _register_task_routes(router, ledger, plugins, bus, settings, bind(bus, ledger, plugins))
+    _register_task_routes(router, ledger, plugins, bus, settings, bind(bus, ledger, plugins), runner)
     _register_config_routes(router, ledger, plugins, bus, settings, catalog)
     from pivot_app.api.executors import register_executor_routes
     from pivot_app.api.takeover import register_takeover_routes

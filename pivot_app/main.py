@@ -34,8 +34,15 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        # Sync routes and thread-pool callers post turn hand-offs back to this loop; no extra loop is made.
+        loop = asyncio.get_running_loop()
+        runner.bind_loop(loop)
+        def hand_over(turn_id: str, session_id: str, channel: str) -> None:
+            runner.schedule(turn_id, session_id=session_id, channel=channel)
+
+        ledger.bind_turn_scheduler(hand_over, loop)
         await runner.recover()
-        terminals.bind(asyncio.get_running_loop())
+        terminals.bind(loop)
 
         async def _expire_loop() -> None:
             while True:
