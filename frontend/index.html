@@ -3,6 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      /* Appearance mode before the first paint, so a dark page never flashes light.
+       * Mirrors src/lib/appearance.ts: key `pivot2.appearanceMode`, default `system`.
+       * Only toggles `.dark`; the light colour scheme in data-theme is untouched.
+       * Placed ahead of the font stylesheet so nothing can delay it. */
+      (function () {
+        try {
+          var saved = window.localStorage.getItem('pivot2.appearanceMode')
+          var mode = saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system'
+          var dark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+          document.documentElement.classList.toggle('dark', dark)
+        } catch (e) {}
+      })()
+    </script>
     <link rel="icon" href="data:," />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

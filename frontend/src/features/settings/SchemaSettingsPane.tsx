@@ -4,11 +4,17 @@
  * Ban Pivot six-theme card grid. Theme packages = Pivot built-in light themes.
  * Mode dark/system UI present; kernel ThemeMode remains light-only (residual).
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ChevronDown, FileArchive, FolderInput } from 'lucide-react'
 import { Monitor, Moon, Sun } from './multicaModeIcons'
 import type { ScreenProps } from '../../registry/types'
 import type { ThemeMode } from '../../lib/prefs'
+import {
+  getAppearanceMode,
+  resolveAppearance,
+  setAppearanceMode,
+  subscribeAppearance,
+} from '../../lib/appearance'
 import { SettingsCard, SettingsRow, SettingsSection, SettingsTab } from './settingsChrome'
 import { SegmentedToggle } from './SegmentedToggle'
 import { McSwitch } from '../../ui/multica-primitives'
@@ -307,8 +313,11 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
     () => BUILT_IN_THEMES.find((t) => t.id === normalized) ?? BUILT_IN_THEMES[0],
     [normalized],
   )
-  const [mode, setMode] = useState<ModeChoice>('light')
-  const appliedMode: ModeChoice = mode === 'system' ? 'light' : mode
+  /* Mode lives in lib/appearance.ts (localStorage `pivot2.appearanceMode`), not in this
+   * component: it is read before the first paint by index.html and survives a reload. */
+  const mode = useSyncExternalStore(subscribeAppearance, getAppearanceMode, getAppearanceMode)
+  /* "跟随系统" is resolved against prefers-color-scheme, never pinned to light. */
+  const appliedMode = resolveAppearance(mode)
   // Multica appearance defaults; local-only (no Pivot appearance store to persist into).
   const [density, setDensity] = useState<DensityChoice>('default')
   const [reduceMotion, setReduceMotion] = useState(false)
@@ -359,7 +368,7 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
             <div role="group" aria-label="模式">
               <SegmentedToggle<ModeChoice>
                 value={mode}
-                onChange={setMode}
+                onChange={setAppearanceMode}
                 buttonClassName="mc-segmented__btn--mode"
                 options={[
                   ['light', modeIcon('light')],

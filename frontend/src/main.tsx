@@ -27,9 +27,16 @@ import './vendor/multica/multica-port.css'
 import './styles/settings-multica.css'
 /* SA-46 · Multica in-shell worker CollectionPage. */
 import './styles/worker-multica.css'
+/* Appearance mode · `.dark` mapping onto the existing Multica dark tokens (last, so it wins). */
+import './styles/appearance-mode.css'
 import { MantineProvider } from '@mantine/core'
 import { AppShell } from './features/shell/AppShell'
 import { pivotTheme } from './theme/pivotTheme'
+import { applyAppearance, getAppearanceMode, watchAppearance } from './lib/appearance'
+
+/* Appearance mode: repaint now, then follow the OS colour scheme and other tabs. */
+applyAppearance(getAppearanceMode())
+watchAppearance()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
