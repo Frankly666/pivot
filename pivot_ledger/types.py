@@ -158,6 +158,23 @@ class MessageView(BaseModel):
     created_at: datetime
 
 
+class ActiveJobView(BaseModel):
+    """Read-only projection of the job currently representing a task's run.
+
+    Jobs have no started_at/completed_at columns: both are derived from existing
+    job timestamps and events.occurred_at, and stay null when there is no evidence.
+    """
+    job_id: str
+    job_state: JobState
+    worker_id: str | None = None
+    worker_name: str | None = None
+    executor: str | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    attempts: int = 0
+    fencing_token: int = 0
+
+
 class TaskView(BaseModel):
     id: str
     session_id: str
@@ -174,6 +191,8 @@ class TaskView(BaseModel):
     iteration: int
     parent_task_id: str | None = None
     after_task_id: str | None = None
+    created_by_turn: str | None = None
+    active_job: ActiveJobView | None = None
     created_at: datetime
     updated_at: datetime
 

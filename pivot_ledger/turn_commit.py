@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
+from pivot_ledger.guard import reuse_or_open_gate
 from pivot_ledger.messages import owner_matches
 from pivot_ledger.redact import redact_payload, redact_text
 from pivot_ledger.tasks import create_task_in_tx
@@ -70,9 +71,22 @@ def _apply_effect(db: Session, message: S.Message, effect: TurnEffect, idx: int,
         for gate in db.scalars(select(S.Gate).where(S.Gate.task_id == view.id, S.Gate.state == "open")).all():
             out.gates.append(gate_to_view(gate).model_dump(mode="json"))
     elif effect.kind == "clarify":
-        gate = S.Gate(id=f"gat_{uuid.uuid4().hex[:14]}", session_id=message.session_id, kind="clarify", payload={"question": effect.question}, state="open", created_at=utcnow(), expires_at=utcnow() + timedelta(hours=24))
-        db.add(gate)
-        db.flush()
+        # A user message sent from a task drawer carries a task_ref block; bind the
+        # brain's clarify gate to that task instead of leaving it session-level.
+        # A conversation without task_ref keeps task_id=None. uq_gates_open_clarify
+        # allows only one open clarify per task, so reuse/supersede via the guard.
+        refs = _user_task_ref_ids(message)
+        task_id = refs[0] if refs else None
+        payload = {"question": effect.question}
+        if task_id is not None:
+            payload["task_ref"] = task_id
+        now = utcnow()
+        if task_id is not None:
+            gate = reuse_or_open_gate(db, session_id=message.session_id, task_id=task_id, kind="clarify", payload=payload, now=now, expires_at=now + timedelta(hours=24))
+        else:
+            gate = S.Gate(id=f"gat_{uuid.uuid4().hex[:14]}", session_id=message.session_id, kind="clarify", payload=payload, state="open", created_at=now, expires_at=now + timedelta(hours=24))
+            db.add(gate)
+            db.flush()
         out.gates.append(gate_to_view(gate).model_dump(mode="json"))
     elif effect.kind == "remember":
         _remember(db, effect.key, effect.value)

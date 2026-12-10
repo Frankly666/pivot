@@ -6,22 +6,66 @@ from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import desc, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from pivot_ledger import schema as S
-from pivot_ledger.types import GateView, MessageView, Projection, TaskView, utcnow
+from pivot_ledger.types import ActiveJobView, GateView, MessageView, Projection, TaskView, utcnow
 
 ACTIVE_STATES = ("queued", "working", "waiting")
 _REF_PATTERNS = ("那个", "刚才", "上次", "第二个", "它")
+_ACTIVE_JOB_STATES = ("pending", "leased")
+_TERMINAL_EVENT_KINDS = ("completed", "terminal_failure", "transient_error", "lease_expired")
 
 
-def task_to_view(row: S.Task) -> TaskView:
+def _active_job_view(db: Session, task_id: str) -> ActiveJobView | None:
+    """Pure read projection; no columns are added to jobs.
+
+    Selection: the active job (pending/leased) wins; otherwise the most recently
+    created job is the "current" view. Times are derived only when the existing
+    data proves them — the job_leased event for start, a terminal event (or
+    job.updated_at, when a start is known) for a terminal job's end. Otherwise null.
+    """
+    jobs = list(db.scalars(select(S.Job).where(S.Job.task_id == task_id).order_by(S.Job.created_at, S.Job.id)).all())
+    if not jobs:
+        return None
+    job = next((j for j in reversed(jobs) if j.state in _ACTIVE_JOB_STATES), jobs[-1])
+    evs = list(db.scalars(select(S.Event).where(S.Event.job_id == job.id).order_by(S.Event.occurred_at, S.Event.id)).all())
+    terminal = job.state in ("done", "failed", "dead")
+
+    # A leased/terminal job without its lease event has no provable start time.
+    started = next((e.occurred_at for e in evs if e.kind == "job_leased"), None)
+
+    completed = None
+    if terminal:
+        terminal_evs = [e.occurred_at for e in evs if e.kind in _TERMINAL_EVENT_KINDS]
+        if terminal_evs:
+            completed = max(terminal_evs)
+        elif started is not None and job.updated_at >= started:
+            completed = job.updated_at
+        # No event and no derived safe pair -> leave completed_at null.
+
+    worker = db.get(S.Worker, job.worker_id) if job.worker_id else None
+    env = dict(job.envelope or {})
+    executor = env.get("executor")
+    return ActiveJobView(
+        job_id=job.id, job_state=job.state,  # type: ignore[arg-type]
+        worker_id=job.worker_id, worker_name=worker.name if worker else None,
+        executor=str(executor) if executor is not None else None,
+        started_at=started, completed_at=completed,
+        attempts=job.attempts, fencing_token=job.fencing_token,
+    )
+
+
+def task_to_view(row: S.Task, db: Session | None = None) -> TaskView:
+    session = db if db is not None else object_session(row)
     return TaskView(
         id=row.id, session_id=row.session_id, state=row.state, plugin=row.plugin,  # type: ignore[arg-type]
         access=row.access, repo=row.repo, priority=row.priority, goal=row.goal,  # type: ignore[arg-type]
         latest_result=row.latest_result, blocker=row.blocker, next_action=row.next_action,
         artifacts=list(row.artifacts or []), iteration=row.iteration,
         parent_task_id=row.parent_task_id, after_task_id=row.after_task_id,
+        created_by_turn=row.created_by_turn,
+        active_job=_active_job_view(session, row.id) if session is not None else None,
         created_at=row.created_at, updated_at=row.updated_at,
     )
 
@@ -56,7 +100,7 @@ def snapshot(db: Session, session_id: str) -> dict[str, Any]:
         "session_id": session_id, "paused": paused,
         "active_turn": {"turn_id": active.turn_id, "status": active.status, "message_id": active.id} if active else None,
         "messages": [msg_to_view(m).model_dump(mode="json") for m in msgs],
-        "tasks": [task_to_view(t).model_dump(mode="json") for t in tasks],
+        "tasks": [task_to_view(t, db).model_dump(mode="json") for t in tasks],
         "gates": [gate_to_view(g).model_dump(mode="json") for g in gates],
         "preferences": {p.key: (p.value or {}).get("value") for p in prefs},
     }
@@ -68,7 +112,7 @@ def list_tasks(db: Session, *, state: str | None = None, limit: int = 50, sessio
         stmt = stmt.where(S.Task.session_id == session_id)
     if state:
         stmt = stmt.where(S.Task.state == state)
-    return [task_to_view(r) for r in db.scalars(stmt.order_by(desc(S.Task.updated_at)).limit(limit)).all()]
+    return [task_to_view(r, db) for r in db.scalars(stmt.order_by(desc(S.Task.updated_at)).limit(limit)).all()]
 
 
 
@@ -105,7 +149,7 @@ def get_task(db: Session, task_id: str, session_id: str | None = None) -> dict[s
     evs = list(db.scalars(select(S.Event).where(S.Event.task_id == task_id).order_by(S.Event.occurred_at)).all())
     gates = list(db.scalars(select(S.Gate).where(S.Gate.task_id == task_id).order_by(desc(S.Gate.created_at))).all())
     return {
-        "task": task_to_view(row).model_dump(mode="json"),
+        "task": task_to_view(row, db).model_dump(mode="json"),
         "events": [{**{"id": e.id, "kind": e.kind, "summary": e.summary, "actor": e.actor, "occurred_at": e.occurred_at.isoformat()}, **event_diff_fields(e.detail)} for e in evs],
         "gates": [gate_to_view(g).model_dump(mode="json") for g in gates],
     }
@@ -116,7 +160,7 @@ def search_tasks(db: Session, query: str, limit: int = 10, session_id: str | Non
     stmt = select(S.Task).where(or_(S.Task.goal.ilike(pat), S.Task.latest_result.ilike(pat), S.Task.blocker.ilike(pat), S.Task.plugin.ilike(pat)))
     if session_id is not None:
         stmt = stmt.where(S.Task.session_id == session_id)
-    return [task_to_view(r) for r in db.scalars(stmt.order_by(desc(S.Task.updated_at)).limit(limit)).all()]
+    return [task_to_view(r, db) for r in db.scalars(stmt.order_by(desc(S.Task.updated_at)).limit(limit)).all()]
 
 
 def events_after(db: Session, cursor: int, limit: int = 50) -> list[dict[str, Any]]:
