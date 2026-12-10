@@ -241,12 +241,21 @@ class WorkerHost:
             self.cfg.state_dir / "plugins",
         )
         ws = prepare_workspace(job, self.cfg.state_dir)
-        cfg_dir = materialize_claude_config(self.cfg.state_dir / "configs" / job["job_id"], template_dir=self.cfg.template_dir, plugin_dir=plugin_dir, job_model=job.get("model"))
+        equipment = list(job.get("equipment") or [])
+        cfg_dir = self.cfg.state_dir / "configs" / str(job["job_id"])
+        # A client without the method (a Worker older than SA-89, or a test double) cannot run a job that carries a skill.
+        fetch = getattr(self.client, "fetch_skill", None)
+        materialized = materialize_claude_config(cfg_dir, template_dir=self.cfg.template_dir, plugin_dir=plugin_dir, job_model=job.get("model"), equipment=equipment, skill_fetch=fetch)
         env = dict(os.environ)
         strip_control_plane_secrets(env)
         guard_bin = ensure_boundary_guard_shims(self.cfg.state_dir / "guard_bin")
         env["PATH"] = f"{guard_bin}:{env.get('PATH', '')}"
         env["CLAUDE_CONFIG_DIR"] = str(cfg_dir)
+        # An MCP server names the credentials it needs; the values come from this machine only, and travel to
+        # the server through the executor's environment (control-plane secrets already stripped), never a file.
+        missing = [key for key in materialized["mcp_env_keys"] if not env.get(key)]
+        if missing:
+            print(f"job={job['job_id']} mcp credentials not set on this machine: {', '.join(missing)}", flush=True)
         apply_git_boundary_config(env, external_approved=job.get("access") == "external")
         cmd = adapter.build_cmd(job, ws, config_dir=cfg_dir, plugin_dir=plugin_dir)
         proc = spawn_contained(cmd, cwd=str(ws), env=env)

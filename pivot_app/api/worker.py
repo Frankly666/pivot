@@ -148,6 +148,14 @@ def _register_blobs(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, 
     @router.get("/artifacts/{sha256}")
     async def download_artifact(sha256: str, request: Request) -> Response:
         await _auth_worker(request, ledger)
+        # A `<digest>.blob` name is a skill's text (ADR-0006), verified by its digest; anything else is an artifact.
+        if sha256.endswith(".blob"):
+            from pivot_app.capabilities import CapabilityStore
+
+            try:
+                return Response(content=CapabilityStore(ledger, settings).read(sha256[:-5]), media_type="application/octet-stream", headers={"Cache-Control": "private, no-store"})
+            except LedgerError as exc:
+                raise HTTPException(status_code=exc.status, detail=exc.message) from exc
         path = settings.artifacts_dir / Path(sha256).name
         if not path.is_file():
             raise HTTPException(status_code=404, detail="artifact not found")

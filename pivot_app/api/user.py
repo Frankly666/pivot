@@ -427,5 +427,8 @@ def make_user_router(ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner
     from pivot_app.terminals import TerminalRegistry
 
     register_executor_routes(router, ledger)
+    from pivot_app.api.capabilities import register_capability_routes
+
+    register_capability_routes(router, ledger, plugins, settings)
     register_takeover_routes(router, ledger, settings, terminals or TerminalRegistry())
     return router

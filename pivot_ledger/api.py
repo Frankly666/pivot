@@ -452,3 +452,12 @@ class Ledger:
                 db.add(S.Setting(namespace=namespace, key=key, value=dict(value), updated_at=utcnow()))
             else:
                 row.value, row.updated_at = dict(value), utcnow()
+
+    def delete_setting(self, namespace: str, key: str) -> bool:
+        """Remove one settings row through the single write entry point; False when it was already gone."""
+        with self._tx() as db:
+            row = db.get(S.Setting, (namespace, key))
+            if row is None:
+                return False
+            db.delete(row)
+            return True
