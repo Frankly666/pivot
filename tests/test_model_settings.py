@@ -402,14 +402,116 @@ def test_live_failures_have_actionable_message_no_fake_or_clarify(database: str)
         reply = next(m for m in reversed(snap["messages"]) if m["role"] == "assistant")
         assert "额度不足" in reply["text"] and not snap["gates"] and not snap["tasks"]
 
-    cfg = AppSettings(
-        root_dir=Path(__file__).resolve().parents[1], database_url=database,
-        admin_token="test-admin-token", model_gateway_url="http://127.0.0.1:1", model_api_key="",
-        router_model="", use_fake_router=False,
-    )
-    with _client(create_app(cfg)) as missing_key:
-        missing_key.post("/api/v1/user/messages", json={"client_message_id": "no-key", "text": "请调研并派单"})
-        snap = _await_terminal(missing_key, "no-key")
+
+
+class AnonymousGatewayHandler(BaseHTTPRequestHandler):
+    """Stand-in for a Magpie gateway that serves /v1/messages without a credential."""
+
+    requests: list[dict[str, Any]] = []
+    reject = False
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        self.requests.append({"path": self.path, "authorization": self.headers.get("Authorization"), "body": __import__("json").loads(body)})
+        if self.reject:
+            self.send_response(401)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"error":{"type":"authentication_error","message":"denied"}}')
+            return
+        reply = '{"kind":"answer","text":"匿名网关真实回复"}'
+        chunks = [
+            f"event: message_start\ndata: {{\"type\":\"message_start\",\"message\":{{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"{self.requests[-1]['body']['model']}\",\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{{\"input_tokens\":1,\"output_tokens\":0}}}}}}\n\n",
+            "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+            f"event: content_block_delta\ndata: {{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":{__import__('json').dumps(reply)}}}}}\n\n",
+            "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":6}}\n\n",
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+        ]
+        payload = "".join(chunks).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self):
+        payload = __import__("json").dumps({"data": [{"id": "isolated/model-a"}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, *_args):
+        pass
+
+
+@contextmanager
+def anonymous_gateway(reject: bool = False):
+    AnonymousGatewayHandler.requests = []
+    AnonymousGatewayHandler.reject = reject
+    server = ThreadingHTTPServer(("127.0.0.1", 0), AnonymousGatewayHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def test_empty_credential_still_calls_gateway_and_reports_only_real_rejections(database: str, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "ambient-must-not-be-used")
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "ambient-must-not-be-used")
+
+    def anonymous_cfg(url: str) -> AppSettings:
+        return AppSettings(
+            root_dir=Path(__file__).resolve().parents[1], database_url=database,
+            admin_token="test-admin-token", model_gateway_url=url, model_api_key="",
+            router_model="", use_fake_router=False, model_catalog_timeout=1.0,
+        )
+
+    # Anonymous gateway available: the turn must go out to the real gateway, not stop at
+    # a credential pre-check and not fall back to a scripted/simulated reply.
+    with anonymous_gateway() as url, _client(create_app(anonymous_cfg(url))) as cli:
+        cli.get("/api/v1/user/settings?refresh_models=true")
+        assert cli.put("/api/v1/user/settings", json={"model": "isolated/model-a"}).status_code == 200
+        cli.post("/api/v1/user/messages", json={"client_message_id": "anonymous-ok", "text": "请回答"})
+        snap = _await_terminal(cli, "anonymous-ok")
         reply = next(m for m in reversed(snap["messages"]) if m["role"] == "assistant")
-        assert "凭据未配置" in reply["text"]
+        assert reply["text"] == "匿名网关真实回复"
+        assert reply["status"] == "done"
+        assert len(AnonymousGatewayHandler.requests) == 1
+        request = AnonymousGatewayHandler.requests[0]
+        assert request["path"] == "/v1/messages"
+        assert request["authorization"] is None
+        assert request["body"]["model"] == "isolated/model-a"
+
+    # Only a real gateway rejection produces a failure message ("主脑调用失败"/"鉴权失败").
+    with anonymous_gateway(reject=True) as url, _client(create_app(anonymous_cfg(url))) as cli:
+        cli.get("/api/v1/user/settings?refresh_models=true")
+        assert cli.put("/api/v1/user/settings", json={"model": "isolated/model-a"}).status_code == 200
+        cli.post("/api/v1/user/messages", json={"client_message_id": "anonymous-denied", "text": "请回答"})
+        snap = _await_terminal(cli, "anonymous-denied")
+        reply = next(m for m in reversed(snap["messages"]) if m["role"] == "assistant")
+        assert "凭据未配置" not in reply["text"] and "未生成模拟回复" in reply["text"]
+        assert reply["status"] == "done"
+        user = next(m for m in reversed(snap["messages"]) if m["client_message_id"] == "anonymous-denied")
+        assert user["status"] == "failed"
+        assert len(AnonymousGatewayHandler.requests) >= 1
         assert not snap["gates"] and not snap["tasks"]
+
+
+def test_missing_model_still_blocks_anonymous_turn(database: str):
+    with anonymous_gateway() as url, _client(create_app(AppSettings(
+        root_dir=Path(__file__).resolve().parents[1], database_url=database,
+        admin_token="test-admin-token", model_gateway_url=url, model_api_key="",
+        router_model="", use_fake_router=False, model_catalog_timeout=1.0,
+    ))) as cli:
+        cli.post("/api/v1/user/messages", json={"client_message_id": "no-model", "text": "请回答"})
+        snap = _await_terminal(cli, "no-model")
+        reply = next(m for m in reversed(snap["messages"]) if m["role"] == "assistant")
+        assert "主脑模型未配置" in reply["text"]
+        assert AnonymousGatewayHandler.requests == []

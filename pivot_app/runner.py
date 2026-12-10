@@ -79,10 +79,11 @@ class TurnRunner:
         if self._stream_fn is not None or self._settings.use_fake_router:
             return self._stream_fn or make_scripted_stream_fn(self._plugins), None
         model = model or selected_model(self._ledger, self._settings)
-        if not self._settings.model_api_key:
-            return None, "主脑网关凭据未配置。请由服务端配置凭据；原模型选择未变，未使用模拟回复。"
         if not model:
             return None, "主脑模型未配置。请打开「Magpie 工作台 → Pivot2 主脑模型」，刷新并保存模型后重试。"
+        # An empty gateway credential is not a configuration error: local Magpie accepts
+        # anonymous /v1/messages calls. Let the gateway decide; _model_failure_message
+        # reports a real rejection instead of guessing before the request goes out.
         return self._stream_for_model(model), None
 
     def request_stop(self, turn_id: str) -> None:
