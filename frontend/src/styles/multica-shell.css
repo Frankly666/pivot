@@ -71,11 +71,6 @@
 .mc-rail__badge { position: absolute; top: 0; right: 1px; display: flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--ds-brand); color: var(--ds-brand-foreground); font-size: 10px; font-weight: 500; line-height: 1; box-shadow: 0 0 0 2px var(--ds-app-shell); font-variant-numeric: tabular-nums; }
 .mc-rail__footer { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: auto; padding-top: 8px; }
 .mc-rail__avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 999px; background: #26262b; color: #fff; font-size: var(--ds-text-caption); font-weight: 500; cursor: pointer; }
-/* SA-84 #2 · the rail compose entry is a real input, not an icon. It carries the donor input recipe
- * (ui/input.tsx via data-slot="input" in multica-primitives.css) at the RailSpaceLink width (48px),
- * in the footer slot the MC avatar used to hold; only the box geometry differs from h-8. */
-.mc-rail__compose { display: flex; flex: none; flex-direction: column; align-items: center; gap: 4px; }
-.mc-rail .mc-rail__compose-input { width: 48px; height: 64px; min-height: 64px; padding: 6px 4px; overflow-y: auto; resize: none; font-family: inherit; font-size: var(--mc-text-caption); line-height: var(--mc-text-caption--line-height); }
 
 /* ═══════════ space-panel.tsx / work-panel.tsx / panel-nav.tsx ═══════════ */
 .mc-panel { display: flex; flex: none; flex-direction: column; width: var(--mc-space-panel-w); min-height: 0; border-right: 1px solid var(--ds-border); background: var(--ds-page-canvas); color: var(--ds-foreground); }
@@ -124,6 +119,15 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
 .mc-tree__issue:hover, .mc-tree__issue[data-active='true'] { background: var(--ds-surface-selected); color: var(--ds-foreground); }
 .mc-tree__issue-dot { flex: none; width: 12px; height: 12px; border: 1px solid var(--ds-faint-foreground); border-radius: 999px; }
 .mc-tree__more { padding: 3px 8px; color: var(--ds-faint-foreground); font-size: var(--ds-text-caption); }
+/* User 20:19 · the Work panel bottom hosts the SAME donor MulticaCommentComposer as
+ * the right drawer. Fixed footer below the scrollable 视图 / 项目 tree. */
+.mc-panel__footer { flex: none; min-height: 0; padding: 8px; border-top: 1px solid var(--ds-border); background: var(--ds-page-canvas); }
+/* User 20:18/20:22 · the rail Magpie mark swaps the whole content page to the
+ * official native iframe. Same iframe recipe as WorkbenchModal.tsx, no dialog. */
+.magpie-native { position: relative; }
+.magpie-native__frame { display: block; flex: 1 1 auto; width: 100%; min-height: 0; border: 0; background: var(--ds-page-canvas); }
+.magpie-native__notice { position: absolute; inset: 8px; z-index: 1; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; justify-content: center; padding: 16px; border-radius: var(--ds-radius-lg); background: var(--ds-surface); color: var(--ds-foreground); box-shadow: var(--ds-surface-shadow); }
+.magpie-native__notice p { margin: 0; font-size: var(--ds-text-caption); }
 /* SA-44 · Left panel bottom is EMPTY reserved space (USER-MULTICA-LEFT-PANEL.png):
  * global Super Agent dispatch + task chat both live in the right drawer. */
 

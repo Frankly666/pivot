@@ -36,10 +36,11 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const [state, act] = useReducer(reduceConsoleState, INITIAL_STATE)
   const [theme, setThemeState] = useState<ThemeMode>(() => loadTheme())
   const [activeScreenId, setActiveScreenId] = useState<string>(() => SCREENS[0]?.id ?? 'console')
-  /* Main content is exactly one of three mutually exclusive pages (board / SA-45 settings full
-   * page / SA-46 in-shell worker CollectionPage). A single value makes the illegal "both open"
-   * combination unrepresentable instead of relying on every setter pairing its own clears.
-   * MainSurface renders the one page `mainView` names; this file keeps the state machine. */
+  /* Main content is exactly one mutually exclusive page (board / SA-45 settings full
+   * page / SA-46 in-shell worker CollectionPage / User 20:18 Magpie native page).
+   * A single value makes the illegal "both open" combination unrepresentable instead of
+   * relying on every setter pairing its own clears. MainSurface renders the one page
+   * `mainView` names; this file keeps the state machine. */
   const [mainView, setMainView] = useState<MainView>('board')
   const [settingsPane, setSettingsPane] = useState('appearance')
   const [workbenchState, setWorkbenchState] = useState<{ readonly open: boolean; readonly initialPickerExpanded: boolean }>({ open: false, initialPickerExpanded: false })
@@ -206,6 +207,10 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   }, [])
   /* Three-state main content (see MainView). Closing either non-board page returns to the board;
    * there is no back-stack, so closing one never lands on the other. */
+  /* User 20:18/20:22: the rail's Magpie mark swaps the whole content area to the
+   * official native iframe (no dialog, no settings pane). The composer's model
+   * button and the drawer's three-dot button keep their own workbench dialog. */
+  const openMagpieNative = useCallback(() => { setWorkbenchState((current) => ({ ...current, open: false })); setMainView('magpie') }, [])
   const openSettings = useCallback(() => setMainView('settings'), [])
   const openAppearance = useCallback(() => { setSettingsPane('appearance'); setMainView('settings') }, [])
   const closeSurface = useCallback(() => setMainView('board'), [])
@@ -273,19 +278,19 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   return (
     <div className="pivot-shell super-shell sa41-shell" data-pivot-shell data-sa41-shell>
       {/* Multica dashboard-layout.tsx: AppRail + AppShellCard (space panel + page). */}
-      {/* SA-84 #11: AppRailProps no longer has onOpenAppearance / onOpenWorkbench —
-       * the rail never opens Magpie. User 19:44: the rail has only 工作 / 聊天 / 自动化 plus the
-       * bottom compose input — no search button and no 收件箱 badge, so it takes neither
-       * onSearch nor attentionCount. Search stays on ⌘K (mission.onOpenSearch / shellChrome). */}
+      {/* SA-84 #11: AppRailProps no longer has onOpenAppearance. User 19:44: the rail has
+       * 工作 / 聊天 / 自动化 plus the footer Magpie mark + 设置 — no search button,
+       * no 收件箱 badge, no compose input (user 20:19). Search stays on ⌘K. */}
       <AppRail
         onOpenSettings={openSettings}
-        onDispatchFocus={focusDispatch}
+        onOpenMagpie={openMagpieNative}
       />
       {/* Main content is MainSurface's job: SA-45 settings on `sa41-card sa41-card--settings`
        * (Multica full-page settings, no scrim; worker is its embedded `executors` pane) or the board
        * screen on `sa41-card`. `mainView` is never set to `worker` any more. */}
       <MainSurface
         mainView={mainView}
+        onVerifyWorkbench={verifyWorkbench}
         view={state}
         dispatch={dispatch}
         theme={theme}
