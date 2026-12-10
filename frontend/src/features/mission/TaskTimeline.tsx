@@ -51,7 +51,7 @@ export function toolLine(summary: string): string {
 }
 
 /** +N/−M when both counts exist (structured DTO preferred). */
-function DiffStatLabel({ hint }: { readonly hint: DiffHint }) {
+export function DiffStatLabel({ hint }: { readonly hint: DiffHint }) {
   if (!hasDiffCounts(hint) || hint.additions === null || hint.deletions === null) {
     return <span className="diff-stat is-unavailable" data-diff-stat="unavailable" aria-label="该事件未上报差异统计">无差异统计</span>
   }

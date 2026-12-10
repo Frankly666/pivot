@@ -32,6 +32,7 @@ import { McIconButton } from '../../ui/multica-primitives'
 import type { MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import type { ConsoleState } from '../../lib/store'
 import { MulticaActivityFeed } from './MulticaActivityFeed'
+import { HudViews } from './HudViews'
 import { composerFocusFor } from '../../vendor/multica/product/composer-focus'
 import { buildFeed, messageTaskRef, messageToFeedEntry, type FeedEntry } from './activityFeedAdapter'
 import { requestGlobalDispatch, subscribeGlobalDispatch, subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
@@ -339,7 +340,11 @@ function GlobalSuperAgentPanel({ state, onSend, onClose, docked, width, onDockDr
       {/* SA-84 #1: the feed column fills the drawer; its sticky composer is pushed to the
           bottom by [data-right-drawer="global"] CSS in styles/multica-shell.css. */}
       <div className="flex flex-1 min-h-0 flex-col" data-sa84-drawer-feed="">
-        <MulticaActivityFeed entries={feed} onSubmit={submit} issueId="global" kernel />
+        {/* HY4 HUD: four Multica line tabs at the top of the drawer content; the
+            conversation column keeps the ONE donor composer at the bottom. */}
+        <HudViews state={state} conversation={
+          <MulticaActivityFeed entries={feed} onSubmit={submit} issueId="global" kernel />
+        } />
       </div>
     </aside>
   )

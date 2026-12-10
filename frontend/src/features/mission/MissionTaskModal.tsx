@@ -24,12 +24,13 @@ import { BackToBottomButton, RunningStrip, TimelineSkeleton } from './DialogueMo
 import { AnimatePresence, dialogueMotion, dialogueTransition, motion, peekPanelMotion, useReduceMotion } from './boardMotion'
 import { useIsPresent } from 'motion/react'
 import { MulticaActivityFeed, MulticaCommentComposer } from './MulticaActivityFeed'
+import { HudViews } from './HudViews'
 import { ActorAvatar } from '../../vendor/multica/components/actor-avatar'
 import { buildFeed } from './activityFeedAdapter'
 import { feedKernelActivity } from './feedKernelActivity'
 import { attachmentKey, validateFile, type ComposerAttachment } from './composerAttachments'
 import { uid } from '../../lib/ids'
-import { SubTaskList, TaskRunBlock } from './SubTaskList'
+import { TaskRunBlock } from './SubTaskList'
 import { useT } from '../../vendor/multica/product/shims/i18n'
 
 function stateTone(state: WorkItemDto['state']): string {
@@ -207,7 +208,7 @@ export function IssuePeekNav({ item, tasks, onSelectTask }: {
  * Kernel handlers are reconnected, not invented: enterWalker / continueTask / cardActions. */
 
 /** 任务要求 / 最新结果 / 产物 / 进度 / 底部元信息。 */
-function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivity, onContinue, peek = false, feed, onDetail, feedStatus, gateAction, onGateAction, onUpload, feedSubmit, tasks, kernelEvents, onSelectTask }: {
+function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivity, onContinue, peek = false, feed, onDetail, feedStatus, gateAction, onGateAction, onUpload, feedSubmit, consoleState, kernelEvents, onSelectTask }: {
   /** SA-33: side peek lays the same kernel data out as the vendor detail peek —
    * title (text-title-lg semibold) → wrapping property pills → description → 动态. */
   readonly peek?: boolean
@@ -227,8 +228,12 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
   readonly onUpload?: (files: readonly File[]) => void
   /** ONE kernel submit adapter, shared by the peek feed composer and footer. */
   readonly feedSubmit: (text: string) => Promise<unknown>
-  /** Step3 cut2: sub-tasks of this task come from the board's existing `tasks`; no new request. */
-  readonly tasks: readonly WorkItemDto[]
+  /** HY4 HUD: kernel state (messages / items / gates) for the four views. */
+  readonly consoleState: {
+    readonly messages: readonly MessageDto[]
+    readonly items: readonly WorkItemDto[]
+    readonly gates: readonly GateDto[]
+  }
   /** Step3 cut2: the kernel events already fetched for this task (`kernelDetail.events`). */
   readonly kernelEvents: readonly TaskEventDto[]
   /** Step3 cut2: switch the open dialog to a sub-task in place (never opens a new page). */
@@ -284,11 +289,15 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
         {/* W-A01: ONE Multica activity surface driven ONLY by kernel
             TaskDetailDto.events; kernel=true hides the demo story/gallery/PR
             fixture. The sticky bottom composer is the drawer footer below. */}
-        <MulticaActivityFeed entries={feed} issueId={item.id} kernel status={feedStatus}
-          gateAction={gateAction} onGateAction={onGateAction} onUpload={onUpload}
-          onSubmit={feedSubmit} composer
-          afterComment={(entry) => (peek && entry.id === dispatchCommentId ? <TaskRunBlock item={item} events={kernelEvents} /> : null)}
-          timelineFooter={peek && onSelectTask ? <SubTaskList parent={item} tasks={tasks} onSelect={onSelectTask} /> : null} />
+        {/* HY4 HUD: four Multica line tabs at the top of the drawer content.
+            The donor feed (and its ONE sticky composer) stays the 对话 column. */}
+        <HudViews state={consoleState} item={item} events={kernelEvents} onSelectTask={onSelectTask}
+          conversation={
+            <MulticaActivityFeed entries={feed} issueId={item.id} kernel status={feedStatus}
+              gateAction={gateAction} onGateAction={onGateAction} onUpload={onUpload}
+              onSubmit={feedSubmit} composer
+              afterComment={(entry) => (peek && entry.id === dispatchCommentId ? <TaskRunBlock item={item} events={kernelEvents} /> : null)} />
+          } />
       </div>
     )
   }
@@ -366,6 +375,7 @@ export function MissionTaskModal({
   revision = '',
   variant = 'modal',
   messages = [],
+  consoleState,
 }: {
   readonly item: WorkItemDto
   readonly gate?: GateDto
@@ -396,6 +406,12 @@ export function MissionTaskModal({
   readonly variant?: 'modal' | 'peek'
   /** W-A09: `store.messages`; only messages bound to this task enter the feed. */
   readonly messages?: readonly MessageDto[]
+  /** HY4 HUD: kernel state for the four views; optional for legacy callers/tests. */
+  readonly consoleState?: {
+    readonly messages: readonly MessageDto[]
+    readonly items: readonly WorkItemDto[]
+    readonly gates: readonly GateDto[]
+  }
 }) {
   void [preferences, settings, dispatch, dispatchedTurnId, lastTurnStatus, onConfigureModel]
   const isPeek = variant === 'peek'
@@ -547,7 +563,7 @@ export function MissionTaskModal({
         </header>
 
         <div className="mission-modal-body" ref={scrollRef}>
-          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} onContinue={onContinue} peek={isPeek} feed={feed} onDetail={onDetail} feedStatus={feedStatus} gateAction={gateAction} onGateAction={(action) => setSheetAction(action)} onUpload={onUpload} feedSubmit={feedSubmit} tasks={tasks} kernelEvents={kernelDetail?.events ?? []} onSelectTask={onSelectTask} />
+          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} onContinue={onContinue} peek={isPeek} feed={feed} onDetail={onDetail} feedStatus={feedStatus} gateAction={gateAction} onGateAction={(action) => setSheetAction(action)} onUpload={onUpload} feedSubmit={feedSubmit} consoleState={consoleState ?? { messages, items: tasks, gates }} kernelEvents={kernelDetail?.events ?? []} onSelectTask={onSelectTask} />
           <AnimatePresence initial={false}>
             {showButton ? (
               <motion.div key="back-to-bottom" className="mission-modal-bottom-anchor" initial={reduce ? false : dialogueMotion.bottomButton.initial} animate={dialogueMotion.bottomButton.animate} exit={dialogueMotion.bottomButton.exit} transition={dialogueTransition('bottomButton', reduce)}>

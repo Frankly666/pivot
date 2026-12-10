@@ -221,3 +221,14 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
 [data-right-drawer='global'] [data-sa84-drawer-feed] > [data-mc='issue-activity'] { flex: 1 1 auto; min-height: 0; }
 [data-right-drawer='global'] [data-mc='activity-scroll'] > div { display: flex; flex-direction: column; min-height: 100%; }
 [data-right-drawer='global'] [data-composer-dock-anchor] { margin-top: auto; }
+/* HY4 HUD: the four Multica line tabs sit at the drawer content's top; only
+ * the 对话 tab's feed column fills the remaining height and keeps the ONE
+ * sticky composer pinned to the bottom (same donor CSS as above). */
+[data-hud-tabs] { min-height: 0; }
+[data-hud-tabs] > [data-slot='tabs-content'] { min-height: 0; }
+[data-hud-tabs] > [data-slot='tabs-content'][data-hud-tab='conversation'] > [data-mc='issue-activity'] { flex: 1 1 auto; min-height: 0; }
+[data-hud-tabs] [data-mc='activity-scroll'] > div { display: flex; flex-direction: column; min-height: 100%; }
+/* Task peek: the same four tabs follow the existing header / pills / result
+ * sections inside the peek's own scroll viewport. */
+.mission-peek__page > [data-hud-tabs] { flex: 1 1 auto; min-height: 0; }
+.mission-peek__page > [data-hud-tabs] [data-composer-dock-anchor] { margin-top: auto; }

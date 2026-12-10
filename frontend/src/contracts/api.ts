@@ -75,6 +75,22 @@ export interface WorkItemDto {
   readonly updated_at: string
   /** Kernel-provided actions (M2-0). Absent until then; the frontend projects them from gates/artifacts. */
   readonly actions?: readonly CardAction[]
+  /* P0 read-model additions (Kernel Implementer, same branch). Optional until the
+   * kernel's TaskView emits them: the frontend only ever reads the same-named JSON. */
+  /** Ledger `Task.created_by_turn` — anchors a dispatch branch to a conversation turn. */
+  readonly created_by_turn?: string | null
+  /** Active Job / Worker projection for the dispatch branch's status and duration. */
+  readonly active_job?: {
+    readonly job_id: string
+    readonly job_state: string
+    readonly worker_id: string | null
+    readonly worker_name: string | null
+    readonly executor: string | null
+    readonly started_at: string | null
+    readonly completed_at: string | null
+    readonly attempts: number
+    readonly fencing_token: number
+  } | null
 }
 
 export interface GateDto {
