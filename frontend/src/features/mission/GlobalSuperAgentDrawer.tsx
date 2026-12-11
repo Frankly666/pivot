@@ -97,14 +97,16 @@ function IssuePeekHost({ children, layout, open, onClose, state, onSend }: {
   const [dragWidth, setDragWidth] = useState<number | null>(null)
   const dockWidth = dragWidth ?? storedWidth
   // issue-peek.tsx IssuePeekFollow / board-view.tsx peek spacer: publish the
-  // float state on the stage (board-view.tsx keys off the peek host), and when
-  // the float panel covers a card, scroll the board sideways by the covered
+  // peek-open state on the stage (board-view.tsx keys off the peek host), and
+  // when the float panel covers a card, scroll the board sideways by the covered
   // amount (offsetLeft, not the panel's rect: the first frame's rect is still
-  // shifted by the slide-in animation).
+  // shifted by the slide-in animation). dock needs no auto-scroll: its content
+  // yielded the panel's width with marginRight, so the covered columns are
+  // reached by the board's own horizontal scroller (trailing spacer below).
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
-    host.querySelector('.mission-stage')?.setAttribute('data-peek-open', open && !docked ? 'true' : 'false')
+    host.querySelector('.mission-stage')?.setAttribute('data-peek-open', open ? 'true' : 'false')
     if (!open || docked) return
     const panel = host.querySelector<HTMLElement>('[data-mc="global-super-agent-drawer"]')
     const card = host.querySelector<HTMLElement>('[data-mission-card-id]')
@@ -129,6 +131,10 @@ function IssuePeekHost({ children, layout, open, onClose, state, onSend }: {
         // donor CSS has no generated utility for arbitrary properties, so the
         // variable is published here; panel AND board spacer read the same value.
         '--issue-peek-width': `${DOCKED_PEEK_WIDTH.default}px`,
+        // issue-peek.tsx IssuePeekFollow's 16px breathing room between the
+        // panel edge and the column it scrolls into view; also the dock's
+        // trailing board spacer, so the last column can clear the viewport.
+        '--peek-follow-gap': '16px',
       } as CSSProperties}
       className={cn(
         'group/peek flex min-h-0 flex-1 [--issue-peek-width:520px]',
