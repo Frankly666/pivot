@@ -5794,7 +5794,7 @@
   line-height: var(--text-sm--line-height);
 }
 :is([data-orca-chat], [data-orca-chat-portal]) textarea[data-native-chat-composer-input]{
-  font-size: var(--text-sm);
+  font-size: var(--chat-ui-size);
   line-height: var(--chat-line-height, var(--text-sm--line-height));
 }
 
