@@ -42,6 +42,19 @@
   --text-chat-code--line-height: calc(1 / 0.75);
 }
 
+/* The checked-in generated CSS is Tailwind's snapshot of Orca's @theme inline
+ * block. Its `--color-chat-*` tokens default to `var(--chat-...)`, which Orca's
+ * appearance layer defines on the chat host; `@theme inline` cannot re-emit
+ * root tokens here because the generated `:root, :host` block has no `inline`
+ * marker. Mirror the same donor tokens on the appearance root so generated
+ * utilities (`bg-chat-canvas`, `text-chat-foreground-faint`, the dock gradient)
+ * resolve exactly as Orca's do. */
+:is([data-orca-chat], [data-orca-chat-portal]).native-chat-appearance{
+  --color-chat-canvas: var(--chat-canvas);
+  --color-chat-foreground-faint: var(--chat-foreground-faint);
+  --color-chat-composer-surface: var(--chat-composer-surface, var(--chat-canvas));
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -60,7 +73,7 @@
   --color-chat-code-border: var(--chat-code-border);
   --color-chat-inline-code-surface: var(--chat-inline-code-surface);
   --color-chat-inline-code-border: var(--chat-inline-code-border-color);
-  --color-chat-composer-surface: var(--chat-composer-surface);
+  --color-chat-composer-surface: var(--chat-composer-surface, var(--chat-canvas));
   --color-chat-composer-border: var(--chat-composer-border);
   --color-chat-warning: var(--chat-warning);
   --color-media-scrim: var(--media-scrim);
@@ -5535,4 +5548,260 @@
 /* Holding Alt fades the browser annotate palette so the page under it can be picked; its own tooltips go too. */
 :is([data-orca-chat], [data-orca-chat-portal])[data-browser-annotate-see-through] [data-annotate-palette-tooltip]{
   display: none;
+}
+
+
+/* ───────────────────────────────────────────────────────────────────────────
+ * Orca HEAD 29a39828 · components/native-chat/appearance/native-chat-appearance.css
+ * and components/native-chat/markdown/native-chat-markdown.css.
+ * These two files reach Orca's build through their component's own `import
+ * './…css'` (appearance-style.ts, NativeChatMarkdown.tsx), so the earlier
+ * main.css-only port missed them. Rules and values are Orca's; top-level
+ * selectors that address a chat subtree are re-anchored to the chat host, and
+ * rule(s) that address the root itself are re-anchored to the root selector.
+ * ────────────────────────────────────────────────────────────────────────── */
+/* Text steps are ratios of the text size setting, so the tiers scale together. */
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-appearance, :is([data-orca-chat], [data-orca-chat-portal]).native-chat-appearance{
+  --text-sm: var(--chat-font-size, 0.875rem);
+  --text-sm--line-height: var(--chat-line-height, calc(1.25 / 0.875));
+  --chat-ui-size: var(--chat-ui-font-size, var(--text-sm));
+  --text-xs: min(var(--text-sm), calc(var(--chat-ui-size) * 12 / 14));
+  --text-2xs: min(var(--text-sm), calc(var(--chat-ui-size) * 11 / 14));
+  --text-3xs: max(9px, calc(var(--chat-ui-size) * 10 / 14));
+  --text-chat-code: var(--chat-code-font-size, 0.75rem);
+  --ring: var(--chat-focus-ring);
+  --spacing: calc(var(--chat-ui-size) / 3.5);
+  font-family: var(--chat-font-family, var(--font-sans));
+  letter-spacing: 0;
+}
+
+/* Message prose (paragraphs, lists, quotes) follows Line height without stretching UI chrome. */
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-appearance .native-chat-markdown.text-sm{
+  line-height: var(--chat-prose-line-height, var(--chat-line-height, calc(1.25 / 0.875)));
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown pre{
+  font-size: var(--text-chat-code);
+  line-height: var(--text-chat-code--line-height);
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]).native-chat-appearance::selection{
+  background-color: var(--chat-selection-surface);
+  color: var(--chat-selection-foreground, var(--chat-source-foreground));
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-appearance :is(.font-sans, textarea, [contenteditable='true']){
+  font-family: inherit;
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-appearance :is(.font-mono, code, pre){
+  font-family: var(--chat-code-font-family, var(--font-mono));
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) [data-composer-field]{
+  --composer-atomic-width: calc(var(--spacing) * 10);
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-composer-gutter{
+  --composer-gutter: calc(var(--spacing) * 3);
+  padding-inline: clamp(
+    0px,
+    calc((100cqi - var(--composer-atomic-width) - 2px - var(--spacing) * 3) / 2),
+    var(--composer-gutter)
+  );
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-composer-card{
+  padding-inline: clamp(
+    0px,
+    calc((100cqi - var(--composer-atomic-width) - 2px) / 4),
+    calc(var(--spacing) * 1.5)
+  );
+}
+
+@media (width >= 40rem) {
+  :is([data-orca-chat], [data-orca-chat-portal]) .native-chat-composer-gutter{
+    --composer-gutter: calc(var(--spacing) * 4);
+  }
+}
+
+@property --native-chat-scroll-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes native-chat-scroll-fade {
+  from { --native-chat-scroll-fade: calc(var(--spacing) * 14); }
+  to { --native-chat-scroll-fade: 0px; }
+}
+
+@keyframes native-chat-scroll-shadow {
+  from {
+    box-shadow:
+      0 calc(var(--spacing) * -2) calc(var(--spacing) * 3) calc(var(--spacing) * -2)
+        color-mix(in srgb, black 60%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--foreground) 14%, transparent);
+  }
+  to { box-shadow: none; }
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-question-card-surface{
+  timeline-scope: --native-chat-question-options, --native-chat-question-body;
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-question-card-options,
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-question-card-question,
+:is([data-orca-chat], [data-orca-chat-portal]) [data-native-chat-dock-fit~='card'] .native-chat-question-card-body,
+:is([data-orca-chat], [data-orca-chat-portal]) [data-native-chat-dock-fit~='dock'] [data-native-chat-dock]{
+  mask-image: linear-gradient(
+    to bottom,
+    black calc(100% - min(var(--native-chat-scroll-fade), 35%)),
+    transparent
+  );
+  animation: native-chat-scroll-fade linear both;
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-question-card-options{
+  scroll-timeline: --native-chat-question-options block;
+  animation-timeline: scroll(self);
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) [data-native-chat-dock-fit~='card'] .native-chat-question-card-body{
+  scroll-timeline: --native-chat-question-body block;
+  animation-timeline: --native-chat-question-body;
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) [data-native-chat-dock-fit~='dock'] [data-native-chat-dock]{
+  animation-timeline: scroll(self);
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-question-card-question{
+  animation-timeline: scroll(self);
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-question-card-footer{
+  animation: native-chat-scroll-shadow linear both;
+  animation-timeline: --native-chat-question-options;
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) [data-native-chat-dock-fit~='card'] .native-chat-question-card-footer{
+  animation-timeline: --native-chat-question-body;
+}
+
+/* Shared markdown also renders sidebar comments, so chat styling stays opt-in. */
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown :where(strong){
+  color: var(--chat-bold-foreground, currentColor);
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown :is(strong, b){
+  font-weight: 600;
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown h1{ font-size: 1.2857142857em; }
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown h2{ font-size: 1.1428571429em; }
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown h3{ font-size: 1.0714285714em; }
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown table{ font-size: 0.9285714286em; }
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown a{
+  word-break: normal;
+  overflow-wrap: anywhere;
+  color: var(--chat-link);
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 0.25em;
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown a :is(code, strong){ color: inherit; }
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown :is(th, td){
+  min-width: calc(var(--spacing) * 18);
+  overflow-wrap: break-word;
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown code{
+  border: 1px solid var(--chat-inline-code-border-color);
+  border-radius: var(--radius-sm, 0.375rem);
+  background: var(--chat-inline-code-surface);
+  padding: 0.0625rem 0.3125rem;
+  color: var(--chat-inline-code-foreground, var(--chat-code-foreground));
+  font-size: var(--chat-inline-code-ratio, 0.8571428571em);
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown pre:not([data-native-chat-code-content]){
+  border: 1px solid var(--chat-code-border);
+  border-radius: var(--radius);
+  background: var(--chat-code-surface);
+  color: var(--chat-code-foreground);
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown pre code{
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) [data-native-chat-message-tone='faint']
+  .native-chat-markdown
+  :is(h1, h2, h3, h4, h5, h6, [role='heading'], strong, a, code, pre){
+  color: inherit;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown[data-word-fade] [data-word]{
+    transition: color 300ms ease-out;
+    @starting-style { color: transparent; }
+  }
+
+  :is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown[data-word-fade] :is(a, :not(pre) > code),
+  :is([data-orca-chat], [data-orca-chat-portal]) .native-chat-markdown[data-block-fade] > :is(pre, div, table, hr){
+    transition: opacity 300ms ease-out;
+    @starting-style { opacity: 0; }
+  }
+}
+
+:is([data-orca-chat], [data-orca-chat-portal]) [data-math-source]:not([dir='rtl'] *) > .katex .vlist-t2{ margin-right: 0; }
+:is([data-orca-chat], [data-orca-chat-portal]) [data-math-source]:not([dir='rtl'] *) > .katex .vlist-s{ width: 0; min-width: 0; }
+
+/* `important` scoping makes Orca's generated `.text-sm` (1 element class +
+ * :is attribute) beat Pivot2's `button, input, textarea { font: inherit }`
+ * only if the element itself is a descendant of the host; the root's own
+ * appearance class also has to reach form controls for Orca's 14px label
+ * steps. Copy Orca's root font-size (nativeChatAppearanceStyle's
+ * --chat-font-size = 13px) so inherited chrome matches Orca's own. */
+:is([data-orca-chat], [data-orca-chat-portal]).native-chat-appearance{
+  font-size: var(--chat-font-size, 0.875rem);
+}
+
+/* Pivot2's unlayered `button, input, textarea { font: inherit }` (shell.css:10)
+ * beats Orca's layered `.text-xs` / `.text-sm` utilities: `font` shorthand
+ * resets font-size to the inherited 13px. Orca has no such cascade conflict, so
+ * re-assert its own size steps from the appearance tokens on form controls
+ * inside the chat host. No new px value: font-size reads --text-xs / --text-sm,
+ * line-height reads Orca's --*-line-height tokens. */
+:is([data-orca-chat], [data-orca-chat-portal]) button.text-xs,
+:is([data-orca-chat], [data-orca-chat-portal]) input.text-xs,
+:is([data-orca-chat], [data-orca-chat-portal]) textarea.text-xs{
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+:is([data-orca-chat], [data-orca-chat-portal]) button.text-sm,
+:is([data-orca-chat], [data-orca-chat-portal]) input.text-sm,
+:is([data-orca-chat], [data-orca-chat-portal]) textarea.text-sm{
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+:is([data-orca-chat], [data-orca-chat-portal]) textarea[data-native-chat-composer-input]{
+  font-size: var(--text-sm);
+  line-height: var(--chat-line-height, var(--text-sm--line-height));
+}
+
+/* Orca's `important` selector scopes every generated utility to descendants of
+ * the chat host; the root's own `[container-type:size]` (and any scoped utility
+ * on the root itself) needs the root form, like NativeChatStructuredSession's
+ * size container in Orca's build. */
+:is([data-orca-chat], [data-orca-chat-portal]).\[container-type\:size\]{
+  container-type: size;
 }

@@ -19,9 +19,10 @@ import type { KernelTransport } from '../../lib/transport'
 import { uid } from '../../lib/ids'
 import { OrcaChatView } from './OrcaChatTranscript'
 import {
-  orcaGlobalMessages, orcaTaskMessages, orcaTurnTimings, orcaWorkerDetail,
-  orcaWorkerRows, type OrcaWorkerRow,
+  orcaGlobalMessages, orcaTaskMessages, orcaTurnTimings,
+  orcaWorkerRows,
 } from './orcaChatAdapter'
+import { orcaDispatchedTasks } from './orcaChatAdapter'
 import { subscribeGlobalDispatch, subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
 
 export interface OrcaChatHostProps {
@@ -83,16 +84,27 @@ export function OrcaChatHost({
     messages: state.messages,
   }) : [], [selectedItem, detail, state.messages])
 
-  const workerGroups = useMemo(() => selectedItem
-    ? orcaWorkerRows({ item: selectedItem, items: state.items, workers: state.workers, events: detail?.events })
-    : [], [selectedItem, state.items, state.workers, detail])
-
-  const workerDetail = useCallback((row: OrcaWorkerRow): readonly string[] => {
-    const item = state.items.find((candidate) => candidate.id === row.taskId)
-    const own = selectedItem?.id === row.taskId ? detail : null
-    if (!item || !own) return [row.name, row.title]
-    return orcaWorkerDetail({ row, item, events: own.events })
-  }, [state.items, selectedItem, detail])
+  const workerGroups = useMemo(() => {
+    if (!selectedItem) return []
+    const groups = orcaWorkerRows({ item: selectedItem, items: state.items, workers: state.workers, events: detail?.events })
+    // Orca's subagent sheet shows a SECOND message list. Pivot2 has no
+    // WorkerDockSnapshot/journal, so each roster row's own conversation is
+    // projected from that row's real kernel task detail/messages only.
+    return groups.map((group) => ({
+      ...group,
+      rows: group.rows.map((row) => ({
+        ...row,
+        transcript: row.taskId === selectedItem.id
+          ? taskMessages
+          : orcaTaskMessages({
+            item: state.items.find((candidate) => candidate.id === row.taskId) ?? selectedItem,
+            events: row.taskId === selectedItem.id ? detail?.events ?? [] : [],
+            gates: row.taskId === selectedItem.id ? detail?.gates ?? [] : [],
+            messages: state.messages,
+          }),
+      })),
+    }))
+  }, [selectedItem, state.items, state.workers, state.messages, detail, taskMessages])
 
   const submit = useCallback((text: string) => onSend({
     client_message_id: `sa62-${uid('msg')}`,
@@ -134,7 +146,7 @@ export function OrcaChatHost({
             timings={selectedItem ? [] : timings}
             working={!selectedItem && working}
             workerGroups={workerGroups}
-            workerDetail={workerDetail}
+            dispatchedTasks={selectedItem ? null : (turnId: string) => orcaDispatchedTasks(state, turnId)}
             onSend={submit}
             onStop={onStop}
             onClose={close}

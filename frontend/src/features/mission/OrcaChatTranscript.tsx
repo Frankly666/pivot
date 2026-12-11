@@ -1,22 +1,24 @@
 /* P0 dialog-orca · Orca transcript rows, copied class-for-class from Orca HEAD 29a39828.
  *
- * - NativeChatSurface.tsx:16-69 / appearance/native-chat-appearance-style.ts:29-40 (root + column)
- * - NativeChatDock.tsx:6-76 / NativeChatStructuredSession.tsx:244-401 (transcript / dock split)
- * - NativeChatTranscriptViewport.tsx:21-78 (scroller + jump to latest)
- * - NativeChatWorkingStatus.tsx:48-168 (worked-for clock + caret)
- * - NativeChatReasoningRow.tsx:35-91 (brain / headline / disclosure)
- * - NativeChatToolRun.tsx:90-242 (run header + expandable)
- * - NativeChatUserBubble.tsx:4-21 (user bubble)
- * - messages/disclosure/native-chat-disclosure-store.ts, ui/collapsible.tsx (height animation)
- * - tools/tasks/dock/WorkerDockPill.tsx / WorkerDockRow.tsx (worker chip + roster)
- * - subagents/NativeChatSubagentSheet.tsx (sheet)
+ * - NativeChatSurface.tsx:16-69 / appearance/native-chat-appearance-style.ts (root + column)
+ * - NativeChatDock.tsx / NativeChatStructuredSession.tsx (transcript / dock split)
+ * - NativeChatTranscriptViewport.tsx (scroller + jump to latest)
+ * - conversation/turns/NativeChatWorkingStatus.tsx (clock + caret)
+ * - messages/rows/NativeChatTranscriptRow.tsx (status beneath the row)
+ * - NativeChatReasoningRow.tsx / NativeChatToolRun.tsx / NativeChatUserBubble.tsx
+ * - NativeChatAssistantMessageRow + markdown/NativeChatMarkdown (document prose)
+ * - composer/controls/NativeChatComposerToolbar.tsx (measure/compact/overflow)
+ * - tools/tasks/dock/WorkerDockPill.tsx / WorkerDockRow.tsx / WorkerDockRoster.tsx
+ * - subagents/NativeChatSubagentSheet.tsx + sheet-tab / view bar / switcher
  *
- * Content is supplied only by orcaChatAdapter.ts from Pivot2 kernel events.
+ * Content comes only from orcaChatAdapter.ts (Pivot2 kernel events).
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
+import ReactMarkdown from 'react-markdown'
 import {
-  ArrowDown, ArrowUp, Brain, Check, ChevronRight, ChevronUp, Eye, Loader2,
-  Mic, Plus, Shield, Square, SquareTerminal, X,
+  ArrowDown, ArrowUp, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
+  Ellipsis, Eye, Loader2, Mic, Plus, Shield, Square, SquareTerminal, X,
 } from 'lucide-react'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import { cn } from '@/lib/class-names'
@@ -28,7 +30,12 @@ import { nativeChatToolRunSentence } from './orcaToolRunSentence'
 import type {
   OrcaChatMessage, OrcaToolCall, OrcaTurnTiming, OrcaWorkerGroup, OrcaWorkerRow,
 } from './orcaChatAdapter'
-import { orcaWorkerCounts } from './orcaChatAdapter'
+import {
+  compareWorkerDockCardRows, orcaWorkerCounts, workerDockChipLabel, workerDockGlyph,
+  workerDockSummary,
+} from './orcaChatAdapter'
+import { orcaWorkerRosterMeasuredVars } from './orcaWorkerDockMeasure'
+import { buildOrcaTurnSlots, type OrcaTranscriptRow } from './orcaTurnSlots'
 
 // Orca's own catalog loader feeds Electron `?url` assets; in Pivot2 the vendored
 // zh catalog is added in-memory through the same i18n instance `translate()` reads.
@@ -40,8 +47,36 @@ void i18n.changeLanguage('zh')
 const NATIVE_CHAT_APPEARANCE_ROOT_CLASS = 'native-chat-appearance bg-chat-canvas'
 const NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS =
   'mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-4 px-[5px]'
+const WORKER_DOCK_SURFACE_CLASS =
+  'pointer-events-auto border border-border bg-chat-canvas bg-[linear-gradient(var(--color-chat-composer-surface),var(--color-chat-composer-surface))] text-foreground'
+const WORKER_DOCK_FLOAT_CLASS = 'pointer-events-none relative h-0 shrink-0'
+const SHEET_STYLE: CSSProperties = {
+  height: 'max(80%, min(100%, calc((400px - 100%) * 1000)))',
+  minHeight: 'min(320px, 100%)',
+}
+const TABBABLE =
+  'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]'
 
-/** Orca's disclosure store semantics: keys outlive the row (MAX 512), group opens one at a time. */
+/** Orca's `nativeChatAppearanceStyle()` at its default settings (13px text,
+ * 14px UI, 20px line height, 12px code, comfortable 46rem column). */
+const NATIVE_CHAT_APPEARANCE_STYLE: CSSProperties = {
+  '--chat-font-size': '13px',
+  '--chat-ui-font-size': '14px',
+  '--chat-line-height': '20px',
+  '--chat-prose-line-height': '20px',
+  '--chat-code-font-size': '12px',
+  '--chat-content-max-width': '46rem',
+  '--chat-inline-code-ratio': `${12 / 13}em`,
+  '--chat-estimated-line-height': 22,
+  '--chat-estimated-chars-per-line': 96,
+  '--chat-estimated-spacing-scale': 1,
+  '--chat-code-font-family': 'var(--font-mono)',
+  '--chat-font-family': '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
+  '--chat-foreground-mix': '88%',
+  '--chat-strong-mix': '98%',
+} as CSSProperties
+
+/** Orca's disclosure store semantics: keys outlive the row (MAX 512). */
 const MAX_NATIVE_CHAT_DISCLOSURES = 512
 type DisclosureStore = { read: (key: string) => boolean | undefined; write: (key: string, open: boolean) => void }
 function useOrcaDisclosures(memoryKey: string): DisclosureStore {
@@ -65,7 +100,8 @@ function useOrcaDisclosures(memoryKey: string): DisclosureStore {
   return useMemo(() => ({ read: (id: string) => open.get(id), write }), [open, write])
 }
 
-/** NativeChatWorkingStatus.tsx:99-137 — the clock beneath the prompt; after settlement its duration toggles. */
+/** `NativeChatWorkingStatus`: the clock beneath the prompt; after settlement
+ * its duration toggles turn details. Only `workedSeconds == null` is active. */
 function OrcaWorkingStatus({ startedAt, workedSeconds, expanded, onToggle, joinsBelow }: {
   readonly startedAt: number | null
   readonly workedSeconds?: number | null
@@ -100,21 +136,19 @@ function OrcaWorkingStatus({ startedAt, workedSeconds, expanded, onToggle, joins
       aria-label={translate('components.native-chat.status.toggleDetails', 'Toggle turn details')}
       aria-expanded={expanded} onClick={onToggle}>{content}</button>
   ) : (
-    <div className={className} data-native-chat-turn-status="active"
-      aria-label={translate('components.native-chat.status.responding', 'Agent is responding')}>{content}</div>
+    <div className={className} data-native-chat-turn-status={workedSeconds == null ? 'active' : 'settled'}
+      aria-label={workedSeconds == null ? translate('components.native-chat.status.responding', 'Agent is responding') : undefined}>{content}</div>
   )
 }
 
 /** NativeChatReasoningRow.tsx:35-91 + NativeChatReasoningDisclosure's icon/chevron. */
-function OrcaReasoningRow({ message, elapsed, turnIsWorking, disclosure }: {
+function OrcaReasoningRow({ message, disclosure }: {
   readonly message: OrcaChatMessage
-  readonly elapsed: number | null
-  readonly turnIsWorking: boolean
   readonly disclosure: { open: boolean; setOpen: (next: boolean) => void }
 }) {
   const headline = nativeChatReasoningHeadline(
-    { state: message.state, completedAt: elapsed != null ? message.timestamp + elapsed * 1000 : undefined, timestamp: message.timestamp },
-    { live: turnIsWorking },
+    { state: message.state, completedAt: message.completedAt, timestamp: message.timestamp },
+    { live: false },
   )
   const label = headline.kind === 'thoughtFor'
     ? translate('components.native-chat.thoughtForDuration', 'Thought for {{duration}}', { duration: headline.duration })
@@ -187,6 +221,33 @@ function OrcaToolRun({ calls, disclosure, live = false }: {
   )
 }
 
+/** Orca's document markdown components (comment-markdown-element-renderers.tsx)
+ * with the chat's `native-chat-markdown` class + `native-chat-markdown.css`.
+ * react-markdown + remark-gfm are Orca's own markdown stack; its Electron-only
+ * code/math/mermaid/file-link renderers are not presentable from kernel text. */
+const DOCUMENT_MARKDOWN_COMPONENTS = {
+  p: ({ children }: { children?: React.ReactNode }) => <p className="my-2 first:mt-0 last:mb-0">{children}</p>,
+  a: ({ href, children }: { href?: string; children?: React.ReactNode }) =>
+    <a href={href} target="_blank" rel="noreferrer" className="break-all text-primary underline underline-offset-2 hover:text-primary/80">{children}</a>,
+  ul: ({ children }: { children?: React.ReactNode }) => <ul className="my-2 ms-5 list-disc space-y-1">{children}</ul>,
+  ol: ({ children }: { children?: React.ReactNode }) => <ol className="my-2 ms-5 list-decimal space-y-1">{children}</ol>,
+  li: ({ children }: { children?: React.ReactNode }) => <li className="leading-relaxed [&>input]:pointer-events-none">{children}</li>,
+  h1: ({ children }: { children?: React.ReactNode }) => <h1 className="mb-2 mt-4 text-[18px] font-semibold leading-tight first:mt-0">{children}</h1>,
+  h2: ({ children }: { children?: React.ReactNode }) => <h2 className="mb-2 mt-4 text-[16px] font-semibold leading-tight first:mt-0">{children}</h2>,
+  h3: ({ children }: { children?: React.ReactNode }) => <h3 className="mb-2 mt-3 text-[15px] font-semibold leading-tight first:mt-0">{children}</h3>,
+  h4: ({ children }: { children?: React.ReactNode }) => <h4 className="mb-1 mt-3 font-semibold first:mt-0">{children}</h4>,
+  h5: ({ children }: { children?: React.ReactNode }) => <h5 className="mb-1 mt-3 font-semibold first:mt-0">{children}</h5>,
+  h6: ({ children }: { children?: React.ReactNode }) => <h6 className="mb-1 mt-3 font-semibold first:mt-0">{children}</h6>,
+  hr: () => <hr className="my-4 border-border/60" />,
+  blockquote: ({ children }: { children?: React.ReactNode }) => <blockquote className="my-3 border-s-2 border-border/70 ps-3 text-muted-foreground">{children}</blockquote>,
+  code: ({ children }: { children?: React.ReactNode }) => <code dir="ltr" className="rounded bg-accent px-1.5 py-0.5 font-mono text-[0.92em] [overflow-wrap:anywhere]">{children}</code>,
+  table: ({ children }: { children?: React.ReactNode }) => (
+    <div className="my-3 max-w-full overflow-x-auto rounded-md border border-border/60">
+      <table className="border-collapse [&_td]:border [&_td]:border-border/40 [&_td]:px-1 [&_td]:py-0.5 [&_th]:border [&_th]:border-border/40 [&_th]:px-1 [&_th]:py-0.5 [&_th]:font-semibold [&_th]:text-start">{children}</table>
+    </div>
+  ),
+}
+
 /** NativeChatUserBubble.tsx:4-21 / NativeChatAssistantMessageRow.tsx:100-129. */
 function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage }) {
   if (message.role === 'user') {
@@ -199,127 +260,497 @@ function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage }) {
     )
   }
   return (
-    <div className="group relative flex min-w-0 flex-col text-sm text-chat-foreground-strong">
-      <div className="native-chat-markdown text-sm whitespace-pre-wrap break-words">{message.text}</div>
+    <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground">
+      <div className="native-chat-markdown text-sm break-words">
+        <ReactMarkdown components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
+      </div>
     </div>
   )
 }
 
-/** Orca's run folding: consecutive tool rows between replies collapse into one expandable run.
- * (shared/native-chat/transcript/folding/native-chat-work-run.ts:64-97). */
-function groupRuns(messages: readonly OrcaChatMessage[]): readonly (
-  | { readonly kind: 'message'; readonly message: OrcaChatMessage }
-  | { readonly kind: 'run'; readonly calls: readonly OrcaToolCall[]; readonly id: string }
-)[] {
-  const out: ({ kind: 'message'; message: OrcaChatMessage } | { kind: 'run'; calls: OrcaToolCall[]; id: string })[] = []
+/** Orca's run folding: consecutive tool rows between replies collapse into one
+ * expandable run (shared/.../folding/native-chat-work-run.ts:64-97). */
+function groupRuns(messages: readonly OrcaChatMessage[]): readonly OrcaTranscriptRow[] {
+  const out: OrcaTranscriptRow[] = []
+  let turnKey: string | undefined
   for (const message of messages) {
+    if (message.turnId) turnKey = message.turnId
+    else if (message.role === 'user') turnKey = message.id
     if (message.tools.length > 0) {
       const last = out[out.length - 1]
-      if (last?.kind === 'run') last.calls.push(...message.tools)
-      else out.push({ kind: 'run', calls: [...message.tools], id: message.id })
+      if (last?.kind === 'run' && last.turnKey === turnKey) last.calls.push(...message.tools)
+      else out.push({ kind: 'run', calls: [...message.tools], id: message.id, turnKey })
     } else {
-      out.push({ kind: 'message', message })
+      out.push({ kind: 'message', message, id: message.id, turnKey })
     }
+  }
+  return out
+}
+
+/** Orca's tool-run positions, from kernel rows and the assistant's own
+ * `task_ref` dispatch blocks (C5/C6). The block's turn is the row's turn key;
+ * an adjacent run only joins calls that belong to the same turn. */
+function groupRunsWithDispatches(
+  messages: readonly OrcaChatMessage[],
+  dispatchRuns: (turnKey: string) => readonly OrcaToolCall[],
+): readonly OrcaTranscriptRow[] {
+  const out: OrcaTranscriptRow[] = []
+  const turns = messages.map((message) => message.turnId ?? (message.role === 'user' ? message.id : undefined))
+  const dispatchByTurn = new Map<string, readonly OrcaToolCall[]>()
+  for (const [index, message] of messages.entries()) {
+    const turnKey = turns[index]
+    if (message.tools.length > 0) {
+      const last = out[out.length - 1]
+      if (last?.kind === 'run' && last.turnKey === turnKey) last.calls.push(...message.tools)
+      else out.push({ kind: 'run', calls: [...message.tools], id: message.id, turnKey })
+    } else {
+      out.push({ kind: 'message', message, id: message.id, turnKey })
+    }
+    const calls = turnKey ? dispatchRuns(turnKey) : []
+    // Orca places the dispatch run after the reply that made the calls, once
+    // per turn, while that turn is still open (C5/C6 appearance order).
+    if (!calls.length || !turnKey || dispatchByTurn.has(turnKey)) continue
+    dispatchByTurn.set(turnKey!, calls)
+    const last = out[out.length - 1]
+    if (last?.kind === 'run' && last.turnKey === turnKey) last.calls.push(...calls)
+    else out.push({ kind: 'run', calls: [...calls], id: `dispatch:${turnKey}`, turnKey })
   }
   return out
 }
 
 /* ── Worker chip / roster / sheet: Orca's WorkerDockPill, GroupedRows, Row, Sheet ── */
 
-function OrcaWorkerChip({ groups, expanded, onToggle }: {
-  readonly groups: readonly OrcaWorkerGroup[]
-  readonly expanded: boolean
-  readonly onToggle: () => void
-}) {
-  const { total, running } = orcaWorkerCounts(groups)
-  if (total === 0) return null
-  const label = translate('components.native-chat.workerDock.runningCount', '{{count}} running', { count: running })
+/** `workerDockStateLabel` with literal keys (a dynamic key registers no catalog ref). */
+function workerDockStateLabel(state: string): string {
+  switch (state) {
+    case 'waiting': case 'coordinator': return translate('components.native-chat.workerDock.coordinator', 'Waiting on coordinator')
+    case 'starting': return translate('components.native-chat.workerDock.starting', 'Starting')
+    case 'running': return translate('components.native-chat.workerDock.running', 'Running')
+    case 'idle': return translate('components.native-chat.workerDock.idle', 'Idle')
+    case 'saving': return translate('components.native-chat.workerDock.saving', 'Saving result…')
+    case 'failed': return translate('components.native-chat.workerDock.failed', 'Failed')
+    case 'unexpected': return translate('components.native-chat.workerDock.unexpected', 'Stopped unexpectedly')
+    case 'stopping': return translate('components.native-chat.workerDock.stopping', 'Stopping…')
+    case 'unavailable': return translate('components.native-chat.workerDock.unavailableState', 'Status unavailable')
+    case 'needs-you': return translate('components.native-chat.workerDock.needsYou', 'Waiting on you')
+    default: return state
+  }
+}
+
+/** `formatShortTimeAgo` / `Age`: compact "now / 5m / 3h / 2d". */
+function shortTimeAgo(at: number, now: number): string {
+  const delta = now - at
+  if (delta < 60_000) return 'now'
+  const minutes = Math.floor(delta / 60_000)
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  return `${Math.floor(hours / 24)}d`
+}
+function WorkerDockAge({ at, now }: { readonly at: number; readonly now: number }) {
+  return <span className="tabular-nums" title={new Date(at).toLocaleString('zh')}>{shortTimeAgo(at, now)}</span>
+}
+
+function WorkerDockChipDot({ glyph }: { readonly glyph: ReturnType<typeof workerDockGlyph> }) {
   return (
-    <div data-worker-dock-chip="" className="relative flex justify-center pb-2">
-      <div className="flex h-6 items-center rounded-full border border-chat-composer-border bg-chat-composer-surface shadow-sm">
-        <button type="button" data-worker-dock-pill="" aria-expanded={expanded}
-          className={cn('flex h-6 w-full min-w-0 items-center justify-start gap-2 rounded-[inherit] pr-2.5 pl-3 text-xs whitespace-nowrap hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring', expanded && 'bg-accent')}
-          onClick={onToggle}>
-          <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', running > 0 ? 'bg-emerald-500' : 'bg-muted-foreground')} />
-          <span className="truncate">{label}</span>
-          <ChevronUp aria-hidden="true" className={cn('size-3 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none', expanded && 'rotate-180')} />
-        </button>
-      </div>
+    <span aria-hidden="true" data-worker-dock-glyph={glyph} className="inline-flex size-3 shrink-0 items-center justify-center">
+      <span className={cn('block size-2 rounded-full',
+        (glyph === 'ask' || glyph === 'failed') && 'bg-destructive',
+        glyph === 'queued' && 'bg-status-warning',
+        glyph === 'done' && 'bg-status-success')} />
+    </span>
+  )
+}
+
+/** `WorkerDockChipLabel`: whole segments drop out before a dangling "·". */
+function WorkerDockChipLabel({ label }: { readonly label: string }) {
+  const [lead, ...rest] = label.split(' · ')
+  return (
+    <span data-worker-dock-pill-title="" className="flex h-[1lh] min-w-0 flex-wrap overflow-hidden">
+      <span className={rest.length ? 'shrink-0' : 'min-w-0 truncate'}>{lead}</span>
+      {rest.map((part, index) => <span key={index} className="shrink-0">{` · ${part}`}</span>)}
+    </span>
+  )
+}
+
+function OrcaWorkerChip({ groups, label, glyph, spoken, expanded, onToggle }: {
+  readonly groups: readonly OrcaWorkerGroup[]
+  readonly label: string
+  readonly glyph: ReturnType<typeof workerDockGlyph>
+  readonly spoken: string
+  readonly expanded: boolean
+  readonly onToggle: (by: 'pointer' | 'key') => void
+}) {
+  const counts = orcaWorkerCounts(groups)
+  const top = groups.flatMap((group) => [...group.rows]).sort(compareWorkerDockCardRows)[0]
+  if (counts.total === 0) return null
+  return (
+    <div data-worker-dock-chip="" className={cn(WORKER_DOCK_SURFACE_CLASS, 'relative z-30 flex max-w-full overflow-hidden rounded-xl shadow-sm')}>
+      <button type="button" data-worker-dock-pill="" aria-expanded={expanded}
+        aria-label={translate('components.native-chat.workerDock.chipLabel', '{{label}}, latest: {{title}}', { label: spoken, title: top?.title ?? '' })}
+        className={cn('flex h-6 w-full min-w-0 items-center justify-start gap-2 rounded-[inherit] pr-2.5 pl-3 text-xs whitespace-nowrap hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring', expanded && 'bg-accent')}
+        onClick={(event) => onToggle(event.detail === 0 ? 'key' : 'pointer')}>
+        <WorkerDockChipDot glyph={glyph} />
+        <WorkerDockChipLabel label={label} />
+        <ChevronUp aria-hidden="true" className={cn('size-3 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none', expanded && 'rotate-180')} />
+      </button>
     </div>
   )
 }
 
-function OrcaWorkerRoster({ groups, onOpen }: {
-  readonly groups: readonly OrcaWorkerGroup[]
+/** `WorkerDockRow` via Orca's `ActivityRowButton` columns: glyph / title+Age /
+ * detail (state unless plain running, else progressNote). */
+function OrcaWorkerRowView({ row, now, onOpen }: {
+  readonly row: OrcaWorkerRow
+  readonly now: number
   readonly onOpen: (row: OrcaWorkerRow) => void
 }) {
+  const state = workerDockStateLabel(row.state)
+  const progressNote = row.state !== 'failed' && row.state !== 'unexpected' && row.state !== 'stopping'
+    ? row.progressNote : null
+  const detail = row.state !== 'running' ? state : progressNote
+  const glyph = workerDockGlyph(row)
   return (
-    <div data-worker-dock-panel="" data-state="open" data-orca-chat-portal=""
-      className="relative z-20 flex w-full max-w-[36.25rem] origin-bottom flex-col rounded-xl border border-border bg-popover shadow-floating duration-150 animate-in fade-in-0 zoom-in-[0.985] slide-in-from-bottom-1 motion-reduce:animate-none">
-      <div className="flex flex-col p-1.5">
-        <div className="scrollbar-sleek min-h-0 overflow-y-auto overscroll-contain" style={{ maxHeight: 'min(40vh, 320px)' }}>
-          {groups.map((group) => (
-            <div key={group.label} role="group" aria-label={translate('components.native-chat.workerDock.workersRegion', 'Workers')} className="flex flex-col">
-              <p className="px-2 py-1 text-2xs text-muted-foreground">{group.label}</p>
-              {group.rows.map((row) => (
-                <div key={row.id} data-worker-dock-row={row.id} data-worker-dock-state={row.state}
-                  className="group/worker relative isolate flex min-w-0 rounded-md text-foreground hover:bg-accent has-focus-visible:bg-accent">
-                  <button type="button" data-worker-dock-open={row.id}
-                    aria-label={row.name}
-                    onClick={() => onOpen(row)}
-                    className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 px-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-                    <span aria-hidden="true" className="pointer-events-none relative z-20 flex h-5 w-3 items-center justify-center">
-                      <span className={cn('size-1.5 rounded-full', row.state === 'running' ? 'bg-emerald-500' : row.state === 'failed' ? 'bg-destructive' : 'bg-muted-foreground')} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate">{row.title}</span>
-                      {row.progressNote ? (
-                        <span data-worker-dock-detail="" className="block truncate text-2xs text-muted-foreground">{row.progressNote}</span>
-                      ) : null}
-                    </span>
-                    <span className="shrink-0 text-2xs text-muted-foreground">{translate(`components.native-chat.workerDock.${row.state}`, row.state)}</span>
-                  </button>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
+    <div data-worker-dock-row={row.id} data-worker-dock-state={row.state}
+      className="group/worker relative isolate flex min-w-0 rounded-md text-foreground hover:bg-accent has-focus-visible:bg-accent">
+      <button type="button" data-worker-dock-open={row.id}
+        aria-label={[row.name, row.title, state, progressNote].filter(Boolean).join(' · ')}
+        onClick={() => onOpen(row)}
+        className={cn(detail ? 'py-2' : 'py-1.5',
+          'flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring')}>
+        <span className="flex h-5 w-4 shrink-0 items-center justify-center">
+          <span className="pointer-events-none relative z-20 flex h-5 w-3 items-center justify-center">
+            <WorkerDockChipDot glyph={glyph} />
+          </span>
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{row.title}</span>
+            <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">
+              <WorkerDockAge at={row.changedAt} now={now} />
+            </span>
+          </span>
+          {detail ? <span data-worker-dock-detail="" className="block truncate text-2xs text-muted-foreground">{detail}</span> : null}
+        </span>
+      </button>
     </div>
   )
 }
 
-/** NativeChatSubagentSheet.tsx:10-14,95-126 — slid up over the conversation, scrim, inert parent. */
-function OrcaWorkerSheet({ title, lines, onClose }: { readonly title: string; readonly lines: readonly string[]; readonly onClose: () => void }) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
+/** `WorkerDockGroupedRows`: both wrappers always drawn; named groups when both
+ * kinds are listed. `WorkerDockRoster`'s card surface, bridge and animations. */
+function OrcaWorkerRoster({ groups, now, onOpen }: {
+  readonly groups: readonly OrcaWorkerGroup[]
+  readonly now: number
+  readonly onOpen: (row: OrcaWorkerRow) => void
+}) {
+  const rows = groups.flatMap((group) => [...group.rows]).sort(compareWorkerDockCardRows)
+  const agents = rows.filter((row) => row.kind === 'worker')
+  const subagents = rows.filter((row) => row.kind === 'agent')
+  const grouped = agents.length > 0 && subagents.length > 0
+  const renderRow = (row: OrcaWorkerRow) => <OrcaWorkerRowView key={row.id} row={row} now={now} onOpen={onOpen} />
   return (
-    <>
-      <div aria-hidden className="absolute inset-0 z-40 bg-black/35 animate-in fade-in-0 duration-[220ms] motion-reduce:animate-none" onClick={onClose} />
-      <div role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} data-orca-chat-portal=""
-        style={{ height: 'max(80%, min(100%, calc((400px - 100%) * 1000)))', minHeight: 'min(320px, 100%)' }}
-        className="@container/subagent-sheet absolute inset-x-0 bottom-0 z-40 flex max-h-full flex-col overflow-hidden rounded-t-[14px] border-t border-chat-composer-border bg-chat-sheet [--chat-pane:var(--chat-sheet)] shadow-[0_-10px_30px_rgba(0,0,0,0.25)] outline-none animate-in slide-in-from-bottom duration-[220ms] ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:animate-none">
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-4">
-          <span className="min-w-0 flex-1 truncate text-sm font-medium text-chat-foreground-strong">{title}</span>
-          <button type="button" aria-label={translate('components.native-chat.subagents.close', 'Close')} onClick={onClose}
-            className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent">
-            <X aria-hidden="true" className="size-4" />
-          </button>
-        </div>
-        <div className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto px-4 py-3">
-          <div className="mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-2">
-            {lines.map((line, index) => <p key={index} className="text-sm text-chat-foreground whitespace-pre-wrap break-words">{line}</p>)}
+    <div data-worker-dock-panel="" data-worker-dock-card="" data-state="open" data-orca-chat-portal=""
+      className={cn(WORKER_DOCK_SURFACE_CLASS,
+        'relative z-20 flex w-full max-w-[36.25rem] origin-bottom flex-col rounded-xl shadow-floating',
+        'duration-150 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.985] data-[state=open]:slide-in-from-bottom-1 motion-reduce:data-[state=open]:animate-none',
+        'after:absolute after:inset-x-0 after:top-full after:h-2.5')}>
+      <div className="flex flex-col p-1.5">
+        <div role="region" aria-label={translate('components.native-chat.workerDock.workersRegion', 'Workers')}
+          className="scrollbar-sleek min-h-0 overflow-y-auto overscroll-contain" style={{ maxHeight: 'min(40vh, 320px)' }}>
+          <div {...(grouped ? { role: 'group', 'aria-label': translate('components.native-chat.workerDock.workersRegion', 'Workers') } : {})}>
+            {grouped ? <p data-worker-dock-group-label="" className="px-2 py-1 text-2xs text-muted-foreground">
+              {translate('components.native-chat.workerDock.workersRegion', 'Workers')}</p> : null}
+            {agents.map(renderRow)}
+          </div>
+          <div {...(grouped ? { role: 'group', 'aria-label': translate('components.native-chat.workerDock.agent', 'Subagent') } : {})}>
+            {grouped ? <p data-worker-dock-group-label="" className="px-2 py-1 text-2xs text-muted-foreground">
+              {translate('components.native-chat.workerDock.agent', 'Subagent')}</p> : null}
+            {subagents.map(renderRow)}
           </div>
         </div>
       </div>
-    </>
+    </div>
   )
 }
 
-/* ── Composer: NativeChatComposerField.tsx:227-412 + ComposerActions.tsx:186-369 ── */
+/** `native-chat-subagent-sheet-tab.ts`: Tab / Shift+Tab wrap inside the sheet. */
+function trapNativeChatSubagentSheetTab(event: React.KeyboardEvent, sheet: HTMLElement): void {
+  if (event.key !== 'Tab' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+    !(event.target instanceof Node) || !sheet.contains(event.target)) return
+  const items = Array.from(sheet.querySelectorAll<HTMLElement>(TABBABLE))
+    .filter((element) => element.checkVisibility() && element.closest('[inert]') === null)
+  const active = document.activeElement
+  const first = items[0], last = items.at(-1)
+  const wrapTo = !first || !last ? sheet : event.shiftKey
+    ? active === first || active === sheet ? last : null
+    : active === last ? first : null
+  if (wrapTo) { event.preventDefault(); wrapTo.focus() }
+}
+
+/** Orca's `NativeChatSubagentSheetLayer` wraps the conversation in `contents`
+ * and makes it inert while the sheet is shown; the sheet portals into the host. */
+function OrcaWorkerSheet({ groups, row, onSwitch, onClose, host }: {
+  readonly groups: readonly OrcaWorkerGroup[]
+  readonly row: OrcaWorkerRow
+  readonly onSwitch: (id: string | null) => void
+  readonly onClose: () => void
+  readonly host: HTMLDivElement | null
+}) {
+  const sheetRef = useRef<HTMLDivElement>(null)
+  const [switcherOpen, setSwitcherOpen] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(timer)
+  }, [])
+  const rows = useMemo(() => groups.flatMap((group) => [...group.rows]), [groups])
+  const titleId = 'orca-subagent-sheet-title'
+  useLayoutEffect(() => {
+    const sheet = sheetRef.current
+    const active = document.activeElement
+    if (sheet && (active === null || active === document.body || !sheet.contains(active))) sheet.focus({ preventScroll: true })
+  }, [row.id])
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { if (switcherOpen) setSwitcherOpen(false); else onClose() }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose, switcherOpen])
+  const disclosures = useOrcaDisclosures(`sheet:${row.id}`)
+  const messages = row.transcript ?? []
+  const transcriptRows = groupRuns(messages)
+  const stateLabel = workerDockStateLabel(row.state)
+  if (!host) return null
+  return createPortal(
+    <>
+      <div aria-hidden className="absolute inset-0 z-40 bg-black/35 animate-in fade-in-0 duration-[220ms] motion-reduce:animate-none" onClick={onClose} />
+      <div ref={sheetRef} data-native-chat-subagent-sheet="" role="dialog" aria-modal="true"
+        aria-labelledby={titleId} tabIndex={-1} data-orca-chat-portal=""
+        onKeyDown={(event) => {
+          trapNativeChatSubagentSheetTab(event, event.currentTarget)
+          if (event.key === 'Escape' && !switcherOpen) { event.preventDefault(); onClose() }
+        }}
+        style={SHEET_STYLE}
+        className="@container/subagent-sheet absolute inset-x-0 bottom-0 z-40 flex max-h-full flex-col overflow-hidden rounded-t-[14px] border-t border-chat-composer-border bg-chat-sheet [--chat-pane:var(--chat-sheet)] shadow-[0_-10px_30px_rgba(0,0,0,0.25)] outline-none animate-in slide-in-from-bottom duration-[220ms] ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:animate-none">
+        {/* NativeChatSubagentSheetHeader: parent, switcher, state line, Close. */}
+        <div className="shrink-0">
+          <div className="flex items-start gap-2 border-b border-border/60 py-2 pr-2 pl-4">
+            <div className="min-w-0 flex-1">
+              <div className="flex h-6 min-w-0 items-center gap-1.5 text-chat-foreground-strong">
+                <button type="button" aria-label={translate('components.native-chat.subagents.mainAgent', 'Main agent')}
+                  onClick={() => onSwitch(null)}
+                  className="-ml-1.5 inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">
+                  <ChevronLeft aria-hidden className="size-3" />
+                  <span>{translate('components.native-chat.subagents.mainAgent', 'Main agent')}</span>
+                </button>
+                <div className="relative -ml-1 min-w-0 shrink">
+                  <button type="button" aria-haspopup="menu" aria-expanded={switcherOpen}
+                    onClick={() => setSwitcherOpen((open) => !open)}
+                    className="inline-flex h-6 min-w-0 items-center gap-1 rounded-md px-1.5 hover:bg-accent hover:text-accent-foreground">
+                    <span id={titleId} className="min-w-0 truncate font-semibold">{row.name}</span>
+                    <ChevronDown aria-hidden className="size-3 text-chat-foreground-faint" />
+                  </button>
+                  {switcherOpen ? (
+                    <div role="menu" aria-label={translate('components.native-chat.subagents.path', 'Subagent path')}
+                      className="absolute left-0 top-full z-50 mt-1 flex w-80 flex-col rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-floating">
+                      <button type="button" role="menuitemradio" aria-checked={false} onClick={() => { setSwitcherOpen(false); onSwitch(null) }}
+                        className="rounded-sm px-2 py-1.5 text-left text-xs hover:bg-accent">
+                        {translate('components.native-chat.subagents.mainAgent', 'Main agent')}
+                      </button>
+                      {rows.map((item) => (
+                        <button key={item.id} type="button" role="menuitemradio" aria-checked={item.id === row.id}
+                          onClick={() => { setSwitcherOpen(false); onSwitch(item.id) }}
+                          style={{ paddingInlineStart: `${2 + (item.kind === 'agent' ? 0.875 : 0)}rem` }}
+                          className="rounded-sm px-2 py-1.5 text-left text-xs hover:bg-accent">
+                          <span className="line-clamp-2 min-w-0 flex-1 break-words">{item.name}</span>
+                          <span className="shrink-0 text-xs text-muted-foreground">{workerDockStateLabel(item.state)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+                <span className="min-w-0 shrink truncate rounded-full border border-border px-1.5 font-sans text-3xs text-chat-foreground-faint @max-[421px]/subagent-sheet:hidden">
+                  {translate(`components.native-chat.workerDock.${row.kind === 'agent' ? 'agent' : 'worker'}`, row.kind)}
+                </span>
+              </div>
+              <div aria-live="polite" className="h-4 min-w-0 truncate pl-[18px] text-xs text-chat-foreground-faint tabular-nums">
+                {stateLabel}{row.changedAt ? ` · ${shortTimeAgo(row.changedAt, now)}` : ''}
+              </div>
+            </div>
+            <div className="flex h-6 shrink-0 items-center gap-1">
+              <button type="button" data-native-chat-subagent-sheet-close=""
+                aria-label={translate('components.native-chat.subagents.close', 'Close')} onClick={onClose}
+                className="inline-flex size-6 items-center justify-center rounded-md hover:bg-accent hover:text-accent-foreground">
+                <X aria-hidden className="size-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+        {/* NativeChatSubagentViewBar: chain back to the main agent. */}
+        <div className="shrink-0 border-b border-border/60 bg-chat-pane px-3 sm:px-4">
+          <nav aria-label={translate('components.native-chat.subagents.path', 'Subagent path')}
+            className="mx-auto flex h-10 w-full max-w-(--chat-content-max-width) min-w-0 items-center gap-1 px-[5px] text-chat-foreground-strong">
+            <button type="button" onClick={() => onSwitch(null)}
+              className="-ml-1.5 inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">
+              <ChevronLeft aria-hidden className="size-3" />
+              {translate('components.native-chat.subagents.mainAgent', 'Main agent')}
+            </button>
+            <span aria-hidden className="shrink-0 text-xs text-chat-foreground-faint">/</span>
+            <span className="min-w-0 truncate">{row.name}</span>
+          </nav>
+        </div>
+        {/* NativeChatSubagentTranscripts: the sheet's own NativeChatMessageList. */}
+        <div className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto overflow-x-clip px-4 py-3">
+          <div className={NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS}>
+            {transcriptRows.length === 0 ? (
+              <p className="text-xs text-chat-foreground-faint">{translate('components.native-chat.subagents.noSteps', 'No steps yet')}</p>
+            ) : transcriptRows.map((item) => {
+              if (item.kind === 'run') {
+                const disclosure = { open: disclosures.read(`sheet-run:${item.id}`) ?? false, setOpen: (next: boolean) => disclosures.write(`sheet-run:${item.id}`, next) }
+                return <OrcaToolRun key={item.id} calls={item.calls} disclosure={disclosure} />
+              }
+              if (item.message.role === 'reasoning') {
+                const disclosure = { open: disclosures.read(`sheet-reasoning:${item.id}`) ?? false, setOpen: (next: boolean) => disclosures.write(`sheet-reasoning:${item.id}`, next) }
+                return <OrcaReasoningRow key={item.id} message={item.message} disclosure={disclosure} />
+              }
+              return <OrcaMessageRow key={item.id} message={item.message} />
+            })}
+          </div>
+        </div>
+      </div>
+    </>,
+    host,
+  )
+}
+
+/* ── Composer: NativeChatComposerField + NativeChatComposerToolbar ──────────── */
+
+type ComposerControl = {
+  readonly id: string
+  readonly content: React.ReactNode
+  readonly priority?: number
+}
+
+/** Orca's `NativeChatComposerToolbar` measure: data-compact, priority hide,
+ * moreWidth, --composer-atomic-width, terminal overflow, ResizeObserver. */
+function OrcaComposerToolbar({ left, right, primary, textarea }: {
+  readonly left: readonly ComposerControl[]
+  readonly right: readonly ComposerControl[]
+  readonly primary: React.ReactNode
+  readonly textarea: React.RefObject<HTMLTextAreaElement | null>
+}) {
+  const root = useRef<HTMLDivElement>(null)
+  const primaryRef = useRef<HTMLDivElement>(null)
+  const moreRef = useRef<HTMLDivElement>(null)
+  const [layout, setLayout] = useState<{ compact: boolean; hidden: string[]; terminal: boolean }>({ compact: false, hidden: [], terminal: false })
+  const [open, setOpen] = useState(false)
+  const controls = [...left, ...right]
+  const measureRef = useRef<() => void>(() => {})
+  const measure = useCallback(() => {
+    const bar = root.current
+    if (!bar || bar.clientWidth === 0) return
+    const nodes = Array.from(bar.querySelectorAll<HTMLElement>('[data-composer-control]'))
+    bar.dataset.terminal = 'false'
+    const widths = new Map<string, number>()
+    const gap = (element: Element | null): number => element ? Number.parseFloat(getComputedStyle(element).columnGap) || 0 : 0
+    const leftGap = gap(bar.firstElementChild)
+    const rightGap = gap(bar.lastElementChild)
+    const groupGap = gap(bar)
+    const primaryWidth = primaryRef.current?.getBoundingClientRect().width ?? 0
+    const moreWidth = moreRef.current?.getBoundingClientRect().width ?? 0
+    const required = (hidden: string[]): number => {
+      const shown = (items: readonly ComposerControl[]) => items.filter((item) => !hidden.includes(item.id))
+      const leading = shown(left), trailing = shown(right)
+      const more = hidden.length > 0 || open
+      return [...leading, ...trailing].reduce((sum, item) => sum + (widths.get(item.id) ?? 0), 0) +
+        primaryWidth + (more ? moreWidth : 0) +
+        Math.max(0, leading.length + Number(more) - 1) * leftGap +
+        trailing.length * rightGap + (leading.length > 0 || more ? groupGap : 0)
+    }
+    let next: typeof layout = { compact: false, hidden: [], terminal: false }
+    for (const compact of open ? [true] : [false, true]) {
+      bar.dataset.compact = String(compact)
+      for (const node of nodes) widths.set(node.dataset.composerControl!, node.getBoundingClientRect().width)
+      next = { compact, hidden: [], terminal: false }
+      if (required(next.hidden) <= bar.clientWidth) break
+      if (compact) {
+        const candidates = controls.filter((item) => item.priority !== undefined && !next.hidden.includes(item.id))
+          .sort((a, b) => a.priority! - b.priority!)
+        for (const item of candidates) {
+          if (required(next.hidden) <= bar.clientWidth) break
+          next.hidden.push(item.id)
+        }
+        next.terminal = required(next.hidden) > bar.clientWidth
+        bar.dataset.terminal = String(next.terminal)
+        const atomicWidth = Math.max(primaryWidth, moreWidth,
+          ...controls.filter((item) => !next.hidden.includes(item.id)).map((item) => widths.get(item.id) ?? 0))
+        const host = bar.closest<HTMLElement>('[data-composer-field]')
+        if (host) host.style.setProperty('--composer-atomic-width', `${atomicWidth}px`)
+      }
+    }
+    bar.dataset.compact = String(next.compact)
+    setLayout((previous) => previous.compact === next.compact &&
+      previous.hidden.join() === next.hidden.join() && previous.terminal === next.terminal ? previous : next)
+  }, [controls, left, right, open])
+  measureRef.current = measure
+  useLayoutEffect(() => { measure() }, [measure])
+  useLayoutEffect(() => {
+    const bar = root.current
+    if (!bar) return
+    const resize = new ResizeObserver(() => measureRef.current())
+    const observe = () => {
+      resize.disconnect()
+      resize.observe(bar)
+      const host = bar.closest('[data-composer-field]')
+      if (host) resize.observe(host)
+      for (const node of bar.querySelectorAll<HTMLElement>('[data-composer-control]')) resize.observe(node)
+      if (primaryRef.current) resize.observe(primaryRef.current)
+      if (moreRef.current) resize.observe(moreRef.current)
+      measureRef.current()
+    }
+    const mutations = new MutationObserver(observe)
+    mutations.observe(bar, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['aria-expanded'] })
+    document.fonts?.addEventListener('loadingdone', observe)
+    observe()
+    return () => { resize.disconnect(); mutations.disconnect(); document.fonts?.removeEventListener('loadingdone', observe) }
+  }, [])
+  const renderControl = (item: ComposerControl): React.ReactNode => {
+    const hidden = layout.hidden.includes(item.id)
+    return (
+      <div key={item.id} data-composer-control={item.id} aria-hidden={hidden || undefined} inert={hidden || undefined}
+        className={`inline-flex w-max shrink-0 ${hidden ? 'pointer-events-none invisible absolute' : ''}`}>{item.content}</div>
+    )
+  }
+  const more = layout.hidden.length > 0 || open
+  return (
+    <div ref={root} data-compact={layout.compact} data-terminal={layout.terminal}
+      className="group/toolbar flex w-full items-center justify-between gap-2 text-chat-foreground-faint data-[terminal=true]:flex-wrap data-[terminal=true]:justify-end data-[terminal=true]:[&_[data-composer-primary-label]]:hidden data-[terminal=true]:[&_[data-composer-primary-icon]]:block data-[terminal=false]:[&_[data-composer-primary-icon]]:hidden data-[compact=true]:[&_[data-composer-label]]:invisible data-[compact=true]:[&_[data-composer-label]]:absolute data-[compact=true]:[&_[data-composer-label]]:w-max data-[compact=true]:[&_[data-composer-compact-icon]]:block data-[compact=false]:[&_[data-composer-compact-icon]]:hidden">
+      <div className="flex shrink-0 items-center gap-0.5 group-data-[terminal=true]/toolbar:contents">
+        {left.map(renderControl)}
+        <div ref={moreRef} inert={!more || undefined} aria-hidden={!more || undefined}
+          className={more ? 'inline-flex shrink-0' : 'pointer-events-none invisible absolute'}>
+          <button type="button" aria-label={translate('components.native-chat.composer.moreControls', 'More chat controls')}
+            aria-expanded={open} onClick={() => { setOpen((value) => !value) }}
+            className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground">
+            <Ellipsis aria-hidden className="size-4" />
+          </button>
+        </div>
+        {open && layout.hidden.length > 0 ? (
+          <div role="menu" className="absolute bottom-full left-0 z-30 mb-2 flex w-72 flex-col gap-2 rounded-md border border-border bg-popover p-2 text-popover-foreground shadow-floating">
+            {controls.filter((item) => layout.hidden.includes(item.id)).map((item) => <div key={item.id} className="flex items-center">{item.content}</div>)}
+          </div>
+        ) : null}
+      </div>
+      <div className="ml-auto flex shrink-0 items-center gap-1.5 group-data-[terminal=true]/toolbar:contents">
+        {right.map(renderControl)}
+        <div ref={primaryRef} className="inline-flex shrink-0">{primary}</div>
+      </div>
+      <span className="sr-only" aria-live="polite">{textarea.current?.value ?? ''}</span>
+    </div>
+  )
+}
 
 function OrcaComposer({ onSend, working, onStop, pending, seed }: {
   readonly onSend: (text: string) => Promise<unknown>
@@ -338,6 +769,25 @@ function OrcaComposer({ onSend, working, onStop, pending, seed }: {
     await onSend(text)
     setDraft('')
   }, [draft, onSend, pending])
+  const left: readonly ComposerControl[] = [
+    { id: 'attach', priority: 6, content: (
+      <button type="button" disabled aria-label={translate('components.native-chat.composer.attach', 'Attach file')}
+        className="inline-flex size-8 shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap text-muted-foreground disabled:opacity-50">
+        <Plus aria-hidden="true" className="size-4" />
+      </button>) },
+    { id: 'permissions', priority: 5, content: (
+      <button type="button" disabled aria-label={translate('components.native-chat.composer.noPty', 'Permissions')}
+        className="inline-flex size-8 shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap text-muted-foreground disabled:opacity-50">
+        <Shield aria-hidden="true" className="size-4" />
+      </button>) },
+  ]
+  const right: readonly ComposerControl[] = [
+    { id: 'dictation', priority: 2, content: (
+      <button type="button" disabled aria-label={translate('components.native-chat.composer.startDictation', 'Start dictation')}
+        className="inline-flex size-8 shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap text-muted-foreground disabled:opacity-50">
+        <Mic aria-hidden="true" className="size-4" />
+      </button>) },
+  ]
   return (
     <div data-composer-field="" className="@container/composer-field shrink-0 bg-chat-pane">
       <div className="native-chat-composer-gutter pt-2 pb-4">
@@ -345,7 +795,7 @@ function OrcaComposer({ onSend, working, onStop, pending, seed }: {
           <div data-native-chat-dock-pinned=""
             className="group/composer border p-1.5 shadow-xs rounded-xl native-chat-composer-card border-chat-composer-border bg-chat-composer-surface [contain:paint]">
             <div className="group/suggestion relative">
-              <textarea ref={textarea} rows={1} value={draft}
+              <textarea ref={textarea} rows={1} value={draft} data-native-chat-composer-input=""
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -356,33 +806,20 @@ function OrcaComposer({ onSend, working, onStop, pending, seed }: {
                 className="w-full bg-transparent px-2 py-1 text-sm outline-none min-h-12 max-h-[calc(8lh+0.5rem)] text-chat-foreground-strong placeholder:text-chat-foreground-faint overflow-y-auto scrollbar-sleek resize-none" />
             </div>
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              <div className="flex min-w-0 flex-1 items-center gap-1">
-                <button type="button" aria-label={translate('components.native-chat.composer.attach', 'Attach')}
-                  className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent" disabled>
-                  <Plus aria-hidden="true" className="size-4" />
-                </button>
-                <button type="button" aria-label={translate('components.native-chat.composer.noPty', 'Permissions')}
-                  className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent" disabled>
-                  <Shield aria-hidden="true" className="size-4" />
-                </button>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <span className="rounded-md px-2 py-1 text-xs text-muted-foreground">{translate('components.native-chat.workerDock.agent', 'Agent')}</span>
-                <button type="button" aria-label={translate('components.native-chat.composer.startDictation', 'Start dictation')}
-                  className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent" disabled>
-                  <Mic aria-hidden="true" className="size-4" />
-                </button>
-                <button type="button" data-native-chat-critical-action={working ? 'stop' : undefined}
-                  aria-label={working ? translate('components.native-chat.stop', 'Stop the agent') : translate('components.native-chat.composer.send', 'Send')}
-                  onClick={() => { if (working) onStop?.(); else void send() }}
-                  disabled={pending || (!working && !draft.trim())}
-                  className={cn('inline-flex size-7 items-center justify-center rounded-lg',
-                    working ? 'bg-secondary text-secondary-foreground' : 'bg-primary text-primary-foreground disabled:opacity-50')}>
-                  {working ? <Square aria-hidden="true" className="size-3.5 fill-current" />
-                    : pending ? <Loader2 aria-hidden="true" className="size-4 animate-spin" />
-                      : <ArrowUp aria-hidden="true" className="size-4" />}
-                </button>
-              </div>
+              <OrcaComposerToolbar left={left} right={right} textarea={textarea}
+                primary={
+                  <button type="button" data-native-chat-critical-action={working ? 'stop' : undefined}
+                    aria-label={working ? translate('components.native-chat.stop', 'Stop the agent') : translate('components.native-chat.composer.send', 'Send')}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => { if (working) onStop?.(); else void send() }}
+                    disabled={pending || (!working && !draft.trim())}
+                    className={cn('inline-flex size-8 shrink-0 items-center justify-center gap-2 rounded-full text-sm font-medium whitespace-nowrap cursor-pointer disabled:opacity-50',
+                      working ? 'bg-secondary text-secondary-foreground hover:bg-secondary/80' : 'bg-primary text-primary-foreground hover:bg-primary/90')}>
+                    {working ? <Square aria-hidden="true" className="size-3.5 fill-current" />
+                      : pending ? <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+                        : <ArrowUp aria-hidden="true" className="size-4" />}
+                  </button>
+                } />
             </div>
           </div>
         </div>
@@ -399,7 +836,8 @@ export interface OrcaChatViewProps {
   readonly timings?: readonly OrcaTurnTiming[]
   readonly working?: boolean
   readonly workerGroups?: readonly OrcaWorkerGroup[]
-  readonly workerDetail?: (row: OrcaWorkerRow) => readonly string[]
+  /** Kernel `task` items dispatched by a turn, for Orca's runAgent clause. */
+  readonly dispatchedTasks?: ((turnId: string) => readonly OrcaToolCall[]) | null
   readonly onSend: (text: string) => Promise<unknown>
   readonly onStop?: () => void
   readonly onClose?: () => void
@@ -409,32 +847,47 @@ export interface OrcaChatViewProps {
 }
 
 export function OrcaChatView({
-  title, messages, timings = [], working = false, workerGroups = [], workerDetail,
-  onSend, onStop, onClose, seed, memoryKey,
+  messages, timings = [], working = false, workerGroups = [],
+  dispatchedTasks = null, onSend, onStop, onClose, seed, memoryKey,
 }: OrcaChatViewProps) {
   const disclosures = useOrcaDisclosures(memoryKey)
   const [expandedTurns, setExpandedTurns] = useState<ReadonlySet<string>>(() => new Set())
   const [rosterOpen, setRosterOpen] = useState(false)
   const [sheetRow, setSheetRow] = useState<OrcaWorkerRow | null>(null)
+  const [sheetHost, setSheetHost] = useState<HTMLDivElement | null>(null)
   const [pending, setPending] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
   const scrollRef = useRef<HTMLDivElement>(null)
+  const chipBox = useRef<HTMLDivElement>(null)
+  const chipStack = useRef<HTMLDivElement>(null)
+  const rosterRoot = useRef<HTMLDivElement>(null)
   const [showJump, setShowJump] = useState(false)
   const followRef = useRef(true)
   const jumpingRef = useRef(false)
+  const rootRef = useRef<HTMLDivElement>(null)
 
-  const useDisclosure = (key: string, initial = false) => ({
+  const useDisclosure = useCallback((key: string, initial = false) => ({
     open: disclosures.read(key) ?? initial,
     setOpen: (next: boolean) => disclosures.write(key, next),
-  })
+  }), [disclosures])
 
-  const rows = useMemo(() => groupRuns(messages), [messages])
-  const timingsByTurn = useMemo(() => new Map(timings.map((timing) => [timing.turnId, timing])), [timings])
+  const dispatchRuns = dispatchedTasks ?? (() => [] as readonly OrcaToolCall[])
+  const rows = useMemo(
+    () => groupRunsWithDispatches(messages, dispatchRuns),
+    [messages, dispatchRuns],
+  )
+  const slots = useMemo(() => buildOrcaTurnSlots({ rows, timings, expandedTurnKeys: expandedTurns }), [rows, timings, expandedTurns])
+  const summary = useMemo(() => workerDockSummary(translate, workerGroups), [workerGroups])
+  const chipLabel = useMemo(() => workerDockChipLabel(translate, summary), [summary])
+  const sortedRows = useMemo(() => workerGroups.flatMap((group) => [...group.rows]).sort(compareWorkerDockCardRows), [workerGroups])
+  const counts = orcaWorkerCounts(workerGroups)
+  const chipGlyph = sortedRows.length ? workerDockGlyph(sortedRows[0]!) : 'done'
 
-  // Orca's follow policy: new rows scroll to the end unless the reader has moved up.
+  // Orca's follow policy: new rows scroll to the end unless the reader moved up.
   useLayoutEffect(() => {
     const scroller = scrollRef.current
     if (scroller && followRef.current) scroller.scrollTop = scroller.scrollHeight
-  }, [rows, expandedTurns, rosterOpen])
+  }, [slots, rosterOpen])
   const onScroll = useCallback(() => {
     const scroller = scrollRef.current
     if (!scroller || jumpingRef.current) return
@@ -445,21 +898,48 @@ export function OrcaChatView({
   const jump = useCallback(() => {
     const scroller = scrollRef.current
     if (!scroller) return
-    // Orca's JumpToLatest hides on press; scrolling back to the end is smooth,
-    // so hide the button for the whole flight instead of on the first scroll.
     jumpingRef.current = true
     followRef.current = true
     setShowJump(false)
     scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' })
-    const finish = () => { jumpingRef.current = false }
-    window.setTimeout(finish, 600)
+    window.setTimeout(() => { jumpingRef.current = false }, 600)
   }, [])
+  useEffect(() => {
+    if (!counts.total) return
+    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(timer)
+  }, [counts.total])
+  // Orca's `useWorkerDockJumpLift`: measured chip room / jump lift / floor.
+  useLayoutEffect(() => {
+    const pane = rootRef.current
+    const scope = rosterRoot.current?.parentElement ?? null
+    if (!counts.total || !pane || !scope) return
+    return orcaWorkerRosterMeasuredVars({
+      row: rosterRoot.current, chip: chipBox.current, stack: chipStack.current,
+      scope, pane, open: rosterOpen,
+    })
+  }, [counts.total, rosterOpen])
+  // Orca's `useWorkerDockOutsidePress` + Escape folding.
+  useEffect(() => {
+    if (!rosterOpen) return
+    const press = (event: PointerEvent) => {
+      const target = event.target
+      if (!(target instanceof Element) || rosterRoot.current?.contains(target)) return
+      if (target.closest('[role="dialog"],[role="alertdialog"]')) return
+      setRosterOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setRosterOpen(false) }
+    }
+    document.addEventListener('pointerdown', press, true)
+    document.addEventListener('keydown', onKey, true)
+    return () => { document.removeEventListener('pointerdown', press, true); document.removeEventListener('keydown', onKey, true) }
+  }, [rosterOpen])
 
   const submit = useCallback(async (text: string) => {
     setPending(true)
     try { await onSend(text) } finally { setPending(false) }
   }, [onSend])
-
   const toggleTurn = useCallback((turnId: string) => {
     setExpandedTurns((current) => {
       const next = new Set(current)
@@ -468,100 +948,111 @@ export function OrcaChatView({
     })
   }, [])
 
-  // C3: user bubble → working status → run rows → assistant reply, in kernel order.
-  let lastTurn: string | null = null
+  // Orca's `NativeChatTranscriptRow`: status beneath the prompt; fold really
+  // changes which rows draw. `continuesTurn` is Orca's -mb-2 row join.
   const content: React.ReactNode[] = []
-  for (const row of rows) {
-    if (row.kind !== 'message') {
-      const disclosure = useDisclosure(`run:${row.id}`, false)
-      content.push(<OrcaToolRun key={`run:${row.id}`} calls={row.calls} disclosure={disclosure} live={working} />)
-      continue
-    }
-    const message = row.message
-    const turnId = message.turnId
-    // Orca renders the working-status row beneath that turn's prompt (C3:
-    // user bubble → 已工作/工作了 duration → reasoning → runs → reply).
-    const startsTurn = Boolean(turnId && turnId !== lastTurn)
-    if (startsTurn) lastTurn = turnId
-    if (message.role === 'reasoning') {
-      const disclosure = useDisclosure(`reasoning:${message.id}`, false)
-      content.push(<OrcaReasoningRow key={message.id} message={message} elapsed={null} turnIsWorking={working} disclosure={disclosure} />)
-    } else {
-      content.push(<OrcaMessageRow key={message.id} message={message} />)
-    }
-    if (startsTurn && turnId) {
-      const timing = timingsByTurn.get(turnId)
-      const workedSeconds = timing?.endedAt != null && timing.startedAt
-        ? Math.max(0, (timing.endedAt - timing.startedAt) / 1000) : null
-      content.push(
-        <OrcaWorkingStatus key={`status:${turnId}`}
-          startedAt={timing?.startedAt ?? null} workedSeconds={workedSeconds}
-          expanded={expandedTurns.has(turnId)} onToggle={() => toggleTurn(turnId)} joinsBelow />,
-      )
-    }
+  for (const slot of slots) {
+    const { row, status, turnKey } = slot
+    const statusRow = status ? (
+      <OrcaWorkingStatus startedAt={status.startedAt} workedSeconds={status.workedSeconds}
+        expanded={turnKey ? expandedTurns.has(turnKey) : undefined}
+        onToggle={slot.turnFolds && turnKey ? () => toggleTurn(turnKey) : undefined} joinsBelow />
+    ) : null
+    const rowNode = row.kind === 'run'
+      ? <OrcaToolRun calls={row.calls} disclosure={useDisclosure(`run:${row.id}`, false)} live={working} />
+      : row.message.role === 'reasoning'
+        ? <OrcaReasoningRow message={row.message} disclosure={useDisclosure(`reasoning:${row.id}`, false)} />
+        : <OrcaMessageRow message={row.message} />
+    content.push(
+      // NativeChatTranscriptRow: statusAbove on provider-opened turns (no
+      // prompt in this conversation); otherwise beneath the user's prompt.
+      <div key={row.id} className={cn('flex flex-col gap-4', slot.continuesTurn && !slot.endsBlock && '-mb-2')}>
+        {slot.statusAbove ? statusRow : null}
+        {rowNode}
+        {slot.statusAbove ? null : statusRow}
+      </div>,
+    )
   }
 
-  const counts = orcaWorkerCounts(workerGroups)
+  const sheetShown = sheetRow !== null
   return (
-    <div data-native-chat-root="true" data-native-chat-working={working ? 'true' : 'false'} data-orca-chat=""
-      tabIndex={-1} data-native-chat-scheme="light"
+    <div ref={rootRef} data-native-chat-root="true" data-native-chat-working={working ? 'true' : 'false'} data-orca-chat=""
+      tabIndex={-1} data-native-chat-scheme="light" style={NATIVE_CHAT_APPEARANCE_STYLE}
       className={cn(NATIVE_CHAT_APPEARANCE_ROOT_CLASS, 'flex h-full min-h-0 w-full flex-col focus:outline-none relative [container-type:size]')}>
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background px-4 text-sm">
-        <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title}</span>
-        {onClose ? (
-          <button type="button" aria-label={translate('components.native-chat.subagents.close', 'Close')} onClick={onClose}
-            className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent">
-            <X aria-hidden="true" className="size-4" />
-          </button>
-        ) : null}
-      </header>
-      {/* NativeChatDockTranscript */}
-      <div className="relative flex min-h-[clamp(calc(var(--spacing)*20),40%,calc(var(--spacing)*65))] flex-1 flex-col [[data-native-chat-dock-fit~=transcript]_&]:min-h-[var(--native-chat-worker-chip-floor,0px)]">
-        <div className="relative min-h-[var(--native-chat-worker-chip-room,0px)] flex-1">
-          <div ref={scrollRef} onScroll={onScroll} data-native-chat-scroll
-            aria-label={translate('components.native-chat.transcriptLabel', 'Conversation')}
-            className="scrollbar-sleek relative h-full overflow-x-hidden overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges] focus-visible:outline-none">
-            <div className="native-chat-transcript-inset overflow-x-clip pt-10 pb-[calc(var(--spacing)*8+var(--native-chat-worker-chip-room,0px))] px-3 sm:px-4">
-              <div data-native-chat-transcript-column className={NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS}>
-                {content}
-                {counts.total > 0 ? <div style={{ height: 'calc(var(--spacing)*8)' }} /> : null}
-              </div>
-            </div>
-          </div>
-          {/* NativeChatJumpToLatest.tsx */}
-          <button type="button" aria-label={translate('components.native-chat.jumpToLatest', 'Jump to latest')}
-            data-shown={showJump} data-native-chat-jump-latest="" inert={!showJump}
-            onMouseDown={(event) => event.preventDefault()} onClick={jump}
-            className="absolute bottom-[max(calc(var(--spacing)*3),var(--native-chat-worker-jump-lift,0px))] left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-chat-composer-border bg-popover/80 text-popover-foreground shadow-sm backdrop-blur-md transition-[opacity,translate,background-color] duration-150 ease-out hover:bg-popover/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none data-[shown=false]:pointer-events-none data-[shown=false]:translate-y-1 data-[shown=false]:opacity-0">
-            <ArrowDown aria-hidden="true" className="size-4" />
-          </button>
-        </div>
-        {/* WorkerDockRoster.tsx:265-290 — chip first in the DOM, panel stacks 8px
-            above it in a flex-col-reverse column; both stay inside the chat pane. */}
-        {counts.total > 0 ? (
-          <div data-worker-dock-roster="" className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center">
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col-reverse items-center gap-2">
-              <div className="pointer-events-auto flex w-full max-w-(--chat-content-max-width) flex-col items-center px-3">
-                <OrcaWorkerChip groups={workerGroups} expanded={rosterOpen} onToggle={() => setRosterOpen((open) => !open)} />
-              </div>
-              {rosterOpen ? (
-                <div className="pointer-events-auto flex w-full max-w-(--chat-content-max-width) px-3">
-                  <OrcaWorkerRoster groups={workerGroups} onOpen={(row) => { setSheetRow(row); setRosterOpen(false) }} />
+      {/* NativeChatSubagentSheetLayer: contents keeps the pane's flex layout,
+          inert still reaches every descendant while the sheet is shown. */}
+      <div className="contents" inert={sheetShown}>
+        {/* NativeChatDockTranscript */}
+        <div className="relative flex min-h-[clamp(calc(var(--spacing)*20),40%,calc(var(--spacing)*65))] flex-1 flex-col [[data-native-chat-dock-fit~=transcript]_&]:min-h-[var(--native-chat-worker-chip-floor,0px)]">
+          <div className="relative min-h-[var(--native-chat-worker-chip-room,0px)] flex-1">
+            <div ref={scrollRef} onScroll={onScroll} data-native-chat-scroll
+              aria-label={translate('components.native-chat.transcriptLabel', 'Conversation')}
+              className="scrollbar-sleek relative h-full overflow-x-hidden overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges] focus-visible:outline-none">
+              <div className="native-chat-transcript-inset overflow-x-clip pt-10 pb-[calc(var(--spacing)*8+var(--native-chat-worker-chip-room,0px))] px-3 sm:px-4">
+                <div data-native-chat-transcript-column className={NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS}>
+                  {content}
+                  {counts.total > 0 ? <div style={{ height: 'calc(var(--spacing)*8)' }} /> : null}
                 </div>
-              ) : null}
+              </div>
             </div>
+            {/* NativeChatJumpToLatest.tsx */}
+            <button type="button" aria-label={translate('components.native-chat.jumpToLatest', 'Jump to latest')}
+              data-shown={showJump} data-native-chat-jump-latest="" inert={!showJump}
+              onMouseDown={(event) => event.preventDefault()} onClick={jump}
+              className="absolute bottom-[max(calc(var(--spacing)*3),var(--native-chat-worker-jump-lift,0px))] left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-chat-composer-border bg-popover/80 text-popover-foreground shadow-sm backdrop-blur-md transition-[opacity,translate,background-color] duration-150 ease-out hover:bg-popover/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none data-[shown=false]:pointer-events-none data-[shown=false]:translate-y-1 data-[shown=false]:opacity-0">
+              <ArrowDown aria-hidden="true" className="size-4" />
+            </button>
           </div>
-        ) : null}
+          {/* WorkerDockRoster.tsx: chip first in the DOM, panel stacks 8px
+              above it; the zero-height float row measures the chip's room. */}
+          {counts.total > 0 ? (
+            /* NativeChatWorkerDockFrame + WorkerDockRoster: the zero-height
+               float row sits at the transcript's end, over its scroller.
+               The root's `data-orca-chat` scopes Orca's generated utilities;
+               a scope attr here would also match its `height: 100%` root rule. */
+            <div data-native-chat-worker-dock=""
+              className="pointer-events-none relative z-20 mx-auto w-full max-w-[calc(var(--chat-content-max-width)+var(--spacing)*6)] shrink-0 px-3 sm:max-w-[calc(var(--chat-content-max-width)+var(--spacing)*8)] sm:px-4">
+              <div ref={rosterRoot} data-native-chat-background-tasks="true" data-worker-dock-float="" className={WORKER_DOCK_FLOAT_CLASS}>
+                <div ref={chipStack}
+                  className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col-reverse items-center gap-2">
+                  <div ref={chipBox} className="pointer-events-auto flex w-full max-w-(--chat-content-max-width) flex-col items-center px-3">
+                    <OrcaWorkerChip groups={workerGroups} label={chipLabel} glyph={chipGlyph}
+                      spoken={summary.spoken} expanded={rosterOpen}
+                      onToggle={() => setRosterOpen((value) => !value)} />
+                  </div>
+                  {rosterOpen ? (
+                    <div className="pointer-events-auto flex w-full max-w-(--chat-content-max-width) px-3">
+                      <OrcaWorkerRoster groups={workerGroups} now={now} onOpen={(row) => { setSheetRow(row); setRosterOpen(false) }} />
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
+        {/* NativeChatDock: everything under the transcript, composer last. */}
+        <div data-native-chat-dock tabIndex={undefined}
+          className="scrollbar-sleek flex min-h-0 shrink flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+          <OrcaComposer onSend={submit} working={working} onStop={onStop} pending={pending} seed={seed} />
+        </div>
       </div>
-      {/* NativeChatDock: everything under the transcript, composer last. */}
-      <div data-native-chat-dock tabIndex={undefined}
-        className="scrollbar-sleek flex min-h-0 shrink flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
-        <OrcaComposer onSend={submit} working={working} onStop={onStop} pending={pending} seed={seed} />
-      </div>
+      <div ref={setSheetHost} className="contents" />
       {sheetRow ? (
-        <OrcaWorkerSheet title={sheetRow.title}
-          lines={workerDetail ? workerDetail(sheetRow) : [sheetRow.name, sheetRow.title]}
+        <OrcaWorkerSheet groups={workerGroups} row={sheetRow} host={sheetHost}
+          onSwitch={(id) => {
+            if (id === null) { setSheetRow(null); return }
+            const next = sortedRows.find((row) => row.id === id)
+            if (next) setSheetRow(next)
+          }}
           onClose={() => setSheetRow(null)} />
+      ) : null}
+      {/* The pane's own close control belongs to the host drawer, not Orca's
+          Surface: A1 requires the root's first layer to be the transcript. */}
+      {onClose ? (
+        <button type="button" aria-label={translate('components.native-chat.subagents.close', 'Close')} onClick={onClose}
+          className="absolute right-2 top-2 z-10 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent">
+          <X aria-hidden="true" className="size-4" />
+        </button>
       ) : null}
     </div>
   )
