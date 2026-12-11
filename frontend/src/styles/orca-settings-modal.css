@@ -1196,3 +1196,15 @@
 [data-orca-settings] [data-slot='select-value'] { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; text-align: left; }
 [data-orca-settings] [data-slot='select-value'] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-orca-settings] [data-slot='select-trigger'] > svg { width: 16px; height: 16px; }
+/* The select-value content icon is the donor's own Sparkles (DefaultAgentSetting.tsx
+ * DefaultAgentOptionLabel, size-3.5, [&_svg]:text-current). The settings recipe above
+ * (orca-settings-modal.css:820, color: var(--orca-muted-foreground); opacity: 0.5) outranks
+ * those scoped donor utilities once the two branches share one DOM host, making the icon
+ * lighter than the ported branch. Restore only the donor's own icon values on this icon,
+ * leaving the trigger's trailing chevron on the settings recipe unchanged. */
+[data-orca-settings] [data-orca-agents] [data-slot='select-trigger'] [data-slot='select-value'] svg {
+  opacity: 1;
+  width: calc(var(--spacing) * 3.5);
+  height: calc(var(--spacing) * 3.5);
+  color: var(--muted-foreground);
+}
