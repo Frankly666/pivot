@@ -959,3 +959,82 @@
     cursor: default;
   }
 }
+
+/* Orca main.css L3762–3835 · settings-view-shell density rules, verbatim.
+ * Orca's settings page root carries .settings-view-shell; in Pivot2 the agents pane itself is
+ * that root (see OrcaAgentsPane.tsx), so the pane's content column is a direct child and the
+ * > :not(aside) descendant selectors below resolve the same way they do in Orca. */
+@keyframes settings-shell-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.settings-view-shell {
+  animation: settings-shell-enter 180ms ease-out;
+}
+
+/* A capped list flush with its card's rounded corner keeps the square thumb out of the curve,
+   directly in the card or inside a setting's wrapper row (search can leave that row alone). */
+[data-settings-group-body]
+  > [data-settings-scroll-rows]:first-child
+  > [data-settings-scroller]::-webkit-scrollbar-track,
+[data-settings-group-body]
+  > :first-child
+  > [data-settings-scroll-rows]:first-child
+  > [data-settings-scroller]::-webkit-scrollbar-track {
+  margin-top: var(--radius-xl);
+}
+
+[data-settings-group-body]
+  > [data-settings-scroll-rows]:last-child
+  > [data-settings-scroller]::-webkit-scrollbar-track,
+[data-settings-group-body]
+  > :last-child
+  > [data-settings-scroll-rows]:last-child
+  > [data-settings-scroller]::-webkit-scrollbar-track {
+  margin-bottom: var(--radius-xl);
+}
+
+/* Shared row primitives also render outside Settings; their density stays local to this page. */
+.settings-view-shell > :not(aside) [data-slot='label'],
+.settings-view-shell > :not(aside) [data-source-title] {
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.settings-view-shell > :not(aside) p.text-xs,
+.settings-view-shell > :not(aside) p.text-2xs,
+.settings-view-shell > :not(aside) p[class~='text-[10px]'],
+.settings-view-shell > :not(aside) p[class~='text-[11px]'],
+.settings-view-shell > :not(aside) p[class~='text-[12px]'],
+.settings-view-shell > :not(aside) p[class~='text-[13px]'],
+.settings-view-shell > :not(aside) [data-source-path] {
+  font-size: var(--text-settings-detail);
+  line-height: 1.35;
+}
+
+.settings-view-shell > :not(aside) [data-slot='select-trigger'],
+.settings-view-shell > :not(aside) button[role='combobox'] {
+  min-height: 28px;
+  height: 28px;
+}
+
+.settings-view-shell > :not(aside) [data-settings-row]:not(:has([data-settings-row])) {
+  padding-block: 9px;
+  min-height: 44px;
+}
+
+.settings-view-shell > :not(aside) [data-settings-group-heading] {
+  font-size: var(--text-settings-heading);
+}
+
+.settings-view-shell > :not(aside) [data-settings-group-description] {
+  font-size: var(--text-settings-detail);
+}

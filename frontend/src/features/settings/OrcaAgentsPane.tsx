@@ -29,17 +29,23 @@ function updateSettings(updates: Partial<GlobalSettings>): void {
 export default function OrcaAgentsPane(_props: OrcaAgentsPaneProps): React.JSX.Element {
   const settings = useAppStore((state) => state.settings) as GlobalSettings | null | undefined
   return (
-    <div data-orca-agents="" className="orca-agents-pane">
-      {/* Orca's portaled menus/tooltips need a scoped token host inside the agents content. */}
-      <div data-orca-agents-overlay="" />
-      {/* Orca's App.tsx wraps the shell in TooltipProvider; scope it to the pane. */}
-      <TooltipProvider>
-        <AgentsPane
-          settings={settings ?? readLocalSettings()}
-          updateSettings={updateSettings}
-          hostScope={LOCAL_SETTINGS_HOST_SCOPE}
-        />
-      </TooltipProvider>
+    <div data-orca-agents="" className="settings-view-shell orca-agents-pane">
+      {/* Orca's `settings-view-shell` root keeps its settings density rules scoped to this page.
+       * The content column is a direct, non-aside child so `> :not(aside)` matches the same
+       * descendants as Orca's renderSettingsPage() root. The overlay and TooltipProvider live
+       * inside that column so they cannot sit between the shell and its content and break it. */}
+      <div>
+        {/* Orca's portaled menus/tooltips need a scoped token host inside the agents content. */}
+        <div data-orca-agents-overlay="" />
+        {/* Orca's App.tsx wraps the shell in TooltipProvider; scope it to the pane. */}
+        <TooltipProvider>
+          <AgentsPane
+            settings={settings ?? readLocalSettings()}
+            updateSettings={updateSettings}
+            hostScope={LOCAL_SETTINGS_HOST_SCOPE}
+          />
+        </TooltipProvider>
+      </div>
     </div>
   )
 }
