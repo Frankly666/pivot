@@ -209,6 +209,7 @@ export function WorkPanel({
 }: WorkPanelProps) {
   const [viewsOpen, setViewsOpen] = useState(true)
   const [projectsOpen, setProjectsOpen] = useState(true)
+  const [botsOpen, setBotsOpen] = useState(true)
   const [expandedProject, setExpandedProject] = useState<string | null>(null)
   const projects = workProjects(items)
   const toggleProject = useCallback((id: string) => setExpandedProject((current) => current === id ? null : id), [])
@@ -231,19 +232,34 @@ export function WorkPanel({
         <div className="orca-panel__bots" data-sidebar-bots-split>
           <div className="orca-panel__header" data-sidebar-section-header="bots">
             <div className="orca-panel__header-main" data-sidebar-section="bots">
+              {/* SidebarSectionHeader.tsx:77-102 / sidebar-section-fold.tsx:58-80：
+               * fold 按钮 absolute inset-0 覆盖整个标题格，data-sidebar-section-fold={sectionId}，
+               * 后随 SidebarSectionFoldChevron 的 size-3 箭头（span size-5 rounded-md）。 */}
+              <button type="button" className="orca-panel__fold" aria-label={botsOpen ? '收起 Bots' : '展开 Bots'} aria-expanded={botsOpen} data-sidebar-section-fold="bots" onClick={() => setBotsOpen((v) => !v)} />
               <span className="orca-panel__title" data-sidebar-section-title="bots">Bots</span>
+              <span className="orca-panel__fold-chevron" aria-hidden="true"><ChevronDown size={12} /></span>
             </div>
             <button type="button" className="orca-panel__add" aria-label="新建 Bot" title="新建 Bot" disabled><Plus size={12} aria-hidden="true" /></button>
           </div>
           <div className="orca-panel__divider" data-sidebar-section-divider="bots" aria-hidden="true" />
+          {/* SidebarBotsSplit.tsx:183-239：Bots/Projects 接缝的 resize handle。
+           * role=separator / tabIndex=0 / aria-orientation=horizontal / aria-valuenow=88
+           * （SIDEBAR_BOTS_MIN_HEIGHT），absolute inset-x-0 -bottom-1 h-2 cursor-row-resize，
+           * 内层 1px divider 在 hover/focus 时换成 --worktree-sidebar-ring。 */}
+          <div className="orca-panel__resize-handle" role="separator" tabIndex={0} aria-orientation="horizontal" aria-valuenow={88} aria-label="调整 Bots 与项目的高度" data-sidebar-bots-resize-handle>
+            <span className="orca-panel__resize-line" aria-hidden="true" />
+          </div>
         </div>
-        <span className="orca-panel__all-views" aria-hidden="true">全部视图</span>
 
         {/* views-section.tsx: PanelSection Views + the three built-in rows. */}
         <section className="mc-section" aria-labelledby="mc-views-heading">
           <div className="orca-panel__header mc-section__head" data-sidebar-section-header="views">
-            <button type="button" className="mc-section__toggle" aria-expanded={viewsOpen} aria-controls="mc-views-list" data-sidebar-section-fold="views" onClick={() => setViewsOpen((v) => !v)}><ChevronDown size={14} className={viewsOpen ? 'is-open' : ''} aria-hidden="true" /><h3 id="mc-views-heading">视图</h3></button>
-            <button type="button" className="mc-section__add" aria-label="新建视图" title="新建视图" disabled><Plus size={14} /></button>
+            <div className="orca-panel__header-main" data-sidebar-section="views">
+              <button type="button" className="orca-panel__fold" aria-label={viewsOpen ? '收起视图' : '展开视图'} aria-expanded={viewsOpen} aria-controls="mc-views-list" data-sidebar-section-fold="views" onClick={() => setViewsOpen((v) => !v)} />
+              <h3 className="orca-panel__title" id="mc-views-heading" data-sidebar-section-title="views">视图</h3>
+              <span className="orca-panel__fold-chevron" aria-hidden="true"><ChevronDown size={12} /></span>
+            </div>
+            <button type="button" className="mc-section__add" aria-label="新建视图" title="新建视图" disabled><Plus size={12} /></button>
           </div>
           {viewsOpen ? (
             <ul className="mc-panel__list" id="mc-views-list" aria-label="视图">
@@ -265,10 +281,14 @@ export function WorkPanel({
 
         {/* work-tree.tsx ProjectsSection. EmptyState.tsx:20-52 · 未找到工作区 when no projects. */}
         {projects.length > 0 ? (
-        <section className="mc-section" aria-labelledby="mc-projects-heading">
+        <section className="mc-section" aria-labelledby="mc-projects-heading" data-sidebar-projects-list data-worktree-sidebar-container>
           <div className="orca-panel__header mc-section__head" data-sidebar-section-header="projects">
-            <button type="button" className="mc-section__toggle" aria-expanded={projectsOpen} aria-controls="mc-projects-list" data-sidebar-section-fold="projects" onClick={() => setProjectsOpen((v) => !v)}><ChevronDown size={14} className={projectsOpen ? 'is-open' : ''} aria-hidden="true" /><h3 id="mc-projects-heading">项目</h3></button>
-            <button type="button" className="mc-section__add" aria-label="新建项目" title="新建项目" disabled><Plus size={14} /></button>
+            <div className="orca-panel__header-main" data-sidebar-section="projects">
+              <button type="button" className="orca-panel__fold" aria-label={projectsOpen ? '收起项目' : '展开项目'} aria-expanded={projectsOpen} aria-controls="mc-projects-list" data-sidebar-section-fold="projects" onClick={() => setProjectsOpen((v) => !v)} />
+              <h3 className="orca-panel__title" id="mc-projects-heading" data-sidebar-section-title="projects">项目</h3>
+              <span className="orca-panel__fold-chevron" aria-hidden="true"><ChevronDown size={12} /></span>
+            </div>
+            <button type="button" className="mc-section__add" aria-label="新建项目" title="新建项目" disabled><Plus size={12} /></button>
           </div>
           {projectsOpen ? (
             <ul className="mc-panel__list" id="mc-projects-list" aria-label="项目">
@@ -303,15 +323,17 @@ export function WorkPanel({
             </ul>
           ) : null}
         </section>
-        ) : null}
-        {/* F2 · WorktreeList 的 EmptyState.tsx:20-52：项目列表为空时 Orca 在
-         * 分区行下方渲染 'flex flex-col items-center gap-2 px-4 py-6 text-center
-         * text-[11px] text-muted-foreground' 的「未找到工作区」。截图 y≈393–412
-         * （2× → 196.5–206）。dfe00fd 只在 projects.length === 0 显示，且被
-         * projects.length > 0 的整段分支吃掉，实测 empty: None；这里改成
-         * 与 Orca 一致的常驻宿主（有项目时由 mc-projects-list 占据同一位置），
-         * 数据行仍在项目树里，内核接线不变。 */}
-        <div className="orca-panel__empty" data-worktree-sidebar-container data-sidebar-empty-state="workspaces">未找到工作区</div>
+        ) : (
+        /* FAIL-1 · WorktreeList.tsx:293-294 / EmptyState.tsx:20-52：
+         * 只有项目列表为空（sectionRows.length === 0 || filtersHideAllRows）才渲染空态。
+         * 外层 data-worktree-sidebar-container 是 `relative min-h-0 flex-1` 的列表容器
+         * （VirtualizedWorktreeViewport.tsx:372-376 与 EmptyState.tsx:20-23 同形），
+         * 内层是 `flex flex-col items-center gap-2 px-4 py-6 text-center text-[11px]
+         * text-muted-foreground` 的「未找到工作区」文案。有项目时 Orca 无空态。 */
+        <div className="orca-panel__workspace-list" data-worktree-sidebar-container>
+          <div className="orca-panel__empty" data-sidebar-empty-state="workspaces">未找到工作区</div>
+        </div>
+        )}
       </div>
       {/* User 20:19 · the Work panel BOTTOM owns the input now, not the narrow rail.
        * Import-only reuse of the right drawer's MulticaCommentComposer (donor

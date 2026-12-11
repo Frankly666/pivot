@@ -57,7 +57,7 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
       activeView: 'all_issues', onSelectView: () => undefined, activeProjectId: null,
       onSelectProject: () => undefined, onOpenDetail: () => undefined, peekedId: null,
     }))
-    for (const label of ['我的任务', '我的智能体在做', '全部任务', '全部视图', '项目', '全部 2 个项目', 'API 平台', '用户反馈']) expect(html).toContain(label)
+    for (const label of ['我的任务', '我的智能体在做', '全部任务', '项目', '全部 2 个项目', 'API 平台', '用户反馈']) expect(html).toContain(label)
     expect(WORK_VIEW_KEYS).toEqual(['my_issues', 'my_agents', 'all_issues'])
     // SA-44: left dispatch removed; global Super Agent dispatch lives in the right drawer.
     expect(html).not.toContain('data-left-dispatch')
