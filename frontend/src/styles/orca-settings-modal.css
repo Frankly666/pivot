@@ -1208,3 +1208,16 @@
   height: calc(var(--spacing) * 3.5);
   color: var(--muted-foreground);
 }
+/* On the merged host the generic [data-orca-settings] [data-slot='select-trigger'] recipe
+ * (padding 0 12px, radius --orca-radius*0.8, gap 8px) also outranks the ported branch's
+ * own [data-slot='select-trigger'] / [data-slot='select-value'] recipes
+ * (settings-multica.css:571,579,595: padding 8px 8px 8px 10px, --mc-radius-md, gap 6px).
+ * Restore those same donor values on the agents-pane w-52 select only, so its left inset,
+ * radius, Auto label offset and trailing-chevron inset match 47940a4. No new style is
+ * invented; the generic recipe and every other settings select are unchanged. */
+[data-orca-settings] [data-orca-agents] [data-slot='select-trigger'].w-52 {
+  padding: 8px 8px 8px 10px;
+  border-radius: var(--mc-radius-md);
+  gap: 6px;
+}
+[data-orca-settings] [data-orca-agents] [data-slot='select-trigger'].w-52 [data-slot='select-value'] { gap: 6px; }
