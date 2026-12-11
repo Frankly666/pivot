@@ -1,19 +1,28 @@
 /* HY4 · Global Super Agent dispatch / conversation — RIGHT peek only.
  *
- * The right surface is Multica's IssuePeekHost / IssuePeekPanel shell, copied from
- * packages/views/issues/components/issue-peek.tsx and the Chat page's dock layout
- * (packages/views/chat/chat-page.tsx: `layout={isCompact ? "float" : "dock"}`):
- *   host: `group/peek relative flex min-h-0 flex-1 [--issue-peek-width:520px]`
- *   dock: content `marginRight: openId ? DOCK_WIDTH : 0`, panel
- *         `inset-y-0 right-0 w-(--issue-peek-dock-render-width) border-l border-border bg-background`
+ * The right surface is Multica's issue-peek FLOATING shell, copied class-for-class
+ * from packages/views/issues/components/issue-peek.tsx:340-355:
+ *   `absolute z-30 flex flex-col [-webkit-app-region:no-drag]`
+ *   `right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))] overflow-hidden`
+ *   `rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border`
+ *   `above-chat-launcher`, with the host's `[--issue-peek-width:520px]` (:253).
+ * DOCKING (the width the content yields) is Multica's IssuePeekHost layout="dock"
+ * rule (issue-peek.tsx:240-295, chat-page.tsx:533), kept as pure geometry:
+ *   content `marginRight: openId ? DOCK_WIDTH : 0`, `--issue-peek-dock-width`,
+ *   `--issue-peek-dock-render-width = min(var(--issue-peek-dock-width), calc(100% - 360px))`,
  *   DOCKED_PEEK_WIDTH min 380 / default 520→816 (dock default widened so the
  *   4th board column is covered) / max 880 (issue-opening-store.ts),
  *   DOCK_MIN_CONTENT = 360, DOCK_MIN_HOST = 380 + 360, DOCK_DIVIDER_STEP = 16.
- * A host narrower than DOCK_MIN_HOST falls back to the float panel (`right-2 top-2
- * w-[min(var(--issue-peek-width),calc(100%-1rem))] rounded-xl ... above-chat-launcher`),
- * and board-view.tsx's trailing spacer lets each column scroll clear of it.
+ *   The dock divider is issue-peek.tsx:740-795 exactly. A host narrower than
+ *   DOCK_MIN_HOST falls back to float; board-view.tsx:869's trailing spacer lets
+ *   each column scroll clear of the panel.
  *   `flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4 text-body`
  *   (hero-board.tsx IssuePeek header, mock-kit.tsx BreadcrumbHeader)
+ * The inside is Multica's IssueDetail peek column (issue-detail.tsx:3817-3819,
+ * :3964-3969, :4780-4782): `relative flex h-full min-w-0 flex-1 flex-col` →
+ * `mx-auto w-full px-6 py-5` + sticky bottom composer (:4674-4698) inside the
+ * feed's own donor `activity-scroll` viewport, so the four HUD line tabs are
+ * the peek's own content, not a new drawer skin.
  * The activity column is the vendored Multica port with ONE sticky
  * `comment-composer` bottom input wired to the kernel submit adapter.
  *
@@ -21,8 +30,10 @@
  * packages/views/issues/components/board-view.tsx,
  * packages/views/chat/chat-page.tsx,
  * packages/core/issues/stores/issue-opening-store.ts,
+ * packages/views/layout/{page-header,breadcrumb-header}.tsx,
+ * packages/views/issues/components/issue-detail.tsx,
+ * packages/ui/components/ui/tabs.tsx,
  * apps/web/features/landing/site/demo/{hero-board,mock-kit}.tsx,
- * packages/views/issues/components/issue-detail.tsx (sticky composer),
  * packages/views/issues/components/composer-frame.tsx (QUIET_SEND_CLASS),
  * packages/views/issues/components/composer-focus.ts (focus registry).
  */
@@ -64,7 +75,7 @@ export interface GlobalSuperAgentDrawerProps {
   readonly state: ConsoleState
   readonly onSend: (submission: MessageSubmissionDto) => Promise<unknown>
   readonly onClose: () => void
-  /** chat-page.tsx: compact / narrow hosts keep the float layout. */
+  /** chat-page.tsx: compact / narrow hosts keep the float layout (never docks). */
   readonly layout?: 'float' | 'dock'
   readonly open?: boolean
   /** The stage content the host gives width to. */
@@ -180,8 +191,11 @@ function IssuePeekHost({ children, layout, open, onClose, state, onSend }: {
   )
 }
 
-/** issue-peek.tsx DockDivider: the docked panel's left edge, dragged (or moved with
- * the arrow keys) to set its width; the content always keeps DOCK_MIN_CONTENT. */
+/** issue-peek.tsx:740-795 DockDivider: the docked panel's left edge, dragged (or
+ * moved with the arrow keys) to set its width; the content always keeps
+ * DOCK_MIN_CONTENT. Donor classes are copied verbatim; the vendored utility
+ * extract has no generated rules for some of them, so [data-mc="dock-divider"]
+ * in styles/multica-shell.css spells out ONLY those donor values. */
 function DockDivider({ panelRef, width, onDrag, onWidthChange }: {
   panelRef: React.RefObject<HTMLElement | null>
   width: number
@@ -199,10 +213,8 @@ function DockDivider({ panelRef, width, onDrag, onWidthChange }: {
       aria-label="调整对话宽度"
       aria-valuenow={width}
       tabIndex={0}
-      style={{
-        position: 'absolute', insetBlock: 0, left: -6, zIndex: 10, width: 12,
-        cursor: 'col-resize', touchAction: 'none', outline: 'none',
-      }}
+      data-mc="dock-divider"
+      className="group/divider absolute inset-y-0 -left-1.5 z-10 w-3 cursor-col-resize touch-none outline-none"
       onPointerDown={(event) => {
         if (event.button !== 0) return
         event.preventDefault()
@@ -233,7 +245,7 @@ function DockDivider({ panelRef, width, onDrag, onWidthChange }: {
         onWidthChange(fit(width + step))
       }}
     >
-      <span style={{ position: 'absolute', insetBlock: 0, left: '50%', width: 1, transform: 'translateX(-50%)', background: 'color-mix(in oklab, var(--brand) 50%, transparent)' }} />
+      <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors group-hover/divider:bg-brand/50 group-focus-visible/divider:bg-brand group-active/divider:bg-brand" />
     </div>
   )
 }
@@ -260,11 +272,11 @@ export function globalFeed(state: ConsoleState, items: readonly WorkItemDto[] = 
   return buildFeed(deduped.map(messageToFeedEntry), false)
 }
 
-/** HY4 · The right conversation is a docked Multica side peek. The host wraps the
- * whole stage (page + board), which gives up its width with marginRight; the panel
- * takes the host's full height at its right edge. No separate width scheme: the
- * same --issue-peek-width / --issue-peek-dock-width variables drive the panel AND
- * the board's trailing spacer / follow-scroll. */
+/** HY4 · The right conversation is a Multica side peek. The host wraps the
+ * whole stage (page + board); in dock layout it gives up the panel's width with
+ * marginRight while the panel keeps the donor's floating shell. One width system:
+ * --issue-peek-width / --issue-peek-dock-width drive the panel AND the board's
+ * trailing spacer / follow-scroll. */
 export function GlobalSuperAgentDrawer({ state, onSend, onClose, layout = 'float', open = true, page }: GlobalSuperAgentDrawerProps) {
   return (
     <IssuePeekHost layout={layout} open={open} onClose={onClose} state={state} onSend={onSend}>
@@ -315,31 +327,34 @@ function GlobalSuperAgentPanel({ state, onSend, onClose, docked, width, onDockDr
   }
 
   return (
-    // issue-peek.tsx IssuePeekPanel: docked → full height of the host's right edge,
-    // divided from the content by a rule rather than floating over it; float →
-    // right-2 top-2 rounded-xl shadow ring above-chat-launcher.
-    <aside className={cn(
-      'z-30 flex flex-col [-webkit-app-region:no-drag]',
-      docked
-        ? 'inset-y-0 right-0 w-(--issue-peek-dock-render-width) border-l border-border bg-background'
-        : 'right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))] overflow-hidden rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border above-chat-launcher',
-    )} data-mc="global-super-agent-drawer" data-right-drawer="global" data-peek-panel={docked ? 'dock' : 'float'} style={{
-      position: 'absolute', zIndex: 30,
-      ...(docked ? { insetBlock: 0, right: 0, width: 'var(--issue-peek-dock-render-width)', borderLeft: '1px solid var(--border)', background: 'var(--background)' }
-        : { right: 8, top: 8, width: 'min(var(--issue-peek-width), calc(100% - 1rem))', overflow: 'hidden', borderRadius: 12, background: 'var(--background)' }),
-    }} ref={rootRef} role="dialog" aria-modal="false" aria-label="Super Agent 全局对话">
+    // issue-peek.tsx:340-355 IssuePeekPanel's FLOAT shell, verbatim. Docking is
+    // the host's marginRight geometry (see IssuePeekHost), not a second shell:
+    // the panel keeps its donor radius/ring/shadow/background and only takes
+    // the dock's width. 3a60ef4's inline rewrite of this element (kept by
+    // 7212d87) was the ugly full-height borderless box. The few donor utilities
+    // the vendored extract lacks are spelled out in
+    // [data-mc="global-super-agent-drawer"] CSS.
+    <aside className="absolute z-30 flex flex-col [-webkit-app-region:no-drag] right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))] overflow-hidden rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border above-chat-launcher"
+      data-mc="global-super-agent-drawer" data-right-drawer="global" data-peek-panel={docked ? 'dock' : 'float'} style={{
+        // issue-peek.tsx:248 / DOCK_WIDTH: the dock's content yields exactly the
+        // panel's width, so the same WIDTH system drives both sides. Only the
+        // width changes; the shell's radius/ring/shadow/background stay donor.
+        width: docked ? 'var(--issue-peek-dock-render-width)' : 'min(var(--issue-peek-width), calc(100% - 1rem))',
+      }} ref={rootRef} role="dialog" aria-modal="false" aria-label="Super Agent 全局对话">
       {docked ? <DockDivider panelRef={rootRef} width={width} onDrag={onDockDrag} onWidthChange={onDockWidthChange} /> : null}
-      {/* hero-board.tsx IssuePeek header / mock-kit.tsx BreadcrumbHeader. */}
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-4 text-body">
-        <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-          <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+      {/* page-header.tsx:150-165 PageHeader / breadcrumb-header.tsx:46-71
+          BreadcrumbHeader: `flex h-12 shrink-0 items-center gap-2 border-b
+          bg-background text-body` + PAGE_GUTTER (px-4 both edges). */}
+      <header data-mc="page-header" className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background text-body px-4">
+        <div className="flex flex-1 items-center gap-1.5 min-w-0">
+          <span className="flex min-w-0 items-center gap-1 text-muted-foreground hover:text-foreground transition-colors shrink-0">
             <Folder className="size-3.5 shrink-0" aria-hidden="true" />
             <span className="truncate">Super Agent</span>
           </span>
           <ChevronRight className="size-3 shrink-0 text-faint-foreground" aria-hidden="true" />
-          <span className="shrink-0 font-medium">全局对话</span>
-        </span>
-        <span className="flex shrink-0 items-center gap-1">
+          <span className="flex min-w-0 truncate font-medium text-foreground">全局对话</span>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
           {/* HY4: the three dots keep their appearance but no longer open Magpie
               (no onConfigureModel / openWorkbench on this button). */}
           <button type="button" aria-label="更多操作" title="更多操作" className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><MoreHorizontal size={16} /></button>
@@ -348,18 +363,32 @@ function GlobalSuperAgentPanel({ state, onSend, onClose, docked, width, onDockDr
               by the product icon-button port (packages/ui/components/common/
               icon-button.tsx → ui/multica-primitives.tsx McIconButton). */}
           <span hidden><McIconButton label="更多操作"><MoreHorizontal className="size-4.5" /></McIconButton></span>
-        </span>
-      </div>
-      {/* W-A06: ONE kernel-only Multica activity surface (store.messages with
-          task_ref:null). Demo story/gallery/PR fixture stay off this path. */}
-      {/* SA-84 #1: the feed column fills the drawer; its sticky composer is pushed to the
-          bottom by [data-right-drawer="global"] CSS in styles/multica-shell.css. */}
-      <div className="flex flex-1 min-h-0 flex-col" data-sa84-drawer-feed="">
-        {/* HY4 HUD: four Multica line tabs at the top of the drawer content; the
-            conversation column keeps the ONE donor composer at the bottom. */}
-        <HudViews state={state} conversation={
-          <MulticaActivityFeed entries={feed} onSubmit={submit} issueId="global" kernel />
-        } />
+        </div>
+      </header>
+      {/* issue-detail.tsx:4780-4782 peek wrap → :3817-3819 detailContent →
+          :3964-3969 the peek's `mx-auto w-full px-6 py-5` reading column.
+          This drawer is ONLY the conversation, so the donor's own activity
+          scroller (`MulticaActivityFeed > [data-mc="activity-scroll"]`) is the
+          scroll viewport and its sticky composer is :4674-4698; adding the
+          issue-detail title/properties scroll viewport on top would pin the
+          composer to the middle. The four HUD tabs are the column's content. */}
+      <div className="flex flex-1 min-h-0">
+        <div data-mc="issue-detail" data-view="peek" className="relative flex h-full min-w-0 flex-1 flex-col">
+          <div className="mx-auto w-full px-6 py-5 flex min-h-full flex-col" data-mc="drawer-column">
+            {/* W-A06: ONE kernel-only Multica activity surface (store.messages
+                with task_ref:null). Demo story/gallery/PR fixture stay off. */}
+            {/* SA-84 #1: the feed column fills the drawer; its sticky composer
+                is pushed to the bottom by [data-right-drawer="global"] CSS. */}
+            <div className="flex flex-1 min-h-0 flex-col" data-sa84-drawer-feed="">
+              {/* HY4 HUD: four Multica line tabs at the top of the drawer
+                  content; the conversation column keeps the ONE donor
+                  composer at the bottom. */}
+              <HudViews state={state} conversation={
+                <MulticaActivityFeed entries={feed} onSubmit={submit} issueId="global" kernel />
+              } />
+            </div>
+          </div>
+        </div>
       </div>
     </aside>
   )

@@ -298,7 +298,13 @@ export function HudViews({ state, item = null, events = [], onSelectTask, conver
   void [availability, clarify]
   return (
     <Tabs value={tab} onValueChange={(value) => setTab(value as HudTabValue)} className="flex min-h-0 flex-1 flex-col" data-hud-tabs>
-      <div className="shrink-0 border-b border-border px-4" data-hud-tabs-bar>
+      {/* packages/ui/components/ui/tabs.tsx: Tabs (`group/tabs flex gap-2
+          data-horizontal:flex-col`) + TabsList(variant="line") recipe
+          (tabsListVariants: `inline-flex w-fit items-center rounded-lg p-[3px]`,
+          line → `gap-1 bg-transparent rounded-none`, h-8). The bar's 16px
+          gutter is the peek column's own px-6 / PAGE_GUTTER, so it is not
+          re-applied here; the 1px rule is the donor's indicator rail. */}
+      <div className="shrink-0" data-hud-tabs-bar>
         <TabsList variant="line" className="w-full">
           {HUD_TABS.map((entry) => (
             <TabsTrigger key={entry.value} value={entry.value}>{entry.label}</TabsTrigger>

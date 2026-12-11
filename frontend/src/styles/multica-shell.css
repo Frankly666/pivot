@@ -206,6 +206,34 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
  * homemade pill wall; kept vendor-shaped (24px height, 0.5px border, 999px radius). */
 .mission-peek__pills { gap: 6px; margin-top: 12px; }
 
+/* ══════════ Multica issue-peek container · donor utilities the extract lacks ══════════
+ * Every value here is a verbatim rule from Multica's built CSS
+ * (apps/web/.next/dev/static/chunks/apps_web_app_globals_css_1igg3k2-ikub5._.single.css,
+ * same source as scripts/extractMulticaUtilities.py) or from the donor TSX's
+ * class recipe. The extractor only kept the utilities the FLOAT path used;
+ * 3a60ef4's dock port replaced them with hand-written inline styles, which is
+ * where the container drifted. No authored geometry: these are the donor's own.
+ *
+ * Panel (issue-peek.tsx:340-355):
+ *   .shadow-[var(--floating-shadow)] :9871 → --tw-shadow: var(--floating-shadow)
+ *     (read by .ring-1 :2131; --floating-shadow is the donor's :20720)
+ *   .above-chat-launcher :72 → bottom: calc(clearance + inset), so the rounded
+ *     shell ends 8px above the host's bottom edge at md+.
+ * Divider (issue-peek.tsx:762, :793): inset-y-0 = inset-block 0; -left-1.5 =
+ * -6px; w-3 = 12px; cursor-col-resize; touch-none; the 1px w-px rail is
+ * bg-transparent and only turns brand/50 on hover / brand on focus or active.
+ * Peek column (issue-detail.tsx:3818, :3964-3969, :4781):
+ *   h-full, flex-1, mx-auto (:1561 → margin-inline auto), w-full, px-6 py-5,
+ *   and `flex min-h-full flex-col` (:3054 → min-height 100%) for the sticky
+ *   composer.
+ */
+[data-mc='global-super-agent-drawer'] { --tw-shadow: var(--floating-shadow); }
+[data-mc='dock-divider'] { inset-block: 0; left: -6px; width: 12px; cursor: col-resize; touch-action: none; }
+[data-mc='dock-divider'] > span { inset-block: 0; left: 50%; width: 1px; translate: -50% 0; background-color: transparent; transition-property: background-color; transition-duration: var(--default-transition-duration); }
+[data-mc='dock-divider']:hover > span { background-color: color-mix(in oklab, var(--brand) 50%, transparent); }
+[data-mc='dock-divider']:focus-visible > span, [data-mc='dock-divider']:active > span { background-color: var(--brand); }
+[data-mc='drawer-column'] { margin-inline: auto; min-height: 100%; }
+
 /* ═══════════ SA-84 #1 · right drawer: the composer sits on the drawer bottom ═══════════
  * issue-peek.tsx shell is `right-2 top-2 bottom-2`, so the drawer has a definite height and
  * the feed column can fill it. The donor composer (`[data-composer-dock-anchor]`,
