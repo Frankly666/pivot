@@ -338,8 +338,8 @@ class ClaudeCodeExecutor:
             cmd.extend(readonly_tool_args(access, False))
             if self._fallback_model and self._fallback_model != self.resolve_model(job.get("model")):
                 cmd.extend(["--fallback-model", self._fallback_model])
-        if plugin_dir and (plugin_dir / "mcp.json").is_file():
-            cmd.extend(["--mcp-config", str(plugin_dir / "mcp.json")])
+        # MCP comes from this job's config dir, with --strict-mcp-config so no host/project MCP reaches any job (ADR-0006 §10).
+        cmd.extend(["--strict-mcp-config", *(["--mcp-config", str(config_dir / "mcp.json")] if config_dir is not None and (config_dir / "mcp.json").is_file() else [])])
         return cmd
 
     def parse(self, lines: Iterator[str]) -> Iterator[ParsedOutput]:

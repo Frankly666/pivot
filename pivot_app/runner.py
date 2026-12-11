@@ -66,6 +66,21 @@ def _needs_dispatch_correction(decision: Decision, text: str) -> bool:
     return True
 
 
+def equipment_labels(ledger: Ledger, session_id: str) -> list[str]:
+    """Names of enabled capabilities the session's focused task could carry (ADR-0006 §11).
+
+    The focused task decides the access tier: a readonly task must not be told about write-tier capabilities
+    it will never get. With no focused task the narrowest tier is assumed.
+    """
+    from pivot_ledger.equipment import library_entries, may_carry
+
+    with ledger.readonly() as db:
+        sess = db.get(S.Session, session_id)
+        focused = db.get(S.Task, sess.focus_task_id) if sess is not None and sess.focus_task_id else None
+        access = focused.access if focused is not None else "readonly"
+        return [entry["name"] for _key, entry in sorted(library_entries(db).items()) if entry.get("enabled", True) and may_carry(entry, access=access, executor="claude-code")]
+
+
 class TurnRunner:
     def __init__(self, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, *, stream_fn: StreamFn | None = None, stream_for_model: Callable[[str], StreamFn] | None = None, catalog: ModelCatalog | None = None, now_fn: Callable[[], datetime] | None = None) -> None:
         self._ledger, self._plugins, self._bus, self._settings = ledger, plugins, bus, settings
@@ -208,7 +223,9 @@ class TurnRunner:
             attachments = [attachment_meta(db, handle, session_id=message.session_id) or {} for handle in handles] if handles else None
         projection = await asyncio.to_thread(self._ledger.project, message.session_id, current_text=message.text, current_message_id=message.id)
         target = await asyncio.to_thread(target_summary, self._ledger, message)
-        sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=snap["preferences"], projection=projection, current_text=message.text, attachments=attachments, now=self._now_fn(), target_summary=target)
+        # A bounded line of labels, not a catalog: the main brain stays tool-less and keeps its Decision contract (ADR-0006 §11).
+        labels = await asyncio.to_thread(equipment_labels, self._ledger, message.session_id)
+        sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=snap["preferences"], projection=projection, current_text=message.text, attachments=attachments, now=self._now_fn(), target_summary=target, equipment_labels=labels)
         content = load_message_content(self._ledger, self._settings, message, sys_prompt + user_prompt, self._catalog)
         decision, usage = await self._model_decision(sys_prompt, user_prompt, turn_id, stream_fn, content.blocks)
         if handles and _needs_dispatch_correction(decision, message.text):

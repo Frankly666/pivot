@@ -39,6 +39,12 @@ class RedactionError(ValueError):
         self.reason = reason
 
 
+def has_credential(value: str) -> bool:
+    """True when any credential pattern matches. Unlike `redact_text` it neither rewrites nor rejects on
+    `source_file`, so it can check a document that legitimately quotes code (ADR-0006 skill text)."""
+    return any(pattern.search(value) for _name, pattern in _PATTERNS if _name != "source_file")
+
+
 def redact_text(value: str, *, field: str = "text", max_chars: int = MAX_TEXT_CHARS) -> str:
     if not _PATTERNS or len(_PATTERNS) < 10:
         raise RedactionError("rules_missing")
