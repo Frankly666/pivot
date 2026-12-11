@@ -81,7 +81,13 @@ export function AppRail({ onOpenSettings, onOpenMagpie }: AppRailProps) {
                 aria-disabled={inert || undefined}
                 title={inert ? `${label}（暂未接入）` : label}
               >
-                <Icon size={20} aria-hidden="true" />
+                {/* User 14:20 · smaller space glyph: Multica's own `size-4` (16px),
+                 * the icon size of its nav rows and panel icons
+                 * (panel-nav.tsx:371 `[&_svg:not([class*='size-'])]:size-4`,
+                 * mock-kit.tsx:311, views-section.tsx:485), instead of
+                 * RailSpaceLink's `size-5` (20px, app-rail.tsx:249).
+                 * The size-12 button, the label and the footer are untouched. */}
+                <Icon size={16} aria-hidden="true" />
                 <span className="mc-rail__space-label">{label}</span>
               </button>
             </li>
@@ -277,11 +283,8 @@ export interface PageHeaderProps {
   readonly onOpenSettings?: () => void
   readonly onOpenAppearance?: () => void
   readonly onTogglePause?: () => void
-  /** SA-84 #5 · main-brain model as ONE select in this header. `modelOptions` are the verified
-   * catalog ids; the saved model is always kept in the list even when the catalog is not verified. */
-  readonly model?: string | null
-  readonly modelOptions?: readonly string[]
-  readonly onChangeModel?: (model: string) => void
+  /** User 14:20 · the main-brain model select moved into the settings page
+   * (SettingsModal's 主脑模型 row); no model props on this header any more. */
 }
 
 /** page-header.tsx PageHeader: flex h-12 shrink-0 items-center gap-2 border-b + PAGE_GUTTER.
@@ -296,7 +299,6 @@ export function PageHeader({
   title, counts, connected, paused, onlineWorkers, workerTotal,
   notesOpen = false, notesText = '', onToggleNotes, onNotesTextChange,
   onSendNotesToComposer, onOpenSettings, onOpenAppearance, onTogglePause,
-  model = null, modelOptions = [], onChangeModel,
 }: PageHeaderProps) {
   const [displayOpen, setDisplayOpen] = useState(false)
   const [filterOpen, setFilterOpen] = useState(false)
@@ -321,27 +323,9 @@ export function PageHeader({
       </button>
       <button type="button" className="mc-page-header__icon" aria-label="筛选" title="筛选" aria-expanded={filterOpen} onClick={() => { setFilterOpen((open) => !open); setDisplayOpen(false) }}><SlidersHorizontal size={14} /></button>
       <div className="mc-page-header__spacer" />
-      {/* SA-84 #5 · the main-brain model is ONE plain select here (select.tsx SelectTrigger recipe,
-       * size=sm); choosing an option saves it through the kernel. Only verified catalog ids can be
-       * chosen; the saved model stays in the list even when the catalog is not verified. */}
-      <label className="mc-page-header__model" data-mc="main-brain-model">
-        <select
-          className="mc-page-header__model-select"
-          data-slot="select-trigger"
-          data-size="sm"
-          aria-label="主脑模型"
-          title="主脑模型（下一条消息生效）"
-          value={model ?? ''}
-          disabled={modelOptions.length === 0}
-          onChange={(event) => { if (event.target.value) onChangeModel?.(event.target.value) }}
-        >
-          {!model ? <option value="">未选择模型</option> : null}
-          {model && !modelOptions.includes(model) ? <option value={model}>{model}</option> : null}
-          {modelOptions.map((id) => <option key={id} value={id}>{id}</option>)}
-        </select>
-        <ChevronDown size={16} aria-hidden="true" className="mc-page-header__model-chevron" />
-      </label>
-      {/* view-header.tsx right cluster: exactly two icon buttons (Display + New). */}
+      {/* view-header.tsx right cluster: exactly two icon buttons (Display + New).
+       * User 14:20: the main-brain model select is gone from this header — it is a
+       * 主脑模型 row in settings, since that model is rarely changed. */}
       <div className="mc-page-header__tools">
         <button type="button" className="mc-page-header__icon" data-mc="display-trigger" aria-label="显示选项" title="显示选项" aria-expanded={displayOpen} onClick={() => { setDisplayOpen((open) => !open); setFilterOpen(false) }}><PanelRight size={16} /></button>
         <button type="button" className="mc-page-header__icon" aria-label="新建任务" title="新建任务" onClick={() => requestGlobalDispatch()}><SquarePen size={16} /></button>
@@ -371,7 +355,7 @@ export function PageHeader({
             <div className="mc-display__foot"><span>接收新任务</span><button type="button" className="mc-display__btn" disabled={!connected} onClick={onTogglePause}>{paused ? '恢复' : '暂停'}</button></div>
           </div>
           <div className="mc-display__section">
-            {/* SA-84 #5: the 工作台 entry is gone — the model lives in the header select. */}
+            {/* SA-84 #5: the 工作台 entry is gone — the model lives in settings. */}
             <button type="button" className="mc-display__action" onClick={onOpenAppearance}><Palette size={14} aria-hidden="true" /><span>外观</span></button>
             <button type="button" className="mc-display__action" onClick={onOpenSettings}><Settings size={14} aria-hidden="true" /><span>设置</span></button>
             <button type="button" className="mc-display__action" aria-expanded={notesOpen} onClick={onToggleNotes}><StickyNote size={14} aria-hidden="true" /><span>便签</span></button>

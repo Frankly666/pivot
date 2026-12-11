@@ -85,7 +85,7 @@ export default function MainSurface({
             data-mc="settings-scrim"
             onClick={(event) => { if (event.target === event.currentTarget) onClose() }}
           />
-          <McDialogContent className="settings-dialog" role="dialog" aria-modal="true" aria-label="设置">
+          <McDialogContent data-orca-settings-dialog="" className="settings-dialog" role="dialog" aria-modal="true" aria-label="设置">
             <Suspense fallback={null}>
               <SettingsModalHost
                 view={view}

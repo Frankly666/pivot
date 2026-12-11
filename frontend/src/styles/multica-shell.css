@@ -141,14 +141,8 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
 /* view-header.tsx: flex shrink-0 items-center gap-1 — exactly two icon controls. */
 .mc-page-header__tools { display: inline-flex; flex: none; align-items: center; gap: 4px; }
 
-/* ═══════════ SA-84 #5 · main-brain model: ONE select in the page header ═══════════
- * The trigger recipe is the donor select.tsx SelectTrigger (data-slot="select-trigger",
- * data-size="sm", already ported in settings-multica.css: h-7, rounded-md, border-input,
- * gap-1.5, pr-2 pl-2.5). A native <select> only needs the UA chrome removed and the donor
- * chevron (size-4 text-muted-foreground) laid over it. */
-.mc-page-header__model { position: relative; display: inline-flex; flex: none; align-items: center; }
-.mc-page-header .mc-page-header__model-select { appearance: none; -webkit-appearance: none; max-width: 220px; padding-right: 28px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-.mc-page-header__model-chevron { position: absolute; top: 50%; right: 8px; translate: 0 -50%; pointer-events: none; color: var(--ds-muted-foreground); }
+/* User 14:20 · the main-brain model select is a settings row now; its control
+ * uses the donor select.tsx SelectTrigger recipe in settings-multica.css. */
 
 /* issues-header.tsx IssueDisplayControls: PopoverContent align="end" w-88 p-3
  * (w-88 = 22rem = 352px, p-3 = 12px), space-y-3 sections, no dividers. */
@@ -211,6 +205,34 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
 /* issue-detail.tsx metadata row: property pills read as a quiet inline list, not a
  * homemade pill wall; kept vendor-shaped (24px height, 0.5px border, 999px radius). */
 .mission-peek__pills { gap: 6px; margin-top: 12px; }
+
+/* ══════════ Multica issue-peek container · donor utilities the extract lacks ══════════
+ * Every value here is a verbatim rule from Multica's built CSS
+ * (apps/web/.next/dev/static/chunks/apps_web_app_globals_css_1igg3k2-ikub5._.single.css,
+ * same source as scripts/extractMulticaUtilities.py) or from the donor TSX's
+ * class recipe. The extractor only kept the utilities the FLOAT path used;
+ * 3a60ef4's dock port replaced them with hand-written inline styles, which is
+ * where the container drifted. No authored geometry: these are the donor's own.
+ *
+ * Panel (issue-peek.tsx:340-355):
+ *   .shadow-[var(--floating-shadow)] :9871 → --tw-shadow: var(--floating-shadow)
+ *     (read by .ring-1 :2131; --floating-shadow is the donor's :20720)
+ *   .above-chat-launcher :72 → bottom: calc(clearance + inset), so the rounded
+ *     shell ends 8px above the host's bottom edge at md+.
+ * Divider (issue-peek.tsx:762, :793): inset-y-0 = inset-block 0; -left-1.5 =
+ * -6px; w-3 = 12px; cursor-col-resize; touch-none; the 1px w-px rail is
+ * bg-transparent and only turns brand/50 on hover / brand on focus or active.
+ * Peek column (issue-detail.tsx:3818, :3964-3969, :4781):
+ *   h-full, flex-1, mx-auto (:1561 → margin-inline auto), w-full, px-6 py-5,
+ *   and `flex min-h-full flex-col` (:3054 → min-height 100%) for the sticky
+ *   composer.
+ */
+[data-mc='global-super-agent-drawer'] { --tw-shadow: var(--floating-shadow); }
+[data-mc='dock-divider'] { inset-block: 0; left: -6px; width: 12px; cursor: col-resize; touch-action: none; }
+[data-mc='dock-divider'] > span { inset-block: 0; left: 50%; width: 1px; translate: -50% 0; background-color: transparent; transition-property: background-color; transition-duration: var(--default-transition-duration); }
+[data-mc='dock-divider']:hover > span { background-color: color-mix(in oklab, var(--brand) 50%, transparent); }
+[data-mc='dock-divider']:focus-visible > span, [data-mc='dock-divider']:active > span { background-color: var(--brand); }
+[data-mc='drawer-column'] { margin-inline: auto; min-height: 100%; }
 
 /* ═══════════ SA-84 #1 · right drawer: the composer sits on the drawer bottom ═══════════
  * issue-peek.tsx shell is `right-2 top-2 bottom-2`, so the drawer has a definite height and

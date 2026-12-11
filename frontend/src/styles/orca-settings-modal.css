@@ -1,0 +1,1193 @@
+/* ui-orca-settings-1610 · Orca settings appearance, scoped to the Pivot settings dialog host.
+ *
+ * Plain-CSS transcription of the Tailwind recipes in the Orca settings sources (read with
+ * `git -C /workspace/orca/repo show HEAD:<path>`; no Tailwind / @apply / global utilities here):
+ *   navigation/SettingsSidebar.tsx:213-219,234-265,300-352  (sidebar, back row, nav item, groups)
+ *   navigation/SettingsSidebarSearch.tsx:45-109,142-174     (search field, results list)
+ *   navigation/SettingsHeader.tsx:38-99                     (48px breadcrumb header + X)
+ *   page/settings-page-renderer.tsx:96-190                  (shell, card column, scroll gutter)
+ *   section-layout/SettingsGroup.tsx:8-10,42-79,94-115     (card inset, body rules, group head)
+ *   section-layout/SettingsSection.tsx:68-133               (section header, body gap)
+ *   section-layout/SettingsSectionStack.tsx:4-9             (section stack gap)
+ *   form-controls/SettingsFormControls.tsx:30-76,89-115     (row, switch row)
+ *   form-controls/SettingsNavigationRow.tsx:18-48           (chevron navigation row)
+ *   form-controls/SettingsSegmentedControl.tsx:84-95,133-146 (segmented control)
+ *   ui/switch.tsx:7-12                                      (switch track + thumb)
+ *   ui/select.tsx:45-72                                    (select trigger)
+ *   ui/input.tsx:88-89,19,44,54                            (input field)
+ *   ui/label.tsx:30-37                                     (row label)
+ *   assets/main.css:332-378,409-415 (:root light), 524-565 (.dark),
+ *                   47-56 (@theme text), 312 (--radius), 3800-3835 (density)
+ *
+ * EVERY selector is anchored on [data-orca-settings] (the dialog body) or
+ * [data-orca-settings-dialog] (the dialog shell). Tokens are declared on those two hosts only,
+ * so no Orca global Tailwind / theme layer can reach the HUD tabs, the left Magpie rail or the
+ * right conversation drawer. The dialog remains a floating McDialogContent.
+ */
+
+/* ─── Orca's built-in light/dark palette, reproduced on the settings hosts only ───
+ * main.css:332-378 / 409-415 (:root) and :524-565 (.dark); --radius: 0.625rem (main.css:312). */
+[data-orca-settings],
+[data-orca-settings-dialog] {
+  --orca-background: #fff;
+  --orca-foreground: #0a0a0a;
+  --orca-card: #fff;
+  --orca-popover-foreground: #0a0a0a;
+  --orca-primary: #171717;
+  --orca-primary-foreground: #fafafa;
+  --orca-secondary: #f5f5f5;
+  --orca-secondary-foreground: #171717;
+  --orca-muted: #f5f5f5;
+  --orca-muted-foreground: #696969;
+  --orca-accent: #f5f5f5;
+  --orca-accent-foreground: #171717;
+  --orca-border: #e5e5e5;
+  --orca-input: #e5e5e5;
+  --orca-ring: #a1a1a1;
+  --orca-worktree-sidebar: #f5f5f5;
+  --orca-worktree-sidebar-foreground: #0a0a0a;
+  --orca-worktree-sidebar-accent: #eaeaea;
+  --orca-worktree-sidebar-accent-foreground: #171717;
+  --orca-worktree-sidebar-border: #e5e5e5;
+  --orca-worktree-sidebar-divider: #d4d4d8;
+  --orca-worktree-sidebar-ring: #a1a1a1;
+  --orca-radius: 0.625rem;
+  --orca-radius-xl: calc(var(--orca-radius) * 1.4); /* main.css:251 */
+  --orca-text-3xs: 0.625rem;                        /* main.css:50 */
+  --orca-text-2xs: 0.6875rem;                       /* main.css:48 */
+  --orca-text-settings-detail: 0.78125rem;           /* main.css:52 */
+  --orca-text-settings-heading: 0.9375rem;           /* main.css:54 */
+  --orca-font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif; /* main.css:307 */
+  font-family: var(--orca-font-sans);
+}
+[data-orca-settings-dialog].dark,
+.dark [data-orca-settings-dialog],
+[data-orca-settings].dark,
+.dark [data-orca-settings] {
+  --orca-background: #0a0a0a;
+  --orca-foreground: #f0f0f0;
+  --orca-card: #171717;
+  --orca-popover-foreground: #f0f0f0;
+  --orca-primary: #e5e5e5;
+  --orca-primary-foreground: #171717;
+  --orca-secondary: #262626;
+  --orca-secondary-foreground: #f0f0f0;
+  --orca-muted: #262626;
+  --orca-muted-foreground: #acacac;
+  --orca-accent: #404040;
+  --orca-accent-foreground: #f0f0f0;
+  --orca-border: rgb(255 255 255 / 0.07);
+  --orca-input: rgb(255 255 255 / 0.15);
+  --orca-ring: #737373;
+  --orca-worktree-sidebar: #2a2a2a;
+  --orca-worktree-sidebar-foreground: #f0f0f0;
+  --orca-worktree-sidebar-accent: #353535;
+  --orca-worktree-sidebar-accent-foreground: #f0f0f0;
+  --orca-worktree-sidebar-border: rgb(255 255 255 / 0.07);
+}
+
+/* ─── Dialog shell ───
+ * Still McDialogContent (floating, fixed, translated -50%/-50%) from multica-primitives.css:385.
+ * Orca's page geometry: sidebar w-[280px] (SettingsSidebar.tsx:237) + a centred content column
+ * of max-w-[784px] (settings-page-renderer.tsx:190) with px-8 (32px) on each side (line 188).
+ * That exact sum is one fixed width for every pane; worker never changes it. */
+[data-orca-settings-dialog].settings-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: min(44rem, calc(100% - 2rem));
+  width: calc(100% - 2rem);
+  max-width: calc(100% - 2rem);
+  padding: 0;
+  overflow: hidden;
+  background: var(--orca-worktree-sidebar);
+  color: var(--orca-foreground);
+}
+@media (min-width: 40rem) {
+  [data-orca-settings-dialog].settings-dialog {
+    /* 280px sidebar + 784px column + px-8 × 2 */
+    width: calc(280px + 784px + 64px);
+    max-width: calc(100% - 2rem);
+  }
+}
+[data-orca-settings-dialog] > [data-orca-settings] { flex: 1 1 auto; min-height: 0; }
+
+/* settings-view-shell (settings-page-renderer.tsx:98) — the Orca host marker. */
+[data-orca-settings].settings-page {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--orca-worktree-sidebar);
+  color: var(--orca-foreground);
+}
+
+/* ─── Left sidebar: SettingsSidebar.tsx:234-265 / 300-352 ─── */
+[data-orca-settings] .settings-page__nav {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 280px;
+  min-width: 280px;
+  min-height: 0;
+  border-right: 1px solid var(--orca-worktree-sidebar-border);
+  background: var(--orca-worktree-sidebar);
+}
+/* h-12 shrink-0 flex items-center px-3 (SettingsSidebar.tsx:241) */
+[data-orca-settings] .settings-page__nav-head {
+  display: flex;
+  flex: none;
+  box-sizing: border-box;
+  align-items: center;
+  height: 48px;
+  padding: 0 12px;
+}
+/* The back row: h-8 w-full items-center gap-2 rounded-lg px-3 text-[13px]
+ * font-medium text-muted-foreground (SettingsSidebar.tsx:243-252). */
+[data-orca-settings] .settings-page__back {
+  display: flex;
+  width: 100%;
+  height: 32px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--orca-radius); /* rounded-lg = --radius (main.css:250,312) = 10px */
+  background: transparent;
+  color: var(--orca-muted-foreground);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+[data-orca-settings] .settings-page__back:hover {
+  background: color-mix(in srgb, var(--orca-worktree-sidebar-accent) 60%, transparent);
+  color: var(--orca-worktree-sidebar-foreground);
+}
+[data-orca-settings] .settings-page__back:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-worktree-sidebar-ring) 50%, transparent);
+}
+[data-orca-settings] .settings-page__back svg { flex: none; width: 16px; height: 16px; }
+[data-orca-settings] .settings-page__back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* SettingsSearchField: border-b px-3 pt-1 pb-2.5 (SettingsSidebarSearch.tsx:46-51) */
+[data-orca-settings] .settings-page__search {
+  position: relative;
+  flex: none;
+  padding: 4px 12px 10px;
+  border-bottom: 1px solid transparent;
+  transition: border-color 150ms ease;
+}
+[data-orca-settings] .settings-page__search.is-scrolled { border-bottom-color: var(--orca-worktree-sidebar-divider); }
+[data-orca-settings] .settings-page__search-icon {
+  position: absolute;
+  left: 24px;                 /* px-3 (12) + Input's pl-[35px] icon offset is on the input itself */
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--orca-muted-foreground);
+}
+/* Input (ui/input.tsx:88-89) + variant sidebarSearch (line 19) +
+ * inset sidebarSearchIcon (line 44) + adornment shortcutStatic/clearButton (lines 54,51).
+ * h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs. */
+[data-orca-settings] .settings-page__search-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  min-width: 0;
+  padding: 4px 36px 4px 35px;
+  border: 1px solid var(--orca-input);
+  border-radius: calc(var(--orca-radius) * 0.8);
+  background: color-mix(in srgb, var(--orca-background) 60%, transparent);
+  color: var(--orca-foreground);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  outline: none;
+  transition: color 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+}
+[data-orca-settings] .settings-page__search-input::placeholder { color: var(--orca-muted-foreground); }
+[data-orca-settings] .settings-page__search-input:focus-visible {
+  border-color: var(--orca-ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 50%, transparent);
+}
+[data-orca-settings] .settings-page__search-input::-webkit-search-cancel-button { display: none; }
+[data-orca-settings] .settings-page__shortcut {
+  position: absolute;
+  right: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+  color: var(--orca-muted-foreground);
+}
+/* kbd.tsx: border border-input bg-card text-muted-foreground (multica-primitives idiom),
+ * ShortcutKeyCombo's inline-flex gap-0.5 (SettingsSidebarSearch.tsx:86-88). */
+[data-orca-settings] .settings-page__shortcut kbd {
+  display: inline-flex;
+  min-width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3px;
+  border: 1px solid var(--orca-input);
+  border-radius: 4px;
+  background: var(--orca-card);
+  color: var(--orca-muted-foreground);
+  font-family: inherit;
+  font-size: 10px;
+  line-height: 1;
+}
+[data-orca-settings] .settings-page__search-clear {
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--orca-muted-foreground);
+  cursor: pointer;
+}
+[data-orca-settings] .settings-page__search-clear:hover {
+  background: var(--orca-accent);
+  color: var(--orca-accent-foreground);
+}
+[data-orca-settings] .settings-page__search-clear svg { width: 14px; height: 14px; }
+
+/* nav scroller: min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-4 (SettingsSidebar.tsx:301-305) */
+[data-orca-settings] .settings-page__nav-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 12px 16px;
+  scrollbar-width: thin;
+}
+[data-orca-settings] .settings-page__nav-groups { display: flex; flex-direction: column; gap: 20px; }
+/* group: space-y-2 with px-3 text-[11px] font-medium uppercase tracking-[0.18em] (lines 306-311) */
+[data-orca-settings] .mc-settings-nav-group { display: flex; flex-direction: column; gap: 8px; }
+[data-orca-settings] .mc-settings-nav-group__title {
+  margin: 0;
+  padding: 0 12px;
+  color: var(--orca-muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+[data-orca-settings] .mc-settings-nav-group__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+/* navItemClassName (SettingsSidebar.tsx:213-219):
+ * flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[13px]
+ * + active bg-worktree-sidebar-accent font-medium ring-1 ring-worktree-sidebar-ring/25
+ * + idle text-worktree-sidebar-foreground/60 hover:bg-worktree-sidebar-accent/60 */
+[data-orca-settings] .settings-nav-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--orca-radius); /* rounded-lg = 10px, not calc(--radius * 1.6) = 16px */
+  background: transparent;
+  color: color-mix(in srgb, var(--orca-worktree-sidebar-foreground) 60%, transparent);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 400;
+  text-align: left;
+  outline: none;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+[data-orca-settings] .settings-nav-item svg { flex: none; width: 16px; height: 16px; }
+[data-orca-settings] .settings-nav-item > span:not(.settings-page__nav-badge) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-orca-settings] .settings-nav-item:hover {
+  background: color-mix(in srgb, var(--orca-worktree-sidebar-accent) 60%, transparent);
+  color: var(--orca-worktree-sidebar-foreground);
+}
+[data-orca-settings] .settings-nav-item.is-active,
+[data-orca-settings] .settings-nav-item.is-active:hover {
+  background: var(--orca-worktree-sidebar-accent);
+  color: var(--orca-worktree-sidebar-accent-foreground);
+  font-weight: 500;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orca-worktree-sidebar-ring) 25%, transparent);
+}
+[data-orca-settings] .settings-nav-item:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-worktree-sidebar-ring) 50%, transparent);
+}
+/* section.badge (SettingsSidebar.tsx:343-346) */
+[data-orca-settings] .settings-page__nav-badge {
+  margin-left: auto;
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--orca-muted);
+  color: var(--orca-muted-foreground);
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* Search results: SettingsSidebarSearch.tsx:142-174, 169-175, 193-209 */
+[data-orca-settings] .settings-page__search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 12px 16px;
+}
+[data-orca-settings] .settings-page__search-status {
+  margin: 0;
+  padding: 0 12px 4px;
+  color: var(--orca-muted-foreground);
+  font-size: var(--orca-text-settings-detail);
+}
+[data-orca-settings] .settings-page__search-results ul { list-style: none; margin: 0; padding: 0; }
+[data-orca-settings] .settings-page__search-hit {
+  display: flex;
+  width: 100%;
+  min-height: 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--orca-radius); /* min-h-10 rounded-lg (SettingsSidebarSearch.tsx:170) */
+  background: transparent;
+  color: var(--orca-worktree-sidebar-foreground);
+  text-align: left;
+  outline: none;
+  cursor: pointer;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+[data-orca-settings] .settings-page__search-hit:hover {
+  background: color-mix(in srgb, var(--orca-worktree-sidebar-accent) 60%, transparent);
+}
+[data-orca-settings] .settings-page__search-hit.is-active {
+  background: var(--orca-worktree-sidebar-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orca-worktree-sidebar-ring) 25%, transparent);
+}
+[data-orca-settings] .settings-page__search-hit svg { flex: none; width: 16px; height: 16px; color: var(--orca-muted-foreground); }
+[data-orca-settings] .settings-page__search-hit.is-active svg { color: var(--orca-worktree-sidebar-accent-foreground); }
+[data-orca-settings] .settings-page__search-hit > span { min-width: 0; flex: 1; }
+[data-orca-settings] .settings-page__search-hit-title {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--orca-worktree-sidebar-foreground);
+  font-size: 13px;
+  line-height: 18px;
+}
+[data-orca-settings] .settings-page__search-hit-path {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--orca-muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* ─── Right card column: settings-page-renderer.tsx:117-190 ─── */
+[data-orca-settings] .settings-page__main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--orca-background);
+  color: var(--orca-foreground);
+}
+/* SettingsHeader.tsx:38-43 (h-12 shrink-0 items-center gap-3 border-b px-5 text-sm) */
+[data-orca-settings] .settings-page__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  height: 48px;
+  padding: 0 20px;
+  border-bottom: 1px solid transparent;
+  font-size: 14px;
+  transition: border-color 150ms ease;
+}
+[data-orca-settings] .settings-page__head.is-scrolled { border-bottom-color: var(--orca-border); }
+[data-orca-settings] .settings-page__head-rail {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+/* BreadcrumbButton (ui/breadcrumb-button.tsx:10-12) + nav gap-2, aria-current crumb truncate. */
+[data-orca-settings] .settings-page__crumb {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--orca-radius) * 0.6);
+  background: transparent;
+  color: var(--orca-muted-foreground);
+  font-size: inherit;
+  cursor: pointer;
+  outline: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-orca-settings] .settings-page__crumb:hover { color: var(--orca-foreground); }
+[data-orca-settings] .settings-page__crumb:focus-visible {
+  box-shadow: 0 0 0 2px var(--orca-ring);
+}
+[data-orca-settings] .settings-page__crumb-sep { color: var(--orca-muted-foreground); }
+[data-orca-settings] .settings-page__head-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+[data-orca-settings] .settings-page__head-spacer { margin-left: auto; min-width: 0; }
+[data-orca-settings] .settings-page__head-save { flex: none; }
+/* Button variant=ghost size=icon-sm (ui/button.tsx:42,126+): a 28px icon-only ghost. */
+[data-orca-settings] .settings-page__close {
+  display: inline-flex;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--orca-radius) * 0.8);
+  background: transparent;
+  color: var(--orca-foreground);
+  cursor: pointer;
+  outline: none;
+}
+[data-orca-settings] .settings-page__close:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
+[data-orca-settings] .settings-page__close:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 50%, transparent);
+}
+[data-orca-settings] .settings-page__close svg { width: 16px; height: 16px; }
+
+/* scroller: min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] (renderer:176-184) */
+[data-orca-settings] .settings-page__content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+/* mx-auto flex w-full flex-col gap-6 px-8 pt-6 pb-24 max-w-[784px] (renderer:186-191) */
+[data-orca-settings] .settings-page__content-inner {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 784px;
+  flex-direction: column;
+  gap: 24px;
+  margin: 0 auto;
+  padding: 24px 32px 96px;
+}
+
+/* ─── Section / group / row layout ───
+ * SettingsSectionStack.tsx:9 (space-y-8) and SettingsSection.tsx:73,132 (space-y-6 + gap-8). */
+[data-orca-settings] .orca-settings-stack { display: flex; flex-direction: column; gap: 32px; }
+[data-orca-settings] .mc-settings-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  scroll-margin-top: 32px;
+}
+[data-orca-settings] .mc-settings-tab__head { display: flex; min-width: 0; align-items: flex-start; gap: 16px; }
+[data-orca-settings] .mc-settings-tab__titles { min-width: 0; flex: 1; }
+[data-orca-settings] .mc-settings-tab__title-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* SettingsSection.tsx:95-108: text-2xl font-semibold leading-tight */
+[data-orca-settings] .mc-settings-tab__title {
+  margin: 0;
+  color: var(--orca-foreground);
+  font-size: 24px;
+  line-height: 1.25;
+  font-weight: 600;
+}
+[data-orca-settings] .mc-settings-tab__desc {
+  margin: 8px 0 0;
+  max-width: 768px;
+  color: var(--orca-muted-foreground);
+  font-size: 14px;
+  line-height: 24px;
+}
+[data-orca-settings] .mc-settings-tab__actions { flex: none; }
+[data-orca-settings] .mc-settings-tab__actions--inline { align-self: flex-end; margin-bottom: -16px; }
+
+/* SettingsGroup.tsx:67 (space-y-3), 94-115 (header px-1 gap-3, h3 text-base font-semibold) */
+[data-orca-settings] .mc-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scroll-margin-top: 32px;
+}
+[data-orca-settings] .mc-settings-section__head {
+  display: flex;
+  min-width: 0;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px;
+}
+[data-orca-settings] .mc-settings-section__titles { min-width: 0; }
+[data-orca-settings] .mc-settings-section__title-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
+[data-orca-settings] .mc-settings-section__title {
+  margin: 0;
+  color: var(--orca-foreground);
+  /* main.css:3829-3831 density override: --text-settings-heading */
+  font-size: var(--orca-text-settings-heading);
+  line-height: 1.25;
+  font-weight: 600;
+}
+[data-orca-settings] .mc-settings-section__desc {
+  margin: 4px 0 0;
+  color: var(--orca-muted-foreground);
+  /* main.css:3833-3835 */
+  font-size: var(--orca-text-settings-detail);
+  line-height: 1.35;
+}
+[data-orca-settings] .mc-settings-section__action { flex: none; }
+[data-orca-settings] .mc-settings-section__body { display: flex; flex-direction: column; gap: 32px; }
+
+/* SettingsGroup.tsx:52-64: rounded-xl border border-border bg-card/50 shadow-xs px-5 */
+[data-orca-settings] .mc-settings-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 20px;
+  border: 1px solid var(--orca-border);
+  border-radius: var(--orca-radius-xl);
+  background: color-mix(in srgb, var(--orca-card) 50%, transparent);
+  color: var(--orca-foreground);
+  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+}
+[data-orca-settings] .mc-settings-card:has(> .mc-settings-card__content:empty) { display: none; }
+[data-orca-settings] .mc-settings-card__content {
+  display: flex;
+  flex-direction: column;
+  margin-top: -1px;
+}
+/* Body rules (SettingsGroup.tsx:47): each top-level row draws its own border-t,
+ * and a hovered navigation row's fill replaces the rules above and below it. */
+
+/* SettingsRow (SettingsFormControls.tsx:48-75) + main.css:3824-3826 density.
+ * flex flex-wrap gap-x-4 gap-y-2; description → py-3, else py-2; min-height 44px;
+ * label block min-w-0 grow basis-32; control max-w-full shrink-0. */
+[data-orca-settings] .mc-settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 44px;
+  padding: 9px 0;
+  scroll-margin-top: 24px;
+}
+[data-orca-settings] .mc-settings-row--start { align-items: flex-start; }
+[data-orca-settings] .mc-settings-row__label { min-width: 0; flex: 1 1 128px; }
+[data-orca-settings] .mc-settings-row__label-text {
+  /* Label (ui/label.tsx:34) + main.css:3801-3805 density: text-sm / 1.4 / font-medium */
+  color: var(--orca-foreground);
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 500;
+}
+[data-orca-settings] .mc-settings-row__desc {
+  margin-top: 4px;
+  color: var(--orca-muted-foreground);
+  /* main.css:3807-3816 density */
+  font-size: var(--orca-text-settings-detail);
+  line-height: 1.35;
+}
+[data-orca-settings] .mc-settings-row__control { flex: none; max-width: 100%; }
+[data-orca-settings] .mc-settings-row__label-with-badge { display: inline-flex; align-items: center; gap: 8px; }
+[data-orca-settings] .mc-settings-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--orca-muted);
+  color: var(--orca-muted-foreground);
+  font-size: var(--orca-text-settings-detail);
+  font-weight: 500;
+}
+[data-orca-settings] .mc-settings-scope {
+  display: inline-flex;
+  height: 20px;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--orca-muted);
+  color: var(--orca-muted-foreground);
+  font-size: var(--orca-text-settings-detail);
+  font-weight: 500;
+}
+[data-orca-settings] .mc-settings-scope__icon { flex: none; width: 12px; height: 12px; }
+[data-orca-settings] .mc-settings-scope__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-orca-settings] .mc-settings-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--orca-muted-foreground);
+  font-size: var(--orca-text-settings-detail);
+}
+[data-orca-settings] .mc-settings-save--error { color: #dc2626; }
+[data-orca-settings] .mc-settings-save__icon { flex: none; }
+[data-orca-settings] .mc-settings-save__icon--ok { color: #16a34a; }
+[data-orca-settings] .mc-settings-save__icon--spin { animation: orca-settings-spin 0.8s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  [data-orca-settings] .mc-settings-save__icon--spin { animation: none; }
+}
+@keyframes orca-settings-spin { to { transform: rotate(360deg); } }
+
+/* SettingsNavigationRow.tsx:18-48 — chevron rows (the screenshot's 工作区 rows).
+ * The doubled host attribute (0,4,0) outranks the general
+ * [data-orca-general-group] [data-settings-row] wrapper rule at the end of this file;
+ * the :not(.orca-settings-nav-row) on that rule keeps SettingsRow's gap-x-4 /
+ * justify-content:space-between from overriding these chevron rows. */
+[data-orca-settings][data-orca-settings] [data-settings-row].orca-settings-nav-row {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 14px;                 /* gap-3.5 */
+  min-height: 44px;          /* main.css:3824-3827 density applies to [data-settings-row] */
+  padding: 9px 0;            /* py-3, overridden to 9px by that density rule */
+  border: 0;
+  background: transparent;
+  text-align: left;
+  outline: none;
+  cursor: pointer;
+}
+/* ::after bleeds over the card's px-5 inset as hit area / hover fill / focus ring (line 25). */
+[data-orca-settings] .orca-settings-nav-row::after {
+  content: '';
+  position: absolute;
+  inset: -1px -20px 0;
+  z-index: -1;
+}
+[data-orca-settings] .orca-settings-nav-row:hover::after { background: color-mix(in srgb, var(--orca-foreground) 5%, transparent); }
+[data-orca-settings] .orca-settings-nav-row:focus-visible::after {
+  border-radius: calc(var(--orca-radius) * 0.8);
+  box-shadow: inset 0 0 0 2px var(--orca-ring);
+}
+[data-orca-settings] .orca-settings-nav-row__title {
+  display: block;
+  color: var(--orca-foreground);
+  font-size: 14px;
+  font-weight: 500;
+}
+[data-orca-settings] .orca-settings-nav-row__desc {
+  display: block;
+  margin-top: 2px;
+  color: var(--orca-muted-foreground);
+  font-size: var(--orca-text-settings-detail);
+  line-height: 1.35;
+}
+[data-orca-settings] .orca-settings-nav-row__value {
+  display: flex;
+  min-width: 0;
+  max-width: 45%;
+  align-items: center;
+  gap: 8px;
+  color: var(--orca-muted-foreground);
+  font-size: var(--orca-text-settings-detail);
+}
+[data-orca-settings] .orca-settings-nav-row__value > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-orca-settings] .orca-settings-nav-row__value svg { flex: none; width: 16px; height: 16px; }
+
+/* Switch (ui/switch.tsx:7-12): h-5 w-9 p-0.5 rounded-full; thumb size-3.5,
+ * checked track bg-foreground, unchecked bg-muted-foreground/30, thumb bg-background. */
+[data-orca-settings] [data-slot='switch'] {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+  background: color-mix(in srgb, var(--orca-muted-foreground) 30%, transparent);
+  transition: background-color 150ms ease;
+}
+[data-orca-settings] [data-slot='switch'][data-checked] { background: var(--orca-foreground); }
+[data-orca-settings] [data-slot='switch'][data-disabled] { cursor: not-allowed; opacity: 0.5; }
+[data-orca-settings] [data-slot='switch']:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 50%, transparent);
+}
+[data-orca-settings] [data-slot='switch']::after { display: none; }
+/* The host-scoped Orca recipe must outrank multica-primitives.css:489-502, whose
+ * [data-slot='switch'][data-size='default'] [data-slot='switch-thumb'] (0,3,0) and
+ * [data-slot='switch'][data-checked] [data-slot='switch-thumb'] (0,3,0) used to win.
+ * Matching all three attributes here gives 0,4,0 / 0,5,0; checked/unchecked/dark
+ * thumb colours all stay Orca's bg-background (#fff). */
+[data-orca-settings] [data-slot='switch'][data-size='default'] [data-slot='switch-thumb'] {
+  display: block;
+  width: 14px;       /* size-3.5, ui/switch.tsx:10 */
+  height: 14px;
+  flex: none;
+  pointer-events: none;
+  border-radius: 999px;
+  background: var(--orca-background); /* bg-background = #fff */
+  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  transition: translate 150ms ease;
+}
+[data-orca-settings] [data-slot='switch'][data-size='default'][data-checked] [data-slot='switch-thumb'] {
+  translate: 16px 0;                 /* translate-x-4 */
+  background: var(--orca-background);
+}
+[data-orca-settings] [data-slot='switch'][data-size='default'][data-unchecked] [data-slot='switch-thumb'] {
+  translate: 0 0;
+  background: var(--orca-background);
+}
+:root[data-theme^='dark'] [data-orca-settings] [data-slot='switch'][data-size='default'][data-checked] [data-slot='switch-thumb'],
+.dark [data-orca-settings] [data-slot='switch'][data-size='default'][data-checked] [data-slot='switch-thumb'],
+:root[data-theme^='dark'] [data-orca-settings] [data-slot='switch'][data-size='default'][data-unchecked] [data-slot='switch-thumb'],
+.dark [data-orca-settings] [data-slot='switch'][data-size='default'][data-unchecked] [data-slot='switch-thumb'] {
+  background: var(--orca-background);
+}
+
+/* Select trigger (ui/select.tsx:45-72) + main.css:3818-3822 (28px in Settings). */
+[data-orca-settings] [data-slot='select-trigger'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-sizing: border-box;
+  width: fit-content;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--orca-input);
+  border-radius: calc(var(--orca-radius) * 0.8);
+  background: transparent;
+  color: var(--orca-foreground);
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  outline: none;
+  cursor: pointer;
+  transition: color 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+}
+[data-orca-settings] [data-slot='select-trigger'][data-size='sm'] { height: 28px; }
+[data-orca-settings] [data-slot='select-trigger']:focus-visible {
+  border-color: var(--orca-ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 50%, transparent);
+}
+[data-orca-settings] [data-slot='select-trigger']:disabled { cursor: not-allowed; opacity: 0.5; }
+[data-orca-settings] [data-slot='select-trigger'] svg { pointer-events: none; flex: none; width: 16px; height: 16px; color: var(--orca-muted-foreground); opacity: 0.5; }
+[data-orca-settings] .mc-settings-model { position: relative; display: inline-flex; flex: none; align-items: center; }
+[data-orca-settings] .mc-settings-model > [data-slot='select-trigger'] {
+  appearance: none; -webkit-appearance: none;
+  width: 180px;              /* w-[180px], RecentTabOrderControl.tsx:37 */
+  max-width: 100%;
+  padding-right: 28px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-orca-settings] .mc-settings-model__chevron {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--orca-muted-foreground);
+  opacity: 0.5;
+}
+
+/* Segmented control (SettingsSegmentedControl.tsx:84-95,133-146) */
+[data-orca-settings] .mc-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  padding: 2px;
+  border: 1px solid var(--orca-border);
+  border-radius: calc(var(--orca-radius) * 0.8);
+  background: color-mix(in srgb, var(--orca-background) 50%, transparent);
+}
+[data-orca-settings] .mc-segmented__btn {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: calc(var(--orca-radius) * 0.6);
+  background: transparent;
+  color: var(--orca-muted-foreground);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+[data-orca-settings] .mc-segmented__btn--mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+[data-orca-settings] .mc-segmented__btn--mode svg { flex: none; width: 14px; height: 14px; }
+[data-orca-settings] .mc-segmented__btn.is-active {
+  background: var(--orca-accent);
+  color: var(--orca-accent-foreground);
+  font-weight: 500;
+}
+[data-orca-settings] .mc-segmented__btn:not(.is-active):hover { color: var(--orca-foreground); }
+[data-orca-settings] .mc-segmented__btn:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 50%, transparent);
+}
+[data-orca-settings] .mc-segmented__indicator { display: none; }
+[data-orca-settings] .mc-segmented__label { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+
+/* ThemeSwatch / picker / buttons / slider — control appearance from the same Orca tokens. */
+[data-orca-settings] .mc-theme-swatch {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  overflow: hidden;
+  width: 24px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orca-foreground) 10%, transparent);
+}
+[data-orca-settings] .mc-theme-swatch__page { display: flex; width: 100%; height: 100%; flex-direction: column; justify-content: center; gap: 2px; padding: 0 2px; border-radius: 1px; }
+[data-orca-settings] .mc-theme-swatch__line { display: block; height: 2px; border-radius: 999px; }
+[data-orca-settings] .mc-theme-row { display: flex; align-items: center; gap: 8px; }
+[data-orca-settings] .mc-theme-picker { position: relative; }
+[data-orca-settings] .mc-theme-picker__trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 12rem;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--orca-input);
+  border-radius: calc(var(--orca-radius) * 0.8);
+  background: var(--orca-background);
+  color: var(--orca-foreground);
+  cursor: pointer;
+}
+[data-orca-settings] .mc-theme-picker__value { display: inline-flex; min-width: 0; align-items: center; gap: 8px; }
+[data-orca-settings] .mc-theme-picker__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+[data-orca-settings] .mc-theme-picker__chevron { flex: none; color: var(--orca-muted-foreground); }
+[data-orca-settings] .mc-theme-picker__menu,
+[data-orca-settings] .mc-theme-import__menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  min-width: 14rem;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--orca-border);
+  border-radius: calc(var(--orca-radius) * 0.8);
+  background: var(--orca-card);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.1);
+}
+[data-orca-settings] .mc-theme-picker__group-label { padding: 6px 10px; color: var(--orca-muted-foreground); font-size: var(--orca-text-settings-detail); font-weight: 500; }
+[data-orca-settings] .mc-theme-picker__option,
+[data-orca-settings] .mc-theme-import__item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: calc(var(--orca-radius) * 0.6);
+  background: transparent;
+  color: var(--orca-foreground);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+[data-orca-settings] .mc-theme-picker__option:hover,
+[data-orca-settings] .mc-theme-picker__option.is-active,
+[data-orca-settings] .mc-theme-import__item:hover { background: var(--orca-accent); }
+[data-orca-settings] .mc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--orca-radius) * 0.8);
+  background: var(--orca-background);
+  color: var(--orca-foreground);
+  font-size: var(--orca-text-settings-detail);
+  font-weight: 500;
+  cursor: pointer;
+}
+[data-orca-settings] .mc-btn--sm { height: 32px; padding: 0 12px; }
+[data-orca-settings] .mc-btn--outline { border-color: var(--orca-border); }
+[data-orca-settings] .mc-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+[data-orca-settings] .mc-theme-import { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+[data-orca-settings] .mc-theme-import__status { margin: 0; max-width: 16rem; text-align: right; color: var(--orca-muted-foreground); font-size: var(--orca-text-settings-detail); }
+[data-orca-settings] [data-slot='slider'] { width: 100%; }
+[data-orca-settings] [data-slot='slider-control'] { position: relative; display: flex; width: 100%; align-items: center; height: 12px; touch-action: none; user-select: none; cursor: pointer; }
+[data-orca-settings] [data-slot='slider-track'] { position: relative; flex-grow: 1; overflow: hidden; height: 4px; border-radius: 999px; background: var(--orca-muted); }
+[data-orca-settings] [data-slot='slider-range'] { height: 100%; background: var(--orca-primary); }
+[data-orca-settings] [data-slot='slider-thumb'] {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: block;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 1px solid var(--orca-ring);
+  border-radius: 999px;
+  background: #fff;
+  outline: none;
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--orca-ring) 50%, transparent);
+  transition: box-shadow 150ms ease;
+}
+[data-orca-settings] [data-slot='slider-thumb']:hover,
+[data-orca-settings] [data-slot='slider-thumb']:active,
+[data-orca-settings] [data-slot='slider-thumb']:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 50%, transparent); }
+
+/* Select popover recipes (ui/select.tsx:93,109; select-item at 126-135) */
+[data-orca-settings] [data-slot='select-content'] {
+  z-index: 50;
+  min-width: 128px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: 1px solid var(--orca-border);
+  border-radius: calc(var(--orca-radius) * 0.8);
+  background: var(--orca-card);
+  color: var(--orca-popover-foreground);
+  box-shadow: 0 16px 36px rgb(0 0 0 / 0.24), inset 0 1px 0 rgb(255 255 255 / 0.14);
+}
+[data-orca-settings] [data-slot='select-list'] { padding: 4px; }
+[data-orca-settings] [data-slot='select-group'] { padding: 4px; }
+[data-orca-settings] [data-slot='select-label'] { padding: 6px 8px; color: var(--orca-muted-foreground); font-size: 12px; }
+[data-orca-settings] [data-slot='select-item'] {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 32px 6px 8px;
+  border: 0;
+  border-radius: calc(var(--orca-radius) * 0.6);
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  outline: none;
+  user-select: none;
+  cursor: default;
+}
+[data-orca-settings] [data-slot='select-item']:hover,
+[data-orca-settings] [data-slot='select-item']:focus-visible { background: var(--orca-accent); color: var(--orca-accent-foreground); }
+[data-orca-settings] [data-slot='select-item-text'] { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+[data-orca-settings] [data-slot='select-item-indicator'] { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; width: 16px; height: 16px; align-items: center; justify-content: center; pointer-events: none; }
+
+/* Compact mobile nav (kept, restyled with the same tokens) */
+[data-orca-settings] .settings-page__mobile-nav { display: none; padding: 0 12px 12px; }
+[data-orca-settings] .settings-page__mobile-select {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--orca-input);
+  border-radius: calc(var(--orca-radius) * 0.8);
+  background: var(--orca-background);
+  color: var(--orca-foreground);
+  font-size: 14px;
+}
+[data-orca-settings] .settings-exec-layout { color: var(--orca-foreground); }
+[data-orca-settings] .settings-exec-hint { color: var(--orca-muted-foreground); }
+
+@media (max-width: 640px) {
+[data-orca-settings].settings-page { flex-direction: column; }
+[data-orca-settings] .settings-page__nav { width: 100%; min-width: 0; border-right: 0; border-bottom: 1px solid var(--orca-worktree-sidebar-border); }
+[data-orca-settings] .settings-page__mobile-nav { display: block; }
+  [data-orca-settings] .settings-page__search,
+[data-orca-settings] .settings-page__nav-scroll { display: none; }
+[data-orca-settings] .settings-page__content-inner { padding: 24px 16px 96px; }
+[data-orca-settings] .mc-settings-row { flex-direction: column; align-items: stretch; }
+[data-orca-settings] .mc-settings-row__control { max-width: none; width: 100%; }
+}
+
+/* Legacy Pivot row controls rendered inside the Orca cards (Safety pane / schema items).
+ * Their own unscoped recipes are in mission.css:456-461; these scoped overrides draw the
+ * Orca ui/input.tsx and ui/button.tsx control appearance on those same nodes only. */
+[data-orca-settings] .settings-row__input {
+  width: 180px;
+  height: 36px;
+  padding: 4px 12px;
+  border: 1px solid var(--orca-input);
+  border-radius: calc(var(--orca-radius) * 0.8);
+  background: transparent;
+  color: var(--orca-foreground);
+  font-family: inherit;
+  font-size: 14px;
+  outline: none;
+}
+[data-orca-settings] .settings-row__input:focus {
+  border-color: var(--orca-ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 50%, transparent);
+}
+[data-orca-settings] .settings-row__value {
+  color: var(--orca-muted-foreground);
+  font-family: inherit;
+  font-size: var(--orca-text-settings-detail);
+}
+[data-orca-settings] .settings-row__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+[data-orca-settings] .settings-exec-layout { color: var(--orca-foreground); }
+
+/* SegmentedToggle's "px-3 py-1 text-label" density (SchemaSettingsPane) mapped onto
+ * SettingsSegmentedControl's md button recipe (SettingsSegmentedControl.tsx:139):
+ * px-3 py-1 text-sm, active bg-accent font-medium. */
+[data-orca-settings] .mc-segmented__btn.px-3.py-1.text-label {
+  padding: 4px 12px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* The nested-row divider case: SettingsGroup.tsx:47 uses a descendant selector to make
+ * only top-level [data-settings-row] draw border-t. Reproduce it directly in plain CSS. */
+[data-orca-settings] .mc-settings-card__content > [data-settings-row],
+[data-orca-settings] .mc-settings-card__content > div > [data-settings-row] {
+  border-top: 1px solid var(--orca-border);
+}
+[data-orca-settings] .mc-settings-card__content > [data-settings-row][data-settings-row-hover] { border-top-color: var(--orca-border); }
+[data-orca-settings] .mc-settings-card__content > [data-settings-row][data-settings-row-hover]:hover,
+[data-orca-settings] .mc-settings-card__content > [data-settings-row][data-settings-row-hover]:hover + [data-settings-row] { border-top-color: transparent; }
+
+/* ─── Screenshot's 通用 / General page: the Orca GeneralPane group + row recipes ───
+ * general/GeneralPane.tsx:157-289 (Tabs / Workspaces / Confirmations / Editor groups),
+ * general/GeneralConfirmationsSection.tsx:64-82 (six switch rows),
+ * appearance/RecentTabOrderControl.tsx:28-50 (Tab order select row),
+ * form-controls/SettingsNavigationRow.tsx:18-48 (Workspaces chevron rows).
+ * These markers let Pivot's own panes be re-skinned by the same Orca recipes without
+ * adding a new styling language; nothing here is global. */
+/* SettingsSectionStack.tsx:9 / SettingsSection.tsx:132 — space-y-8 / gap-8 = 32px.
+ * The content column's own gap-6 (24px) is on .settings-page__content-inner, not here. */
+[data-orca-settings] [data-orca-general] { display: flex; flex-direction: column; gap: 32px; }
+[data-orca-settings] [data-orca-general-group] { display: flex; flex-direction: column; gap: 12px; }
+[data-orca-settings] [data-orca-general-group-heading] {
+  margin: 0;
+  padding: 0 4px;
+  color: var(--orca-foreground);
+  font-size: var(--orca-text-settings-heading);
+  line-height: 1.25;
+  font-weight: 600;
+}
+[data-orca-settings] [data-orca-general-group] > [data-settings-group-card] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 20px;
+  border: 1px solid var(--orca-border);
+  border-radius: var(--orca-radius-xl);
+  background: color-mix(in srgb, var(--orca-card) 50%, transparent);
+  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+}
+[data-orca-settings] [data-orca-general-group] [data-settings-group-body] {
+  display: flex;
+  flex-direction: column;
+  margin-top: -1px;
+}
+[data-orca-settings] [data-orca-general-group] [data-settings-group-body] > [data-settings-row] {
+  border-top: 1px solid var(--orca-border);
+}
+[data-orca-settings] [data-orca-general-group] [data-settings-group-body] > [data-settings-row][data-settings-row-hover]:hover,
+[data-orca-settings] [data-orca-general-group] [data-settings-group-body] > [data-settings-row][data-settings-row-hover]:hover + [data-settings-row] {
+  border-top-color: transparent;
+}
+/* Keep the density override (main.css:3824-3827) on normal SettingsRow rows only.
+ * Chevron rows are .orca-settings-nav-row (SettingsNavigationRow.tsx:25) and must keep
+ * their own gap-3.5 = 14px / min-w-0 flex-1 / max-w-[45%] recipe above. */
+[data-orca-settings] [data-orca-general-group] [data-settings-row]:not(.orca-settings-nav-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 44px;
+  padding: 9px 0;
+}
+[data-orca-settings] [data-orca-general-group] [data-settings-row]:not(.orca-settings-nav-row) [data-orca-row-label] {
+  min-width: 0;
+  flex: 1 1 128px;
+}
+[data-orca-settings] [data-orca-general-group] [data-settings-row] [data-orca-row-title] {
+  color: var(--orca-foreground);
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 500;
+}
+[data-orca-settings] [data-orca-general-group] [data-settings-row] [data-orca-row-desc] {
+  margin-top: 4px;
+  color: var(--orca-muted-foreground);
+  font-size: var(--orca-text-settings-detail);
+  line-height: 1.35;
+}
+[data-orca-settings] [data-orca-general-group] [data-settings-row] [data-orca-row-control] { flex: none; max-width: 100%; }
+
+/* Orca's main.css:1844-1856 shell-card variant: the settings-view-shell takes the sidebar
+ * tint, the sidebar drops its border and the settings card gets the shell radius. Pivot's
+ * settings is a FLOATING DIALOG, so only the card's own colour/radius is taken here (the
+ * dialog shell above already owns its own background and the [data-shell-card] variant
+ * does not apply). */
+[data-orca-settings-dialog] [data-settings-sidebar] { border-right: 1px solid var(--orca-worktree-sidebar-border); }
+
+/* SearchableSetting (section-layout/SearchableSetting.tsx:28-35) — a wrapper around a row
+ * that keeps the row identity while search filters it. Not a nested row: its child keeps
+ * the divider, so the wrapper itself draws none. */
+[data-orca-settings] [data-settings-search-title] { display: contents; }
+
+/* AppearanceSelect (appearanceControls.tsx:145-165) is a custom popover trigger, not a
+ * native <select>; its w-48 class sets the same control width as the model row. The
+ * popover is portalled to body, so its recipes are scoped via [data-slot='select-list']. */
+[data-orca-settings] [data-slot='select-trigger'].w-48 { width: 12rem; }
+[data-orca-settings] [data-slot='select-value'] { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; text-align: left; }
+[data-orca-settings] [data-slot='select-value'] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-orca-settings] [data-slot='select-trigger'] > svg { width: 16px; height: 16px; }

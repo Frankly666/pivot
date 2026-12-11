@@ -35,16 +35,23 @@
  * dialog's width is that same page geometry — nav + column + the column's 40px insets — so the
  * right pane is wide enough for Multica's content before the viewport's 2rem gutter clamps it.
  * Squeezing the page into 48rem is what made the 280px nav a third of the dialog and distorted
- * the content. SettingsModal mirrors the active column onto :root as
- * --mc-settings-dialog-column (the dialog is an ancestor of settings-page__main). The nav width
- * and the column default live on :root for the same reason: custom properties inherit down. */
+ * the content.
+ *
+ * User 14:20 · the dialog is now the SAME width on every pane, including worker:
+ * --mc-settings-dialog-column is a fixed 64rem (Multica's `wide` column value,
+ * settings-page.tsx:590 — the widest column any pane asks for), and SettingsModal no longer
+ * mirrors the active pane's 56rem/64rem onto :root. The left/right ratio therefore follows
+ * Multica's settings layout consistently: nav = --sidebar-width (280px via
+ * --mc-settings-nav-column-w from sidebar.tsx SIDEBAR_WIDTH_THEMED), content = dialog minus
+ * nav, with the 56rem/64rem column centred inside that content (mx-auto + md:px-10).
+ * Clicking worker changes only the column inside the content, never the dialog's width. */
 :root {
   /* sidebar.tsx SIDEBAR_WIDTH_DEFAULT / SIDEBAR_WIDTH_THEMED: ListColumn width="nav" is
    * w-(--sidebar-width), i.e. clamp(200px, var(--sidebar-panel-width, 280px), 320px). */
   --mc-settings-nav-w: 280px;
   --mc-settings-nav-column-w: clamp(200px, var(--mc-sidebar-panel-width, var(--mc-settings-nav-w)), 320px);
-  /* Mirrored by SettingsModal when the wide `executors` pane is active (64rem). */
-  --mc-settings-dialog-column: 56rem;
+  /* Fixed for ALL panes: settings-page.tsx:590 `active.wide ? "64rem" : "56rem"` (wide). */
+  --mc-settings-dialog-column: 64rem;
 }
 .settings-dialog {
   display: flex; flex-direction: column; gap: 0;
@@ -57,7 +64,7 @@
 }
 @media (min-width: 40rem) {
   /* --sidebar-width nav (200–320, theme-set) + --settings-column + md:px-10 × 2.
-   * SettingsModal sets --mc-settings-dialog-column to 64rem for the wide executors pane. */
+   * No per-pane override: one width, one nav/content ratio (worker included). */
   .settings-dialog {
     width: calc(var(--mc-settings-nav-column-w) + var(--mc-settings-dialog-column) + 80px);
     max-width: calc(100% - 2rem);
@@ -229,6 +236,8 @@
 [data-mc='settings'] .settings-page__head {
   display: flex; flex: none; align-items: center; gap: 8px;
   height: 48px;
+  /* SETTINGS_HEADER_RAIL (settings-page.tsx:108-122,590): the rail shares the
+   * centred --settings-column edge; 56rem / wide 64rem are Multica's own values. */
   padding-left: max(24px, calc(50% - var(--mc-settings-column) / 2 + 32px));
   padding-right: max(24px, calc(50% - var(--mc-settings-column) / 2 + 40px));
   border-bottom: 1px solid var(--ds-border); background: var(--ds-page-canvas);
@@ -672,5 +681,27 @@ html:has([data-mc='settings']) body {
 [data-slot='slider-thumb']:hover,
 [data-slot='slider-thumb']:active,
 [data-slot='slider-thumb']:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--mc-ring) 50%, transparent); }
+
+/* ═══════════ User 14:20 · 主脑模型 row (moved out of the page header) ═══════════
+ * Control = donor select.tsx SelectTrigger (size=sm, the same data-slot recipe as
+ * AppearanceSelect above, with the donor's `w-48` from appearance-tab.tsx:234).
+ * A native <select> only needs the UA chrome removed and the donor chevron
+ * (select.tsx:68 ChevronDownIcon className="pointer-events-none size-4 text-muted-foreground")
+ * laid over it — the same two declarations the old page-header select used
+ * (multica-shell.css SA-84 #5), so no new appearance is invented. */
+.mc-settings-model { position: relative; display: inline-flex; flex: none; align-items: center; }
+.mc-settings-model > [data-slot='select-trigger'] {
+  appearance: none; -webkit-appearance: none;
+  max-width: 100%; padding-right: 28px;
+  overflow: hidden; text-overflow: ellipsis;
+}
+/* donor select.tsx:56-62 `disabled:cursor-not-allowed disabled:opacity-50
+ * disabled:hover:border-input disabled:hover:bg-transparent`. */
+.mc-settings-model > [data-slot='select-trigger']:disabled { cursor: not-allowed; opacity: 0.5; }
+.mc-settings-model > [data-slot='select-trigger']:disabled:hover { border-color: var(--mc-input); background: transparent; }
+.mc-settings-model__chevron {
+  position: absolute; top: 50%; right: 8px; translate: 0 -50%;
+  pointer-events: none; color: var(--mc-muted-foreground);
+}
 
 .mc-appearance-content-sample p { margin: 0; }
