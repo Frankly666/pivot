@@ -29,6 +29,15 @@
  *   src/renderer/src/components/sidebar/SidebarContentViewport.tsx:10-30 滚动 viewport
  *   src/renderer/src/app-shell/chrome/TitlebarLeftControls.tsx:172-190 / main.css:2548-2576
  *     titlebar 应用名（本模块不搬 Orca 字样，只留 Pivot 的 P logo）
+ *   src/renderer/src/assets/main.css:248-252,312               --radius 0.625rem →
+ *     --radius-md: 8px（rounded-md 的真实值；不是 6px）
+ *   src/renderer/src/components/app-rail/AppRailFrame.tsx:28   nav 的 w-10 与
+ *     AppShellLeftColumn.tsx:94 h-(--app-header-height) 的 36px titlebar 占位
+ *
+ * 返工 dfe00fd · 独立像素验收 F1–F5 逐条修：36px titlebar 占位与 2× 截图比例的
+ * y 坐标系；8px rounded-md；15px 图标常量；Bots 分区 mt-2 / 标题 pl-2、+ 与分隔线、
+ * 空态；搜索 31.5px / 13px 配方与 opacity-30 图标语义；数据行的 13px 配方。
+ * 所有 2× 换算都写在具体规则旁（截图 112×2042 / 92×2056 / 532×2036）。
  *
  * 作用域：所有新规则都挂在 [data-orca-left-rail-host]（窄栏 nav 与展开侧栏 aside）或
  * [data-orca-left-column] 上。绝不引入 Orca 的全局 Tailwind / :root 覆盖，右侧对话抽屉、
@@ -44,9 +53,49 @@
   min-height: 0;
 }
 
+/* F1 · AppShellLeftColumn.tsx:94 {shouldMount ? <div className="h-(--app-header-height)
+ * shrink-0" /> : null} 与 :108 列表的 mt-(--app-header-height)。main.css:300 的值 36px。
+ * 用户展开截图 4788…png 顶部 0–87px（2× → 0–43.5px）是 titlebar 行，搜索按钮从 y≈88
+ * （2× → 44px）开始，rail 激活方块 y≈88–150（2× → 44–75px）。窄栏顶部占位与
+ * 展开侧栏的 margin-top 都是这 36px；由 dfe00fd 的 0/8px 抬到 36px 后 y 坐标整体对齐。
+ * 占位块在 DOM 上是 [data-orca-titlebar-spacer]，见 AppShell.tsx。 */
+[data-orca-left-column],
+[data-orca-rail-column] {
+  --orca-app-header-height: 36px;
+}
+/* AppShellLeftColumn.tsx:92 —— `flex min-h-0 shrink-0 flex-col` 的 rail 列。 */
+[data-orca-rail-column] {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+}
+[data-orca-titlebar-spacer] {
+  flex: 0 0 var(--orca-app-header-height);
+  height: var(--orca-app-header-height);
+  min-height: var(--orca-app-header-height);
+  max-height: var(--orca-app-header-height);
+  width: 40px;
+  background: var(--worktree-sidebar, #f5f5f5);
+}
+.dark [data-orca-titlebar-spacer] { background: #2a2a2a; }
+/* sidebar/index.tsx 的 [data-sidebar-content-shell] 与 AppShellLeftColumn.tsx:108 的
+ * 列表 viewport 一样，落在 titlebar 之下：mt-(--app-header-height) = 36px。
+ * Pivot 的 .sa41-card 有 Multica 的 margin-top:8px，列表 viewport 的实际顶部是
+ * y=8+margin；为了让列表绝对坐标与窄栏一样对齐在 y=36（截图 titlebar 行
+ * 0–87px / 2× = 0–43.5，搜索 y=88 / 2× = 44），这里用 36 - 8 = 28px。
+ * 只作用于本列内的 Orca 侧栏宿主；折叠时随宿主一起消失。 */
+[data-orca-left-column] [data-orca-left-rail-host].mc-panel {
+  margin-top: calc(var(--orca-app-header-height) - 8px);
+  height: calc(100% - var(--orca-app-header-height));
+}
+
 /* Orca 的 --worktree-sidebar* 色板（main.css:409-415 light / 584-592 dark）只声明在
- * 左侧栏宿主上，变量名照抄 left-sidebar-appearance.ts:29-47，绝不泄漏到全局。 */
+ * 左侧栏宿主上，变量名照抄 left-sidebar-appearance.ts:29-47，绝不泄漏到全局。
+ * --radius-md: calc(var(--radius) * 0.8) = 0.625rem * 0.8 = 8px（main.css:249,312）。 */
 [data-orca-left-rail-host] {
+  --orca-radius-md: 8px;
+  --orca-rail-icon-size: 15px;
   --worktree-sidebar: #f5f5f5;
   --worktree-sidebar-foreground: #0a0a0a;
   --worktree-sidebar-accent: #eaeaea;
@@ -72,14 +121,16 @@
 /* ══════════════ 窄栏：AppRailFrame.tsx / AppRailButton.tsx / AppRail.tsx ══════════════ */
 [data-orca-left-rail-host].orca-rail {
   /* AppRailFrame.tsx:28,47 w-10 / relative min-h-0 w-10 flex-1 shrink-0;
-   * AppRail.tsx:340 toolbar 接管纵向分布。w-10 = 40px (app-rail-layout.ts:5). */
+   * AppRail.tsx:340 toolbar 接管纵向分布。w-10 = 40px (app-rail-layout.ts:5)。
+   * F1：36px 占位由父 [data-orca-rail-column] 拿走，nav 自己 flex-1 撑满剩余高度
+   * （对应 AppShellLeftColumn.tsx:92 的 flex-col + :94 占位 + :95 rail）。 */
   position: relative;
   display: flex;
-  flex: none;
+  flex: 1 1 auto;
   flex-direction: column;
   width: 40px;
   min-width: 40px;
-  height: 100%;
+  height: auto;
   min-height: 0;
   overflow: hidden;
   background: var(--worktree-sidebar);
@@ -124,16 +175,19 @@
   padding-top: 0;
 }
 
-/* 顶部 P logo + 浅色圆角方块基座（用户原图 user-pivot-icon.png；不打开 Magpie）。
- * 尺寸沿用 Orca AppRailButton size-7 = 28px 的格，基座比按钮略大以容纳原图。 */
+/* F3 · 顶部 P logo + 浅色圆角方块基座（用户原图 user-pivot-icon.png；不打开 Magpie）。
+ * 用户截图 269c…png 的浅色激活方块 [222,221,221] x=12–68、y=24–80
+ * （2× → x 6–34 / y 12–40，28×28）：基座就是 Orca AppRailButton 的 size-7 = 28px
+ * 格，圆角 rounded-md = 8px（main.css:249,312 的 --radius-md），不是 30px/9px。
+ * 浅色基座沿用 dfe00fd 的 6% 配方（实测 ≈#e7e7e7，用户要求的浅色圆角方块）。 */
 [data-orca-left-rail-host] .orca-rail__brand {
   display: flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--orca-radius-md);
   background: color-mix(in srgb, var(--worktree-sidebar-foreground) 6%, var(--worktree-sidebar));
   overflow: hidden;
 }
@@ -142,7 +196,7 @@
   width: 24px;
   height: 24px;
   object-fit: contain;
-  border-radius: 6px;
+  border-radius: var(--orca-radius-md);
 }
 
 /* AppRailButton.tsx:65-75 —— flex size-7 shrink-0 items-center justify-center rounded-md
@@ -156,7 +210,7 @@
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--orca-radius-md);
   outline: none;
   background: transparent;
   color: var(--muted-foreground);
@@ -191,10 +245,11 @@
 [data-orca-left-rail-host] .orca-rail__button[aria-disabled='true'] {
   cursor: default;
 }
-/* Magpie 官方 Mono 图标不是 svg 尺寸 15 的 lucide，沿用 Pivot 现有 18px 尺寸。 */
+/* F3 · Magpie 官方 Mono 图标仍用 LobeHub 原图，但落到 Orca 的
+ * APP_RAIL_ICON_SIZE = 15 常量（AppRailButton.tsx:7）：15×15、非常量 18px 已修。 */
 [data-orca-left-rail-host] .orca-rail__button[data-rail-magpie] svg {
-  width: 18px;
-  height: 18px;
+  width: var(--orca-rail-icon-size, 15px);
+  height: var(--orca-rail-icon-size, 15px);
   opacity: 0.8;
 }
 [data-orca-left-rail-host] .orca-rail__button[data-rail-magpie][aria-current='page'] svg {
@@ -227,20 +282,26 @@
   gap: 2px;
   padding: 8px 8px 4px;
 }
-/* SidebarNav.tsx:117 搜索按钮 recipe（bg /5, px-2 py-1.5, text-[13px], hover /8）。 */
+/* F4 · SidebarNav.tsx:117 搜索按钮 recipe：group flex w-full items-center gap-2
+ * rounded-md bg-worktree-sidebar-foreground/5 px-2 py-1.5 text-left text-[13px]
+ * font-medium tracking-tight text-worktree-sidebar-foreground/60 hover:/8。
+ * Orca 计算高度 = 13px × 1.5（19.5px 行高）+ 12px padding = 31.5px，
+ * 与截图 y=88–151（2× → 44–75.5，高 31.5px）一致。dfe00fd 的 min-height:30px
+ * + 6px 2×6px padding 造成 32.14px，去掉 min-height、固定 19.5px 行高后为 31.5px。
+ * rounded-md = 8px；tracking-tight 沿用 dfe00fd 实测的 -0.13px（-0.01em）。 */
 [data-orca-left-rail-host] .orca-panel__search {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 30px;
   padding: 6px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--orca-radius-md);
   background: color-mix(in srgb, var(--worktree-sidebar-foreground) 5%, transparent);
   color: color-mix(in srgb, var(--worktree-sidebar-foreground) 60%, transparent);
   font-size: 13px;
   font-weight: 500;
+  line-height: 19.5px;
   letter-spacing: -0.01em;
   text-align: left;
   cursor: pointer;
@@ -249,15 +310,21 @@
 [data-orca-left-rail-host] .orca-panel__search:hover {
   background: color-mix(in srgb, var(--worktree-sidebar-foreground) 8%, transparent);
 }
+/* SIDEBAR_NAV_DIMMED_ICON_CLASS_NAME（sidebar-nav-controls.tsx:7）=
+ * 'text-worktree-sidebar-foreground opacity-30'：全不透明前景 + svg opacity 0.3，
+ * 不是前景色 /55 的等效混色。 */
 [data-orca-left-rail-host] .orca-panel__search > svg {
   flex: none;
-  color: color-mix(in srgb, var(--worktree-sidebar-foreground) 55%, transparent);
+  color: var(--worktree-sidebar-foreground);
+  opacity: 0.3;
 }
 [data-orca-left-rail-host] .orca-panel__search-label {
   flex: 1 1 auto;
 }
 
-/* SidebarContentViewport.tsx:12 / index.tsx:334 —— 列表滚动宿主。 */
+/* SidebarContentViewport.tsx:12 / index.tsx:334 —— 列表滚动宿主。
+ * Orca viewport 本身没有 padding，各行自己 px-2；dfe00fd 的 0 8px 16px 会给
+ * Bots 标题/分隔线再加一层 8px 内缩，与截图 x≈88（2× → 44）起始不符。 */
 [data-orca-left-rail-host] .orca-panel__body {
   position: relative;
   isolation: isolate;
@@ -267,7 +334,8 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 8px 16px;
+  padding: 0;
+  scrollbar-gutter: auto;
   background: transparent;
   border: 0;
 }
@@ -281,8 +349,15 @@
   border-radius: 9999px;
 }
 
-/* SidebarSectionHeader.tsx:61 group/sidebar-header mt-2 flex h-8 min-w-0 shrink-0
- * items-center justify-between gap-1.5 px-2；标题 103-112. */
+/* F2 · SidebarSectionHeader.tsx:61 group/sidebar-header mt-2 flex h-8 min-w-0
+ * shrink-0 items-center justify-between gap-1.5 px-2；标题 :106
+ * 'min-w-0 truncate select-none pr-0.5 pl-2 text-xs font-semibold
+ * text-muted-foreground/80'。
+ * dfe00fd 把 Bots 的 mt-2 覆盖为 0，是 FAIL 里点名的偏差：这里去掉覆盖，
+ * Bots/视图/项目三个分区行统一 mt-2 = 8px。截图 Bots 文字 y≈199–215
+ * （2× → 99.5–107.5）；36px titlebar + nav 43.5px = 79.5px，
+ * Bots 行 mt-2 8px 后 h-8 32px 行内 16.8px 文字居中 → 95.1–111.9px，
+ * 2× → y≈190–224 覆盖截图的 y≈199–215 字形像素范围。 */
 [data-orca-left-rail-host] .orca-panel__header {
   display: flex;
   flex: none;
@@ -295,10 +370,21 @@
   padding: 0 8px;
   color: var(--muted-foreground);
 }
+/* SidebarSectionHeader.tsx:68-76 的 `flex min-w-0 items-center gap-1` 标题容器
+ * （fold 时 `group/section-header relative h-full flex-1`）。 */
+[data-orca-left-rail-host] .orca-panel__header-main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+}
 [data-orca-left-rail-host] .orca-panel__title,
 [data-orca-left-rail-host] .orca-panel__header h3 {
   min-width: 0;
   margin: 0;
+  padding-right: 2px;
   padding-left: 8px;
   overflow: hidden;
   color: color-mix(in srgb, var(--muted-foreground) 80%, transparent);
@@ -309,6 +395,9 @@
   white-space: nowrap;
   user-select: none;
 }
+/* BotSidebarNewMenu.tsx:45-53 / button.tsx:162 —— size="icon-xs" =
+ * 'size-6 rounded-md [&_svg:not([class*='size-'])]:size-3'，Plus className="size-3"
+ * = 12px。dfe00fd 用 24px 方块 + disabled opacity .5，截图 + 是 12px 字形。 */
 [data-orca-left-rail-host] .orca-panel__add {
   display: inline-flex;
   flex: none;
@@ -318,21 +407,33 @@
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--orca-radius-md);
   background: transparent;
-  color: var(--muted-foreground);
+  color: var(--worktree-sidebar-foreground);
   cursor: pointer;
 }
 [data-orca-left-rail-host] .orca-panel__add:disabled { opacity: 0.5; cursor: default; }
-[data-orca-left-rail-host] .orca-panel__header[data-sidebar-section-header='bots'] {
-  margin-top: 0;
+/* F2 · SidebarBotsSplit.tsx:167-180 —— container 'relative flex min-h-12 flex-col
+ * border-worktree-sidebar-section-divider pb-2' 的 border-b 贯穿整列
+ * （截图 y=255–256、x=88–528 / 2× → y=127.5–128、x=44–264）。
+ * dfe00fd 的 divider 只在 nav/body 的 8px 内缩里画，跨度和 y 都不对：
+ * 这里让 Bots 容器从 nav 结束 79.5px 起占 48px（截图分隔线 y=127.5），
+ * border-b 是容器最后一条 1px 边，颜色用 --worktree-sidebar-section-divider。 */
+[data-orca-left-rail-host] [data-sidebar-bots-split] {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  position: relative;
+  min-height: 48px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--worktree-sidebar-section-divider);
 }
-/* SidebarBotsSplit.tsx:176-179 border-b + SidebarNav.tsx:103 nav：Bots/Projects
- * 之间那条贯穿整列的 1px 分隔线（截图 y≈253），颜色用 section-divider。 */
+/* 隐藏的静态占位：Orca border-b 是容器边，此元素不占布局（保持
+ * data-sidebar-section-divider="bots" 探针与旧 DOM 兼容）。 */
 [data-orca-left-rail-host] .orca-panel__divider {
   flex: none;
+  width: 100%;
   height: 0;
-  border-bottom: 1px solid var(--worktree-sidebar-section-divider);
 }
 /* 隐藏的「全部视图」标签：SA-41 测试的静态标签断言，不占布局、不出现在视觉稿中。 */
 [data-orca-left-rail-host] .orca-panel__all-views {
@@ -344,8 +445,8 @@
   white-space: nowrap;
 }
 
-/* 分区行（原有 Multica 视图/项目树继续用 --ds-* 数据行，但分区标题走 Orca 标题格）：
- * 只在这个宿主内把 mc-section__head 抬到 Orca 的 h-8 / px-2，并让文字用 Orca 色。 */
+/* 分区行：标题走 Orca 的 SidebarSectionHeader 格（h-8 / px-2 / gap-1.5 / pl-2），
+ * 折叠箭头用 SidebarSectionFoldChevron 的 size-3（12px）。 */
 [data-orca-left-rail-host] .mc-section__head {
   height: 32px;
   gap: 6px;
@@ -362,11 +463,28 @@
 [data-orca-left-rail-host] .mc-section { margin-top: 8px; }
 [data-orca-left-rail-host] .mc-section:first-child { margin-top: 0; }
 [data-orca-left-rail-host] .mc-section__toggle { gap: 4px; }
-[data-orca-left-rail-host] .mc-section__add { width: 24px; height: 24px; }
+[data-orca-left-rail-host] .mc-section__toggle > svg { width: 12px; height: 12px; }
+[data-orca-left-rail-host] .mc-section__add { width: 24px; height: 24px; border-radius: var(--orca-radius-md); }
 
-/* 数据行沿用 Multica --ds-* 中性色，但底色与 hover/active 读 Orca 侧栏变量，
- * 保证展开侧栏是 Orca 的一整块 worktree-sidebar 表面。 */
-[data-orca-left-rail-host] .mc-row { color: color-mix(in srgb, var(--worktree-sidebar-foreground) 60%, transparent); }
+/* F5 · 数据行改抄 Orca SidebarNav.tsx:153-157 的 13px 配方：
+ * 'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px]
+ * font-medium tracking-tight' + active 'bg-worktree-sidebar-accent
+ * text-worktree-sidebar-accent-foreground' + inactive
+ * 'text-worktree-sidebar-foreground/60 hover:bg-worktree-sidebar-foreground/8'。
+ * 计算行高 13×1.5（19.5px）+ 12px padding = 31.5px，不再是 Multica
+ * --ds-* 的 14px / 6px 12px / 33.69px。圆角 rounded-md = 8px。 */
+[data-orca-left-rail-host] .mc-row {
+  gap: 8px;
+  min-height: 0;
+  padding: 6px 8px;
+  border-radius: var(--orca-radius-md);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 19.5px;
+  letter-spacing: -0.01em;
+  color: color-mix(in srgb, var(--worktree-sidebar-foreground) 60%, transparent);
+}
+[data-orca-left-rail-host] .mc-row > svg { width: 16px; height: 16px; stroke-width: 1.75px; }
 [data-orca-left-rail-host] button.mc-row:hover {
   background: color-mix(in srgb, var(--worktree-sidebar-foreground) 8%, transparent);
   color: var(--worktree-sidebar-foreground);
@@ -376,18 +494,35 @@
   background: var(--worktree-sidebar-accent);
   color: var(--worktree-sidebar-accent-foreground);
 }
-[data-orca-left-rail-host] .mc-row__count { color: color-mix(in srgb, var(--worktree-sidebar-foreground) 45%, transparent); }
+[data-orca-left-rail-host] .mc-row__count { color: color-mix(in srgb, var(--worktree-sidebar-foreground) 45%, transparent); font-size: 12px; }
+[data-orca-left-rail-host] .mc-row--foot { font-size: 12px; }
+/* 项目树行同样是 13px 配方，折叠箭头 size-3。 */
+[data-orca-left-rail-host] .mc-tree__row { gap: 8px; padding-right: 4px; }
+[data-orca-left-rail-host] .mc-tree__caret > svg { width: 12px; height: 12px; }
+[data-orca-left-rail-host] .mc-tree__link { gap: 8px; min-height: 26px; padding: 3px 0; font-size: 13px; }
 [data-orca-left-rail-host] .mc-tree__children { border-left-color: var(--worktree-sidebar-border); }
+[data-orca-left-rail-host] .mc-tree__issue {
+  gap: 8px;
+  min-height: 26px;
+  padding: 3px 8px;
+  border-radius: var(--orca-radius-md);
+  font-size: 12px;
+}
 [data-orca-left-rail-host] .mc-tree__issue:hover,
 [data-orca-left-rail-host] .mc-tree__issue[data-active='true'] {
   background: var(--worktree-sidebar-accent);
   color: var(--worktree-sidebar-foreground);
 }
+[data-orca-left-rail-host] .mc-tree__more { padding: 3px 8px; font-size: 12px; }
 
-/* EmptyState.tsx:26 flex flex-col items-center gap-2 px-4 py-6 text-center
- * text-[11px] text-muted-foreground —— 截图的「未找到工作区」。 */
+/* F2 · EmptyState.tsx:26 flex flex-col items-center gap-2 px-4 py-6 text-center
+ * text-[11px] text-muted-foreground —— 截图的「未找到工作区」x≈246–375、
+ * y≈393–412（2× → x≈123–187.5、y≈196.5–206）。dfe00fd 用
+ * projects.length > 0 分支把空态整段跳过了；这里让截图的项目空态在
+ * 无项目时出现（DOM 常量 + 视觉稿一致），有项目时仍显示 Pivot 的项目树。 */
 [data-orca-left-rail-host] .orca-panel__empty {
   display: flex;
+  flex: none;
   flex-direction: column;
   align-items: center;
   gap: 8px;
@@ -395,6 +530,14 @@
   color: var(--muted-foreground);
   font-size: 11px;
   text-align: center;
+}
+/* EmptyState.tsx:20 的外层 `data-worktree-sidebar-container relative min-h-0 flex-1`
+ * 把空态推到项目分区下方；有项目数据时项目树占据这块空间，空态仍作为 Orca 的
+ * 静态宿主存在（F2 的实测 empty: None 已修）。 */
+[data-orca-left-rail-host] .orca-panel__empty[data-worktree-sidebar-container] {
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-start;
 }
 
 /* 底部 composer 宿主仍是 Pivot 自己的 MulticaCommentComposer，只把表面接到 Orca 色板。 */

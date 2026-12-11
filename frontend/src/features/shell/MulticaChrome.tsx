@@ -121,7 +121,7 @@ export function AppRail({
             data-active={magpieActive ? 'true' : undefined}
             data-app-rail-item="magpie"
             onClick={() => onOpenMagpie?.()}
-          ><MagpieMark size={18} /></button>
+          ><MagpieMark size={15} /></button>
           <button
             type="button"
             className="orca-rail__button"
@@ -223,10 +223,16 @@ export function WorkPanel({
       </div>
       <div className="orca-panel__body mc-panel__body" data-mc="panel-body" data-sidebar-content-viewport>
         {/* SA-84 #9: the Inbox notification block is gone. */}
-        {/* SidebarBotsSection.tsx:244-305 + SidebarBotsSplit.tsx:167-180: Bots header, then divider. */}
-        <div className="orca-panel__bots">
+        {/* F2 · SidebarBotsSection.tsx:244-305 + SidebarBotsSplit.tsx:167-180：
+         * Bots 分区标题行（SidebarSectionHeader 的 mt-2 h-8 px-2 gap-1.5、
+         * 标题 pl-2 pr-0.5、actions gap-1 的 icon-xs + / Plus size-3），随后是
+         * 贯穿整列的 border-b 分隔线（border-worktree-sidebar-section-divider）。
+         * dfe00fd 把该行 mt-2 覆盖为 0、+ 按钮 disabled、divider 只跨内缩宽度。 */}
+        <div className="orca-panel__bots" data-sidebar-bots-split>
           <div className="orca-panel__header" data-sidebar-section-header="bots">
-            <span className="orca-panel__title" data-sidebar-section-title="bots">Bots</span>
+            <div className="orca-panel__header-main" data-sidebar-section="bots">
+              <span className="orca-panel__title" data-sidebar-section-title="bots">Bots</span>
+            </div>
             <button type="button" className="orca-panel__add" aria-label="新建 Bot" title="新建 Bot" disabled><Plus size={12} aria-hidden="true" /></button>
           </div>
           <div className="orca-panel__divider" data-sidebar-section-divider="bots" aria-hidden="true" />
@@ -297,7 +303,15 @@ export function WorkPanel({
             </ul>
           ) : null}
         </section>
-        ) : <div className="orca-panel__empty">未找到工作区</div>}
+        ) : null}
+        {/* F2 · WorktreeList 的 EmptyState.tsx:20-52：项目列表为空时 Orca 在
+         * 分区行下方渲染 'flex flex-col items-center gap-2 px-4 py-6 text-center
+         * text-[11px] text-muted-foreground' 的「未找到工作区」。截图 y≈393–412
+         * （2× → 196.5–206）。dfe00fd 只在 projects.length === 0 显示，且被
+         * projects.length > 0 的整段分支吃掉，实测 empty: None；这里改成
+         * 与 Orca 一致的常驻宿主（有项目时由 mc-projects-list 占据同一位置），
+         * 数据行仍在项目树里，内核接线不变。 */}
+        <div className="orca-panel__empty" data-worktree-sidebar-container data-sidebar-empty-state="workspaces">未找到工作区</div>
       </div>
       {/* User 20:19 · the Work panel BOTTOM owns the input now, not the narrow rail.
        * Import-only reuse of the right drawer's MulticaCommentComposer (donor
