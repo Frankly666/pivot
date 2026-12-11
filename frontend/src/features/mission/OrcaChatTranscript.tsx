@@ -16,6 +16,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import type { PluggableList } from 'unified'
 import {
   ArrowDown, ArrowUp, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
   Ellipsis, Eye, Loader2, Mic, Plus, Shield, SlidersHorizontal, Square, SquareTerminal, X,
@@ -269,17 +271,28 @@ function OrcaDispatchedRoster({ calls, disclosure }: {
   )
 }
 
-/** Orca's document markdown components (comment-markdown-element-renderers.tsx)
- * with the chat's `native-chat-markdown` class + `native-chat-markdown.css`.
- * react-markdown + remark-gfm are Orca's own markdown stack; its Electron-only
- * code/math/mermaid/file-link renderers are not presentable from kernel text. */
+/** Orca's markdown stack: `commentMarkdownParsePlugins` begins with
+ * `remarkGfm` (shared/comment-markdown-parse-plugins.ts:1-10), which
+ * `CommentMarkdown` passes to react-markdown as `remarkPlugins`. Agents'
+ * text strikes only ~~double~~ tildes: `NativeChatMarkdown` passes
+ * `singleTildeStrikethrough={false}`, i.e. `doubleTildeStrikethrough`
+ * (shared/markdown/comment-markdown-remark-plugins.ts). */
+const COMMENT_MARKDOWN_REMARK_PLUGINS: PluggableList = [remarkGfm, [remarkGfm, { singleTilde: false }]]
+
+/** Orca's `createDocumentCommentMarkdownComponents`
+ * (comment-markdown-element-renderers.tsx:252-338) + the chat's
+ * `NATIVE_CHAT_TEXT_BLOCK_COMPONENTS` (NativeChatMarkdown.tsx:126-148), with
+ * the chat's `native-chat-markdown` class + `native-chat-markdown.css`.
+ * Orca's Electron-only code/math/mermaid/file-link/media renderers are not
+ * presentable from kernel text; `MARKDOWN_TABLE_CELL_COMPONENTS` keeps the
+ * cells' direction and spans as Orca does. */
 const DOCUMENT_MARKDOWN_COMPONENTS = {
-  p: ({ children }: { children?: React.ReactNode }) => <p className="my-2 first:mt-0 last:mb-0">{children}</p>,
+  p: ({ children }: { children?: React.ReactNode }) => <p className="my-2.5 first:mt-0 last:mb-0">{children}</p>,
   a: ({ href, children }: { href?: string; children?: React.ReactNode }) =>
     <a href={href} target="_blank" rel="noreferrer" className="break-all text-primary underline underline-offset-2 hover:text-primary/80">{children}</a>,
-  ul: ({ children }: { children?: React.ReactNode }) => <ul className="my-2 ms-5 list-disc space-y-1">{children}</ul>,
-  ol: ({ children }: { children?: React.ReactNode }) => <ol className="my-2 ms-5 list-decimal space-y-1">{children}</ol>,
-  li: ({ children }: { children?: React.ReactNode }) => <li className="leading-relaxed [&>input]:pointer-events-none">{children}</li>,
+  ul: ({ children }: { children?: React.ReactNode }) => <ul className="my-2.5 ms-5 list-disc space-y-0.75">{children}</ul>,
+  ol: ({ children, start }: { children?: React.ReactNode; start?: number }) => <ol start={start} className="my-2.5 ms-5 list-decimal space-y-0.75">{children}</ol>,
+  li: ({ children }: { children?: React.ReactNode }) => <li className="[&>input]:pointer-events-none">{children}</li>,
   h1: ({ children }: { children?: React.ReactNode }) => <h1 className="mb-2 mt-4 text-[18px] font-semibold leading-tight first:mt-0">{children}</h1>,
   h2: ({ children }: { children?: React.ReactNode }) => <h2 className="mb-2 mt-4 text-[16px] font-semibold leading-tight first:mt-0">{children}</h2>,
   h3: ({ children }: { children?: React.ReactNode }) => <h3 className="mb-2 mt-3 text-[15px] font-semibold leading-tight first:mt-0">{children}</h3>,
@@ -291,9 +304,13 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
   code: ({ children }: { children?: React.ReactNode }) => <code dir="ltr" className="rounded bg-accent px-1.5 py-0.5 font-mono text-[0.92em] [overflow-wrap:anywhere]">{children}</code>,
   table: ({ children }: { children?: React.ReactNode }) => (
     <div className="my-3 max-w-full overflow-x-auto rounded-md border border-border/60">
-      <table className="border-collapse [&_td]:border [&_td]:border-border/40 [&_td]:px-1 [&_td]:py-0.5 [&_th]:border [&_th]:border-border/40 [&_th]:px-1 [&_th]:py-0.5 [&_th]:font-semibold [&_th]:text-start">{children}</table>
+      <table className="min-w-full border-collapse text-[13px] [&_td]:border [&_td]:border-border/50 [&_td]:px-2 [&_td]:py-1.5 [&_th]:border [&_th]:border-border/50 [&_th]:bg-muted/60 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold">{children}</table>
     </div>
   ),
+  th: ({ style, colSpan, rowSpan, children }: { style?: React.CSSProperties; colSpan?: number; rowSpan?: number; children?: React.ReactNode }) =>
+    <th style={style} colSpan={colSpan} rowSpan={rowSpan}>{children}</th>,
+  td: ({ style, colSpan, rowSpan, children }: { style?: React.CSSProperties; colSpan?: number; rowSpan?: number; children?: React.ReactNode }) =>
+    <td style={style} colSpan={colSpan} rowSpan={rowSpan}>{children}</td>,
 }
 
 /** NativeChatUserBubble.tsx:4-21 / NativeChatAssistantMessageRow.tsx:100-129.
@@ -309,7 +326,7 @@ function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage }) {
         <div className="min-w-0 max-w-[80%] rounded-xl border border-chat-user-border bg-chat-user-surface px-3.5 py-2.5 text-sm text-chat-foreground-strong select-text">
           <div className="-mx-3.5 px-3.5">
             <div className="native-chat-markdown text-sm" data-native-chat-find-entry={message.id}>
-              <ReactMarkdown components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
+              <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
             </div>
           </div>
         </div>
@@ -319,7 +336,7 @@ function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage }) {
   return (
     <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground">
       <div className="native-chat-markdown text-sm break-words">
-        <ReactMarkdown components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
+        <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
       </div>
     </div>
   )
@@ -1051,14 +1068,19 @@ export function OrcaChatView({
   }, [])
 
   // Orca's `NativeChatTranscriptRow`: status beneath the prompt; fold really
-  // changes which rows draw. `continuesTurn` is Orca's -mb-2 row join.
+  // changes which rows draw. The bar's own `-mb-2` overhang follows
+  // `nativeChatBarDrawsJoin` (working status sits right above a work row);
+  // `NativeChatTranscriptRow.tsx:177-188` draws the separate `-mb-2` row join
+  // for `continuesTurn` when `endsBlock`, the response's actions in a settled
+  // turn and the "New" line do not keep the whole gap.
   const content: React.ReactNode[] = []
   for (const slot of slots) {
     const { row, status, turnKey } = slot
     const statusRow = status ? (
       <OrcaWorkingStatus startedAt={status.startedAt} workedSeconds={status.workedSeconds}
         expanded={turnKey ? expandedTurns.has(turnKey) : undefined}
-        onToggle={slot.turnFolds && turnKey ? () => toggleTurn(turnKey) : undefined} joinsBelow />
+        onToggle={slot.turnFolds && turnKey ? () => toggleTurn(turnKey) : undefined}
+        joinsBelow />
     ) : null
     const rowNode = row.kind === 'run'
       ? <OrcaToolRun calls={row.calls} disclosure={useDisclosure(`run:${row.id}`, false)} live={working} />
@@ -1071,7 +1093,9 @@ export function OrcaChatView({
     content.push(
       // NativeChatTranscriptRow: statusAbove on provider-opened turns (no
       // prompt in this conversation); otherwise beneath the user's prompt.
-      <div key={row.id} className={cn('flex flex-col gap-4', slot.continuesTurn && !slot.endsBlock && '-mb-2')}>
+      <div key={row.id} className={cn('flex flex-col gap-4',
+        slot.continuesTurn && !slot.endsBlock &&
+          !(slot.endsResponse && !slot.activeTurnIsWorking) && '-mb-2')}>
         {slot.statusAbove ? statusRow : null}
         {slot.drawsRow ? rowNode : null}
         {slot.statusAbove ? null : statusRow}

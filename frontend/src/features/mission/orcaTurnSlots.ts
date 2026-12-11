@@ -7,14 +7,22 @@
  *   (`nativeChatTurnFoldRow`, `nativeChatTurnAnswerRows`, `nativeChatTurnFold`)
  * - renderer/src/components/native-chat/conversation/slots/
  *   native-chat-transcript-slots.ts (`settledTurnKeys`, status at the turn's
- *   first row, `turnFolds`, `markNativeChatTurnContinuations`)
+ *   first row, `turnFolds`, `endsResponse`, `markNativeChatTurnContinuations`)
+ * - native-chat-activity-row-joins.ts (`nativeChatSlotEndsOnBar`,
+ *   `endsWorkAboveReply`), native-chat-turn-bar-joins.ts (`opensJoined`,
+ *   `markNativeChatTurnBarJoins`), viewport/virtualization/
+ *   native-chat-row-height-estimate.ts (`nativeChatRowContentMetrics`,
+ *   `nativeChatMetricsEndOnWork`, `nativeChatMetricsDrawProse`,
+ *   `nativeChatMetricsDrawOnlyWork`)
  * - shared/native-chat/transcript/turns/native-chat-turn-status.ts
  *   (`selectNativeChatTurnStatuses`: only `isWorking` has an `active` clock)
  *
  * Pivot2 has no journal blocks / receipts / host durations, so the fold sees
  * exactly the row facts the kernel publishes: role, prose, tool runs, roster
  * rows and the `turn` SSE's one settlement. User rows and task rows stay
- * outside the fold, as Orca's user anchors and `outlivesTurn` rows do.
+ * outside the fold, as Orca's user anchors and `outlivesTurn` rows do. The
+ * join's `metrics` is the row-fact subset of Orca's
+ * `NativeChatRowContentMetrics` that these kernel rows can prove.
  */
 import type { OrcaChatMessage, OrcaTurnTiming } from './orcaChatAdapter'
 
@@ -39,7 +47,17 @@ export interface OrcaTurnSlot {
   readonly turnFolds: boolean
   /** The next assistant/reasoning row is in the same turn: Orca's -mb-2 join. */
   continuesTurn?: boolean
+  /** Orca's `endsBlock`: the person's prompt, a row ending on its turn bar,
+   *  or an open turn's work right above a reply. */
   endsBlock?: boolean
+  /** Orca's `endsResponse`: the turn's last drawn assistant row with words.
+   *  Its response controls keep the full gap below the row. */
+  endsResponse?: boolean
+  /** Orca's `activeTurnIsWorking`: only the live turn's own row is working. */
+  activeTurnIsWorking?: boolean
+  /** Orca's `barJoinsBelow` (native-chat-turn-bar-joins.ts): the turn's bar
+   *  sits directly above a work/compaction row, which it pulls up close. */
+  barJoinsBelow?: boolean
 }
 
 /** Orca `nativeChatRowTurnKeys` with host `turn_id` attribution: mapped rows
@@ -168,8 +186,105 @@ export function orcaTurnFold(input: {
   return { foldedRows, foldableTurnKeys }
 }
 
-/** Orca `markNativeChatTurnContinuations`: the row's next assistant step
- * sits 8px below rather than a whole column gap below. */
+/** The row-fact subset of Orca's `NativeChatRowContentMetrics`
+ * (`native-chat-row-height-estimate.ts:18-31,117-150`). The kernel publishes
+ * text, tool calls and one durable roster row per dispatched turn; it has no
+ * image blocks or provider frame blocks. `textLines` is Orca's
+ * `estimateNativeChatTextLines(markdown, 96)` at the default typography. */
+interface OrcaRowMetrics {
+  readonly role: string
+  readonly textLines: number
+  readonly imageCount: number
+  readonly toolCount: number
+  readonly subagentGroupCount: number
+  readonly backgroundTaskCount: number
+}
+function orcaRowMetrics(row: OrcaTranscriptRow): OrcaRowMetrics {
+  if (row.kind === 'roster') {
+    return { role: 'tool', textLines: 0, imageCount: 0, toolCount: 0, subagentGroupCount: 1, backgroundTaskCount: 0 }
+  }
+  if (row.kind === 'run') {
+    return { role: 'tool', textLines: 0, imageCount: 0, toolCount: row.calls.length, subagentGroupCount: 0, backgroundTaskCount: 0 }
+  }
+  const message = row.message
+  return {
+    role: message.role === 'user' ? 'user' : 'assistant',
+    textLines: estimateOrcaTextLines(message.text),
+    imageCount: 0,
+    toolCount: message.tools.length,
+    subagentGroupCount: 0,
+    backgroundTaskCount: 0,
+  }
+}
+
+/** Orca's `estimateNativeChatTextLines` (wrapped display lines, min 1 per
+ * source line) with its default `charsPerLine: 96`; the kernel's prose is
+ * already the markdown `nativeChatProseToMarkdown` would produce. */
+function estimateOrcaTextLines(markdown: string, charsPerLine = 96): number {
+  if (!markdown.length) return 0
+  let lines = 0
+  let lineStart = 0
+  for (let index = 0; index <= markdown.length; index += 1) {
+    if (index === markdown.length || markdown.charCodeAt(index) === 10) {
+      lines += Math.max(1, Math.ceil((index - lineStart) / charsPerLine))
+      lineStart = index + 1
+    }
+  }
+  return lines
+}
+
+const drawsWork = (metrics: OrcaRowMetrics): boolean =>
+  metrics.toolCount + metrics.subagentGroupCount + metrics.backgroundTaskCount > 0
+/** Orca's `nativeChatMetricsDrawProse`, `...EndOnWork`, `...DrawOnlyWork`. */
+const metricsDrawProse = (metrics: OrcaRowMetrics): boolean =>
+  metrics.role !== 'reasoning' && (metrics.textLines > 0 || metrics.imageCount > 0)
+const metricsEndOnWork = (metrics: OrcaRowMetrics): boolean =>
+  metrics.role === 'reasoning' ||
+  ((metrics.role === 'assistant' || metrics.role === 'system') && drawsWork(metrics))
+const metricsDrawOnlyWork = (metrics: OrcaRowMetrics): boolean =>
+  metrics.role === 'reasoning' || (!metricsDrawProse(metrics) && drawsWork(metrics))
+
+/** Orca's `nativeChatSlotEndsOnBar` (`native-chat-activity-row-joins.ts:54-61`).
+ * Pivot2 has no turn diffs, receipts or opened pull requests. */
+function orcaSlotEndsOnBar(slot: OrcaTurnSlot): boolean {
+  return slot.status !== null && (slot.statusAbove !== true || !slot.drawsRow)
+}
+
+/** Orca's `opensJoined` (`native-chat-turn-bar-joins.ts:24-47`): the slot
+ * opens on a work row of this turn (kernel roster/task rows stand in for
+ * Orca's subagent group / background task rows). No compaction boundary,
+ * item notes, bot updates or receipts exist in Pivot2. */
+function orcaOpensJoined(slot: OrcaTurnSlot | undefined, ownBar: boolean, turnKey: string | undefined): boolean {
+  if (!slot || !(ownBar || slot.status === null || slot.statusAbove !== true) || !slot.drawsRow) return false
+  // Pivot2's transcript has no "New" marker or timed rows between slots, so
+  // `nativeChatBarDrawsJoin` is true for every `barJoinsBelow` here.
+  return slot.turnKey === turnKey && metricsDrawOnlyWork(orcaRowMetrics(slot.row))
+}
+
+/** Orca's `markNativeChatTurnBarJoins` (`native-chat-turn-bar-joins.ts:66-88`). */
+function markBarJoins(slots: readonly OrcaTurnSlot[]): void {
+  slots.forEach((slot, index) => {
+    if (slot.status === null) return
+    const joins = slot.statusAbove === true && slot.drawsRow
+      ? orcaOpensJoined(slot, true, slot.turnKey)
+      : orcaSlotEndsOnBar(slot) && orcaOpensJoined(slots[index + 1], false, slot.turnKey)
+    if (joins) slot.barJoinsBelow = true
+  })
+}
+
+/** Orca's `endsWorkAboveReply` (`native-chat-activity-row-joins.ts:64-77`). */
+function orcaEndsWorkAboveReply(slot: OrcaTurnSlot, next: OrcaTurnSlot): boolean {
+  return slot.drawsRow &&
+    (slot.status === null || slot.statusAbove === true) &&
+    metricsEndOnWork(orcaRowMetrics(slot.row)) &&
+    metricsDrawProse(orcaRowMetrics(next.row))
+}
+
+/** Orca's `markNativeChatTurnContinuations` (`native-chat-activity-row-joins.ts:84-110`):
+ * the row's next assistant step sits 8px below rather than a whole column
+ * gap below. `NativeChatTranscriptRow.tsx:177-188` draws `-mb-2` for a
+ * continuation that does not `endsBlock`, does not hold its response's
+ * actions in a settled turn, and has no "New" line below (Pivot2 has none). */
 function markContinuations(slots: readonly OrcaTurnSlot[], turnIsOpen: (key: string) => boolean): void {
   for (let index = 0; index < slots.length - 1; index += 1) {
     const slot = slots[index]!
@@ -178,11 +293,9 @@ function markContinuations(slots: readonly OrcaTurnSlot[], turnIsOpen: (key: str
       !(next.row.kind === 'message' && (next.row.message.role === 'assistant' || next.row.message.role === 'reasoning')) ||
       !next.drawsRow) continue
     slot.continuesTurn = true
-    // Orca's `nativeChatSlotEndsOnBar`: a bar under its row ends that block;
-    // in an open turn, work right above the reply's words does too.
-    if (slot.row.kind === 'message' && slot.row.message.role === 'user') slot.endsBlock = true
-    else if (slot.status && !slot.statusAbove) slot.endsBlock = true
-    else if (turnIsOpen(slot.turnKey) && slot.row.kind === 'run') slot.endsBlock = true
+    if ((slot.row.kind === 'message' && slot.row.message.role === 'user') ||
+      orcaSlotEndsOnBar(slot) ||
+      (turnIsOpen(slot.turnKey) && orcaEndsWorkAboveReply(slot, next))) slot.endsBlock = true
   }
 }
 
@@ -201,6 +314,7 @@ export function buildOrcaTurnSlots(input: {
     timings.filter((timing) => timing.workedSeconds !== null).map((timing) => timing.turnId),
   )
   const { foldedRows, foldableTurnKeys } = orcaTurnFold({ rows, turnKeys, settledTurnKeys, expandedTurnKeys })
+  const workingTurnKey = timings.find((timing) => timing.workedSeconds === null)?.turnId
   const slots: OrcaTurnSlot[] = rows.map((row, index) => {
     const turnKey = turnKeys[index]
     const folded = foldedRows.has(index)
@@ -218,10 +332,22 @@ export function buildOrcaTurnSlots(input: {
       folded,
       drawsRow: !folded,
       turnFolds: turnKey !== undefined && foldableTurnKeys.has(turnKey),
+      activeTurnIsWorking: turnKey !== undefined && turnKey === workingTurnKey,
     }
   })
   // A folded row still draws its turn's status bar, as Orca's slot does.
   const drawn = slots.filter((slot) => slot.drawsRow || slot.status)
+  // Orca's `endsResponse`: one action holder per turn, its last drawn
+  // assistant row with words (`native-chat-transcript-slots.ts:277-313`).
+  const lastWordsByTurn = new Map<string, OrcaTurnSlot>()
+  for (const slot of drawn) {
+    slot.endsResponse = false
+    if (slot.turnKey === undefined || !slot.drawsRow ||
+      !(slot.row.kind === 'message' && slot.row.message.role === 'assistant')) continue
+    if (metricsDrawProse(orcaRowMetrics(slot.row))) lastWordsByTurn.set(slot.turnKey, slot)
+  }
+  for (const slot of lastWordsByTurn.values()) slot.endsResponse = true
+  markBarJoins(drawn)
   markContinuations(drawn, (key) => !settledTurnKeys.has(key) || expandedTurnKeys.has(key))
   return drawn
 }
