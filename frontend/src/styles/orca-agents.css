@@ -4,6 +4,12 @@
  * are carried over with their original values: no new colors or spacing are invented. Token blocks
  * are scoped to [data-orca-agents] (the agents settings pane) and its portaled menus/tooltips via
  * [data-orca-agents-overlay]; no rules reach the rest of Pivot2. */
+/* Tailwind's generated utilities must be scoped to the same two hosts. `important` as a selector
+ * (Tailwind 4's CSS-first config) wraps every `@tailwind utilities` rule in that selector instead
+ * of emitting `.p-[3px]`, `.h-[calc(100%-1px)]`, … into the global namespace, where they collide
+ * with the HUD's existing Multica class names. The pane and its portaled overlays still get all
+ * their utilities; the rest of Pivot2 keeps its own stylesheets untouched. */
+@config './tailwind.orca.config.js';
 @import 'tailwindcss';
 /* Relative to src/styles/: this is where the vendored Orca renderer source actually lives. */
 @source "../vendor/orca/src/renderer/src";
