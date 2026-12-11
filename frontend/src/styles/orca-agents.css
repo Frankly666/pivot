@@ -3,7 +3,7 @@
  * Orca's @theme declarations, custom variants, every light/dark token block and the base layer
  * are carried over with their original values: no new colors or spacing are invented. Token blocks
  * are scoped to [data-orca-agents] (the agents settings pane) and its portaled menus/tooltips via
- * [data-orca-agents-overlay]; no rules reach the rest of Pivot2. */
+ * [data-orca-portal]; no rules reach the rest of Pivot2. */
 /* Tailwind's generated utilities must be scoped to the same two hosts. `important` as a selector
  * (Tailwind 4's CSS-first config) wraps every `@tailwind utilities` rule in that selector instead
  * of emitting `.p-[3px]`, `.h-[calc(100%-1px)]`, … into the global namespace, where they collide
@@ -269,7 +269,7 @@
 }
 
 
-[data-orca-agents], [data-orca-agents-overlay] {
+[data-orca-agents], [data-orca-portal] {
   --workspace-tab-row-height: 32px;
   --card-gutter: 6px;
   --pane-card-gap: 6px;
@@ -475,7 +475,7 @@
   --strip-border: color-mix(in srgb, var(--foreground) 8%, transparent);
 }
 
-.dark [data-orca-agents], .dark [data-orca-agents-overlay] {
+.dark [data-orca-agents], .dark [data-orca-portal] {
   --orca-security-background: #0a0a0a;
   --orca-security-foreground: #f0f0f0;
   --orca-security-card: #171717;
@@ -634,8 +634,8 @@
 
 /* Orca main.css L662–1206: status/diff, notice, media and chat-scheme tokens.
    Same values, scoped to the agents pane instead of :root/.dark. */
-[data-orca-agents], [data-orca-agents-overlay],
-[data-orca-agents][data-native-chat-scheme='light'], [data-orca-agents-overlay][data-native-chat-scheme='light'] {
+[data-orca-agents], [data-orca-portal],
+[data-orca-agents][data-native-chat-scheme='light'], [data-orca-portal][data-native-chat-scheme='light'] {
   /* Native scrollbars and form controls follow the scheme instead of Chromium's light default. */
   color-scheme: light;
   --chat-sheet-mix: 0%;
@@ -677,8 +677,8 @@
   --diff-removed-emphasis: color-mix(in srgb, var(--diff-removed) 15%, transparent);
 }
 
-.dark [data-orca-agents], .dark [data-orca-agents-overlay],
-[data-orca-agents][data-native-chat-scheme='dark'], [data-orca-agents-overlay][data-native-chat-scheme='dark'] {
+.dark [data-orca-agents], .dark [data-orca-portal],
+[data-orca-agents][data-native-chat-scheme='dark'], [data-orca-portal][data-native-chat-scheme='dark'] {
   color-scheme: dark;
   --chat-sheet-mix: 3%;
   --destructive: #ff6568;
@@ -719,7 +719,7 @@
 
 /* One lifted surface for toasts and corner notification cards; the default card/popover blends into the app.
    App themes replace the surface, fill and edge colors with readable ones (notice-surface-tokens.ts). */
-[data-orca-agents], [data-orca-agents-overlay] {
+[data-orca-agents], [data-orca-portal] {
   --notice-accent: var(--accent);
   --notice-accent-foreground: var(--accent-foreground);
   --notice-edge: var(--border);
@@ -739,7 +739,7 @@
     0 0 0 1px rgb(0 0 0 / 0.04), 0 1px 2px rgb(0 0 0 / 0.015), 0 4px 14px rgb(0 0 0 / 0.02);
 }
 
-.dark [data-orca-agents], .dark [data-orca-agents-overlay] {
+.dark [data-orca-agents], .dark [data-orca-portal] {
   /* Why 15%: 1.4:1 against the dark chat and editor canvas (#1e1e1e) so a toast can't blend in. */
   --notice-surface: color-mix(in srgb, var(--foreground) 15%, var(--popover));
   --notice-border: color-mix(in srgb, var(--popover-foreground) 22%, transparent);
@@ -762,7 +762,7 @@
 
 /* Full-window image viewer: translucent theme-adaptive scrim and frosted dock surfaces, with a
    fixed mark blue that stays visible on any picture and matches exported annotations. */
-[data-orca-agents], [data-orca-agents-overlay] {
+[data-orca-agents], [data-orca-portal] {
   --media-scrim: rgb(242 242 245 / 0.72);
   --media-canvas: #f5f5f7;
   --media-canvas-foreground: #0a0a0a;
@@ -777,7 +777,7 @@
   --media-paper-hover: #f5f5f5;
 }
 
-.dark [data-orca-agents], .dark [data-orca-agents-overlay] {
+.dark [data-orca-agents], .dark [data-orca-portal] {
   --media-scrim: rgb(8 8 10 / 0.68);
   --media-canvas: #121212;
   --media-canvas-foreground: #f5f5f5;
@@ -792,8 +792,8 @@
   --media-paper-hover: #262626;
 }
 
-[data-orca-agents], [data-orca-agents-overlay],
-.dark [data-orca-agents], .dark [data-orca-agents-overlay] {
+[data-orca-agents], [data-orca-portal],
+.dark [data-orca-agents], .dark [data-orca-portal] {
   --media-note: #2f5bd3;
   --media-note-hover: #244bb5;
   --media-note-foreground: #ffffff;
@@ -803,8 +803,8 @@
 }
 
 /* Re-evaluate chat colors where the appearance producer supplies their source colors. */
-[data-orca-agents], [data-orca-agents-overlay],
-.dark [data-orca-agents], .dark [data-orca-agents-overlay] {
+[data-orca-agents], [data-orca-portal],
+.dark [data-orca-agents], .dark [data-orca-portal] {
   --chat-source-background: var(--background);
   --chat-source-foreground: var(--foreground);
   --chat-source-muted-foreground: var(--muted-foreground);
