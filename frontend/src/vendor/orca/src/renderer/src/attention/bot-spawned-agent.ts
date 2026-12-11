@@ -150,7 +150,7 @@ function runtimePaneTitleForPaneKey(
   paneKey: string | undefined
 ): string | undefined {
   const parsed = paneKey ? parsePaneKey(paneKey) : null
-  return parsed ? state.runtimePaneTitlesByTabId?.[parsed.tabId]?.[parsed.leafId] : undefined
+  return parsed ? state.runtimePaneTitlesByTabId?.[parsed.tabId]?.[parsed.leafId as unknown as number] : undefined
 }
 
 /** Shared bell classification so bell unread markers and bell banners agree on permission waits. */

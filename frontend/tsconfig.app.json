@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "ES2022",
     "lib": [
-      "ES2022",
+      "ES2024",
       "DOM",
       "DOM.Iterable"
     ],
@@ -18,10 +18,13 @@
     "skipLibCheck": true,
     "noEmit": true,
     "types": [
-      "vite/client"
+      "vite/client",
+      "node"
     ],
     "paths": {
-      "@/*": ["./src/vendor/orca/src/renderer/src/*"]
+      "@/*": [
+        "./src/vendor/orca/src/renderer/src/*"
+      ]
     }
   },
   "include": [
