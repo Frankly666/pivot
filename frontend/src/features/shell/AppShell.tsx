@@ -211,6 +211,16 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
    * official native iframe (no dialog, no settings pane). The composer's model
    * button and the drawer's three-dot button keep their own workbench dialog. */
   const openMagpieNative = useCallback(() => { setWorkbenchState((current) => ({ ...current, open: false })); setMainView('magpie') }, [])
+  /* Orca app-rail-navigation.ts:102-117 (activateListRailItem): the Workspaces item
+   * returns to the list from any rail page, and re-clicking the active item toggles
+   * the list. Pivot's one rail page is the Magpie native view, so 工作 returns to the
+   * board and a later 工作 click collapses/expands the sidebar; no exit button. */
+  const [listCollapsed, setListCollapsed] = useState(false)
+  const selectRailSpace = useCallback((id: 'work' | 'chat' | 'autopilots') => {
+    if (id !== 'work') return
+    if (mainView === 'magpie') { setMainView('board'); setListCollapsed(false); return }
+    setListCollapsed((collapsed) => !collapsed)
+  }, [mainView])
   const openSettings = useCallback(() => setMainView('settings'), [])
   const openAppearance = useCallback(() => { setSettingsPane('appearance'); setMainView('settings') }, [])
   const closeSurface = useCallback(() => setMainView('board'), [])
@@ -281,13 +291,25 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
       {/* SA-84 #11: AppRailProps no longer has onOpenAppearance. User 19:44: the rail has
        * 工作 / 聊天 / 自动化 plus the footer Magpie mark + 设置 — no search button,
        * no 收件箱 badge, no compose input (user 20:19). Search stays on ⌘K. */}
-      <AppRail
-        onOpenSettings={openSettings}
-        onOpenMagpie={openMagpieNative}
-      />
+      {/* F1 · Orca AppShellLeftColumn.tsx:90-97 — railOn 时 rail 外面套
+       * `flex min-h-0 shrink-0 flex-col`，其第一个子元素是
+       * `h-(--app-header-height) shrink-0` 的 titlebar 占位（main.css:300 36px）。
+       * 同一文件 :108 的列表 viewport 用 mt-(--app-header-height) 落到占位之下。
+       * 顶部仍只有用户的 P logo 原图，不搬 Orca 字标/箭头/面板图标。 */}
+      <div className="orca-rail-column" data-orca-rail-column>
+        <div data-orca-titlebar-spacer aria-hidden="true" />
+        <AppRail
+          onOpenSettings={openSettings}
+          onOpenMagpie={openMagpieNative}
+          magpieActive={mainView === 'magpie'}
+          activeSpace="work"
+          onSelectSpace={selectRailSpace}
+        />
+      </div>
       {/* Main content is MainSurface's job: SA-45 settings on `sa41-card sa41-card--settings`
        * (Multica full-page settings, no scrim; worker is its embedded `executors` pane) or the board
        * screen on `sa41-card`. `mainView` is never set to `worker` any more. */}
+      <div className="orca-left-column" data-orca-left-column data-list-collapsed={listCollapsed ? 'true' : undefined}>
       <MainSurface
         mainView={mainView}
         onVerifyWorkbench={verifyWorkbench}
@@ -303,6 +325,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         mission={mission}
         shellChrome={shellChrome}
       />
+      </div>
       {workbenchState.open ? <Suspense fallback={null}><WorkbenchModalHost view={state} dispatch={dispatch} theme={theme} onVerify={verifyWorkbench} onClose={closeWorkbench} initialPickerExpanded={workbenchState.initialPickerExpanded} /></Suspense> : null}
     </div>
   )

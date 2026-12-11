@@ -21,6 +21,8 @@ import './styles/multica-tokens.css'
 import './styles/multica-primitives.css'
 import './styles/multica-shell.css'
 import './styles/multica-shell-deepen.css'
+/* ui-orca-left-sidebar-1610 · Orca 窄栏 + 展开侧栏（全部规则限定在左侧栏宿主）。 */
+import './styles/orca-left-rail.css'
 /* SA-44 · vendor Multica port (right drawer / activity). */
 import './vendor/multica/multica-port.css'
 /* SA-45 · Multica full-page settings. */

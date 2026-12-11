@@ -21,9 +21,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Bot, CircleUser, FolderKanban, LayoutPanelLeft, ListTodo,
-  MessageSquare, Palette, Plus, Settings, SlidersHorizontal, StickyNote,
-  SquarePen, Zap, ChevronDown, PanelRight,
+  Bell, Bot, CalendarClock, CircleUser, FolderKanban, Layers, ListTodo,
+  Palette, Plus, Settings, SlidersHorizontal, StickyNote,
+  SquarePen, ChevronDown, PanelRight, Search,
 } from 'lucide-react'
 import { uid } from '../../lib/ids'
 import { submitWithReconciliation } from '../../lib/submissions'
@@ -45,12 +45,21 @@ export const WORK_VIEW_META: Readonly<Record<WorkViewKey, { label: string; Icon:
   all_issues: { label: '全部任务', Icon: ListTodo, filter: 'all' },
 }
 
-/** Multica rail space order (RAIL_SPACES). User 19:44: the rail keeps only 工作 / 聊天 / 自动化 —
- * 收件箱 (with its badge) and 团队 are gone. */
+/** Orca rail DOM/geometry/click semantics, translated into Pivot's plain-CSS rail:
+ * AppRail.tsx:332-429 (toolbar `flex min-h-0 flex-1 flex-col items-center justify-between
+ * overflow-hidden pt-2 pb-1`, top/bottom groups `flex flex-col items-center gap-3.5`),
+ * AppRailFrame.tsx:28-48 (w-10 = 40px, bg-worktree-sidebar, after: right hairline),
+ * AppRailButton.tsx:7-8,65-75 (size-7 tile, icon 15 / stroke 1.75, aria-current='page',
+ * data-app-rail-item, active/inactive/hover fills),
+ * app-rail-layout.ts:5 (APP_RAIL_WIDTH = 40),
+ * app-rail-navigation.ts:102-117 (activateListRailItem: re-click active toggles the list,
+ * from elsewhere return to the list — Pivot's 工作 button is that return-to-work action).
+ * Only three Pivot spaces (工作 / 聊天 / 自动化) are ported; Orca's login / Discord /
+ * restart / GitHub / check-updates / menu, wordmark and destination overflow are NOT. */
 const RAIL_SPACES = [
-  { id: 'work', label: '工作', Icon: LayoutPanelLeft },
-  { id: 'chat', label: '聊天', Icon: MessageSquare },
-  { id: 'autopilots', label: '自动化', Icon: Zap },
+  { id: 'work', label: '工作', Icon: Layers },
+  { id: 'chat', label: '聊天', Icon: Bell },
+  { id: 'autopilots', label: '自动化', Icon: CalendarClock },
 ] as const
 
 export interface AppRailProps {
@@ -58,55 +67,71 @@ export interface AppRailProps {
   /** User 20:22: the Magpie mark replaces the disabled 帮助 button in the footer.
    * Clicking it swaps the whole content area right of the rail to the official iframe. */
   readonly onOpenMagpie?: () => void
+  /** While Magpie owns the content area, no space reads as the current page. */
+  readonly magpieActive?: boolean
+  /** Orca activateListRailItem-shaped: selecting 工作 returns from Magpie to the work area. */
+  readonly onSelectSpace?: (id: 'work' | 'chat' | 'autopilots') => void
+  readonly activeSpace?: 'work' | 'chat' | 'autopilots'
 }
 
-/** app-rail.tsx: 56px column, 48px space links, footer.
- * SA-84 #4: no MC avatar in the footer. User 19:44: the rail shows only 工作 / 聊天 / 自动化 —
- * no workspace letter, no search button, no 收件箱 / 团队. User 20:19: no compose input here. */
-export function AppRail({ onOpenSettings, onOpenMagpie }: AppRailProps) {
+/** 40px icon-only rail, brand tile on top, Magpie + 设置 at the bottom. No Orca Tailwind:
+ * the geometry/state recipes live in orca-left-rail.css under [data-orca-left-rail-host]. */
+export function AppRail({
+  onOpenSettings,
+  onOpenMagpie,
+  magpieActive,
+  onSelectSpace,
+  activeSpace = 'work',
+}: AppRailProps) {
   return (
-    <nav className="mc-rail" data-mc="app-rail" aria-label="应用导航" data-kernel-status="离线 · 无真实数据">
-      {/* User 19:44: the workspace letter (mc-rail__workspace) and the search button are gone. */}
-      <ul className="mc-rail__spaces">
-        {RAIL_SPACES.map(({ id, label, Icon }) => {
-          const inert = id !== 'work'
-          return (
-            <li key={id}>
+    <nav className="orca-rail" data-mc="app-rail" data-orca-left-rail-host data-kernel-status="离线 · 无真实数据" aria-label="应用导航">
+      <div className="orca-rail__toolbar" role="toolbar" aria-orientation="vertical" aria-label="应用工具">
+        <div className="orca-rail__group orca-rail__group--top">
+          <div className="orca-rail__brand" data-rail-brand aria-hidden="true"><img className="orca-rail__brand-img" src="/pivot2/images/user-pivot-icon.png" alt="" /></div>
+          {RAIL_SPACES.map(({ id, label, Icon }) => {
+            const inert = id !== 'work'
+            return (
               <button
+                key={id}
                 type="button"
-                className="mc-rail__space"
+                className="orca-rail__button"
                 data-space={id}
-                aria-current={id === 'work' ? 'page' : undefined}
                 aria-label={label}
-                aria-disabled={inert || undefined}
                 title={inert ? `${label}（暂未接入）` : label}
+                aria-current={!magpieActive && id === activeSpace ? 'page' : undefined}
+                aria-disabled={inert || undefined}
+                data-app-rail-item={id}
+                onClick={() => onSelectSpace?.(id)}
               >
-                {/* User 14:20 · smaller space glyph: Multica's own `size-4` (16px),
-                 * the icon size of its nav rows and panel icons
-                 * (panel-nav.tsx:371 `[&_svg:not([class*='size-'])]:size-4`,
-                 * mock-kit.tsx:311, views-section.tsx:485), instead of
-                 * RailSpaceLink's `size-5` (20px, app-rail.tsx:249).
-                 * The size-12 button, the label and the footer are untouched. */}
-                <Icon size={16} aria-hidden="true" />
-                <span className="mc-rail__space-label">{label}</span>
+                <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
               </button>
-            </li>
-          )
-        })}
-      </ul>
-      <nav className="topbar__nav" aria-label="总控台入口" hidden />
-      <div className="mc-rail__footer">
-        {/* User 20:22 · the disabled 帮助 button is now the Magpie trigger. It is NOT a
-         * fourth space: the three tabs above stay 工作 / 聊天 / 自动化. */}
-        <button
-          type="button"
-          className="mc-rail__icon"
-          data-rail-magpie
-          aria-label="Magpie 官方工作台"
-          title="Magpie 官方工作台"
-          onClick={() => onOpenMagpie?.()}
-        ><MagpieMark size={18} /></button>
-        <button type="button" className="mc-rail__icon" data-rail-settings aria-label="设置" title="设置" onClick={onOpenSettings}><Settings size={18} /></button>
+            )
+          })}
+        </div>
+        <div className="orca-rail__group orca-rail__group--bottom mc-rail__footer">
+          {/* User 20:22 · the disabled 帮助 button is now the Magpie trigger. It is NOT a
+           * fourth space: the three tabs above stay 工作 / 聊天 / 自动化. */}
+          <button
+            type="button"
+            className="orca-rail__button"
+            data-rail-magpie
+            aria-label="Magpie 官方工作台"
+            title="Magpie 官方工作台"
+            aria-current={magpieActive ? 'page' : undefined}
+            data-active={magpieActive ? 'true' : undefined}
+            data-app-rail-item="magpie"
+            onClick={() => onOpenMagpie?.()}
+          ><MagpieMark size={15} /></button>
+          <button
+            type="button"
+            className="orca-rail__button"
+            data-rail-settings
+            aria-label="设置"
+            title="设置"
+            data-app-rail-item="settings"
+            onClick={onOpenSettings}
+          ><Settings size={15} strokeWidth={1.75} aria-hidden="true" /></button>
+        </div>
       </div>
     </nav>
   )
@@ -171,27 +196,70 @@ function submitGlobalComment(onSendMessage: WorkPanelProps['onSendMessage'], tex
   return submitWithReconciliation(transport, { client_message_id: `sa62-${uid('msg')}`, text, task_ref: null, attachments: [] })
 }
 
-/** work-panel.tsx + space-panel.tsx: 280px panel, h-12 header, Inbox / 视图 / 项目, bottom dispatch. */
+/** Orca-shaped expanded left sidebar chrome (only the chrome; Pivot kernel wiring stays):
+ * sidebar/chrome/SidebarNav.tsx:101-138 (nav + 搜索 button),
+ * sidebar/SidebarSectionHeader.tsx:56-118 (section headers + fold/actions),
+ * sidebar/SidebarContentViewport.tsx:10-30 + sidebar/index.tsx:305-338 (scroll viewport),
+ * sidebar/chrome/SidebarHeader.tsx:98-180 + SidebarBotsSplit.tsx:167-180 (Bots/Projects divider),
+ * bots/SidebarBotsSection.tsx:244-305 + bots/BotSidebarNewMenu.tsx:45-53 (Bots header with +),
+ * sidebar/worktree-list/listing/EmptyState.tsx:20-52 (未找到工作区). */
 export function WorkPanel({
   items, counts, activeView, onSelectView, activeProjectId, onSelectProject,
   onOpenDetail, peekedId, mission, onSendMessage, now = Date.now(),
 }: WorkPanelProps) {
   const [viewsOpen, setViewsOpen] = useState(true)
   const [projectsOpen, setProjectsOpen] = useState(true)
+  const [botsOpen, setBotsOpen] = useState(true)
   const [expandedProject, setExpandedProject] = useState<string | null>(null)
   const projects = workProjects(items)
   const toggleProject = useCallback((id: string) => setExpandedProject((current) => current === id ? null : id), [])
   return (
-    <aside className="mc-panel" data-mc="sidebar" data-state="expanded" aria-label="工作">
-      <header className="mc-panel__header"><h2>工作</h2></header>
-      <div className="mc-panel__body" data-mc="panel-body">
+    <aside className="mc-panel" data-mc="sidebar" data-state="expanded" aria-label="工作" data-orca-left-rail-host>
+      {/* SidebarNav.tsx:101-138 · the search button opens Pivot's existing ⌘K command palette. */}
+      <div className="orca-panel__nav" data-sidebar-navigation>
+        <button type="button" className="orca-panel__search" aria-label="搜索" title="搜索" onClick={() => mission?.onOpenSearch?.()}>
+          <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="orca-panel__search-label">搜索</span>
+        </button>
+      </div>
+      <div className="orca-panel__body mc-panel__body" data-mc="panel-body" data-sidebar-content-viewport>
         {/* SA-84 #9: the Inbox notification block is gone. */}
+        {/* F2 · SidebarBotsSection.tsx:244-305 + SidebarBotsSplit.tsx:167-180：
+         * Bots 分区标题行（SidebarSectionHeader 的 mt-2 h-8 px-2 gap-1.5、
+         * 标题 pl-2 pr-0.5、actions gap-1 的 icon-xs + / Plus size-3），随后是
+         * 贯穿整列的 border-b 分隔线（border-worktree-sidebar-section-divider）。
+         * dfe00fd 把该行 mt-2 覆盖为 0、+ 按钮 disabled、divider 只跨内缩宽度。 */}
+        <div className="orca-panel__bots" data-sidebar-bots-split>
+          <div className="orca-panel__header" data-sidebar-section-header="bots">
+            <div className="orca-panel__header-main" data-sidebar-section="bots">
+              {/* SidebarSectionHeader.tsx:77-102 / sidebar-section-fold.tsx:58-80：
+               * fold 按钮 absolute inset-0 覆盖整个标题格，data-sidebar-section-fold={sectionId}，
+               * 后随 SidebarSectionFoldChevron 的 size-3 箭头（span size-5 rounded-md）。 */}
+              <button type="button" className="orca-panel__fold" aria-label={botsOpen ? '收起 Bots' : '展开 Bots'} aria-expanded={botsOpen} data-sidebar-section-fold="bots" onClick={() => setBotsOpen((v) => !v)} />
+              <span className="orca-panel__title" data-sidebar-section-title="bots">Bots</span>
+              <span className="orca-panel__fold-chevron" aria-hidden="true"><ChevronDown size={12} /></span>
+            </div>
+            <button type="button" className="orca-panel__add" aria-label="新建 Bot" title="新建 Bot" disabled><Plus size={12} aria-hidden="true" /></button>
+          </div>
+          <div className="orca-panel__divider" data-sidebar-section-divider="bots" aria-hidden="true" />
+          {/* SidebarBotsSplit.tsx:183-239：Bots/Projects 接缝的 resize handle。
+           * role=separator / tabIndex=0 / aria-orientation=horizontal / aria-valuenow=88
+           * （SIDEBAR_BOTS_MIN_HEIGHT），absolute inset-x-0 -bottom-1 h-2 cursor-row-resize，
+           * 内层 1px divider 在 hover/focus 时换成 --worktree-sidebar-ring。 */}
+          <div className="orca-panel__resize-handle" role="separator" tabIndex={0} aria-orientation="horizontal" aria-valuenow={88} aria-label="调整 Bots 与项目的高度" data-sidebar-bots-resize-handle>
+            <span className="orca-panel__resize-line" aria-hidden="true" />
+          </div>
+        </div>
 
-        {/* views-section.tsx: PanelSection Views + the three built-in rows. SA-84 #9: no 全部视图 footer. */}
+        {/* views-section.tsx: PanelSection Views + the three built-in rows. */}
         <section className="mc-section" aria-labelledby="mc-views-heading">
-          <div className="mc-section__head">
-            <button type="button" className="mc-section__toggle" aria-expanded={viewsOpen} aria-controls="mc-views-list" onClick={() => setViewsOpen((v) => !v)}><ChevronDown size={14} className={viewsOpen ? 'is-open' : ''} aria-hidden="true" /><h3 id="mc-views-heading">视图</h3></button>
-            <button type="button" className="mc-section__add" aria-label="新建视图" title="新建视图" disabled><Plus size={14} /></button>
+          <div className="orca-panel__header mc-section__head" data-sidebar-section-header="views">
+            <div className="orca-panel__header-main" data-sidebar-section="views">
+              <button type="button" className="orca-panel__fold" aria-label={viewsOpen ? '收起视图' : '展开视图'} aria-expanded={viewsOpen} aria-controls="mc-views-list" data-sidebar-section-fold="views" onClick={() => setViewsOpen((v) => !v)} />
+              <h3 className="orca-panel__title" id="mc-views-heading" data-sidebar-section-title="views">视图</h3>
+              <span className="orca-panel__fold-chevron" aria-hidden="true"><ChevronDown size={12} /></span>
+            </div>
+            <button type="button" className="mc-section__add" aria-label="新建视图" title="新建视图" disabled><Plus size={12} /></button>
           </div>
           {viewsOpen ? (
             <ul className="mc-panel__list" id="mc-views-list" aria-label="视图">
@@ -211,12 +279,16 @@ export function WorkPanel({
           ) : null}
         </section>
 
-        {/* work-tree.tsx ProjectsSection. SA-84 #9: an empty 项目 block is not rendered at all. */}
+        {/* work-tree.tsx ProjectsSection. EmptyState.tsx:20-52 · 未找到工作区 when no projects. */}
         {projects.length > 0 ? (
-        <section className="mc-section" aria-labelledby="mc-projects-heading">
-          <div className="mc-section__head">
-            <button type="button" className="mc-section__toggle" aria-expanded={projectsOpen} aria-controls="mc-projects-list" onClick={() => setProjectsOpen((v) => !v)}><ChevronDown size={14} className={projectsOpen ? 'is-open' : ''} aria-hidden="true" /><h3 id="mc-projects-heading">项目</h3></button>
-            <button type="button" className="mc-section__add" aria-label="新建项目" title="新建项目" disabled><Plus size={14} /></button>
+        <section className="mc-section" aria-labelledby="mc-projects-heading" data-sidebar-projects-list data-worktree-sidebar-container>
+          <div className="orca-panel__header mc-section__head" data-sidebar-section-header="projects">
+            <div className="orca-panel__header-main" data-sidebar-section="projects">
+              <button type="button" className="orca-panel__fold" aria-label={projectsOpen ? '收起项目' : '展开项目'} aria-expanded={projectsOpen} aria-controls="mc-projects-list" data-sidebar-section-fold="projects" onClick={() => setProjectsOpen((v) => !v)} />
+              <h3 className="orca-panel__title" id="mc-projects-heading" data-sidebar-section-title="projects">项目</h3>
+              <span className="orca-panel__fold-chevron" aria-hidden="true"><ChevronDown size={12} /></span>
+            </div>
+            <button type="button" className="mc-section__add" aria-label="新建项目" title="新建项目" disabled><Plus size={12} /></button>
           </div>
           {projectsOpen ? (
             <ul className="mc-panel__list" id="mc-projects-list" aria-label="项目">
@@ -251,7 +323,17 @@ export function WorkPanel({
             </ul>
           ) : null}
         </section>
-        ) : null}
+        ) : (
+        /* FAIL-1 · WorktreeList.tsx:293-294 / EmptyState.tsx:20-52：
+         * 只有项目列表为空（sectionRows.length === 0 || filtersHideAllRows）才渲染空态。
+         * 外层 data-worktree-sidebar-container 是 `relative min-h-0 flex-1` 的列表容器
+         * （VirtualizedWorktreeViewport.tsx:372-376 与 EmptyState.tsx:20-23 同形），
+         * 内层是 `flex flex-col items-center gap-2 px-4 py-6 text-center text-[11px]
+         * text-muted-foreground` 的「未找到工作区」文案。有项目时 Orca 无空态。 */
+        <div className="orca-panel__workspace-list" data-worktree-sidebar-container>
+          <div className="orca-panel__empty" data-sidebar-empty-state="workspaces">未找到工作区</div>
+        </div>
+        )}
       </div>
       {/* User 20:19 · the Work panel BOTTOM owns the input now, not the narrow rail.
        * Import-only reuse of the right drawer's MulticaCommentComposer (donor
