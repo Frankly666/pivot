@@ -154,7 +154,7 @@
   gap: 8px;
   padding: 0 12px;
   border: 0;
-  border-radius: calc(var(--orca-radius) * 1.6);
+  border-radius: var(--orca-radius); /* rounded-lg = --radius (main.css:250,312) = 10px */
   background: transparent;
   color: var(--orca-muted-foreground);
   font-size: 13px;
@@ -311,7 +311,7 @@
   gap: 8px;
   padding: 6px 12px;
   border: 0;
-  border-radius: calc(var(--orca-radius) * 1.6);
+  border-radius: var(--orca-radius); /* rounded-lg = 10px, not calc(--radius * 1.6) = 16px */
   background: transparent;
   color: color-mix(in srgb, var(--orca-worktree-sidebar-foreground) 60%, transparent);
   font-size: 13px;
@@ -382,7 +382,7 @@
   gap: 8px;
   padding: 4px 12px;
   border: 0;
-  border-radius: calc(var(--orca-radius) * 1.6);
+  border-radius: var(--orca-radius); /* min-h-10 rounded-lg (SettingsSidebarSearch.tsx:170) */
   background: transparent;
   color: var(--orca-worktree-sidebar-foreground);
   text-align: left;
@@ -676,15 +676,20 @@
 }
 @keyframes orca-settings-spin { to { transform: rotate(360deg); } }
 
-/* SettingsNavigationRow.tsx:18-48 — chevron rows (the screenshot's 工作区 rows) */
-[data-orca-settings] .orca-settings-nav-row {
+/* SettingsNavigationRow.tsx:18-48 — chevron rows (the screenshot's 工作区 rows).
+ * The doubled host attribute (0,4,0) outranks the general
+ * [data-orca-general-group] [data-settings-row] wrapper rule at the end of this file;
+ * the :not(.orca-settings-nav-row) on that rule keeps SettingsRow's gap-x-4 /
+ * justify-content:space-between from overriding these chevron rows. */
+[data-orca-settings][data-orca-settings] [data-settings-row].orca-settings-nav-row {
   position: relative;
   isolation: isolate;
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 14px;
-  padding: 9px 0;
+  gap: 14px;                 /* gap-3.5 */
+  min-height: 44px;          /* main.css:3824-3827 density applies to [data-settings-row] */
+  padding: 9px 0;            /* py-3, overridden to 9px by that density rule */
   border: 0;
   background: transparent;
   text-align: left;
@@ -752,18 +757,36 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 50%, transparent);
 }
 [data-orca-settings] [data-slot='switch']::after { display: none; }
-[data-orca-settings] [data-slot='switch-thumb'] {
+/* The host-scoped Orca recipe must outrank multica-primitives.css:489-502, whose
+ * [data-slot='switch'][data-size='default'] [data-slot='switch-thumb'] (0,3,0) and
+ * [data-slot='switch'][data-checked] [data-slot='switch-thumb'] (0,3,0) used to win.
+ * Matching all three attributes here gives 0,4,0 / 0,5,0; checked/unchecked/dark
+ * thumb colours all stay Orca's bg-background (#fff). */
+[data-orca-settings] [data-slot='switch'][data-size='default'] [data-slot='switch-thumb'] {
   display: block;
-  width: 14px;
+  width: 14px;       /* size-3.5, ui/switch.tsx:10 */
   height: 14px;
   flex: none;
   pointer-events: none;
   border-radius: 999px;
-  background: var(--orca-background);
+  background: var(--orca-background); /* bg-background = #fff */
   box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   transition: translate 150ms ease;
 }
-[data-orca-settings] [data-slot='switch'][data-checked] [data-slot='switch-thumb'] { translate: 16px 0; }
+[data-orca-settings] [data-slot='switch'][data-size='default'][data-checked] [data-slot='switch-thumb'] {
+  translate: 16px 0;                 /* translate-x-4 */
+  background: var(--orca-background);
+}
+[data-orca-settings] [data-slot='switch'][data-size='default'][data-unchecked] [data-slot='switch-thumb'] {
+  translate: 0 0;
+  background: var(--orca-background);
+}
+:root[data-theme^='dark'] [data-orca-settings] [data-slot='switch'][data-size='default'][data-checked] [data-slot='switch-thumb'],
+.dark [data-orca-settings] [data-slot='switch'][data-size='default'][data-checked] [data-slot='switch-thumb'],
+:root[data-theme^='dark'] [data-orca-settings] [data-slot='switch'][data-size='default'][data-unchecked] [data-slot='switch-thumb'],
+.dark [data-orca-settings] [data-slot='switch'][data-size='default'][data-unchecked] [data-slot='switch-thumb'] {
+  background: var(--orca-background);
+}
 
 /* Select trigger (ui/select.tsx:45-72) + main.css:3818-3822 (28px in Settings). */
 [data-orca-settings] [data-slot='select-trigger'] {
@@ -798,7 +821,7 @@
 [data-orca-settings] .mc-settings-model { position: relative; display: inline-flex; flex: none; align-items: center; }
 [data-orca-settings] .mc-settings-model > [data-slot='select-trigger'] {
   appearance: none; -webkit-appearance: none;
-  width: 190px;              /* the same w-[180px]-class control as RecentTabOrderControl.tsx:37 */
+  width: 180px;              /* w-[180px], RecentTabOrderControl.tsx:37 */
   max-width: 100%;
   padding-right: 28px;
   overflow: hidden;
@@ -1085,7 +1108,9 @@
  * form-controls/SettingsNavigationRow.tsx:18-48 (Workspaces chevron rows).
  * These markers let Pivot's own panes be re-skinned by the same Orca recipes without
  * adding a new styling language; nothing here is global. */
-[data-orca-settings] [data-orca-general] { display: flex; flex-direction: column; gap: 24px; }
+/* SettingsSectionStack.tsx:9 / SettingsSection.tsx:132 — space-y-8 / gap-8 = 32px.
+ * The content column's own gap-6 (24px) is on .settings-page__content-inner, not here. */
+[data-orca-settings] [data-orca-general] { display: flex; flex-direction: column; gap: 32px; }
 [data-orca-settings] [data-orca-general-group] { display: flex; flex-direction: column; gap: 12px; }
 [data-orca-settings] [data-orca-general-group-heading] {
   margin: 0;
@@ -1117,7 +1142,10 @@
 [data-orca-settings] [data-orca-general-group] [data-settings-group-body] > [data-settings-row][data-settings-row-hover]:hover + [data-settings-row] {
   border-top-color: transparent;
 }
-[data-orca-settings] [data-orca-general-group] [data-settings-row] {
+/* Keep the density override (main.css:3824-3827) on normal SettingsRow rows only.
+ * Chevron rows are .orca-settings-nav-row (SettingsNavigationRow.tsx:25) and must keep
+ * their own gap-3.5 = 14px / min-w-0 flex-1 / max-w-[45%] recipe above. */
+[data-orca-settings] [data-orca-general-group] [data-settings-row]:not(.orca-settings-nav-row) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1126,7 +1154,7 @@
   min-height: 44px;
   padding: 9px 0;
 }
-[data-orca-settings] [data-orca-general-group] [data-settings-row] [data-orca-row-label] {
+[data-orca-settings] [data-orca-general-group] [data-settings-row]:not(.orca-settings-nav-row) [data-orca-row-label] {
   min-width: 0;
   flex: 1 1 128px;
 }

@@ -69,7 +69,15 @@ function GeneralRow({
   )
 }
 
-export default function GeneralPane({ onOpenPane }: { readonly onOpenPane: (pane: PaneId) => void }) {
+export default function GeneralPane({
+  onOpenPane,
+  children,
+}: {
+  readonly onOpenPane: (pane: PaneId) => void
+  /** 主脑模型 group: SettingsModal appends it as the last group of this section stack,
+   * matching the other panes, so the select stays visible on 通用 too. */
+  readonly children?: React.ReactNode
+}) {
   /** RecentTabOrderControl.tsx:8-49 — CtrlTabOrderMode ('mru' | 'sequential'). */
   const [tabOrder, setTabOrder] = useState<'mru' | 'sequential'>('mru')
   const [previewTabs, setPreviewTabs] = useState(true)
@@ -159,6 +167,10 @@ export default function GeneralPane({ onOpenPane }: { readonly onOpenPane: (pane
           onClick={() => onOpenPane('appearance')}
         />
       </GeneralGroup>
+
+      {/* The main-brain model select is a settings group of THIS pane too; it is rendered
+       * by SettingsModal via the same MainBrainModelRow as the registry panes. */}
+      {children}
     </div>
   )
 }

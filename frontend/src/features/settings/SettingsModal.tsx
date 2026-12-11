@@ -408,14 +408,19 @@ export default function SettingsModal({
           <div className="settings-page__content-inner">
             <SettingsHeaderContext.Provider value={true}>
               <div className="orca-settings-stack">
+                {/* The main-brain model select is a settings row now, not a header select, and
+                 * it is the last group of EVERY pane's section stack — 通用 included. */}
                 {isGeneral ? (
-                  <GeneralPane onOpenPane={(pane) => openPane(pane)} />
+                  <GeneralPane onOpenPane={(pane) => openPane(pane)}>
+                    <SettingsSection title="主脑模型" anchor="main-brain-model">
+                      <SettingsCard><MainBrainModelRow view={view} dispatch={dispatch} /></SettingsCard>
+                    </SettingsSection>
+                  </GeneralPane>
                 ) : (
                   <>
                     <Suspense fallback={<p className="mc-settings-row__desc">加载中…</p>}>
                       {Pane ? <Pane view={view} dispatch={dispatch} {...screenProps} /> : null}
                     </Suspense>
-                    {/* The main-brain model is a settings row now, not a header select. */}
                     <SettingsSection title="主脑模型" anchor="main-brain-model">
                       <SettingsCard><MainBrainModelRow view={view} dispatch={dispatch} /></SettingsCard>
                     </SettingsSection>
