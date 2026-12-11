@@ -109,10 +109,14 @@ export const DEMO_COMMENT_ACTIONS = {
 
 /* ── JSX mounts: donor components, donor props, zero hand-painted DOM ── */
 
-export function DonorCommentCard({ entry, issueId = 'global', replies = [] }: {
+export function DonorCommentCard({ entry, issueId = 'global', replies = [], highlightedCommentId = null }: {
   readonly entry: FeedEntry
   readonly issueId?: string
   readonly replies?: readonly FeedEntry[]
+  /** issue-detail.tsx:3659/:3706 — deep-link / post-send highlight target.
+   *  Drives comment-card.tsx:1548 `isHighlighted` and the 700ms color
+   *  transition at :1644. */
+  readonly highlightedCommentId?: string | null
 }) {
   const timeline = feedEntryToTimeline(entry)
   return (
@@ -122,6 +126,7 @@ export function DonorCommentCard({ entry, issueId = 'global', replies = [] }: {
       replies={replies.map(feedEntryToTimeline)}
       currentUserId="user:primary"
       canModerate
+      highlightedCommentId={highlightedCommentId}
       {...DEMO_COMMENT_ACTIONS}
     />
   )
@@ -223,13 +228,32 @@ export function DonorPullRequestChips({ issueId, identifier = '' }: { readonly i
 }
 
 /** The sticky composer: donor CommentInput is the visible textarea tree. */
-export function DonorCommentInput({ issueId, onSubmit, placeholder }: {
+export function DonorCommentInput({ issueId, onSubmit, placeholder, onAccepted }: {
   readonly issueId: string
   readonly onSubmit: (text: string) => Promise<unknown> | void
   readonly placeholder?: string
+  /** issue-detail.tsx:4699 passes `onAccepted={scrollToTimelineBottom}`; the
+   *  donor CommentInput calls it with the accepted comment's id (see
+   *  comment-input.tsx:227-245). The SA-44 port dropped this prop, so a send
+   *  never expanded / scrolled / flashed the posted row. */
+  readonly onAccepted?: (commentId: string) => void
 }) {
   void placeholder
-  return <CommentInput issueId={issueId} onSubmit={async (content: string) => { await onSubmit(content); return true }} />
+  return <CommentInput issueId={issueId} onSubmit={async (content: string) => {
+    const result: any = await onSubmit(content)
+    // donor submitComment returns `comment.id` (use-issue-timeline.ts:383-393).
+    // Pivot's kernel adapter returns MessageReceiptDto; its message_id is the
+    // id messageToFeedEntry uses for the resulting timeline row. The accepted
+    // id is the ONLY thing CommentInput.onAccepted passes to the issue's
+    // scrollToTimelineBottom (:4699), so returning a bare `true` loses the
+    // expand / scroll / flash of the freshly posted row.
+    if (typeof result === 'string') return result
+    if (result && typeof result === 'object') {
+      const id = result.message_id ?? result.id
+      if (typeof id === 'string') return id
+    }
+    return true
+  }} onAccepted={onAccepted} />
 }
 
 /* ── FeedAttachment → donor props (for gallery / unused blocks) ── */

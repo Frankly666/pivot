@@ -3268,3 +3268,86 @@
   --text-display-sm--line-height: calc(32px * var(--content-size));
   font-family: var(--font-content);
 }
+
+/* ── Interior donor utilities the SA-44 selector-token extract omitted ──────────
+ * Verbatim rule blocks from the same built CSS
+ * (apps/web/.next/dev/static/chunks/apps_web_app_globals_css_1igg3k2-ikub5._.single.css):
+ * comment-card.tsx / comment-input.tsx / submit-button.tsx / collapsible-comment-body.tsx
+ * / composer-dock.tsx / issue-detail.tsx all read these classes. No authored geometry.
+ */
+@layer utilities {
+  .pointer-events-auto { pointer-events: auto; }
+  .col-start-1 { grid-column-start: 1; }
+  .row-start-1 { grid-row-start: 1; }
+  .place-items-center { place-items: center; }
+  .mb-1 { margin-bottom: calc(var(--spacing) * 1); }
+  .mb-3 { margin-bottom: calc(var(--spacing) * 3); }
+  .h-3\.5 { height: calc(var(--spacing) * 3.5); }
+  .w-3\.5 { width: calc(var(--spacing) * 3.5); }
+  .min-h-10 { min-height: calc(var(--spacing) * 10); }
+  .min-h-full { min-height: 100%; }
+  .min-w-44 { min-width: calc(var(--spacing) * 44); }
+  .w-auto { width: auto; }
+  .w-px { width: 1px; }
+  .gap-2\.5 { gap: calc(var(--spacing) * 2.5); }
+  .pt-3 { padding-top: calc(var(--spacing) * 3); }
+  .pb-2 { padding-bottom: calc(var(--spacing) * 2); }
+  .pb-3 { padding-bottom: calc(var(--spacing) * 3); }
+  .pl-8 { padding-left: calc(var(--spacing) * 8); }
+  .text-label { font-size: var(--text-label); line-height: var(--tw-leading, var(--text-label--line-height)); }
+  .text-primary-foreground { color: var(--primary-foreground); }
+  .scale-75 { --tw-scale-x: 75%; --tw-scale-y: 75%; --tw-scale-z: 75%; scale: var(--tw-scale-x) var(--tw-scale-y); }
+  .scale-100 { --tw-scale-x: 100%; --tw-scale-y: 100%; --tw-scale-z: 100%; scale: var(--tw-scale-x) var(--tw-scale-y); }
+  .opacity-0 { opacity: 0; }
+  .opacity-100 { opacity: 1; }
+  .cursor-text { cursor: text; }
+  .transition-\[margin\] { transition-property: margin; transition-timing-function: var(--tw-ease, var(--default-transition-timing-function)); transition-duration: var(--tw-duration, var(--default-transition-duration)); }
+  .transition-\[opacity\,transform\] { transition-property: opacity, transform; transition-timing-function: var(--tw-ease, var(--default-transition-timing-function)); transition-duration: var(--tw-duration, var(--default-transition-duration)); }
+  .duration-200 { --tw-duration: .2s; transition-duration: .2s; }
+  .duration-700 { --tw-duration: .7s; transition-duration: .7s; }
+  .ease-\[cubic-bezier\(0\.23\,1\,0\.32\,1\)\] { --tw-ease: cubic-bezier(.23,1,.32,1); transition-timing-function: cubic-bezier(.23, 1, .32, 1); }
+  @media (width < 48rem) {
+    .max-md\:pl-0 { padding-left: calc(var(--spacing) * 0); }
+    .max-md\:pl-3 { padding-left: calc(var(--spacing) * 3); }
+    .max-md\:pr-3 { padding-right: calc(var(--spacing) * 3); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .motion-reduce\:transition-none { transition-property: none; }
+    .motion-reduce\:animate-none { animation: none; }
+  }
+}
+/* Second pass: the fold/gradient/focus/highlight rules read by
+ * collapsible-comment-body.tsx (显示全部), comment-card.tsx's
+ * highlightedCommentBackgroundClass, and the composer toolbar's file button.
+ * Verbatim rule blocks from the same built CSS. */
+@layer utilities {
+  .bg-gradient-to-b { --tw-gradient-position: to bottom in oklab; background-image: linear-gradient(var(--tw-gradient-stops)); }
+  .from-transparent { --tw-gradient-from: transparent; --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position)); }
+  .to-card { --tw-gradient-to: var(--card); --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position)); }
+  .via-card\/80 { --tw-gradient-via: var(--card); }
+  .via-card\/80 { --tw-gradient-via-stops: var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-via) var(--tw-gradient-via-position), var(--tw-gradient-to) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-via-stops); }
+  @supports (color: color-mix(in lab, red, red)) {
+    .bg-\[color-mix\(in_srgb\,var\(--card\)_95\%\,var\(--brand\)_5\%\)\] { background-color: color-mix(in srgb,var(--card) 95%,var(--brand) 5%); }
+    .via-card\/80 { --tw-gradient-via: color-mix(in oklab, var(--card) 80%, transparent); }
+    .to-\[color-mix\(in_srgb\,var\(--card\)_95\%\,var\(--brand\)_5\%\)\] { --tw-gradient-to: color-mix(in srgb,var(--card) 95%,var(--brand) 5%); }
+  }
+  .to-\[color-mix\(in_srgb\,var\(--card\)_95\%\,var\(--brand\)_5\%\)\] { --tw-gradient-to: var(--card); }
+  .to-\[color-mix\(in_srgb\,var\(--card\)_95\%\,var\(--brand\)_5\%\)\] { --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position)); }
+  .transition-\[max-height\] { transition-property: max-height; transition-timing-function: var(--tw-ease, var(--default-transition-timing-function)); transition-duration: var(--tw-duration, var(--default-transition-duration)); }
+  .h-\[30px\] { height: 30px; }
+  .z-\[2\] { z-index: 2; }
+  .font-normal { --tw-font-weight: var(--font-weight-normal); font-weight: var(--font-weight-normal); }
+  .focus-visible\:outline-2:focus-visible { outline-style: var(--tw-outline-style); outline-width: 2px; }
+  .focus-visible\:outline-solid:focus-visible { --tw-outline-style: solid; outline-style: solid; }
+  .focus-visible\:outline-ring:focus-visible { outline-color: var(--ring); }
+  .focus-visible\:-outline-offset-2:focus-visible { outline-offset: calc(2px * -1); }
+  .max-w-\[calc\(100\%-1rem\)\] { max-width: calc(100% - 1rem); }
+  .-translate-x-1\/2 { --tw-translate-x: calc(calc(1 / 2 * 100%) * -1); translate: var(--tw-translate-x) var(--tw-translate-y); }
+  .left-1\/2 { left: 50%; }
+}
+/* prose.css:139-157 — the donor readonly document renderer's paragraph metrics.
+   Verbatim values; copied because the extractor kept only utility classes. */
+.rich-text-editor { overflow-wrap: break-word; }
+.rich-text-editor p { margin-top: var(--paragraph-spacing, 0.625rem); margin-bottom: var(--paragraph-spacing, 0.625rem); line-height: var(--content-leading, 1.625); }
+.rich-text-editor > *:first-child { margin-top: 0; }
+.rich-text-editor > *:last-child { margin-bottom: 0; }

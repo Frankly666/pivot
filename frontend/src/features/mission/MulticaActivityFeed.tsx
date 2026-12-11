@@ -61,6 +61,8 @@ import {
 import { useT } from '../../vendor/multica/product/shims/i18n'
 import { QUIET_SEND_CLASS } from '../../vendor/multica/product/composer-frame'
 import { ComposerDock, JumpToLatestButton } from '../../vendor/multica/product/composer-dock'
+import { useJumpToLatest } from '../../vendor/multica/product/shims/hooks/use-jump-to-latest'
+import { useCommentBodyFoldStore } from '../../vendor/multica/stubs/core/issues/stores'
 import { StatusIcon } from '../../vendor/multica/product/status-icon'
 import { CommitCard, PullRequestChip } from '../../vendor/multica/product/pull-request-card'
 import { registerGlobalComposerFocus } from './composerFocusBridge'
@@ -188,7 +190,7 @@ function PrAttachmentRecipe({ number, title, added, removed, checks, state = 'op
  *  useRunCommentMotion). First mount stays still, reduced motion is a no-op.
  *  The attachment indent is the donor's own `mt-1.5 pl-12 pr-4
  *  max-md:pl-3 max-md:pr-3` (comment-card.tsx:1175). */
-function CommentCardFromEntry({ entry, issueId }: { readonly entry: FeedEntry; readonly issueId?: string }) {
+function CommentCardFromEntry({ entry, issueId, highlightedCommentId }: { readonly entry: FeedEntry; readonly issueId?: string; readonly highlightedCommentId?: string | null }) {
   const rowRef = useRef<HTMLDivElement>(null)
   const knownIds = useRef<Set<string> | null>(null)
   // The feed owns the "which rows are new" state the donor's useNewRunIds
@@ -206,7 +208,7 @@ function CommentCardFromEntry({ entry, issueId }: { readonly entry: FeedEntry; r
   }, [newRow, entry.id])
   return (
     <div ref={rowRef} data-mc="comment-timeline-row">
-      <DonorCommentCard entry={entry} issueId={issueId} />
+      <DonorCommentCard entry={entry} issueId={issueId} highlightedCommentId={highlightedCommentId} />
       <div data-mc="comment-attachments" className="mt-1.5 pl-12 pr-4 max-md:pl-3 max-md:pr-3">
         <AttachmentList attachments={entry.attachments ?? []} />
       </div>
@@ -257,12 +259,13 @@ export function ActivityFilterTabs({ value, onChange, discussionCount, processEv
  * registration effect for the focus bridge. `MulticaCommentComposer` is a
  * backwards-compatible name for callers, not a local shell.
  */
-export function MulticaCommentComposer({ onSubmit, issueId = 'global', placeholder, disabled = false, onAttach }: {
+export function MulticaCommentComposer({ onSubmit, issueId = 'global', placeholder, disabled = false, onAttach, onAccepted }: {
   readonly onSubmit: (text: string) => Promise<unknown> | void
   readonly issueId?: string
   readonly placeholder?: string
   readonly disabled?: boolean
   readonly onAttach?: (files: readonly File[]) => void
+  readonly onAccepted?: (commentId: string) => void
 }) {
   void onAttach
   const focusRef = useRef<(() => void) | null>(null)
@@ -300,7 +303,7 @@ export function MulticaCommentComposer({ onSubmit, issueId = 'global', placehold
   }, [onAttach])
   return (
     <div data-mc="comment-composer-host" data-testid="comment-composer-shell">
-      <DonorCommentInput key={issueId} issueId={issueId} onSubmit={onSubmit} placeholder={placeholder} />
+      <DonorCommentInput key={issueId} issueId={issueId} onSubmit={onSubmit} placeholder={placeholder} onAccepted={onAccepted} />
       {disabled ? <span data-mc="composer-disabled" className="sr-only" /> : null}
     </div>
   )
@@ -399,41 +402,92 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
   // the dock's round button only exists while the reader is away from the
   // newest row (more than one screen below, back within half a screen).
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null)
-  const [jumpVisible, setJumpVisible] = useState(false)
-  useEffect(() => {
-    const el = scrollEl
-    if (!el) { setJumpVisible(false); return }
-    let frame = 0
-    let away = false
-    const measure = () => {
-      frame = 0
-      const distance = el.scrollHeight - el.scrollTop - el.clientHeight
-      away = distance > el.clientHeight * (away ? 0.5 : 1)
-      setJumpVisible(away)
-    }
-    const schedule = () => { if (frame === 0) frame = requestAnimationFrame(measure) }
-    measure()
-    el.addEventListener('scroll', schedule, { passive: true })
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
-    observer?.observe(el)
-    for (const child of Array.from(el.children)) observer?.observe(child)
-    return () => {
-      el.removeEventListener('scroll', schedule)
-      observer?.disconnect()
-      if (frame !== 0) cancelAnimationFrame(frame)
-    }
-  }, [scrollEl])
-  // useJumpToLatest.jump: pin the bottom directly (not a smooth animation).
-  const jumpToLatest = useCallback(() => {
-    const el = scrollEl
-    if (el) el.scrollTop = el.scrollHeight - el.clientHeight
-  }, [scrollEl])
+  // packages/views/issues/hooks/use-jump-to-latest.ts — desktop has no
+  // nearTopOnly, and this feed renders every row (no Virtuoso tailPending).
+  // `jump` re-pins the bottom for JUMP_FOLLOW_MS=2000ms until the reader takes
+  // over (wheel/touch/pointer/key); the old single scrollTop write lost late
+  // content, and the inline measure had no nearTopOnly / tailPending contract.
+  const jumpToLatestState = useJumpToLatest(scrollEl)
+  // issue-detail.tsx:1411-1418 scrollToTimelineBottom + :2166-2181 flashJumpTarget
+  // (2000ms), :2116-2165 pendingPostedCommentId scroll effect.
+  const [pendingPostedCommentId, setPendingPostedCommentId] = useState<string | null>(null)
+  /* issue-detail.tsx does not pass this through the composer: its submitComment
+   * hook resolves the created comment's id from the mutation itself. Pivot's
+   * kernel send adapter only knows the MessageReceiptDto, so the feed owns the
+   * same ergonomics: flash/scroll whichever row is newest at acceptance time
+   * (the kernel's SSE message can arrive before the receipt settles). */
+  const lastEntryIdRef = useRef<string | null>(null)
+  lastEntryIdRef.current = entries.length ? entries[entries.length - 1].id : null
+  const [highlightedId, setHighlightedId] = useState<string | null>(null)
+  const flashTimerRef = useRef<number | null>(null)
+  useEffect(() => () => { if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current) }, [])
+  const scrollToTimelineBottom = useCallback((commentId: string) => {
+    const landedId = entries.some((row) => row.id === commentId) ? commentId : (lastEntryIdRef.current ?? commentId)
+    setFilter((prev) => (prev === 'activity' ? 'all' : prev))
+    useCommentBodyFoldStore.getState().expand(landedId)
+    setPendingPostedCommentId(landedId)
+    setHighlightedId(landedId)
+    if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current)
+    flashTimerRef.current = window.setTimeout(() => setHighlightedId(null), 2000)
+  }, [entries])
   const discussionCount = entries.filter((entry) => entry.type === 'comment').length
   const processEventCount = entries.length - discussionCount
   const shown = filter === 'comments' ? entries.filter((entry) => entry.type === 'comment')
     : filter === 'activity' ? entries.filter((entry) => entry.type === 'activity') : entries
   const processShown = shown.filter((e) => e.type === 'activity')
   const commentShown = shown.filter((e) => e.type === 'comment')
+  /* issue-detail.tsx:2116-2165 — a freshly posted comment is aligned so its
+   * bottom sits just above the sticky composer; the first jump materializes the
+   * row at its estimated height, and the 100ms repeat aligns with the measured
+   * height. `scrollContainerEl` stays out of the deps: a container re-measure
+   * would cancel the scroll mid-flight. This feed has no Virtuoso, so the
+   * scrollToIndex({index, align:'end', offset}) is done with the same computed
+   * offset against its own scroller. */
+  const scrollElRef = useRef<HTMLDivElement | null>(null)
+  scrollElRef.current = scrollEl
+  const composerRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!pendingPostedCommentId) return
+    const index = shown.findIndex((row) => row.id === pendingPostedCommentId)
+    if (index < 0) return
+    let timer: number | undefined
+    let cancelled = false
+    const scrollEnd = () => {
+      if (cancelled) return
+      const container = scrollElRef.current
+      const row = container?.querySelector<HTMLElement>(`[id="comment-${pendingPostedCommentId}"]`)
+      const composerHeight = composerRef.current?.getBoundingClientRect().height ?? 0
+      const group = composerRef.current?.parentElement?.querySelector('[data-inbox-bar]')
+      const offset = composerHeight + (group ? group.getBoundingClientRect().height + 12 : 0)
+      const target = row && container
+        ? Math.max(0, container.scrollTop + row.getBoundingClientRect().bottom - container.getBoundingClientRect().bottom + offset)
+        : (container?.scrollHeight ?? 0) - (container?.clientHeight ?? 0)
+      if (container) container.scrollTop = target
+    }
+    const container = scrollElRef.current
+    const stopOnUserInput = () => {
+      cancelled = true
+      cancelAnimationFrame(frame)
+      if (timer !== undefined) window.clearTimeout(timer)
+      setPendingPostedCommentId(null)
+    }
+    const userEvents = ['wheel', 'touchstart', 'pointerdown'] as const
+    for (const type of userEvents) container?.addEventListener(type, stopOnUserInput, { passive: true })
+    const frame = requestAnimationFrame(() => {
+      scrollEnd()
+      timer = window.setTimeout(() => {
+        scrollEnd()
+        setPendingPostedCommentId(null)
+      }, 100)
+    })
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(frame)
+      if (timer !== undefined) window.clearTimeout(timer)
+      for (const type of userEvents) container?.removeEventListener(type, stopOnUserInput)
+    }
+  }, [pendingPostedCommentId, shown])
+
   /* W-A10: DiffStat-only downgrade cards for the activity rows. The kernel
    * adapter hangs a `kind: 'commit'` block on the `type: 'activity'` row, but
    * the donor process row paints the row text only. The card is therefore
@@ -514,7 +568,7 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
               ) : null}
               {commentShown.map((entry) => (
                 <div key={entry.id}>
-                  <CommentCardFromEntry entry={entry} issueId={issueId} />
+                  <CommentCardFromEntry entry={entry} issueId={issueId} highlightedCommentId={highlightedId} />
                   {afterComment?.(entry) ?? null}
                 </div>
               ))}
@@ -539,14 +593,14 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
           </div>
           {composer ? (
             <StickyComposer>
-              <div className="relative">
+              <div className="relative" ref={composerRef}>
                 {/* issue-detail.tsx:4691 + composer-dock.tsx:13 (gap 12px):
                     `bottom-full mb-3`, and the button only while away. */}
                 <ComposerDock
                   className="bottom-full mb-3"
-                  jump={jumpVisible ? <JumpToLatestButton onClick={jumpToLatest} label="跳到最新" count={0} /> : null}
+                  jump={jumpToLatestState.visible ? <JumpToLatestButton onClick={jumpToLatestState.jump} label="跳到最新" count={0} /> : null}
                 />
-                <MulticaCommentComposer key={issueId} issueId={issueId} onSubmit={onSubmit} placeholder={placeholder} disabled={disabled} onAttach={onUpload} />
+                <MulticaCommentComposer key={issueId} issueId={issueId} onSubmit={onSubmit} onAccepted={scrollToTimelineBottom} placeholder={placeholder} disabled={disabled} onAttach={onUpload} />
               </div>
             </StickyComposer>
           ) : null}

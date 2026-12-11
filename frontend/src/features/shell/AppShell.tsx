@@ -284,6 +284,8 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
       <AppRail
         onOpenSettings={openSettings}
         onOpenMagpie={openMagpieNative}
+        onSelectWork={closeSurface}
+        mainView={mainView}
       />
       {/* Main content is MainSurface's job: SA-45 settings on `sa41-card sa41-card--settings`
        * (Multica full-page settings, no scrim; worker is its embedded `executors` pane) or the board

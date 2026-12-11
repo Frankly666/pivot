@@ -57,9 +57,25 @@
 .mc-rail { display: flex; flex: none; flex-direction: column; align-items: center; width: var(--mc-rail-w); height: 100%; padding: 15px 0 10px; overflow-x: hidden; overflow-y: auto; background: var(--ds-app-shell); scrollbar-width: none; }
 .mc-rail::-webkit-scrollbar { display: none; }
 .mc-rail__workspace { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--ds-surface-border); border-radius: var(--ds-radius-lg); background: var(--ds-surface); box-shadow: var(--ds-surface-shadow); color: var(--ds-foreground); font-size: var(--ds-text-body); font-weight: 500; cursor: default; }
+/* ui-logo-1458: the user's approved P icon (/images/user-pivot-icon.png, whose
+ * own light rounded-square base is part of the PNG) at the top of the narrow
+ * rail, above 工作 / 聊天 / 自动化. 34px tile geometry comes from Multica's
+ * rail-workspaces.tsx:174-183 WorkspaceAvatar (h-[34px] w-[34px]
+ * border-surface-border bg-surface-raised ... shadow-[var(--surface-shadow)])
+ * and the local .mc-rail__workspace token; no click handler, no Magpie. */
+.mc-rail__brand { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; margin-bottom: 12px; border-radius: var(--ds-radius-lg); background: var(--ds-surface-raised, var(--ds-surface)); box-shadow: var(--ds-surface-shadow); overflow: hidden; }
+.mc-rail__brand img { display: block; width: 34px; height: 34px; object-fit: contain; }
 .mc-rail__actions { display: flex; flex: none; flex-direction: column; align-items: center; gap: 4px; margin: 8px 0; }
 .mc-rail__icon { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--ds-radius-lg); background: transparent; color: var(--ds-muted-foreground); cursor: pointer; transition: background-color var(--ds-dur-fast) var(--ds-ease-out), color var(--ds-dur-fast) var(--ds-ease-out); }
 .mc-rail__icon:hover:not(:disabled) { background: color-mix(in oklab, var(--ds-sidebar-accent) 70%, transparent); color: var(--ds-sidebar-accent-foreground); }
+/* ui-magpie-exit-1454: current-item highlight, copied from Multica's
+ * rail-styles.ts:24-25 RAIL_ICON_BUTTON_CLASS
+ * (`aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground`)
+ * and app-rail.tsx:247 RailSpaceLink
+ * (`aria-[current=page]:bg-rail-item-active ... text-rail-item-active-foreground
+ *  aria-[current=page]:font-medium`). The `[aria-current='page']` rule on
+ * .mc-rail__space above is the same recipe. No extra exit button. */
+.mc-rail__icon[aria-current='page'] { background: var(--ds-sidebar-accent); color: var(--ds-sidebar-accent-foreground); font-weight: 500; }
 .mc-rail__icon:disabled { opacity: 0.55; cursor: default; }
 .mc-rail__spaces { display: flex; flex: none; flex-direction: column; align-items: center; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .mc-rail__spaces li { display: flex; }
@@ -233,6 +249,19 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
 [data-mc='dock-divider']:hover > span { background-color: color-mix(in oklab, var(--brand) 50%, transparent); }
 [data-mc='dock-divider']:focus-visible > span, [data-mc='dock-divider']:active > span { background-color: var(--brand); }
 [data-mc='drawer-column'] { margin-inline: auto; min-height: 100%; }
+
+/* ui-drawer-interior-1538: comment-card.tsx:82-83's
+ * highlightedCommentBackgroundClass (`bg-[color-mix(in_srgb,var(--card)_95%,var(--brand)_5%)]`)
+ * is a donor @layer utilities rule. The port's Card root also carries `bg-surface`
+ * (multica-utilities.css:1635) which is declared in an earlier utilities block, so
+ * cascade order — not specificity — made the 700ms post-send / jump highlight
+ * invisible. This unlayered rule has the donor's exact color recipe and beats any
+ * layered declaration; the donor's `transition-colors duration-700` supplies the fade.
+ * The class atom is escaped in the CSS selector extract, so match on the
+ * `data-comment-block` inner row that comment-card.tsx:1643-1645 actually paints. */
+[data-comment-block][class*='color-mix'] {
+  background-color: color-mix(in srgb, var(--card) 95%, var(--brand) 5%);
+}
 
 /* ═══════════ SA-84 #1 · right drawer: the composer sits on the drawer bottom ═══════════
  * issue-peek.tsx shell is `right-2 top-2 bottom-2`, so the drawer has a definite height and

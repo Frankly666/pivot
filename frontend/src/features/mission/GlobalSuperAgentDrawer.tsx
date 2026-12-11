@@ -323,7 +323,7 @@ function GlobalSuperAgentPanel({ state, onSend, onClose, docked, width, onDockDr
   /** W-A06: ONE kernel submit adapter — Multica's Leave-a-comment →
    * dispatch.sendMessage with `task_ref: null` (global Super Agent turn). */
   const submit = async (text: string) => {
-    await onSend({ client_message_id: `sa62-${uid('msg')}`, text, task_ref: null, attachments: [] })
+    return await onSend({ client_message_id: `sa62-${uid('msg')}`, text, task_ref: null, attachments: [] })
   }
 
   return (

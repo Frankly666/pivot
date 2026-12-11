@@ -27,12 +27,46 @@ export function useCommentDraftStore<T>(sel?: (s: DraftStore) => T) {
 }
 useCommentDraftStore.getState = () => empty
 const expandedIds = new Set<string>()
+const instantExpandedIds = new Set<string>()
 const manuallyCollapsedIds = new Set<string>()
 const collapsed = new Map<string, boolean>()
-export function useCommentBodyFoldStore<T>(sel?: (s: any) => T) {
-  const store = { expandedIds, manuallyCollapsedIds, expand: (id: string) => expandedIds.add(id), collapse: (id: string) => { expandedIds.delete(id); manuallyCollapsedIds.add(id) } }
-  return sel ? sel(store) : store
+/* Port of packages/core/issues/stores/comment-body-fold-store.ts:20-93 on the
+ * same useSyncExternalStore substrate as useCommentCollapseStore below. Without
+ * a changing snapshot, the 显示全部 click never re-rendered the body (the old
+ * stub just returned a plain object, so React never saw the new Set). */
+let foldVersion = 0
+const foldListeners = new Set<() => void>()
+function subscribeFold(listener: () => void) {
+  foldListeners.add(listener)
+  return () => { foldListeners.delete(listener) }
 }
+const getFoldVersion = () => foldVersion
+const notifyFold = () => { foldVersion += 1; for (const listener of [...foldListeners]) listener() }
+const foldStore = {
+  expandedIds, instantExpandedIds, manuallyCollapsedIds,
+  activeReaderCommentId: null as string | null,
+  expand: (id: string, options?: { instant?: boolean }) => {
+    expandedIds.add(id)
+    if (options?.instant) instantExpandedIds.add(id)
+    else instantExpandedIds.delete(id)
+    manuallyCollapsedIds.delete(id)
+    notifyFold()
+  },
+  collapse: (id: string) => {
+    expandedIds.delete(id); instantExpandedIds.delete(id); manuallyCollapsedIds.add(id)
+    notifyFold()
+  },
+  setActiveReader: (id: string | null) => { foldStore.activeReaderCommentId = id; notifyFold() },
+  reset: () => {
+    expandedIds.clear(); instantExpandedIds.clear(); manuallyCollapsedIds.clear()
+    foldStore.activeReaderCommentId = null; notifyFold()
+  },
+}
+export function useCommentBodyFoldStore<T>(sel?: (s: any) => T) {
+  useSyncExternalStore(subscribeFold, getFoldVersion, getFoldVersion)
+  return sel ? sel(foldStore) : foldStore
+}
+useCommentBodyFoldStore.getState = () => foldStore
 /* Step3 dialog rework · useCommentCollapseStore now notifies React.
  *
  * Donor: packages/core/issues/stores/comment-collapse-store.ts is a zustand

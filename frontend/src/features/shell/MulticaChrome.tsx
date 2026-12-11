@@ -58,15 +58,27 @@ export interface AppRailProps {
   /** User 20:22: the Magpie mark replaces the disabled 帮助 button in the footer.
    * Clicking it swaps the whole content area right of the rail to the official iframe. */
   readonly onOpenMagpie?: () => void
+  /** User Magpie quote: clicking 工作 returns to the work area (no extra exit button). */
+  readonly onSelectWork?: () => void
+  /** AppShell's single mutually exclusive main view; drives the current-item highlight. */
+  readonly mainView?: 'board' | 'settings' | 'worker' | 'magpie'
 }
 
 /** app-rail.tsx: 56px column, 48px space links, footer.
  * SA-84 #4: no MC avatar in the footer. User 19:44: the rail shows only 工作 / 聊天 / 自动化 —
- * no workspace letter, no search button, no 收件箱 / 团队. User 20:19: no compose input here. */
-export function AppRail({ onOpenSettings, onOpenMagpie }: AppRailProps) {
+ * no workspace letter, no search button, no 收件箱 / 团队. User 20:19: no compose input here.
+ * ui-logo-1458: the approved user P icon in its own light rounded-square base sits
+ * ABOVE the three spaces (not a button, no Magpie behavior). Its 34px geometry
+ * follows Multica's rail-workspaces.tsx:174-183 / app-rail.tsx and the local
+ * .mc-rail__workspace token, but the class is mc-rail__brand (that old letter
+ * tile was removed by user 19:44 and must not come back). */
+export function AppRail({ onOpenSettings, onOpenMagpie, onSelectWork, mainView = 'board' }: AppRailProps) {
+  const magpieActive = mainView === 'magpie'
   return (
     <nav className="mc-rail" data-mc="app-rail" aria-label="应用导航" data-kernel-status="离线 · 无真实数据">
-      {/* User 19:44: the workspace letter (mc-rail__workspace) and the search button are gone. */}
+      <div className="mc-rail__brand" data-rail-brand aria-label="Pivot" title="Pivot">
+        <img src={`${import.meta.env.BASE_URL}images/user-pivot-icon.png`} alt="Pivot" width={34} height={34} />
+      </div>
       <ul className="mc-rail__spaces">
         {RAIL_SPACES.map(({ id, label, Icon }) => {
           const inert = id !== 'work'
@@ -76,10 +88,11 @@ export function AppRail({ onOpenSettings, onOpenMagpie }: AppRailProps) {
                 type="button"
                 className="mc-rail__space"
                 data-space={id}
-                aria-current={id === 'work' ? 'page' : undefined}
+                aria-current={id === 'work' && !magpieActive ? 'page' : undefined}
                 aria-label={label}
                 aria-disabled={inert || undefined}
                 title={inert ? `${label}（暂未接入）` : label}
+                onClick={id === 'work' && !inert ? () => onSelectWork?.() : undefined}
               >
                 {/* User 14:20 · smaller space glyph: Multica's own `size-4` (16px),
                  * the icon size of its nav rows and panel icons
@@ -102,7 +115,9 @@ export function AppRail({ onOpenSettings, onOpenMagpie }: AppRailProps) {
           type="button"
           className="mc-rail__icon"
           data-rail-magpie
+          data-active={magpieActive ? 'true' : 'false'}
           aria-label="Magpie 官方工作台"
+          aria-current={magpieActive ? 'page' : undefined}
           title="Magpie 官方工作台"
           onClick={() => onOpenMagpie?.()}
         ><MagpieMark size={18} /></button>

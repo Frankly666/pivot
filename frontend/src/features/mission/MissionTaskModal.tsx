@@ -460,8 +460,9 @@ export function MissionTaskModal({
   const feedSubmit = useCallback(async (text: string) => {
     const attachments = uploads.filter((entry) => entry.state === 'ready' && entry.uploaded)
       .map((entry) => ({ handle: entry.uploaded!.handle }))
-    await onContinue({ client_message_id: `sa62-${uid('msg')}`, text, task_ref: item.id, attachments })
+    const receipt = await onContinue({ client_message_id: `sa62-${uid('msg')}`, text, task_ref: item.id, attachments })
     setUploads([])
+    return receipt
   }, [onContinue, item.id, uploads])
   const running = !!(activeTurnId || activeTurnStatus)
   // Kernel `item.actions` are the source for every surface below; their ids (`gate:<gate_id>:<decision>`,
