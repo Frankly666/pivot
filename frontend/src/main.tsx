@@ -33,6 +33,8 @@ import './styles/orca-settings-modal.css'
 import './styles/worker-multica.css'
 /* Appearance mode · `.dark` mapping onto the existing Multica dark tokens (last, so it wins). */
 import './styles/appearance-mode.css'
+/* Vendored agents settings: Tailwind utilities + its own light/dark tokens, scoped to the pane. */
+import './styles/orca-agents.css'
 import { MantineProvider } from '@mantine/core'
 import { AppShell } from './features/shell/AppShell'
 import { pivotTheme } from './theme/pivotTheme'
