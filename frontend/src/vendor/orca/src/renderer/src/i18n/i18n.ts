@@ -4,7 +4,7 @@
  * not wired here; Pivot2 has no Electron/i18n provider. Orca's own copy falls through to the
  * English literal passed as the second argument of every t()/translate() call, which is what
  * the vendored settings UI displays. No copy is rewritten. */
-import type { TOptions } from 'i18next'
+import type { i18n as I18nInstance, TOptions } from 'i18next'
 
 import { advanceTranslationResourceVersion, getTranslationResourceVersion } from './translation-resource-version'
 
@@ -17,7 +17,7 @@ export function subscribeTranslationScope(): () => void {
 }
 
 /** Orca's translate() signature; interpolation of Orca's {{...}} placeholders. */
-export function translate(key: string, fallback: string, options?: TOptions): string {
+export function translate(_key: string, fallback: string, options?: TOptions): string {
   if (!options) return fallback
   const values = (options as Record<string, unknown>) ?? {}
   return fallback.replace(/\{\{(\w+)\}\}/g, (match, name: string) =>
@@ -47,10 +47,11 @@ export function advanceRendererTranslationResources(): void {
   advanceTranslationResourceVersion()
 }
 
-/** Minimal i18n object: vendored modules read language / getResourceBundle in catalog builders. */
+/** Minimal i18n object: vendored modules read language / getResourceBundle in catalog builders,
+ * and react-i18next's <Trans i18n={...}> expects the i18next instance shape. */
 export const i18n = {
   isInitialized: false,
   language: 'en',
   getResource: (): string | undefined => undefined,
   getResourceBundle: (): Record<string, string> | undefined => undefined,
-}
+} as unknown as I18nInstance

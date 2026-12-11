@@ -236,7 +236,7 @@ export const createRuntimeDetectedAgentsSlice: (
 
       const target = { kind: 'environment', environmentId } as const
       const fence = capturePairingFence(environmentId)
-      const request = () =>
+      const request = (): Promise<TuiAgent[]> =>
         callRuntimeAgentDetection(
           environmentId,
           worktreeId,
@@ -257,7 +257,7 @@ export const createRuntimeDetectedAgentsSlice: (
               }),
           nestedSshDetection(target, worktreeId, fence)
         )
-      const pending = (
+      const pending: Promise<TuiAgent[]> = (
         inflight
           ? inflight.then(() =>
               runtimeRefreshPromises.get(key) === pending

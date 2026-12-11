@@ -9,8 +9,9 @@
  */
 import { useAppStore } from '@/store/index'
 import { AgentsPane } from '@/components/settings/agents/AgentsPane'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { LOCAL_SETTINGS_HOST_SCOPE } from '@/components/settings/host-scope/settings-host-scope'
-import { buildDefaultSettings } from '../../vendor/orca/src/shared/settings/default-global-settings'
+import { readLocalSettings } from '../../vendor/orca/src/renderer/src/store/local-settings-storage'
 import type { GlobalSettings } from '../../vendor/orca/src/shared/settings/global-settings-types'
 import type { ScreenProps } from '../../registry/types'
 
@@ -20,39 +21,25 @@ export type OrcaAgentsPaneProps = ScreenProps & {
   readonly onClose?: () => void
 }
 
-/** Orca's default settings, so switches/rows keep their own source-defined initial display state. */
-function defaultGlobalSettings(): GlobalSettings {
-  return buildDefaultSettings({
-    workspaceDir: '',
-    appFontFamily: '',
-    editorAutoSaveDelayMs: 1000,
-    primarySelectionMiddleClickPaste: false,
-    primarySelectionDefaultedForLinux: true,
-    terminalFontFamily: '',
-    terminalFontWeight: 400,
-    terminalInactivePaneOpacity: 1,
-    terminalRightClickToPaste: false,
-    notifications: {} as never,
-    voice: {} as never,
-  })
-}
-
-/** Local-only display state: no kernel writes, no invented saved configuration. */
+/** Orca's settings:set equivalent: the store's updateSettings writes to localStorage. */
 function updateSettings(updates: Partial<GlobalSettings>): void {
-  useAppStore.setState((state: { settings?: GlobalSettings | null }) => ({
-    settings: { ...(state.settings ?? defaultGlobalSettings()), ...updates },
-  }))
+  void useAppStore.getState().updateSettings(updates)
 }
 
 export default function OrcaAgentsPane(_props: OrcaAgentsPaneProps): React.JSX.Element {
   const settings = useAppStore((state) => state.settings) as GlobalSettings | null | undefined
   return (
     <div data-orca-agents="" className="orca-agents-pane">
-      <AgentsPane
-        settings={settings ?? defaultGlobalSettings()}
-        updateSettings={updateSettings}
-        hostScope={LOCAL_SETTINGS_HOST_SCOPE}
-      />
+      {/* Orca's portaled menus/tooltips need a scoped token host inside the agents content. */}
+      <div data-orca-agents-overlay="" />
+      {/* Orca's App.tsx wraps the shell in TooltipProvider; scope it to the pane. */}
+      <TooltipProvider>
+        <AgentsPane
+          settings={settings ?? readLocalSettings()}
+          updateSettings={updateSettings}
+          hostScope={LOCAL_SETTINGS_HOST_SCOPE}
+        />
+      </TooltipProvider>
     </div>
   )
 }

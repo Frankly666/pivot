@@ -1,14 +1,26 @@
 /* Pivot2 · Orca agents settings vendor styles.
  * Source: Orca HEAD 29a39828 src/renderer/src/assets/main.css (Tailwind 4 / shadcn new-york-v4).
- * Only the @theme declarations, the light/dark token blocks and the base layer are carried over,
- * unmodified, so Orca's own class names keep their original colors and spacing. Everything is
- * scoped to [data-orca-agents] (the agents settings pane) and its portaled menus/tooltips via
+ * Orca's @theme declarations, custom variants, every light/dark token block and the base layer
+ * are carried over with their original values: no new colors or spacing are invented. Token blocks
+ * are scoped to [data-orca-agents] (the agents settings pane) and its portaled menus/tooltips via
  * [data-orca-agents-overlay]; no rules reach the rest of Pivot2. */
 @import 'tailwindcss';
-@source "../src";
+/* Relative to src/styles/: this is where the vendored Orca renderer source actually lives. */
+@source "../vendor/orca/src/renderer/src";
+@source not "../vendor/orca/**/*.test.{ts,tsx}";
+@source not "../vendor/orca/**/*.spec.{ts,tsx}";
 @import 'tw-animate-css';
+@import '@xterm/xterm/css/xterm.css';
+/* Orca's other asset CSS imports (katex, rich-markdown-editor, markdown-preview, terminal,
+ * mobile-page, text-shimmer, shared/styles/scrollbar-sleek.css) are Electron-shell surfaces, not
+ * the agents settings pane; their files are not vendored, so they are not imported here. */
 
 @custom-variant dark (&:is(.dark *:not(:where([data-native-chat-scheme='light'], [data-native-chat-scheme='light'] *)), [data-native-chat-scheme='dark'], [data-native-chat-scheme='dark'] *));
+
+/* Gate hover hiding behind can-hover so touch controls remain visible. */
+@custom-variant can-hover (@media (hover: hover));
+/* Set by use-reduce-visual-effects for the setting or OS reduced transparency. */
+@custom-variant reduce-effects (&:where(:root[data-reduce-effects] *));
 
 @theme {
   --text-2xs: 0.6875rem;
@@ -614,6 +626,294 @@
   --strip-border: color-mix(in srgb, var(--foreground) 6%, transparent);
 }
 
+/* Orca main.css L662–1206: status/diff, notice, media and chat-scheme tokens.
+   Same values, scoped to the agents pane instead of :root/.dark. */
+[data-orca-agents], [data-orca-agents-overlay],
+[data-orca-agents][data-native-chat-scheme='light'], [data-orca-agents-overlay][data-native-chat-scheme='light'] {
+  /* Native scrollbars and form controls follow the scheme instead of Chromium's light default. */
+  color-scheme: light;
+  --chat-sheet-mix: 0%;
+  --destructive: #e40014;
+  --destructive-foreground: #fff;
+  --status-success: #147638;
+  --status-success-background: color-mix(in srgb, var(--status-success) 10%, transparent);
+  --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);
+  /* Needs-attention states use yellow, separate from errors and working states. */
+  --status-warning: #ca8a04;
+  /* Why: raw amber is under 3:1 on white; small warning text needs the darker mix. */
+  --status-warning-text: color-mix(in srgb, var(--status-warning) 70%, var(--foreground));
+  --jira-priority-high: var(--destructive);
+  --jira-priority-medium: var(--status-warning);
+  --jira-priority-low: var(--callout-note);
+  --status-warning-background: color-mix(in srgb, var(--status-warning) 10%, transparent);
+  --status-warning-border: color-mix(in srgb, var(--status-warning) 25%, transparent);
+  /* Warning text on a plain surface; the bare hue is ~3:1 on light backgrounds. */
+  --status-warning-foreground: color-mix(in srgb, var(--status-warning) 70%, var(--foreground));
+  /* GitHub's own hues for the two callout kinds no status token covers. */
+  --callout-note: #0969da;
+  /* Keep in step with accentInkHex (src/shared/color/accent-ink.ts): white reads better on this accent. */
+  --theme-accent-foreground: #fafafa;
+  --callout-important: #8250df;
+  --git-decoration-added: #587c0c;
+  --git-decoration-modified: #895503;
+  --git-decoration-deleted: #ad0707;
+  --git-decoration-renamed: #007acc;
+  --git-decoration-untracked: #007100;
+  --git-decoration-copied: #007acc;
+  --git-decoration-ignored: #737373;
+  --diff-added: var(--git-decoration-added);
+  --diff-removed: var(--git-decoration-deleted);
+  --diff-added-background: color-mix(in srgb, var(--diff-added) 13%, transparent);
+  --diff-added-gutter: color-mix(in srgb, var(--diff-added) 26%, transparent);
+  --diff-added-emphasis: color-mix(in srgb, var(--diff-added) 15%, transparent);
+  --diff-removed-background: color-mix(in srgb, var(--diff-removed) 11%, transparent);
+  --diff-removed-gutter: color-mix(in srgb, var(--diff-removed) 22%, transparent);
+  --diff-removed-emphasis: color-mix(in srgb, var(--diff-removed) 15%, transparent);
+}
+
+.dark [data-orca-agents], .dark [data-orca-agents-overlay],
+[data-orca-agents][data-native-chat-scheme='dark'], [data-orca-agents-overlay][data-native-chat-scheme='dark'] {
+  color-scheme: dark;
+  --chat-sheet-mix: 3%;
+  --destructive: #ff6568;
+  /* Dark --destructive is a light red, so its label needs dark ink to clear AA. */
+  --destructive-foreground: #450a0a;
+  --status-success: #86efac;
+  --status-success-background: color-mix(in srgb, var(--status-success) 10%, transparent);
+  --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);
+  --status-warning: #eab308;
+  --status-warning-text: var(--status-warning);
+  --jira-priority-high: var(--destructive);
+  --jira-priority-medium: var(--status-warning);
+  --jira-priority-low: var(--callout-note);
+  --status-warning-background: color-mix(in srgb, var(--status-warning) 10%, transparent);
+  --status-warning-border: color-mix(in srgb, var(--status-warning) 25%, transparent);
+  /* Warning text on a plain surface; the bare hue is ~3:1 on light backgrounds. */
+  --status-warning-foreground: color-mix(in srgb, var(--status-warning) 70%, var(--foreground));
+  --callout-note: #4493f8;
+  /* Keep in step with accentInkHex (src/shared/color/accent-ink.ts): near-black reads better on this accent. */
+  --theme-accent-foreground: #171717;
+  --callout-important: #ab7df8;
+  --git-decoration-added: #81b88b;
+  --git-decoration-modified: #e2c08d;
+  --git-decoration-deleted: #c74e39;
+  --git-decoration-renamed: #73c991;
+  --git-decoration-untracked: #73c991;
+  --git-decoration-copied: #73c991;
+  --git-decoration-ignored: #808080;
+  --diff-added: var(--git-decoration-added);
+  --diff-removed: var(--git-decoration-deleted);
+  --diff-added-background: color-mix(in srgb, var(--diff-added) 16%, transparent);
+  --diff-added-gutter: color-mix(in srgb, var(--diff-added) 30%, transparent);
+  --diff-added-emphasis: color-mix(in srgb, var(--diff-added) 20%, transparent);
+  --diff-removed-background: color-mix(in srgb, var(--diff-removed) 18%, transparent);
+  --diff-removed-gutter: color-mix(in srgb, var(--diff-removed) 32%, transparent);
+  --diff-removed-emphasis: color-mix(in srgb, var(--diff-removed) 20%, transparent);
+}
+
+/* One lifted surface for toasts and corner notification cards; the default card/popover blends into the app.
+   App themes replace the surface, fill and edge colors with readable ones (notice-surface-tokens.ts). */
+[data-orca-agents], [data-orca-agents-overlay] {
+  --notice-accent: var(--accent);
+  --notice-accent-foreground: var(--accent-foreground);
+  --notice-edge: var(--border);
+  --notice-input: var(--input);
+  --notice-muted: var(--muted);
+  --notice-muted-foreground: var(--muted-foreground);
+  --notice-outline-edge: transparent;
+  --notice-secondary-edge: transparent;
+  --notice-surface: var(--popover);
+  --notice-border: color-mix(in srgb, var(--popover-foreground) 20%, transparent);
+  --notice-secondary: color-mix(in srgb, var(--foreground) 6%, var(--notice-surface));
+  /* Body copy under a notice title; app themes raise it until it reads at 4.5:1 on the surface. */
+  --notice-description: color-mix(in srgb, var(--popover-foreground) 80%, transparent);
+  --notice-shadow: 0 16px 40px -8px rgb(0 0 0 / 0.28), 0 3px 8px rgb(0 0 0 / 0.12);
+  /* The bot pill's ring + lift: an approved exception to the three elevation levels, lighter than notices. */
+  --bot-home-banner-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.04), 0 1px 2px rgb(0 0 0 / 0.015), 0 4px 14px rgb(0 0 0 / 0.02);
+}
+
+.dark [data-orca-agents], .dark [data-orca-agents-overlay] {
+  /* Why 15%: 1.4:1 against the dark chat and editor canvas (#1e1e1e) so a toast can't blend in. */
+  --notice-surface: color-mix(in srgb, var(--foreground) 15%, var(--popover));
+  --notice-border: color-mix(in srgb, var(--popover-foreground) 22%, transparent);
+  --notice-secondary: color-mix(in srgb, var(--foreground) 10%, var(--notice-surface));
+  /* Why: the lifted surface now matches the palette's accent and sits above its muted fill, so hover
+     and muted panels step up from the surface (as app themes do) and muted text reads on them. */
+  --notice-accent: color-mix(in srgb, var(--foreground) 16%, var(--notice-surface));
+  --notice-muted: var(--notice-secondary);
+  --notice-muted-foreground: color-mix(
+    in srgb,
+    var(--popover-foreground) 72%,
+    var(--notice-surface)
+  );
+  --notice-shadow:
+    0 18px 48px -8px rgb(0 0 0 / 0.7), 0 4px 12px rgb(0 0 0 / 0.35),
+    inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --bot-home-banner-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.075), 0 4px 14px rgb(0 0 0 / 0.075);
+}
+
+/* Full-window image viewer: translucent theme-adaptive scrim and frosted dock surfaces, with a
+   fixed mark blue that stays visible on any picture and matches exported annotations. */
+[data-orca-agents], [data-orca-agents-overlay] {
+  --media-scrim: rgb(242 242 245 / 0.72);
+  --media-canvas: #f5f5f7;
+  --media-canvas-foreground: #0a0a0a;
+  --media-surface: rgb(255 255 255 / 0.88);
+  --media-surface-hover: rgb(240 240 244 / 0.96);
+  --media-surface-border: rgb(0 0 0 / 0.11);
+  --media-note-ring: #1d4ed8;
+  --media-paper: #ffffff;
+  --media-paper-foreground: #171717;
+  --media-paper-muted: #737373;
+  --media-paper-border: #e5e5e5;
+  --media-paper-hover: #f5f5f5;
+}
+
+.dark [data-orca-agents], .dark [data-orca-agents-overlay] {
+  --media-scrim: rgb(8 8 10 / 0.68);
+  --media-canvas: #121212;
+  --media-canvas-foreground: #f5f5f5;
+  --media-surface: rgb(24 24 27 / 0.88);
+  --media-surface-hover: rgb(44 44 49 / 0.94);
+  --media-surface-border: rgb(255 255 255 / 0.11);
+  --media-note-ring: #8fb0ff;
+  --media-paper: #171717;
+  --media-paper-foreground: #fafafa;
+  --media-paper-muted: #a1a1a1;
+  --media-paper-border: rgb(255 255 255 / 0.1);
+  --media-paper-hover: #262626;
+}
+
+[data-orca-agents], [data-orca-agents-overlay],
+.dark [data-orca-agents], .dark [data-orca-agents-overlay] {
+  --media-note: #2f5bd3;
+  --media-note-hover: #244bb5;
+  --media-note-foreground: #ffffff;
+  --media-note-edge: #121212;
+  --media-note-halo: #8fb0ff;
+  --media-note-selected: #ffd54a;
+}
+
+/* Re-evaluate chat colors where the appearance producer supplies their source colors. */
+[data-orca-agents], [data-orca-agents-overlay],
+.dark [data-orca-agents], .dark [data-orca-agents-overlay] {
+  --chat-source-background: var(--background);
+  --chat-source-foreground: var(--foreground);
+  --chat-source-muted-foreground: var(--muted-foreground);
+  --chat-canvas: color-mix(
+    in srgb,
+    var(--chat-source-foreground) var(--chat-canvas-mix),
+    var(--chat-source-background)
+  );
+  /* Full-bleed strips; clear where the chat root alone paints over a theme image (native-chat-appearance.css). */
+  --chat-pane: var(--chat-canvas);
+  /* Lifted over the pane so a subagent sheet's edge reads on a near-black canvas. */
+  --chat-sheet: color-mix(
+    in srgb,
+    var(--chat-source-foreground) var(--chat-sheet-mix),
+    var(--chat-canvas)
+  );
+  --chat-foreground: color-mix(
+    in srgb,
+    var(--chat-source-foreground) var(--chat-foreground-mix),
+    var(--chat-canvas)
+  );
+  --chat-foreground-strong: color-mix(
+    in srgb,
+    var(--chat-source-foreground) var(--chat-strong-mix),
+    var(--chat-canvas)
+  );
+  --chat-foreground-faint: var(
+    --chat-muted-foreground,
+    color-mix(
+      in srgb,
+      var(--chat-source-muted-foreground) var(--chat-faint-mix),
+      var(--chat-canvas)
+    )
+  );
+  /* A composer's idle hint: about 3:1 on the default composer, paler than faint text. */
+  --chat-hint: color-mix(
+    in srgb,
+    var(--chat-foreground-faint) var(--chat-hint-mix),
+    var(--chat-canvas)
+  );
+  --chat-user-surface: var(
+    --chat-user-message,
+    color-mix(in srgb, var(--chat-source-foreground) var(--chat-user-mix), var(--chat-canvas))
+  );
+  --chat-user-border: color-mix(
+    in srgb,
+    var(--chat-source-foreground) var(--chat-user-border-mix),
+    transparent
+  );
+  --chat-code-foreground: color-mix(in srgb, var(--chat-source-foreground) 85%, var(--chat-canvas));
+  --chat-code-surface: var(
+    --chat-code-block,
+    color-mix(in srgb, var(--chat-source-foreground) var(--chat-code-mix), var(--chat-code-base))
+  );
+  --chat-code-border: color-mix(in srgb, var(--chat-source-foreground) 7%, transparent);
+  --chat-inline-code-surface: var(
+    --chat-inline-code,
+    color-mix(
+      in srgb,
+      var(--chat-source-foreground) var(--chat-inline-code-mix),
+      var(--chat-inline-code-base)
+    )
+  );
+  --chat-inline-code-border-color: var(
+    --chat-inline-code-border,
+    color-mix(
+      in srgb,
+      var(--chat-source-foreground) var(--chat-inline-code-border-mix),
+      transparent
+    )
+  );
+  --chat-composer-surface: color-mix(
+    in srgb,
+    var(--chat-source-foreground) var(--chat-composer-mix),
+    var(--chat-composer-base)
+  );
+  --chat-composer-border: color-mix(
+    in srgb,
+    var(--chat-source-foreground) var(--chat-composer-border-mix),
+    transparent
+  );
+  /* From the chat's own foreground, so the edges stay visible when chat follows the terminal's colors. */
+  --question-card-border: color-mix(
+    in srgb,
+    var(--chat-source-foreground) var(--question-card-border-mix),
+    transparent
+  );
+  --question-option-border: color-mix(
+    in srgb,
+    var(--chat-source-foreground) var(--question-option-border-mix),
+    transparent
+  );
+  /* Mixed toward the foreground so each clears text contrast on the canvas in either scheme. */
+  --chat-focus-ring: color-mix(in srgb, var(--chat-source-foreground) 50%, var(--chat-canvas));
+  --chat-warning: color-mix(in srgb, var(--status-warning) 70%, var(--chat-source-foreground));
+  /* What the reader has not seen yet: the transcript's "New" marker, in the note hue. */
+  --chat-unread: color-mix(in srgb, var(--callout-note) 70%, var(--chat-source-foreground));
+  --chat-diff-added: color-mix(in srgb, var(--diff-added) 70%, var(--chat-source-foreground));
+  --chat-diff-removed: color-mix(in srgb, var(--diff-removed) 70%, var(--chat-source-foreground));
+  --chat-link: color-mix(
+    in srgb,
+    var(--text-link, var(--callout-note)) 70%,
+    var(--chat-source-foreground)
+  );
+  /* The link hue at about the system highlight's depth; a dim theme lowers the mix (chat-selection-mix.ts). */
+  --chat-selection-surface: var(
+    --chat-selection,
+    color-mix(
+      in srgb,
+      var(--text-link, var(--callout-note)) var(--chat-selection-mix),
+      var(--chat-canvas)
+    )
+  );
+}
+
 @layer base {
   [data-orca-agents] *,
   [data-orca-agents] *::before,
@@ -622,8 +922,13 @@
     outline-color: color-mix(in srgb, var(--ring) 50%, transparent);
   }
 
+  /* Orca's body base rules, scoped to the pane so Pivot2's own body/board is untouched. */
   [data-orca-agents] {
     @apply bg-background text-foreground;
+    /* Orca's body margin/padding are zeroed here; overflow/height would clip the Pivot settings
+       dialog's content column, so those two body rules are intentionally not applied to the pane. */
+    margin: 0;
+    padding: 0;
     font-family: var(
       --app-font-family,
       'Geist',
@@ -635,6 +940,11 @@
     letter-spacing: 0.01em;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* macOS opt-in: native smoothing draws heavier code glyphs than the app-wide grayscale. */
+  [data-orca-agents] :is(.xterm, .monaco-editor, .editor-typography-surface) {
+    -webkit-font-smoothing: auto;
   }
 
   [data-orca-agents] ul {
