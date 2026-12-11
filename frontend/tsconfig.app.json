@@ -16,10 +16,16 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
+    "checkJs": false,
     "noEmit": true,
     "types": [
       "vite/client"
-    ]
+    ],
+    "paths": {
+      "@/*": [
+        "./src/vendor/orca/src/renderer/src/*"
+      ]
+    }
   },
   "include": [
     "src",
@@ -28,6 +34,7 @@
   "exclude": [
     "src/vendor/multica/demo/hero-demo.tsx",
     "src/vendor/multica/demo/hero-board.tsx",
-    "src/vendor/multica/product/shims/**"
+    "src/vendor/multica/product/shims/**",
+    "src/vendor/orca/**"
   ]
 }

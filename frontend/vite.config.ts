@@ -52,7 +52,15 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig({
   resolve: {
+    // Vendored components and donor packages (radix-ui, react-i18next)
+    // live under different node_modules copies. Rollup would otherwise bundle a
+    // SECOND react with its own null dispatcher into the lazy stage chunk; a hook
+    // from that copy throws "Cannot read properties of null (reading 'useState')".
+    // Vite's dedupe forces every `react` import to the app's one copy.
+    dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client'],
     alias: {
+      // Vendor: `@/` is the donor renderer src root (read-only port of HEAD 29a39828).
+      '@': path.resolve(__dirname, 'src/vendor/orca/src/renderer/src'),
       // SA-44 B1: stub @multica/* so Multica product components can mount without the monorepo.
       // Longer paths first so Vite matches specific stubs over package roots.
       '@multica/core/issues/config': path.resolve(__dirname, 'src/vendor/multica/stubs/core/issues/config.ts'),
@@ -100,6 +108,8 @@ export default defineConfig({
   // Only the concrete Color/Mono icon modules are imported, so the aggregated
   // @lobehub/icons barrel (which needs the optional @lobehub/ui peer) is never resolved.
   // scripts/generateLobeIcons.mjs mirrors those seven modules into src/vendor/lobe-icons.
+  // Tailwind 4 utilities are checked in as generated CSS (see main.tsx /
+  // scripts/orca-tailwind-generate.mjs); no build-time donor-tree scan.
   plugins: [react()],
   define: {
     __PIVOT_API_BASE__: JSON.stringify('/pivot2/api/v1'),

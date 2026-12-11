@@ -13,10 +13,8 @@ import type { CardAction, CardActionRequest, MessageSubmissionDto, WalkerDto, Wo
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
 import { Button } from '../../ui/primitives'
-import { openGateFor } from './cardActions'
 import { MissionBoardColumn } from './MissionBoardColumn'
 import { SearchCommand } from '../search/SearchCommand'
-import { MissionTaskModal } from './MissionTaskModal'
 import { SessionGatePeek } from './SessionGatePeek'
 import { TakeoverPanel } from './TakeoverPanel'
 import {
@@ -27,7 +25,7 @@ import { AnimatePresence, columnLayoutTransition, motion, useReduceMotion } from
 import { loadColumnOrder, moveColumn, persistColumnOrder } from './columnOrder'
 import { countMissionBuckets, classifyBucket } from '../../lib/missionCounts'
 import { PageHeader, WorkPanel, WORK_VIEW_META, type WorkViewKey } from '../shell/MulticaChrome'
-import { GlobalSuperAgentDrawer } from './GlobalSuperAgentDrawer'
+import { OrcaChatHost } from './OrcaChatHost'
 import { subscribeGlobalDispatch } from './globalDispatch'
 
 type DragState = {
@@ -50,7 +48,7 @@ export function orderColumns(sections: readonly ColumnSection[], order: readonly
   return order.map((id) => sections.find((section) => section.id === id)).filter((section): section is ColumnSection => !!section)
 }
 
-export default function MissionControlStage({ view, dispatch, openWorkbench, runCardAction, mission, shellChrome }: ScreenProps) {
+export default function MissionControlStage({ view, dispatch, runCardAction, mission, shellChrome }: ScreenProps) {
   const transport = useMemo(() => new KernelTransport(), [])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   // SA-44: no selection → the global Super Agent conversation lives in the RIGHT drawer.
@@ -98,11 +96,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
     sync()
     return () => query.removeEventListener('change', sync)
   }, [])
-  const enterWalker = useCallback((item: WorkItemDto) => {
-    void transport.fetchWalkers(item.id).then((walkers) => {
-      setTakeover({ item, walkers })
-    }).catch(() => setTakeover({ item, walkers: [] }))
-  }, [transport])
   const closeTakeover = useCallback(() => setTakeover(null), [])
   const closeTask = useCallback(() => {
     setSelectedId(null)
@@ -127,11 +120,6 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
   const sessionGate = useMemo(() => (selectedItem ? gateForSessionCard(selectedItem, view.gates) : undefined), [selectedItem, view.gates])
   // Every accepted worker event rewrites the task row (`updated_at`), so a changed stamp means an SSE
   // task push for this task arrived and the open detail re-reads its timeline.
-  const selectedStamp = selectedItem ? `${selectedItem.id}|${selectedItem.updated_at}|${selectedItem.state}|${selectedItem.iteration}|${selectedItem.artifacts.length}` : ''
-  const continueTask = useCallback(async (submission: MessageSubmissionDto) => {
-    if (!selectedId || isSessionPeek) throw new Error('任务详情已关闭')
-    return await dispatch.sendMessage(submission)
-  }, [dispatch, selectedId, isSessionPeek])
   const send = useCallback(async (submission: MessageSubmissionDto) => {
     try { return await dispatch.sendMessage(submission) }
     catch (cause) {
@@ -364,48 +352,27 @@ export default function MissionControlStage({ view, dispatch, openWorkbench, run
           onRunAction={(action, text) => runAction(selectedItem, action, text)}
         />
       ) : null}
-      {selectedItem && !isSessionPeek ? (
-        <MissionTaskModal
-          key="mission-peek"
-          variant="peek"
-          item={selectedItem}
-          gate={openGateFor(selectedItem, view.gates)}
-          connected={view.connected}
-          onClose={closeTask}
-          onContinue={continueTask}
-          transport={transport}
-          tasks={view.items}
-          activeTurnId={view.activeTurnId}
-          activeTurnStatus={view.activeTurnStatus}
-          dispatchedTurnId={view.dispatchedTurnId}
-          lastTurnStatus={view.lastTurnStatus}
-          preferences={view.preferences}
-          settings={view.settings}
-          dispatch={dispatch}
-          onConfigureModel={openWorkbench ?? (() => undefined)}
-          onEnterWalker={enterWalker}
-          onSelectTask={(child) => setSelectedId(child.id)}
-          onRunAction={(action, text) => runAction(selectedItem, action, text)}
-          gates={view.gates}
-          revision={selectedStamp}
-          messages={view.messages}
-          consoleState={view}
-        />
-      ) : null}
       </AnimatePresence>
     </div>
   )
   /* chat-page.tsx `layout={isCompact ? "float" : "dock"}`: the host wraps the
    * whole stage, so the board yields the docked panel's width with marginRight
    * and Todo / 进行中 / 待你处理 stay whole. No separate width scheme. */
+  /* P0: the side peek is the structured chat dialog.
+   * ChatHost owns the three layers (global → one task → worker sheet) and
+   * reads only kernel events. The board stage stays its `page` child. */
+  void isCompact
   return (
-    <GlobalSuperAgentDrawer
+    <OrcaChatHost
       state={view}
+      transport={transport}
       onSend={send}
       onClose={closeGlobalDrawer}
-      layout={isCompact ? 'float' : 'dock'}
-      open={globalDrawerOpen && !selectedItem}
-      page={stage}
-    />
+      onStop={() => { if (view.activeTurnId) void dispatch.stopTurn(view.activeTurnId) }}
+      selectedItem={selectedItem && !isSessionPeek ? selectedItem : null}
+      onClearSelection={closeTask}
+    >
+      {stage}
+    </OrcaChatHost>
   )
 }

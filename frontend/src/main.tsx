@@ -35,6 +35,16 @@ import './styles/settings-multica.css'
 import './styles/worker-multica.css'
 /* Appearance mode · `.dark` mapping onto the existing Multica dark tokens (last, so it wins). */
 import './styles/appearance-mode.css'
+/* P0 dialog-orca · native-chat donor styles (HEAD 29a39828), last so donor
+ * utilities win inside the chat host only. orca-native-chat.generated.css is
+ * the donor's own Tailwind 4 output for the vendored native-chat tree, scoped
+ * by tailwind.orca.config.js (`important` = chat host selector); checked in so
+ * builds don't rescan 33k read-only donor files. Regenerate with
+ * scripts/orca-tailwind-generate.mjs from tailwind.orca.entry.css.
+ * orca-native-chat.css carries the donor's @theme tokens/base rules verbatim,
+ * with top-level selectors re-anchored to [data-orca-chat]. */
+import './styles/orca-native-chat.generated.css'
+import './styles/orca-native-chat.css'
 import { MantineProvider } from '@mantine/core'
 import { AppShell } from './features/shell/AppShell'
 import { pivotTheme } from './theme/pivotTheme'

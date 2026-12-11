@@ -1,0 +1,17 @@
+/* P0 dialog-orca · Tailwind 4 CSS-first entry for the vendored Orca native-chat
+ * utility set. Tailwind's `important` selector scopes EVERY generated utility to
+ * the Orca chat host (and its portaled sheet/roster), so Pivot2's board, rail,
+ * settings and Multica overlays never see Orca utilities. Source scan paths are
+ * the copied component tree only; the donor's own rules/tokens live in
+ * orca-native-chat.css (copied verbatim, selectors re-anchored). */
+@config './tailwind.orca.config.js';
+@import 'tailwindcss';
+@source "../vendor/orca/src/renderer/src/components/native-chat";
+@source "../vendor/orca/src/renderer/src/components/ui/collapsible.tsx";
+@source "../vendor/orca/src/shared/native-chat";
+@source "../vendor/orca/src/shared/orchestration/dock";
+@source "../features/mission/OrcaChatTranscript.tsx";
+@source not "../**/*.test.{ts,tsx}";
+@source not "../vendor/orca/**/*.test.{ts,tsx}";
+@source not "../vendor/orca/**/*.spec.{ts,tsx}";
+@import 'tw-animate-css';
