@@ -196,7 +196,12 @@
   --mc-floating-border: var(--mc-floating-border-color, color-mix(in oklab, var(--mc-surface-border), var(--mc-foreground) 6%));
   --mc-menu-item-hover: var(--mc-menu-item-hover-background, var(--mc-accent));
   --mc-menu-item-hover-foreground: var(--mc-menu-item-hover-color, var(--mc-accent-foreground));
-  --mc-tooltip-foreground: var(--mc-tooltip-foreground-color, var(--mc-foreground));
+  /* donor theme-variables.css:34 reads `var(--tooltip-foreground, var(--foreground))`
+   * on the .dark popup scope, i.e. dark-mode ink in both page themes. The
+   * primitives rule above uses --mc-tooltip-foreground, so alias it to the
+   * same public --foreground chain (not --mc-foreground, which flips with the
+   * page theme) and keep the appearance theme override hook. */
+  --mc-tooltip-foreground: var(--mc-tooltip-foreground-color, var(--foreground));
   --mc-display-chip-pressed: var(--mc-display-chip-pressed-background, var(--mc-input));
   --mc-display-chip-pressed-foreground: var(--mc-display-chip-pressed-color, var(--mc-foreground));
   --mc-switch-checked: var(--mc-switch-checked-background, var(--mc-primary));
@@ -443,8 +448,17 @@ html[lang="zh-TW"] {
   font-family: var(--mc-font-content);
 }
 
-/* ── appearance.css · Primary button fill only under a theme ── */
-:root[data-theme] [data-slot="button"][data-variant="default"] {
+/* ── appearance.css · Primary button fill only under a theme ──
+ * donor appearance.css:72-80: this rule is OUTSIDE every @layer, but so are
+ * the donor's `.dark` / :root token blocks — and crucially the donor's
+ * `bg-primary` / `text-primary-foreground` are @layer utilities, so the
+ * composer's `disabled:bg-muted` / `disabled:text-faint-foreground` utilities
+ * (same layer, later source) still win on the disabled button. Pivot paints
+ * the default variant with an unlayered `[data-slot='button'][data-variant]`
+ * rule instead, so this appearance block must carry the same `:not(:disabled)`
+ * guard as its own `:hover` sibling; otherwise the unlayered fill would
+ * outrank those quiet-send utilities (F6′). */
+:root[data-theme] [data-slot="button"][data-variant="default"]:not(:disabled) {
   background-color: var(--mc-button-primary);
   color: var(--mc-button-primary-foreground);
   border-color: var(--mc-button-primary-border);

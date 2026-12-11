@@ -8,6 +8,12 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@mantine/core/styles.css'
+/* donor globals.css:634-636 declares the cascade layer order before any @layer
+ * block. Vite hoists @import rules from multica-port.css to the top of the
+ * bundled stylesheet, which would otherwise make `utilities` the FIRST layer
+ * (losing to the donor's @layer base preflight). Keep the statement verbatim
+ * in this entry stylesheet so it precedes every @layer block. */
+import './styles/multica-layer-order.css'
 import './styles/tokens.css'
 import './styles/shell.css'
 import './styles/layout-tokens.css'

@@ -11,6 +11,10 @@
  *      shell tokens and the two right-surface layouts (no new radii/shadows).
  *
  * No utility rule in this port was authored by hand. */
+/* The donor's `@layer theme, properties, base, components, utilities;`
+ * statement is imported from styles/multica-layer-order.css at main.tsx entry:
+ * Vite hoists these @import rules above any statement in this file, so the
+ * statement has to live in its own early-imported stylesheet. */
 @import "./multica-layers.css";
 @import "./styles/tokens.css";
 @import "./styles/theme-variables.css";

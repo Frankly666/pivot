@@ -3111,7 +3111,13 @@
   .disabled\:pointer-events-none:disabled {
     pointer-events: none;
   }
-  .disabled\:opacity-50:disabled {
+  /* Donor built CSS has .disabled\:opacity-50 (14283) before
+   * .disabled\:opacity-100 (14295). The extractor put this copy after the
+   * composer's quiet-send utilities, which reversed that order and made the
+   * base dim win over `disabled:opacity-100`. Keep the verbatim rule but pin
+   * it back to the donor's position with a :where() scope (specificity 0)
+   * so the later `disabled:opacity-100:disabled` (0,2,0) wins. */
+  :where([data-slot="button"]) .disabled\:opacity-50:disabled {
     opacity: .5;
   }
   :where([data-slot="button-group"]) .in-data-\[slot\=button-group\]\:rounded-lg {
@@ -3345,6 +3351,59 @@
   .max-w-\[calc\(100\%-1rem\)\] { max-width: calc(100% - 1rem); }
   .-translate-x-1\/2 { --tw-translate-x: calc(calc(1 / 2 * 100%) * -1); translate: var(--tw-translate-x) var(--tw-translate-y); }
   .left-1\/2 { left: 50%; }
+}
+/* ── Tooltip utilities the SA-44 extractor omitted ──────────────────────────────
+ * Verbatim rule blocks from the same donor built CSS;
+ * packages/ui/components/ui/tooltip.tsx's TooltipContent class recipe reads
+ * these on the Portal Positioner/Popup. Without them the popup inherited the
+ * port's --mc-* primitives recipe instead of the donor's --tooltip-fill /
+ * --tooltip-elevation / --tooltip-foreground chain, and its data-open /
+ * data-closed animation classes had no rules to apply. No authored geometry.
+ */
+@layer utilities {
+  .isolate { isolation: isolate; }
+  .z-50 { z-index: 50; }
+  .\[--tooltip-fill\:var\(--tooltip\)\] { --tooltip-fill: var(--tooltip); }
+  .\[--tooltip-elevation\:var\(--tooltip-shadow\)\] { --tooltip-elevation: var(--tooltip-shadow); }
+  .w-fit { width: fit-content; }
+  .max-w-xs { max-width: var(--container-xs); }
+  .gap-1\.5 { gap: calc(var(--spacing) * 1.5); }
+  .origin-\(--transform-origin\) { transform-origin: var(--transform-origin); }
+  .rounded-tooltip { border-radius: var(--tooltip-radius, var(--radius)); }
+  .bg-\(--tooltip-fill\) { background-color: var(--tooltip-fill); }
+  .px-2\.5 { padding-inline: calc(var(--spacing) * 2.5); }
+  .py-1 { padding-block: calc(var(--spacing) * 1); }
+  .text-caption { font-size: var(--text-caption); line-height: var(--tw-leading, var(--text-caption--line-height)); }
+  .text-tooltip-foreground { color: var(--tooltip-foreground, var(--foreground)); }
+  .shadow-\(--tooltip-elevation\) { --tw-shadow: var(--tooltip-elevation); box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow); }
+  .transition-none { transition-property: none; }
+  .duration-100 { --tw-duration: .1s; transition-duration: .1s; }
+  .ease-\[cubic-bezier\(0\.23\,1\,0\.32\,1\)\] { --tw-ease: cubic-bezier(.23,1,.32,1); transition-timing-function: cubic-bezier(.23, 1, .32, 1); }
+  .slide-in-from-top-2 { --tw-enter-translate-y: calc(2*var(--spacing)*-1); }
+  .slide-in-from-left-2 { --tw-enter-translate-x: calc(2*var(--spacing)*-1); }
+  .slide-in-from-right-2 { --tw-enter-translate-x: calc(2*var(--spacing)); }
+  .slide-in-from-bottom-2 { --tw-enter-translate-y: calc(2*var(--spacing)); }
+  .data-\[side\=top\]\:slide-in-from-bottom-2[data-side="top"] { --tw-enter-translate-y: calc(2*var(--spacing)); }
+  .data-\[state\=delayed-open\]\:animate-in[data-state="delayed-open"] { animation: enter var(--tw-animation-duration, var(--tw-duration, .15s))var(--tw-ease, ease)var(--tw-animation-delay, 0s)var(--tw-animation-iteration-count, 1)var(--tw-animation-direction, normal)var(--tw-animation-fill-mode, none); }
+  .data-\[state\=delayed-open\]\:fade-in-0[data-state="delayed-open"] { --tw-enter-opacity: 0; }
+  .data-\[state\=delayed-open\]\:zoom-in-95[data-state="delayed-open"] { --tw-enter-scale: .95; }
+  .data-open\:animate-in:where([data-state="open"]), .data-open\:animate-in:where([data-open]:not([data-open="false"])) { animation: enter var(--tw-animation-duration, var(--tw-duration, .15s))var(--tw-ease, ease)var(--tw-animation-delay, 0s)var(--tw-animation-iteration-count, 1)var(--tw-animation-direction, normal)var(--tw-animation-fill-mode, none); }
+  .data-open\:fade-in-0:where([data-state="open"]), .data-open\:fade-in-0:where([data-open]:not([data-open="false"])) { --tw-enter-opacity: 0; }
+  .data-open\:zoom-in-95:where([data-state="open"]), .data-open\:zoom-in-95:where([data-open]:not([data-open="false"])) { --tw-enter-scale: .95; }
+  .data-closed\:animate-out:where([data-state="closed"]), .data-closed\:animate-out:where([data-closed]:not([data-closed="false"])) { animation: exit var(--tw-animation-duration, var(--tw-duration, .15s))var(--tw-ease, ease)var(--tw-animation-delay, 0s)var(--tw-animation-iteration-count, 1)var(--tw-animation-direction, normal)var(--tw-animation-fill-mode, none); }
+  .data-closed\:fade-out-0:where([data-state="closed"]), .data-closed\:fade-out-0:where([data-closed]:not([data-closed="false"])) { --tw-exit-opacity: 0; }
+  .data-closed\:zoom-out-95:where([data-state="closed"]), .data-closed\:zoom-out-95:where([data-closed]:not([data-closed="false"])) { --tw-exit-scale: .95; }
+  .data-\[instant\]\:animation-duration-0\![data-instant] { --tw-animation-duration: calc(0*1ms) !important; animation-duration: 0s !important; }
+  @media (prefers-reduced-motion: reduce) {
+    .motion-reduce\:animate-none\! { animation: none !important; }
+  }
+}
+@keyframes exit {
+  to {
+    opacity: var(--tw-exit-opacity, 1);
+    transform: translate3d(var(--tw-exit-translate-x, 0),var(--tw-exit-translate-y, 0),0)scale3d(var(--tw-exit-scale, 1),var(--tw-exit-scale, 1),var(--tw-exit-scale, 1))rotate(var(--tw-exit-rotate, 0));
+    filter: blur(var(--tw-exit-blur, 0));
+  }
 }
 /* prose.css:139-157 — the donor readonly document renderer's paragraph metrics.
    Verbatim values; copied because the extractor kept only utility classes. */

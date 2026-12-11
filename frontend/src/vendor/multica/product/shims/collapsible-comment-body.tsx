@@ -26,11 +26,24 @@ const MIN_DISPLAY_COUNT = 200
 function useCommentExpandStyle(collapsed: boolean, instant: boolean, clampPx: number, innerRef: React.RefObject<HTMLDivElement | null>) {
   const prevCollapsed = useRef(collapsed)
   const [targetHeight, setTargetHeight] = useState<number | null>(null)
+  /* F5′: cache the inner content's full height while it is clamped. The donor
+   * measures `innerRef.current.scrollHeight` inside this layout effect, but in
+   * this port that read forces a style recalculation AFTER React has already
+   * removed the collapsed `max-height` on the expand commit: the browser's
+   * "before-change style" becomes `none`, so changing it to the target px is
+   * not interpolable and no CSSTransition is created (0 animation frames).
+   * Measuring in a separate effect that only reads while collapsed keeps the
+   * 600px value as the last computed style when the expand commit lands, and
+   * the donor's 200ms `transition-[max-height]` then actually runs. */
+  const measuredHeight = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (collapsed && innerRef.current) measuredHeight.current = innerRef.current.scrollHeight
+  }, [collapsed, innerRef])
   useLayoutEffect(() => {
     const wasCollapsed = prevCollapsed.current
     prevCollapsed.current = collapsed
     if (wasCollapsed && !collapsed && !instant && !prefersReducedMotion()) {
-      const fullHeight = innerRef.current?.scrollHeight
+      const fullHeight = measuredHeight.current
       if (fullHeight && fullHeight > clampPx) { setTargetHeight(fullHeight); return }
     }
     setTargetHeight(null)

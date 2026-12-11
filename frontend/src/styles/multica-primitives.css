@@ -24,6 +24,7 @@
  *  active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50
  *  aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20
  *  [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4.5" */
+@layer base {
 [data-slot='button'] {
   display: inline-flex;
   flex: none;
@@ -51,7 +52,14 @@
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--mc-ring) 50%, transparent);
 }
 [data-slot='button']:active:not([aria-haspopup]) { translate: 0 1px; }
-[data-slot='button']:disabled { pointer-events: none; opacity: 0.5; }
+/* The donor's `disabled:opacity-50` is a @layer utilities rule; this port keeps
+ * the button's own recipe in the same layer so a later utility such as
+ * composer-frame.tsx's `disabled:opacity-100` / `disabled:bg-muted` /
+ * `disabled:text-faint-foreground` wins by source order, exactly as it does in
+ * the donor built CSS. An unlayered rule here would outrank every utility. */
+@layer utilities {
+  [data-slot='button']:disabled { pointer-events: none; opacity: 0.5; }
+}
 [data-slot='button'][aria-invalid='true'] {
   border-color: var(--mc-destructive);
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--mc-destructive) 20%, transparent);
@@ -63,13 +71,20 @@
 }
 [data-slot='button'] svg { pointer-events: none; flex: none; }
 [data-slot='button'] svg:not([class*='size-']) { width: 18px; height: 18px; }
+}
 
 /* Variants (buttonVariants) */
-[data-slot='button'][data-variant='default'] {
-  background-color: var(--mc-primary); color: var(--mc-primary-foreground);
+/* The variant's fill is the donor's `bg-primary text-primary-foreground`
+ * (button.tsx:14), both @layer utilities. Restating them unlayered here would
+ * beat the composer's later `disabled:bg-muted` / `disabled:text-faint-foreground`
+ * quiet-send utilities, so they are placed in the same utilities layer. */
+@layer utilities {
+  [data-slot='button'][data-variant='default'] {
+    background-color: var(--mc-primary); color: var(--mc-primary-foreground);
+  }
+  [data-slot='button'][data-variant='default']:hover { background-color: color-mix(in oklab, var(--mc-primary) 90%, transparent); }
+  [data-slot='button'][data-variant='default']:active { background-color: color-mix(in oklab, var(--mc-primary) 80%, transparent); }
 }
-[data-slot='button'][data-variant='default']:hover { background-color: color-mix(in oklab, var(--mc-primary) 90%, transparent); }
-[data-slot='button'][data-variant='default']:active { background-color: color-mix(in oklab, var(--mc-primary) 80%, transparent); }
 [data-slot='button'][data-variant='outline'] {
   border-color: var(--mc-border); background-color: var(--mc-background);
 }
@@ -182,8 +197,10 @@
 [data-slot='button-group'] [data-slot='button'][data-size='icon-xs'],
 [data-slot='button-group'] [data-slot='button'][data-size='icon-sm'] { border-radius: var(--mc-radius-lg); }
 /* common/icon-button.tsx: aria-disabled buttons can still hover their tooltip. */
-[data-slot='button'][aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; }
-[data-slot='button'][aria-disabled='true']:active { translate: none; }
+@layer utilities {
+  [data-slot='button'][aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; }
+  [data-slot='button'][aria-disabled='true']:active { translate: none; }
+}
 
 /* ═══════════ input.tsx ═══════════
  * "h-8 w-full min-w-0 rounded-input border border-input bg-transparent px-2.5 py-1
@@ -417,7 +434,12 @@
 [data-slot='popover-header'] { display: flex; flex-direction: column; gap: 2px; }
 [data-slot='popover-title'] { font-family: var(--mc-font-heading); font-weight: 500; }
 [data-slot='popover-description'] { color: var(--mc-muted-foreground); }
-/* tooltip.tsx: dark surface in both themes, 12px/16px caption copy. */
+/* tooltip.tsx: dark surface in both themes, 12px/16px caption copy.
+ * Layered like the donor's utility classes so the real TooltipContent recipe
+ * (bg-(--tooltip-fill), text-tooltip-foreground, shadow-(--tooltip-elevation))
+ * wins on the Portal popup: an unlayered `color: var(--mc-tooltip-foreground)`
+ * here is dark ink on the dark surface, i.e. unreadable text. */
+@layer utilities {
 [data-slot='tooltip-content'] {
   z-index: 50; isolation: isolate;
   display: inline-flex; align-items: center; gap: 6px;
@@ -428,6 +450,7 @@
   color: var(--mc-tooltip-foreground);
   font-size: var(--mc-text-caption); line-height: var(--mc-text-caption--line-height);
   box-shadow: var(--mc-tooltip-shadow);
+}
 }
 /* kbd.tsx: "border border-input bg-card text-muted-foreground
  *  shadow-[0_1px_0_0_color-mix(in_oklab,var(--input)_85%,transparent)]" */

@@ -37,6 +37,7 @@ export const SubmitButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<H
         !running && className,
       )}
       disabled={isDisabled}
+      focusableWhenDisabled={showReason}
       {...(!running && busy && !showReason ? { 'aria-disabled': true } : {})}
       aria-busy={!running && (loading || busy) ? true : undefined}
       onPointerDown={keepFocusInComposer} onMouseDown={keepFocusInComposer}

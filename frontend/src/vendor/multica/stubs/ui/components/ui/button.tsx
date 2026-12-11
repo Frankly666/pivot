@@ -36,9 +36,15 @@ export const buttonVariants = (opts?: { variant?: string; size?: string; classNa
   cn(buttonBase, variants[opts?.variant ?? 'default'] ?? '', sizes[opts?.size ?? 'default'] ?? '', opts?.className)
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: string; size?: string
-}>(function Button({ className, variant = 'default', size = 'default', ...props }, ref) {
+  variant?: string; size?: string; focusableWhenDisabled?: boolean
+}>(function Button({ className, variant = 'default', size = 'default', focusableWhenDisabled = false, disabled, ...props }, ref) {
+  /* donor button.tsx wraps @base-ui/react/button's `focusableWhenDisabled`
+   * (utils/useFocusableWhenDisabled.js): with a reason to show, the native
+   * `disabled` becomes `aria-disabled` so the TooltipTrigger can still hover.
+   * The port's plain <button> reproduces exactly those additional props. */
   return <button ref={ref} type="button" {...props}
+    disabled={focusableWhenDisabled ? undefined : disabled}
+    aria-disabled={focusableWhenDisabled && disabled ? true : props['aria-disabled']}
     data-slot="button" data-variant={variant} data-size={size}
     className={buttonVariants({ variant, size, className })} />
 })

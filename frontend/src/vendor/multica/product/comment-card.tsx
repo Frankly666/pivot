@@ -965,7 +965,7 @@ function CommentRow({
         <Tooltip>
           <TooltipTrigger
             render={
-              <span className="text-label text-muted-foreground cursor-default" title={new Date(entry.created_at).toLocaleString(locale)}>
+              <span className="text-label text-muted-foreground cursor-default">
                 {timeAgo(entry.created_at)}
               </span>
             }
@@ -1679,7 +1679,7 @@ function CommentCardImpl({
                   <Tooltip>
                     <TooltipTrigger
                       render={
-                        <span className="shrink-0 text-label text-muted-foreground cursor-default" title={new Date(entry.created_at).toLocaleString(locale)}>
+                        <span className="shrink-0 text-label text-muted-foreground cursor-default">
                           {timeAgo(entry.created_at)}
                         </span>
                       }

@@ -1,32 +1,43 @@
-import { forwardRef, type ButtonHTMLAttributes } from 'react'
+import { forwardRef, useId, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { cn } from '../../lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 
 /** Port of /workspace/multica/packages/ui/components/common/icon-button.tsx:37-90.
- *  The donor mounts a full Tooltip root whose Trigger renders its Button with
- *  `aria-label={label}`; the port's tooltip stubs render the content as
- *  `sr-only`, so the accessible name also goes on `title` (the same donor
- *  wording, no invented text). Variant/size are published as the donor's
- *  `data-slot` / `data-variant` / `data-size` contract, which
- *  styles/multica-primitives.css already implements from button.tsx's recipe. */
+ *  Icon-only button that always carries a visible tooltip (donor's Portal
+ *  popup) and an accessible name. The donor renders its Button as
+ *  `TooltipTrigger`'s `render` target; here the port's `Button` recipe lives on
+ *  `data-slot` / `data-variant` / `data-size` (styles/multica-primitives.css).
+ *  No native `title`: donor `aria-label={label}` plus the popup describe it,
+ *  and a natively disabled button with a `disabledReason` switches to
+ *  `aria-disabled` so it can still hover its tooltip. */
 export const IconButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & {
   label: string
   variant?: string
   size?: string
-  shortcut?: unknown
-  disabledReason?: unknown
-  tooltipSide?: unknown
+  shortcut?: ReactNode
+  disabledReason?: ReactNode
+  tooltipSide?: 'top' | 'bottom' | 'left' | 'right'
 }>(function IconButton({ className, label, variant = 'ghost', size = 'icon-sm',
-  shortcut: _s, disabledReason: _d, tooltipSide: _t, ...props }, ref) {
+  shortcut, disabledReason, tooltipSide = 'top', disabled, ...props }, ref) {
+  const reasonId = useId()
+  const showReason = !!disabled && disabledReason != null && disabledReason !== false
   return (
     <Tooltip>
       <TooltipTrigger render={
         <button ref={ref} type="button" {...props}
+          disabled={showReason ? undefined : disabled}
+          aria-disabled={showReason ? true : props['aria-disabled']}
           data-slot="button" data-variant={variant} data-size={size}
-          aria-label={label} title={label}
-          className={cn('aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:active:translate-y-0', className)} />
+          aria-label={label}
+          aria-describedby={showReason ? reasonId : props['aria-describedby']}
+          className={cn('aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:active:translate-y-0', className)}>
+          {props.children}
+          {showReason ? <span id={reasonId} className="sr-only">{disabledReason}</span> : null}
+        </button>
       } />
-      <TooltipContent side="top">{label}</TooltipContent>
+      <TooltipContent side={tooltipSide}>
+        {showReason ? disabledReason : <>{label}{shortcut}</>}
+      </TooltipContent>
     </Tooltip>
   )
 })
