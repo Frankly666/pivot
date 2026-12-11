@@ -15,9 +15,8 @@ import {
   setAppearanceMode,
   subscribeAppearance,
 } from '../../lib/appearance'
-import { SettingsCard, SettingsRow, SettingsSection, SettingsTab } from './settingsChrome'
+import { SettingsCard, SettingsRow, SettingsSection, SettingsSwitchRow, SettingsTab } from './settingsChrome'
 import { SegmentedToggle } from './SegmentedToggle'
-import { McSwitch } from '../../ui/multica-primitives'
 import { AppearanceSelect, AppearanceSlider, type AppearanceOption } from './appearanceControls'
 
 type ModeChoice = 'light' | 'dark' | 'system'
@@ -469,13 +468,12 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
               onChange={setContentSize}
             />
           </SettingsRow>
-          <SettingsRow label="跟随界面字号" anchor="content-size-follow">
-            <McSwitch
-              aria-label="跟随界面字号"
-              checked={followUi}
-              onClick={() => setContentSize(followUi ? fontSize : FOLLOW_UI)}
-            />
-          </SettingsRow>
+          <SettingsSwitchRow
+            label="跟随界面字号"
+            anchor="content-size-follow"
+            checked={followUi}
+            onChange={() => setContentSize(followUi ? fontSize : FOLLOW_UI)}
+          />
           <SettingsRow label="行高" anchor="content-leading">
             <div role="group" aria-label="行高">
               <SegmentedToggle<LeadingChoice>
@@ -515,28 +513,20 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
               />
             </div>
           </SettingsRow>
-          <SettingsRow
+          <SettingsSwitchRow
             label="减少动态效果"
             description="关闭动画和过渡效果。未开启此选项时，仍遵循系统设置。"
             anchor="reduce-motion"
-          >
-            <McSwitch
-              aria-label="减少动态效果"
-              checked={reduceMotion}
-              onClick={() => setReduceMotion((v) => !v)}
-            />
-          </SettingsRow>
-          <SettingsRow
+            checked={reduceMotion}
+            onChange={() => setReduceMotion((v) => !v)}
+          />
+          <SettingsSwitchRow
             label="提高对比度"
             description="次要文字更深，边框更明显。"
             anchor="high-contrast"
-          >
-            <McSwitch
-              aria-label="提高对比度"
-              checked={highContrast}
-              onClick={() => setHighContrast((v) => !v)}
-            />
-          </SettingsRow>
+            checked={highContrast}
+            onChange={() => setHighContrast((v) => !v)}
+          />
         </SettingsCard>
       </SettingsSection>
 

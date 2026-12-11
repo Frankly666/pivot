@@ -25,6 +25,10 @@ import './styles/multica-shell-deepen.css'
 import './vendor/multica/multica-port.css'
 /* SA-45 · Multica full-page settings. */
 import './styles/settings-multica.css'
+/* ui-orca-settings-1610 · Orca settings appearance, scoped to [data-orca-settings] /
+ * [data-orca-settings-dialog]. Loaded last so its host-scoped rules win over the
+ * Multica recipes without introducing any global Tailwind / theme layer. */
+import './styles/orca-settings-modal.css'
 /* SA-46 · Multica in-shell worker CollectionPage. */
 import './styles/worker-multica.css'
 /* Appearance mode · `.dark` mapping onto the existing Multica dark tokens (last, so it wins). */

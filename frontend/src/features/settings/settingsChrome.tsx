@@ -1,8 +1,16 @@
-/* SA-45 · Multica settings chrome helpers.
- * Provenance: /workspace/multica/packages/views/settings/components/settings-layout.tsx
- * (SettingsScopeBadge, SettingsTab, SettingsSection, SettingsCard, SettingsRow, SettingsSaveState).
- * Structure/class recipes copied; Pivot has no Tailwind, so visual recipes live in
- * styles/settings-multica.css under mc-settings-* / data-slot markers.
+/* ui-orca-settings-1610 · settings chrome helpers, transcribing Orca's settings-layout recipes.
+ * Provenance (read with `git -C /workspace/orca/repo show HEAD:<path>`):
+ *   section-layout/SettingsSection.tsx:68-133       (section header / body)
+ *   section-layout/SettingsGroup.tsx:8-10,42-79,94-115 (card, inset, body, group header)
+ *   section-layout/SettingsSectionStack.tsx:4-9     (section stack)
+ *   form-controls/SettingsFormControls.tsx:30-76,89-115 (SettingsRow / SettingsSwitchRow)
+ *   form-controls/SettingsNavigationRow.tsx:18-48   (chevron navigation row)
+ *   ui/switch.tsx:24-66                           (Switch root + thumb data slots)
+ *   ui/button.tsx / ui/label.tsx                  (control recipes)
+ * Visual recipes live in styles/orca-settings-modal.css, scoped to [data-orca-settings].
+ * Pivot has no Tailwind / radix-ui, so the same data-* markers are emitted with plain elements.
+ * The helper names still come from the older Multica settings-layout.tsx port; the recipes
+ * they draw are now Orca's own (this tip replaces the Multica css island).
  */
 import {
   createContext,
@@ -10,7 +18,8 @@ import {
   type ReactNode,
   useId,
 } from 'react'
-import { AlertCircle, Check, Laptop, Loader2, UserRound } from 'lucide-react'
+import { AlertCircle, Check, ChevronRight, Laptop, Loader2, UserRound } from 'lucide-react'
+import { McSwitch } from '../../ui/multica-primitives'
 
 export type SettingsSaveStatus = 'idle' | 'saving' | 'saved' | 'error'
 
@@ -19,7 +28,8 @@ export type SettingsScope = 'account' | 'device'
 
 export const SETTINGS_ANCHOR_ATTR = 'data-settings-anchor'
 
-/** When present (SettingsModal), SettingsTab skips the standalone page title — Multica portals meta into the page header instead. */
+/** When present (SettingsModal), SettingsTab skips the standalone page title — Orca's
+ * SettingsHeader draws the breadcrumb instead (navigation/SettingsHeader.tsx:38-99). */
 export const SettingsHeaderContext = createContext<boolean>(false)
 
 const SCOPE_LABEL: Record<SettingsScope, string> = {
@@ -37,7 +47,8 @@ export function SettingsScopeBadge({ scope }: { readonly scope: SettingsScope })
   )
 }
 
-/** Standalone tab chrome. Inside SettingsModal header context, only description + children render (title/scope live in page header). */
+/** SettingsSection.tsx: the pane's own title block. Inside SettingsModal's header context
+ * the title is drawn by the breadcrumb header, so only description/actions/children render. */
 export function SettingsTab({
   title,
   description,
@@ -54,7 +65,7 @@ export function SettingsTab({
   const inPageHeader = useContext(SettingsHeaderContext)
   if (inPageHeader) {
     return (
-      <div className="mc-settings-tab">
+      <div className="mc-settings-tab orca-settings-stack">
         {description ? <p className="mc-settings-tab__desc">{description}</p> : null}
         {actions ? <div className="mc-settings-tab__actions mc-settings-tab__actions--inline">{actions}</div> : null}
         {children}
@@ -62,22 +73,24 @@ export function SettingsTab({
     )
   }
   return (
-    <div className="mc-settings-tab">
+    <div className="mc-settings-tab orca-settings-stack" data-settings-section="pane">
       <header className="mc-settings-tab__head">
         <div className="mc-settings-tab__titles">
           <div className="mc-settings-tab__title-row">
-            <h2 className="mc-settings-tab__title">{title}</h2>
+            <h2 className="mc-settings-tab__title" data-settings-section-heading="">{title}</h2>
             {scope ? <SettingsScopeBadge scope={scope} /> : null}
           </div>
           {description ? <p className="mc-settings-tab__desc">{description}</p> : null}
         </div>
         {actions ? <div className="mc-settings-tab__actions">{actions}</div> : null}
       </header>
-      {children}
+      <div className="mc-settings-section__body">{children}</div>
     </div>
   )
 }
 
+/** SettingsGroup.tsx + SettingsGroupHeader: group title outside the card, card draws its own
+ * px-5 inset and its rows draw the hairline rules (data-settings-group-card / -body markers). */
 export function SettingsSection({
   title,
   description,
@@ -98,6 +111,8 @@ export function SettingsSection({
   const headingId = useId()
   return (
     <section
+      id={anchor}
+      data-settings-group=""
       className={['mc-settings-section', className].filter(Boolean).join(' ')}
       aria-labelledby={title ? headingId : undefined}
       {...(anchor ? { [SETTINGS_ANCHOR_ATTR]: anchor } : {})}
@@ -107,11 +122,11 @@ export function SettingsSection({
           <div className="mc-settings-section__titles">
             {title ? (
               <div className="mc-settings-section__title-row">
-                <h3 id={headingId} className="mc-settings-section__title">{title}</h3>
+                <h3 id={headingId} data-settings-group-heading="" className="mc-settings-section__title">{title}</h3>
                 {scope ? <SettingsScopeBadge scope={scope} /> : null}
               </div>
             ) : null}
-            {description ? <p className="mc-settings-section__desc">{description}</p> : null}
+            {description ? <p data-settings-group-description="" className="mc-settings-section__desc">{description}</p> : null}
           </div>
           {action ? <div className="mc-settings-section__action">{action}</div> : null}
         </div>
@@ -121,6 +136,7 @@ export function SettingsSection({
   )
 }
 
+/** SettingsGroup.tsx:42-64 — the card with a body that owns the row dividers. */
 export function SettingsCard({
   children,
   className,
@@ -129,14 +145,15 @@ export function SettingsCard({
   readonly className?: string
 }) {
   return (
-    <div data-slot="card" className={['mc-settings-card', className].filter(Boolean).join(' ')}>
-      <div data-slot="card-content" className="mc-settings-card__content">
+    <div data-settings-group-card="" data-slot="card" className={['mc-settings-card', className].filter(Boolean).join(' ')}>
+      <div data-settings-group-body="" data-slot="card-content" className="mc-settings-card__content">
         {children}
       </div>
     </div>
   )
 }
 
+/** SettingsFormControls.tsx:30-76 — label block + control, with Orca's row marker. */
 export function SettingsRow({
   label,
   description,
@@ -154,6 +171,8 @@ export function SettingsRow({
 }) {
   return (
     <div
+      id={anchor}
+      data-settings-row=""
       {...(anchor ? { [SETTINGS_ANCHOR_ATTR]: anchor } : {})}
       className={[
         'mc-settings-row',
@@ -167,6 +186,70 @@ export function SettingsRow({
       </div>
       <div className="mc-settings-row__control">{children}</div>
     </div>
+  )
+}
+
+/** SettingsSwitchRow (SettingsFormControls.tsx:89-115) on Orca's ui/switch.tsx recipe.
+ * McSwitch already emits data-slot="switch" / data-state markers (multica-primitives.tsx:178). */
+export function SettingsSwitchRow({
+  label,
+  description,
+  checked,
+  onChange,
+  ariaLabel,
+  disabled,
+  anchor,
+}: {
+  readonly label: ReactNode
+  readonly description?: ReactNode
+  readonly checked: boolean
+  readonly onChange: (checked: boolean) => void
+  readonly ariaLabel?: string
+  readonly disabled?: boolean
+  readonly anchor?: string
+}) {
+  return (
+    <SettingsRow label={label} description={description} anchor={anchor}>
+      <McSwitch
+        checked={checked}
+        disabled={disabled}
+        aria-label={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
+        onClick={() => onChange(!checked)}
+      />
+    </SettingsRow>
+  )
+}
+
+/** SettingsNavigationRow.tsx:18-48 — a chevron row whose ::after hover fill bleeds the
+ * card's px-5 inset; used for the screenshot's Workspaces / Editor sub-page rows. */
+export function SettingsNavigationRow({
+  title,
+  description,
+  value,
+  onClick,
+}: {
+  readonly title: string
+  readonly description?: string
+  readonly value?: string
+  readonly onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      data-settings-row=""
+      data-settings-row-hover=""
+      className="orca-settings-nav-row"
+      onClick={onClick}
+    >
+      <span className="mc-settings-row__label">
+        <span className="orca-settings-nav-row__title">{title}</span>
+        {description ? <span className="orca-settings-nav-row__desc">{description}</span> : null}
+      </span>
+      <span className="orca-settings-nav-row__value">
+        {value ? <span title={value}>{value}</span> : null}
+        <ChevronRight aria-hidden="true" />
+      </span>
+    </button>
   )
 }
 

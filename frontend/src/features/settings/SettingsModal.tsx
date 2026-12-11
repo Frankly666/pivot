@@ -1,46 +1,77 @@
-/* Settings dialog body · Multica settings-page layout (left nav + right content).
- * Provenance: packages/views/settings/components/settings-page.tsx
- * ListColumn nav (280) + search h-8 + mobile <select> + content md:px-10 md:py-8.
- * The dialog chrome (scrim + centered floating content, backdrop click closes) is MainSurface's
- * job, using the McDialogOverlay / McDialogContent primitives; this file only renders the inside.
- * worker embed: the `executors` nav entry is a normal pane — it only switches the right
- * content area to the embedded ExecutorsPane; it never leaves settings.
+/* ui-orca-settings-1610 · Settings dialog body, transcribed from Orca's settings sources.
+ *
+ * Read with `git -C /workspace/orca/repo show HEAD:<path>`; the screenshot's left rail and
+ * right settings rows were located at:
+ *   navigation/SettingsSidebar.tsx:213-219 (navItemClassName), 234-265 (sidebar + back +
+ *     search field), 299-352 (group headings + nav buttons + badges)
+ *   navigation/SettingsSidebarSearch.tsx:29-111 (search field, shortcut kbd, clear button),
+ *     127-231 (ranked results list, no-results text)
+ *   navigation/SettingsHeader.tsx:24-115 (48px breadcrumb header, scroll hairline, close X)
+ *   page/settings-page-renderer.tsx:90-190 (settings-view-shell, sidebar + card column,
+ *     breadcrumb/hostPicker, scroll element, 784px centred content column)
+ *   section-layout/SettingsGroup.tsx:42-79,94-115 (card + group header)
+ *   section-layout/SettingsSection.tsx:68-133 / SettingsSectionStack.tsx:4-9
+ *   form-controls/SettingsFormControls.tsx:30-76,89-115 (rows / switch rows)
+ *   form-controls/SettingsNavigationRow.tsx:18-48 (chevron rows)
+ *   general/GeneralPane.tsx:157-289 (the screenshot's Tabs / Workspaces / Confirmations /
+ *     Editor groups), general/GeneralConfirmationsSection.tsx:64-82 (switch rows)
+ *   navigation/settings-navigation-foundations.ts:16-55 (nav group definitions)
+ *   ui/select.tsx:45-72, ui/switch.tsx:7-12, assets/main.css:332-415,3800-3835
+ *
+ * The dialog chrome (scrim + centred floating McDialogContent, backdrop click closes) stays
+ * MainSurface's job. This file renders only the Orca settings-view-shell INSIDE the dialog.
+ * `executors` (worker) is a normal pane: selecting it swaps only the right content area, and
+ * the dialog's width is one fixed value from orca-settings-modal.css for every pane.
  */
-import { Suspense, useEffect, useMemo, useState } from 'react'
-import { ChevronDown, Palette, Search, ShieldCheck, Terminal, X } from 'lucide-react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, ChevronDown, Palette, Search, Settings2, ShieldCheck, Terminal, X } from 'lucide-react'
 import { SETTINGS_PANES } from '../../registry/settings'
 import type { ScreenProps } from '../../registry/types'
 import { composerModelView, selectedModel } from '../mission/composerModels'
-import { SettingsCard, SettingsHeaderContext, SettingsRow, SettingsSection, SettingsSaveState, type SettingsScope } from './settingsChrome'
+import GeneralPane from './GeneralPane'
+import { SettingsCard, SettingsHeaderContext, SettingsRow, SettingsSection, SettingsSaveState, type SettingsScope, SettingsScopeBadge } from './settingsChrome'
 
 const PANE_ICONS: Readonly<Record<string, typeof Palette>> = {
+  general: Settings2,
   appearance: Palette,
   executors: Terminal,
   safety: ShieldCheck,
 }
 
 const PANE_SCOPE: Readonly<Record<string, SettingsScope>> = {
+  general: 'device',
   appearance: 'device',
   executors: 'device',
   safety: 'account',
 }
 
-/** Multica-style nav groups — map registry panes only. */
-const NAV_GROUPS: ReadonlyArray<{ readonly id: string; readonly label: string; readonly paneIds: readonly string[] }> = [
-  { id: 'personal', label: '个人', paneIds: ['appearance', 'safety'] },
-  { id: 'workspace', label: '工作台', paneIds: ['executors'] },
+/** SettingsSidebar.tsx:306-352 maps generalGroups (settings-navigation-foundations.ts:16-55)
+ * into uppercase group headings + nav rows. Registry panes only; badges follow lines 343-346. */
+const NAV_GROUPS: ReadonlyArray<{
+  readonly id: string
+  readonly label: string
+  readonly paneIds: readonly string[]
+}> = [
+  { id: 'setup', label: '初始设置', paneIds: ['safety'] },
+  { id: 'interface', label: '界面', paneIds: ['general', 'appearance'] },
+  { id: 'workflows', label: '工作流程', paneIds: ['executors'] },
 ]
 
-type SearchHit = { readonly id: string; readonly title: string; readonly group: string }
+const NAV_BADGES: Readonly<Record<string, string>> = { safety: '可选' }
 
-/** User 14:20 · the main-brain model select moved out of the page header into settings.
- * Same kernel wiring as the header's one: `settings.model` is the saved value,
- * `composerModelView` lists only verified catalog ids (the saved model stays in the
- * list when the catalog is not verified), and `dispatch.saveModel` saves on change —
- * no new kernel hook and no change to the save endpoint.
- * The control is the donor select.tsx SelectTrigger (size=sm) recipe as a native
- * <select> — the same data-slot="select-trigger" already used by AppearanceSelect,
- * whose recipe lives in settings-multica.css. Nothing new is styled here. */
+/** The screenshot's 通用 pane is a settings page of its own (settings-page-renderer.tsx
+ * renders GeneralPane for `activeSectionId === 'general'`), not a registry screen: it has no
+ * kernel ScreenProps and only ever swaps the right content area of this dialog. */
+const GENERAL_PANE_ID = 'general'
+
+type SearchHit = { readonly id: string; readonly title: string; readonly group: string; readonly icon: typeof Palette }
+
+/** User 14:20 · the main-brain model select lives IN settings, as a settings row.
+ * Kernel wiring unchanged: `settings.model` is the saved value, `composerModelView` lists only
+ * verified catalog ids (the saved model stays in the list when the catalog is unverified), and
+ * `dispatch.saveModel` saves on change. The control is Orca's ui/select.tsx SelectTrigger recipe
+ * (28px in Settings per main.css:3818-3822; w-[180px]-class control per
+ * appearance/RecentTabOrderControl.tsx:37), drawn by orca-settings-modal.css. */
 function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispatch'>) {
   const model = selectedModel('main', view.settings, view.preferences)
   const options = composerModelView(view.settings).models.map((entry) => entry.id)
@@ -49,8 +80,7 @@ function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispa
       <label className="mc-settings-model" data-mc="main-brain-model">
         <select
           data-slot="select-trigger"
-          data-size="sm"
-          className="w-48"
+          data-size="default"
           aria-label="主脑模型"
           title="主脑模型（下一条消息生效）"
           value={model}
@@ -80,60 +110,99 @@ export default function SettingsModal({
   readonly onPaneChange?: (pane: string) => void
 }) {
   const ordered = useMemo(() => [...SETTINGS_PANES].sort((a, b) => a.order - b.order), [])
-  const [activeId, setActiveId] = useState(() => ordered.find((p) => p.id === initialPane)?.id ?? ordered[0]?.id ?? '')
+  const [activeId, setActiveId] = useState(() => ordered.find((p) => p.id === initialPane)?.id ?? GENERAL_PANE_ID)
   const [query, setQuery] = useState('')
   const [activeResult, setActiveResult] = useState(0)
-  const current = ordered.find((p) => p.id === activeId) ?? ordered[0]
+  /** SettingsHeader.tsx:103-116 — its hairline appears once the pane scroller moves. */
+  const [scrolled, setScrolled] = useState(false)
+  const [navScrolled, setNavScrolled] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const navScrollRef = useRef<HTMLElement>(null)
+  const isGeneral = activeId === GENERAL_PANE_ID
+  const current = ordered.find((p) => p.id === activeId)
   const Pane = current?.pane
-  const ActiveIcon = PANE_ICONS[current?.id ?? ''] ?? Palette
   const scope = current ? PANE_SCOPE[current.id] : undefined
+  const rootPane = GENERAL_PANE_ID
 
-  /* This file only renders the dialog's contents: the dialog itself (scrim, backdrop click, close)
-   * is MainSurface's. No focus trap and no focus stealing on open here — the settings-page layout
-   * keeps `role="region"`, and the visible X button in the head is the close control. */
+  /* This file only renders the dialog's contents: the scrim, backdrop click, focus and close are
+   * MainSurface's. No focus trap or focus stealing here. */
   useEffect(() => {
     if (activeId) onPaneChange?.(activeId)
   }, [activeId, onPaneChange])
 
-  /* User 14:20 · the dialog's width is FIXED and no longer mirrors the active pane's
-   * --settings-column: clicking worker used to switch --mc-settings-dialog-column from
-   * 56rem to 64rem and visibly widen the whole dialog. Multica's settings-page.tsx:590
-   * still varies --settings-column between 56rem and 64rem (active.wide), but in Multica
-   * that column is centred inside a page whose nav is --sidebar-width; the page/dialog
-   * width does not change. Keep the pane's column exactly as it is, and let
-   * settings-multica.css size the dialog from the fixed nav + 64rem column + md:px-10
-   * insets — the same ratio for every pane, worker included. */
+  /* User 14:20 · the dialog's width is FIXED for every pane. Orca's sidebar is w-[280px]
+   * (SettingsSidebar.tsx:237) and its content column is max-w-[784px] with px-8
+   * (settings-page-renderer.tsx:188-190); orca-settings-modal.css sizes the dialog from that
+   * exact sum. There is no per-pane --settings-column / --mc-settings-dialog-column here, so
+   * clicking worker cannot widen the dialog. */
 
-  /* Every nav entry — `executors` (worker) included — is a pane of this page: clicking it only swaps the
-   * right content area, so the left nav and the page itself stay put. */
+  /** Every nav entry — `executors` (worker) included — is a pane of this page: clicking it only
+   * swaps the right content area, so the left nav and the dialog itself stay put
+   * (settings-page-renderer.tsx:100-115 → actions.scrollToSection). */
   const openPane = (id: string) => {
     setActiveId(id)
+    setScrolled(false)
   }
 
   const groups = NAV_GROUPS.map((group) => ({
     ...group,
     entries: group.paneIds
-      .map((id) => ordered.find((p) => p.id === id))
-      .filter((p): p is NonNullable<typeof p> => Boolean(p)),
+      .map((id): { readonly id: string; readonly title: string; readonly icon?: typeof Palette } =>
+        id === GENERAL_PANE_ID
+          ? { id, title: '通用', icon: PANE_ICONS[id] }
+          : (ordered.find((p) => p.id === id) ?? { id, title: id })),
   })).filter((g) => g.entries.length > 0)
 
   const searchIndex: SearchHit[] = useMemo(
-    () => groups.flatMap((g) => g.entries.map((e) => ({ id: e.id, title: e.title, group: g.label }))),
+    () => groups.flatMap((g) => g.entries.map((e) => ({
+      id: e.id, title: e.title, group: g.label, icon: e.icon ?? PANE_ICONS[e.id] ?? Palette,
+    }))),
     [groups],
   )
+  /** SettingsSidebar.tsx:105-110 ranks the deferred query then slices to a result limit. */
   const results = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return [] as SearchHit[]
     return searchIndex.filter((hit) => hit.title.toLowerCase().includes(q) || hit.group.toLowerCase().includes(q) || hit.id.includes(q))
   }, [query, searchIndex])
 
+  const isSearching = query.trim() !== ''
   useEffect(() => { setActiveResult(0) }, [query])
 
+  const changeQuery = (value: string) => {
+    setQuery(value)
+    setActiveResult(0)
+  }
+
+  /** pickResult (SettingsSidebar.tsx:149-153) opens the result and reveals its section;
+   * the query is cleared so the normal nav list comes back (SettingsSidebar.tsx:267-282). */
   const openResult = (position: number) => {
     const hit = results[position]
     if (!hit) return
     openPane(hit.id)
-    setQuery('')
+    changeQuery('')
+  }
+
+  /** SettingsSidebar.tsx:158-183 — first result is highlighted until the user moves or picks;
+   * Escape clears the search instead of closing Settings; arrows wrap; Enter opens. */
+  const onSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Escape' && query !== '') {
+      event.preventDefault()
+      changeQuery('')
+      return
+    }
+    const count = results.length
+    if (!count) return
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      setActiveResult((c) => (c + (event.key === 'ArrowDown' ? 1 : -1) + count) % count)
+      return
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      openResult(activeResult)
+    }
   }
 
   /* Soft follow-up (qa-rework): appearance open keeps 外观 in aria-label. */
@@ -141,17 +210,23 @@ export default function SettingsModal({
 
   return (
     <div
-      className="settings-page"
+      className="settings-page settings-view-shell"
+      data-orca-settings=""
       data-mc="settings"
       role="region"
       aria-label={pageLabel}
     >
-      <aside className="settings-page__nav" aria-label="设置">
+      <aside data-settings-sidebar="" className="settings-page__nav" aria-label="设置">
+        {/* SettingsSidebar.tsx:240-253 — 48px head rail with the Back-to-app row. Orca's
+         * onBack closes the settings page; in Pivot's dialog that is onClose → back to board. */}
         <div className="settings-page__nav-head">
-          <h1>设置</h1>
+          <button type="button" className="settings-page__back" onClick={onClose}>
+            <ArrowLeft aria-hidden="true" />
+            <span>返回应用</span>
+          </button>
         </div>
 
-        {/* Multica: mobile <select> nav (md:hidden) */}
+        {/* Multica: mobile <select> nav (md:hidden) — kept for narrow viewports. */}
         <div className="settings-page__mobile-nav">
           <label className="sr-only" htmlFor="settings-navigation">前往设置页面</label>
           <select
@@ -170,140 +245,183 @@ export default function SettingsModal({
           </select>
         </div>
 
-        {/* Multica: desktop search h-8 */}
-        <div className="settings-page__search">
+        {/* SettingsSearchField (SettingsSidebarSearch.tsx:45-109): framed input, leading glass,
+         * the search shortcut combo when empty and a clear button once there is a query. */}
+        <div className={`settings-page__search${navScrolled ? ' is-scrolled' : ''}`}>
           <Search aria-hidden="true" className="settings-page__search-icon" size={16} />
           <input
+            ref={searchRef}
             type="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return
-              if (event.key === 'ArrowDown') {
-                event.preventDefault()
-                setActiveResult((c) => Math.min(c + 1, Math.max(results.length - 1, 0)))
-              } else if (event.key === 'ArrowUp') {
-                event.preventDefault()
-                setActiveResult((c) => Math.max(c - 1, 0))
-              } else if (event.key === 'Enter') {
-                event.preventDefault()
-                openResult(activeResult)
-              } else if (event.key === 'Escape' && query) {
-                event.preventDefault()
-                setQuery('')
-              }
-            }}
+            onChange={(event) => changeQuery(event.target.value)}
+            onKeyDown={onSearchKeyDown}
             placeholder="搜索设置"
             aria-label="搜索设置"
-            aria-controls={query ? 'settings-search-results' : undefined}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={isSearching && results.length > 0}
+            aria-controls={isSearching && results.length > 0 ? 'settings-search-results' : undefined}
+            aria-activedescendant={isSearching && results.length > 0 ? `settings-search-option-${activeResult}` : undefined}
             className="settings-page__search-input"
           />
-          {query ? (
+          {!query ? (
+            <span className="settings-page__shortcut" aria-hidden="true"><kbd>⌘</kbd><kbd>F</kbd></span>
+          ) : (
             <button
               type="button"
               className="settings-page__search-clear"
               aria-label="清除搜索"
-              onClick={() => setQuery('')}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                changeQuery('')
+                searchRef.current?.focus()
+              }}
             >
-              <X size={14} aria-hidden="true" />
+              <X aria-hidden="true" />
             </button>
-          ) : null}
+          )}
         </div>
 
-        <nav className="settings-page__nav-scroll" aria-label="设置">
-          {query ? (
-            <div className="settings-page__search-results">
-              <p className="settings-page__search-status" role="status">
-                {results.length > 0 ? `${results.length} 条结果` : '无匹配设置'}
-              </p>
+        {isSearching ? (
+          /* SettingsSearchResultsList (SettingsSidebarSearch.tsx:127-231) */
+          <div
+            className="settings-page__search-results"
+            onScroll={(event) => setNavScrolled(event.currentTarget.scrollTop > 0)}
+          >
+            <p className="settings-page__search-status" role="status">
+              {results.length > 0 ? `${results.length} 条结果` : `无匹配设置`}
+            </p>
+            {results.length > 0 ? (
               <ul id="settings-search-results" role="listbox" aria-label="搜索设置">
-                {results.map((hit, position) => (
-                  <li key={hit.id}>
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={position === activeResult}
-                      className={`settings-page__search-hit${position === activeResult ? ' is-active' : ''}`}
-                      onClick={() => openResult(position)}
-                      onMouseMove={() => setActiveResult(position)}
-                    >
-                      <span className="settings-page__search-hit-title">{hit.title}</span>
-                      <span className="settings-page__search-hit-path">{hit.group}</span>
-                    </button>
-                  </li>
-                ))}
+                {results.map((hit, position) => {
+                  const Icon = hit.icon
+                  const active = position === activeResult
+                  return (
+                    <li key={hit.id}>
+                      <button
+                        type="button"
+                        id={`settings-search-option-${position}`}
+                        role="option"
+                        tabIndex={-1}
+                        aria-selected={active}
+                        data-current={active ? 'true' : undefined}
+                        className={`settings-page__search-hit${active ? ' is-active' : ''}`}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => openResult(position)}
+                        onMouseMove={() => setActiveResult(position)}
+                      >
+                        <Icon aria-hidden="true" />
+                        <span>
+                          <span className="settings-page__search-hit-title">{hit.title}</span>
+                          <span className="settings-page__search-hit-path">{hit.group}</span>
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
               </ul>
+            ) : null}
+            {results.length === 0 ? (
+              <p role="status" className="settings-page__search-status">无设置匹配“{query.trim()}”</p>
+            ) : null}
+          </div>
+        ) : (
+          /* SettingsSidebar.tsx:299-352 — grouped nav, hidden while searching so typing never
+           * re-renders every project row. */
+          <nav
+            ref={navScrollRef}
+            className="settings-page__nav-scroll"
+            aria-label="设置"
+            onScroll={(event) => setNavScrolled(event.currentTarget.scrollTop > 0)}
+          >
+            <div className="settings-page__nav-groups">
+              {groups.map((group) => (
+                <section key={group.id} className="mc-settings-nav-group" aria-labelledby={`settings-group-${group.id}`}>
+                  <h2 id={`settings-group-${group.id}`} className="mc-settings-nav-group__title">
+                    <span>{group.label}</span>
+                  </h2>
+                  <ul className="mc-settings-nav-group__list">
+                    {group.entries.map((entry) => {
+                      const Icon = entry.icon ?? PANE_ICONS[entry.id] ?? Palette
+                      const active = entry.id === activeId
+                      return (
+                        <li key={entry.id}>
+                          <button
+                            type="button"
+                            className={`settings-nav-item${active ? ' is-active' : ''}`}
+                            aria-current={active ? 'page' : undefined}
+                            data-current={active ? 'true' : undefined}
+                            onClick={() => openPane(entry.id)}
+                          >
+                            <Icon aria-hidden="true" />
+                            <span>{entry.title}</span>
+                            {NAV_BADGES[entry.id] ? (
+                              <span className="settings-page__nav-badge">{NAV_BADGES[entry.id]}</span>
+                            ) : null}
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+              ))}
             </div>
-          ) : (
-            groups.map((group) => (
-              <section key={group.id} className="mc-settings-nav-group" aria-labelledby={`settings-group-${group.id}`}>
-                <h2 id={`settings-group-${group.id}`} className="mc-settings-nav-group__title">
-                  <span>{group.label}</span>
-                </h2>
-                <ul className="mc-settings-nav-group__list">
-                  {group.entries.map((entry) => {
-                    const Icon = PANE_ICONS[entry.id] ?? Palette
-                    const active = entry.id === current?.id
-                    return (
-                      <li key={entry.id}>
-                        <button
-                          type="button"
-                          className={`settings-nav-item${active ? ' is-active' : ''}`}
-                          aria-current={active ? 'page' : undefined}
-                          onClick={() => openPane(entry.id)}
-                        >
-                          <Icon size={16} aria-hidden="true" />
-                          <span>{entry.title}</span>
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </section>
-            ))
-          )}
-        </nav>
+          </nav>
+        )}
       </aside>
 
-      <div
-        className="settings-page__main"
-        style={{ ['--mc-settings-column' as string]: current?.id === 'executors' ? '64rem' : '56rem' }}
-      >
-        <header className="settings-page__head">
-          <div className="settings-page__head-rail">
-            <h2 className="settings-page__head-title">
-              <ActiveIcon size={16} aria-hidden="true" />
-              <span>{current?.title}</span>
-            </h2>
-            {scope ? (
-              <span data-slot="settings-scope" className="mc-settings-scope" data-scope={scope}>
-                {scope === 'account' ? '账号' : '本机'}
-              </span>
-            ) : null}
-            <span className="settings-page__head-save">
-              <SettingsSaveState status="saved" />
-            </span>
+      <div data-settings-card="" className="settings-page__main">
+        {/* SettingsHeader (navigation/SettingsHeader.tsx:38-99): 48px breadcrumb rail whose
+         * hairline appears only when the content has scrolled. onRoot returns to the top-level
+         * Settings overview (here: the first registry pane). */}
+        <header className={`settings-page__head${scrolled ? ' is-scrolled' : ''}`}>
+          <div className="settings-page__head-rail" aria-label="设置面包屑">
+            {current?.id !== rootPane ? (
+              <button type="button" className="settings-page__crumb" onClick={() => openPane(rootPane)}>设置</button>
+            ) : (
+              <span className="settings-page__crumb" style={{ cursor: 'default' }}>设置</span>
+            )}
+            <span aria-hidden="true" className="settings-page__crumb-sep">/</span>
+            <span aria-current="page" className="settings-page__head-title">{isGeneral ? '通用' : current?.title}</span>
           </div>
+          <div className="settings-page__head-spacer">
+            {/* SettingsHeader's hostPicker slot; Pivot shows the pane scope + save state there. */}
+            {scope ? <SettingsScopeBadge scope={scope} /> : null}
+          </div>
+          <span className="settings-page__head-save"><SettingsSaveState status="saved" /></span>
           <button
             type="button"
             className="settings-page__close"
             aria-label="关闭"
             onClick={onClose}
           >
-            <X size={14} aria-hidden="true" />
+            <X aria-hidden="true" />
           </button>
         </header>
 
-        <div className="settings-page__content">
+        {/* settings-page-renderer.tsx:176-191 — the pane scroller owns its own scrollbar gutter;
+         * the centred 784px column draws the section stack (SettingsSectionStack.tsx:9). */}
+        <div
+          className="settings-page__content"
+          onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
+        >
           <div className="settings-page__content-inner">
             <SettingsHeaderContext.Provider value={true}>
-              <Suspense fallback={<p className="card__summary">加载中…</p>}>
-                {Pane ? <Pane view={view} dispatch={dispatch} {...screenProps} /> : null}
-              </Suspense>
-              {/* The main-brain model is a settings row now, not a header select. */}
-              <SettingsSection title="主脑模型" anchor="main-brain-model">
-                <SettingsCard><MainBrainModelRow view={view} dispatch={dispatch} /></SettingsCard>
-              </SettingsSection>
+              <div className="orca-settings-stack">
+                {isGeneral ? (
+                  <GeneralPane onOpenPane={(pane) => openPane(pane)} />
+                ) : (
+                  <>
+                    <Suspense fallback={<p className="mc-settings-row__desc">加载中…</p>}>
+                      {Pane ? <Pane view={view} dispatch={dispatch} {...screenProps} /> : null}
+                    </Suspense>
+                    {/* The main-brain model is a settings row now, not a header select. */}
+                    <SettingsSection title="主脑模型" anchor="main-brain-model">
+                      <SettingsCard><MainBrainModelRow view={view} dispatch={dispatch} /></SettingsCard>
+                    </SettingsSection>
+                  </>
+                )}
+              </div>
             </SettingsHeaderContext.Provider>
           </div>
         </div>
