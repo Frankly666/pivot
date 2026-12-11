@@ -1188,6 +1188,11 @@
  * native <select>; its w-48 class sets the same control width as the model row. The
  * popover is portalled to body, so its recipes are scoped via [data-slot='select-list']. */
 [data-orca-settings] [data-slot='select-trigger'].w-48 { width: 12rem; }
+/* DefaultAgentSetting.tsx:79 carries the donor utility w-52 on the agents-pane select.
+ * The generic [data-orca-settings] recipe above (width: fit-content) outranks that scoped
+ * Tailwind utility once the two branches share one DOM host, so restore the donor's own
+ * w-52 value here, after the same recipe the settings branch already uses for w-48. */
+[data-orca-settings] [data-orca-agents] [data-slot='select-trigger'].w-52 { width: calc(var(--spacing) * 52); }
 [data-orca-settings] [data-slot='select-value'] { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; text-align: left; }
 [data-orca-settings] [data-slot='select-value'] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-orca-settings] [data-slot='select-trigger'] > svg { width: 16px; height: 16px; }
