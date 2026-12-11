@@ -9,8 +9,12 @@ import editorZh from './editor.zh-Hans.json'
 // minutes_ago / hours_ago / days_ago). Verbatim copy of
 // packages/views/locales/zh-Hans/common.json.
 import commonZh from './common.zh-Hans.json'
+// packages/ui/components/common/file-upload-button.tsx:25-27 reads
+// useTranslation("ui") → attach_file; verbatim copy of
+// packages/views/locales/zh-Hans/ui.json.
+import uiZh from './ui.zh-Hans.json'
 
-const DICTS: Record<string, any> = { issues: issuesZh, editor: editorZh, common: commonZh }
+const DICTS: Record<string, any> = { issues: issuesZh, editor: editorZh, common: commonZh, ui: uiZh }
 
 function interpolate(template: string, vars?: Record<string, unknown>): string {
   return template.replace(/\{\{(\w+)\}\}/g, (_m, key) => String(vars?.[key] ?? ''))
@@ -57,6 +61,11 @@ function makeT(dict: any) {
 
 export function useT(ns = 'issues') {
   return { t: makeT(DICTS[ns] ?? issuesZh) }
+}
+/** packages/ui/components/common/file-upload-button.tsx:25-27's
+ *  `useTranslation("ui")` resolves through the same donor locale dicts. */
+export function useTranslation(ns = 'ui') {
+  return { t: makeT(DICTS[ns] ?? uiZh) }
 }
 export function useLocale() { return 'zh-CN' }
 /* Step3 dialog rework · relative time, ported from

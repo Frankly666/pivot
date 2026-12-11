@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, type FocusEvent, type MouseEvent, type ReactNode } from "react";
-import { Paperclip } from "lucide-react";
 
 import { cn } from "../components/cn";
+import { FileUploadButton } from "../stubs/ui/components/common/file-upload-button";
+import { VoiceMicButton, VoiceStrip } from "./shims/voice";
 
 /**
  * Shared by the issue comment box and thread replies: one line with attach
@@ -48,22 +49,18 @@ export function useComposerExpanded(wanted: boolean, voice: ComposerVoice): bool
   return voice.holding ? settled : wanted;
 }
 
-/** Attach, then mic: the mic sits next to send, where its recording strip grows from. */
+/** Attach, then mic: the mic sits next to send, where its recording strip grows from.
+ *  packages/views/issues/components/composer-frame.tsx:50-57 — the donor's two
+ *  tools, in donor order. The mic is donor-gated on `voice.available`
+ *  (packages/views/voice/voice-ui.tsx:172), and this port's voice shim has no
+ *  voice engine, so it stays unmounted here; no invented mic button. */
 export function ComposerTools({ voice, onAttach }: { voice: ComposerVoice; onAttach: (file: File) => void }) {
   void voice;
   return (
-    <button type="button" aria-label="添加附件" title="添加附件" data-composer-idle-attach=""
-      onClick={(event) => {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.multiple = true;
-        input.onchange = () => { for (const file of Array.from(input.files ?? [])) onAttach(file) };
-        input.click();
-        void event;
-      }}
-      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted">
-      <Paperclip size={14} className="size-3.5" aria-hidden="true" />
-    </button>
+    <>
+      <FileUploadButton multiple onSelect={onAttach} />
+      <VoiceMicButton voice={voice} />
+    </>
   );
 }
 
@@ -120,7 +117,7 @@ export function ComposerToolbar({
         </div>
       )}
       {voice.showStrip ? (
-        <div className="min-w-0 flex-1" />
+        <VoiceStrip voice={voice} />
       ) : (
         <>
           {!hasRecipients && <div className="flex-1" />}

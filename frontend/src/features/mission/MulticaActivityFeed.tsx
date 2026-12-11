@@ -60,6 +60,7 @@ import {
 } from '../../vendor/multica/demo/hero-blocks'
 import { useT } from '../../vendor/multica/product/shims/i18n'
 import { QUIET_SEND_CLASS } from '../../vendor/multica/product/composer-frame'
+import { setComposerUploadHandler } from '../../vendor/multica/product/composer-upload'
 import { ComposerDock, JumpToLatestButton } from '../../vendor/multica/product/composer-dock'
 import { useJumpToLatest } from '../../vendor/multica/product/shims/hooks/use-jump-to-latest'
 import { useCommentBodyFoldStore } from '../../vendor/multica/stubs/core/issues/stores'
@@ -267,7 +268,6 @@ export function MulticaCommentComposer({ onSubmit, issueId = 'global', placehold
   readonly onAttach?: (files: readonly File[]) => void
   readonly onAccepted?: (commentId: string) => void
 }) {
-  void onAttach
   const focusRef = useRef<(() => void) | null>(null)
   useEffect(() => {
     const focus = () => focusRef.current?.()
@@ -275,31 +275,14 @@ export function MulticaCommentComposer({ onSubmit, issueId = 'global', placehold
     const unregisterDonor = registerComposerFocus(issueId, focus)
     return () => { unregister(); unregisterDonor() }
   }, [issueId])
-  // W-A04: the donor's h-9 toolbar attach button (data-composer-idle-attach)
-  // opens the native file picker; only the SOLE KernelTransport upload path
-  // handles the bytes. Donor CSS/JSX untouched.
+  // W-A04 donor data flow (comment-input.tsx:375 → shims/editor useLazyEditor
+  // → composer-upload.ts): the donor FileUploadButton's own hidden input calls
+  // onSelect(file) → lazy.uploadOrQueue([file]), which this host registers to
+  // the SOLE KernelTransport upload path. No capture-phase click interception,
+  // no second file input, no local button: the composer's DOM is donor JSX.
   useEffect(() => {
-    if (!onAttach) return
-    const host = document.querySelector<HTMLElement>('[data-mc="comment-composer-host"]')
-    const button = host?.querySelector<HTMLButtonElement>('[data-composer-idle-attach]')
-    if (!button) return
-    const input = document.createElement('input')
-    input.setAttribute('type', 'file')
-    input.setAttribute('multiple', '')
-    input.setAttribute('class', 'sr-only')
-    input.setAttribute('data-kernel-upload', 'true')
-    button.parentElement?.appendChild(input)
-    const onClick = (event: MouseEvent) => { event.preventDefault(); event.stopPropagation(); input.click() }
-    const onChange = () => { if (input.files?.length) onAttach(Array.from(input.files)); input.value = '' }
-    button.addEventListener('click', onClick, true)
-    input.addEventListener('change', onChange)
-    return () => {
-      button.removeEventListener('click', onClick, true)
-      input.removeEventListener('change', onChange)
-      // Fake DOM harnesses may only implement removeChild (no .remove()).
-      if (typeof input.remove === 'function') input.remove()
-      else input.parentElement?.removeChild?.(input)
-    }
+    setComposerUploadHandler(onAttach ?? null)
+    return () => setComposerUploadHandler(null)
   }, [onAttach])
   return (
     <div data-mc="comment-composer-host" data-testid="comment-composer-shell">

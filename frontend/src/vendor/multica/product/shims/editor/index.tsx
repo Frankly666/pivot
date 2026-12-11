@@ -19,6 +19,7 @@
  *   packages/views/editor/styles/prose.css:139-157 (p spacing / line-height)
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
+import { uploadOrQueue } from '../../composer-upload'
 export type ContentEditorRef = {
   focus: () => void
   blur?: () => void
@@ -58,7 +59,7 @@ export function FileDropOverlay() { return null }
  *  The port's single textarea is always ready, so `activate` is the focus path
  *  registered by comment-input.tsx:122 (composer-focus.ts). */
 export function useLazyEditor(_opts?: any) {
-  return { active: true, ready: true, activate: () => undefined, onReady: () => undefined, uploadOrQueue: (_f: File[]) => undefined }
+  return { active: true, ready: true, activate: () => undefined, onReady: () => undefined, uploadOrQueue }
 }
 export function useUploadGate(_ref?: any) {
   return { uploading: false, onUploadingChange: () => undefined, isBlocked: () => false, bind: {} as any }

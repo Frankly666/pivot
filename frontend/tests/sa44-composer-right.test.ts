@@ -164,7 +164,12 @@ describe('SA-44 REWORK · REAL Multica source port (no hand-authored CSS)', () =
     expect(html).toContain('data-find-unit')
     expect(html).toContain('data-comment-actions')
     expect(html).toContain('data-process-group')
-    expect(html).toContain('data-composer-idle-attach')
+    // Donor FileUploadButton (packages/ui/components/common/file-upload-button.tsx:43-63)
+    // replaces the local idle-attach button: IconButton's data-slot/data-size and
+    // the sibling hidden file input are the donor's own composer DOM contract.
+    expect(html).toContain('data-slot="button"')
+    expect(html).toContain('data-size="icon-sm"')
+    expect(html).toContain('type="file"')
     expect(html).toContain('data-mc="comment"')
     expect(html).toContain('data-mc="attachment-chart"')
     expect(html).toContain('data-testid="pull-request-row"')
