@@ -6,7 +6,8 @@
  *   host: `group/peek relative flex min-h-0 flex-1 [--issue-peek-width:520px]`
  *   dock: content `marginRight: openId ? DOCK_WIDTH : 0`, panel
  *         `inset-y-0 right-0 w-(--issue-peek-dock-render-width) border-l border-border bg-background`
- *   DOCKED_PEEK_WIDTH min 380 / default 520 / max 880 (issue-opening-store.ts),
+ *   DOCKED_PEEK_WIDTH min 380 / default 520→816 (dock default widened so the
+ *   4th board column is covered) / max 880 (issue-opening-store.ts),
  *   DOCK_MIN_CONTENT = 360, DOCK_MIN_HOST = 380 + 360, DOCK_DIVIDER_STEP = 16.
  * A host narrower than DOCK_MIN_HOST falls back to the float panel (`right-2 top-2
  * w-[min(var(--issue-peek-width),calc(100%-1rem))] rounded-xl ... above-chat-launcher`),
@@ -38,8 +39,12 @@ import { buildFeed, messageTaskRef, messageToFeedEntry, type FeedEntry } from '.
 import { requestGlobalDispatch, subscribeGlobalDispatch, subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
 import { uid } from '../../lib/ids'
 
-/** Multica DOCKED_PEEK_WIDTH (packages/core/issues/stores/issue-opening-store.ts). */
-export const DOCKED_PEEK_WIDTH = { min: 380, default: 520, max: 880 } as const
+/** Multica DOCKED_PEEK_WIDTH (packages/core/issues/stores/issue-opening-store.ts).
+ * The dock default is the width that just covers the board's 4th (已归档) column:
+ * BOARD_COL_WIDTH 280 + gap-4 16 (board-view.tsx:866) = 296 on top of the donor's
+ * 520. Measured on the user's docked shot: 4th column head at x=1802..2118 while
+ * the panel starts at 2140, i.e. 520 leaves 296px of it to the left of the panel. */
+export const DOCKED_PEEK_WIDTH = { min: 380, default: 816, max: 880 } as const
 export function clampDockedPeekWidth(width: number): number {
   return Math.round(Math.min(DOCKED_PEEK_WIDTH.max, Math.max(DOCKED_PEEK_WIDTH.min, width)))
 }
@@ -130,7 +135,11 @@ function IssuePeekHost({ children, layout, open, onClose, state, onSend }: {
         // issue-peek.tsx `[--issue-peek-width:520px]` on the host — the extracted
         // donor CSS has no generated utility for arbitrary properties, so the
         // variable is published here; panel AND board spacer read the same value.
-        '--issue-peek-width': `${DOCKED_PEEK_WIDTH.default}px`,
+        // issue-peek.tsx `[--issue-peek-width:520px]`: the FLOAT panel and the
+        // board-view.tsx trailing spacer keep the donor's 520px (board-view.tsx:869).
+        // Only the docked default widens (--issue-peek-dock-width above); changing the
+        // float peek would change the already-accepted compact/767px path.
+        '--issue-peek-width': '520px',
         // issue-peek.tsx IssuePeekFollow's 16px breathing room between the
         // panel edge and the column it scrolls into view; also the dock's
         // trailing board spacer, so the last column can clear the viewport.

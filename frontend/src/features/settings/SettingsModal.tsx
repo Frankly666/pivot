@@ -7,10 +7,11 @@
  * content area to the embedded ExecutorsPane; it never leaves settings.
  */
 import { Suspense, useEffect, useMemo, useState } from 'react'
-import { Palette, Search, ShieldCheck, Terminal, X } from 'lucide-react'
+import { ChevronDown, Palette, Search, ShieldCheck, Terminal, X } from 'lucide-react'
 import { SETTINGS_PANES } from '../../registry/settings'
 import type { ScreenProps } from '../../registry/types'
-import { SettingsHeaderContext, SettingsSaveState, type SettingsScope } from './settingsChrome'
+import { composerModelView, selectedModel } from '../mission/composerModels'
+import { SettingsCard, SettingsHeaderContext, SettingsRow, SettingsSection, SettingsSaveState, type SettingsScope } from './settingsChrome'
 
 const PANE_ICONS: Readonly<Record<string, typeof Palette>> = {
   appearance: Palette,
@@ -32,7 +33,43 @@ const NAV_GROUPS: ReadonlyArray<{ readonly id: string; readonly label: string; r
 
 type SearchHit = { readonly id: string; readonly title: string; readonly group: string }
 
+/** User 14:20 · the main-brain model select moved out of the page header into settings.
+ * Same kernel wiring as the header's one: `settings.model` is the saved value,
+ * `composerModelView` lists only verified catalog ids (the saved model stays in the
+ * list when the catalog is not verified), and `dispatch.saveModel` saves on change —
+ * no new kernel hook and no change to the save endpoint.
+ * The control is the donor select.tsx SelectTrigger (size=sm) recipe as a native
+ * <select> — the same data-slot="select-trigger" already used by AppearanceSelect,
+ * whose recipe lives in settings-multica.css. Nothing new is styled here. */
+function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispatch'>) {
+  const model = selectedModel('main', view.settings, view.preferences)
+  const options = composerModelView(view.settings).models.map((entry) => entry.id)
+  return (
+    <SettingsRow label="主脑模型" description="下一回合生效；仅可选已验证目录中的模型。" anchor="model">
+      <label className="mc-settings-model" data-mc="main-brain-model">
+        <select
+          data-slot="select-trigger"
+          data-size="sm"
+          className="w-48"
+          aria-label="主脑模型"
+          title="主脑模型（下一条消息生效）"
+          value={model}
+          disabled={options.length === 0}
+          onChange={(event) => { if (event.target.value) void dispatch.saveModel(event.target.value) }}
+        >
+          {!model ? <option value="">未选择模型</option> : null}
+          {model && !options.includes(model) ? <option value={model}>{model}</option> : null}
+          {options.map((id) => <option key={id} value={id}>{id}</option>)}
+        </select>
+        <ChevronDown size={16} aria-hidden="true" className="mc-settings-model__chevron" />
+      </label>
+    </SettingsRow>
+  )
+}
+
 export default function SettingsModal({
+  view,
+  dispatch,
   onClose,
   initialPane,
   onPaneChange,
@@ -58,15 +95,14 @@ export default function SettingsModal({
     if (activeId) onPaneChange?.(activeId)
   }, [activeId, onPaneChange])
 
-  /* --mc-settings-column is the content column (Multica settings-page.tsx:590,624: 56rem,
-   * 64rem for wide pages, md:px-10). The dialog width in settings-multica.css is nav + column
-   * + the column's 40px insets, so the wide pane must widen the dialog too — mirror the value
-   * on documentElement because the dialog is the main element's ancestor. */
-  useEffect(() => {
-    const column = current?.id === 'executors' ? '64rem' : '56rem'
-    document.documentElement.style.setProperty('--mc-settings-dialog-column', column)
-    return () => { document.documentElement.style.removeProperty('--mc-settings-dialog-column') }
-  }, [current?.id])
+  /* User 14:20 · the dialog's width is FIXED and no longer mirrors the active pane's
+   * --settings-column: clicking worker used to switch --mc-settings-dialog-column from
+   * 56rem to 64rem and visibly widen the whole dialog. Multica's settings-page.tsx:590
+   * still varies --settings-column between 56rem and 64rem (active.wide), but in Multica
+   * that column is centred inside a page whose nav is --sidebar-width; the page/dialog
+   * width does not change. Keep the pane's column exactly as it is, and let
+   * settings-multica.css size the dialog from the fixed nav + 64rem column + md:px-10
+   * insets — the same ratio for every pane, worker included. */
 
   /* Every nav entry — `executors` (worker) included — is a pane of this page: clicking it only swaps the
    * right content area, so the left nav and the page itself stay put. */
@@ -262,8 +298,12 @@ export default function SettingsModal({
           <div className="settings-page__content-inner">
             <SettingsHeaderContext.Provider value={true}>
               <Suspense fallback={<p className="card__summary">加载中…</p>}>
-                {Pane ? <Pane {...screenProps} /> : null}
+                {Pane ? <Pane view={view} dispatch={dispatch} {...screenProps} /> : null}
               </Suspense>
+              {/* The main-brain model is a settings row now, not a header select. */}
+              <SettingsSection title="主脑模型" anchor="main-brain-model">
+                <SettingsCard><MainBrainModelRow view={view} dispatch={dispatch} /></SettingsCard>
+              </SettingsSection>
             </SettingsHeaderContext.Provider>
           </div>
         </div>
