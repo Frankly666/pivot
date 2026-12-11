@@ -16,8 +16,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import type { PluggableList } from 'unified'
+import {
+  commentMarkdownRemarkPlugins,
+  doubleTildeStrikethrough,
+} from '../../vendor/orca/src/shared/markdown/comment-markdown-remark-plugins'
 import {
   ArrowDown, ArrowUp, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
   Ellipsis, Eye, Loader2, Mic, Plus, Shield, SlidersHorizontal, Square, SquareTerminal, X,
@@ -271,13 +274,19 @@ function OrcaDispatchedRoster({ calls, disclosure }: {
   )
 }
 
-/** Orca's markdown stack: `commentMarkdownParsePlugins` begins with
- * `remarkGfm` (shared/comment-markdown-parse-plugins.ts:1-10), which
- * `CommentMarkdown` passes to react-markdown as `remarkPlugins`. Agents'
- * text strikes only ~~double~~ tildes: `NativeChatMarkdown` passes
- * `singleTildeStrikethrough={false}`, i.e. `doubleTildeStrikethrough`
- * (shared/markdown/comment-markdown-remark-plugins.ts). */
-const COMMENT_MARKDOWN_REMARK_PLUGINS: PluggableList = [remarkGfm, [remarkGfm, { singleTilde: false }]]
+/** Orca's markdown stack, used unchanged: `commentMarkdownRemarkPlugins`
+ * (shared/markdown/comment-markdown-remark-plugins.ts:8-12) spreads
+ * `commentMarkdownParsePlugins` (`remarkGfm`, `remarkCjkFriendly`,
+ * `remarkAutolinkLiteralProseBoundary`) and appends `remarkGitHubCallouts`
+ * and `remarkLineBreaks`; `CommentMarkdown` passes it to react-markdown as
+ * `remarkPlugins`. Agents' text strikes only ~~double~~ tildes:
+ * `NativeChatMarkdown` passes `singleTildeStrikethrough={false}`, which makes
+ * `CommentMarkdown` append `doubleTildeStrikethrough` to that same list
+ * (unified merges its `remark-gfm` options into the shared entry). */
+const COMMENT_MARKDOWN_REMARK_PLUGINS: PluggableList = [
+  ...commentMarkdownRemarkPlugins,
+  doubleTildeStrikethrough,
+]
 
 /** Orca's `createDocumentCommentMarkdownComponents`
  * (comment-markdown-element-renderers.tsx:252-338) + the chat's
