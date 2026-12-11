@@ -120,8 +120,13 @@ def _receipt_problem(db: Session, job: S.Job, clean_sum: str, clean_det: dict[st
     return None
 
 
-def approval_params(task_id: str, iteration: int, plugin: str, repo: str | None, goal: str, access: str) -> dict[str, Any]:
-    return {"task_id": task_id, "iteration": iteration, "plugin": plugin, "repo": repo, "goal": goal, "access": access}
+def approval_params(task_id: str, iteration: int, plugin: str, repo: str | None, goal: str, access: str, equipment_digest: str | None = None) -> dict[str, Any]:
+    """An approval covers exactly these parameters. The equipment digest is present only when the job carries
+    capabilities (ADR-0006 §9), so approvals issued before any existed keep their hash."""
+    params: dict[str, Any] = {"task_id": task_id, "iteration": iteration, "plugin": plugin, "repo": repo, "goal": goal, "access": access}
+    if equipment_digest:
+        params["equipment"] = equipment_digest
+    return params
 
 
 def gate_params_hash(kind: str, params: dict[str, Any]) -> str:

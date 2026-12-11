@@ -11,6 +11,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
+from pivot_ledger.equipment import equipment_digest
 from pivot_ledger.guard import approval_params, gate_params_hash
 from pivot_ledger.types import ClaimResult, canonical_json, sha256_text, utcnow
 
@@ -42,7 +43,7 @@ def _external_approved(db: Session, task: S.Task, job: S.Job) -> bool:
     if task.access != "external":
         return True
     goal = str((job.envelope or {}).get("goal") or task.goal)
-    expected = gate_params_hash("approval", approval_params(task.id, job.iteration, task.plugin, task.repo, goal, task.access))
+    expected = gate_params_hash("approval", approval_params(task.id, job.iteration, task.plugin, task.repo, goal, task.access, equipment_digest((job.envelope or {}).get("equipment"))))
     row = db.scalars(select(S.Gate).where(S.Gate.task_id == task.id, S.Gate.kind == "approval", S.Gate.state == "resolved").order_by(S.Gate.resolved_at.desc())).first()
     return row is not None and (row.payload or {}).get("decision") == "approve" and row.params_hash == expected
 

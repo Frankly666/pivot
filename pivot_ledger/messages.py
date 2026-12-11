@@ -144,8 +144,12 @@ def next_pending_turn(db: Session, session_id: str) -> str | None:
     return row.turn_id if row else None
 
 
-def recoverable_turns(db: Session) -> list[str]:
-    rows = db.scalars(select(S.Message).where(S.Message.role == "user", S.Message.status.in_(("pending", "processing"))).order_by(S.Message.created_at)).all()
+def recoverable_turns(db: Session, session_id: str | None = None) -> list[str]:
+    """Recoverable turns across all sessions, or only those that belong to `session_id`."""
+    stmt = select(S.Message).where(S.Message.role == "user", S.Message.status.in_(("pending", "processing")))
+    if session_id is not None:
+        stmt = stmt.where(S.Message.session_id == session_id)
+    rows = db.scalars(stmt.order_by(S.Message.created_at)).all()
     result = []
     for row in rows:
         if row.status == "pending":

@@ -101,6 +101,13 @@ class WorkerHttpClient:
             return None
         return json.loads(raw.decode("utf-8"))
 
+    def fetch_skill(self, ref: dict[str, Any]) -> bytes:
+        """A skill's text, by the digest frozen in the job envelope; the digest is verified by the caller."""
+        status, raw = self._request("GET", f"/api/v1/worker/artifacts/{ref['sha256']}.blob")
+        if status != 200:
+            raise RuntimeError(f"skill download denied ({status}): {ref.get('slug')}")
+        return raw
+
     def ensure_plugin_cached(self, name: str, sha256_val: str, bundle_uri: str, cache_root: Path) -> Path | None:
         if not name or not sha256_val or not bundle_uri:
             return None

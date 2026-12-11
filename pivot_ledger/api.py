@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import secrets
 import uuid
+import asyncio
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Any, Callable, Iterator, Literal
@@ -51,6 +52,8 @@ class Ledger:
         self._engine = create_engine(dsn, pool_size=pool_size, pool_pre_ping=True, future=True)
         self._Session = sessionmaker(bind=self._engine, autoflush=False, expire_on_commit=False)
         self._plugin_exists = plugin_exists or (lambda _name: True)
+        self._turn_scheduler: Callable[[str, str, str], None] | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     def dispose(self) -> None:
         self._engine.dispose()
@@ -97,9 +100,10 @@ class Ledger:
                     raise LedgerError("message_conflict", "消息标识冲突，请核对原提交。", status=409)
                 return msg_to_view(found)
 
-    def recoverable_turns(self) -> list[str]:
+    def recoverable_turns(self, session_id: str | None = None) -> list[str]:
+        """All recoverable turns, or only the ones that belong to `session_id`."""
         with self.readonly() as db:
-            return recoverable_turns(db)
+            return recoverable_turns(db, session_id)
 
     def register_attachment(self, session_id: str, handle: str, **meta: Any) -> None:
         with self._tx() as db:
@@ -206,11 +210,41 @@ class Ledger:
             if gate is None or session_id is not None and gate.session_id != session_id:
                 raise LedgerError("not_found", "门禁不存在或无权操作。", status=404)
             cached = self._idem_get(db, "resolve_gate", decision_id)
-            if cached is not None:
-                return GateResolution.model_validate(cached)
-            res = resolve_gate_in_tx(db, gate_id, actor, decision, clean_note)
-            self._idem_put(db, "resolve_gate", decision_id, res.model_dump(mode="json"))
-            return res
+            res = None if cached is None else GateResolution.model_validate(cached)
+            if res is None:
+                res = resolve_gate_in_tx(db, gate_id, actor, decision, clean_note)
+                self._idem_put(db, "resolve_gate", decision_id, res.model_dump(mode="json"))
+            # An already-resolved gate is replayed as-is: the answer turn is never created twice.
+            retry = None
+            if res.turn:
+                row = db.scalars(select(S.Message).where(S.Message.session_id == res.gate.session_id, S.Message.client_message_id == f"clarify_answer:{res.gate.id}")).first()
+                if row is not None and row.status == "pending" and row.turn_id:
+                    retry = (row.turn_id, row.session_id, row.channel)
+        # After the resolve transaction committed, so the runner's claim can see the answer.
+        if retry is not None:
+            self._schedule_turn(*retry)
+        return res
+
+    def _schedule_turn(self, turn_id: str, session_id: str, channel: str) -> None:
+        """Hand a turn to the runner from any thread via the app's own loop; never a new loop."""
+        callback, loop = self._turn_scheduler, self._loop
+        if not turn_id or callback is None or loop is None or loop.is_closed():
+            return
+        try:
+            loop.call_soon_threadsafe(callback, turn_id, session_id, channel)
+        except RuntimeError:
+            # Loop stopped between the check and the post; the 15s recover loop is the safety net.
+            return
+
+    def bind_turn_scheduler(self, callback: Callable[[str, str, str], None], loop: asyncio.AbstractEventLoop) -> None:
+        """The composition root attaches the runner here; the 15s recover loop remains the safety net."""
+        self._turn_scheduler, self._loop = callback, loop
+
+    def clarify_answer_message(self, gate_id: str, session_id: str) -> dict[str, Any] | None:
+        """The message a session clarify answer became, for publishing its receipt."""
+        with self.readonly() as db:
+            row = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.client_message_id == f"clarify_answer:{gate_id}")).first()
+            return msg_to_view(row).model_dump(mode="json") if row is not None else None
 
     def cancel_task(self, command_id: str, task_id: str, actor: str, session_id: str | None = None) -> TaskView:
         with self._tx() as db:
@@ -407,9 +441,9 @@ class Ledger:
                     _cascade_upstream_failure(db, g.task_id, cur)
         return ExpireReport(expired_leases=exp_leases, expired_gates=exp_gates)
 
-    def project(self, session_id: str, budget: int = 8000, current_text: str = "") -> Projection:
+    def project(self, session_id: str, budget: int = 8000, current_text: str = "", *, current_message_id: str | None = None, current_created_at: datetime | None = None) -> Projection:
         with self.readonly() as db:
-            return project_view(db, session_id, budget=budget, current_text=current_text)
+            return project_view(db, session_id, budget=budget, current_text=current_text, current_message_id=current_message_id, current_created_at=current_created_at)
 
     def upsert_setting(self, namespace: str, key: str, value: dict[str, Any]) -> None:
         with self._tx() as db:
@@ -418,3 +452,12 @@ class Ledger:
                 db.add(S.Setting(namespace=namespace, key=key, value=dict(value), updated_at=utcnow()))
             else:
                 row.value, row.updated_at = dict(value), utcnow()
+
+    def delete_setting(self, namespace: str, key: str) -> bool:
+        """Remove one settings row through the single write entry point; False when it was already gone."""
+        with self._tx() as db:
+            row = db.get(S.Setting, (namespace, key))
+            if row is None:
+                return False
+            db.delete(row)
+            return True

@@ -60,6 +60,8 @@ def translate_event(ev: Any, active_tool: dict[int, dict[str, Any]], json_buf: d
 
 _translate_event = translate_event  # backwards-compatible alias
 
+_ANONYMOUS_API_KEY = "anonymous"
+
 
 def make_anthropic_stream_fn(
     *,
@@ -69,8 +71,18 @@ def make_anthropic_stream_fn(
     max_tokens: int = 4096,
     timeout: float = 90.0,
 ) -> StreamFn:
-    """Return a StreamFn backed by AsyncAnthropic streaming messages API."""
-    client = anthropic.AsyncAnthropic(base_url=base_url.rstrip("/"), api_key=api_key, timeout=timeout)
+    """Return a StreamFn backed by AsyncAnthropic streaming messages API.
+
+    An empty api_key means the configured gateway accepts anonymous calls; the SDK
+    needs an explicit non-secret constructor marker (and an Omit on the auth header)
+    so it neither fails before sending nor picks up an ambient credential.
+    """
+    anonymous = not api_key
+    client = anthropic.AsyncAnthropic(
+        base_url=base_url.rstrip("/"), api_key=api_key or _ANONYMOUS_API_KEY, timeout=timeout
+    )
+    if anonymous:
+        client._custom_headers.update({"Authorization": anthropic.Omit()})
 
     async def _stream(
         system: str,

@@ -10,7 +10,9 @@ from sqlalchemy import desc, select, text, update
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
+from pivot_ledger.equipment import capability_key, equipment_digest, library_entries, ref_key, resolve_task_equipment
 from pivot_ledger.guard import _cascade_upstream_failure, approval_params, reuse_or_open_gate
+from pivot_ledger.messages import accept_message as accept_message_in_tx
 from pivot_ledger.placement import supersede_job
 from pivot_ledger.types import (
     TERMINAL_TASK_STATES,
@@ -60,10 +62,22 @@ def _upsert_or_continue_task(db: Session, spec: TaskSpec, clean_title: str, clea
     return row, 1
 
 
-def _open_approval(db: Session, task_id: str, iteration: int, session_id: str, title: str, goal: str, plugin: str, repo: str | None, access: str, now: datetime) -> None:
+def _job_equipment(db: Session, *, access: str, executor: str, previous: list[dict[str, Any]] | None, task_id: str) -> list[dict[str, Any]]:
+    """Every envelope's `equipment` comes from the one assembly point (ADR-0006 §8.2)."""
+    return resolve_task_equipment(db, access=access, executor=executor or "claude-code", previous=previous, task_id=task_id)
+
+
+def _equipment_requires(db: Session, equipment: list[dict[str, Any]]) -> list[str]:
+    """A tool may name Worker labels it needs (e.g. `bin:jq`); they join `jobs.requires` so only a Worker that has them claims the job."""
+    library = library_entries(db)
+    return [str(req) for ref in equipment if ref.get("kind") == "tool" for req in (library.get(capability_key(*ref_key(ref)), {}).get("requires") or [])]
+
+
+def _open_approval(db: Session, task_id: str, iteration: int, session_id: str, title: str, goal: str, plugin: str, repo: str | None, access: str, now: datetime, equipment: list[dict[str, Any]] | None = None) -> None:
     """One pending approval card per (task, iteration, normalized params); a new iteration needs a new decision."""
-    params = approval_params(task_id, iteration, plugin, repo, goal, access)
-    reuse_or_open_gate(db, session_id=session_id, task_id=task_id, kind="approval", payload={"title": title, "goal": goal, "plugin": plugin, "access": access}, now=now, expires_at=now + timedelta(minutes=APPROVAL_TTL_MINUTES), params=params)
+    # The decision covers the capabilities the job will run with too (ADR-0006 §9): change them and this approval no longer applies.
+    params = approval_params(task_id, iteration, plugin, repo, goal, access, equipment_digest(equipment))
+    reuse_or_open_gate(db, session_id=session_id, task_id=task_id, kind="approval", payload={"title": title, "goal": goal, "plugin": plugin, "access": access, "equipment": list(equipment or [])}, now=now, expires_at=now + timedelta(minutes=APPROVAL_TTL_MINUTES), params=params)
 
 
 def create_task_in_tx(db: Session, key: str, spec: TaskSpec, clean_title: str, clean_goal: str) -> TaskView:
@@ -74,12 +88,13 @@ def create_task_in_tx(db: Session, key: str, spec: TaskSpec, clean_title: str, c
     now = utcnow()
     task_row, iteration = _upsert_or_continue_task(db, spec, clean_title, clean_goal, now)
     job_id = f"job_{uuid.uuid4().hex[:14]}"
-    goal, rework_note = clean_goal, None
+    goal, rework_note, previous_env = clean_goal, None, None
     if spec.continue_task:
         # The next run starts in a fresh workspace with no memory of the previous one, so it receives the original
         # goal plus the user's new instruction as the rework note (same shape as a review-gate rework).
         last = db.scalars(select(S.Job).where(S.Job.task_id == task_row.id).order_by(desc(S.Job.created_at))).first()
-        goal = str((last.envelope or {}).get("goal") or "") if last is not None else ""
+        previous_env = dict(last.envelope or {}) if last is not None else {}
+        goal = str(previous_env.get("goal") or "")
         goal, rework_note = goal or clean_goal, clean_goal
     env: dict[str, Any] = {
         "schema": "pivot.job/v2", "job_id": job_id, "task_id": task_row.id, "iteration": iteration,
@@ -87,11 +102,13 @@ def create_task_in_tx(db: Session, key: str, spec: TaskSpec, clean_title: str, c
         "access": spec.access, "executor": spec.executor, "repo": {"key": spec.repo} if spec.repo else None,
         "goal": goal, "rework_note": rework_note, "upstream": [], "model": spec.model, "effort": spec.effort, "timeout_s": spec.timeout_s,
         "attachments": list(spec.attachments),
+        # Frozen references: a continuation inherits the previous round's, a new task assembles from the library.
+        "equipment": _job_equipment(db, access=spec.access, executor=spec.executor, previous=previous_env.get("equipment") if spec.continue_task else None, task_id=task_row.id),
     }
     env["envelope_hash"] = "sha256:" + sha256_text(canonical_json(env))
-    db.add(S.Job(id=job_id, task_id=task_row.id, iteration=iteration, state="pending", envelope=env, requires=[*spec.requires, f"executor:{spec.executor}", *(("attachment_input",) if spec.attachments else ())], fencing_token=1, idempotency_key=f"{key}:{iteration}", attempts=0, available_at=now, created_at=now, updated_at=now))
+    db.add(S.Job(id=job_id, task_id=task_row.id, iteration=iteration, state="pending", envelope=env, requires=[*spec.requires, f"executor:{spec.executor}", *_equipment_requires(db, env["equipment"]), *(("attachment_input",) if spec.attachments else ())], fencing_token=1, idempotency_key=f"{key}:{iteration}", attempts=0, available_at=now, created_at=now, updated_at=now))
     if spec.access == "external":
-        _open_approval(db, task_row.id, iteration, spec.session_id, clean_title, clean_goal, spec.plugin, spec.repo, spec.access, now)
+        _open_approval(db, task_row.id, iteration, spec.session_id, clean_title, clean_goal, spec.plugin, spec.repo, spec.access, now, env["equipment"])
     db.execute(
         text("INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) VALUES (:id, :tid, :jid, 'task_created', false, :sum, CAST(:det AS jsonb), 'router', :occ, :ing)"),
         {"id": f"evt_{uuid.uuid4().hex[:16]}", "tid": task_row.id, "jid": job_id, "sum": f"创建任务 {clean_title[:120]}", "det": canonical_json({"plugin": spec.plugin, "access": spec.access}), "occ": now, "ing": now},
@@ -111,12 +128,14 @@ def _spawn_rework_job(db: Session, task: S.Task, decision: str, clean_note: str 
     new_jid = f"job_{uuid.uuid4().hex[:14]}"
     env = dict(last_job.envelope or {}) if last_job else {"schema": "pivot.job/v2", "task_id": task.id, "plugin": {"name": task.plugin}, "goal": task.goal}
     env.update({"job_id": new_jid, "iteration": new_iter, "rework_note": clean_note})
+    # The old envelope is kept; its equipment is re-checked against the library and this task's latest overrides (ADR-0006 §8.2).
+    env["equipment"] = _job_equipment(db, access=task.access, executor=str(env.get("executor") or ""), previous=env.get("equipment") or [], task_id=task.id)
     env["envelope_hash"] = "sha256:" + sha256_text(canonical_json({k: v for k, v in env.items() if k != "envelope_hash"}))
-    db.add(S.Job(id=new_jid, task_id=task.id, iteration=new_iter, state="pending", envelope=env, requires=list(last_job.requires or []) if last_job else [], fencing_token=(last_job.fencing_token + 1) if last_job else 1, worker_id=last_job.worker_id if last_job else None, idempotency_key=f"rework:{task.id}:{new_iter}:{uuid.uuid4().hex[:8]}", attempts=0, available_at=now, created_at=now, updated_at=now))
+    db.add(S.Job(id=new_jid, task_id=task.id, iteration=new_iter, state="pending", envelope=env, requires=sorted({*(list(last_job.requires or []) if last_job else []), *_equipment_requires(db, env["equipment"])}), fencing_token=(last_job.fencing_token + 1) if last_job else 1, worker_id=last_job.worker_id if last_job else None, idempotency_key=f"rework:{task.id}:{new_iter}:{uuid.uuid4().hex[:8]}", attempts=0, available_at=now, created_at=now, updated_at=now))
     state, next_action = "queued", "按你的回答重跑" if decision == "answer" else "返工重跑中"
     if task.access == "external":
         state, next_action = "waiting", "待批准"
-        _open_approval(db, task.id, new_iter, task.session_id, task.goal, str(env.get("goal") or task.goal), task.plugin, task.repo, task.access, now)
+        _open_approval(db, task.id, new_iter, task.session_id, task.goal, str(env.get("goal") or task.goal), task.plugin, task.repo, task.access, now, env.get("equipment"))
     db.execute(
         text("UPDATE tasks SET state = :st, iteration = :it, blocker = NULL, next_action = :na, updated_at = :now WHERE id = :tid"),
         {"st": state, "it": new_iter, "na": next_action, "now": now, "tid": task.id},
@@ -133,9 +152,24 @@ def resolve_gate_in_tx(db: Session, gate_id: str, actor: str, decision: Literal[
     allowed_map = {"approval": {"approve", "reject"}, "clarify": {"answer"}, "review": {"accept", "rework"}}
     if decision not in allowed_map.get(gate.kind, set()):
         raise LedgerError("invalid_decision", f"门禁类型 {gate.kind} 不支持 {decision}", status=422)
+    # A session clarify (task_id IS NULL) has no task to resume: the answer becomes the next
+    # conversational turn instead of being swallowed. One message per gate: the stable
+    # client_message_id makes a repeated resolve a duplicate, never a second message.
+    answer_turn: str | None = None
+    if gate.kind == "clarify" and gate.task_id is None:
+        answer = (clean_note or "").strip()
+        if not answer:
+            raise LedgerError("empty_clarify_answer", "请填写回答后再提交。", status=422)
     now = utcnow()
     gate.state, gate.resolved_by, gate.resolved_at = "resolved", actor, now
     gate.payload = {**dict(gate.payload or {}), "decision": decision, "text": clean_note}
+    if gate.kind == "clarify" and gate.task_id is None:
+        sess = db.get(S.Session, gate.session_id)
+        answer_turn = accept_message_in_tx(
+            db, gate.session_id, f"clarify_answer:{gate.id}", answer,
+            channel=sess.channel if sess is not None else "web", peer_id=sess.peer_id if sess is not None else None,
+            task_ref=None, attachments=None,
+        ).view.turn_id
     task = db.scalars(select(S.Task).where(S.Task.id == gate.task_id).with_for_update()).first() if gate.task_id else None
     if task is not None:
         if decision == "approve":
@@ -153,7 +187,7 @@ def resolve_gate_in_tx(db: Session, gate_id: str, actor: str, decision: Literal[
             {"id": f"evt_{uuid.uuid4().hex[:16]}", "tid": task.id, "kind": f"gate_{decision}", "sum": f"门禁已处理: {decision}", "det": canonical_json({"gate_id": gate.id, "decision": decision}), "act": actor, "occ": now, "ing": now},
         )
         db.refresh(task)
-    return GateResolution(gate=gate_to_view(gate), task=task_to_view(task) if task else None, status="resolved")
+    return GateResolution(gate=gate_to_view(gate), task=task_to_view(task) if task else None, status="resolved", turn=answer_turn)
 
 
 def cancel_task_in_tx(db: Session, task_id: str, actor: str) -> TaskView:
