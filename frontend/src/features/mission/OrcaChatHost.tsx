@@ -22,7 +22,7 @@ import {
   orcaGlobalMessages, orcaTaskMessages, orcaTurnTimings,
   orcaWorkerRows,
 } from './orcaChatAdapter'
-import { orcaDispatchedTasks } from './orcaChatAdapter'
+import { orcaDispatchedTasks, orcaDispatchedTurnKeys } from './orcaChatAdapter'
 import { subscribeGlobalDispatch, subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
 
 export interface OrcaChatHostProps {
@@ -75,6 +75,7 @@ export function OrcaChatHost({
 
   const globalMessages = useMemo(() => orcaGlobalMessages(state), [state.messages])
   const timings = useMemo(() => orcaTurnTimings(state), [state.messages, state.activeTurnId, state.lastTurnStatus])
+  const dispatchedTurnKeys = useMemo(() => orcaDispatchedTurnKeys(state), [state.messages])
   const working = state.activeTurnId !== null
 
   const taskMessages = useMemo(() => selectedItem && detail ? orcaTaskMessages({
@@ -147,6 +148,7 @@ export function OrcaChatHost({
             working={!selectedItem && working}
             workerGroups={workerGroups}
             dispatchedTasks={selectedItem ? null : (turnId: string) => orcaDispatchedTasks(state, turnId)}
+            dispatchedTurnKeys={selectedItem ? undefined : dispatchedTurnKeys}
             onSend={submit}
             onStop={onStop}
             onClose={close}

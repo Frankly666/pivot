@@ -16,8 +16,10 @@ function write(element: HTMLElement, name: string, value: string): void {
 }
 
 /** Read from the chip's row, the chip and the panel+chip stack, again only
- * when that stack changes height. `scope` is the transcript column's own
- * parent (Orca's `workerDockScope`), `pane` the chat root. */
+ * when that stack changes height. `scope` is Orca's `workerDockScope`:
+ * `workerChipAnchor(row)?.parentElement`, the message list's inner column (or
+ * its parent), which is an ANCESTOR of the viewport / inset / jump readers;
+ * `pane` is the chat root, for its chip floor. */
 export function orcaWorkerRosterMeasuredVars(input: {
   readonly row: HTMLElement | null
   readonly chip: HTMLElement | null

@@ -2,9 +2,9 @@
  *
  * Sources (Orca HEAD 29a39828):
  * - shared/native-chat/transcript/turns/native-chat-turn-grouping.ts
+ *   (`nativeChatRowTurnKeys`, `nativeChatTurnBarRows`)
  * - shared/native-chat/transcript/folding/native-chat-turn-fold.ts
- *   (`nativeChatTurnAnswerRows` / `nativeChatTurnFold`: answers, work,
- *    foldableTurnKeys, foldedRows)
+ *   (`nativeChatTurnFoldRow`, `nativeChatTurnAnswerRows`, `nativeChatTurnFold`)
  * - renderer/src/components/native-chat/conversation/slots/
  *   native-chat-transcript-slots.ts (`settledTurnKeys`, status at the turn's
  *   first row, `turnFolds`, `markNativeChatTurnContinuations`)
@@ -12,13 +12,16 @@
  *   (`selectNativeChatTurnStatuses`: only `isWorking` has an `active` clock)
  *
  * Pivot2 has no journal blocks / receipts / host durations, so the fold sees
- * exactly the row facts the kernel publishes: role, prose, tool runs and the
- * `turn` SSE's one settlement. User rows and task rows stay outside the fold.
+ * exactly the row facts the kernel publishes: role, prose, tool runs, roster
+ * rows and the `turn` SSE's one settlement. User rows and task rows stay
+ * outside the fold, as Orca's user anchors and `outlivesTurn` rows do.
  */
 import type { OrcaChatMessage, OrcaTurnTiming } from './orcaChatAdapter'
 
 export type OrcaTranscriptRow =
   | { readonly kind: 'message'; readonly message: OrcaChatMessage; readonly id: string; readonly turnKey?: string | undefined }
+  /** A roster/task row that outlives its turn: Orca's `foldRow.outlivesTurn`. */
+  | { readonly kind: 'roster'; readonly id: string; readonly turnKey?: string | undefined }
   | { readonly kind: 'run'; readonly calls: import('./orcaChatAdapter').OrcaToolCall[]; readonly id: string; readonly turnKey?: string | undefined }
 
 export interface OrcaTurnSlot {
@@ -52,10 +55,22 @@ export function orcaTurnKeys(rows: readonly OrcaTranscriptRow[]): (string | unde
   })
 }
 
-/** Orca `nativeChatTurnBarRows`: one bar at the turn's first drawn row. */
-function turnBarRows(keys: readonly (string | undefined)[]): Map<string, number> {
-  const bars = new Map<string, number>()
-  keys.forEach((key, index) => { if (key !== undefined && !bars.has(key)) bars.set(key, index) })
+/** Orca `nativeChatTurnBarRows`: one bar at each turn's first row. The bar's
+ * `above` is for a provider-opened turn whose opener is not loaded in this
+ * conversation; a kernel `turn_id` (trn_…) never equals the user message id,
+ * so the prompt's presence, not the id equality, decides where its bar draws. */
+function turnBarRows(rows: readonly OrcaTranscriptRow[], keys: readonly (string | undefined)[]): Map<string, { index: number; above: boolean }> {
+  const bars = new Map<string, { index: number; above: boolean }>()
+  keys.forEach((key, index) => {
+    if (key !== undefined && !bars.has(key)) {
+      // A user row in the same turn is that turn's prompt; Orca's clock runs
+      // beneath it (`NativeChatWorkingStatus.tsx:47`). Only a turn whose first
+      // rows have no prompt of their own gets an above-row bar.
+      const prompted = rows.some((row, other) =>
+        keys[other] === key && row.kind === 'message' && row.message.role === 'user')
+      bars.set(key, { index, above: !prompted })
+    }
+  })
   return bars
 }
 
@@ -63,33 +78,72 @@ function turnBarRows(keys: readonly (string | undefined)[]): Map<string, number>
 const rendersProse = (row: OrcaTranscriptRow): boolean =>
   row.kind === 'message' && row.message.role !== 'user' && (row.message.text.length > 0 || row.message.tools.length > 0)
 
-/** Orca `nativeChatTurnAnswerRows`: last assistant prose per turn, prose
- * before another reply, and prose before a user's steer. Answers never fold. */
-export function orcaTurnAnswerRows(rows: readonly OrcaTranscriptRow[], keys: readonly (string | undefined)[]): Set<number> {
+/** `nativeChatTurnFoldRow.draws`: an invisible row cannot justify disclosure. */
+const draws = (row: OrcaTranscriptRow): boolean =>
+  row.kind !== 'message' || row.message.role === 'user' || rendersProse(row)
+
+/** `nativeChatTurnFoldRow`: the kernel has no plan/question/hook blocks, so
+ * `endsAnswer` is a person's prompt, `replyEnd` an assistant's prose, and
+ * `outlivesTurn` the roster/task row that outlives its turn. */
+interface FoldRow {
+  readonly turnKey: string | undefined
+  readonly role: string
+  readonly rendersProse: boolean
+  readonly draws: boolean
+  readonly outlivesTurn: boolean
+  readonly endsAnswer: boolean
+  readonly replyEnd: 'words' | 'work' | undefined
+}
+function orcaFoldRows(rows: readonly OrcaTranscriptRow[], keys: readonly (string | undefined)[]): FoldRow[] {
+  return rows.map((row, index) => {
+    const role = row.kind === 'message' ? row.message.role : 'tool'
+    const prose = rendersProse(row)
+    const userPrompt = row.kind === 'message' && row.message.role === 'user'
+    const replyEnd = row.kind === 'message' && row.message.role === 'assistant' && prose
+      ? (row.message.tools.length > 0 ? 'work' : 'words') : undefined
+    return {
+      turnKey: keys[index],
+      role,
+      rendersProse: prose,
+      draws: draws(row),
+      outlivesTurn: row.kind === 'roster',
+      endsAnswer: userPrompt,
+      replyEnd,
+    }
+  })
+}
+
+/** Orca `nativeChatTurnAnswerRows`: the last assistant prose per turn, prose
+ * before a steer, and back-to-back replies within a turn. Answers never fold. */
+export function orcaTurnAnswerRows(folds: readonly FoldRow[]): Set<number> {
   const answers = new Set<number>()
   const latest = new Map<string, number>()
-  const previous = new Map<string, number>()
-  for (const [index, row] of rows.entries()) {
-    const key = keys[index]
+  const previousDrawn = new Map<string, number>()
+  for (const [index, row] of folds.entries()) {
+    const key = row.turnKey
     if (key === undefined) continue
-    const prior = previous.get(key)
-    if (row.kind === 'message' && row.message.role === 'user') {
-      const answer = latest.get(key)
-      if (answer !== undefined) answers.add(answer)
+    const answer = latest.get(key)
+    const previous = previousDrawn.get(key)
+    if (answer !== undefined && row.endsAnswer) {
+      answers.add(answer)
       latest.delete(key)
     }
-    if (rendersProse(row) && prior !== undefined && rendersProse(rows[prior]!)) {
-      answers.add(prior)
+    if (row.draws && !row.outlivesTurn) {
+      // Back-to-back replies within a turn all stay visible; a reply that work
+      // follows folds.
+      if (previous !== undefined && folds[previous]?.replyEnd === 'words' && row.replyEnd) {
+        answers.add(previous)
+      }
+      previousDrawn.set(key, index)
     }
-    if (rendersProse(row)) latest.set(key, index)
-    if (row.kind === 'message' || row.kind === 'run') previous.set(key, index)
+    if (row.rendersProse && (row.role === 'assistant' || row.role === 'system')) latest.set(key, index)
   }
   for (const index of latest.values()) answers.add(index)
   return answers
 }
 
-/** Orca's settled-turn fold: user anchors, answers and running turns stay
- * drawn; other rows in a settled, unexpanded turn fold behind the status. */
+/** Orca's `nativeChatTurnFold`: a settled turn hides its work behind the
+ * answer + roster rows, and offers disclosure only when it really hides rows. */
 export function orcaTurnFold(input: {
   readonly rows: readonly OrcaTranscriptRow[]
   readonly turnKeys: readonly (string | undefined)[]
@@ -97,16 +151,19 @@ export function orcaTurnFold(input: {
   readonly expandedTurnKeys: ReadonlySet<string>
 }): { foldedRows: ReadonlySet<number>; foldableTurnKeys: ReadonlySet<string> } {
   const { rows, turnKeys, settledTurnKeys, expandedTurnKeys } = input
-  const answers = orcaTurnAnswerRows(rows, turnKeys)
+  const folds = orcaFoldRows(rows, turnKeys)
+  const answers = orcaTurnAnswerRows(folds)
   const foldedRows = new Set<number>()
   const foldableTurnKeys = new Set<string>()
-  for (const [index, row] of rows.entries()) {
-    const key = turnKeys[index]
-    if (key === undefined || !settledTurnKeys.has(key)) continue
-    if (row.kind === 'message' && row.message.role === 'user') continue
+  for (const [index, row] of folds.entries()) {
+    const { turnKey } = row
+    // User anchors, durable task/roster reports and turn explanations remain
+    // outside the fold; no-prose turns fold wholly behind the status anchor.
+    if (turnKey === undefined || row.role === 'user' || !row.draws ||
+      row.outlivesTurn || !settledTurnKeys.has(turnKey)) continue
     if (answers.has(index)) continue
-    foldableTurnKeys.add(key)
-    if (!expandedTurnKeys.has(key)) foldedRows.add(index)
+    foldableTurnKeys.add(turnKey)
+    if (!expandedTurnKeys.has(turnKey)) foldedRows.add(index)
   }
   return { foldedRows, foldableTurnKeys }
 }
@@ -121,9 +178,11 @@ function markContinuations(slots: readonly OrcaTurnSlot[], turnIsOpen: (key: str
       !(next.row.kind === 'message' && (next.row.message.role === 'assistant' || next.row.message.role === 'reasoning')) ||
       !next.drawsRow) continue
     slot.continuesTurn = true
+    // Orca's `nativeChatSlotEndsOnBar`: a bar under its row ends that block;
+    // in an open turn, work right above the reply's words does too.
     if (slot.row.kind === 'message' && slot.row.message.role === 'user') slot.endsBlock = true
-    else if (slot.status) slot.endsBlock = true
-    else if (turnIsOpen(slot.turnKey)) slot.endsBlock = true
+    else if (slot.status && !slot.statusAbove) slot.endsBlock = true
+    else if (turnIsOpen(slot.turnKey) && slot.row.kind === 'run') slot.endsBlock = true
   }
 }
 
@@ -136,7 +195,7 @@ export function buildOrcaTurnSlots(input: {
 }): readonly OrcaTurnSlot[] {
   const { rows, timings, expandedTurnKeys } = input
   const turnKeys = orcaTurnKeys(rows)
-  const bars = turnBarRows(turnKeys)
+  const bars = turnBarRows(rows, turnKeys)
   const byTurn = new Map(timings.map((timing) => [timing.turnId, timing]))
   const settledTurnKeys = new Set(
     timings.filter((timing) => timing.workedSeconds !== null).map((timing) => timing.turnId),
@@ -145,9 +204,11 @@ export function buildOrcaTurnSlots(input: {
   const slots: OrcaTurnSlot[] = rows.map((row, index) => {
     const turnKey = turnKeys[index]
     const folded = foldedRows.has(index)
-    const status = turnKey !== undefined && bars.get(turnKey) === index ? byTurn.get(turnKey) ?? null : null
-    const statusAbove = status !== null &&
-      !(row.kind === 'message' && row.message.role === 'user' && row.message.id === turnKey)
+    const bar = turnKey !== undefined ? bars.get(turnKey) : undefined
+    const status = bar?.index === index ? byTurn.get(turnKey!) ?? null : null
+    // Orca's `statusAbove`: only provider-opened turns (no prompt) put the bar
+    // above the first row; the kernel's turn_id never equals the prompt's id.
+    const statusAbove = status !== null && bar?.above === true
     return {
       row,
       index,
@@ -160,8 +221,6 @@ export function buildOrcaTurnSlots(input: {
     }
   })
   // A folded row still draws its turn's status bar, as Orca's slot does.
-  // Orca draws an unanchored (task-bound) prompt behind the global pane's
-  // turn bar, so the bar alone keeps its place in the conversation.
   const drawn = slots.filter((slot) => slot.drawsRow || slot.status)
   markContinuations(drawn, (key) => !settledTurnKeys.has(key) || expandedTurnKeys.has(key))
   return drawn

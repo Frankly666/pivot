@@ -17,8 +17,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from 'react-dom'
 import ReactMarkdown from 'react-markdown'
 import {
-  ArrowDown, ArrowUp, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
-  Ellipsis, Eye, Loader2, Mic, Plus, Shield, Square, SquareTerminal, X,
+  ArrowDown, ArrowUp, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
+  Ellipsis, Eye, Loader2, Mic, Plus, Shield, SlidersHorizontal, Square, SquareTerminal, X,
 } from 'lucide-react'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import { cn } from '@/lib/class-names'
@@ -184,7 +184,10 @@ function OrcaToolRun({ calls, disclosure, live = false }: {
     state: (call.state === 'failed' ? 'failed' : 'completed') as 'completed' | 'failed',
   })), [calls])
   const sentence = calls.length > 0 ? nativeChatToolRunSentence(blocks, { live }) : null
-  const Icon = calls[0]?.name === 'read' ? Eye : SquareTerminal
+  // Orca `native-chat-tool-icon.ts`: `subAgentActivity` is a Bot, `read` an Eye,
+  // `unknown`/commands a SquareTerminal; the header's glyph is the first call's
+  // own category (`nativeChatToolRunHeader`'s settledHeaderIcon).
+  const Icon = calls[0]?.name === 'agent' ? Bot : calls[0]?.name === 'read' ? Eye : SquareTerminal
   if (calls.length === 0) return null
   return (
     <div className="mt-2">
@@ -221,6 +224,51 @@ function OrcaToolRun({ calls, disclosure, live = false }: {
   )
 }
 
+/** Orca `NativeChatToolRun.tsx:165-178` `standaloneRows`: durable
+ * subagent/task cards draw above the tool header and outlive their turn.
+ * Pivot2's only such card is the assistant's real `task_ref` dispatch block;
+ * its members are that block's own goals (WorkItemDto.goal), no invented tree. */
+function OrcaDispatchedRoster({ calls, disclosure }: {
+  readonly calls: readonly OrcaToolCall[]
+  readonly disclosure: { open: boolean; setOpen: (next: boolean) => void }
+}) {
+  if (calls.length === 0) return null
+  // Orca `NativeChatSubagentRun` with `header.total === 1`: the dispatch's own
+  // goal is the row's name (`NativeChatEventRow`'s one-line mark + words).
+  // More than one dispatch draws one `NativeChatEventRow` per real task goal.
+  const rows = calls.map((call) => (
+    <div key={call.id} className="group/event-row @container/event-row relative flex min-h-6 items-start gap-1.5 font-sans text-sm leading-relaxed text-chat-foreground-faint">
+      <span className="relative mt-[5px] flex shrink-0"><Bot aria-hidden="true" className="size-3.5" /></span>
+      <span className="relative flex min-w-0 items-center gap-x-1 overflow-x-clip whitespace-nowrap">
+        <span className="text-chat-foreground">{call.input}</span>
+      </span>
+    </div>
+  ))
+  if (rows.length === 1) return <div className="mb-2 flex flex-col gap-1" data-native-chat-subagent-run="">{rows}</div>
+  const header = [
+    translate('components.native-chat.subagents.ran', 'Ran {{count}} subagents', { count: rows.length }),
+    translate('components.native-chat.subagents.state.completed', 'Completed'),
+  ].join(' · ')
+  return (
+    <div className="mb-2 flex flex-col gap-1">
+      <button type="button" onClick={() => disclosure.setOpen(!disclosure.open)}
+        aria-expanded={disclosure.open} data-native-chat-subagent-run=""
+        className="group/event-row relative flex min-h-6 items-start gap-1.5 font-sans text-sm leading-relaxed text-chat-foreground-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+        <span className="relative mt-[5px] flex shrink-0"><Bot aria-hidden="true" className="size-3.5" /></span>
+        <span className="relative flex min-w-0 items-center gap-x-1 overflow-x-clip whitespace-nowrap">
+          <span className="text-chat-foreground">{header}</span>
+        </span>
+        <ChevronRight aria-hidden="true" className={cn('relative mt-[5px] -ml-0.5 size-3.5 shrink-0 transition-transform motion-reduce:transition-none', disclosure.open && 'rotate-90')} />
+      </button>
+      <Collapsible open={disclosure.open}>
+        <CollapsibleContent animation="height">
+          <div className="flex flex-col gap-1" data-native-chat-subagent-run="">{rows}</div>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  )
+}
+
 /** Orca's document markdown components (comment-markdown-element-renderers.tsx)
  * with the chat's `native-chat-markdown` class + `native-chat-markdown.css`.
  * react-markdown + remark-gfm are Orca's own markdown stack; its Electron-only
@@ -248,13 +296,22 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
   ),
 }
 
-/** NativeChatUserBubble.tsx:4-21 / NativeChatAssistantMessageRow.tsx:100-129. */
+/** NativeChatUserBubble.tsx:4-21 / NativeChatAssistantMessageRow.tsx:100-129.
+ * The user bubble draws its prompt through `NativeChatUserMessageBody` →
+ * `NativeChatMarkdown` (`variant="document"`, `className="text-sm"`), inside
+ * `NativeChatUserMessageFold`'s `-mx-3.5 px-3.5` wrapper. Pivot2 has no
+ * image/text attachments or long-prompt fold state, so those wrappers draw
+ * their `children` as Orca does when nothing folds. */
 function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage }) {
   if (message.role === 'user') {
     return (
       <div className="group relative flex flex-col gap-0.5 items-end">
         <div className="min-w-0 max-w-[80%] rounded-xl border border-chat-user-border bg-chat-user-surface px-3.5 py-2.5 text-sm text-chat-foreground-strong select-text">
-          {message.text}
+          <div className="-mx-3.5 px-3.5">
+            <div className="native-chat-markdown text-sm" data-native-chat-find-entry={message.id}>
+              <ReactMarkdown components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
+            </div>
+          </div>
         </div>
       </div>
     )
@@ -293,10 +350,12 @@ function groupRuns(messages: readonly OrcaChatMessage[]): readonly OrcaTranscrip
 function groupRunsWithDispatches(
   messages: readonly OrcaChatMessage[],
   dispatchRuns: (turnKey: string) => readonly OrcaToolCall[],
+  dispatchedTurnKeys?: ReadonlySet<string>,
 ): readonly OrcaTranscriptRow[] {
   const out: OrcaTranscriptRow[] = []
   const turns = messages.map((message) => message.turnId ?? (message.role === 'user' ? message.id : undefined))
   const dispatchByTurn = new Map<string, readonly OrcaToolCall[]>()
+  const rosterByTurn = new Set<string>()
   for (const [index, message] of messages.entries()) {
     const turnKey = turns[index]
     if (message.tools.length > 0) {
@@ -307,13 +366,21 @@ function groupRunsWithDispatches(
       out.push({ kind: 'message', message, id: message.id, turnKey })
     }
     const calls = turnKey ? dispatchRuns(turnKey) : []
-    // Orca places the dispatch run after the reply that made the calls, once
-    // per turn, while that turn is still open (C5/C6 appearance order).
-    if (!calls.length || !turnKey || dispatchByTurn.has(turnKey)) continue
-    dispatchByTurn.set(turnKey!, calls)
-    const last = out[out.length - 1]
-    if (last?.kind === 'run' && last.turnKey === turnKey) last.calls.push(...calls)
-    else out.push({ kind: 'run', calls: [...calls], id: `dispatch:${turnKey}`, turnKey })
+    if (!turnKey || dispatchByTurn.has(turnKey)) continue
+    // Orca's `NativeChatToolRun` draws its standalone roster/task rows ABOVE
+    // the tool header, and `foldRow.outlivesTurn` keeps them drawn while a
+    // settled turn's own work folds. Pivot2 proves these rows with the
+    // assistant's real `task_ref` dispatch blocks; no invented tree.
+    if (calls.length) {
+      dispatchByTurn.set(turnKey, calls)
+      if (dispatchedTurnKeys?.has(turnKey) && !rosterByTurn.has(turnKey)) {
+        rosterByTurn.add(turnKey)
+        out.push({ kind: 'roster', id: `roster:${turnKey}`, turnKey })
+      }
+      const last = out[out.length - 1]
+      if (last?.kind === 'run' && last.turnKey === turnKey) last.calls.push(...calls)
+      else out.push({ kind: 'run', calls: [...calls], id: `dispatch:${turnKey}`, turnKey })
+    }
   }
   return out
 }
@@ -384,10 +451,18 @@ function OrcaWorkerChip({ groups, label, glyph, spoken, expanded, onToggle }: {
   const counts = orcaWorkerCounts(groups)
   const top = groups.flatMap((group) => [...group.rows]).sort(compareWorkerDockCardRows)[0]
   if (counts.total === 0) return null
+  // Orca WorkerDockPill.tsx:100-120: `aria-label` only when the chip lists
+  // workers of this chat and its whole spoken count differs from the latest
+  // worker's title; the zh catalog's `chipLabel` leads with the visible text.
+  const latest = top?.title ?? ''
+  const ariaLabel = counts.total === 0 || latest === label ? undefined : translate(
+    'components.native-chat.workerDock.chipLabel', '{{label}}, latest: {{title}}',
+    { label: spoken, title: latest },
+  )
   return (
     <div data-worker-dock-chip="" className={cn(WORKER_DOCK_SURFACE_CLASS, 'relative z-30 flex max-w-full overflow-hidden rounded-xl shadow-sm')}>
       <button type="button" data-worker-dock-pill="" aria-expanded={expanded}
-        aria-label={translate('components.native-chat.workerDock.chipLabel', '{{label}}, latest: {{title}}', { label: spoken, title: top?.title ?? '' })}
+        aria-label={ariaLabel}
         className={cn('flex h-6 w-full min-w-0 items-center justify-start gap-2 rounded-[inherit] pr-2.5 pl-3 text-xs whitespace-nowrap hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring', expanded && 'bg-accent')}
         onClick={(event) => onToggle(event.detail === 0 ? 'key' : 'pointer')}>
         <WorkerDockChipDot glyph={glyph} />
@@ -611,6 +686,7 @@ function OrcaWorkerSheet({ groups, row, onSwitch, onClose, host }: {
                 const disclosure = { open: disclosures.read(`sheet-run:${item.id}`) ?? false, setOpen: (next: boolean) => disclosures.write(`sheet-run:${item.id}`, next) }
                 return <OrcaToolRun key={item.id} calls={item.calls} disclosure={disclosure} />
               }
+              if (item.kind === 'roster') return null
               if (item.message.role === 'reasoning') {
                 const disclosure = { open: disclosures.read(`sheet-reasoning:${item.id}`) ?? false, setOpen: (next: boolean) => disclosures.write(`sheet-reasoning:${item.id}`, next) }
                 return <OrcaReasoningRow key={item.id} message={item.message} disclosure={disclosure} />
@@ -769,6 +845,22 @@ function OrcaComposer({ onSend, working, onStop, pending, seed }: {
     await onSend(text)
     setDraft('')
   }, [draft, onSend, pending])
+  // Orca NativeChatComposerActions.tsx:186-369 order. With no host
+  // `sessionOptionsSurface` / snapshot (Pivot2's kernel publishes none),
+  // `NativeChatSessionOptionPickers` still draws its own pill trigger with the
+  // unknown-model label and `aria-disabled`: no model tiers, no picker menu,
+  // no Pivot-made control. Likewise no harness/effort/context/plan host data.
+  const modelPill = (
+    <button type="button" aria-disabled="true"
+      aria-label={translate('components.native-chat.composer.modelAndEffort', 'Model and effort')}
+      className="inline-flex h-6 shrink-0 max-w-64 cursor-pointer items-center justify-center gap-2 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-[color,background-color,opacity] outline-none hover:bg-accent hover:text-accent-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3">
+      <span data-composer-label className="flex min-w-0 items-center gap-1">
+        <span className="truncate text-chat-foreground">{translate('components.native-chat.composer.model', 'Model')}</span>
+        <ChevronDown className="size-3 shrink-0" />
+      </span>
+      <SlidersHorizontal data-composer-compact-icon className="hidden size-3.5" />
+    </button>
+  )
   const left: readonly ComposerControl[] = [
     { id: 'attach', priority: 6, content: (
       <button type="button" disabled aria-label={translate('components.native-chat.composer.attach', 'Attach file')}
@@ -782,6 +874,7 @@ function OrcaComposer({ onSend, working, onStop, pending, seed }: {
       </button>) },
   ]
   const right: readonly ComposerControl[] = [
+    { id: 'model', content: <div className="flex min-w-0 items-center text-chat-foreground-faint">{modelPill}</div> },
     { id: 'dictation', priority: 2, content: (
       <button type="button" disabled aria-label={translate('components.native-chat.composer.startDictation', 'Start dictation')}
         className="inline-flex size-8 shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap text-muted-foreground disabled:opacity-50">
@@ -838,6 +931,8 @@ export interface OrcaChatViewProps {
   readonly workerGroups?: readonly OrcaWorkerGroup[]
   /** Kernel `task` items dispatched by a turn, for Orca's runAgent clause. */
   readonly dispatchedTasks?: ((turnId: string) => readonly OrcaToolCall[]) | null
+  /** Turns whose assistant `task_ref` blocks prove a durable roster/task row. */
+  readonly dispatchedTurnKeys?: ReadonlySet<string>
   readonly onSend: (text: string) => Promise<unknown>
   readonly onStop?: () => void
   readonly onClose?: () => void
@@ -848,7 +943,7 @@ export interface OrcaChatViewProps {
 
 export function OrcaChatView({
   messages, timings = [], working = false, workerGroups = [],
-  dispatchedTasks = null, onSend, onStop, onClose, seed, memoryKey,
+  dispatchedTasks = null, dispatchedTurnKeys, onSend, onStop, onClose, seed, memoryKey,
 }: OrcaChatViewProps) {
   const disclosures = useOrcaDisclosures(memoryKey)
   const [expandedTurns, setExpandedTurns] = useState<ReadonlySet<string>>(() => new Set())
@@ -873,8 +968,8 @@ export function OrcaChatView({
 
   const dispatchRuns = dispatchedTasks ?? (() => [] as readonly OrcaToolCall[])
   const rows = useMemo(
-    () => groupRunsWithDispatches(messages, dispatchRuns),
-    [messages, dispatchRuns],
+    () => groupRunsWithDispatches(messages, dispatchRuns, dispatchedTurnKeys),
+    [messages, dispatchRuns, dispatchedTurnKeys],
   )
   const slots = useMemo(() => buildOrcaTurnSlots({ rows, timings, expandedTurnKeys: expandedTurns }), [rows, timings, expandedTurns])
   const summary = useMemo(() => workerDockSummary(translate, workerGroups), [workerGroups])
@@ -910,12 +1005,19 @@ export function OrcaChatView({
     return () => clearInterval(timer)
   }, [counts.total])
   // Orca's `useWorkerDockJumpLift`: measured chip room / jump lift / floor.
+  // `workerDockScope(row) = workerChipAnchor(row)?.parentElement` is the
+  // message-list inner column (or its parent) — an ancestor of the
+  // viewport/inset/jump that read the vars, NOT the dock frame. In this
+  // host the chip's slot sits on the same `NativeChatDockTranscript` as the
+  // message list's inner column, so that column's parent is the transcript.
   useLayoutEffect(() => {
     const pane = rootRef.current
-    const scope = rosterRoot.current?.parentElement ?? null
+    const frame = rosterRoot.current
+    const anchor = frame?.closest('[data-native-chat-worker-chip-slot]') ?? frame
+    const scope = anchor?.parentElement ?? frame?.parentElement ?? null
     if (!counts.total || !pane || !scope) return
     return orcaWorkerRosterMeasuredVars({
-      row: rosterRoot.current, chip: chipBox.current, stack: chipStack.current,
+      row: frame, chip: chipBox.current, stack: chipStack.current,
       scope, pane, open: rosterOpen,
     })
   }, [counts.total, rosterOpen])
@@ -960,15 +1062,18 @@ export function OrcaChatView({
     ) : null
     const rowNode = row.kind === 'run'
       ? <OrcaToolRun calls={row.calls} disclosure={useDisclosure(`run:${row.id}`, false)} live={working} />
-      : row.message.role === 'reasoning'
-        ? <OrcaReasoningRow message={row.message} disclosure={useDisclosure(`reasoning:${row.id}`, false)} />
-        : <OrcaMessageRow message={row.message} />
+      : row.kind === 'roster'
+        ? <OrcaDispatchedRoster calls={turnKey ? dispatchRuns(turnKey) : []}
+            disclosure={useDisclosure(`roster:${row.id}`, false)} />
+        : row.message.role === 'reasoning'
+          ? <OrcaReasoningRow message={row.message} disclosure={useDisclosure(`reasoning:${row.id}`, false)} />
+          : <OrcaMessageRow message={row.message} />
     content.push(
       // NativeChatTranscriptRow: statusAbove on provider-opened turns (no
       // prompt in this conversation); otherwise beneath the user's prompt.
       <div key={row.id} className={cn('flex flex-col gap-4', slot.continuesTurn && !slot.endsBlock && '-mb-2')}>
         {slot.statusAbove ? statusRow : null}
-        {rowNode}
+        {slot.drawsRow ? rowNode : null}
         {slot.statusAbove ? null : statusRow}
       </div>,
     )
@@ -984,6 +1089,9 @@ export function OrcaChatView({
       <div className="contents" inert={sheetShown}>
         {/* NativeChatDockTranscript */}
         <div className="relative flex min-h-[clamp(calc(var(--spacing)*20),40%,calc(var(--spacing)*65))] flex-1 flex-col [[data-native-chat-dock-fit~=transcript]_&]:min-h-[var(--native-chat-worker-chip-floor,0px)]">
+          {/* Orca NativeChatMessageList's inner column: the worker chip's slot
+              shares this scope, whose parent carries the measured vars. */}
+          <div className="relative flex min-h-0 flex-1 flex-col bg-chat-pane">
           <div className="relative min-h-[var(--native-chat-worker-chip-room,0px)] flex-1">
             <div ref={scrollRef} onScroll={onScroll} data-native-chat-scroll
               aria-label={translate('components.native-chat.transcriptLabel', 'Conversation')}
@@ -1003,13 +1111,14 @@ export function OrcaChatView({
               <ArrowDown aria-hidden="true" className="size-4" />
             </button>
           </div>
-          {/* WorkerDockRoster.tsx: chip first in the DOM, panel stacks 8px
-              above it; the zero-height float row measures the chip's room. */}
-          {counts.total > 0 ? (
-            /* NativeChatWorkerDockFrame + WorkerDockRoster: the zero-height
-               float row sits at the transcript's end, over its scroller.
-               The root's `data-orca-chat` scopes Orca's generated utilities;
-               a scope attr here would also match its `height: 100%` root rule. */
+        </div>
+        {/* WorkerDockRoster.tsx: chip first in the DOM, panel stacks 8px above
+            it; the zero-height float row measures the chip's room. Orca's
+            `NativeChatWorkerChipSlot` sits INSIDE the message list's inner
+            column, so `workerDockScope` writes the measured vars on that
+            column's parent — an ancestor of viewport/inset/jump. */}
+        {counts.total > 0 ? (
+          <div data-native-chat-worker-chip-slot="" className="contents">
             <div data-native-chat-worker-dock=""
               className="pointer-events-none relative z-20 mx-auto w-full max-w-[calc(var(--chat-content-max-width)+var(--spacing)*6)] shrink-0 px-3 sm:max-w-[calc(var(--chat-content-max-width)+var(--spacing)*8)] sm:px-4">
               <div ref={rosterRoot} data-native-chat-background-tasks="true" data-worker-dock-float="" className={WORKER_DOCK_FLOAT_CLASS}>
@@ -1028,8 +1137,9 @@ export function OrcaChatView({
                 </div>
               </div>
             </div>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
+      </div>
         {/* NativeChatDock: everything under the transcript, composer last. */}
         <div data-native-chat-dock tabIndex={undefined}
           className="scrollbar-sleek flex min-h-0 shrink flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">

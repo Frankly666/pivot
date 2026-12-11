@@ -197,8 +197,10 @@ export function orcaTurnTimings(state: ConsoleState): readonly OrcaTurnTiming[] 
 
 /** An assistant reply's `task_ref` blocks are the kernel's own dispatch
  * references; they are Orca `NativeChatToolCallBlock`s with the `agent` row
- * word (`subAgentActivity` in `native-chat-tool-icon.ts`). No tool block or
- * dispatch is invented: the same `task_id` links the WorkItemDto goal. */
+ * word (`subAgentActivity` in `native-chat-tool-icon.ts`) AND Orca's durable
+ * `subagentGroup`/`backgroundTask` roster row, which `outlivesTurn` keeps
+ * drawn while a settled turn's work folds. No tool block or dispatch is
+ * invented: the same `task_id` links the WorkItemDto goal. */
 export function orcaDispatchedTasks(state: ConsoleState, turnId: string): readonly OrcaToolCall[] {
   const goals = new Map(state.items.map((item) => [item.id, item.goal]))
   const calls: OrcaToolCall[] = []
@@ -216,6 +218,19 @@ export function orcaDispatchedTasks(state: ConsoleState, turnId: string): readon
     }
   }
   return calls
+}
+
+/** The turn keys (kernel `turn_id`) whose assistant `task_ref` blocks prove
+ * a dispatched roster/task row exists in the global conversation. Orca draws
+ * these as `NativeChatSubagentRun` / `NativeChatBackgroundTaskRun` members of
+ * the run's standalone rows, which stay outside the settled-turn fold. */
+export function orcaDispatchedTurnKeys(state: ConsoleState): ReadonlySet<string> {
+  const keys = new Set<string>()
+  for (const message of state.messages) {
+    if (!message.turn_id || orcaMessageTaskRef(message) !== null) continue
+    if ((message.blocks ?? []).some((block) => block.kind === 'task_ref')) keys.add(message.turn_id)
+  }
+  return keys
 }
 
 /* ── Layer 2: one task's own conversation ────────────────────────────────── */

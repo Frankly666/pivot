@@ -5793,9 +5793,10 @@
   font-size: var(--text-sm);
   line-height: var(--text-sm--line-height);
 }
+/* Orca's editor uses `text-sm` (`--text-sm` = 13px here), not the 14px UI size. */
 :is([data-orca-chat], [data-orca-chat-portal]) textarea[data-native-chat-composer-input]{
-  font-size: var(--chat-ui-size);
-  line-height: var(--chat-line-height, var(--text-sm--line-height));
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
 }
 
 /* Orca's `important` selector scopes every generated utility to descendants of
