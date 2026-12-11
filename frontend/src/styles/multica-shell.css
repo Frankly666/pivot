@@ -67,7 +67,11 @@
 .mc-rail__brand img { display: block; width: 34px; height: 34px; object-fit: contain; }
 .mc-rail__actions { display: flex; flex: none; flex-direction: column; align-items: center; gap: 4px; margin: 8px 0; }
 .mc-rail__icon { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--ds-radius-lg); background: transparent; color: var(--ds-muted-foreground); cursor: pointer; transition: background-color var(--ds-dur-fast) var(--ds-ease-out), color var(--ds-dur-fast) var(--ds-ease-out); }
-.mc-rail__icon:hover:not(:disabled) { background: color-mix(in oklab, var(--ds-sidebar-accent) 70%, transparent); color: var(--ds-sidebar-accent-foreground); }
+/* The donor's `aria-[current=page]:bg-sidebar-accent` utility is emitted AFTER
+ * `hover:bg-sidebar-accent/70` in @layer utilities and has higher specificity,
+ * so the current item's full accent wins even while the pointer rests on the
+ * button it just clicked (built CSS :13351 vs :14991). */
+.mc-rail__icon:hover:not(:disabled):not([aria-current='page']):not([data-popup-open]) { background: color-mix(in oklab, var(--ds-sidebar-accent) 70%, transparent); color: var(--ds-sidebar-accent-foreground); }
 /* ui-magpie-exit-1454: current-item highlight, copied from Multica's
  * rail-styles.ts:24-25 RAIL_ICON_BUTTON_CLASS
  * (`aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground`)
@@ -250,18 +254,13 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
 [data-mc='dock-divider']:focus-visible > span, [data-mc='dock-divider']:active > span { background-color: var(--brand); }
 [data-mc='drawer-column'] { margin-inline: auto; min-height: 100%; }
 
-/* ui-drawer-interior-1538: comment-card.tsx:82-83's
- * highlightedCommentBackgroundClass (`bg-[color-mix(in_srgb,var(--card)_95%,var(--brand)_5%)]`)
- * is a donor @layer utilities rule. The port's Card root also carries `bg-surface`
- * (multica-utilities.css:1635) which is declared in an earlier utilities block, so
- * cascade order — not specificity — made the 700ms post-send / jump highlight
- * invisible. This unlayered rule has the donor's exact color recipe and beats any
- * layered declaration; the donor's `transition-colors duration-700` supplies the fade.
- * The class atom is escaped in the CSS selector extract, so match on the
- * `data-comment-block` inner row that comment-card.tsx:1643-1645 actually paints. */
-[data-comment-block][class*='color-mix'] {
-  background-color: color-mix(in srgb, var(--card) 95%, var(--brand) 5%);
-}
+/* F3 (ui-feedback-rework-1fb59bd): the unlayered `[data-comment-block][class*='color-mix']`
+ * patch that used to live here is GONE. Donor `packages/ui/lib/utils.ts` resolves
+ * conflicting utilities with clsx + tailwind-merge; vendor/multica/components/cn.ts
+ * is now a verbatim port of that helper, so the donor's own
+ * `.bg-\[color-mix(in_srgb,var(--card)_95%,var(--brand)_5%)\]` utility in
+ * multica-utilities.css:3330 paints comment-card.tsx:1644's `data-comment-block`
+ * with its 700ms `transition-colors duration-700` fade. No authored CSS. */
 
 /* ═══════════ SA-84 #1 · right drawer: the composer sits on the drawer bottom ═══════════
  * issue-peek.tsx shell is `right-2 top-2 bottom-2`, so the drawer has a definite height and

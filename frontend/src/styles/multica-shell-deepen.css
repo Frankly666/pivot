@@ -48,7 +48,9 @@
   outline-style: solid;
 }
 /* RAIL_ICON_BUTTON_CLASS: hover = sidebar-accent/70; only popup-open / current = full accent */
-.mc-rail__icon:hover:not(:disabled) {
+/* Same donor cascade as multica-shell.css: current / popup-open keep the full
+ * accent; only the non-current hover gets the 70% mix. */
+.mc-rail__icon:hover:not(:disabled):not([aria-current='page']):not([data-popup-open]) {
   background: color-mix(in oklab, var(--mc-sidebar-accent) 70%, transparent);
   color: var(--mc-sidebar-accent-foreground);
 }

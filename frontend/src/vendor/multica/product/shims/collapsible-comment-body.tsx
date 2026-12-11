@@ -9,6 +9,7 @@
  * the donor preference read from useCommentComposerStore. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type TransitionEvent } from 'react'
 import { cn } from '../../components/cn'
+import { BookOpen, ChevronDown } from '../../stubs/ui/icons'
 import { prefersReducedMotion } from '../../stubs/core/appearance'
 import { useT, useLocale } from './i18n'
 import { useCommentBodyFoldStore, useCommentComposerStore } from '../../stubs/core/issues/stores'
@@ -152,10 +153,23 @@ export function CollapsibleCommentBody({ commentId, content = '', highlighted = 
           <div data-find-ignore className="absolute bottom-2 left-1/2 z-[2] inline-flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center overflow-hidden rounded-lg border border-surface-border bg-surface shadow-[var(--surface-shadow)]">
             <button type="button" onClick={handleExpand}
               className="inline-flex h-[30px] cursor-pointer items-center gap-1.5 px-2.5 text-caption font-medium whitespace-nowrap text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring">
-              <span aria-hidden className="size-3.5 shrink-0">⌄</span>
+              <ChevronDown className="size-3.5 shrink-0" aria-hidden />
               <span>{t(($: any) => $.comment.fold.show_all)}</span>
               {formattedCount ? <span className="font-normal text-muted-foreground">· {formattedCount}</span> : null}
             </button>
+            {onOpenReader && (
+              <>
+                <span className="h-4 w-px shrink-0 bg-border" aria-hidden />
+                <button
+                  type="button"
+                  onClick={onOpenReader}
+                  className="inline-flex h-[30px] cursor-pointer items-center gap-1.5 px-2.5 text-caption font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                >
+                  <BookOpen className="size-3.5 shrink-0" aria-hidden />
+                  <span>{t(($: any) => $.comment.reader.open_button)}</span>
+                </button>
+              </>
+            )}
           </div>
         </> : null}
       </div>

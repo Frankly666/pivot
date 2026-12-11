@@ -3289,6 +3289,7 @@
   .min-w-44 { min-width: calc(var(--spacing) * 44); }
   .w-auto { width: auto; }
   .w-px { width: 1px; }
+  .bg-border { background-color: var(--border); }
   .gap-2\.5 { gap: calc(var(--spacing) * 2.5); }
   .pt-3 { padding-top: calc(var(--spacing) * 3); }
   .pb-2 { padding-bottom: calc(var(--spacing) * 2); }

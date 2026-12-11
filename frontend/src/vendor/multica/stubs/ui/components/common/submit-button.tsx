@@ -1,32 +1,62 @@
 import { forwardRef, type ButtonHTMLAttributes } from 'react'
 import { cn } from '../../lib/utils'
-import { ArrowUp, Loader2 } from 'lucide-react'
-/** Port of /workspace/multica/packages/ui/components/common/submit-button.tsx:70-133.
- *  Donor Button size="icon-sm" is the shared 24px icon button; `rounded-full`
- *  is explicitly allowed for this one round control. The three icon layers
- *  cross-fade with `iconLayerClass` (opacity+transform, 150ms, donor ease), the
- *  loading layer spins, and pointer/mouse down keep focus in the composer.
- *  `QUIET_SEND_CLASS` (composer-frame.tsx:15) is passed in as className. */
+import { ArrowUp, Loader2, Square } from 'lucide-react'
+import { Button } from '../ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
+import type { ReactNode, SyntheticEvent } from 'react'
+
+/** Verbatim port of /workspace/multica/packages/ui/components/common/submit-button.tsx:70-133.
+ *  The donor uses `<Button size="icon-sm">` (28px `--button-height-sm`,
+ *  `[&_svg:not([class*='size-'])]:size-4.5` = 18px) and lets the Button's own
+ *  default variant supply `bg-primary text-primary-foreground`. `QUIET_SEND_CLASS`
+ *  (composer-frame.tsx:15) is passed in as className; `cn` resolves its
+ *  `disabled:bg-muted` against the base recipe exactly as upstream tailwind-merge
+ *  does. The three icon layers cross-fade with `iconLayerClass` (150ms donor ease),
+ *  the loading layer spins, and pointer/mouse down keep focus in the composer. */
 const iconLayerClass =
   'col-start-1 row-start-1 flex items-center justify-center transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none'
 
-export const SubmitButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { loading?: boolean; busy?: boolean; ariaLabel?: string; tooltip?: any; disabledReason?: string }>(
-  function SubmitButton({ className, children, loading, busy, ariaLabel, tooltip: _tip, disabledReason: _dr, onClick, ...props }, ref) {
-    const mode = loading || busy ? 'loading' : 'send'
-    const isDisabled = !!(props.disabled || loading || busy)
-    return <button ref={ref} type="submit" aria-label={ariaLabel ?? '发送'}
-      aria-busy={mode === 'loading' ? true : undefined}
-      onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}
-      onClick={onClick}
-      className={cn('inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground', className)}
-      {...props} disabled={isDisabled}>
+function keepFocusInComposer(event: SyntheticEvent<HTMLButtonElement>) {
+  event.preventDefault()
+}
+
+export const SubmitButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & {
+  loading?: boolean; busy?: boolean; running?: boolean; onStop?: () => void
+  ariaLabel?: string; stopAriaLabel?: string; tooltip?: ReactNode; stopTooltip?: ReactNode
+  disabledReason?: ReactNode; className?: string
+}>(function SubmitButton({ className, children, loading, busy, running, onStop, ariaLabel, stopAriaLabel, tooltip, stopTooltip: _st, disabledReason, onClick, ...props }, ref) {
+  const mode = running ? 'stop' : loading || busy ? 'loading' : 'send'
+  const isDisabled = !running && !!(props.disabled || loading || busy)
+  const showReason = !running && isDisabled && !loading && disabledReason != null && disabledReason !== false
+  const button = (
+    <Button ref={ref} size="icon-sm"
+      className={cn(
+        // eslint-disable-next-line no-restricted-syntax -- composer send button, the one round button
+        'rounded-full',
+        showReason && 'aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:active:translate-y-0',
+        !running && className,
+      )}
+      disabled={isDisabled}
+      {...(!running && busy && !showReason ? { 'aria-disabled': true } : {})}
+      aria-busy={!running && (loading || busy) ? true : undefined}
+      onPointerDown={keepFocusInComposer} onMouseDown={keepFocusInComposer}
+      onClick={running ? onStop : onClick}
+      aria-label={running ? stopAriaLabel : ariaLabel}
+    >
       <span className="grid place-items-center" aria-hidden="true">
+        <span className={cn(iconLayerClass, mode === 'stop' ? 'scale-100 opacity-100' : 'pointer-events-none scale-75 opacity-0')}>
+          <Square className="fill-current" />
+        </span>
         <span className={cn(iconLayerClass, mode === 'loading' ? 'scale-100 opacity-100' : 'pointer-events-none scale-75 opacity-0')}>
-          <Loader2 className={cn('size-3.5', mode === 'loading' && 'animate-spin motion-reduce:animate-none')} />
+          <Loader2 className={cn(mode === 'loading' && 'animate-spin motion-reduce:animate-none')} />
         </span>
         <span className={cn(iconLayerClass, mode === 'send' ? 'scale-100 opacity-100' : 'pointer-events-none scale-75 opacity-0')}>
-          {children ?? <ArrowUp size={14} className="size-3.5" aria-hidden="true" />}
+          {children ?? <ArrowUp />}
         </span>
       </span>
-    </button>
-  })
+    </Button>
+  )
+  const tooltipContent = running ? _st : showReason ? disabledReason : tooltip
+  if (!tooltipContent) return button
+  return <Tooltip><TooltipTrigger render={button} /><TooltipContent side="top">{tooltipContent}</TooltipContent></Tooltip>
+})

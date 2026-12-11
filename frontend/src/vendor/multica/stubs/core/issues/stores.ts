@@ -106,7 +106,49 @@ export function useCommentCollapseStore<T>(sel?: (s: any) => T) {
   useSyncExternalStore(subscribeCollapse, getCollapseVersion, getCollapseVersion)
   return sel ? sel(collapseStore) : collapseStore
 }
+/* F5 (ui-feedback-rework-1fb59bd): port of
+ * packages/core/issues/stores/comment-composer-store.ts:26-60's persisted
+ * `autoFoldLongComments` preference (default false, global localStorage key
+ * `multica_comment_composer`, JSON `state.autoFoldLongComments`). The old stub
+ * returned a fresh `{ autoFoldLongComments: false }` on every render and had
+ * no setter, so donor `CollapsibleCommentBody` could never collapse and the
+ * donor settings row had no store to drive. Same useSyncExternalStore substrate
+ * as the fold/collapse stores above (no zustand dependency in this port). */
+const COMPOSER_STORE_KEY = 'multica_comment_composer'
+let composerAutoFold = false
+try {
+  const persisted = typeof localStorage !== 'undefined' ? localStorage.getItem(COMPOSER_STORE_KEY) : null
+  composerAutoFold = persisted ? JSON.parse(persisted)?.state?.autoFoldLongComments === true : false
+} catch { /* unreadable storage: donor's default (false) */ }
+let composerVersion = 0
+const composerListeners = new Set<() => void>()
+function subscribeComposer(listener: () => void) {
+  composerListeners.add(listener)
+  return () => { composerListeners.delete(listener) }
+}
+const getComposerVersion = () => composerVersion
+const composerStore = {
+  sticky: true,
+  runningAgentReply: 'steer',
+  imageLayout: 'thumbnails',
+  get autoFoldLongComments() { return composerAutoFold },
+  toggleSticky: () => undefined,
+  setRunningAgentReply: () => undefined,
+  setImageLayout: () => undefined,
+  setAutoFoldLongComments: (value: boolean) => {
+    composerAutoFold = value
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(COMPOSER_STORE_KEY, JSON.stringify({ state: { autoFoldLongComments: value }, version: 0 }))
+    } catch { /* storage unavailable: keep the in-memory value */ }
+    composerVersion += 1
+    for (const listener of [...composerListeners]) listener()
+  },
+}
 export function useCommentComposerStore<T>(sel?: (s: any) => T) {
-  const store = { autoFoldLongComments: false }
-  return sel ? sel(store) : store
+  useSyncExternalStore(subscribeComposer, getComposerVersion, getComposerVersion)
+  return sel ? sel(composerStore) : composerStore
+}
+useCommentComposerStore.getState = () => composerStore
+useCommentComposerStore.setState = (patch: Record<string, unknown>) => {
+  if (typeof patch.autoFoldLongComments === 'boolean') composerStore.setAutoFoldLongComments(patch.autoFoldLongComments)
 }

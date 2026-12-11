@@ -11,6 +11,8 @@ import { ChevronDown, Palette, Search, ShieldCheck, Terminal, X } from 'lucide-r
 import { SETTINGS_PANES } from '../../registry/settings'
 import type { ScreenProps } from '../../registry/types'
 import { composerModelView, selectedModel } from '../mission/composerModels'
+import { McSwitch } from '../../ui/multica-primitives'
+import { useCommentComposerStore } from '../../vendor/multica/stubs/core/issues/stores'
 import { SettingsCard, SettingsHeaderContext, SettingsRow, SettingsSection, SettingsSaveState, type SettingsScope } from './settingsChrome'
 
 const PANE_ICONS: Readonly<Record<string, typeof Palette>> = {
@@ -63,6 +65,23 @@ function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispa
         </select>
         <ChevronDown size={16} aria-hidden="true" className="mc-settings-model__chevron" />
       </label>
+    </SettingsRow>
+  )
+}
+
+/** F5 · verbatim donor AutoFoldLongCommentsRow
+ *  (packages/views/settings/components/preferences-tab.tsx:259-277): the
+ *  `autoFoldLongComments` Switch wired to useCommentComposerStore's
+ *  setAutoFoldLongComments. Label/hint are the donor's zh-Hans settings.json
+ *  `preferences.auto_fold_comments` strings; the local SettingsRow / McSwitch
+ *  are the ported donor chrome, no new styling. */
+function AutoFoldLongCommentsRow() {
+  const autoFold = useCommentComposerStore((s: any) => s.autoFoldLongComments)
+  const setAutoFold = useCommentComposerStore((s: any) => s.setAutoFoldLongComments)
+  const label = '自动折叠长评论'
+  return (
+    <SettingsRow label={label} description="折叠较早的超长评论以保持时间线紧凑；最新、置顶和链接直达的评论保持展开。" anchor="auto-fold-comments">
+      <McSwitch checked={autoFold} aria-label={label} onClick={() => setAutoFold(!autoFold)} />
     </SettingsRow>
   )
 }
@@ -303,6 +322,9 @@ export default function SettingsModal({
               {/* The main-brain model is a settings row now, not a header select. */}
               <SettingsSection title="主脑模型" anchor="main-brain-model">
                 <SettingsCard><MainBrainModelRow view={view} dispatch={dispatch} /></SettingsCard>
+              </SettingsSection>
+              <SettingsSection title="评论与聊天" anchor="auto-fold-comments">
+                <SettingsCard><AutoFoldLongCommentsRow /></SettingsCard>
               </SettingsSection>
             </SettingsHeaderContext.Provider>
           </div>

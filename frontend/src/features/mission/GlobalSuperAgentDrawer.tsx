@@ -252,18 +252,23 @@ function DockDivider({ panelRef, width, onDrag, onWidthChange }: {
 
 /** Turn-scoped kernel messages (M4 / "dedup global drawer error-wall").
  * The shipped kernel snapshot repeats one gateway error N times; group by
- * turn_id + text + role so the conversation reads as a thread, and cap the
- * visible wall at the newest turn's messages. */
+ * turn_id + text + role so the conversation reads as a thread, and dedupe the
+ * repeated wall at the message level (the same turn's repeated gateway error
+ * collapses to one row).
+ *
+ * F4 (ui-feedback-rework-1fb59bd): the old code kept ONLY the newest turn's
+ * messages, so the scroller never had more than one screen of content and the
+ * donor's "跳到最新" affordance (use-jump-to-latest.ts) could never become
+ * visible. Donor issue-detail renders its whole `timeline`; this conversation
+ * column now renders its whole kernel message history, in chronological order,
+ * with the repeated-error wall deduped. No invented CSS or controls. */
 export function globalFeed(state: ConsoleState, items: readonly WorkItemDto[] = []): readonly FeedEntry[] {
   void items
   // W-A06: the global drawer shows ONLY kernel `store.messages` with
   // task_ref: null. KERNEL ONLY — no MULTICA_TRIAGE_FEED prepend.
   const messages = state.messages.filter((message) => messageTaskRef(message) === null)
-  const turns = messages.map((m) => m.turn_id ?? m.client_message_id)
-  const newestTurn = turns.length ? turns[turns.length - 1] : null
-  const scoped = newestTurn ? messages.filter((m) => (m.turn_id ?? m.client_message_id) === newestTurn) : messages
   const seen = new Set<string>()
-  const deduped = scoped.filter((m) => {
+  const deduped = messages.filter((m) => {
     const key = `${m.role}|${m.text}|${m.status}`
     if (seen.has(key)) return false
     seen.add(key)
