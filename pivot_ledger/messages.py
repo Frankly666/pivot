@@ -72,7 +72,7 @@ def accept_message(db: Session, session_id: str, client_id: str, text: str, *, c
     if found:
         return found
     if task_ref:
-        target = db.get(S.Task, task_ref)
+        target = db.get(S.Task, task_ref, with_for_update=True)
         if target is None or target.session_id != session_id:
             raise LedgerError("invalid_task_ref", "任务不存在或无权引用。", status=404)
     from pivot_ledger.attachments import bind_attachments

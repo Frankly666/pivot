@@ -200,7 +200,7 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
     if card and (card.dispatch_spec or plan.card is not None):
         _bind_card_attachments(db, card, message)
         from pivot_ledger.coordination import reduce_card
-        reduce_card(db,card,message,plan,out)
+        reduce_card(db,card,message,plan,out,followers)
         reply = redact_text(plan.reply,field="turn.text")
     for other in followers:
         other.status,other.consumed_by_turn_id = out.status,plan.turn_id

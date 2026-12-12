@@ -26,7 +26,9 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
     cfg = settings or AppSettings.from_env()
     search_dirs: list[Path] = [cfg.root_dir / "plugins", *cfg.plugin_paths]
     plugins = PluginRegistry(search_dirs)
-    ledger = Ledger(cfg.database_url, plugin_exists=plugins.exists)
+    from pivot_app.blobs import verified_blob
+    ledger = Ledger(cfg.database_url, plugin_exists=plugins.exists,
+                    verify_blob=lambda digest: verified_blob(cfg.artifacts_dir, digest))
     bus = EventBus()
     terminals = TerminalRegistry()
     catalog = catalog or ModelCatalog(cfg)

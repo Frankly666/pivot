@@ -41,7 +41,7 @@ def initialise(db, task, spec, goal):
     return task_to_view(task)
 
 
-def reduce_card(db, task, message, plan, out):
+def reduce_card(db, task, message, plan, out, batch=()):
     now = utcnow()
     decision = plan.card or {}
     task.handled_version = plan.version
@@ -50,8 +50,13 @@ def reduce_card(db, task, message, plan, out):
     active = list(db.scalars(select(S.Job).where(S.Job.task_id == task.id, S.Job.state.in_(('pending','leased')))))
     gates = list(db.scalars(select(S.Gate).where(S.Gate.task_id == task.id, S.Gate.state=='open')))
     state = dict(task.working_state)
-    from pivot_ledger.commitments import merge, pending
-    state['commitments'] = merge(state.get('commitments', []), decision.get('commitments'))
+    from pivot_ledger.commitments import pending
+    from pivot_ledger.delivery import prove, revise
+    revise(db, task, message, decision, active, gates, state, batch)
+    if message.role == 'user':
+        task.dispatch_spec = {**task.dispatch_spec, 'review_pending': bool(plan.failed)}
+    state['commitments'], successes = prove(db, task, state.get('commitments', []),
+                                            decision.get('commitments'))
     for key in ('plan','facts','open_questions'):
         if decision.get(key) is not None:
             state[key] = decision[key]
@@ -61,9 +66,11 @@ def reduce_card(db, task, message, plan, out):
     task.updated_at = now
     task.progress_summary = redact_text(plan.reply[:220])
     action = decision.get('action','ask')
-    if action == 'done' and (pending(task) or gates or active):
+    if action == 'done' and (pending(task) or gates or active or not successes):
         action = 'wait' if gates or active else 'ask'
         plan.reply = task.progress_summary = '仍有作业或确认事项待处理，暂不能完成任务。'
+        if not successes:
+            plan.reply = task.progress_summary = '本轮尚无成功执行凭据，无法确认交付。请补充结果或重新安排。'
         if pending(task):
             plan.reply = '尚未完成：' + '、'.join(c['text'] for c in pending(task))[:180] + '。请补充要求，或回答「取消未完成承诺」后重新说明目标。'
             task.progress_summary = plan.reply
@@ -93,7 +100,7 @@ def reduce_card(db, task, message, plan, out):
     elif task.state != 'failed':
         task.blocker = None
     task.next_action = task.blocker
-    task.phase = decision.get('phase') or task.state
+    task.phase = (decision.get('phase') if action == decision.get('action') else None) or task.state
     if gates:
         from pivot_ledger.wakes import sync_gates
         sync_gates(db,task)

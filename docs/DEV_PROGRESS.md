@@ -5,11 +5,14 @@
 
 ## 当前环境与基线快照
 
-- **最后更新时间** `2026-12-12`
+- **最后更新时间** `2026-12-13`
 - **工作仓库与分支** `/Users/franklynxu/pivot2-codex/pivot-agent-console`，分支 `feat/dialog-orca-thinking-frontend-rework-83b93136`（基线 `54502e17`，阶段一和本轮改动随 3.5 进度提交保存在本地分支，未合并、未推送、仅本地预览）
 - **本地常驻预览** `http://127.0.0.1:19127/pivot2/`（守护脚本 `.artifacts/pivot-check/server-daemon.py`，根目录 Python 包与 frontend/dist，本地 Magpie `127.0.0.1:3425` 仅放行 `workbuddy/hy4std` 与 `workbuddy/hy4flash`，保留 Linux 节点 `pivot2-hy4-local`，新增只读 `pivot2-hy4-{a,b,c,d}`，测试库 webtest 0003）
-- **当前所处阶段** 3.5 开发整改，3.4 独立验收未通过
-- **当前工作** 3.5 开发自查和证据归档，等待新会话独立复验。详见 [复核说明](review-3.5.md)。
+- **当前所处阶段** 3.7 核心可靠性整改，3.6 独立验收未通过
+- **当前工作** 开发自查，尚待 3.8 独立验收。证据位于 .artifacts/pivot-check/review-3.7/。
+
+## 阶段 3.7 · 2026-12-13
+- [x] 3.7.1 R36-01/11 交付凭据与撤销。delivery、placement、coordinator 按卡锁复核，原失败见 pre。stages/control、pending、closed 分组 23、3、2 通过。下一步压缩与恢复。
 
 ## 阶段 3.5
 

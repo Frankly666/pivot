@@ -51,9 +51,9 @@ from pivot_ledger.workers import WorkerDirectory
 class Ledger(WorkerDirectory):
     """Single write entry point owning all DB transactions and redaction."""
 
-    def __init__(self, dsn: str, *, plugin_exists: Callable[[str], bool] | None = None, pool_size: int = 5) -> None:
+    def __init__(self, dsn: str, *, plugin_exists: Callable[[str], bool] | None = None, pool_size: int = 5, verify_blob=None) -> None:
         self._engine = create_engine(dsn, pool_size=pool_size, pool_pre_ping=True, future=True)
-        self._Session = sessionmaker(bind=self._engine, autoflush=False, expire_on_commit=False)
+        self._Session = sessionmaker(bind=self._engine, info={"verify_blob": verify_blob}, autoflush=False, expire_on_commit=False)
         self._plugin_exists = plugin_exists or (lambda _name: True)
         self._turn_scheduler: Callable[[str, str, str], None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None

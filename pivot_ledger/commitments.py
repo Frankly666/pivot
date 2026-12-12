@@ -12,7 +12,7 @@ def merge(previous, updates):
             raise ValueError('承诺需要唯一编号、内容和明确完成状态')
         seen.add(key)
         old = by_id.get(key)
-        if old and not old['done'] and old['text'] != row['text']:
+        if old and old['text'] != row['text']:
             raise ValueError('变更承诺请先由用户确认取消原项')
         by_id[key] = dict(id=key, text=row['text'], done=row['done'])
     return list(by_id.values())

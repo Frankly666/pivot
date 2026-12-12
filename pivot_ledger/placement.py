@@ -97,10 +97,15 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None) 
     if db.scalar(active) >= quota or db.scalar(active.where(S.Job.worker_id == worker_id)) >= worker.capacity:
         return ClaimResult()
     worker.last_seen_at = now
+    # Filter before LIMIT so a busy card cannot starve other cards.
+    waiting = select(S.Message.id).where(
+        S.Message.task_id == S.Task.id, S.Message.role == "user",
+        S.Message.status.in_(("pending", "processing"))).exists()
     stmt = (
         select(S.Job)
         .join(S.Task, S.Job.task_id == S.Task.id)
-        .where(S.Job.state == "pending", S.Job.available_at <= now)
+        .where(S.Job.state == "pending", S.Job.available_at <= now, ~waiting,
+               S.Task.state.in_(("queued", "waiting", "working")))
         .order_by(S.Task.priority.asc(), (S.Job.worker_id == worker_id).desc(), S.Job.created_at.asc())
         .with_for_update(of=[S.Task, S.Job], skip_locked=True)
         .limit(20)
@@ -109,6 +114,12 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None) 
     for job in db.scalars(stmt).all():
         task = db.get(S.Task, job.task_id)
         if task is None or task.state not in ("queued", "waiting", "working"):
+            continue
+        # READ COMMITTED statement snapshots may predate the row lock.
+        if db.scalar(select(S.Message.id).where(S.Message.task_id == task.id, S.Message.role == "user",
+                S.Message.status.in_(("pending", "processing"))).limit(1)):
+            continue
+        if task.dispatch_spec.get("review_pending"):
             continue
         if labels.get("readonly_only") and task.access != "readonly":
             continue
@@ -123,7 +134,8 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None) 
 def mark_lease_commands(db: Session, task_id: str, job_id: str) -> list[dict[str, Any]]:
     cmds: list[dict[str, Any]] = []
     task = db.get(S.Task, task_id)
-    if task and task.state == "cancelled":
+    job = db.get(S.Job, job_id)
+    if task and (task.state == "cancelled" or (job and job.state == "dead")):
         cmds.append({"kind": "cancel", "payload": {"job_id": job_id, "task_id": task_id}})
     rt = db.get(S.Setting, ("runtime", "paused"))
     if rt and bool((rt.value or {}).get("paused", False)):

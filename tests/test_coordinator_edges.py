@@ -11,8 +11,16 @@ def test_receipt_during_model(database):
     task = ledger.create_task('t',TaskSpec('title','goal','research',coordinated=True))
     turn = schedule_wakes(ledger)[0][2]
     one = ledger.claim_turn(turn,'agent')
+    # A real receipt races the first decision. A wake with no job cannot prove delivery.
+    from tests.test_kernel_hardening import _ev
+    from pivot_ledger import WorkerEventKind
+    worker = ledger.enroll(ledger.create_join_code(), 'node',
+        {'coordinator_v1': True, 'executor:claude-code': True}, 1).worker_id
     with ledger._tx() as db:
-        wake(db.get(S.Task,task.id),'new result')
+        spawn(db, db.get(S.Task, task.id), dict(step_id='s', goal='核对', role_label='核对'), turn, 0)
+    job = ledger.claim_job(worker, 1)
+    receipt = _ev(job, WorkerEventKind.COMPLETED, 'ev_race', summary='核对完成，共三条记录')
+    assert ledger.ingest_event(worker, receipt).status == 'accepted'
     old = TurnCommit(turn,'agent',one.attempt,'old',version=one.version,card={'action':'done'})
     assert ledger.commit_turn(old).duplicate
     two = ledger.claim_turn(turn,'agent')
