@@ -40,6 +40,8 @@ function orcaMessageTaskRef(message: MessageDto): string | null {
 
 /** The subset of Orca's NativeChatMessage we can fill from kernel data. */
 export interface OrcaChatMessage {
+  readonly event?: TaskEventDto
+  readonly attachmentTitles?: readonly string[]
   readonly id: string
   readonly role: 'user' | 'assistant' | 'reasoning' | 'tool'
   readonly text: string
@@ -57,6 +59,7 @@ export interface OrcaChatMessage {
 }
 
 export interface OrcaToolCall {
+  readonly task?: WorkItemDto
   readonly id: string
   readonly name: string
   readonly input: string
@@ -211,27 +214,17 @@ export function orcaReasoningHeadlineDuration(durationMs: number | null): string
   return formatNativeChatDuration(Math.max(1, durationMs / 1000))
 }
 
-/** Orca's `nativeChatToolCategory` reads the rendered row word. Only kernel kinds
- * with a real Orca category word are tool calls; the rest stay text rows. */
-const TOOL_NAME_BY_KIND: Readonly<Record<string, string>> = {
-  // `read` / `exec` / `diff` are Orca's own category words (native-chat-tool-icon.ts:59-96).
-  // Kernel `progress` events carry `path` only for file reads (`读取 X` / `查找 X 下文件`),
-  // so they become Orca read-run members; command-shaped progress stays a text row.
-  artifact_registered: 'read',
-  turn_recorded: 'exec',
+/** Only an explicit read can be grouped as a read. A path also occurs on edits,
+ * and registering a report says nothing about which files the worker opened. */
+function toolCallOf(event: TaskEventDto): OrcaToolCall | null {
+  if (event.kind !== 'progress' || !event.path || !/^读取(?:\s|$)/.test(event.summary)) return null
+  return { id: event.id, name: 'read', input: event.path, state: 'completed' }
 }
 
-/** Orca's category words for a kernel event; `null` = no tool-call claim. */
-function toolCallOf(event: TaskEventDto): OrcaToolCall | null {
-  const name = TOOL_NAME_BY_KIND[event.kind]
-    ?? (event.kind === 'progress' && event.path ? 'read' : null)
-  if (!name) return null
-  return {
-    id: event.id,
-    name,
-    input: event.path ?? event.summary,
-    state: /failed|rejected|expired|cancel/i.test(event.kind) ? 'failed' : 'completed',
-  }
+function attachmentTitles(message: MessageDto): string[] {
+  if (message.role !== 'user') return []
+  return (message.blocks ?? []).flatMap((block) => block.kind === 'attachments' && Array.isArray(block.items)
+    ? block.items.flatMap((file) => typeof file?.title === 'string' ? [file.title] : []) : [])
 }
 
 /* ── Layer 1: global Super Agent conversation ─────────────────────────────── */
@@ -246,9 +239,15 @@ function toolCallOf(event: TaskEventDto): OrcaToolCall | null {
  * are the same provider text, so pick one per `turn_id`; an SSE row wins when
  * both are present. Task-bound worker thinking frames (`task_id`) belong to
  * layer 2, never here. */
+function taskTurns(state: ConsoleState) {
+  return new Set(state.messages.filter((m) => m.role === 'user' && m.turn_id && orcaMessageTaskRef(m))
+    .map((m) => m.turn_id))
+}
+
 export function orcaGlobalMessages(state: ConsoleState): readonly OrcaChatMessage[] {
+  const scoped = taskTurns(state)
   const unbound = state.messages.filter((message) =>
-    message.role === 'reasoning' ? !message.task_id : orcaMessageTaskRef(message) === null)
+    !scoped.has(message.turn_id) && !message.task_id && orcaMessageTaskRef(message) === null)
   const turnsWithSseThinking = new Set<string>()
   for (const message of unbound) {
     if (message.role !== 'reasoning' || !message.turn_id) continue
@@ -271,6 +270,7 @@ export function orcaGlobalMessages(state: ConsoleState): readonly OrcaChatMessag
       id: message.id,
       role: message.role === 'user' ? ('user' as const) : ('assistant' as const),
       text: message.text,
+      attachmentTitles: attachmentTitles(message),
       timestamp: at,
       turnId: message.turn_id,
       state: message.status === 'done' || message.status === 'failed' || message.status === 'aborted'
@@ -356,8 +356,8 @@ function nativeChatRowTurnKeys(messages: readonly OrcaChatMessage[]): Map<string
  * `Date.now()` (which would run an old turn's clock for hours). The one SSE
  * settlement the store retains (`lastTurnStatus`) closes the clock at the
  * timestamp the kernel stamped on its final reply. */
-export function orcaTurnTimings(state: ConsoleState): readonly OrcaTurnTiming[] {
-  const messages = orcaGlobalMessages(state)
+export function orcaTurnTimings(state: ConsoleState, rows?: readonly OrcaChatMessage[]): readonly OrcaTurnTiming[] {
+  const messages = rows?.filter((row) => row.turnId) ?? orcaGlobalMessages(state)
   const keys = nativeChatRowTurnKeys(messages)
   const byTurn = new Map<string, { startedAt: number; lastAt: number; status: string | null }>()
   for (const message of messages) {
@@ -369,7 +369,7 @@ export function orcaTurnTimings(state: ConsoleState): readonly OrcaTurnTiming[] 
     entry.lastAt = Math.max(entry.lastAt, at)
     byTurn.set(turnId, entry)
   }
-  if (state.activeTurnId) {
+  if (state.activeTurnId && !rows && !taskTurns(state).has(state.activeTurnId)) {
     const at = Date.now()
     const entry = byTurn.get(state.activeTurnId) ?? { startedAt: at, lastAt: at, status: null }
     entry.lastAt = Math.max(entry.lastAt, at)
@@ -399,7 +399,8 @@ export function orcaTurnTimings(state: ConsoleState): readonly OrcaTurnTiming[] 
  * drawn while a settled turn's work folds. No tool block or dispatch is
  * invented: the same `task_id` links the WorkItemDto goal. */
 export function orcaDispatchedTasks(state: ConsoleState, turnId: string): readonly OrcaToolCall[] {
-  const goals = new Map(state.items.map((item) => [item.id, item.goal]))
+  if (taskTurns(state).has(turnId)) return []
+  const items = new Map(state.items.map((item) => [item.id, item]))
   const calls: OrcaToolCall[] = []
   for (const message of state.messages) {
     if (message.turn_id !== turnId || orcaMessageTaskRef(message) !== null) continue
@@ -409,7 +410,8 @@ export function orcaDispatchedTasks(state: ConsoleState, turnId: string): readon
       if (typeof id === 'string' && id) calls.push({
         id: `${message.id}:${index}`,
         name: 'agent',
-        input: goals.get(id) ?? id,
+        input: items.get(id)?.goal ?? id,
+        task: items.get(id),
         state: 'completed',
       })
     }
@@ -423,7 +425,9 @@ export function orcaDispatchedTasks(state: ConsoleState, turnId: string): readon
  * the run's standalone rows, which stay outside the settled-turn fold. */
 export function orcaDispatchedTurnKeys(state: ConsoleState): ReadonlySet<string> {
   const keys = new Set<string>()
+  const scoped = taskTurns(state)
   for (const message of state.messages) {
+    if (scoped.has(message.turn_id)) continue
     if (!message.turn_id || orcaMessageTaskRef(message) !== null) continue
     if ((message.blocks ?? []).some((block) => block.kind === 'task_ref')) keys.add(message.turn_id)
   }
@@ -481,7 +485,8 @@ export function orcaTaskMessages(input: {
     const provider: OrcaChatMessage = {
       id: event.id,
       role: tools ? 'tool' : 'assistant',
-      text: tools ? '' : [eventLabel(event.kind), event.summary].filter(Boolean).join(' · '),
+      event,
+      text: tools ? '' : event.summary || eventLabel(event.kind),
       timestamp: at,
       turnId: null,
       state: 'completed',
@@ -567,6 +572,7 @@ export function orcaTaskMessages(input: {
       id: message.id,
       role: message.role === 'user' ? 'user' : 'assistant',
       text: message.text,
+      attachmentTitles: attachmentTitles(message),
       timestamp: stamp(message.created_at),
       turnId: message.turn_id,
       state: message.status === 'done' || message.status === 'failed' || message.status === 'aborted'

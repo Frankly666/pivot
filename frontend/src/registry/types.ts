@@ -28,6 +28,9 @@ export interface ConsoleDispatch {
 }
 
 export interface MissionViewControls {
+  readonly chatOpen?: boolean
+  readonly setChatOpen?: (open: boolean) => void
+  readonly boardRequest?: number
   /** Search-only: the three columns are the status surface; filter pills are gone. */
   readonly searchQuery: string
   readonly seedText: string

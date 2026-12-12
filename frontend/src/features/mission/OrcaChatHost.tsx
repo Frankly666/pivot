@@ -12,20 +12,28 @@
  * RPC, no journal, no invented fields. Orca component provenance is listed in
  * OrcaChatTranscript.tsx and CHECKLIST.md.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { MessageDto, MessageSubmissionDto, TaskDetailDto, WorkItemDto } from '../../contracts/api'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createChatDrafts } from './chatDrafts'
+import { TaskBrief } from './TaskBrief'
+import type { CardActionRequest, MessageDto, MessageSubmissionDto, TaskDetailDto, WorkItemDto } from '../../contracts/api'
 import type { ConsoleState } from '../../lib/store'
 import type { KernelTransport } from '../../lib/transport'
-import { uid } from '../../lib/ids'
-import { OrcaChatView } from './OrcaChatTranscript'
+import { createSubmission, sameSubmission } from '../../lib/submissions'
 import {
   orcaGlobalMessages, orcaTaskMessages, orcaTaskThinking, orcaTurnTimings,
   orcaWorkerRows,
 } from './orcaChatAdapter'
 import { orcaDispatchedTasks, orcaDispatchedTurnKeys } from './orcaChatAdapter'
-import { subscribeGlobalDispatch, subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
+import { subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
+
+// Keep the transcript, Markdown parser and translation catalog off the board's first paint.
+const OrcaChatView = lazy(async () => ({ default: (await import('./OrcaChatTranscript')).OrcaChatView }))
 
 export interface OrcaChatHostProps {
+  readonly globalOpen?: boolean
+  readonly onOpenTask?: (item: WorkItemDto) => void
+  readonly onOpenExecutors?: () => void
+  readonly onAction?: (request: CardActionRequest) => Promise<void>
   readonly state: ConsoleState
   readonly transport: KernelTransport
   readonly onSend: (submission: MessageSubmissionDto) => Promise<unknown>
@@ -38,24 +46,29 @@ export interface OrcaChatHostProps {
   readonly layout?: 'float' | 'dock'
 }
 
-/** Multica issue-peek.tsx dock geometry (already shipped in GlobalSuperAgentDrawer):
- * the content yields the docked panel's width with marginRight; the panel keeps
- * its host width, and the Orca chat fills that panel. No new shell/skin. */
 export function OrcaChatHost({
-  state, transport, onSend, onClose, onStop, selectedItem, onClearSelection, children,
+  state, transport, onSend, onAction, onOpenExecutors, onClose, onStop, selectedItem, onClearSelection, children,
+  layout = 'dock', globalOpen = false, onOpenTask,
 }: OrcaChatHostProps) {
-  const [globalOpen, setGlobalOpen] = useState(true)
-  const [seed, setSeed] = useState<string | null>(null)
-  const [detail, setDetail] = useState<TaskDetailDto | null>(null)
+  const [drafts] = useState(createChatDrafts)
+  const [loaded, setDetail] = useState<TaskDetailDto | null>(null)
+  const detail = loaded?.task.id === selectedItem?.id ? loaded : null
+  const [detailError, setDetailError] = useState(false)
+  const [retry, setRetry] = useState(0)
   /** `GET /user/messages` reads the same `MessageDto` shape as the snapshot;
    * its assistant `blocks[0].kind=reasoning` is the durable copy of a main-brain
    * turn's real thinking (the `role=reasoning` SSE frame is the live copy). */
   const [historyMessages, setHistoryMessages] = useState<readonly MessageDto[]>([])
   const rootRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => subscribeGlobalDispatch(() => { setGlobalOpen(true); onClearSelection() }), [onClearSelection])
-  useEffect(() => subscribeGlobalSeed((text) => setSeed(text)), [])
-  useEffect(() => { const text = takeGlobalSeed(); if (text) setSeed(text) }, [])
+  useEffect(() => {
+    const append = (text: string) => drafts.update('global', {
+      text: [drafts.read('global').text, text].filter(Boolean).join('\n'),
+    })
+    const initial = takeGlobalSeed()
+    if (initial) append(initial)
+    return subscribeGlobalSeed(append)
+  }, [drafts])
 
   // Layer 2: the task's own kernel detail, re-read on SSE task pushes (updated_at).
   const detailKey = selectedItem
@@ -63,6 +76,7 @@ export function OrcaChatHost({
     : ''
   const loadedFor = useRef<string | null>(null)
   useEffect(() => {
+    setDetailError(false)
     if (!selectedItem) { setDetail(null); loadedFor.current = null; return }
     const controller = new AbortController()
     let active = true
@@ -73,9 +87,9 @@ export function OrcaChatHost({
         loadedFor.current = selectedItem.id
         setDetail(next)
       })
-      .catch(() => { if (active) setDetail(null) })
+      .catch(() => { if (active) setDetailError(true) })
     return () => { active = false; controller.abort() }
-  }, [transport, selectedItem, detailKey])
+  }, [transport, selectedItem, detailKey, retry])
 
   // Reconnect/re-snapshot can miss an SSE-only reasoning frame; the same
   // assistant `reasoning` block is durable in `GET /user/messages`. Merge by id,
@@ -95,8 +109,8 @@ export function OrcaChatHost({
     return [...byId.values()]
   }, [state.messages, historyMessages])
   const dialogState = useMemo(() => ({ ...state, messages: dialogMessages }), [state, dialogMessages])
-  const globalMessages = useMemo(() => orcaGlobalMessages(dialogState), [dialogState])
-  const timings = useMemo(() => orcaTurnTimings(dialogState), [dialogState])
+  const showGlobal = globalOpen && !selectedItem
+  const globalMessages = useMemo(() => showGlobal ? orcaGlobalMessages(dialogState) : [], [showGlobal, dialogState])
   // Worker `role=reasoning` `message` SSE frames bound to this task, keyed by
   // their `TaskEventDto.id`. `orcaTaskMessages` dedupes them against the same
   // thinking read through `GET /user/tasks/{id}` (`events[].thinking`).
@@ -104,13 +118,12 @@ export function OrcaChatHost({
     () => selectedItem ? orcaTaskThinking(dialogMessages, selectedItem.id) : new Map(),
     [selectedItem, dialogMessages],
   )
-  const dispatchedTurnKeys = useMemo(() => orcaDispatchedTurnKeys(dialogState), [dialogState])
-  const working = state.activeTurnId !== null
+  const dispatchedTurnKeys = useMemo(() => showGlobal ? orcaDispatchedTurnKeys(dialogState) : undefined, [showGlobal, dialogState])
 
   const taskMessages = useMemo(() => selectedItem ? orcaTaskMessages({
     item: selectedItem,
     events: detail?.events ?? [],
-    gates: detail?.gates,
+    gates: [],
     messages: dialogMessages,
     thinkingSse,
   }) : [], [selectedItem, detail, dialogMessages, thinkingSse])
@@ -140,53 +153,67 @@ export function OrcaChatHost({
     }))
   }, [selectedItem, state.items, state.workers, dialogMessages, detail, taskMessages])
 
-  const submit = useCallback((text: string) => onSend({
-    client_message_id: `sa62-${uid('msg')}`,
-    text,
-    task_ref: selectedItem?.id ?? null,
-    attachments: [],
-  }), [onSend, selectedItem])
+  const attempts = useRef(new Map<string, MessageSubmissionDto>())
+  const scope = selectedItem?.id ?? 'global'
+  const submit = useCallback(async (text: string, handles: readonly string[] = []) => {
+    const next = createSubmission(text, selectedItem?.id ?? null, handles)
+    const previous = attempts.current.get(scope)
+    const submission = previous && sameSubmission(previous, next) ? previous : next
+    attempts.current.set(scope, submission)
+    await onSend(submission)
+    attempts.current.delete(scope)
+  }, [onSend, scope, selectedItem])
 
   const close = useCallback(() => {
     if (selectedItem) onClearSelection()
-    else { setGlobalOpen(false); onClose() }
+    else onClose()
   }, [selectedItem, onClearSelection, onClose])
 
   const title = selectedItem
     ? selectedItem.goal
-    : 'Super Agent · 全局对话'
+    : '全局对话'
 
   const messages = selectedItem ? taskMessages : globalMessages
+  const timings = useMemo(() => orcaTurnTimings(dialogState, messages), [dialogState, messages])
+  const working = timings.some((timing) => timing.workedSeconds === null)
+  const open = !!selectedItem || globalOpen
 
   return (
-    <div ref={rootRef} data-peek-open={selectedItem || globalOpen ? '' : undefined} data-peek-layout="dock"
-      style={{ '--issue-peek-width': '520px', '--issue-peek-dock-width': '816px',
-        '--issue-peek-dock-render-width': 'min(var(--issue-peek-dock-width), calc(100% - 360px))' } as React.CSSProperties}
-      className="group/peek flex min-h-0 flex-1 flex-row">
-      <div data-peek-content=""
-        className="flex min-h-0 min-w-0 flex-1 flex-col transition-[margin] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
-        style={{ marginRight: selectedItem || globalOpen ? 'min(var(--issue-peek-dock-width), calc(100% - 360px))' : 0 }}>
+    <div ref={rootRef} data-peek-open={open || undefined} data-peek-layout={layout}
+      className="group/peek pivot-workspace flex min-h-0 flex-1 flex-row">
+      <div data-peek-content="" inert={open && layout === 'float'}>
         {children}
       </div>
       {selectedItem || globalOpen ? (
         <aside data-orca-chat-panel="" data-right-drawer={selectedItem ? 'task' : 'global'}
           className="absolute z-30 flex flex-col [-webkit-app-region:no-drag] right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))] overflow-hidden rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border above-chat-launcher"
-          style={{ width: 'var(--issue-peek-dock-render-width)', bottom: '8px' }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing) close()
+          }}
           role="dialog" aria-modal="false" aria-label={title}>
-          <OrcaChatView
-            title={title}
-            memoryKey={selectedItem ? `task:${selectedItem.id}` : 'global'}
-            messages={messages}
-            timings={selectedItem ? [] : timings}
-            working={!selectedItem && working}
-            workerGroups={workerGroups}
-            dispatchedTasks={selectedItem ? null : (turnId: string) => orcaDispatchedTasks(dialogState, turnId)}
-            dispatchedTurnKeys={selectedItem ? undefined : dispatchedTurnKeys}
-            onSend={submit}
-            onStop={onStop}
-            onClose={close}
-            seed={selectedItem ? null : seed}
-          />
+          {selectedItem && <button type="button" className="pivot-close" aria-label="关闭任务" onClick={close}>×</button>}
+          {selectedItem && <TaskBrief key={`brief:${scope}`} item={selectedItem} gates={detail?.gates ?? state.gates}
+            plugin={state.plugins.find((p) => p.name === selectedItem.plugin)} onOpenExecutors={onOpenExecutors}
+            transport={transport} connected={state.connected} onAction={onAction} />}
+          {selectedItem && detailError && <div className="pivot-warning" role="alert">执行记录加载失败
+            <button type="button" onClick={() => setRetry((n) => n + 1)}>重试</button></div>}
+          <Suspense fallback={<div role="status" className="pivot-empty">正在加载对话…</div>}>
+            <OrcaChatView key={`chat:${scope}`}
+              onOpenTask={onOpenTask}
+              composer={{ drafts, connected: state.connected, model: state.settings?.model, transport, scope }}
+              title={title}
+              memoryKey={selectedItem ? `task:${selectedItem.id}` : 'global'}
+              messages={messages}
+              timings={timings}
+              working={working}
+              workerGroups={workerGroups}
+              dispatchedTasks={selectedItem ? null : (turnId: string) => orcaDispatchedTasks(dialogState, turnId)}
+              dispatchedTurnKeys={selectedItem ? undefined : dispatchedTurnKeys}
+              onSend={submit}
+              onStop={onStop}
+              onClose={selectedItem ? undefined : close}
+            />
+          </Suspense>
         </aside>
       ) : null}
     </div>

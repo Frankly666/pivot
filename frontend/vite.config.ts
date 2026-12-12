@@ -59,6 +59,8 @@ export default defineConfig({
     // Vite's dedupe forces every `react` import to the app's one copy.
     dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client'],
     alias: {
+      // Orca imports the pre-v2 subpath. The installed v2 exports sha256 from sha2.js.
+      '@noble/hashes/sha256': '@noble/hashes/sha2.js',
       // Vendor: `@/` is the donor renderer src root (read-only port of HEAD 29a39828).
       '@': path.resolve(__dirname, 'src/vendor/orca/src/renderer/src'),
       // SA-44 B1: stub @multica/* so Multica product components can mount without the monorepo.

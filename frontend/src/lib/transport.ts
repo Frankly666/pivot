@@ -7,7 +7,7 @@
  */
 /** Sole network boundary in frontend/src (F1 enforced by check_shape.py). */
 
-import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, JoinCodeRevokeDto, JoinCodeViewDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkItemDto } from '../contracts/api'
+import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, JoinCodeRevokeDto, JoinCodeViewDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../contracts/api'
 import { STREAM_STALE_MS } from './reconnect'
 
 declare const __PIVOT_API_BASE__: string | undefined
@@ -98,6 +98,10 @@ export class KernelTransport {
 
   fetchWorkbench(): Promise<ConsoleDto> {
     return this.req<ConsoleDto>('/user/workbench')
+  }
+
+  fetchWorkers(signal?: AbortSignal): Promise<readonly WorkerNodeDto[]> {
+    return this.req('/user/workers', { signal })
   }
 
   fetchSnapshot(): Promise<SnapshotDto> {

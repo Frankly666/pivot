@@ -30,6 +30,6 @@ export const WorkerSurfaceHost = lazy(() => import('../features/settings/Executo
 
 export const SETTINGS_PANES: readonly SettingsEntry[] = [
   { id: 'appearance', group: '外观', title: '外观', order: 20, pane: SchemaSettingsPane },
-  { id: 'executors', group: 'worker', title: 'worker', order: 25, pane: ExecutorsPane },
+  { id: 'executors', group: 'worker', title: '执行器与模型', order: 25, pane: ExecutorsPane },
   { id: 'safety', group: '安全与记忆', title: '安全与记忆', order: 30, pane: SafetySettingsPane },
 ]

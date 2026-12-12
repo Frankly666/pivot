@@ -44,6 +44,8 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const [mainView, setMainView] = useState<MainView>('board')
   const [settingsPane, setSettingsPane] = useState('appearance')
   const [workbenchState, setWorkbenchState] = useState<{ readonly open: boolean; readonly initialPickerExpanded: boolean }>({ open: false, initialPickerExpanded: false })
+  const [chatOpen, setChatOpen] = useState(false)
+  const [boardRequest, setBoardRequest] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const [notesOpen, setNotesOpen] = useState(false)
@@ -72,6 +74,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const retryAttemptRef = useRef(0)
   const aliveRef = useRef(true)
+  const connection = useRef(0)
   const sessionRef = useRef('user:primary')
   const cursorRef = useRef(0)
 
@@ -83,12 +86,15 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   // Every (re)connect re-snapshots first, then subscribes from the last seen cursor; a failed
   // attempt or a dropped stream schedules the next one with backoff.
   const connect = useCallback(async () => {
+    const generation = ++connection.current
     clearRetry()
     closeStreamRef.current?.()
     closeStreamRef.current = null
     try {
-      const [snap, settings] = await Promise.all([transport.fetchSnapshot(), transport.fetchSettings()])
-      if (!aliveRef.current) return
+      const [snap, settings] = await Promise.all([
+        transport.fetchSnapshot(), transport.fetchSettings().catch(() => undefined),
+      ])
+      if (!aliveRef.current || generation !== connection.current) return
       sessionRef.current = snap.session_id
       act({
         type: 'snapshot',
@@ -122,7 +128,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         },
       }, cursorRef.current)
     } catch {
-      if (!aliveRef.current) return
+      if (!aliveRef.current || generation !== connection.current) return
       act({ type: 'disconnect', error: CONTROL_PLANE_DOWN })
       const attempt = retryAttemptRef.current
       retryAttemptRef.current = attempt + 1
@@ -136,14 +142,55 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
 
   useEffect(() => {
     aliveRef.current = true
-    void connect()
-    return () => {
-      aliveRef.current = false
+    // Browsers can keep an EventSource alive until its heartbeat times out.
+    // Suspend writes immediately and fetch a fresh snapshot on network recovery.
+    const suspend = () => {
+      connection.current++
       clearRetry()
       closeStreamRef.current?.()
       closeStreamRef.current = null
     }
+    const offline = () => {
+      suspend()
+      act({ type: 'disconnect', error: STREAM_LOST })
+    }
+    const online = () => { void connect() }
+    window.addEventListener('offline', offline)
+    window.addEventListener('online', online)
+    void connect()
+    return () => {
+      aliveRef.current = false
+      window.removeEventListener('offline', offline)
+      window.removeEventListener('online', online)
+      suspend()
+    }
   }, [connect, clearRetry])
+
+  // Worker presence is not part of the six SSE topics. Refresh on lease changes
+  // and while the tab is visible, without replacing the transcript snapshot.
+  const running = state.items.some((task) => task.state === 'working')
+  useEffect(() => {
+    if (!state.connected) return
+    const controller = new AbortController()
+    let busy = false
+    const refresh = async () => {
+      if (busy || document.hidden) return
+      busy = true
+      try {
+        const workers = await transport.fetchWorkers(controller.signal)
+        if (!controller.signal.aborted) act({ type: 'workers', workers })
+      } catch { /* Retain last known state during a transient request failure. */ }
+      finally { busy = false }
+    }
+    if (running) void refresh()
+    const timer = window.setInterval(refresh, 30000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [transport, state.connected, running])
 
   const dispatch: ConsoleDispatch = useMemo(
     () => {
@@ -179,7 +226,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
 
   const runCardAction = useCallback(async (request: CardActionRequest) => {
     // followup carries its own client_message_id so a retry keeps the same identity; commands get a fresh idempotency id.
-    const commandId = request.action.kind === 'followup' && request.commandId ? request.commandId : uid(request.context.gateId ? 'dec' : 'cmd')
+    const commandId = request.commandId || uid(request.context.gateId ? 'dec' : 'cmd')
     try {
       await executeCardAction(transport, { ...request, commandId })
     } catch (cause) {
@@ -202,6 +249,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const sendNotesToComposer = useCallback((text: string) => {
     setNotesText('')
     setNotesOpen(false)
+    requestGlobalDispatch(text)
     setNotesSeedText(text)
     setNotesSeedRevision((value) => value + 1)
   }, [])
@@ -241,6 +289,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   }, [])
 
   const mission: MissionViewControls = useMemo(() => ({
+    chatOpen, setChatOpen, boardRequest,
     searchQuery,
     seedText: notesSeedText,
     seedRevision: notesSeedRevision,
@@ -255,7 +304,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     onSendNotesToComposer: sendNotesToComposer,
     onOpenWorkbench: openWorkbenchTrigger,
     onOpenSettingsPane: openSettingsPane,
-  }), [searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger, openSettingsPane])
+  }), [chatOpen, boardRequest, searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger, openSettingsPane])
 
   const shellChrome = useMemo(() => ({
     counts,
@@ -284,7 +333,9 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
       <AppRail
         onOpenSettings={openSettings}
         onOpenMagpie={openMagpieNative}
-        onSelectWork={closeSurface}
+        chatOpen={chatOpen}
+        onSelectWork={() => { closeSurface(); setChatOpen(false); setBoardRequest((n) => n + 1) }}
+        onSelectChat={() => { closeSurface(); setChatOpen(true); requestGlobalDispatch() }}
         mainView={mainView}
       />
       {/* Main content is MainSurface's job: SA-45 settings on `sa41-card sa41-card--settings`

@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "ES2022",
     "lib": [
-      "ES2022",
+      "ES2023",
       "DOM",
       "DOM.Iterable"
     ],
@@ -19,9 +19,11 @@
     "checkJs": false,
     "noEmit": true,
     "types": [
-      "vite/client"
+      "vite/client",
+      "node"
     ],
     "paths": {
+      "@noble/hashes/sha256": ["./node_modules/@noble/hashes/sha2.d.ts"],
       "@/*": [
         "./src/vendor/orca/src/renderer/src/*"
       ]

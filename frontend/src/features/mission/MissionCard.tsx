@@ -88,14 +88,18 @@ export function MissionCard({ item, gates, connected = true, onOpenDetail, peeke
         : item.state === 'waiting' || item.state === 'failed'
           ? item.blocker || item.next_action || item.latest_result || ''
           : item.state === 'queued' || item.state === 'working'
-            ? item.blocker || item.latest_result || item.next_action || '正在执行任务，等待最新结果'
+            ? item.blocker || item.latest_result || item.next_action || (item.state === 'queued' ? '等待执行节点领取' : '正在执行任务，等待最新结果')
             : item.latest_result || ''
+  const statusText = status === 'running' && item.state === 'queued' ? '排队中'
+    : status === 'running' && item.state === 'waiting' ? '待处理' : statusWord(status)
   const priority = item.priority === 0 ? 'P0' : item.priority === 1 ? 'P1' : null
-  const agent = item.plugin || 'Super Agent'
-  const initials = agent.slice(0, 2).toUpperCase()
+  const agent = item.active_job?.worker_name || (gate?.task_id === null ? '会话澄清' : {
+    readonly: '只读任务', worktree: '工作区任务', external: '外部操作',
+  }[item.access])
+  const initials = /^[a-z0-9]{2}/i.test(agent) ? agent.slice(0, 2).toUpperCase() : Array.from(agent)[0]
   return (
-    <motion.article className="card" data-mission-card-id={item.id} data-mission-card-state={item.state} data-peeked={peeked ? 'true' : undefined} data-mission-card-connected={connected ? 'true' : undefined} tabIndex={0} aria-label={`查看任务：${item.goal}`} {...cardLayout(item.id, reduce)} {...cardPresenceMotion(reduce)} onClick={() => onOpenDetail(item)} onKeyDown={(event) => {
-      if (event.key === 'Enter' && event.target === event.currentTarget) { event.preventDefault(); onOpenDetail(item) }
+    <motion.article className="card" role="button" data-mission-card-id={item.id} data-mission-card-state={item.state} data-peeked={peeked ? 'true' : undefined} data-mission-card-connected={connected ? 'true' : undefined} tabIndex={0} aria-label={`查看任务：${item.goal}`} {...cardLayout(item.id, reduce)} {...cardPresenceMotion(reduce)} onClick={() => onOpenDetail(item)} onKeyDown={(event) => {
+      if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); onOpenDetail(item) }
     }}>
       {/* board-card.tsx BoardCardContent: information rows only (status / identifier / title / preview / meta). */}
       <div className="card__host">
@@ -107,9 +111,9 @@ export function MissionCard({ item, gates, connected = true, onOpenDetail, peeke
           <div className="card__head">
             <PriorityIcon priority={item.priority} />
             {priority ? <span className="card__priority">{priority}</span> : null}
-            <span className="card__activity" aria-label={statusWord(status)}>
+            <span className="card__activity" aria-label={statusText}>
               <StatusIcon kind={status} />
-              {status === 'running' ? <span className="card__activity-word">{statusWord(status)}</span> : null}
+              <span className="card__activity-word">{statusText}</span>
             </span>
           </div>
           {/* Row 2: bold title. */}
@@ -118,7 +122,7 @@ export function MissionCard({ item, gates, connected = true, onOpenDetail, peeke
           <div className="card__body" title={summary}><SummaryMarkdown text={summary} className="card__line" /></div>
           {/* Meta row: assignee avatar/name left, relative time right. */}
           <div className="card__meta">
-            <span className="card__assignee"><span className="card__avatar" aria-hidden="true">{initials}</span><span className="card__agent-name">{agent}</span></span>
+            <span className="card__assignee" title={item.plugin}><span className="card__avatar" aria-hidden="true">{initials}</span><span className="card__agent-name">{agent}</span></span>
             <time className="card__time" dateTime={item.updated_at}>{relativeTime(item.updated_at, Date.now())}</time>
           </div>
         </div>

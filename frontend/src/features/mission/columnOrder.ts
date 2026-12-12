@@ -14,8 +14,9 @@ export function parseColumnOrder(raw: string | null): readonly MissionBoardColum
   if (!raw) return null
   let parsed: unknown
   try { parsed = JSON.parse(raw) } catch { return null }
-  if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > DEFAULT_COLUMN_ORDER.length) return null
-  const ids = parsed as unknown[]
+  if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > DEFAULT_COLUMN_ORDER.length + 1) return null
+  const ids = parsed.filter((id) => id !== 'todo')
+  if (!ids.length) return null
   if (ids.some((id) => typeof id !== 'string' || !DEFAULT_COLUMN_ORDER.includes(id as MissionBoardColumnId))) return null
   if (new Set(ids).size !== ids.length) return null
   const stored = ids as MissionBoardColumnId[]

@@ -11,9 +11,7 @@ import { ChevronDown, Palette, Search, ShieldCheck, Terminal, X } from 'lucide-r
 import { SETTINGS_PANES } from '../../registry/settings'
 import type { ScreenProps } from '../../registry/types'
 import { composerModelView, selectedModel } from '../mission/composerModels'
-import { McSwitch } from '../../ui/multica-primitives'
-import { useCommentComposerStore } from '../../vendor/multica/stubs/core/issues/stores'
-import { SettingsCard, SettingsHeaderContext, SettingsRow, SettingsSection, SettingsSaveState, type SettingsScope } from './settingsChrome'
+import { SettingsCard, SettingsHeaderContext, SettingsRow, SettingsSection, type SettingsScope } from './settingsChrome'
 
 const PANE_ICONS: Readonly<Record<string, typeof Palette>> = {
   appearance: Palette,
@@ -45,9 +43,26 @@ type SearchHit = { readonly id: string; readonly title: string; readonly group: 
  * whose recipe lives in settings-multica.css. Nothing new is styled here. */
 function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispatch'>) {
   const model = selectedModel('main', view.settings, view.preferences)
-  const options = composerModelView(view.settings).models.map((entry) => entry.id)
+  const catalog = composerModelView(view.settings)
+  const options = catalog.models.map((entry) => entry.id)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  async function update(id?: string) {
+    setBusy(true)
+    setNotice('')
+    try {
+      if (id) await dispatch.saveModel(id)
+      else await dispatch.refreshModels()
+      if (id) setNotice('已保存，将在下一回合生效')
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : '请求失败，请重试')
+    } finally { setBusy(false) }
+  }
   return (
-    <SettingsRow label="主脑模型" description="下一回合生效；仅可选已验证目录中的模型。" anchor="model">
+    <SettingsRow label="主脑模型" description={notice || catalog.notice || '选择后将在下一回合生效。'} anchor="model">
+      <button type="button" className="pivot-refresh" onClick={() => void update()} disabled={busy}>
+        {busy ? '处理中…' : '刷新目录'}
+      </button>
       <label className="mc-settings-model" data-mc="main-brain-model">
         <select
           data-slot="select-trigger"
@@ -56,8 +71,8 @@ function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispa
           aria-label="主脑模型"
           title="主脑模型（下一条消息生效）"
           value={model}
-          disabled={options.length === 0}
-          onChange={(event) => { if (event.target.value) void dispatch.saveModel(event.target.value) }}
+          disabled={busy || !options.length}
+          onChange={(event) => { if (event.target.value) void update(event.target.value) }}
         >
           {!model ? <option value="">未选择模型</option> : null}
           {model && !options.includes(model) ? <option value={model}>{model}</option> : null}
@@ -65,23 +80,6 @@ function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispa
         </select>
         <ChevronDown size={16} aria-hidden="true" className="mc-settings-model__chevron" />
       </label>
-    </SettingsRow>
-  )
-}
-
-/** F5 · verbatim donor AutoFoldLongCommentsRow
- *  (packages/views/settings/components/preferences-tab.tsx:259-277): the
- *  `autoFoldLongComments` Switch wired to useCommentComposerStore's
- *  setAutoFoldLongComments. Label/hint are the donor's zh-Hans settings.json
- *  `preferences.auto_fold_comments` strings; the local SettingsRow / McSwitch
- *  are the ported donor chrome, no new styling. */
-function AutoFoldLongCommentsRow() {
-  const autoFold = useCommentComposerStore((s: any) => s.autoFoldLongComments)
-  const setAutoFold = useCommentComposerStore((s: any) => s.setAutoFoldLongComments)
-  const label = '自动折叠长评论'
-  return (
-    <SettingsRow label={label} description="折叠较早的超长评论以保持时间线紧凑；最新、置顶和链接直达的评论保持展开。" anchor="auto-fold-comments">
-      <McSwitch checked={autoFold} aria-label={label} onClick={() => setAutoFold(!autoFold)} />
     </SettingsRow>
   )
 }
@@ -299,9 +297,6 @@ export default function SettingsModal({
                 {scope === 'account' ? '账号' : '本机'}
               </span>
             ) : null}
-            <span className="settings-page__head-save">
-              <SettingsSaveState status="saved" />
-            </span>
           </div>
           <button
             type="button"
@@ -319,13 +314,9 @@ export default function SettingsModal({
               <Suspense fallback={<p className="card__summary">加载中…</p>}>
                 {Pane ? <Pane view={view} dispatch={dispatch} {...screenProps} /> : null}
               </Suspense>
-              {/* The main-brain model is a settings row now, not a header select. */}
-              <SettingsSection title="主脑模型" anchor="main-brain-model">
+              {current?.id === 'executors' && <SettingsSection title="对话" anchor="main-brain-model">
                 <SettingsCard><MainBrainModelRow view={view} dispatch={dispatch} /></SettingsCard>
-              </SettingsSection>
-              <SettingsSection title="评论与聊天" anchor="auto-fold-comments">
-                <SettingsCard><AutoFoldLongCommentsRow /></SettingsCard>
-              </SettingsSection>
+              </SettingsSection>}
             </SettingsHeaderContext.Provider>
           </div>
         </div>

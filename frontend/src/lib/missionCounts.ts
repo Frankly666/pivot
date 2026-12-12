@@ -18,13 +18,8 @@
 import type { WorkItemDto } from '../contracts/api'
 
 export type MissionBucket = 'attention' | 'running' | 'completed' | 'archived'
-/** SA-84 #3: five board columns (default left→right order):
- * Todo · 进行中 · 待你处理 · 已归档 · 已完成.
- * Todo has NO independent kernel data yet, so it renders first as an empty donor column;
- * 待你处理 keeps its own cards and its `todo` status key. 已完成 is a column inside the
- * horizontal scroller now (the bottom fold is gone). */
 export type MissionBoardColumnId = 'todo' | 'running' | 'attention' | 'archived' | 'completed'
-export const DEFAULT_COLUMN_ORDER: readonly MissionBoardColumnId[] = ['todo', 'running', 'attention', 'archived', 'completed']
+export const DEFAULT_COLUMN_ORDER: readonly MissionBoardColumnId[] = ['attention', 'running', 'completed', 'archived']
 export const COLUMN_TITLES: Readonly<Record<MissionBoardColumnId, string>> = {
   todo: 'Todo',
   running: '进行中',

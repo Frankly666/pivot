@@ -7,7 +7,7 @@
  */
 /** One vertical 280 column (进行中 / 待你处理 / 已归档). 已完成 lives in BoardArchiveFold below the board. */
 import { useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { MoreHorizontal, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { PivotMark } from '../../ui/primitives'
 import type { GateDto, WorkItemDto } from '../../contracts/api'
 import { MissionCard } from './MissionCard'
@@ -198,7 +198,6 @@ export function MissionBoardColumn({
           <span className="col__count" data-mission-column-count={section.id}>{section.count}</span>
         </div>
         <div className="col__affordances">
-          <button type="button" className="col__icon-btn" aria-label="更多操作" title="更多操作"><MoreHorizontal size={14} /></button>
           {/* board-column.tsx:306 `{onCreateIssue && !archived && (` — the archived column has no new-task +. */}
           {section.id !== 'archived' ? <button type="button" className="col__icon-btn" aria-label="新建任务" title="新建任务" onClick={() => requestGlobalDispatch()}><Plus size={14} /></button> : null}
         </div>

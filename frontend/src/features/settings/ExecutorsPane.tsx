@@ -4,10 +4,11 @@ import { Button, ScrollArea, Switch } from '@mantine/core'
 import { ChevronRight, Plus } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto } from '../../contracts/api'
 import { uid } from '../../lib/ids'
+import { activeWorkerCount } from '../../ui/ConsoleTopbar'
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
 import { friendlyModelLabel } from './ExecutorAgentIcon'
-import ExecutorCatalog from './ExecutorCatalog'
+import ExecutorCatalog from './ExecutorCatalogPanel'
 import {
   CATALOG_LABELS, DEFAULT_CLASSES, WORKER_CLASSES, catalogEntry,
   type ExecutorCatalogEntry,
@@ -101,10 +102,11 @@ export type ExecutorsPaneProps = ScreenProps & {
 }
 
 export default function ExecutorsPane({
-  transport: injected, fullPage = false, onClose,
+  view: consoleView, transport: injected, fullPage = false, onClose,
 }: ExecutorsPaneProps) {
   const fallback = useMemo(() => new KernelTransport(), [])
   const transport = injected ?? fallback
+  const [refresh, setRefresh] = useState(0)
   const [profiles, setProfiles] = useState<ExecutorProfilesDto | null>(null)
   const [added, setAdded] = useState<readonly string[]>([])
   const [catalogOpen, setCatalogOpen] = useState(false)
@@ -119,9 +121,11 @@ export default function ExecutorsPane({
 
   useEffect(() => {
     alive.current = true
+    setStatus(null)
     void transport.fetchExecutorProfiles()
       .then((data) => {
         if (!alive.current) return
+        if (!data.profiles || !Array.isArray(data.known_classes)) throw new Error('未收到执行器档案')
         setProfiles(data)
         const known = data.known_classes ?? []
         setAdded((current) => current.filter((cls) => !known.includes(cls)))
@@ -133,7 +137,7 @@ export default function ExecutorsPane({
       alive.current = false
       if (flashTimer.current) clearTimeout(flashTimer.current)
     }
-  }, [transport])
+  }, [transport, refresh])
 
   const classes = mergeClasses(profiles?.known_classes, added)
   const view = profiles?.profiles ?? {}
@@ -269,7 +273,7 @@ export default function ExecutorsPane({
   const detailLabel = activeClass ? (CATALOG_LABELS[activeClass] ?? activeClass) : 'worker'
   const isSoon = activeClass ? catalogEntry(activeClass)?.group === 'magpie-soon' : false
 
-  const catalogTrigger = (
+  const catalogTrigger = profiles && (
     <button
       type="button"
       className="worker-icon-btn"
@@ -348,7 +352,7 @@ export default function ExecutorsPane({
             onChange={() => void toggle()}
           />
         </WorkerSettingsRow>
-        <WorkerSettingsRow label="本机配置" description="一键写入 Magpie 并登记本机 worker（真 local-setup）。">
+        <WorkerSettingsRow label="本机配置" description="在本机写入配置并登记执行节点。">
           <Button variant="filled" disabled={pending || isSoon} loading={busy === 'local'} onClick={() => void applyLocal()}>
             {busy === 'local' ? '正在配置本机…' : LOCAL_LABEL}
           </Button>
@@ -428,17 +432,43 @@ export default function ExecutorsPane({
   ) : null
   const listTitle = fullPage ? <h1 className="worker-page-header__title">worker</h1> : null
 
+  const workers = consoleView?.workers ?? []
+  const now = Date.now()
+  const online = activeWorkerCount(workers, now)
   const inner = (
     <>
       {!detailMode ? (
         <>
+          <div className="pivot-nodes">
+            <strong>执行节点</strong>
+            <span>{consoleView?.connected ? `${online} / ${workers.length} 在线` : '连接中断'}</span>
+            <p>{!consoleView?.connected ? '重新连接后会更新节点状态。' : online
+              ? '节点将按能力领取匹配的任务。'
+              : '目前没有可用节点。选择下方执行器，配置本机或查看远程接入说明。'}</p>
+            {workers.length > 0 && <details>
+              <summary>节点详情</summary>
+              <ul>{workers.map((worker) => {
+                const status = worker.revoked ? '已撤销' : worker.paused ? '已暂停'
+                  : !consoleView.connected ? '状态未知' : activeWorkerCount([worker], now) ? '在线' : '离线'
+                return <li key={worker.id}>
+                  <span title={worker.id}>{worker.name || worker.id}</span>
+                  <span>{status}</span>
+                  <span>并发上限 {worker.capacity}</span>
+                  <span>{worker.last_seen_at ? '上次心跳 ' + formatExpiry(worker.last_seen_at) : '暂无心跳'}</span>
+                </li>
+              })}</ul>
+            </details>}
+          </div>
           <header className="worker-page-header">
+            {!fullPage && <strong className="pivot-executor-label">执行器配置</strong>}
             {listCrumb}
             {listTitle}
             <p className="worker-page-header__desc settings-exec-hint">{PAGE_DESC}</p>
             <div className="worker-page-header__actions">{catalogTrigger}</div>
           </header>
-          <div className="worker-page-body">{list}</div>
+          <div className="worker-page-body">{profiles ? list : status?.error
+            ? <p role="alert">{status.text} <button type="button" className="pivot-refresh" onClick={() => setRefresh(refresh + 1)}>重试</button></p>
+            : <p role="status">正在读取执行器档案…</p>}</div>
         </>
       ) : detail}
       <ExecutorCatalog

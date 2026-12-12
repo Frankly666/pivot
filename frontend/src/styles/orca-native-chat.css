@@ -498,6 +498,7 @@
   --tab-status-ink: var(--tab-status-mixed-ink);
 }
 
+:is([data-orca-chat], [data-orca-chat-portal])[data-native-chat-scheme='dark'],
 :is([data-orca-chat], [data-orca-chat-portal]) .dark{
   --orca-security-background: #0a0a0a;
   --orca-security-foreground: #f0f0f0;
@@ -698,6 +699,7 @@
   --diff-removed-emphasis: color-mix(in srgb, var(--diff-removed) 15%, transparent);
 }
 
+[data-orca-chat][data-native-chat-scheme='dark'],
 :is([data-orca-chat], [data-orca-chat-portal]) .dark, :is([data-orca-chat], [data-orca-chat-portal]) .native-chat-appearance[data-native-chat-scheme='dark']{
   color-scheme: dark;
   --chat-sheet-mix: 3%;

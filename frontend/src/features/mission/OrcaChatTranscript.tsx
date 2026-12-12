@@ -13,7 +13,14 @@
  *
  * Content comes only from orcaChatAdapter.ts (Pivot2 kernel events).
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
+import { useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { taskStateLabels } from './TaskBrief'
+import { createChatDrafts } from './chatDrafts'
+import type { WorkItemDto } from '../../contracts/api'
+import { eventLabel, formatClock } from '../../lib/labels'
+import type { KernelTransport } from '../../lib/transport'
+import { registerGlobalComposerFocus } from './globalDispatch'
 import { createPortal } from 'react-dom'
 import ReactMarkdown from 'react-markdown'
 import type { PluggableList } from 'unified'
@@ -23,12 +30,12 @@ import {
 } from '../../vendor/orca/src/shared/markdown/comment-markdown-remark-plugins'
 import {
   ArrowDown, ArrowUp, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
-  Ellipsis, Eye, Loader2, Mic, Plus, Shield, SlidersHorizontal, Square, SquareTerminal, X,
+  Ellipsis, Eye, Loader2, Paperclip, Square, SquareTerminal, X,
 } from 'lucide-react'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import { cn } from '@/lib/class-names'
 import { translate, i18n } from '@/i18n/orca-i18n-pivot'
-import zhCatalog from '@/i18n/locales/zh.json'
+import { components } from '@/i18n/locales/zh.json'
 import { formatNativeChatDuration } from '../../vendor/orca/src/shared/native-chat/transcript/turns/native-chat-duration'
 import { nativeChatReasoningHeadline } from '../../vendor/orca/src/shared/native-chat/transcript/row-content/native-chat-reasoning-row'
 import { nativeChatToolRunSentence } from './orcaToolRunSentence'
@@ -45,7 +52,7 @@ import { buildOrcaTurnSlots, type OrcaTranscriptRow } from './orcaTurnSlots'
 // Orca's own catalog loader feeds Electron `?url` assets; in Pivot2 the vendored
 // zh catalog is added in-memory through the same i18n instance `translate()` reads.
 if (!i18n.hasResourceBundle('zh', 'translation')) {
-  i18n.addResourceBundle('zh', 'translation', zhCatalog, false, false, { skipCopy: true })
+  i18n.addResourceBundle('zh', 'translation', { components: { 'native-chat': components['native-chat'] } }, false, false, { skipCopy: true })
 }
 void i18n.changeLanguage('zh')
 
@@ -122,7 +129,7 @@ function OrcaWorkingStatus({ startedAt, workedSeconds, expanded, onToggle, joins
   }, [workedSeconds])
   const elapsed = workedSeconds == null ? Math.max(0, Math.floor((now - (startedAt ?? now)) / 1000)) : 0
   const duration = formatNativeChatDuration(workedSeconds ?? elapsed)
-  const label = translate(
+  const label = workedSeconds === 0 ? '用时不到 1 秒' : translate(
     workedSeconds != null ? 'components.native-chat.status.workedFor' : 'components.native-chat.status.workingFor',
     workedSeconds != null ? 'Worked for {{value0}}' : 'Working for {{value0}}',
     { value0: duration },
@@ -188,7 +195,8 @@ function OrcaToolRun({ calls, disclosure, live = false }: {
     type: 'tool-call' as const, name: call.name, input: call.input,
     state: (call.state === 'failed' ? 'failed' : 'completed') as 'completed' | 'failed',
   })), [calls])
-  const sentence = calls.length > 0 ? nativeChatToolRunSentence(blocks, { live }) : null
+  const sentence = calls.length && calls.every((call) => call.name === 'agent')
+    ? `已派出 ${calls.length} 个任务` : nativeChatToolRunSentence(blocks, { live })
   // Orca `native-chat-tool-icon.ts`: `subAgentActivity` is a Bot, `read` an Eye,
   // `unknown`/commands a SquareTerminal; the header's glyph is the first call's
   // own category (`nativeChatToolRunHeader`'s settledHeaderIcon).
@@ -233,7 +241,8 @@ function OrcaToolRun({ calls, disclosure, live = false }: {
  * subagent/task cards draw above the tool header and outlive their turn.
  * Pivot2's only such card is the assistant's real `task_ref` dispatch block;
  * its members are that block's own goals (WorkItemDto.goal), no invented tree. */
-function OrcaDispatchedRoster({ calls, disclosure }: {
+function OrcaDispatchedRoster({ calls, disclosure, onOpenTask }: {
+  readonly onOpenTask?: (item: WorkItemDto) => void
   readonly calls: readonly OrcaToolCall[]
   readonly disclosure: { open: boolean; setOpen: (next: boolean) => void }
 }) {
@@ -241,19 +250,15 @@ function OrcaDispatchedRoster({ calls, disclosure }: {
   // Orca `NativeChatSubagentRun` with `header.total === 1`: the dispatch's own
   // goal is the row's name (`NativeChatEventRow`'s one-line mark + words).
   // More than one dispatch draws one `NativeChatEventRow` per real task goal.
-  const rows = calls.map((call) => (
-    <div key={call.id} className="group/event-row @container/event-row relative flex min-h-6 items-start gap-1.5 font-sans text-sm leading-relaxed text-chat-foreground-faint">
-      <span className="relative mt-[5px] flex shrink-0"><Bot aria-hidden="true" className="size-3.5" /></span>
-      <span className="relative flex min-w-0 items-center gap-x-1 overflow-x-clip whitespace-nowrap">
-        <span className="text-chat-foreground">{call.input}</span>
-      </span>
-    </div>
+  const rows = calls.map(({ id, task, input }) => (
+    <button key={id} type="button" className="pivot-roster" disabled={!task || !onOpenTask}
+      onClick={() => { if (task) onOpenTask?.(task) }}>
+      <Bot size={15} /><span>{input}</span><small>{task ? taskStateLabels[task.state] : '已派单'}</small>
+      {task && <ChevronRight size={14} />}
+    </button>
   ))
   if (rows.length === 1) return <div className="mb-2 flex flex-col gap-1" data-native-chat-subagent-run="">{rows}</div>
-  const header = [
-    translate('components.native-chat.subagents.ran', 'Ran {{count}} subagents', { count: rows.length }),
-    translate('components.native-chat.subagents.state.completed', 'Completed'),
-  ].join(' · ')
+  const header = `已派出 ${rows.length} 个任务`
   return (
     <div className="mb-2 flex flex-col gap-1">
       <button type="button" onClick={() => disclosure.setOpen(!disclosure.open)}
@@ -329,11 +334,25 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
  * image/text attachments or long-prompt fold state, so those wrappers draw
  * their `children` as Orca does when nothing folds. */
 function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage }) {
+  const event = message.event
+  if (event) {
+    const label = event.kind === 'job_leased' ? '领取任务' : eventLabel(event.kind)
+    const summary = event.summary.replace(/^Worker (.+) 已领取任务$/, '$1')
+      .replace(/^(创建任务|产物已登记)\s+/, '')
+    return <div className="pivot-step" data-step={event.kind}>
+      <time dateTime={event.occurred_at} title={event.occurred_at}>{formatClock(event.occurred_at)}</time>
+      <div><strong>{label}</strong>{summary && summary !== label && <span>{summary}</span>}
+        {event.path && <code>{event.path}{event.additions != null && `  +${event.additions}`}{event.deletions != null && `  −${event.deletions}`}</code>}
+      </div>
+    </div>
+  }
   if (message.role === 'user') {
     return (
       <div className="group relative flex flex-col gap-0.5 items-end">
         <div className="min-w-0 max-w-[80%] rounded-xl border border-chat-user-border bg-chat-user-surface px-3.5 py-2.5 text-sm text-chat-foreground-strong select-text">
           <div className="-mx-3.5 px-3.5">
+            {message.attachmentTitles?.map((title, index) =>
+              <div key={index} className="pivot-attached"><Paperclip size={13} />{title}</div>)}
             <div className="native-chat-markdown text-sm" data-native-chat-find-entry={message.id}>
               <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
             </div>
@@ -391,8 +410,8 @@ function groupRunsWithDispatches(
     } else {
       out.push({ kind: 'message', message, id: message.id, turnKey })
     }
-    const calls = turnKey ? dispatchRuns(turnKey) : []
-    if (!turnKey || dispatchByTurn.has(turnKey)) continue
+    if (!turnKey || dispatchByTurn.has(turnKey) || (dispatchedTurnKeys && !dispatchedTurnKeys.has(turnKey))) continue
+    const calls = dispatchRuns(turnKey)
     // Orca's `NativeChatToolRun` draws its standalone roster/task rows ABOVE
     // the tool header, and `foldRow.outlivesTurn` keeps them drawn while a
     // settled turn's own work folds. Pivot2 proves these rows with the
@@ -854,74 +873,92 @@ function OrcaComposerToolbar({ left, right, primary, textarea }: {
   )
 }
 
-function OrcaComposer({ onSend, working, onStop, pending, seed }: {
-  readonly onSend: (text: string) => Promise<unknown>
+interface ComposerContext {
+  drafts: ReturnType<typeof createChatDrafts>
+  connected: boolean
+  model?: string | null
+  transport: KernelTransport
+  scope: string
+}
+
+function OrcaComposer({ onSend, working, onStop, pending, seed, composer }: {
+  readonly composer?: ComposerContext
+  readonly onSend: (text: string, handles?: readonly string[]) => Promise<unknown>
   readonly working: boolean
   readonly onStop?: () => void
   readonly pending: boolean
   readonly seed?: string | null
 }) {
-  const [draft, setDraft] = useState('')
   const textarea = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => { if (seed) { setDraft(seed); textarea.current?.focus() } }, [seed])
-  const send = useCallback(async () => {
-    const text = draft.trim()
-    if (!text || pending) return
-    // Orca clears submitted composer content only after structured transport acceptance.
-    await onSend(text)
-    setDraft('')
-  }, [draft, onSend, pending])
-  // Orca NativeChatComposerActions.tsx:186-369 order. With no host
-  // `sessionOptionsSurface` / snapshot (Pivot2's kernel publishes none),
-  // `NativeChatSessionOptionPickers` still draws its own pill trigger with the
-  // unknown-model label and `aria-disabled`: no model tiers, no picker menu,
-  // no Pivot-made control. Likewise no harness/effort/context/plan host data.
-  const modelPill = (
-    <button type="button" aria-disabled="true"
-      aria-label={translate('components.native-chat.composer.modelAndEffort', 'Model and effort')}
-      className="inline-flex h-6 shrink-0 max-w-64 cursor-pointer items-center justify-center gap-2 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-[color,background-color,opacity] outline-none hover:bg-accent hover:text-accent-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3">
-      <span data-composer-label className="flex min-w-0 items-center gap-1">
-        <span className="truncate text-chat-foreground">{translate('components.native-chat.composer.model', 'Model')}</span>
-        <ChevronDown className="size-3 shrink-0" />
-      </span>
-      <SlidersHorizontal data-composer-compact-icon className="hidden size-3.5" />
-    </button>
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [local] = useState(createChatDrafts)
+  const drafts = composer?.drafts ?? local
+  const scope = composer?.scope ?? 'global'
+  const { text: draft, files, uploading, sending, error } = useSyncExternalStore(
+    drafts.subscribe, () => drafts.read(scope), () => drafts.read(scope),
   )
-  const left: readonly ComposerControl[] = [
-    { id: 'attach', priority: 6, content: (
-      <button type="button" disabled aria-label={translate('components.native-chat.composer.attach', 'Attach file')}
-        className="inline-flex size-8 shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap text-muted-foreground disabled:opacity-50">
-        <Plus aria-hidden="true" className="size-4" />
-      </button>) },
-    { id: 'permissions', priority: 5, content: (
-      <button type="button" disabled aria-label={translate('components.native-chat.composer.noPty', 'Permissions')}
-        className="inline-flex size-8 shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap text-muted-foreground disabled:opacity-50">
-        <Shield aria-hidden="true" className="size-4" />
-      </button>) },
-  ]
-  const right: readonly ComposerControl[] = [
-    { id: 'model', content: <div className="flex min-w-0 items-center text-chat-foreground-faint">{modelPill}</div> },
-    { id: 'dictation', priority: 2, content: (
-      <button type="button" disabled aria-label={translate('components.native-chat.composer.startDictation', 'Start dictation')}
-        className="inline-flex size-8 shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap text-muted-foreground disabled:opacity-50">
-        <Mic aria-hidden="true" className="size-4" />
-      </button>) },
-  ]
+  const offline = composer?.connected === false
+  const disabled = pending || sending || uploading || offline
+  const global = composer?.scope === 'global'
+  useEffect(() => {
+    if (global) return registerGlobalComposerFocus('global', () => textarea.current?.focus())
+  }, [global])
+  useEffect(() => { if (seed) { drafts.update(scope, { text: seed }); textarea.current?.focus() } }, [seed, drafts, scope])
+  useLayoutEffect(() => {
+    const input = textarea.current
+    if (!input) return
+    input.style.height = 'auto'
+    input.style.height = input.scrollHeight + 'px'
+  }, [draft])
+  async function upload(file: File) {
+    if (!composer || disabled) return
+    drafts.update(scope, { uploading: true, error: '' })
+    try {
+      const result = await composer.transport.uploadAttachment(file, file.name)
+      drafts.update(scope, { files: [...drafts.read(scope).files, result] })
+    } catch (cause) {
+      drafts.update(scope, { error: cause instanceof Error ? cause.message : '附件上传失败' })
+    } finally { drafts.update(scope, { uploading: false }) }
+  }
+  const send = () => {
+    if (!disabled && !working) return drafts.send(scope, onSend)
+  }
+  const stop = async () => {
+    try { await onStop?.() }
+    catch { drafts.update(scope, { error: '停止失败，请重试' }) }
+  }
+  const left: readonly ComposerControl[] = composer ? [
+    { id: 'attach', content: <button type="button" disabled={disabled} aria-label="上传附件" title="上传图片或文档"
+      className="pivot-attach" onClick={() => fileRef.current?.click()}><Paperclip size={16} /></button> },
+  ] : []
+  const right: readonly ComposerControl[] = composer?.model ? [
+    { id: 'model', content: <span className="pivot-model" title={composer.model}>{composer.model}</span> },
+  ] : []
   return (
     <div data-composer-field="" className="@container/composer-field shrink-0 bg-chat-pane">
       <div className="native-chat-composer-gutter pt-2 pb-4">
         <div className="relative w-full mx-auto max-w-(--chat-content-max-width)">
           <div data-native-chat-dock-pinned=""
             className="group/composer border p-1.5 shadow-xs rounded-xl native-chat-composer-card border-chat-composer-border bg-chat-composer-surface [contain:paint]">
+            <input hidden type="file" ref={fileRef} accept=".png,.jpg,.jpeg,.txt,.md" onChange={(event) => {
+              const file = event.target.files?.[0]
+              if (file) void upload(file)
+              event.target.value = ''
+            }} />
+            {files.map((file) => <button key={file.handle} type="button" className="pivot-attachment" disabled={sending}
+              onClick={() => drafts.update(scope, { files: files.filter((f) => f.handle !== file.handle) })} aria-label={'移除 ' + file.title}>
+              {file.title}<X size={12} /></button>)}
+            {(offline || error || uploading) && <div className="pivot-warning" role="status">
+              {offline ? '连接中断，恢复后可发送' : uploading ? '正在上传…' : error}</div>}
             <div className="group/suggestion relative">
               <textarea ref={textarea} rows={1} value={draft} data-native-chat-composer-input=""
-                onChange={(event) => setDraft(event.target.value)}
+                onChange={(event) => drafts.update(scope, { text: event.target.value, error: '' })}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !working) {
                     event.preventDefault(); void send()
                   }
                 }}
-                placeholder={translate('components.native-chat.composer.placeholder', 'Ask anything, @ to mention files, / for commands')}
+                aria-label={global ? '发起对话' : '追问任务'} placeholder={global ? '描述目标，或附上资料…' : '补充要求或追问结果…'}
                 className="w-full bg-transparent px-2 py-1 text-sm outline-none min-h-12 max-h-[calc(8lh+0.5rem)] text-chat-foreground-strong placeholder:text-chat-foreground-faint overflow-y-auto scrollbar-sleek resize-none" />
             </div>
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -930,8 +967,8 @@ function OrcaComposer({ onSend, working, onStop, pending, seed }: {
                   <button type="button" data-native-chat-critical-action={working ? 'stop' : undefined}
                     aria-label={working ? translate('components.native-chat.stop', 'Stop the agent') : translate('components.native-chat.composer.send', 'Send')}
                     onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => { if (working) onStop?.(); else void send() }}
-                    disabled={pending || (!working && !draft.trim())}
+                    onClick={() => { if (working) void stop(); else void send() }}
+                    disabled={disabled || (!working && !draft.trim())}
                     className={cn('inline-flex size-8 shrink-0 items-center justify-center gap-2 rounded-full text-sm font-medium whitespace-nowrap cursor-pointer disabled:opacity-50',
                       working ? 'bg-secondary text-secondary-foreground hover:bg-secondary/80' : 'bg-primary text-primary-foreground hover:bg-primary/90')}>
                     {working ? <Square aria-hidden="true" className="size-3.5 fill-current" />
@@ -950,6 +987,8 @@ function OrcaComposer({ onSend, working, onStop, pending, seed }: {
 /* ── The chat surface itself ───────────────────────────────────────────────── */
 
 export interface OrcaChatViewProps {
+  readonly onOpenTask?: (item: WorkItemDto) => void
+  readonly composer?: ComposerContext
   readonly title: string
   readonly messages: readonly OrcaChatMessage[]
   readonly timings?: readonly OrcaTurnTiming[]
@@ -959,7 +998,7 @@ export interface OrcaChatViewProps {
   readonly dispatchedTasks?: ((turnId: string) => readonly OrcaToolCall[]) | null
   /** Turns whose assistant `task_ref` blocks prove a durable roster/task row. */
   readonly dispatchedTurnKeys?: ReadonlySet<string>
-  readonly onSend: (text: string) => Promise<unknown>
+  readonly onSend: (text: string, handles?: readonly string[]) => Promise<unknown>
   readonly onStop?: () => void
   readonly onClose?: () => void
   readonly seed?: string | null
@@ -969,9 +1008,10 @@ export interface OrcaChatViewProps {
 
 export function OrcaChatView({
   messages, timings = [], working = false, workerGroups = [],
-  dispatchedTasks = null, dispatchedTurnKeys, onSend, onStop, onClose, seed, memoryKey,
+  dispatchedTasks = null, dispatchedTurnKeys, onSend, onStop, onClose, seed, memoryKey, composer, onOpenTask,
 }: OrcaChatViewProps) {
   const disclosures = useOrcaDisclosures(memoryKey)
+  const scheme = useSyncExternalStore(subscribeAppearance, () => resolveAppearance(getAppearanceMode()), () => 'light')
   const [expandedTurns, setExpandedTurns] = useState<ReadonlySet<string>>(() => new Set())
   const [rosterOpen, setRosterOpen] = useState(false)
   const [sheetRow, setSheetRow] = useState<OrcaWorkerRow | null>(null)
@@ -1022,7 +1062,7 @@ export function OrcaChatView({
     jumpingRef.current = true
     followRef.current = true
     setShowJump(false)
-    scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' })
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
     window.setTimeout(() => { jumpingRef.current = false }, 600)
   }, [])
   useEffect(() => {
@@ -1064,9 +1104,9 @@ export function OrcaChatView({
     return () => { document.removeEventListener('pointerdown', press, true); document.removeEventListener('keydown', onKey, true) }
   }, [rosterOpen])
 
-  const submit = useCallback(async (text: string) => {
+  const submit = useCallback(async (text: string, handles?: readonly string[]) => {
     setPending(true)
-    try { await onSend(text) } finally { setPending(false) }
+    try { await onSend(text, handles) } finally { setPending(false) }
   }, [onSend])
   const toggleTurn = useCallback((turnId: string) => {
     setExpandedTurns((current) => {
@@ -1094,7 +1134,7 @@ export function OrcaChatView({
     const rowNode = row.kind === 'run'
       ? <OrcaToolRun calls={row.calls} disclosure={useDisclosure(`run:${row.id}`, false)} live={working} />
       : row.kind === 'roster'
-        ? <OrcaDispatchedRoster calls={turnKey ? dispatchRuns(turnKey) : []}
+        ? <OrcaDispatchedRoster onOpenTask={onOpenTask} calls={turnKey ? dispatchRuns(turnKey) : []}
             disclosure={useDisclosure(`roster:${row.id}`, false)} />
         : row.message.role === 'reasoning'
           ? <OrcaReasoningRow message={row.message} disclosure={useDisclosure(`reasoning:${row.id}`, false)} />
@@ -1115,7 +1155,7 @@ export function OrcaChatView({
   const sheetShown = sheetRow !== null
   return (
     <div ref={rootRef} data-native-chat-root="true" data-native-chat-working={working ? 'true' : 'false'} data-orca-chat=""
-      tabIndex={-1} data-native-chat-scheme="light" style={NATIVE_CHAT_APPEARANCE_STYLE}
+      tabIndex={-1} data-native-chat-scheme={scheme} style={NATIVE_CHAT_APPEARANCE_STYLE}
       className={cn(NATIVE_CHAT_APPEARANCE_ROOT_CLASS, 'flex h-full min-h-0 w-full flex-col focus:outline-none relative [container-type:size]')}>
       {/* NativeChatSubagentSheetLayer: contents keeps the pane's flex layout,
           inert still reaches every descendant while the sheet is shown. */}
@@ -1131,6 +1171,9 @@ export function OrcaChatView({
               className="scrollbar-sleek relative h-full overflow-x-hidden overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges] focus-visible:outline-none">
               <div className="native-chat-transcript-inset overflow-x-clip pt-10 pb-[calc(var(--spacing)*8+var(--native-chat-worker-chip-room,0px))] px-3 sm:px-4">
                 <div data-native-chat-transcript-column className={NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS}>
+                  {!content.length && composer?.scope === 'global' &&
+                    <div className="pivot-welcome"><Bot size={25} /><h2>想完成什么？</h2>
+                      <p>直接提问，或交代一项任务。需要后台执行时，可以在看板跟进进度和结果。</p></div>}
                   {content}
                   {counts.total > 0 ? <div style={{ height: 'calc(var(--spacing)*8)' }} /> : null}
                 </div>
@@ -1176,7 +1219,7 @@ export function OrcaChatView({
         {/* NativeChatDock: everything under the transcript, composer last. */}
         <div data-native-chat-dock tabIndex={undefined}
           className="scrollbar-sleek flex min-h-0 shrink flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
-          <OrcaComposer onSend={submit} working={working} onStop={onStop} pending={pending} seed={seed} />
+          <OrcaComposer composer={composer} onSend={submit} working={working} onStop={onStop} pending={pending} seed={seed} />
         </div>
       </div>
       <div ref={setSheetHost} className="contents" />

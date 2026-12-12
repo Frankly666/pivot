@@ -45,6 +45,7 @@ import './styles/appearance-mode.css'
  * with top-level selectors re-anchored to [data-orca-chat]. */
 import './styles/orca-native-chat.generated.css'
 import './styles/orca-native-chat.css'
+import './styles/workspace.css'
 import { MantineProvider } from '@mantine/core'
 import { AppShell } from './features/shell/AppShell'
 import { pivotTheme } from './theme/pivotTheme'

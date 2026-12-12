@@ -8,6 +8,8 @@ export default defineConfig({
     // Vite's alias is in vite.config.ts; Vitest uses its own config, so mirror it
     // here for the copied component modules the P0 dialog imports.
     alias: {
+      // Orca imports the pre-v2 subpath. The installed v2 exports sha256 from sha2.js.
+      '@noble/hashes/sha256': '@noble/hashes/sha2.js',
       '@': path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'src/vendor/orca/src/renderer/src'),
     },
   },

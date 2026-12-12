@@ -69,6 +69,8 @@ export function orcaTurnKeys(rows: readonly OrcaTranscriptRow[]): (string | unde
     if (row.turnKey !== undefined) current = row.turnKey
     else if (message?.turnId) current = message.turnId
     else if (message?.role === 'user') current = message.id
+    // Task events and gates have an independent lifetime, even between two replies.
+    else if ('turnKey' in row) current = undefined
     return current
   })
 }
@@ -235,7 +237,7 @@ function orcaRowMetrics(row: OrcaTranscriptRow): OrcaRowMetrics {
   }
   const message = row.message
   return {
-    role: message.role === 'user' ? 'user' : 'assistant',
+    role: message.role,
     textLines: estimateOrcaTextLines(message.text),
     imageCount: 0,
     toolCount: message.tools.length,

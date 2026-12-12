@@ -45,6 +45,7 @@ export const INITIAL_STATE: ConsoleState = {
 
 export type StoreAction =
   | { type: 'snapshot'; snapshot: Omit<ConsoleState, 'connected' | 'activeTurnId' | 'activeTurnStatus' | 'dispatchedTurnId' | 'lastTurnStatus' | 'settings' | 'error'> & { active_turn?: { turn_id: string; status: 'pending' | 'processing' } | null }; settings?: SettingsDto }
+  | { type: 'workers'; workers: readonly WorkerNodeDto[] }
   | { type: 'notice'; error: string }
   | { type: 'configuration'; configuration: SettingsDto }
   | { type: 'preferences'; preferences: Readonly<Record<string, string>> }
@@ -88,6 +89,7 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
   if (action.type === 'disconnect') {
     return { ...state, connected: false, error: action.error ?? null }
   }
+  if (action.type === 'workers') return { ...state, workers: action.workers }
   if (action.type === 'notice') return { ...state, error: action.error }
   if (action.type === 'configuration') {
     return { ...state, settings: action.configuration, error: null }
@@ -119,7 +121,6 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
     const dispatched = Array.isArray(payload.task_ids) && payload.task_ids.length > 0 ? turnId : null
     if (state.activeTurnId === turnId) return { ...state, activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: dispatched, lastTurnStatus }
     return lastTurnStatus ? { ...state, lastTurnStatus } : state
-    return state
   }
   if (kind === 'message' && payload.message) {
     const msg = payload.message as MessageDto

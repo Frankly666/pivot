@@ -21,27 +21,25 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Bot, CircleUser, FolderKanban, LayoutPanelLeft, ListTodo,
-  MessageSquare, Palette, Plus, Settings, SlidersHorizontal, StickyNote,
-  SquarePen, Zap, ChevronDown, PanelRight,
+  Archive, CircleCheck, Bot, CircleUser, FolderKanban, LayoutPanelLeft, ListTodo,
+  MessageSquare, Palette, Settings, StickyNote,
+  SquarePen, ChevronDown, PanelRight,
 } from 'lucide-react'
-import { uid } from '../../lib/ids'
-import { submitWithReconciliation } from '../../lib/submissions'
-import { KernelTransport } from '../../lib/transport'
 import type { WorkItemDto } from '../../contracts/api'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import type { MissionFilter } from '../../lib/missionCounts'
 import type { MissionProjection } from '../mission/missionProjection'
-import { MulticaCommentComposer } from '../mission/MulticaActivityFeed'
 import { MagpieMark } from './MagpieMark'
 import { requestGlobalDispatch } from '../mission/globalDispatch'
 
-export type WorkViewKey = 'my_issues' | 'my_agents' | 'all_issues'
-export const WORK_VIEW_KEYS: readonly WorkViewKey[] = ['my_issues', 'my_agents', 'all_issues']
+export type WorkViewKey = 'my_issues' | 'my_agents' | 'all_issues' | 'completed' | 'archived'
+export const WORK_VIEW_KEYS: readonly WorkViewKey[] = ['all_issues', 'my_issues', 'my_agents', 'completed', 'archived']
 /** packages/views/issue-views/builtin-views.tsx BUILTIN_VIEW_ICON (lucide equivalents). */
 export const WORK_VIEW_META: Readonly<Record<WorkViewKey, { label: string; Icon: typeof Bot; filter: MissionFilter | null }>> = {
-  my_issues: { label: '我的任务', Icon: CircleUser, filter: 'attention' },
-  my_agents: { label: '我的智能体在做', Icon: Bot, filter: 'running' },
+  completed: { label: '已完成', Icon: CircleCheck, filter: 'completed' },
+  archived: { label: '已归档', Icon: Archive, filter: 'archived' },
+  my_issues: { label: '待你处理', Icon: CircleUser, filter: 'attention' },
+  my_agents: { label: '进行中', Icon: Bot, filter: 'running' },
   all_issues: { label: '全部任务', Icon: ListTodo, filter: 'all' },
 }
 
@@ -50,7 +48,6 @@ export const WORK_VIEW_META: Readonly<Record<WorkViewKey, { label: string; Icon:
 const RAIL_SPACES = [
   { id: 'work', label: '工作', Icon: LayoutPanelLeft },
   { id: 'chat', label: '聊天', Icon: MessageSquare },
-  { id: 'autopilots', label: '自动化', Icon: Zap },
 ] as const
 
 export interface AppRailProps {
@@ -60,6 +57,8 @@ export interface AppRailProps {
   readonly onOpenMagpie?: () => void
   /** User Magpie quote: clicking 工作 returns to the work area (no extra exit button). */
   readonly onSelectWork?: () => void
+  readonly onSelectChat?: () => void
+  readonly chatOpen?: boolean
   /** AppShell's single mutually exclusive main view; drives the current-item highlight. */
   readonly mainView?: 'board' | 'settings' | 'worker' | 'magpie'
 }
@@ -72,27 +71,26 @@ export interface AppRailProps {
  * follows Multica's rail-workspaces.tsx:174-183 / app-rail.tsx and the local
  * .mc-rail__workspace token, but the class is mc-rail__brand (that old letter
  * tile was removed by user 19:44 and must not come back). */
-export function AppRail({ onOpenSettings, onOpenMagpie, onSelectWork, mainView = 'board' }: AppRailProps) {
+export function AppRail({ onOpenSettings, onOpenMagpie, onSelectWork, onSelectChat, chatOpen, mainView = 'board' }: AppRailProps) {
   const magpieActive = mainView === 'magpie'
   return (
-    <nav className="mc-rail" data-mc="app-rail" aria-label="应用导航" data-kernel-status="离线 · 无真实数据">
+    <nav className="mc-rail" data-mc="app-rail" aria-label="应用导航">
       <div className="mc-rail__brand" data-rail-brand aria-label="Pivot" title="Pivot">
         <img src={`${import.meta.env.BASE_URL}images/user-pivot-icon.png`} alt="Pivot" width={34} height={34} />
       </div>
       <ul className="mc-rail__spaces">
         {RAIL_SPACES.map(({ id, label, Icon }) => {
-          const inert = id !== 'work'
+          const open = id === 'chat' ? onSelectChat : onSelectWork
           return (
             <li key={id}>
               <button
                 type="button"
                 className="mc-rail__space"
                 data-space={id}
-                aria-current={id === 'work' && !magpieActive ? 'page' : undefined}
+                aria-current={id === (chatOpen ? 'chat' : 'work') && !magpieActive ? 'page' : undefined}
                 aria-label={label}
-                aria-disabled={inert || undefined}
-                title={inert ? `${label}（暂未接入）` : label}
-                onClick={id === 'work' && !inert ? () => onSelectWork?.() : undefined}
+                title={label}
+                onClick={open}
               >
                 {/* User 14:20 · smaller space glyph: Multica's own `size-4` (16px),
                  * the icon size of its nav rows and panel icons
@@ -127,7 +125,7 @@ export function AppRail({ onOpenSettings, onOpenMagpie, onSelectWork, mainView =
   )
 }
 
-/** Multica "project" rows derived from the only grouping Pivot's kernel exposes (repo / plugin). */
+/** Only repository-backed tasks belong to a project. */
 export interface WorkProject {
   readonly id: string
   readonly title: string
@@ -139,7 +137,8 @@ export interface WorkProject {
 export function workProjects(items: readonly WorkItemDto[]): readonly WorkProject[] {
   const groups = new Map<string, WorkItemDto[]>()
   for (const item of items) {
-    const key = item.repo?.trim() || item.plugin?.trim() || '无项目'
+    const key = item.repo?.trim()
+    if (!key) continue
     const bucket = groups.get(key)
     if (bucket) bucket.push(item)
     else groups.set(key, [item])
@@ -178,18 +177,10 @@ export interface WorkPanelProps {
   readonly now?: number
 }
 
-/** User 20:19 · same kernel submit adapter as GlobalSuperAgentDrawer.submit:
- * Multica's Leave-a-comment → dispatch.sendMessage with `task_ref: null`. */
-function submitGlobalComment(onSendMessage: WorkPanelProps['onSendMessage'], text: string): Promise<unknown> | void {
-  if (onSendMessage) return onSendMessage({ client_message_id: `sa62-${uid('msg')}`, text, task_ref: null, attachments: [] })
-  const transport = new KernelTransport()
-  return submitWithReconciliation(transport, { client_message_id: `sa62-${uid('msg')}`, text, task_ref: null, attachments: [] })
-}
-
 /** work-panel.tsx + space-panel.tsx: 280px panel, h-12 header, Inbox / 视图 / 项目, bottom dispatch. */
 export function WorkPanel({
   items, counts, activeView, onSelectView, activeProjectId, onSelectProject,
-  onOpenDetail, peekedId, mission, onSendMessage, now = Date.now(),
+  onOpenDetail, peekedId, mission, now = Date.now(),
 }: WorkPanelProps) {
   const [viewsOpen, setViewsOpen] = useState(true)
   const [projectsOpen, setProjectsOpen] = useState(true)
@@ -206,7 +197,6 @@ export function WorkPanel({
         <section className="mc-section" aria-labelledby="mc-views-heading">
           <div className="mc-section__head">
             <button type="button" className="mc-section__toggle" aria-expanded={viewsOpen} aria-controls="mc-views-list" onClick={() => setViewsOpen((v) => !v)}><ChevronDown size={14} className={viewsOpen ? 'is-open' : ''} aria-hidden="true" /><h3 id="mc-views-heading">视图</h3></button>
-            <button type="button" className="mc-section__add" aria-label="新建视图" title="新建视图" disabled><Plus size={14} /></button>
           </div>
           {viewsOpen ? (
             <ul className="mc-panel__list" id="mc-views-list" aria-label="视图">
@@ -214,10 +204,10 @@ export function WorkPanel({
                 const meta = WORK_VIEW_META[key]
                 return (
                   <li key={key}>
-                    <button type="button" className="mc-row" data-mc="nav-item" data-active={activeView === key ? 'true' : 'false'} data-work-view={key} aria-current={activeView === key ? 'page' : undefined} onClick={() => onSelectView(key)}>
+                    <button type="button" className="mc-row" data-mc="nav-item" data-active={!activeProjectId && activeView === key ? 'true' : 'false'} data-work-view={key} aria-current={!activeProjectId && activeView === key ? 'page' : undefined} onClick={() => onSelectView(key)}>
                       <meta.Icon size={16} aria-hidden="true" />
                       <span className="mc-row__label">{meta.label}</span>
-                      {key === 'all_issues' ? <span className="mc-row__count">{counts.all}</span> : null}
+                      <span className="mc-row__count">{counts[meta.filter ?? 'all']}</span>
                     </button>
                   </li>
                 )
@@ -231,7 +221,6 @@ export function WorkPanel({
         <section className="mc-section" aria-labelledby="mc-projects-heading">
           <div className="mc-section__head">
             <button type="button" className="mc-section__toggle" aria-expanded={projectsOpen} aria-controls="mc-projects-list" onClick={() => setProjectsOpen((v) => !v)}><ChevronDown size={14} className={projectsOpen ? 'is-open' : ''} aria-hidden="true" /><h3 id="mc-projects-heading">项目</h3></button>
-            <button type="button" className="mc-section__add" aria-label="新建项目" title="新建项目" disabled><Plus size={14} /></button>
           </div>
           {projectsOpen ? (
             <ul className="mc-panel__list" id="mc-projects-list" aria-label="项目">
@@ -255,7 +244,7 @@ export function WorkPanel({
                             </button>
                           </li>
                         ))}
-                        {project.items.length > 5 ? <li className="mc-tree__more">还有 {project.items.length - 5} 项</li> : null}
+                        {project.items.length > 5 ? <li className="mc-tree__more"><button type="button" onClick={() => onSelectProject(project.id)}>查看全部 {project.count} 项</button></li> : null}
                         {project.items.length === 0 ? <li className="mc-tree__more">没有任务</li> : null}
                       </ul>
                     ) : null}
@@ -268,14 +257,10 @@ export function WorkPanel({
         </section>
         ) : null}
       </div>
-      {/* User 20:19 · the Work panel BOTTOM owns the input now, not the narrow rail.
-       * Import-only reuse of the right drawer's MulticaCommentComposer (donor
-       * CommentInput, same attach/send/focus behavior); no rail-only mini input. */}
-      <footer className="mc-panel__footer" data-mc="work-panel-composer">
-        <MulticaCommentComposer
-          issueId="global"
-          onSubmit={(text) => submitGlobalComment(onSendMessage, text)}
-        />
+      <footer className="mc-panel__footer">
+        <button className="mc-row pivot-new" type="button" onClick={() => requestGlobalDispatch()}>
+          <SquarePen size={16} />发起对话
+        </button>
       </footer>
       {/* SA-44 · Reserved fixed tab shell (视图 / 项目): no conversation input here. */}
       {mission?.onOpenSettingsPane ? <span className="mc-panel__kernel-hook" data-work-panel-settings-hook hidden /> : null}
@@ -284,6 +269,8 @@ export function WorkPanel({
 }
 
 export interface PageHeaderProps {
+  readonly onOpenExecutors?: () => void
+  readonly onFilter?: (key: WorkViewKey) => void
   readonly title: string
   readonly counts: Readonly<Record<MissionFilter, number>>
   readonly connected: boolean
@@ -311,6 +298,7 @@ export interface PageHeaderProps {
  * `PopoverContent align="end" className="w-88 p-3"` shape with spacing-separated
  * sections and no dividers. Search moved to the rail SearchButton + ⌘K palette. */
 export function PageHeader({
+  onFilter, onOpenExecutors,
   title, counts, connected, paused, onlineWorkers, workerTotal,
   notesOpen = false, notesText = '', onToggleNotes, onNotesTextChange,
   onSendNotesToComposer, onOpenSettings, onOpenAppearance, onTogglePause,
@@ -330,13 +318,16 @@ export function PageHeader({
     document.addEventListener('keydown', onKey)
     return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey) }
   }, [displayOpen, filterOpen])
-  const statusText = !connected ? '离线 · 无真实数据' : paused ? '已暂停接收' : `在线 · ${onlineWorkers} worker`
+  const statusText = !connected ? '离线' : paused ? '已暂停接收' : `在线 · ${onlineWorkers} 个执行节点`
   return (
     <header className="mc-page-header" data-mc="page-header" ref={hostRef}>
-      <button type="button" className="mc-page-header__title" aria-expanded="true" title={title}>
+      <button type="button" className="mc-page-header__title" aria-expanded={filterOpen} title="筛选任务"
+        onClick={() => { setFilterOpen(!filterOpen); setDisplayOpen(false) }}>
         <ListTodo size={16} aria-hidden="true" /><span>{title}</span><ChevronDown size={12} aria-hidden="true" />
       </button>
-      <button type="button" className="mc-page-header__icon" aria-label="筛选" title="筛选" aria-expanded={filterOpen} onClick={() => { setFilterOpen((open) => !open); setDisplayOpen(false) }}><SlidersHorizontal size={14} /></button>
+      {!connected || paused ? <span className="pivot-capacity">{paused ? '已暂停' : '离线'}</span>
+        : !onlineWorkers && <button className="pivot-capacity" type="button" onClick={onOpenExecutors}
+            title="查看执行节点设置">暂无在线节点 · 去设置</button>}
       <div className="mc-page-header__spacer" />
       {/* view-header.tsx right cluster: exactly two icon buttons (Display + New).
        * User 14:20: the main-brain model select is gone from this header — it is a
@@ -349,11 +340,10 @@ export function PageHeader({
         /* Count info may only live in a header-triggered menu, never as a permanent row. */
         <div className="mc-display" data-mc="filter-popover" role="dialog" aria-label="筛选与计数">
           <div className="mc-display__section">
-            <div className="mc-display__row"><span>全部</span><span className="mc-display__num">{counts.all}</span></div>
-            <div className="mc-display__row"><span>待你处理</span><span className="mc-display__num">{counts.attention}</span></div>
-            <div className="mc-display__row"><span>进行中</span><span className="mc-display__num">{counts.running}</span></div>
-            <div className="mc-display__row"><span>已收尾的任务</span><span className="mc-display__num">{counts.completed}</span></div>
-            <div className="mc-display__row"><span>已归档</span><span className="mc-display__num">{counts.archived}</span></div>
+            {WORK_VIEW_KEYS.map((key) => <button type="button" key={key} className="mc-display__action"
+              onClick={() => { onFilter?.(key); setFilterOpen(false) }}>
+              {WORK_VIEW_META[key].label} <span>{counts[WORK_VIEW_META[key].filter ?? 'all']}</span>
+            </button>)}
           </div>
         </div>
       ) : null}
