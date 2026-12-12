@@ -1,0 +1,149 @@
+import { useId, useRef, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
+import type { ExecutorProfileDto, ExecutorProfileRequest } from '../../contracts/api'
+import { uid } from '../../lib/ids'
+import type { KernelTransport } from '../../lib/transport'
+import { AgentSetup } from './AgentSetup'
+import { CATALOG_LABELS } from './executorCatalog'
+import ExecutorAgentIcon, { friendlyModelLabel } from './ExecutorAgentIcon'
+
+const effortLabels: Record<string, string> = { low: '低', medium: '中', high: '高' }
+const accessLabels: Record<string, string> = { readonly: '只读', worktree: '工作区写入', external: '外部操作' }
+const numeric = [
+  { key: 'max_concurrent', label: '最大并发', min: 1, max: 32 },
+  { key: 'timeout_s', label: '超时（秒）', min: 10, max: 7200 },
+  { key: 'heartbeat_interval_s', label: '心跳间隔（秒）', min: 1, max: 120 },
+] as const
+
+function editable(profile: ExecutorProfileDto): ExecutorProfileRequest {
+  const { model, fallback_model, effort, enabled, allowed_access, max_concurrent, timeout_s, heartbeat_interval_s } = profile
+  return { model, fallback_model, effort, enabled, allowed_access, max_concurrent, timeout_s, heartbeat_interval_s }
+}
+
+function modelName(id: string) {
+  const name = friendlyModelLabel(id)
+  return name === '自定义模型' ? id : name
+}
+
+type Props = {
+  id: string
+  initial: ExecutorProfileDto
+  models: string[]
+  transport: KernelTransport
+  connected: boolean
+  open: boolean
+  onlineNodes?: number
+  onToggle: () => void
+  onSaved?: (profile: ExecutorProfileDto) => void
+}
+
+/** Orca AgentCatalogRow interaction, backed by one complete Pivot executor profile.
+ * Collapsing the row keeps its unsaved draft. Access remains server-defined. */
+export function AgentRow({ id, initial, models, transport, connected, open, onlineNodes, onToggle, onSaved }: Props) {
+  const label = CATALOG_LABELS[id] ?? id
+  const panelId = useId()
+  const [saved, setSaved] = useState(() => editable(initial))
+  const [draft, setDraft] = useState(saved)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const pending = useRef(false)
+  const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
+  const unavailable = !connected || busy
+  const staleModel = (['model', 'fallback_model'] as const).some((key) =>
+    draft[key] !== saved[key] && !models.includes(draft[key]))
+  const change = (values: Partial<ExecutorProfileRequest>) => {
+    setDraft((previous) => ({ ...previous, ...values }))
+    setNotice('')
+    setError('')
+  }
+  async function save(next: ExecutorProfileRequest) {
+    if (pending.current || unavailable || staleModel) return
+    pending.current = true
+    setBusy(true)
+    setNotice('')
+    setError('')
+    try {
+      const response = await transport.putExecutorProfile(id, next, uid('cmd'))
+      const result = editable(response)
+      setSaved(result)
+      setDraft(result)
+      setNotice('已保存')
+      onSaved?.(response)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '保存失败，请重试')
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="agent-row" data-agent={id} data-expanded={open} data-enabled={saved.enabled}>
+      <div className="agent-row-head">
+        <button type="button" aria-controls={panelId} aria-expanded={open} onClick={onToggle}>
+          <span className="agent-icon" aria-hidden="true"><ExecutorAgentIcon executorClass={id} size={20} /></span>
+          <span className="agent-identity">
+            <strong>{label}</strong>
+            <small title={saved.model}>{modelName(saved.model)} · 思考强度 {effortLabels[saved.effort] ?? saved.effort} · 并发 {saved.max_concurrent} · 超时 {saved.timeout_s}s</small>
+          </span>
+          <span className={`agent-row-badge${dirty ? ' is-dirty' : notice ? ' is-saved' : saved.enabled && onlineNodes ? ' is-online' : ''}`} role="status">
+            {busy ? '保存中…' : dirty ? '未保存' : notice || (!saved.enabled ? '已停用' : onlineNodes === undefined ? '' : onlineNodes > 0 ? `${onlineNodes} 节点在线` : '待接入节点')}
+          </span>
+        </button>
+        <button type="button" className="agent-switch" role="switch" aria-label={label + ' 启用状态'}
+          aria-checked={saved.enabled} disabled={unavailable || dirty} title={dirty ? '请先保存或撤销更改' : (saved.enabled ? '停用' : '启用')}
+          onClick={() => void save({ ...saved, enabled: !saved.enabled })}><span /></button>
+        <button type="button" className="agent-expand" aria-label={(open ? '收起 ' : '配置 ') + label}
+          aria-expanded={open} aria-controls={panelId} onClick={onToggle}><ChevronDown size={16} /></button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <div id={panelId} hidden={!open} className="agent-options">
+        <form onSubmit={(event) => { event.preventDefault(); void save(draft) }}>
+          <fieldset disabled={busy}>
+            <div className="agent-fields">
+              {(['model', 'fallback_model'] as const).map((key) => (
+                <label key={key}>{key === 'model' ? '执行模型' : '备用模型'}
+                  <span className="agent-select">
+                    <select value={draft[key]} disabled={!models.length} onChange={(e) => change({ [key]: e.target.value })}>
+                      {[...new Set([saved[key], draft[key], ...models])].map((value) =>
+                        <option key={value} value={value}>{modelName(value)}</option>)}
+                    </select>
+                    <ChevronDown size={14} aria-hidden="true" />
+                  </span>
+                </label>
+              ))}
+              <label>思考强度
+                <span className="agent-select">
+                  <select value={draft.effort} onChange={(e) => change({ effort: e.target.value })}>
+                    {Object.entries(effortLabels).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+                  </select>
+                  <ChevronDown size={14} aria-hidden="true" />
+                </span>
+              </label>
+              {numeric.map(({ key, label, min, max }) => (
+                <label key={key}>{label}
+                  <input type="number" required min={min} max={max} value={draft[key] || ''}
+                    onChange={(e) => change({ [key]: Number(e.target.value) })} />
+                </label>
+              ))}
+            </div>
+            {(!models.length || staleModel) && <p>请在上方刷新模型目录，再选择可用模型。</p>}
+            <div className="agent-line agent-save">
+              <span>任务权限 · {saved.allowed_access.map((key) => accessLabels[key] ?? key).join('、')}</span>
+              {dirty && <button type="button" onClick={() => change(saved)}>撤销更改</button>}
+              <button type="submit" disabled={unavailable || !dirty || staleModel}>{busy ? '保存中…' : '保存配置'}</button>
+            </div>
+          </fieldset>
+        </form>
+        {open && <fieldset disabled={dirty || unavailable || !saved.enabled}>
+          <AgentSetup activeClass={id} profile={saved} transport={transport} />
+          {(!saved.enabled || dirty) && (
+            <p className="agent-setup-hint">
+              {!saved.enabled ? '启用该执行器后，可进行本机配置或生成远程接入说明。' : '请先保存或撤销上方配置更改，再接入执行节点。'}
+            </p>
+          )}
+        </fieldset>}
+      </div>
+    </div>
+  )
+}

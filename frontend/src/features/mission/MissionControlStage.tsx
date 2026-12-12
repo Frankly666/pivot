@@ -54,7 +54,13 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
   const [localOpen, setLocalOpen] = useState(false)
   const globalDrawerOpen = mission?.chatOpen ?? localOpen
   const setGlobalDrawerOpen = mission?.setChatOpen ?? setLocalOpen
-  useEffect(() => { setSelectedId(null) }, [mission?.boardRequest])
+  // Revealing an Activity re-runs effects. Only an explicit Work click resets selection.
+  const boardRequest = useRef(mission?.boardRequest)
+  useEffect(() => {
+    if (boardRequest.current === mission?.boardRequest) return
+    boardRequest.current = mission?.boardRequest
+    setSelectedId(null)
+  }, [mission?.boardRequest])
   // Keep archived tasks accessible until the user folds the column.
   const [archivedCollapsed, setArchivedCollapsed] = useState(false)
   const [columnOrder, setColumnOrder] = useState<readonly MissionBoardColumnId[]>(loadColumnOrder)
@@ -218,6 +224,8 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
     <div className="mission-stage" data-mission-control-stage data-right-drawer={globalDrawerOpen && !selectedItem ? 'global' : undefined} onFocusCapture={handleTaskFocus}>
       {/* space-panel.tsx / work-panel.tsx: real 视图 + 项目 tree, dispatch at the bottom. */}
       <WorkPanel
+        connected={view.connected}
+        onSendMessage={dispatch.sendMessage}
         items={view.items}
         counts={boardCounts}
         projection={proj}

@@ -1,7 +1,13 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { MantineProvider } from '@mantine/core'
+import { QuickDispatch } from '../src/features/mission/QuickDispatch'
 import { TaskBrief } from '../src/features/mission/TaskBrief'
+import { TaskFlow } from '../src/features/mission/TaskFlow'
+import { nodeHint, taskFlow } from '../src/features/mission/taskFlowModel'
+import { AgentRow } from '../src/features/settings/AgentRow'
 import { KernelTransport } from '../src/lib/transport'
+import { pivotTheme } from '../src/theme/pivotTheme'
 import { describe, expect, it, vi } from 'vitest'
 import type { MessageDto, WorkItemDto } from '../src/contracts/api'
 import { INITIAL_STATE } from '../src/lib/store'
@@ -93,5 +99,84 @@ describe('桌面任务流程', () => {
     await again
     expect(drafts.read('t').text).toBe('下一条')
     expect(drafts.read('global').text).toBe('新任务')
+  })
+
+  it('左下角快捷输入框在在线和断线状态下分别展示回车提示与等待提示', () => {
+    const online = renderToStaticMarkup(createElement(QuickDispatch, {
+      connected: true, send: vi.fn(async () => undefined), onSent: vi.fn(),
+    }))
+    expect(online).toContain('aria-label="快捷输入"')
+    expect(online).toContain('Enter 发送')
+    expect(online).toContain('disabled=""')
+    const offline = renderToStaticMarkup(createElement(QuickDispatch, {
+      connected: false, send: vi.fn(async () => undefined), onSent: vi.fn(),
+    }))
+    expect(offline).toContain('等待重新连接')
+  })
+
+  it('执行器行展开后展示模型、参数与接入提示，停用时禁用接入并提示原因', () => {
+    const transport = new KernelTransport()
+    const baseProfile = {
+      model: 'workbuddy/hy4std', fallback_model: 'workbuddy/hy4flash',
+      allowed_access: ['readonly'], max_concurrent: 2, timeout_s: 900,
+      effort: 'high', heartbeat_interval_s: 5, enabled: true,
+    }
+    const expanded = renderToStaticMarkup(createElement(MantineProvider, { theme: pivotTheme, env: 'test' },
+      createElement(AgentRow, {
+        id: 'codex', initial: baseProfile, models: ['workbuddy/hy4std', 'workbuddy/hy4flash'],
+        transport, connected: true, onlineNodes: 1, open: true, onToggle: vi.fn(),
+      }),
+    ))
+    expect(expanded).toContain('Codex')
+    expect(expanded).toContain('1 节点在线')
+    expect(expanded).toContain('思考强度 高 · 并发 2 · 超时 900s')
+    expect(expanded).toContain('任务权限 · 只读')
+    expect(expanded).toContain('接入执行节点')
+
+    const disabled = renderToStaticMarkup(createElement(MantineProvider, { theme: pivotTheme, env: 'test' },
+      createElement(AgentRow, {
+        id: 'pi', initial: { ...baseProfile, enabled: false }, models: ['workbuddy/hy4std'],
+        transport, connected: true, open: true, onToggle: vi.fn(),
+      }),
+    ))
+    expect(disabled).toContain('已停用')
+    expect(disabled).toContain('启用该执行器后，可进行本机配置或生成远程接入说明。')
+  })
+
+  it('任务流程线按真实租约与进度事件构建泳道，排队时给出具体缺口原因', () => {
+    const now = Date.parse('2026-12-12T05:01:00Z')
+    const plugin = {
+      name: 'research', version: '1', summary: '', when_to_use: '', requires: ['os=linux'],
+      access: 'readonly' as const, executor: 'claude-code', outputs: [], renderer: '',
+    }
+    const macWorker = {
+      id: 'w_mac', name: '本地 Mac', capacity: 1, revoked: false, paused: false,
+      last_seen_at: '2026-12-12T05:00:55Z',
+      labels: { os: 'mac', 'executor:claude-code': '2.1', readonly_only: true },
+    }
+    expect(nodeHint(plugin, [macWorker], now)).toContain('需要 Linux')
+
+    const linuxWorker = { ...macWorker, id: 'w_lin', name: '本机 Linux', labels: { ...macWorker.labels, os: 'linux' } }
+    expect(nodeHint(plugin, [linuxWorker], now)).toBe('等待可用节点领取')
+
+    const events = [
+      { id: 'e1', kind: 'task_created', actor: 'router', summary: '创建任务', occurred_at: '2026-12-12T05:00:00Z' },
+      { id: 'e2', kind: 'job_leased', actor: 'w_lin', summary: 'Worker 本机 Linux 已领取任务', occurred_at: '2026-12-12T05:00:04Z' },
+      { id: 'e3', kind: 'progress', actor: 'w_lin', summary: '读取资料', occurred_at: '2026-12-12T05:00:10Z' },
+      { id: 'e4', kind: 'progress', actor: 'w_lin', summary: '结论文本', occurred_at: '2026-12-12T05:00:30Z' },
+      { id: 'e5', kind: 'completed', actor: 'w_lin', summary: '结论文本', occurred_at: '2026-12-12T05:00:30Z' },
+    ]
+    const doneTask = { ...task, state: 'done' as const, updated_at: '2026-12-12T05:00:30Z' }
+    const flow = taskFlow(doneTask, events, now)
+    expect(flow.leases).toHaveLength(1)
+    expect(flow.leases[0]?.steps.some((step) => step.kind === 'long')).toBe(true)
+    expect(flow.entries.map((event) => event.id)).toEqual(['e1', 'e2', 'e3', 'e5'])
+
+    const html = renderToStaticMarkup(createElement(TaskFlow, {
+      item: doneTask, events, workers: [linuxWorker], items: [doneTask], connected: true,
+    }))
+    expect(html).toContain('执行流程')
+    expect(html).toContain('本机 Linux')
+    expect(html).toContain('4 步')
   })
 })

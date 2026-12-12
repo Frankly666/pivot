@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <style>
+    .bg { fill: url(#bg-light); stroke: rgba(15,23,42,0.12); }
+    .pillar { fill: url(#p-light); }
+    .wing { fill: url(#w-light); }
+    .core { fill: url(#c-light); }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: url(#bg-dark); stroke: rgba(255,255,255,0.14); }
+      .pillar { fill: url(#p-dark); }
+      .wing { fill: url(#w-dark); }
+      .core { fill: url(#c-dark); }
+    }
+  </style>
+  <defs>
+    <linearGradient id="bg-light" x1="16" y1="0" x2="16" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#eef1f6" />
+    </linearGradient>
+    <linearGradient id="bg-dark" x1="16" y1="0" x2="16" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#282c36" />
+      <stop offset="100%" stop-color="#15171d" />
+    </linearGradient>
+    <linearGradient id="p-light" x1="7.5" y1="6.4" x2="12.5" y2="25.6" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#263143" />
+    </linearGradient>
+    <linearGradient id="w-light" x1="14.5" y1="6.4" x2="24.5" y2="19.2" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e293b" />
+      <stop offset="100%" stop-color="#3b475c" />
+    </linearGradient>
+    <linearGradient id="c-light" x1="14.5" y1="12.6" x2="18.1" y2="21.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5c6c86" />
+      <stop offset="100%" stop-color="#8797b0" />
+    </linearGradient>
+    <linearGradient id="p-dark" x1="7.5" y1="6.4" x2="12.5" y2="25.6" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#dbe3ef" />
+    </linearGradient>
+    <linearGradient id="w-dark" x1="14.5" y1="6.4" x2="24.5" y2="19.2" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d7e0ed" />
+      <stop offset="100%" stop-color="#9aa8be" />
+    </linearGradient>
+    <linearGradient id="c-dark" x1="14.5" y1="12.6" x2="18.1" y2="21.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8192ab" />
+      <stop offset="100%" stop-color="#58677e" />
+    </linearGradient>
+  </defs>
+  <rect class="bg" x="0.75" y="0.75" width="30.5" height="30.5" rx="8.25" stroke-width="1.2" />
+  <path class="pillar" d="M7.5 9.2L12.5 6.4V22.8L7.5 25.6V9.2Z" />
+  <path class="wing" d="M14.5 6.4H22.8C23.85 6.4 24.7 7.25 24.7 8.3V16.4L19.7 19.2V11.2H14.5V6.4Z" />
+  <path class="core" d="M14.5 14.4L18.1 12.4V19.4L14.5 21.4V14.4Z" />
+</svg>

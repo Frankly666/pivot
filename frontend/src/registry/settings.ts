@@ -5,7 +5,7 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-/** Settings registry: data-driven panels (schema + custom). SettingsModal reads this list (F2). */
+/** Settings registry: data-driven panels (schema + custom). SettingsPage reads this list (F2). */
 
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
 import type { ScreenProps } from './types'
@@ -22,7 +22,7 @@ const SchemaSettingsPane = lazy(() => import('../features/settings/SchemaSetting
 const ExecutorsPane = lazy(() => import('../features/settings/ExecutorsPane'))
 const SafetySettingsPane = lazy(() => import('../features/settings/SafetySettingsPane'))
 
-export const SettingsModalHost = lazy(() => import('../features/settings/SettingsModal'))
+export const SettingsPageHost = lazy(() => import('../features/settings/SettingsModal'))
 
 /** SA-46 · in-shell worker CollectionPage host. Exposed from the registry so AppShell
  *  stays registry-driven (F2) instead of reaching into features/settings directly. */

@@ -120,13 +120,33 @@ export function OrcaChatHost({
   )
   const dispatchedTurnKeys = useMemo(() => showGlobal ? orcaDispatchedTurnKeys(dialogState) : undefined, [showGlobal, dialogState])
 
+  const taskEvents = useMemo(() => {
+    const raw = detail?.events ?? []
+    const isWorking = selectedItem?.state === 'working'
+    const progressIndexes: number[] = []
+    raw.forEach((event, index) => {
+      if (event.kind === 'progress' && !event.thinking?.trim() && event.summary.trim()) {
+        progressIndexes.push(index)
+      }
+    })
+    const liveTail = new Set(isWorking ? progressIndexes.slice(-4) : [])
+    return raw.filter((event, index) => {
+      if (event.kind !== 'progress') return true
+      if (event.thinking?.trim()) return true
+      if (!liveTail.has(index)) return false
+      const next = raw[index + 1]
+      if (next && next.kind === 'completed' && next.summary.trim() === event.summary.trim()) return false
+      return true
+    })
+  }, [detail, selectedItem?.state])
+
   const taskMessages = useMemo(() => selectedItem ? orcaTaskMessages({
     item: selectedItem,
-    events: detail?.events ?? [],
+    events: taskEvents,
     gates: [],
     messages: dialogMessages,
     thinkingSse,
-  }) : [], [selectedItem, detail, dialogMessages, thinkingSse])
+  }) : [], [selectedItem, taskEvents, dialogMessages, thinkingSse])
 
   const workerGroups = useMemo(() => {
     if (!selectedItem) return []
@@ -193,6 +213,7 @@ export function OrcaChatHost({
           role="dialog" aria-modal="false" aria-label={title}>
           {selectedItem && <button type="button" className="pivot-close" aria-label="关闭任务" onClick={close}>×</button>}
           {selectedItem && <TaskBrief key={`brief:${scope}`} item={selectedItem} gates={detail?.gates ?? state.gates}
+            events={detail?.events ?? []} workers={state.workers} items={state.items} onOpenTask={onOpenTask}
             plugin={state.plugins.find((p) => p.name === selectedItem.plugin)} onOpenExecutors={onOpenExecutors}
             transport={transport} connected={state.connected} onAction={onAction} />}
           {selectedItem && detailError && <div className="pivot-warning" role="alert">执行记录加载失败

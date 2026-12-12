@@ -216,7 +216,11 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         saveModel: (model) => updateConfiguration(() => transport.saveModel(model)),
         saveUiSetting: async (key, value) => { await transport.saveUiSetting(key, value) },
         savePreference: async (key, value) => { act({ type: 'preferences', preferences: await transport.savePreference(key, value) }) },
-        toggleWorker: async (id, paused) => { await transport.toggleWorker(id, paused) },
+        toggleWorker: async (id, paused) => {
+          await transport.toggleWorker(id, paused)
+          const workers = await transport.fetchWorkers().catch(() => null)
+          if (workers && aliveRef.current) act({ type: 'workers', workers })
+        },
         setTheme: (next) => { applyTheme(next); setThemeState(next) },
         retryConnect: () => { void connect() },
       }
@@ -259,7 +263,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
    * official native iframe (no dialog, no settings pane). The composer's model
    * button and the drawer's three-dot button keep their own workbench dialog. */
   const openMagpieNative = useCallback(() => { setWorkbenchState((current) => ({ ...current, open: false })); setMainView('magpie') }, [])
-  const openSettings = useCallback(() => setMainView('settings'), [])
+  const openSettings = useCallback(() => setMainView((current) => current === 'settings' ? 'board' : 'settings'), [])
   const openAppearance = useCallback(() => { setSettingsPane('appearance'); setMainView('settings') }, [])
   const closeSurface = useCallback(() => setMainView('board'), [])
   /** Settings panes are all embedded in the settings page — `executors` (worker) included. Neither the
@@ -278,6 +282,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const openSearch = useCallback(() => { setMainView('board'); setSearchOpen(true) }, [])
   const closeSearch = useCallback(() => setSearchOpen(false), [])
   useEffect(() => {
+    if (mainView !== 'board') return
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
@@ -286,7 +291,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [])
+  }, [mainView])
 
   const mission: MissionViewControls = useMemo(() => ({
     chatOpen, setChatOpen, boardRequest,

@@ -1,4 +1,4 @@
-/* Settings dialog chrome · Multica settings page (left nav + right content) inside a dialog.
+/* Settings page base styles.
  * Provenance:
  *   packages/views/settings/components/settings-page.tsx (ListColumn nav / search / content)
  *   packages/views/settings/components/settings-layout.tsx (section / card / row / scope / save)
@@ -13,66 +13,10 @@
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
 
-/* Full-bleed page inside Pivot sa41-card (kept for the page variant; the dialog below is what
- * MainSurface renders now). */
-.sa41-card--settings {
-  display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0;
+.sa41-card.sa41-card--settings {
+  flex-direction: column;
+  --mc-settings-nav-column-w: clamp(216px, 18vw, 274px);
 }
-.sa41-card--settings > [data-mc='settings'] { flex: 1 1 auto; min-height: 0; }
-
-/* —— settings dialog —— *
- * MainSurface renders settings as McDialogOverlay + McDialogContent over the board. The shared
- * recipe in multica-primitives.css is for small confirm dialogs: at ≥40rem it caps max-width at
- * 24rem, too narrow for the nav + content. Dialog geometry follows Multica
- * themes-dialog.tsx's DialogContent: max-h-[min(44rem,calc(100%-2rem))] sm:max-w-3xl p-0
- * (= 48rem, dialog.tsx sm:max-w-sm overridden by the themes dialog). Radius / shadow / ring /
- * surface stay on the shared recipe. Imported after multica-primitives.css (main.tsx), same
- * specificity, so these win.
- *
- * The body's widths are NOT derived from the 48rem dialog cap: Multica settings is a full
- * page, where the ListColumn nav takes --sidebar-width and the body's centred
- * --settings-column (56rem / 64rem) is padded md:px-10 (settings-page.tsx:590,624). The
- * dialog's width is that same page geometry — nav + column + the column's 40px insets — so the
- * right pane is wide enough for Multica's content before the viewport's 2rem gutter clamps it.
- * Squeezing the page into 48rem is what made the 280px nav a third of the dialog and distorted
- * the content.
- *
- * User 14:20 · the dialog is now the SAME width on every pane, including worker:
- * --mc-settings-dialog-column is a fixed 64rem (Multica's `wide` column value,
- * settings-page.tsx:590 — the widest column any pane asks for), and SettingsModal no longer
- * mirrors the active pane's 56rem/64rem onto :root. The left/right ratio therefore follows
- * Multica's settings layout consistently: nav = --sidebar-width (280px via
- * --mc-settings-nav-column-w from sidebar.tsx SIDEBAR_WIDTH_THEMED), content = dialog minus
- * nav, with the 56rem/64rem column centred inside that content (mx-auto + md:px-10).
- * Clicking worker changes only the column inside the content, never the dialog's width. */
-:root {
-  /* sidebar.tsx SIDEBAR_WIDTH_DEFAULT / SIDEBAR_WIDTH_THEMED: ListColumn width="nav" is
-   * w-(--sidebar-width), i.e. clamp(200px, var(--sidebar-panel-width, 280px), 320px). */
-  --mc-settings-nav-w: 280px;
-  --mc-settings-nav-column-w: clamp(200px, var(--mc-sidebar-panel-width, var(--mc-settings-nav-w)), 320px);
-  /* Fixed for ALL panes: settings-page.tsx:590 `active.wide ? "64rem" : "56rem"` (wide). */
-  --mc-settings-dialog-column: 64rem;
-}
-.settings-dialog {
-  display: flex; flex-direction: column; gap: 0;
-  /* themes-dialog.tsx: max-h-[min(44rem,calc(100%-2rem))]; dialog.tsx: max-w-[calc(100%-2rem)] */
-  max-height: min(44rem, calc(100% - 2rem));
-  width: calc(100% - 2rem);
-  max-width: calc(100% - 2rem);
-  padding: 0; /* themes-dialog.tsx p-0 */
-  overflow: hidden;
-}
-@media (min-width: 40rem) {
-  /* --sidebar-width nav (200–320, theme-set) + --settings-column + md:px-10 × 2.
-   * No per-pane override: one width, one nav/content ratio (worker included). */
-  .settings-dialog {
-    width: calc(var(--mc-settings-nav-column-w) + var(--mc-settings-dialog-column) + 80px);
-    max-width: calc(100% - 2rem);
-  }
-}
-/* The body fills the dialog; its own nav / content scroll areas do the scrolling, so the
- * header and left nav stay put instead of the whole dialog scrolling. */
-.settings-dialog > [data-mc='settings'] { flex: 1 1 auto; min-height: 0; }
 
 [data-mc='settings'].settings-page {
   /* Inherits the sidebar width from :root (settings-page.tsx ListColumn → w-(--sidebar-width)). */

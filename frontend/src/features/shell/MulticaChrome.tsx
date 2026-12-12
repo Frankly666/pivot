@@ -30,6 +30,7 @@ import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import type { MissionFilter } from '../../lib/missionCounts'
 import type { MissionProjection } from '../mission/missionProjection'
 import { MagpieMark } from './MagpieMark'
+import { QuickDispatch } from '../mission/QuickDispatch'
 import { requestGlobalDispatch } from '../mission/globalDispatch'
 
 export type WorkViewKey = 'my_issues' | 'my_agents' | 'all_issues' | 'completed' | 'archived'
@@ -76,7 +77,25 @@ export function AppRail({ onOpenSettings, onOpenMagpie, onSelectWork, onSelectCh
   return (
     <nav className="mc-rail" data-mc="app-rail" aria-label="应用导航">
       <div className="mc-rail__brand" data-rail-brand aria-label="Pivot" title="Pivot">
-        <img src={`${import.meta.env.BASE_URL}images/user-pivot-icon.png`} alt="Pivot" width={34} height={34} />
+        <svg className="mc-rail__brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="pivot-brand-pillar" x1="7.5" y1="6.4" x2="12.5" y2="25.6" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="var(--pivot-mark-pillar-start)" />
+              <stop offset="100%" stopColor="var(--pivot-mark-pillar-end)" />
+            </linearGradient>
+            <linearGradient id="pivot-brand-wing" x1="14.5" y1="6.4" x2="24.5" y2="19.2" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="var(--pivot-mark-wing-start)" />
+              <stop offset="100%" stopColor="var(--pivot-mark-wing-end)" />
+            </linearGradient>
+            <linearGradient id="pivot-brand-core" x1="14.5" y1="12.4" x2="18.1" y2="21.4" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="var(--pivot-mark-core-start)" />
+              <stop offset="100%" stopColor="var(--pivot-mark-core-end)" />
+            </linearGradient>
+          </defs>
+          <path fill="url(#pivot-brand-pillar)" d="M7.5 9.2L12.5 6.4V22.8L7.5 25.6V9.2Z" />
+          <path fill="url(#pivot-brand-wing)" d="M14.5 6.4H22.8C23.85 6.4 24.7 7.25 24.7 8.3V16.4L19.7 19.2V11.2H14.5V6.4Z" />
+          <path fill="url(#pivot-brand-core)" d="M14.5 14.4L18.1 12.4V19.4L14.5 21.4V14.4Z" />
+        </svg>
       </div>
       <ul className="mc-rail__spaces">
         {RAIL_SPACES.map(({ id, label, Icon }) => {
@@ -87,7 +106,7 @@ export function AppRail({ onOpenSettings, onOpenMagpie, onSelectWork, onSelectCh
                 type="button"
                 className="mc-rail__space"
                 data-space={id}
-                aria-current={id === (chatOpen ? 'chat' : 'work') && !magpieActive ? 'page' : undefined}
+                aria-current={id === (chatOpen ? 'chat' : 'work') && mainView === 'board' ? 'page' : undefined}
                 aria-label={label}
                 title={label}
                 onClick={open}
@@ -119,7 +138,7 @@ export function AppRail({ onOpenSettings, onOpenMagpie, onSelectWork, onSelectCh
           title="Magpie 官方工作台"
           onClick={() => onOpenMagpie?.()}
         ><MagpieMark size={18} /></button>
-        <button type="button" className="mc-rail__icon" data-rail-settings aria-label="设置" title="设置" onClick={onOpenSettings}><Settings size={18} /></button>
+        <button type="button" className="mc-rail__icon" data-rail-settings data-active={mainView === 'settings'} aria-current={mainView === 'settings' ? 'page' : undefined} aria-label="设置" title="设置" onClick={onOpenSettings}><Settings size={18} /></button>
       </div>
     </nav>
   )
@@ -171,16 +190,15 @@ export interface WorkPanelProps {
   readonly onOpenDetail: (item: WorkItemDto) => void
   readonly peekedId: string | null
   readonly mission?: MissionViewControls
-  /** User 20:19 · the bottom composer is the SAME donor composer as the right drawer,
-   * so it needs the same kernel send adapter (global Super Agent turn). */
-  readonly onSendMessage?: (submission: Parameters<ConsoleDispatch['sendMessage']>[0]) => Promise<unknown>
+  readonly connected?: boolean
+  readonly onSendMessage?: ConsoleDispatch['sendMessage']
   readonly now?: number
 }
 
 /** work-panel.tsx + space-panel.tsx: 280px panel, h-12 header, Inbox / 视图 / 项目, bottom dispatch. */
 export function WorkPanel({
   items, counts, activeView, onSelectView, activeProjectId, onSelectProject,
-  onOpenDetail, peekedId, mission, now = Date.now(),
+  onOpenDetail, peekedId, mission, connected, onSendMessage, now = Date.now(),
 }: WorkPanelProps) {
   const [viewsOpen, setViewsOpen] = useState(true)
   const [projectsOpen, setProjectsOpen] = useState(true)
@@ -257,12 +275,9 @@ export function WorkPanel({
         </section>
         ) : null}
       </div>
-      <footer className="mc-panel__footer">
-        <button className="mc-row pivot-new" type="button" onClick={() => requestGlobalDispatch()}>
-          <SquarePen size={16} />发起对话
-        </button>
-      </footer>
-      {/* SA-44 · Reserved fixed tab shell (视图 / 项目): no conversation input here. */}
+      {onSendMessage && <footer className="mc-panel__footer">
+        <QuickDispatch connected={!!connected} send={onSendMessage} onSent={() => requestGlobalDispatch()} />
+      </footer>}
       {mission?.onOpenSettingsPane ? <span className="mc-panel__kernel-hook" data-work-panel-settings-hook hidden /> : null}
     </aside>
   )

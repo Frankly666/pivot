@@ -63,8 +63,38 @@
  * rail-workspaces.tsx:174-183 WorkspaceAvatar (h-[34px] w-[34px]
  * border-surface-border bg-surface-raised ... shadow-[var(--surface-shadow)])
  * and the local .mc-rail__workspace token; no click handler, no Magpie. */
-.mc-rail__brand { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; margin-bottom: 12px; border-radius: var(--ds-radius-lg); background: var(--ds-surface-raised, var(--ds-surface)); box-shadow: var(--ds-surface-shadow); overflow: hidden; }
-.mc-rail__brand img { display: block; width: 34px; height: 34px; object-fit: contain; }
+.mc-rail__brand {
+  --pivot-mark-pillar-start: #0f172a;
+  --pivot-mark-pillar-end: #263143;
+  --pivot-mark-wing-start: #1e293b;
+  --pivot-mark-wing-end: #3c485e;
+  --pivot-mark-core-start: #5b6b85;
+  --pivot-mark-core-end: #8999b2;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: linear-gradient(180deg, #ffffff 0%, #f1f3f7 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 10px -4px rgba(15, 23, 42, 0.1);
+  overflow: hidden;
+}
+.dark .mc-rail__brand {
+  --pivot-mark-pillar-start: #ffffff;
+  --pivot-mark-pillar-end: #dbe3ef;
+  --pivot-mark-wing-start: #d7e0ed;
+  --pivot-mark-wing-end: #9aa8be;
+  --pivot-mark-core-start: #8091aa;
+  --pivot-mark-core-end: #56647a;
+  border-color: rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, #272b34 0%, #16181e 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 3px rgba(0, 0, 0, 0.48), 0 6px 14px -6px rgba(0, 0, 0, 0.6);
+}
+.mc-rail__brand-mark { display: block; width: 26px; height: 26px; }
 .mc-rail__actions { display: flex; flex: none; flex-direction: column; align-items: center; gap: 4px; margin: 8px 0; }
 .mc-rail__icon { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--ds-radius-lg); background: transparent; color: var(--ds-muted-foreground); cursor: pointer; transition: background-color var(--ds-dur-fast) var(--ds-ease-out), color var(--ds-dur-fast) var(--ds-ease-out); }
 /* The donor's `aria-[current=page]:bg-sidebar-accent` utility is emitted AFTER

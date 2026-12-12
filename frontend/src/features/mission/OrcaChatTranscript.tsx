@@ -339,9 +339,21 @@ function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage }) {
     const label = event.kind === 'job_leased' ? '领取任务' : eventLabel(event.kind)
     const summary = event.summary.replace(/^Worker (.+) 已领取任务$/, '$1')
       .replace(/^(创建任务|产物已登记)\s+/, '')
+    const showLabel = event.kind !== 'progress'
+    if (!showLabel && (!summary.trim() || summary.trim() === label) && !event.path) return null
+    const cleanSummary = (() => {
+      let text = summary.trim()
+      if ((text.match(/`/g) ?? []).length % 2 === 1) text += '`'
+      if ((text.match(/\*\*/g) ?? []).length % 2 === 1) text += '**'
+      return text
+    })()
+    const richSummary = event.kind === 'completed' && cleanSummary.length > 0
     return <div className="pivot-step" data-step={event.kind}>
       <time dateTime={event.occurred_at} title={event.occurred_at}>{formatClock(event.occurred_at)}</time>
-      <div><strong>{label}</strong>{summary && summary !== label && <span>{summary}</span>}
+      <div>{showLabel && <strong>{label}</strong>}
+        {summary && summary !== label && (richSummary
+          ? <div className="pivot-step-md native-chat-markdown"><ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{cleanSummary}</ReactMarkdown></div>
+          : <span>{summary}</span>)}
         {event.path && <code>{event.path}{event.additions != null && `  +${event.additions}`}{event.deletions != null && `  −${event.deletions}`}</code>}
       </div>
     </div>
