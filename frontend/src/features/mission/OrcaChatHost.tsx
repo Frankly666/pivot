@@ -13,13 +13,13 @@
  * OrcaChatTranscript.tsx and CHECKLIST.md.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { MessageSubmissionDto, TaskDetailDto, WorkItemDto } from '../../contracts/api'
+import type { MessageDto, MessageSubmissionDto, TaskDetailDto, WorkItemDto } from '../../contracts/api'
 import type { ConsoleState } from '../../lib/store'
 import type { KernelTransport } from '../../lib/transport'
 import { uid } from '../../lib/ids'
 import { OrcaChatView } from './OrcaChatTranscript'
 import {
-  orcaGlobalMessages, orcaTaskMessages, orcaTurnTimings,
+  orcaGlobalMessages, orcaTaskMessages, orcaTaskThinking, orcaTurnTimings,
   orcaWorkerRows,
 } from './orcaChatAdapter'
 import { orcaDispatchedTasks, orcaDispatchedTurnKeys } from './orcaChatAdapter'
@@ -47,6 +47,10 @@ export function OrcaChatHost({
   const [globalOpen, setGlobalOpen] = useState(true)
   const [seed, setSeed] = useState<string | null>(null)
   const [detail, setDetail] = useState<TaskDetailDto | null>(null)
+  /** `GET /user/messages` reads the same `MessageDto` shape as the snapshot;
+   * its assistant `blocks[0].kind=reasoning` is the durable copy of a main-brain
+   * turn's real thinking (the `role=reasoning` SSE frame is the live copy). */
+  const [historyMessages, setHistoryMessages] = useState<readonly MessageDto[]>([])
   const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => subscribeGlobalDispatch(() => { setGlobalOpen(true); onClearSelection() }), [onClearSelection])
@@ -73,24 +77,52 @@ export function OrcaChatHost({
     return () => { active = false; controller.abort() }
   }, [transport, selectedItem, detailKey])
 
-  const globalMessages = useMemo(() => orcaGlobalMessages(state), [state.messages])
-  const timings = useMemo(() => orcaTurnTimings(state), [state.messages, state.activeTurnId, state.lastTurnStatus])
-  const dispatchedTurnKeys = useMemo(() => orcaDispatchedTurnKeys(state), [state.messages])
+  // Reconnect/re-snapshot can miss an SSE-only reasoning frame; the same
+  // assistant `reasoning` block is durable in `GET /user/messages`. Merge by id,
+  // never invent a message: no thinking means no new row.
+  useEffect(() => {
+    const controller = new AbortController()
+    let active = true
+    void transport.fetchMessages(controller.signal)
+      .then((messages) => { if (active) setHistoryMessages(messages) })
+      .catch(() => { /* the snapshot/SSE projection is authoritative */ })
+    return () => { active = false; controller.abort() }
+  }, [transport])
+  const dialogMessages = useMemo(() => {
+    if (historyMessages.length === 0) return state.messages
+    const byId = new Map(state.messages.map((m) => [m.id, m]))
+    for (const message of historyMessages) if (!byId.has(message.id)) byId.set(message.id, message)
+    return [...byId.values()]
+  }, [state.messages, historyMessages])
+  const dialogState = useMemo(() => ({ ...state, messages: dialogMessages }), [state, dialogMessages])
+  const globalMessages = useMemo(() => orcaGlobalMessages(dialogState), [dialogState])
+  const timings = useMemo(() => orcaTurnTimings(dialogState), [dialogState])
+  // Worker `role=reasoning` `message` SSE frames bound to this task, keyed by
+  // their `TaskEventDto.id`. `orcaTaskMessages` dedupes them against the same
+  // thinking read through `GET /user/tasks/{id}` (`events[].thinking`).
+  const thinkingSse = useMemo(
+    () => selectedItem ? orcaTaskThinking(dialogMessages, selectedItem.id) : new Map(),
+    [selectedItem, dialogMessages],
+  )
+  const dispatchedTurnKeys = useMemo(() => orcaDispatchedTurnKeys(dialogState), [dialogState])
   const working = state.activeTurnId !== null
 
-  const taskMessages = useMemo(() => selectedItem && detail ? orcaTaskMessages({
+  const taskMessages = useMemo(() => selectedItem ? orcaTaskMessages({
     item: selectedItem,
-    events: detail.events,
-    gates: detail.gates,
-    messages: state.messages,
-  }) : [], [selectedItem, detail, state.messages])
+    events: detail?.events ?? [],
+    gates: detail?.gates,
+    messages: dialogMessages,
+    thinkingSse,
+  }) : [], [selectedItem, detail, dialogMessages, thinkingSse])
 
   const workerGroups = useMemo(() => {
     if (!selectedItem) return []
     const groups = orcaWorkerRows({ item: selectedItem, items: state.items, workers: state.workers, events: detail?.events })
     // Orca's subagent sheet shows a SECOND message list. Pivot2 has no
     // WorkerDockSnapshot/journal, so each roster row's own conversation is
-    // projected from that row's real kernel task detail/messages only.
+    // projected from that row's real kernel task detail/messages only. The
+    // worker sheet's own thinking goes through the same `events[].thinking`
+    // / `task_id` SSE dedup as the task dialog.
     return groups.map((group) => ({
       ...group,
       rows: group.rows.map((row) => ({
@@ -101,11 +133,12 @@ export function OrcaChatHost({
             item: state.items.find((candidate) => candidate.id === row.taskId) ?? selectedItem,
             events: row.taskId === selectedItem.id ? detail?.events ?? [] : [],
             gates: row.taskId === selectedItem.id ? detail?.gates ?? [] : [],
-            messages: state.messages,
+            messages: dialogMessages,
+            thinkingSse: orcaTaskThinking(dialogMessages, row.taskId),
           }),
       })),
     }))
-  }, [selectedItem, state.items, state.workers, state.messages, detail, taskMessages])
+  }, [selectedItem, state.items, state.workers, dialogMessages, detail, taskMessages])
 
   const submit = useCallback((text: string) => onSend({
     client_message_id: `sa62-${uid('msg')}`,
@@ -147,7 +180,7 @@ export function OrcaChatHost({
             timings={selectedItem ? [] : timings}
             working={!selectedItem && working}
             workerGroups={workerGroups}
-            dispatchedTasks={selectedItem ? null : (turnId: string) => orcaDispatchedTasks(state, turnId)}
+            dispatchedTasks={selectedItem ? null : (turnId: string) => orcaDispatchedTasks(dialogState, turnId)}
             dispatchedTurnKeys={selectedItem ? undefined : dispatchedTurnKeys}
             onSend={submit}
             onStop={onStop}

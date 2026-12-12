@@ -7,7 +7,7 @@
  */
 /** Sole network boundary in frontend/src (F1 enforced by check_shape.py). */
 
-import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, JoinCodeRevokeDto, JoinCodeViewDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkItemDto } from '../contracts/api'
+import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, JoinCodeRevokeDto, JoinCodeViewDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkItemDto } from '../contracts/api'
 import { STREAM_STALE_MS } from './reconnect'
 
 declare const __PIVOT_API_BASE__: string | undefined
@@ -102,6 +102,13 @@ export class KernelTransport {
 
   fetchSnapshot(): Promise<SnapshotDto> {
     return this.req<SnapshotDto>('/user/snapshot')
+  }
+
+  /** `GET /user/messages`: the same `MessageDto` shape as `snapshot.messages`,
+   * including an assistant's first `{"kind":"reasoning","text":...,"duration_ms":...}`
+   * block when the model stream really gave thinking. */
+  fetchMessages(signal?: AbortSignal): Promise<readonly MessageDto[]> {
+    return this.req<readonly MessageDto[]>('/user/messages', { signal })
   }
 
   fetchSettings(refreshModels = false): Promise<SettingsDto> {
@@ -281,6 +288,9 @@ export class KernelTransport {
         handler(event as MessageEvent)
       })
     }
+    // `role=reasoning` uses the existing `message` event: `payload.message` has
+    // `turn_id` (main-brain turn, `id=reasoning_{turn_id}`) or `task_id` with
+    // `turn_id=null` and the worker event's `id`. No seventh SSE kind, no new route.
     on('message', (e) => handlers.onMessage({ ...JSON.parse(e.data), cursor: cursor(e) }))
     on('task', (e) => {
       const payload = JSON.parse(e.data)

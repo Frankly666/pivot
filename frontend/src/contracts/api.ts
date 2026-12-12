@@ -24,12 +24,29 @@ export interface MessageDto {
   readonly session_id: string
   readonly channel: string
   readonly client_message_id: string
-  readonly role: 'user' | 'assistant'
+  /** `reasoning` is a real `message` SSE frame (the kernel's six SSE kinds),
+   * not a stored message: a main-brain turn's `thinking_delta` or one worker
+   * `type=thinking` frame. Absent from the snapshot when the provider gave no thinking. */
+  readonly role: 'user' | 'assistant' | 'reasoning'
   readonly text: string
+  /** The provider's real thinking is the FIRST block of an assistant message:
+   * `{"kind":"reasoning","text":...,"duration_ms":...}`. `duration_ms` is absent
+   * or null when upstream reported no span; never derive one from a local clock. */
   readonly blocks: readonly Record<string, unknown>[]
   readonly status: 'pending' | 'processing' | 'done' | 'failed' | 'aborted'
   readonly turn_id: string | null
+  /** A worker thinking SSE frame carries its task binding (`turn_id` is null).
+   * One row per (task_id, event id); snapshot assistant messages never carry it. */
+  readonly task_id?: string | null
   readonly created_at: string
+}
+
+/** Kernel `_reasoning_block` / `event_reasoning_fields`: the only accepted
+ * thinking shape. `duration_ms` is the provider's span or absent/null. */
+export interface ReasoningBlockDto {
+  readonly kind: 'reasoning'
+  readonly text: string
+  readonly duration_ms?: number | null
 }
 
 export interface AttachmentDto {
@@ -116,6 +133,12 @@ export interface TaskEventDto {
   readonly path?: string | null
   readonly additions?: number | null
   readonly deletions?: number | null
+  /** Real worker `type=thinking` text on a `kind == 'progress'` event
+   * (`EventView.kind` stays the original event kind); null when this event
+   * carries no thinking, so no placeholder row is drawn. */
+  readonly thinking?: string | null
+  /** Provider-reported span; null when upstream gave text but no duration. */
+  readonly thinking_duration_ms?: number | null
 }
 
 export interface TaskDetailDto {

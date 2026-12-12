@@ -51,6 +51,12 @@ export type StoreAction =
   | { type: 'disconnect'; error?: string }
   | { type: 'sse'; kind: SseEventKind; payload: Record<string, unknown> }
 
+/** A `role=reasoning` `message` frame is the kernel's real provider thinking
+ * (`turn_id` for a main-brain turn, `task_id` + event `id` for a worker frame),
+ * not a stored message. Keeping it in `state.messages` lets the same snapshot /
+ * SSE projection feed the dialog; the adapter dedupes it against the assistant's
+ * `blocks[0].kind=reasoning` and `TaskEventDto.thinking` so nothing draws twice.
+ */
 /**
  * SA-62 W0 rework / W-B01: the SSE replay `?after=0` replays OLD task snapshots
  * (live example: `tsk_9d453faa9edf46` state=working at cursors 1/2, while
@@ -117,6 +123,11 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
   }
   if (kind === 'message' && payload.message) {
     const msg = payload.message as MessageDto
+    // `role=reasoning` frames carry real provider thinking and a `turn_id`
+    // (main brain) or a `task_id` (worker). No thinking text means upstream
+    // gave none, so the frame never becomes a row or a placeholder.
+    if (msg.role === 'reasoning' && (typeof msg.text !== 'string' || !msg.text.trim()) &&
+      !(msg.blocks ?? []).some((block) => block.kind === 'reasoning')) return state
     const idx = state.messages.findIndex((m) => m.id === msg.id)
     const messages = idx === -1 ? [...state.messages, msg] : state.messages.map((m, i) => (i === idx ? msg : m))
     return { ...state, messages }

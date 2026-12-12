@@ -4,7 +4,10 @@
  * `NativeChatBlock[]`, turn timing and worker-dock rows. This file is ONLY a
  * projection of what the Pivot2 kernel already publishes: SnapshotDto, the 6
  * SSE kinds, MessageDto, WorkItemDto.active_job, TaskEventDto, GateDto,
- * WorkerNodeDto. No Orca host RPC, no journal submissions, no invented fields.
+ * WorkerNodeDto, plus the kernel's real `reasoning` fields: assistant
+ * `blocks[0].kind=reasoning`, `role=reasoning` `message` frames, and
+ * `TaskEventDto.thinking`/`thinking_duration_ms`. No Orca host RPC, no journal
+ * submissions, no invented fields, no placeholder thinking.
  *
  * Orca sources: shared/native-chat/native-chat-types.ts:102-359 (NativeChatMessage
  * / NativeChatBlock / NativeChatToolCallBlock), shared/native-chat/transcript/
@@ -16,6 +19,7 @@ import type {
 } from '../../contracts/api'
 import type { ConsoleState } from '../../lib/store'
 import { eventLabel, isHeartbeatEvent } from '../../lib/labels'
+import { formatNativeChatDuration } from '../../vendor/orca/src/shared/native-chat/transcript/turns/native-chat-duration'
 /** Orca's conversation scope: `MessageSubmissionDto.task_ref` reaches the
  * kernel as a `MessageDto.blocks[].task_ref` (today `task_id` inside a
  * `task_ref` block) on the USER message. An ASSISTANT reply's `task_ref`
@@ -42,6 +46,11 @@ export interface OrcaChatMessage {
   readonly timestamp: number
   readonly turnId: string | null
   readonly state?: 'completed'
+  /** Orca `nativeChatReasoningHeadline`'s `thoughtFor` branch normally
+   * subtracts `timestamp` from `completedAt`. Pivot2's kernel does not publish
+   * a thinking start/end pair, so on a reasoning row this is the provider's own
+   * `duration_ms` span replayed as an offset — never a local clock. Rows with
+   * no upstream span leave both headline inputs unset and draw 「推理」. */
   readonly completedAt?: number
   /** Orca NativeChatToolCallBlock[] for this row (kernel tool-ish events only). */
   readonly tools: readonly OrcaToolCall[]
@@ -92,6 +101,59 @@ const stamp = (iso: string | null | undefined): number => {
   return Number.isFinite(value) ? value : 0
 }
 
+/** Kernel `reasoning_text()` / `event_reasoning_fields`: only a real
+ * `{"kind":"reasoning","text":...}` block or a positive provider-reported
+ * `duration_ms` counts. A null duration stays null (no local clock fallback),
+ * and ordinary assistant prose is never reclassified as thinking. */
+export function orcaThinking(block: unknown): { text: string; durationMs: number | null } | null {
+  if (!block || typeof block !== 'object' || (block as { kind?: unknown }).kind !== 'reasoning') return null
+  const text = (block as { text?: unknown }).text
+  if (typeof text !== 'string' || !text.trim()) return null
+  const dur = (block as { duration_ms?: unknown }).duration_ms
+  return { text, durationMs: typeof dur === 'number' && Number.isFinite(dur) && dur >= 0 ? dur : null }
+}
+
+/** One Orca reasoning row from real kernel thinking. `completedAt` is Orca's
+ * headline input; `duration_ms` is the provider's span, converted to seconds
+ * by `nativeChatReasoningHeadline` through Orca's `formatNativeChatDuration`.
+ * No duration => no `completedAt` => 「推理」, never a made-up span. */
+function orcaReasoning(input: {
+  readonly id: string
+  readonly text: string
+  readonly timestamp: number
+  readonly turnId: string | null
+  readonly durationMs: number | null
+}): OrcaChatMessage {
+  return {
+    id: input.id,
+    role: 'reasoning',
+    text: input.text,
+    timestamp: input.timestamp,
+    turnId: input.turnId,
+    state: 'completed',
+    completedAt: input.durationMs === null ? undefined : input.timestamp + input.durationMs,
+    tools: [],
+  }
+}
+
+/** `TaskEventDto.thinking` / `thinking_duration_ms`: the same real thinking as
+ * its `role=reasoning` SSE frame, whose `id` is this event's id. Only
+ * `kind == 'progress'` events with a non-null, non-blank `thinking` count;
+ * the event's own kind is never overwritten. */
+export function orcaEventThinking(event: TaskEventDto): { text: string; durationMs: number | null } | null {
+  if (event.kind !== 'progress' || typeof event.thinking !== 'string' || !event.thinking.trim()) return null
+  const dur = event.thinking_duration_ms
+  return { text: event.thinking, durationMs: typeof dur === 'number' && Number.isFinite(dur) && dur >= 0 ? dur : null }
+}
+
+/** Orca's three Chinese reasoning headlines, from the provider's own span:
+ * 「思考了 {duration}」/「已思考」/「推理」. Used to check that a non-null
+ * `duration_ms` really reaches `OrcaReasoningRow` without a local clock. */
+export function orcaReasoningHeadlineDuration(durationMs: number | null): string | null {
+  if (durationMs === null) return null
+  return formatNativeChatDuration(Math.max(1, durationMs / 1000))
+}
+
 /** Orca's `nativeChatToolCategory` reads the rendered row word. Only kernel kinds
  * with a real Orca category word are tool calls; the rest stay text rows. */
 const TOOL_NAME_BY_KIND: Readonly<Record<string, string>> = {
@@ -118,21 +180,75 @@ function toolCallOf(event: TaskEventDto): OrcaToolCall | null {
 /* ── Layer 1: global Super Agent conversation ─────────────────────────────── */
 
 /** `ConsoleState.messages` (task_ref === null) → Orca message rows, in kernel
- * order. No journal position exists, so `created_at` is the only sort key. */
+ * order. No journal position exists, so `created_at` is the only sort key.
+ *
+ * Real thinking arrives twice for one main-brain turn: as a `role=reasoning`
+ * `message` SSE frame (`id=reasoning_{turn_id}`) and as the FIRST `blocks` entry
+ * of that turn's assistant `MessageDto` in the snapshot / GET /messages. They
+ * are the same provider text, so pick one per `turn_id`; an SSE row wins when
+ * both are present (it also carries the kernel-stamped arrival time). Task-bound
+ * worker thinking frames (`task_id`) belong to layer 2, never here. */
 export function orcaGlobalMessages(state: ConsoleState): readonly OrcaChatMessage[] {
-  const rows = state.messages
-    .filter((message) => orcaMessageTaskRef(message) === null)
-    .map((message) => ({
+  const unbound = state.messages.filter((message) =>
+    message.role === 'reasoning' ? !message.task_id : orcaMessageTaskRef(message) === null)
+  const turnsWithSseThinking = new Set<string>()
+  for (const message of unbound) {
+    if (message.role !== 'reasoning' || !message.turn_id) continue
+    if (orcaThinking((message.blocks ?? []).find((candidate) => candidate.kind === 'reasoning')) ||
+      (typeof message.text === 'string' && message.text.trim())) turnsWithSseThinking.add(message.turn_id)
+  }
+  const rows: OrcaChatMessage[] = []
+  for (const message of unbound) {
+    const at = stamp(message.created_at)
+    if (message.role === 'reasoning') {
+      // The SSE frame's `text` and `blocks[0].text` are the same real thinking;
+      // prefer the block (it also carries the provider's duration_ms).
+      const block = orcaThinking((message.blocks ?? []).find((candidate) => candidate.kind === 'reasoning'))
+        ?? (typeof message.text === 'string' && message.text.trim()
+          ? { text: message.text, durationMs: null } : null)
+      if (!block) continue // no real thinking => no row, no placeholder
+      rows.push(orcaReasoning({ id: message.id, text: block.text, timestamp: at,
+        turnId: message.turn_id, durationMs: block.durationMs }))
+      continue
+    }
+    // A settled assistant message's first `kind=reasoning` block IS this turn's
+    // real thinking. Only project it when no SSE reasoning frame for the same
+    // turn_id is already held, so the two copies never draw two rows.
+    if (message.role === 'assistant' && message.turn_id && !turnsWithSseThinking.has(message.turn_id)) {
+      const block = (message.blocks ?? []).map(orcaThinking).find((value) => value !== null)
+      if (block) rows.push(orcaReasoning({ id: `reasoning_${message.turn_id}`, text: block.text,
+        timestamp: at, turnId: message.turn_id, durationMs: block.durationMs }))
+    }
+    rows.push({
       id: message.id,
       role: message.role === 'user' ? ('user' as const) : ('assistant' as const),
       text: message.text,
-      timestamp: stamp(message.created_at),
+      timestamp: at,
       turnId: message.turn_id,
       state: message.status === 'done' || message.status === 'failed' || message.status === 'aborted'
         ? ('completed' as const) : undefined,
       tools: [] as readonly OrcaToolCall[],
-    }))
-  return [...rows].sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
+    })
+  }
+  return rows.sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
+}
+
+/** The task conversation a reasoning SSE frame belongs to: one `task_id`
+ * per worker thinking event, matched against its `MessageDto.id` at layer 2.
+ * Main-brain turn frames have `turn_id` and no `task_id`, so they never leak
+ * into a task's own conversation. */
+export function orcaTaskThinking(
+  messages: readonly MessageDto[], taskId: string,
+): ReadonlyMap<string, { text: string; durationMs: number | null }> {
+  const out = new Map<string, { text: string; durationMs: number | null }>()
+  for (const message of messages) {
+    if (message.role !== 'reasoning' || message.task_id !== taskId || message.turn_id) continue
+    const block = orcaThinking((message.blocks ?? []).find((candidate) => candidate.kind === 'reasoning'))
+      ?? (typeof message.text === 'string' && message.text.trim()
+        ? { text: message.text, durationMs: null } : null)
+    if (block) out.set(message.id, block)
+  }
+  return out
 }
 
 /** Orca's turn keys come from the user row that opens each turn
@@ -242,12 +358,42 @@ export function orcaTaskMessages(input: {
   readonly events: readonly TaskEventDto[]
   readonly gates?: readonly GateDto[]
   readonly messages?: readonly MessageDto[]
+  /** `role=reasoning` `message` SSE frames bound to this task (`task_id`,
+   * `turn_id=null`, `id` = the `TaskEventDto.id`). They are the SAME real
+   * thinking as `events[].thinking`, so the event wins and the SSE row only
+   * supplies thinking that has not been read back through GET /user/tasks/{id}
+   * yet. No new events or ids are invented. */
+  readonly thinkingSse?: ReadonlyMap<string, { text: string; durationMs: number | null }>
 }): readonly OrcaChatMessage[] {
   const rows: OrcaChatMessage[] = []
   const taskId = input.item.id
+  const sseThinking = new Map(input.thinkingSse ?? [])
+  const messages = input.messages ?? []
+  // A main-brain turn's `role=reasoning` SSE frame (`id=reasoning_{turn_id}`,
+  // `turn_id` set, no `task_id`) is the same data as that turn's assistant
+  // `blocks[0].kind=reasoning`. Only the turn-level copy is relevant here;
+  // worker frames carry `task_id` and are matched by event id above.
+  const taskTurnKeys = new Set(messages
+    .filter((m) => m.role === 'user' && m.turn_id && orcaMessageTaskRef(m) === taskId)
+    .map((m) => m.turn_id!))
+  const taskTurnSseThinking = new Set<string>()
+  for (const message of messages) {
+    if (message.role === 'reasoning' && message.turn_id && !message.task_id &&
+      (orcaThinking((message.blocks ?? []).find((b) => b.kind === 'reasoning')) ||
+        (typeof message.text === 'string' && message.text.trim()))) taskTurnSseThinking.add(message.turn_id)
+  }
   for (const event of input.events) {
     if (isHeartbeatEvent(event.kind)) continue
     const at = stamp(event.occurred_at)
+    // `kind == 'progress' && thinking != null`: the kernel's real worker
+    // `type=thinking` frame. Its `EventView.kind` stays `progress`, so the
+    // ordinary progress row still draws; only the thinking row is added.
+    const thinking = orcaEventThinking(event)
+    if (thinking) rows.push(orcaReasoning({ id: `thinking:${event.id}`,
+      text: thinking.text, timestamp: at, turnId: null, durationMs: thinking.durationMs }))
+    // Whether or not the detail has thinking, this event's SSE copy (if any)
+    // is the same real event: never draw it as a second row.
+    sseThinking.delete(event.id)
     const tools = toolCallOf(event)
     rows.push({
       id: event.id,
@@ -258,6 +404,29 @@ export function orcaTaskMessages(input: {
       state: 'completed',
       tools: tools ? [tools] : [],
     })
+  }
+  // A worker thinking `message` frame whose event has not arrived in the task
+  // detail yet still draws once (by its own event id), then dedupes above.
+  for (const [id, thinking] of sseThinking) {
+    const frame = messages.find((m) => m.id === id)
+    rows.push(orcaReasoning({ id: `thinking:${id}`, text: thinking.text,
+      timestamp: stamp(frame?.created_at), turnId: null, durationMs: thinking.durationMs }))
+  }
+  // A main-brain reasoning SSE frame for a task-bound turn is still this
+  // task's real thinking; draw it once by turn_id when no assistant block or
+  // task event has supplied that turn's thinking already.
+  for (const message of messages) {
+    if (message.role !== 'reasoning' || !message.turn_id || message.task_id) continue
+    const block = orcaThinking((message.blocks ?? []).find((b) => b.kind === 'reasoning'))
+      ?? (typeof message.text === 'string' && message.text.trim()
+        ? { text: message.text, durationMs: null } : null)
+    // Only a turn whose messages really belong to this task; draw one row by
+    // turn_id, never the same provider text twice.
+    if (!block || rows.some((row) => row.id === `reasoning_${message.turn_id}`) ||
+      !taskTurnKeys.has(message.turn_id)) continue
+    rows.push(orcaReasoning({ id: `reasoning_${message.turn_id}`, text: block.text,
+      timestamp: stamp(message.created_at), turnId: message.turn_id, durationMs: block.durationMs }))
+    taskTurnSseThinking.add(message.turn_id)
   }
   for (const gate of input.gates ?? []) {
     if (gate.task_id !== taskId || gate.state !== 'open') continue
@@ -271,12 +440,25 @@ export function orcaTaskMessages(input: {
       tools: [],
     })
   }
-  for (const message of input.messages ?? []) {
+  // A task-bound user turn uses the SAME main-brain flow as the global
+  // conversation, so its assistant reply carries the same first
+  // `kind=reasoning` block. `commit_turn` copies the user's `task_ref` onto
+  // that assistant (`_assistant_task_ref_blocks`), so the turn's user row is
+  // the binding: an assistant's `task_ref` block also stands for a dispatch
+  // reference in the global conversation and is not a scope on its own.
+  for (const message of messages) {
     // D2 / native-chat-subagent-scope: a task conversation draws only messages
     // the kernel actually addressed to this task (MessageSubmissionDto.task_ref
     // → MessageDto.blocks[].task_ref). An assistant's own `blocks[].task_id`
     // dispatch references are global conversation content, not task messages.
-    if (orcaMessageTaskRef(message) !== taskId) continue
+    if (message.role === 'reasoning' ||
+      (message.role === 'user' ? orcaMessageTaskRef(message) !== taskId
+        : !message.turn_id || !taskTurnKeys.has(message.turn_id))) continue
+    if (message.role === 'assistant' && message.turn_id && !taskTurnSseThinking.has(message.turn_id)) {
+      const block = (message.blocks ?? []).map(orcaThinking).find((value) => value !== null)
+      if (block) rows.push(orcaReasoning({ id: `reasoning_${message.turn_id}`, text: block.text,
+        timestamp: stamp(message.created_at), turnId: message.turn_id, durationMs: block.durationMs }))
+    }
     rows.push({
       id: message.id,
       role: message.role === 'user' ? 'user' : 'assistant',
