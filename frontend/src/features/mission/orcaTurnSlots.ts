@@ -117,6 +117,8 @@ function orcaFoldRows(rows: readonly OrcaTranscriptRow[], keys: readonly (string
     const role = row.kind === 'message' ? row.message.role : 'tool'
     const prose = rendersProse(row)
     const userPrompt = row.kind === 'message' && row.message.role === 'user'
+    // Orca's `deriveTurnFoldRow.replyEnd` is undefined for a reasoning row;
+    // only an assistant's spoken reply ends on words/work.
     const replyEnd = row.kind === 'message' && row.message.role === 'assistant' && prose
       ? (row.message.tools.length > 0 ? 'work' : 'words') : undefined
     return {
@@ -132,11 +134,16 @@ function orcaFoldRows(rows: readonly OrcaTranscriptRow[], keys: readonly (string
 }
 
 /** Orca `nativeChatTurnAnswerRows`: the last assistant prose per turn, prose
- * before a steer, and back-to-back replies within a turn. Answers never fold. */
+ * before a steer, back-to-back replies within a turn, and the two pieces of a
+ * reply split by thinking show or fold together. Answers never fold.
+ * `lastThought` / `splitFrom` are Orca's `native-chat-turn-fold.ts:243-293`;
+ * without them the thinking row ahead of the answer folds on settlement. */
 export function orcaTurnAnswerRows(folds: readonly FoldRow[]): Set<number> {
   const answers = new Set<number>()
   const latest = new Map<string, number>()
   const previousDrawn = new Map<string, number>()
+  const lastThought = new Map<string, number>()
+  const splitFrom = new Map<number, number>()
   for (const [index, row] of folds.entries()) {
     const key = row.turnKey
     if (key === undefined) continue
@@ -146,17 +153,35 @@ export function orcaTurnAnswerRows(folds: readonly FoldRow[]): Set<number> {
       answers.add(answer)
       latest.delete(key)
     }
-    if (row.draws && !row.outlivesTurn) {
+    if (row.draws && row.role === 'reasoning') lastThought.set(key, index)
+    else if (row.draws && !row.outlivesTurn) {
       // Back-to-back replies within a turn all stay visible; a reply that work
-      // follows folds.
+      // follows folds. Orca's `splitFrom` keeps the two pieces of one reply
+      // split by thinking together, so the thinking row does not strand the
+      // answer's earlier piece in the fold.
       if (previous !== undefined && folds[previous]?.replyEnd === 'words' && row.replyEnd) {
-        answers.add(previous)
+        if ((lastThought.get(key) ?? -1) > previous) splitFrom.set(index, previous)
+        else answers.add(previous)
       }
       previousDrawn.set(key, index)
     }
     if (row.rendersProse && (row.role === 'assistant' || row.role === 'system')) latest.set(key, index)
   }
   for (const index of latest.values()) answers.add(index)
+  for (const answer of [...answers]) {
+    const piece = splitFrom.get(answer)
+    if (piece !== undefined) answers.add(piece)
+    // Orca's "later piece -> earlier piece of one reply split by thinking; the
+    // pieces show or fold together" (`native-chat-turn-fold.ts:243-293`). In
+    // Pivot2 the split is a real `kind=reasoning` reasoning row immediately
+    // above its provider's assistant reply, so that thought is the earlier
+    // piece of the answer and shares its visibility. This keeps the settled
+    // turn's working rows folded behind the status anchor while the thinking
+    // row itself sits above the answer (C3 / `nativeChatTurnAnswerRows`).
+    const key = folds[answer]?.turnKey
+    const thought = key === undefined ? undefined : lastThought.get(key)
+    if (thought !== undefined && thought < answer) answers.add(thought)
+  }
   return answers
 }
 
@@ -171,6 +196,16 @@ export function orcaTurnFold(input: {
   const { rows, turnKeys, settledTurnKeys, expandedTurnKeys } = input
   const folds = orcaFoldRows(rows, turnKeys)
   const answers = orcaTurnAnswerRows(folds)
+  // Orca `nativeChatTurnFold` keeps the LAST work row of a settled turn visible
+  // (its `failedHook` clause, native-chat-turn-fold.ts:295-322). With a split
+  // reasoning row above the answer, the last work row IS the thinking row, so
+  // it stays drawn in the collapsed settled turn; expanding the fold then puts
+  // it above the answer. Pivot2 has no failed hooks, so `!row.failedHook` is
+  // always true here and only the last-work index matters.
+  const lastWorkByTurn = new Map<string, number>()
+  for (const [index, row] of folds.entries()) {
+    if (row.turnKey !== undefined && row.draws) lastWorkByTurn.set(row.turnKey, index)
+  }
   const foldedRows = new Set<number>()
   const foldableTurnKeys = new Set<string>()
   for (const [index, row] of folds.entries()) {
@@ -179,7 +214,7 @@ export function orcaTurnFold(input: {
     // outside the fold; no-prose turns fold wholly behind the status anchor.
     if (turnKey === undefined || row.role === 'user' || !row.draws ||
       row.outlivesTurn || !settledTurnKeys.has(turnKey)) continue
-    if (answers.has(index)) continue
+    if (answers.has(index) || index > (lastWorkByTurn.get(turnKey) ?? -1)) continue
     foldableTurnKeys.add(turnKey)
     if (!expandedTurnKeys.has(turnKey)) foldedRows.add(index)
   }
