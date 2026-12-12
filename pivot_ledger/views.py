@@ -106,6 +106,28 @@ def event_diff_fields(detail: dict | None) -> dict[str, object]:
     return out
 
 
+def is_reasoning_detail(detail: dict | None) -> bool:
+    """True only for a worker event whose detail came from a real `type=thinking` frame."""
+    return isinstance(detail, dict) and detail.get("kind") == "reasoning" and isinstance(detail.get("text"), str) and bool(detail["text"].strip())
+
+
+def event_reasoning_fields(detail: dict | None) -> dict[str, object]:
+    """Map the ledger's reasoning detail to TaskEventDto's own fields.
+
+    `EventView.kind` is the *event* kind (progress/completed/...), so thinking gets
+    `thinking` / `thinking_duration_ms` instead. Both are null when there was no
+    thinking; `text` is redacted text at most 4000 chars, `duration_ms` a real span.
+    """
+    if not is_reasoning_detail(detail):
+        return {"thinking": None, "thinking_duration_ms": None}
+    assert isinstance(detail, dict)
+    dur = detail.get("duration_ms")
+    return {
+        "thinking": detail["text"],
+        "thinking_duration_ms": dur if isinstance(dur, int) and not isinstance(dur, bool) and dur >= 0 else None,
+    }
+
+
 def get_task(db: Session, task_id: str, session_id: str | None = None) -> dict[str, Any] | None:
     row = db.get(S.Task, task_id)
     if row is None or session_id is not None and row.session_id != session_id:
@@ -114,7 +136,7 @@ def get_task(db: Session, task_id: str, session_id: str | None = None) -> dict[s
     gates = list(db.scalars(select(S.Gate).where(S.Gate.task_id == task_id).order_by(desc(S.Gate.created_at))).all())
     return {
         "task": task_to_view(row).model_dump(mode="json"),
-        "events": [{**{"id": e.id, "kind": e.kind, "summary": e.summary, "actor": e.actor, "occurred_at": e.occurred_at.isoformat()}, **event_diff_fields(e.detail)} for e in evs],
+        "events": [{**{"id": e.id, "kind": e.kind, "summary": e.summary, "actor": e.actor, "occurred_at": e.occurred_at.isoformat()}, **event_diff_fields(e.detail), **event_reasoning_fields(e.detail)} for e in evs],
         "gates": [gate_to_view(g).model_dump(mode="json") for g in gates],
     }
 
@@ -282,9 +304,34 @@ def _task_ref_ids(m: S.Message) -> list[str]:
 
 
 def _format_msg_line(m: S.Message, turn_status: str | None) -> str:
-    """`role[已中止]: ` / `role[任务 tsk_x]: ` so the main brain can tell stopped, failed and task-bound lines apart."""
+    """`role[已中止]: ` / `role[任务 tsk_x]: ` so the main brain can tell stopped, failed and task-bound lines apart.
+
+    Thinking travels out-of-band in a `reasoning` block for the reader; it is deliberately
+    not folded into the main brain's own context here.
+    """
     marks = [*([_STATUS_PREFIX[turn_status]] if turn_status in _STATUS_PREFIX else []), *(f"任务 {tid}" for tid in _task_ref_ids(m))]
     return f"{m.role}[{', '.join(marks)}]: {m.text[:300]}" if marks else f"{m.role}: {m.text[:300]}"
+
+
+def reasoning_text(blocks: Any) -> tuple[str, int | None] | None:
+    """Read the provider's real thinking out of `MessageDto.blocks`.
+
+    The only accepted shape is `{"kind": "reasoning", "text": ..., "duration_ms": ...}`.
+    `duration_ms` is optional and only present when the provider reported a span.
+    Returns None when the upstream sent no thinking; never derive reasoning from the
+    assistant's answer text or from a local clock.
+    """
+    if not isinstance(blocks, list):
+        return None
+    for block in blocks:
+        if not isinstance(block, dict) or block.get("kind") != "reasoning":
+            continue
+        text = block.get("text")
+        if not isinstance(text, str) or not text.strip():
+            return None
+        dur = block.get("duration_ms")
+        return text, dur if isinstance(dur, int) and not isinstance(dur, bool) and dur >= 0 else None
+    return None
 
 
 def project(db: Session, session_id: str, budget: int = 8000, current_text: str = "", *, current_message_id: str | None = None, current_created_at: datetime | None = None) -> Projection:

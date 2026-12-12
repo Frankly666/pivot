@@ -178,7 +178,9 @@ def _compute_next(db: Session, task: S.Task, job: S.Job, ev: WorkerEventV2, head
     st, lr, bl, na, notify = task.state, task.latest_result, task.blocker, task.next_action, False
     if ev.kind in {WorkerEventKind.PROGRESS, WorkerEventKind.HEARTBEAT}:
         job.lease_until = now + timedelta(seconds=120); job.updated_at = now
-        if ev.kind == WorkerEventKind.PROGRESS:
+        # A metadata-only reasoning receipt carries the provider's thinking in
+        # `detail`, not the task wall: don't let an empty headline erase progress.
+        if ev.kind == WorkerEventKind.PROGRESS and headline:
             lr = headline
     elif ev.kind == WorkerEventKind.BLOCKED:
         st, bl, na, notify = "waiting", headline, "等待用户回答", True

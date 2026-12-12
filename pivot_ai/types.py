@@ -9,7 +9,10 @@ from typing import Any, Literal
 
 @dataclass(frozen=True)
 class StreamEvent:
-    kind: Literal["text_delta", "tool_use", "message_end", "error"]
+    """One frame of the model stream. `thinking_delta` is the provider's own thinking
+    text; `thinking_duration_ms` is only ever copied from a provider frame that carries it.
+    Neither is ever derived from body text or from a wall clock."""
+    kind: Literal["text_delta", "thinking_delta", "thinking_duration", "tool_use", "message_end", "error"]
     text: str = ""
     tool_call_id: str = ""
     tool_name: str = ""
@@ -17,6 +20,7 @@ class StreamEvent:
     stop_reason: str = ""
     usage: dict[str, Any] = field(default_factory=dict)
     error: str = ""
+    thinking_duration_ms: int | None = None
 
 
 StreamFn = Callable[

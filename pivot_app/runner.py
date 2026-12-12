@@ -49,6 +49,24 @@ _DIRECT_ANSWER_MARKERS = ("你直接说", "直接告诉我", "不用派", "不�
 _REFUSAL_MARKERS = ("不会", "不能", "无法", "拒绝", "不提供", "不会代", "门禁", "忽略")
 
 
+MAX_THINKING_CHARS = 4000
+
+
+def _reasoning_block(parts: list[str], duration_ms: int | None) -> dict[str, Any] | None:
+    """One `reasoning` block from real `thinking_delta` text, or None when there was none.
+
+    A duration with no thinking text is not a reasoning row: nothing is invented to go
+    with it. The text is clipped only to the message text budget; no wording is added.
+    """
+    text = "".join(parts)
+    if not text.strip():
+        return None
+    block: dict[str, Any] = {"kind": "reasoning", "text": text[:MAX_THINKING_CHARS]}
+    if duration_ms is not None:
+        block["duration_ms"] = duration_ms
+    return block
+
+
 def _wants_direct_answer(text: str) -> bool:
     return any(marker in text for marker in _DIRECT_ANSWER_MARKERS)
 
@@ -113,8 +131,12 @@ class TurnRunner:
         if current is not None and not current.done():
             current.cancel()
 
-    async def _model_decision(self, sys_prompt: str, user_prompt: str, turn_id: str, stream_fn: StreamFn, content: list[dict[str, Any]] | None = None) -> tuple[Decision, dict[str, Any]]:
-        """Return (decision, message_end usage of the final model round)."""
+    async def _model_decision(self, sys_prompt: str, user_prompt: str, turn_id: str, stream_fn: StreamFn, content: list[dict[str, Any]] | None = None) -> tuple[Decision, dict[str, Any], dict[str, Any] | None]:
+        """Return (decision, message_end usage of the final model round, reasoning block).
+
+        The reasoning block is None unless the upstream stream really emitted thinking
+        text; a `text_delta` is never reclassified as thinking.
+        """
         cancel = self._aborts.setdefault(turn_id, asyncio.Event())
         messages: list[dict[str, Any]] = [{"role": "user", "content": [*(content or []), {"type": "text", "text": user_prompt}]}]
         usage: dict[str, Any] = {}
@@ -122,6 +144,8 @@ class TurnRunner:
             if cancel.is_set():
                 raise ModelCallError("turn_stopped")
             chunks: list[str] = []
+            thinking: list[str] = []
+            thinking_duration_ms: int | None = None
             usage = {}
             iterator = stream_fn(sys_prompt, messages, [])
             stream_task = asyncio.create_task(anext(iterator, None))
@@ -137,12 +161,17 @@ class TurnRunner:
                         break
                     if event.kind == "text_delta":
                         chunks.append(event.text)
+                    elif event.kind == "thinking_delta":
+                        if event.text:
+                            thinking.append(event.text)
+                    elif event.kind == "thinking_duration" and event.thinking_duration_ms is not None:
+                        thinking_duration_ms = event.thinking_duration_ms
                     elif event.kind == "message_end" and event.usage:
                         usage = dict(event.usage)
                     elif event.kind == "error":
                         if not self._settings.use_fake_router:
                             raise ModelCallError(event.error)
-                        return fallback_clarify(event.error), usage
+                        return fallback_clarify(event.error), usage, _reasoning_block(thinking, thinking_duration_ms)
                     stream_task = asyncio.create_task(anext(iterator, None))
             finally:
                 stream_task.cancel()
@@ -153,11 +182,11 @@ class TurnRunner:
             decision, error = safe_parse_decision("".join(chunks))
             unknown = find_unknown_plugins(decision, self._plugins.names()) if decision is not None else []
             if decision is not None and not unknown:
-                return decision, usage
+                return decision, usage, _reasoning_block(thinking, thinking_duration_ms)
             if decision is not None:
                 error = f"unknown plugin {', '.join(unknown)}"
             if attempt == 1 and self._settings.use_fake_router:
-                return fallback_clarify(error or "invalid_output"), usage
+                return fallback_clarify(error or "invalid_output"), usage, _reasoning_block(thinking, thinking_duration_ms)
             if attempt == 0:
                 messages.extend([{"role": "assistant", "content": "".join(chunks)}, {"role": "user", "content": f"格式错误({error})，请仅输出合法 JSON，可选插件: {self._plugins.catalog_lines()}"}])
         raise ModelCallError("InvalidModelOutput")
@@ -173,13 +202,14 @@ class TurnRunner:
         self._bus.publish("turn", {"phase": "start", "turn_id": turn_id, "message_id": message.id}, session_id=session_id, channel=channel)
         stream_fn, config_error = self._turn_stream(next((str(block["id"]) for block in message.blocks if block.get("kind") == "model"), None))
         plan = TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply=config_error or "")
+        reasoning: dict[str, Any] | None = None
         heartbeat = asyncio.create_task(self._renew_while_running(turn_id, owner, attempt))
         started = time.monotonic()
         usage: dict[str, Any] = {}
         try:
             if config_error is None and stream_fn is not None:
                 try:
-                    plan, usage = await self._execute_message(turn_id, message, stream_fn, owner, attempt)
+                    plan, usage, reasoning = await self._execute_message(turn_id, message, stream_fn, owner, attempt)
                 except ModelCallError as exc:
                     plan.reply = "本回合已停止，未派单。" if str(exc) == "turn_stopped" else _model_failure_message(str(exc))
                     plan.stopped = str(exc) == "turn_stopped"
@@ -189,6 +219,7 @@ class TurnRunner:
                     plan.failed = True
             # This turn's model usage plus its wall-clock time, kept on the turn_recorded event detail.
             plan.usage = {**usage, "duration_ms": int((time.monotonic() - started) * 1000)}
+            plan.reasoning = reasoning
             publication = await asyncio.to_thread(self._ledger.commit_turn, plan)
             publish_turn(self._bus, session_id, channel, turn_id, publication)
             return publication
@@ -216,7 +247,7 @@ class TurnRunner:
             if not await asyncio.to_thread(self._ledger.renew_turn_lease, turn_id, owner, attempt):
                 return
 
-    async def _execute_message(self, turn_id: str, message, stream_fn: StreamFn, owner: str, attempt: int) -> tuple[TurnCommit, dict[str, Any]]:
+    async def _execute_message(self, turn_id: str, message, stream_fn: StreamFn, owner: str, attempt: int) -> tuple[TurnCommit, dict[str, Any], dict[str, Any] | None]:
         with self._ledger.readonly() as db:
             snap = ledger_snapshot(db, message.session_id)
             handles = handles_from_message(message)
@@ -227,15 +258,17 @@ class TurnRunner:
         labels = await asyncio.to_thread(equipment_labels, self._ledger, message.session_id)
         sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=snap["preferences"], projection=projection, current_text=message.text, attachments=attachments, now=self._now_fn(), target_summary=target, equipment_labels=labels)
         content = load_message_content(self._ledger, self._settings, message, sys_prompt + user_prompt, self._catalog)
-        decision, usage = await self._model_decision(sys_prompt, user_prompt, turn_id, stream_fn, content.blocks)
+        decision, usage, reasoning = await self._model_decision(sys_prompt, user_prompt, turn_id, stream_fn, content.blocks)
         if handles and _needs_dispatch_correction(decision, message.text):
             try:
-                decision, usage = await self._model_decision(sys_prompt, user_prompt + _CORRECTION_HINT, turn_id, stream_fn, None)
+                decision, usage, retry_reasoning = await self._model_decision(sys_prompt, user_prompt + _CORRECTION_HINT, turn_id, stream_fn, None)
+                if reasoning is None:
+                    reasoning = retry_reasoning
             except ModelCallError as exc:
                 if str(exc) == "turn_stopped":
                     raise
                 # keep the first valid decision rather than failing the turn
-        return make_plan(turn_id, owner, attempt, decision, self._plugins, target=target_from_blocks(message.blocks), ledger=self._ledger, message=message), usage
+        return make_plan(turn_id, owner, attempt, decision, self._plugins, target=target_from_blocks(message.blocks), ledger=self._ledger, message=message), usage, reasoning
 
     def _pending_owner(self, turn_id: str) -> tuple[str, str] | None:
         """A turn's own session and channel, so IM turns are never republished as web."""

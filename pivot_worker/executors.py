@@ -86,6 +86,26 @@ def fold_line(text: str, limit: int) -> str:
 _CLI_NOISE = ("[claude-code:", "Warning: no stdin data received")
 
 
+MAX_THINKING_CHARS = 4000
+
+
+def _reasoning_output(obj: dict[str, Any]) -> ParsedOutput | None:
+    """A metadata-only receipt carrying the provider's real thinking, or None.
+
+    Never a wall-clock estimate, never a re-labelled body text block. The host forwards
+    its detail to the ledger as a task event, so the text survives on the task timeline.
+    """
+    duration = obj.get("thinking_duration_ms")
+    text = str(obj.get("thinking") or "")
+    if not text.strip():
+        return None
+    block: dict[str, Any] = {"kind": "reasoning", "text": text[:MAX_THINKING_CHARS]}
+    if isinstance(duration, (int, float)) and not isinstance(duration, bool) and duration >= 0:
+        block["duration_ms"] = int(duration)
+    return ParsedOutput(kind="progress", summary="",
+                        detail={"headline": "", "points": [], "risks": [], **block})
+
+
 def _progress(summary: str, *, session_id: str | None = None, detail_extra: dict[str, Any] | None = None) -> ParsedOutput:
     s = fold_line(summary, 180)
     detail: dict[str, Any] = {"headline": s[:80], "points": [], "risks": []}
@@ -359,7 +379,12 @@ class ClaudeCodeExecutor:
                 for blk in (obj.get("message") or {}).get("content") or []:
                     if not isinstance(blk, dict):
                         continue
-                    if blk.get("type") == "text" and str(blk.get("text") or "").strip():
+                    if blk.get("type") == "thinking":
+                        out = _reasoning_output({**blk, "thinking": blk.get("thinking"),
+                                                 "thinking_duration_ms": obj.get("thinking_duration_ms")})
+                        if out is not None:
+                            yield out
+                    elif blk.get("type") == "text" and str(blk.get("text") or "").strip():
                         last_text = str(blk["text"])
                         yield _progress(last_text)
                     elif blk.get("type") == "tool_use":

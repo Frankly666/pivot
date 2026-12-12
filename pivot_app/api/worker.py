@@ -20,6 +20,7 @@ from pivot_app.sse import EventBus
 from pivot_app.actions import ActionProjector, bind
 from pivot_ledger import Ledger, LedgerError
 from pivot_ledger import schema as S
+from pivot_ledger.views import is_reasoning_detail
 
 
 class EnrollReq(BaseModel):
@@ -110,7 +111,15 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus,
         if ack.status == "accepted" and payload.get("kind") != "heartbeat":
             with ledger.readonly() as db:
                 j = db.get(S.Job, payload.get("job_id"))
+                task = db.get(S.Task, j.task_id) if j is not None else None
             if j is not None:
+                # A real `type=thinking` frame is a `progress` event carrying
+                # `detail.kind=reasoning`; publish it as a reasoning message right
+                # after the ledger accepted the event, before the task card refresh.
+                detail = payload.get("detail")
+                if is_reasoning_detail(detail):
+                    from pivot_app.actions import publish_reasoning
+                    publish_reasoning(bus, j.task_id, task.session_id if task is not None else "user:primary")
                 projector.publish(bus, j.task_id, gates=True)
         reply = ack.model_dump(mode="json")
         if terminals is not None:

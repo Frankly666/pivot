@@ -37,6 +37,9 @@ class TurnCommit:
     usage: dict[str, Any] = field(default_factory=dict)
     stopped: bool = False
     failed: bool = False
+    # `reasoning` block for this turn's assistant message, or None when the model stream
+    # emitted no thinking. This is the provider's own text, never a summary of `reply`.
+    reasoning: dict[str, Any] | None = None
 
 
 @dataclass
@@ -47,6 +50,8 @@ class TurnPublication:
     gates: list[dict[str, Any]] = field(default_factory=list)
     task_ids: list[str] = field(default_factory=list)
     duplicate: bool = False
+    # The same `reasoning` block committed on the assistant message, for the SSE reader.
+    reasoning: dict[str, Any] | None = None
 
 
 def _remember(db: Session, key: str, value: str | None) -> None:
@@ -158,11 +163,15 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
     # A failed turn did not really answer the question: leave it open for the user to retry.
     if not plan.failed:
         _close_earlier_session_clarify(db, message, opened, out)
-    assistant = S.Message(id=f"msg_{uuid.uuid4().hex[:16]}", session_id=message.session_id, channel=message.channel, client_message_id=f"asst_{plan.turn_id}", role="assistant", text=reply, blocks=_assistant_task_ref_blocks(message, out.task_ids), status="done", turn_id=plan.turn_id, created_at=utcnow())
+    blocks = _assistant_task_ref_blocks(message, out.task_ids)
+    if getattr(plan, "reasoning", None) is not None:
+        blocks = [dict(plan.reasoning), *blocks]
+    assistant = S.Message(id=f"msg_{uuid.uuid4().hex[:16]}", session_id=message.session_id, channel=message.channel, client_message_id=f"asst_{plan.turn_id}", role="assistant", text=reply, blocks=blocks, status="done", turn_id=plan.turn_id, created_at=utcnow())
     db.add(assistant)
     message.status = "failed" if plan.failed else "done"
     db.add(S.Event(id=f"evt_trn_{uuid.uuid4().hex[:12]}", kind="turn_recorded", notify=False, summary=reply[:180], detail={"turn_id": plan.turn_id, "tool_calls": redact_payload(plan.tool_calls), "usage": redact_payload(plan.usage)}, actor="router", occurred_at=utcnow(), ingested_at=utcnow()))
     db.add(S.Idempotency(scope="record_turn", key=plan.turn_id, result={"status": out.status, "task_ids": out.task_ids}, created_at=utcnow()))
     db.flush()
     out.messages = [msg_to_view(message).model_dump(mode="json"), msg_to_view(assistant).model_dump(mode="json")]
+    out.reasoning = dict(plan.reasoning) if getattr(plan, "reasoning", None) is not None else None
     return out

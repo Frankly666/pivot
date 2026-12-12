@@ -108,11 +108,39 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
     return TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply=reply, effects=effects, tool_calls=[{"kind": decision.kind}])
 
 
+def publish_reasoning_message(bus, session_id: str, channel: str, turn_id: str, message_id: str, reasoning: dict[str, Any]) -> None:
+    """One `message` SSE frame for a turn's real thinking, after its settled messages.
+
+    `reasoning` is the exact `{"kind": "reasoning", "text": ..., "duration_ms": ...}` block
+    `_reasoning_block` built from `thinking_delta` frames. Nothing is published when the
+    model gave no thinking. The same block is also kept on the assistant MessageDto's
+    `blocks` at commit so a snapshot/reconnect still sees it; the reader should pick the
+    turn's reasoning by `turn_id` rather than drawing both.
+    """
+    from pivot_ledger.types import utcnow
+
+    bus.publish("message", {"message": {
+        "id": message_id,
+        "session_id": session_id,
+        "channel": channel,
+        "client_message_id": message_id,
+        "role": "reasoning",
+        "text": reasoning.get("text", ""),
+        "blocks": [dict(reasoning)],
+        "status": "done",
+        "turn_id": turn_id,
+        "created_at": utcnow().isoformat(),
+    }}, session_id=session_id, channel=channel)
+
+
 def publish_turn(bus, session_id: str, channel: str, turn_id: str, publication) -> None:
     if publication.duplicate:
         return
     for message in publication.messages:
         bus.publish("message", {"message": message}, session_id=session_id, channel=channel)
+    if publication.reasoning:
+        publish_reasoning_message(bus, session_id, channel, turn_id,
+                                  f"reasoning_{turn_id}", publication.reasoning)
     for task in publication.tasks:
         publish_task(bus, task, [g for g in publication.gates if g.get("task_id") == task["id"]], channel)
     for gate in publication.gates:

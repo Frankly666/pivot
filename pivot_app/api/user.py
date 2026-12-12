@@ -101,6 +101,10 @@ class EventView(BaseModel):
     path: str | None = None
     additions: int | None = None
     deletions: int | None = None
+    # Only present for an event whose producer forwarded a real `type=thinking` frame.
+    # `thinking_duration_ms` is null when the provider did not report a span; no placeholder.
+    thinking: str | None = None
+    thinking_duration_ms: int | None = None
 
 
 class TaskDetail(BaseModel):

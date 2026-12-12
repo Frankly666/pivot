@@ -127,6 +127,12 @@ class WorkerEventDetail(BaseModel):
     path: str | None = None
     additions: int | None = None
     deletions: int | None = None
+    # Real thinking text from the executor's `type=thinking` frame, plus the provider's
+    # own span when it reported one. Absent when the model gave no thinking; never derived
+    # from a progress headline or from the answer text.
+    kind: str | None = None
+    text: str | None = None
+    duration_ms: int | None = None
 
 
 class WorkerEventV2(BaseModel):

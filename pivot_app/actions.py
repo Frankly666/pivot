@@ -14,7 +14,7 @@ from pivot_app.plugin import PluginRegistry
 from pivot_app.sse import EventBus
 from pivot_ledger import Ledger, TaskSpec, schema as S
 from pivot_ledger.types import TERMINAL_TASK_STATES, ArtifactItem, GateResolution, TaskView
-from pivot_ledger.views import gate_to_view, task_to_view
+from pivot_ledger.views import event_reasoning_fields, gate_to_view, task_to_view
 
 ACTION_SCOPES = {"cancel": "cancel_task", "gate": "resolve_gate", "followup": "create_task"}
 _GATE_ACTIONS: dict[str, tuple[tuple[str, str, str], ...]] = {
@@ -108,6 +108,53 @@ def publish_task(bus: EventBus, task: TaskView | dict[str, Any], open_gates: Ite
     card = projector.card(data, open_gates) if projector is not None else TaskCard(**{**data, "actions": derive_actions(data, open_gates, None)})
     bus.publish("task", {"task": card.model_dump(mode="json")}, session_id=card.session_id, channel=channel)
     return card
+
+
+def publish_reasoning(bus: EventBus, task_id: str, session_id: str, channel: str = "web") -> None:
+    """Publish only this task's *new* real reasoning events as `message` SSE frames.
+
+    A worker's CLI `type=thinking` frame reaches the ledger as a `progress` event whose
+    `detail` carries `kind=reasoning`/`text`/`duration_ms`. The reader-side dialog needs
+    a `MessageDto`-shaped row, so each such event is projected to a message with
+    `role=reasoning` and one `thinking` block. Cursors are kept in the SSE bus history:
+    one `message` frame per (cursor, event), never a seventh SSE type, never a new route.
+    Events with no thinking are skipped; no placeholder or answer-text reuse.
+    """
+    ledger: Ledger | None = getattr(bus, "reasoning_ledger", None)
+    if ledger is None:
+        return
+    with ledger.readonly() as db:
+        rows = db.scalars(
+            select(S.Event).where(S.Event.task_id == task_id).order_by(S.Event.ingested_at)
+        ).all()
+    for row in rows:
+        detail = row.detail if isinstance(row.detail, dict) else {}
+        fields = event_reasoning_fields(detail)
+        if not fields["thinking"]:
+            continue
+        key = (task_id, row.id)
+        seen: set[tuple[str, str]] = getattr(bus, "reasoning_published", set())
+        if key in seen:
+            continue
+        block: dict[str, Any] = {"kind": "reasoning", "text": fields["thinking"]}
+        if fields["thinking_duration_ms"] is not None:
+            block["duration_ms"] = fields["thinking_duration_ms"]
+        message = {
+            "id": row.id,
+            "session_id": session_id,
+            "channel": channel,
+            "client_message_id": row.id,
+            "role": "reasoning",
+            "text": fields["thinking"],
+            "blocks": [block],
+            "status": "done",
+            "turn_id": None,
+            "task_id": task_id,
+            "created_at": row.occurred_at.isoformat(),
+        }
+        bus.publish("message", {"message": message}, session_id=session_id, channel=channel)
+        seen.add(key)
+        bus.reasoning_published = seen
 
 
 class ActionProjector:
@@ -230,4 +277,7 @@ def bind(bus: EventBus, ledger: Ledger, plugins: PluginRegistry) -> ActionProjec
     projector = getattr(bus, "projector", None)
     if projector is None:
         projector = bus.projector = ActionProjector(ledger, plugins)
+    bus.reasoning_ledger = ledger
+    if not hasattr(bus, "reasoning_published"):
+        bus.reasoning_published = set()
     return projector

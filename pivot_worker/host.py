@@ -307,7 +307,7 @@ class WorkerHost:
             if not parsed.summary and parsed.session_id:
                 self._store_session(self.cfg.state_dir / "configs" / str(job["job_id"]), parsed.session_id)
                 continue  # a metadata-only frame is not a progress receipt
-            warn = watchdog.record_output(parsed.summary)
+            warn = watchdog.record_output(parsed.summary) if parsed.summary else None
             if warn and warn != warned:
                 warned = warn
                 self._send(job, lease, "progress", warn, {"headline": warn, "points": [], "risks": [warn]})
