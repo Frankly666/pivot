@@ -20,7 +20,7 @@ async def _exec_tool(tool: Tool | None, ctx: ToolCtx, raw_input: dict[str, Any])
         return ToolResult(content=f"unknown tool: {ctx.call_id}", is_error=True)
     try:
         parsed = tool.input_model.model_validate(raw_input)
-        res = tool.handler(ctx, parsed)
+        res = await asyncio.to_thread(tool.handler, ctx, parsed)
         if inspect.isawaitable(res):
             res = await res
         return res if isinstance(res, ToolResult) else ToolResult(content=str(res))
@@ -49,7 +49,12 @@ async def _run_one_round(
             if txt:
                 text_buf.append(txt)
                 emitted.append(TurnEvent(kind="text_delta", text=txt))
+        elif kind in {"thinking_delta", "thinking_duration"}:
+            emitted.append(TurnEvent(kind=kind, text=_ev_get(ev, "text", ""),
+                                     thinking_duration_ms=_ev_get(ev, "thinking_duration_ms")))
         elif kind == "tool_use":
+            if len(calls) >= 4:
+                return emitted, blocks, calls, "", "tool_batch_limit"
             cid = str(_ev_get(ev, "tool_call_id", "") or f"tc_{uuid.uuid4().hex[:8]}")
             cname = str(_ev_get(ev, "tool_name", ""))
             cinput = dict(_ev_get(ev, "tool_input", {}) or {})

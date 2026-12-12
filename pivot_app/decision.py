@@ -14,6 +14,7 @@ class Dispatch(BaseModel):
     plugin: str
     goal: str
     title: str = Field(max_length=60)
+    references: list[tuple[str,str]] = Field(default_factory=list,max_length=4)
     after_task: str | None = None
     continue_task: str | None = None
     priority: int = Field(default=2, ge=0, le=3)
@@ -23,7 +24,7 @@ class Answer(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["answer"] = "answer"
     text: str
-    dispatches: list[Dispatch] = Field(default_factory=list)
+    dispatches: list[Dispatch] = Field(default_factory=list,max_length=8)
 
 
 class Clarify(BaseModel):

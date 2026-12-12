@@ -81,7 +81,7 @@ describe('B1 · one task shell with the same-family composer for every state', (
   it('does not present the bottom dock as a second task chat home', () => {
     // SA-33 tighten: left 「工作」rail is dispatch-only; the global turn log no longer renders there.
     expect(stageSource).not.toContain('data-left-dispatch')
-    expect(stageSource).toContain('GlobalSuperAgentDrawer')
+    expect(stageSource).toContain('OrcaChatHost')
     expect(stageSource).not.toContain('<Turnbar')
     expect(stageSource).not.toContain('展开对话')
   })
@@ -144,7 +144,7 @@ describe('B4 · long columns scroll inside their own viewport', () => {
     expect(missionCss).toMatch(/\.scroll \{[^}]*overflow: hidden/)
     expect(missionCss).toMatch(/\.wall \{[^}]*height: 100%/)
     expect(missionCss).toMatch(/\.wall \{[^}]*min-height: 0/)
-    expect(missionCss).toMatch(/\.col__head \{[^}]*flex: none/)
+    expect(missionCss).toMatch(/\.col__head \{[^}]*flex: 0 1 auto/)
   })
 })
 
@@ -200,8 +200,10 @@ describe('B6 · true column FLIP and stable card identity', () => {
     expect(UI_EASE_OUT).toEqual([0.23, 1, 0.32, 1])
   })
   it('measures drop midlines from transform-free layout offsets, not the ghost rect', () => {
-    expect(stageSource).toContain('node.offsetLeft + node.offsetWidth / 2')
-    expect(stageSource).not.toContain('box.left + box.width / 2')
+    const columns = readFileSync(new URL('../src/features/mission/useBoardColumns.ts', import.meta.url), 'utf8')
+    expect(stageSource).toContain('useBoardColumns(viewProj.sections, boardRef)')
+    expect(columns).toContain('node.offsetLeft + node.offsetWidth / 2')
+    expect(columns).not.toContain('box.left + box.width / 2')
   })
   it('keeps the card cross-column layoutId + LayoutGroup contract', () => {
     const props = cardLayout('tsk_move', false) as {
@@ -228,6 +230,6 @@ describe('soft follow-ups', () => {
   it('uses neutral pulse readouts and the 外观 shell title', () => {
     expect(topbarSource).toContain('等待决定')
     expect(topbarSource).not.toContain("label: '待拍板'")
-    expect(settingsSource).toContain("initialPane === 'appearance' ? '外观' : '设置'")
+    expect(settingsSource).toContain("ordered.find((p) => p.id === initialPane)")
   })
 })

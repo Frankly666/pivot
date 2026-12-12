@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from pathlib import Path
 from urllib.parse import unquote
@@ -28,147 +29,27 @@ from pivot_ledger.types import GateView, MessageView
 from pivot_ledger.views import get_task, list_tasks, list_workers, snapshot
 
 
-class AttachmentRefReq(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    handle: str = Field(pattern=r"^att_[A-Za-z0-9_-]{32}$")
-
-
-class PostMessageReq(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    client_message_id: str = Field(min_length=1, max_length=128)
-    text: str = Field(default="", max_length=4000)
-    task_ref: str | None = None
-    attachments: list[AttachmentRefReq] = Field(default_factory=list, max_length=4)
-    channel: str = "web"
-    peer_id: str | None = None
-
-
-class MessageReceipt(BaseModel):
-    message_id: str
-    session_id: str
-    client_message_id: str
-    turn_id: str | None = None
-    status: str
-    duplicate: bool
-
-
-class TurnAbortResult(BaseModel):
-    aborted: bool
-    status: str
-    turn_id: str
-    session_id: str
-
-
-class ActiveTurn(BaseModel):
-    turn_id: str | None = None
-    status: str
-    message_id: str
-
-
-class AttachmentDto(BaseModel):
-    handle: str
-    title: str
-    media_type: str
-    size: int
-
-
-class WorkerView(BaseModel):
-    id: str
-    name: str
-    labels: dict[str, Any] = Field(default_factory=dict)
-    capacity: int
-    revoked: bool
-    paused: bool
-    last_seen_at: str | None = None
-
-
-class PluginView(PluginManifest):
-    """The manifest itself is the contract; the registry adds only the frozen archive digest."""
-
-    executor: str
-    renderer: str
-    sha256: str
-
-
-class EventView(BaseModel):
-    id: str
-    kind: str
-    summary: str
-    actor: str
-    occurred_at: str
-    # Optional DiffStat fields mapped from ledger events.detail (JSONB). Absent when producer did not supply them.
-    path: str | None = None
-    additions: int | None = None
-    deletions: int | None = None
-
-
-class TaskDetail(BaseModel):
-    task: TaskCard
-    events: list[EventView] = Field(default_factory=list)
-    gates: list[GateView] = Field(default_factory=list)
-
-
-class SnapshotView(BaseModel):
-    session_id: str
-    paused: bool
-    active_turn: ActiveTurn | None = None
-    messages: list[MessageView] = Field(default_factory=list)
-    tasks: list[TaskCard] = Field(default_factory=list)
-    gates: list[GateView] = Field(default_factory=list)
-    preferences: dict[str, str | None] = Field(default_factory=dict)
-    workers: list[WorkerView] = Field(default_factory=list)
-    plugins: list[PluginView] = Field(default_factory=list)
-
-
-class ResolveGateReq(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    decision_id: str = Field(min_length=1, max_length=128)
-    decision: Literal["approve", "reject", "answer", "accept", "rework"]
-    text: str | None = None
-
-
-class PriorityReq(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    priority: int = Field(ge=0, le=3)
-
-
-class FollowupReq(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    plugin: str
-    goal: str
-    title: str = Field(max_length=60)
-    command_id: str | None = None
-
-
-class UiSchemaItem(BaseModel):
-    key: str
-    schema_: dict[str, Any] = Field(default_factory=dict, alias="schema")
-
-
-class ChannelView(BaseModel):
-    name: str
-    addr: str | None = None
-    status: str | None = None
-
-
-class SettingsDto(SettingsView):
-    paused: bool
-    ui_schema: list[UiSchemaItem] = Field(default_factory=list)
-    channels: list[ChannelView] = Field(default_factory=list)
-
-
-class SettingsReq(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    paused: bool | None = None
-    model: str | None = None
-    ui_schema: dict[str, dict[str, Any]] | None = None
-
-
-class WorkerPauseResult(BaseModel):
-    id: str
-    paused: bool
-    revoked: bool
-
+from pivot_app.api.contracts import (
+    AttachmentRefReq,
+    PostMessageReq,
+    MessageReceipt,
+    TurnAbortResult,
+    ActiveTurn,
+    AttachmentDto,
+    WorkerView,
+    PluginView,
+    EventView,
+    TaskDetail,
+    SnapshotView,
+    ResolveGateReq,
+    PriorityReq,
+    FollowupReq,
+    UiSchemaItem,
+    ChannelView,
+    SettingsDto,
+    SettingsReq,
+    WorkerPauseResult
+)
 
 def derive_session_id(channel: str = Query(default="web"), peer_id: str | None = Query(default=None)) -> str:
     """Channel/peer pair -> owning session; every session-scoped route takes this one dependency."""
@@ -193,7 +74,7 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
         sid = derive_session_id(req.channel, req.peer_id)
         with ledger.readonly() as db:
             existing = db.scalars(select(S.Message).where(S.Message.session_id == sid, S.Message.client_message_id == req.client_message_id)).first()
-        mv = _call(ledger.accept_message, sid, req.client_message_id, req.text, channel=req.channel, peer_id=req.peer_id, task_ref=req.task_ref, attachments=[ref.model_dump() for ref in req.attachments], model=selected_model(ledger, router_settings))
+        mv = _call(ledger.accept_message, sid, req.client_message_id, req.text, channel=req.channel, peer_id=req.peer_id, task_ref=req.task_ref, attachments=[ref.model_dump() for ref in req.attachments], model=selected_model(ledger, router_settings), worker_model=req.worker_model)
         if existing is None:
             bus.publish("message", {"message": mv.model_dump(mode="json")}, session_id=sid, channel=req.channel)
         if mv.status in {"pending", "processing"} and mv.turn_id:
@@ -201,17 +82,27 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
         return {"message_id": mv.id, "session_id": sid, "client_message_id": mv.client_message_id, "turn_id": mv.turn_id, "status": mv.status, "duplicate": existing is not None}
 
     @router.post("/turns/abort", response_model=TurnAbortResult)
-    def abort_turn(turn_id: str = Query(min_length=1), sid: str = Depends(derive_session_id)) -> dict[str, Any]:
-        stopped = _call(ledger.request_turn_stop, turn_id, sid)
+    async def abort_turn(turn_id: str = Query(min_length=1), sid: str = Depends(derive_session_id)) -> dict[str, Any]:
+        # async route: runner.schedule() needs the running loop, not FastAPI's thread pool.
+        # The stop request goes through the ledger first; only it decides whether this route
+        # publishes the aborted pair. process()'s cancel branch then commits without republishing.
+        try:
+            stopped = await asyncio.to_thread(_call, ledger.request_turn_stop, turn_id, sid)
+        except HTTPException:
+            raise
         runner.request_stop(turn_id)
         if stopped.status == "aborted":
             bus.publish("message", {"message": stopped.model_dump(mode="json")}, session_id=sid, channel=stopped.channel)
             bus.publish("turn", {"phase": "end", "turn_id": turn_id, "status": "aborted", "task_ids": []}, session_id=sid, channel=stopped.channel)
+        runner.claim_next(sid)
         return {"aborted": stopped.status == "aborted", "status": stopped.status, "turn_id": turn_id, "session_id": sid}
 
+    from pivot_app.api.daily import register
+    register(router, ledger, runner, bus, router_settings, derive_session_id, _call, abort_turn)
+
     @router.get("/stream", response_class=StreamingResponse, responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}})
-    async def stream(after: int = Query(default=0, ge=0), channel: str = Query(default="web"), sid: str = Depends(derive_session_id), once: bool = Query(default=False)) -> StreamingResponse:
-        return StreamingResponse(bus.subscribe(after_cursor=after, channel=channel, session_id=sid, once=once), media_type="text/event-stream")
+    async def stream(epoch: str | None = None, after: int = Query(default=0, ge=0), channel: str = Query(default="web"), sid: str = Depends(derive_session_id), once: bool = Query(default=False)) -> StreamingResponse:
+        return StreamingResponse(bus.subscribe(after_cursor=after, epoch=epoch, channel=channel, session_id=sid, once=once), media_type="text/event-stream")
 
     @router.get("/snapshot", response_model=SnapshotView)
     def get_snapshot(sid: str = Depends(derive_session_id)) -> dict[str, Any]:
@@ -255,7 +146,10 @@ def _snapshot(db: Session, sid: str, plugins: PluginRegistry, projector: ActionP
     return snap
 
 
-def _register_task_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, projector: ActionProjector) -> None:
+def _register_task_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, projector: ActionProjector, runner: TurnRunner | None = None) -> None:
+    from pivot_app.api.equipment import routes
+    routes(router,ledger,derive_session_id)
+
     @router.get("/tasks", response_model=list[TaskCard])
     def get_tasks(state: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200), sid: str = Depends(derive_session_id)) -> list[TaskCard]:
         with ledger.readonly() as db:
@@ -294,8 +188,10 @@ def _register_task_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
         return projector.publish(bus, created.id)
 
     @router.post("/gates/{gate_id}/resolve", response_model=GateResolutionCard)
-    def resolve_gate(gate_id: str, req: ResolveGateReq, sid: str = Depends(derive_session_id)) -> GateResolutionCard:
-        return _call(resolve_gate_action, projector, bus, ledger, req.decision_id, gate_id, req.decision, req.text, sid)
+    async def resolve_gate(gate_id: str, req: ResolveGateReq, sid: str = Depends(derive_session_id)) -> GateResolutionCard:
+        # A session clarify answer becomes a turn; the ledger hands it to the runner right after
+        # its transaction commits (bound scheduler, the app's own loop).
+        return await asyncio.to_thread(_call, resolve_gate_action, projector, bus, ledger, req.decision_id, gate_id, req.decision, req.text, sid)
 
     @router.get("/artifacts/{sha256}", response_class=FileResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
     def get_artifact(sha256: str, sid: str = Depends(derive_session_id)) -> FileResponse:
@@ -394,7 +290,10 @@ def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRe
     def resume_worker(worker_id: str) -> dict[str, Any]:
         return ledger.set_worker_paused(worker_id, False)
 
-    @router.api_route("/channels/{name}/{subpath:path}", methods=["GET", "POST", "PUT", "DELETE"], response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
+    @router.get("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
+    @router.post("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
+    @router.put("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
+    @router.delete("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
     async def proxy_channel(name: str, subpath: str, request: Request) -> Response:
         with ledger.readonly() as db:
             row = db.get(S.Setting, ("channel", name))
@@ -410,12 +309,15 @@ def make_user_router(ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner
     router = APIRouter(prefix="/api/v1/user", tags=["user"])
     _register_chat_routes(router, ledger, plugins, runner, bus, settings)
     _register_attachment_routes(router, ledger, settings)
-    _register_task_routes(router, ledger, plugins, bus, settings, bind(bus, ledger, plugins))
+    _register_task_routes(router, ledger, plugins, bus, settings, bind(bus, ledger, plugins), runner)
     _register_config_routes(router, ledger, plugins, bus, settings, catalog)
     from pivot_app.api.executors import register_executor_routes
     from pivot_app.api.takeover import register_takeover_routes
     from pivot_app.terminals import TerminalRegistry
 
     register_executor_routes(router, ledger)
+    from pivot_app.api.capabilities import register_capability_routes
+
+    register_capability_routes(router, ledger, plugins, settings)
     register_takeover_routes(router, ledger, settings, terminals or TerminalRegistry())
     return router

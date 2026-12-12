@@ -22,6 +22,7 @@ const chrome = readFileSync(new URL('../src/features/shell/MulticaChrome.tsx', i
 const globalDispatch = readFileSync(new URL('../src/features/mission/globalDispatch.ts', import.meta.url), 'utf8')
 const kernelFeed = readFileSync(new URL('../src/features/mission/feedKernelActivity.ts', import.meta.url), 'utf8')
 const feedComponent = readFileSync(new URL('../src/features/mission/MulticaActivityFeed.tsx', import.meta.url), 'utf8')
+const chatHost = readFileSync(new URL('../src/features/mission/OrcaChatHost.tsx',import.meta.url),'utf8')
 const useTaskEvents = readFileSync(new URL('../src/features/mission/useTaskEvents.ts', import.meta.url), 'utf8')
 const composerModels = readFileSync(new URL('../src/features/mission/composerModels.ts', import.meta.url), 'utf8')
 const transport = readFileSync(new URL('../src/lib/transport.ts', import.meta.url), 'utf8')
@@ -60,7 +61,8 @@ describe('W-A01 · live peek feed is kernel-only', () => {
     expect(peek).toContain('onGateAction=')
     expect(peek).toContain('onUpload={onUpload}')
     expect((peek.match(/<MulticaActivityFeed/g) ?? []).length).toBe(2)
-    expect(stage).toContain('messages={view.messages}')
+    expect(stage).toContain('state={view}')
+    expect(chatHost).toContain('messages: dialogMessages')
   })
   it('kernel=true suppresses the demo gallery and ACM-151 PR fixture', () => {
     const html = renderToStaticMarkup(createElement(MulticaActivityFeed, {
@@ -82,7 +84,7 @@ describe('W-A01 · live peek feed is kernel-only', () => {
     expect(useTaskEvents).toContain('transport.fetchTaskDetail(taskId, controller.signal)')
     expect(useTaskEvents).toContain('[transport, taskId, revision]')
     expect(useTaskEvents).toContain('setGates(next.gates)')
-    expect(stage).toContain('selectedStamp')
+    expect(chatHost).toContain('[transport, taskId, detailKey, retry, state.connected]')
   })
   it('feedFromTaskDetail maps gates/events/artifacts from one GET body', () => {
     const detail = { task: item({ artifacts: [{ kind: 'report', uri: '/api/v1/user/artifacts/a', sha256: 'a', title: '报告' }] }), events: [event('1', 'progress', '读取 SKILL.md')], gates: [gate('gat_1')] }
@@ -170,7 +172,7 @@ describe('W-B04/B05/A14 · IA + Magpie worker model', () => {
     expect(appShell).toContain('const focusDispatch = useCallback(() => requestGlobalDispatch(), [])')
     expect(appShell).not.toContain('.mc-panel__dispatch textarea')
     expect(chrome).not.toContain('mc-panel__dispatch')
-    expect(chrome).toContain('onClick={requestGlobalDispatch}')
+    expect(chrome).toContain('onClick={() => requestGlobalDispatch()}')
     expect(globalDispatch).toContain('subscribeGlobalDispatch')
     expect(stage).toContain('subscribeGlobalDispatch(openGlobalDrawer)')
   })

@@ -7,6 +7,8 @@ a sibling interactive session. No attach to the live -p process.
 from __future__ import annotations
 
 import os
+import sys
+import codecs
 import pty
 import queue
 import select
@@ -67,14 +69,23 @@ class TerminalPTY:
         self.command = command
         self.terminal_id = str(command.get("terminal_id") or "")
         self.job_id = str(command.get("job_id") or "")
-        job = {"job_id": self.job_id}
-        self.workspace = prepare_workspace(job, state_dir)
+        self.workspace = Path(command['workspace_path']).resolve() if command.get('workspace_path') else prepare_workspace({'job_id':self.job_id},state_dir)
+        if self.workspace not in {(state_dir/folder/self.job_id).absolute() for folder in ('scratch','worktrees')} or not self.workspace.is_dir():
+            raise ValueError('workspace unavailable')
         self.config_dir = state_dir / "configs" / self.job_id
         self.session_id = str(command.get("claude_session_id") or "") or read_session_id(self.config_dir)
-        env = terminal_env(self.config_dir, state_dir, str(command.get("access") or "readonly"), bool(command.get("readonly_only")))
-        command_line = cmd or build_interactive_cmd(str(command.get("access") or "readonly"), bool(command.get("readonly_only")), self.session_id)
+        writable = (not command.get('readonly_only') and command.get('access')=='worktree' and command.get('mode')=='pause')
+        env = {'PATH':'/usr/bin:/bin','HOME':str(self.workspace),'TERM':'xterm-256color','LANG':'C.UTF-8',
+               'HISTFILE':'/dev/null','PS1':'\\w $ '}
+        if command.get('mode')=='resume':
+            if command.get('readonly_only') or not self.session_id or command.get('access')!='worktree':
+                raise PermissionError('resume unavailable')
+            env = terminal_env(self.config_dir,state_dir,'worktree',False)
+            command_line = [*build_interactive_cmd('worktree',False,self.session_id),'--model','workbuddy/hy4std']
+        else:
+            command_line = cmd or [sys.executable,'-I','-B',str(Path(__file__).with_name('shell.py')),'write' if writable else 'read']
         self.master_fd, self.proc, self.child = self._open(command_line, env)
-        self.outbox: queue.Queue[dict[str, Any]] = queue.Queue()
+        self.outbox: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=256)
         self._stop = threading.Event()
         self._pump = threading.Thread(target=self._read_loop, daemon=True, name=f"pivot-pty-{self.terminal_id[:12]}")
         self._pump.start()
@@ -88,7 +99,7 @@ class TerminalPTY:
             raise
         finally:
             os.close(slave)
-        child = JobChild(job_id=f"{self.job_id}-term-{self.terminal_id}", pgid=proc.pid, marker=Path(cmd[0]).name, workspace=str(self.workspace))
+        child = JobChild(job_id=f"{self.job_id}-term-{self.terminal_id}", pgid=proc.pid, marker="bash" if str(Path(__file__).with_name("shell.py")) in cmd else Path(cmd[0]).name, workspace=str(self.workspace))
         start_guardian(child)
         return master, proc, child
 
@@ -97,9 +108,13 @@ class TerminalPTY:
         records.write(self.child)
 
     def _read_loop(self) -> None:
+        decoder = codecs.getincrementaldecoder('utf-8')('replace')
         try:
             while not self._stop.is_set():
-                ready, _, _ = select.select([self.master_fd], [], [], 0.1)
+                try:
+                    ready, _, _ = select.select([self.master_fd], [], [], 0.1)
+                except OSError:
+                    break
                 if not ready:
                     continue
                 try:
@@ -108,7 +123,7 @@ class TerminalPTY:
                     break
                 if not raw:
                     break
-                self.outbox.put({"type": "output", "terminal_id": self.terminal_id, "data": raw.decode("utf-8", "replace")})
+                self.outbox.put({"type": "output", "terminal_id": self.terminal_id, "data": decoder.decode(raw)})
         finally:
             self.outbox.put({"type": "exit", "terminal_id": self.terminal_id, "code": self.proc.poll()})
 
@@ -220,7 +235,7 @@ class _FailedTerminal:
 
     def __init__(self, terminal_id: str, message: str) -> None:
         self.terminal_id = terminal_id
-        self.outbox: queue.Queue[dict[str, Any]] = queue.Queue()
+        self.outbox: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=256)
         self.outbox.put({"type": "error", "terminal_id": terminal_id, "message": message})
 
     def register(self, children: Any, records: Any) -> None:

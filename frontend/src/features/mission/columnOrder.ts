@@ -1,6 +1,7 @@
 /* spec-lib-25-kanban · local-only column order (MOTION.md / LAYOUT.md).
  * Only the DISPLAY order of the three columns is persisted; task state is never touched.
  */
+import { browserPreferences } from '../../lib/prefs'
 import { DEFAULT_COLUMN_ORDER, type MissionBoardColumnId } from '../../lib/missionCounts'
 
 /** SA-84 #3: v2 — the board went from three columns to five (Todo first, 已完成 last). A v1 order
@@ -25,12 +26,12 @@ export function parseColumnOrder(raw: string | null): readonly MissionBoardColum
 }
 
 export function loadColumnOrder(): readonly MissionBoardColumnId[] {
-  try { return parseColumnOrder(window.localStorage.getItem(COLUMN_ORDER_KEY)) ?? DEFAULT_COLUMN_ORDER }
+  try { return parseColumnOrder(browserPreferences.read(COLUMN_ORDER_KEY)) ?? DEFAULT_COLUMN_ORDER }
   catch { return DEFAULT_COLUMN_ORDER }
 }
 
 export function persistColumnOrder(order: readonly MissionBoardColumnId[]): void {
-  try { window.localStorage.setItem(COLUMN_ORDER_KEY, JSON.stringify(order)) } catch { /* storage unavailable */ }
+  try { browserPreferences.write(COLUMN_ORDER_KEY, JSON.stringify(order)) } catch { /* storage unavailable */ }
 }
 
 /** Move one column to a target index, leaving the others in their relative order. */

@@ -241,10 +241,12 @@ describe('parent wiring of live settings', () => {
   const view = { ...INITIAL_STATE, connected: true, settings: settings() }
   it('MissionControlStage forwards view.settings to the dock composer', () => {
     const html = renderToStaticMarkup(createElement(MissionControlStage, { view, dispatch: {} as never, theme: 'light-frost' }))
-    // SA-44: the same kernel composer moved from the left rail into the global right drawer.
     expect(html).not.toContain('data-left-dispatch')
-    expect(stageSource).toContain('rightDrawer')
-    expect(stageSource).toContain('settings={view.settings}')
+    expect(stageSource).toContain('savePreference={dispatch.savePreference}')
+    expect(stageSource).toContain('state={view}')
+    const host = readFileSync(new URL('../src/features/mission/OrcaChatHost.tsx', import.meta.url), 'utf8')
+    expect(host).toContain('composerModelView(state.settings)')
+    expect(host).toContain("savePreference('model.worker', value || null)")
   })
   it('MissionTaskModal forwards settings to its compact composer', () => {
     const item: WorkItemDto = {
@@ -259,6 +261,6 @@ describe('parent wiring of live settings', () => {
     }))
     // SA-44 rework: the peek carries the Multica CommentInput, not the kernel model dock.
     expect(html).toContain('data-mc="comment-composer"')
-    expect(stageSource).toContain('settings={view.settings}')
+    expect(html).not.toContain('任务执行模型')
   })
 })

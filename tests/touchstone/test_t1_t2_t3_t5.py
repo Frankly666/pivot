@@ -1,6 +1,7 @@
 """Touchstone T1 (New IM Channel), T2 (Plugin Hot Reload), T3 (New Worker Label Placement), T5 (Swap Executor SPI)."""
 
 from __future__ import annotations
+from tests.coordination_fixture import wait_jobs, with_coordinator, advance
 
 import ast
 import asyncio
@@ -30,7 +31,7 @@ class _TCWorkerClient(WorkerHttpClient):
 
     def claim(self, free_slots: int, labels: dict[str, Any], executors: list[dict[str, Any]], *, wait_s: int = 0) -> dict[str, Any] | None:
         path = "/api/v1/worker/claim"
-        body = json.dumps({"free_slots": free_slots, "labels": labels, "executors": executors}, separators=(",", ":")).encode("utf-8")
+        body = json.dumps({"free_slots": free_slots, "labels": {**labels, "coordinator_v1": True}, "executors": executors}, separators=(",", ":")).encode("utf-8")
         headers = self._signed_headers("POST", path, body, {"Content-Type": "application/json"})
         r = self._tc.post(path, content=body, headers=headers)
         return None if r.status_code == 204 else r.json()
@@ -108,11 +109,12 @@ def test_t2_plugin_hot_reload(database: str, tmp_path: Path):
         yield StreamEvent(kind="text_delta", text='{"kind":"dispatch","plugin":"dynamic-probe","goal":"run","title":"动态探针"}')
         yield StreamEvent(kind="message_end")
 
-    app = create_app(cfg, stream_fn=pick_dyn)
+    app = create_app(cfg, stream_fn=with_coordinator(pick_dyn))
     with TestClient(app) as cli:
         rl = cli.post("/api/v1/admin/plugins/reload", headers={"X-Admin-Token": "test-admin-token"})
         assert rl.status_code == 200 and "dynamic-probe" in rl.json()["plugins"]
         cli.post("/api/v1/user/messages", json={"client_message_id": "t2_m", "text": "探针"}).raise_for_status()
+        wait_jobs(cli)
         jc = cli.post("/api/v1/admin/join-codes", json={"ttl_s": 300, "uses": 2}, headers={"X-Admin-Token": "test-admin-token"}).json()["join_code"]
         wc = _TCWorkerClient(cli)
         wid, wsec = wc.enroll(jc, "probe-worker", {"os": "linux"}, 1)
@@ -135,9 +137,10 @@ def test_t3_new_worker_label_placement_no_fallback(database: str, tmp_path: Path
         yield StreamEvent(kind="text_delta", text='{"kind":"dispatch","plugin":"labeled-probe","goal":"run","title":"K8s探针"}')
         yield StreamEvent(kind="message_end")
 
-    app = create_app(cfg, stream_fn=pick_lbl)
+    app = create_app(cfg, stream_fn=with_coordinator(pick_lbl))
     with TestClient(app) as cli:
         cli.post("/api/v1/user/messages", json={"client_message_id": "t3_m", "text": "k8s任务"}).raise_for_status()
+        wait_jobs(cli)
         jc = cli.post("/api/v1/admin/join-codes", json={"ttl_s": 300, "uses": 3}, headers={"X-Admin-Token": "test-admin-token"}).json()["join_code"]
         c1, c2 = _TCWorkerClient(cli), _TCWorkerClient(cli)
         c1.enroll(jc, "plain-worker", {"os": "linux"}, 1)
@@ -157,9 +160,10 @@ def test_t5_swap_executor_spi_zero_server_diff(database: str, tmp_path: Path):
         yield StreamEvent(kind="text_delta", text='{"kind":"dispatch","plugin":"alt-exec-task","goal":"run alt","title":"替代执行器"}')
         yield StreamEvent(kind="message_end")
 
-    app = create_app(cfg, stream_fn=pick_alt)
+    app = create_app(cfg, stream_fn=with_coordinator(pick_alt))
     with TestClient(app) as cli:
         cli.post("/api/v1/user/messages", json={"client_message_id": "t5_m", "text": "用替代执行器"}).raise_for_status()
+        wait_jobs(cli)
         jc = cli.post("/api/v1/admin/join-codes", json={"ttl_s": 300, "uses": 2}, headers={"X-Admin-Token": "test-admin-token"}).json()["join_code"]
         wc = _TCWorkerClient(cli)
         wid, wsec = wc.enroll(jc, "alt-worker", {"os": "linux"}, 1)
@@ -168,4 +172,5 @@ def test_t5_swap_executor_spi_zero_server_diff(database: str, tmp_path: Path):
         job = wc.claim(1, {"os": "linux"}, host.executor_inventory())
         assert job is not None and job["executor"] == "alt-cli"
         assert host.execute_job(job)["status"] == "accepted"
+        wait_jobs(cli,state='done')
         assert cli.get(f"/api/v1/user/tasks/{job['task_id']}").json()["task"]["state"] == "done"

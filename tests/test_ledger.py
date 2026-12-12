@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import text
 
 from pivot_ledger import Ledger, LedgerError, RedactionError, TaskSpec, WorkerEventKind, WorkerEventV2
+from pivot_ledger import schema as S
 from pivot_ledger.types import utcnow
 
 
@@ -105,7 +106,7 @@ def test_concurrent_claim_only_one_wins(database: str):
         ledger.dispose()
 
 
-def test_idempotency_expiry_and_upstream_cascade(database: str):
+def test_idempotency_expiry_and_no_cascade(database: str):
     ledger = Ledger(database)
     try:
         wid = _enroll(ledger)
@@ -118,7 +119,7 @@ def test_idempotency_expiry_and_upstream_cascade(database: str):
         # Force lease expiry in the future
         rep = ledger.expire(utcnow() + timedelta(minutes=5))
         assert rep.expired_leases == 1
-        # Claim again after the persisted backoff and fail terminally -> downstream cascades to cancelled
+        # Claim again after the persisted backoff and fail terminally without cascading into another task
         c2 = ledger.claim_job(wid, 1, now=utcnow() + timedelta(minutes=5, seconds=31))
         assert c2.job_id and c2.envelope["fencing_token"] > c.envelope["fencing_token"]
         ev_fail = WorkerEventV2(
@@ -128,7 +129,8 @@ def test_idempotency_expiry_and_upstream_cascade(database: str):
         assert ledger.ingest_event(wid, ev_fail).status == "accepted"
         with ledger.readonly() as db:
             st = db.execute(text("SELECT state FROM tasks WHERE id = :id"), {"id": t2.id}).scalar_one()
-            assert st == "cancelled"
+            assert st == "queued"
+            assert db.get(S.Task,t1.id).state == "failed"
     finally:
         ledger.dispose()
 

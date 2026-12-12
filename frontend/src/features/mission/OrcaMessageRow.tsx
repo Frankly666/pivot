@@ -1,0 +1,110 @@
+import { isSafeLink } from '../../lib/markdown'
+import { displaySummary, cleanMarkdownSnippet } from './summaryText'
+import ReactMarkdown from 'react-markdown'
+import { eventLabel, formatClock } from '../../lib/labels'
+import { type PluggableList } from 'unified'
+import { commentMarkdownRemarkPlugins, doubleTildeStrikethrough } from '../../vendor/orca/src/shared/markdown/comment-markdown-remark-plugins'
+import { Paperclip } from 'lucide-react'
+import { type OrcaChatMessage } from './orcaChatAdapter'
+
+/** Orca's markdown stack, used unchanged: `commentMarkdownRemarkPlugins`
+ * (shared/markdown/comment-markdown-remark-plugins.ts:8-12) spreads
+ * `commentMarkdownParsePlugins` (`remarkGfm`, `remarkCjkFriendly`,
+ * `remarkAutolinkLiteralProseBoundary`) and appends `remarkGitHubCallouts`
+ * and `remarkLineBreaks`; `CommentMarkdown` passes it to react-markdown as
+ * `remarkPlugins`. Agents' text strikes only ~~double~~ tildes:
+ * `NativeChatMarkdown` passes `singleTildeStrikethrough={false}`, which makes
+ * `CommentMarkdown` append `doubleTildeStrikethrough` to that same list
+ * (unified merges its `remark-gfm` options into the shared entry). */
+const COMMENT_MARKDOWN_REMARK_PLUGINS: PluggableList = [
+  ...commentMarkdownRemarkPlugins,
+  doubleTildeStrikethrough,
+]
+
+/** Orca's `createDocumentCommentMarkdownComponents`
+ * (comment-markdown-element-renderers.tsx:252-338) + the chat's
+ * `NATIVE_CHAT_TEXT_BLOCK_COMPONENTS` (NativeChatMarkdown.tsx:126-148), with
+ * the chat's `native-chat-markdown` class + `native-chat-markdown.css`.
+ * Orca's Electron-only code/math/mermaid/file-link/media renderers are not
+ * presentable from kernel text; `MARKDOWN_TABLE_CELL_COMPONENTS` keeps the
+ * cells' direction and spans as Orca does. */
+const DOCUMENT_MARKDOWN_COMPONENTS = {
+  p: ({ children }: { children?: React.ReactNode }) => <p className="my-2.5 first:mt-0 last:mb-0">{children}</p>,
+  a: ({ href, children }: { href?: string; children?: React.ReactNode }) =>
+    !href || !isSafeLink(href) ? <>{children}</> : <a href={href} target="_blank" rel="noreferrer" className="break-all text-primary underline underline-offset-2 hover:text-primary/80">{children}</a>,
+  img: ({ alt }: { alt?: string }) => <span>{alt}</span>,
+  ul: ({ children }: { children?: React.ReactNode }) => <ul className="my-2.5 ms-5 list-disc space-y-0.75">{children}</ul>,
+  ol: ({ children, start }: { children?: React.ReactNode; start?: number }) => <ol start={start} className="my-2.5 ms-5 list-decimal space-y-0.75">{children}</ol>,
+  li: ({ children }: { children?: React.ReactNode }) => <li className="[&>input]:pointer-events-none">{children}</li>,
+  h1: ({ children }: { children?: React.ReactNode }) => <h1 className="mb-2 mt-4 text-[18px] font-semibold leading-tight first:mt-0">{children}</h1>,
+  h2: ({ children }: { children?: React.ReactNode }) => <h2 className="mb-2 mt-4 text-[16px] font-semibold leading-tight first:mt-0">{children}</h2>,
+  h3: ({ children }: { children?: React.ReactNode }) => <h3 className="mb-2 mt-3 text-[15px] font-semibold leading-tight first:mt-0">{children}</h3>,
+  h4: ({ children }: { children?: React.ReactNode }) => <h4 className="mb-1 mt-3 font-semibold first:mt-0">{children}</h4>,
+  h5: ({ children }: { children?: React.ReactNode }) => <h5 className="mb-1 mt-3 font-semibold first:mt-0">{children}</h5>,
+  h6: ({ children }: { children?: React.ReactNode }) => <h6 className="mb-1 mt-3 font-semibold first:mt-0">{children}</h6>,
+  hr: () => <hr className="my-4 border-border/60" />,
+  blockquote: ({ children }: { children?: React.ReactNode }) => <blockquote className="my-3 border-s-2 border-border/70 ps-3 text-muted-foreground">{children}</blockquote>,
+  code: ({ children }: { children?: React.ReactNode }) => <code dir="ltr" className="rounded bg-accent px-1.5 py-0.5 font-mono text-[0.92em] [overflow-wrap:anywhere]">{children}</code>,
+  table: ({ children }: { children?: React.ReactNode }) => (
+    <div className="my-3 max-w-full overflow-x-auto rounded-md border border-border/60">
+      <table className="min-w-full border-collapse text-[13px] [&_td]:border [&_td]:border-border/50 [&_td]:px-2 [&_td]:py-1.5 [&_th]:border [&_th]:border-border/50 [&_th]:bg-muted/60 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold">{children}</table>
+    </div>
+  ),
+  th: ({ style, colSpan, rowSpan, children }: { style?: React.CSSProperties; colSpan?: number; rowSpan?: number; children?: React.ReactNode }) =>
+    <th style={style} colSpan={colSpan} rowSpan={rowSpan}>{children}</th>,
+  td: ({ style, colSpan, rowSpan, children }: { style?: React.CSSProperties; colSpan?: number; rowSpan?: number; children?: React.ReactNode }) =>
+    <td style={style} colSpan={colSpan} rowSpan={rowSpan}>{children}</td>,
+}
+
+/** NativeChatUserBubble.tsx:4-21 / NativeChatAssistantMessageRow.tsx:100-129.
+ * The user bubble draws its prompt through `NativeChatUserMessageBody` →
+ * `NativeChatMarkdown` (`variant="document"`, `className="text-sm"`), inside
+ * `NativeChatUserMessageFold`'s `-mx-3.5 px-3.5` wrapper. Pivot2 has no
+ * image/text attachments or long-prompt fold state, so those wrappers draw
+ * their `children` as Orca does when nothing folds. */
+export function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage }) {
+  const event = message.event
+  if (event) {
+    const label = event.kind === 'job_leased' ? '领取任务' : eventLabel(event.kind)
+    const summary = displaySummary(event.summary).replace(/^Worker (.+) 已领取任务$/, '$1')
+      .replace(/^(创建任务|产物已登记)\s+/, '')
+    const showLabel = event.kind !== 'progress'
+    if (!showLabel && (!summary.trim() || summary.trim() === label) && !event.path) return null
+    const cleanSummary = cleanMarkdownSnippet(summary)
+    const richSummary = event.kind === 'completed' && cleanSummary.length > 0
+    return <div className="pivot-step" data-step={event.kind}>
+      <time dateTime={event.occurred_at} title={event.occurred_at}>{formatClock(event.occurred_at)}</time>
+      <div>{showLabel && <strong>{label}</strong>}
+        {summary && summary !== label && (richSummary
+          ? <div className="pivot-step-md native-chat-markdown"><ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{cleanSummary}</ReactMarkdown></div>
+          : <span>{summary}</span>)}
+        {event.path && <code>{event.path}{event.additions != null && `  +${event.additions}`}{event.deletions != null && `  −${event.deletions}`}</code>}
+      </div>
+    </div>
+  }
+  if (message.role === 'user') {
+    return (
+      <div className="group relative flex flex-col gap-0.5 items-end">
+        <div className="min-w-0 max-w-[80%] rounded-xl border border-chat-user-border bg-chat-user-surface px-3.5 py-2.5 text-sm text-chat-foreground-strong select-text">
+          <div className="-mx-3.5 px-3.5">
+            {message.attachmentTitles?.map((title, index) =>
+              <div key={index} className="pivot-attached"><Paperclip size={13} />{title}</div>)}
+            <div className="native-chat-markdown text-sm" data-native-chat-find-entry={message.id}>
+              <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
+            </div>
+          </div>
+        </div>
+        {message.delivery === 'pending' && <small className="delivery">待处理</small>}
+        {message.delivery === 'failed' && <small className="delivery">处理失败</small>}
+        {message.delivery === 'aborted' && <small className="delivery">已停止</small>}
+      </div>
+    )
+  }
+  return (
+    <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground">
+      <div className="native-chat-markdown text-sm break-words">
+        <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
+      </div>
+    </div>
+  )
+}

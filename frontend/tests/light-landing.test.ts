@@ -104,7 +104,7 @@ describe('quiet topbar with header entries; counts live in the header filter pop
   })
 })
 
-describe('three vertical kanban columns / fluid board', () => {
+describe('four vertical kanban columns / fluid board', () => {
   const items = [
     item({ id: 'a', state: 'waiting' }),
     item({ id: 'b', state: 'working' }),
@@ -113,29 +113,29 @@ describe('three vertical kanban columns / fluid board', () => {
     item({ id: 'e', state: 'failed' }),
     item({ id: 'f', state: 'cancelled' }),
   ]
-  it('renders 进行中 → 待你处理 → 已归档 columns, with 已完成 only in the board fold', () => {
+  it('renders 待你处理 → 进行中 → 已完成 → 已归档 columns', () => {
     const html = stage({ connected: true, items })
-    expect(sectionsOf(html)).toEqual(['running', 'attention', 'archived'])
-    expect((html.match(/data-mission-column-id=/g) ?? []).length).toBe(3)
-    expect(html).toContain('data-mission-column-order="running,attention,archived"')
+    expect(sectionsOf(html)).toEqual(['attention', 'running', 'completed', 'archived'])
+    expect((html.match(/data-mission-column-id=/g) ?? []).length).toBe(4)
+    expect(html).toContain('data-mission-column-order="attention,running,completed,archived"')
     expect(html).toContain('col__title">进行中')
     expect(html).toContain('col__title">待你处理')
     expect(html).toContain('col__title">已归档')
     expect(html).not.toContain('col__title">已经结束')
     expect(html).toContain('data-mission-board="true"')
     const proj = buildMissionProjection(items)
-    expect(proj.sections.map((s) => s.id)).toEqual(['running', 'attention', 'archived'])
-    expect(proj.sections[2].items.map((i) => i.id)).toEqual(['e', 'f'])
+    expect(proj.sections.map((s) => s.id)).toEqual(['attention', 'running', 'completed', 'archived'])
+    expect(proj.sections[3].items.map((i) => i.id)).toEqual(['e', 'f'])
     expect(proj.archived.items.map((i) => i.id)).toEqual(['e', 'f'])
     expect(proj.counts.archived).toBe(2)
   })
-  it('counts the collapsed board fold by 已完成 only (已归档 is a column now)', () => {
+  it('keeps 已完成 and 已归档 counts independent', () => {
     const html = stage({ connected: true, items })
     expect(html).not.toContain('data-mission-column-count="ended"')
-    expect(html).toContain('已完成 1')
+    expect(html).toContain('data-mission-column-count="completed">1<')
     expect(html).not.toContain('已归档 3')
-    expect(html).toContain('data-archive-open="false"')
-    expect(html).toContain('data-mission-archive-fold')
+    expect(html).toContain('data-mission-column-count="archived">2<')
+    expect(html).not.toContain('data-mission-archive-fold')
     expect(html).not.toContain('data-mission-archived-group')
     const history = buildMissionProjection(items).history
     expect(history.count).toBe(3)
@@ -179,10 +179,9 @@ describe('three vertical kanban columns / fluid board', () => {
   })
   it('uses one quiet line for empty columns and no dashed empty-state box', () => {
     const html = stage({ connected: true, items: [] })
-    // 已归档 is folded to its head by default, so only the two open columns show the hint.
     expect(html).toContain('data-mission-column-count="archived">0<')
-    expect((html.match(/class="col__hint"/g) ?? []).length).toBe(2)
-    expect((html.match(/此列暂无任务/g) ?? []).length).toBe(2)
+    expect((html.match(/class="col__hint"/g) ?? []).length).toBe(4)
+    expect((html.match(/没有待处理事项|暂无进行中的任务|完成的任务将显示在这里|暂无归档/g) ?? []).length).toBe(4)
     expect(html).not.toContain('border-style: dashed')
     expect(css).not.toMatch(/\.col__hint \{[^}]*border/)
   })
@@ -202,8 +201,8 @@ describe('受阻 = card status, placed in 待你处理', () => {
     expect(statusOf(item({ state: 'failed' }))).toBe('failed')
     expect(statusOf(item({ state: 'failed', blocker: '失败' }))).toBe('failed')
     const proj = buildMissionProjection([blocked, item({ id: 'x', state: 'working' })])
-    expect(proj.sections[0].items.map((i) => i.id)).toEqual(['x'])
-    expect(proj.sections[1].items.map((i) => i.id)).toEqual(['b'])
+    expect(proj.sections.find(s => s.id === 'running')!.items.map((i) => i.id)).toEqual(['x'])
+    expect(proj.sections.find(s => s.id === 'attention')!.items.map((i) => i.id)).toEqual(['b'])
     expect(proj.counts.running).toBe(1)
     expect(proj.counts.attention).toBe(1)
     expect(tokens).toContain('--status-blocked: #B91C1C;')
@@ -316,7 +315,7 @@ describe('themes and typography', () => {
 describe('§A / §B structural assertions', () => {
   it('wires the topbar from AppShell and renders card summaries as one clamped SummaryMarkdown', () => {
     const shell = readFileSync(new URL('../src/features/shell/AppShell.tsx', import.meta.url), 'utf8')
-    for (const key of ['searchQuery,', 'onOpenAppearance={() =>', 'onOpenWorkbench={openWorkbenchTrigger}']) expect(shell).toContain(key)
+    for (const key of ['searchQuery,', 'onOpenAppearance: openAppearance', 'onOpenWorkbench: openWorkbenchTrigger']) expect(shell).toContain(key)
     expect(shell).toContain('onSearchChange: setSearchQuery')
     const topbar = readFileSync(new URL('../src/ui/ConsoleTopbar.tsx', import.meta.url), 'utf8')
     expect(topbar).not.toContain('endedColumnCount(counts.completed, counts.archived)')
@@ -331,7 +330,7 @@ describe('§A / §B structural assertions', () => {
     const chrome = readFileSync(new URL('../src/features/shell/MulticaChrome.tsx', import.meta.url), 'utf8')
     expect(chrome).toContain('data-mc="display-popover"')
     const card = readFileSync(new URL('../src/features/mission/MissionCard.tsx', import.meta.url), 'utf8')
-    expect(card).toContain('<SummaryMarkdown text={summary} className="card__line" />')
+    expect(card).toContain('<SummaryMarkdown text={displaySummary(rawSummary)} className="card__line" />')
     expect(css).toMatch(/\.card__line \{[^}]*-webkit-line-clamp: 2/)
   })
   it('transplants the chat/composer presentation without a second shell or interrupt control', () => {
@@ -347,7 +346,7 @@ describe('§A / §B structural assertions', () => {
     expect(composer).toContain('data-slot="composer-shell"')
     expect(composer).toContain('is-picker-open')
     for (const word of ['T3', 'Orca', 'Stop', 'WorkBuddy', 'Atom']) {
-      expect(stage).not.toContain(word)
+      expect(stage).not.toContain('>' + word + '<')
       expect(composer).not.toContain(word)
       expect(css).not.toContain(word)
     }

@@ -1,3 +1,4 @@
+import { useAgentDetection } from './AgentDetection'
 import { useEffect, useMemo, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfilesDto } from '../../contracts/api'
@@ -58,9 +59,10 @@ export default function ExecutorsPane({
   }
 
   const models = composerModelView(consoleView?.settings).models.map((m) => m.id)
-  const classes = profiles?.known_classes.filter((id) => WORKER_CLASSES.includes(id)) ?? []
+  const classes = WORKER_CLASSES.filter(id => profiles?.known_classes.includes(id))
   const enabledCount = classes.filter((id) => profiles?.profiles[id]?.enabled).length
   const workers = consoleView?.workers ?? []
+  const { picker, detect } = useAgentDetection(transport,refresh,consoleView.connected,workers)
   const now = Date.now()
   const online = activeWorkerCount(workers, now)
   const onlineByClass = (executorClass: string) =>
@@ -79,10 +81,11 @@ export default function ExecutorsPane({
         action={
           <button type="button" className="agent-header-btn" disabled={loading} onClick={() => setRefresh((n) => n + 1)}>
             <RefreshCw size={13} className={loading ? 'animate-spin' : undefined} />
-            <span>{loading ? '刷新中…' : '刷新'}</span>
+            <span>{loading ? '刷新中…' : '重新检测'}</span>
           </button>
         }
       >
+        {picker}
         <SettingsCard>
           {failure ? (
             <div className="agent-state" role="alert">
@@ -101,6 +104,7 @@ export default function ExecutorsPane({
                   <AgentRow
                     key={id}
                     id={id}
+                    detection={detect(id)}
                     initial={profile}
                     models={models}
                     transport={transport}

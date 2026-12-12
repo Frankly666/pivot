@@ -39,3 +39,10 @@ export const CATALOG_LABELS: Readonly<Record<string, string>> = Object.fromEntri
 )
 
 export const catalogEntry = (id: string): ExecutorCatalogEntry | undefined => EXECUTOR_CATALOG.find((entry) => entry.id === id)
+
+export const GUIDES: Record<string, { use: string; url: string; command: string }> = {
+  'claude-code': { use: '读懂代码库，分步修改并运行测试', url: 'https://code.claude.com/docs', command: 'claude' },
+  codex: { use: '编写代码、审查变更和修复缺陷', url: 'https://github.com/openai/codex', command: 'codex' },
+  cursor: { use: '在终端中搜索项目并编辑多个文件', url: 'https://cursor.com/cli', command: 'cursor-agent' },
+  pi: { use: '用轻量命令行助手处理脚本与代码', url: 'https://pi.dev', command: 'pi' },
+}

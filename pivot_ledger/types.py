@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 Access = Literal["readonly", "worktree", "external"]
 TaskState = Literal["queued", "working", "waiting", "done", "failed", "cancelled"]
-JobState = Literal["pending", "leased", "done", "failed", "dead"]
+JobState = Literal["blocked", "pending", "leased", "done", "failed", "dead"]
 GateKind = Literal["approval", "clarify", "review"]
 
 
@@ -105,6 +105,8 @@ class TaskSpec:
     executor: str = "claude-code"
     timeout_s: int = 1800
     created_by_turn: str | None = None
+    coordinated: bool = False
+    references: tuple[tuple[str, str], ...] = ()
     attachments: tuple[dict[str, Any], ...] = ()
 
 
@@ -118,6 +120,7 @@ class ArtifactItem(BaseModel):
 
 
 class WorkerEventDetail(BaseModel):
+    workspace_path: str | None = Field(default=None,max_length=512)
     model_config = ConfigDict(extra="forbid")
     headline: str = ""
     points: list[str] = Field(default_factory=list)
@@ -127,6 +130,12 @@ class WorkerEventDetail(BaseModel):
     path: str | None = None
     additions: int | None = None
     deletions: int | None = None
+    # Real thinking text from the executor's `type=thinking` frame, plus the provider's
+    # own span when it reported one. Absent when the model gave no thinking; never derived
+    # from a progress headline or from the answer text.
+    kind: str | None = None
+    text: str | None = None
+    duration_ms: int | None = None
 
 
 class WorkerEventV2(BaseModel):
@@ -146,6 +155,8 @@ class WorkerEventV2(BaseModel):
 
 
 class MessageView(BaseModel):
+    task_id: str | None = None
+    consumed_by_turn_id: str | None = None
     id: str
     session_id: str
     channel: str
@@ -176,6 +187,11 @@ class ActiveJobView(BaseModel):
 
 
 class TaskView(BaseModel):
+    active_job: ActiveJobView | None = None
+    model_policy: dict[str, Any] = Field(default_factory=dict)
+    phase: str = 'legacy'
+    progress_summary: str | None = None
+    created_by_turn: str | None = None
     id: str
     session_id: str
     state: TaskState
@@ -191,13 +207,12 @@ class TaskView(BaseModel):
     iteration: int
     parent_task_id: str | None = None
     after_task_id: str | None = None
-    created_by_turn: str | None = None
-    active_job: ActiveJobView | None = None
     created_at: datetime
     updated_at: datetime
 
 
 class GateView(BaseModel):
+    job_id: str | None = None
     id: str
     session_id: str
     task_id: str | None = None
@@ -213,6 +228,9 @@ class GateResolution(BaseModel):
     gate: GateView
     task: TaskView | None = None
     status: str = "resolved"
+    # A resolved session clarify (task_id NULL) becomes the next conversational turn;
+    # `turn` is that turn's id, None for every other gate.
+    turn: str | None = None
 
 
 class WorkerCredential(BaseModel):

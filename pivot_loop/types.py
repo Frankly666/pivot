@@ -44,8 +44,9 @@ class Tool:
 
 @dataclass(frozen=True)
 class TurnEvent:
-    kind: Literal["text_delta", "tool_start", "tool_end", "turn_end", "error"]
+    kind: Literal["thinking_delta", "thinking_duration", "text_delta", "tool_start", "tool_end", "turn_end", "error"]
     text: str = ""
+    thinking_duration_ms: int | None = None
     tool_call_id: str = ""
     tool_name: str = ""
     tool_input: dict[str, Any] = field(default_factory=dict)

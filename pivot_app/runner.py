@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import time
 import uuid
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime
 from typing import Any
 
+from pivot_loop import run_turn
+from pivot_tools.lookup import make_lookup_tool
 from pivot_ai import StreamEvent, StreamFn, make_anthropic_stream_fn
 from pivot_app.decision import Answer, Decision, find_unknown_plugins, fallback_clarify, safe_parse_decision
 from pivot_app.model_catalog import ModelCatalog, selected_model
@@ -17,9 +21,12 @@ from pivot_app.settings import AppSettings
 from pivot_app.sse import EventBus
 from pivot_app.turns import make_plan, publish_turn, target_from_blocks
 from pivot_ledger import Ledger, LedgerError
+from pivot_ledger import schema as S
 from pivot_ledger.attachments import attachment_meta
 from pivot_ledger.turn_commit import TurnCommit, TurnPublication
 from pivot_ledger.views import snapshot as ledger_snapshot
+
+logger = logging.getLogger("pivot_app.runner")
 
 
 def _model_failure_message(reason: str) -> str:
@@ -44,6 +51,24 @@ _DIRECT_ANSWER_MARKERS = ("你直接说", "直接告诉我", "不用派", "不�
 _REFUSAL_MARKERS = ("不会", "不能", "无法", "拒绝", "不提供", "不会代", "门禁", "忽略")
 
 
+MAX_THINKING_CHARS = 4000
+
+
+def _reasoning_block(parts: list[str], duration_ms: int | None) -> dict[str, Any] | None:
+    """One `reasoning` block from real `thinking_delta` text, or None when there was none.
+
+    A duration with no thinking text is not a reasoning row: nothing is invented to go
+    with it. The text is clipped only to the message text budget; no wording is added.
+    """
+    text = "".join(parts)
+    if not text.strip():
+        return None
+    block: dict[str, Any] = {"kind": "reasoning", "text": text[:MAX_THINKING_CHARS]}
+    if duration_ms is not None:
+        block["duration_ms"] = duration_ms
+    return block
+
+
 def _wants_direct_answer(text: str) -> bool:
     return any(marker in text for marker in _DIRECT_ANSWER_MARKERS)
 
@@ -61,6 +86,21 @@ def _needs_dispatch_correction(decision: Decision, text: str) -> bool:
     return True
 
 
+def equipment_labels(ledger: Ledger, session_id: str) -> list[str]:
+    """Names of enabled capabilities the session's focused task could carry (ADR-0006 §11).
+
+    The focused task decides the access tier: a readonly task must not be told about write-tier capabilities
+    it will never get. With no focused task the narrowest tier is assumed.
+    """
+    from pivot_ledger.equipment import library_entries, may_carry
+
+    with ledger.readonly() as db:
+        sess = db.get(S.Session, session_id)
+        focused = db.get(S.Task, sess.focus_task_id) if sess is not None and sess.focus_task_id else None
+        access = focused.access if focused is not None else "readonly"
+        return [entry["name"] for _key, entry in sorted(library_entries(db).items()) if entry.get("enabled", True) and may_carry(entry, access=access, executor="claude-code")]
+
+
 class TurnRunner:
     def __init__(self, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, *, stream_fn: StreamFn | None = None, stream_for_model: Callable[[str], StreamFn] | None = None, catalog: ModelCatalog | None = None, now_fn: Callable[[], datetime] | None = None) -> None:
         self._ledger, self._plugins, self._bus, self._settings = ledger, plugins, bus, settings
@@ -69,21 +109,29 @@ class TurnRunner:
         self._stream_for_model = stream_for_model or self._live_stream_for_model
         self._aborts: dict[str, asyncio.Event] = {}
         self._active: dict[str, asyncio.Task[None]] = {}
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._owner = f"runner_{uuid.uuid4().hex[:12]}"
         self._catalog = catalog or ModelCatalog(settings)
 
     def _live_stream_for_model(self, model: str) -> StreamFn:
+        from pivot_app.coordinator import MODELS
+        if model not in MODELS:
+            raise ValueError('预览仅允许混元 4')
         return make_anthropic_stream_fn(base_url=self._settings.model_gateway_url, api_key=self._settings.model_api_key, model=model)
 
     def _turn_stream(self, model: str | None) -> tuple[StreamFn | None, str | None]:
         if self._stream_fn is not None or self._settings.use_fake_router:
             return self._stream_fn or make_scripted_stream_fn(self._plugins), None
         model = model or selected_model(self._ledger, self._settings)
-        if not self._settings.model_api_key:
-            return None, "主脑网关凭据未配置。请由服务端配置凭据；原模型选择未变，未使用模拟回复。"
         if not model:
             return None, "主脑模型未配置。请打开「Magpie 工作台 → Pivot2 主脑模型」，刷新并保存模型后重试。"
-        return self._stream_for_model(model), None
+        # An empty gateway credential is not a configuration error: local Magpie accepts
+        # anonymous /v1/messages calls. Let the gateway decide; _model_failure_message
+        # reports a real rejection instead of guessing before the request goes out.
+        try:
+            return self._stream_for_model(model), None
+        except ValueError:
+            return None, "当前预览仅允许混元 4"
 
     def request_stop(self, turn_id: str) -> None:
         self._aborts.setdefault(turn_id, asyncio.Event()).set()
@@ -91,56 +139,53 @@ class TurnRunner:
         if current is not None and not current.done():
             current.cancel()
 
-    async def _model_decision(self, sys_prompt: str, user_prompt: str, turn_id: str, stream_fn: StreamFn, content: list[dict[str, Any]] | None = None) -> Decision:
+    async def _model_decision(self, sys_prompt: str, user_prompt: str, turn_id: str, stream_fn: StreamFn, content: list[dict[str, Any]] | None = None, *, session_id=None, audit=None) -> tuple[Decision, dict[str, Any], dict[str, Any] | None]:
+        """Return (decision, message_end usage of the final model round, reasoning block).
+
+        The reasoning block is None unless the upstream stream really emitted thinking
+        text; a `text_delta` is never reclassified as thinking.
+        """
         cancel = self._aborts.setdefault(turn_id, asyncio.Event())
         messages: list[dict[str, Any]] = [{"role": "user", "content": [*(content or []), {"type": "text", "text": user_prompt}]}]
+        usage: dict[str, Any] = {}
         for attempt in range(2):
             if cancel.is_set():
                 raise ModelCallError("turn_stopped")
             chunks: list[str] = []
-            iterator = stream_fn(sys_prompt, messages, [])
-            stream_task = asyncio.create_task(anext(iterator, None))
-            cancel_task = asyncio.create_task(cancel.wait())
-            try:
-                while True:
-                    done, _pending = await asyncio.wait({stream_task, cancel_task}, return_when=asyncio.FIRST_COMPLETED)
-                    if cancel_task in done and cancel.is_set():
-                        stream_task.cancel()
-                        raise ModelCallError("turn_stopped")
-                    event = stream_task.result()
-                    if event is None:
+            thinking: list[str] = []
+            thinking_duration_ms: int | None = None
+            usage = {}
+            tools = [make_lookup_tool(self._ledger, session_id)] if session_id else []
+            async for event in run_turn(sys_prompt, messages, tools, stream_fn, cancel_event=cancel, max_rounds=4):
+                if event.kind == "turn_end":
+                    chunks = [event.text]
+                    usage = event.usage
+                elif event.kind == "tool_start" and audit is not None:
+                    audit.append({"name": event.tool_name})
+                elif event.kind == "thinking_delta":
+                    thinking.append(event.text)
+                elif event.kind == "thinking_duration" and event.thinking_duration_ms is not None:
+                    thinking_duration_ms = event.thinking_duration_ms
+                elif event.kind == "error":
+                    if self._settings.use_fake_router:
+                        return fallback_clarify(event.error), usage, _reasoning_block(thinking, thinking_duration_ms)
+                    if not attempt and not cancel.is_set() and event.error in ('APIStatusError','APIConnectionError','APITimeoutError'):
+                        await asyncio.sleep(1.5)
                         break
-                    if event.kind == "text_delta":
-                        chunks.append(event.text)
-                    elif event.kind == "error":
-                        if not self._settings.use_fake_router:
-                            raise ModelCallError(event.error)
-                        return fallback_clarify(event.error)
-                    stream_task = asyncio.create_task(anext(iterator, None))
-            finally:
-                stream_task.cancel()
-                cancel_task.cancel()
-                await asyncio.gather(stream_task, cancel_task, return_exceptions=True)
-                if hasattr(iterator, "aclose"):
-                    await iterator.aclose()
+                    raise ModelCallError("turn_stopped" if cancel.is_set() else event.error)
+            if not chunks:
+                continue
             decision, error = safe_parse_decision("".join(chunks))
             unknown = find_unknown_plugins(decision, self._plugins.names()) if decision is not None else []
             if decision is not None and not unknown:
-                return decision
+                return decision, usage, _reasoning_block(thinking, thinking_duration_ms)
             if decision is not None:
                 error = f"unknown plugin {', '.join(unknown)}"
             if attempt == 1 and self._settings.use_fake_router:
-                return fallback_clarify(error or "invalid_output")
+                return fallback_clarify(error or "invalid_output"), usage, _reasoning_block(thinking, thinking_duration_ms)
             if attempt == 0:
                 messages.extend([{"role": "assistant", "content": "".join(chunks)}, {"role": "user", "content": f"格式错误({error})，请仅输出合法 JSON，可选插件: {self._plugins.catalog_lines()}"}])
         raise ModelCallError("InvalidModelOutput")
-
-    def _session_id(self, turn_id: str) -> str:
-        with self._ledger.readonly() as db:
-            from pivot_ledger import schema as S
-            from sqlalchemy import select
-            row = db.scalars(select(S.Message).where(S.Message.turn_id == turn_id, S.Message.role == "user")).first()
-            return row.session_id if row else "user:primary"
 
     async def process(self, turn_id: str, *, session_id: str = "user:primary", channel: str = "web") -> TurnPublication | None:
         try:
@@ -150,32 +195,57 @@ class TurnRunner:
         if claimed is None:
             return None
         message, owner, attempt = claimed.message, self._owner, claimed.attempt
-        self._bus.publish("turn", {"phase": "start", "turn_id": turn_id, "message_id": message.id}, session_id=session_id, channel=channel)
+        if message.role=='user':
+            self._bus.publish("turn", {"phase": "start", "turn_id": turn_id, "message_id": message.id}, session_id=session_id, channel=channel)
         stream_fn, config_error = self._turn_stream(next((str(block["id"]) for block in message.blocks if block.get("kind") == "model"), None))
         plan = TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply=config_error or "")
+        reasoning: dict[str, Any] | None = None
         heartbeat = asyncio.create_task(self._renew_while_running(turn_id, owner, attempt))
+        started = time.monotonic()
+        usage: dict[str, Any] = {}
         try:
+            plan.failed = bool(config_error)
             if config_error is None and stream_fn is not None:
                 try:
-                    plan = await self._execute_message(turn_id, message, stream_fn, owner, attempt)
+                    if message.session_id.startswith('daily:'):
+                        from pivot_app.daily import answer
+                        plan,usage,reasoning = await asyncio.wait_for(answer(self,message,stream_fn,owner,attempt),120)
+                    elif message.task_id:
+                        from pivot_app.coordinator import decide
+                        plan,usage,reasoning = await asyncio.wait_for(decide(self,message,stream_fn,owner,attempt),120)
+                    else:
+                        plan, usage, reasoning = await self._execute_message(turn_id, message, stream_fn, owner, attempt)
                 except ModelCallError as exc:
                     plan.reply = "本回合已停止，未派单。" if str(exc) == "turn_stopped" else _model_failure_message(str(exc))
                     plan.stopped = str(exc) == "turn_stopped"
                     plan.failed = not plan.stopped
-                except (ValueError, LedgerError) as exc:
+                except (ValueError, LedgerError, RuntimeError, TimeoutError) as exc:
                     plan.reply = f"无法完成该回合：{str(exc)[:180]}；未创建任务。"
                     plan.failed = True
-            publication = await asyncio.to_thread(self._ledger.commit_turn, plan)
+            # This turn's model usage plus its wall-clock time, kept on the turn_recorded event detail.
+            plan.usage = {**usage, "duration_ms": int((time.monotonic() - started) * 1000)}
+            plan.reasoning = reasoning
+            plan.batch,plan.version = claimed.batch,claimed.version
+            try:
+                publication = await asyncio.to_thread(self._ledger.commit_turn, plan)
+            except (ValueError,LedgerError) as exc:
+                if isinstance(exc,LedgerError) and exc.code=='stale_turn_owner':
+                    raise
+                reason = ('回答未能保存，请分段提问或缩短要求后重试。' if message.session_id.startswith('daily:')
+                          else '决策未通过账本校验，请补充指令。')
+                failure = TurnCommit(turn_id,owner,attempt,reason,
+                                     failed=True,batch=claimed.batch,version=claimed.version)
+                publication = await asyncio.to_thread(self._ledger.commit_turn,failure)
             publish_turn(self._bus, session_id, channel, turn_id, publication)
             return publication
         except asyncio.CancelledError:
-            if self._ledger.turn_stop_requested(turn_id, session_id):
-                stopped = await asyncio.to_thread(self._ledger.commit_stopped_turn, turn_id, owner, attempt)
-                if stopped is not None:
-                    publish_turn(self._bus, session_id, channel, turn_id, TurnPublication(status="aborted", messages=[stopped.model_dump(mode="json")]))
+            # request_stop() cancels this task in flight *after* request_turn_stop set the row to
+            # aborted and the abort route published message(aborted)+turn(end). Commit the stop
+            # ownership-wise, but publish nothing: a second pair would double-fire the same SSE.
+            await asyncio.to_thread(self._ledger.commit_stopped_turn, turn_id, owner, attempt)
             return None
         except LedgerError:
-            if self._ledger.turn_stop_requested(turn_id, session_id):
+            if await asyncio.to_thread(self._ledger.turn_stop_requested, turn_id, session_id):
                 stopped = await asyncio.to_thread(self._ledger.commit_stopped_turn, turn_id, owner, attempt)
                 if stopped is not None:
                     publish_turn(self._bus, session_id, channel, turn_id, TurnPublication(status="aborted", messages=[stopped.model_dump(mode="json")]))
@@ -184,6 +254,7 @@ class TurnRunner:
             heartbeat.cancel()
             self._aborts.pop(turn_id, None)
             self._active.pop(turn_id, None)
+            self.claim_next(session_id)
 
     async def _renew_while_running(self, turn_id: str, owner: str, attempt: int) -> None:
         while True:
@@ -191,37 +262,100 @@ class TurnRunner:
             if not await asyncio.to_thread(self._ledger.renew_turn_lease, turn_id, owner, attempt):
                 return
 
-    async def _execute_message(self, turn_id: str, message, stream_fn: StreamFn, owner: str, attempt: int) -> TurnCommit:
+    async def _execute_message(self, turn_id: str, message, stream_fn: StreamFn, owner: str, attempt: int) -> tuple[TurnCommit, dict[str, Any], dict[str, Any] | None]:
         with self._ledger.readonly() as db:
             snap = ledger_snapshot(db, message.session_id)
             handles = handles_from_message(message)
             attachments = [attachment_meta(db, handle, session_id=message.session_id) or {} for handle in handles] if handles else None
-        projection = self._ledger.project(message.session_id, current_text=message.text)
-        sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=snap["preferences"], projection=projection, current_text=message.text, attachments=attachments, now=self._now_fn())
-        user_prompt += target_summary(self._ledger, message)
+        projection = await asyncio.to_thread(self._ledger.project, message.session_id, current_text=message.text, current_message_id=message.id)
+        target = await asyncio.to_thread(target_summary, self._ledger, message)
+        audit = []
+        labels = await asyncio.to_thread(equipment_labels, self._ledger, message.session_id)
+        sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=snap["preferences"], projection=projection, current_text=message.text, attachments=attachments, now=self._now_fn(), target_summary=target, equipment_labels=labels)
+        sys_prompt += '\n需要汇总进度时调用 lookup。派单按独立任务拆分，禁止 after_task、continue_task。可用 references 字段传只读引用数组 [[任务ID,sha256]]。'
         content = load_message_content(self._ledger, self._settings, message, sys_prompt + user_prompt, self._catalog)
-        decision = await self._model_decision(sys_prompt, user_prompt, turn_id, stream_fn, content.blocks)
+        decision, usage, reasoning = await self._model_decision(sys_prompt, user_prompt, turn_id, stream_fn, content.blocks, session_id=message.session_id, audit=audit)
         if handles and _needs_dispatch_correction(decision, message.text):
             try:
-                decision = await self._model_decision(sys_prompt, user_prompt + _CORRECTION_HINT, turn_id, stream_fn, None)
+                decision, usage, retry_reasoning = await self._model_decision(sys_prompt, user_prompt + _CORRECTION_HINT, turn_id, stream_fn, None, session_id=message.session_id, audit=audit)
+                if reasoning is None:
+                    reasoning = retry_reasoning
             except ModelCallError as exc:
                 if str(exc) == "turn_stopped":
                     raise
                 # keep the first valid decision rather than failing the turn
-        return make_plan(turn_id, owner, attempt, decision, self._plugins, target=target_from_blocks(message.blocks), ledger=self._ledger, message=message)
+        plan = make_plan(turn_id, owner, attempt, decision, self._plugins, target=target_from_blocks(message.blocks), ledger=self._ledger, message=message)
+        plan.tool_calls.extend(audit)
+        return plan, usage, reasoning
+
+    def _pending_owner(self, turn_id: str) -> tuple[str, str] | None:
+        """A turn's own session and channel, so IM turns are never republished as web."""
+        with self._ledger.readonly() as db:
+            from sqlalchemy import select
+            row = db.scalars(select(S.Message).where(S.Message.turn_id == turn_id, S.Message.role.in_(("user", "wake")))).first()
+            return (row.session_id, row.channel) if row else None
+
+    def claim_next(self, session_id: str) -> None:
+        """Hand the same session's next pending message to its own task.
+
+        The pending message's own channel is used, so IM turns are not republished
+        as web. No retry storm: claim_turn's predecessor check keeps the session
+        serial, and the 15s recover loop is the crash-safety net if this fails.
+        The blocking reads run in a thread and the hand-off is posted back to the
+        running loop (also from sync thread-pool routes); no loop of its own.
+        """
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            # Called off the loop (sync route thread): post to the app's loop instead of
+            # scheduling on whatever loop the thread happens to have, and never a new one.
+            loop = self._loop
+            if loop is None or loop.is_closed():
+                return
+            try:
+                loop.call_soon_threadsafe(self.claim_next, session_id)
+            except RuntimeError:
+                return
+            return
+        # On the loop: the blocking reads run in a thread; the hand-off comes back here.
+        asyncio.get_running_loop().create_task(self._claim_next(session_id))
+
+    async def _claim_next(self, session_id: str) -> None:
+        try:
+            await self.recover(session_id)
+        except Exception:
+            logger.exception("claim_next failed for session %s", session_id)
+
+    def bind_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        """The app's own event loop, for hand-offs posted from sync routes. No new loop is made."""
+        self._loop = loop
 
     def schedule(self, turn_id: str, *, session_id: str = "user:primary", channel: str = "web") -> None:
         current = self._active.get(turn_id)
         if current is not None and not current.done():
-            if session_id == "user:primary":
-                current.add_done_callback(lambda _task: self.schedule(turn_id, session_id=session_id, channel=channel))
             return
-        self._active[turn_id] = asyncio.create_task(self.process(turn_id, session_id=session_id, channel=channel))
+        task = asyncio.create_task(self.process(turn_id, session_id=session_id, channel=channel))
+        self._active[turn_id] = task
+        def forget(done):
+            if self._active.get(turn_id) is done:
+                self._active.pop(turn_id,None)
+        task.add_done_callback(forget)
 
     async def recover(self, session_id: str | None = None) -> None:
-        for turn_id in await asyncio.to_thread(self._ledger.recoverable_turns):
-            sid = session_id or self._session_id(turn_id)
-            await self.process(turn_id, session_id=sid)
+        """Crash-safety sweep only: hand each recoverable turn to its own task, never await it.
+
+        With `session_id`, only that session's turns are recovered: another session's
+        turn is never scheduled under the given session's name.
+        """
+        try:
+            turn_ids = await asyncio.to_thread(self._ledger.recoverable_turns, session_id)
+            owners = await asyncio.gather(*(asyncio.to_thread(self._pending_owner, t) for t in turn_ids))
+        except Exception:
+            logger.exception("recover failed for session %s", session_id)
+            return
+        for turn_id, owner in zip(turn_ids, owners):
+            if owner is not None:
+                self.schedule(turn_id, session_id=owner[0], channel=owner[1])
 
     async def run_session(self, session_id: str, *, channel: str = "web") -> None:
         await self.recover(session_id)
@@ -237,6 +371,17 @@ def make_scripted_stream_fn(plugins: PluginRegistry) -> StreamFn:
         else:
             text = str(content)
         text = text.split("## 当前用户消息\n", 1)[-1]
+        if system.startswith('你是单卡协调代理'):
+            data = json.loads(content[0]["text"] if isinstance(content, list) else content)
+            if not data['jobs']:
+                decision = dict(action='run',reply='安排执行',jobs=[dict(goal=data['goal'][:1400])])
+            elif all(j['state']=='done' for j in data['jobs']):
+                decision = dict(action='done',reply=data['jobs'][0]['result'] or '收到执行回执')
+            else:
+                decision = dict(action='wait',reply='等待执行回执')
+            yield StreamEvent(kind="text_delta", text=json.dumps(decision))
+            yield StreamEvent(kind="message_end", stop_reason="end_turn")
+            return
         yield StreamEvent(kind="text_delta", text=json.dumps(default_heuristic_decision(text, plugins.list_views()).model_dump(mode="json"), ensure_ascii=False))
         yield StreamEvent(kind="message_end", stop_reason="end_turn", usage={"input_tokens": 20, "output_tokens": 12})
     return _stream

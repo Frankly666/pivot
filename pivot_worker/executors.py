@@ -86,6 +86,26 @@ def fold_line(text: str, limit: int) -> str:
 _CLI_NOISE = ("[claude-code:", "Warning: no stdin data received")
 
 
+MAX_THINKING_CHARS = 4000
+
+
+def _reasoning_output(obj: dict[str, Any]) -> ParsedOutput | None:
+    """A metadata-only receipt carrying the provider's real thinking, or None.
+
+    Never a wall-clock estimate, never a re-labelled body text block. The host forwards
+    its detail to the ledger as a task event, so the text survives on the task timeline.
+    """
+    duration = obj.get("thinking_duration_ms")
+    text = str(obj.get("thinking") or "")
+    if not text.strip():
+        return None
+    block: dict[str, Any] = {"kind": "reasoning", "text": text[:MAX_THINKING_CHARS]}
+    if isinstance(duration, (int, float)) and not isinstance(duration, bool) and duration >= 0:
+        block["duration_ms"] = int(duration)
+    return ParsedOutput(kind="progress", summary="",
+                        detail={"headline": "", "points": [], "risks": [], **block})
+
+
 def _progress(summary: str, *, session_id: str | None = None, detail_extra: dict[str, Any] | None = None) -> ParsedOutput:
     s = fold_line(summary, 180)
     detail: dict[str, Any] = {"headline": s[:80], "points": [], "risks": []}
@@ -97,53 +117,7 @@ def _progress(summary: str, *, session_id: str | None = None, detail_extra: dict
     return ParsedOutput(kind="progress", summary=s, detail=detail, session_id=session_id)
 
 
-def line_diff_counts(old: str, new: str) -> tuple[int, int]:
-    """Honest line-level +N/−M from old→new text (SequenceMatcher opcodes)."""
-    old_lines = old.splitlines()
-    new_lines = new.splitlines()
-    additions = deletions = 0
-    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=old_lines, b=new_lines).get_opcodes():
-        if tag == "insert":
-            additions += j2 - j1
-        elif tag == "delete":
-            deletions += i2 - i1
-        elif tag == "replace":
-            deletions += i2 - i1
-            additions += j2 - j1
-    return additions, deletions
-
-
-def tool_diff_fields(name: Any, tool_input: Any) -> dict[str, Any]:
-    """Structured path/+N/−M for WorkerEventDetail from Claude/Magpie tool_use input.
-
-    Only emits counts when the tool payload supplies enough text to measure.
-    Never invents numbers; never maps changed_files.
-    """
-    out: dict[str, Any] = {}
-    if not isinstance(tool_input, dict):
-        return out
-    tool = str(name or "").strip()
-    path = _tool_argument(tool_input, ("file_path", "path", "notebook_path", "file"))
-    if path:
-        # Prefer a workspace-relative-looking path when absolute; keep basename+parents short for UI.
-        out["path"] = path.replace("\\", "/")
-    if tool in {"Edit", "NotebookEdit"}:
-        old = tool_input.get("old_string")
-        new = tool_input.get("new_string")
-        if isinstance(old, str) and isinstance(new, str):
-            add, dele = line_diff_counts(old, new)
-            out["additions"] = add
-            out["deletions"] = dele
-        return out
-    if tool == "Write":
-        content = tool_input.get("content")
-        if isinstance(content, str):
-            # Write supplies the new file body only — additions are measurable; deletions are unknown.
-            lines = content.splitlines() or ([content] if content else [])
-            out["additions"] = len(lines)
-        return out
-    return out
-
+from pivot_worker.headlines import line_diff_counts, tool_diff_fields, tool_headline
 
 def tool_progress(name: Any, tool_input: Any) -> ParsedOutput:
     """Progress receipt for a tool_use frame, with DiffStat fields when knowable."""
@@ -152,72 +126,6 @@ def tool_progress(name: Any, tool_input: Any) -> ParsedOutput:
 
 # The task wall shows progress headlines as-is. A raw tool call (`调用工具 Read: {"file_path": ...}`) is
 # machine noise, so each tool call becomes one short line of plain language: no JSON, at most 60 chars.
-_HEADLINE_MAX = 60
-_FILE_TOOLS = {"Read": "读取", "Write": "写入", "Edit": "修改", "NotebookEdit": "修改笔记本"}
-_SEARCH_TOOLS = {"Grep": "搜索", "WebSearch": "搜索网络"}
-_LIST_TOOLS = {"LS": "列出", "Glob": "查找"}
-
-
-def _short(text: str, limit: int) -> str:
-    """One line, no braces, at most `limit` characters (a trailing `…` marks what was cut)."""
-    flat = " ".join(str(text).split()).replace("{", "").replace("}", "")
-    return flat if len(flat) <= limit else flat[: limit - 1] + "…"
-
-
-def _clip_headline(text: str) -> str:
-    return _short(text, _HEADLINE_MAX)
-
-
-def _tool_argument(inp: Any, keys: tuple[str, ...]) -> str:
-    """The one human-meaningful argument of a tool call, never the raw JSON of the whole input."""
-    if not isinstance(inp, dict):
-        return ""
-    for key in keys:
-        value = inp.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return ""
-
-
-def _basename(path: str) -> str:
-    name = path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-    return name or path
-
-
-def _tail_path(path: str, limit: int) -> str:
-    """The last path segments, so `列出 docs/ 下文件` stays readable for a deep absolute path."""
-    parts = [seg for seg in path.replace("\\", "/").split("/") if seg]
-    out = ""
-    for seg in reversed(parts):
-        if len(out) + len(seg) + 1 > limit:
-            break
-        out = f"{seg}/{out}" if out else seg
-    return out or _short(path, limit)
-
-
-def tool_headline(name: Any, tool_input: Any) -> str:
-    """`Read {"file_path": "/x/t6-long.md"}` -> `读取 t6-long.md`; never JSON, never longer than 60 chars."""
-    tool = str(name or "?").strip() or "?"
-    if tool in _FILE_TOOLS:
-        arg = _tool_argument(tool_input, ("file_path", "path", "notebook_path"))
-        line = f"{_FILE_TOOLS[tool]} {_basename(arg)}" if arg else _FILE_TOOLS[tool]
-    elif tool in _SEARCH_TOOLS:
-        arg = _tool_argument(tool_input, ("pattern", "query"))
-        line = f'{_SEARCH_TOOLS[tool]} "{_short(arg, 24)}"' if arg else _SEARCH_TOOLS[tool]
-    elif tool in _LIST_TOOLS:
-        arg = _tool_argument(tool_input, ("path", "pattern"))
-        line = f"{_LIST_TOOLS[tool]} {_tail_path(arg, 30)} 下文件" if arg else f"{_LIST_TOOLS[tool]}文件"
-    elif tool == "Bash":
-        line = "运行命令"
-    elif tool == "WebFetch":
-        arg = _tool_argument(tool_input, ("url",))
-        line = f"抓取网页 {_short(arg, 40)}" if arg else "抓取网页"
-    else:
-        arg = _tool_argument(tool_input, ("query", "prompt", "description", "command", "path", "url"))
-        line = f"调用工具 {tool}" + (f" {_short(arg, 30)}" if arg else "")
-    return _clip_headline(line) or "调用工具"
-
-
 def _terminal(kind: str, text: str, question: str | None = None, points: list[str] | None = None, report: str = "") -> ParsedOutput:
     s = fold_line(text, 180)
     return ParsedOutput(kind=kind, summary=s, detail={"headline": s[:80], "points": points or [s[:200]], "risks": []}, question=question, report=report)
@@ -324,6 +232,9 @@ class ClaudeCodeExecutor:
     def build_cmd(self, job: dict[str, Any], workspace: Path, *, config_dir: Path | None = None, plugin_dir: Path | None = None) -> list[str]:
         binary = shutil.which("claude") or "claude"
         goal = str(job.get("goal") or "")
+        if config_dir:
+            from pivot_worker.skill_context import describe
+            goal += describe(config_dir,job.get('equipment',[]))
         if job.get("attachment_dir"):
             goal += f"\n\n本 Job 的附件已放在受控只读目录：{job['attachment_dir']}。仅可读取此目录内的文件，不得读取其他 Job 或控制面资料。"
         rework = job.get("rework_note")
@@ -338,8 +249,8 @@ class ClaudeCodeExecutor:
             cmd.extend(readonly_tool_args(access, False))
             if self._fallback_model and self._fallback_model != self.resolve_model(job.get("model")):
                 cmd.extend(["--fallback-model", self._fallback_model])
-        if plugin_dir and (plugin_dir / "mcp.json").is_file():
-            cmd.extend(["--mcp-config", str(plugin_dir / "mcp.json")])
+        # MCP comes from this job's config dir, with --strict-mcp-config so no host/project MCP reaches any job (ADR-0006 §10).
+        cmd.extend(["--strict-mcp-config", *(["--mcp-config", str(config_dir / "mcp.json")] if config_dir is not None and (config_dir / "mcp.json").is_file() else [])])
         return cmd
 
     def parse(self, lines: Iterator[str]) -> Iterator[ParsedOutput]:
@@ -359,7 +270,12 @@ class ClaudeCodeExecutor:
                 for blk in (obj.get("message") or {}).get("content") or []:
                     if not isinstance(blk, dict):
                         continue
-                    if blk.get("type") == "text" and str(blk.get("text") or "").strip():
+                    if blk.get("type") == "thinking":
+                        out = _reasoning_output({**blk, "thinking": blk.get("thinking"),
+                                                 "thinking_duration_ms": obj.get("thinking_duration_ms")})
+                        if out is not None:
+                            yield out
+                    elif blk.get("type") == "text" and str(blk.get("text") or "").strip():
                         last_text = str(blk["text"])
                         yield _progress(last_text)
                     elif blk.get("type") == "tool_use":
@@ -435,75 +351,27 @@ class FakeExecutor:
         _terminate_proc(proc)
 
 
-def _toml_receipt(line: str) -> dict[str, Any] | None:
-    if not line.startswith("{"):
-        return None
-    try:
-        obj = json.loads(line)
-    except Exception:
-        return None
-    if not isinstance(obj, dict) or obj.get("kind") not in FINAL_KINDS:
-        return None
-    return obj
-
-
-def load_toml_executor(toml_path: Path) -> ExecutorAdapter:
-    """Declarative TOML executor loader (allows adding CLI executors with 0 core code)."""
-    cfg = tomllib.loads(toml_path.read_text(encoding="utf-8"))
-    caps_raw = cfg.get("capabilities") or []
-    caps = ExecutorCapabilities(
-        stream="stream" in caps_raw,
-        resume="resume" in caps_raw,
-        inject="inject" in caps_raw,
-        interrupt="interrupt" in caps_raw,
-        attachments="attachments" in caps_raw,
-    )
-    name = str(cfg["name"])
-    binary = str(cfg["binary"])
-
-    class _TomlExec:
-        def __init__(self) -> None:
-            self.name = name
-
-        def probe(self) -> ExecutorMeta:
-            return ExecutorMeta(name=name, version="toml-1.0", capabilities=caps)
-
-        def build_cmd(self, job: dict[str, Any], workspace: Path, *, config_dir: Path | None = None, plugin_dir: Path | None = None) -> list[str]:
-            tmpl = list(cfg.get("args_template") or ["{goal}"])
-            args = [str(a).format(goal=job.get("goal", ""), workspace=str(workspace)) for a in tmpl]
-            return [binary, *args]
-
-        def parse(self, lines: Iterator[str]) -> Iterator[ParsedOutput]:
-            """Plain lines are progress; only a JSON receipt with a legal final kind terminates."""
-            collected: list[str] = []
-            for raw in lines:
-                s = raw.strip()
-                if not s:
-                    continue
-                receipt = _toml_receipt(s)
-                if receipt is None:
-                    collected.append(s)
-                    yield _progress(s[:180])
-                    continue
-                summary = str(receipt.get("summary") or "\n".join(collected))[:180]
-                yield _terminal(str(receipt["kind"]), summary, receipt.get("question"))
-                return
-
-        def cancel(self, proc: subprocess.Popen[str]) -> None:
-            _terminate_proc(proc)
-
-    return _TomlExec()
-
+from pivot_worker.declarative import load_toml_executor
 
 def discover_executors(extra_dirs: list[Path] | None = None) -> dict[str, ExecutorAdapter]:
     reg: dict[str, ExecutorAdapter] = {
         "claude-code": ClaudeCodeExecutor(),
         "fake": FakeExecutor("fake"),
     }
+    from pivot_worker.registry import register, extend
+    from pivot_worker.watchdog import RULES
+    extra = {}
+    rules = {}
+    extend(extra,rules)
+    for name,adapter in extra.items():
+        register(reg,name,adapter)
+    for name,rule in rules.items():
+        if RULES.get(name) is not rule:
+            register(RULES,name,rule)
     for d in extra_dirs or []:
         if not d.is_dir():
             continue
         for toml_f in sorted(d.glob("*/executor.toml")):
             ex = load_toml_executor(toml_f)
-            reg[ex.name] = ex
+            register(reg,ex.name,ex)
     return reg

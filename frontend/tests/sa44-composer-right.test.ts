@@ -42,9 +42,9 @@ function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
 }
 
 describe('SA-44 REWORK · IA 钉死: right drawer owns all conversation input', () => {
-  it('left Work panel is a tree-only reserved shell (no dispatch DOM)', () => {
+  it('work panel has one quick dispatch field and omits an empty project list', () => {
     const html = renderToStaticMarkup(createElement(WorkPanel, {
-      items: [item()], counts: countMissionBuckets([]), projection: buildMissionProjection([]),
+      items: [], counts: countMissionBuckets([]), projection: buildMissionProjection([]), onSendMessage: async () => { throw new Error('render-only') },
       activeView: 'all_issues', onSelectView: () => undefined, activeProjectId: null,
       onSelectProject: () => undefined, onOpenDetail: () => undefined, peekedId: null,
     }))
@@ -53,25 +53,25 @@ describe('SA-44 REWORK · IA 钉死: right drawer owns all conversation input', 
     // HY4 D: the 工作 sidebar owns the bottom input now — the SAME donor
     // MulticaCommentComposer used by the right drawer. Only the narrow rail input is gone.
     expect((html.match(/<textarea/g) ?? []).length).toBe(1)
-    expect(html).toContain('data-mc="work-panel-composer"')
-    expect(html).toContain('data-mc="comment-composer"')
+    expect(html).toContain('class="mc-panel__footer"')
+    expect(html).toContain('class="quick-dispatch"')
     expect(html).not.toContain('mission-composer')
     expect(html).toContain('mc-panel__body')
     expect(html).toContain('视图')
-    expect(html).toContain('项目')
+    expect(html).not.toContain('项目')
     expect(shellCss).not.toContain('.mc-panel__dispatch {')
     expect(chrome).not.toContain('data-left-dispatch')
     expect(stage).not.toContain('data-left-dispatch')
     expect(column).not.toContain('.mc-panel__dispatch textarea')
     expect(appShell).not.toContain('.mc-panel__dispatch textarea')
   })
-  it('opens the global Super Agent drawer on New / rail compose / column +', () => {
-    expect(stage).toContain('<GlobalSuperAgentDrawer')
+  it('opens the global Super Agent drawer on New / quick dispatch / column +', () => {
+    expect(stage).toContain('<OrcaChatHost')
     expect(stage).toContain('subscribeGlobalDispatch(openGlobalDrawer)')
     expect(stage).toContain('data-right-drawer')
-    expect(chrome).toContain('onClick={requestGlobalDispatch}')
+    expect(chrome).toContain('onClick={() => requestGlobalDispatch()}')
     expect(appShell).toContain('requestGlobalDispatch()')
-    expect(column).toContain('onClick={requestGlobalDispatch}')
+    expect(column).toContain('onClick={() => requestGlobalDispatch()}')
     const header = renderToStaticMarkup(createElement(PageHeader, {
       title: '全部任务', counts: countMissionBuckets([]), connected: true, paused: false, onlineWorkers: 0, workerTotal: 0,
     }))

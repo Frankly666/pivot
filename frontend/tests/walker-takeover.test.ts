@@ -9,7 +9,7 @@ import { KernelTransport } from '../src/lib/transport'
 import { TakeoverPanel } from '../src/features/mission/TakeoverPanel'
 import type { WalkerDto, WorkItemDto } from '../src/contracts/api'
 
-const css = readFileSync(new URL('../src/styles/mission.css', import.meta.url), 'utf8')
+const css = readFileSync(new URL('../src/features/mission/terminal.css', import.meta.url), 'utf8')
 
 function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
   return {
@@ -62,21 +62,21 @@ describe('takeover panel is a main-area surface with a walker chooser', () => {
     }))
     expect(html).toContain('data-takeover-panel')
     expect(html).toContain('打开与该任务相同工作区的交互会话')
-    expect(html).toContain('离开')
-    expect(html).toContain('data-takeover-chooser')
-    expect((html.match(/class="takeover__choice"/g) ?? []).length).toBe(2)
+    expect(html).toContain('返回')
+    expect(html).toContain('选择执行节点')
+    expect((html.match(/<option /g) ?? []).length).toBe(2)
     expect(html).toContain('claude-code · worker-1 · leased · 第 1 轮')
-    expect(html).not.toContain('card-sheet')
+    expect(html).not.toContain('data-takeover-terminal')
   })
-  it('uses a large panel in the appended CSS section, not a 320×240 overlay', () => {
-    expect(css).toContain('/* ───── walker-takeover phase1')
-    expect(css).toContain('.takeover__terminal')
-    expect(css).toContain('min-height: 220px')
-    expect(css).toContain('.takeover__chooser {')
+  it('fills the tab with the terminal and keeps a padded fit surface', () => {
+    expect(css).toContain('.terminal-view')
+    expect(css).toContain('min-height: 0; flex: 1')
+    expect(css).toContain('.terminal-pad')
+    expect(css).toContain('padding: 12px')
   })
 })
 
-describe('phase1 fix: honest reason + 60s reconnect surface', () => {
+describe('bypass session lifecycle', () => {
   it('shows the ledger reason in the single-walker empty state', () => {
     const html = renderToStaticMarkup(createElement(TakeoverPanel, {
       item: item(), walkers: [{ ...walker(1), takeover_ready: false, reason: '该执行机尚未启用交互接管' }],
@@ -86,19 +86,16 @@ describe('phase1 fix: honest reason + 60s reconnect surface', () => {
     expect(html).toContain('该任务暂无可接管的工作机')
     expect(html).not.toContain('data-takeover-chooser')
   })
-  it('keeps the bypass PTY copy and Leave wording for the reconnect window', () => {
-    const xterm = readFileSync(new URL('../src/features/mission/XtermHost.tsx', import.meta.url), 'utf8')
-    expect(xterm).toContain('RECONNECT_WINDOW_MS = 60_000')
-    expect(xterm).toContain('transport.openTerminal(taskId, target, current.terminal_id)')
-    expect(xterm).toContain('if (sessionRef) sessionRef.current = fresh')
-    expect(xterm).toContain('realExit = true')
-    expect(xterm).toContain('activeRef !== undefined && !activeRef.current')
-    expect(xterm).toContain('连接中断，正在重连…')
-    const transportSrc = readFileSync(new URL('../src/lib/transport.ts', import.meta.url), 'utf8')
-    expect(transportSrc).toContain('...(reissue ? { reissue } : {})')
+  it('reissues the current terminal with bounded retries and stops after close', () => {
+    const source = readFileSync(new URL('../src/features/mission/XtermHost.tsx', import.meta.url), 'utf8')
+    expect(source).toContain('transport.openTerminal(taskId, target, ticket.terminal_id)')
+    expect(source).toContain('sessionRef.current = next')
+    expect(source).toContain('disposed || exited')
+    expect(source).toContain('retry >= 3')
+    expect(source).toContain('window.clearTimeout(timer)')
+    expect(source).toContain('onContextLoss')
     const panel = readFileSync(new URL('../src/features/mission/TakeoverPanel.tsx', import.meta.url), 'utf8')
-    expect(panel).toContain('HONEST_COPY')
-    expect(panel).toContain('离开')
-    expect(panel).toContain('sessionRef={sessionRef} activeRef={activeRef}')
+    expect(panel).toContain('transport.closeTerminal(opened.terminal_id)')
+    expect(panel).toContain('transport.closeTerminal(active.terminal_id)')
   })
 })

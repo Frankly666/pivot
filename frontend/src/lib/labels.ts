@@ -41,6 +41,12 @@ export function gateLabel(kind: string | undefined): string | null {
 const EVENT_LABELS: Readonly<Record<string, string>> = {
   task_created: '创建任务',
   job_leased: 'Worker 领取',
+  coordination: '协调决策',
+  job_reassigned: '重新分配',
+  job_dispatched: '派发步骤',
+  probe_corrected: '探针纠偏',
+  probe_review: '探针复核',
+  terminal_returned: '已交还工作区',
   progress: '执行进度',
   artifact_registered: '登记产物',
   completed: '执行完成',

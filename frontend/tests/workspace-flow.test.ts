@@ -106,7 +106,7 @@ describe('桌面任务流程', () => {
       connected: true, send: vi.fn(async () => undefined), onSent: vi.fn(),
     }))
     expect(online).toContain('aria-label="快捷输入"')
-    expect(online).toContain('Enter 发送')
+    expect(online).toContain('回车派发任务')
     expect(online).toContain('disabled=""')
     const offline = renderToStaticMarkup(createElement(QuickDispatch, {
       connected: false, send: vi.fn(async () => undefined), onSent: vi.fn(),
@@ -169,11 +169,12 @@ describe('桌面任务流程', () => {
     const doneTask = { ...task, state: 'done' as const, updated_at: '2026-12-12T05:00:30Z' }
     const flow = taskFlow(doneTask, events, now)
     expect(flow.leases).toHaveLength(1)
-    expect(flow.leases[0]?.steps.some((step) => step.kind === 'long')).toBe(true)
+    expect(flow.leases[0]?.release).toBe('e5')
+    expect(flow.leases[0]!.end! - flow.leases[0]!.start).toBe(26000)
     expect(flow.entries.map((event) => event.id)).toEqual(['e1', 'e2', 'e3', 'e5'])
 
     const html = renderToStaticMarkup(createElement(TaskFlow, {
-      item: doneTask, events, workers: [linuxWorker], items: [doneTask], connected: true,
+      item: doneTask, events, workers: [linuxWorker], connected: true,
     }))
     expect(html).toContain('执行流程')
     expect(html).toContain('本机 Linux')

@@ -252,8 +252,7 @@ export function kernelEventsWithoutHeartbeats(events: readonly TaskEventDto[]): 
   return events.filter((event) => !isHeartbeatEvent(event.kind))
 }
 
-/** Step3 cut1: the task dialog speaks as the team lead, not the global Super Agent. */
-const TASK_DIALOG_ASSISTANT_NAME = '小组长'
+const TASK_DIALOG_ASSISTANT_NAME = '任务协调代理'
 
 /** `messageToFeedEntry` for a single task's conversation (W-A09). */
 export function taskMessagesToFeedEntries(messages: readonly MessageDto[], taskId: string): readonly FeedEntry[] {

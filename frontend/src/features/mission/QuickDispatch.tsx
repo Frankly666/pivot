@@ -44,7 +44,7 @@ export function QuickDispatch({ connected, send, onSent }: Props) {
   }
   return (
     <form className="quick-dispatch" aria-label="快捷派活" onSubmit={(e) => { e.preventDefault(); void submit() }}>
-      <textarea ref={field} rows={1} value={draft} aria-label="快捷输入" placeholder="输入任务或问题，回车派发…"
+      <textarea ref={field} rows={1} value={draft} aria-label="快捷输入" placeholder="交给 Super Agent…"
         onChange={(event) => { setDraft(event.target.value); setError('') }}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
@@ -52,7 +52,7 @@ export function QuickDispatch({ connected, send, onSent }: Props) {
           void submit()
         }} />
       <div className="quick-dispatch__bar">
-        <span role="status">{!connected ? '等待重新连接' : busy ? '正在发送…' : 'Enter 发送'}</span>
+        <span role="status">{!connected ? '等待重新连接' : busy ? '正在发送…' : '回车派发任务'}</span>
         <button type="submit" aria-label="发送任务" title="发送任务" disabled={disabled}>
           {busy ? <Loader2 size={15} /> : <ArrowUp size={16} strokeWidth={2.3} />}
         </button>

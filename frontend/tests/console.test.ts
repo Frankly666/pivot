@@ -136,9 +136,9 @@ describe('Pivot2 console store & registries', () => {
     expect(html).not.toContain('class="pivot-modal"')
   })
 
-  it('has console-only screen registry, unknown artifact fallback, and dynamic ui_schema rendering', () => {
-    expect(SCREENS.map((s) => s.id)).toEqual(['console'])
-    expect(SETTINGS_PANES.map((pane) => pane.id)).toEqual(['appearance', 'executors', 'safety'])
+  it('has console and daily screen registry, unknown artifact fallback, and dynamic ui_schema rendering', () => {
+    expect(SCREENS.map((s) => s.id)).toEqual(['console','daily'])
+    expect(SETTINGS_PANES.map((pane) => pane.id)).toEqual(['appearance', 'executors', 'safety', 'capabilities'])
     expect(resolveArtifactRenderer('unknown_future_kind')).toBeDefined()
 
     const artHtml = renderToStaticMarkup(
@@ -176,7 +176,8 @@ describe('Pivot2 console store & registries', () => {
     expect(settingsHtml).not.toContain('appearance-card__name')
 
     const shellHtml = renderToStaticMarkup(createElement(AppShell))
-    expect(shellHtml).toContain('离线 · 无真实数据')
+    expect(shellHtml).toContain('页面加载中…')
+    expect(shellHtml).toContain('aria-label="对话"')
     expect(shellHtml).not.toContain('把注意力，留给重要的决定')
     expect(shellHtml).toContain('class="topbar__nav"')
     expect(shellHtml).not.toContain('class="topbar__filters"')

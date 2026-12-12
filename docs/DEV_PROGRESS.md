@@ -6,12 +6,36 @@
 ## 当前环境与基线快照
 
 - **最后更新时间** `2026-12-12`
-- **工作仓库与分支** `/Users/franklynxu/pivot2-codex/pivot-agent-console`，分支 `feat/dialog-orca-thinking-frontend-rework-83b93136`（前置前端成果已本地提交至 `c2dbfed0`，工作区干净，未合并、未推送、未部署）
-- **本地常驻预览** `http://127.0.0.1:19127/pivot2/`（守护脚本 `.artifacts/pivot-check/server-daemon.py`，隔离内核 `.artifacts/pivot-check/kernel`，本地 Magpie `127.0.0.1:3425` 仅放行 `workbuddy/hy4std` 与 `workbuddy/hy4flash`，Linux 节点 `pivot2-hy4-local`）
-- **当前所处阶段** `方案与开发规矩已定稿，待启动阶段一（桌面 Web 核心体验与界面重构）`
-- **下一位代理首选动作** 按 `docs/handoff-prompt-6.3-astra.md` 的阶段一提示词切入，先完成 `1.1` 多列看板恢复与 `1.2` 单任务三标签切换。
+- **工作仓库与分支** `/Users/franklynxu/pivot2-codex/pivot-agent-console`，分支 `feat/dialog-orca-thinking-frontend-rework-83b93136`（基线 `54502e17`，阶段一和本轮改动随 3.5 进度提交保存在本地分支，未合并、未推送、仅本地预览）
+- **本地常驻预览** `http://127.0.0.1:19127/pivot2/`（守护脚本 `.artifacts/pivot-check/server-daemon.py`，根目录 Python 包与 frontend/dist，本地 Magpie `127.0.0.1:3425` 仅放行 `workbuddy/hy4std` 与 `workbuddy/hy4flash`，保留 Linux 节点 `pivot2-hy4-local`，新增只读 `pivot2-hy4-{a,b,c,d}`，测试库 webtest 0003）
+- **当前所处阶段** 3.5 开发整改，3.4 独立验收未通过
+- **当前工作** 3.5 开发自查和证据归档，等待新会话独立复验。详见 [复核说明](review-3.5.md)。
+
+## 阶段 3.5
+
+- [x] 3.5.1 四个独立验收阻塞项整改
+- [x] 3.5.2 全量回归及失败归因
+- [x] 3.5.3 长期运行与异常恢复验证
+- [x] 3.5.4 工程版本收口
+- [x] 3.5.5a 桌面视觉基线与设计规范
+- [x] 3.5.5b 一级导航与图标重新设计
+- [x] 3.5.5c 独立日常对话空间
+- [x] 3.5.5d Agent 配置及安装引导
+- [x] 3.5.5e 全站视觉一致性与体验精修
+- [x] 3.5.5f 明暗双主题截图与亲自视觉复核
+- [x] 3.5.6 完整回归及独立复验准备
 
 ---
+
+## 3.5 开发自查入口
+
+- [开发复核说明](review-3.5.md) · [本机证据索引](../.artifacts/pivot-check/review-3.5/README.md)。正式源码为仓库根目录，旧隔离内核仅用于回退。
+
+## 3.4 及之前的历史复核入口
+
+- [开发自查与已知边界](../.artifacts/pivot-check/p2/README.md)　[证据包](../.artifacts/pivot-check/p2/regression-evidence.zip)　[隔离内核源码包](../.artifacts/pivot-check/p2/kernel-source.zip)。`.artifacts` 为 Git 忽略目录，仅在本机可见。
+- 标准卡 `tsk_69ec1889e6134c`，Flash 卡 `tsk_d04d1229cb344a`，界面接管 `tsk_fd15a29b7d6b44`。预览有 8 卡，含原 3 卡。手册示例未装入工作流目录，测试技能 `p2-ratio` 已保留。
+- 历史失败、修正与复测分别保留，最终浏览器数据以 `p2/desktop/metrics.json` 和 `p2/screens2.log` 为准。测试范围见 `p2/final-pytest.log`、`p2/last-audit.log`。原始 Linux 容器保留现场，末轮 Worker 短超时和路径归一化更新需在新进程验证。
 
 ## 已就绪前置基础（上一轮已验证并运行于 `19127`）
 
@@ -25,41 +49,234 @@
 
 ## 阶段一 桌面 Web 核心体验与界面重构（主控 6.3 Astra）
 
-- [ ] **1.1 恢复 Multica 多列纵向看板** 移除 `MissionControlStage.tsx` 空列过滤与 `workspace.css` 宽网格覆盖，四列常驻并排纵向堆叠
-- [ ] **1.2 单任务面板顶部「对话 / 流程线 / 终端」标签 + 严格单任务隔离** 移除跨任务「上游 / 后续」串联跳转
-- [ ] **1.3 Agent HUD 风格纵向分支流程线** 重写 `TaskFlow.tsx` / `taskFlowModel.ts`，实现左侧主干 + 彩色平滑贝塞尔分支、节点图标、耗时胶囊、挂载 Skill/MCP 徽标、探针拦截高亮、节点终端入口、筛选栏与展开明细
-- [ ] **1.4 Super Agent 输入框任务模型胶囊** 接入轻量模型选择器，先接通 `preference/model.worker`
-- [ ] **1.5 Group Bot 非阻塞连续发言体验** 解除 `OrcaComposer` 在 `working` 态下的输入锁定，分离发送与停止键，支持连发乐观入队
-- [ ] **1.6 前端插件注册表收口 + 设置页「工具与技能」插件化接入** 收口 `frontend/src/registry/plugins.ts`，迁移 Orca `BotSkillsSection` / `BotToolsSection` 样式并接通 `/api/v1/user/capabilities`
-- [ ] **1.7 轻量化高质感终端视图** 重构 `XtermHost.tsx` 并收拢进单任务 `终端` 标签，支持按需懒加载、WebGL 加速、Orca 明暗主题色板与仿 CMUX 极简顶栏
-- [ ] **1.8 沉淀前端插件规范** 创建面向 AI 阅读的 `docs/PLUGIN_DEV_GUIDE.md`（先完成内核冻结区清单与前端插件最小模板及校验命令）
-- [ ] **1.9 阶段一验证与 `19127` 实机交付** 免费混元 4 跑完 `typecheck` / 单测 / 构建 / 规矩巡检 / Playwright 明暗 2x 截图，6.3 Astra 看图打磨通过后交用户体验
+- [x] **1.1 恢复 Multica 多列纵向看板** 移除 `MissionControlStage.tsx` 空列过滤与 `workspace.css` 宽网格覆盖，四列常驻并排纵向堆叠
+- [x] **1.2 单任务面板顶部「对话 / 流程线 / 终端」标签 + 严格单任务隔离** 移除跨任务「上游 / 后续」串联跳转
+- [x] **1.3 Agent HUD 风格纵向分支流程线** 重写 `TaskFlow.tsx` / `taskFlowModel.ts`，实现左侧主干 + 彩色平滑贝塞尔分支、节点图标、耗时胶囊、挂载 Skill/MCP 徽标、探针拦截高亮、节点终端入口、筛选栏与展开明细
+- [x] **1.4 Super Agent 输入框任务模型胶囊** 接入轻量模型选择器，先接通 `preference/model.worker`
+- [x] **1.5 Group Bot 非阻塞连续发言体验** 解除 `OrcaComposer` 在 `working` 态下的输入锁定，分离发送与停止键，支持连发乐观入队
+- [x] **1.6 前端插件注册表收口 + 设置页「工具与技能」插件化接入** 收口 `frontend/src/registry/plugins.ts`，迁移 Orca `BotSkillsSection` / `BotToolsSection` 样式并接通 `/api/v1/user/capabilities`
+- [x] **1.7 轻量化高质感终端视图** 重构 `XtermHost.tsx` 并收拢进单任务 `终端` 标签，支持按需懒加载、WebGL 加速、Orca 明暗主题色板与仿 CMUX 极简顶栏
+- [x] **1.8 沉淀前端插件规范** 创建面向 AI 阅读的 `docs/PLUGIN_DEV_GUIDE.md`（先完成内核冻结区清单与前端插件最小模板及校验命令）
+- [x] **1.9 阶段一验证与 `19127` 本地体验** 免费混元 4 跑完 `typecheck` / 单测 / 构建 / 规矩巡检 / Playwright 明暗 2x 截图，6.3 Astra 看图打磨通过后交用户体验
 
 ---
 
 ## 阶段二 内核三层底座、防爆上下文、探针与终端升级（新会话 6.3 Astra）
 
-- [ ] **2.1 Alembic 数据表迁移** 演进 `tasks`、`jobs`、`messages`、`gates`、`events` 字段与新索引（含并行 Worker 下的 `jobs` 与 `gates` 唯一索引细化）
-- [ ] **2.2 内核 6 项关键底座加固** 按 `(session_id, task_id)` 下沉串行锁、打通 `pivot_loop` 并透传思考事件、解耦 `Job` 与 `Task` 终态并持久化唤醒标记、停用旧跨任务级联取消、补齐整卡批量取消与协调代理最大唤醒轮次熔断、补充 SSE `epoch` / `resync_required` 与 WebSocket CSP 放行
-- [ ] **2.3 三层无状态事件驱动协调循环** 实现单任务协调代理自动唤醒、`working_state` 原子更新、持久化收件箱合批消费、树状通信拓扑与跨任务只读产物引用
-- [ ] **2.4 按需工具装配与受限多 Worker 协作** 第二层协调代理按子作业挑选 Skill / MCP 并调度并行/接力 Worker，补充 `read_artifact_slice` 并升级 `lookup`
-- [ ] **2.5 防上下文爆炸后台滚动压缩** 接入游标阈值无感滚动压缩（`workbuddy/hy4flash`）与 7 天已终结任务冷沉淀
-- [ ] **2.6 二阶段轻量监测探针与自动止损** 实现规则哨兵 + `hy4flash` 按需语义复核 + 静默纠偏一次 + `Gate` 拦截与多通道即时汇报（独立边界模块，主干定稿后可按需并行）
-- [ ] **2.7 Worker 原生命令行接管闭环** 升级 `pivot_worker/terminal.py`、`host.py`、`takeover.py`，支持原生 Shell、独立低延迟 I/O 通道、「暂停接管 → 交还继续」回执与受控访问边界（独立边界模块，主干定稿后可按需并行）
-- [ ] **2.8 后端插件扩展点与 `docs/PLUGIN_DEV_GUIDE.md` 补全** 适配 `pivot.plugin/v1` 三层协调字段，统一执行器/探针/IM 注册入口并补全后端模板与校验命令
+- [x] **2.1 Alembic 数据表迁移** 演进 `tasks`、`jobs`、`messages`、`gates`、`events` 字段与新索引（含并行 Worker 下的 `jobs` 与 `gates` 唯一索引细化）
+- [x] **2.2 内核 6 项关键底座加固** 按 `(session_id, task_id)` 下沉串行锁、打通 `pivot_loop` 并透传思考事件、解耦 `Job` 与 `Task` 终态并持久化唤醒标记、停用旧跨任务级联取消、补齐整卡批量取消与协调代理最大唤醒轮次熔断、补充 SSE `epoch` / `resync_required` 与 WebSocket CSP 放行
+- [x] **2.3 三层无状态事件驱动协调循环** 实现单任务协调代理自动唤醒、`working_state` 原子更新、持久化收件箱合批消费、树状通信拓扑与跨任务只读产物引用
+- [x] **2.4 按需工具装配与受限多 Worker 协作** 第二层协调代理按子作业挑选 Skill / MCP 并调度并行/接力 Worker，补充 `read_artifact_slice` 并升级 `lookup`
+- [x] **2.5 防上下文爆炸后台滚动压缩** 接入游标阈值无感滚动压缩（`workbuddy/hy4flash`）与 7 天已终结任务冷沉淀
+- [x] **2.6 二阶段轻量监测探针与自动止损** 实现规则哨兵 + `hy4flash` 按需语义复核 + 静默纠偏一次 + `Gate` 拦截与多通道即时汇报（独立边界模块，主干定稿后可按需并行）
+- [x] **2.7 Worker 原生命令行接管闭环** 升级 `pivot_worker/terminal.py`、`host.py`、`takeover.py`，支持原生 Shell、独立低延迟 I/O 通道、「暂停接管 → 交还继续」回执与受控访问边界（独立边界模块，主干定稿后可按需并行）
+- [x] **2.8 后端插件扩展点与 `docs/PLUGIN_DEV_GUIDE.md` 补全** 适配 `pivot.plugin/v1` 三层协调字段，统一执行器/探针/IM 注册入口并补全后端模板与校验命令
 
 ---
 
 ## 阶段三 全链路联调与独立验收准备
 
-- [ ] **3.1 `19127` 全流程混元 4 端到端闭环验证** 覆盖工具配置、连续发言、多卡分模型派发、纵向分支与装备徽标、探针拦截、一键终端接管与交还继续、Super Agent 全局 `lookup` 汇总与刷新持久化
-- [ ] **3.2 插件开发规范实操抽检** 验证按 `docs/PLUGIN_DEV_GUIDE.md` 新增或校验最小插件无需改动冻结内核
-- [ ] **3.3 明暗双模式 Playwright 全量复核与回归证据包整理**
+- [x] **3.1 `19127` 全流程混元 4 端到端闭环验证** 覆盖工具配置、连续发言、多卡分模型派发、纵向分支与装备徽标、探针拦截、一键终端接管与交还继续、Super Agent 全局 `lookup` 汇总与刷新持久化
+- [x] **3.2 插件开发规范实操抽检** 验证按 `docs/PLUGIN_DEV_GUIDE.md` 新增或校验最小插件无需改动冻结内核
+- [x] **3.3 明暗双模式 Playwright 全量复核与回归证据包整理**
 - [ ] **3.4 另开独立验收会话完成最终验收**（通过前禁止宣称最终交付，禁止合入 `2888553`）
 
 ---
 
 ## 变更流水（按时间倒序追加）
+
+### 2026-12-12 23:19 · 3.5.6
+- 补齐全局派单入口，点击列内加号或已打开侧栏时点标题可定位。web11 336/336、类型和构建通过，选卡与派单两组各 6/6。
+- 初次派单脚本同时命中容器与浮层，限定 aside 后实测通过。详细位置见 dispatch/result.log 和 overlay-final/result.log。
+
+### 2026-12-12 23:15 · 3.5.6
+- 四项原样通过。web10 为 336/336，full4 为 350 通过、7 项平台失败、3 跳过，Linux 11/11，HTTP 10/10。新 venv 安装与依赖检查通过。
+- 19127 重启后 8 卡、4 插件。结构检查未通过，保留 HEAD 和当前差异。复验说明与本机索引已列，最终验收留给新会话。
+
+### 2026-12-12 23:12 · 3.5.5f
+- 亲看基线、代表页、历史会话和 visual3 两主题总览。复拍显式切到外观页，三尺寸 2x 共 66 张，页面横溢 0，各 93 请求，常规无错误。
+- states2 的每主题 4 次受控断网均对应故障注入。混元真实 Linux 两卡分别保留再次拦截与完成，报告回读 SHA-256 一致。
+
+### 2026-12-12 23:12 · 3.5.5e
+- 右栏改覆盖，选卡按第二列位置平滑横移一次。overlay-final 明暗 3 尺寸共 6/6，宽度不变，手动滚动不回弹。
+- 修告警语义、重复结果、流程文案、加载时误报断线和终端初连。首屏未请求 xterm、OrcaComposer、Daily。
+
+### 2026-12-12 23:12 · 3.5.4
+- 根目录成为正式源码，保留原 HUD 和 0003 迁移。首份源码归档在独立路径清单校验、4 插件、16 项专项、npm ci、类型与构建、空库启动通过。
+- 额外 HTTP 基线先 4/10，再 9/10，补协调返工迭代和重新审批后 10/10（a2.log）。末轮包将再抽取复测。
+
+### 2026-12-12 23:03 · 3.5.3
+- long、full3 覆盖 100/1000 轮、合批迟回、压缩 CAS、双 Worker 部分失败及接力、限额熔断、多门禁、重启与重同步。
+- linux5 新进程 PTY 旁路、暂停交还、断线重连和回收通过。浏览器刷新与历史恢复见 real/aux.log 和 final.log。
+
+### 2026-12-12 23:03 · 3.5.2
+- 全量 web9 类型、构建与 Vitest 336/336。full3 349 通过、7 失败、3 跳过，7 项均依赖 Linux /proc，linux5 在目标平台原样覆盖并通过 11/11。
+- 保留 reproduction/causes.txt 原始失败归因和中间失败。独立 HTTP 套件另接临时服务，原始四项未改。
+
+### 2026-12-12 22:58 · 3.5.5d
+- AgentRow 与 AgentDetection 展示四种预设、官方入口、目标机器、授权和排错。控制面 PATH 和节点心跳仅作检测，不代表已通过执行验证。
+- baseline/urls.txt 四项 HTTP 200，round2/ 完成明暗实拍。内置真实适配器为 Claude Code，其余需节点另装。
+
+### 2026-12-12 22:58 · 3.5.5c
+- 独立 daily 会话、附件、SSE 与终止，服务端拒绝任务副作用，按线程保留草稿和阅读位置。
+- real/REPORT.md 记录混元真实问答、派单语句、附件、连发、停止、历史和刷新。初测时序与选错历史项保留在 e2e.log，aux、final 复核。工作派单单独新增 1 张卡。
+
+### 2026-12-12 18:40 · 3.5.5b
+- 保留 Pivot 品牌，采用错落三列与单气泡，缩小后仍可辨识。双气泡候选的重叠线在深色下不够清楚。
+- workspace.css 与导航 SVG 统一尺寸、行距、内缩背景和焦点环，round1/icons-* 与 round2/contact-* 已亲看。1024 四列已显示，继续清理 12px 余量。
+
+### 2026-12-12 18:20 · 3.5.1
+- memory/views 按回合推进游标，commitments 增量合并并拦截漏项，wakes 统一剩余门禁，jobs 重校验装备；TaskFlow 限开放门禁。
+- review-3.5/repro.log 原始 4 败，正式 tests/test_review34.py 与原件一致，edge.log 17/17。继续全量和异常注入。
+
+### 2026-12-12 18:19 · 3.5.5a
+- review-3.5/baseline 双主题 66 张实拍已看。浅色灰栏与白内容割裂，深色卡密且弱对比，告警近无色，聊天挤在派单栏，执行器行缺用途。
+- 保留品牌，统一 20px 描边图标、4px 间距基数、14/13/12 层级与语义色。先复核三页，再推广。
+
+### 2026-12-12 17:25 · 3.3 双主题回归与证据归档
+- index.html、server-daemon、XtermHost 和适配器收尾。首屏脚本单次授权，去除远程字体依赖，改用本机字体。隔离内核与回归证据分别归档。
+- 混元 60/60 内核专项、20/20 Web 专项、typecheck/build，前端全量 298/334，失败 36 与阶段一逐条一致。亲审明暗 28 图，106 请求无错误及测量溢出，见 p2/README.md。
+- 等待另开 3.4 独立验收。只读节点分批启动，冷启动延迟需复核；未实测写权限、外部 MCP、IM 和局域网。保持隔离。
+
+### 2026-12-12 17:20 · 3.2 最小插件抽检
+- 从 PLUGIN_DEV_GUIDE 原样提取 brief-review 和 brief-check，放在 p2/plugin-example，未改冻结内核。
+- 混元 pivot_app.plugin.cli validate 与 check.py 均退出 0，清单逐字节一致，重载摘要稳定，见 p2/32.log。
+- 继续 3.3 桌面全页 2x 复核及证据包。
+
+### 2026-12-12 17:19 · 3.1 真实双卡与接管
+- jobs 仅推荐在线执行器，未启动的只读错配作业回退卡默认；skill_context 给受限 CLI 传短说明，Xterm 等实际回显，交还凭回执；按卡停止。
+- 混元真实双卡与三份报告、探针拦截、UI 交还和 lookup 见 p2/{live3,summary,ui-verified,ledger-final,rolling,edge}.log、terminal-ui.png。专项 60/60，真实 flash 压缩 10→2 轮。
+- 首轮网关报错、旧节点终端响应超时后重试成功。只读 Linux 验证，继续 3.2。
+
+### 2026-12-12 17:03 · 2.8 后端插件与手册
+- loader、registry、declarative、pivot_im、PLUGIN_DEV_GUIDE 增加兼容协调配置、可选静态适配器及校验模板；拆分合约、节点、事件投影和长测试。
+- 混元 4 个工作流、33 项内核、typecheck/build 通过，p2/28.log。构建保留已有 CSS 和大块警告。
+- 末次拆分待回归，IM 未配置外部目标。继续 3.1，仅更新本机预览。
+
+### 2026-12-12 17:01 · 2.7 受控终端
+- terminal_io/shell、host、takeover/handback、TakeoverPanel 等接入独立双向通道，默认关闭，显式启用后限制主人会话与节点。隔离安装 websockets。
+- 混元 Linux 只读 Shell、类型检查见 p2/27.log，修复关闭竞态并升级认证夹具，pytest 25/25 见 p2/27d.log。
+- 待 19127 真机暂停与交还。局域网需要受信任的 HTTPS 认证中间件。继续 2.8。
+
+### 2026-12-12 16:55 · 2.6 规则与语义探针
+- watchdog/probe/ProbeActions 对接受信事件，复核后再校验租约，静默重派限只读一次，升级为作业级 Gate 和 SSE。
+- 混元 pytest test_scopes、npm run typecheck 均 0，p2/26.log，覆盖循环、越界、再漂移和 8 轮熔断。
+- 真实 flash 复核及 IM 注册留后续，继续 2.7。
+
+### 2026-12-12 16:54 · 2.5 后台滚动压缩
+- memory/compression、main、views 按作用域合存摘要和游标，短事务比较旧游标，失败保留原文，复用原有七天过滤。
+- 混元 pytest test_scopes 6/6，含 100 轮、迟到写入和预算上限，p2/25.log。
+- 真实 flash 压缩留联调。继续 2.6 探针。
+
+### 2026-12-12 16:53 · 2.4 装备与协作
+- jobs、equipment、lookup、slice、TaskEquipment 和 TaskFlow 按作业装配，接力限 3 跳，控制端与执行机环境分列，仅回报允许键的存在性。
+- 混元 pytest test_scopes 5/5、npm run typecheck 退出 0，p2/24.log。Worker 环境反馈追加后待复测。
+- 在线节点只读，不为演示扩大 MCP 权限。继续 2.5。
+
+### 2026-12-12 16:51 · 2.3 单卡协调与收件箱
+- inbox/coordination/coordinator、turn_commit、OrcaChatHost 等按发送时冻结模型，独立唤醒复用消息租约，事务校验版本并合批，派单引用限定同会话。
+- 混元 pytest tests/test_scopes.py 4/4、npm run typecheck 成功，p2/23.log。
+- 目前仅默认装备，继续 2.4 配装、切片与并行。
+
+### 2026-12-12 16:48 · 2.2 底座加固
+- messages/guard/placement/wakes、pivot_loop、runner、sse、transport 和 AppShell 接通作用域锁、回执唤醒、配额与重同步。复用批量 fencing，取消跨卡级联。
+- 混元 pytest test_scopes、test_ai_loop、test_dialog_thinking_kernel 共 11 项，p2/22.log。
+- 熔断函数待 2.3 调度使用，后续注入并发与熔断。
+
+### 2026-12-12 16:47 · 2.1 作用域与并行索引
+- schema.py、0003_scopes.py 兼容 0001 动态建表，按用户回合回填消息，分离空作业门禁唯一约束，增加唤醒版本。
+- 混元 pytest tests/test_scopes.py 临时 PG 升降级 1/1，证据 .artifacts/pivot-check/p2/{base,21}.log。
+- 未迁移常驻 webtest。隔离内核被 Git 忽略，收尾另存源码包。继续 2.2。
+
+### 2026-12-12 16:40 · 1.9 桌面预览与验证
+- 19127 正在提供 16:35 构建 index-C6_ogwIO.js，首页与 12 个引用资源一致。证据归档 .artifacts/pivot-check/phase-one-20261212/，桌面 2x 见 desktop/，本地回环见 terminal/。
+- 混元 typecheck、build、专项 115/115、清单 4/4 通过。全量 298/334，36 项与 HEAD 共同。全仓 shape 未过，改动文件无命中。明暗实拍 240 GET 无报错，已亲审流程、报告、窄桌面与 50 字符标尺。
+- 等待用户体验确认，未独立验收。写操作和终端仅本地拦截验证，未真实派发或开启 Worker。确认后另开阶段二。
+
+### 2026-12-12 16:36 · 1.9f 回归与页面取证
+- 混元 /tmp/pivot2-last-build.log、-special.log、-tests.json、-audit.log 记录构建、115 项专项、全量对照与巡检，界面复核见 /tmp/pivot2-last/。
+- 专项 115/115，全量 298/334，失败 36 项与 HEAD 共同、无新增。插件清单 4/4。全仓 shape 未过，35067 项均未指向变更文件。双主题报告无重复边框，1024 列宽 265px。
+- 仅剩终端高分屏补丁的复测与证据收口，未接真实 Worker。
+
+### 2026-12-12 16:34 · 1.7a 高分屏裁切
+- XtermHost 对比物理像素和 CSS × DPR，尺寸不一致保留 DOM 渲染，兼容设备和正常高分屏仍尝试 WebGL。
+- 混元 /tmp/pivot2-terminal/check.log 显示 2x WebGL 缓冲区 450×720 而非 900×1440，我在 light.png、dark.png 看见文字放大与右侧裁切。
+- 复验高分屏回退、1x 加速与切页会话，仍限隔离回环。
+
+### 2026-12-12 16:32 · 1.9e 桌面断点与终端尺寸修正
+- workspace.css 修复 1024 桌面列宽和报告双框，summaryText 统一处理截断摘要，XtermHost/terminal.css 内嵌测量区避免 FitAddon 把留白计入终端高度。两项源文件定位断言随拆分迁移。
+- 我已看 /tmp/pivot2-final/ 明暗报告、分支汇合与 /tmp/pivot2-terminal/ 明暗本地 ANSI 测试图。WebGL 使用 canvas，不能沿用 DOM 行数判断内容。
+- 继续构建复验所改视图与对照全量。
+
+### 2026-12-12 16:28 · 1.9d 连发和能力写入取证
+- 混元在独立 Chrome 上下文验证用户交互，写请求全部本地拦截。无源码和账本写入。
+- /tmp/pivot2-interactions.log 记录 8 次消息提交含 1 次同 ID 重试，跨两卡和全局隔离，偏好切换清除、5 次能力写入、明文拒绝。v3 专项 115/115。
+- 已更新 19127 dist，补跑最新构建交互和明暗复核。
+
+### 2026-12-12 16:27 · 1.9c 规矩巡检整改
+- 拆出 useBoardColumns.ts 与 contracts/execution.ts，workspace.css 清理未使用规则，任务状态统一用语义色，TaskFlow 调整计时启动。
+- 混元 /tmp/pivot2-audit.log 中 4 份插件清单通过，禁词/保护目录无命中。check_shape 在变更文件报告的 8 项已逐一处理，待复跑。
+- 继续复验 19127 桌面、渲染和专项。
+
+### 2026-12-12 16:26 · 1.9b 第二轮实机复核
+- TaskPanel/TaskFlow 保留切页时展开与筛选，隐藏时停表。OrcaChatHost、OrcaRows、OrcaWorkerSheet 拆掉循环依赖，修复详情重拉。调整明暗截图中的摘要标题并迁移四列与模型契约测试。
+- 混元第二轮 typecheck/build 通过，/tmp/pivot2-v2/ 明暗 16 图、132 请求无异常。我已复核任务、流程、工具、终端入口；选中卡在面板左侧。专项 66/67 的旧三列断言已修。
+- 继续复跑并取证离线交互和终端渲染。全仓 check_shape 仍报错，排查本次增量。
+
+### 2026-12-12 16:21 · 1.9a 阶段一专项用例
+- phase-one.test.ts 新增分支并发、作用域、连发、插件、敏感配置用例。迁移终端、设置注册与列位置的既有断言，保留旁路回收和门禁检查。
+- 纯净 HEAD 混元复测 270/322，基线 /tmp/pivot2-head.json。新版构建和新增测试待混元回传。
+- 继续核对全量差异和明暗截图。
+
+### 2026-12-12 16:19 · 1.7 懒加载终端
+- TakeoverPanel、XtermHost、terminal.css、contracts/api.ts、package 文件采用 Orca 双主题、按需 WebGL 和 DOM 回退。显式连接旁路，限次重连，关卡清理迟到会话。
+- 现有 react-i18next peer 冲突，新增 WebGL 用 legacy-peer-deps。待构建与终端截图。
+- 继续 1.9 验证。无真实 workspace_path 时隐藏复制，暂停交还与 Shell 留阶段二。
+
+### 2026-12-12 16:18 · 1.8 前端开发手册
+- docs/PLUGIN_DEV_GUIDE.md 说明冻结范围、设置与屏幕及产物模板、样例目录、能力接口边界和混元验证命令。
+- 对照 registry/plugins.ts 与实际宿主路径编写，示例与契约验证待阶段一专项。
+- 继续 1.7 终端。后端模板待阶段二。
+
+### 2026-12-12 16:18 · 1.2a 首轮看图修正
+- MissionControlStage 用 ResizeObserver 保持所选列可见。TaskBrief 去掉会建关联卡的 followup 动作。OrcaChatHost、OrcaChatTranscript 将终态节点思考集中折叠。
+- 混元初版 typecheck、build、33 项通过，/tmp/pivot2-review/{light,dark}-{board,chat,flow,global}.png 无页面横溢。个人看图发现所选列被遮、终态记录松散，已修改待复拍。
+- 继续插件手册、终端与复拍。
+
+### 2026-12-12 16:17 · 1.6 工具与技能
+- plugins/capabilities、contracts/capabilities.ts、transport.ts 接通列表、内置安装、完整替换、开关和删除，支持标准单服务 JSON 与表单，键值非空拒绝导入。
+- 已逐项对照 capabilities.py。仅相同摘要的内置技能回填原文，无法回读的定义明确提示替换。待混元测试截图。
+- 继续 1.8 前端手册和 1.7 终端。宿主机环境变量是否就绪尚无探测接口。
+
+### 2026-12-12 16:15 · 1.6a 前端注册入口
+- registry/plugins.ts 统一设置、屏幕与产物，原入口兼容导出。SettingsModal 按声明分组搜索，TaskBrief 直接消费注册渲染器，新增纯文本插件。
+- 旧版仅声明渲染器，任务预览绕过注册表，现已打通。待工具页就位后一起验证。
+- 继续 1.6 能力页与契约。
+
+### 2026-12-12 16:14 · 1.5 非阻塞发言
+- OrcaComposer、chatDrafts、useChatOutbox、store 与消息投影按作用域排队，回执和 SSE 去重，失败沿用原 ID 重试，停止只随当前回合显示。拆分原 1200 行对话视图及 800 行适配器，修复 appearance 无 window 读取。
+- 混元初测 52 项失败，已委托独立 HEAD 对照；新交互待验证。
+- 继续 1.6 插件与工具。内核仍按 session 串行消费。
+
+### 2026-12-12 16:13 · 1.4 任务模型胶囊
+- WorkerModel、OrcaChatHost、MissionControlStage、OrcaChatTranscript、taskPanel.css 接入 model.worker 的保存与清除。仅列已验证的混元 4，保存中防止旧偏好误派。
+- 已核对 turns.py 的 WORKER_MODEL_PREF_KEY 与 preferences PUT，待运行取证。
+- 偏好对后续派发持续生效，逐卡冻结留阶段二。继续 1.5 连发。
+
+### 2026-12-12 16:12 · 1.3 纵向流程线
+- TaskFlow、taskFlowModel、taskFlow.css、TaskPanel、contracts/api.ts 与 workspace-flow 测试改为逐行 SVG，按真实租约分轨汇合，支持高亮、筛选、展开、终端和产物。
+- 已核对隔离内核 EventView，装备、探针、参数、作业 ID 仅有值时展示。待单测与截图。
+- 继续 1.4 偏好胶囊。装备透传和单卡覆盖写入待阶段二接口。
+
+### 2026-12-12 16:11 · 1.2 单任务标签
+- TaskPanel、OrcaChatHost、TaskBrief、TaskFlow、orcaChatAdapter 与工作台移除跨卡引用和旧悬浮入口。按任务重置标签，切页保留输入和审批，只对 ready 节点显示终端。
+- 已调整 workspace-flow 测试入参，待混元构建取证。
+- 继续 1.3 真实事件轨道，终端外壳在 1.7 打磨。
+
+### 2026-12-12 16:10 · 1.1 四列看板
+- MissionControlStage.tsx、workspace.css 恢复四列，沿用列顺序和空态，去掉失效的单列网格与整板空态，保留横滚和减弱动效。
+- 混元取证基线 HEAD 54502e17，19127 HTTP 200 直读 frontend/dist。新版待构建抓图。
+- 继续 1.2 单卡隔离与标签，复核窄屏横滚。
 
 ### 2026-12-12 规划定稿、精简规矩与实时进度账本初始化
 - **完成内容** 完成三层自主编排、多列看板、纵向分支流程线、Skill 与工具设置页、二阶段监测探针、Worker 命令行接管与轻量化终端、开放插件体系、极简低 Token 防腐化规矩及 6.3 Astra 加免费混元 4 协同方案沉淀。

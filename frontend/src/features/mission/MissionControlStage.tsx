@@ -1,52 +1,25 @@
-/* SA-41 · Multica shell 1:1 re-copy on top of the Pivot kernel.
- * Sources: /workspace/multica packages/views/layout/{dashboard-layout,app-rail,space-panel,
- *   panels/work-panel,panels/views-section,panels/work-tree,page-header}.tsx,
- *   packages/views/issues/components/{board-view,board-column,board-card,issue-peek}.tsx,
- *   packages/ui/styles/{tokens,theme-variables}.css; live shots in multica-shell-1to1/live-multica.
- * Board is now a fluid flex strip between the Work panel and the right peek — the centered
- * 664 wall and the dispatch-only left shell are abolished. Pivot kernel hooks are preserved:
- * MissionComposer global dispatch, enterWalker, continueTask, timeline, SA-38 no card actions.
- */
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { revealColumn } from './columnScrollTarget'
+import { Button } from '../../ui/primitives'
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
 import { LayoutGroup } from 'motion/react'
-import type { CardAction, CardActionRequest, MessageSubmissionDto, WalkerDto, WorkItemDto } from '../../contracts/api'
+import type { CardAction, CardActionRequest, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
-import { Button } from '../../ui/primitives'
 import { MissionBoardColumn } from './MissionBoardColumn'
 import { SearchCommand } from '../search/SearchCommand'
 import { SessionGatePeek } from './SessionGatePeek'
-import { TakeoverPanel } from './TakeoverPanel'
 import {
   gateForSessionCard, isSessionGateCard, sessionActionContext, withSessionGate,
 } from './sessionGates'
-import { buildMissionProjection, type ColumnSection, type MissionBoardColumnId } from './missionProjection'
+import { buildMissionProjection, type MissionBoardColumnId } from './missionProjection'
 import { AnimatePresence, columnLayoutTransition, motion, useReduceMotion } from './boardMotion'
-import { loadColumnOrder, moveColumn, persistColumnOrder } from './columnOrder'
+import { useBoardColumns } from './useBoardColumns'
 import { countMissionBuckets, classifyBucket } from '../../lib/missionCounts'
 import { PageHeader, WorkPanel, WORK_VIEW_META, type WorkViewKey } from '../shell/MulticaChrome'
 import { OrcaChatHost } from './OrcaChatHost'
-import { requestGlobalDispatch, subscribeGlobalDispatch } from './globalDispatch'
+import { subscribeGlobalDispatch } from './globalDispatch'
 
-type DragState = {
-  readonly id: MissionBoardColumnId
-  readonly startX: number
-  readonly offset: number
-  readonly targetIndex: number
-}
-
-/** Pointer x → insertion index using the column midlines (MOTION.md). */
-export function dropIndexAt(centers: readonly number[], pointerX: number, sourceIndex: number): number {
-  let index = 0
-  for (const center of centers) if (pointerX >= center) index += 1
-  const insertion = Math.max(0, Math.min(centers.length, index))
-  return Math.max(0, Math.min(centers.length - 1, insertion > sourceIndex ? insertion - 1 : insertion))
-}
-
-/** Column reorder is display-only: the exact same task-state sections are returned in a new order. */
-export function orderColumns(sections: readonly ColumnSection[], order: readonly MissionBoardColumnId[]): readonly ColumnSection[] {
-  return order.map((id) => sections.find((section) => section.id === id)).filter((section): section is ColumnSection => !!section)
-}
+export { dropIndexAt, orderColumns } from './useBoardColumns'
 
 export default function MissionControlStage({ view, dispatch, runCardAction, mission, shellChrome }: ScreenProps) {
   const transport = useMemo(() => new KernelTransport(), [])
@@ -63,17 +36,12 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
   }, [mission?.boardRequest])
   // Keep archived tasks accessible until the user folds the column.
   const [archivedCollapsed, setArchivedCollapsed] = useState(false)
-  const [columnOrder, setColumnOrder] = useState<readonly MissionBoardColumnId[]>(loadColumnOrder)
-  const [drag, setDrag] = useState<DragState | null>(null)
   const [keyboardColumn, setKeyboardColumn] = useState<MissionBoardColumnId | null>(null)
   // SA-41 kernel mapping: Multica view rows → Pivot filters / missionCounts / board projection.
   const [activeView, setActiveView] = useState<WorkViewKey>('all_issues')
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
-  // idle | chooser | panel: the takeover panel lives in the main area, never in the 320×240 card host.
-  const [takeover, setTakeover] = useState<{ item: WorkItemDto; walkers: readonly WalkerDto[] } | null>(null)
   const taskTriggerRef = useRef<HTMLElement | null>(null)
   const boardRef = useRef<HTMLDivElement>(null)
-  const dragRef = useRef<DragState | null>(null)
   const reduce = useReduceMotion()
   const searchQuery = mission?.searchQuery ?? ''
   const onSearchChange = mission?.onSearchChange ?? (() => undefined)
@@ -97,10 +65,20 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
     sync()
     return () => query.removeEventListener('change', sync)
   }, [])
-  const closeTakeover = useCallback(() => setTakeover(null), [])
+  const lastRevealed = useRef<string | null>(null)
+  // Only a selection moves the board. SSE updates and later manual scrolling
+  // must not recenter it or touch any column's vertical scroll position.
+  useEffect(() => {
+    const board = boardRef.current
+    if (!selectedId) { lastRevealed.current = null; return }
+    if (!board || selectedId === lastRevealed.current || isCompact) return
+    const column = board.querySelector('[data-mission-card-id][data-peeked="true"]')
+      ?.closest<HTMLElement>('[data-mission-column-id]')
+    if (column && revealColumn(board, column, !!reduce)) lastRevealed.current = selectedId
+  }, [selectedId, isCompact, reduce])
   const closeTask = useCallback(() => {
     setSelectedId(null)
-    taskTriggerRef.current?.focus()
+    taskTriggerRef.current?.focus({ preventScroll: true })
   }, [])
   const handleTaskFocus = useCallback((event: FocusEvent<HTMLDivElement>) => {
     if (event.target.closest('[data-mission-card-id]') || event.target === event.currentTarget) {
@@ -151,74 +129,8 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
     return items
   }, [boardItems, activeView, activeProjectId])
   const viewProj = useMemo(() => buildMissionProjection(viewItems, searchQuery), [viewItems, searchQuery])
-  const sections = useMemo(() => orderColumns(viewProj.sections, columnOrder)
-    .filter((section) => section.count > 0), [viewProj.sections, columnOrder])
-
-  const visibleOrder = sections.map(({ id }) => id)
-
-  /** Geometry is read from the layout slots (offsetLeft/offsetWidth are transform-free). */
-  const columnCenters = useCallback((): readonly number[] => {
-    const board = boardRef.current
-    if (!board) return []
-    const origin = board.getBoundingClientRect().left
-    return sections.map(({ id }) => {
-      const node = board.querySelector<HTMLElement>(`[data-mission-column-id="${id}"]`)
-      return node ? origin - board.scrollLeft + node.offsetLeft + node.offsetWidth / 2 : 0
-    })
-  }, [sections])
-
-  const commitDrag = useCallback((state: DragState) => {
-    const target = visibleOrder[state.targetIndex]
-    if (!target || !visibleOrder.includes(state.id)) return
-    const next = moveColumn(columnOrder, state.id, columnOrder.indexOf(target))
-    if (next.some((id, index) => id !== columnOrder[index])) {
-      setColumnOrder(next)
-      persistColumnOrder(next)
-    }
-  }, [columnOrder, visibleOrder])
-
-  const setDragging = (state: DragState | null) => { dragRef.current = state; setDrag(state) }
-
-  const startColumnDrag = (id: MissionBoardColumnId, event: ReactPointerEvent<HTMLButtonElement>) => {
-    const sourceIndex = visibleOrder.indexOf(id)
-    if (sourceIndex < 0 || event.button !== 0) return
-    event.preventDefault()
-    event.currentTarget.setPointerCapture?.(event.pointerId)
-    setDragging({ id, startX: event.clientX, offset: 0, targetIndex: sourceIndex })
-  }
-  const moveColumnDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const state = dragRef.current
-    if (!state) return
-    const offset = event.clientX - state.startX
-    const targetIndex = dropIndexAt(columnCenters(), event.clientX, visibleOrder.indexOf(state.id))
-    setDragging({ ...state, offset, targetIndex })
-  }
-  const endColumnDrag = (cancel = false) => {
-    const state = dragRef.current
-    setDragging(null)
-    if (state && !cancel) commitDrag(state)
-  }
-
-  useEffect(() => {
-    if (!drag) return
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); endColumnDrag(true) } }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  })
-
-  const shiftColumn = (id: MissionBoardColumnId, delta: number) => {
-    const from = visibleOrder.indexOf(id)
-    const to = Math.max(0, Math.min(visibleOrder.length - 1, from + delta))
-    if (from < 0 || to === from) return
-    const next = moveColumn(columnOrder, id, columnOrder.indexOf(visibleOrder[to]!))
-    setColumnOrder(next)
-    persistColumnOrder(next)
-  }
-  const onColumnKeyDown = (id: MissionBoardColumnId, event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
-    event.preventDefault()
-    shiftColumn(id, event.key === 'ArrowLeft' ? -1 : 1)
-  }
+  const { sections, columnOrder, visibleOrder, drag, startColumnDrag, moveColumnDrag, endColumnDrag, onColumnKeyDown }
+    = useBoardColumns(viewProj.sections, boardRef)
 
   const stage = (
     <div className="mission-stage" data-mission-control-stage data-right-drawer={globalDrawerOpen && !selectedItem ? 'global' : undefined} onFocusCapture={handleTaskFocus}>
@@ -270,7 +182,16 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
 
             {/* board-view.tsx: flex flex-1 min-h-0 gap-4 overflow-x-auto p-2 + trailing peek spacer. */}
             <LayoutGroup id="mission-board">
-              <div className="board" ref={boardRef} data-mission-board data-mission-filter="all" data-mission-column-order={columnOrder.join(',')}>
+              <div className="board" ref={boardRef} onClick={event => {
+                // Header and + share the same one-shot alignment as a card.
+                const target = event.target as HTMLElement
+                if (isCompact || !target.closest('header') || target.closest('.col__grip, [data-mission-card-id]')) return
+                const column = target.closest<HTMLElement>('[data-mission-column-id]')
+                const board = event.currentTarget
+                if (column) requestAnimationFrame(() => {
+                  if (board.contains(column)) revealColumn(board, column, !!reduce)
+                })
+              }} data-mission-board data-mission-filter="all" data-mission-column-order={columnOrder.join(',')}>
                 {sections.map((section, index) => {
                   const dragging = drag?.id === section.id
                   const sourceIndex = drag ? visibleOrder.indexOf(drag.id) : -1
@@ -309,26 +230,12 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
                     </motion.div>
                   )
                 })}
-                {!sections.length && view.connected ? (
-                  <div className="pivot-empty" data-board-empty>
-                    <h2>{boardItems.length ? '没有匹配的任务' : '从一句话开始'}</h2>
-                    <p>{boardItems.length ? '换个视图，或清除当前筛选。' : '告诉我想完成什么。派出的任务和返回的报告都会出现在这里。'}</p>
-                    {boardItems.length
-                      ? <Button onClick={() => { setActiveView('all_issues'); setActiveProjectId(null); onSearchChange('') }}>查看全部任务</Button>
-                      : <Button onClick={() => requestGlobalDispatch()}>发起对话</Button>}
-                  </div>
-                ) : null}
+
               </div>
             </LayoutGroup>
-            {/* SA-84 #3: 已完成 is the last column INSIDE the horizontal scroller; the bottom
-             * 已完成 fold is gone. 已归档 / 已完成 are only reachable by scrolling right. */}
           </div>
         </div>
       </div>
-
-      {takeover ? (
-        <TakeoverPanel item={takeover.item} walkers={takeover.walkers} transport={transport} onClose={closeTakeover} />
-      ) : null}
 
       {/* SA-42 D: Multica SearchCommand palette, opened by rail SearchButton / ⌘K. */}
       <SearchCommand
@@ -354,9 +261,6 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
       </AnimatePresence>
     </div>
   )
-  /* chat-page.tsx `layout={isCompact ? "float" : "dock"}`: the host wraps the
-   * whole stage, so the board yields the docked panel's width with marginRight
-   * and Todo / 进行中 / 待你处理 stay whole. No separate width scheme. */
   /* P0: the side peek is the structured chat dialog.
    * ChatHost owns the three layers (global → one task → worker sheet) and
    * reads only kernel events. The board stage stays its `page` child. */
@@ -370,9 +274,10 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
       onAction={execute}
       onOpenTask={openTask}
       transport={transport}
+      savePreference={dispatch.savePreference}
       onSend={send}
       onClose={closeGlobalDrawer}
-      onStop={async () => { if (view.activeTurnId) await dispatch.stopTurn(view.activeTurnId) }}
+      onStop={async turnId => { await dispatch.stopTurn(turnId) }}
       selectedItem={selectedItem && !isSessionPeek ? selectedItem : null}
       onClearSelection={closeTask}
     >

@@ -1,5 +1,6 @@
 """Composer H1/H2: stable receipts, private content, target isolation, and exact stop."""
 from __future__ import annotations
+from tests.coordination_fixture import wait_jobs, with_coordinator, advance
 
 import asyncio
 import json
@@ -183,10 +184,11 @@ def test_worker_reads_only_leased_job_attachment(database: str, tmp_path: Path):
     async def dispatch(_s, _m, _t):
         yield StreamEvent(kind="text_delta", text='{"kind":"dispatch","plugin":"research","goal":"读取指定资料","title":"资料读取"}')
         yield StreamEvent(kind="message_end")
-    with TestClient(create_app(_settings(database, tmp_path), stream_fn=dispatch)) as cli:
+    with TestClient(create_app(_settings(database, tmp_path), stream_fn=with_coordinator(dispatch))) as cli:
         item = _upload(cli, "WORKER_ACTUAL_CONTENT")
         cli.post("/api/v1/user/messages", json={"client_message_id": "worker-att", "text": "读取资料", "attachments": [{"handle": item["handle"]}]})
         _await_terminal(cli, "worker-att")
+        wait_jobs(cli)
         jc = cli.post("/api/v1/admin/join-codes", json={"ttl_s": 300, "uses": 2}, headers={"X-Admin-Token": "test-admin-token"}).json()["join_code"]
         client = _TestClientAdapter(cli)
         wid, secret = client.enroll(jc, "isolated-worker", {"os": "linux"}, 1)
@@ -276,19 +278,23 @@ def test_two_messages_keep_targets_and_real_content_isolated(database: str, tmp_
     captured: dict[str, Any] = {}
 
     async def stream(_s, messages, _t):
-        text = "\n".join(str(block.get("text", "")) for block in messages[-1]["content"] if isinstance(block, dict))
-        current = text.split("## 当前用户消息\n", 1)[-1]
-        key = "A" if current.split("\n", 1)[0].strip() == "指令A" else "B"
-        captured[key] = text
-        target = "目标A" if key == "A" else "目标B"
-        yield StreamEvent(kind="text_delta", text=json.dumps({"kind": "dispatch", "plugin": "research", "goal": f"处理{key}", "title": target}))
+        content = messages[0]["content"]
+        if isinstance(content, str):
+            yield StreamEvent(kind="text_delta", text=json.dumps(dict(action="wait",reply="已收到")))
+        else:
+            data = json.loads(content[0]["text"])
+            key = data["user"][-1]
+            captured[key] = str(content)
+            yield StreamEvent(kind="text_delta", text=json.dumps(dict(action="run",reply="处理",
+                jobs=[dict(step_id="read",role_label="核查",goal="处理"+key)])))
         yield StreamEvent(kind="message_end")
 
     settings = _settings(database, tmp_path)
     ledger = Ledger(database)
     try:
-        a = ledger.create_task("target-aa", TaskSpec(title="目标A", goal="A", plugin="research", session_id="user:primary"))
-        b = ledger.create_task("target-bb", TaskSpec(title="目标B", goal="B", plugin="research", session_id="user:primary"))
+        a = ledger.create_task("target-aa", TaskSpec(coordinated=True,title="目标A", goal="A", plugin="research", session_id="user:primary"))
+        b = ledger.create_task("target-bb", TaskSpec(coordinated=True,title="目标B", goal="B", plugin="research", session_id="user:primary"))
+        assert advance(ledger) == 2
     finally:
         ledger.dispose()
     with TestClient(create_app(settings, stream_fn=stream)) as cli:
@@ -299,19 +305,17 @@ def test_two_messages_keep_targets_and_real_content_isolated(database: str, tmp_
             _await_terminal(cli, cid)
         assert "SECRET_ONLY_A" in captured["A"] and "SECRET_ONLY_B" not in captured["A"]
         assert "SECRET_ONLY_B" in captured["B"] and "SECRET_ONLY_A" not in captured["B"]
-        assert f"ID: {a.id}" in captured["A"] and f"ID: {b.id}" not in captured["A"]
-        assert f"ID: {b.id}" in captured["B"] and f"ID: {a.id}" not in captured["B"]
+        assert a.id in captured["A"] and b.id not in captured["A"]
+        assert b.id in captured["B"] and a.id not in captured["B"]
         snap = cli.get("/api/v1/user/snapshot").json()
-        jobs = {t["goal"]: t for t in snap["tasks"] if t["goal"] in {"目标A", "目标B"}}
-        assert len(jobs) == 2
-        with Ledger(database).readonly() as db:
+        assert {t["id"] for t in snap["tasks"]} == {a.id,b.id}
+        with cli.app.state.ledger.readonly() as db:
             from pivot_ledger import schema as S
-            created = db.query(S.Task).filter(S.Task.created_by_turn.is_not(None)).all()
-            assert len(created) == 2
-            for task in created:
-                expected = first_file if task.parent_task_id == a.id else second_file
-                assert task.parent_task_id in {a.id, b.id}
-                job = db.query(S.Job).filter(S.Job.task_id == task.id).one()
+            assert db.query(S.Task).count() == 2
+            for target, expected in ((a.id,first_file),(b.id,second_file)):
+                jobs = db.query(S.Job).filter(S.Job.task_id == target).all()
+                assert len(jobs) == 2
+                job, = [j for j in jobs if j.envelope["attachments"]]
                 assert job.envelope["attachments"][0]["handle"] == expected["handle"]
         assert cli.post("/api/v1/user/tasks/" + a.id + "/cancel?channel=wecom&peer_id=other").status_code == 404
         assert cli.get("/api/v1/user/tasks/" + a.id + "?channel=wecom&peer_id=other").status_code == 404
@@ -329,7 +333,7 @@ def test_pending_restart_and_two_runner_race_commit_once(database: str, tmp_path
 
     try:
         pending = ledger.accept_message("user:primary", "pending-restart", "待重启指令", channel="web")
-        expired = ledger.accept_message("user:primary", "expired-restart", "租约过期指令", channel="web")
+        expired = ledger.accept_message("user:primary", "expired-restart", "租约过期指令", channel="web",worker_model="workbuddy/hy4flash")
         with ledger._tx() as db:
             from pivot_ledger import schema as S
             from pivot_ledger.types import utcnow
@@ -351,9 +355,10 @@ def test_pending_restart_and_two_runner_race_commit_once(database: str, tmp_path
     except Exception:
         ledger.dispose()
         raise
-    with TestClient(create_app(settings, stream_fn=dispatch)) as cli:
+    with TestClient(create_app(settings, stream_fn=with_coordinator(dispatch))) as cli:
         snap = _await_terminal(cli, "expired-restart")
         assert next(m for m in snap["messages"] if m["client_message_id"] == "pending-restart")["status"] == "done"
+        wait_jobs(cli,2)
         recovered = Ledger(database)
         try:
             with recovered.readonly() as db:
@@ -362,7 +367,8 @@ def test_pending_restart_and_two_runner_race_commit_once(database: str, tmp_path
                     assert db.query(S.Task).filter(S.Task.created_by_turn == turn_id).count() == 1
                     task = db.query(S.Task).filter(S.Task.created_by_turn == turn_id).one()
                     assert db.query(S.Job).filter(S.Job.task_id == task.id).count() == 1
-                assert db.query(S.Message).filter(S.Message.role == "assistant").count() == 2
+                assert db.query(S.Message).filter(S.Message.role == "assistant", S.Message.task_id.is_(None)).count() == 2
+                assert db.query(S.Message).filter(S.Message.role == "assistant", S.Message.task_id.is_not(None)).count() == 2
         finally:
             recovered.dispose()
         assert cli.get("/api/v1/user/snapshot").json()["active_turn"] is None
@@ -406,8 +412,11 @@ def test_real_two_runners_race_same_turn_only_one_effect(database: str, tmp_path
         assert len(calls) == 1
         with ledger.readonly() as db:
             from pivot_ledger import schema as S
-            assert db.query(S.Task).count() == 1 and db.query(S.Job).count() == 1
+            assert db.query(S.Task).count() == 1
             assert db.query(S.Message).filter(S.Message.role == "assistant").count() == 1
+        assert advance(ledger) == 1
+        with ledger.readonly() as db:
+            assert db.query(S.Job).count() == 1
     finally:
         release.set()
         ledger.dispose()
@@ -463,12 +472,13 @@ def test_restart_recovers_same_turn_without_duplicate_task(database: str, tmp_pa
         yield StreamEvent(kind="message_end")
 
     settings = _settings(database, tmp_path)
-    with TestClient(create_app(settings, stream_fn=stream)) as cli:
+    with TestClient(create_app(settings, stream_fn=with_coordinator(stream))) as cli:
         receipt = cli.post("/api/v1/user/messages", json={"client_message_id": "restart-once", "text": "调研重启"}).json()
         _await_terminal(cli, "restart-once")
+        wait_jobs(cli)
         first_turn = receipt["turn_id"]
         assert cli.post("/api/v1/user/messages", json={"client_message_id": "restart-once", "text": "调研重启"}).json()["turn_id"] == first_turn
-    with TestClient(create_app(settings, stream_fn=stream)) as restarted:
+    with TestClient(create_app(settings, stream_fn=with_coordinator(stream))) as restarted:
         replay = restarted.post("/api/v1/user/messages", json={"client_message_id": "restart-once", "text": "调研重启"}).json()
         assert replay["turn_id"] == first_turn and replay["duplicate"] is True
         assert restarted.get("/api/v1/user/snapshot").json()["active_turn"] is None

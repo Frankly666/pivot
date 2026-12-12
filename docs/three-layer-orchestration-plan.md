@@ -330,6 +330,57 @@ CMUX 本体基于 macOS 原生 Swift 与 `libghostty` 构建，无法直接作�
 2. 抽检一次按 `docs/PLUGIN_DEV_GUIDE.md` 规范新增或校验最小插件的流程，验证文档准确可用且零核心改动。
 3. 使用 Playwright 对浅色与深色模式全页面截图复核，确保零控制台报错、零布局溢出错位，更新最终版 `docs/DEV_PROGRESS.md` 并整理回归证据交由独立验收方验收，通过前保持与集成线隔离。
 
+### 3.5.5 桌面体验专项 · 工作与日常对话分离、全站视觉精修、Agent 接入指引
+
+**2026-12-12 补充方案，待确认与实施。** 本节替代此前仅做局部样式微调的范围，保留 3.4 不通过的历史裁决和四项可靠性整改要求。第 1、2 节的统一派单入口限定在「工作」空间。日常对话独立于三层任务编排，单卡「对话」仍只服务本卡。第 12 节红线继续生效。
+
+#### A. 两个一级入口
+
+| 入口 | 用户看到的内容 | 行为边界 |
+| --- | --- | --- |
+| 工作 | 四列看板、快捷派活、Super Agent 派单与汇总、单任务详情 | 保留建卡、选任务模型、节点协作、流程线、审批和终端。卡内可用「任务对话」与日常问答区分。 |
+| 对话 | 左栏右侧整块切换到日常问答页。参考 ChatGPT，空会话居中输入，发言后正文居中、输入框固定在底部。建议有新对话、可收起的历史列表及会话切换 | 在此问问题、讨论、写作时仅回复。即使语句像指令也不自动派单，不打开工作抽屉，不默认读取任务、日志或审批信息。 |
+
+- 现状见 [AppShell.tsx](../frontend/src/features/shell/AppShell.tsx) 的 `onSelectChat`，它会调用 `requestGlobalDispatch()`。改为独立主视图，保留工作区内可发现的派活入口。通过现有视图注册机制接入，复用 Orca 消息渲染、输入和主题组件。
+- 问答模式应由服务端明确区分，禁用任务派发及写入工具。会话历史、草稿、发言队列、停止、摘要和重连按会话隔离。切换空间后恢复原位置，正在运行的任务照常执行。刷新后仍能继续原会话，禁止借用全局派单历史充当日常会话。
+- 可选交接方式为用户主动点「转为任务」，仅将选中的内容带入工作区草稿，确认发送后才建卡。此项可后置，不影响日常问答独立上线。
+
+#### B. 全站视觉走查与精修
+
+先保存同数据、同尺寸的现状截图，用仓库内 Orca 组件逐项对照。复用可用组件、布局和交互细节，保留 Pivot 品牌与看板结构。先完成「工作首屏、日常对话、执行器设置」三张代表页的明暗对照，再将确认后的规范推广到各页。以下尺寸是首轮试稿建议，以实拍判断。
+
+| 当前观察 | 设计方向与验收要求 |
+| --- | --- |
+| [左侧导航](../frontend/src/features/shell/MulticaChrome.tsx) 的 `LayoutPanelLeft` 像布局开关，`MessageSquare` 为空方框。选中底块接近占满整个栏宽 | 两枚一起换。首选「错落的三列任务卡」与「带两行短笔画的圆润气泡」，备选「任务清单」与「双气泡」。保留品牌标和「工作 / 对话」文字。用同一套线宽、端点、光学尺寸与图文间距，试排 18–20px 图标、1.75px 描边。缩小选中底块的视觉面积，保留点击范围，区分悬停、选中和键盘焦点。 |
+| [multica-shell.css](../frontend/src/styles/multica-shell.css) 中左栏用 `--ds-app-shell`，相邻面板用 `--ds-page-canvas`，浅色左栏明显偏灰 | 浅色左栏提亮到与相邻内容同一近白底，深色沿用同一石墨灰阶。用留白或细分隔线划区。逐页核对工作、对话、设置切换时左栏无色带、闪色或尺寸跳动。 |
+| 看板里空列重复提示，长标题、摘要、时间和权限标签争夺空间。任务详情里摘要、协调事件与最终回答可能重复 | 统一列头、数字、加号、卡片内边距和操作基线。弱化重复空态，突出待处理原因。长文按层级截断、可展开读全，结论只突出一次，过程和原始证据仍可展开。 |
+| 桌面对话要从窄侧面板转到大阅读区 | 正文与输入框共用居中宽度，试排 720–800px。统一中文行高、段落间距、列表、引用、代码块与附件样式。检查长消息、流式回答、停止、失败重试、滚动回看以及输入法选词。底部控件不得遮挡最后一条消息。 |
+| 流程线警告背景实测透明，`--danger` 在该作用域未定义。界面有 `watchdog:scope`、`answer`、`done` 和 Markdown 源符号 | 对齐告警图标、标题、根因与动作。使用实际生效的危险色语义变量并提供文字提示，检查工具页、终端的同类引用。默认显示中文状态和可读摘要，原始值收进详情。检查分支汇合、耗时、技能徽标、展开态和长路径换行。 |
+| 终端、流程线、技能表单各自定义按钮、选择框和圆角，设置项图标及操作区缺少一致参照 | 建立共用的正文、说明、元信息层级和间距尺度。统一同级按钮高度、开关、边框、焦点与错误反馈。设置列表对齐图标、标题与右侧动作，减少多层阴影。终端保留轻顶栏及等宽正文，路径可折叠复制，交还入口始终可见。 |
+
+本地 Orca 对照位置均在 `frontend/src/vendor/orca/src/renderer/src/components/` 下。重点参考 [AppRailButton](../frontend/src/vendor/orca/src/renderer/src/components/app-rail/AppRailButton.tsx) 的图标笔画、整图透明度与焦点处理，[NativeChatTranscriptColumn](../frontend/src/vendor/orca/src/renderer/src/components/native-chat/NativeChatTranscriptColumn.tsx) 的正文与输入框对齐，以及 [BotSkillsSection](../frontend/src/vendor/orca/src/renderer/src/components/settings/bots/BotSkillsSection.tsx) 和 [BotToolsSection](../frontend/src/vendor/orca/src/renderer/src/components/settings/bots/BotToolsSection.tsx) 的分组行、展开操作与状态反馈。保留 vendor 原件。
+
+#### C. 执行器与模型设置中的 Agent 指引
+
+现有 [AgentSetup](../frontend/src/features/settings/AgentSetup.tsx) 提供本机配置和远程说明。补齐用户第一次打开设置时的选择、安装与验证路径。参考 Orca 的 [目标机器检测与分组](../frontend/src/vendor/orca/src/renderer/src/components/settings/agents/launch/AgentLaunchSettingsCatalog.tsx) 和 [未安装提示](../frontend/src/vendor/orca/src/renderer/src/components/agent/AgentLaunchInstallPrompt.tsx)。
+
+1. 先选本机或远程节点。每行展示品牌图标、名称、用途、目标机器检测结果与下一步。已检测、未检测到、检测中、检测失败、节点离线分别展示。无数据时显示未知，区分已安装、已登录、已登记、可执行。
+2. 未安装时直接给对应官方入口。已安装但未完成配置时提示下一步，在目标机完成登录或授权，再回到 Pivot2 重新检测、配置执行器并验证节点。保留远程说明复制和失败重试，不收集用户密钥。
+3. 首批建议优先覆盖当前可接入的 Claude Code、Codex、Cursor CLI，保留已有 Pi。下表链接取自内置 Orca 的 [主目录](../frontend/src/vendor/orca/src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts) 与 [补充目录](../frontend/src/vendor/orca/src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts)，实施时复核有效性。链接随 [执行器目录](../frontend/src/features/settings/executorCatalog.ts) 声明，未开放的适配器不得显示成可用节点。
+
+| Agent | 用户可直接打开的入口 |
+| --- | --- |
+| Claude Code | [使用与安装文档](https://code.claude.com/docs) |
+| Codex | [官方仓库及快速开始](https://github.com/openai/codex) |
+| Cursor CLI | [CLI 安装页](https://cursor.com/cli) |
+| Pi | [项目主页](https://pi.dev) |
+
+#### D. 提交复验时提供的证据
+
+- 每个页面提供改前、改后同场景对照和差异说明。两套图标先在真实尺寸的左栏中比较，记录采用理由。检查 1512×960、1280×800、1024×820 三种桌面尺寸下的明暗 2x 截图，覆盖空态、长文、悬停、焦点、加载、失败、断线和禁用。按第 11.2 节分工采集，主开发亲自看图。
+- 在隔离账本中从「对话」发送普通问题及带任务动词的请求，确认没有新增任务、作业或门禁。切换和刷新后核对会话、草稿、消息位置与工作进度。再从「工作」真实派单，验证任务路由及单卡隔离仍有效。
+- 分别验证本机和远程节点的安装引导、外链、重新检测与失败恢复。检测受限时说明覆盖边界。核对明暗告警计算样式、正文遮挡、整页横向溢出、控制台及网络错误。保留必要的看板内部横滚。截图与结构测试通过后仍需独立复验。
+
 ---
 
 ## 11. 极简开发规矩、验证成本分工与实时进度沉淀

@@ -39,3 +39,15 @@ export function applyTheme(theme: ThemeMode): void {
   // light/dark mode is a separate axis and must survive this call.
   applyAppearance(getAppearanceMode())
 }
+
+/** Keep transient space and draft state scoped to this browser tab. */
+export const tabState = {
+  getItem(key: string) { try { return sessionStorage.getItem(key) } catch { return null } },
+  setItem(key: string, value: string) { try { sessionStorage.setItem(key, value) } catch { /* storage unavailable */ } },
+  removeItem(key: string) { try { sessionStorage.removeItem(key) } catch { /* storage unavailable */ } },
+}
+
+export const browserPreferences = {
+  read(key: string) { return window.localStorage.getItem(key) },
+  write(key: string, value: string) { window.localStorage.setItem(key, value) },
+}

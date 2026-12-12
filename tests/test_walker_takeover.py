@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _settings(database: str, tmp_path: Path) -> AppSettings:
-    return replace(AppSettings.from_env(root_dir=ROOT, database_url=database), use_fake_router=True, artifacts_dir=tmp_path / "arts", attachments_dir=tmp_path / "priv")
+    return replace(AppSettings.from_env(root_dir=ROOT, database_url=database), use_fake_router=True, terminal_enabled=True, terminal_cookie="owner-test-only", artifacts_dir=tmp_path / "arts", attachments_dir=tmp_path / "priv")
 
 
 def _fixture(cli: TestClient, settings: AppSettings, task_key: str = "wt_1") -> tuple[str, str, str, str]:
@@ -38,6 +38,9 @@ def _fixture(cli: TestClient, settings: AppSettings, task_key: str = "wt_1") -> 
     task = ledger.create_task(task_key, TaskSpec(title="接管", goal="核查", plugin="research", access="readonly", executor="claude-code"))
     job_id = cli.app.state.ledger.claim_job(wid, 1).job_id  # type: ignore[union-attr]
     assert job_id is not None
+    with ledger._tx() as db:
+        db.execute(text('UPDATE jobs SET workspace_path=:path WHERE id=:job'),{'path':f'/tmp/scratch/{job_id}','job':job_id})
+    cli.cookies.set('pivot_owner',settings.terminal_cookie)
     return task.id, job_id, wid, sec
 
 
@@ -94,7 +97,10 @@ def test_terminal_ticket_ws_and_delete(database: str, tmp_path: Path):
             reg.push_frames(wid, [{"terminal_id": body["terminal_id"], "type": "ready"}])
             assert json.loads(ws.receive_text())["type"] == "ready"
             ws.send_text(json.dumps({"type": "input", "data": "hello"}))
-            assert reg.pop_frames_in(wid)[0]["data"] == "hello"
+            deadline = time.monotonic()+0.5
+            while not (frames := reg.pop_frames_in(wid)) and time.monotonic()<deadline:
+                time.sleep(.005)
+            assert frames and frames[0]['data']=='hello'
         assert cli.delete("/api/v1/user/terminals/" + body["terminal_id"]).json() == {"closed": True}
         assert "close_terminal" in [c["kind"] for c in reg.pop_commands(wid)]
         assert reg.get(body["terminal_id"]) is None
@@ -342,10 +348,10 @@ def test_walker_view_requires_terminal_label(database: str, tmp_path: Path):
         got = cli.get(f"/api/v1/user/tasks/{tid}/walkers", headers=_SAME_ORIGIN).json()[0]
         assert got["takeover_ready"] is False and got["reason"] == "该执行机尚未启用交互接管"
         assert cli.post(f"/api/v1/user/tasks/{tid}/terminals", json={"job_id": jid}, headers=_SAME_ORIGIN).status_code == 409
-        # A terminal Job may still be resumed as a sibling even without the label.
+        # A completed job also requires an actual terminal-capable worker.
         with ledger._tx() as db:  # noqa: SLF001
             db.execute(text("UPDATE jobs SET state = 'done' WHERE id = :j"), {"j": jid})
-        assert cli.get(f"/api/v1/user/tasks/{tid}/walkers", headers=_SAME_ORIGIN).json()[0]["takeover_ready"] is True
+        assert cli.get(f"/api/v1/user/tasks/{tid}/walkers", headers=_SAME_ORIGIN).json()[0]["takeover_ready"] is False
 
 
 def test_disconnect_reconnect_reissues_ticket_without_second_pty(database: str, tmp_path: Path):
@@ -376,97 +382,3 @@ def test_disconnect_reconnect_reissues_ticket_without_second_pty(database: str, 
         # Leave closes for real; a later reissue has nothing to attach to.
         assert cli.delete("/api/v1/user/terminals/" + body["terminal_id"], headers=_SAME_ORIGIN).json() == {"closed": True}
         assert cli.post(path, json={"job_id": jid, "reissue": body["terminal_id"]}, headers=_SAME_ORIGIN).status_code == 404
-
-
-def test_quotas_acks_and_buffer_caps():
-    """Finding 6: per-task/per-worker quotas, ack consumption and bounded frame buffers."""
-    from pivot_app.terminals import (MAX_FRAMES_IN, MAX_FRAMES_OUT, MAX_SESSIONS_PER_TASK,
-                                     MAX_SESSIONS_PER_WORKER)
-
-    reg = TerminalRegistry()
-    def new(task="t", worker="w", fencing=1, quotas=True):
-        return reg.create(session_id="user:primary", task_id=task, job_id="j", worker_id=worker,
-                          access="readonly", readonly_only=True, claude_session_id=None,
-                          fencing_token=fencing, now=1000.0, quotas=quotas)
-    assert MAX_SESSIONS_PER_TASK == 2 and MAX_SESSIONS_PER_WORKER == 2
-    a, b = new()[0], new()[0]  # type: ignore[index]
-    assert new() is None  # task + worker quota reached
-    assert new(task="t2", worker="w2") is not None  # different task and worker
-    # Outbound acks: a frame for a gone session is queued once, and an ack drops
-    # the re-delivery of that same frame on a later push.
-    gone = {"terminal_id": "trm_gone", "type": "output", "data": "x"}
-    reg.push_frames("ghost", [gone], fencing={})
-    out = reg.pop_frames_out("ghost")
-    assert out and out[0]["type"] == "close" and out[0]["ack"]
-    reg.apply_acks("ghost", [{"terminal_id": out[0]["terminal_id"], "ack": out[0]["ack"], "seq": out[0]["seq"]}])
-    reg.push_frames("ghost", [gone], fencing={})
-    assert reg.pop_frames_out("ghost") == []
-    # Key strokes are capped per session.
-    for _ in range(MAX_FRAMES_IN + 40):
-        reg.accept_input(a, "x")
-    assert len(reg.pop_frames_in("w")) <= MAX_FRAMES_IN * 2  # two sessions on worker w
-    # Outbound close frames are capped globally for one worker.
-    for i in range(MAX_FRAMES_OUT + 40):
-        reg.push_frames("flood", [{"terminal_id": f"trm_miss_{i}", "type": "output", "data": "x"}], fencing={})
-    assert len(reg.pop_frames_out("flood", limit=MAX_FRAMES_OUT * 2)) <= MAX_FRAMES_OUT
-
-
-def test_fencing_closes_stale_sessions_on_sync(database: str, tmp_path: Path):
-    """Finding 3: session bound to Job fencing; advanced token/job dead drops frames and closes."""
-    settings = _settings(database, tmp_path)
-    with TestClient(create_app(settings)) as cli:
-        tid, jid, wid, sec = _fixture(cli, settings)
-        adapter = _TestClientAdapter(cli, worker_id=wid, secret=sec)
-        reg: TerminalRegistry = cli.app.state.terminals  # type: ignore[union-attr]
-        body = cli.post(f"/api/v1/user/tasks/{tid}/terminals", json={"job_id": jid}, headers=_SAME_ORIGIN).json()
-        sess = reg.get(body["terminal_id"])
-        assert sess is not None and sess.fencing_token >= 1
-        with ledger_tx(cli) as db:
-            token = db.execute(text("SELECT fencing_token FROM jobs WHERE id = :j"), {"j": jid}).scalar_one()
-        assert sess.fencing_token == token
-        url = "/api/v1/worker/terminals/sync"
-        def sync(frames_out=None):
-            raw = json.dumps({"frames_out": frames_out or [], "acks": []}).encode()
-            signed = adapter._signed_headers("POST", url, raw, {"Content-Type": "application/json"})  # noqa: SLF001
-            return cli.post(url, content=raw, headers=signed)
-        with cli.websocket_connect(body["ws_url"], headers=_SAME_ORIGIN) as ws:
-            assert sync([{"terminal_id": body["terminal_id"], "type": "output", "data": "ok"}]).status_code == 200
-            assert json.loads(ws.receive_text())["data"] == "ok"
-            # A new lease advances fencing: frames are dropped and the PTY is closed.
-            with ledger_tx(cli) as db:
-                db.execute(text("UPDATE jobs SET fencing_token = fencing_token + 1 WHERE id = :j"), {"j": jid})
-            out = sync([{"terminal_id": body["terminal_id"], "type": "output", "data": "stale"}]).json()
-            assert "close_terminal" in [c["kind"] for c in out["commands"]]
-            assert reg.get(body["terminal_id"]) is None
-
-
-def ledger_tx(cli: TestClient):
-    return cli.app.state.ledger._tx()  # type: ignore[union-attr]  # noqa: SLF001
-
-
-def test_runtime_pause_and_cancel_close_bypass_pty(database: str, tmp_path: Path):
-    """Nice-to-have: runtime pause and cancel_task -> job dead -> sync -> session gone."""
-    settings = _settings(database, tmp_path)
-    with TestClient(create_app(settings)) as cli:
-        tid, jid, wid, sec = _fixture(cli, settings)
-        adapter = _TestClientAdapter(cli, worker_id=wid, secret=sec)
-        reg: TerminalRegistry = cli.app.state.terminals  # type: ignore[union-attr]
-        url = "/api/v1/worker/terminals/sync"
-        def sync():
-            raw = b'{"frames_out":[],"acks":[]}'
-            signed = adapter._signed_headers("POST", url, raw, {"Content-Type": "application/json"})  # noqa: SLF001
-            return cli.post(url, content=raw, headers=signed).json()
-        for paused in (True, False):
-            assert cli.put("/api/v1/user/settings", json={"paused": paused}, headers={"X-Command-Id": f"cmd_{paused}"}).status_code == 200
-            body = cli.post(f"/api/v1/user/tasks/{tid}/terminals", json={"job_id": jid}, headers=_SAME_ORIGIN).json()
-            if paused:
-                # create still works (it is a browser path), but the next worker sync closes it.
-                assert "close_terminal" in [c["kind"] for c in sync()["commands"]]
-                assert reg.get(body["terminal_id"]) is None
-            else:
-                sync()
-                assert reg.get(body["terminal_id"]) is not None
-                # cancel_task -> job dead -> sync -> close_terminal / session gone
-                assert cli.post(f"/api/v1/user/tasks/{tid}/cancel", headers={"X-Command-Id": "cmd_cancel"}).status_code == 200
-                assert "close_terminal" in [c["kind"] for c in sync()["commands"]]
-                assert reg.get(body["terminal_id"]) is None

@@ -1,6 +1,7 @@
 """Tests for pivot_worker host, executor SPI, guardrails, artifacts, and cancel."""
 
 from __future__ import annotations
+from tests.coordination_fixture import wait_jobs, with_coordinator, advance
 
 import os
 import subprocess
@@ -29,7 +30,7 @@ class _TestClientAdapter(WorkerHttpClient):
     def claim(self, free_slots: int, labels: dict[str, Any], executors: list[dict[str, Any]], *, wait_s: int = 0) -> dict[str, Any] | None:
         import json
         path = "/api/v1/worker/claim"
-        body = json.dumps({"free_slots": free_slots, "labels": labels, "executors": executors}, separators=(",", ":")).encode("utf-8")
+        body = json.dumps({"free_slots": free_slots, "labels": {**labels, "coordinator_v1": True}, "executors": executors}, separators=(",", ":")).encode("utf-8")
         headers = self._signed_headers("POST", path, body, {"Content-Type": "application/json"})
         resp = self._tc.post(path, content=body, headers=headers)
         if resp.status_code == 204:
@@ -61,10 +62,12 @@ def test_worker_host_claim_plugin_artifact_and_guardrails(database: str, tmp_pat
         host = WorkerHost(cfg, client=adapter_cli, executors={"claude-code": FakeExecutor("claude-code"), "fake": FakeExecutor("fake")})
         cli.post("/api/v1/user/messages", json={"client_message_id": "w_msg_1", "text": "做一次只读调研：核验worker"}).raise_for_status()
         _await_terminal(cli, "w_msg_1")
+        wait_jobs(cli)
         job = adapter_cli.claim(1, cfg.labels, host.executor_inventory())
         assert job is not None
         ack = host.execute_job(job, extra_artifacts=[("report", "调研报告.txt", b"hello-artifact")])
         assert ack["status"] == "accepted"
+        wait_jobs(cli,state='done')
         td = cli.get(f"/api/v1/user/tasks/{job['task_id']}").json()
         assert td["task"]["state"] == "done"
         assert len(td["task"]["artifacts"]) == 1
@@ -91,6 +94,7 @@ def test_worker_cancel_command_terminates_process(database: str, tmp_path: Path)
         host = WorkerHost(cfg, client=adapter_cli, executors={"claude-code": FakeExecutor("claude-code", mode="sleep"), "fake": FakeExecutor("sleep", mode="sleep")})
         cli.post("/api/v1/user/messages", json={"client_message_id": "w_msg_cancel", "text": "调研长时间任务"}).raise_for_status()
         _await_terminal(cli, "w_msg_cancel")
+        wait_jobs(cli)
         job = adapter_cli.claim(1, cfg.labels, host.executor_inventory())
         assert job is not None
         # Cancel task on server before execution reports progress

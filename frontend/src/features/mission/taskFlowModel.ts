@@ -2,24 +2,6 @@ import type { PluginCatalogDto, TaskEventDto, WorkerNodeDto, WorkItemDto } from 
 import { isHeartbeatEvent } from '../../lib/labels'
 import { activeWorkerCount } from '../../ui/ConsoleTopbar'
 
-export interface FlowStep {
-  readonly from: number
-  readonly to: number
-  readonly kind: 'work' | 'long' | 'live'
-}
-
-export interface FlowLease {
-  readonly id: string
-  readonly actor: string
-  readonly start: number
-  end: number
-  readonly ticks: readonly { readonly at: number; readonly event: TaskEventDto }[]
-  readonly steps: readonly FlowStep[]
-  readonly running: boolean
-}
-
-const LONG_STEP_MS = 15_000
-
 export function nodeHint(plugin: PluginCatalogDto, workers: readonly WorkerNodeDto[], now: number) {
   const online = workers.filter(worker => activeWorkerCount([worker], now))
   if (!online.length) return '暂无可用节点'
@@ -46,85 +28,6 @@ export function durationLabel(ms: number) {
   return minutes ? `${minutes} 分 ${seconds % 60} 秒` : `${seconds} 秒`
 }
 
-const releases = new Set(['completed', 'terminal_failure', 'task_cancelled', 'transient_error', 'lease_expired', 'blocked'])
-
-export function taskFlow(item: WorkItemDto, events: readonly TaskEventDto[], now: number) {
-  const ordered = events.filter(event => !isHeartbeatEvent(event.kind) && Number.isFinite(Date.parse(event.occurred_at)))
-    .sort((left, right) => Date.parse(left.occurred_at) - Date.parse(right.occurred_at))
-  const first = ordered[0]
-  const last = ordered.at(-1)
-  const created = Date.parse(item.created_at)
-  const start = first ? Math.min(Date.parse(first.occurred_at), Number.isFinite(created) ? created : Infinity) : created
-  const live = item.state === 'working' || item.state === 'queued'
-  const end = Math.max(start, last ? Date.parse(last.occurred_at) : start, live ? now : Date.parse(item.updated_at) || start)
-  const rawLeases: {
-    id: string
-    actor: string
-    start: number
-    end: number
-    ticks: { at: number; event: TaskEventDto }[]
-    closed: boolean
-  }[] = []
-  let lease: typeof rawLeases[number] | undefined
-  for (const event of ordered) {
-    const time = Date.parse(event.occurred_at)
-    if (event.kind === 'job_leased') {
-      if (lease) {
-        lease.end = time
-        lease.closed = true
-      }
-      lease = { id: event.id, actor: event.actor, start: time, end, ticks: [], closed: false }
-      rawLeases.push(lease)
-    } else if (lease && releases.has(event.kind)) {
-      lease.end = time
-      lease.closed = true
-      lease = undefined
-    } else if (lease && event.kind === 'progress' && event.actor === lease.actor) {
-      lease.ticks.push({ at: time, event })
-    }
-  }
-  const leases: FlowLease[] = rawLeases.map(raw => {
-    const running = !raw.closed && live
-    const steps: FlowStep[] = []
-    let previous = raw.start
-    for (const tick of raw.ticks) {
-      if (tick.at > previous) {
-        steps.push({ from: previous, to: tick.at, kind: tick.at - previous >= LONG_STEP_MS ? 'long' : 'work' })
-        previous = tick.at
-      }
-    }
-    if (raw.end > previous) {
-      steps.push({
-        from: previous,
-        to: raw.end,
-        kind: running ? 'live' : raw.end - previous >= LONG_STEP_MS ? 'long' : 'work',
-      })
-    }
-    return {
-      id: raw.id,
-      actor: raw.actor,
-      start: raw.start,
-      end: raw.end,
-      ticks: raw.ticks,
-      steps,
-      running,
-    }
-  })
-  const entries = ordered.filter((event, index) => {
-    const next = ordered[index + 1]
-    return event.kind !== 'progress' || Boolean(event.thinking || event.path) ||
-      Boolean(event.summary.trim() && !(next?.kind === 'completed' && next.summary.trim() === event.summary.trim()))
-  })
-  const waitingSegments: readonly { readonly from: number; readonly to: number }[] = leases.length
-    ? leases[0]!.start > start + 500
-      ? [{ from: start, to: leases[0]!.start }]
-      : []
-    : item.state === 'queued'
-      ? [{ from: start, to: end }]
-      : []
-  return { start, end, leases, entries, live, waitingSegments }
-}
-
 export function formatOffset(ms: number) {
   const seconds = Math.max(0, Math.round(ms / 1000))
   if (seconds < 60) return `${seconds}s`
@@ -134,4 +37,61 @@ export function formatOffset(ms: number) {
     return rest ? `${minutes}m${String(rest).padStart(2, '0')}s` : `${minutes}m`
   }
   return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}m`
+}
+
+const releases = new Set(['probe_blocked', 'probe_corrected', 'completed', 'terminal_failure', 'task_cancelled', 'transient_error', 'lease_expired', 'blocked'])
+export const alerts = new Set(['watchdog_alert', 'watchdog_blocked', 'probe_blocked'])
+export function abnormal(kind: string) {
+  return alerts.has(kind) || ['terminal_failure', 'transient_error', 'lease_expired', 'blocked', 'event_rejected', 'gate_reject'].includes(kind)
+}
+export interface FlowLease {
+  id: string
+  actor: string
+  job?: string | null
+  slot: number
+  index: number
+  start: number
+  end?: number
+  release?: string
+  running: boolean
+}
+
+/** Only explicit leases create branches. Ambiguous unkeyed events stay on the trunk. */
+export function taskFlow(item: WorkItemDto, events: readonly TaskEventDto[], now: number) {
+  const sorted = events.filter(e => !isHeartbeatEvent(e.kind) && Number.isFinite(Date.parse(e.occurred_at)))
+    .sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at))
+  const entries = sorted.filter((e, i) => {
+    const next = sorted[i + 1]
+    return e.kind !== 'progress' || e.thinking?.trim() || e.path || e.tool_args || e.equipment?.length ||
+      (e.summary.trim() && !(next?.kind === 'completed' && next.actor === e.actor && next.job_id === e.job_id && next.summary.trim() === e.summary.trim()))
+  })
+  const live = item.state === 'working' || item.state === 'queued'
+  const active = new Set<FlowLease>()
+  const leases: FlowLease[] = []
+  const rows = entries.map(event => {
+    const time = Date.parse(event.occurred_at)
+    const matches = [...active].filter(l => event.job_id ? l.job === event.job_id : l.actor === event.actor)
+    let lane: FlowLease | undefined = matches.length === 1 ? matches[0] : undefined
+    if (event.kind === 'job_leased') {
+      let slot = 1
+      while ([...active].some(l => l.slot === slot)) slot++
+      lane = { id: event.id, actor: event.actor, job: event.job_id, index: leases.length, slot, start: time, running: live }
+      leases.push(lane)
+      active.add(lane)
+    }
+    const tracks = [...active]
+    if (releases.has(event.kind)) {
+      if (!event.job_id && active.size === 1 && event.kind !== 'completed') lane ??= tracks[0]
+      for (const l of event.kind === 'task_cancelled' ? tracks : lane ? [lane] : []) {
+        l.end = time
+        l.release = event.id
+        l.running = false
+        active.delete(l)
+      }
+    }
+    return { event, lane, tracks }
+  })
+  const last = entries.at(-1)
+  const end = Math.max(Date.parse(item.updated_at) || 0, last ? Date.parse(last.occurred_at) : 0, live ? now : 0)
+  return { entries, rows, leases, end, live: live && active.size > 0 }
 }

@@ -1,0 +1,27 @@
+.daily { display:flex; width:100%; min-height:0; color:var(--ds-foreground); font-size:14px }
+.daily-history { flex:none; width:clamp(206px,16vw,252px); padding:12px; border-right:1px solid var(--ds-border); overflow:auto }
+.daily-history h2,.daily-history p { font-size:12px; line-height:1.7; color:var(--ds-muted-foreground); margin:22px 10px 8px; font-weight:500 }
+.daily-history p { margin-top:0; font-weight:400 }
+.daily-history button,.daily-main header button { display:flex; align-items:center; gap:9px; min-height:34px; padding:7px 10px; width:100%; border-radius:7px; font-size:13px; color:inherit; background:transparent; border:0; cursor:pointer }
+.daily-history button:first-child { background:var(--surface); font-weight:500; border:1px solid var(--ds-border) }
+.daily button:hover:not(:disabled),.daily-history [aria-current] { background:color-mix(in srgb,currentColor 7%,transparent) }
+.daily-history span,.daily-main header strong { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.daily-main { flex:1; min-width:0; display:flex; flex-direction:column; background:var(--surface) }
+.daily-main header { display:flex; gap:8px; align-items:center; padding:10px 18px }
+.daily-main header button { width:auto; padding:8px; color:var(--ds-muted-foreground) }
+.daily-main header strong { font-size:14px; font-weight:550 }
+.daily-chat[data-orca-chat] { display:flex; flex-direction:column; flex:1; min-height:0; background:var(--surface); --chat-content-max-width:760px; --chat-font-size:15px; --chat-ui-font-size:14px; --chat-prose-line-height:1.8; --chat-line-height:26px; --chat-code-font-size:13px; --chat-font-family:inherit; --chat-code-font-family:var(--font-mono); --chat-foreground-mix:92%; --chat-strong-mix:98%; --chat-inline-code-ratio:.9em }
+.daily-chat[data-empty=true] { justify-content:center; padding-bottom:14vh }
+.daily-chat .daily-welcome h1 { text-align:center; margin-bottom:22px; font:600 26px/1.4 system-ui; letter-spacing:-.025em }
+.daily-scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; overflow-anchor:none }
+.daily-column,.daily-dock { width:min(760px,calc(100% - 72px)); margin-inline:auto }
+.daily-column { padding:28px 0 36px; display:grid; grid-template-columns:minmax(0,1fr); gap:24px }
+.daily-column .native-chat-markdown { font-size:15px; line-height:1.8; overflow-wrap:anywhere }
+.daily-column article[data-role=user] > div > div { border:none; background:var(--surface-inset); padding:10px 16px; border-radius:14px }
+.daily .daily-dock [data-composer-field] { background:transparent }
+.daily .native-chat-composer-gutter { padding:10px 0 }
+.daily .native-chat-composer-card { border:1px solid var(--ds-border); border-radius:16px; padding:10px; box-shadow:0 3px 16px color-mix(in srgb,var(--ds-foreground) 5%,transparent); background:var(--surface) }
+.daily .native-chat-composer-card:focus-within { border-color:color-mix(in srgb,var(--ds-foreground) 32%,transparent) }
+.daily textarea { font-size:15px; line-height:1.65 }
+.daily .daily-dock small,.daily [role=status],.daily [role=alert] { display:block; text-align:center; font-size:12px; color:var(--ds-muted-foreground); padding:2px 0 16px }
+.daily [role=alert],.daily article button { color:var(--danger) }

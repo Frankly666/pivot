@@ -1,3 +1,4 @@
+import { tabState } from '../../lib/prefs'
 /* UX-TWO · 逐文件照抄出处（A 阶段 FILE-features__shell__AppShell.md）
  * 权威成品：.artifacts/ui-explore/js/app.js:889 (data-act="rework-cancel")；
  * 内核契约：.artifacts/ui-explore/js/kernel.js:178,205,345（6 态 / 3 门禁 / 5 回合态）；
@@ -41,7 +42,10 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
    * A single value makes the illegal "both open" combination unrepresentable instead of
    * relying on every setter pairing its own clears. MainSurface renders the one page
    * `mainView` names; this file keeps the state machine. */
-  const [mainView, setMainView] = useState<MainView>('board')
+  const [mainView, setMainView] = useState<MainView>(() => tabState.getItem('pivot.space') === 'daily' ? 'daily' : 'board')
+  useEffect(() => {
+    if (mainView === 'daily' || mainView === 'board') tabState.setItem('pivot.space', mainView)
+  }, [mainView])
   const [settingsPane, setSettingsPane] = useState('appearance')
   const [workbenchState, setWorkbenchState] = useState<{ readonly open: boolean; readonly initialPickerExpanded: boolean }>({ open: false, initialPickerExpanded: false })
   const [chatOpen, setChatOpen] = useState(false)
@@ -120,6 +124,11 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         onRuntime: (payload) => act({ type: 'sse', kind: 'runtime', payload }),
         onHeartbeat: () => act({ type: 'sse', kind: 'heartbeat', payload: {} }),
         onDisconnect: (info) => {
+          if (info.reason === 'resync') {
+            cursorRef.current = info.cursor
+            retryTimerRef.current = setTimeout(() => { void connect() }, 0)
+            return
+          }
           cursorRef.current = Math.max(cursorRef.current, info.cursor)
           act({ type: 'disconnect', error: STREAM_LOST })
           const attempt = retryAttemptRef.current
@@ -338,9 +347,9 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
       <AppRail
         onOpenSettings={openSettings}
         onOpenMagpie={openMagpieNative}
-        chatOpen={chatOpen}
-        onSelectWork={() => { closeSurface(); setChatOpen(false); setBoardRequest((n) => n + 1) }}
-        onSelectChat={() => { closeSurface(); setChatOpen(true); requestGlobalDispatch() }}
+        chatOpen={mainView === 'daily'}
+        onSelectWork={() => { closeSurface(); if (mainView === 'board') { setChatOpen(false); setBoardRequest((n) => n + 1) } }}
+        onSelectChat={() => { setMainView('daily') }}
         mainView={mainView}
       />
       {/* Main content is MainSurface's job: SA-45 settings on `sa41-card sa41-card--settings`

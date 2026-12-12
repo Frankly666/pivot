@@ -9,7 +9,9 @@ import type { ConsoleDispatch, MissionViewControls, ScreenProps, ShellChrome } f
 
 /** Main content area: board (default) / settings page / SA-46 in-shell worker page /
  * User 20:18 Magpie native page (the whole area right of the rail becomes the official iframe). */
-export type MainView = 'board' | 'settings' | 'worker' | 'magpie'
+import { SCREENS } from '../../registry/screens'
+const Daily = SCREENS.find(screen => screen.id === 'daily')?.mount
+export type MainView = 'daily' | 'board' | 'settings' | 'worker' | 'magpie'
 
 interface MainSurfaceProps {
   readonly mainView: MainView
@@ -48,6 +50,11 @@ export default function MainSurface({
           </div>
         </main>
       </Activity>
+      {mainView === 'daily' && Daily && <main className="sa41-card">
+        <Suspense fallback={<p role="status">正在打开对话…</p>}>
+          <Daily view={view} dispatch={dispatch} theme={theme} />
+        </Suspense>
+      </main>}
       {mainView === 'settings' && (
         <main className="sa41-card sa41-card--settings">
           <Suspense fallback={<p role="status">正在加载设置…</p>}>

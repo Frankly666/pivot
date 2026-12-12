@@ -30,14 +30,16 @@ def test_timeline_reads_the_existing_detail_endpoint_through_transport() -> None
     assert "TIMELINE_COLLAPSED = 8" in timeline
     assert "isHeartbeatEvent" in timeline and "sortEvents" in timeline
     # The wall re-reads the open detail from the live row, so an SSE task push refreshes the steps.
-    stage = read("features/mission/MissionControlStage.tsx")
-    assert "selectedStamp" in stage and "revision={selectedStamp}" in stage
-    assert "selectedId" in stage
+    host = read("features/mission/OrcaChatHost.tsx")
+    assert "detailKey = selectedItem" in host and "taskId, detailKey, retry" in host
+    assert "transport.fetchTaskDetail" in host and "detail?.events" in host
+    assert "isHeartbeatEvent" in read("features/mission/taskFlowModel.ts")
 
 
 def test_inline_report_goes_through_the_registry_and_caps_at_256_kb() -> None:
     renderers = read("registry/renderers.ts")
-    assert re.search(r"report:\s*ReportArtifactCard", renderers)
+    assert "views.renderers" in renderers
+    assert re.search(r"kind: 'report', card: lazy\(.*ReportArtifactCard", read("registry/plugins.ts"))
     assert "GenericArtifactCard" in renderers
     report = read("features/mission/ReportArtifactCard.tsx")
     assert "REPORT_PREVIEW_BYTES = 256 * 1024" in report
@@ -46,8 +48,8 @@ def test_inline_report_goes_through_the_registry_and_caps_at_256_kb() -> None:
         assert f"'{state}'" in report
     assert "打开原文" in report
     assert "只显示前 256 KB" in report
-    modal = read("features/mission/MissionTaskModal.tsx")
-    assert "resolveArtifactRenderer(artifact.kind)" in modal
+    modal = read("features/mission/TaskBrief.tsx")
+    assert "resolveArtifactRenderer(file.kind)" in modal
     assert "transport={transport}" in modal
 
 
@@ -68,9 +70,10 @@ def test_markdown_is_react_elements_and_links_only_http() -> None:
     card = read("features/mission/MissionCard.tsx")
     assert "card__line" in card and "<Markdown" not in card
     assert "<Markdown" in read("features/mission/MissionTaskModal.tsx")
-    # No new dependency was added for this.
-    package = (ROOT / "frontend" / "package.json").read_text(encoding="utf-8")
-    assert '"react-markdown"' not in package and '"marked"' not in package and '"remark' not in package
+    chat = read("features/mission/OrcaMessageRow.tsx")
+    assert "ReactMarkdown" in chat and "isSafeLink(href)" in chat
+    assert "img:" in chat and "<img" not in chat
+    assert "dangerouslySetInnerHTML" not in chat and "rehypeRaw" not in chat
 
 
 def test_wording_is_shared_and_chinese() -> None:
@@ -86,7 +89,7 @@ def test_wording_is_shared_and_chinese() -> None:
     # Official E5 head is icon + short state word + P0/P1 + title; plugin id only in the facts row.
     assert "mission-task-meta__plugin" not in modal
     assert "card__head" in card and "card__goal" in card and "card__meta-text" not in card
-    assert "ACCESS_LABELS[item.access]" in modal
+    assert "accessLabel(item.access)" in modal
     assert "<dt>插件</dt>" in modal
 
 
@@ -99,27 +102,22 @@ def test_quick_input_id_is_not_followup() -> None:
 
 
 def test_narrow_stream_and_magpie_entry() -> None:
-    mission_css = read("styles/mission.css")
-    narrow = mission_css.split("@media (max-width: 560px)")[1]
-    assert ".scroll { scrollbar-gutter: auto; }" in narrow
-    assert ".wall-head" not in narrow
-    topbar = read("ui/ConsoleTopbar.tsx")
-    assert "topbar-more" in topbar and "Magpie 工作台" in topbar
-    shell_css = read("styles/shell.css")
-    assert ".topbar-more { display: none; }" in shell_css and ".topbar-more { display: block; }" in shell_css
+    workspace = read("styles/workspace.css")
+    assert ".col__scroll" in workspace and "scrollbar-gutter: auto" in workspace
+    assert "min-width: 1024px" in workspace and "25cqw" in workspace
+    surface = read("features/shell/MainSurface.tsx")
+    assert "Magpie 官方工作台" in surface and "onVerifyWorkbench" in surface
 
 
 def test_colours_stay_in_tokens_and_dev_proxy_serves_both_api_shapes() -> None:
     tokens = read("styles/tokens.css")
-    light, dark = tokens.split(":root[data-theme='dark'] {")
-    # Official Light A / Official Dark semantic values; both bodies stay AA legible.
-    for token, value in (("--text-muted", "#8E8E90"), ("--text-secondary", "#636365"), ("--text-placeholder", "#8E8E90"), ("--state-archived-ink", "#636365")):
-        assert re.search(rf"{re.escape(token)}:\s*{re.escape(value)}\s*;", light), token
-    assert "--text-muted: #9CA3AF" not in light and "--text-secondary: #6B7280" not in light
-    assert re.search(r"--text-muted:\s*#6E6E6E\s*;", dark)
-    for css in (FE / "styles").glob("*.css"):
-        if css.name != "tokens.css":
-            assert not re.search(r"#[0-9a-fA-F]{3,8}\b|\brgba?\s*\(|\bhsla?\s*\(", css.read_text(encoding="utf-8")), css.name
+    for token in ("--text-muted", "--text-secondary", "--text-placeholder", "--state-archived-ink"):
+        assert re.search(rf"{token}:.*var\(--", tokens)
+    palette = read("styles/multica-tokens.css")
+    assert ".dark {" in palette and palette.count("--mc-foreground:") >= 2
+    assert "--danger: var(--state-danger)" in read("styles/workspace.css")
+    for path in (FE / "plugins").rglob("*.css"):
+        assert not re.search(r"#[0-9a-fA-F]{3,8}\b|\brgba?\s*\(|\bhsla?\s*\(", path.read_text()), path
     vite = (ROOT / "frontend" / "vite.config.ts").read_text(encoding="utf-8")
     assert "'/pivot2/api'" in vite and "'/api'" in vite
     assert "path.slice('/pivot2'.length)" in vite

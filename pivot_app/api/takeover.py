@@ -6,7 +6,8 @@ import asyncio
 import json
 import time
 from functools import partial
-from typing import Any
+from typing import Any, Literal
+from pivot_app.api.handback import ReturnRequest, owner, record, request_return
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
@@ -23,11 +24,12 @@ from pivot_ledger import Ledger
 from pivot_ledger import schema as S
 
 _TERMINAL_STATES = frozenset({"done", "failed", "cancelled", "dead"})
-_ACTIVE_STATES = frozenset({"pending", "leased"})
+_ACTIVE_STATES = frozenset({"leased", "blocked"})
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
 class WalkerDto(BaseModel):
+    workspace_path: str | None = None
     job_id: str
     worker_id: str | None
     worker_name: str | None
@@ -41,6 +43,7 @@ class WalkerDto(BaseModel):
 
 
 class TerminalReq(BaseModel):
+    mode: Literal["view", "pause", "resume"] = "view"
     model_config = ConfigDict(extra="forbid")
     job_id: str | None = None
     worker_id: str | None = None
@@ -105,15 +108,19 @@ def walker_view(db: Session, job: S.Job, task: S.Task) -> dict[str, Any]:
     ready, reason = True, None
     if not job.worker_id or worker is None:
         ready, reason = False, "该轮任务还没有执行机"
+    elif job.state=="dead":
+        ready, reason = False, "作业已结束"
     elif worker.revoked or worker.paused:
         ready, reason = False, "执行机已暂停或撤销"
+    elif not worker.last_seen_at or time.time()-worker.last_seen_at.timestamp()>100:
+        ready,reason=False,'执行节点离线'
     elif job.state not in _ACTIVE_STATES | _TERMINAL_STATES:
         ready, reason = False, "该轮任务状态不可接管"
-    elif job.state in _ACTIVE_STATES and not (worker.labels or {}).get("terminal"):
+    elif not job.workspace_path or not (worker.labels or {}).get("terminal"):
         # Same rule as pick_job: without terminal capability the walker is not ready.
         ready, reason = False, "该执行机尚未启用交互接管"
     return {
-        "job_id": job.id, "worker_id": job.worker_id, "worker_name": worker.name if worker else None,
+        "workspace_path":job.workspace_path, "job_id": job.id, "worker_id": job.worker_id, "worker_name": worker.name if worker else None,
         "executor": str(env.get("executor") or ""), "state": job.state, "iteration": job.iteration,
         "access": str(env.get("access") or task.access),
         "readonly_only": bool((worker.labels or {}).get("readonly_only", False)) if worker else False,
@@ -143,7 +150,7 @@ def pick_job(db: Session, task_id: str, req: TerminalReq) -> tuple[S.Job, S.Task
     worker = db.get(S.Worker, job.worker_id)
     if worker is None or worker.revoked or worker.paused:
         raise HTTPException(status_code=409, detail="执行机已暂停或撤销")
-    if job.state in _ACTIVE_STATES and not (worker.labels or {}).get("terminal"):
+    if job.state=="dead" or not job.workspace_path or not (worker.labels or {}).get("terminal"):
         raise HTTPException(status_code=409, detail="该执行机尚未启用交互接管")
     return job, task, worker
 
@@ -157,7 +164,7 @@ def _terminal_dto(sess: Any, ticket: str) -> dict[str, Any]:
 def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSettings, terminals: TerminalRegistry) -> None:
     @router.get("/tasks/{task_id}/walkers", response_model=list[WalkerDto])
     def get_walkers(task_id: str, request: Request, sid: str = Depends(derive_session_id)) -> list[dict[str, Any]]:
-        local_only(settings, _headers_of(request))
+        owner(request,settings)
         with ledger.readonly() as db:
             if _owned(db, task_id, sid) is None:
                 raise HTTPException(status_code=404, detail="任务不存在或无权操作。")
@@ -165,7 +172,7 @@ def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSet
 
     @router.post("/tasks/{task_id}/terminals", response_model=TerminalSessionDto)
     def create_terminal(task_id: str, req: TerminalReq, request: Request, sid: str = Depends(derive_session_id)) -> dict[str, Any]:
-        local_only(settings, _headers_of(request))
+        owner(request,settings)
         with ledger.readonly() as db:
             if _owned(db, task_id, sid) is None:
                 raise HTTPException(status_code=404, detail="任务不存在或无权操作。")
@@ -175,11 +182,18 @@ def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSet
             readonly_only = bool((worker.labels or {}).get("readonly_only", False))
             if readonly_only and access != "readonly":
                 raise HTTPException(status_code=403, detail="该执行机只接只读任务")
+            if not worker.last_seen_at or time.time()-worker.last_seen_at.timestamp()>100:
+                raise HTTPException(409,'执行节点离线')
+            if req.mode=='pause' and job.state not in ('blocked','leased'):
+                raise HTTPException(409,'作业已结束')
+            if req.mode=='resume' and (readonly_only or access!='worktree' or job.state!='done'):
+                raise HTTPException(403,'此作业不支持恢复 CLI')
             fencing_token = int(job.fencing_token or 0)
             lease_until = job.lease_until.timestamp() if job.lease_until else None
         opened = terminals.create(
             session_id=sid, task_id=task_id, job_id=job.id, worker_id=worker.id,
             access=access, readonly_only=readonly_only, claude_session_id=str(env.get("session_id") or "") or None,
+            mode=req.mode,workspace_path=job.workspace_path,
             fencing_token=fencing_token, lease_until=lease_until, reissue=req.reissue or "",
         )
         if opened is None:
@@ -189,9 +203,14 @@ def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSet
         session, ticket = opened
         return _terminal_dto(session, ticket)
 
+    @router.post('/terminals/{terminal_id}/return')
+    async def hand_back(terminal_id: str, body: ReturnRequest, request: Request, sid: str=Depends(derive_session_id)):
+        owner(request,settings)
+        return await request_return(terminals,terminal_id,sid,body)
+
     @router.delete("/terminals/{terminal_id}")
     def close_terminal(terminal_id: str, request: Request, sid: str = Depends(derive_session_id)) -> dict[str, Any]:
-        local_only(settings, _headers_of(request))
+        owner(request,settings)
         sess = terminals.get(terminal_id)
         if sess is None:
             return {"closed": False}
@@ -204,7 +223,7 @@ def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSet
 async def _terminal_ws(settings: AppSettings, terminals: TerminalRegistry, ws: WebSocket, terminal_id: str, ticket: str = Query(default="")) -> None:
     sid = derive_session_id(ws.query_params.get("channel", "web"), ws.query_params.get("peer_id"))
     try:
-        local_only(settings, _headers_of(ws))
+        owner(ws,settings)
     except HTTPException as exc:
         await ws.close(code=4404 if exc.status_code == 404 else 4403)
         return
@@ -213,38 +232,40 @@ async def _terminal_ws(settings: AppSettings, terminals: TerminalRegistry, ws: W
         await ws.close(code=4401)
         return
     await ws.accept()
-    try:
+
+    async def inbound():
         while True:
+            _handle_input(terminals,sess,await ws.receive_text())
+
+    async def outbound():
+        while time.time()<sess.expires_at:
             frame = await terminals.receive(sess)
-            if frame is not None:
-                await ws.send_text(json.dumps(frame, ensure_ascii=False))
-            if time.time() > sess.expires_at:
-                terminals.close(terminal_id)
-                await ws.close(code=4000)
-                break
-            raw = await _read_input(ws)
-            if raw is None:
-                break
-            _handle_input(terminals, sess, raw)
-    except WebSocketDisconnect:
+            if frame:
+                await ws.send_text(json.dumps(frame,ensure_ascii=False))
+                if frame.get('type')=='exit':
+                    return
+        terminals.close(terminal_id)
+        await ws.close(code=4000)
+
+    pumps = [asyncio.create_task(inbound()),asyncio.create_task(outbound())]
+    try:
+        done,_ = await asyncio.wait(pumps,return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+    except (WebSocketDisconnect, asyncio.CancelledError):
         pass
     finally:
         terminals.disconnect(terminal_id)
+        for task in pumps:
+            task.cancel()
+        from contextlib import suppress
+        with suppress(asyncio.CancelledError):
+            await asyncio.gather(*pumps,return_exceptions=True)
 
 
 def _owned(db: Session, task_id: str, sid: str) -> S.Task | None:
     task = db.get(S.Task, task_id)
     return task if task is not None and task.session_id == sid else None
-
-
-async def _read_input(ws: WebSocket) -> str | None:
-    """One browser message without blocking the output pump; None means the socket closed."""
-    try:
-        return await asyncio.wait_for(ws.receive_text(), 0.05)
-    except asyncio.TimeoutError:
-        return ""
-    except WebSocketDisconnect:
-        return None
 
 
 def _handle_input(terminals: TerminalRegistry, sess: Any, raw: str) -> None:
@@ -271,10 +292,24 @@ def register_worker_sync(router: APIRouter, ledger: Ledger, terminals: TerminalR
         wid, body = await _auth_worker(request, ledger)
         req = TerminalSyncReq.model_validate_json(body or b"{}")
         terminals.apply_acks(wid, req.acks)
-        _close_dead_sessions(ledger, wid, terminals)
+        if terminals.all_sessions():
+            _close_dead_sessions(ledger, wid, terminals)
+        for frame in req.frames_out:
+            if frame.get('type')=='returned':
+                returning = terminals.get(frame.get('terminal_id'))
+                record(ledger,terminals,wid,frame)
+                if returning and returning.returned:
+                    bus = request.app.state.bus
+                    with ledger.readonly() as db:
+                        from pivot_ledger.views import gate_to_view
+                        for gate in db.scalars(select(S.Gate).where(S.Gate.job_id==returning.job_id,S.Gate.resolved_by=='owner')):
+                            bus.publish('gate',{'gate':gate_to_view(gate).model_dump(mode='json')},session_id=returning.session_id)
+                    bus.projector.publish(bus,returning.task_id,gates=True)
         terminals.push_frames(wid, req.frames_out, fencing=_job_fencing(ledger, wid, terminals))
+        commands = terminals.pop_commands(wid)
         return {
-            "commands": terminals.pop_commands(wid),
+            "commands": commands,
+            "live":[s.terminal_id for s in terminals.all_sessions() if s.worker_id==wid],
             "frames_in": terminals.pop_frames_in(wid),
             "frames_out": terminals.pop_frames_out(wid),
             "capabilities": dict(CAPABILITIES),

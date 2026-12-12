@@ -56,6 +56,8 @@ def _worker_headers(worker_id: str, secret: str, method: str, path: str, body: b
 
 
 def _worker_post(cli: httpx.Client, worker_id: str, secret: str, path: str, payload: dict[str, Any]) -> httpx.Response:
+    if path.endswith("/claim"):
+        payload = {**payload, "labels": {**payload["labels"], "coordinator_v1": True}}
     raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     headers = _worker_headers(worker_id, secret, "POST", path, raw)
     headers["Content-Type"] = "application/json"
@@ -106,6 +108,15 @@ def _claim_until_task(cli: httpx.Client, wid: str, secret: str, labels: dict[str
         cli.post("/api/v1/worker/events", content=ev, headers=h)
 
 
+def _wait_card(cli, task_id, state, timeout=6):
+    deadline = time.monotonic() + timeout
+    while True:
+        result = cli.get(f"/api/v1/user/tasks/{task_id}").raise_for_status().json()
+        if result["task"]["state"] == state or time.monotonic() >= deadline:
+            return result
+        time.sleep(0.05)
+
+
 def _wait_new_task(cli: httpx.Client, before_ids: set[str], timeout: float = 5.0) -> str:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -123,6 +134,14 @@ def _wait_turn_done(cli: httpx.Client, client_message_id: str, timeout: float = 
         snap = cli.get("/api/v1/user/snapshot").json()
         for m in snap.get("messages", []):
             if m.get("client_message_id") == client_message_id and m.get("status") == "done":
+                # Global commit precedes the asynchronous per-card coordinator.
+                for card in snap["tasks"]:
+                    if card["state"] == "queued" and not card.get("active_job") and not snap["paused"]:
+                        while time.monotonic() < deadline:
+                            row = cli.get(f"/api/v1/user/tasks/{card['id']}").raise_for_status().json()["task"]
+                            if row["state"] != "queued" or row.get("active_job"):
+                                break
+                            time.sleep(0.05)
                 return snap
         time.sleep(0.05)
     return cli.get("/api/v1/user/snapshot").json()
@@ -224,7 +243,7 @@ def test_a4_readonly_auto_done_no_review_gate():
         h["X-Pivot-Lease"] = job["lease_token"]
         r = cli.post("/api/v1/worker/events", content=ev_raw, headers=h)
         assert r.status_code == 200 and r.json()["status"] == "accepted"
-        td = cli.get(f"/api/v1/user/tasks/{job['task_id']}").json()
+        td = _wait_card(cli, job["task_id"], "done")
         assert td["task"]["state"] == "done"
         assert not [g for g in td.get("gates", []) if g["state"] == "open"]
 
@@ -256,7 +275,7 @@ def test_a5_worktree_review_rework_accept():
         h["Content-Type"] = "application/json"
         h["X-Pivot-Lease"] = job["lease_token"]
         cli.post("/api/v1/worker/events", content=ev_raw, headers=h).raise_for_status()
-        td = cli.get(f"/api/v1/user/tasks/{job['task_id']}").json()
+        td = _wait_card(cli, job["task_id"], "waiting")
         assert td["task"]["state"] == "waiting"
         gate = next(g for g in td["gates"] if g["kind"] == "review" and g["state"] == "open")
         # Rework -> iteration 2
@@ -280,7 +299,7 @@ def test_a5_worktree_review_rework_accept():
         h2["Content-Type"] = "application/json"
         h2["X-Pivot-Lease"] = job2["lease_token"]
         cli.post("/api/v1/worker/events", content=ev2, headers=h2).raise_for_status()
-        td2 = cli.get(f"/api/v1/user/tasks/{job['task_id']}").json()
+        td2 = _wait_card(cli, job["task_id"], "waiting")
         gate2 = next(g for g in td2["gates"] if g["kind"] == "review" and g["state"] == "open")
         ac = cli.post(f"/api/v1/user/gates/{gate2['id']}/resolve", json={"decision_id": _uid("dec"), "decision": "accept"})
         assert ac.status_code == 200

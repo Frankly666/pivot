@@ -1,190 +1,104 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, CornerDownRight, GitBranch, Monitor, Workflow } from 'lucide-react'
-import type { TaskEventDto, WorkerNodeDto, WorkItemDto } from '../../contracts/api'
+import { AlertTriangle, Brain, Check, ChevronRight, FileText, GitBranch, Monitor, SquareTerminal } from 'lucide-react'
+import type { GateDto, TaskEventDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../../contracts/api'
+import type { KernelTransport } from '../../lib/transport'
 import { eventLabel, formatClock } from '../../lib/labels'
-import { durationLabel, formatOffset, taskFlow } from './taskFlowModel'
+import { displaySummary } from './summaryText'
+import { Report } from './TaskBrief'
+import { abnormal, alerts, durationLabel, formatOffset, taskFlow, type FlowLease } from './taskFlowModel'
+import './taskFlow.css'
 
 interface Props {
+  gates?: readonly GateDto[]
   item: WorkItemDto
   events: readonly TaskEventDto[]
   workers: readonly WorkerNodeDto[]
-  items: readonly WorkItemDto[]
   connected: boolean
-  onOpenTask?: (item: WorkItemDto) => void
+  active?: boolean
+  walkers?: readonly WalkerDto[]
+  transport?: KernelTransport
+  onTerminal?: (walker: WalkerDto) => void
+}
+const palette = ['var(--accent)', 'var(--status-running)', 'var(--status-approval)', 'var(--status-review)']
+const color = (l?: FlowLease) => l ? palette[l.index % palette.length] : 'var(--text-secondary)'
+const x = (slot: number) => 14 + slot * 24
+const filters = ['全部', '节点协作', '异常']
+
+function Rail({ tracks, id, focus, limit }: { tracks: FlowLease[]; id: string; focus: string; limit: number }) {
+  return <svg className="trace-lines" width={x(limit) + 14} height="100%" aria-hidden>
+    <path d="M14 0V22" /><line x1="14" x2="14" y1="22" y2="100%" />
+    {tracks.filter(t => t.slot <= limit).map(t => {
+      const dx = x(t.slot)
+      return <g key={t.id} stroke={color(t)} opacity={focus && focus !== t.actor ? .15 : 1}
+        className={t.running ? 'trace-live' : ''}>
+        <path d={t.id === id ? `M14 0 C14 13 ${dx} 6 ${dx} 22` : `M${dx} 0V22`} />
+        {t.release === id ? <path d={`M${dx} 22 C${dx} 40 14 30 14 46`} /> : <line x1={dx} x2={dx} y1="22" y2="100%" />}
+      </g>
+    })}
+  </svg>
 }
 
-const LANE_PALETTE = ['#398ad6', '#00a091', '#9470cd', '#c26e12'] as const
+import { ProbeActions } from './ProbeActions'
+import { TaskEquipment } from './TaskEquipment'
 
-function EventLine({ event }: { event: TaskEventDto }) {
-  const label = event.kind === 'job_leased' ? '领取任务' : eventLabel(event.kind)
-  const summary = event.summary.replace(/^Worker (.+) 已领取任务$/, '$1').replace(/^(创建任务|产物已登记)\s+/, '')
-  return <li className="flow-event" data-event={event.kind}>
-    <time dateTime={event.occurred_at}>{formatClock(event.occurred_at)}</time>
-    <div>{event.thinking?.trim() ? <details>
-      <summary>思考{event.thinking_duration_ms != null && ` · ${durationLabel(event.thinking_duration_ms)}`}</summary>
-      <p>{event.thinking}</p>
-    </details> : <>
-      {event.kind !== 'progress' && <strong>{label}</strong>}
-      {summary && summary !== label && <span>{summary}</span>}
-      {event.path && <code>{event.path}</code>}
-    </>}</div>
-  </li>
-}
-
-export function TaskFlow({ item, events, workers, items, connected, onOpenTask }: Props) {
-  const [now, setNow] = useState(Date.now)
-  const [open, setOpen] = useState(false)
-  const [focusedLane, setFocusedLane] = useState<string | null>(null)
-  const [hoveredTip, setHoveredTip] = useState<string | null>(null)
-  const { start, end, leases, entries, live, waitingSegments } = useMemo(
-    () => taskFlow(item, events, connected ? now : Date.parse(item.updated_at)),
-    [item, events, connected, now],
-  )
+export function TaskFlow({ gates = [], item, events, workers, connected, active = true, walkers = [], onTerminal, transport }: Props) {
+  const [filter, setFilter] = useState(0)
+  const [focus, setFocus] = useState('')
+  const [wide, setWide] = useState(false)
+  const [now, tick] = useState(Date.now)
+  const { rows, leases, live, end } = useMemo(() => taskFlow(item, events, connected ? now : 0), [item, events, connected, now])
   useEffect(() => {
-    if (!live || !connected) return
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    if (!live || !connected || !active) return
+    tick(Date.now())
+    const timer = window.setInterval(() => tick(Date.now()), 1000)
     return () => window.clearInterval(timer)
-  }, [live, connected])
-  const related = items.filter(other => other.id !== item.id && other.session_id === item.session_id && (
-    other.parent_task_id === item.id || other.after_task_id === item.id || other.id === item.parent_task_id || other.id === item.after_task_id))
-  const span = Math.max(1000, end - start)
-  const percent = (elapsed: number) => `${Math.max(0, Math.min(100, (100 * elapsed) / span))}%`
-  const widthPercent = (from: number, to: number) => `${Math.max(1.2, Math.min(100, (100 * (to - from)) / span))}%`
-  const latest = entries.findLast(event => event.kind === 'progress' && !event.thinking && event.summary.trim())
-  const milestones = entries.filter(event => event.kind !== 'progress' && event.kind !== 'task_created')
-  const visibleEntries = focusedLane
-    ? entries.filter(event => event.actor === focusedLane || event.kind !== 'progress')
-    : entries
-
-  return <section className="task-flow" data-state={item.state} aria-label="执行流程">
-    <div className="flow-head">
-      <button type="button" className="flow-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="flow-heading">
-          <Workflow size={14} aria-hidden="true" />
-          <strong>执行流程</strong>
-          {entries.length > 0 && <span className="flow-count">{entries.length} 步</span>}
-          {leases.length > 0 && <span className="flow-count">{leases.length} 次执行</span>}
-        </span>
-        <span className="flow-meta">
-          <time>{Number.isFinite(end - start) ? durationLabel(end - start) : ''}</time>
-          <ChevronDown size={14} aria-hidden="true" className={open ? 'is-open' : undefined} />
-        </span>
-      </button>
-    </div>
-
-    {Number.isFinite(end - start) && (
-      <div className="flow-chart" role="img" aria-label={`任务执行时间线，共 ${leases.length} 条节点执行记录`}>
-        <div className="flow-lane" data-lane="task" data-dimmed={focusedLane ? 'true' : undefined}>
-          <button type="button" className="flow-lane-name" onClick={() => setFocusedLane(null)}>
-            <GitBranch size={12} aria-hidden="true" />
-            <span>任务主线</span>
-          </button>
-          <div className="flow-rail">
-            <span className="flow-main" />
-            {waitingSegments.map((segment, index) => (
-              <span
-                key={index}
-                className="flow-wait"
-                style={{ left: percent(segment.from - start), width: widthPercent(segment.from, segment.to) }}
-                title={`等待领取 · ${durationLabel(segment.to - segment.from)}`}
-              />
-            ))}
-            {milestones.map(event => {
-              const at = Date.parse(event.occurred_at)
-              const tip = `${eventLabel(event.kind)} · +${formatOffset(at - start)}`
-              return (
-                <span
-                  key={event.id}
-                  className="flow-point"
-                  data-kind={event.kind}
-                  title={tip}
-                  style={{ left: percent(at - start) }}
-                  onMouseEnter={() => setHoveredTip(tip)}
-                  onMouseLeave={() => setHoveredTip(null)}
-                />
-              )
-            })}
+  }, [live, connected, active])
+  const max = leases.reduce((n, l) => Math.max(n, l.slot), 0)
+  const limit = wide ? max : Math.min(max, 3)
+  const visible = rows.filter(({ lane, event }) => (filter === 0 || (filter === 1 ? lane : abnormal(event.kind))) && (!lane || lane.slot <= limit))
+  return <section className="trace" aria-label="执行流程">
+    <header>{filters.map((text, i) => <button key={text} aria-pressed={filter === i} onClick={() => { setFilter(i); setFocus('') }}>{text}</button>)}
+      {max > 3 && <button onClick={() => setWide(!wide)} aria-expanded={wide}>{wide ? '收起' : `+${max - 3}`}</button>}
+      {item.model_policy?.model && <small>{item.model_policy.model.split('/').pop()}</small>}
+      <span>{visible.length} 步</span>
+    </header>
+    {transport && <TaskEquipment id={item.id} transport={transport} />}
+    {!visible.length && <p className="pivot-empty">{filter ? '没有匹配的事件' : '暂无执行记录'}</p>}
+    <ol>{visible.map(({ event: e, lane, tracks }) => {
+      const start = e.kind === 'job_leased'
+      const alert = abnormal(e.kind)
+      const name = workers.find(w => w.id === lane?.actor)?.name || (start && /^Worker (.+) 已领取任务$/.exec(e.summary)?.[1]) || lane?.actor
+      const Icon = alert ? AlertTriangle : start ? Monitor : e.thinking ? Brain : e.kind === 'completed' ? Check : e.kind === 'artifact_registered' ? FileText : GitBranch
+      const title = alerts.has(e.kind) ? '探针拦截' : start ? name : e.thinking ? '思考' : eventLabel(e.kind)
+      const summary = displaySummary(e.summary)
+      const candidates = lane ? walkers.filter(w => lane.job ? w.job_id === lane.job : w.worker_id === lane.actor) : []
+      const target = candidates.length === 1 ? candidates[0] : undefined
+      const files = e.kind === 'artifact_registered' ? item.artifacts.filter(f => e.artifact_sha256 ? e.artifact_sha256 === f.sha256 : item.artifacts.length === 1 || (f.title && summary.includes(f.title))) : []
+      const duration = lane && (lane.end ?? (lane.running ? end : null))
+      const ink = alert ? 'var(--danger)' : e.kind === 'completed' ? 'var(--status-running)' : color(lane)
+      return <li key={e.id} data-alert={alert || undefined} data-focus={focus && (lane?.actor === focus ? 'on' : 'off') || undefined}
+        style={{ paddingLeft: x(limit) + 22, minWidth: x(limit) + 240 }}>
+        {filter !== 2 && <Rail tracks={tracks} limit={limit} id={e.id} focus={focus} />}
+        <button className="trace-node" style={{ left: x(lane?.slot ?? 0) - 11, color: ink }}
+          title={name ? `高亮 ${name}` : '任务主线'} aria-pressed={!!focus && lane?.actor === focus}
+          onClick={() => setFocus(lane && lane.actor !== focus ? lane.actor : '')}><Icon size={13} /></button>
+        <details>
+          <summary><strong>{title}</strong>{start && lane && duration != null && <small>{formatOffset(duration - lane.start)}</small>}
+            <time dateTime={e.occurred_at}>{formatClock(e.occurred_at)}</time><ChevronRight size={13} /></summary>
+          <div className="trace-detail">
+            <code>{[e.actor, e.kind, e.step_id, e.branch_id, e.role_label].filter(Boolean).join(' · ')}</code>
+            {e.thinking_duration_ms != null && e.thinking && <span>{durationLabel(e.thinking_duration_ms)}</span>}
+            {e.thinking && <p>{e.thinking}</p>}
+            {e.tool_args && <pre>{JSON.stringify(e.tool_args, null, 2)}</pre>}
+            {e.path && <code>{e.path} {e.additions != null && `+${e.additions}`} {e.deletions != null && `−${e.deletions}`}</code>}
+            {transport && files.map(file => <Report key={file.sha256} file={file} transport={transport} />)}
           </div>
-        </div>
-
-        {leases.map((lease, laneIndex) => {
-          const name = workers.find(worker => worker.id === lease.actor)?.name || '执行节点'
-          const color = LANE_PALETTE[laneIndex % LANE_PALETTE.length]!
-          const focused = focusedLane === lease.actor
-          const dimmed = focusedLane !== null && !focused
-          return (
-            <div
-              className="flow-lane"
-              key={lease.id}
-              data-focused={focused || undefined}
-              data-dimmed={dimmed || undefined}
-              style={{ ['--lane-color' as string]: color }}
-            >
-              <button
-                type="button"
-                className="flow-lane-name"
-                title={`点击筛选 ${name} 的记录`}
-                onClick={() => {
-                  setFocusedLane(focused ? null : lease.actor)
-                  if (!open) setOpen(true)
-                }}
-              >
-                <Monitor size={12} aria-hidden="true" />
-                <span>{name}</span>
-              </button>
-              <div className="flow-rail">
-                <span
-                  className="flow-branch"
-                  style={{ left: percent(lease.start - start) }}
-                  aria-hidden="true"
-                />
-                {lease.steps.map((step, stepIndex) => {
-                  const tip = `${name} · ${step.kind === 'long' ? '耗时阶段' : step.kind === 'live' ? '执行中' : '工作段'} ${durationLabel(step.to - step.from)}`
-                  return (
-                    <span
-                      key={stepIndex}
-                      className={`flow-seg is-${step.kind}`}
-                      style={{ left: percent(step.from - start), width: widthPercent(step.from, step.to) }}
-                      title={tip}
-                      onMouseEnter={() => setHoveredTip(tip)}
-                      onMouseLeave={() => setHoveredTip(null)}
-                    />
-                  )
-                })}
-                {lease.ticks.map((tick, tickIndex) => {
-                  const tip = `${formatClock(tick.event.occurred_at)} · ${tick.event.summary || '执行进度'}`
-                  return (
-                    <span
-                      key={tickIndex}
-                      className="flow-tick"
-                      style={{ left: percent(tick.at - start) }}
-                      title={tip}
-                      onMouseEnter={() => setHoveredTip(tip)}
-                      onMouseLeave={() => setHoveredTip(null)}
-                    />
-                  )
-                })}
-              </div>
-            </div>
-          )
-        })}
-
-        <div className="flow-scale">
-          <span>{formatClock(item.created_at)}</span>
-          <span className="flow-tip">{hoveredTip ?? (focusedLane ? '已按节点筛选 · 点任务主线清除' : '点击标题展开步骤明细')}</span>
-          <span>{live && connected ? '进行中' : formatClock(new Date(end).toISOString())}</span>
-        </div>
-      </div>
-    )}
-
-    {open && visibleEntries.length > 0 && (
-      <ol className="flow-events">
-        {visibleEntries.map(event => <EventLine event={event} key={event.id} />)}
-      </ol>
-    )}
-    {!open && item.state === 'working' && latest && <p className="flow-current">{latest.summary}</p>}
-    {onOpenTask && related.map(other => <button className="flow-link" key={other.id} type="button" onClick={() => onOpenTask(other)}>
-      <CornerDownRight size={14} />{other.id === item.parent_task_id || other.id === item.after_task_id ? '上游' : '后续'}<span>{other.goal}</span>
-    </button>)}
+        </details>
+        {summary && !start && summary !== title && summary !== e.thinking && <p className="trace-summary">{summary}</p>}
+        {e.equipment?.map(ref => <small key={ref.kind + ref.slug}>{ref.kind.toUpperCase()} · {ref.slug}</small>)}
+        {alerts.has(e.kind) && e.gate_id && transport && gates.some(g => g.id === e.gate_id && g.state === 'open' && g.task_id === item.id) && <ProbeActions gate={e.gate_id} transport={transport} />}
+        {(start || alert) && target && onTerminal && <button className="trace-terminal" onClick={() => onTerminal(target)}><SquareTerminal size={13} />打开终端</button>}
+      </li>
+    })}</ol>
   </section>
 }

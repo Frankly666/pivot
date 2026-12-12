@@ -45,7 +45,8 @@ class WorkerHttpClient:
         headers = self._signed_headers(method, path.split("?", 1)[0], body, extra_headers) if sign else dict(extra_headers or {})
         req = urllib.request.Request(url, data=body if method in {"POST", "PUT"} else None, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            budget = min(self.timeout,2.0) if path.endswith('/terminals/sync') else self.timeout
+            with urllib.request.urlopen(req, timeout=budget) as resp:
                 return int(resp.status), resp.read()
         except urllib.error.HTTPError as exc:
             return int(exc.code), exc.read()
@@ -61,6 +62,10 @@ class WorkerHttpClient:
         return self.worker_id, self.secret
 
     def claim(self, free_slots: int, labels: dict[str, Any], executors: list[dict[str, Any]], *, wait_s: int = 0, capabilities: dict[str, bool] | None = None) -> dict[str, Any] | None:
+        import os
+        # Operators explicitly choose which presence bits can leave the executor.
+        allowed = os.environ.get('PIVOT_CAPABILITY_KEYS','').split(',')
+        labels = {**labels,'coordinator_v1':True,'skill_context':True,'capability_env':{k:bool(os.environ.get(k)) for k in allowed if k.isidentifier() and not k.startswith(('PIVOT_','ANTHROPIC_'))}}
         path = "/api/v1/worker/claim"
         body = json.dumps({"free_slots": free_slots, "labels": labels, "executors": executors, "capabilities": capabilities or {}}, separators=(",", ":")).encode("utf-8")
         headers = self._signed_headers("POST", path, body, {"Content-Type": "application/json"})
@@ -100,6 +105,13 @@ class WorkerHttpClient:
         if status >= 400:
             return None
         return json.loads(raw.decode("utf-8"))
+
+    def fetch_skill(self, ref: dict[str, Any]) -> bytes:
+        """A skill's text, by the digest frozen in the job envelope; the digest is verified by the caller."""
+        status, raw = self._request("GET", f"/api/v1/worker/artifacts/{ref['sha256']}.blob")
+        if status != 200:
+            raise RuntimeError(f"skill download denied ({status}): {ref.get('slug')}")
+        return raw
 
     def ensure_plugin_cached(self, name: str, sha256_val: str, bundle_uri: str, cache_root: Path) -> Path | None:
         if not name or not sha256_val or not bundle_uri:

@@ -20,6 +20,7 @@ from pivot_app.sse import EventBus
 from pivot_app.actions import ActionProjector, bind
 from pivot_ledger import Ledger, LedgerError
 from pivot_ledger import schema as S
+from pivot_ledger.views import is_reasoning_detail
 
 
 class EnrollReq(BaseModel):
@@ -107,14 +108,24 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus,
         if x_pivot_lease:
             payload["lease_token"] = x_pivot_lease
         ack = ledger.ingest_event(wid, payload)
-        if ack.status == "accepted" and payload.get("kind") != "heartbeat":
+        if ack.status=='accepted' and payload.get('kind')=='progress' and payload.get('summary','').startswith('watchdog:'):
+            from pivot_app.probe import inspect_signal
+            if await inspect_signal(ledger,request.app.state.runner,payload):
+                ack = ack.model_copy(update={'cancel':True})
+        if ack.status == "accepted" and (payload.get("kind") != "heartbeat" or payload.get("detail",{}).get("workspace_path")):
             with ledger.readonly() as db:
                 j = db.get(S.Job, payload.get("job_id"))
+                task = db.get(S.Task, j.task_id) if j is not None else None
             if j is not None:
+                # A real `type=thinking` frame is a `progress` event carrying
+                # `detail.kind=reasoning`; publish it as a reasoning message right
+                # after the ledger accepted the event, before the task card refresh.
+                detail = payload.get("detail")
+                if is_reasoning_detail(detail):
+                    from pivot_app.actions import publish_reasoning
+                    publish_reasoning(bus, j.task_id, task.session_id if task is not None else "user:primary")
                 projector.publish(bus, j.task_id, gates=True)
         reply = ack.model_dump(mode="json")
-        if terminals is not None:
-            reply["commands"] = [*reply["commands"], *terminals.pop_commands(wid)]
         return reply
 
 
@@ -148,6 +159,14 @@ def _register_blobs(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, 
     @router.get("/artifacts/{sha256}")
     async def download_artifact(sha256: str, request: Request) -> Response:
         await _auth_worker(request, ledger)
+        # A `<digest>.blob` name is a skill's text (ADR-0006), verified by its digest; anything else is an artifact.
+        if sha256.endswith(".blob"):
+            from pivot_app.capabilities import CapabilityStore
+
+            try:
+                return Response(content=CapabilityStore(ledger, settings).read(sha256[:-5]), media_type="application/octet-stream", headers={"Cache-Control": "private, no-store"})
+            except LedgerError as exc:
+                raise HTTPException(status_code=exc.status, detail=exc.message) from exc
         path = settings.artifacts_dir / Path(sha256).name
         if not path.is_file():
             raise HTTPException(status_code=404, detail="artifact not found")

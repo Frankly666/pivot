@@ -47,7 +47,7 @@ export function writeAppearanceMode(mode: AppearanceMode): void {
 }
 
 export function systemAppearance(): ResolvedAppearance {
-  if (typeof window.matchMedia !== 'function') return 'light'
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'light'
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 

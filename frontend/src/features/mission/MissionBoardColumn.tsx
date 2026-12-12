@@ -8,7 +8,6 @@
 /** One vertical 280 column (进行中 / 待你处理 / 已归档). 已完成 lives in BoardArchiveFold below the board. */
 import { useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Plus } from 'lucide-react'
-import { PivotMark } from '../../ui/primitives'
 import type { GateDto, WorkItemDto } from '../../contracts/api'
 import { MissionCard } from './MissionCard'
 import { StatusIcon } from '../../vendor/multica/product/status-icon'
@@ -206,13 +205,9 @@ export function MissionBoardColumn({
       {collapsed ? null : (
         <motion.div className="col__scroll" layoutScroll>
           {ordered.length > 0 ? <CardStack items={ordered} {...stack} /> : null}
-          {empty ? (
-            section.id === 'todo' ? (
-              /* board-column.tsx:451-454 — the donor's empty column: `py-8 text-center text-caption
-               * text-muted-foreground` + locales/zh-Hans/issues.json board.empty_column. */
-              <p className="py-8 text-center text-caption text-muted-foreground" data-mission-empty-column={section.id} data-mc="board-empty-column">无任务</p>
-            ) : <p className="col__hint" data-mission-empty-column={section.id}><span className="col__hint-mark"><PivotMark /></span>此列暂无任务</p>
-          ) : null}
+          {empty && <p className="col__hint" data-mission-empty-column={section.id}>
+            {{todo:'暂无任务', attention:'没有待处理事项',running:'暂无进行中的任务',completed:'完成的任务将显示在这里',archived:'暂无归档'}[section.id]}
+          </p>}
         </motion.div>
       )}
     </section>

@@ -67,6 +67,8 @@ export class FakeNode {
   getBoundingClientRect() {
     return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) }
   }
+  get options(): FakeNode[] { return this.querySelectorAll('option') }
+  selected = false
   checked = false
   private focusHandler: (() => void) | null = null
 
@@ -196,6 +198,7 @@ const computedStyle = () => ({ getPropertyValue: () => '', opacity: '1', height:
 
 export const window = {
   document,
+  Element: FakeNode, Node: FakeNode, HTMLElement: FakeNode,
   HTMLIFrameElement: class HTMLIFrameElement {},
   CompositionEvent: class CompositionEvent {},
   getComputedStyle: computedStyle,

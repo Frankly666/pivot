@@ -1,3 +1,4 @@
+import { displaySummary } from './summaryText'
 /* SA-41 · board card = Multica board-card.tsx BoardCardContent contour, full source copy.
  * /workspace/multica/packages/views/issues/components/board-card.tsx:
  *   row 1 `flex items-center justify-between gap-2`: PriorityIcon + identifier (text-caption
@@ -79,7 +80,7 @@ export function MissionCard({ item, gates, connected = true, onOpenDetail, peeke
   const gate = gateForSessionCard(item, gates)
     ?? gates.find((candidate) => candidate.task_id === item.id && candidate.state === 'open')
   const status = statusOf(item, gate)
-  const summary = gate?.kind === 'clarify'
+  const rawSummary = gate?.kind === 'clarify'
     ? String(gate.payload.question ?? '')
     : gate?.kind === 'approval'
       ? item.blocker || item.next_action || ''
@@ -119,7 +120,7 @@ export function MissionCard({ item, gates, connected = true, onOpenDetail, peeke
           {/* Row 2: bold title. */}
           <div className="card__goal" title={item.goal}>{item.goal}</div>
           {/* Row 3: description preview (one line in vendor; Pivot keeps its 2-line clamped summary). */}
-          <div className="card__body" title={summary}><SummaryMarkdown text={summary} className="card__line" /></div>
+          <div className="card__body" title={displaySummary(rawSummary)}><SummaryMarkdown text={displaySummary(rawSummary)} className="card__line" /></div>
           {/* Meta row: assignee avatar/name left, relative time right. */}
           <div className="card__meta">
             <span className="card__assignee" title={item.plugin}><span className="card__avatar" aria-hidden="true">{initials}</span><span className="card__agent-name">{agent}</span></span>

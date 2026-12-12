@@ -313,7 +313,7 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
     () => BUILT_IN_THEMES.find((t) => t.id === normalized) ?? BUILT_IN_THEMES[0],
     [normalized],
   )
-  /* Mode lives in lib/appearance.ts (localStorage `pivot2.appearanceMode`), not in this
+  /* Mode lives in lib/appearance.ts (preference `pivot2.appearanceMode`), not in this
    * component: it is read before the first paint by index.html and survives a reload. */
   const mode = useSyncExternalStore(subscribeAppearance, getAppearanceMode, getAppearanceMode)
   /* "跟随系统" is resolved against prefers-color-scheme, never pinned to light. */

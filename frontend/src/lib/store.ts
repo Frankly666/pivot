@@ -115,12 +115,15 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
   if (kind === 'turn') {
     const phase = String(payload.phase ?? '')
     const turnId = String(payload.turn_id ?? '')
-    if (phase === 'start') return { ...state, activeTurnId: turnId, activeTurnStatus: 'processing', dispatchedTurnId: null }
+    const setDelivery = (status: MessageDto['status']) => state.messages.map(m =>
+      m.role === 'user' && m.turn_id === turnId ? { ...m, status } : m)
+    if (phase === 'start') return { ...state, messages: setDelivery('processing'), activeTurnId: turnId, activeTurnStatus: 'processing', dispatchedTurnId: null }
     const status = String(payload.status ?? '')
     const lastTurnStatus: ConsoleState['lastTurnStatus'] = status === 'done' || status === 'failed' || status === 'aborted' ? { turnId, status } : null
+    const messages = lastTurnStatus ? setDelivery(lastTurnStatus.status) : state.messages
     const dispatched = Array.isArray(payload.task_ids) && payload.task_ids.length > 0 ? turnId : null
-    if (state.activeTurnId === turnId) return { ...state, activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: dispatched, lastTurnStatus }
-    return lastTurnStatus ? { ...state, lastTurnStatus } : state
+    if (state.activeTurnId === turnId) return { ...state, messages, activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: dispatched, lastTurnStatus }
+    return lastTurnStatus ? { ...state, messages, lastTurnStatus } : state
   }
   if (kind === 'message' && payload.message) {
     const msg = payload.message as MessageDto

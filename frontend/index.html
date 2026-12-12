@@ -7,7 +7,7 @@
       /* Appearance mode before the first paint, so a dark page never flashes light.
        * Mirrors src/lib/appearance.ts: key `pivot2.appearanceMode`, default `system`.
        * Only toggles `.dark`; the light colour scheme in data-theme is untouched.
-       * Placed ahead of the font stylesheet so nothing can delay it. */
+       * Use the system font stack for the offline preview. */
       (function () {
         try {
           var saved = window.localStorage.getItem('pivot2.appearanceMode')
@@ -18,9 +18,6 @@
       })()
     </script>
     <link rel="icon" type="image/svg+xml" href="./images/pivot-icon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500&display=swap" rel="stylesheet" />
     <title>Pivot · 总控台</title>
   </head>
   <body>

@@ -25,6 +25,8 @@ class AppSettings:
     model_api_key: str
     router_model: str
     use_fake_router: bool
+    terminal_enabled: bool = False
+    terminal_cookie: str = ""
     model_console_url: str = ""
     model_console_mode: str = ""
     model_console_backend: str = "http://127.0.0.1:3430"
@@ -58,6 +60,8 @@ class AppSettings:
             model_api_key=os.getenv("PIVOT_MAGPIE_TOKEN") or "",
             router_model=os.getenv("PIVOT_ROUTER_MODEL") or "",
             use_fake_router=os.getenv("PIVOT_ROUTER_MODE") == "simulated",
+            terminal_enabled=os.getenv("PIVOT_TERMINAL_ENABLED")=="1",
+            terminal_cookie=os.getenv("PIVOT_TERMINAL_COOKIE", ""),
             model_console_url=os.getenv("PIVOT_MODEL_CONSOLE_URL") or "",
             model_console_mode=os.getenv("PIVOT_MODEL_CONSOLE_MODE") or "",
             model_console_backend=os.getenv("PIVOT_MODEL_CONSOLE_BACKEND") or "http://127.0.0.1:3430",

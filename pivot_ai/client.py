@@ -40,6 +40,9 @@ def translate_event(ev: Any, active_tool: dict[int, dict[str, Any]], json_buf: d
         if dtype == "text_delta":
             txt = getattr(delta, "text", "")
             return StreamEvent(kind="text_delta", text=txt) if txt else None
+        if dtype == "thinking_delta":
+            txt = getattr(delta, "thinking", "")
+            return StreamEvent(kind="thinking_delta", text=txt) if txt else None
         if dtype == "input_json_delta" and idx in json_buf:
             json_buf[idx].append(str(getattr(delta, "partial_json", "") or ""))
         return None
@@ -60,17 +63,36 @@ def translate_event(ev: Any, active_tool: dict[int, dict[str, Any]], json_buf: d
 
 _translate_event = translate_event  # backwards-compatible alias
 
+_ANONYMOUS_API_KEY = "anonymous"
+
+
+def _thinking_duration_frame(ev: Any) -> StreamEvent | None:
+    """A provider-reported thinking span, only when the stream frame carries one."""
+    dur = getattr(ev, "thinking_duration_ms", None)
+    if isinstance(dur, (int, float)) and not isinstance(dur, bool) and dur >= 0:
+        return StreamEvent(kind="thinking_duration", thinking_duration_ms=int(dur))
+    return None
+
 
 def make_anthropic_stream_fn(
     *,
     base_url: str = "http://127.0.0.1:3425",
     api_key: str = "pivot-local-token",
-    model: str = "cursor/grok-4.7@500k",
+    model: str = "workbuddy/hy4std",
     max_tokens: int = 4096,
     timeout: float = 90.0,
 ) -> StreamFn:
-    """Return a StreamFn backed by AsyncAnthropic streaming messages API."""
-    client = anthropic.AsyncAnthropic(base_url=base_url.rstrip("/"), api_key=api_key, timeout=timeout)
+    """Return a StreamFn backed by AsyncAnthropic streaming messages API.
+
+    An empty api_key means the configured gateway accepts anonymous calls; the SDK
+    needs an explicit non-secret constructor marker (and an Omit on the auth header)
+    so it neither fails before sending nor picks up an ambient credential.
+    """
+    client = anthropic.AsyncAnthropic(
+        base_url=base_url.rstrip("/"), api_key=api_key or _ANONYMOUS_API_KEY, timeout=timeout
+    )
+    if not api_key:
+        client._custom_headers.update({"Authorization": anthropic.Omit()})
 
     async def _stream(
         system: str,
@@ -85,14 +107,14 @@ def make_anthropic_stream_fn(
         }
         if tool_schemas:
             kwargs["tools"] = tool_schemas
-        try:
+        try:  # Safe category only: upstream bodies may include sensitive request details.
             async with client.messages.stream(**kwargs) as stream:
                 active_tool: dict[int, dict[str, Any]] = {}
                 json_buf: dict[int, list[str]] = {}
                 async for ev in stream:
-                    out = translate_event(ev, active_tool, json_buf)
-                    if out is not None:
-                        yield out
+                    for out in (translate_event(ev, active_tool, json_buf), _thinking_duration_frame(ev)):
+                        if out is not None:
+                            yield out
                 final = await stream.get_final_message()
                 usage_obj = getattr(final, "usage", None)
                 yield StreamEvent(

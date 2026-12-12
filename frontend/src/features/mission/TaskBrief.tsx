@@ -1,75 +1,56 @@
-import { useEffect, useRef, useState } from 'react'
+import { displaySummary, cleanMarkdownSnippet } from './summaryText'
+import { RENDERERS, resolveArtifactRenderer } from '../../registry/renderers'
+import { Suspense, useRef, useState } from 'react'
 import { ChevronRight, Download, FileText } from 'lucide-react'
-import type { ArtifactDto, CardAction, CardActionRequest, GateDto, PluginCatalogDto, TaskEventDto, WorkerNodeDto, WorkItemDto } from '../../contracts/api'
+import type { ArtifactDto, CardAction, CardActionRequest, GateDto, PluginCatalogDto, WorkerNodeDto, WorkItemDto } from '../../contracts/api'
 import { Markdown } from '../../lib/markdown'
 import type { KernelTransport } from '../../lib/transport'
 import { isKernelActionId, kernelGateAction } from '../../lib/cardActionRunner'
 import { uid } from '../../lib/ids'
-import { TaskFlow } from './TaskFlow'
 import { nodeHint } from './taskFlowModel'
 
-function cleanMarkdownSnippet(raw: string): string {
-  let text = raw.trim()
-  const ticks = (text.match(/`/g) ?? []).length
-  if (ticks % 2 === 1) text += '`'
-  const bolds = (text.match(/\*\*/g) ?? []).length
-  if (bolds % 2 === 1) text += '**'
-  return text
-}
-
-function Report({ file, transport }: { file: ArtifactDto; transport: KernelTransport }) {
+export function Report({ file, transport }: { file: ArtifactDto; transport: KernelTransport }) {
   const [open, setOpen] = useState(false)
-  const [text, setText] = useState<string | null>(null)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    if (!open || text !== null) return
-    const controller = new AbortController()
-    setFailed(false)
-    void transport.fetchArtifact(file.sha256, controller.signal).then((bytes) => {
-      if (!controller.signal.aborted) setText(new TextDecoder().decode(bytes.slice(0, 65536)) +
-        (bytes.byteLength > 65536 ? '\n\n仅预览前 64 KB，请下载查看全文。' : ''))
-    }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
-    return () => controller.abort()
-  }, [open, text, file.sha256, transport])
+  const href = transport.resolveHref('/api/v1/user/artifacts/' + encodeURIComponent(file.sha256))
+  const Renderer = resolveArtifactRenderer(file.kind)
   return <div>
     <div className="pivot-file">
       <FileText size={15} />
-      {file.kind === 'report'
+      {Object.hasOwn(RENDERERS, file.kind)
         ? <button type="button" className="pivot-file-name" aria-expanded={open} title={file.title || '报告'} onClick={() => setOpen(!open)}>{file.title || '报告'}</button>
         : <span className="pivot-file-name" title={file.title || file.kind}>{file.title || file.kind}</span>}
-      <a className="pivot-file-dl" download={file.title || file.sha256} href={transport.resolveHref('/api/v1/user/artifacts/' + encodeURIComponent(file.sha256))}>
+      <a className="pivot-file-dl" download={file.title || file.sha256} href={href}>
         <Download size={13} aria-hidden="true" />
         <span>下载</span>
       </a>
     </div>
-    {open && (failed ? <p role="alert">报告读取失败，请收起后重试。</p>
-      : text === null ? <p role="status">正在读取报告…</p> : <div className="pivot-report"><Markdown text={text || '报告为空'} /></div>)}
+    {open && <div className="pivot-report"><Suspense fallback={<p role="status">正在加载预览…</p>}>
+      <Renderer artifact={file} href={href} transport={transport} />
+    </Suspense></div>}
   </div>
 }
 
 interface BriefProps {
+  resultInChat?: boolean
   item: WorkItemDto
   gates: readonly GateDto[]
   transport: KernelTransport
   connected: boolean
   plugin?: PluginCatalogDto
-  events?: readonly TaskEventDto[]
   workers?: readonly WorkerNodeDto[]
-  items?: readonly WorkItemDto[]
-  onOpenTask?: (item: WorkItemDto) => void
   onOpenExecutors?: () => void
   onAction?: (request: CardActionRequest) => Promise<void>
 }
 
 export const taskStateLabels = { queued: '排队中', working: '执行中', waiting: '待你处理', done: '已完成', failed: '执行失败', cancelled: '已中断' }
 
-export function TaskBrief({ item, gates, transport, connected, plugin, events = [], workers = [], items = [], onOpenTask, onOpenExecutors, onAction }: BriefProps) {
+export function TaskBrief({ item, resultInChat = false, gates, transport, connected, plugin, workers = [], onOpenExecutors, onAction }: BriefProps) {
   const [selected, select] = useState<string | null>(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const attempt = useRef<{ key: string; id: string } | null>(null)
-  const actions = (item.actions ?? []).filter((action) => isKernelActionId(action.id))
+  const actions = (item.actions ?? []).filter((action) => !action.id.startsWith('followup:') && isKernelActionId(action.id))
   const current = actions.find((action) => action.id === selected)
   const questions = gates.filter((gate) => gate.task_id === item.id && gate.state === 'open')
     .map((gate) => gate.payload.question).filter((q): q is string => typeof q === 'string' && q !== item.blocker)
@@ -117,13 +98,10 @@ export function TaskBrief({ item, gates, transport, connected, plugin, events = 
         </div>}
       {item.access === 'external' && item.state === 'waiting' &&
         <p className="pivot-access">外部操作 · {item.plugin}</p>}
-      {item.blocker && <p>{item.blocker}</p>}
+      {item.blocker && <p>{displaySummary(item.blocker)}</p>}
       {questions.map((q, i) => <p key={i}>{q}</p>)}
-      {item.latest_result && <div className="pivot-result"><Markdown text={cleanMarkdownSnippet(item.latest_result)} /></div>}
-      {item.next_action && <p>下一步 · {item.next_action}</p>}
-      {events.length > 0 && (
-        <TaskFlow item={item} events={events} workers={workers} items={items} connected={connected} onOpenTask={onOpenTask} />
-      )}
+      {!resultInChat && item.latest_result && item.latest_result !== item.blocker && <div className="pivot-result"><Markdown text={cleanMarkdownSnippet(item.latest_result)} /></div>}
+      {item.next_action && item.next_action !== item.blocker && item.next_action !== item.latest_result && <p>下一步 · {displaySummary(item.next_action)}</p>}
       {item.artifacts.map((file) => <Report key={file.sha256} file={file} transport={transport} />)}
       {current && <div>
         {confirmation(current)}

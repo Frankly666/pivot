@@ -34,8 +34,15 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        # Sync routes and thread-pool callers post turn hand-offs back to this loop; no extra loop is made.
+        loop = asyncio.get_running_loop()
+        runner.bind_loop(loop)
+        def hand_over(turn_id: str, session_id: str, channel: str) -> None:
+            runner.schedule(turn_id, session_id=session_id, channel=channel)
+
+        ledger.bind_turn_scheduler(hand_over, loop)
         await runner.recover()
-        terminals.bind(asyncio.get_running_loop())
+        terminals.bind(loop)
 
         async def _expire_loop() -> None:
             while True:
@@ -48,11 +55,18 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
                     pass
                 await asyncio.sleep(15)
 
+        from pivot_app.coordinator import pump
+        from pivot_app.compression import compact
+        compression = asyncio.create_task(compact(runner))
+        coordinator = asyncio.create_task(pump(runner))
         task = asyncio.create_task(_expire_loop())
         try:
             yield
         finally:
             task.cancel()
+            coordinator.cancel()
+            compression.cancel()
+            await asyncio.gather(task,coordinator,compression,return_exceptions=True)
             ledger.dispose()
 
     app = FastAPI(title="Pivot2 Control Plane", version="2.0.0", lifespan=lifespan)
@@ -63,9 +77,10 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
         if request.url.path == "/" or request.url.path.endswith((".js", ".css", ".html")):
             if request.url.path == "/" and "Content-Security-Policy" not in response.headers:
                 frames = " frame-src 'self'" if cfg.model_console_mode == "same-origin" else (f" frame-src {console_origin(cfg.model_console_url)}" if console_origin(cfg.model_console_url) else "")
-                response.headers["Content-Security-Policy"] = f"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'{frames}"
+                response.headers["Content-Security-Policy"] = f"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'{frames}"
             response.headers["X-Content-Type-Options"] = "nosniff"
         return response
+    app.state.model_catalog = catalog
     app.state.ledger = ledger
     app.state.plugins = plugins
     app.state.bus = bus

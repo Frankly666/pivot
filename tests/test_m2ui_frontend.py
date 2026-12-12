@@ -22,12 +22,12 @@ def test_shell_and_settings_stay_registry_driven() -> None:
     shell = read("features/shell/AppShell.tsx")
     settings = read("features/settings/SettingsModal.tsx")
     assert not re.search(r"""from\s+["'][^"']*features/""", shell)
-    assert "SCREENS" in shell and "SettingsModalHost" in shell
+    assert "SCREENS" in shell and "SettingsPageHost" in read("features/shell/MainSurface.tsx")
     assert "SETTINGS_PANES" in settings
     assert not re.search(r"""from\s+["'][^"']*(?:Pane|Panel)["']""", settings)
     # The offline label and the workbench trigger are asserted by console.test.ts on a props-less render.
     assert "离线 · 无真实数据" in shell or "离线 · 无真实数据" in read("ui/ConsoleTopbar.tsx")
-    assert "Magpie 工作台" in read("ui/ConsoleTopbar.tsx")
+    assert "Magpie 官方工作台" in read("features/shell/MainSurface.tsx")
 
 
 def test_network_boundary_and_href_resolution() -> None:
@@ -37,7 +37,7 @@ def test_network_boundary_and_href_resolution() -> None:
     assert "resolveHref" in transport
     for path in FE.rglob("*.ts*"):
         rel = path.relative_to(FE).as_posix()
-        if rel == "lib/transport.ts":
+        if rel == "lib/transport.ts" or rel.startswith("vendor/"):
             continue
         text = path.read_text(encoding="utf-8")
         assert not re.search(r"\bfetch\s*\(|\bnew\s+EventSource\b", text), rel
@@ -83,7 +83,8 @@ def test_stream_has_watchdog_and_snapshot_first_reconnect() -> None:
 def test_report_renderer_registered_with_generic_fallback() -> None:
     renderers = read("registry/renderers.ts")
     assert "resolveArtifactRenderer" in renderers
-    assert re.search(r"report:\s*ReportArtifactCard", renderers)
+    assert "views.renderers" in renderers
+    assert re.search(r"kind: 'report', card: lazy\(.*ReportArtifactCard", read("registry/plugins.ts"))
     assert "GenericArtifactCard" in renderers
     assert (FE / "features/mission/ReportArtifactCard.tsx").is_file()
 
@@ -94,5 +95,7 @@ def test_no_backend_names_or_plugin_names_in_frontend() -> None:
         text = path.read_text(encoding="utf-8").lower()
         rel = path.relative_to(FE).as_posix()
         assert not re.search(r"\bpivot_(?:ai|loop|ledger|tools|app|worker|im)\b", text), rel
+        if rel.startswith("vendor/"):
+            continue
         for name in plugins:
             assert not re.search(rf"\b{re.escape(name)}\b", text), f"{rel}: {name}"

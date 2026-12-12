@@ -28,6 +28,7 @@ class Base(DeclarativeBase):
 class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (
+        Index("ix_messages_scope", "session_id", "task_id", "status", "created_at", "id"),
         UniqueConstraint("session_id", "client_message_id", name="uq_messages_session_client_id"),
         Index(
             "ix_messages_pending",
@@ -37,6 +38,8 @@ class Message(Base):
         ),
     )
 
+    task_id: Mapped[str | None] = mapped_column(String(64))
+    consumed_by_turn_id: Mapped[str | None] = mapped_column(String(64))
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     session_id: Mapped[str] = mapped_column(String(128), nullable=False)
     channel: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -63,6 +66,7 @@ class Session(Base):
 class Task(Base):
     __tablename__ = "tasks"
     __table_args__ = (
+        Index("ix_tasks_wake", "updated_at", postgresql_where=text("wake_version > handled_version")),
         Index(
             "ix_tasks_active",
             "session_id",
@@ -72,6 +76,14 @@ class Task(Base):
         ),
     )
 
+    model_policy: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'"))
+    phase: Mapped[str] = mapped_column(String(48), server_default=text("'legacy'"))
+    progress_summary: Mapped[str | None] = mapped_column(Text)
+    working_state: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'"))
+    dispatch_spec: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'"))
+    wake_version: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    handled_version: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    wake_round: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     session_id: Mapped[str] = mapped_column(String(128), nullable=False)
     state: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
@@ -95,6 +107,8 @@ class Task(Base):
 class Event(Base):
     __tablename__ = "events"
 
+    step_id: Mapped[str | None] = mapped_column(String(64))
+    branch_id: Mapped[str | None] = mapped_column(String(64))
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     task_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     job_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -111,8 +125,8 @@ class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (
         Index(
-            "uq_jobs_active_task",
-            "task_id",
+            "uq_jobs_active_slot",
+            "task_id", "step_id", "slot_key",
             unique=True,
             postgresql_where=text("state IN ('pending', 'leased')"),
         ),
@@ -124,6 +138,13 @@ class Job(Base):
         ),
     )
 
+    step_id: Mapped[str] = mapped_column(String(64), server_default=text("'initial'"))
+    slot_key: Mapped[str] = mapped_column(String(64), server_default=text("'default'"))
+    role_label: Mapped[str | None] = mapped_column(String(80))
+    parent_job_id: Mapped[str | None] = mapped_column(String(64))
+    brief_result: Mapped[str | None] = mapped_column(Text)
+    artifact_refs: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
+    workspace_path: Mapped[str | None] = mapped_column(Text)
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     task_id: Mapped[str] = mapped_column(String(64), ForeignKey("tasks.id"), nullable=False)
     iteration: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -144,20 +165,13 @@ class Job(Base):
 class Gate(Base):
     __tablename__ = "gates"
     __table_args__ = (
-        Index(
-            "uq_gates_open_task",
-            "task_id",
-            unique=True,
-            postgresql_where=text("state = 'open' AND kind IN ('approval', 'review')"),
-        ),
-        Index(
-            "uq_gates_open_clarify",
-            "task_id",
-            unique=True,
-            postgresql_where=text("state = 'open' AND kind = 'clarify'"),
-        ),
+        Index("uq_gates_open_job", "task_id", "job_id", "kind", unique=True,
+              postgresql_where=text("state='open' AND job_id IS NOT NULL")),
+        Index("uq_gates_open_card", "task_id", "kind", unique=True,
+              postgresql_where=text("state='open' AND job_id IS NULL")),
     )
 
+    job_id: Mapped[str | None] = mapped_column(String(64))
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     session_id: Mapped[str] = mapped_column(String(128), nullable=False)
     task_id: Mapped[str | None] = mapped_column(String(64), nullable=True)

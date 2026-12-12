@@ -21,8 +21,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Archive, CircleCheck, Bot, CircleUser, FolderKanban, LayoutPanelLeft, ListTodo,
-  MessageSquare, Palette, Settings, StickyNote,
+  Archive, CircleCheck, Bot, CircleUser, FolderKanban, ListTodo,
+  Palette, Settings, StickyNote,
   SquarePen, ChevronDown, PanelRight,
 } from 'lucide-react'
 import type { WorkItemDto } from '../../contracts/api'
@@ -44,11 +44,22 @@ export const WORK_VIEW_META: Readonly<Record<WorkViewKey, { label: string; Icon:
   all_issues: { label: '全部任务', Icon: ListTodo, filter: 'all' },
 }
 
-/** Multica rail space order (RAIL_SPACES). User 19:44: the rail keeps only 工作 / 聊天 / 自动化 —
- * 收件箱 (with its badge) and 团队 are gone. */
+function WorkIcon() {
+  return <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75" fill="none" strokeLinejoin="round">
+    <rect x="2.25" y="4" width="4.5" height="12" rx="1.45"/>
+    <rect x="9.75" y="4" width="4.5" height="16" rx="1.45"/>
+    <rect x="17.25" y="4" width="4.5" height="8.5" rx="1.45"/>
+  </svg>
+}
+function DialogueIcon() {
+  return <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75" fill="none" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M8.7 18.9 4 21l.9-4.8A7 7 0 0 1 2.6 11c0-5 3.6-8 9.4-8s9.4 3 9.4 8-3.6 8.2-9.4 8.2c-1.2 0-2.2-.1-3.3-.3Z"/>
+    <path d="M8.1 9.1h7.8m-7.8 4h4.7"/>
+  </svg>
+}
 const RAIL_SPACES = [
-  { id: 'work', label: '工作', Icon: LayoutPanelLeft },
-  { id: 'chat', label: '聊天', Icon: MessageSquare },
+  { id: 'work', label: '工作', Icon: WorkIcon },
+  { id: 'chat', label: '对话', Icon: DialogueIcon },
 ] as const
 
 export interface AppRailProps {
@@ -61,11 +72,11 @@ export interface AppRailProps {
   readonly onSelectChat?: () => void
   readonly chatOpen?: boolean
   /** AppShell's single mutually exclusive main view; drives the current-item highlight. */
-  readonly mainView?: 'board' | 'settings' | 'worker' | 'magpie'
+  readonly mainView?: 'board' | 'daily' | 'settings' | 'worker' | 'magpie'
 }
 
 /** app-rail.tsx: 56px column, 48px space links, footer.
- * SA-84 #4: no MC avatar in the footer. User 19:44: the rail shows only 工作 / 聊天 / 自动化 —
+ * SA-84 #4: no MC avatar in the footer. User 19:44: the rail shows only 工作 / 对话 / 自动化 —
  * no workspace letter, no search button, no 收件箱 / 团队. User 20:19: no compose input here.
  * ui-logo-1458: the approved user P icon in its own light rounded-square base sits
  * ABOVE the three spaces (not a button, no Magpie behavior). Its 34px geometry
@@ -106,18 +117,12 @@ export function AppRail({ onOpenSettings, onOpenMagpie, onSelectWork, onSelectCh
                 type="button"
                 className="mc-rail__space"
                 data-space={id}
-                aria-current={id === (chatOpen ? 'chat' : 'work') && mainView === 'board' ? 'page' : undefined}
+                aria-current={id === (chatOpen ? 'chat' : 'work') && (mainView === 'board' || mainView === 'daily') ? 'page' : undefined}
                 aria-label={label}
                 title={label}
                 onClick={open}
               >
-                {/* User 14:20 · smaller space glyph: Multica's own `size-4` (16px),
-                 * the icon size of its nav rows and panel icons
-                 * (panel-nav.tsx:371 `[&_svg:not([class*='size-'])]:size-4`,
-                 * mock-kit.tsx:311, views-section.tsx:485), instead of
-                 * RailSpaceLink's `size-5` (20px, app-rail.tsx:249).
-                 * The size-12 button, the label and the footer are untouched. */}
-                <Icon size={16} aria-hidden="true" />
+                <Icon />
                 <span className="mc-rail__space-label">{label}</span>
               </button>
             </li>
@@ -127,7 +132,7 @@ export function AppRail({ onOpenSettings, onOpenMagpie, onSelectWork, onSelectCh
       <nav className="topbar__nav" aria-label="总控台入口" hidden />
       <div className="mc-rail__footer">
         {/* User 20:22 · the disabled 帮助 button is now the Magpie trigger. It is NOT a
-         * fourth space: the three tabs above stay 工作 / 聊天 / 自动化. */}
+         * fourth space: the three tabs above stay 工作 / 对话 / 自动化. */}
         <button
           type="button"
           className="mc-rail__icon"

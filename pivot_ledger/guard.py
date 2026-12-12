@@ -49,28 +49,6 @@ def _audit_reject(db: Session, event_id: str, job_id: str | None, task_id: str |
     return EventAck(event_id=event_id, status=status, cancel=status in {"rejected_terminal", "rejected_stale_fencing"})
 
 
-def _cascade_upstream_failure(db: Session, failed_task_id: str, now: Any) -> None:
-    stmt = select(S.Task).where(S.Task.after_task_id == failed_task_id, S.Task.state.notin_(tuple(TERMINAL_TASK_STATES)))
-    for dt in db.scalars(stmt).all():
-        db.execute(
-            text("UPDATE tasks SET state = 'cancelled', blocker = '上游任务失败', next_action = NULL, updated_at = :now WHERE id = :tid"),
-            {"now": now, "tid": dt.id},
-        )
-        for j in db.scalars(select(S.Job).where(S.Job.task_id == dt.id, S.Job.state.in_(("pending", "leased")))).all():
-            j.state = "dead"; j.fencing_token += 1; j.updated_at = now
-        db.execute(
-            text(
-                "INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) "
-                "VALUES (:id, :tid, NULL, 'upstream_failed', true, :sum, CAST(:det AS jsonb), 'ledger', :occ, :ing)"
-            ),
-            {
-                "id": f"evt_{uuid.uuid4().hex[:16]}", "tid": dt.id,
-                "sum": f"上游任务 {failed_task_id} 未成功，已级联取消",
-                "det": canonical_json({"upstream_task_id": failed_task_id}), "occ": now, "ing": now,
-            },
-        )
-
-
 def _notify_once(db: Session, job_id: str, kind: str) -> bool:
     """True when this job has not yet raised a user-facing notice of this kind."""
     return db.execute(text("SELECT 1 FROM events WHERE job_id = :j AND kind = :k AND notify LIMIT 1"), {"j": job_id, "k": kind}).first() is None
@@ -120,8 +98,13 @@ def _receipt_problem(db: Session, job: S.Job, clean_sum: str, clean_det: dict[st
     return None
 
 
-def approval_params(task_id: str, iteration: int, plugin: str, repo: str | None, goal: str, access: str) -> dict[str, Any]:
-    return {"task_id": task_id, "iteration": iteration, "plugin": plugin, "repo": repo, "goal": goal, "access": access}
+def approval_params(task_id: str, iteration: int, plugin: str, repo: str | None, goal: str, access: str, equipment_digest: str | None = None) -> dict[str, Any]:
+    """An approval covers exactly these parameters. The equipment digest is present only when the job carries
+    capabilities (ADR-0006 §9), so approvals issued before any existed keep their hash."""
+    params: dict[str, Any] = {"task_id": task_id, "iteration": iteration, "plugin": plugin, "repo": repo, "goal": goal, "access": access}
+    if equipment_digest:
+        params["equipment"] = equipment_digest
+    return params
 
 
 def gate_params_hash(kind: str, params: dict[str, Any]) -> str:
@@ -134,7 +117,8 @@ def reuse_or_open_gate(db: Session, *, session_id: str, task_id: str | None, kin
     if params is None:
         params = {"task_id": task_id, "iteration": task.iteration if task is not None else 0, "payload": payload}
     params_hash = gate_params_hash(kind, params)
-    stmt = select(S.Gate).where(S.Gate.task_id == task_id, S.Gate.kind == kind, S.Gate.state == "open").with_for_update()
+    job_id = payload.get("job_id")
+    stmt = select(S.Gate).where(S.Gate.session_id == session_id, S.Gate.job_id == job_id, S.Gate.task_id == task_id, S.Gate.kind == kind, S.Gate.state == "open").with_for_update()
     stale = [row for row in db.scalars(stmt).all() if row.params_hash != params_hash]
     for row in stale:
         row.state, row.resolved_by, row.resolved_at = "cancelled", "superseded", now
@@ -143,7 +127,7 @@ def reuse_or_open_gate(db: Session, *, session_id: str, task_id: str | None, kin
     for row in db.scalars(stmt).all():
         if row.params_hash == params_hash:
             return row
-    gate = S.Gate(id=f"gat_{uuid.uuid4().hex[:14]}", session_id=session_id, task_id=task_id, kind=kind, payload=payload, params_hash=params_hash, expires_at=expires_at, state="open", created_at=now)
+    gate = S.Gate(job_id=job_id, id=f"gat_{uuid.uuid4().hex[:14]}", session_id=session_id, task_id=task_id, kind=kind, payload=payload, params_hash=params_hash, expires_at=expires_at, state="open", created_at=now)
     db.add(gate)
     db.flush()
     return gate
@@ -160,43 +144,48 @@ def release_or_fail_job(db: Session, task: S.Task, job: S.Job, now: Any, *, head
     if job.attempts < MAX_JOB_ATTEMPTS and task.access == "readonly":
         delay = BACKOFF_SECONDS[min(max(job.attempts, 1), len(BACKOFF_SECONDS)) - 1]
         job.state, job.available_at = "pending", now + timedelta(seconds=delay)
+        if task.state=='waiting':
+            return 'waiting',task.blocker,task.next_action,True
         return "queued", headline, "等待重试", True
     job.state = "failed"
     blocker = headline or reason
     if task.access != "readonly":
         blocker = f"{blocker}；副作用不明，未自动重跑，请先核对外部状态"
-    _cascade_upstream_failure(db, task.id, now)
-    return "failed", blocker, None, False
+    from pivot_ledger.wakes import finish_job
+    state, pending, action = finish_job(db, task, job, blocker, [])
+    return state, pending if state=='waiting' else blocker, action, False
 
 
 def _compute_next(db: Session, task: S.Task, job: S.Job, ev: WorkerEventV2, headline: str | None, clean_sum: str, clean_det: dict[str, Any], artifacts: list[dict[str, Any]], now: Any) -> tuple[str, str | None, str | None, str | None, bool]:
+    from pivot_ledger.wakes import finish_job
     st, lr, bl, na, notify = task.state, task.latest_result, task.blocker, task.next_action, False
     if ev.kind in {WorkerEventKind.PROGRESS, WorkerEventKind.HEARTBEAT}:
         job.lease_until = now + timedelta(seconds=120); job.updated_at = now
-        if ev.kind == WorkerEventKind.PROGRESS:
+        # A metadata-only reasoning receipt carries the provider's thinking in
+        # `detail`, not the task wall: don't let an empty headline erase progress.
+        if ev.kind == WorkerEventKind.PROGRESS and headline:
             lr = headline
     elif ev.kind == WorkerEventKind.BLOCKED:
+        job.state, job.lease_until, job.brief_result = "blocked", None, headline
         st, bl, na, notify = "waiting", headline, "等待用户回答", True
         reuse_or_open_gate(db, session_id=task.session_id, task_id=task.id, kind="clarify", payload={"question": ev.question or clean_sum, "job_id": job.id}, now=now, expires_at=now + timedelta(hours=24), params={"task_id": task.id, "iteration": task.iteration, "job_id": job.id})
     elif ev.kind == WorkerEventKind.COMPLETED:
         job.state = "done"; job.updated_at = now
         lr, bl, notify = headline, None, True
-        if task.access == "readonly":
-            st, na = "done", None
-        else:
-            st, na = "waiting", "待你验收采纳或返工"
-            reuse_or_open_gate(db, session_id=task.session_id, task_id=task.id, kind="review", payload={"headline": headline or "", "detail": clean_det, "artifacts": artifacts}, now=now, params={"task_id": task.id, "iteration": task.iteration, "job_id": job.id})
+        st, bl, na = finish_job(db, task, job, clean_sum, artifacts)
     elif ev.kind == WorkerEventKind.TRANSIENT_ERROR:
         st, bl, na, requeued = release_or_fail_job(db, task, job, now, headline=headline, reason="transient_error")
         notify = not requeued
     else:
         job.state, job.updated_at = "failed", now
-        st, bl, na, notify = "failed", headline, None, True
-        _cascade_upstream_failure(db, task.id, now)
+        st, bl, na = finish_job(db, task, job, clean_sum, [])
+        notify = True
     return st, lr, bl, na, notify
 
 
 def _apply_transition(db: Session, *, worker_id: str, task: S.Task, job: S.Job, ev: WorkerEventV2, clean_sum: str, clean_det: dict[str, Any], now: Any) -> None:
+    if clean_det.get('workspace_path'):
+        job.workspace_path = clean_det['workspace_path']
     if ev.session_id:
         job.envelope = {**dict(job.envelope or {}), "session_id": ev.session_id}
     headline = fold_clip(clean_det.get("headline") or clean_sum)
@@ -211,7 +200,7 @@ def _apply_transition(db: Session, *, worker_id: str, task: S.Task, job: S.Job, 
     )
     db.execute(
         text("INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) VALUES (:id, :tid, :jid, :kind, :notify, :sum, CAST(:det AS jsonb), :act, :occ, :ing)"),
-        {"id": ev.event_id, "tid": task.id, "jid": job.id, "kind": ev.kind.value, "notify": notify, "sum": clean_sum, "det": canonical_json(clean_det), "act": worker_id, "occ": ev.occurred_at, "ing": now},
+        {"id": ev.event_id, "tid": task.id, "jid": job.id, "kind": ev.kind.value, "notify": notify, "sum": clean_sum, "det": canonical_json({**clean_det, "step_id":job.step_id,"branch_id":job.id}), "act": worker_id, "occ": ev.occurred_at, "ing": now},
     )
 
 
@@ -230,17 +219,19 @@ def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | d
     if db.get(S.Event, ev.event_id) is not None:
         return EventAck(event_id=ev.event_id, status="duplicate")
     worker = db.get(S.Worker, worker_id)
+    task = db.scalar(select(S.Task).join(S.Job).where(S.Job.id == ev.job_id).with_for_update(of=S.Task))
+    if db.get(S.Event, ev.event_id) is not None:
+        return EventAck(event_id=ev.event_id, status="duplicate")
     job = db.scalars(select(S.Job).where(S.Job.id == ev.job_id).with_for_update()).first()
     if worker is None or worker.revoked or job is None or job.worker_id != worker_id:
         return _audit_reject(db, ev.event_id, ev.job_id, job.task_id if job else None, worker_id, "rejected_identity", "worker_or_job_mismatch")
     if job.lease_token_hash and (not ev.lease_token or sha256_text(ev.lease_token) != job.lease_token_hash):
         return _audit_reject(db, ev.event_id, job.id, job.task_id, worker_id, "rejected_identity", "invalid_lease_token")
-    task = db.scalars(select(S.Task).where(S.Task.id == job.task_id).with_for_update()).first()
     if task is None:
         return _audit_reject(db, ev.event_id, job.id, job.task_id, worker_id, "rejected_policy", "task_missing")
     if ev.fencing_token != job.fencing_token:
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_stale_fencing", f"expected={job.fencing_token},got={ev.fencing_token}")
-    if task.state in TERMINAL_TASK_STATES or job.state in {"done", "failed", "dead"}:
+    if task.state in TERMINAL_TASK_STATES or job.state != "leased":
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_terminal", f"task={task.state},job={job.state}")
     rt = db.get(S.Setting, ("runtime", "paused"))
     if (rt and bool((rt.value or {}).get("paused", False))) or worker.paused:
@@ -253,5 +244,6 @@ def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | d
         problem = _receipt_problem(db, job, clean_sum, clean_det, list(ev.artifacts))
         if problem:
             return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_receipt", problem)
+    worker.last_seen_at = now
     _apply_transition(db, worker_id=worker_id, task=task, job=job, ev=ev, clean_sum=clean_sum, clean_det=clean_det, now=now)
     return EventAck(event_id=ev.event_id, status="accepted", cancel=False)

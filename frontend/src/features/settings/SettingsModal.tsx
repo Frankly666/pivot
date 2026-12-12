@@ -1,22 +1,13 @@
 /** Full workspace navigation follows Orca SettingsSidebar and SettingsHeader. */
 import { Suspense, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Bot, ChevronDown, Palette, RefreshCw, Search, ShieldCheck, X } from 'lucide-react'
+import { ArrowLeft, ChevronDown, RefreshCw, Search, X } from 'lucide-react'
 import { SETTINGS_PANES } from '../../registry/settings'
 import type { ScreenProps } from '../../registry/types'
 import { composerModelView, selectedModel } from '../mission/composerModels'
 import { friendlyModelLabel } from './ExecutorAgentIcon'
 import { SettingsCard, SettingsHeaderContext, SettingsRow, SettingsSection } from './settingsChrome'
 
-const PANE_ICONS: Readonly<Record<string, typeof Palette>> = {
-  appearance: Palette,
-  executors: Bot,
-  safety: ShieldCheck,
-}
-
-const NAV_GROUPS: ReadonlyArray<{ readonly id: string; readonly label: string; readonly paneIds: readonly string[] }> = [
-  { id: 'personal', label: '个人', paneIds: ['appearance', 'safety'] },
-  { id: 'workspace', label: '工作台', paneIds: ['executors'] },
-]
+const NAV_GROUPS = [{ id: 'personal', label: '个人' }, { id: 'workspace', label: '工作台' }]
 
 type SearchHit = { readonly id: string; readonly title: string; readonly group: string }
 
@@ -89,7 +80,7 @@ export default function SettingsPage({
   readonly initialPane?: string
   readonly onPaneChange?: (pane: string) => void
 }) {
-  const ordered = useMemo(() => [...SETTINGS_PANES].sort((a, b) => a.order - b.order), [])
+  const ordered = SETTINGS_PANES
   const [activeId, setActiveId] = useState(() => ordered.find((p) => p.id === initialPane)?.id ?? ordered[0]?.id ?? '')
   const [query, setQuery] = useState('')
   const [activeResult, setActiveResult] = useState(0)
@@ -115,9 +106,7 @@ export default function SettingsPage({
 
   const groups = NAV_GROUPS.map((group) => ({
     ...group,
-    entries: group.paneIds
-      .map((id) => ordered.find((p) => p.id === id))
-      .filter((p): p is NonNullable<typeof p> => Boolean(p)),
+    entries: ordered.filter(p => p.group === group.id),
   })).filter((g) => g.entries.length > 0)
 
   const searchIndex: SearchHit[] = useMemo(
@@ -127,12 +116,7 @@ export default function SettingsPage({
   const results = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return [] as SearchHit[]
-    const keywords: Record<string, string> = {
-      executors: 'agent 节点 思考 并发 超时 主脑 模型 工作机 claude code codex cursor pi',
-      appearance: '显示 字体 深色 浅色 主题 颜色',
-      safety: '暂停 偏好 记忆',
-    }
-    return searchIndex.filter((hit) => [hit.title, hit.group, hit.id, keywords[hit.id]].some((part) => part?.toLowerCase().includes(q)))
+    return searchIndex.filter((hit) => [hit.title, hit.group, hit.id, SETTINGS_PANES.find(p => p.id === hit.id)?.keywords].some((part) => part?.toLowerCase().includes(q)))
   }, [query, searchIndex])
 
   useEffect(() => { setActiveResult(0) }, [query])
@@ -249,7 +233,7 @@ export default function SettingsPage({
                 </h2>
                 <ul className="mc-settings-nav-group__list">
                   {group.entries.map((entry) => {
-                    const Icon = PANE_ICONS[entry.id] ?? Palette
+                    const Icon = entry.icon
                     const active = entry.id === current?.id
                     return (
                       <li key={entry.id}>

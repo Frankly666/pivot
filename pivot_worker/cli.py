@@ -97,7 +97,6 @@ def _run(config: Path | None, once: bool) -> int:
                 print(f"claim failed: {type(exc).__name__}", flush=True)
                 worked = False
             if not worked:
-                host.sync_terminals()
                 time.sleep(0.5)
     except SystemExit:
         pass

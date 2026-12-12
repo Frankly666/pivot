@@ -1,5 +1,6 @@
 """Kernel hardening H2-H4 + H1 gap tests (no real model, no real Worker)."""
 from __future__ import annotations
+from tests.coordination_fixture import wait_jobs, with_coordinator, advance
 
 import asyncio
 import hashlib
@@ -424,6 +425,7 @@ def test_h3_gate_dedup_and_single_final_notice(database: str, tmp_path: Path):
         wid, secret = wc.enroll(jc, "dedup", {"os": "linux", "git": "1", "executor:claude-code": "1"}, 2)
         cli.post("/api/v1/user/messages", json={"client_message_id": "kh_dedup", "text": "修改代码修复空指针"}).raise_for_status()
         _await_terminal(cli, "kh_dedup")
+        wait_jobs(cli)
         job = wc.claim({"os": "linux", "git": "1", "executor:claude-code": "1"})
         assert job is not None
         body = {"schema": "pivot.worker-event/v2", "event_id": "kh_dup_1", "job_id": job["job_id"], "fencing_token": job["fencing_token"],
@@ -432,6 +434,7 @@ def test_h3_gate_dedup_and_single_final_notice(database: str, tmp_path: Path):
         # duplicate delivery with a different event id must not open a second card
         body["event_id"] = "kh_dup_2"
         assert wc.event(body, job["lease_token"]).json()["status"] == "rejected_terminal"
+        wait_jobs(cli,state='waiting')
         td = cli.get(f"/api/v1/user/tasks/{job['task_id']}").json()
         assert len([g for g in td["gates"] if g["state"] == "open"]) == 1
         with app.state.ledger.readonly() as db:
@@ -478,7 +481,7 @@ class _SignedClient:
 
     def claim(self, labels: dict[str, str], *, executors: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
         path = "/api/v1/worker/claim"
-        body = json.dumps({"free_slots": 1, "labels": labels, "executors": executors or [{"name": "claude-code", "version": "1"}]}, separators=(",", ":")).encode()
+        body = json.dumps({"free_slots": 1, "labels": {**labels, "coordinator_v1": True}, "executors": executors or [{"name": "claude-code", "version": "1"}]}, separators=(",", ":")).encode()
         r = self.cli.post(path, content=body, headers=self._headers("POST", path, body))
         return None if r.status_code == 204 else r.json()
 
@@ -527,8 +530,9 @@ def test_h4_worker_auth_negative_paths(database: str, tmp_path: Path):
         wid, secret = wc.enroll(jc, "auth", {"os": "linux", "executor:claude-code": "1"}, 2)
         cli.post("/api/v1/user/messages", json={"client_message_id": "kh_auth", "text": "做一次只读调研"}).raise_for_status()
         _await_terminal(cli, "kh_auth")
+        wait_jobs(cli)
         path = "/api/v1/worker/claim"
-        body = json.dumps({"free_slots": 1, "labels": {"os": "linux"}, "executors": [{"name": "claude-code", "version": "1"}]}, separators=(",", ":")).encode()
+        body = json.dumps({"free_slots": 1, "labels": {"os": "linux","coordinator_v1":True}, "executors": [{"name": "claude-code", "version": "1"}]}, separators=(",", ":")).encode()
         h = wc._headers("POST", path, body)
         assert cli.post(path, content=body, headers=h).status_code == 200
         assert cli.post(path, content=body, headers=h).status_code == 401  # replayed nonce
@@ -707,7 +711,7 @@ def _dispatch_stream(calls: list[str], crash_at: str | None = None, started: thr
                 await asyncio.sleep(0.01)
         yield StreamEvent(kind="text_delta", text='{"kind":"dispatch","plugin":"research","goal":"崩溃恢复只派一单","title":"崩溃恢复"}')
         yield StreamEvent(kind="message_end")
-    return stream
+    return with_coordinator(stream)
 
 
 def _turn_counts(database: str, turn_id: str) -> dict[str, int]:
@@ -731,6 +735,7 @@ def test_h1_crash_after_accept_restarts_and_recovers_once(database: str, tmp_pat
     # process "restarts": a brand-new app recovers the turn with no new request
     with TestClient(create_app(settings, stream_fn=_dispatch_stream(calls))) as cli:
         snap = _await_terminal(cli, "kh_h1_accept")
+        wait_jobs(cli)
         assert next(m for m in snap["messages"] if m["client_message_id"] == "kh_h1_accept")["status"] == "done"
     assert _turn_counts(database, accepted.turn_id) == {"tasks": 1, "jobs": 1, "replies": 1}
     assert calls == ["model"]
@@ -757,6 +762,7 @@ def test_h1_crash_after_claim_restarts_and_recovers_once(database: str, tmp_path
         ledger.dispose()
     with TestClient(create_app(settings, stream_fn=_dispatch_stream(calls))) as cli:
         snap = _await_terminal(cli, "kh_h1_claim")
+        wait_jobs(cli)
         assert next(m for m in snap["messages"] if m["client_message_id"] == "kh_h1_claim")["status"] == "done"
     assert _turn_counts(database, accepted.turn_id) == {"tasks": 1, "jobs": 1, "replies": 1}
     assert calls == ["model"]
@@ -789,6 +795,7 @@ def test_h1_crash_before_commit_restarts_and_recovers_once(database: str, tmp_pa
         ledger.dispose()
     with TestClient(create_app(settings, stream_fn=_dispatch_stream(calls))) as cli:
         snap = _await_terminal(cli, "kh_h1_commit")
+        wait_jobs(cli)
         assert next(m for m in snap["messages"] if m["client_message_id"] == "kh_h1_commit")["status"] == "done"
     assert _turn_counts(database, accepted.turn_id) == {"tasks": 1, "jobs": 1, "replies": 1}
     assert calls == ["model"]

@@ -32,7 +32,7 @@ export function createSubmission(text: string, taskRef: string | null, handles: 
 }
 
 export function sameSubmission(a: MessageSubmissionDto, b: MessageSubmissionDto): boolean {
-  return a.text === b.text && a.task_ref === b.task_ref && JSON.stringify(a.attachments) === JSON.stringify(b.attachments)
+  return a.worker_model === b.worker_model && a.text === b.text && a.task_ref === b.task_ref && JSON.stringify(a.attachments) === JSON.stringify(b.attachments)
 }
 
 export async function submitWithReconciliation(transport: SubmissionTransport, submission: MessageSubmissionDto): Promise<MessageReceiptDto> {

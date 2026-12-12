@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 # Only Magpie gateway wiring is copied from the operator's Claude settings into the
 # per-job CLAUDE_CONFIG_DIR. Everything else (other secrets, personal preferences) stays out.
@@ -96,14 +97,67 @@ def write_magpie_settings(config_root: Path, *, job_model: str | None = None, ho
     return path
 
 
+def _write_private(path: Path, data: str) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+    path.chmod(0o600)
+
+
+def _materialize_skills(skills_dst: Path, equipment: list[dict[str, Any]], skill_fetch: Callable[[dict[str, Any]], bytes] | None) -> None:
+    """Write each skill's text, fetched by its frozen digest and checked against it, to `skills/<slug>/SKILL.md`."""
+    for ref in equipment:
+        if ref.get("kind") != "skill":
+            continue
+        if skill_fetch is None:
+            raise RuntimeError("this Worker cannot fetch skill text")
+        slug = str(ref.get("slug") or "")
+        # The name becomes a directory under the config dir, so it must be a plain slug.
+        if not re.fullmatch(r"[a-z][a-z0-9-]{1,39}", slug):
+            raise RuntimeError(f"invalid skill slug: {slug!r}")
+        data = skill_fetch(ref)
+        if hashlib.sha256(data).hexdigest() != ref.get("sha256"):
+            raise RuntimeError(f"skill content digest mismatch: {slug}")
+        dst = skills_dst / slug
+        shutil.rmtree(dst, ignore_errors=True)
+        dst.mkdir(parents=True)
+        _write_private(dst / "SKILL.md", data.decode("utf-8"))
+        dst.chmod(0o700)
+
+
+def _merge_equipment_mcp(servers: dict[str, Any], equipment: list[dict[str, Any]]) -> list[str]:
+    """Fold the job's MCP definitions in by key and name the env keys the Worker must supply.
+
+    A definition is frozen in the envelope as `<name>: {server}` and holds key names only. A key whose value
+    is empty is left out of the file: an empty string there would override the real value in the executor's env.
+    """
+    env_keys: list[str] = []
+    for ref in equipment:
+        for name, server in ((ref.get("definition") or {}).items() if ref.get("kind") == "mcp" else []):
+            filled = {k: v for k, v in (server.get("env") or {}).items() if v}
+            servers[name] = {**server, "env": filled} if filled else {k: v for k, v in server.items() if k != "env"}
+            env_keys.extend((server.get("env") or {}).keys())
+    return env_keys
+
+
 def materialize_claude_config(
     config_root: Path,
     *,
     template_dir: Path | None,
     plugin_dir: Path | None,
     job_model: str | None = None,
-) -> Path:
-    """Overlay read-only worker template + per-job plugin skills/mcp into CLAUDE_CONFIG_DIR."""
+    equipment: list[dict[str, Any]] | None = None,
+    skill_fetch: Callable[[dict[str, Any]], bytes] | None = None,
+) -> dict[str, Any]:
+    """Overlay the Worker template, the plugin and the job's equipment into CLAUDE_CONFIG_DIR.
+
+    Skills go to `skills/<slug>/SKILL.md` and are read by the executor on demand (progressive disclosure).
+    MCP servers are merged by key into `mcp.json`; a readonly job carries none, which the control plane
+    already guaranteed, and the executor always passes --strict-mcp-config. The directory is kept after
+    the job ends: interactive takeover resumes from its `session_id`.
+    """
     if config_root.exists():
         shutil.rmtree(config_root, ignore_errors=True)
     skills_dst = config_root / "skills"
@@ -116,11 +170,18 @@ def materialize_claude_config(
             for item in s_dir.iterdir():
                 if item.is_dir():
                     dst = skills_dst / item.name
-                    if dst.exists():
-                        shutil.rmtree(dst)
+                    shutil.rmtree(dst, ignore_errors=True)
                     shutil.copytree(item, dst)
-        mcp = src / "mcp.json"
-        if mcp.is_file():
-            shutil.copy2(mcp, config_root / "mcp.json")
+    servers: dict[str, Any] = {}
+    for src in (template_dir, plugin_dir):
+        if src is not None and (src / "mcp.json").is_file():
+            try:
+                servers.update(json.loads((src / "mcp.json").read_text(encoding="utf-8")).get("mcpServers") or {})
+            except (OSError, ValueError, AttributeError):
+                continue
+    _materialize_skills(skills_dst, equipment or [], skill_fetch)
+    env_keys = _merge_equipment_mcp(servers, equipment or [])
+    if servers:
+        _write_private(config_root / "mcp.json", json.dumps({"mcpServers": servers}, ensure_ascii=False, indent=2) + "\n")
     write_magpie_settings(config_root, job_model=job_model)
-    return config_root
+    return {"servers": sorted(servers), "mcp_env_keys": sorted(set(env_keys)), "skills": [str(r.get("slug")) for r in equipment or [] if r.get("kind") == "skill"]}

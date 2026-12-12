@@ -113,9 +113,9 @@ class _Heartbeat(threading.Thread):
         if self._watchdog.last_output_at != self._epoch:  # new output restarts the silence window
             self._epoch, self._warned = self._watchdog.last_output_at, False
         warn = self._watchdog.check_silence()
-        if warn and not self._warned:  # one signal per silent stretch, not one per heartbeat
+        if warn and (not self._warned or warn.endswith("hard_limit")):  # one signal per silent stretch, not one per heartbeat
             self._warned = True
-            acks.append(self._send("progress", warn, {"headline": warn, "points": [], "risks": [warn]}))
+            acks.append(self._send("progress", warn, {"headline": warn, "points": list(self._watchdog.recent_summaries), "risks": [warn]}))
         return acks
 
     def _tick(self) -> bool:
@@ -158,12 +158,14 @@ class WorkerHost:
         self.child_records = ChildRecordStore(cfg.state_dir)  # what a crash leaves for the next start to reap
         # A signal handler kills the groups and deletes their records in one go, before the process leaves.
         self.children = ChildGroupRegistry(on_release=lambda child: self.child_records.remove(child.job_id))  # executor process groups this Worker is responsible for
+        from pivot_worker.terminal_io import TerminalIO
+        self.io = TerminalIO(self)
         self.terminals = TerminalManager(cfg.state_dir, self.children, self.child_records)
 
     @staticmethod
     def _discover(cfg: WorkerConfig) -> dict[str, ExecutorAdapter]:
         """Only the executors this Worker is configured to offer; the fake executor is never advertised."""
-        found = discover_executors()
+        found = discover_executors([cfg.state_dir / "executors"])
         model_kw = {"model_map": cfg.model_map, "readonly_model": cfg.readonly_model or DEFAULT_READONLY_MODEL, "fallback_model": cfg.fallback_model or DEFAULT_READONLY_FALLBACK_MODEL}
         if isinstance(found.get("claude-code"), ClaudeCodeExecutor):
             found["claude-code"] = ClaudeCodeExecutor(**model_kw)
@@ -178,10 +180,9 @@ class WorkerHost:
         return out
 
     def run_once(self, *, wait_s: int = 0) -> bool:
-        self.sync_terminals()
+        self.io.start()
         job = self._claim(wait_s)
         if not job:
-            self.sync_terminals()
             return False
         for cmd in job.get("commands") or []:
             self.handle_command(cmd)
@@ -194,21 +195,6 @@ class WorkerHost:
             return self.client.claim(free_slots=1, labels=self.cfg.labels, executors=self.executor_inventory(), wait_s=wait_s, capabilities=caps)
         except TypeError:  # legacy test doubles
             return self.client.claim(free_slots=1, labels=self.cfg.labels, executors=self.executor_inventory(), wait_s=wait_s)
-
-    def sync_terminals(self) -> None:
-        """One outbound sync: push PTY output, pull commands and key strokes."""
-        try:
-            # Acks are best-effort hints: the control plane drops outbound frames
-            # the Worker says it already consumed, then caps both frame buffers.
-            reply = self.client.sync_terminals(self.terminals.frames(), self.terminals.acks())
-        except Exception:  # noqa: BLE001 - unreachable control plane must not kill the Worker
-            return
-        if reply is None:
-            return
-        for cmd in reply.get("commands") or []:
-            self.handle_command(cmd)
-        self.terminals.accept(reply.get("frames_in") or [])
-        self.terminals.accept(reply.get("frames_out") or [])
 
     def handle_command(self, command: dict[str, Any]) -> None:
         self.terminals.handle(command)
@@ -229,6 +215,7 @@ class WorkerHost:
 
     def kill_children(self) -> None:
         """The Worker's last act: no executor or bypass PTY group outlives it."""
+        self.io.stop.set()
         self.terminals.close_all()
         self.children.kill_all()
 
@@ -241,12 +228,21 @@ class WorkerHost:
             self.cfg.state_dir / "plugins",
         )
         ws = prepare_workspace(job, self.cfg.state_dir)
-        cfg_dir = materialize_claude_config(self.cfg.state_dir / "configs" / job["job_id"], template_dir=self.cfg.template_dir, plugin_dir=plugin_dir, job_model=job.get("model"))
+        equipment = list(job.get("equipment") or [])
+        cfg_dir = self.cfg.state_dir / "configs" / str(job["job_id"])
+        # A client without the method (a Worker older than SA-89, or a test double) cannot run a job that carries a skill.
+        fetch = getattr(self.client, "fetch_skill", None)
+        materialized = materialize_claude_config(cfg_dir, template_dir=self.cfg.template_dir, plugin_dir=plugin_dir, job_model=job.get("model"), equipment=equipment, skill_fetch=fetch)
         env = dict(os.environ)
         strip_control_plane_secrets(env)
         guard_bin = ensure_boundary_guard_shims(self.cfg.state_dir / "guard_bin")
         env["PATH"] = f"{guard_bin}:{env.get('PATH', '')}"
         env["CLAUDE_CONFIG_DIR"] = str(cfg_dir)
+        # An MCP server names the credentials it needs; the values come from this machine only, and travel to
+        # the server through the executor's environment (control-plane secrets already stripped), never a file.
+        missing = [key for key in materialized["mcp_env_keys"] if not env.get(key)]
+        if missing:
+            print(f"job={job['job_id']} mcp credentials not set on this machine: {', '.join(missing)}", flush=True)
         apply_git_boundary_config(env, external_approved=job.get("access") == "external")
         cmd = adapter.build_cmd(job, ws, config_dir=cfg_dir, plugin_dir=plugin_dir)
         proc = spawn_contained(cmd, cwd=str(ws), env=env)
@@ -284,7 +280,6 @@ class WorkerHost:
     def _stream(self, job: dict[str, Any], lease: str, adapter: ExecutorAdapter, proc: subprocess.Popen[str], watchdog: WatchdogMonitor, outbox: queue.Queue[Any], beat: _Heartbeat) -> tuple[ParsedOutput | None, dict[str, Any]]:
         """Forward progress while the heartbeat thread renews the lease; hold any final receipt for exit verification."""
         ack: dict[str, Any] = {}
-        warned = ""
         while not beat.halt.is_set():
             try:
                 parsed = outbox.get(timeout=_POLL_S)
@@ -298,10 +293,12 @@ class WorkerHost:
             if not parsed.summary and parsed.session_id:
                 self._store_session(self.cfg.state_dir / "configs" / str(job["job_id"]), parsed.session_id)
                 continue  # a metadata-only frame is not a progress receipt
-            warn = watchdog.record_output(parsed.summary)
-            if warn and warn != warned:
-                warned = warn
-                self._send(job, lease, "progress", warn, {"headline": warn, "points": [], "risks": [warn]})
+            warn = watchdog.record_output(parsed.summary, parsed.detail) if parsed.summary and parsed.kind not in FINAL_KINDS else None
+            if warn:
+                ack = self._send(job,lease,'progress',warn,{'headline':warn,'points':list(watchdog.recent_summaries),'risks':[warn]})
+                if _is_refused(ack):
+                    adapter.cancel(proc)
+                    return None, ack
             if parsed.kind in FINAL_KINDS:
                 return parsed, ack
             detail = {**parsed.detail, **({"session_id": parsed.session_id} if parsed.session_id else {})}
@@ -361,13 +358,23 @@ class WorkerHost:
             self.child_records.remove(str(job.get("job_id") or ""))
             return self._refuse(job, lease, "执行器无法启动", f"执行器无法启动（{type(exc).__name__}），未执行任何动作", "executor_unavailable")
         child = self.children.get(getattr(proc, "pid", None))
-        watchdog = WatchdogMonitor(silence_timeout_s=self.silence_timeout_s)
+        watchdog = WatchdogMonitor(silence_timeout_s=self.silence_timeout_s,limit_s=int(job.get("timeout_s") or 1800))
+        watchdog.workspace = child.workspace if child else ""
+        if job.get("grace"):
+            watchdog.repeat_threshold, watchdog.silence_timeout_s = 8, watchdog.silence_timeout_s*2
         outbox: queue.Queue[Any] = queue.Queue()
         cfg_dir = self.cfg.state_dir / "configs" / str(job["job_id"])
         threading.Thread(target=_pump_output, args=(adapter, proc, outbox, partial(self._store_session, cfg_dir)), daemon=True).start()
         beat = _Heartbeat(partial(self._send, job, lease), adapter, proc, watchdog, self.heartbeat_interval_s, self._cancel_lock)
         beat.start()
         try:
+            if child:
+                with self.io.lock:
+                    self.io.running[job['job_id']] = (proc,watchdog,job['fencing_token'])
+                if job.get('schema') == 'pivot.job/v2':
+                    receipt = self._send(job,lease,'heartbeat','心跳',{'workspace_path':child.workspace})
+                    if _is_refused(receipt):
+                        return receipt
             final, ack = self._stream(job, lease, adapter, proc, watchdog, outbox, beat)
             beat.stop()
             if _is_refused(ack):
@@ -381,4 +388,6 @@ class WorkerHost:
                 adapter.cancel(proc)
             with suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=10)
+            with self.io.lock:
+                self.io.running.pop(job["job_id"],None)
             self._release_child(child)

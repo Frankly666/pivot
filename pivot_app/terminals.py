@@ -50,6 +50,13 @@ class TerminalSession:
     access: str
     readonly_only: bool
     expires_at: float
+    mode: str = 'view'
+    workspace_path: str = ''
+    ticket_deadline: float = 0
+    note: str | None = None
+    returned: bool = False
+    received_output: bool = False
+    sent_at: float = 0
     ticket_digest: str = ""
     state: str = "opening"
     claude_session_id: str | None = None
@@ -85,7 +92,7 @@ class TerminalRegistry:
     # -- lifecycle ---------------------------------------------------------
     def create(self, *, session_id: str, task_id: str, job_id: str, worker_id: str, access: str, readonly_only: bool,
                claude_session_id: str | None, fencing_token: int = 0, lease_until: float | None = None,
-               reissue: str = "", now: float | None = None, ttl_s: float = SESSION_TTL_S,
+               mode: str = "view", workspace_path: str = "", reissue: str = "", now: float | None = None, ttl_s: float = SESSION_TTL_S,
                quotas: bool = True) -> tuple[TerminalSession, str] | None:
         """Create a session, or reissue a fresh single-use ticket for a live existing one.
 
@@ -102,11 +109,19 @@ class TerminalRegistry:
                         or existing.fencing_token != fencing_token or stamp > existing.expires_at
                         or (existing.state != "connected" and stamp - existing.last_active >= IDLE_SESSION_TTL_S)):
                     return None
-            elif quotas and not self._quota_ok(task_id, worker_id):
+            elif any(s.job_id==job_id and 'pause' in (mode,s.mode) and s.state!='ready' for s in self._sessions.values()):
                 return None
+            else:
+                for prior in list(self._sessions.values()):
+                    if (prior.job_id==job_id and prior.state=='ready' and prior.session_id==session_id
+                            and 'pause' in (mode,prior.mode)):
+                        self._end(prior)
+                if quotas and not self._quota_ok(task_id, worker_id):
+                    return None
             ticket = secrets.token_urlsafe(24)
             digest = ticket_hash(ticket)
             if existing is not None:
+                existing.ticket_deadline = stamp + TICKET_TTL_S
                 existing.ticket_digest = digest
                 existing.last_active = stamp
                 return existing, ticket
@@ -114,6 +129,7 @@ class TerminalRegistry:
                 terminal_id=f"trm_{secrets.token_hex(8)}", ticket_digest=digest,
                 session_id=session_id, task_id=task_id, job_id=job_id, worker_id=worker_id,
                 access=access, readonly_only=readonly_only, expires_at=stamp + ttl_s,
+                mode=mode, workspace_path=workspace_path, ticket_deadline=stamp+TICKET_TTL_S,
                 claude_session_id=claude_session_id,
                 fencing_token=fencing_token, lease_until=lease_until,
             )
@@ -140,6 +156,7 @@ class TerminalRegistry:
             return list(self._sessions.values())
 
     def _queue(self, sess: TerminalSession, kind: str) -> None:
+        sess.sent_at = time.time()
         cmds = self._commands.setdefault(sess.worker_id, [])
         if len(cmds) >= MAX_COMMANDS:
             return
@@ -147,11 +164,17 @@ class TerminalRegistry:
             "kind": kind,
             "payload": {
                 "terminal_id": sess.terminal_id, "task_id": sess.task_id, "job_id": sess.job_id,
+                "mode":sess.mode,"workspace_path":sess.workspace_path,"leased":sess.lease_until is not None,
                 "access": sess.access, "readonly_only": sess.readonly_only,
                 "claude_session_id": sess.claude_session_id,
                 "fencing_token": sess.fencing_token, "lease_until": sess.lease_until,
             },
         })
+
+    def request_return(self,sess):
+        with self._lock:
+            if self._sessions.get(sess.terminal_id) is sess:
+                self._queue(sess,'return_terminal')
 
     def _push(self, sess: TerminalSession, frame: dict[str, Any]) -> None:
         loop = self._loop
@@ -203,7 +226,7 @@ class TerminalRegistry:
         with self._lock:
             sess = self._sessions.get(terminal_id)
             if (sess is None or sess.session_id != session_id or not verify_ticket(ticket, sess.ticket_digest)
-                    or stamp > sess.expires_at or sess.state not in {"opening", "ready", "connected"}):
+                    or stamp > sess.ticket_deadline or stamp > sess.expires_at or sess.state not in {"opening", "ready", "connected"}):
                 return None
             sess.state = "connected"
             sess.last_active = stamp
@@ -220,6 +243,13 @@ class TerminalRegistry:
     # -- worker sync -------------------------------------------------------
     def pop_commands(self, worker_id: str) -> list[dict[str, Any]]:
         with self._lock:
+            for sess in self._sessions.values():
+                if sess.worker_id!=worker_id or time.time()-sess.sent_at<1.5 or sess.state=="ready":
+                    continue
+                if sess.note is not None:
+                    self._queue(sess,'return_terminal')
+                elif not sess.received_output and not any(c["payload"]["terminal_id"]==sess.terminal_id for c in self._commands.get(worker_id,[])):
+                    self._queue(sess,'open_terminal')
             return self._commands.pop(worker_id, [])
 
     def apply_acks(self, worker_id: str, acks: list[dict[str, Any]]) -> None:
@@ -277,6 +307,8 @@ class TerminalRegistry:
                     continue
                 sess.last_active = time.time()
                 kind = frame.get("type")
+                if kind in ("output","error","ready"):
+                    sess.received_output=True
                 if kind == "output":
                     self._push(sess, {"type": "output", "data": str(frame.get("data") or "")})
                 elif kind == "exit":

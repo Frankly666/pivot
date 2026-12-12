@@ -6,7 +6,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from pivot_ledger import Ledger
+from sqlalchemy import select
+from pivot_ledger import Ledger, schema as S
 from pivot_ledger.views import get_task, search_tasks
 from pivot_loop import Tool, ToolCtx, ToolResult
 
@@ -20,21 +21,21 @@ class LookupInput(BaseModel):
 def make_lookup_tool(ledger: Ledger, session_id: str | None = None) -> Tool:
     def _handle(_ctx: ToolCtx, inp: LookupInput) -> ToolResult:
         with ledger.readonly() as db:
-            if inp.task_id:
-                data = get_task(db, inp.task_id, session_id)
-                if data is None:
-                    return ToolResult(content=f"任务不存在: {inp.task_id}", is_error=True)
-                t = data["task"]
-                evs = data["events"][-5:]
-                lines = [f"[{t['id']}]({t['state']}/{t['plugin']}) {t['goal']} | 结果:{t.get('latest_result') or '-'}"]
-                lines.extend(f"- {e['occurred_at']} {e['kind']}: {e['summary']}" for e in evs)
-                return ToolResult(content="\n".join(lines), details={"task": t, "events": evs})
-            q = (inp.query or "").strip()
-            rows = search_tasks(db, q, limit=min(20, max(1, inp.limit)), session_id=session_id) if q else []
-            if not rows:
-                return ToolResult(content="未找到匹配任务", details={"items": []})
-            lines = [f"[{r.id}]({r.state}/{r.plugin}) {r.goal} | {r.latest_result or r.blocker or ''}" for r in rows]
-            return ToolResult(content="\n".join(lines), details={"items": [r.model_dump(mode="json") for r in rows]})
+            rows = [db.get(S.Task,inp.task_id)] if inp.task_id else [db.get(S.Task,r.id) for r in
+                search_tasks(db,inp.query or '',limit=min(20,max(1,inp.limit)),session_id=session_id)]
+            items = []
+            for t in rows:
+                if t is None or (session_id is not None and t.session_id!=session_id):
+                    continue
+                active = db.scalars(select(S.Job).where(S.Job.task_id==t.id,S.Job.state.in_(('pending','leased','blocked'))).limit(8))
+                items.append({'id':t.id,'goal':t.goal,'state':t.state,'phase':t.phase,'blocker':t.blocker,
+                    'progress_summary':t.progress_summary,'latest_result':(t.latest_result or '')[:200],
+                    'plan':t.working_state.get('plan',[])[:6], 'workers':[(j.id,j.worker_id,j.state) for j in active],
+                    'artifacts':[{k:a.get(k) for k in ('title','sha256','size')} for a in t.artifacts[-3:]]})
+            from pivot_ledger.types import canonical_json
+            if not items:
+                return ToolResult('任务不存在' if inp.task_id else '未找到匹配任务',is_error=bool(inp.task_id))
+            return ToolResult(canonical_json(items)[:3800],details={'task':items[0]} if inp.task_id else {'items':items})
 
     return Tool(
         name="lookup",

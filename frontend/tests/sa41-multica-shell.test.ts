@@ -34,8 +34,8 @@ function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
 describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
   it('copies the rail spaces and the compose / help / settings footer (user 19:44: three tabs only)', () => {
     const html = renderToStaticMarkup(createElement(AppRail, {}))
-    for (const space of ['work', 'chat', 'autopilots']) expect(html).toContain(`data-space="${space}"`)
-    for (const gone of ['inbox', 'team']) expect(html).not.toContain(`data-space="${gone}"`)
+    for (const space of ['work', 'chat']) expect(html).toContain(`data-space="${space}"`)
+    for (const gone of ['inbox', 'team', 'autopilots']) expect(html).not.toContain(`data-space="${gone}"`)
     expect(html).not.toContain('mc-rail__badge')
     expect(html).not.toContain('mc-rail__workspace')
     expect(html).not.toContain('data-action="search"')
@@ -46,7 +46,7 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
     expect(html).toContain('data-rail-magpie')
     expect(html).toContain('mc-rail__footer')
     expect(html).toContain('aria-current="page"')
-    expect(chrome).toContain('data-mc="work-panel-composer"')
+    expect(chrome).toContain('<QuickDispatch')
     expect(shellCss).toContain('--mc-rail-w: 56px;')
     expect(shellCss).toContain('--mc-space-panel-w: 280px;')
   })
@@ -57,8 +57,8 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
       activeView: 'all_issues', onSelectView: () => undefined, activeProjectId: null,
       onSelectProject: () => undefined, onOpenDetail: () => undefined, peekedId: null,
     }))
-    for (const label of ['我的任务', '我的智能体在做', '全部任务', '全部视图', '项目', '全部 2 个项目', 'API 平台', '用户反馈']) expect(html).toContain(label)
-    expect(WORK_VIEW_KEYS).toEqual(['my_issues', 'my_agents', 'all_issues'])
+    for (const label of ['待你处理', '进行中', '全部任务', '已完成', '已归档', '项目', '全部 2 个项目', 'API 平台', '用户反馈']) expect(html).toContain(label)
+    expect(WORK_VIEW_KEYS).toEqual(['all_issues', 'my_issues', 'my_agents', 'completed', 'archived'])
     // SA-44: left dispatch removed; global Super Agent dispatch lives in the right drawer.
     expect(html).not.toContain('data-left-dispatch')
     expect(html).not.toContain('mc-panel__dispatch')
@@ -66,7 +66,7 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
     expect(projects.map((p) => p.title)).toEqual(['API 平台', '用户反馈'])
     expect(projects[0].count).toBe(2)
     expect(stage).toContain('<WorkPanel')
-    expect(stage).toContain('rightDrawer')
+    expect(stage).toContain('data-right-drawer')
   })
   it('mounts Multica shell in AppShell, maps tokens into --ds-* without a Tailwind stack', () => {
     expect(appShell).toContain('<AppRail')
@@ -109,7 +109,7 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
     expect(html).not.toContain('class="board-subbar"')
     expect(html).not.toContain('data-board-subbar')
     expect(html).toContain('data-mission-board')
-    expect(html).toContain('data-mission-archive-fold')
+    expect(html).toContain('data-mission-column-id="archived"')
     const headerEnd = html.indexOf('</header>')
     expect(html.indexOf('class="board"')).toBeGreaterThan(headerEnd)
   })
@@ -179,14 +179,12 @@ describe('SA-41 · Multica fluid board geometry', () => {
     expect(html).not.toContain('card-action')
     expect(designSystem).toContain('.card[data-peeked=\'true\'] .card__underlay')
   })
-  it('keeps Pivot kernel hooks: enterWalker / continueTask / MissionComposer / SA-38 card shell', () => {
-    expect(stage).toContain('onEnterWalker={enterWalker}')
-    expect(stage).toContain('onContinue={continueTask}')
-    // SA-44 rework: the global right drawer now uses ONE Multica CommentInput
-    // wired to dispatch.sendMessage; MissionComposer stays in the task peek.
-    expect(stage).toContain('<MissionTaskModal')
-    expect(stage).toContain('<GlobalSuperAgentDrawer')
-    expect(stage).toContain('<BoardArchiveFold')
+  it('binds task selection, follow-up, stop and archive controls to kernel state', () => {
+    expect(stage).toContain('onOpenTask={openTask}')
+    expect(stage).toContain('onSend={send}')
+    expect(stage).toContain('dispatch.stopTurn(turnId)')
+    expect(stage).toContain('<OrcaChatHost')
+    expect(stage).toContain('onToggleCollapsed={section.id === \'archived\'')
     expect(stage).toContain('buildMissionProjection(viewItems, searchQuery)')
     expect(stage).toContain('WORK_VIEW_META[activeView].filter')
     expect(stage).toContain('activeProjectId')

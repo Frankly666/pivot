@@ -34,9 +34,9 @@ const noopDispatch = {
 
 describe('SA-45 · Multica settings chrome shell', () => {
   it('keeps registry panes and Multica nav groups only for real panes', () => {
-    expect(SETTINGS_PANES.map((p) => p.id)).toEqual(['appearance', 'executors', 'safety'])
-    expect(modalSrc).toContain("paneIds: ['appearance', 'safety']")
-    expect(modalSrc).toContain("paneIds: ['executors']")
+    expect(SETTINGS_PANES.map((p) => p.id)).toEqual(['appearance', 'executors', 'safety', 'capabilities'])
+    expect(SETTINGS_PANES.filter(p => p.group === 'personal').map(p => p.id)).toEqual(['appearance', 'safety'])
+    expect(SETTINGS_PANES.filter(p => p.group === 'workspace').map(p => p.id)).toEqual(['executors', 'capabilities'])
     expect(modalSrc).toContain('data-mc="settings"')
     expect(modalSrc).not.toContain('billing')
     expect(modalSrc).not.toContain('MembersTab')
@@ -61,14 +61,13 @@ describe('SA-45 · Multica settings chrome shell', () => {
     expect(html).toContain('个人')
     expect(html).toContain('工作台')
     expect(html).toContain('外观')
-    expect(html).toContain('worker')
+    expect(html).toContain('执行器与模型')
+    expect(html).toContain('工具与技能')
     expect(html).toContain('安全与记忆')
-    expect(html).toContain('settings-page__head-title')
-    expect(html).toContain('mc-settings-scope')
-    expect(html).toContain('本机')
-    expect(html).toContain('所有更改已自动保存')
-    expect(html).toContain('aria-label="外观"')
-    expect(html).toContain('aria-label="关闭"')
+    expect(html).toContain('aria-label="设置路径"')
+    expect(html).toContain('aria-current="page"')
+    expect(html).toContain('返回工作区')
+    expect(html).not.toContain('所有更改已自动保存')
   })
 
   it('AppShell mounts settings as full page panel, not overlay dialog', () => {
@@ -80,7 +79,7 @@ describe('SA-45 · Multica settings chrome shell', () => {
   it('ports settings-layout helpers; content pad 32/40; nav min-height 32; no mission 36px win', () => {
     expect(chromeSrc).toContain('settings-layout.tsx')
     expect(main).toContain("import './styles/settings-multica.css'")
-    expect(settingsCss).toContain('--mc-settings-nav-w: 280px')
+    expect(settingsCss).toContain('--mc-settings-nav-column-w: clamp(216px, 18vw, 274px)')
     expect(settingsCss).toContain('padding: 32px 40px')
     expect(settingsCss).toContain('min-height: 32px')
     expect(settingsCss).toContain('height: 32px; /* h-8 */')

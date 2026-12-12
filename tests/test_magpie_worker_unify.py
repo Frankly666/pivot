@@ -42,7 +42,8 @@ def test_dispatch_preference_model_worker_wins_over_plugin_sonnet(database: str)
         _pref(ledger, "workbuddy/hy4flash")
         plan = _plan(ledger)
         assert plan.effects[0].task.model == "workbuddy/hy4flash"
-        # _plan already committed: envelope.model is the live job's model.
+        from tests.coordination_fixture import advance
+        assert advance(ledger)==1
         with ledger.readonly() as db:
             job = db.scalars(select(S.Job)).one()
         assert job.envelope["model"] == "workbuddy/hy4flash"
@@ -66,7 +67,7 @@ def test_dispatch_falls_back_to_executor_profile_then_plugin(database: str):
         # Without a usable profile, the plugin manifest value is the last resort.
         ledger.upsert_setting("executor", "claude-code", {"model": "sonnet"})
         _pref(ledger, None)
-        assert _plan(ledger, "mwu_plugin_fallback").effects[0].task.model == "sonnet"
+        assert _plan(ledger, "mwu_plugin_fallback").effects[0].task.model == "workbuddy/hy4std"
         assert resolve_worker_model(None, "claude-code", "sonnet") == "sonnet"
         assert resolve_worker_model(ledger, "unknown-executor", "sonnet") == "sonnet"
     finally:

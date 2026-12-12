@@ -134,8 +134,10 @@ describe('must-fix 3 · kernel headers are product-neutral', () => {
     expect(peek).toContain('<PeekWorkingChip item={item} tasks={tasks} />')
     expect(peek).not.toContain('FeedWorkingChip')
     expect(peek).not.toContain('Worker 在工作')
-    expect(drawer).toContain('FEED_ACTORS_KERNEL_WORKER')
-    expect(drawer).toContain('label="Worker 在工作"')
+    const chat = readFileSync(new URL('../src/features/mission/OrcaChatHost.tsx',import.meta.url),'utf8')
+    expect(chat).toContain('orcaWorkerRows({ item: selectedItem')
+    expect(chat).toContain('timings.some((timing) => timing.workedSeconds === null)')
+    expect(chat).toContain('working={working}')
     expect(peek).not.toContain('FEED_ACTORS.TRIAGE')
     expect(drawer).not.toContain('FEED_ACTORS.TRIAGE')
     // the chip body itself (PeekWorkingChip .. end of that function) never says 小组长

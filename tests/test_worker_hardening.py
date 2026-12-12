@@ -4,6 +4,7 @@ Every scenario runs a real child process through FakeExecutor; no real model and
 """
 
 from __future__ import annotations
+from tests.coordination_fixture import wait_jobs, with_coordinator, advance
 
 import json
 import os
@@ -260,6 +261,7 @@ def test_h4_child_sees_its_own_workspace_and_readonly_attachment(database: str, 
         item = cli.post("/api/v1/user/attachments", content=b"ATTACHMENT_BODY", headers={"X-Attachment-Name": "note.txt"}).json()
         cli.post("/api/v1/user/messages", json={"client_message_id": "wh_att", "text": "调研并读取资料", "attachments": [{"handle": item["handle"]}]}).raise_for_status()
         _await_terminal(cli, "wh_att")
+        wait_jobs(cli)
         jc = cli.post("/api/v1/admin/join-codes", json={"ttl_s": 300, "uses": 2}, headers={"X-Admin-Token": settings.admin_token}).json()["join_code"]
         adapter_cli = _TestClientAdapter(cli)
         wid, sec = adapter_cli.enroll(jc, "wh-worker", {"os": "linux"}, 1)
@@ -275,6 +277,7 @@ def test_h4_child_sees_its_own_workspace_and_readonly_attachment(database: str, 
         host = WorkerHost(WorkerConfig("http://testserver", wid, sec, "wh-worker", {"os": "linux"}, state_dir=state), client=adapter_cli,
                           executors={"claude-code": FakeExecutor("claude-code", mode="script", script=_probe(out, body), capabilities=ExecutorCapabilities(attachments=True))})
         ack = host.execute_job(job, extra_artifacts=[("report", "r.txt", b"report-bytes")])
+        wait_jobs(cli, state="done")
     assert ack["status"] == "accepted"
     assert cli.get(f"/api/v1/user/tasks/{job['task_id']}").json()["task"]["state"] == "done"
     got = json.loads(out.read_text(encoding="utf-8"))

@@ -145,7 +145,21 @@ def _mint_local_enrollment(ledger: Ledger, classes: list[str]) -> tuple[str, str
     return cred.worker_id, cred.secret
 
 
+def detect_local() -> dict[str, dict[str, bool | None]]:
+    """PATH presence in the control service. No credential or login inference."""
+    import shutil
+    # Only the bundled adapter is known here. Remote adapters come from node reports.
+    result = {}
+    for name,command in onboarding.CLASS_VERSION_CHECKS.items():
+        try:
+            installed = shutil.which(command.split()[0]) is not None
+        except OSError:
+            installed = None
+        result[name] = {'installed':installed, 'adapter':name == 'claude-code'}
+    return result
+
 def _register_profile_routes(router: APIRouter, ledger: Ledger) -> None:
+    router.get("/executor-detection")(detect_local)
     @router.get("/executor-profiles", response_model=ProfilesView)
     def get_executor_profiles() -> dict[str, Any]:
         return _profile_payload(ledger)

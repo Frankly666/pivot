@@ -1,3 +1,5 @@
+import { AgentGuide, type Detection } from './AgentDetection'
+import { GUIDES } from './executorCatalog'
 import { useId, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfileRequest } from '../../contracts/api'
@@ -32,6 +34,7 @@ type Props = {
   transport: KernelTransport
   connected: boolean
   open: boolean
+  detection?: Detection
   onlineNodes?: number
   onToggle: () => void
   onSaved?: (profile: ExecutorProfileDto) => void
@@ -39,7 +42,7 @@ type Props = {
 
 /** Orca AgentCatalogRow interaction, backed by one complete Pivot executor profile.
  * Collapsing the row keeps its unsaved draft. Access remains server-defined. */
-export function AgentRow({ id, initial, models, transport, connected, open, onlineNodes, onToggle, onSaved }: Props) {
+export function AgentRow({ id, initial, models, transport, connected, open, detection = {status:'未知',adapter:false,remote:false}, onlineNodes, onToggle, onSaved }: Props) {
   const label = CATALOG_LABELS[id] ?? id
   const panelId = useId()
   const [saved, setSaved] = useState(() => editable(initial))
@@ -84,8 +87,10 @@ export function AgentRow({ id, initial, models, transport, connected, open, onli
           <span className="agent-icon" aria-hidden="true"><ExecutorAgentIcon executorClass={id} size={20} /></span>
           <span className="agent-identity">
             <strong>{label}</strong>
+            <small>{GUIDES[id]?.use}</small>
             <small title={saved.model}>{modelName(saved.model)} · 思考强度 {effortLabels[saved.effort] ?? saved.effort} · 并发 {saved.max_concurrent} · 超时 {saved.timeout_s}s</small>
           </span>
+          <span className="agent-detection">{detection.status}</span>
           <span className={`agent-row-badge${dirty ? ' is-dirty' : notice ? ' is-saved' : saved.enabled && onlineNodes ? ' is-online' : ''}`} role="status">
             {busy ? '保存中…' : dirty ? '未保存' : notice || (!saved.enabled ? '已停用' : onlineNodes === undefined ? '' : onlineNodes > 0 ? `${onlineNodes} 节点在线` : '待接入节点')}
           </span>
@@ -98,6 +103,7 @@ export function AgentRow({ id, initial, models, transport, connected, open, onli
       </div>
       {error && <p role="alert">{error}</p>}
       <div id={panelId} hidden={!open} className="agent-options">
+        {open && <AgentGuide id={id} detection={detection}/>}
         <form onSubmit={(event) => { event.preventDefault(); void save(draft) }}>
           <fieldset disabled={busy}>
             <div className="agent-fields">

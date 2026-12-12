@@ -41,7 +41,14 @@ class PluginFollowupSpec(BaseModel):
     on: list[TaskState] = Field(default_factory=lambda: ["done"], min_length=1)
 
 
+class CoordinationSpec(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    prompt: str = Field(default='',max_length=480)
+    recommend: list[str] = Field(default_factory=list,max_length=8)
+
+
 class PluginManifest(BaseModel):
+    coordination: CoordinationSpec = Field(default_factory=CoordinationSpec)
     model_config = ConfigDict(extra="forbid")
     apiVersion: str = "pivot.plugin/v1"
     name: str
@@ -84,6 +91,7 @@ def _pack_plugin_dir(plugin_dir: Path) -> tuple[bytes, str]:
             ti.mode = 0o755 if f.name == "run.sh" else 0o644
             tf.addfile(ti, io.BytesIO(data))
     raw = buf.getvalue()
+    raw = raw[:4] + bytes(4) + raw[8:]  # deterministic gzip timestamp
     return raw, hashlib.sha256(raw).hexdigest()
 
 
@@ -105,12 +113,17 @@ def validate_plugin_dir(
         raw = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
             return None, ["plugin.yaml must be a mapping"], warnings
-        if len(raw) > 13:  # 12 + followups (ADR-0004)
-            errors.append(f"top-level attributes {len(raw)} > 13")
+        if raw.get('apiVersion','pivot.plugin/v1')!='pivot.plugin/v1':
+            errors.append('unsupported apiVersion')
         manifest = PluginManifest.model_validate(raw)
     except (yaml.YAMLError, ValidationError) as exc:
         return None, [str(exc)], warnings
 
+    for ref in manifest.coordination.recommend:
+        if not re.fullmatch(r'(skill|mcp|tool):[a-z0-9_-]{1,64}',ref):
+            errors.append('invalid capability key')
+    if any(path.is_symlink() for path in plugin_dir.rglob('*')):
+        errors.append('symlink forbidden in plugin')
     if not _NAME_RE.match(manifest.name):
         errors.append(f"invalid plugin name: {manifest.name}")
     if manifest.access not in {"readonly", "worktree", "external"}:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+import uuid
 from collections import deque
 from dataclasses import dataclass
 from typing import Any, AsyncIterator
@@ -31,14 +32,20 @@ class EventBus:
 
     def __init__(self, maxlen: int = 500) -> None:
         self._lock = threading.Lock()
+        self.epoch = uuid.uuid4().hex
         self._cursor = 0
         self._history: deque[SseEvent] = deque(maxlen=maxlen)
         self._waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = []
 
+    @property
+    def cursor(self):
+        with self._lock:
+            return self._cursor
+
     def publish(self, event: str, data: dict[str, Any], *, session_id: str = "user:primary", channel: str = "web") -> SseEvent:
         with self._lock:
             self._cursor += 1
-            ev = SseEvent(cursor=self._cursor, event=event, channel=channel, session_id=session_id, data=data)
+            ev = SseEvent(cursor=self._cursor, event=event, channel=channel, session_id=session_id, data={**data, "epoch": self.epoch})
             self._history.append(ev)
             waiters = list(self._waiters)
         for loop, flag in waiters:
@@ -53,31 +60,37 @@ class EventBus:
             items = [e for e in items if e.event in {"runtime", "heartbeat"} or (channel in {None, e.channel} and session_id in {None, e.session_id})]
         return items
 
-    async def subscribe(self, *, after_cursor: int = 0, channel: str | None = None, session_id: str | None = None, once: bool = False) -> AsyncIterator[str]:
+    async def subscribe(self, *, after_cursor: int = 0, epoch: str | None = None, channel: str | None = None, session_id: str | None = None, once: bool = False) -> AsyncIterator[str]:
         cur = after_cursor
-        for ev in self.after(cur, channel=channel, session_id=session_id):
-            cur = ev.cursor
-            yield ev.format_sse()
-        if once:
-            yield SseEvent(cursor=cur, event="heartbeat", channel=channel or "web", session_id="user:primary", data={"ok": True}).format_sse()
-            return
         loop = asyncio.get_running_loop()
         flag = asyncio.Event()
         with self._lock:
             self._waiters.append((loop, flag))
         try:
             while True:
-                pending = self.after(cur, channel=channel, session_id=session_id)
-                if pending:
-                    for ev in pending:
-                        cur = ev.cursor
-                        yield ev.format_sse()
-                    continue
                 flag.clear()
+                with self._lock:
+                    end = self._cursor
+                    gap = cur > end or (epoch is not None and epoch != self.epoch) or (
+                        self._history and cur < self._history[0].cursor - 1)
+                    pending = [e for e in self._history if e.cursor > cur and (
+                        e.event in {"runtime", "heartbeat"} or
+                        (channel in (None, e.channel) and session_id in (None, e.session_id)))]
+                cur = end
+                if gap:
+                    yield SseEvent(cur, "resync_required", channel or "web", session_id or "user:primary",
+                                   {"epoch": self.epoch}).format_sse()
+                    return
+                for ev in pending:
+                    yield ev.format_sse()
+                if once:
+                    yield SseEvent(cur, "heartbeat", channel or "web", session_id or "user:primary",
+                                   {"epoch": self.epoch, "ok": True}).format_sse()
+                    return
                 try:
                     await asyncio.wait_for(flag.wait(), timeout=15.0)
                 except asyncio.TimeoutError:
-                    yield SseEvent(cursor=cur, event="heartbeat", channel=channel or "web", session_id="user:primary", data={"ok": True}).format_sse()
+                    yield SseEvent(cursor=cur, event="heartbeat", channel=channel or "web", session_id=session_id or "user:primary", data={"ok": True, "epoch": self.epoch}).format_sse()
         finally:
             with self._lock:
                 self._waiters = [(lp, fl) for lp, fl in self._waiters if fl is not flag]

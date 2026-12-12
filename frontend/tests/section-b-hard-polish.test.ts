@@ -169,8 +169,8 @@ describe('HARD 5 · diff +N/−M and work group', () => {
     failedHost.unmount()
   })
   it('exposes optional DiffStat fields on TaskEventDto (structured path/+N/−M)', () => {
-    const dto = readFileSync(new URL('../src/contracts/api.ts', import.meta.url), 'utf8')
-    const body = dto.slice(dto.indexOf('export interface TaskEventDto'), dto.indexOf('export interface TaskDetailDto'))
+    const dto = readFileSync(new URL('../src/contracts/execution.ts', import.meta.url), 'utf8')
+    const body = dto.slice(dto.indexOf('export interface TaskEventDto'), dto.indexOf('export interface WalkerDto'))
     expect(body).toContain('readonly summary: string')
     expect(body).toContain('readonly path?: string | null')
     expect(body).toContain('readonly additions?: number | null')
@@ -222,7 +222,9 @@ describe('§B invariants', () => {
   })
   it('never puts forbidden product strings in the UI', () => {
     for (const source of [stage, modal, composerSource, markdownSource, timeline, css]) {
-      expect(source).not.toMatch(/\bStop\b|T3|Orca|WorkBuddy|Atom/)
+      // Product copy is distinct from imported component names and provenance comments.
+      const copy = source.match(/>[^<>{}\n]+<|(?:aria-label|title|placeholder|alt)="[^"]+"/g) ?? []
+      expect(copy.join(' ')).not.toMatch(/\bStop\b|T3|Orca|WorkBuddy|Atom/)
     }
   })
 })

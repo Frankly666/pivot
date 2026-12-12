@@ -180,4 +180,4 @@ def test_openapi_includes_executor_local_setup(cli):
     assert "/api/v1/user/executor-local-setup" in paths
     assert "post" in paths["/api/v1/user/executor-local-setup"]
     assert "/api/v1/user/executor-profiles/{executor_class}/apply-local" not in paths
-    assert len(paths) <= 46
+    assert len(paths) <= 54

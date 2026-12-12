@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text, tuple_
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
@@ -26,9 +26,13 @@ class ClaimedTurn:
     message: MessageView
     owner: str
     attempt: int
+    batch: list[str]
+    version: int
 
 
-def request_hash(text: str, task_ref: str | None, attachments: list[dict[str, Any]]) -> str:
+def request_hash(text: str, task_ref: str | None, attachments: list[dict[str, Any]], worker_model=None) -> str:
+    if worker_model is not None:
+        return sha256_text(canonical_json([text,task_ref,attachments,worker_model]))
     return sha256_text(canonical_json({"text": text, "task_ref": task_ref, "attachments": attachments}))
 
 
@@ -52,7 +56,10 @@ def _existing(db: Session, session_id: str, client_id: str, digest: str) -> Acce
     return AcceptedMessage(msg_to_view(row), True)
 
 
-def accept_message(db: Session, session_id: str, client_id: str, text: str, *, channel: str, peer_id: str | None, task_ref: str | None, attachments: list[dict[str, Any]] | None, model: str | None = None) -> AcceptedMessage:
+def accept_message(db: Session, session_id: str, client_id: str, text: str, *, channel: str, peer_id: str | None, task_ref: str | None, attachments: list[dict[str, Any]] | None, model: str | None = None, worker_model=None) -> AcceptedMessage:
+    lock_scope(db,session_id,task_ref)
+    if session_id.startswith('daily:') and (task_ref or worker_model):
+        raise LedgerError('daily_only','日常对话不可派单',status=422)
     clean = redact_text(text, field="message.text")
     if not clean.strip() and not attachments:
         raise LedgerError("empty_message", "请输入指令或添加资料。", status=422)
@@ -60,7 +67,7 @@ def accept_message(db: Session, session_id: str, client_id: str, text: str, *, c
     refs = redact_payload(attachments or [], field="message.attachments")
     if len(refs) > 4 or any(set(ref) != {"handle"} or not isinstance(ref.get("handle"), str) for ref in refs):
         raise LedgerError("invalid_attachments", "附件引用格式或数量无效。", status=422)
-    digest = request_hash(clean, task_ref, refs)
+    digest = request_hash(clean, task_ref, refs, worker_model)
     found = _existing(db, session_id, client_id, digest)
     if found:
         return found
@@ -79,7 +86,11 @@ def accept_message(db: Session, session_id: str, client_id: str, text: str, *, c
     mid = f"msg_{uuid.uuid4().hex[:16]}"
     tid = f"trn_{mid.removeprefix('msg_')}"
     blocks = ([{"kind": "task_ref", "task_id": task_ref}] if task_ref else []) + ([{"kind": "attachments", "items": bound}] if bound else []) + ([{"kind": "model", "id": model}] if model else [])
-    message = S.Message(id=mid, session_id=session_id, channel=channel, client_message_id=client_id, role="user", text=clean, blocks=blocks, status="pending", turn_id=tid, created_at=now)
+    if not task_ref and not session_id.startswith('daily:'):
+        pref = db.get(S.Setting, ('preference','model.worker'))
+        chosen = worker_model if worker_model is not None else (pref.value.get('value') if pref else '')
+        blocks.append({'kind':'worker_model','id':chosen or ''})
+    message = S.Message(id=mid, task_id=task_ref, session_id=session_id, channel=channel, client_message_id=client_id, role="user", text=clean, blocks=blocks, status="pending", turn_id=tid, created_at=now)
     db.add(message)
     db.flush()
     db.add(S.Idempotency(scope="message_accept", key=f"{session_id}:{client_id}", result={"request_hash": digest, **_receipt(message, False)}, created_at=now))
@@ -90,8 +101,17 @@ def _owner(db: Session, turn_id: str) -> S.Setting | None:
     return db.get(S.Setting, ("turn_owner", turn_id))
 
 
+def lock_scope(db, session_id, task_id):
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"),
+               {"scope": canonical_json([session_id, task_id])})
+
+
 def claim_turn(db: Session, turn_id: str, owner: str, ttl_s: int = 300) -> ClaimedTurn | None:
-    row = db.scalars(select(S.Message).where(S.Message.turn_id == turn_id, S.Message.role == "user").with_for_update()).first()
+    scope = db.execute(select(S.Message.session_id, S.Message.task_id).where(
+        S.Message.turn_id == turn_id, S.Message.role.in_(("user", "wake")))).first()
+    if scope:
+        lock_scope(db, *scope)
+    row = db.scalars(select(S.Message).where(S.Message.turn_id == turn_id, S.Message.role.in_(("user", "wake"))).with_for_update()).first()
     if row is None:
         raise LedgerError("turn_not_found", "回合不存在。", status=404)
     if row.status in {"done", "failed", "aborted"}:
@@ -100,10 +120,9 @@ def claim_turn(db: Session, turn_id: str, owner: str, ttl_s: int = 300) -> Claim
     if row.status != "processing":
         if meta is not None and datetime.fromisoformat(str((meta.value or {})["lease_until"])) > now:
             return None
-        if meta is not None:
-            db.delete(meta)
-            meta = None
-        predecessor = db.scalars(select(S.Message).where(S.Message.session_id == row.session_id, S.Message.role == "user", S.Message.created_at < row.created_at, S.Message.status.in_(("pending", "processing")))).first()
+        predecessor = db.scalars(select(S.Message).where(S.Message.session_id == row.session_id, S.Message.role.in_(("user", "wake")), S.Message.task_id == row.task_id,
+            (S.Message.status == "processing") | ((S.Message.status == "pending") &
+            (tuple_(S.Message.created_at, S.Message.id) < (row.created_at, row.id))))).first()
         if predecessor is not None:
             return None
     if row.status == "processing" and meta is None:
@@ -124,11 +143,17 @@ def claim_turn(db: Session, turn_id: str, owner: str, ttl_s: int = 300) -> Claim
         db.add(S.Setting(namespace="turn_owner", key=row.turn_id or "", value=values, updated_at=now))
     row.status = "processing"
     db.flush()
-    return ClaimedTurn(msg_to_view(row), owner, attempt)
+    from pivot_ledger.inbox import take_batch
+    view, batch = take_batch(db,row,msg_to_view(row))
+    task = db.get(S.Task,row.task_id) if row.task_id else None
+    if task:
+        view = view.model_copy(update={'blocks':[b for b in view.blocks if b.get('kind')!='model'] +
+            [{'kind':'model','id':task.model_policy.get('model') or 'workbuddy/hy4std'}]})
+    return ClaimedTurn(view, owner, attempt, batch, task.wake_version if task else 0)
 
 
 def renew_turn_lease(db: Session, turn_id: str, owner: str, attempt: int, ttl_s: int = 300) -> bool:
-    row = db.scalars(select(S.Message).where(S.Message.turn_id == turn_id, S.Message.role == "user").with_for_update()).first()
+    row = db.scalars(select(S.Message).where(S.Message.turn_id == turn_id, S.Message.role.in_(("user", "wake"))).with_for_update()).first()
     if row is None or row.status != "processing":
         return False
     meta = _owner(db, turn_id)
@@ -140,12 +165,16 @@ def renew_turn_lease(db: Session, turn_id: str, owner: str, attempt: int, ttl_s:
 
 
 def next_pending_turn(db: Session, session_id: str) -> str | None:
-    row = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.role == "user", S.Message.status == "pending").order_by(S.Message.created_at).limit(1)).first()
+    row = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.role.in_(("user", "wake")), S.Message.status == "pending").order_by(S.Message.created_at).limit(1)).first()
     return row.turn_id if row else None
 
 
-def recoverable_turns(db: Session) -> list[str]:
-    rows = db.scalars(select(S.Message).where(S.Message.role == "user", S.Message.status.in_(("pending", "processing"))).order_by(S.Message.created_at)).all()
+def recoverable_turns(db: Session, session_id: str | None = None) -> list[str]:
+    """Recoverable turns across all sessions, or only those that belong to `session_id`."""
+    stmt = select(S.Message).where(S.Message.role.in_(("user", "wake")), S.Message.status.in_(("pending", "processing")))
+    if session_id is not None:
+        stmt = stmt.where(S.Message.session_id == session_id)
+    rows = db.scalars(stmt.order_by(S.Message.created_at)).all()
     result = []
     for row in rows:
         if row.status == "pending":

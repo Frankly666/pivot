@@ -75,7 +75,7 @@ def test_recorded_success_stream_parses_to_progress_then_completed_with_usage():
     assert kinds[0] == "progress" and kinds[-1] == "completed", kinds
     progress = [p for p in out if p.summary]
     assert progress[0].summary == "读取 notes.txt"  # plain language, not `调用工具 Read: {...}`
-    assert len(out) == 4  # init session id, tool call, final answer text, receipt
+    assert len(out) == 5  # init session id, real thinking metadata, tool call, answer text, receipt
     assert out[0].session_id == "fef7186a-7647-48ee-ac38-c7a80023ccd4"
     final = out[-1]
     assert "蓝鲸" in final.summary and "2026-12-31" in final.summary

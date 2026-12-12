@@ -7,10 +7,11 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
+from pivot_ledger.equipment import equipment_digest
 from pivot_ledger.guard import approval_params, gate_params_hash
 from pivot_ledger.types import ClaimResult, canonical_json, sha256_text, utcnow
 
@@ -42,8 +43,8 @@ def _external_approved(db: Session, task: S.Task, job: S.Job) -> bool:
     if task.access != "external":
         return True
     goal = str((job.envelope or {}).get("goal") or task.goal)
-    expected = gate_params_hash("approval", approval_params(task.id, job.iteration, task.plugin, task.repo, goal, task.access))
-    row = db.scalars(select(S.Gate).where(S.Gate.task_id == task.id, S.Gate.kind == "approval", S.Gate.state == "resolved").order_by(S.Gate.resolved_at.desc())).first()
+    expected = gate_params_hash("approval", approval_params(task.id, job.iteration, task.plugin, task.repo, goal, task.access, equipment_digest((job.envelope or {}).get("equipment"))))
+    row = db.scalars(select(S.Gate).where(S.Gate.task_id == task.id, S.Gate.job_id == (job.id if task.dispatch_spec else None), S.Gate.kind == "approval", S.Gate.state == "resolved").order_by(S.Gate.resolved_at.desc())).first()
     return row is not None and (row.payload or {}).get("decision") == "approve" and row.params_hash == expected
 
 
@@ -62,7 +63,7 @@ def _lease_matched_job(db: Session, worker: S.Worker, job: S.Job, task: S.Task, 
     env["upstream"] = upstream
     env["envelope_hash"] = "sha256:" + sha256_text(canonical_json({k: v for k, v in env.items() if k != "envelope_hash"}))
     job.envelope = env
-    db.execute(text("UPDATE tasks SET state = 'working', next_action = NULL, updated_at = :now WHERE id = :tid"), {"now": now, "tid": task.id})
+    db.execute(text("UPDATE tasks SET state = CASE WHEN state='waiting' THEN state ELSE 'working' END, updated_at = :now WHERE id = :tid"), {"now": now, "tid": task.id})
     db.execute(
         text(
             "INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) "
@@ -89,19 +90,27 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None) 
     if worker is None or worker.revoked or worker.paused:
         return ClaimResult()
     now = now or utcnow()
+    db.execute(text("SELECT pg_advisory_xact_lock(18270521)"))
+    active = select(func.count()).select_from(S.Job).where(S.Job.state == 'leased')
+    policy = db.get(S.Setting, ('runtime', 'policy'))
+    quota = int(policy.value.get('max_concurrent', 8)) if policy else 8
+    if db.scalar(active) >= quota or db.scalar(active.where(S.Job.worker_id == worker_id)) >= worker.capacity:
+        return ClaimResult()
     worker.last_seen_at = now
     stmt = (
         select(S.Job)
         .join(S.Task, S.Job.task_id == S.Task.id)
         .where(S.Job.state == "pending", S.Job.available_at <= now)
         .order_by(S.Task.priority.asc(), (S.Job.worker_id == worker_id).desc(), S.Job.created_at.asc())
-        .with_for_update(of=S.Job, skip_locked=True)
+        .with_for_update(of=[S.Task, S.Job], skip_locked=True)
         .limit(20)
     )
     labels = dict(worker.labels or {})
     for job in db.scalars(stmt).all():
         task = db.get(S.Task, job.task_id)
-        if task is None or task.state not in ("queued", "waiting"):
+        if task is None or task.state not in ("queued", "waiting", "working"):
+            continue
+        if labels.get("readonly_only") and task.access != "readonly":
             continue
         if not _labels_match(list(job.requires or []), labels):
             continue
@@ -126,6 +135,6 @@ def supersede_job(db: Session, task_id: str, reason: str) -> None:
     now = utcnow()
     db.execute(
         update(S.Job)
-        .where(S.Job.task_id == task_id, S.Job.state.in_(("pending", "leased")))
+        .where(S.Job.task_id == task_id, S.Job.state.in_(("pending", "leased", "blocked")))
         .values(state="dead", fencing_token=S.Job.fencing_token + 1, updated_at=now)
     )

@@ -140,6 +140,100 @@
         "title": "ActionView",
         "type": "object"
       },
+      "ActiveJobView": {
+        "description": "Read-only projection of the job currently representing a task's run.\n\nJobs have no started_at/completed_at columns: both are derived from existing\njob timestamps and events.occurred_at, and stay null when there is no evidence.",
+        "properties": {
+          "attempts": {
+            "default": 0,
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "executor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executor"
+          },
+          "fencing_token": {
+            "default": 0,
+            "title": "Fencing Token",
+            "type": "integer"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "job_state": {
+            "enum": [
+              "blocked",
+              "pending",
+              "leased",
+              "done",
+              "failed",
+              "dead"
+            ],
+            "title": "Job State",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Id"
+          },
+          "worker_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Name"
+          }
+        },
+        "required": [
+          "job_id",
+          "job_state"
+        ],
+        "title": "ActiveJobView",
+        "type": "object"
+      },
       "ActiveTurn": {
         "properties": {
           "message_id": {
@@ -246,6 +340,168 @@
         "title": "AttachmentRefReq",
         "type": "object"
       },
+      "CapabilityPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_attach": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Attach"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          }
+        },
+        "title": "CapabilityPatch",
+        "type": "object"
+      },
+      "CapabilityView": {
+        "additionalProperties": false,
+        "description": "One library entry, or with `?catalog_only=true` one built-in offered for install.",
+        "properties": {
+          "access_tier": {
+            "default": "readonly",
+            "title": "Access Tier",
+            "type": "string"
+          },
+          "auto_attach": {
+            "default": true,
+            "title": "Auto Attach",
+            "type": "boolean"
+          },
+          "category": {
+            "default": "",
+            "title": "Category",
+            "type": "string"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "env_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Env Keys",
+            "type": "array"
+          },
+          "executable": {
+            "default": false,
+            "title": "Executable",
+            "type": "boolean"
+          },
+          "executors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Executors",
+            "type": "array"
+          },
+          "installed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installed"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "missing_env_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Env Keys",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "requires": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Requires",
+            "type": "array"
+          },
+          "sha256": {
+            "default": "",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "source": {
+            "default": "user",
+            "title": "Source",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "worker_env": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Worker Env",
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "slug",
+          "name"
+        ],
+        "title": "CapabilityView",
+        "type": "object"
+      },
       "ChannelView": {
         "properties": {
           "addr": {
@@ -279,6 +535,30 @@
           "name"
         ],
         "title": "ChannelView",
+        "type": "object"
+      },
+      "Choice": {
+        "properties": {
+          "key": {
+            "maxLength": 140,
+            "title": "Key",
+            "type": "string"
+          },
+          "op": {
+            "enum": [
+              "add",
+              "remove",
+              "default"
+            ],
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "op"
+        ],
+        "title": "Choice",
         "type": "object"
       },
       "ConsoleDto": {
@@ -324,15 +604,136 @@
         "title": "ConsoleDto",
         "type": "object"
       },
+      "CoordinationSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "prompt": {
+            "default": "",
+            "maxLength": 480,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "recommend": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Recommend",
+            "type": "array"
+          }
+        },
+        "title": "CoordinationSpec",
+        "type": "object"
+      },
+      "DeleteResult": {
+        "additionalProperties": false,
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "slug",
+          "deleted"
+        ],
+        "title": "DeleteResult",
+        "type": "object"
+      },
       "EventView": {
         "properties": {
           "actor": {
             "title": "Actor",
             "type": "string"
           },
+          "additions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Additions"
+          },
+          "artifact_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Sha256"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "deletions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deletions"
+          },
+          "equipment": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Equipment",
+            "type": "array"
+          },
+          "gate_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gate Id"
+          },
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
           },
           "kind": {
             "title": "Kind",
@@ -342,9 +743,64 @@
             "title": "Occurred At",
             "type": "string"
           },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "role_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Label"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
           "summary": {
             "title": "Summary",
             "type": "string"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "thinking_duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking Duration Ms"
           }
         },
         "required": [
@@ -412,6 +868,17 @@
                 "type": "null"
               }
             ]
+          },
+          "turn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn"
           }
         },
         "required": [
@@ -442,6 +909,17 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
           },
           "kind": {
             "enum": [
@@ -608,6 +1086,91 @@
         "title": "JoinCodeView",
         "type": "object"
       },
+      "LocalSetupReq": {
+        "additionalProperties": false,
+        "properties": {
+          "also_enroll_worker": {
+            "default": true,
+            "title": "Also Enroll Worker",
+            "type": "boolean"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Classes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "classes"
+        ],
+        "title": "LocalSetupReq",
+        "type": "object"
+      },
+      "LocalSetupResult": {
+        "description": "Same-host Magpie + worker setup (ADR-0005 §2 loopback exception).",
+        "properties": {
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "models": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "object"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "classes",
+          "models",
+          "steps"
+        ],
+        "title": "LocalSetupResult",
+        "type": "object"
+      },
       "MessageReceipt": {
         "properties": {
           "client_message_id": {
@@ -670,6 +1233,17 @@
             "title": "Client Message Id",
             "type": "string"
           },
+          "consumed_by_turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consumed By Turn Id"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -690,6 +1264,17 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
           },
           "text": {
             "title": "Text",
@@ -886,6 +1471,9 @@
             "title": "Apiversion",
             "type": "string"
           },
+          "coordination": {
+            "$ref": "#/components/schemas/CoordinationSpec"
+          },
           "executor": {
             "title": "Executor",
             "type": "string"
@@ -1017,6 +1605,18 @@
             "maxLength": 4000,
             "title": "Text",
             "type": "string"
+          },
+          "worker_model": {
+            "anyOf": [
+              {
+                "pattern": "^(workbuddy/hy4(std|flash))?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Model"
           }
         },
         "required": [
@@ -1187,6 +1787,35 @@
         "title": "ProfilesView",
         "type": "object"
       },
+      "Question": {
+        "additionalProperties": false,
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/AttachmentRefReq"
+            },
+            "maxItems": 4,
+            "title": "Attachments",
+            "type": "array"
+          },
+          "client_message_id": {
+            "format": "uuid",
+            "title": "Client Message Id",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 4000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_message_id",
+          "text"
+        ],
+        "title": "Question",
+        "type": "object"
+      },
       "ResolveGateReq": {
         "additionalProperties": false,
         "properties": {
@@ -1224,6 +1853,18 @@
           "decision"
         ],
         "title": "ResolveGateReq",
+        "type": "object"
+      },
+      "ReturnRequest": {
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "title": "ReturnRequest",
         "type": "object"
       },
       "RevokeResult": {
@@ -1428,6 +2069,16 @@
             "title": "Actions",
             "type": "array"
           },
+          "active_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveJobView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "after_task_id": {
             "anyOf": [
               {
@@ -1462,6 +2113,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "created_by_turn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Turn"
+          },
           "goal": {
             "title": "Goal",
             "type": "string"
@@ -1485,6 +2147,11 @@
             ],
             "title": "Latest Result"
           },
+          "model_policy": {
+            "additionalProperties": true,
+            "title": "Model Policy",
+            "type": "object"
+          },
           "next_action": {
             "anyOf": [
               {
@@ -1507,6 +2174,11 @@
             ],
             "title": "Parent Task Id"
           },
+          "phase": {
+            "default": "legacy",
+            "title": "Phase",
+            "type": "string"
+          },
           "plugin": {
             "title": "Plugin",
             "type": "string"
@@ -1514,6 +2186,17 @@
           "priority": {
             "title": "Priority",
             "type": "integer"
+          },
+          "progress_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Summary"
           },
           "repo": {
             "anyOf": [
@@ -1603,16 +2286,15 @@
             ],
             "title": "Job Id"
           },
-          "worker_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+          "mode": {
+            "default": "view",
+            "enum": [
+              "view",
+              "pause",
+              "resume"
             ],
-            "title": "Worker Id"
+            "title": "Mode",
+            "type": "string"
           },
           "reissue": {
             "anyOf": [
@@ -1624,6 +2306,17 @@
               }
             ],
             "title": "Reissue"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Id"
           }
         },
         "title": "TerminalReq",
@@ -1800,6 +2493,17 @@
               }
             ],
             "title": "Worker Name"
+          },
+          "workspace_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Path"
           }
         },
         "required": [
@@ -2130,6 +2834,244 @@
         ]
       }
     },
+    "/api/v1/user/capabilities": {
+      "get": {
+        "operationId": "list_capabilities_api_v1_user_capabilities_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "catalog_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Catalog Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CapabilityView"
+                  },
+                  "title": "Response List Capabilities Api V1 User Capabilities Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Capabilities",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/capabilities/{kind}/{slug}": {
+      "delete": {
+        "description": "Drops the library row. The stored skill text stays: a job may still reference its digest.",
+        "operationId": "delete_capability_api_v1_user_capabilities__kind___slug__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-command-id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Command-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Capability",
+        "tags": [
+          "user"
+        ]
+      },
+      "patch": {
+        "description": "Only the two switches. No definition changes here, so an unauthenticated caller may use it.",
+        "operationId": "patch_capability_api_v1_user_capabilities__kind___slug__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-command-id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Command-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CapabilityPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilityView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Capability",
+        "tags": [
+          "user"
+        ]
+      },
+      "put": {
+        "operationId": "put_capability_api_v1_user_capabilities__kind___slug__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-command-id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Command-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilityView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Capability",
+        "tags": [
+          "user"
+        ]
+      }
+    },
     "/api/v1/user/channels/{name}/{subpath}": {
       "delete": {
         "operationId": "proxy_channel_delete",
@@ -2327,6 +3269,533 @@
           }
         },
         "summary": "Proxy Channel",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/daily": {
+      "get": {
+        "operationId": "history_api_v1_user_daily_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "web",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "peer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Peer Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "History",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/daily/{thread}": {
+      "get": {
+        "operationId": "read_api_v1_user_daily__thread__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "web",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "peer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Peer Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MessageView"
+                  },
+                  "title": "Response Read Api V1 User Daily  Thread  Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read",
+        "tags": [
+          "user"
+        ]
+      },
+      "post": {
+        "operationId": "ask_api_v1_user_daily__thread__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "web",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "peer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Peer Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Question"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/daily/{thread}/attachments": {
+      "post": {
+        "operationId": "upload_api_v1_user_daily__thread__attachments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "web",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "peer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Peer Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-attachment-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Attachment-Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentDto"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/daily/{thread}/stop": {
+      "post": {
+        "operationId": "stop_api_v1_user_daily__thread__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "turn_id",
+            "required": true,
+            "schema": {
+              "title": "Turn Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "web",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "peer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Peer Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/daily/{thread}/stream": {
+      "get": {
+        "operationId": "stream_api_v1_user_daily__thread__stream_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "once",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Once",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "web",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "peer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Peer Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/executor-detection": {
+      "get": {
+        "description": "PATH presence in the control service. No credential or login inference.",
+        "operationId": "detect_local_api_v1_user_executor_detection_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "type": "object"
+                  },
+                  "title": "Response Detect Local Api V1 User Executor Detection Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Detect Local",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/executor-local-setup": {
+      "post": {
+        "description": "Same-host Magpie CLI bind + local worker enroll/setup (ADR-0005 §2 loopback exception).\n\nMagpie :3425 has no HTTP set-agent API — subprocess CLI only. Does not use\nmaterialize_claude_config (job isolation). On failure returns ok=false + copyable command.",
+        "operationId": "executor_local_setup_api_v1_user_executor_local_setup_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-command-id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Command-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalSetupReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalSetupResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Executor Local Setup",
         "tags": [
           "user"
         ]
@@ -2992,6 +4461,22 @@
       "get": {
         "operationId": "stream_api_v1_user_stream_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Epoch"
+            }
+          },
           {
             "in": "query",
             "name": "after",
@@ -3708,6 +5193,146 @@
         ]
       }
     },
+    "/api/v1/user/tasks/{tid}/equipment": {
+      "get": {
+        "operationId": "read_api_v1_user_tasks__tid__equipment_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tid",
+            "required": true,
+            "schema": {
+              "title": "Tid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "web",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "peer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Peer Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read",
+        "tags": [
+          "user"
+        ]
+      },
+      "put": {
+        "operationId": "write_api_v1_user_tasks__tid__equipment_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tid",
+            "required": true,
+            "schema": {
+              "title": "Tid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "web",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "peer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Peer Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Choice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Write",
+        "tags": [
+          "user"
+        ]
+      }
+    },
     "/api/v1/user/terminals/{terminal_id}": {
       "delete": {
         "operationId": "close_terminal_api_v1_user_terminals__terminal_id__delete",
@@ -3773,6 +5398,82 @@
           }
         },
         "summary": "Close Terminal",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/terminals/{terminal_id}/return": {
+      "post": {
+        "operationId": "hand_back_api_v1_user_terminals__terminal_id__return_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "terminal_id",
+            "required": true,
+            "schema": {
+              "title": "Terminal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "web",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "peer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Peer Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hand Back",
         "tags": [
           "user"
         ]

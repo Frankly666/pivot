@@ -1,12 +1,5 @@
-/* UX-TWO · 逐文件照抄出处（A 阶段 FILE-lib__transport.md）
- * 权威成品：.artifacts/ui-explore/js/app.js:192 (data-act="dbg-toggle")；
- * 内核契约：.artifacts/ui-explore/js/kernel.js:178,205,345（6 态 / 3 门禁 / 5 回合态）；
- * 词表与动效：.artifacts/ui-explore/styles/app.css、styles/tokens.css；
- * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
- * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
- */
-/** Sole network boundary in frontend/src (F1 enforced by check_shape.py). */
-
+import type { CapabilityView, CapabilityWrite, Kind } from '../contracts/capabilities'
+import { uid } from './ids'
 import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, JoinCodeRevokeDto, JoinCodeViewDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../contracts/api'
 import { STREAM_STALE_MS } from './reconnect'
 
@@ -58,7 +51,7 @@ export interface StreamHandlers {
 }
 
 export interface StreamDisconnect {
-  readonly reason: 'stream' | 'stale'
+  readonly reason: 'stream' | 'stale' | 'resync'
   readonly status: number | null
   readonly cursor: number
 }
@@ -69,7 +62,42 @@ export interface TaskActionResultDto {
   readonly created_task?: WorkItemDto | null
 }
 
+import type { Thread, Question, AgentProbe } from '../contracts/daily'
+
 export class KernelTransport {
+  probeAgents(signal?: AbortSignal) {
+    return this.req<Record<string,AgentProbe>>('/user/executor-detection', { signal })
+  }
+
+  threads(signal?: AbortSignal) {
+    return this.req<Thread[]>('/user/daily', { signal })
+  }
+
+  conversation(id: string, signal?: AbortSignal) {
+    return this.req<MessageDto[]>('/user/daily/' + encodeURIComponent(id), { signal })
+  }
+
+  ask(id: string, body: Question) {
+    return this.req<MessageDto>('/user/daily/' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify(body) })
+  }
+
+  stopDaily(id: string, turn: string) {
+    return this.req('/user/daily/' + encodeURIComponent(id) + '/stop?turn_id=' + encodeURIComponent(turn), { method: 'POST' })
+  }
+
+  followDaily(id: string, refresh: () => void, delta: (turn: string,text: string) => void, offline: () => void) {
+    const source = new EventSource(this.base + '/user/daily/' + encodeURIComponent(id) + '/stream')
+    source.onopen = refresh
+    source.onerror = offline
+    for (const name of ['turn','message','resync_required']) source.addEventListener(name,refresh)
+    source.addEventListener('daily_text', event => {
+      const data = JSON.parse((event as MessageEvent).data)
+      delta(data.turn_id,data.text)
+    })
+    return () => source.close()
+  }
+
+  private epoch?: string
   readonly base: string
   constructor(base = resolveApiBase()) {
     this.base = base
@@ -127,8 +155,8 @@ export class KernelTransport {
     return this.req('/user/messages', { method: 'POST', body: JSON.stringify(submission) })
   }
 
-  uploadAttachment(file: Blob, name: string, signal?: AbortSignal): Promise<AttachmentDto> {
-    return this.req('/user/attachments', { method: 'POST', body: file, signal, headers: { 'Content-Type': 'application/octet-stream', 'X-Attachment-Name': encodeURIComponent(name) } })
+  uploadAttachment(file: Blob, name: string, signal?: AbortSignal, thread?: string): Promise<AttachmentDto> {
+    return this.req(thread ? '/user/daily/' + encodeURIComponent(thread) + '/attachments' : '/user/attachments', { method: 'POST', body: file, signal, headers: { 'Content-Type': 'application/octet-stream', 'X-Attachment-Name': encodeURIComponent(name) } })
   }
 
   attachmentPreview(handle: string): string {
@@ -155,10 +183,16 @@ export class KernelTransport {
     return this.req<WalkerDto[]>(`/user/tasks/${encodeURIComponent(taskId)}/walkers`, { signal })
   }
 
-  openTerminal(taskId: string, target: { job_id: string; worker_id: string | null }, reissue?: string): Promise<TerminalSessionDto> {
+  openTerminal(taskId: string, target: { job_id: string; worker_id: string | null; mode?: string }, reissue?: string): Promise<TerminalSessionDto> {
     return this.req<TerminalSessionDto>(`/user/tasks/${encodeURIComponent(taskId)}/terminals`, {
       method: 'POST',
-      body: JSON.stringify({ job_id: target.job_id, worker_id: target.worker_id, ...(reissue ? { reissue } : {}) }),
+      body: JSON.stringify({ job_id: target.job_id, worker_id: target.worker_id, mode: target.mode, ...(reissue ? { reissue } : {}) }),
+    })
+  }
+
+  returnTerminal(id: string, note: string) {
+    return this.req<{ returned: boolean }>(`/user/terminals/${encodeURIComponent(id)}/return`, {
+      method: 'POST', body: JSON.stringify({ note }),
     })
   }
 
@@ -209,6 +243,21 @@ export class KernelTransport {
     return this.req<SettingsDto>('/user/settings', {
       method: 'PUT',
       body: JSON.stringify({ ui_schema: { [key]: value } }),
+    })
+  }
+
+  taskEquipment(id: string, choice?: { key: string; op: string }, signal?: AbortSignal) {
+    return this.req<{ key: string; name: string; op: string }[]>(`/user/tasks/${encodeURIComponent(id)}/equipment`,
+      choice ? { method: 'PUT', body: JSON.stringify(choice), signal } : { signal })
+  }
+
+  capabilities(catalog = false, signal?: AbortSignal) {
+    return this.req<CapabilityView[]>('/user/capabilities' + (catalog ? '?catalog_only=true' : ''), { signal })
+  }
+
+  writeCapability(kind: Kind, slug: string, change: CapabilityWrite) {
+    return this.req(`/user/capabilities/${kind}/${encodeURIComponent(slug)}`, {
+      method: change.method, headers: { 'X-Command-Id': uid('cmd') }, body: JSON.stringify(change.body),
     })
   }
 
@@ -264,7 +313,7 @@ export class KernelTransport {
    */
   openStream(handlers: StreamHandlers, after = 0, staleMs: number = STREAM_STALE_MS): () => void {
     const start = Math.max(0, after)
-    const es = new EventSource(`${this.base}/user/stream?after=${start}`)
+    const es = new EventSource(`${this.base}/user/stream?after=${start}${this.epoch ? `&epoch=${encodeURIComponent(this.epoch)}` : ''}`)
     let last = start
     let settled = false
     let watchdog: ReturnType<typeof setTimeout> | null = null
@@ -289,6 +338,8 @@ export class KernelTransport {
       es.addEventListener(name, (event) => {
         if (settled) return
         arm()
+        const frame = JSON.parse((event as MessageEvent).data)
+        if (frame.epoch) this.epoch = frame.epoch
         handler(event as MessageEvent)
       })
     }
@@ -303,6 +354,7 @@ export class KernelTransport {
     on('gate', (e) => handlers.onGate({ ...JSON.parse(e.data), cursor: cursor(e) }))
     on('turn', (e) => handlers.onTurn({ ...JSON.parse(e.data), cursor: cursor(e) }))
     on('runtime', (e) => handlers.onRuntime({ ...JSON.parse(e.data), cursor: cursor(e) }))
+    on('resync_required', (e) => { cursor(e); settle('resync') })
     on('heartbeat', (e) => { cursor(e); handlers.onHeartbeat() })
     // Never rely on the browser's silent retry: close, report the last cursor, let the caller re-snapshot and re-subscribe.
     es.onerror = () => settle('stream')
