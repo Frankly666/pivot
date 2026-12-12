@@ -246,6 +246,154 @@
         "title": "AttachmentRefReq",
         "type": "object"
       },
+      "CapabilityPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_attach": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Attach"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          }
+        },
+        "title": "CapabilityPatch",
+        "type": "object"
+      },
+      "CapabilityView": {
+        "additionalProperties": false,
+        "description": "One library entry, or with `?catalog_only=true` one built-in offered for install.",
+        "properties": {
+          "access_tier": {
+            "default": "readonly",
+            "title": "Access Tier",
+            "type": "string"
+          },
+          "auto_attach": {
+            "default": true,
+            "title": "Auto Attach",
+            "type": "boolean"
+          },
+          "category": {
+            "default": "",
+            "title": "Category",
+            "type": "string"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "env_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Env Keys",
+            "type": "array"
+          },
+          "executable": {
+            "default": false,
+            "title": "Executable",
+            "type": "boolean"
+          },
+          "executors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Executors",
+            "type": "array"
+          },
+          "installed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installed"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "requires": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Requires",
+            "type": "array"
+          },
+          "sha256": {
+            "default": "",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "source": {
+            "default": "user",
+            "title": "Source",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "kind",
+          "slug",
+          "name"
+        ],
+        "title": "CapabilityView",
+        "type": "object"
+      },
       "ChannelView": {
         "properties": {
           "addr": {
@@ -324,11 +472,57 @@
         "title": "ConsoleDto",
         "type": "object"
       },
+      "DeleteResult": {
+        "additionalProperties": false,
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "slug",
+          "deleted"
+        ],
+        "title": "DeleteResult",
+        "type": "object"
+      },
       "EventView": {
         "properties": {
           "actor": {
             "title": "Actor",
             "type": "string"
+          },
+          "additions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Additions"
+          },
+          "deletions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deletions"
           },
           "id": {
             "title": "Id",
@@ -342,9 +536,42 @@
             "title": "Occurred At",
             "type": "string"
           },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
           "summary": {
             "title": "Summary",
             "type": "string"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "thinking_duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking Duration Ms"
           }
         },
         "required": [
@@ -412,6 +639,17 @@
                 "type": "null"
               }
             ]
+          },
+          "turn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn"
           }
         },
         "required": [
@@ -606,6 +844,91 @@
           "classes"
         ],
         "title": "JoinCodeView",
+        "type": "object"
+      },
+      "LocalSetupReq": {
+        "additionalProperties": false,
+        "properties": {
+          "also_enroll_worker": {
+            "default": true,
+            "title": "Also Enroll Worker",
+            "type": "boolean"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Classes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "classes"
+        ],
+        "title": "LocalSetupReq",
+        "type": "object"
+      },
+      "LocalSetupResult": {
+        "description": "Same-host Magpie + worker setup (ADR-0005 §2 loopback exception).",
+        "properties": {
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "models": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "object"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "classes",
+          "models",
+          "steps"
+        ],
+        "title": "LocalSetupResult",
         "type": "object"
       },
       "MessageReceipt": {
@@ -1603,17 +1926,6 @@
             ],
             "title": "Job Id"
           },
-          "worker_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Worker Id"
-          },
           "reissue": {
             "anyOf": [
               {
@@ -1624,6 +1936,17 @@
               }
             ],
             "title": "Reissue"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Id"
           }
         },
         "title": "TerminalReq",
@@ -2130,6 +2453,244 @@
         ]
       }
     },
+    "/api/v1/user/capabilities": {
+      "get": {
+        "operationId": "list_capabilities_api_v1_user_capabilities_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "catalog_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Catalog Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CapabilityView"
+                  },
+                  "title": "Response List Capabilities Api V1 User Capabilities Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Capabilities",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/capabilities/{kind}/{slug}": {
+      "delete": {
+        "description": "Drops the library row. The stored skill text stays: a job may still reference its digest.",
+        "operationId": "delete_capability_api_v1_user_capabilities__kind___slug__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-command-id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Command-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Capability",
+        "tags": [
+          "user"
+        ]
+      },
+      "patch": {
+        "description": "Only the two switches. No definition changes here, so an unauthenticated caller may use it.",
+        "operationId": "patch_capability_api_v1_user_capabilities__kind___slug__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-command-id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Command-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CapabilityPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilityView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Capability",
+        "tags": [
+          "user"
+        ]
+      },
+      "put": {
+        "operationId": "put_capability_api_v1_user_capabilities__kind___slug__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-command-id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Command-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilityView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Capability",
+        "tags": [
+          "user"
+        ]
+      }
+    },
     "/api/v1/user/channels/{name}/{subpath}": {
       "delete": {
         "operationId": "proxy_channel_delete",
@@ -2327,6 +2888,60 @@
           }
         },
         "summary": "Proxy Channel",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/executor-local-setup": {
+      "post": {
+        "description": "Same-host Magpie CLI bind + local worker enroll/setup (ADR-0005 §2 loopback exception).\n\nMagpie :3425 has no HTTP set-agent API — subprocess CLI only. Does not use\nmaterialize_claude_config (job isolation). On failure returns ok=false + copyable command.",
+        "operationId": "executor_local_setup_api_v1_user_executor_local_setup_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-command-id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Command-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalSetupReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalSetupResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Executor Local Setup",
         "tags": [
           "user"
         ]
