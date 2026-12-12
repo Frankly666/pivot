@@ -36,17 +36,36 @@ describe('C3 global order (real kernel shape)', () => {
     expect(rows.find((r) => r.role === 'reasoning')!.id).toBe('reasoning_trn_1')
     expect(rows.find((r) => r.role === 'reasoning')!.text).toBe(BLOCK.text)
   })
-  it('the settled turn keeps the thinking row above the answer when folded/expanded', () => {
+  it('the settled turn hides the thought when collapsed and shows it above the answer when expanded', () => {
     const rows = rowsFor([user, assistant, sse])
     const state = { ...INITIAL_STATE, messages: [user, assistant, sse] } as ConsoleState
     const toRows = (ms: ReturnType<typeof orcaGlobalMessages>) =>
       ms.map((m) => ({ kind: 'message' as const, message: m, id: m.id, turnKey: m.turnId ?? undefined }))
-    for (const expanded of [false, true]) {
-      const slots = buildOrcaTurnSlots({ rows: toRows(rows), timings: orcaTurnTimings(state),
-        expandedTurnKeys: expanded ? new Set(['trn_1']) : new Set<string>() })
-      expect(slots.filter((s) => s.drawsRow).map((s) => s.row.id))
-        .toEqual(['msg_u', 'reasoning_trn_1', 'msg_a'])
-    }
+    const slotsFor = (expanded: boolean) => buildOrcaTurnSlots({
+      rows: toRows(rows), timings: orcaTurnTimings(state),
+      expandedTurnKeys: expanded ? new Set(['trn_1']) : new Set<string>(),
+    })
+    // C7: a settled, unexpanded turn keeps only its answer (and roster rows).
+    const collapsed = slotsFor(false)
+    expect(collapsed.filter((s) => s.drawsRow).map((s) => s.row.id)).toEqual(['msg_u', 'msg_a'])
+    // A folded row draws nothing of its own and leaves no empty gap (Orca's slot).
+    expect(collapsed.some((s) => s.row.id === 'reasoning_trn_1')).toBe(false)
+    expect(collapsed.find((s) => s.row.id === 'msg_u')?.turnFolds).toBe(true)
+    // Expanded: the thought draws in Orca's split order, before the answer.
+    expect(slotsFor(true).filter((s) => s.drawsRow).map((s) => s.row.id))
+      .toEqual(['msg_u', 'reasoning_trn_1', 'msg_a'])
+  })
+  it('a turn still sending draws its thinking row between the status and the answer', () => {
+    const rows = rowsFor([user, assistant, sse])
+    const state = { ...INITIAL_STATE, messages: [user, assistant, sse],
+      activeTurnId: 'trn_1' } as ConsoleState
+    const toRows = (ms: ReturnType<typeof orcaGlobalMessages>) =>
+      ms.map((m) => ({ kind: 'message' as const, message: m, id: m.id, turnKey: m.turnId ?? undefined }))
+    const slots = buildOrcaTurnSlots({ rows: toRows(rows), timings: orcaTurnTimings(state),
+      expandedTurnKeys: new Set<string>() })
+    expect(slots.filter((s) => s.drawsRow).map((s) => s.row.id))
+      .toEqual(['msg_u', 'reasoning_trn_1', 'msg_a'])
+    expect(slots.find((s) => s.row.id === 'msg_u')?.status?.workedSeconds).toBeNull()
   })
   it('no thinking block: no reasoning row, no placeholder', () => {
     expect(rowsFor([user, msg('msg_a2', { role: 'assistant', text: '答复', turn_id: 'trn_1', created_at: '2026-12-12T00:00:01Z' })]).map((r) => r.role))

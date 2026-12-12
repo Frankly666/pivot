@@ -134,10 +134,11 @@ function orcaFoldRows(rows: readonly OrcaTranscriptRow[], keys: readonly (string
 }
 
 /** Orca `nativeChatTurnAnswerRows`: the last assistant prose per turn, prose
- * before a steer, back-to-back replies within a turn, and the two pieces of a
- * reply split by thinking show or fold together. Answers never fold.
- * `lastThought` / `splitFrom` are Orca's `native-chat-turn-fold.ts:243-293`;
- * without them the thinking row ahead of the answer folds on settlement. */
+ * before a steer, back-to-back replies within a turn, and the prose pieces of
+ * one reply split by thinking show or fold together. Answers never fold.
+ * `lastThought` / `splitFrom` are Orca's
+ * `native-chat-turn-fold.ts:229-280`; reasoning rows are NOT answers, so a
+ * settled, unexpanded turn folds them behind its status anchor (C7). */
 export function orcaTurnAnswerRows(folds: readonly FoldRow[]): Set<number> {
   const answers = new Set<number>()
   const latest = new Map<string, number>()
@@ -165,22 +166,18 @@ export function orcaTurnAnswerRows(folds: readonly FoldRow[]): Set<number> {
       }
       previousDrawn.set(key, index)
     }
-    if (row.rendersProse && (row.role === 'assistant' || row.role === 'system')) latest.set(key, index)
+    // Orca's `isCandidate`: only rendered assistant prose (or a system failure,
+    // which Pivot2's kernel rows cannot prove) can be an answer; reasoning is
+    // work inside the turn.
+    if (row.rendersProse && row.role === 'assistant') latest.set(key, index)
   }
   for (const index of latest.values()) answers.add(index)
-  for (const answer of [...answers]) {
+  // Orca's "later piece -> earlier piece of one reply split by thinking; the
+  // pieces show or fold together". Only PROSE pieces are retained here: adding
+  // the thought itself to `answers` would draw it in the collapsed settled turn.
+  for (const answer of answers) {
     const piece = splitFrom.get(answer)
     if (piece !== undefined) answers.add(piece)
-    // Orca's "later piece -> earlier piece of one reply split by thinking; the
-    // pieces show or fold together" (`native-chat-turn-fold.ts:243-293`). In
-    // Pivot2 the split is a real `kind=reasoning` reasoning row immediately
-    // above its provider's assistant reply, so that thought is the earlier
-    // piece of the answer and shares its visibility. This keeps the settled
-    // turn's working rows folded behind the status anchor while the thinking
-    // row itself sits above the answer (C3 / `nativeChatTurnAnswerRows`).
-    const key = folds[answer]?.turnKey
-    const thought = key === undefined ? undefined : lastThought.get(key)
-    if (thought !== undefined && thought < answer) answers.add(thought)
   }
   return answers
 }
@@ -196,25 +193,20 @@ export function orcaTurnFold(input: {
   const { rows, turnKeys, settledTurnKeys, expandedTurnKeys } = input
   const folds = orcaFoldRows(rows, turnKeys)
   const answers = orcaTurnAnswerRows(folds)
-  // Orca `nativeChatTurnFold` keeps the LAST work row of a settled turn visible
-  // (its `failedHook` clause, native-chat-turn-fold.ts:295-322). With a split
-  // reasoning row above the answer, the last work row IS the thinking row, so
-  // it stays drawn in the collapsed settled turn; expanding the fold then puts
-  // it above the answer. Pivot2 has no failed hooks, so `!row.failedHook` is
-  // always true here and only the last-work index matters.
-  const lastWorkByTurn = new Map<string, number>()
-  for (const [index, row] of folds.entries()) {
-    if (row.turnKey !== undefined && row.draws) lastWorkByTurn.set(row.turnKey, index)
-  }
+  // Orca's `lastWorkByTurn` only exists to decide whether a FAILED HOOK after
+  // the last work stays outside the fold (`row.failedHook && index > lastWork`).
+  // Pivot2 has no failed hooks, so that clause never retains a row: a settled,
+  // unexpanded turn folds every drawing row except its answers and the rows that
+  // outlive it. Reasoning is work, not an answer, so it folds too (C7).
   const foldedRows = new Set<number>()
   const foldableTurnKeys = new Set<string>()
   for (const [index, row] of folds.entries()) {
     const { turnKey } = row
-    // User anchors, durable task/roster reports and turn explanations remain
-    // outside the fold; no-prose turns fold wholly behind the status anchor.
+    // User anchors and durable task/roster reports remain outside the fold;
+    // no-prose turns fold wholly behind the status anchor.
     if (turnKey === undefined || row.role === 'user' || !row.draws ||
       row.outlivesTurn || !settledTurnKeys.has(turnKey)) continue
-    if (answers.has(index) || index > (lastWorkByTurn.get(turnKey) ?? -1)) continue
+    if (answers.has(index)) continue
     foldableTurnKeys.add(turnKey)
     if (!expandedTurnKeys.has(turnKey)) foldedRows.add(index)
   }
