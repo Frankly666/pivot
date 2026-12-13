@@ -101,7 +101,7 @@ export function armBoardCardLayoutFlying() {
 }
 
 /** Card layout props: stable layoutId, calm 240ms reflow, no projection when reduced motion is on.
- * Cross-column Play must open `.col__scroll` overflow (see mission.css) or the gutter is clipped. */
+ * Only the board and column wrappers change stacking while the list stays scrollable. */
 export function cardLayout(id: string, reduce: boolean) {
   if (reduce) return { layout: false as const }
   return {

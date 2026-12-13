@@ -113,10 +113,10 @@
   padding-right: 2px;
   scrollbar-gutter: stable;
 }
-/* Cross-column layoutId Play paints through the gutter. CSS cannot keep overflow-x:visible
- * with overflow-y:auto (both compute to auto), so unlock both axes only while a card FLIPs. */
+/* Keep the scrollport stable while Motion projects a card between columns. */
 .board[data-card-layout-flying='true'] .col__scroll {
-  overflow: visible;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 .board[data-card-layout-flying='true'] .col-wrap {
   /* Let projected cards paint across the 24px gutter above sibling columns. */
@@ -194,8 +194,6 @@
 /* board-column.tsx droppable area: 256 cards fill the 280 column minus p-2/p-1. */
 .col__list { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); align-items: stretch; min-height: 0; width: 100%; max-width: 100%; }
 .col__hint { display: flex; align-items: center; justify-content: flex-start; gap: 8px; margin: 0; padding: 0; color: var(--text-muted); font-size: 12px; line-height: 18px; }
-.col__hint-mark { display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--text-muted); opacity: 0.7; }
-.col__hint-mark svg { width: 20px; height: 20px; }
 .col__more { margin: 0; padding: 4px; color: var(--text-muted); font-size: 12px; }
 /* 已经结束: 已归档 fold is an inset row inside the column, never a fourth column. */
 .col__archive { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); }
@@ -812,24 +810,6 @@
 /* ───── walker-takeover phase1 (append-only; main-area panel, no new CSS file) ───── */
 /* SA-38: card face has no entry row / walker jump; those controls are in the peek action strip. */
 .takeover { flex: none; display: flex; flex-direction: column; gap: 8px; width: calc(100% - 2 * var(--pivot-board-side-inset, 32px)); max-height: 46vh; margin: 0 auto; padding: 10px; border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-card); }
-.takeover__bar { display: flex; align-items: center; gap: 8px; min-width: 0; height: 24px; color: var(--text-secondary); font-size: 12px; }
-.takeover__bar > svg { flex: none; color: var(--link); }
-.takeover__goal { min-width: 0; overflow: hidden; color: var(--text-primary); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.takeover__meta, .takeover__honest { flex: none; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.takeover__honest { color: var(--text-muted); }
-.takeover__leave { flex: none; margin-left: auto; padding: 0 8px; border: 0; border-radius: 999px; background: var(--surface-inset); color: var(--text-primary); font-size: 11px; cursor: pointer; }
-.takeover__close { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; }
-.takeover__error, .takeover__note { margin: 0; color: var(--text-muted); font-size: 11px; line-height: 18px; }
-.takeover__terminal { flex: 1 1 auto; min-height: 220px; overflow: hidden; border-radius: var(--radius-lg); background: var(--surface-inset); }
-.takeover__xterm { width: 100%; height: 100%; padding: 6px; }
-.takeover__chooser { flex: 1 1 auto; min-height: 0; width: 320px; max-width: 100%; padding: 8px; border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: var(--surface-inset); }
-.takeover__chooser-title { margin: 0 0 6px; color: var(--text-secondary); font-size: 12px; }
-.takeover__chooser-list { display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow: auto; }
-.takeover__choice { display: flex; flex-direction: column; gap: 2px; min-height: 36px; padding: 6px 8px; border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: var(--surface); color: var(--text-primary); font-size: 11px; text-align: left; cursor: pointer; }
-.takeover__choice:disabled { opacity: 0.5; cursor: default; }
-.takeover__choice-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.takeover__choice-reason { color: var(--text-muted); }
-.takeover__empty { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; gap: 6px; min-height: 120px; padding: 12px; color: var(--text-secondary); font-size: 12px; }
 
 /* SA-46: remote/catalog chrome moved to styles/worker-multica.css. */
 

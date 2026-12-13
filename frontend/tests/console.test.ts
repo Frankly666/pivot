@@ -137,8 +137,18 @@ describe('Pivot2 console store & registries', () => {
   })
 
   it('has console and daily screen registry, unknown artifact fallback, and dynamic ui_schema rendering', () => {
-    expect(SCREENS.map((s) => s.id)).toEqual(['console','daily'])
-    expect(SETTINGS_PANES.map((pane) => pane.id)).toEqual(['appearance', 'executors', 'safety', 'capabilities'])
+    // 内置顺序、唯一性与默认项固定，扩展项按指南追加。
+    const builtinScreens = ['console', 'daily']
+    const builtinSettings = ['appearance', 'executors', 'safety', 'capabilities']
+    expect(SCREENS.slice(0, builtinScreens.length).map((s) => s.id)).toEqual(builtinScreens)
+    expect(SCREENS[0]?.id).toBe('console')
+    expect(new Set(SCREENS.map((s) => s.id)).size).toBe(SCREENS.length)
+    expect(SCREENS.every((s) => Boolean(s.mount) && typeof s.visible === 'function')).toBe(true)
+    expect(SETTINGS_PANES.slice(0, builtinSettings.length).map((pane) => pane.id)).toEqual(builtinSettings)
+    expect(SETTINGS_PANES[0]?.id).toBe('appearance')
+    expect(new Set(SETTINGS_PANES.map((pane) => pane.id)).size).toBe(SETTINGS_PANES.length)
+    expect(SETTINGS_PANES.map((pane) => pane.order)).toEqual([...SETTINGS_PANES].map((pane) => pane.order).sort((a, b) => a - b))
+    expect(SETTINGS_PANES.every((pane) => Boolean(pane.pane))).toBe(true)
     expect(resolveArtifactRenderer('unknown_future_kind')).toBeDefined()
 
     const artHtml = renderToStaticMarkup(

@@ -219,7 +219,9 @@ describe('B6 · true column FLIP and stable card identity', () => {
     expect(columnSource).toContain("mode={reduce ? 'sync' : 'popLayout'}")
     expect(columnSource).toContain('layoutScroll')
     expect(missionCss).toContain("data-card-layout-flying='true'")
-    expect(missionCss).toMatch(/\.board\[data-card-layout-flying='true'\] \.col__scroll \{[^}]*overflow: visible/)
+    expect(missionCss).toMatch(/\.board\[data-card-layout-flying='true'\] \.col-wrap \{[^}]*overflow: visible/)
+    expect(missionCss).toMatch(/\.board\[data-card-layout-flying='true'\] \.col__scroll \{[^}]*overflow-y: auto/)
+    expect(missionCss).not.toMatch(/\.board\[data-card-layout-flying='true'\] \.col__scroll \{[^}]*overflow(?:-y)?: visible/)
   })
 })
 
