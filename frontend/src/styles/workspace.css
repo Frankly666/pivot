@@ -1,5 +1,5 @@
 /* Overlay the conversation without resizing the board or its sidebar. */
-.pivot-workspace { --chat-width: clamp(380px, calc(38vw - 24px), 680px); min-width: 0; }
+.pivot-workspace { --workspace-sidebar: clamp(200px, 16vw, 252px); --chat-width: clamp(380px, calc(38vw - 24px), 680px); min-width: 0; }
 @media (min-width: 768px) {
   /* A scrollable tail outside the tracks lets even the last column clear the panel. */
   .pivot-workspace[data-peek-open] .board::after {
@@ -12,7 +12,7 @@
   color: var(--text-primary); border: 1px solid var(--ds-border); box-shadow: var(--shadow-card);
 }
 .pivot-workspace [data-native-chat-root] { min-height: 0; flex: 1 1 0%; }
-.pivot-workspace .mc-panel { width: clamp(200px, 16vw, 252px); }
+.pivot-workspace .mc-panel { width: var(--workspace-sidebar); }
 .pivot-capacity, .pivot-warning { font-size: 12px; color: var(--ds-muted-foreground); padding: 4px 8px; }
 .pivot-attach, .pivot-attachment { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px; border-radius: 8px; }
 .pivot-attach:hover, .pivot-attachment { background: var(--surface-inset); }
@@ -167,9 +167,18 @@
 .pivot-workspace .card:hover .card__underlay { border-color:color-mix(in srgb,var(--ds-foreground) 22%,transparent) }
 .pivot-workspace .card[data-peeked=true] .card__underlay { border-color:var(--accent) }
 
+/* The third track starts half a gutter past the board midpoint. Allow
+ * one pixel for rounding the horizontal scroll position between tracks. */
+@media (min-width: 1024px) {
+  .pivot-workspace > [data-orca-chat-panel] {
+    --half-board: calc((100% - var(--workspace-sidebar)) / 2);
+    width: calc(var(--half-board) - clamp(4px, var(--half-board) * .01, 7px) - 8px + 1px);
+  }
+}
+
 /* Size the four tracks against the actual board, including the sidebar and dock. */
 @media (min-width: 1024px) and (max-width: 1150px) {
-  .pivot-workspace .mc-panel { width: 172px }
+  .pivot-workspace { --workspace-sidebar: 172px }
   .pivot-workspace .card .card__underlay { padding: 10px }
   .pivot-workspace .card__meta { gap: 5px; font-size: 11px }
 }
