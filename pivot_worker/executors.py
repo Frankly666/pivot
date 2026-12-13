@@ -240,8 +240,11 @@ class ClaudeCodeExecutor:
         rework = job.get("rework_note")
         if rework:
             goal += f"\n\n返工要求（上一轮被退回的原因）：{rework}"
-        cmd = [binary, "-p", goal, "--output-format", "stream-json", "--verbose"]
         access = str(job.get("access") or "readonly")
+        if access == "readonly":
+            goal += ("\n\n只读交付方式：最终回答全文由 Worker 自动登记为可回查的报告，无需写文件。"
+                     "已有充分材料时直接给出结果和依据，不搜索无关目录或记忆。若缺少必要材料，请明确指出。")
+        cmd = [binary, "-p", goal, "--output-format", "stream-json", "--verbose"]
         cmd.extend(["--model", self.resolve_model(job.get("model"))])
         if access == "readonly":
             # No prompt can answer a permission request in -p mode, so anything that would prompt is denied;

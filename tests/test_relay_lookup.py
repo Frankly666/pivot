@@ -115,3 +115,29 @@ def test_cancelled_source_waits_without_work(database):
     with ledger.readonly() as db:
         assert not db.scalar(select(S.Job))
     ledger.dispose()
+
+
+def test_retry_preserves_same_card_source(database):
+    from pivot_ledger.jobs import resume
+    ledger = Ledger(database)
+    task = ledger.create_task('retry', TaskSpec('汇总', '汇总', 'research', coordinated=True))
+    source = dict(task_id=task.id, job_id='prior', sha256='a'*64)
+    from types import SimpleNamespace
+    prior = SimpleNamespace(envelope=dict(goal='复核', references=[source], hop=1),
+                            step_id='review', parent_job_id='prior', role_label='复核')
+    with ledger.readonly() as db:
+        t = db.get(S.Task, task.id)
+        job = resume(db, t, prior, 'retry', '继续核查')
+        assert job.envelope.get('references') == [source]
+        assert job.envelope['hop'] == 1
+    ledger.dispose()
+
+
+def test_readonly_worker_knows_where_reports_go(tmp_path):
+    from pivot_worker.executors import ClaudeCodeExecutor
+    executor = ClaudeCodeExecutor()
+    for access in ('readonly', 'worktree'):
+        args = executor.build_cmd(dict(goal='按给定材料复核', access=access), tmp_path)
+        goal = args[args.index('-p') + 1]
+        assert '按给定材料复核' in goal
+        assert ('自动登记' in goal) == (access == 'readonly')
