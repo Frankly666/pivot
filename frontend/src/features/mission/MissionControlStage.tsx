@@ -1,4 +1,4 @@
-import { revealColumn } from './columnScrollTarget'
+import { followColumn, revealColumn } from './columnScrollTarget'
 import { Button } from '../../ui/primitives'
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
 import { LayoutGroup } from 'motion/react'
@@ -71,10 +71,12 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
   useEffect(() => {
     const board = boardRef.current
     if (!selectedId) { lastRevealed.current = null; return }
-    if (!board || selectedId === lastRevealed.current || isCompact) return
+    if (!board || isCompact) return
     const column = board.querySelector('[data-mission-card-id][data-peeked="true"]')
       ?.closest<HTMLElement>('[data-mission-column-id]')
-    if (column && revealColumn(board, column, !!reduce)) lastRevealed.current = selectedId
+    if (!column) return
+    if (selectedId !== lastRevealed.current && revealColumn(board, column, !!reduce)) lastRevealed.current = selectedId
+    return followColumn(board, column)
   }, [selectedId, isCompact, reduce])
   const closeTask = useCallback(() => {
     setSelectedId(null)

@@ -13,16 +13,16 @@
 | kind | 必填 | 可选 | 约束 |
 | --- | --- | --- | --- |
 | `answer` | `text` | `dispatches`（`Dispatch[]`，默认空） | 回复用户的话；可同时派单 |
-| `dispatch` | `plugin`、`goal`、`title` | `kind`、`after_task`、`continue_task`、`priority` | `title` ≤60 字；`priority` 整数 0..3，默认 2 |
+| `dispatch` | `plugin`、`goal`、`title` | `kind`、`after_tasks`、`references`、`after_task`、`continue_task`、`priority` | `title` ≤60 字；`priority` 整数 0..3，默认 2 |
 | `clarify` | `question` | — | 只问一个最关键的缺口，一句话 |
-| `lookup` | — | `task_id`、`query` | 二者至少给一个，优先 `task_id` |
+| `lookup` | — | `task_id`、`queries`、`operation`、`query` | 二者至少给一个，优先 `task_id` |
 | `remember` | `key` | `value` | 省略或 `null` 的 `value` 表示删除该偏好 |
 
-`Dispatch` 对象字段：`plugin`（只能取自能力目录）、`goal`（补全后的完整目标）、`title`（≤60 字）、`priority`（0..3，默认 2）、`continue_task`（续作的任务 id）、`after_task`（已有前置任务 id 或同批更早的派单序号，如第二项依赖第一项填写 "@1"）。`continue_task` 与 `after_task` 互斥，不确定时都省略。
+`Dispatch` 对象字段：`plugin`（只能取自能力目录）、`goal`（补全后的完整目标）、`title`（≤60 字）、`priority`（0..3，默认 2）、`continue_task`（续作的任务 id）、`after_task`（已有前置任务 id 或同批更早的派单序号，如第二项依赖第一项填写 "@1"）。`continue_task` 与 `after_task` 互斥，多前序可填 after_tasks 数组。只读引用用 references。已有任务续办或补充必填 continue_task，目标不明确先 clarify。
 
 ## 极简示例
 ```json
-{"kind":"answer","text":"1+1 等于 2；顺手派两个调研。","dispatches":[{"kind":"dispatch","plugin":"research","goal":"调研 A 的现状","title":"调研 A 现状"},{"kind":"dispatch","plugin":"research","goal":"调研 B 的现状","title":"调研 B 现状","priority":1}]}
+{"kind":"answer","text":"1+1 等于 2；顺手派两个调研。","dispatches":[{"kind":"dispatch","plugin":"research","goal":"调研 A 的现状","title":"调研 A 现状"},{"kind":"dispatch","plugin":"research","goal":"调研 B 的现状","title":"调研 B 现状","priority":1,"after_task":null}]}
 ```
 其余四种形状（只列键，内容从简）：
 - `{"kind":"dispatch","plugin":"code-change","goal":"…","title":"…"}`

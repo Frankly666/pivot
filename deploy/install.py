@@ -153,8 +153,17 @@ def read_pid(runtime: Path, name: str) -> int | None:
     try:
         record = json.loads((runtime / f"{name}.pid").read_text())
         pid = int(record["pid"])
+        if pid <= 1:
+            return None
         os.kill(pid, 0)
-        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode()
+        if sys.platform == "darwin":
+            result = subprocess.run(["/bin/ps", "-ww", "-p", str(pid), "-o", "command="],
+                                    capture_output=True, text=True)
+            if result.returncode or not result.stdout.strip():
+                return None
+            cmdline = result.stdout
+        else:
+            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode()
         if not record.get("owned") or any(str(value) not in cmdline for value in record["identity"]):
             return None
         return pid

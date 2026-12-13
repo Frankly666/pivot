@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import uuid
 from datetime import timedelta
 from typing import Any
@@ -26,12 +25,6 @@ from pivot_ledger.types import (
 MAX_JOB_ATTEMPTS = 3
 BACKOFF_SECONDS = (30, 120)
 APPROVAL_TTL_MINUTES = 15
-_PLACEHOLDER_TOKENS = frozenset({"ok", "okay", "done", "complete", "completed", "success", "none", "null", "na", "n/a", "nothing", "todo", "tbd", "完成", "已完成", "成功", "无", "没有", "空", "略", "无结果"})
-_NO_ACTION_RE = re.compile(r"(无需|无动作|没有需要|未做任何|不做任何|no\s+action|nothing\s+to\s+do|no\s+changes?)", re.I)
-_CHECKED_RE = re.compile(r"(检查|核查|查了|查看|验证|核对|比对|检索|读取|checked|verified|reviewed|inspected|examined)", re.I)
-_REASON_RE = re.compile(r"(因为|原因|由于|鉴于|无异常|正常|通过|未见|均已|全部|because|since|all\s+clear|no\s+issue)", re.I)
-
-
 def _audit_reject(db: Session, event_id: str, job_id: str | None, task_id: str | None, actor: str, status: str, reason: str) -> EventAck:
     now = utcnow()
     db.execute(
@@ -52,11 +45,6 @@ def _audit_reject(db: Session, event_id: str, job_id: str | None, task_id: str |
 def _notify_once(db: Session, job_id: str, kind: str) -> bool:
     """True when this job has not yet raised a user-facing notice of this kind."""
     return db.execute(text("SELECT 1 FROM events WHERE job_id = :j AND kind = :k AND notify LIMIT 1"), {"j": job_id, "k": kind}).first() is None
-
-
-def _is_placeholder(value: str) -> bool:
-    tokens = re.findall(r"\w+", str(value).lower())
-    return not tokens or all(t in _PLACEHOLDER_TOKENS for t in tokens)
 
 
 def _artifact_registered(db: Session, job_id: str, sha256_val: str, kind: str) -> bool:
@@ -86,23 +74,16 @@ def register_artifact(db: Session, job: S.Job, sha256_val: str, kind: str, title
 
 def _receipt_problem(db: Session, job: S.Job, clean_sum: str, clean_det: dict[str, Any], artifacts: list[Any]) -> str | None:
     """Return why a `completed` receipt is not credible, or None when it carries evidence."""
-    parts = [clean_sum, str(clean_det.get("headline") or ""), *(str(p) for p in clean_det.get("points") or [])]
-    if all(_is_placeholder(p) for p in parts):
-        return "empty_or_placeholder_conclusion"
     for art in artifacts:
         if not _artifact_registered(db, job.id, art.sha256, art.kind):
             return f"artifact_not_uploaded_for_job:{art.sha256[:12]}"
-    # A scope disclaimer is not a no-op conclusion. Evaluate independent findings
-    # in the summary and points, never count a bare headline as proof of checks.
-    joined = " ".join(parts)
-    if _NO_ACTION_RE.search(joined):
-        checked = _CHECKED_RE.search(joined) and _REASON_RE.search(joined)
-        findings = [s.strip() for field in [clean_sum, *parts[2:]]
-                    for s in re.split(r"[。！？!?；;\n]|\.\s", field)]
-        evidence = any(not _NO_ACTION_RE.search(s) and not _is_placeholder(s) for s in findings)
-        if not (checked or evidence):
-            return "no_action_without_checks_and_reason"
-    return None
+    from pivot_ledger.receipts import problem
+    error = problem(clean_sum, clean_det)
+    if error == 'empty_or_placeholder_conclusion' and clean_sum.strip() and artifacts:
+        from pivot_ledger.requirements import read_report
+        if any(read_report(db, a.model_dump()) for a in artifacts):
+            return None
+    return error
 
 
 def approval_params(task_id: str, iteration: int, plugin: str, repo: str | None, goal: str, access: str, equipment_digest: str | None = None) -> dict[str, Any]:
@@ -253,6 +234,13 @@ def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | d
                              "rejected_receipt", "unregistered_artifact")
     if ev.kind == WorkerEventKind.COMPLETED:
         problem = _receipt_problem(db, job, clean_sum, clean_det, list(ev.artifacts))
+        if not problem and not task.dispatch_spec:
+            from pivot_ledger.requirements import check_documents, manifest, read_report
+            req = manifest('', job.envelope.get('goal', ''))
+            if req['documents']:
+                bodies = {a.sha256: read_report(db, a.model_dump()) for a in ev.artifacts}
+                if check_documents(req, {k:v for k,v in bodies.items() if v}):
+                    problem = 'missing_required_report'
         if problem:
             return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_receipt", problem)
     worker.last_seen_at = now

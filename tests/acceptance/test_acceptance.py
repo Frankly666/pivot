@@ -98,14 +98,15 @@ def _claim_until_task(cli: httpx.Client, wid: str, secret: str, labels: dict[str
             "fencing_token": job["fencing_token"],
             "kind": "completed",
             "occurred_at": "2026-12-03T00:00:00Z",
-            "summary": "清理前置队列",
+            "summary": "已核对前置队列中的1项只读任务，记录状态正常",
             "detail": {"headline": "已清理", "points": [], "risks": []},
             "artifacts": [],
         }, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         h = _worker_headers(wid, secret, "POST", "/api/v1/worker/events", ev)
         h["Content-Type"] = "application/json"
         h["X-Pivot-Lease"] = job["lease_token"]
-        cli.post("/api/v1/worker/events", content=ev, headers=h)
+        drained = cli.post("/api/v1/worker/events", content=ev, headers=h)
+        assert drained.raise_for_status().json()["status"] == "accepted"
 
 
 def _wait_card(cli, task_id, state, timeout=6):
@@ -211,6 +212,15 @@ def test_a3_concurrency_queue_no_error():
         headers["X-Pivot-Lease"] = job1["lease_token"]
         er = cli.post("/api/v1/worker/events", content=ev_raw, headers=headers)
         assert er.status_code == 200
+        assert er.json()["status"] == "rejected_receipt"
+        # A job number and a completion claim alone cannot free a slot.
+        corrected = json.loads(ev_raw)
+        corrected.update(event_id=_uid("evt"), summary="已核查队列中的1项资料，状态正常")
+        body = json.dumps(corrected, ensure_ascii=False).encode()
+        headers = _worker_headers(wid, secret, "POST", "/api/v1/worker/events", body)
+        headers.update({"Content-Type":"application/json", "X-Pivot-Lease":job1["lease_token"]})
+        ack = cli.post("/api/v1/worker/events", content=body, headers=headers)
+        assert ack.raise_for_status().json()["status"] == "accepted"
         # Now slot free, second queued job can be claimed
         c3 = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": {"os": "linux"}, "executors": [{"name": "claude-code", "version": "acceptance-fake"}]})
         assert c3.status_code == 200
@@ -234,7 +244,7 @@ def test_a4_readonly_auto_done_no_review_gate():
             "fencing_token": job["fencing_token"],
             "kind": "completed",
             "occurred_at": "2026-12-03T00:00:00Z",
-            "summary": "只读调研结论",
+            "summary": "已核查 A 的只读状态，状态正常，无异常项",
             "detail": {"headline": "状态正常，无异常项", "points": ["A"], "risks": []},
             "artifacts": [],
         }, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -291,7 +301,7 @@ def test_a5_worktree_review_rework_accept():
             "fencing_token": job2["fencing_token"],
             "kind": "completed",
             "occurred_at": "2026-12-03T00:01:00Z",
-            "summary": "已补单测",
+            "summary": "已补充空值保护单测，核查测试结果通过",
             "detail": {"headline": "已补单测并通过", "points": ["单测通过"], "risks": []},
             "artifacts": [],
         }, separators=(",", ":"), ensure_ascii=False).encode("utf-8")

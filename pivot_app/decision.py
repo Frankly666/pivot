@@ -16,6 +16,7 @@ class Dispatch(BaseModel):
     title: str = Field(max_length=60)
     references: list[tuple[str,str]] = Field(default_factory=list,max_length=4)
     after_task: str | None = None
+    after_tasks: list[str] = Field(default_factory=list, max_length=8)
     continue_task: str | None = None
     priority: int = Field(default=2, ge=0, le=3)
 
@@ -37,6 +38,7 @@ class Lookup(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["lookup"] = "lookup"
     task_id: str | None = None
+    operation: Literal["pause", "cancel"] | None = None
     query: str | None = None
     queries: list[str] = Field(default_factory=list, max_length=12)
 

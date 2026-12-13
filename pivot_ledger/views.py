@@ -304,11 +304,7 @@ def reasoning_text(blocks: Any) -> tuple[str, int | None] | None:
     return None
 
 
-def project(db: Session, session_id: str, budget: int = 8000, current_text: str = "", *, current_message_id: str | None = None, current_created_at: datetime | None = None) -> Projection:
-    """Pure context projection from folded task rows + finished, earlier session window."""
-    active_rows = list(db.scalars(select(S.Task).where(S.Task.session_id == session_id, S.Task.state.in_(ACTIVE_STATES)).order_by(S.Task.priority, desc(S.Task.updated_at)).limit(20)).all())
-    cutoff = utcnow() - timedelta(days=7)
-    done_rows = list(db.scalars(select(S.Task).where(S.Task.session_id == session_id, S.Task.state.notin_(ACTIVE_STATES), S.Task.updated_at >= cutoff).order_by(desc(S.Task.updated_at)).limit(10)).all())
+def _history_window(db, session_id, current_message_id, current_created_at):
     # Turn order, not assistant write time: a reply and its clarify gate are written when the
     # turn commits, which can be *after* the next message was queued. A turn is "earlier" when
     # its user message precedes the current one; the reply travels with it via turn_id.
@@ -330,10 +326,23 @@ def project(db: Session, session_id: str, budget: int = 8000, current_text: str 
     turn_status = {row.turn_id: row.status for row in user_rows if row.turn_id}
     msg_rows = [m for group in groups(db,user_rows) for m in group][-PROJECTED_MESSAGES:]
 
+    return anchor, memo, turn_order, turn_status, msg_rows
+
+
+def project(db: Session, session_id: str, budget: int = 8000, current_text: str = "", *, current_message_id: str | None = None, current_created_at: datetime | None = None) -> Projection:
+    """Pure context projection from folded task rows + finished, earlier session window."""
+    active_rows = list(db.scalars(select(S.Task).where(S.Task.session_id == session_id, S.Task.state.in_(ACTIVE_STATES)).order_by(S.Task.priority, desc(S.Task.updated_at)).limit(20)).all())
+    cutoff = utcnow() - timedelta(days=7)
+    done_rows = list(db.scalars(select(S.Task).where(S.Task.session_id == session_id, S.Task.state.notin_(ACTIVE_STATES), S.Task.updated_at >= cutoff).order_by(desc(S.Task.updated_at)).limit(10)).all())
+    anchor, memo, turn_order, turn_status, msg_rows = _history_window(
+        db, session_id, current_message_id, current_created_at)
     active_lines = [_format_task_line(t) for t in active_rows]
     done_lines = [_format_task_line(t) for t in done_rows]
     msg_lines = [_format_msg_line(m, turn_status.get(m.turn_id)) for m in msg_rows]
     focus_lines: list[str] = []
+    from pivot_ledger.memory import constraints
+    focus_lines.extend(note for m in msg_rows if m.role=='user' and len(m.text)>300
+                       and (note := constraints(m.text)))
     if memo.get('rolling_summary'):
         msg_lines.insert(0,'历史摘要 '+summary_context(memo).replace('\n', ' '))
     # 上一轮 clarify: the latest open main-brain clarify gate belonging to an earlier turn.

@@ -54,7 +54,20 @@ def upgrade():
 
 
 def downgrade():
-    # Fail transactionally before removing columns if parallel rows still exist.
+    # Lock before the preflight, so no writer can introduce scoped state after it.
+    op.execute('LOCK TABLE tasks, jobs, messages, gates, events IN ACCESS EXCLUSIVE MODE')
+    for table, columns in fields.items():
+        checks = []
+        for name, ddl in columns.items():
+            default = ddl.split(' DEFAULT ')[1] if ' DEFAULT ' in ddl else 'NULL'
+            checks.append(f'{name} IS DISTINCT FROM {default}')
+        condition = ' OR '.join(checks)
+        op.execute(f"""DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM {table} WHERE {condition}) THEN
+                RAISE EXCEPTION '0003 downgrade refused: {table} has scoped state. Export and verify before rollback.'
+                    USING ERRCODE = '23514';
+            END IF;
+        END $$""")
     for name, ddl in legacy.items():
         op.execute(f'CREATE UNIQUE INDEX {name} ON {ddl}')
     for name in indexes:

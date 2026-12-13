@@ -194,7 +194,9 @@ def test_h2_cancel_during_silence_kills_the_child_promptly(tmp_path: Path):
 def _talking_child(tmp_path: Path) -> tuple[FakeExecutor, Path]:
     """Emits one progress line, then stays alive without further output."""
     pid_file = tmp_path / "child.pid"
-    script = f"import os, time\nprint('{{\"kind\":\"progress\",\"summary\":\"working\"}}', flush=True)\nopen({str(pid_file)!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)\n"
+    # Once progress is visible the parent may terminate the process immediately.
+    script = (f"import os, time\nwith open({str(pid_file)!r}, 'w') as f: f.write(str(os.getpid()))\n"
+              "print('{\"kind\":\"progress\",\"summary\":\"working\"}', flush=True)\ntime.sleep(60)\n")
     return FakeExecutor("probe", mode="script", script=script), pid_file
 
 

@@ -119,7 +119,7 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None) 
         if db.scalar(select(S.Message.id).where(S.Message.task_id == task.id, S.Message.role == "user",
                 S.Message.status.in_(("pending", "processing"))).limit(1)):
             continue
-        if task.dispatch_spec.get("review_pending"):
+        if task.dispatch_spec.get("review_pending") or task.dispatch_spec.get("intent_pending"):
             continue
         if labels.get("readonly_only") and task.access != "readonly":
             continue

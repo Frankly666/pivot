@@ -34,17 +34,17 @@ const noopDispatch = {
 
 describe('SA-45 · Multica settings chrome shell', () => {
   it('keeps registry panes and Multica nav groups only for real panes', () => {
-    // 内建顺序与默认项固定，扩展项按指南追加；标识唯一、分组覆盖全部注册项。
+    // 内建顺序与默认项固定，扩展项可按 order 插入；标识唯一、分组覆盖全部注册项。
     const builtin = ['appearance', 'executors', 'safety', 'capabilities']
     const ids = SETTINGS_PANES.map((p) => p.id)
-    expect(ids.slice(0, builtin.length)).toEqual(builtin)
+    expect(ids.filter(id => builtin.includes(id))).toEqual(builtin)
     expect(ids[0]).toBe('appearance')
     expect(new Set(ids).size).toBe(ids.length)
     expect(SETTINGS_PANES.map(p => p.order)).toEqual([...SETTINGS_PANES].map(p => p.order).sort((a, b) => a - b))
     const personal = SETTINGS_PANES.filter(p => p.group === 'personal').map(p => p.id)
     const workspace = SETTINGS_PANES.filter(p => p.group === 'workspace').map(p => p.id)
-    expect(personal.slice(0, 2)).toEqual(['appearance', 'safety'])
-    expect(workspace.slice(0, 2)).toEqual(['executors', 'capabilities'])
+    expect(personal.filter(id => builtin.includes(id))).toEqual(['appearance', 'safety'])
+    expect(workspace.filter(id => builtin.includes(id))).toEqual(['executors', 'capabilities'])
     expect([...personal, ...workspace].sort()).toEqual([...ids].sort())
     expect(SETTINGS_PANES.every(p => Boolean(p.title) && Boolean(p.keywords) && Boolean(p.pane))).toBe(true)
     const html = renderToStaticMarkup(createElement(SettingsModal, {

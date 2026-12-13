@@ -153,6 +153,10 @@ def _resolve_coordinated_gate(db, task, gate, decision, clean_note):
     from pivot_ledger.commitments import pending, cancel_confirmed
     from pivot_ledger.wakes import sync_gates
     if decision == 'answer':
+        from pivot_ledger.dependencies import supplement
+        if task.dispatch_spec.get('intent_pending'):
+            task.dispatch_spec = {**task.dispatch_spec, 'intent_pending':False}
+        supplement(db, task, clean_note)
         cancel_confirmed(task, gate, clean_note)
     if decision=='accept' and gate.kind=='review' and not pending(task):
         task.state,task.phase,task.next_action,task.blocker = 'done','done',None,None

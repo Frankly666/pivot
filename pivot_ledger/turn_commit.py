@@ -19,7 +19,7 @@ from pivot_ledger.views import gate_to_view, msg_to_view, task_to_view
 
 @dataclass(frozen=True)
 class TurnEffect:
-    kind: Literal["dispatch", "clarify", "remember"]
+    kind: Literal["dispatch", "clarify", "remember", "forward"]
     task: TaskSpec | None = None
     question: str = ""
     key: str = ""
@@ -72,13 +72,18 @@ def _apply_effect(db: Session, message: S.Message, effect: TurnEffect, idx: int,
     if effect.kind == "dispatch" and effect.task:
         from dataclasses import replace
         from pivot_ledger.dependencies import resolve_source
-        spec = replace(effect.task, after_task=resolve_source(effect.task.after_task, out.task_ids))
+        sources = tuple(dict.fromkeys(resolve_source(s, out.task_ids) for s in
+                         (effect.task.after_task, *effect.task.after_tasks) if s))
+        spec = replace(effect.task, after_task=sources[0] if sources else None, after_tasks=sources)
         spec = TaskSpec(**{**spec.__dict__, "session_id": message.session_id, "created_by_turn": message.turn_id})
         view = create_task_in_tx(db, f"{message.turn_id}:d{idx}", spec, spec.title, spec.goal)
         out.tasks.append(task_to_view(db.get(S.Task, view.id)).model_dump(mode="json"))
         out.task_ids.append(view.id)
         for gate in db.scalars(select(S.Gate).where(S.Gate.task_id == view.id, S.Gate.state == "open")).all():
             out.gates.append(gate_to_view(gate).model_dump(mode="json"))
+    elif effect.kind == "forward":
+        from pivot_ledger.forward import forward
+        forward(db, message, effect, out)
     elif effect.kind == "clarify":
         if message.task_id:
             from pivot_ledger.guard import reuse_or_open_gate
@@ -184,6 +189,10 @@ def _defer_card_failure(db, card, message, plan):
           stage=stage, failures=count, retry=retry)
     if retry:
         message.status = 'pending'
+        if card.state in ('done', 'failed'):
+            card.state = 'working'
+            plan.reply = '前版结果已保留，本次要求尚未完成。' + plan.reply
+            card.latest_result = None
         card.phase, card.progress_summary = 'retrying', plan.reply
         meta.value = {**meta.value, 'failures':count,
                       'lease_until':(utcnow()+timedelta(seconds=2**count)).isoformat()}
@@ -208,7 +217,7 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
     out = TurnPublication(status="failed" if plan.failed else "done", messages=[])
     followers = list(db.scalars(select(S.Message).where(S.Message.id.in_(plan.batch),
         S.Message.session_id == message.session_id, S.Message.task_id == message.task_id,
-        S.Message.status == 'pending').with_for_update())) if plan.batch else []
+        S.Message.status == 'pending').order_by(S.Message.created_at,S.Message.id).with_for_update())) if plan.batch else []
     card = db.get(S.Task,message.task_id,with_for_update=True) if message.task_id else None
     if card and card.state=='cancelled':
         message.status = 'aborted'
@@ -235,7 +244,13 @@ def _publish_commit(db, message, followers, plan, out, card, reply):
     for other in followers:
         other.status,other.consumed_by_turn_id = out.status,plan.turn_id
     opened: list[str] = []
+    request = '\n'.join(m.text for m in [message, *followers])
     for idx, effect in enumerate(plan.effects):
+        if effect.task and effect.task.coordinated and (
+            len(plan.effects) == 1 or len(effect.task.after_tasks) > 1
+        ):
+            from dataclasses import replace
+            effect = replace(effect, task=replace(effect.task, request=request))
         _apply_effect(db, message, effect, idx, out, opened)
     # A failed turn did not really answer the question: leave it open for the user to retry.
     if not plan.failed and not card and not message.session_id.startswith('daily:'):
@@ -253,6 +268,7 @@ def _publish_commit(db, message, followers, plan, out, card, reply):
     db.add(S.Event(id=f"evt_trn_{uuid.uuid4().hex[:12]}", kind="turn_recorded", notify=False, summary=reply[:180], detail={"turn_id": plan.turn_id, "tool_calls": redact_payload(plan.tool_calls), "usage": redact_payload(plan.usage)}, actor="router", occurred_at=utcnow(), ingested_at=utcnow()))
     db.add(S.Idempotency(scope="record_turn", key=plan.turn_id, result={"status": out.status, "task_ids": out.task_ids}, created_at=utcnow()))
     db.flush()
-    out.messages = [msg_to_view(m).model_dump(mode='json') for m in [message,*followers,assistant] if m.role!='wake']
+    out.messages = [msg_to_view(m).model_dump(mode='json') for m in [message,*followers] if m.role!='wake'] + out.messages
+    out.messages.append(msg_to_view(assistant).model_dump(mode='json'))
     out.reasoning = dict(plan.reasoning) if getattr(plan, "reasoning", None) is not None else None
     return out

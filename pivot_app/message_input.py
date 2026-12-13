@@ -29,7 +29,7 @@ def target_summary(ledger: Ledger, message) -> str:
         task = db.get(S.Task, target)
         if task is None or task.session_id != message.session_id:
             raise LedgerError("invalid_task_ref", "目标任务不存在或已无权访问。", status=404)
-        return f"\n\n## 本回合明确引用任务\nID: {task.id}\n状态: {task.state}\n目标: {task.goal}\n结果: {task.latest_result or '(无)'}\n阻塞: {task.blocker or '(无)'}\n下一步: {task.next_action or '(无)'}\n仅当用户明确要求续作时设置 continue_task={task.id}；仅询问结果不得重跑。"
+        return f"\n\n## 本回合明确引用任务\nID: {task.id}\n状态: {task.state}\n目标: {task.goal}\n结果: {task.latest_result or '(无)'}\n阻塞: {task.blocker or '(无)'}\n下一步: {task.next_action or '(无)'}\n仅当用户明确要求原卡续作或补充时设置 continue_task={task.id}；仅询问结果不得重跑。"
 
 
 def load_message_content(ledger: Ledger, settings, message, prompt: str, catalog: ModelCatalog | None = None) -> MessageContent:

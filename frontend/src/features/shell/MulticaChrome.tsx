@@ -29,6 +29,7 @@ import type { WorkItemDto } from '../../contracts/api'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import type { MissionFilter } from '../../lib/missionCounts'
 import type { MissionProjection } from '../mission/missionProjection'
+import { RailActions } from '../../registry/RailActions'
 import { MagpieMark } from './MagpieMark'
 import { QuickDispatch } from '../mission/QuickDispatch'
 import { requestGlobalDispatch } from '../mission/globalDispatch'
@@ -143,6 +144,7 @@ export function AppRail({ onOpenSettings, onOpenMagpie, onSelectWork, onSelectCh
           title="Magpie 官方工作台"
           onClick={() => onOpenMagpie?.()}
         ><MagpieMark size={18} /></button>
+        <RailActions />
         <button type="button" className="mc-rail__icon" data-rail-settings data-active={mainView === 'settings'} aria-current={mainView === 'settings' ? 'page' : undefined} aria-label="设置" title="设置" onClick={onOpenSettings}><Settings size={18} /></button>
       </div>
     </nav>

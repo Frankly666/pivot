@@ -26,5 +26,12 @@ def cancel_confirmed(task, gate, note):
     """Retire only the exact ids confirmed by the owner. Gate payload keeps the audit."""
     requested = gate.payload.get('outstanding', [])
     if requested and note == '取消未完成承诺':
+        if requested != pending(task) or gate.payload.get('revision', 1) != task.dispatch_spec.get('requirements', {}).get('revision', 1):
+            raise ValueError('交付要求已变化，请重新确认')
+        from pivot_ledger.requirements import retire
+        req = dict(task.dispatch_spec.get('requirements') or {})
+        if req:
+            retire(req, requested)
+            task.dispatch_spec = {**task.dispatch_spec, 'requirements':req}
         keep = [c for c in task.working_state['commitments'] if c not in requested]
         task.working_state = {**task.working_state, 'commitments':keep}

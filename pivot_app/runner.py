@@ -179,9 +179,14 @@ class TurnRunner:
             unknown = find_unknown_plugins(decision, self._plugins.names()) if decision is not None else []
             siblings = getattr(decision, 'dispatches', [])
             if any(
-                    'after_task' not in child.model_fields_set for child in siblings[1:]):
+                    'after_task' not in child.model_fields_set and not child.after_tasks for child in siblings[1:]):
                 error = '每一后续派单须显式指定 after_task，独立项填 null，依赖第一项填 "@1"'
                 decision = None
+            if decision and siblings:
+                from pivot_app.routing import check_plan
+                issue = check_plan(decision, user_prompt.split('## 当前用户消息\n')[-1])
+                if issue:
+                    error, decision = issue, None
             if decision is not None and not unknown:
                 return decision, usage, _reasoning_block(thinking, thinking_duration_ms)
             if decision is not None:
@@ -191,6 +196,11 @@ class TurnRunner:
             if attempt == 0:
                 messages.extend([{"role": "assistant", "content": "".join(chunks)}, {"role": "user", "content": f"格式错误({error})，请仅输出合法 JSON，可选插件: {self._plugins.catalog_lines()}"}])
         raise ModelCallError("InvalidModelOutput")
+
+    def _is_coordinated(self, task_id):
+        with self._ledger.readonly() as db:
+            task = db.get(S.Task, task_id)
+            return bool(task and task.dispatch_spec)
 
     async def process(self, turn_id: str, *, session_id: str = "user:primary", channel: str = "web") -> TurnPublication | None:
         try:
@@ -215,7 +225,7 @@ class TurnRunner:
                     if message.session_id.startswith('daily:'):
                         from pivot_app.daily import answer
                         plan,usage,reasoning = await asyncio.wait_for(answer(self,message,stream_fn,owner,attempt),120)
-                    elif message.task_id:
+                    elif message.task_id and self._is_coordinated(message.task_id):
                         from pivot_app.coordinator import decide
                         plan,usage,reasoning = await asyncio.wait_for(decide(self,message,stream_fn,owner,attempt),120)
                     else:
@@ -283,7 +293,8 @@ class TurnRunner:
         audit = []
         labels = await asyncio.to_thread(equipment_labels, self._ledger, message.session_id)
         sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=snap["preferences"], projection=projection, current_text=message.text, attachments=attachments, now=self._now_fn(), target_summary=target, equipment_labels=labels)
-        sys_prompt += '\n历史汇总请用 lookup，queries 按实体逐项检索，逐卡列出结果和报告依据，单列缺项。每个后续派单必须声明 after_task，独立任务填 null 可并行。依赖另一交付物的复核必须按顺序拆成 dispatches，后项 after_task 填前项序号如 @1，系统核验原件后自动转交。已有来源填真实任务ID或 references 数组 [[任务ID,sha256]]。禁止 continue_task。'
+        from pivot_app.routing import RULES
+        sys_prompt += RULES
         content = load_message_content(self._ledger, self._settings, message, sys_prompt + user_prompt, self._catalog)
         decision, usage, reasoning = await self._model_decision(sys_prompt, user_prompt, turn_id, stream_fn, content.blocks, session_id=message.session_id, audit=audit)
         if handles and _needs_dispatch_correction(decision, message.text):

@@ -72,10 +72,27 @@ def excerpt(text, limit):
     return text[:head] + '…' + text[-(limit-head-1):]
 
 
+def constraints(text):
+    """Retain bounded verbatim spans, independent of lossy generated summaries."""
+    import re
+    spans = []
+    for hit in re.finditer(r'禁止|不能|不得|务必|必须|改为|取消|仅保留|只保留|代号|不再|不要|instead|must|exclude|cancel', text, re.I):
+        start, end = max(0, hit.start()-48), hit.end()+72
+        if spans and spans[-1][1] >= start:
+            start = spans.pop()[0]
+        spans.append((start, end))
+    if not spans:
+        return ''
+    return excerpt(' … '.join([text[:48], *(text[a:b] for a,b in spans), text[-48:]])
+                   if len(text)>300 else text, 480)
+
+
 def summary_context(memo):
     # Keep a bounded verbatim channel independent of generative summaries.
     quotes = memo.get('user_excerpts', [])
-    return ' '.join(filter(None, [memo.get('rolling_summary', ''),
+    pinned = memo.get('constraints', [])
+    return ' '.join(filter(None, ['按时间先后记录的用户原文（后续变更优先）' + canonical_json(pinned) if pinned else '',
+        memo.get('rolling_summary', ''),
         '历史用户原文节选（以后续修订为准）' + canonical_json(quotes) if quotes else '']))
 
 
@@ -104,7 +121,10 @@ def pick(ledger):
         if pairs:
             quotes = [*data.get('user_excerpts', []),
                       *(excerpt(t, 360) for role, t in pairs if role == 'user' and len(t) > 300)]
-            return {**data, 'user_excerpts': quotes[-3:]}, [last.created_at.isoformat(), last.id], pairs
+            pinned = [*data.get('constraints', []), *(
+                [m.id, note] for group in groups(db,batch) for m in group
+                if m.role == 'user' and (note := constraints(m.text)) and m.created_at <= last.created_at)]
+            return {**data, 'constraints':pinned[-5:], 'user_excerpts': quotes[-3:]}, [last.created_at.isoformat(), last.id], pairs
 
 
 def save(ledger,data,cursor,text):
@@ -116,7 +136,7 @@ def save(ledger,data,cursor,text):
         if not row or row.value.get('cursor')!=data.get('cursor'):
             return False
         updated = {**row.value,'cursor':cursor,'order':'turn','rolling_summary':summary,
-                   'user_excerpts':data.get('user_excerpts', [])}
+                   'constraints':data.get('constraints', []), 'user_excerpts':data.get('user_excerpts', [])}
         tail = completed(db,updated)
         row.value = {**updated,'rounds':len(tail),
                      'chars':sum(len(m.text) for g in groups(db,tail) for m in g)}

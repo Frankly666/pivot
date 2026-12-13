@@ -1,5 +1,5 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
-import { Bot, Blocks, Palette, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { Bot, Blocks, CircleAlert, Palette, ShieldCheck, type LucideIcon } from 'lucide-react'
 import type { ScreenProps } from './types'
 import type { ConsoleState } from '../lib/store'
 import type { RendererProps } from './renderers'
@@ -20,13 +20,21 @@ export interface ScreenEntry {
   mount: View<ScreenProps>
   visible: (ctx: ConsoleState) => boolean
 }
+export interface RailEntry {
+  id: string
+  title: string
+  icon: LucideIcon
+  mount: View<{ close: (notice?: string) => void }>
+}
 export interface ViewPlugin {
+  rail?: RailEntry
   settings?: SettingsEntry
   screen?: ScreenEntry
   renderer?: { kind: string; card: View<RendererProps> }
 }
 
 const plugins: readonly ViewPlugin[] = [
+  { rail: { id: 'feedback', title: '反馈问题与建议', icon: CircleAlert, mount: lazy(() => import('../plugins/feedback/Feedback')) } },
   { screen: { id: 'console', title: '总控台', visible: () => true, mount: lazy(() => import('../features/mission/MissionControlStage')) } },
   { screen: { id: 'daily', title: '对话', visible: () => true, mount: lazy(() => import('../plugins/daily/Daily')) } },
   { settings: { id: 'appearance', group: 'personal', title: '外观', icon: Palette, order: 20, keywords: '显示 字体 深色 浅色 主题 颜色', pane: lazy(() => import('../features/settings/SchemaSettingsPane')) } },
@@ -38,6 +46,7 @@ const plugins: readonly ViewPlugin[] = [
 ]
 
 export function indexViews(entries: readonly ViewPlugin[]) {
+  const rail = new Map<string, RailEntry>()
   const settings = new Map<string, SettingsEntry>()
   const screens = new Map<string, ScreenEntry>()
   const renderers = new Map<string, View<RendererProps>>()
@@ -45,11 +54,12 @@ export function indexViews(entries: readonly ViewPlugin[]) {
     if (!key.trim() || map.has(key)) throw new Error(`视图标识为空或重复 ${key}`)
     map.set(key, value)
   }
-  for (const { settings: pane, screen, renderer } of entries) {
+  for (const { settings: pane, screen, renderer, rail: action } of entries) {
+    if (action) add(rail, action.id, action)
     if (pane) add(settings, pane.id, pane)
     if (screen) add(screens, screen.id, screen)
     if (renderer) add(renderers, renderer.kind, renderer.card)
   }
-  return { settings: [...settings.values()].sort((a, b) => a.order - b.order), screens: [...screens.values()], renderers: Object.fromEntries(renderers) }
+  return { rail: [...rail.values()], settings: [...settings.values()].sort((a, b) => a.order - b.order), screens: [...screens.values()], renderers: Object.fromEntries(renderers) }
 }
 export const views = indexViews(plugins)

@@ -17,6 +17,7 @@ from pivot_app.plugin import PluginRegistry
 from pivot_app.model_catalog import ModelCatalog, console_origin
 from pivot_app.runner import TurnRunner
 from pivot_app.settings import AppSettings
+from pivot_app.feedback.runtime import Feedback
 from pivot_app.sse import EventBus
 from pivot_app.terminals import TerminalRegistry
 from pivot_ledger import Ledger
@@ -34,7 +35,8 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
     catalog = catalog or ModelCatalog(cfg)
     runner = TurnRunner(ledger, plugins, bus, cfg, stream_fn=stream_fn, stream_for_model=stream_for_model, catalog=catalog)
 
-    lifespan = _runtime(cfg, ledger, runner, terminals)
+    feedback = Feedback(ledger, cfg, catalog)
+    lifespan = _runtime(cfg, ledger, runner, terminals, feedback)
     app = FastAPI(title="Pivot2 Control Plane", version="2.0.0", lifespan=lifespan)
 
     @app.middleware("http")
@@ -59,12 +61,13 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
         return {"ok": True, "contract": "pivot2", "plugins": len(plugins.list_views())}
 
     app.include_router(make_user_router(ledger, plugins, runner, bus, cfg, catalog, terminals))
+    app.include_router(feedback.router)
     app.include_router(make_worker_router(ledger, plugins, bus, cfg, terminals))
     app.include_router(make_admin_router(ledger, plugins, cfg))
     return app
 
 
-def _runtime(cfg, ledger, runner, terminals):
+def _runtime(cfg, ledger, runner, terminals, feedback):
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         # Sync routes and thread-pool callers post turn hand-offs back to this loop; no extra loop is made.
@@ -92,14 +95,16 @@ def _runtime(cfg, ledger, runner, terminals):
         from pivot_app.compression import compact
         compression = asyncio.create_task(compact(runner))
         coordinator = asyncio.create_task(pump(runner))
+        inbox = asyncio.create_task(feedback.run())
         task = asyncio.create_task(_expire_loop())
         try:
             yield
         finally:
+            inbox.cancel()
             task.cancel()
             coordinator.cancel()
             compression.cancel()
-            await asyncio.gather(task,coordinator,compression,return_exceptions=True)
+            await asyncio.gather(task, coordinator, compression, inbox, return_exceptions=True)
             ledger.dispose()
 
     return lifespan

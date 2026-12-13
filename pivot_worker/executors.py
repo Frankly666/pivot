@@ -327,7 +327,7 @@ class FakeExecutor:
 
     def build_cmd(self, job: dict[str, Any], workspace: Path, *, config_dir: Path | None = None, plugin_dir: Path | None = None) -> list[str]:
         import sys
-        goal = f"完成:{job.get('goal','')[:60]}"
+        goal = f"模拟执行器已读取任务，核对输入长度为{len(job.get('goal', ''))}字符，解析通过。"
         payload = json.dumps({"kind": "completed", "summary": goal, "headline": goal})
         if self._mode == "blocked":
             payload = json.dumps({"kind": "blocked", "summary": "需要确认参数", "question": "请确认环境?"})

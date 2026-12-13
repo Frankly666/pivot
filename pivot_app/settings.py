@@ -41,6 +41,8 @@ class AppSettings:
     attachment_ttl_s: int = 3600
     host: str = "127.0.0.1"
     port: int = 8441
+    feedback_repository: str = ""
+    feedback_publish: bool = False
 
     @classmethod
     def from_env(cls, *, root_dir: Path | None = None, database_url: str | None = None) -> "AppSettings":
@@ -54,6 +56,8 @@ class AppSettings:
         artifacts = Path(os.getenv("PIVOT_ARTIFACTS_DIR") or (root / ".artifacts" / "blobs")).resolve()
         return cls(
             root_dir=root,
+            feedback_repository=os.getenv("PIVOT_FEEDBACK_REPOSITORY", ""),
+            feedback_publish=os.getenv("PIVOT_FEEDBACK_PUBLISH") == "1",
             database_url=db_url,
             admin_token=os.getenv("PIVOT_ADMIN_TOKEN") or "test-admin-token",
             model_gateway_url=os.getenv("PIVOT_MAGPIE_URL") or "http://127.0.0.1:3425",

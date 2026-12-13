@@ -21,13 +21,15 @@ def initialise(db, task, spec, goal):
     from pivot_ledger.wakes import wake
     from pivot_ledger.dependencies import initialise_sources
     refs = initialise_sources(db, task, spec)
-    task.dispatch_spec = {**asdict(spec), 'goal':redact_text(goal), 'references':refs}
+    from pivot_ledger.requirements import manifest
+    task.dispatch_spec = {**asdict(spec), 'goal':redact_text(goal), 'references':refs, 'explicit_refs':refs,
+                          'requirements':manifest(spec.request, goal)}
     task.phase, task.state, task.next_action = 'planning', 'queued', None
     task.model_policy = {'model':spec.model, 'effort':spec.effort, 'executor':spec.executor}
     task.working_state = {'objective':task.dispatch_spec['goal'][:600], 'plan':[], 'commitments':[]}
     event(db, task, 'task_created', task.goal)
     wake(task, '收到任务', human=True)
-    if task.after_task_id:
+    if task.after_task_id or spec.after_tasks:
         task.phase, task.next_action = 'dependency', '等待前序任务的可读产物'
     sess = db.get(S.Session, task.session_id)
     if sess:
@@ -39,6 +41,11 @@ def initialise(db, task, spec, goal):
 def reduce_card(db, task, message, plan, out, batch=()):
     now = utcnow()
     decision = plan.card or {}
+    if decision.get('action') == 'lookup':
+        if message.role != 'user' or any(decision.get(k) for k in ('jobs','cancel_jobs','withdraw','commitments')):
+            raise ValueError('只读查询不能改变任务')
+        plan.reply = f'{task.id}（{task.state}）{task.blocker or task.latest_result or task.progress_summary or task.goal}'
+        return
     task.handled_version = plan.version
     if message.role == 'user':
         task.wake_round = 0
@@ -48,23 +55,20 @@ def reduce_card(db, task, message, plan, out, batch=()):
     task.updated_at = now
     task.progress_summary = redact_text(plan.reply[:220])
     action = decision.get('action','ask')
+    from pivot_ledger.requirements import coverage
+    missing = coverage(db, task, successes) if action == 'done' else []
     action = _guard_completion(task, plan, action, gates, active, successes)
-    if action=='run' and len(active)+len(decision['jobs'])>4:
-        raise ValueError('单卡并行上限')
-    if action == 'run':
-        from pivot_ledger.dependencies import ready
-        if not ready(db, task):
-            action = 'wait'
-            plan.reply = task.progress_summary = task.next_action or '等待前序任务的可读产物'
-            task.handled_version = min(task.handled_version, task.wake_version-1)
-            out.tasks.append(task_to_view(task).model_dump(mode='json'))
+    if (decision.get('action') == 'done' and action == 'ask' and successes and
+            pending(task) and task.dispatch_spec.get('request') and not gates and not active):
+        missing.extend(f"{c.get('step_id') or c['id']} {c['text']}" for c in pending(task))
+        if _repair(db, task, plan, out, missing):
             return
-    if not gates and action == 'run':
-        from pivot_ledger.jobs import spawn
-        for index, item in enumerate(decision['jobs']):
-            active.append(spawn(db, task, item, plan.turn_id, index))
-        db.flush()
-        gates = list(db.scalars(select(S.Gate).where(S.Gate.task_id == task.id, S.Gate.state=='open')))
+    if action == 'done' and missing:
+        if _repair(db, task, plan, out, missing):
+            return
+        action = 'ask'
+    if action == 'run' and not _dispatch(db, task, plan, out, decision, active, gates):
+        return
     if not gates and not active and action in ('done','fail'):
         task.latest_result = plan.reply
         task.state = 'done' if action=='done' else 'failed'
@@ -74,7 +78,7 @@ def reduce_card(db, task, message, plan, out, batch=()):
                                             payload={'headline':plan.reply[:240]},now=now))
     elif not gates and (action=='ask' or not active):
         gates.append(reuse_or_open_gate(db, session_id=task.session_id,task_id=task.id,kind='clarify',
-                                        payload={'question':plan.reply[:300],'task_ref':task.id,'outstanding':pending(task)},now=now))
+                                        payload={'question':plan.reply[:300],'task_ref':task.id,'outstanding':pending(task),'revision':task.dispatch_spec.get('requirements',{}).get('revision',1)},now=now))
     elif active:
         task.state = 'working'
     if gates:
@@ -114,9 +118,16 @@ def _update_memory(db, task, message, plan, batch, active, gates):
     if instructions:
         if not plan.failed and not decision and active:
             raise ValueError('缺少在途作业复核决策')
-        revise(db, task, instructions[0], decision, active, gates, state, instructions[1:])
+        retired = [c for c in state.get('commitments', []) if c['id'] in decision.get('withdraw', [])]
+        if revise(db, task, instructions[0], decision, active, gates, state, instructions[1:]) is False:
+            plan.reply = decision['reply']
+            task.dispatch_spec = {**task.dispatch_spec, 'review_pending': [], 'intent_pending': True}
+            return {}
+        if not plan.failed:
+            from pivot_ledger.requirements import revise_manifest
+            revise_manifest(task, instructions, retired)
         task.dispatch_spec = {**task.dispatch_spec,
-            'review_pending': [m.id for m in instructions] if plan.failed else []}
+            'intent_pending':False, 'review_pending': [m.id for m in instructions] if plan.failed else []}
     else:
         revise(db, task, message, decision, active, gates, state, batch)
     state['commitments'], successes = prove(db, task, state.get('commitments', []),
@@ -128,3 +139,39 @@ def _update_memory(db, task, message, plan, batch, active, gates):
         raise ValueError('协调记忆超过上限')
     task.working_state = redact_payload(state)
     return successes
+
+
+def _repair(db, task, plan, out, missing):
+    plan.reply = task.progress_summary = '尚未交齐：' + '；'.join(missing)[:190]
+    if task.access != 'readonly' or not task.dispatch_spec.get('request') or task.wake_round >= 5:
+        return False
+    from pivot_ledger.wakes import wake
+    wake(task, plan.reply + '。请仅补办缺项。')
+    task.state, task.phase = 'working', 'planning'
+    task.next_action = task.progress_summary
+    event(db, task, 'delivery_incomplete', plan.reply)
+    out.tasks.append(task_to_view(task).model_dump(mode='json'))
+    return True
+
+
+def _dispatch(db, task, plan, out, decision, active, gates):
+    from pivot_ledger.dependencies import ready
+    from pivot_ledger.jobs import spawn
+    if len(active)+len(decision['jobs'])>4:
+        raise ValueError('单卡并行上限')
+    if not ready(db, task):
+        plan.reply = task.progress_summary = task.next_action or '等待前序任务的可读产物'
+        task.handled_version = min(task.handled_version, task.wake_version-1)
+        out.tasks.append(task_to_view(task).model_dump(mode='json'))
+        return False
+    if gates:
+        plan.reply = task.progress_summary = task.blocker or '尚有待确认事项，未派工。'
+        return True
+    steps = [j.step_id for j in active] + [j['step_id'] for j in decision['jobs']]
+    if len(set(steps)) != len(steps):
+        raise ValueError('在途作业步骤重复')
+    for index, item in enumerate(decision['jobs']):
+        active.append(spawn(db, task, item, plan.turn_id, index))
+    db.flush()
+    gates.extend(db.scalars(select(S.Gate).where(S.Gate.task_id == task.id, S.Gate.state=='open')))
+    return True

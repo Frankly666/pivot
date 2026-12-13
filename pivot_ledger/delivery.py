@@ -9,7 +9,9 @@ def successful(db, task):
     jobs = db.scalars(select(S.Job).where(S.Job.task_id == task.id,
         S.Job.iteration == task.iteration).order_by(S.Job.created_at, S.Job.id))
     latest = {j.step_id: j for j in jobs}
-    return {j.id: j for j in latest.values() if j.state == 'done' and j.brief_result}
+    req = task.dispatch_spec.get('requirements', {})
+    return {j.id: j for j in latest.values() if j.state == 'done' and j.brief_result and
+            (j.envelope.get('revision', 1) == req.get('revision', 1) or j.id in req.get('reuse', []))}
 
 
 def reports(db, job):
@@ -25,6 +27,9 @@ def prove(db, task, previous, updates):
     old = {c['id']: c for c in previous}
     patches = {c['id']: c for c in updates or []}
     jobs = successful(db, task)
+    from pivot_ledger.requirements import read_report, scope
+    req = task.dispatch_spec.get('requirements', {})
+    used = set()
     for row in promises:
         key = row['id']
         patch = patches.get(key, {})
@@ -42,11 +47,24 @@ def prove(db, task, previous, updates):
             row['step_id'] = step
         if not row['done']:
             continue
-        requested = contract.get('job_id') or patch.get('job_id')
+        requested = contract.get('job_id') if contract.get('job_id') in jobs else patch.get('job_id')
         matches = [j for j in jobs.values() if (not requested or j.id == requested)
                    and (not step or j.step_id == step)]
-        job = matches[0] if len(matches) == 1 else None
-        refs = reports(db, job) if job and kind == 'artifact' else []
+        refs = []
+        if kind == 'artifact':
+            subject = scope(row['text'])
+            labels = [s for s in req.get('subjects', []) if s in subject]
+            candidates = [(j,a) for j in matches for a in reports(db, j)
+                          if (req.get('merged') or a['sha256'] not in used)
+                          and (body := read_report(db, a)) and all(s in body for s in labels)]
+            if candidates and (requested or step or labels or len(matches) == 1):
+                job, ref = candidates[0]
+                refs = [ref]
+                used.add(ref['sha256'])
+            else:
+                job = None
+        else:
+            job = matches[0] if len(matches) == 1 else None
         if not job or (kind == 'artifact' and not refs):
             row['done'] = False
             row.pop('job_id', None)
@@ -88,6 +106,15 @@ def revise(db, task, message, decision, active, gates, state, batch):
         raise ValueError('撤销对象不属于本卡或已终结')
     if retire.intersection(c['id'] for c in decision.get('commitments') or []):
         raise ValueError('不能同时撤销和更新承诺')
+    from pivot_ledger.withdrawal import authorized
+    targets = {k:(j.step_id, j.envelope.get('goal', '')) for k,j in jobs.items()}
+    promises = {c['id']:(c.get('step_id'), c['text']) for c in state.get('commitments', []) if not c['done']}
+    if not authorized('\n'.join(m.text for m in [message,*batch]), quote, targets, cancel, promises, retire,
+                      task.dispatch_spec.get('request') or task.dispatch_spec.get('goal', '')):
+        decision.clear()
+        decision.update(action='ask', reply='未撤销。请单独确认要撤销的对象和保留范围。')
+        event(db, task, 'withdrawal_declined', decision['reply'], turn=message.turn_id)
+        return False
     for jid in cancel:
         job = jobs[jid]
         started = job.state != 'pending' or bool(job.attempts)

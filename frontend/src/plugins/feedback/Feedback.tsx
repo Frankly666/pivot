@@ -1,0 +1,138 @@
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, History, ImagePlus, LockKeyhole, Plus, X } from 'lucide-react'
+import { TransportError } from '../../lib/transport'
+import { api, clipboardImages, device, encode, randomId, validate } from './input'
+import { FeedbackHistory } from './History'
+import './feedback.css'
+
+interface Picture { file: File; url: string }
+
+export default function Feedback({ close }: { close: (message?: string) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const picker = useRef<HTMLInputElement>(null)
+  const command = useRef('')
+  const pending = useRef(false)
+  const urls = useRef(new Set<string>())
+  const [busy, setBusy] = useState(false)
+  const [history, setHistory] = useState(false)
+  const [description, setDescription] = useState('')
+  const [images, setImages] = useState<Picture[]>([])
+  const [preview, setPreview] = useState('')
+  const [error, setError] = useState('')
+  const [dragging, setDragging] = useState(false)
+
+  useEffect(() => {
+    const element = dialog.current!
+    const active = urls.current
+    element.showModal()
+    return () => {
+      element.close()
+      active.forEach(url => URL.revokeObjectURL(url))
+      active.clear()
+    }
+  }, [])
+
+  function change() {
+    command.current = ''
+    setError('')
+  }
+
+  function add(files: File[]) {
+    if (!files.length || pending.current || history || preview) return
+    const error = validate([...images.map(image => image.file), ...files])
+    if (error) return setError(error)
+    change()
+    const next = files.map(file => {
+      const url = URL.createObjectURL(file)
+      urls.current.add(url)
+      return { url, file }
+    })
+    setImages([...images, ...next])
+  }
+
+  function remove(url: string) {
+    change()
+    urls.current.delete(url)
+    URL.revokeObjectURL(url)
+    setImages(images.filter(image => image.url !== url))
+  }
+
+  const ready = Boolean(images.length || description.trim())
+  async function submit() {
+    if (pending.current || !ready) return
+    pending.current = true
+    setBusy(true)
+    setError('')
+    try {
+      command.current ||= randomId()
+      const encoded = await Promise.all(images.map(image => encode(image.file)))
+      await api.submitFeedback(device(), { command: command.current, description, images: encoded }, AbortSignal.timeout(45000))
+      close('反馈已收到')
+    } catch (reason) {
+      pending.current = false
+      setBusy(false)
+      setError(reason instanceof TransportError && [409, 413, 422].includes(reason.status)
+        ? reason.message : '暂未收到保存回执，请重试。草稿已保留，不会重复提交。')
+    }
+  }
+
+  function dismiss() {
+    if (preview) setPreview('')
+    else if (!pending.current) close()
+  }
+
+  return <dialog ref={dialog} className="fb-panel" aria-labelledby="fb-heading"
+    onCancel={e => { e.preventDefault(); dismiss() }}
+    onKeyDown={e => e.stopPropagation()}
+    onPaste={e => {
+      const files = clipboardImages(e.clipboardData)
+      if (!files.length) return
+      e.preventDefault()
+      e.stopPropagation()
+      add(files)
+    }}
+    onDragOver={e => {
+      if (!e.dataTransfer.types.includes('Files')) return
+      e.preventDefault()
+      if (!busy && !history && !preview) setDragging(true)
+    }}
+    onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }}
+    onDrop={e => { e.preventDefault(); e.stopPropagation(); setDragging(false); add(Array.from(e.dataTransfer.files)) }}>
+    <div className="fb-inner" inert={!!preview}>
+      <header>
+        {history && <button aria-label="返回填写" onClick={() => setHistory(false)}><ArrowLeft size={17} /></button>}
+        <h2 id="fb-heading">{history ? '我的反馈' : '反馈问题与建议'}</h2>
+        {!history && <button disabled={busy} onClick={() => setHistory(true)}><History size={14} />我的反馈</button>}
+        <button disabled={busy} aria-label="关闭反馈" onClick={dismiss}><X size={17} /></button>
+      </header>
+      {history ? <FeedbackHistory preview={setPreview} /> : <>
+        <input hidden ref={picker} type="file" multiple accept="image/png,image/jpeg" aria-label="选择截图"
+          onChange={e => { add(Array.from(e.target.files || [])); e.target.value = '' }} />
+        <div className="fb-images" data-drag={dragging}>
+          {images.map(({ url }, i) => <div className="fb-thumb" key={url}>
+            <button onClick={() => setPreview(url)} aria-label={`预览截图 ${i + 1}`}><img src={url} alt="" /></button>
+            <button className="fb-remove" disabled={busy} onClick={() => remove(url)} aria-label={`删除截图 ${i + 1}`}><X size={12} /></button>
+          </div>)}
+          {images.length < 6 && <button className={images.length ? 'fb-add' : 'fb-drop'} disabled={busy}
+            aria-label="添加截图" onClick={() => picker.current?.click()}>
+            {images.length ? <><Plus size={19} />添加</> : <>
+              <ImagePlus size={25} strokeWidth={1.55} />
+              <span>{dragging ? '松开添加截图' : <>粘贴、拖入或<b>选择截图</b></>}</span>
+              <small>PNG / JPEG · 最多 6 张，共 12 MB</small>
+            </>}
+          </button>}
+        </div>
+        <textarea value={description} aria-label="描述" maxLength={4000} disabled={busy}
+          placeholder="遇到了什么问题，或有什么建议？" onChange={e => { change(); setDescription(e.target.value) }} />
+        {error && <div role="alert">{error}</div>}
+        <footer>
+          <span><LockKeyhole size={13} />仅提交所填内容，请遮挡敏感信息</span>
+          <button className="fb-submit" disabled={busy || !ready} onClick={submit}>{busy ? '保存中…' : '提交反馈'}</button>
+        </footer>
+      </>}
+    </div>
+    {preview && <button className="fb-preview" aria-label="关闭预览" autoFocus onClick={dismiss}>
+      <img src={preview} alt="截图原图" /><X size={20} />
+    </button>}
+  </dialog>
+}

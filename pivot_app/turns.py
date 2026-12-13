@@ -11,7 +11,6 @@ from pivot_app.message_input import handles_from_message
 from pivot_ledger.attachments import attachment_meta
 from pivot_ledger import TaskSpec
 from pivot_ledger.turn_commit import TurnCommit, TurnEffect
-from pivot_tools import lookup_payload
 
 
 WORKER_MODEL_PREF_KEY = "model.worker"
@@ -68,17 +67,13 @@ def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, att
 
 
 def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugins: PluginRegistry, *, target: str | None = None, ledger=None, message=None) -> TurnCommit:
-    original = None
-    if target and ledger is not None:
-        with ledger.readonly() as db:
-            original = db.get(S.Task, target)
-            if original is None or original.session_id != message.session_id:
-                raise ValueError("task reference is not accessible")
-            original = {"coordinated": bool(original.dispatch_spec), "access": original.access, "plugin": original.plugin, "state": original.state}
-            for dispatch in decision.dispatches if isinstance(decision, Answer) else [decision] if isinstance(decision, Dispatch) else []:
-                if dispatch.continue_task and (original["state"] not in {"done", "waiting", "failed", "cancelled"} or original["plugin"] != dispatch.plugin):
-                    raise ValueError("目标任务当前不可按该插件续作；请查看原任务状态与门禁。")
+    from pivot_app.routing import same_card
+    scoped = same_card(turn_id, owner, attempt, decision, ledger, message, target)
+    if scoped:
+        return scoped
+    from pivot_app.routing import original_task
     dispatches = decision.dispatches if isinstance(decision, Answer) else [decision] if isinstance(decision, Dispatch) else []
+    original = original_task(ledger, message, target, dispatches)
     attachments: tuple[dict[str, Any], ...] = ()
     if message is not None and ledger is not None:
         with ledger.readonly() as db:
@@ -106,7 +101,7 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
                 model = (profile.value.get('model') if profile else None) or plugins.get(d.plugin).manifest.runner.model
         if model not in MODELS:
             model = MODELS[0]
-        effects.append(TurnEffect(kind='dispatch',task=replace(spec,coordinated=True,model=model,references=tuple(d.references))))
+        effects.append(TurnEffect(kind='dispatch',task=replace(spec,coordinated=True,model=model,references=tuple(d.references),after_tasks=tuple(d.after_tasks))))
     if isinstance(decision, Clarify):
         effects = [TurnEffect(kind="clarify", question=decision.question)]
     if isinstance(decision, Remember):
@@ -122,7 +117,8 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
     if isinstance(decision, Lookup):
         if ledger is None:
             raise ValueError("lookup requires ledger")
-        reply = str(lookup_payload(ledger, task_id=decision.task_id or target, query=decision.query, queries=decision.queries, session_id=message.session_id)["content"])
+        from pivot_app.routing import lookup_reply
+        reply = lookup_reply(ledger, decision, message, target)
     if isinstance(decision, Remember):
         reply = f"已{'删除' if decision.value is None else '记住'}偏好：{decision.key}"
     return TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply=reply, effects=effects, tool_calls=[{"kind": decision.kind}])

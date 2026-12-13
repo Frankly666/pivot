@@ -80,18 +80,26 @@ def _stat_fields(pid: int) -> list[str] | None:
 
 
 def _starttime(pid: int) -> int | None:
+    if sys.platform == "darwin":
+        from pivot_worker.darwin_process import starttime
+        return starttime(pid)
     fields = _stat_fields(pid)
     return int(fields[19]) if fields and len(fields) > 19 else None
 
 
 def _is_running(pid: int, starttime: Any) -> bool:
     """True only if `pid` is this very process incarnation (same start time) and not a zombie."""
+    if sys.platform == "darwin":
+        return starttime is not None and _starttime(pid) == starttime
     fields = _stat_fields(pid)
     return bool(fields) and fields[0] != "Z" and starttime is not None and _starttime(pid) == starttime
 
 
 def group_members(pgid: int) -> list[int]:
     """Live (non-zombie) pids whose process group is `pgid`; empty where /proc is unavailable."""
+    if sys.platform == "darwin":
+        from pivot_worker.darwin_process import members as darwin_members
+        return darwin_members(pgid)
     members: list[int] = []
     if not Path("/proc").is_dir():
         return members
@@ -106,7 +114,7 @@ def group_members(pgid: int) -> list[int]:
 
 def group_alive(pgid: int) -> bool:
     """True while any non-zombie member of the group exists."""
-    if Path("/proc").is_dir():
+    if sys.platform == "darwin" or Path("/proc").is_dir():
         return bool(group_members(pgid))
     try:
         os.killpg(pgid, 0)
@@ -138,6 +146,9 @@ def kill_group(pgid: int, *, grace_s: float = _KILL_GRACE_S) -> None:
 
 def group_evidence(pgid: int) -> tuple[str, set[str]]:
     """`(joined cmdlines of the group, realpath working directories of its members)`."""
+    if sys.platform == "darwin":
+        from pivot_worker.darwin_process import evidence
+        return evidence(pgid)
     cmdline, cwds = "", set()
     for pid in group_members(pgid):
         try:

@@ -312,3 +312,29 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
  * sections inside the peek's own scroll viewport. */
 .mission-peek__page > [data-hud-tabs] { flex: 1 1 auto; min-height: 0; }
 .mission-peek__page > [data-hud-tabs] [data-composer-dock-anchor] { margin-top: auto; }
+
+.mc-rail__action > span, .mc-rail__notice {
+  position: fixed;
+  z-index: 1000;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-size: var(--ds-text-caption);
+  background: var(--ds-primary);
+  color: var(--ds-primary-foreground);
+  box-shadow: var(--ds-surface-shadow);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.mc-rail__action > span { left: 52px; visibility: hidden; }
+.mc-rail__action:is(:hover, :focus-visible) > span { visibility: visible; }
+.mc-rail__notice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 11px 16px;
+  font-size: var(--ds-text-body);
+  border-radius: 12px;
+}

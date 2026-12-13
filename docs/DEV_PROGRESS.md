@@ -8,8 +8,28 @@
 - **最后更新时间** `2026-12-13`
 - **工作仓库与分支** `/Users/franklynxu/pivot2-codex/pivot-agent-console`，分支 `feat/dialog-orca-thinking-frontend-rework-83b93136`（基线 `54502e17`，阶段一和本轮改动随 3.5 进度提交保存在本地分支，未合并、未推送、仅本地预览）
 - **本地常驻预览** `http://127.0.0.1:19127/pivot2/`（守护脚本 `.artifacts/pivot-check/server-daemon.py`，根目录 Python 包与 frontend/dist，本地 Magpie `127.0.0.1:3425` 仅放行 `workbuddy/hy4std` 与 `workbuddy/hy4flash`，保留 Linux 节点 `pivot2-hy4-local`，新增只读 `pivot2-hy4-{a,b,c,d}`，测试库 webtest 0003）
-- **当前所处阶段** 3.7 核心可靠性整改，3.6 独立验收未通过
-- **当前工作** 3.7 开发自查已完成，保留失败项，等待 3.8 独立验收。详见 [开发自查报告](review-3.7.md)。
+- **当前所处阶段** 3.9 核心可靠性整改与 Super Agent 联合优化，3.8 独立验收未通过。
+- **当前工作** 开发自查，证据根 .artifacts/pivot-check/review-3.9/b01/，未经独立复验禁止放行。
+
+## 智能问题反馈中心 · 本地开发自查
+- [x] 反馈收件箱与接口。pivot_ledger/feedback*、pivot_app/feedback/{api,contracts} 首次提交事务建独立表，保留 0003，按浏览器隔离原图与原文。依据 .artifacts/pivot-check/feedback-center/constraints.txt，临时库并发及恢复通过。
+- [x] 后台处理。pivot_app/feedback/{analysis,github,runtime} 固定 hy4std、按目录读图、分阶段租约重试、私库校验及 Issue 回查。模拟超时和跨仓拒发验证通过，发布默认关闭。
+- [x] 桌面反馈入口。registry/RailActions、plugins/feedback、contracts/feedback 与 KernelTransport 支持粘贴、拖入、多图预览、回执和历史。backend2.log 后端 17 过及并发重跑 3 过。
+- [x] 自查。证据目录 type.log、frontend-all.log、build.log、browser.log、live.log 显示前端 340 过、类型及构建通过，隔离 Chrome 明暗 2x 完成粘贴和回执，合成描述经本机混元返回六字段。独立验收待办。
+- [x] 经用户授权新建私库 Frankly666/pivot2-feedback 并推送独立增量 f04db2b，补丁应用检查通过。issue.log、verify-issue.log、resolved.log 核实唯一合成 Issue #1 已关闭并回流。原项目未推送、未部署，业务发布保持关闭。
+
+## 阶段 3.9 · 2026-12-13
+- [x] 3.9.1 基线、历史复算与回执。pre/checks/receipt 3 败，guard.py 改用 receipts.py 核验工作事实和依据，同租约可补正。待复验外语、改写和交付清单。
+- [x] 3.9.2 交付与撤销。requirements、delivery、coordination、withdrawal 绑定报告正文、修订与整句授权，拒绝反向撤销。复现 pre/checks/core、race2，开始 q1 对照。
+- [x] 3.9.3 q2 已通过回执、交付、撤销原例。补充 routing、forward 原卡收件箱，dependencies 多源、history 逐项回退、memory 原文与 0003 预检。q3 验证损坏来源和重启。
+- [x] 3.9.4 q3 复验退出 0，五处约束重启后均在投影。桌面 followColumn 跟随布局，三处插件断言比较内置相对顺序。Darwin 改进进程组与安装 PID 读取，测试沿用原断言，待冻结回归。
+- [x] 3.9.5　补强交付范围、工作事实与版本校验，修正模拟回执、清理竞态和随机码文案误报。b01/c1/probes 9 个失败及三项 pytest 失败已在 q4 通过。单/双作业降级 23514 拒绝，tests/test_scope_rollback.py 比对全字段一致。
+- [x] 3.9.6　卡内 lookup、全局幂等转交、多父件汇总及门禁补源契约已写 docs/contracts/coordination-3.9.md。q5 Darwin 去除新依赖、q6 真实账本握手通过；c1 重启青峦两源 3/3 哈希一致，L15 正确。c2 候选 312cdcee 待全回归。
+- [x] 3.9.7　c2 扩展范围检查误把“给我”当作交付范围，c2/probes 复现后已修，q7 通过。A3 保留拒绝占位回执、增加同租约补正，A4/5 提供核查事实。c3 候选 17f1d9ac 干净副本已启。c1 主业务导出中断，offline 只读核回 25 件。
+- [x] 3.9.8　补正文范围、指定精度与代号，修复否认写入误伤、混合历史只返回单卡和测试 PID 竞态。q8–q10 过，c4 ce28a45a 冻结。c1 SA 被宿主时限中断不计分，完整真实模型改主控驻留、混元只读复算。
+- [x] 3.9.9　c4 工程 448 过 3 跳，桌面缩放、合法中插加载 340 通过。c4/probes 六个补测失败，已限制方位映射、核验分范围正文和事实依据，并让有成果但未交齐的只读卡限轮补办。q11 暴露清单对照误拒，已修，c5 8227c202 开始全回归。
+- [x] 3.9.10　c5 干净副本 454 过 3 跳，HTTP 10、OpenAPI 7、Linux 11+4、前端 336、中插加载及尾插各 340、桌面 24 组过。join 4 和补充恢复 3 过。结构门禁、React peer、原 guard38 六败及迁移原预期一败保留。冻结后并行反馈文件未纳入，crosscheck-scope 核对 50/50。
+- [x] 3.9.11　c5/live/long 首跑白杨 17 箱 BY-472 及重启回顾正确。青峦首轮租约恢复后协调耗尽，保留 waiting 快照，manual/ 在原卡确认一次，双节点并行后实收 2 源，3 件下载一致，统一报告 2170、1350、84%。计人工。
 
 ## 阶段 3.7 · 2026-12-13
 - [x] 3.7.1 R36-01/11 交付凭据与撤销。delivery、placement、coordinator 按卡锁复核，原失败见 pre。stages/control、pending、closed 分组 23、3、2 通过。下一步压缩与恢复。
@@ -18,6 +38,14 @@
 - [x] 3.7.4 R36-07/08/09/10 稳定滚动、对齐依赖、探针下沉和扩展断言。stages/wheel 6 组无跳变、extension 342 通过，engineering 40 与 probe-final 24 通过。全量门禁见候选自查。
 - [x] 代码候选 `c3de4299`，桌面抽屉对齐两列。独立归档前端 336/336、扩展 342/342、HTTP 10/10、OpenAPI 7/7，pytest 385 过 7 败 3 跳过，Linux 专项通过。结构门禁退出 1，原变体保留两项失败。
 - [x] 真实候选两个隔离环境最终 10 卡完成，3 卡人工续办，13 份报告核验一致。证据与冻结哈希见 `.artifacts/pivot-check/review-3.7/`，未部署、未推送。
+
+## 后续待办 · 待用户试用验证
+
+以下三项由用户先试用，勾选表示已验证。等用户反馈并明确安排后再开发。
+
+- [ ] **AI 自主工作能力** — 只给出目标，观察系统能否自行拆分任务、选择技能和执行机、处理异常并汇总结果。记录哪些步骤仍需手动指派或反复催办。
+- [ ] **长期记忆与个人工作上下文** — 隔天继续同一项目，检查系统能否记住工作习惯、历史决策和未完成事项。变更要求后，核对它是否按最新决定执行。
+- [ ] **真实日常使用体验** — 把平时交给其他 AI 的工作放到 Pivot2 里实际试用，记录操作麻烦、结果不放心或需要反复解释的地方，以及希望它怎样处理。
 
 ## 阶段 3.5
 

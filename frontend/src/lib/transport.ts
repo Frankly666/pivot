@@ -62,9 +62,29 @@ export interface TaskActionResultDto {
   readonly created_task?: WorkItemDto | null
 }
 
+import type { FeedbackItem, FeedbackSubmission } from '../contracts/feedback'
 import type { Thread, Question, AgentProbe } from '../contracts/daily'
 
 export class KernelTransport {
+  submitFeedback(device: string, submission: FeedbackSubmission, signal?: AbortSignal) {
+    return this.req<{ id: string }>('/user/feedback', {
+      method: 'POST', headers: { 'X-Feedback-Device': device }, body: JSON.stringify(submission), signal,
+    })
+  }
+
+  feedbackHistory(device: string, offset: number, signal: AbortSignal) {
+    return this.req<FeedbackItem[]>('/user/feedback?offset=' + offset, {
+      headers: { 'X-Feedback-Device': device }, signal, cache: 'no-store',
+    })
+  }
+
+  async feedbackImage(device: string, id: string, index: number, signal: AbortSignal) {
+    const path = '/user/feedback/' + encodeURIComponent(id) + '/images/' + index
+    const res = await fetch(this.base + path, { headers: { 'X-Feedback-Device': device }, signal, cache: 'no-store' })
+    if (!res.ok) throw new TransportError(await errorMessage(res), res.status)
+    return res.blob()
+  }
+
   probeAgents(signal?: AbortSignal) {
     return this.req<Record<string,AgentProbe>>('/user/executor-detection', { signal })
   }

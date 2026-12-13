@@ -68,6 +68,10 @@ def _cmdline(pid: int) -> str:
 
 
 def _guardian_pids() -> set[int]:
+    if sys.platform == "darwin":
+        rows = subprocess.check_output(["/bin/ps", "-ww", "-U", str(os.getuid()),
+                                        "-o", "pid=,command="], text=True, errors="replace")
+        return {int(line.split()[0]) for line in rows.splitlines() if "guardian_main" in line}
     return {int(p) for p in os.listdir("/proc") if p.isdigit() and "guardian_main" in _cmdline(int(p))}
 
 
@@ -96,6 +100,8 @@ def _live_group(tmp_path: Path, tag: str, cwd: Path | None = None) -> subprocess
 
 def _stop(*procs: subprocess.Popen[bytes]) -> None:
     for proc in procs:
+        if proc.poll() is not None:
+            continue
         with suppress(ProcessLookupError):
             os.killpg(proc.pid, signal.SIGKILL)
         with suppress(subprocess.TimeoutExpired):

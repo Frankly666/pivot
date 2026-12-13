@@ -78,7 +78,8 @@ def test_case03_join_code_command_and_prompt_wire_magpie(cli: TestClient):
     assert "magpie finalize" not in body["prompt"]  # not a real magpie subcommand
     assert "pi --version" in body["prompt"] and "codex --version" not in body["prompt"]
     assert body["join_code"] in body["prompt"] and "/api/v1/user/worker-bootstrap.sh" in body["prompt"]
-    _assert_no_forbidden(body["command"] + body["prompt"])
+    assert body["join_code"] in body["command"]
+    _assert_no_forbidden((body["command"] + body["prompt"]).replace(body["join_code"], "<code>"))
     # Default body issues all three known classes.
     assert cli.post("/api/v1/user/join-codes", json={}).json()["classes"] == list(onboarding.KNOWN_CLASSES)
 

@@ -106,6 +106,8 @@ class TaskSpec:
     timeout_s: int = 1800
     created_by_turn: str | None = None
     coordinated: bool = False
+    request: str = ""
+    after_tasks: tuple[str, ...] = ()
     references: tuple[tuple[str, str], ...] = ()
     attachments: tuple[dict[str, Any], ...] = ()
 

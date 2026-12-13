@@ -21,29 +21,28 @@ def spawn(db, task, item, turn_id, slot, *, prior=None, grace=False, rework_note
         profile = db.get(S.Setting, ('executor',requested))
         if profile and profile.value.get('enabled') and task.access in profile.value.get('allowed_access',[]) and profile.value.get('model') in ('workbuddy/hy4std','workbuddy/hy4flash'):
             executor = requested
-    parent_id = item.get('parent_job_id')
-    parent = db.get(S.Job,parent_id) if parent_id else None
-    if parent_id and (not parent or parent.task_id!=task.id or parent.state!='done' or parent.envelope.get('hop',0)>=3):
-        raise ValueError('无效接力来源')
-    if parent:
-        goal += '\n本卡前序回执：'+str(parent.brief_result or '')[:320]+'\n只读产物：'+canonical_json([a['sha256'] for a in parent.artifact_refs[:4]])
+    from pivot_ledger.dependencies import parents
+    upstream, handoffs = parents(db, task, item)
+    parent_id = upstream[0].id if upstream else None
+    for parent in upstream:
+        goal += '\n本卡前序回执：'+str(parent.brief_result or '')[:320]
+        goal += '\n只读产物：'+canonical_json([a['sha256'] for a in parent.artifact_refs])
     attachments = spec.get('attachments',[])
     equipment = resolve_task_equipment(db,access=task.access,executor=executor,task_id=task.id,selected=item.get("equipment",[]),
         previous=prior.envelope.get("equipment",[]) if prior else None)
-    env = {'schema':'pivot.job/v2','job_id':jid,'task_id':task.id,'iteration':task.iteration,'fencing_token':1,
+    env = {'revision':spec.get('requirements', {}).get('revision', 1), 'schema':'pivot.job/v2','job_id':jid,'task_id':task.id,'iteration':task.iteration,'fencing_token':1,
            'plugin':{'name':task.plugin,'sha256':spec.get('plugin_sha256',''),'bundle_uri':spec.get('plugin_bundle_uri','')},
            'access':task.access,'executor':executor,'repo':{'key':task.repo} if task.repo else None,
            'goal':goal,'rework_note':rework_note,'upstream':[],'model':task.model_policy.get('model','workbuddy/hy4std'),
            'effort':task.model_policy.get('effort'),'timeout_s':spec.get('timeout_s',1800),
            'attachments':attachments,'equipment':equipment}
     refs = list((prior.envelope if prior else spec).get('references', []))
-    if parent:
-        from pivot_ledger.delivery import reports
-        refs.extend(dict(task_id=task.id, job_id=parent.id, sha256=r['sha256'])
-                    for r in reports(db, parent)[:4])
+    refs.extend(handoffs)
     if refs:
         env['references'] = refs
-    env['hop'] = parent.envelope.get('hop',0)+1 if parent else 0
+    env['hop'] = max((j.envelope.get('hop',0)+1 for j in upstream), default=0)
+    if upstream:
+        env['parent_job_ids'] = [j.id for j in upstream]
     if prior:
         env['hop'] = prior.envelope.get('hop',0)
         parent_id = prior.parent_job_id

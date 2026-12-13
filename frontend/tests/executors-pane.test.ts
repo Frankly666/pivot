@@ -68,10 +68,10 @@ async function setup(transport = fakeTransport(), remote = false, id = 'claude-c
 afterEach(() => vi.unstubAllGlobals())
 describe('执行器目录和接入', () => {
   it('设置注册、单行配置，没有批量操作', async () => {
-    // 内建顺序与默认项固定，扩展项按指南追加；全部注册项均可挂载。
+    // 内建顺序与默认项固定，扩展项可按 order 插入；全部注册项均可挂载。
     const builtin = ['appearance','executors','safety','capabilities']
     const ids = SETTINGS_PANES.map(p => p.id)
-    expect(ids.slice(0, builtin.length)).toEqual(builtin)
+    expect(ids.filter(id => builtin.includes(id))).toEqual(builtin)
     expect(ids[0]).toBe('appearance')
     expect(new Set(ids).size).toBe(ids.length)
     expect(SETTINGS_PANES.map(p => p.order)).toEqual([...SETTINGS_PANES].map(p => p.order).sort((a,b) => a-b))

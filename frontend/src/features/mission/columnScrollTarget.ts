@@ -19,3 +19,37 @@ export function revealColumn(board: HTMLElement, column: HTMLElement, reduce: bo
   board.scrollTo({ left, behavior: reduce ? 'instant' : 'smooth' })
   return true
 }
+
+/** Follow layout while the user is still reading the selected pair of columns. */
+export function followColumn(board: HTMLElement, column: HTMLElement) {
+  let frame = 0
+  let manual = false
+  const wheel = (event: WheelEvent) => {
+    if (event.deltaX || (event.shiftKey && event.deltaY)) manual = true
+  }
+  const keyboard = (event: KeyboardEvent) => {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') manual = true
+  }
+  const pointer = (event: PointerEvent) => {
+    if (event.target === board || event.pointerType === 'touch') manual = true
+  }
+  const resize = () => {
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => {
+      if (!manual && board.contains(column)) revealColumn(board, column, true)
+    })
+  }
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : undefined
+  observer?.observe(board)
+  observer?.observe(column)
+  board.addEventListener('wheel', wheel, { passive: true })
+  board.addEventListener('keydown', keyboard)
+  board.addEventListener('pointerdown', pointer)
+  return () => {
+    observer?.disconnect()
+    cancelAnimationFrame(frame)
+    board.removeEventListener('wheel', wheel)
+    board.removeEventListener('keydown', keyboard)
+    board.removeEventListener('pointerdown', pointer)
+  }
+}
