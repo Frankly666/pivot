@@ -2,6 +2,7 @@
 import uuid
 from sqlalchemy import select
 from pivot_ledger import schema as S
+from pivot_ledger.commitments import pending
 from pivot_ledger.guard import reuse_or_open_gate
 from pivot_ledger.redact import redact_payload, redact_text
 from pivot_ledger.types import canonical_json, utcnow
@@ -43,19 +44,11 @@ def reduce_card(db, task, message, plan, out, batch=()):
         task.wake_round = 0
     active = list(db.scalars(select(S.Job).where(S.Job.task_id == task.id, S.Job.state.in_(('pending','leased')))))
     gates = list(db.scalars(select(S.Gate).where(S.Gate.task_id == task.id, S.Gate.state=='open')))
-    from pivot_ledger.commitments import pending
     successes = _update_memory(db, task, message, plan, batch, active, gates)
     task.updated_at = now
     task.progress_summary = redact_text(plan.reply[:220])
     action = decision.get('action','ask')
-    if action == 'done' and (pending(task) or gates or active or not successes):
-        action = 'wait' if gates or active else 'ask'
-        plan.reply = task.progress_summary = '仍有作业或确认事项待处理，暂不能完成任务。'
-        if not successes:
-            plan.reply = task.progress_summary = '本轮尚无成功执行凭据，无法确认交付。请补充结果或重新安排。'
-        if pending(task):
-            plan.reply = '尚未完成：' + '、'.join(c['text'] for c in pending(task))[:180] + '。请补充要求，或回答「取消未完成承诺」后重新说明目标。'
-            task.progress_summary = plan.reply
+    action = _guard_completion(task, plan, action, gates, active, successes)
     if action=='run' and len(active)+len(decision['jobs'])>4:
         raise ValueError('单卡并行上限')
     if action == 'run':
@@ -98,6 +91,17 @@ def reduce_card(db, task, message, plan, out, batch=()):
     out.tasks.append(task_to_view(task).model_dump(mode='json'))
     out.gates.extend(gate_to_view(g).model_dump(mode='json') for g in gates)
 
+
+def _guard_completion(task, plan, action, gates, active, successes):
+    if action == 'done' and (pending(task) or gates or active or not successes):
+        action = 'wait' if gates or active else 'ask'
+        plan.reply = task.progress_summary = '仍有作业或确认事项待处理，暂不能完成任务。'
+        if not successes:
+            plan.reply = task.progress_summary = '本轮尚无成功执行凭据，无法确认交付。请补充结果或重新安排。'
+        if pending(task):
+            plan.reply = '尚未完成：' + '、'.join(c['text'] for c in pending(task))[:180] + '。请补充要求，或回答「取消未完成承诺」后重新说明目标。'
+            task.progress_summary = plan.reply
+    return action
 
 
 def _update_memory(db, task, message, plan, batch, active, gates):

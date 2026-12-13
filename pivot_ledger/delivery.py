@@ -34,7 +34,12 @@ def prove(db, task, previous, updates):
         step = contract.get('step_id')
         if kind not in ('artifact', 'receipt') or (step and not isinstance(step, str)):
             raise ValueError('无效的承诺凭据')
-        row.update(evidence=kind, step_id=step)
+        # Preserve the original compact format of untyped promises. Their
+        # default remains an artifact, even if a later patch asks for less.
+        if 'evidence' in contract:
+            row['evidence'] = kind
+        if step:
+            row['step_id'] = step
         if not row['done']:
             continue
         requested = contract.get('job_id') or patch.get('job_id')
@@ -45,6 +50,7 @@ def prove(db, task, previous, updates):
         if not job or (kind == 'artifact' and not refs):
             row['done'] = False
             row.pop('job_id', None)
+            row.pop('sha256', None)
         else:
             row['job_id'] = job.id
             if refs:
