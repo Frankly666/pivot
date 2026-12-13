@@ -96,7 +96,7 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
             spec = _dispatch_spec(d,plugins,target,attachments,original,ledger=ledger)
             effects.append(TurnEffect(kind='dispatch',task=replace(spec,model=spec.model if spec.model in MODELS else MODELS[0])))
             continue
-        if d.after_task or d.continue_task or target:
+        if d.continue_task or target:
             raise ValueError('请通过只读产物引用关联已有结果')
         spec = _dispatch_spec(d, plugins, None, attachments, ledger=ledger)
         model = requested or spec.model
@@ -122,7 +122,7 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
     if isinstance(decision, Lookup):
         if ledger is None:
             raise ValueError("lookup requires ledger")
-        reply = str(lookup_payload(ledger, task_id=decision.task_id or target, query=decision.query, session_id=message.session_id)["content"])
+        reply = str(lookup_payload(ledger, task_id=decision.task_id or target, query=decision.query, queries=decision.queries, session_id=message.session_id)["content"])
     if isinstance(decision, Remember):
         reply = f"已{'删除' if decision.value is None else '记住'}偏好：{decision.key}"
     return TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply=reply, effects=effects, tool_calls=[{"kind": decision.kind}])

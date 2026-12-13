@@ -18,22 +18,16 @@ def event(db, task, kind, summary, job=None, **detail):
 def initialise(db, task, spec, goal):
     from dataclasses import asdict
     from pivot_ledger.wakes import wake
-    from pivot_ledger.types import LedgerError
-    refs = []
-    for source, digest in spec.references:
-        card = db.get(S.Task, source)
-        if not card or card.session_id != task.session_id or card.id == task.id:
-            raise LedgerError('bad_reference', '引用不可用')
-        ref = next((a for a in card.artifacts if a['sha256']==digest),None)
-        if not ref:
-            raise LedgerError('bad_reference', '引用产物不存在')
-        refs.append({'task_id':source,'sha256':digest,'title':ref.get('title','')[:100]})
+    from pivot_ledger.dependencies import initialise_sources
+    refs = initialise_sources(db, task, spec)
     task.dispatch_spec = {**asdict(spec), 'goal':redact_text(goal), 'references':refs}
     task.phase, task.state, task.next_action = 'planning', 'queued', None
     task.model_policy = {'model':spec.model, 'effort':spec.effort, 'executor':spec.executor}
     task.working_state = {'objective':task.dispatch_spec['goal'][:600], 'plan':[], 'commitments':[]}
     event(db, task, 'task_created', task.goal)
     wake(task, '收到任务', human=True)
+    if task.after_task_id:
+        task.phase, task.next_action = 'dependency', '等待前序任务的可读产物'
     sess = db.get(S.Session, task.session_id)
     if sess:
         sess.focus_task_id = task.id
@@ -84,6 +78,14 @@ def reduce_card(db, task, message, plan, out, batch=()):
             task.progress_summary = plan.reply
     if action=='run' and len(active)+len(decision['jobs'])>4:
         raise ValueError('单卡并行上限')
+    if action == 'run':
+        from pivot_ledger.dependencies import ready
+        if not ready(db, task):
+            action = 'wait'
+            plan.reply = task.progress_summary = task.next_action or '等待前序任务的可读产物'
+            task.handled_version = min(task.handled_version, task.wake_version-1)
+            out.tasks.append(task_to_view(task).model_dump(mode='json'))
+            return
     if not gates and action == 'run':
         from pivot_ledger.jobs import spawn
         for index, item in enumerate(decision['jobs']):

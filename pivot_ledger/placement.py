@@ -126,6 +126,14 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None) 
         if not _labels_match(list(job.requires or []), labels):
             continue
         up_ok, upstream = _upstream_done(db, task.after_task_id)
+        from pivot_ledger.dependencies import check_inputs
+        if not check_inputs(db, job):
+            from pivot_ledger.guard import reuse_or_open_gate
+            task.blocker = task.next_action = '前序产物不可读，请核查来源后再继续。'
+            task.state, job.state = 'waiting', 'blocked'
+            reuse_or_open_gate(db, session_id=task.session_id, task_id=task.id, kind='clarify',
+                               payload={'question':task.blocker, 'job_id':job.id}, now=now)
+            continue
         if up_ok and _external_approved(db, task, job):
             return _lease_matched_job(db, worker, job, task, upstream, now)
     return ClaimResult()

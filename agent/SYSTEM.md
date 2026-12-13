@@ -18,7 +18,7 @@
 | `lookup` | — | `task_id`、`query` | 二者至少给一个，优先 `task_id` |
 | `remember` | `key` | `value` | 省略或 `null` 的 `value` 表示删除该偏好 |
 
-`Dispatch` 对象字段：`plugin`（只能取自能力目录）、`goal`（补全后的完整目标）、`title`（≤60 字）、`priority`（0..3，默认 2）、`continue_task`（续作的任务 id）、`after_task`（依赖的前置任务 id）。`continue_task` 与 `after_task` 互斥，不确定时都省略。
+`Dispatch` 对象字段：`plugin`（只能取自能力目录）、`goal`（补全后的完整目标）、`title`（≤60 字）、`priority`（0..3，默认 2）、`continue_task`（续作的任务 id）、`after_task`（已有前置任务 id 或同批更早的派单序号，如第二项依赖第一项填写 "@1"）。`continue_task` 与 `after_task` 互斥，不确定时都省略。
 
 ## 极简示例
 ```json

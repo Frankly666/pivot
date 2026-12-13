@@ -70,7 +70,9 @@ def _remember(db: Session, key: str, value: str | None) -> None:
 
 def _apply_effect(db: Session, message: S.Message, effect: TurnEffect, idx: int, out: TurnPublication, opened: list[str]) -> None:
     if effect.kind == "dispatch" and effect.task:
-        spec = effect.task
+        from dataclasses import replace
+        from pivot_ledger.dependencies import resolve_source
+        spec = replace(effect.task, after_task=resolve_source(effect.task.after_task, out.task_ids))
         spec = TaskSpec(**{**spec.__dict__, "session_id": message.session_id, "created_by_turn": message.turn_id})
         view = create_task_in_tx(db, f"{message.turn_id}:d{idx}", spec, spec.title, spec.goal)
         out.tasks.append(task_to_view(db.get(S.Task, view.id)).model_dump(mode="json"))

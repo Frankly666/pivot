@@ -36,6 +36,13 @@ def spawn(db, task, item, turn_id, slot, *, prior=None, grace=False, rework_note
            'goal':goal,'rework_note':rework_note,'upstream':[],'model':task.model_policy.get('model','workbuddy/hy4std'),
            'effort':task.model_policy.get('effort'),'timeout_s':spec.get('timeout_s',1800),
            'attachments':attachments,'equipment':equipment}
+    refs = list(spec.get('references', []))
+    if parent:
+        from pivot_ledger.delivery import reports
+        refs.extend(dict(task_id=task.id, job_id=parent.id, sha256=r['sha256'])
+                    for r in reports(db, parent)[:4])
+    if refs:
+        env['references'] = refs
     env['hop'] = parent.envelope.get('hop',0)+1 if parent else 0
     if prior:
         env['hop'] = prior.envelope.get('hop',0)

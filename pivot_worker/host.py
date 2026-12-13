@@ -206,6 +206,8 @@ class WorkerHost:
             raise RuntimeError(f"no matching executor capability for job: {ex_name!r}")
         if job.get("attachments") and not adapter.probe().capabilities.attachments:
             raise RuntimeError(f"executor does not support attachment handoff: {ex_name}")
+        from pivot_worker.references import with_sources
+        job = with_sources(self.client, job)
         attachment_dir = materialize_attachments(self.client, job, self.cfg.state_dir)
         return ({**job, "attachment_dir": str(attachment_dir)} if attachment_dir else job), adapter
 

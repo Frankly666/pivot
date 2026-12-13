@@ -15,11 +15,22 @@ def schedule_wakes(ledger):
             return []
         busy = exists().where(S.Message.task_id == S.Task.id, S.Message.status.in_(('pending','processing')))
         gates = exists().where(S.Gate.task_id == S.Task.id, S.Gate.state == 'open')
-        query = select(S.Task).where(S.Task.wake_version > S.Task.handled_version, ~busy, ~gates,
+        from sqlalchemy.orm import aliased
+        from pivot_ledger.dependencies import ready
+        source = aliased(S.Task)
+        waiting = exists().where(source.id == S.Task.after_task_id,
+                                 source.state.not_in(TERMINAL_TASK_STATES))
+        query = select(S.Task).where(~waiting, S.Task.wake_version > S.Task.handled_version, ~busy, ~gates,
             S.Task.state.not_in(TERMINAL_TASK_STATES)).order_by(S.Task.updated_at).limit(8).with_for_update(skip_locked=True)
         for task in db.scalars(query):
             session = db.get(S.Session, task.session_id)
             channel = session.channel if session else 'web'
+            if not ready(db, task):
+                gate = db.scalar(select(S.Gate).where(S.Gate.task_id == task.id, S.Gate.state == 'open'))
+                if gate:
+                    results.append((task.session_id, channel, None, task_to_view(task).model_dump(mode='json'),
+                                    gate_to_view(gate).model_dump(mode='json')))
+                continue
             if not check_budget(db, task):
                 gate = db.scalar(select(S.Gate).where(S.Gate.task_id==task.id, S.Gate.state=='open'))
                 results.append((task.session_id, channel, None, task_to_view(task).model_dump(mode='json'),

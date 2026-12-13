@@ -38,6 +38,7 @@ class Lookup(BaseModel):
     kind: Literal["lookup"] = "lookup"
     task_id: str | None = None
     query: str | None = None
+    queries: list[str] = Field(default_factory=list, max_length=12)
 
 
 class Remember(BaseModel):

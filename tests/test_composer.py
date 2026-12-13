@@ -286,6 +286,7 @@ def test_two_messages_keep_targets_and_real_content_isolated(database: str, tmp_
             key = data["user"][-1]
             captured[key] = str(content)
             yield StreamEvent(kind="text_delta", text=json.dumps(dict(action="run",reply="处理",
+                keep_jobs=[j["id"] for j in data["jobs"] if j["state"] == "pending"],
                 jobs=[dict(step_id="read",role_label="核查",goal="处理"+key)])))
         yield StreamEvent(kind="message_end")
 
