@@ -13,6 +13,7 @@
 
 ## 阶段 3.7 · 2026-12-13
 - [x] 3.7.1 R36-01/11 交付凭据与撤销。delivery、placement、coordinator 按卡锁复核，原失败见 pre。stages/control、pending、closed 分组 23、3、2 通过。下一步压缩与恢复。
+- [x] 3.7.2 R36-02/03/06 分段压缩与同租约补正、失败汇总复用原回合。stages/panel 12、r36long 6、reliability 15 通过，recovery 31 通过 1 环境跳过。继续依赖与检索。
 
 ## 阶段 3.5
 

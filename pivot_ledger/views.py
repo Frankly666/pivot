@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, object_session
 from pivot_ledger.active_job import active_job_view
 
 from pivot_ledger import schema as S
+from pivot_ledger.memory import excerpt, summary_context
 from pivot_ledger.types import GateView, MessageView, Projection, TaskView, utcnow
 
 ACTIVE_STATES = ("queued", "working", "waiting")
@@ -162,7 +163,8 @@ def protected_recent_lines(msg_lines: list[str]) -> list[str]:
     """
     clarify = next((line for line in reversed(msg_lines) if line.startswith(CLARIFY_LINE_PREFIX)), None)
     recent = [line for line in msg_lines if not line.startswith((CLARIFY_LINE_PREFIX, FOCUS_LINE_PREFIX))][-PROTECTED_RECENT_MESSAGES:]
-    return [*recent, *([clarify] if clarify else [])]
+    summary = [line for line in msg_lines if line.startswith('历史摘要 ')]
+    return [*summary, *recent, *([clarify] if clarify else [])]
 
 
 def _sections(text: str) -> list[tuple[str, list[str]]]:
@@ -278,7 +280,7 @@ def _format_msg_line(m: S.Message, turn_status: str | None) -> str:
     not folded into the main brain's own context here.
     """
     marks = [*([_STATUS_PREFIX[turn_status]] if turn_status in _STATUS_PREFIX else []), *(f"任务 {tid}" for tid in _task_ref_ids(m))]
-    return f"{m.role}[{', '.join(marks)}]: {m.text[:300]}" if marks else f"{m.role}: {m.text[:300]}"
+    return f"{m.role}[{', '.join(marks)}]: {excerpt(m.text,300)}" if marks else f"{m.role}: {excerpt(m.text,300)}"
 
 
 def reasoning_text(blocks: Any) -> tuple[str, int | None] | None:
@@ -333,7 +335,7 @@ def project(db: Session, session_id: str, budget: int = 8000, current_text: str 
     msg_lines = [_format_msg_line(m, turn_status.get(m.turn_id)) for m in msg_rows]
     focus_lines: list[str] = []
     if memo.get('rolling_summary'):
-        msg_lines.insert(0,'历史摘要 '+memo['rolling_summary'])
+        msg_lines.insert(0,'历史摘要 '+summary_context(memo).replace('\n', ' '))
     # 上一轮 clarify: the latest open main-brain clarify gate belonging to an earlier turn.
     # The gate is written at its turn's commit, so (like the reply) its created_at can be later
     # than the queued current message. "Earlier" follows the asking turn, by turn_id when the

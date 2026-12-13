@@ -65,6 +65,20 @@ def recent_history(db, sid, tid, memo, limit=6):
     return [m for group in groups(db,rows[::-1]) for m in group][-limit:]
 
 
+def excerpt(text, limit):
+    if len(text) <= limit:
+        return text
+    head = limit // 2
+    return text[:head] + '…' + text[-(limit-head-1):]
+
+
+def summary_context(memo):
+    # Keep a bounded verbatim channel independent of generative summaries.
+    quotes = memo.get('user_excerpts', [])
+    return ' '.join(filter(None, [memo.get('rolling_summary', ''),
+        '历史用户原文节选（以后续修订为准）' + canonical_json(quotes) if quotes else '']))
+
+
 def pick(ledger):
     with ledger._tx() as db:
         eligible = (S.Setting.value['rounds'].as_integer()>8) | (S.Setting.value['chars'].as_integer()>=5600)
@@ -77,25 +91,32 @@ def pick(ledger):
         row.updated_at = utcnow()+timedelta(seconds=90)
         rows = completed(db,data)
         batch = rows[:-2] if len(rows)>2 else rows[:-1]
-        pairs = []
+        pairs, size = [], 0
         for leader, group in zip(batch, groups(db,batch)):
             if not group or len(pairs)+len(group)>20:
                 break
-            pairs.extend((m.role,m.text[:400]) for m in group)
+            count = sum(len(m.text) for m in group)
+            if pairs and size + count > 6000:
+                break
+            size += count
+            pairs.extend((m.role, m.text) for m in group)
             last = leader
         if pairs:
-            return data,[last.created_at.isoformat(),last.id],pairs
+            quotes = [*data.get('user_excerpts', []),
+                      *(excerpt(t, 360) for role, t in pairs if role == 'user' and len(t) > 300)]
+            return {**data, 'user_excerpts': quotes[-3:]}, [last.created_at.isoformat(), last.id], pairs
 
 
 def save(ledger,data,cursor,text):
-    summary = redact_text(text.strip()[:600])
+    summary = redact_text(excerpt(text.strip(), 900))
     if not summary:
         return False
     with ledger._tx() as db:
         row = db.get(S.Setting,('memory',key(data['sid'],data['tid'])),with_for_update=True)
         if not row or row.value.get('cursor')!=data.get('cursor'):
             return False
-        updated = {**row.value,'cursor':cursor,'order':'turn','rolling_summary':summary}
+        updated = {**row.value,'cursor':cursor,'order':'turn','rolling_summary':summary,
+                   'user_excerpts':data.get('user_excerpts', [])}
         tail = completed(db,updated)
         row.value = {**updated,'rounds':len(tail),
                      'chars':sum(len(m.text) for g in groups(db,tail) for m in g)}

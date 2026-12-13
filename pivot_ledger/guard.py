@@ -46,7 +46,7 @@ def _audit_reject(db: Session, event_id: str, job_id: str | None, task_id: str |
             "act": actor, "occ": now, "ing": now,
         },
     )
-    return EventAck(event_id=event_id, status=status, cancel=status in {"rejected_terminal", "rejected_stale_fencing"})
+    return EventAck(event_id=event_id, status=status, reason=reason, cancel=status in {"rejected_terminal", "rejected_stale_fencing"})
 
 
 def _notify_once(db: Session, job_id: str, kind: str) -> bool:
@@ -89,12 +89,19 @@ def _receipt_problem(db: Session, job: S.Job, clean_sum: str, clean_det: dict[st
     parts = [clean_sum, str(clean_det.get("headline") or ""), *(str(p) for p in clean_det.get("points") or [])]
     if all(_is_placeholder(p) for p in parts):
         return "empty_or_placeholder_conclusion"
-    joined = " ".join(parts)
-    if _NO_ACTION_RE.search(joined) and not (_CHECKED_RE.search(joined) and _REASON_RE.search(joined)):
-        return "no_action_without_checks_and_reason"
     for art in artifacts:
         if not _artifact_registered(db, job.id, art.sha256, art.kind):
             return f"artifact_not_uploaded_for_job:{art.sha256[:12]}"
+    # A scope disclaimer is not a no-op conclusion. Evaluate independent findings
+    # in the summary and points, never count a bare headline as proof of checks.
+    joined = " ".join(parts)
+    if _NO_ACTION_RE.search(joined):
+        checked = _CHECKED_RE.search(joined) and _REASON_RE.search(joined)
+        findings = [s.strip() for field in [clean_sum, *parts[2:]]
+                    for s in re.split(r"[。！？!?；;\n]|\.\s", field)]
+        evidence = any(not _NO_ACTION_RE.search(s) and not _is_placeholder(s) for s in findings)
+        if not (checked or evidence):
+            return "no_action_without_checks_and_reason"
     return None
 
 
@@ -240,6 +247,10 @@ def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | d
     allowed = set((pol.value or {}).get("allowed_access", ["readonly", "worktree", "external"])) if pol else {"readonly", "worktree", "external"}
     if task.access not in allowed:
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_policy", f"access_denied:{task.access}")
+    if ev.kind != WorkerEventKind.COMPLETED and any(
+            not _artifact_registered(db, job.id, art.sha256, art.kind) for art in ev.artifacts):
+        return _audit_reject(db, ev.event_id, job.id, task.id, worker_id,
+                             "rejected_receipt", "unregistered_artifact")
     if ev.kind == WorkerEventKind.COMPLETED:
         problem = _receipt_problem(db, job, clean_sum, clean_det, list(ev.artifacts))
         if problem:

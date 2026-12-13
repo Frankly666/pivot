@@ -168,6 +168,26 @@ def _bind_card_attachments(db, card, message):
             card.dispatch_spec = {**card.dispatch_spec,'attachments':attachments}
 
 
+def _defer_card_failure(db, card, message, plan):
+    """Reuse the leased input, preserving the user instruction and any completed work."""
+    from pivot_ledger.coordination import event
+    from pivot_ledger.delivery import successful
+    stage = '汇总' if successful(db, card) else '协调'
+    meta = db.get(S.Setting, ('turn_owner', plan.turn_id))
+    count = int(meta.value.get('failures', 0)) + 1
+    retry = count < 3
+    plan.reply = f'任务 {card.id} {stage}失败，已保留现有记录。' + (
+        '将自动重试。' if retry else '请在本卡确认后继续，勿重复派单。')
+    event(db, card, 'coordination_failed', plan.reply, turn=plan.turn_id,
+          stage=stage, failures=count, retry=retry)
+    if retry:
+        message.status = 'pending'
+        card.phase, card.progress_summary = 'retrying', plan.reply
+        meta.value = {**meta.value, 'failures':count,
+                      'lease_until':(utcnow()+timedelta(seconds=2**count)).isoformat()}
+        return TurnPublication(status='pending', tasks=[task_to_view(card).model_dump(mode='json')])
+
+
 def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
     message = db.scalars(select(S.Message).where(S.Message.turn_id == plan.turn_id, S.Message.role.in_(("user", "wake"))).with_for_update()).first()
     if message is None:
@@ -198,6 +218,10 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
         meta.value = {**meta.value,'lease_until':utcnow().isoformat()}
         return TurnPublication(status='pending', duplicate=True)
     if card and (card.dispatch_spec or plan.card is not None):
+        if plan.failed:
+            retry = _defer_card_failure(db, card, message, plan)
+            if retry:
+                return retry
         _bind_card_attachments(db, card, message)
         from pivot_ledger.coordination import reduce_card
         reduce_card(db,card,message,plan,out,followers)

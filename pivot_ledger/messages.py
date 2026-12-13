@@ -136,7 +136,7 @@ def claim_turn(db: Session, turn_id: str, owner: str, ttl_s: int = 300) -> Claim
         attempt = int(values.get("attempt", 0)) + 1
     else:
         attempt = int((meta.value or {}).get("attempt", 0)) + 1 if meta else 1
-    values = {"owner": owner, "attempt": attempt, "lease_until": (now + timedelta(seconds=ttl_s)).isoformat()}
+    values = {"failures": (meta.value.get("failures", 0) if meta else 0), "owner": owner, "attempt": attempt, "lease_until": (now + timedelta(seconds=ttl_s)).isoformat()}
     if meta:
         meta.value, meta.updated_at = values, now
     else:
@@ -177,10 +177,10 @@ def recoverable_turns(db: Session, session_id: str | None = None) -> list[str]:
     rows = db.scalars(stmt.order_by(S.Message.created_at)).all()
     result = []
     for row in rows:
-        if row.status == "pending":
+        owner = _owner(db, row.turn_id or "")
+        if row.status == "pending" and not owner:
             result.append(row.turn_id or "")
             continue
-        owner = _owner(db, row.turn_id or "")
         if owner and datetime.fromisoformat(str(owner.value.get("lease_until"))) <= utcnow():
             result.append(row.turn_id or "")
     return [turn for turn in result if turn]

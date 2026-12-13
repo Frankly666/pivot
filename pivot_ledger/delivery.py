@@ -52,6 +52,14 @@ def prove(db, task, previous, updates):
     return promises, jobs
 
 
+def held_messages(db, task):
+    ids = task.dispatch_spec.get('review_pending') or []
+    if not ids:
+        return []
+    return list(db.scalars(select(S.Message).where(S.Message.task_id == task.id,
+        S.Message.role == 'user', S.Message.id.in_(ids)).order_by(S.Message.created_at, S.Message.id)))
+
+
 def revise(db, task, message, decision, active, gates, state, batch):
     """Only a user turn can supersede jobs. Keep the original intent in the audit."""
     from pivot_ledger.coordination import event

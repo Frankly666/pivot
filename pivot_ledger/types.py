@@ -249,6 +249,7 @@ class ClaimResult(BaseModel):
 
 
 class EventAck(BaseModel):
+    reason: str | None = None
     event_id: str
     status: str
     cancel: bool = False

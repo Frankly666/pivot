@@ -52,7 +52,7 @@ def context(ledger, message):
     with ledger.readonly() as db:
         card = db.get(S.Task,message.task_id)
         jobs = db.scalars(select(S.Job).where(S.Job.task_id==card.id).order_by(S.Job.updated_at.desc()).limit(10))
-        from pivot_ledger.memory import memory, recent_history
+        from pivot_ledger.memory import memory, recent_history, excerpt, summary_context
         memo = memory(db,card.session_id,card.id)
         history = recent_history(db,card.session_id,card.id,memo)
         from pivot_ledger.equipment import library_entries, may_carry, task_overrides
@@ -61,14 +61,16 @@ def context(ledger, message):
         from pivot_ledger.jobs import available_executors
         online = available_executors(db,card)
         profiles = db.scalars(select(S.Setting).where(S.Setting.namespace=='executor'))
+        from pivot_ledger.delivery import held_messages
+        held = held_messages(db, card)
         data = {'task_id':card.id, 'equipment':pool[:24], 'task_overrides':task_overrides(db,card.id)[:24],
                 'executors':[p.key for p in profiles if p.key in online and p.value.get('enabled') and card.access in p.value.get('allowed_access',[])],
-                'goal':card.dispatch_spec.get('goal',card.goal),'access':card.access,'memory':card.working_state,'rolling_summary':memo.get('rolling_summary',''),
+                'goal':card.dispatch_spec.get('goal',card.goal),'access':card.access,'memory':card.working_state,'rolling_summary':summary_context(memo),
                 'references':card.dispatch_spec.get('references',[]), 'trigger':card.progress_summary,
-                'recent':[(m.role,m.text[:320]) for m in history],
+                'recent':[(m.role,excerpt(m.text, 320)) for m in history],
                 'jobs':[{'id':j.id,'state':j.state,'step':j.step_id,'goal':j.envelope.get('goal','')[:220],'result':j.brief_result,
                          'artifacts':[a['sha256'] for a in j.artifact_refs[:3]]} for j in jobs],
-                'user':message.text,'attachments':[b['items'] for b in message.blocks if b.get('kind')=='attachments']}
+                'user':'\n'.join([*(m.text for m in held), message.text]).strip(),'attachments':[b['items'] for b in message.blocks if b.get('kind')=='attachments']}
         return card.wake_version, data
 
 
@@ -115,12 +117,12 @@ async def decide(runner, message, stream, owner, attempt):
                     if not retry and event.error in ('APIStatusError','APIConnectionError','APITimeoutError'):
                         await asyncio.sleep(1.5)
                         break
-                    raise RuntimeError('model_error')
+                    raise RuntimeError(event.error or 'model_error')
                 elif event.kind=='turn_end':
                     usage = event.usage
                     raw = event.text
                     result = Decision.model_validate_json(raw[raw.index('{'):raw.rindex('}')+1])
-                    if message.role == 'user':
+                    if data['user']:
                         current = {j['id'] for j in data['jobs'] if j['state'] in ('pending', 'leased')}
                         if not current <= set(result.keep_jobs + result.cancel_jobs):
                             raise ValueError('逐项确认在途作业')

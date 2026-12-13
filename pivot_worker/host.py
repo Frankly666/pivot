@@ -329,7 +329,8 @@ class WorkerHost:
             title = f"{fold_line(str(job.get('goal') or ''), 40) or 'report'}.md"
             artifacts.append(("report", title, final.report.encode("utf-8")))
         refs = [self.client.upload_artifact(data, job_id=job["job_id"], lease_token=lease, kind=kind, title=title) for kind, title, data in artifacts]
-        return self._send(job, lease, "completed", final.summary, final.detail, question=final.question, artifacts=refs)
+        from pivot_worker.receipt import submit_completion
+        return submit_completion(self._send, self._refuse, job, lease, final, refs, artifacts)
 
     @staticmethod
     def _store_session(config_dir: Path, session_id: str) -> None:
@@ -339,10 +340,10 @@ class WorkerHost:
         except OSError:
             pass
 
-    def _refuse(self, job: dict[str, Any], lease: str, headline: str, summary: str, risk: str) -> dict[str, Any]:
+    def _refuse(self, job: dict[str, Any], lease: str, headline: str, summary: str, risk: str, *, artifacts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         """Close a leased Job this Worker will not or cannot run, with a reason the user can read."""
         detail = {"headline": headline, "points": [], "risks": [risk]}
-        return self._send(job, lease, "terminal_failure", summary, detail)
+        return self._send(job, lease, "terminal_failure", summary, detail, artifacts=artifacts)
 
     def execute_job(self, job: dict[str, Any], *, extra_artifacts: list[tuple[str, str, bytes]] | None = None) -> dict[str, Any]:
         lease = str(job.get("lease_token") or "")

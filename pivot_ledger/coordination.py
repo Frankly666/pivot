@@ -52,9 +52,17 @@ def reduce_card(db, task, message, plan, out, batch=()):
     state = dict(task.working_state)
     from pivot_ledger.commitments import pending
     from pivot_ledger.delivery import prove, revise
-    revise(db, task, message, decision, active, gates, state, batch)
-    if message.role == 'user':
-        task.dispatch_spec = {**task.dispatch_spec, 'review_pending': bool(plan.failed)}
+    from pivot_ledger.delivery import held_messages
+    held = held_messages(db, task)
+    instructions = [*held, *([message, *batch] if message.role == 'user' else [])]
+    if instructions:
+        if not plan.failed and not decision and active:
+            raise ValueError('缺少在途作业复核决策')
+        revise(db, task, instructions[0], decision, active, gates, state, instructions[1:])
+        task.dispatch_spec = {**task.dispatch_spec,
+            'review_pending': [m.id for m in instructions] if plan.failed else []}
+    else:
+        revise(db, task, message, decision, active, gates, state, batch)
     state['commitments'], successes = prove(db, task, state.get('commitments', []),
                                             decision.get('commitments'))
     for key in ('plan','facts','open_questions'):
