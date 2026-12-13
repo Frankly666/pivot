@@ -9,13 +9,15 @@
 - **工作仓库与分支** `/Users/franklynxu/pivot2-codex/pivot-agent-console`，分支 `feat/dialog-orca-thinking-frontend-rework-83b93136`（基线 `54502e17`，阶段一和本轮改动随 3.5 进度提交保存在本地分支，未合并、未推送、仅本地预览）
 - **本地常驻预览** `http://127.0.0.1:19127/pivot2/`（守护脚本 `.artifacts/pivot-check/server-daemon.py`，根目录 Python 包与 frontend/dist，本地 Magpie `127.0.0.1:3425` 仅放行 `workbuddy/hy4std` 与 `workbuddy/hy4flash`，保留 Linux 节点 `pivot2-hy4-local`，新增只读 `pivot2-hy4-{a,b,c,d}`，测试库 webtest 0003）
 - **当前所处阶段** 3.7 核心可靠性整改，3.6 独立验收未通过
-- **当前工作** 开发自查，尚待 3.8 独立验收。证据位于 .artifacts/pivot-check/review-3.7/。
+- **当前工作** 3.7 开发自查已完成，保留失败项，等待 3.8 独立验收。详见 [开发自查报告](review-3.7.md)。
 
 ## 阶段 3.7 · 2026-12-13
 - [x] 3.7.1 R36-01/11 交付凭据与撤销。delivery、placement、coordinator 按卡锁复核，原失败见 pre。stages/control、pending、closed 分组 23、3、2 通过。下一步压缩与恢复。
 - [x] 3.7.2 R36-02/03/06 分段压缩与同租约补正、失败汇总复用原回合。stages/panel 12、r36long 6、reliability 15 通过，recovery 31 通过 1 环境跳过。继续依赖与检索。
 - [x] 3.7.3 R36-04/05 依赖绑定、Worker 校验与按目标查询。pre/relay 原版失败 3 项，更新旧附件夹具明确保留在途作业后 stages/relay2 63 通过。继续工程与桌面。
 - [x] 3.7.4 R36-07/08/09/10 稳定滚动、对齐依赖、探针下沉和扩展断言。stages/wheel 6 组无跳变、extension 342 通过，engineering 40 与 probe-final 24 通过。全量门禁见候选自查。
+- [x] 代码候选 `c3de4299`，桌面抽屉对齐两列。独立归档前端 336/336、扩展 342/342、HTTP 10/10、OpenAPI 7/7，pytest 385 过 7 败 3 跳过，Linux 专项通过。结构门禁退出 1，原变体保留两项失败。
+- [x] 真实候选两个隔离环境最终 10 卡完成，3 卡人工续办，13 份报告核验一致。证据与冻结哈希见 `.artifacts/pivot-check/review-3.7/`，未部署、未推送。
 
 ## 阶段 3.5
 
