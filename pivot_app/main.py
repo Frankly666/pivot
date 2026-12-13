@@ -34,6 +34,37 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
     catalog = catalog or ModelCatalog(cfg)
     runner = TurnRunner(ledger, plugins, bus, cfg, stream_fn=stream_fn, stream_for_model=stream_for_model, catalog=catalog)
 
+    lifespan = _runtime(cfg, ledger, runner, terminals)
+    app = FastAPI(title="Pivot2 Control Plane", version="2.0.0", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def browser_security(request: Any, call_next: Any) -> Any:
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.endswith((".js", ".css", ".html")):
+            if request.url.path == "/" and "Content-Security-Policy" not in response.headers:
+                frames = " frame-src 'self'" if cfg.model_console_mode == "same-origin" else (f" frame-src {console_origin(cfg.model_console_url)}" if console_origin(cfg.model_console_url) else "")
+                response.headers["Content-Security-Policy"] = f"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'{frames}"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+    app.state.model_catalog = catalog
+    app.state.ledger = ledger
+    app.state.plugins = plugins
+    app.state.bus = bus
+    app.state.runner = runner
+    app.state.settings = cfg
+    app.state.terminals = terminals
+
+    @app.get("/api/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True, "contract": "pivot2", "plugins": len(plugins.list_views())}
+
+    app.include_router(make_user_router(ledger, plugins, runner, bus, cfg, catalog, terminals))
+    app.include_router(make_worker_router(ledger, plugins, bus, cfg, terminals))
+    app.include_router(make_admin_router(ledger, plugins, cfg))
+    return app
+
+
+def _runtime(cfg, ledger, runner, terminals):
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         # Sync routes and thread-pool callers post turn hand-offs back to this loop; no extra loop is made.
@@ -71,33 +102,7 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
             await asyncio.gather(task,coordinator,compression,return_exceptions=True)
             ledger.dispose()
 
-    app = FastAPI(title="Pivot2 Control Plane", version="2.0.0", lifespan=lifespan)
-
-    @app.middleware("http")
-    async def browser_security(request: Any, call_next: Any) -> Any:
-        response = await call_next(request)
-        if request.url.path == "/" or request.url.path.endswith((".js", ".css", ".html")):
-            if request.url.path == "/" and "Content-Security-Policy" not in response.headers:
-                frames = " frame-src 'self'" if cfg.model_console_mode == "same-origin" else (f" frame-src {console_origin(cfg.model_console_url)}" if console_origin(cfg.model_console_url) else "")
-                response.headers["Content-Security-Policy"] = f"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'{frames}"
-            response.headers["X-Content-Type-Options"] = "nosniff"
-        return response
-    app.state.model_catalog = catalog
-    app.state.ledger = ledger
-    app.state.plugins = plugins
-    app.state.bus = bus
-    app.state.runner = runner
-    app.state.settings = cfg
-    app.state.terminals = terminals
-
-    @app.get("/api/health")
-    def health() -> dict[str, Any]:
-        return {"ok": True, "contract": "pivot2", "plugins": len(plugins.list_views())}
-
-    app.include_router(make_user_router(ledger, plugins, runner, bus, cfg, catalog, terminals))
-    app.include_router(make_worker_router(ledger, plugins, bus, cfg, terminals))
-    app.include_router(make_admin_router(ledger, plugins, cfg))
-    return app
+    return lifespan
 
 
 def main() -> None:

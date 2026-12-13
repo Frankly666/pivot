@@ -76,8 +76,10 @@ def magpie_gateway_env(host_settings: dict[str, Any] | None = None) -> dict[str,
     env = settings.get("env") if isinstance(settings, dict) else None
     copied = {k: str(v) for k, v in (env or {}).items() if k in MAGPIE_GATEWAY_ENV_KEYS and v is not None} if isinstance(env, dict) else {}
     is_magpie = str(os.environ.get("ANTHROPIC_BASE_URL") or "").startswith(("http://127.0.0.1:3425", "http://localhost:3425"))
-    base = copied.get("ANTHROPIC_BASE_URL") or (os.environ.get("ANTHROPIC_BASE_URL") if is_magpie else "") or str(os.environ.get("PIVOT_MAGPIE_URL") or "").strip() or DEFAULT_MAGPIE_URL
-    token = copied.get("ANTHROPIC_AUTH_TOKEN") or (os.environ.get("ANTHROPIC_AUTH_TOKEN") if is_magpie else "") or str(os.environ.get("PIVOT_MAGPIE_TOKEN") or "").strip() or DEFAULT_MAGPIE_TOKEN
+    from pivot_worker.config import gateway_defaults
+    url_default, token_default = gateway_defaults()
+    base = copied.get("ANTHROPIC_BASE_URL") or (os.environ.get("ANTHROPIC_BASE_URL") if is_magpie else "") or url_default or DEFAULT_MAGPIE_URL
+    token = copied.get("ANTHROPIC_AUTH_TOKEN") or (os.environ.get("ANTHROPIC_AUTH_TOKEN") if is_magpie else "") or token_default or DEFAULT_MAGPIE_TOKEN
     return {**copied, "ANTHROPIC_BASE_URL": base.rstrip("/"), "ANTHROPIC_AUTH_TOKEN": token}
 
 

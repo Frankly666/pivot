@@ -228,6 +228,10 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
         from pivot_ledger.coordination import reduce_card
         reduce_card(db,card,message,plan,out,followers)
         reply = redact_text(plan.reply,field="turn.text")
+    return _publish_commit(db, message, followers, plan, out, card, reply)
+
+
+def _publish_commit(db, message, followers, plan, out, card, reply):
     for other in followers:
         other.status,other.consumed_by_turn_id = out.status,plan.turn_id
     opened: list[str] = []

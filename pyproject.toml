@@ -29,6 +29,9 @@ test = [
   "ruff>=0.10",
 ]
 
+[project.entry-points."pivot.notifications"]
+channels = "pivot_im:notify"
+
 [project.scripts]
 pivot-plugin = "pivot_app.plugin.cli:main"
 pivot-worker = "pivot_worker.cli:main"

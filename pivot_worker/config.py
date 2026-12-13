@@ -9,6 +9,12 @@ from pathlib import Path
 from typing import Any
 
 
+def advertised_capabilities() -> dict[str, bool]:
+    keys = os.environ.get('PIVOT_CAPABILITY_KEYS', '').split(',')
+    return {key: bool(os.environ.get(key)) for key in keys
+            if key.isidentifier() and not key.startswith(('PIVOT_', 'ANTHROPIC_'))}
+
+
 @dataclass(frozen=True)
 class WorkerConfig:
     server_url: str
@@ -51,3 +57,8 @@ class WorkerConfig:
             readonly_model=str(data.get("readonly_model") or ""),
             fallback_model=str(data.get("fallback_model") or ""),
         )
+
+
+def gateway_defaults():
+    return (str(os.environ.get("PIVOT_MAGPIE_URL") or "").strip(),
+            str(os.environ.get("PIVOT_MAGPIE_TOKEN") or "").strip())

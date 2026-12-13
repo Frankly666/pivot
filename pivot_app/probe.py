@@ -1,13 +1,11 @@
 """Review only accepted signals. Recheck the lease after asynchronous inference."""
 import asyncio
 import json
-from sqlalchemy import select
+from importlib.metadata import entry_points
 from pivot_ledger import schema as S
-from pivot_ledger.coordination import event
-from pivot_ledger.guard import reuse_or_open_gate
-from pivot_ledger.jobs import resume
+from pivot_ledger.probes import apply
 from pivot_ledger.redact import redact_text
-from pivot_ledger.types import canonical_json, utcnow
+from pivot_ledger.types import canonical_json
 
 
 async def review(runner, prompt):
@@ -29,34 +27,6 @@ async def review(runner, prompt):
     return data['verdict'],redact_text(data['reason'][:140])
 
 
-def apply(ledger, jid, token, verdict, reason):
-    with ledger._tx() as db:
-        task = db.scalar(select(S.Task).join(S.Job).where(S.Job.id==jid).with_for_update(of=S.Task))
-        job = db.get(S.Job,jid,with_for_update=True)
-        if not job or job.state!='leased' or token!=job.fencing_token:
-            return True
-        if verdict=='on_track':
-            event(db,task,'probe_review',reason,job,verdict=verdict)
-            return False
-        job.fencing_token += 1
-        job.lease_until,job.updated_at,job.brief_result = None,utcnow(),reason
-        task.updated_at,task.progress_summary = utcnow(),reason
-        if verdict=='soft_drift' and task.access=='readonly' and not task.working_state.get('corrected'):
-            task.working_state = {**task.working_state,'corrected':True}
-            job.state = 'dead'
-            event(db,task,'probe_corrected',reason,job)
-            resume(db,task,job,'fix_'+jid,reason)
-        else:
-            job.state = 'blocked'
-            task.state,task.phase,task.blocker = 'waiting','probe',reason
-            gate = reuse_or_open_gate(db,session_id=task.session_id,task_id=task.id,kind='clarify',
-                payload={'question':reason,'job_id':jid,'probe':True},now=utcnow())
-            from pivot_ledger.wakes import sync_gates
-            sync_gates(db,task)
-            event(db,task,'probe_blocked',reason,job,gate_id=gate.id)
-        return True
-
-
 async def inspect_signal(ledger,runner,payload):
     jid = payload['job_id']
     with ledger.readonly() as db:
@@ -76,9 +46,19 @@ async def inspect_signal(ledger,runner,payload):
             reason = '探针复核未完成，信号 '+signal[:70]
     stop = await asyncio.to_thread(apply,ledger,jid,payload['fencing_token'],verdict,reason)
     if stop:
-        from pivot_im import notify
         with ledger.readonly() as db:
             current = db.get(S.Job,jid)
-            if current and current.state=='blocked':
-                await notify(task.session_id,task.id,reason)
+            blocked = current and current.state == 'blocked'
+        if blocked:
+            await notify_channels(task.session_id, task.id, reason)
     return stop
+
+
+async def notify_channels(session_id, task_id, reason):
+    """Load the optional channel adapter only after committing a blocked job."""
+    import logging
+    for plugin in entry_points(group='pivot.notifications'):
+        try:
+            await plugin.load()(session_id, task_id, reason)
+        except Exception:
+            logging.exception('Notification adapter %s failed', plugin.name)

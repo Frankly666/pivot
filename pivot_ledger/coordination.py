@@ -43,28 +43,8 @@ def reduce_card(db, task, message, plan, out, batch=()):
         task.wake_round = 0
     active = list(db.scalars(select(S.Job).where(S.Job.task_id == task.id, S.Job.state.in_(('pending','leased')))))
     gates = list(db.scalars(select(S.Gate).where(S.Gate.task_id == task.id, S.Gate.state=='open')))
-    state = dict(task.working_state)
     from pivot_ledger.commitments import pending
-    from pivot_ledger.delivery import prove, revise
-    from pivot_ledger.delivery import held_messages
-    held = held_messages(db, task)
-    instructions = [*held, *([message, *batch] if message.role == 'user' else [])]
-    if instructions:
-        if not plan.failed and not decision and active:
-            raise ValueError('缺少在途作业复核决策')
-        revise(db, task, instructions[0], decision, active, gates, state, instructions[1:])
-        task.dispatch_spec = {**task.dispatch_spec,
-            'review_pending': [m.id for m in instructions] if plan.failed else []}
-    else:
-        revise(db, task, message, decision, active, gates, state, batch)
-    state['commitments'], successes = prove(db, task, state.get('commitments', []),
-                                            decision.get('commitments'))
-    for key in ('plan','facts','open_questions'):
-        if decision.get(key) is not None:
-            state[key] = decision[key]
-    if len(canonical_json(state)) > 3000:
-        raise ValueError('协调记忆超过上限')
-    task.working_state = redact_payload(state)
+    successes = _update_memory(db, task, message, plan, batch, active, gates)
     task.updated_at = now
     task.progress_summary = redact_text(plan.reply[:220])
     action = decision.get('action','ask')
@@ -117,3 +97,30 @@ def reduce_card(db, task, message, plan, out, batch=()):
     event(db, task, 'coordination', task.progress_summary, action=action, version=plan.version)
     out.tasks.append(task_to_view(task).model_dump(mode='json'))
     out.gates.extend(gate_to_view(g).model_dump(mode='json') for g in gates)
+
+
+
+def _update_memory(db, task, message, plan, batch, active, gates):
+    decision = plan.card or {}
+    state = dict(task.working_state)
+    from pivot_ledger.delivery import prove, revise
+    from pivot_ledger.delivery import held_messages
+    held = held_messages(db, task)
+    instructions = [*held, *([message, *batch] if message.role == 'user' else [])]
+    if instructions:
+        if not plan.failed and not decision and active:
+            raise ValueError('缺少在途作业复核决策')
+        revise(db, task, instructions[0], decision, active, gates, state, instructions[1:])
+        task.dispatch_spec = {**task.dispatch_spec,
+            'review_pending': [m.id for m in instructions] if plan.failed else []}
+    else:
+        revise(db, task, message, decision, active, gates, state, batch)
+    state['commitments'], successes = prove(db, task, state.get('commitments', []),
+                                            decision.get('commitments'))
+    for key in ('plan','facts','open_questions'):
+        if decision.get(key) is not None:
+            state[key] = decision[key]
+    if len(canonical_json(state)) > 3000:
+        raise ValueError('协调记忆超过上限')
+    task.working_state = redact_payload(state)
+    return successes

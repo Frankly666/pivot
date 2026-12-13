@@ -62,10 +62,9 @@ class WorkerHttpClient:
         return self.worker_id, self.secret
 
     def claim(self, free_slots: int, labels: dict[str, Any], executors: list[dict[str, Any]], *, wait_s: int = 0, capabilities: dict[str, bool] | None = None) -> dict[str, Any] | None:
-        import os
-        # Operators explicitly choose which presence bits can leave the executor.
-        allowed = os.environ.get('PIVOT_CAPABILITY_KEYS','').split(',')
-        labels = {**labels,'coordinator_v1':True,'skill_context':True,'capability_env':{k:bool(os.environ.get(k)) for k in allowed if k.isidentifier() and not k.startswith(('PIVOT_','ANTHROPIC_'))}}
+        from pivot_worker.config import advertised_capabilities
+        labels = {**labels, 'coordinator_v1': True, 'skill_context': True,
+                  'capability_env': advertised_capabilities()}
         path = "/api/v1/worker/claim"
         body = json.dumps({"free_slots": free_slots, "labels": labels, "executors": executors, "capabilities": capabilities or {}}, separators=(",", ":")).encode("utf-8")
         headers = self._signed_headers("POST", path, body, {"Content-Type": "application/json"})

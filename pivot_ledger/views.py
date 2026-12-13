@@ -202,6 +202,21 @@ def protected_projection_floor(text: str) -> str:
     return _join_sections(sections)
 
 
+def _pop_lowest_priority_active(section_lines: list[str], protected: set[int]) -> bool:
+    victim, victim_key = None, None
+    for i, line in enumerate(section_lines):
+        if id(line) in protected:
+            continue
+        found = _PRIORITY_TAG.search(line)
+        # Largest priority number (least important) goes first; among equals, the newest line.
+        key = (int(found.group(1)) if found else -1, i)
+        if victim_key is None or key > victim_key:
+            victim, victim_key = i, key
+    if victim is None:
+        return False
+    section_lines.pop(victim)
+    return True
+
 def trim_projection(text: str, budget: int) -> tuple[str, int]:
     """Fit a projection into budget by evicting in a fixed order.
 
@@ -232,21 +247,6 @@ def trim_projection(text: str, budget: int) -> tuple[str, int]:
         section_lines.pop(idx)
         return True
 
-    def pop_lowest_priority_active(section_lines: list[str]) -> bool:
-        victim, victim_key = None, None
-        for i, line in enumerate(section_lines):
-            if id(line) in protected:
-                continue
-            found = _PRIORITY_TAG.search(line)
-            # Largest priority number (least important) goes first; among equals, the newest line.
-            key = (int(found.group(1)) if found else -1, i)
-            if victim_key is None or key > victim_key:
-                victim, victim_key = i, key
-        if victim is None:
-            return False
-        section_lines.pop(victim)
-        return True
-
     def lines_of(header: str) -> list[str]:
         return next((lines for h, lines in sections if h == header), [])
 
@@ -255,7 +255,7 @@ def trim_projection(text: str, budget: int) -> tuple[str, int]:
         (lines_of(RECENT_SECTION), pop_first),
         (lines_of(DONE_SECTION), pop_last),
         (lines_of(FOCUS_SECTION), pop_first),
-        (lines_of(ACTIVE_SECTION), pop_lowest_priority_active),
+        (lines_of(ACTIVE_SECTION), lambda lines: _pop_lowest_priority_active(lines, protected)),
     ):
         while len(_join_sections(sections)) > budget and pop(section_lines):
             evicted += 1

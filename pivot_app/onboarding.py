@@ -307,7 +307,8 @@ def friendly_model_label(model: str) -> str:
 
 
 def resolve_magpie_bin(explicit: str | None = None) -> str:
-    candidate = (explicit or os.environ.get("PIVOT_MAGPIE_BIN") or "").strip()
+    from pivot_app.settings import configured_magpie_bin
+    candidate = (explicit or configured_magpie_bin()).strip()
     if candidate:
         return candidate
     found = shutil.which("magpie")

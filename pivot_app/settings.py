@@ -77,3 +77,7 @@ class AppSettings:
             host=os.getenv("PIVOT_HOST") or "127.0.0.1",
             port=int(os.getenv("PIVOT_PORT") or "8441"),
         )
+
+
+def configured_magpie_bin() -> str:
+    return os.environ.get("PIVOT_MAGPIE_BIN", "")

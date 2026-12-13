@@ -231,16 +231,7 @@ class TurnRunner:
             plan.usage = {**usage, "duration_ms": int((time.monotonic() - started) * 1000)}
             plan.reasoning = reasoning
             plan.batch,plan.version = claimed.batch,claimed.version
-            try:
-                publication = await asyncio.to_thread(self._ledger.commit_turn, plan)
-            except (ValueError,LedgerError) as exc:
-                if isinstance(exc,LedgerError) and exc.code=='stale_turn_owner':
-                    raise
-                reason = ('回答未能保存，请分段提问或缩短要求后重试。' if message.session_id.startswith('daily:')
-                          else '决策未通过账本校验，请补充指令。')
-                failure = TurnCommit(turn_id,owner,attempt,reason,
-                                     failed=True,batch=claimed.batch,version=claimed.version)
-                publication = await asyncio.to_thread(self._ledger.commit_turn,failure)
+            publication = await self._commit_decision(plan, claimed)
             publish_turn(self._bus, session_id, channel, turn_id, publication)
             return publication
         except asyncio.CancelledError:
@@ -260,6 +251,21 @@ class TurnRunner:
             self._aborts.pop(turn_id, None)
             self._active.pop(turn_id, None)
             self.claim_next(session_id)
+
+    async def _commit_decision(self, plan, claimed):
+        turn_id, owner, attempt = plan.turn_id, plan.owner, plan.attempt
+        message = claimed.message
+        try:
+            publication = await asyncio.to_thread(self._ledger.commit_turn, plan)
+        except (ValueError,LedgerError) as exc:
+            if isinstance(exc,LedgerError) and exc.code=='stale_turn_owner':
+                raise
+            reason = ('回答未能保存，请分段提问或缩短要求后重试。' if message.session_id.startswith('daily:')
+                      else '决策未通过账本校验，请补充指令。')
+            failure = TurnCommit(turn_id,owner,attempt,reason,
+                                 failed=True,batch=claimed.batch,version=claimed.version)
+            publication = await asyncio.to_thread(self._ledger.commit_turn,failure)
+        return publication
 
     async def _renew_while_running(self, turn_id: str, owner: str, attempt: int) -> None:
         while True:
@@ -383,7 +389,8 @@ def make_scripted_stream_fn(plugins: PluginRegistry) -> StreamFn:
             elif all(j['state']=='done' for j in data['jobs']):
                 decision = dict(action='done',reply=data['jobs'][0]['result'] or '收到执行回执')
             else:
-                decision = dict(action='wait',reply='等待执行回执')
+                decision = dict(action='wait',reply='等待执行回执',
+                                keep_jobs=[j['id'] for j in data['jobs'] if j['state'] in ('pending','leased')])
             yield StreamEvent(kind="text_delta", text=json.dumps(decision))
             yield StreamEvent(kind="message_end", stop_reason="end_turn")
             return
