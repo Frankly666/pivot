@@ -1,0 +1,47 @@
+{
+  "kind": "pivot2-source-only-candidate",
+  "round": "R05",
+  "product_commit": "1bebbcf13a6912612fa5a13537510a424fc843e6",
+  "product_tree": "d6ca912d611e0ee8b3eb98fe35fbd76e964dfe63",
+  "parent_candidate": "b0a943d5ea8f3b11b915c2f366f3c04cf243cad4",
+  "public_base": "752ffd3d7b56dae2af442339e7203e356871bcfe",
+  "bundle_ref": "refs/heads/handoff/grok-pivot2-r05-1bebbcf1",
+  "bundle": {
+    "file": "Pivot2-Grok-R05-1bebbcf1.bundle",
+    "bytes": 540022,
+    "sha256": "301acdf32c3caf5b63be703b94ccd6a8470c4e4923eea4bb6d9025826e34cb2e"
+  },
+  "bundle_b64": {
+    "file": "Pivot2-Grok-R05-1bebbcf1.bundle.b64",
+    "bytes": 720033,
+    "sha256": "f731bf979a9145836222f9b85691eb7cb336a99187ce4b541bf6fc2cc188316a"
+  },
+  "verified": [
+    "single bundle ref and prerequisite",
+    "clean bare verify and import",
+    "git fsck --strict --full",
+    "decoded Base64 equals verified bundle"
+  ],
+  "accepted_changes": {
+    "ordered_dispatch": "9fbe2006e2ebe673e9f5a96c6ac31152e0d1a494",
+    "card_followup": "bf45e19e3f4c3bf8d67889ba88cb2a5c1fca394a",
+    "read_only_receipts": [
+      "2d0eb16ceffd326508cbd7ca38bb2cd5586569f5",
+      "cc0ca77459ada4702f9c7cc58e1991e2ccf30626"
+    ]
+  },
+  "tests": {
+    "targeted_offline_passed": 290,
+    "postgres_fixture_excluded": 11,
+    "independent_real_model_acceptance": "pending"
+  },
+  "contains": [
+    "committed repository source"
+  ],
+  "excludes": [
+    "runtime data",
+    "credentials",
+    "uncommitted files",
+    "deployment"
+  ]
+}
