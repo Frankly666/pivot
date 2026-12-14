@@ -1,0 +1,9 @@
+{
+  "bundle": "Pivot2-Grok-e4953b4b.bundle",
+  "bundle_bytes": 466605,
+  "bundle_sha256": "c95f7ec63307a8e8ec9511be3966e24390792ad1bdfc2193ef870866d87a3955",
+  "bundle_head": "refs/heads/handoff/grok-pivot2-e4953b4b-20261214",
+  "base_commit": "752ffd3d7b56dae2af442339e7203e356871bcfe",
+  "source_commit": "e4953b4b3b2eaecc9c13403809dc821a9efbc4a3",
+  "source_tree": "0621701dadc789b9baac6fd5f461e6874c2dbc83"
+}
