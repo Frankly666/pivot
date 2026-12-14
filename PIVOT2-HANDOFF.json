@@ -1,0 +1,40 @@
+{
+  "base64_bytes": 650524,
+  "base64_filename": "Pivot2-Grok-a8df2db5.bundle.b64",
+  "base64_format": "standard RFC 4648 ASCII with no line wrapping or terminal newline; decode before git bundle verify",
+  "base64_sha256": "1d5a789b5f9cb6bfe4dbcfa973e589520942999d66dfd0f581e76833f21d8191",
+  "bundle_bytes": 487892,
+  "bundle_filename": "Pivot2-Grok-a8df2db5.bundle",
+  "bundle_prerequisite": "752ffd3d7b56dae2af442339e7203e356871bcfe",
+  "bundle_ref": "refs/heads/handoff/grok-pivot2-r02",
+  "bundle_sha256": "1dff0efe3655006b56a2e639aff9e9d13ec445dfd8a0f202794e02e5bcb40a68",
+  "git_tree": "4bbf37b6786797f0732dd0743595f09ea59d4907",
+  "immediate_parent": "28f2c6df7dc1e33fae219bea98c1624b244e72d8",
+  "integration_base": "cd5259551b1b8ad27b3cc5309b5f69dd05c5aad1",
+  "not_covered_by_this_candidate": [
+    "08 (new fact update)",
+    "09 (receipt rejection)",
+    "actual coding sandbox"
+  ],
+  "product": "Pivot2",
+  "reviewed_lanes": {
+    "04": [
+      "872662936fe252e960b83d212e16a3d0fda4a422",
+      "28f2c6df7dc1e33fae219bea98c1624b244e72d8"
+    ],
+    "05": [
+      "ad93c768612ad4dd006e6f0c8f77fb8ce0f20e38",
+      "e9c649ed69b94d437e025fc422c3ab2e54de1876"
+    ],
+    "07": [
+      "f6920add799a98a3379d2a4d9bbbde69a4e2677a",
+      "a8df2db59b697651bf6e59f5acd90cca97adfc78"
+    ],
+    "11": [
+      "2f6cd9927793d21564b09b4b880046acce0bbe50",
+      "e473ef7618ebfedd7b843ef2a6fb6a82647260ed"
+    ]
+  },
+  "source_commit": "a8df2db59b697651bf6e59f5acd90cca97adfc78",
+  "source_repository": "https://github.com/Frankly666/pivot-agent-console.git"
+}
