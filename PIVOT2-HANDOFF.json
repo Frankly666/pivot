@@ -1,0 +1,40 @@
+{
+  "product": "Pivot2",
+  "round": "R04",
+  "product_commit": "b0a943d5ea8f3b11b915c2f366f3c04cf243cad4",
+  "git_tree": "6758cd882b6a90e5b09697d60d76148b156df026",
+  "r03_baseline": "e8e7204f1ce305d87bae047fba45531a54aaf55e",
+  "public_repo": "https://github.com/Frankly666/pivot-agent-console.git",
+  "public_base_commit": "752ffd3d7b56dae2af442339e7203e356871bcfe",
+  "bundle_ref": "refs/heads/handoff/grok-pivot2-r04-b0a943d5",
+  "parents": {
+    "routing": "1f6da3923b9ad9e5d2a06ddb7d3247277e59d6a4",
+    "coordination": "ed9862e818a2ad2444cff162bba5d22b07978fab"
+  },
+  "files": [
+    {
+      "name": "Pivot2-Grok-R04-b0a943d5.bundle",
+      "bytes": 516600,
+      "sha256": "c5b2400deac6b91b3cc9712d2596d1cd12179a19dc137a4356254e2d6e5e9f73",
+      "encoding": "Git bundle"
+    },
+    {
+      "name": "Pivot2-Grok-R04-b0a943d5.bundle.b64",
+      "bytes": 688801,
+      "sha256": "2bd409eddf4b9cec2e8a366dca324165914f5929525e0b0e9d2ddc2fad8fffc8",
+      "encoding": "Base64, 1 line plus LF, decoded content equals .bundle"
+    }
+  ],
+  "scope": [
+    "Self-contained explicit dispatch no longer instructed to reuse a merely similar waiting card. No runtime authority or schema change.",
+    "Coordinate bounded failures with distinct diagnostics and preserve prior evidence; no bypass of report, lease, or approval checks."
+  ],
+  "offline": {
+    "passed": 414,
+    "postgresql_dependent_deselected": 5,
+    "inputs": "Scripted decisions and synthetic row store; no real model, live Worker, browser or PostgreSQL."
+  },
+  "bundle_verification": "Git bundle verify, fetch, full fsck in a fresh bare repo with only the advertised public prerequisite and ancestors (no alternates), matching product commit/tree, matched b64 decoding.",
+  "publish": "Private source-only checkpoint; not pushed or deployed.",
+  "live_acceptance": "Pending independent R04. No claim of real-model route accuracy, successful closure, or daily-use readiness."
+}
