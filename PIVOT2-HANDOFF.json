@@ -1,0 +1,11 @@
+{
+  "format": "pivot2-git-bundle-v1",
+  "bundle": "Pivot2-Grok-cd525955.bundle",
+  "bytes": 469870,
+  "sha256": "955c6012be66f3ceda738fa55c9e8b8bd134abd2c10deec9d7e3a11d014f67b8",
+  "base": "752ffd3d7b56dae2af442339e7203e356871bcfe",
+  "head": "cd5259551b1b8ad27b3cc5309b5f69dd05c5aad1",
+  "tree": "b7603dc3021aeb3e22edd7e56410a60399c5225b",
+  "bundle_ref": "refs/heads/handoff/grok-pivot2-cd525955-20261214",
+  "commits_after_base": 81
+}
