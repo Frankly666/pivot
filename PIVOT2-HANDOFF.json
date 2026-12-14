@@ -1,0 +1,39 @@
+{
+  "product_commit": "e8e7204f1ce305d87bae047fba45531a54aaf55e",
+  "git_tree": "5dadeb7fca724a7402326103e8c754fe4858c0c3",
+  "r02_commit": "a8df2db59b697651bf6e59f5acd90cca97adfc78",
+  "prerequisite": "752ffd3d7b56dae2af442339e7203e356871bcfe",
+  "bundle_ref": "refs/heads/handoff/grok-pivot2-r03-e8e7204f",
+  "bundle": {
+    "name": "Pivot2-Grok-R03-e8e7204f.bundle",
+    "bytes": 504374,
+    "sha256": "5361064a2d96c2aa3a948145f157fb2551116aa57836527a786836ad97480cef"
+  },
+  "base64": {
+    "name": "Pivot2-Grok-R03-e8e7204f.bundle.b64",
+    "bytes": 672500,
+    "sha256": "4ccbc6978b95670388a27ba131887de54af2cbea6e1bb326b0274c1a5fba3c54"
+  },
+  "changes": [
+    {
+      "case": "07",
+      "independently_reviewed_commit": "c6a14d5b063bd621e9f192873e26107df6c4d59c",
+      "integration": "e8e7204f1ce305d87bae047fba45531a54aaf55e"
+    },
+    {
+      "case": "09",
+      "independently_reviewed_commit": "fe2306f2679dc63da238c4783d102849c9a4019c",
+      "integration": "d7ea22f8ebba7fe5ab5a052c8b021a165cc5c8be"
+    },
+    {
+      "case": "11",
+      "independently_reviewed_commit": "ac598e249cdadb64cec8d981bf067cdab33a102b",
+      "integration": "30d999f9b2dee55a88fd3694cdd2e3ca6224f1b8"
+    }
+  ],
+  "notes": [
+    "The #07 regression test file was rebuilt after a cloud snapshot rollback; its production blob matches the earlier fix. The rebuilt exact commit was independently approved.",
+    "This is a source-only candidate for independent verification, not a production deployment or a claim of live acceptance.",
+    "Case #11 changes initial attachment binding only. Late uploads and real coding sandbox cases are not addressed."
+  ]
+}
