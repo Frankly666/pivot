@@ -8,6 +8,7 @@
 /** Sole network boundary in frontend/src (F1 enforced by check_shape.py). */
 
 import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, JoinCodeRevokeDto, JoinCodeViewDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkItemDto } from '../contracts/api'
+import type { DraftRequest } from './capabilityDraft'
 import { STREAM_STALE_MS } from './reconnect'
 
 declare const __PIVOT_API_BASE__: string | undefined
@@ -105,6 +106,9 @@ export class KernelTransport {
   saveModel(model: string): Promise<SettingsDto> {
     return this.req<SettingsDto>('/user/settings', { method: 'PUT', body: JSON.stringify({ model }) })
   }
+
+  capabilityDraft: DraftRequest = (action, body) =>
+    this.req('/user/capability-drafts/' + action, { method: 'POST', body, mode: 'same-origin', redirect: 'error', cache: 'no-store' })
 
   sendMessage(submission: MessageSubmissionDto): Promise<MessageReceiptDto> {
     return this.req('/user/messages', { method: 'POST', body: JSON.stringify(submission) })

@@ -190,6 +190,8 @@ def _owned_task(ledger: Ledger, task_id: str, session_id: str) -> S.Task:
 def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, router_settings: AppSettings) -> None:
     @router.post("/messages", response_model=MessageReceipt)
     async def post_message(req: PostMessageReq, bg: BackgroundTasks) -> dict[str, Any]:
+        if req.text.lstrip().startswith(("/安装", "/确认安装")):
+            raise HTTPException(422, "请使用工作台的私有能力预览入口。")
         sid = derive_session_id(req.channel, req.peer_id)
         with ledger.readonly() as db:
             existing = db.scalars(select(S.Message).where(S.Message.session_id == sid, S.Message.client_message_id == req.client_message_id)).first()
@@ -408,6 +410,8 @@ def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRe
 
 def make_user_router(ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, settings: AppSettings, catalog: ModelCatalog | None = None, terminals: Any | None = None) -> APIRouter:
     router = APIRouter(prefix="/api/v1/user", tags=["user"])
+    from pivot_app.api.capability_drafts import register_capability_routes
+    register_capability_routes(router, ledger, settings, plugins)
     _register_chat_routes(router, ledger, plugins, runner, bus, settings)
     _register_attachment_routes(router, ledger, settings)
     _register_task_routes(router, ledger, plugins, bus, settings, bind(bus, ledger, plugins))
