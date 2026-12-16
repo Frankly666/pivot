@@ -58,7 +58,7 @@ async def test_sdk_completion_requires_provider_stop(monkeypatch, stopped, reaso
 
 def test_incomplete_replies_never_publish_actions_and_session_survives(database, tmp_path, monkeypatch):
     monkeypatch.setattr("pivot_app.runner._ROUTER_IDLE_SECONDS", 0.1)
-    cases = ["truncated", "missing", "blank", "empty", "error", "idle", "normal"]
+    cases = ["truncated", "missing", "blank", "empty", "error", "raw", "idle", "normal"]
     responses = iter(cases)
 
     async def stream(*_):
@@ -67,6 +67,9 @@ def test_incomplete_replies_never_publish_actions_and_session_survives(database,
             await asyncio.sleep(3)
         if case == "error":
             raise RuntimeError("secret upstream body")
+        if case == "raw":
+            yield StreamEvent(kind="error", error="secret upstream body")
+            return
         if case != "empty":
             payload = {"blank": '{"kind":"answer","text":" "}', "normal": '{"kind":"answer","text":"OK"}'}
             yield StreamEvent(kind="text_delta", text=payload.get(case, DISPATCH))
@@ -82,5 +85,7 @@ def test_incomplete_replies_never_publish_actions_and_session_survives(database,
             assert len(msgs) == 2
             assert msgs[0]["status"] == ("done" if case == "normal" else "failed")
             assert msgs[1]["text"] and "secret upstream body" not in msgs[1]["text"]
+            if case == "idle":
+                assert "ModelIdleTimeout" in msgs[1]["text"]
             assert not snapshot["tasks"]
         assert msgs[1]["text"] == "OK"

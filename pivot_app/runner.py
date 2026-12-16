@@ -32,7 +32,15 @@ def _model_failure_message(reason: str) -> str:
         action = "所选模型已失效。请在顶栏「Magpie 工作台 → Pivot2 主脑模型」刷新并重新保存"
     else:
         action = "主脑调用失败。请检查网关连接、所选模型与供应商状态后重试"
-    return f"{action}；原选择未变，未生成模拟回复。错误类型：{reason.split(':', 1)[0][:80]}"
+    category = reason.partition(":")[0]
+    if category not in {
+        "AuthenticationError", "PermissionDeniedError", "NotFoundError", "RateLimitError",
+        "APIStatusError", "APIConnectionError", "APITimeoutError", "InternalServerError",
+        "ModelIdleTimeout", "IncompleteModelStream", "EmptyModelResponse",
+        "UnexpectedStreamEvent", "TruncatedModelResponse", "InvalidModelOutput",
+    }:
+        category = "ModelCallError"
+    return f"{action}；原选择未变，未生成模拟回复。错误类型：{category}"
 
 
 class ModelCallError(RuntimeError):
@@ -139,7 +147,7 @@ class TurnRunner:
                     elif event.kind == "error":
                         if not self._settings.use_fake_router:
                             raise ModelCallError(event.error)
-                        return fallback_clarify(event.error)
+                        return fallback_clarify("模型未返回有效结果")
                     stream_task = asyncio.create_task(anext(iterator, None))
             finally:
                 stream_task.cancel()
@@ -156,7 +164,7 @@ class TurnRunner:
             if decision is not None:
                 error = f"unknown plugin {', '.join(unknown)}"
             if attempt == 1 and self._settings.use_fake_router:
-                return fallback_clarify(error or "invalid_output")
+                return fallback_clarify("模型输出格式无效")
             if attempt == 0:
                 messages.extend([{"role": "assistant", "content": "".join(chunks)}, {"role": "user", "content": f"格式错误({error})，请仅输出合法 JSON，可选插件: {self._plugins.catalog_lines()}"}])
         raise ModelCallError("InvalidModelOutput")
