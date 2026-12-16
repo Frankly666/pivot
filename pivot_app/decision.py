@@ -61,6 +61,9 @@ def _decoded_objects(raw: str) -> list[dict]:
         try:
             obj, _end = _DECODER.raw_decode(txt[i:])
         except json.JSONDecodeError:
+            # Never promote a nested dispatch out of a truncated decision.
+            if txt[i + 1:].lstrip().startswith('"'):
+                raise
             continue
         if isinstance(obj, dict):
             found.append(obj)
@@ -77,6 +80,8 @@ def parse_decision(raw: str) -> Decision:
         try:
             return _DECISION_ADAPTER.validate_python(obj)
         except ValidationError as exc:
+            if "kind" in obj or "dispatches" in obj:
+                raise
             first_error = first_error or exc
     raise first_error  # type: ignore[misc]
 
