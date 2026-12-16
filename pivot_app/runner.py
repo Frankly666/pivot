@@ -71,7 +71,7 @@ class TurnRunner:
         self._stream_fn = stream_fn
         self._stream_for_model = stream_for_model or self._live_stream_for_model
         self._aborts: dict[str, asyncio.Event] = {}
-        self._active: dict[str, asyncio.Task[None]] = {}
+        self._active: dict[str, asyncio.Task[TurnPublication | None]] = {}
         self._owner = f"runner_{uuid.uuid4().hex[:12]}"
         self._catalog = catalog or ModelCatalog(settings)
 
@@ -89,10 +89,12 @@ class TurnRunner:
         return self._stream_for_model(model), None
 
     def request_stop(self, turn_id: str) -> None:
-        self._aborts.setdefault(turn_id, asyncio.Event()).set()
+        # The HTTP stop route can run on a worker thread. Signal only the
+        # in-flight stream; pending turns are already fenced in the ledger.
         current = self._active.get(turn_id)
-        if current is not None and not current.done():
-            current.cancel()
+        cancel = self._aborts.get(turn_id)
+        if current is not None and not current.done() and cancel is not None:
+            current.get_loop().call_soon_threadsafe(cancel.set)
 
     async def _model_decision(self, sys_prompt: str, user_prompt: str, turn_id: str, stream_fn: StreamFn, content: list[dict[str, Any]] | None = None) -> Decision:
         cancel = self._aborts.setdefault(turn_id, asyncio.Event())
@@ -218,7 +220,11 @@ class TurnRunner:
         finally:
             heartbeat.cancel()
             self._aborts.pop(turn_id, None)
-            self._active.pop(turn_id, None)
+            # Only a successful claimant can advance the queue. A failed
+            # claim must never poll in a loop while its predecessor is running.
+            following = await asyncio.to_thread(self._ledger.next_pending_turn, session_id)
+            if following:
+                self.schedule(following, session_id=session_id, channel=channel, wake=True)
 
     async def _renew_while_running(self, turn_id: str, owner: str, attempt: int) -> None:
         while True:
@@ -245,13 +251,21 @@ class TurnRunner:
                 # keep the first valid decision rather than failing the turn
         return make_plan(turn_id, owner, attempt, decision, self._plugins, target=target_from_blocks(message.blocks), ledger=self._ledger, message=message)
 
-    def schedule(self, turn_id: str, *, session_id: str = "user:primary", channel: str = "web") -> None:
+    def schedule(self, turn_id: str, *, session_id: str = "user:primary", channel: str = "web", wake: bool = False) -> None:
         current = self._active.get(turn_id)
         if current is not None and not current.done():
-            if session_id == "user:primary":
-                current.add_done_callback(lambda _task: self.schedule(turn_id, session_id=session_id, channel=channel))
+            if wake:
+                # A prior claim may still be returning "blocked" from a thread.
+                current.add_done_callback(lambda _: self.schedule(turn_id, session_id=session_id, channel=channel))
             return
-        self._active[turn_id] = asyncio.create_task(self.process(turn_id, session_id=session_id, channel=channel))
+        task = asyncio.create_task(self.process(turn_id, session_id=session_id, channel=channel))
+        self._active[turn_id] = task
+
+        def forget(done):
+            if self._active.get(turn_id) is done:
+                self._active.pop(turn_id, None)
+
+        task.add_done_callback(forget)
 
     async def recover(self, session_id: str | None = None) -> None:
         for turn_id in await asyncio.to_thread(self._ledger.recoverable_turns):

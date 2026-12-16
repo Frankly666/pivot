@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
@@ -61,6 +61,9 @@ def accept_message(db: Session, session_id: str, client_id: str, text: str, *, c
     if len(refs) > 4 or any(set(ref) != {"handle"} or not isinstance(ref.get("handle"), str) for ref in refs):
         raise LedgerError("invalid_attachments", "附件引用格式或数量无效。", status=422)
     digest = request_hash(clean, task_ref, refs)
+    # Serialize only short intake transactions in this session. This also
+    # covers simultaneous first messages before a Session row exists.
+    db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(session_id, 0))))
     found = _existing(db, session_id, client_id, digest)
     if found:
         return found
@@ -103,7 +106,11 @@ def claim_turn(db: Session, turn_id: str, owner: str, ttl_s: int = 300) -> Claim
         if meta is not None:
             db.delete(meta)
             meta = None
-        predecessor = db.scalars(select(S.Message).where(S.Message.session_id == row.session_id, S.Message.role == "user", S.Message.created_at < row.created_at, S.Message.status.in_(("pending", "processing")))).first()
+        predecessor = db.scalars(select(S.Message).where(
+            S.Message.session_id == row.session_id, S.Message.role == "user",
+            tuple_(S.Message.created_at, S.Message.id) < (row.created_at, row.id),
+            S.Message.status.in_(("pending", "processing")),
+        ).limit(1)).first()
         if predecessor is not None:
             return None
     if row.status == "processing" and meta is None:
@@ -140,12 +147,12 @@ def renew_turn_lease(db: Session, turn_id: str, owner: str, attempt: int, ttl_s:
 
 
 def next_pending_turn(db: Session, session_id: str) -> str | None:
-    row = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.role == "user", S.Message.status == "pending").order_by(S.Message.created_at).limit(1)).first()
+    row = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.role == "user", S.Message.status == "pending").order_by(S.Message.created_at, S.Message.id).limit(1)).first()
     return row.turn_id if row else None
 
 
 def recoverable_turns(db: Session) -> list[str]:
-    rows = db.scalars(select(S.Message).where(S.Message.role == "user", S.Message.status.in_(("pending", "processing"))).order_by(S.Message.created_at)).all()
+    rows = db.scalars(select(S.Message).where(S.Message.role == "user", S.Message.status.in_(("pending", "processing"))).order_by(S.Message.created_at, S.Message.id)).all()
     result = []
     for row in rows:
         if row.status == "pending":
