@@ -16,8 +16,41 @@ import socket
 import stat
 import sys
 import types
+from contextlib import contextmanager
 from pathlib import Path
 
+FOUNDATION = Path(__file__).resolve().parents[1]
+FOUNDATION_RESOURCES = (
+    "agent/SYSTEM.md",
+    "agent/rules/routing.md",
+    "agent/rules/safety.md",
+    "migrations/env.py",
+    "migrations/script.py.mako",
+    "migrations/versions/0001_initial_9_tables.py",
+    "migrations/versions/0002_jobs_available_at.py",
+    "pivot_worker/__init__.py",
+    "pivot_worker/__main__.py",
+    "pivot_worker/attachments.py",
+    "pivot_worker/cli.py",
+    "pivot_worker/config.py",
+    "pivot_worker/executors.py",
+    "pivot_worker/guardrails.py",
+    "pivot_worker/host.py",
+    "pivot_worker/procguard.py",
+    "pivot_worker/protocol.py",
+    "pivot_worker/terminal.py",
+    "pivot_worker/watchdog.py",
+    "pivot_worker/workspace.py",
+    "plugins/code-change/plugin.yaml",
+    "plugins/code-change/skills/code-change/SKILL.md",
+    "plugins/external-publish/plugin.yaml",
+    "plugins/external-publish/skills/external-publish/SKILL.md",
+    "plugins/ide-review-sync/plugin.yaml",
+    "plugins/ide-review-sync/run.sh",
+    "plugins/research/plugin.yaml",
+    "plugins/research/skills/research/SKILL.md",
+    "alembic.ini",
+)
 ROOT_PACKAGES = ("pivot_app", "pivot_ai", "pivot_ledger", "pivot_loop", "pivot_tools", "pivot_im")
 PKG = "_pivot_trusted_foundation"
 PORTS = {83, 3425, 3430, 3645, 5432, 8441, 8442, 13426, 18771, 52188}
@@ -83,6 +116,7 @@ def selected(source, directory, public_key, receipt_hash, base_hash):
     manifest = source.verify_feed(raw, public_key)
     files = manifest["files"]
     source.require({f"{name}/__init__.py" for name in ROOT_PACKAGES} <= files.keys()
+                   and not any(name.startswith("plugins/") for name in files)
                    and any(name.startswith("frontend/dist/assets/") and name.endswith(".js") for name in files),
                    "Incomplete Web build")
     exactly_signed(payload, files, manifest["archive_size"], source)
@@ -93,8 +127,16 @@ def selected(source, directory, public_key, receipt_hash, base_hash):
     return payload, manifest
 
 
+def check_foundation(source):
+    for name in FOUNDATION_RESOURCES:
+        file = FOUNDATION / name
+        source.require(file.resolve(strict=True) == file and file.is_file()
+                       and not file.stat().st_mode & 0o022, "Trusted foundation resources are incomplete")
+
+
 def provision(source, profile, payload):
     """Read instance-local runtime settings; never use AppSettings.from_env."""
+    check_foundation(source)
     state = source.private_root(Path(profile).absolute().parent)
     identity = re.fullmatch(r"instance-([0-9a-f]{24})", state.name)
     source.require(identity is not None and not (state.is_relative_to(payload.parent) or
@@ -113,7 +155,8 @@ def provision(source, profile, payload):
             source.private_root(data)
     name = "pivot_" + identity[1]
     return state, dict(
-        root_dir=payload,
+        root_dir=FOUNDATION,
+        worker_package_root=FOUNDATION,
         database_url=f"postgresql+psycopg://{name}:{conf['db_password']}@127.0.0.1:{ports[1]}/{name}",
         model_gateway_url=f"http://127.0.0.1:{ports[2]}",
         admin_token=conf["admin_token"],
@@ -157,6 +200,18 @@ def create_service(source, payload, manifest, active, pin, feed_digest, settings
     return app
 
 
+@contextmanager
+def web_listener(port, fd):
+    with (socket.socket() if fd is None else socket.socket(fileno=fd)) as listener:
+        if fd is None:
+            listener.bind(("127.0.0.1", port))
+            listener.listen(128)
+        if listener.family != socket.AF_INET or listener.getsockname() != ("127.0.0.1", port) or \
+                not listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN):
+            raise OSError("Expected the reserved instance listener")
+        yield listener
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--selected", type=Path, required=True)
@@ -164,6 +219,7 @@ def main(argv=None):
     parser.add_argument("--feed-sha256", required=True, help="Receipt digest of the selected build")
     parser.add_argument("--base-sha256", required=True, help="Trusted runtime foundation identity")
     parser.add_argument("--serve-profile", type=Path, help="Private profile for a separate provisioned instance")
+    parser.add_argument("--listener-fd", type=int, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if not sys.flags.isolated or not sys.dont_write_bytecode:
         parser.exit(2, "Start the trusted launcher with python -I -B\n")
@@ -174,6 +230,7 @@ def main(argv=None):
         pin = bytes.fromhex(args.public_key)
         payload, manifest = selected(source, args.selected, pin, args.feed_sha256, args.base_sha256)
         if args.serve_profile is None:
+            source.require(args.listener_fd is None, "No listener needed for offline verification")
             print(json.dumps({"state": "verified", "version": manifest["version"], "build_id": manifest["build_id"]}))
             return
         source.require(os.geteuid() != 0, "Run the first boot as an unprivileged instance owner")
@@ -188,9 +245,7 @@ def main(argv=None):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             # Reserve the exact loopback listener before creating the app; an
             # occupied port must not allow startup recovery to touch the DB.
-            with socket.socket() as listener:
-                listener.bind(("127.0.0.1", settings["port"]))
-                listener.listen(128)
+            with web_listener(settings["port"], args.listener_fd) as listener:
                 web = create_service(source, payload, manifest, payload.parent, pin, args.feed_sha256, settings)
                 server = uvicorn.Server(uvicorn.Config(web, host="127.0.0.1", port=settings["port"], workers=1))
                 server.run(sockets=[listener])

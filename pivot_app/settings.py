@@ -39,6 +39,7 @@ class AppSettings:
     attachment_ttl_s: int = 3600
     host: str = "127.0.0.1"
     port: int = 8441
+    worker_package_root: Path | None = None
 
     @classmethod
     def from_env(cls, *, root_dir: Path | None = None, database_url: str | None = None) -> "AppSettings":

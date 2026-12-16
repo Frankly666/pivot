@@ -416,6 +416,7 @@ def make_user_router(ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner
     from pivot_app.api.takeover import register_takeover_routes
     from pivot_app.terminals import TerminalRegistry
 
-    register_executor_routes(router, ledger)
+    worker_root = str(settings.worker_package_root) if settings.worker_package_root is not None else None
+    register_executor_routes(router, ledger, worker_root)
     register_takeover_routes(router, ledger, settings, terminals or TerminalRegistry())
     return router

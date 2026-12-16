@@ -206,9 +206,17 @@ def _register_profile_routes(router: APIRouter, ledger: Ledger) -> None:
         }
 
 
-def _register_join_code_routes(router: APIRouter, ledger: Ledger) -> None:
+def _worker_bundle(root: str) -> tuple[bytes, str]:
+    try:
+        return onboarding.worker_package(root)
+    except OSError:
+        raise HTTPException(status_code=503, detail="当前实例的 Worker 安装文件不可用。") from None
+
+
+def _register_join_code_routes(router: APIRouter, ledger: Ledger, root: str) -> None:
     @router.post("/join-codes", response_model=JoinCodeCreated)
     def create_join_code(req: JoinCodeReq, request: Request) -> dict[str, Any]:
+        _, digest = _worker_bundle(root)
         try:
             classes = onboarding.validate_classes(list(onboarding.KNOWN_CLASSES) if req.classes is None else req.classes)
             server = _server_of(request)
@@ -232,7 +240,7 @@ def _register_join_code_routes(router: APIRouter, ledger: Ledger) -> None:
             **created, "join_code": code, "uses": 1, "ttl_s": onboarding.JOIN_CODE_TTL_S,
             "command": onboarding.render_local_command(server, code, classes, models),
             "prompt": onboarding.render_remote_prompt(server, code, classes, models),
-            "package_sha256": onboarding.package_sha256(), "classes": classes,
+            "package_sha256": digest, "classes": classes,
         }
 
     @router.get("/join-codes", response_model=list[JoinCodeView])
@@ -251,23 +259,26 @@ def _register_join_code_routes(router: APIRouter, ledger: Ledger) -> None:
         return {"code_id": code_id, "revoked": True}
 
 
-def _register_bootstrap_routes(router: APIRouter) -> None:
+def _register_bootstrap_routes(router: APIRouter, root: str) -> None:
     @router.get("/worker-bootstrap.sh", response_class=Response, responses={200: {"content": {"text/plain": {"schema": {"type": "string"}}}}})
     def get_worker_bootstrap() -> Response:
-        return Response(content=onboarding.render_bootstrap_script(), media_type="text/plain",
+        _worker_bundle(root)
+        return Response(content=onboarding.render_bootstrap_script(root), media_type="text/plain",
                         headers={"Cache-Control": "no-store"})
 
     @router.get("/worker-package", response_class=Response, responses={200: {"content": {"application/gzip": {"schema": {"type": "string", "format": "binary"}}}}})
     def get_worker_package() -> Response:
-        return Response(content=onboarding.package_bytes(), media_type="application/gzip",
-                        headers={"X-Pivot-Sha256": onboarding.package_sha256(), "Cache-Control": "no-store"})
+        package, digest = _worker_bundle(root)
+        return Response(content=package, media_type="application/gzip",
+                        headers={"X-Pivot-Sha256": digest, "Cache-Control": "no-store"})
 
 
-def register_executor_routes(router: APIRouter, ledger: Ledger) -> None:
+def register_executor_routes(router: APIRouter, ledger: Ledger, root: str | None = None) -> None:
     """Include the routes on the existing user router, keeping user.py small."""
+    root = str(onboarding.ROOT) if root is None else root
     _register_profile_routes(router, ledger)
-    _register_join_code_routes(router, ledger)
-    _register_bootstrap_routes(router)
+    _register_join_code_routes(router, ledger, root)
+    _register_bootstrap_routes(router, root)
 
 
 def make_executor_router(ledger: Ledger) -> APIRouter:

@@ -228,10 +228,13 @@ def render_remote_prompt(server: str, join_code: str, classes: list[str], models
 def worker_package(root: str) -> tuple[bytes, str]:
     """Deterministic gzip of pivot_worker/*.py (fixed order, mtime and modes)."""
     base = Path(root) / "pivot_worker"
+    files = sorted(base.glob("*.py"))
+    if not {"__init__.py", "__main__.py", "cli.py"} <= {path.name for path in files}:
+        raise FileNotFoundError("Worker package unavailable")
     buf = io.BytesIO()
     with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0) as gz:
         with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tf:
-            for path in sorted(base.glob("*.py")):
+            for path in files:
                 ti = tarfile.TarInfo(name=f"pivot_worker/{path.name}")
                 data = path.read_bytes()
                 ti.size, ti.mtime, ti.mode = len(data), 0, 0o644
@@ -240,16 +243,16 @@ def worker_package(root: str) -> tuple[bytes, str]:
     return raw, hashlib.sha256(raw).hexdigest()
 
 
-def package_bytes() -> bytes:
-    return worker_package(str(ROOT))[0]
+def package_bytes(root: str = str(ROOT)) -> bytes:
+    return worker_package(root)[0]
 
 
-def package_sha256() -> str:
-    return worker_package(str(ROOT))[1]
+def package_sha256(root: str = str(ROOT)) -> str:
+    return worker_package(root)[1]
 
 
-def render_bootstrap_script() -> str:
-    return _BOOTSTRAP_TEMPLATE.replace("__PKG_SHA256__", package_sha256())
+def render_bootstrap_script(root: str = str(ROOT)) -> str:
+    return _BOOTSTRAP_TEMPLATE.replace("__PKG_SHA256__", package_sha256(root))
 
 
 

@@ -39,3 +39,21 @@ Web 进程在启动时检查一次，每次检查完成后等 300 秒再查。�
 首次启动时，安装控制器另传 `--serve-profile` 指向独立运行目录 `instance-<24 位十六进制实例 ID>` 下的 0600 JSON：`http_port`、`db_port`、`magpie_port`、`magpie_web_port` 是不重复、非保留的本机端口；`db_password`、`admin_token` 是分别独立生成的 48–128 位小写十六进制。控制器先在专用 PostgreSQL 上建立并迁移与用户名相同的新数据库 `pivot_<实例 ID>`，并负责网关和官方 Magpie 反代。不要使用已有实例的数据、口令或端口。启动器不会读取现有环境中默认的数据库、插件目录或端口。启动后应用只正常写入新实例的数据库和数据目录。
 
 以非 root 实例所有者运行。启动器先占用选定的 127.0.0.1 端口，成功才从已完整核验的目录加载应用及原有 Web 静态文件，请使用现有受控内网入口访问 `/pivot2/`。只有实际启动才启用读取签名频道；默认验证没有网络。此命令不是用户的第二种首装方式，不创建系统服务、生产签名或正式 Release，不切换或回退已经运行的服务。生产安装脚本接入仍需另行完成。
+
+## AI 首装调用
+
+这一步由执行 README 安装提示词的 AI 处理。前置条件是同仓正式签发的稳定频道、经独立验证的同版本基础环境（可信源码、Python 依赖、迁移文件、公钥与基础摘要），以及由用户已授权的现有内网入口、单独的本机 Magpie 推理和 Web 地址。没有正式版本或信任材料就停，不要求用户手动下载文件，也不用旧包或分支绕过。
+
+可信基础环境内的调用形态：
+
+```bash
+"$FOUNDATION_VENV/bin/python" -I -B "$FOUNDATION/tools/first_install.py" \
+  --install-dir "$NEW_PRIVATE_DIRECTORY" --pg-bin "$TRUSTED_POSTGRES_BIN" \
+  --public-key "$PINNED_RELEASE_KEY_HEX" --base-sha256 "$PROVISIONED_BASE_SHA256" \
+  --magpie-port "$DEDICATED_MAGPIE_API_PORT" --magpie-web-port "$DEDICATED_MAGPIE_WEB_PORT" \
+  --internal-url "$APPROVED_INTERNAL_PIVOT_URL"
+```
+
+- 自动获取、重新验签并选中完整制品。安装器在新目录独占创建 PostgreSQL、SCRAM 口令、数据库和实例档案，再执行基础环境内的迁移并用可信启动器启动。拒绝现有安装目录或不完整制品；不安装系统依赖、不修改现有 Nginx、生产服务或用户数据。
+- `local-ready` 说明托管进程仍在运行，且本机 API 和已签名前端文件已实际响应；输出的 `local_port` 供已授权的内网入口连接，`internal_url` 初始仍是待验证地址。AI 独立从该地址检查页面和 API 后才能报告内网可用。不能验证就说明，不能改报 localhost。
+- 在已授权的进程托管方式中保持安装器运行；退出会关闭它自己的 Web 与 PostgreSQL 子进程，并保留该新目录供恢复或诊断。不能再次运行安装器来重启已有目录。系统服务注册、已有实例重启恢复与网页热切换仍需另行接入。Magpie 由用户在自己的浏览器完成供应商授权，不读取旧网关的凭据。
