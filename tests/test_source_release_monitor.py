@@ -1,0 +1,230 @@
+"""Offline acceptance for the production source monitor, not a GitHub live check."""
+
+import json
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+from urllib.request import ProxyHandler, build_opener
+
+from tools import source_release_monitor as monitor
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True,
+                          text=True, timeout=5).stdout.strip()
+
+
+def wait_for(predicate):
+    deadline = time.monotonic() + 4
+    while time.monotonic() < deadline:
+        result = predicate()
+        if result:
+            return result
+        time.sleep(0.005)
+    raise AssertionError("release poll did not reach expected state")
+
+
+class SourceReleaseMonitorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory(prefix="pivot-source-monitor-")
+        cls.addClassCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        cls.remote = root / "bare"
+        cls.checkouts = {}
+        cls.objects = {}
+        git(root, "init", "-q", "--bare", str(cls.remote))
+        author = root / "author"
+        author.mkdir()
+        git(author, "init", "-q")
+        git(author, "config", "user.name", "Release Fixture")
+        git(author, "config", "user.email", "fixture@example.invalid")
+        (author / "pivot_app").mkdir()
+        for i in range(1, 4):
+            tag = f"v1.{i}.0"
+            (author / "pivot_app" / "main.py").write_text(f"# fixture v{i}\n", encoding="utf-8")
+            git(author, "add", "pivot_app/main.py")
+            git(author, "commit", "-qm", tag)
+            git(author, "tag", "-a", tag, "-m", tag)
+            git(author, "push", "-q", str(cls.remote), f"refs/tags/{tag}")
+            cls.objects[tag] = (git(cls.remote, "rev-parse", "refs/tags/" + tag),
+                                git(cls.remote, "rev-parse", "refs/tags/" + tag + "^{commit}"))
+            target = root / f"installed-{i}"
+            target.mkdir()
+            git(target, "init", "-q")
+            git(target, "fetch", "-q", str(cls.remote), f"refs/tags/{tag}:refs/tags/{tag}")
+            git(target, "checkout", "-q", "--detach", cls.objects[tag][1])
+            cls.checkouts[tag] = target
+
+    def metadata(self, tag="v1.2.0", **release_overrides):
+        tag_sha, commit = self.objects["v1.2.0"]
+        if tag in self.objects:
+            tag_sha, commit = self.objects[tag]
+        release = {
+            "tag_name": tag, "draft": False, "prerelease": False, "immutable": True,
+            "published_at": "2025-01-01T00:00:00Z", "target_commitish": "not-a-commit",
+            "html_url": f"https://github.com/{monitor.REPO}/releases/tag/{tag}",
+        }
+        release.update(release_overrides)
+        return {
+            "": {"id": monitor.REPO_ID, "full_name": monitor.REPO, "private": False,
+                 "archived": False, "visibility": "public"},
+            "/releases/latest": release,
+            f"/git/ref/tags/{tag}": {"ref": "refs/tags/" + tag, "object": {"sha": tag_sha, "type": "tag"}},
+            "/git/tags/" + tag_sha: {"tag": tag, "sha": tag_sha,
+                                   "object": {"type": "commit", "sha": commit}},
+        }
+
+    @contextmanager
+    def local_github(self, docs):
+        routes = []
+        prefix = "/repos/" + monitor.REPO
+
+        class Fixture(BaseHTTPRequestHandler):
+            def do_GET(self):
+                route = self.path.removeprefix(prefix)
+                routes.append(route)
+                if self.path != prefix + route or route not in docs:
+                    self.send_error(404)
+                    return
+                payload = json.dumps(docs[route]).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *args):
+                pass
+
+        # Only test transport is loopback HTTP. The actual client uses pinned HTTPS.
+        with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+            runner = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+            runner.start()
+            opener = build_opener(ProxyHandler({}))
+
+            def read(route):
+                with opener.open(f"http://127.0.0.1:{server.server_port}{prefix}{route}", timeout=2) as response:
+                    return json.load(response)
+
+            try:
+                with patch.object(monitor, "_read", side_effect=read):
+                    yield routes
+            finally:
+                server.shutdown()
+                runner.join(2)
+
+    def new_monitor(self, tag="v1.1.0"):
+        path = self.checkouts[tag]
+        watcher = monitor.SourceReleaseMonitor(checkout=path, installed_tag=tag,
+                                               installed_commit=self.objects[tag][1])
+        return watcher, path / "pivot_app/main.py"
+
+    def test_real_bare_git_resolves_annotated_commit_not_target_commitish(self):
+        with self.local_github(self.metadata()) as routes:
+            self.assertEqual(monitor.latest_source_release(), ("v1.2.0", self.objects["v1.2.0"][1]))
+        self.assertEqual(routes, ["", "/releases/latest", "/git/ref/tags/v1.2.0",
+                                  "/git/tags/" + self.objects["v1.2.0"][0]])
+
+    def test_rejects_unpublished_mutable_wrong_origin_or_nonstable_release(self):
+        bad = [(tag, flags) for tag, flags in [
+            ("v1.2.0-rc.1", {}), ("v01.2.0", {}), ("v1.2.0", {"draft": True}),
+            ("v1.2.0", {"prerelease": True}), ("v1.2.0", {"published_at": None}),
+            ("v1.2.0", {"immutable": False}), ("v1.2.0", {"html_url": "https://example.invalid/"}),
+        ]]
+        bad_docs = [self.metadata(tag, **flags) for tag, flags in bad]
+        docs = self.metadata()
+        docs[""]["id"] = 11
+        bad_docs.append(docs)
+        docs = self.metadata()
+        del docs["/releases/latest"]
+        bad_docs.append(docs)
+        for docs in bad_docs:
+            with self.subTest(docs=docs), self.local_github(docs):
+                with self.assertRaises((ValueError, OSError)):
+                    monitor.latest_source_release()
+
+    def test_rejects_wrong_ref_lightweight_wrong_tag_and_indirect_object(self):
+        tag_sha, commit_sha = self.objects["v1.2.0"]
+        ref, annotated = "/git/ref/tags/v1.2.0", "/git/tags/" + tag_sha
+        for route, field, value in [
+            (ref, "ref", "refs/tags/v1.3.0"), (ref, "object", {"type": "commit", "sha": commit_sha}),
+            (annotated, "tag", "v1.3.0"), (annotated, "sha", commit_sha),
+            (annotated, "object", {"type": "tag", "sha": commit_sha}),
+            (annotated, "object", {"type": "commit", "sha": "e" * 7}),
+        ]:
+            docs = self.metadata()
+            docs[route][field] = value
+            with self.subTest(field=field, value=value), self.local_github(docs):
+                with self.assertRaises(ValueError):
+                    monitor.latest_source_release()
+
+    def test_checkout_identity_mismatch_stays_disabled_and_does_not_call_network(self):
+        watcher, _ = self.new_monitor()
+        _, wrong_main = self.new_monitor("v1.2.0")
+        root = self.checkouts["v1.1.0"]
+        wrong_pin = monitor.SourceReleaseMonitor(checkout=root, installed_tag="v1.1.0",
+                                                 installed_commit=self.objects["v1.2.0"][1])
+        with patch.object(monitor, "_read", side_effect=AssertionError("must stay offline")) as read:
+            with watcher.running(wrong_main):
+                self.assertEqual(watcher.snapshot(), {"state": "disabled"})
+            with wrong_pin.running(root / "pivot_app/main.py"):
+                self.assertIsNone(wrong_pin.candidate())
+            read.assert_not_called()
+
+    def test_snapshot_compatibility_lifecycle_and_no_auto_install(self):
+        self.assertEqual(monitor.INTERVAL, 300)
+        watcher, main = self.new_monitor()
+        with self.local_github(self.metadata()) as routes:
+            with watcher.running(main):
+                self.assertTrue(wait_for(lambda: watcher.snapshot() == {"state": "available", "version": "1.2.0"}))
+                original_requests = len(routes)
+                self.assertEqual(watcher.candidate(), ("v1.2.0", self.objects["v1.2.0"][1]))
+                for _ in range(10):
+                    self.assertEqual(watcher.snapshot()["state"], "available")
+                self.assertEqual(len(routes), original_requests, "GET snapshots must not make network requests")
+                self.assertEqual(git(main.parent.parent, "rev-parse", "HEAD"), self.objects["v1.1.0"][1])
+        self.assertEqual(watcher.snapshot(), {"state": "disabled"})
+        self.assertIsNone(watcher.candidate())
+
+    def test_current_and_rollback_or_identity_changes(self):
+        tag, candidate = "v1.2.0", self.objects["v1.2.0"][1]
+        watcher, main = self.new_monitor()
+        docs = self.metadata("v1.1.0")
+        with self.local_github(docs), watcher.running(main):
+            self.assertTrue(wait_for(lambda: watcher.snapshot() == {"state": "current", "version": "1.1.0"}))
+        # Each monitor activation performs a fresh poll; its high-water mark stays in-process.
+        scenarios = [
+            (self.metadata(tag), "available"),
+            (self.metadata("v1.1.0"), "unavailable"),
+            (self.metadata(tag), "available"),
+        ]
+        changed = self.metadata(tag)
+        changed["/git/tags/" + self.objects[tag][0]]["object"]["sha"] = self.objects["v1.3.0"][1]
+        scenarios.append((changed, "unavailable"))
+        reused = self.metadata("v1.3.0")
+        reused["/git/tags/" + self.objects["v1.3.0"][0]]["object"]["sha"] = candidate
+        scenarios.append((reused, "unavailable"))
+        for docs, expected in scenarios:
+            with self.local_github(docs), watcher.running(main):
+                self.assertTrue(wait_for(lambda: watcher.snapshot()["state"] == expected))
+                if expected == "unavailable":
+                    self.assertIsNone(watcher.candidate())
+
+    def test_expired_metadata_hidden_on_get_even_before_next_poll(self):
+        watcher, main = self.new_monitor()
+        with self.local_github(self.metadata()), watcher.running(main):
+            self.assertTrue(wait_for(lambda: watcher.candidate()))
+            now = time.monotonic()
+            with patch.object(monitor.time, "monotonic", return_value=now + monitor.INTERVAL + 1):
+                self.assertEqual(watcher.snapshot(), {"state": "unavailable"})
+                self.assertIsNone(watcher.candidate())
+
+
+if __name__ == "__main__":
+    unittest.main()

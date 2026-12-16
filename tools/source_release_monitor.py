@@ -1,0 +1,212 @@
+"""Discover a stable source release; never download, switch, or install it."""
+
+import http.client
+import json
+import os
+import re
+import subprocess
+import threading
+import time
+from contextlib import closing, contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from . import stage_release as transport
+from .check_release_publication import REPO, REPO_ID, Mismatch, invalid_constant, unique_object
+
+INTERVAL = 300
+_SHA = re.compile(r"[0-9a-f]{40}")
+_API = f"/repos/{REPO}"
+_API_TIMEOUT = 5
+_API_BUDGET = 12
+_MAX_RESPONSE = 512 * 1024
+
+
+def _read(path):
+    # The host and all routes are chosen here, never taken from metadata.
+    deadline = time.monotonic() + _API_BUDGET
+    with closing(http.client.HTTPSConnection("api.github.com", timeout=_API_TIMEOUT)) as conn:
+        conn.request("GET", _API + path, headers={
+            "User-Agent": "Pivot-source-discovery", "Accept": "application/vnd.github+json",
+            "Accept-Encoding": "identity",
+        })
+        with conn.getresponse() as stream:
+            data = bytearray()
+            for chunk in transport.chunks(stream, _MAX_RESPONSE):
+                if time.monotonic() >= deadline:
+                    raise Mismatch("Source release metadata timed out")
+                data.extend(chunk)
+    doc = json.loads(data, object_pairs_hook=unique_object, parse_constant=invalid_constant)
+    if type(doc) is not dict:
+        raise Mismatch("Expected source release metadata")
+    return doc
+
+
+def _version(tag):
+    if type(tag) is not str or not tag.startswith("v"):
+        raise Mismatch("Invalid stable source tag")
+    return transport.version(tag[1:])
+
+
+def _sha(value):
+    if type(value) is not str or _SHA.fullmatch(value) is None:
+        raise Mismatch("Invalid source object ID")
+    return value
+
+
+def _object_sha(obj, kind):
+    if type(obj) is not dict or obj.get("type") != kind:
+        raise Mismatch("Unexpected source object type")
+    return _sha(obj.get("sha"))
+
+
+def _published(value):
+    if type(value) is not str or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", value) is None:
+        raise Mismatch("Missing stable publication time")
+    published = datetime.fromisoformat(value[:-1] + "+00:00")
+    if published > datetime.now(timezone.utc) + timedelta(minutes=5):
+        raise Mismatch("Stable publication time is in the future")
+
+
+def latest_source_release():
+    """Get (stable tag, exact commit) from the pinned, public GitHub repository.
+
+    The release establishes published channel membership, not code safety.
+    A later updater must revalidate both values before executing anything.
+    """
+    repo = _read("")
+    if (
+        type(repo.get("id")) is not int or repo["id"] != REPO_ID or repo.get("full_name") != REPO
+        or repo.get("private") is not False or repo.get("archived") is not False
+        or repo.get("visibility") != "public"
+    ):
+        raise Mismatch("Source repository identity differs")
+
+    release = _read("/releases/latest")
+    tag = release.get("tag_name")
+    _version(tag)
+    if (
+        release.get("draft") is not False or release.get("prerelease") is not False
+        or release.get("immutable") is not True
+        or release.get("html_url") != f"https://github.com/{REPO}/releases/tag/{tag}"
+    ):
+        raise Mismatch("Not a published immutable source release")
+    _published(release.get("published_at"))
+
+    refname = f"refs/tags/{tag}"
+    ref = _read(f"/git/ref/tags/{tag}")
+    if ref.get("ref") != refname:
+        raise Mismatch("Resolved a different source ref")
+    tag_sha = _object_sha(ref.get("object"), "tag")
+    annotated = _read("/git/tags/" + tag_sha)
+    if _sha(annotated.get("sha")) != tag_sha or annotated.get("tag") != tag:
+        raise Mismatch("Annotated source tag differs")
+    return tag, _object_sha(annotated.get("object"), "commit")
+
+
+def _git(checkout, *args):
+    return subprocess.run(
+        ["git", "-C", str(checkout), *args], check=True, capture_output=True, text=True, timeout=5,
+        env={"PATH": os.defpath, "GIT_NO_REPLACE_OBJECTS": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+             "GIT_CONFIG_SYSTEM": os.devnull, "GIT_TERMINAL_PROMPT": "0"},
+    ).stdout.strip()
+
+
+class SourceReleaseMonitor:
+    """Opt-in monitor for a verified source checkout; one poller per Web process."""
+
+    def __init__(self, *, checkout, installed_tag, installed_commit):
+        self._checkout = Path(checkout)
+        _version(installed_tag)
+        _sha(installed_commit)
+        self._installed = self._highest = (installed_tag, installed_commit)
+        self._seen = {installed_commit}
+        self._lock = threading.Lock()
+        self._state = ("disabled", None, 0)
+        self._running = False
+
+    def _bind(self, main_file):
+        root = self._checkout
+        installed_tag, installed_commit = self._installed
+        ref = "refs/tags/" + installed_tag
+        expected_main = root / "pivot_app" / "main.py"
+        if (
+            not root.is_absolute() or root.resolve(strict=True) != root
+            or Path(main_file).absolute() != expected_main
+            or expected_main.resolve(strict=True) != expected_main or not expected_main.is_file()
+            or Path(_git(root, "rev-parse", "--show-toplevel")) != root
+            or _git(root, "rev-parse", "--verify", "HEAD^{commit}") != installed_commit
+            or _git(root, "cat-file", "-t", ref) != "tag"
+            or _git(root, "rev-parse", "--verify", ref + "^{commit}") != installed_commit
+            or _git(root, "hash-object", "--no-filters", "--", str(expected_main))
+                != _git(root, "rev-parse", "--verify", installed_commit + ":pivot_app/main.py")
+        ):
+            raise Mismatch("Running source entry point differs from the installed identity")
+
+    def _poll(self, stop):
+        while not stop.is_set():
+            try:
+                target = latest_source_release()
+                with self._lock:
+                    if stop.is_set():
+                        return
+                    if target != self._highest:
+                        if _version(target[0]) <= _version(self._highest[0]) or target[1] in self._seen:
+                            raise Mismatch("Source version rollback or identity changed")
+                        self._highest = target
+                        self._seen.add(target[1])
+                    state = "current" if target == self._installed else "available"
+                    self._state = (state, target, time.monotonic() + INTERVAL)
+            except Exception:
+                # Keep serving the current build; never expose transport details or stale candidates.
+                with self._lock:
+                    if stop.is_set():
+                        return
+                    self._state = ("unavailable", None, 0)
+            stop.wait(INTERVAL)
+
+    def _active_state(self):
+        with self._lock:
+            state, release, deadline = self._state
+        if deadline and time.monotonic() >= deadline:
+            return "unavailable", None
+        return state, release
+
+    def snapshot(self):
+        state, release = self._active_state()
+        if release is None:
+            return {"state": state}
+        return {"state": state, "version": release[0][1:]}
+
+    def candidate(self):
+        """The cached tag and commit, not permission to apply. Revalidate on confirmation."""
+        state, release = self._active_state()
+        return release if state == "available" else None
+
+    @contextmanager
+    def running(self, main_file):
+        try:
+            self._bind(main_file)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            yield
+            return
+
+        with self._lock:
+            started = not self._running
+            if started:
+                self._running = True
+                self._state = ("checking", None, time.monotonic() + INTERVAL)
+        if not started:
+            yield
+            return
+
+        stop = threading.Event()
+        worker = threading.Thread(target=self._poll, args=(stop,), name="pivot-source-release-check", daemon=True)
+        worker.start()
+        try:
+            yield
+        finally:
+            with self._lock:
+                stop.set()
+                self._running = False
+                self._state = ("disabled", None, 0)
