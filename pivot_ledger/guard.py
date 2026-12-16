@@ -11,6 +11,8 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
+from pivot_ledger.addenda import pending_revision
+from pivot_ledger.delivery import PLACEHOLDERS, accepted_source, report_issue
 from pivot_ledger.redact import RedactionError, redact_payload, redact_summary
 from pivot_ledger.types import (
     TERMINAL_TASK_STATES,
@@ -26,7 +28,6 @@ from pivot_ledger.types import (
 MAX_JOB_ATTEMPTS = 3
 BACKOFF_SECONDS = (30, 120)
 APPROVAL_TTL_MINUTES = 15
-_PLACEHOLDER_TOKENS = frozenset({"ok", "okay", "done", "complete", "completed", "success", "none", "null", "na", "n/a", "nothing", "todo", "tbd", "完成", "已完成", "成功", "无", "没有", "空", "略", "无结果"})
 _NO_ACTION_RE = re.compile(r"(无需|无动作|没有需要|未做任何|不做任何|no\s+action|nothing\s+to\s+do|no\s+changes?)", re.I)
 _CHECKED_RE = re.compile(r"(检查|核查|查了|查看|验证|核对|比对|检索|读取|checked|verified|reviewed|inspected|examined)", re.I)
 _REASON_RE = re.compile(r"(因为|原因|由于|鉴于|无异常|正常|通过|未见|均已|全部|because|since|all\s+clear|no\s+issue)", re.I)
@@ -78,20 +79,29 @@ def _notify_once(db: Session, job_id: str, kind: str) -> bool:
 
 def _is_placeholder(value: str) -> bool:
     tokens = re.findall(r"\w+", str(value).lower())
-    return not tokens or all(t in _PLACEHOLDER_TOKENS for t in tokens)
+    return not tokens or all(t in PLACEHOLDERS for t in tokens)
 
 
-def _artifact_registered(db: Session, job_id: str, sha256_val: str, kind: str) -> bool:
-    return db.execute(
-        text("SELECT 1 FROM events WHERE kind = 'artifact_registered' AND job_id = :j AND detail->>'sha256' = :s AND detail->>'kind' = :k LIMIT 1"),
-        {"j": job_id, "s": sha256_val, "k": kind},
-    ).first() is not None
+def _registration(db: Session, job: S.Job, digest: str, kind: str) -> dict[str, Any] | None:
+    return db.scalars(select(S.Event.detail).where(
+        S.Event.kind == "artifact_registered", S.Event.job_id == job.id,
+        S.Event.detail["sha256"].as_string() == digest, S.Event.detail["kind"].as_string() == kind,
+        S.Event.detail["fence"].as_integer() == job.fencing_token,
+    )).first()
 
 
-def register_artifact(db: Session, job: S.Job, sha256_val: str, kind: str, title: str, size: int) -> None:
+def register_artifact(db: Session, job: S.Job, sha256_val: str, kind: str, title: str, size: int, *, content: bytes | None = None) -> None:
     """Bind an already uploaded artifact digest to its Job (existing events table, no new table)."""
-    if _artifact_registered(db, job.id, sha256_val, kind):
+    if _registration(db, job, sha256_val, kind):
         return
+    evidence: dict[str, Any] = {"sha256": sha256_val, "kind": kind, "title": title, "size": size,
+                                "fence": job.fencing_token}
+    if kind == "report" and content is not None:
+        evidence["report_issue"] = report_issue(content, job.envelope.get("upstream") or [])
+        if not evidence["report_issue"]:
+            # The short headline may stop before the report's checks/reason.
+            body = content.decode("utf-8")
+            evidence["checked_reason"] = bool(_CHECKED_RE.search(body) and _REASON_RE.search(body))
     now = utcnow()
     db.execute(
         text(
@@ -100,7 +110,7 @@ def register_artifact(db: Session, job: S.Job, sha256_val: str, kind: str, title
         ),
         {
             "id": f"evt_art_{uuid.uuid4().hex[:14]}", "tid": job.task_id, "jid": job.id, "sum": f"产物已登记 {title[:120]}",
-            "det": canonical_json({"sha256": sha256_val, "kind": kind, "title": title, "size": size}),
+            "det": canonical_json(evidence),
             "act": job.worker_id or "unknown", "occ": now, "ing": now,
         },
     )
@@ -108,15 +118,37 @@ def register_artifact(db: Session, job: S.Job, sha256_val: str, kind: str, title
 
 def _receipt_problem(db: Session, job: S.Job, clean_sum: str, clean_det: dict[str, Any], artifacts: list[Any]) -> str | None:
     """Return why a `completed` receipt is not credible, or None when it carries evidence."""
-    parts = [clean_sum, str(clean_det.get("headline") or ""), *(str(p) for p in clean_det.get("points") or [])]
+    clean_det.pop("accepted_report", None)  # This field is issued only by the ledger.
+    parts = [clean_sum, str(clean_det.get("headline") or "")]
+    # Model cost/usage is not a substantive conclusion.
+    parts.extend(str(p) for p in clean_det.get("points") or [] if not str(p).startswith(("用量 ", "权限拒绝 ")))
     if all(_is_placeholder(p) for p in parts):
         return "empty_or_placeholder_conclusion"
     joined = " ".join(parts)
-    if _NO_ACTION_RE.search(joined) and not (_CHECKED_RE.search(joined) and _REASON_RE.search(joined)):
-        return "no_action_without_checks_and_reason"
+    needs_reason = _NO_ACTION_RE.search(joined) and not (_CHECKED_RE.search(joined) and _REASON_RE.search(joined))
     for art in artifacts:
-        if not _artifact_registered(db, job.id, art.sha256, art.kind):
+        row = _registration(db, job, art.sha256, art.kind)
+        if not row or row["size"] != art.size or art.uri != f"/api/v1/user/artifacts/{art.sha256}":
             return f"artifact_not_uploaded_for_job:{art.sha256[:12]}"
+        if art.kind == "report" and "report_issue" in row:
+            if row["report_issue"]:
+                return str(row["report_issue"])
+            if "accepted_report" in clean_det:
+                return "ambiguous_report"
+            clean_det["accepted_report"] = {k: row[k] for k in ("sha256", "size", "fence")}
+            if row.get("checked_reason"):
+                needs_reason = False
+    if needs_reason:
+        return "no_action_without_checks_and_reason"
+    task = db.get(S.Task, job.task_id)
+    if task.after_task_id:
+        source = accepted_source(db, task)
+        if not source or job.envelope.get("upstream") != [source]:
+            return "stale_source"
+    if "accepted_report" not in clean_det and (task.after_task_id or db.scalar(select(S.Task.id).where(
+        S.Task.after_task_id == job.task_id, S.Task.state.notin_(tuple(TERMINAL_TASK_STATES))
+    ).limit(1))):
+        return "required_report_missing"
     return None
 
 
@@ -181,10 +213,12 @@ def _compute_next(db: Session, task: S.Task, job: S.Job, ev: WorkerEventV2, head
     elif ev.kind == WorkerEventKind.COMPLETED:
         job.state = "done"; job.updated_at = now
         lr, bl, notify = headline, None, True
-        if task.access == "readonly":
+        revision = task.access == "readonly" and pending_revision(db, job)
+        if task.access == "readonly" and not revision:
             st, na = "done", None
         else:
-            st, na = "waiting", "待你验收采纳或返工"
+            st = "waiting"
+            na = "旧结果不含追加要求，请确认采纳或返工" if revision else "待你验收采纳或返工"
             reuse_or_open_gate(db, session_id=task.session_id, task_id=task.id, kind="review", payload={"headline": headline or "", "detail": clean_det, "artifacts": artifacts}, now=now, params={"task_id": task.id, "iteration": task.iteration, "job_id": job.id})
     elif ev.kind == WorkerEventKind.TRANSIENT_ERROR:
         st, bl, na, requeued = release_or_fail_job(db, task, job, now, headline=headline, reason="transient_error")
@@ -204,7 +238,7 @@ def _apply_transition(db: Session, *, worker_id: str, task: S.Task, job: S.Job, 
     st, lr, bl, na, notify = _compute_next(db, task, job, ev, headline, clean_sum, clean_det, artifacts, now)
     if notify and not _notify_once(db, job.id, ev.kind.value):
         notify = False
-    merged = list(task.artifacts or []) + artifacts
+    merged = list(task.artifacts or []) + (artifacts if ev.kind == WorkerEventKind.COMPLETED else [])
     db.execute(
         text("UPDATE tasks SET state = :st, latest_result = :lr, blocker = :bl, next_action = :na, artifacts = CAST(:art AS jsonb), updated_at = :now WHERE id = :tid"),
         {"st": st, "lr": lr, "bl": bl, "na": na, "art": canonical_json(merged), "now": now, "tid": task.id},
@@ -242,6 +276,9 @@ def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | d
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_stale_fencing", f"expected={job.fencing_token},got={ev.fencing_token}")
     if task.state in TERMINAL_TASK_STATES or job.state in {"done", "failed", "dead"}:
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_terminal", f"task={task.state},job={job.state}")
+    if (job.state != "leased" or not job.lease_token_hash or not job.lease_until
+            or job.lease_until <= now or job.iteration != task.iteration or task.state != "working"):
+        return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_stale_fencing", "inactive_lease")
     rt = db.get(S.Setting, ("runtime", "paused"))
     if (rt and bool((rt.value or {}).get("paused", False))) or worker.paused:
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_paused", "system_or_worker_paused")

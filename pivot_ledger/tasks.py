@@ -10,6 +10,7 @@ from sqlalchemy import desc, select, text, update
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
+from pivot_ledger.delivery import dependency
 from pivot_ledger.guard import _cascade_upstream_failure, approval_params, reuse_or_open_gate
 from pivot_ledger.placement import supersede_job
 from pivot_ledger.types import (
@@ -71,6 +72,10 @@ def create_task_in_tx(db: Session, key: str, spec: TaskSpec, clean_title: str, c
     allowed = set((pol.value or {}).get("allowed_access", ["readonly", "worktree", "external"])) if pol else {"readonly", "worktree", "external"}
     if spec.access not in allowed:
         raise LedgerError("policy_denied", f"策略不允许权限档 {spec.access}", status=403)
+    if spec.after_task is not None:
+        if spec.continue_task or not spec.after_task:
+            raise LedgerError("invalid_dependency", "续作不能同时更换上游来源。")
+        dependency(db, spec.after_task, spec.session_id)
     now = utcnow()
     task_row, iteration = _upsert_or_continue_task(db, spec, clean_title, clean_goal, now)
     job_id = f"job_{uuid.uuid4().hex[:14]}"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 import uuid
 from contextlib import contextmanager
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from pivot_ledger import schema as S
 from pivot_ledger.guard import _cascade_upstream_failure, ingest_event_in_tx, register_artifact, release_or_fail_job, reuse_or_open_gate
-from pivot_ledger.messages import ClaimedTurn, accept_message as accept_message_in_tx, claim_turn as claim_turn_in_tx, next_pending_turn, owner_matches, recoverable_turns, renew_turn_lease, request_hash
+from pivot_ledger.messages import AcceptedMessage, ClaimedTurn, accept_message as accept_message_in_tx, claim_turn as claim_turn_in_tx, next_pending_turn, owner_matches, recoverable_turns, renew_turn_lease, request_hash
 from pivot_ledger.attachments import attachment_meta, authorize_worker_attachment, expire_attachments, register_attachment
 from pivot_ledger.placement import claim_job as claim_job_in_tx
 from pivot_ledger.placement import mark_lease_commands, supersede_job
@@ -83,10 +84,16 @@ class Ledger:
         db.add(S.Idempotency(scope=scope, key=key, result=result, created_at=utcnow()))
 
     def accept_message(self, session_id: str, client_message_id: str, text_body: str, *, channel: str, peer_id: str | None = None, task_ref: str | None = None, attachments: list[dict[str, Any]] | None = None, model: str | None = None) -> MessageView:
+        return self.accept_message_receipt(
+            session_id, client_message_id, text_body, channel=channel, peer_id=peer_id,
+            task_ref=task_ref, attachments=attachments, model=model,
+        ).view
+
+    def accept_message_receipt(self, session_id: str, client_message_id: str, text_body: str, *, channel: str, peer_id: str | None = None, task_ref: str | None = None, attachments: list[dict[str, Any]] | None = None, model: str | None = None) -> AcceptedMessage:
         from sqlalchemy.exc import IntegrityError
         try:
             with self._tx() as db:
-                return accept_message_in_tx(db, session_id, client_message_id, text_body, channel=channel, peer_id=peer_id, task_ref=task_ref, attachments=attachments, model=model).view
+                return accept_message_in_tx(db, session_id, client_message_id, text_body, channel=channel, peer_id=peer_id, task_ref=task_ref, attachments=attachments, model=model)
         except IntegrityError:
             with self._tx() as db:
                 clean = redact_text(text_body, field="message.text").strip()
@@ -95,7 +102,7 @@ class Ledger:
                 saved = self._idem_get(db, "message_accept", f"{session_id}:{client_message_id}") or {}
                 if found is None or saved.get("request_hash") != digest:
                     raise LedgerError("message_conflict", "消息标识冲突，请核对原提交。", status=409)
-                return msg_to_view(found)
+                return AcceptedMessage(msg_to_view(found), True)
 
     def recoverable_turns(self) -> list[str]:
         with self.readonly() as db:
@@ -364,15 +371,18 @@ class Ledger:
                     ack.commands, ack.cancel = cmds, any(c["kind"] == "cancel" for c in cmds)
             return ack
 
-    def put_artifact(self, worker_id: str, job_id: str, sha256_val: str, kind: str, title: str, size: int, *, lease_token: str | None = None) -> ArtifactRef:
+    def put_artifact(self, worker_id: str, job_id: str, sha256_val: str, kind: str, title: str, size: int, *, lease_token: str | None = None, content: bytes | None = None) -> ArtifactRef:
         clean_title = redact_text(title or kind, field="artifact.title", max_chars=200)
         with self._tx() as db:
-            job = db.get(S.Job, job_id)
-            if job is None or job.worker_id != worker_id:
+            job = db.get(S.Job, job_id, with_for_update=True)
+            if (job is None or job.worker_id != worker_id or job.state != "leased"
+                    or not job.lease_token_hash or not job.lease_until or job.lease_until <= utcnow()):
                 raise LedgerError("forbidden", "Job 与 Worker 不匹配", status=403)
             if job.lease_token_hash and (not lease_token or sha256_text(lease_token) != job.lease_token_hash):
                 raise LedgerError("forbidden", "无效租约令牌", status=403)
-            register_artifact(db, job, sha256_val, kind, clean_title, size)
+            if content is not None and (len(content) != size or hashlib.sha256(content).hexdigest() != sha256_val):
+                raise LedgerError("invalid_artifact", "报告内容与摘要不符。", status=422)
+            register_artifact(db, job, sha256_val, kind, clean_title, size, content=content)
             return ArtifactRef(sha256=sha256_val, kind=kind, title=clean_title, size=size, uri=f"/api/v1/user/artifacts/{sha256_val}")
 
     def expire(self, now: datetime | None = None) -> ExpireReport:

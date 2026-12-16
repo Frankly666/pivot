@@ -104,6 +104,7 @@ def test_two_models_next_turn_restart_and_offline(database: str):
         async def stream(_system: str, _messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> AsyncIterator[StreamEvent]:
             calls.append(model)
             yield StreamEvent(kind="text_delta", text='{"kind":"answer","text":"真实流测试"}')
+            yield StreamEvent(kind="message_end", stop_reason="end_turn")
         return stream
 
     with catalog_server() as url:

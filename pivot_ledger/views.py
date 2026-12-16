@@ -152,7 +152,12 @@ def project(db: Session, session_id: str, budget: int = 8000, current_text: str 
     active_rows = list(db.scalars(select(S.Task).where(S.Task.session_id == session_id, S.Task.state.in_(ACTIVE_STATES)).order_by(S.Task.priority, desc(S.Task.updated_at)).limit(20)).all())
     cutoff = utcnow() - timedelta(days=7)
     done_rows = list(db.scalars(select(S.Task).where(S.Task.session_id == session_id, S.Task.state.notin_(ACTIVE_STATES), S.Task.updated_at >= cutoff).order_by(desc(S.Task.updated_at)).limit(10)).all())
-    msg_rows = list(db.scalars(select(S.Message).where(S.Message.session_id == session_id).order_by(desc(S.Message.created_at)).limit(20)).all())
+    # Do not let later queued messages become instructions in an earlier turn.
+    # The current message has its own prompt section, so do not duplicate it.
+    msg_rows = list(db.scalars(select(S.Message).where(
+        S.Message.session_id == session_id,
+        S.Message.status.notin_(("pending", "processing", "aborted")),
+    ).order_by(desc(S.Message.created_at), desc(S.Message.id)).limit(20)).all())
     msg_rows.reverse()
 
     active_lines = [_format_task_line(t) for t in active_rows]

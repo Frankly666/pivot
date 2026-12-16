@@ -222,6 +222,7 @@ def test_slow_stream_stop_does_not_dispatch_or_stop_next_turn(database: str, tmp
         while not release.is_set():
             await asyncio.sleep(0.01)
         yield StreamEvent(kind="text_delta", text='{"kind":"dispatch","plugin":"research","goal":"不应派单","title":"停止竞态"}')
+        yield StreamEvent(kind="message_end", stop_reason="end_turn")
 
     settings = _settings(database, tmp_path)
     app = create_app(settings, stream_fn=slow)

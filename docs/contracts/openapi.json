@@ -330,6 +330,28 @@
             "title": "Actor",
             "type": "string"
           },
+          "additions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Additions"
+          },
+          "deletions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deletions"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -341,6 +363,17 @@
           "occurred_at": {
             "title": "Occurred At",
             "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
           },
           "summary": {
             "title": "Summary",
@@ -606,6 +639,91 @@
           "classes"
         ],
         "title": "JoinCodeView",
+        "type": "object"
+      },
+      "LocalSetupReq": {
+        "additionalProperties": false,
+        "properties": {
+          "also_enroll_worker": {
+            "default": true,
+            "title": "Also Enroll Worker",
+            "type": "boolean"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Classes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "classes"
+        ],
+        "title": "LocalSetupReq",
+        "type": "object"
+      },
+      "LocalSetupResult": {
+        "description": "Same-host Magpie + worker setup (ADR-0005 §2 loopback exception).",
+        "properties": {
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "models": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "object"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "classes",
+          "models",
+          "steps"
+        ],
+        "title": "LocalSetupResult",
         "type": "object"
       },
       "MessageReceipt": {
@@ -1603,17 +1721,6 @@
             ],
             "title": "Job Id"
           },
-          "worker_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Worker Id"
-          },
           "reissue": {
             "anyOf": [
               {
@@ -1624,6 +1731,17 @@
               }
             ],
             "title": "Reissue"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Id"
           }
         },
         "title": "TerminalReq",
@@ -2382,6 +2500,60 @@
         ]
       }
     },
+    "/api/v1/user/executor-local-setup": {
+      "post": {
+        "description": "Same-host Magpie CLI bind + local worker enroll/setup (ADR-0005 §2 loopback exception).\n\nMagpie :3425 has no HTTP set-agent API — subprocess CLI only. Does not use\nmaterialize_claude_config (job isolation). On failure returns ok=false + copyable command.",
+        "operationId": "executor_local_setup_api_v1_user_executor_local_setup_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-command-id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Command-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalSetupReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalSetupResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Executor Local Setup",
+        "tags": [
+          "user"
+        ]
+      }
+    },
     "/api/v1/user/executor-profiles": {
       "get": {
         "operationId": "get_executor_profiles_api_v1_user_executor_profiles_get",
@@ -2883,6 +3055,28 @@
         "tags": [
           "user"
         ]
+      }
+    },
+    "/api/v1/user/release-status": {
+      "get": {
+        "operationId": "release_status_api_v1_user_release_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Release Status Api V1 User Release Status Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Release Status"
       }
     },
     "/api/v1/user/settings": {

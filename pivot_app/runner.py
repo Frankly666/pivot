@@ -15,7 +15,7 @@ from pivot_app.plugin import PluginRegistry
 from pivot_app.prompt import build_router_prompt, shanghai_now
 from pivot_app.settings import AppSettings
 from pivot_app.sse import EventBus
-from pivot_app.turns import make_plan, publish_turn, target_from_blocks
+from pivot_app.turns import addendum_plan, make_plan, publish_turn, target_from_blocks
 from pivot_ledger import Ledger, LedgerError
 from pivot_ledger.attachments import attachment_meta
 from pivot_ledger.turn_commit import TurnCommit, TurnPublication
@@ -32,12 +32,23 @@ def _model_failure_message(reason: str) -> str:
         action = "所选模型已失效。请在顶栏「Magpie 工作台 → Pivot2 主脑模型」刷新并重新保存"
     else:
         action = "主脑调用失败。请检查网关连接、所选模型与供应商状态后重试"
-    return f"{action}；原选择未变，未生成模拟回复。错误类型：{reason.split(':', 1)[0][:80]}"
+    category = reason.partition(":")[0]
+    if category not in {
+        "AuthenticationError", "PermissionDeniedError", "NotFoundError", "RateLimitError",
+        "APIStatusError", "APIConnectionError", "APITimeoutError", "InternalServerError",
+        "ModelIdleTimeout", "IncompleteModelStream", "EmptyModelResponse",
+        "UnexpectedStreamEvent", "TruncatedModelResponse", "InvalidModelOutput",
+    }:
+        category = "ModelCallError"
+    return f"{action}；原选择未变，未生成模拟回复。错误类型：{category}"
 
 
 class ModelCallError(RuntimeError):
     pass
 
+
+# Bound a stalled stream without lowering the limit on a progressing response.
+_ROUTER_IDLE_SECONDS = 90.0
 
 _CORRECTION_HINT = "\n\n## 纠偏\n本条消息带附件。附件的读取、比较与处理属于后台执行方的任务，请改用 `kind=\"dispatch\"`（或 `answer` 附带 `dispatches`）派给能力目录中合适的插件，`goal` 写清要读什么、要比什么、要产出什么；除非用户明说「你直接说」，否则不要自己作答。"
 _DIRECT_ANSWER_MARKERS = ("你直接说", "直接告诉我", "不用派", "不要派", "别派", "不用后台", "不要后台", "你自己说", "直接答")
@@ -68,7 +79,7 @@ class TurnRunner:
         self._stream_fn = stream_fn
         self._stream_for_model = stream_for_model or self._live_stream_for_model
         self._aborts: dict[str, asyncio.Event] = {}
-        self._active: dict[str, asyncio.Task[None]] = {}
+        self._active: dict[str, asyncio.Task[TurnPublication | None]] = {}
         self._owner = f"runner_{uuid.uuid4().hex[:12]}"
         self._catalog = catalog or ModelCatalog(settings)
 
@@ -83,13 +94,18 @@ class TurnRunner:
             return None, "主脑网关凭据未配置。请由服务端配置凭据；原模型选择未变，未使用模拟回复。"
         if not model:
             return None, "主脑模型未配置。请打开「Magpie 工作台 → Pivot2 主脑模型」，刷新并保存模型后重试。"
-        return self._stream_for_model(model), None
+        try:
+            return self._stream_for_model(model), None
+        except Exception as exc:
+            return None, _model_failure_message(type(exc).__name__)
 
     def request_stop(self, turn_id: str) -> None:
-        self._aborts.setdefault(turn_id, asyncio.Event()).set()
+        # The HTTP stop route can run on a worker thread. Signal only the
+        # in-flight stream; pending turns are already fenced in the ledger.
         current = self._active.get(turn_id)
-        if current is not None and not current.done():
-            current.cancel()
+        cancel = self._aborts.get(turn_id)
+        if current is not None and not current.done() and cancel is not None:
+            current.get_loop().call_soon_threadsafe(cancel.set)
 
     async def _model_decision(self, sys_prompt: str, user_prompt: str, turn_id: str, stream_fn: StreamFn, content: list[dict[str, Any]] | None = None) -> Decision:
         cancel = self._aborts.setdefault(turn_id, asyncio.Event())
@@ -98,24 +114,49 @@ class TurnRunner:
             if cancel.is_set():
                 raise ModelCallError("turn_stopped")
             chunks: list[str] = []
-            iterator = stream_fn(sys_prompt, messages, [])
-            stream_task = asyncio.create_task(anext(iterator, None))
+            ended = False
+            try:
+                iterator = stream_fn(sys_prompt, messages, [])
+                stream_task = asyncio.create_task(anext(iterator, None))
+            except Exception as exc:
+                raise ModelCallError(type(exc).__name__) from exc
             cancel_task = asyncio.create_task(cancel.wait())
             try:
                 while True:
-                    done, _pending = await asyncio.wait({stream_task, cancel_task}, return_when=asyncio.FIRST_COMPLETED)
+                    done, _pending = await asyncio.wait(
+                        {stream_task, cancel_task}, timeout=_ROUTER_IDLE_SECONDS,
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    if not done:
+                        raise ModelCallError("ModelIdleTimeout")
                     if cancel_task in done and cancel.is_set():
                         stream_task.cancel()
                         raise ModelCallError("turn_stopped")
-                    event = stream_task.result()
+                    if stream_task.cancelled():
+                        raise ModelCallError("IncompleteModelStream")
+                    try:
+                        event = stream_task.result()
+                    except Exception as exc:
+                        raise ModelCallError(type(exc).__name__) from exc
                     if event is None:
+                        if not ended:
+                            raise ModelCallError("IncompleteModelStream")
+                        if not "".join(chunks).strip():
+                            raise ModelCallError("EmptyModelResponse")
                         break
-                    if event.kind == "text_delta":
+                    if ended or event.kind == "tool_use":
+                        raise ModelCallError("UnexpectedStreamEvent")
+                    if event.kind == "message_end":
+                        if event.stop_reason not in ("", "end_turn"):
+                            raise ModelCallError("TruncatedModelResponse" if event.stop_reason == "max_tokens" else "IncompleteModelStream")
+                        ended = True
+                    elif event.kind == "text_delta":
                         chunks.append(event.text)
                     elif event.kind == "error":
                         if not self._settings.use_fake_router:
-                            raise ModelCallError(event.error)
-                        return fallback_clarify(event.error)
+                            # A provider error is never an owner stop request.
+                            raise ModelCallError(event.error if event.error != "turn_stopped" else "ModelCallError")
+                        return fallback_clarify("模型未返回有效结果")
                     stream_task = asyncio.create_task(anext(iterator, None))
             finally:
                 stream_task.cancel()
@@ -126,11 +167,13 @@ class TurnRunner:
             decision, error = safe_parse_decision("".join(chunks))
             unknown = find_unknown_plugins(decision, self._plugins.names()) if decision is not None else []
             if decision is not None and not unknown:
+                if isinstance(decision, Answer) and not decision.text.strip() and not decision.dispatches:
+                    raise ModelCallError("EmptyModelResponse")
                 return decision
             if decision is not None:
                 error = f"unknown plugin {', '.join(unknown)}"
             if attempt == 1 and self._settings.use_fake_router:
-                return fallback_clarify(error or "invalid_output")
+                return fallback_clarify("模型输出格式无效")
             if attempt == 0:
                 messages.extend([{"role": "assistant", "content": "".join(chunks)}, {"role": "user", "content": f"格式错误({error})，请仅输出合法 JSON，可选插件: {self._plugins.catalog_lines()}"}])
         raise ModelCallError("InvalidModelOutput")
@@ -150,9 +193,11 @@ class TurnRunner:
         if claimed is None:
             return None
         message, owner, attempt = claimed.message, self._owner, claimed.attempt
+        # A recovered turn must publish to its actual channel, never a caller default.
+        session_id, channel = message.session_id, message.channel
         self._bus.publish("turn", {"phase": "start", "turn_id": turn_id, "message_id": message.id}, session_id=session_id, channel=channel)
         stream_fn, config_error = self._turn_stream(next((str(block["id"]) for block in message.blocks if block.get("kind") == "model"), None))
-        plan = TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply=config_error or "")
+        plan = TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply=config_error or "", failed=bool(config_error))
         heartbeat = asyncio.create_task(self._renew_while_running(turn_id, owner, attempt))
         try:
             if config_error is None and stream_fn is not None:
@@ -165,7 +210,16 @@ class TurnRunner:
                 except (ValueError, LedgerError) as exc:
                     plan.reply = f"无法完成该回合：{str(exc)[:180]}；未创建任务。"
                     plan.failed = True
-            publication = await asyncio.to_thread(self._ledger.commit_turn, plan)
+            try:
+                publication = await asyncio.to_thread(self._ledger.commit_turn, plan)
+            except (LedgerError, ValueError) as exc:
+                if isinstance(exc, LedgerError) and exc.code in {"turn_not_found", "stale_turn_owner"}:
+                    raise
+                # A rejected atomic plan has no effects. End the turn under the
+                # same lease instead of silently leaving later messages blocked.
+                failed = TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, failed=True,
+                                    reply="本回合的操作未能提交，未创建任务。请核对目标和权限。")
+                publication = await asyncio.to_thread(self._ledger.commit_turn, failed)
             publish_turn(self._bus, session_id, channel, turn_id, publication)
             return publication
         except asyncio.CancelledError:
@@ -183,7 +237,11 @@ class TurnRunner:
         finally:
             heartbeat.cancel()
             self._aborts.pop(turn_id, None)
-            self._active.pop(turn_id, None)
+            # Only a successful claimant can advance the queue. A failed
+            # claim must never poll in a loop while its predecessor is running.
+            following = await asyncio.to_thread(self._ledger.next_pending_turn, session_id)
+            if following:
+                self.schedule(following, session_id=session_id, channel=channel, wake=True)
 
     async def _renew_while_running(self, turn_id: str, owner: str, attempt: int) -> None:
         while True:
@@ -193,6 +251,9 @@ class TurnRunner:
 
     async def _execute_message(self, turn_id: str, message, stream_fn: StreamFn, owner: str, attempt: int) -> TurnCommit:
         with self._ledger.readonly() as db:
+            addition = addendum_plan(db, message, turn_id, owner, attempt)
+            if addition:
+                return addition
             snap = ledger_snapshot(db, message.session_id)
             handles = handles_from_message(message)
             attachments = [attachment_meta(db, handle, session_id=message.session_id) or {} for handle in handles] if handles else None
@@ -210,13 +271,21 @@ class TurnRunner:
                 # keep the first valid decision rather than failing the turn
         return make_plan(turn_id, owner, attempt, decision, self._plugins, target=target_from_blocks(message.blocks), ledger=self._ledger, message=message)
 
-    def schedule(self, turn_id: str, *, session_id: str = "user:primary", channel: str = "web") -> None:
+    def schedule(self, turn_id: str, *, session_id: str = "user:primary", channel: str = "web", wake: bool = False) -> None:
         current = self._active.get(turn_id)
         if current is not None and not current.done():
-            if session_id == "user:primary":
-                current.add_done_callback(lambda _task: self.schedule(turn_id, session_id=session_id, channel=channel))
+            if wake:
+                # A prior claim may still be returning "blocked" from a thread.
+                current.add_done_callback(lambda _: self.schedule(turn_id, session_id=session_id, channel=channel))
             return
-        self._active[turn_id] = asyncio.create_task(self.process(turn_id, session_id=session_id, channel=channel))
+        task = asyncio.create_task(self.process(turn_id, session_id=session_id, channel=channel))
+        self._active[turn_id] = task
+
+        def forget(done):
+            if self._active.get(turn_id) is done:
+                self._active.pop(turn_id, None)
+
+        task.add_done_callback(forget)
 
     async def recover(self, session_id: str | None = None) -> None:
         for turn_id in await asyncio.to_thread(self._ledger.recoverable_turns):

@@ -89,15 +89,22 @@ def make_anthropic_stream_fn(
             async with client.messages.stream(**kwargs) as stream:
                 active_tool: dict[int, dict[str, Any]] = {}
                 json_buf: dict[int, list[str]] = {}
+                stopped = False
                 async for ev in stream:
+                    if getattr(ev, "type", "") == "message_stop":
+                        stopped = True
                     out = translate_event(ev, active_tool, json_buf)
                     if out is not None:
                         yield out
                 final = await stream.get_final_message()
+                # A clean transport EOF can still be a truncated SSE message.
+                if not stopped or not getattr(final, "stop_reason", None) or active_tool:
+                    yield StreamEvent(kind="error", error="IncompleteModelStream")
+                    return
                 usage_obj = getattr(final, "usage", None)
                 yield StreamEvent(
                     kind="message_end",
-                    stop_reason=str(getattr(final, "stop_reason", "") or "end_turn"),
+                    stop_reason=str(final.stop_reason),
                     usage={
                         "input_tokens": getattr(usage_obj, "input_tokens", 0) or 0,
                         "output_tokens": getattr(usage_obj, "output_tokens", 0) or 0,
