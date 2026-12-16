@@ -20,6 +20,8 @@ from pivot_app.sse import EventBus
 from pivot_app.actions import ActionProjector, bind
 from pivot_ledger import Ledger, LedgerError
 from pivot_ledger import schema as S
+from pivot_ledger.delivery import accepted_source
+from pivot_ledger.types import sha256_text, utcnow
 
 
 class EnrollReq(BaseModel):
@@ -140,18 +142,32 @@ def _register_blobs(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, 
         settings.artifacts_dir.mkdir(parents=True, exist_ok=True)
         (settings.artifacts_dir / Path(sha256).name).write_bytes(body)
         try:
-            ref = ledger.put_artifact(wid, x_pivot_job, sha256, x_pivot_kind, unquote(x_pivot_title), len(body), lease_token=x_pivot_lease)
+            ref = ledger.put_artifact(wid, x_pivot_job, sha256, x_pivot_kind, unquote(x_pivot_title), len(body), lease_token=x_pivot_lease, content=body)
         except LedgerError as exc:
             raise HTTPException(status_code=exc.status, detail=exc.message)
         return ref.model_dump(mode="json")
 
     @router.get("/artifacts/{sha256}")
     async def download_artifact(sha256: str, request: Request) -> Response:
-        await _auth_worker(request, ledger)
-        path = settings.artifacts_dir / Path(sha256).name
-        if not path.is_file():
+        wid, _ = await _auth_worker(request, ledger)
+        with ledger.readonly() as db:
+            job = db.get(S.Job, request.headers.get("X-Pivot-Job", ""))
+            if (not job or job.state != "leased" or job.worker_id != wid
+                    or not job.lease_until or job.lease_until <= utcnow()
+                    or not hmac.compare_digest(str(job.lease_token_hash or ""),
+                                               sha256_text(request.headers.get("X-Pivot-Lease", "")))):
+                raise HTTPException(status_code=403, detail="invalid active lease")
+            task = db.get(S.Task, job.task_id)
+            source = accepted_source(db, task) if task and task.state == "working" else None
+            if not source or source["sha256"] != sha256 or job.envelope.get("upstream") != [source]:
+                raise HTTPException(status_code=403, detail="not the bound source")
+        path = settings.artifacts_dir / sha256
+        if path.is_symlink() or not path.is_file():
             raise HTTPException(status_code=404, detail="artifact not found")
-        return Response(content=path.read_bytes(), media_type="application/octet-stream")
+        content = path.read_bytes()
+        if len(content) != source["size"] or hashlib.sha256(content).hexdigest() != sha256:
+            raise HTTPException(status_code=409, detail="upstream integrity failure")
+        return Response(content=content, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
 
     @router.get("/plugins/{name}/{sha256}.tar")
     async def download_plugin(name: str, sha256: str, request: Request) -> Response:

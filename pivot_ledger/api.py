@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 import uuid
 from contextlib import contextmanager
@@ -364,15 +365,18 @@ class Ledger:
                     ack.commands, ack.cancel = cmds, any(c["kind"] == "cancel" for c in cmds)
             return ack
 
-    def put_artifact(self, worker_id: str, job_id: str, sha256_val: str, kind: str, title: str, size: int, *, lease_token: str | None = None) -> ArtifactRef:
+    def put_artifact(self, worker_id: str, job_id: str, sha256_val: str, kind: str, title: str, size: int, *, lease_token: str | None = None, content: bytes | None = None) -> ArtifactRef:
         clean_title = redact_text(title or kind, field="artifact.title", max_chars=200)
         with self._tx() as db:
-            job = db.get(S.Job, job_id)
-            if job is None or job.worker_id != worker_id:
+            job = db.get(S.Job, job_id, with_for_update=True)
+            if (job is None or job.worker_id != worker_id or job.state != "leased"
+                    or not job.lease_token_hash or not job.lease_until or job.lease_until <= utcnow()):
                 raise LedgerError("forbidden", "Job 与 Worker 不匹配", status=403)
             if job.lease_token_hash and (not lease_token or sha256_text(lease_token) != job.lease_token_hash):
                 raise LedgerError("forbidden", "无效租约令牌", status=403)
-            register_artifact(db, job, sha256_val, kind, clean_title, size)
+            if content is not None and (len(content) != size or hashlib.sha256(content).hexdigest() != sha256_val):
+                raise LedgerError("invalid_artifact", "报告内容与摘要不符。", status=422)
+            register_artifact(db, job, sha256_val, kind, clean_title, size, content=content)
             return ArtifactRef(sha256=sha256_val, kind=kind, title=clean_title, size=size, uri=f"/api/v1/user/artifacts/{sha256_val}")
 
     def expire(self, now: datetime | None = None) -> ExpireReport:

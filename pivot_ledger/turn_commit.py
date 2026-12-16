@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any, Literal
 
@@ -100,6 +100,13 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
     reply = redact_text(plan.reply or "(已处理)", field="turn.text")
     out = TurnPublication(status="failed" if plan.failed else "done", messages=[])
     for idx, effect in enumerate(plan.effects):
+        # "$1" refers to the first task created in *this* atomic turn, never a prior conversation.
+        after = effect.task.after_task if effect.task else None
+        if after and after.startswith("$"):
+            order = after[1:]
+            if not order.isascii() or not order.isdecimal() or len(order) > 6 or not 1 <= int(order) <= len(out.task_ids):
+                raise LedgerError("invalid_dependency", "同批来源必须是前面已指定的任务。")
+            effect = replace(effect, task=replace(effect.task, after_task=out.task_ids[int(order) - 1]))
         _apply_effect(db, message, effect, idx, out)
     assistant = S.Message(id=f"msg_{uuid.uuid4().hex[:16]}", session_id=message.session_id, channel=message.channel, client_message_id=f"asst_{plan.turn_id}", role="assistant", text=reply, blocks=[{"kind": "task_ref", "task_id": tid} for tid in out.task_ids], status="done", turn_id=plan.turn_id, created_at=utcnow())
     db.add(assistant)
