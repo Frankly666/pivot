@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Response
+from fastapi import APIRouter, FastAPI, Response
 
 from pivot_ai import StreamFn
 from pivot_app.attachments import AttachmentStore
@@ -22,7 +22,7 @@ from pivot_app.terminals import TerminalRegistry
 from pivot_ledger import Ledger
 
 
-def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | None = None, stream_for_model: Callable[[str], StreamFn] | None = None, catalog: ModelCatalog | None = None, release_monitor: Any | None = None) -> FastAPI:
+def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | None = None, stream_for_model: Callable[[str], StreamFn] | None = None, catalog: ModelCatalog | None = None, release_monitor: Any | None = None, source_updates: APIRouter | None = None) -> FastAPI:
     cfg = settings or AppSettings.from_env()
     search_dirs: list[Path] = [cfg.root_dir / "plugins", *cfg.plugin_paths]
     plugins = PluginRegistry(search_dirs)
@@ -83,6 +83,8 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
         response.headers["Cache-Control"] = "no-store"
         return {"state": "disabled"} if release_monitor is None else release_monitor.snapshot()
 
+    if source_updates is not None:
+        app.include_router(source_updates)
     app.include_router(make_user_router(ledger, plugins, runner, bus, cfg, catalog, terminals))
     app.include_router(make_worker_router(ledger, plugins, bus, cfg, terminals))
     app.include_router(make_admin_router(ledger, plugins, cfg))
