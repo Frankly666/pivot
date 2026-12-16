@@ -5,7 +5,7 @@ import asyncio
 import hashlib
 import json
 import os
-import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -28,7 +28,6 @@ from pivot_app.decision import Dispatch
 from pivot_app.plugin import PluginRegistry
 from pivot_app.turns import make_plan
 from pivot_ledger import Ledger, LedgerError, RedactionError, TaskSpec, WorkerEventKind, WorkerEventV2
-from pivot_ledger.turn_commit import TurnCommit
 from pivot_ledger.types import utcnow
 from pivot_worker import ClaudeCodeExecutor, WorkerConfig, WorkerHost, load_toml_executor
 from pivot_worker.protocol import WorkerHttpClient
@@ -494,15 +493,18 @@ def test_h4_least_privilege_role_cannot_write_ledger(database: str):
     admin = database.replace("postgresql+psycopg://", "postgresql://", 1)
     db_name = admin.split("?", 1)[0].rsplit("/", 1)[-1]
     role = f"kh_ro_{os.getpid()}"
+    # Socket and TCP/SCRAM fixtures exercise exactly the same read-only grants.
+    password = secrets.token_hex(28)
     with psycopg.connect(admin, autocommit=True) as conn:
-        conn.execute(f'CREATE ROLE "{role}" LOGIN')
+        conn.execute(psycopg.sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+            psycopg.sql.Identifier(role), psycopg.sql.Literal(password)))
         conn.execute(f'GRANT CONNECT ON DATABASE "{db_name}" TO "{role}"')
     try:
         with psycopg.connect(admin, autocommit=True) as conn:
             conn.execute(f'GRANT USAGE ON SCHEMA public TO "{role}"')
             conn.execute(f'GRANT SELECT ON ALL TABLES IN SCHEMA public TO "{role}"')
-        ro = re.sub(r"//[^@]*@", f"//{role}@", admin)
-        with psycopg.connect(ro, autocommit=True) as conn:
+        with psycopg.connect(admin, user=role, password=password, autocommit=True) as conn:
+            assert conn.execute("SELECT current_user").fetchone()[0] == role
             assert conn.execute("SELECT count(*) FROM tasks").fetchone()[0] >= 0
             for sql in ("UPDATE tasks SET state = 'done'", "INSERT INTO events (id, kind, notify, summary, detail, actor, occurred_at, ingested_at) VALUES ('kh_x', 'x', false, '', '{}'::jsonb, 'x', now(), now())"):
                 with pytest.raises(psycopg.errors.InsufficientPrivilege) as exc:

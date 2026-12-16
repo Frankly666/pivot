@@ -97,6 +97,10 @@ def register_artifact(db: Session, job: S.Job, sha256_val: str, kind: str, title
                                 "fence": job.fencing_token}
     if kind == "report" and content is not None:
         evidence["report_issue"] = report_issue(content, job.envelope.get("upstream") or [])
+        if not evidence["report_issue"]:
+            # The short headline may stop before the report's checks/reason.
+            body = content.decode("utf-8")
+            evidence["checked_reason"] = bool(_CHECKED_RE.search(body) and _REASON_RE.search(body))
     now = utcnow()
     db.execute(
         text(
@@ -120,8 +124,7 @@ def _receipt_problem(db: Session, job: S.Job, clean_sum: str, clean_det: dict[st
     if all(_is_placeholder(p) for p in parts):
         return "empty_or_placeholder_conclusion"
     joined = " ".join(parts)
-    if _NO_ACTION_RE.search(joined) and not (_CHECKED_RE.search(joined) and _REASON_RE.search(joined)):
-        return "no_action_without_checks_and_reason"
+    needs_reason = _NO_ACTION_RE.search(joined) and not (_CHECKED_RE.search(joined) and _REASON_RE.search(joined))
     for art in artifacts:
         row = _registration(db, job, art.sha256, art.kind)
         if not row or row["size"] != art.size or art.uri != f"/api/v1/user/artifacts/{art.sha256}":
@@ -132,6 +135,10 @@ def _receipt_problem(db: Session, job: S.Job, clean_sum: str, clean_det: dict[st
             if "accepted_report" in clean_det:
                 return "ambiguous_report"
             clean_det["accepted_report"] = {k: row[k] for k in ("sha256", "size", "fence")}
+            if row.get("checked_reason"):
+                needs_reason = False
+    if needs_reason:
+        return "no_action_without_checks_and_reason"
     task = db.get(S.Task, job.task_id)
     if task.after_task_id:
         source = accepted_source(db, task)

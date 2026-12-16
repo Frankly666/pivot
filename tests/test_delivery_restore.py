@@ -128,8 +128,10 @@ def test_negative_missing_foreign_stale_and_wrong_source(database):
         retry = led.claim_job(wid, 1, now=late + timedelta(minutes=1))
         assert retry.job_id == a.job_id
         assert led.ingest_event(wid, _event(retry, "prior-fence", refs=[ref])).status == "rejected_receipt"
-        ref = _upload(led, wid, retry, "核对结果：材料未齐")
-        assert led.ingest_event(wid, _event(retry, "current", refs=[ref])).status == "accepted"
+        short = _upload(led, wid, retry, "无需再查")
+        assert led.ingest_event(wid, _event(retry, "no-reason", summary="无需再查", refs=[short])).status == "rejected_receipt"
+        ref = _upload(led, wid, retry, "无需再查：" + "材料" * 100 + "\n核对结果：由于材料未齐，不能判定通过。")
+        assert led.ingest_event(wid, _event(retry, "current", summary="无需再查", refs=[ref])).status == "accepted"
         b = led.claim_job(wid, 1)
         assert b.task_id == down.id
         cite = f"task_id={a.task_id}; job_id={a.job_id}; sha256={ref['sha256']}"
