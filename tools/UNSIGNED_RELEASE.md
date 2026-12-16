@@ -44,6 +44,16 @@ real same-origin module entry and preload/style files. The unchanged HTML also
 uses Google Fonts. Comparing files and checking static references does not prove
 which tool created the input, review all script behavior, or test a live update.
 
+For an explicitly proposed first release (not an upgrade), pass
+`--release-metadata "$REVIEWED_METADATA"` pointing to canonical private JSON with
+exactly `v: 1`, `scope: "initial-install-only"`, `title` and `summary`. The title
+(up to 160 characters) and summary (up to 2048) must be printable and nonempty.
+The signed compatibility declaration will remain initial-install-only and block
+upgrades. The proposed `reviewed` marker in the metadata alone is not authority
+to publish; the [separate offline approval checks](RELEASE_GATES.md) still require
+independent approval. Without this input the default notes and compatibility
+are review-only placeholders that cannot pass that check.
+
 Version, sequence and validity dates deliberately remain `null`. The ordinary
 staging reader must reject this as formal metadata. Schema and Worker/updater wire
 versions refer only to the current published source contract, not an attestation

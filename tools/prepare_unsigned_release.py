@@ -25,6 +25,8 @@ ASSET = re.compile(r"/pivot2/assets/[A-Za-z0-9_][A-Za-z0-9_.-]{0,149}\.(?:js|css
 PATH_PART = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,159}")
 SHA = re.compile(r"[a-f0-9]{40}")
 DISCLOSURES = ("Multica/LICENSE", "Multica/NOTICE", "npm-licenses.txt", "scope.txt")
+REVIEW_ONLY_TITLE = "Pivot Linux Web (unsigned review)"
+REVIEW_ONLY_SUMMARY = "Not for install, upgrade, signing, or distribution."
 FONT_LINKS = {"https://fonts.googleapis.com", "https://fonts.gstatic.com"}
 HTML_TAGS = {
     "html": {"lang", "data-theme"}, "head": set(), "title": set(), "body": set(),
@@ -107,10 +109,11 @@ def read_file(path, cap):
         return contents
 
 
-def vetted_frontend(directory):
+def vetted_frontend(directory, *, includes_notices=False):
     stage.private_root(directory)
-    dirs = {entry.name for entry in itertools.islice(directory.iterdir(), 3)}
-    require(dirs == {"index.html", "assets"}, "Unexpected Web build structure")
+    dirs = {entry.name for entry in itertools.islice(directory.iterdir(), 4)}
+    expected = {"index.html", "assets"} | ({"notices"} if includes_notices else set())
+    require(dirs == expected, "Unexpected Web build structure")
     assets = directory / "assets"
     stage.private_root(assets)
     files = {"frontend/dist/index.html": read_file(directory / "index.html", 128 * 1024)}
@@ -215,7 +218,14 @@ def archive(files):
     return buf.getvalue()
 
 
-def build(checkout, commit, tree, dist, rebuilt, notices, basis, output):
+def note_fields(title, summary):
+    def printable(value, length):
+        return isinstance(value, str) and 0 < len(value) <= length and value == value.strip() and value.isprintable()
+    require(printable(title, 160) and printable(summary, 2048), "Expected bounded printable release notes")
+    require(title != REVIEW_ONLY_TITLE and summary != REVIEW_ONLY_SUMMARY, "Explicit release notes cannot reuse review placeholders")
+
+
+def build(checkout, commit, tree, dist, rebuilt, notices, basis, output, release_metadata=None):
     out = stage.private_root(output.parent) / output.name
     require(output.name not in {"", ".", ".."} and not os.path.lexists(out), "Specify a new output directory")
     require(not dist.samefile(rebuilt), "Provide two separate Web build directories")
@@ -243,15 +253,26 @@ def build(checkout, commit, tree, dist, rebuilt, notices, basis, output):
     index_digest = digest(files["frontend/dist/index.html"])
     entry_digest = digest(files[refs.entry[0]])
     main = "/pivot2" + refs.entry[0].removeprefix("frontend/dist")
+    status = "unreviewed"
+    title, summary = REVIEW_ONLY_TITLE, REVIEW_ONLY_SUMMARY
+    if release_metadata is not None:
+        stage.private_root(release_metadata.parent)
+        spec = stage.canonical(read_file(release_metadata, 8192))
+        require(spec.keys() == {"v", "scope", "title", "summary"} and stage.positive(spec["v"], 1)
+                and spec["scope"] == "initial-install-only", "Only explicit first-install metadata is currently supported")
+        title, summary = spec["title"], spec["summary"]
+        note_fields(title, summary)
+        # This is the maintainer's proposed compatibility declaration. The
+        # draft is still unsigned and requires independent release approval.
+        status = "reviewed"
     files["pivot_app/release_base.json"] = canonical({"v": 1, "base_sha256": foundation})
     files["pivot_app/release_compat.json"] = canonical(
-        {"v": 1, "status": "unreviewed", "upgrade": "blocked", "initial_install_only": True,
+        {"v": 1, "status": status, "upgrade": "blocked", "initial_install_only": True,
          "schema": m_schema, "worker_protocol": 1, "updater_protocol": 1, "build_id": commit,
          "entry": main, "entry_sha256": entry_digest, "index_sha256": index_digest}
     )
     files["pivot_app/release_notes.json"] = canonical(
-        {"v": 1, "build_id": commit, "title": "Pivot Linux Web (unsigned review)",
-         "summary": "Not for install, upgrade, signing, or distribution."}
+        {"v": 1, "build_id": commit, "title": title, "summary": summary}
     )
     for name, limit in stage.SIDECARS.values():
         require(0 < len(files[name]) <= limit, "Sidecar exceeds the updater limit")
@@ -295,6 +316,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     for flag in ("checkout", "dist", "rebuilt", "notices", "basis", "output"):
         p.add_argument("--" + flag, type=Path, required=True)
+    p.add_argument("--release-metadata", type=Path, help="explicit maintainer first-install notes; never authorizes publication")
     p.add_argument("--commit", required=True)
     p.add_argument("--tree", required=True)
     try:
