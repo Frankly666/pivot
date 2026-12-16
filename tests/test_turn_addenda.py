@@ -14,6 +14,7 @@ from pivot_ledger.types import canonical_json, sha256_text, utcnow
 from tests.test_app_router import _await_terminal
 from tests.test_composer import _settings
 from tests.test_ledger import _enroll
+from tests.test_worker import _TestClientAdapter
 
 
 TEXT = {
@@ -77,7 +78,9 @@ def test_started_addition_keeps_original_and_requires_review_before_downstream(d
     app = create_app(_settings(database, tmp_path))
     with TestClient(app) as cli:
         ledger = app.state.ledger
-        wid = _enroll(ledger)
+        worker = _TestClientAdapter(cli)
+        wid, _ = worker.enroll(ledger.create_join_code(), "revision-worker",
+                               {"os": "linux", "git": "1", "executor:claude-code": "fake-1.0"}, 1)
         a = ledger.create_task("a", TaskSpec(title="移动端验收", goal=TEXT["A"], plugin="research"))
         claim = ledger.claim_job(wid, 1)
         ledger.create_task("d", TaskSpec(title="依赖", goal="只读复核", plugin="research", after_task=a.id))
@@ -88,10 +91,20 @@ def test_started_addition_keeps_original_and_requires_review_before_downstream(d
         assert cli.post("/api/v1/user/messages", json=payload).json()["duplicate"]
         with ledger.readonly() as db:
             assert db.get(S.Job, claim.job_id).envelope == claim.envelope
-        completed = WorkerEventV2(event_id="e_done", job_id=claim.job_id,
+        # An upstream summary alone cannot satisfy the dependent job. The real
+        # report must still go to review because the owner amended the leased job.
+        summary = WorkerEventV2(event_id="e_summary", job_id=claim.job_id,
                                   fencing_token=claim.envelope["fencing_token"],
                                   kind=WorkerEventKind.COMPLETED, occurred_at=utcnow(),
                                   summary="已检查 2 平台，iOS 未测", lease_token=claim.lease_token)
+        assert ledger.ingest_event(wid, summary).status == "rejected_receipt"
+        assert ledger.claim_job(wid, 1).job_id is None
+        report = worker.upload_artifact("移动端验收：Android 已测，iOS 未测。".encode(),
+                                        job_id=claim.job_id, lease_token=claim.lease_token,
+                                        kind="report", title="原始验收.md")
+        completed = WorkerEventV2.model_validate({
+            **summary.model_dump(by_alias=True), "event_id": "e_done", "artifacts": [report],
+        })
         assert ledger.ingest_event(wid, completed).status == "accepted"
         detail = cli.get("/api/v1/user/tasks/" + a.id).json()
         assert detail["task"]["state"] == "waiting"
