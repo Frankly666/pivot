@@ -1,0 +1,206 @@
+"""Boot a selected signed Linux Web build from a trusted foundation.
+
+Use the independently provisioned venv and python -I -B. Infrastructure,
+database migration, service-manager registration and switching are separate.
+Without --serve-profile this is an offline validation, with no payload import.
+"""
+
+import argparse
+import fcntl
+import hashlib
+import importlib
+import json
+import os
+import re
+import socket
+import stat
+import sys
+import types
+from pathlib import Path
+
+ROOT_PACKAGES = ("pivot_app", "pivot_ai", "pivot_ledger", "pivot_loop", "pivot_tools", "pivot_im")
+PKG = "_pivot_trusted_foundation"
+PORTS = {83, 3425, 3430, 3645, 5432, 8441, 8442, 13426, 18771, 52188}
+
+
+def foundation():
+    """Load sibling code only, from the operator's trusted launcher directory."""
+    package = types.ModuleType(PKG)
+    package.__path__ = [str(Path(__file__).resolve().parent)]
+    sys.modules[PKG] = package
+    return importlib.import_module(PKG + ".stage_release")
+
+
+def read_private(path, limit, source):
+    source.private_root(path.parent)
+    with open(path, "rb", opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as file:
+        info = os.fstat(file.fileno())
+        source.require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                       and not info.st_mode & 0o077 and info.st_nlink == 1 and info.st_size <= limit,
+                       "Not a private provisioning file")
+        data = file.read(limit + 1)
+        source.require(0 < len(data) <= limit, "Invalid provisioning file length")
+        return data
+
+
+def exactly_signed(payload, files, limit, source):
+    expected = set(files)
+    branches = {Path(name).parent for name in files}
+    branches |= {parent for path in branches for parent in path.parents}
+    remaining = limit
+    for root, dirs, names in os.walk(payload, followlinks=False):
+        for name in dirs + names:
+            path = Path(root, name)
+            relative = path.relative_to(payload)
+            info = path.lstat()
+            source.require(info.st_uid == os.getuid() and not info.st_mode & 0o022,
+                           "Untrusted payload ownership or permissions")
+            if name in dirs:
+                source.require(stat.S_ISDIR(info.st_mode) and relative in branches and name != "__pycache__",
+                               "Unexpected payload directory")
+                continue
+            key = relative.as_posix()
+            source.require(key in expected and stat.S_ISREG(info.st_mode)
+                           and info.st_nlink == 1 and info.st_size <= remaining and path.suffix not in {".pyc", ".pyo"},
+                           "Unexpected payload file")
+            with open(path, "rb", opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as file:
+                source.require(hashlib.file_digest(file, "sha256").hexdigest() == files[key],
+                               "Payload digest mismatch")
+            expected.remove(key)
+            remaining -= info.st_size
+    source.require(not expected, "Payload files are missing")
+
+
+def selected(source, directory, public_key, receipt_hash, base_hash):
+    source.require(sys.platform == "linux" and os.uname().machine == "x86_64", "Expected Linux x86_64")
+    active = source.private_root(directory)
+    source.require(re.fullmatch(r"inactive-[A-Za-z0-9_-]{1,64}", active.name), "Select a completed staging directory")
+    payload = source.private_root(active / "payload")
+    raw = read_private(active / "feed.json", source.MAX_FEED, source)
+    source.require(hashlib.sha256(raw).hexdigest() == receipt_hash, "Selected release receipt differs")
+    source.require(type(public_key) is bytes and len(public_key) == 32 and any(public_key),
+                   "Invalid release public key")
+    manifest = source.verify_feed(raw, public_key)
+    files = manifest["files"]
+    source.require({f"{name}/__init__.py" for name in ROOT_PACKAGES} <= files.keys()
+                   and any(name.startswith("frontend/dist/assets/") and name.endswith(".js") for name in files),
+                   "Incomplete Web build")
+    exactly_signed(payload, files, manifest["archive_size"], source)
+    basis = (payload / "pivot_app/release_base.json").read_bytes()
+    expected = json.dumps({"v": 1, "base_sha256": base_hash}, sort_keys=True, separators=(",", ":")).encode()
+    source.require(basis == expected, "Release is incompatible with the provisioned foundation")
+    source.valid_now(manifest)
+    return payload, manifest
+
+
+def provision(source, profile, payload):
+    """Read instance-local runtime settings; never use AppSettings.from_env."""
+    state = source.private_root(Path(profile).absolute().parent)
+    identity = re.fullmatch(r"instance-([0-9a-f]{24})", state.name)
+    source.require(identity is not None and not (state.is_relative_to(payload.parent) or
+                   payload.is_relative_to(state)), "Use a separate first-install instance directory")
+    conf = json.loads(read_private(state / Path(profile).name, 4096, source),
+                      object_pairs_hook=source.unique_object, parse_constant=source.invalid_constant)
+    fields = {"http_port", "db_port", "magpie_port", "magpie_web_port", "db_password", "admin_token"}
+    source.require(type(conf) is dict and conf.keys() == fields, "Invalid instance profile fields")
+    ports = [conf[k] for k in ("http_port", "db_port", "magpie_port", "magpie_web_port")]
+    source.require(all(source.positive(n, 65535) and n >= 1024 and n not in PORTS for n in ports)
+                   and len(set(ports)) == 4, "Use distinct non-reserved loopback ports")
+    source.require(all(type(conf[k]) is str and re.fullmatch(r"[a-f0-9]{48,128}", conf[k])
+                       for k in ("db_password", "admin_token")), "Invalid private instance authorization")
+    for data in (state / "artifacts", state / "attachments"):
+        if os.path.lexists(data):
+            source.private_root(data)
+    name = "pivot_" + identity[1]
+    return state, dict(
+        root_dir=payload,
+        database_url=f"postgresql+psycopg://{name}:{conf['db_password']}@127.0.0.1:{ports[1]}/{name}",
+        model_gateway_url=f"http://127.0.0.1:{ports[2]}",
+        admin_token=conf["admin_token"],
+        model_api_key="",
+        router_model="",
+        use_fake_router=False,
+        model_console_mode="same-origin",
+        model_console_backend=f"http://127.0.0.1:{ports[3]}",
+        plugin_paths=(),
+        artifacts_dir=state / "artifacts",
+        attachments_dir=state / "attachments",
+        host="127.0.0.1",
+        port=ports[0],
+    )
+
+
+def create_service(source, payload, manifest, active, pin, feed_digest, settings):
+    # Resolve framework/monitor from the already provisioned venv/foundation,
+    # never the release slot or current working directory.
+    from fastapi.staticfiles import StaticFiles
+
+    monitor = importlib.import_module(PKG + ".release_monitor")
+    source.require(not any(n.partition(".")[0] in ROOT_PACKAGES for n in sys.modules),
+                   "Expected a fresh managed Web process")
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(payload))
+    entry = importlib.import_module("pivot_app.main")
+    source.require(Path(entry.__file__) == payload / "pivot_app/main.py", "Selected Web entry not loaded")
+    watcher = monitor.ReleaseMonitor(active_directory=active, public_key=pin,
+                                     feed_sha256=feed_digest, build_id=manifest["build_id"])
+    cfg = entry.AppSettings(**settings)
+    app = entry.create_app(cfg, release_monitor=watcher)
+
+    @app.middleware("http")
+    async def web_prefix(request, call_next):
+        if request.scope["path"].startswith("/pivot2/api/"):
+            request.scope["path"] = request.scope["path"][len("/pivot2"):]
+        return await call_next(request)
+
+    app.mount("/pivot2", StaticFiles(directory=payload / "frontend/dist", html=True))
+    return app
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--selected", type=Path, required=True)
+    parser.add_argument("--public-key", required=True, help="Independently provisioned Ed25519 public key")
+    parser.add_argument("--feed-sha256", required=True, help="Receipt digest of the selected build")
+    parser.add_argument("--base-sha256", required=True, help="Trusted runtime foundation identity")
+    parser.add_argument("--serve-profile", type=Path, help="Private profile for a separate provisioned instance")
+    args = parser.parse_args(argv)
+    if not sys.flags.isolated or not sys.dont_write_bytecode:
+        parser.exit(2, "Start the trusted launcher with python -I -B\n")
+    source = foundation()
+    try:
+        source.require(all(source.HEX.fullmatch(s) for s in (args.public_key, args.feed_sha256, args.base_sha256)),
+                       "Invalid key or expected digest")
+        pin = bytes.fromhex(args.public_key)
+        payload, manifest = selected(source, args.selected, pin, args.feed_sha256, args.base_sha256)
+        if args.serve_profile is None:
+            print(json.dumps({"state": "verified", "version": manifest["version"], "build_id": manifest["build_id"]}))
+            return
+        source.require(os.geteuid() != 0, "Run the first boot as an unprivileged instance owner")
+        import uvicorn
+
+        state, settings = provision(source, args.serve_profile, payload)
+        lock = os.open(state / "web.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            info = os.fstat(lock)
+            source.require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1
+                           and not info.st_mode & 0o077, "Invalid service lock")
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # Reserve the exact loopback listener before creating the app; an
+            # occupied port must not allow startup recovery to touch the DB.
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", settings["port"]))
+                listener.listen(128)
+                web = create_service(source, payload, manifest, payload.parent, pin, args.feed_sha256, settings)
+                server = uvicorn.Server(uvicorn.Config(web, host="127.0.0.1", port=settings["port"], workers=1))
+                server.run(sockets=[listener])
+        finally:
+            os.close(lock)
+    except source.Mismatch as error:
+        parser.exit(2, f"{error}\n")
+    except (OSError, ValueError, TypeError, ImportError, RecursionError):
+        parser.exit(2, "Could not validate or start the selected release\n")
+
+
+if __name__ == "__main__":
+    main()

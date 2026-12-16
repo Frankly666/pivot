@@ -23,3 +23,19 @@ python -m tools.stage_release --root "$PRIVATE_STAGE" --public-key "$PINNED_RELE
 Web 进程在启动时检查一次，每次检查完成后等 300 秒再查。每个服务进程至多一个检查线程；单实例使用单 Web 进程，避免重复请求。仅核验签名和新版本对应的仓库、Release 与制品元数据，不会下载或热切换。关闭服务时停止后续轮询，正在进行的只读请求可以在超时前结束，不再写缓存。
 
 `GET /api/v1/user/release-status` 只读本机缓存。未配置或运行版本身份不符返回 `disabled`；初次检查中为 `checking`；`current` 和 `available` 附带频道版本；请求失败、签名异常、数据过期或版本回退返回 `unavailable`。可发现不表示已获准升级。安装控制器、网页按钮、生产签发和服务切换仍需独立接入与验证。
+
+## 已选制品的离线验证与首启
+
+在可信基础环境中使用独立固定的公钥、签名清单回执摘要和基础环境摘要：
+
+```bash
+/opt/pivot/foundation-venv/bin/python -I -B /opt/pivot/foundation/tools/launch_managed_web.py \
+  --selected "$STAGED_DIRECTORY" --public-key "$PINNED_RELEASE_KEY_HEX" \
+  --feed-sha256 "$SELECTED_FEED_SHA256" --base-sha256 "$PROVISIONED_BASE_SHA256"
+```
+
+默认只做离线验证：重新验签、核对回执和有效期，重新计算每个文件的 SHA-256，并拒绝任何额外文件或链接。输出 `verified` 只表示选中的文件与签名、运行基础身份匹配，未安装或启动服务。基础环境 SHA 由可信部署方证明；启动器不会自行证明 venv 中所有依赖的来源。
+
+首次启动时，安装控制器另传 `--serve-profile` 指向独立运行目录 `instance-<24 位十六进制实例 ID>` 下的 0600 JSON：`http_port`、`db_port`、`magpie_port`、`magpie_web_port` 是不重复、非保留的本机端口；`db_password`、`admin_token` 是分别独立生成的 48–128 位小写十六进制。控制器先在专用 PostgreSQL 上建立并迁移与用户名相同的新数据库 `pivot_<实例 ID>`，并负责网关和官方 Magpie 反代。不要使用已有实例的数据、口令或端口。启动器不会读取现有环境中默认的数据库、插件目录或端口。启动后应用只正常写入新实例的数据库和数据目录。
+
+以非 root 实例所有者运行。启动器先占用选定的 127.0.0.1 端口，成功才从已完整核验的目录加载应用及原有 Web 静态文件，请使用现有受控内网入口访问 `/pivot2/`。只有实际启动才启用读取签名频道；默认验证没有网络。此命令不是用户的第二种首装方式，不创建系统服务、生产签名或正式 Release，不切换或回退已经运行的服务。生产安装脚本接入仍需另行完成。

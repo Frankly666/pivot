@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from tools.check_release_publication import (
+from .check_release_publication import (
     LIMIT, REPO, REPO_ID, Mismatch, check, invalid_constant, unique_object,
 )
 
