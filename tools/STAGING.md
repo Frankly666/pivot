@@ -15,3 +15,11 @@ python -m tools.stage_release --root "$PRIVATE_STAGE" --public-key "$PINNED_RELE
 - 仅在验签和逐文件校验完成后，才将隐藏目录原子改名为 `inactive-*`。这不是断电持久性承诺。不得激活遗留的 `.staging-*`；即使是完整目录，启用前也要重新核验签名、构建、运行基础与兼容性，单独完成变更确认、服务切换及健康检查。
 
 隔离测试：`python -m unittest discover -s tests -p 'test_*release*.py'`。测试使用临时生成的 Ed25519 密钥和模拟 HTTP 响应，不证明正式签发、在线下载和网页更新已完成。
+
+## 服务端检查更新
+
+受信启动器在**已完成激活**后，用独立固定的发行公钥和本机已激活记录构造 `tools.release_monitor.ReleaseMonitor(active_directory=..., public_key=..., feed_sha256=..., build_id=...)`，传给 `create_app(release_monitor=...)`。其中公钥为 32 字节；目录、回执摘要及提交来自已激活版本，不能把新下载的 `staged` 输出直接当作激活记录。检查器和验签工具由独立受信的基础环境提供，不从更新包、网页输入或当前工作目录查找。默认启动不启用外联。
+
+Web 进程在启动时检查一次，每次检查完成后等 300 秒再查。每个服务进程至多一个检查线程；单实例使用单 Web 进程，避免重复请求。仅核验签名和新版本对应的仓库、Release 与制品元数据，不会下载或热切换。关闭服务时停止后续轮询，正在进行的只读请求可以在超时前结束，不再写缓存。
+
+`GET /api/v1/user/release-status` 只读本机缓存。未配置或运行版本身份不符返回 `disabled`；初次检查中为 `checking`；`current` 和 `available` 附带频道版本；请求失败、签名异常、数据过期或版本回退返回 `unavailable`。可发现不表示已获准升级。安装控制器、网页按钮、生产签发和服务切换仍需独立接入与验证。

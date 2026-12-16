@@ -91,7 +91,7 @@ def valid_now(manifest):
             "Release is not current")
 
 
-def verify_feed(data, public_key):
+def _authenticate(data, public_key):
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -115,7 +115,6 @@ def verify_feed(data, public_key):
             and type(m["schema"]) is str and re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}", m["schema"]),
             "Unsupported stable build")
     version(m["version"])
-    valid_now(m)
     files = m["files"]
     require(type(files) is dict and len(files) <= 4000 and
             {"pivot_app/main.py", "frontend/dist/index.html"} <= files.keys(), "Incomplete file table")
@@ -127,6 +126,12 @@ def verify_feed(data, public_key):
         require(hashlib.sha256(unpack(feed[field], cap)).hexdigest() == files.get(path),
                 "Release details do not match the signature")
     return m
+
+
+def verify_feed(data, public_key):
+    manifest = _authenticate(data, public_key)
+    valid_now(manifest)
+    return manifest
 
 
 @contextmanager
@@ -181,7 +186,7 @@ def cdn_path(headers):
     return url.path + ("?" + url.query if url.query else "")
 
 
-def download(m, output, progress):
+def release_asset(m):
     tag = "v" + m["version"]
     name = m["archive_sha256"] + ".tar"
     repo, release = api(""), api("/releases/tags/" + tag)
@@ -190,6 +195,13 @@ def download(m, output, progress):
     size = m["archive_size"]
     require(asset["size"] == size and asset["digest"] == "sha256:" + m["archive_sha256"],
             "Asset metadata differs from the signed manifest")
+
+    return f"/{REPO}/releases/download/{tag}/{name}"
+
+
+def download(m, output, progress):
+    path = release_asset(m)
+    size = m["archive_size"]
 
     def receive(stream):
         digest = hashlib.sha256()
@@ -200,7 +212,7 @@ def download(m, output, progress):
                 progress(output.tell(), size)
         require(digest.hexdigest() == m["archive_sha256"], "Release digest failed")
 
-    with response("github.com", f"/{REPO}/releases/download/{tag}/{name}") as stream:
+    with response("github.com", path) as stream:
         if stream.status == 200:
             return receive(stream)
         require(stream.status == 302, "Release asset unavailable")
@@ -257,12 +269,8 @@ def private_root(root):
     return root
 
 
-def stage(root, public_key, *, current_version=None, current_sequence=None,
-          current_build_id=None, progress=None):
-    """Return fresh build metadata, or None if already current. Never switch slots."""
-    require(platform.system() == "Linux" and platform.machine() in ("x86_64", "amd64"),
-            "Expected Linux x86_64")
-    root = private_root(root)
+def discover(public_key, current_version, current_sequence, current_build_id):
+    """Read the signed channel without downloading the release asset."""
     require(type(public_key) is bytes and len(public_key) == 32 and any(public_key),
             "Invalid release public key")
     identity = (current_version, current_sequence, current_build_id)
@@ -278,20 +286,33 @@ def stage(root, public_key, *, current_version=None, current_sequence=None,
     m = verify_feed(raw, public_key)
     if current_version is not None:
         if (m["version"], m["sequence"], m["build_id"]) == identity:
-            return None
+            return raw, m, False
         require(version(m["version"]) > installed and m["sequence"] > current_sequence,
                 "Refusing a downgrade or conflicting build")
+    return raw, m, True
+
+
+def stage(root, public_key, *, current_version=None, current_sequence=None,
+          current_build_id=None, progress=None):
+    """Return fresh build metadata, or None if already current. Never switch slots."""
+    require(platform.system() == "Linux" and platform.machine() in ("x86_64", "amd64"),
+            "Expected Linux x86_64")
+    root = private_root(root)
+    raw, m, newer = discover(public_key, current_version, current_sequence, current_build_id)
+    if not newer:
+        return None
     directory = Path(tempfile.mkdtemp(prefix=".staging-", dir=root))
     try:
         with tempfile.TemporaryFile(dir=directory) as archive:
             download(m, archive, progress)
             extract(archive, directory / "payload", m["files"])
         (directory / "feed.json").write_bytes(raw)
+        (directory / "feed.json").chmod(0o600)
         valid_now(m)
         inactive = root / ("inactive-" + directory.name.removeprefix(".staging-"))
         require(not os.path.lexists(inactive), "Inactive path already exists")
         directory.rename(inactive)
-        return {"state": "staged", "directory": str(inactive),
+        return {"state": "staged", "directory": str(inactive), "feed_sha256": hashlib.sha256(raw).hexdigest(),
                 **{k: m[k] for k in ("build_id", "version", "sequence", "archive_sha256")}}
     except BaseException:
         if directory.exists():

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 
 from pivot_ai import StreamFn
 from pivot_app.attachments import AttachmentStore
@@ -22,7 +22,7 @@ from pivot_app.terminals import TerminalRegistry
 from pivot_ledger import Ledger
 
 
-def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | None = None, stream_for_model: Callable[[str], StreamFn] | None = None, catalog: ModelCatalog | None = None) -> FastAPI:
+def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | None = None, stream_for_model: Callable[[str], StreamFn] | None = None, catalog: ModelCatalog | None = None, release_monitor: Any | None = None) -> FastAPI:
     cfg = settings or AppSettings.from_env()
     search_dirs: list[Path] = [cfg.root_dir / "plugins", *cfg.plugin_paths]
     plugins = PluginRegistry(search_dirs)
@@ -50,7 +50,8 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
 
         task = asyncio.create_task(_expire_loop())
         try:
-            yield
+            with release_monitor.running(__file__) if release_monitor is not None else nullcontext():
+                yield
         finally:
             task.cancel()
             ledger.dispose()
@@ -76,6 +77,11 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         return {"ok": True, "contract": "pivot2", "plugins": len(plugins.list_views())}
+
+    @app.get("/api/v1/user/release-status")
+    async def release_status(response: Response) -> dict[str, str]:
+        response.headers["Cache-Control"] = "no-store"
+        return {"state": "disabled"} if release_monitor is None else release_monitor.snapshot()
 
     app.include_router(make_user_router(ledger, plugins, runner, bus, cfg, catalog, terminals))
     app.include_router(make_worker_router(ledger, plugins, bus, cfg, terminals))

@@ -3,16 +3,19 @@
 import base64
 import contextlib
 import hashlib
+import importlib.util
 import io
 import json
 import os
 import tarfile
 import tempfile
+import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from email.message import Message
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -42,7 +45,7 @@ class Response(io.BytesIO):
             self.headers[name] = value
 
 
-class Staging(unittest.TestCase):
+class StagingFixture(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -106,7 +109,7 @@ class Staging(unittest.TestCase):
         if host == "api.github.com":
             if path == app.API:
                 return Response(canonical(self.repo))
-            self.assertEqual(path, app.API + "/releases/tags/v1.10.0")
+            self.assertEqual(path, app.API + "/releases/tags/" + self.release["tag_name"])
             return Response(canonical(self.release))
         if host == "github.com":
             self.assertEqual("https://" + host + path, self.asset["browser_download_url"])
@@ -123,6 +126,8 @@ class Staging(unittest.TestCase):
             app.stage(self.root, self.pin, **options)
         self.assert_intact()
 
+
+class Staging(StagingFixture):
     def test_first_install_cli(self):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
@@ -264,6 +269,133 @@ class Staging(unittest.TestCase):
         stream.headers.replace_header("Content-Length", "4")
         with self.assertRaises(app.Mismatch):
             list(app.chunks(stream, 4, exact=True))
+
+
+class WebDiscovery(StagingFixture):
+    route = "/api/v1/user/release-status"
+
+    def setUp(self):
+        super().setUp()
+        from tools.release_monitor import ReleaseMonitor
+
+        # Exercise the actual app factory from the staged, signed entry file.
+        name = "pivot_app/main.py"
+        self.files[name] = (Path(__file__).resolve().parents[1] / name).read_bytes()
+        self.m["files"][name] = sha(self.files[name])
+        self.pack()
+        self.staged = app.stage(self.root, self.pin)
+        self.active = Path(self.staged["directory"])
+        main = self.active / "payload" / name
+        spec = importlib.util.spec_from_file_location("pivot_web_entry_under_test", main)
+        self.entry = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.entry)
+        self.monitor = ReleaseMonitor(active_directory=self.active, public_key=self.pin,
+                                      feed_sha256=self.staged["feed_sha256"], build_id=self.m["build_id"])
+        self.calls.clear()
+
+    @contextlib.contextmanager
+    def client(self, *, provisioned=True):
+        from fastapi.testclient import TestClient
+
+        cfg = self.entry.AppSettings(root_dir=self.root, database_url="", admin_token="",
+                                     model_gateway_url="", model_api_key="", router_model="", use_fake_router=True)
+        with patch.object(self.entry, "Ledger"), patch.object(self.entry.TurnRunner, "recover", new_callable=AsyncMock):
+            service = self.entry.create_app(cfg, release_monitor=self.monitor if provisioned else None)
+            with TestClient(service) as client:
+                yield client
+
+    def expect(self, client, **expected):
+        end = time.monotonic() + 2
+        while True:
+            response = client.get(self.route)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            if response.json() == expected or time.monotonic() >= end:
+                break
+            time.sleep(0.01)
+        self.assertEqual(response.json(), expected)
+
+    def advance(self):
+        self.m.update(version="1.11.0", sequence=8, build_id="b" * 40)
+        self.release.update(tag_name="v1.11.0", html_url=self.host + "/releases/tag/v1.11.0")
+        self.asset["browser_download_url"] = self.asset["browser_download_url"].replace("v1.10.0", "v1.11.0")
+
+    def test_unmanaged_or_tampered_local_receipt_disables_network(self):
+        with self.client(provisioned=False) as client:
+            self.expect(client, state="disabled")
+        (self.active / "feed.json").write_bytes(b"{}")
+        with self.client() as client:
+            self.expect(client, state="disabled")
+        self.assertEqual(self.calls, [])
+
+    def test_wrong_running_identity_disables_network(self):
+        self.monitor._build = "c" * 40
+        with self.client() as client:
+            self.expect(client, state="disabled")
+        self.assertEqual(self.calls, [])
+
+    def test_cached_current_and_shutdown(self):
+        with self.client() as client:
+            for _ in range(3):
+                self.expect(client, state="current", version="1.10.0")
+        self.assertEqual(self.calls, [("raw.githubusercontent.com", app.CHANNEL)])
+        self.assertEqual(self.monitor.snapshot(), {"state": "disabled"})
+
+    def test_new_release_metadata_only(self):
+        self.advance()
+        with self.client() as client:
+            self.expect(client, state="available", version="1.11.0")
+            self.assertEqual([host for host, _ in self.calls],
+                             ["raw.githubusercontent.com", "api.github.com", "api.github.com"])
+            with patch("tools.release_monitor.time.monotonic", return_value=float("inf")):
+                self.assertEqual(self.monitor.snapshot(), {"state": "unavailable"})
+
+    def test_corrupt_foreign_or_rollback_never_available(self):
+        self.advance()
+        self.repo["id"] += 1
+        with self.client() as client:
+            self.expect(client, state="unavailable")
+        self.repo["id"] = app.REPO_ID
+        self.m["sequence"] = 6
+        with self.client() as client:
+            self.expect(client, state="unavailable")
+        self.m["sequence"] = 8
+        self.key = Ed25519PrivateKey.generate()
+        with self.client() as client:
+            self.expect(client, state="unavailable")
+
+    def test_cache_clears_after_failed_refresh(self):
+        self.advance()
+        with patch("tools.release_monitor.INTERVAL", 0.25), self.client() as client:
+            self.expect(client, state="available", version="1.11.0")
+            self.release["immutable"] = False
+            self.expect(client, state="unavailable")
+            deadline = time.monotonic() + 2
+            while len(self.calls) < 6 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertGreaterEqual(len(self.calls), 6)
+            self.expect(client, state="unavailable")
+
+    def test_blocked_feed_does_not_block_health_or_shutdown(self):
+        blocked, release, finished = threading.Event(), threading.Event(), threading.Event()
+
+        def stalled(*_):
+            blocked.set()
+            release.wait(4)
+            finished.set()
+            raise OSError("private diagnostic")
+
+        with patch.object(app, "response", stalled):
+            try:
+                with self.client() as client:
+                    self.assertTrue(blocked.wait(1))
+                    self.expect(client, state="checking")
+                    self.assertEqual(client.get("/api/health").status_code, 200)
+                self.assertFalse(finished.is_set())
+            finally:
+                release.set()
+            self.assertTrue(finished.wait(1))
+            self.assertEqual(self.monitor.snapshot(), {"state": "disabled"})
 
 
 if __name__ == "__main__":
