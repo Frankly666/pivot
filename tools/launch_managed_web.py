@@ -64,6 +64,10 @@ def foundation():
     return importlib.import_module(PKG + ".stage_release")
 
 
+def activation_module():
+    return importlib.import_module((__package__ or PKG) + ".activation_receipt")
+
+
 def read_private(path, limit, source):
     source.private_root(path.parent)
     with open(path, "rb", opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as file:
@@ -104,7 +108,7 @@ def exactly_signed(payload, files, limit, source):
     source.require(not expected, "Payload files are missing")
 
 
-def selected(source, directory, public_key, receipt_hash, base_hash):
+def selected(source, directory, public_key, receipt_hash, base_hash, *, activated=None):
     source.require(sys.platform == "linux" and os.uname().machine == "x86_64", "Expected Linux x86_64")
     active = source.private_root(directory)
     source.require(re.fullmatch(r"inactive-[A-Za-z0-9_-]{1,64}", active.name), "Select a completed staging directory")
@@ -113,7 +117,13 @@ def selected(source, directory, public_key, receipt_hash, base_hash):
     source.require(hashlib.sha256(raw).hexdigest() == receipt_hash, "Selected release receipt differs")
     source.require(type(public_key) is bytes and len(public_key) == 32 and any(public_key),
                    "Invalid release public key")
-    manifest = source.verify_feed(raw, public_key)
+    if activated is None:
+        manifest = source.verify_feed(raw, public_key)
+    else:
+        manifest = source._authenticate(raw, public_key)
+        source.require(all(activated[k] == manifest[k] for k in ("version", "sequence", "build_id"))
+                       and activated["feed_sha256"] == receipt_hash,
+                       "Selected release is not the activated build")
     files = manifest["files"]
     source.require({f"{name}/__init__.py" for name in ROOT_PACKAGES} <= files.keys()
                    and not any(name.startswith("plugins/") for name in files)
@@ -123,7 +133,8 @@ def selected(source, directory, public_key, receipt_hash, base_hash):
     basis = (payload / "pivot_app/release_base.json").read_bytes()
     expected = json.dumps({"v": 1, "base_sha256": base_hash}, sort_keys=True, separators=(",", ":")).encode()
     source.require(basis == expected, "Release is incompatible with the provisioned foundation")
-    source.valid_now(manifest)
+    if activated is None:
+        source.valid_now(manifest)
     return payload, manifest
 
 
@@ -220,6 +231,7 @@ def main(argv=None):
     parser.add_argument("--base-sha256", required=True, help="Trusted runtime foundation identity")
     parser.add_argument("--serve-profile", type=Path, help="Private profile for a separate provisioned instance")
     parser.add_argument("--listener-fd", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--resume-activated", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if not sys.flags.isolated or not sys.dont_write_bytecode:
         parser.exit(2, "Start the trusted launcher with python -I -B\n")
@@ -228,7 +240,16 @@ def main(argv=None):
         source.require(all(source.HEX.fullmatch(s) for s in (args.public_key, args.feed_sha256, args.base_sha256)),
                        "Invalid key or expected digest")
         pin = bytes.fromhex(args.public_key)
-        payload, manifest = selected(source, args.selected, pin, args.feed_sha256, args.base_sha256)
+        active = None
+        if args.resume_activated:
+            source.require(args.serve_profile is not None and args.listener_fd is not None,
+                           "Use the first-install controller to resume")
+            receipt = activation_module()
+            home = args.serve_profile.absolute().parent.parent
+            launcher = sys.modules[__name__]
+            active, profile, slot = receipt.inspect(launcher, source, home, pin, args.base_sha256)
+            source.require(profile == args.serve_profile and slot == args.selected, "Active paths differ")
+        payload, manifest = selected(source, args.selected, pin, args.feed_sha256, args.base_sha256, activated=active)
         if args.serve_profile is None:
             source.require(args.listener_fd is None, "No listener needed for offline verification")
             print(json.dumps({"state": "verified", "version": manifest["version"], "build_id": manifest["build_id"]}))

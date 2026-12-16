@@ -16,12 +16,14 @@ import re
 import secrets
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import time
 import types
+from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 FOUNDATION = Path(__file__).resolve().parents[1]
 DEADLINE = 20
@@ -84,6 +86,7 @@ def bound(excluded):
     with contextlib.ExitStack() as stack:
         for _ in range(10):
             listener = stack.enter_context(socket.socket())
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listener.bind(("127.0.0.1", 0))
             if listener.getsockname()[1] not in excluded:
                 yield listener
@@ -176,10 +179,35 @@ def get(port, path, limit):
             return body
 
 
+def web_entry(html, hashes):
+    class Scripts(HTMLParser):
+        entries = []
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "script":
+                attrs = dict(attrs)
+                src = attrs.get("src")
+                if (attrs.get("type") != "module" or not isinstance(src, str)
+                        or not re.fullmatch(r"/pivot2/assets/[A-Za-z0-9_][A-Za-z0-9_.-]{0,155}\.js", src)):
+                    raise ValueError("Unexpected script in selected page")
+                self.entries.append(src)
+
+    parser = Scripts()
+    parser.feed(html.decode("utf-8"))
+    parser.close()
+    if len(parser.entries) != 1:
+        raise ValueError("Expected the selected page's single module entry")
+    src = parser.entries[0]
+    name = "frontend/dist" + src.removeprefix("/pivot2")
+    if name not in hashes:
+        raise ValueError("Module entry is not in the signed file table")
+    return src, name
+
+
 def wait_web(child_process, port, manifest, payload):
     hashes = manifest["files"]
     index = "frontend/dist/index.html"
-    asset = next(n for n in sorted(hashes) if n.startswith("frontend/dist/assets/") and n.endswith(".js"))
+    entry, asset = web_entry((payload / index).read_bytes(), hashes)
     end = time.monotonic() + DEADLINE
     while time.monotonic() < end:
         if child_process.poll() is not None:
@@ -187,8 +215,7 @@ def wait_web(child_process, port, manifest, payload):
         try:
             health = json.loads(get(port, "/pivot2/api/health", 1024))
             html = get(port, "/pivot2/", (payload / index).stat().st_size)
-            js = get(port, "/pivot2/" + quote(asset.removeprefix("frontend/dist/")),
-                     (payload / asset).stat().st_size)
+            js = get(port, entry, (payload / asset).stat().st_size)
             if (health.get("ok") is True and health.get("contract") == "pivot2"
                     and hashlib.sha256(html).hexdigest() == hashes[index]
                     and hashlib.sha256(js).hexdigest() == hashes[asset]
@@ -201,10 +228,33 @@ def wait_web(child_process, port, manifest, payload):
 
 
 def web_command(*args):
-    launch, selected, profile, key, foundation_sha, fd = args
-    return [sys.executable, "-I", "-B", launch.__file__, "--selected", selected["directory"],
-            "--public-key", key.hex(), "--feed-sha256", selected["feed_sha256"],
-            "--base-sha256", foundation_sha, "--serve-profile", str(profile), "--listener-fd", str(fd)]
+    launch, selected, profile, key, foundation_sha, fd = args[:6]
+    command = [sys.executable, "-I", "-B", launch.__file__, "--selected", selected["directory"],
+               "--public-key", key.hex(), "--feed-sha256", selected["feed_sha256"],
+               "--base-sha256", foundation_sha, "--serve-profile", str(profile), "--listener-fd", str(fd)]
+    if len(args) == 7 and args[6]:
+        command += ["--resume-activated"]
+    return command
+
+
+def cluster_id(pg_bin, data, source):
+    source.private_root(data)
+    control = Path(pg_bin).resolve() / "pg_controldata"
+    details = subprocess.run([str(control), "-D", str(data)], env=SAFE_ENV, check=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5).stdout
+    match = re.search(rb"^Database system identifier:\s+([0-9]{10,20})\s*$", details, re.MULTILINE)
+    source.require(match is not None, "Could not verify PostgreSQL cluster identity")
+    return match[1].decode("ascii")
+
+
+def pg_command(postgres, data, port):
+    return [str(postgres), "-D", str(data), "-h", "127.0.0.1", "-p", str(port),
+            "-c", "unix_socket_directories=", "-c", "log_min_error_statement=panic"]
+
+
+def ready_proof(manifest, port, domain):
+    return {"state": "local-ready", "version": manifest["version"], "build_id": manifest["build_id"],
+            "local_port": port, "internal_url": domain, "ingress_verified": False}
 
 
 @contextlib.contextmanager
@@ -217,55 +267,109 @@ def first_install(launch, source, *, home, pg_bin, key, foundation_sha, domain, 
     magpie = {magpie_port, magpie_web_port}
     source.require(len(magpie) == 2 and all(source.positive(p, 65535) and p >= 1024
                    and p not in launch.PORTS for p in magpie), "Use dedicated local Magpie ports")
-    postgres, initdb = (Path(pg_bin).resolve() / name for name in ("postgres", "initdb"))
-    source.require(all(p.is_file() and os.access(p, os.X_OK) for p in (postgres, initdb)),
+    postgres, initdb, control = (Path(pg_bin).resolve() / name for name in ("postgres", "initdb", "pg_controldata"))
+    source.require(all(p.is_file() and os.access(p, os.X_OK) for p in (postgres, initdb, control)),
                    "Install the trusted PostgreSQL binaries first")
     launch.check_foundation(source)
     home = Path(home).absolute()
     source.private_root(home.parent)
     source.require(not os.path.lexists(home), "Install into a new directory; do not overwrite an instance")
     home.mkdir(mode=0o700)
-    stage_root = home / "versions"
-    stage_root.mkdir(mode=0o700)
-    staged = source.stage(stage_root, key)
-    payload, manifest = launch.selected(source, staged["directory"], key, staged["feed_sha256"], foundation_sha)
-    ident = secrets.token_hex(12)
-    profile = home / ("instance-" + ident) / "web.json"
-    profile.parent.mkdir(mode=0o700)
-    pg = home / "postgres"
-    password, admin_password = secrets.token_hex(24), secrets.token_hex(24)
-    init_password = home / "bootstrap-password"
-    private_write(init_password, (admin_password + "\n").encode())
+    receipts = launch.activation_module()
+    with receipts.lease(home, source):
+        stage_root = home / "versions"
+        stage_root.mkdir(mode=0o700)
+        staged = source.stage(stage_root, key)
+        payload, manifest = launch.selected(source, staged["directory"], key, staged["feed_sha256"], foundation_sha)
+        ident = secrets.token_hex(12)
+        profile = home / ("instance-" + ident) / "web.json"
+        profile.parent.mkdir(mode=0o700)
+        pg = home / "postgres"
+        password, admin_password = secrets.token_hex(24), secrets.token_hex(24)
+        init_password = home / "bootstrap-password"
+        private_write(init_password, (admin_password + "\n").encode())
 
-    log_fd = os.open(home / "first-install.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(log_fd, "wb") as log:
-        try:
-            child_command([str(initdb), "-D", str(pg), "-U", "pivot_bootstrap", "--encoding=UTF8",
-                           "--no-locale", "--auth-host=scram-sha-256", "--auth-local=scram-sha-256",
-                           "--pwfile", str(init_password)], log=log)
-        finally:
-            init_password.unlink()
-        with bound(launch.PORTS | magpie) as reserve_db, bound(launch.PORTS | magpie) as listener:
-            db_port = reserve_db.getsockname()[1]
-            port = listener.getsockname()[1]
+        log_fd = os.open(home / "first-install.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(log_fd, "wb") as log:
+            try:
+                child_command([str(initdb), "-D", str(pg), "-U", "pivot_bootstrap", "--encoding=UTF8",
+                               "--no-locale", "--auth-host=scram-sha-256", "--auth-local=scram-sha-256",
+                               "--pwfile", str(init_password)], log=log)
+            finally:
+                init_password.unlink()
+            excluded = launch.PORTS | magpie
+            with bound(excluded) as reserve_db, bound(excluded | {reserve_db.getsockname()[1]}) as listener:
+                db_port = reserve_db.getsockname()[1]
+                port = listener.getsockname()[1]
+                listener.listen(128)
+                # PostgreSQL opens its own port. Prove the child and its new private
+                # data directory own it before sending even disposable credentials.
+                reserve_db.close()
+                with child(pg_command(postgres, pg, db_port), log=log) as database:
+                    wait_db(database, pg, db_port)
+                    migrate(source, log, database, pg, db_port, ident, password, admin_password, payload)
+                    record = {"http_port": port, "db_port": db_port, "magpie_port": magpie_port,
+                              "magpie_web_port": magpie_web_port, "db_password": password,
+                              "admin_token": secrets.token_hex(24)}
+                    private_write(profile, json.dumps(record).encode())
+                    cmd = web_command(launch, staged, profile, key, foundation_sha, listener.fileno())
+                    with child(cmd, log=log, pass_fds=(listener.fileno(),)) as web:
+                        listener.close()
+                        wait_web(web, port, manifest, payload)
+                        activation = {
+                            "v": 1, "home": str(home), "profile": str(profile.relative_to(home)),
+                            "profile_sha256": hashlib.sha256(launch.read_private(profile, 4096, source)).hexdigest(),
+                            "slot": str(payload.parent.relative_to(home)), "feed_sha256": staged["feed_sha256"],
+                            "key_sha256": hashlib.sha256(key).hexdigest(), "base_sha256": foundation_sha,
+                            "database_id": cluster_id(pg_bin, pg, source), "internal_url": domain,
+                            **{field: manifest[field] for field in ("version", "build_id", "sequence")},
+                        }
+                        receipts.commit(home, activation)
+                        yield ready_proof(manifest, port, domain), database, web
+
+
+@contextlib.contextmanager
+def pinned_port(port):
+    with socket.socket() as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", port))
+        yield listener
+
+
+@contextlib.contextmanager
+def resume(launch, source, *, home, pg_bin, key, foundation_sha):
+    source.require(os.geteuid() != 0 and sys.platform == "linux" and os.uname().machine == "x86_64",
+                   "Use a non-root Linux x86_64 instance owner")
+    launch.check_foundation(source)
+    home = Path(home).absolute()
+    receipts = launch.activation_module()
+    with receipts.lease(home, source):
+        active, profile, slot = receipts.inspect(launch, source, home, key, foundation_sha)
+        domain = ingress(active["internal_url"], source)
+        payload, manifest = launch.selected(source, slot, key, active["feed_sha256"], foundation_sha,
+                                            activated=active)
+        _, settings = launch.provision(source, profile, payload)
+        port, db_port = settings["port"], urlsplit(settings["database_url"]).port
+        pg = home / "postgres"
+        source.require(cluster_id(pg_bin, pg, source) == active["database_id"],
+                       "Activated database cluster differs")
+        postgres = Path(pg_bin).resolve() / "postgres"
+        log_fd = os.open(home / "first-install.log", os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(log_fd, "ab") as log, pinned_port(db_port) as reserve_db, pinned_port(port) as listener:
+            info = os.fstat(log.fileno())
+            source.require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                           and info.st_nlink == 1 and not info.st_mode & 0o077,
+                           "Untrusted instance log")
             listener.listen(128)
-            # PostgreSQL opens its own port. Prove the child and its new private
-            # data directory own it before sending even disposable credentials.
             reserve_db.close()
-            with child([str(postgres), "-D", str(pg), "-h", "127.0.0.1", "-p", str(db_port),
-                        "-c", "unix_socket_directories=", "-c", "log_min_error_statement=panic"], log=log) as database:
+            with child(pg_command(postgres, pg, db_port), log=log) as database:
                 wait_db(database, pg, db_port)
-                migrate(source, log, database, pg, db_port, ident, password, admin_password, payload)
-                record = {"http_port": port, "db_port": db_port, "magpie_port": magpie_port,
-                          "magpie_web_port": magpie_web_port, "db_password": password,
-                          "admin_token": secrets.token_hex(24)}
-                private_write(profile, json.dumps(record).encode())
-                cmd = web_command(launch, staged, profile, key, foundation_sha, listener.fileno())
+                selection = {"directory": str(slot), "feed_sha256": active["feed_sha256"]}
+                cmd = web_command(launch, selection, profile, key, foundation_sha, listener.fileno(), True)
                 with child(cmd, log=log, pass_fds=(listener.fileno(),)) as web:
                     listener.close()
                     wait_web(web, port, manifest, payload)
-                    yield {"state": "local-ready", "version": manifest["version"], "build_id": manifest["build_id"],
-                           "local_port": port, "internal_url": domain, "ingress_verified": False}, database, web
+                    yield ready_proof(manifest, port, domain), database, web
 
 
 def main(argv=None):
@@ -274,9 +378,10 @@ def main(argv=None):
     parser.add_argument("--pg-bin", type=Path, required=True, help="Trusted PostgreSQL bin directory")
     parser.add_argument("--public-key", required=True)
     parser.add_argument("--base-sha256", required=True)
-    parser.add_argument("--magpie-port", type=int, required=True)
-    parser.add_argument("--magpie-web-port", type=int, required=True)
-    parser.add_argument("--internal-url", required=True)
+    parser.add_argument("--magpie-port", type=int)
+    parser.add_argument("--magpie-web-port", type=int)
+    parser.add_argument("--internal-url")
+    parser.add_argument("--resume", action="store_true", help="Restart the activated instance; never re-install")
     args = parser.parse_args(argv)
     if not sys.flags.isolated or not sys.dont_write_bytecode:
         parser.exit(2, "Start the trusted installer with python -I -B\n")
@@ -290,9 +395,17 @@ def main(argv=None):
     signal.signal(signal.SIGTERM, stopping)
     try:
         source.require(source.HEX.fullmatch(args.public_key), "Invalid release public key")
-        with first_install(launch, source, home=args.install_dir, pg_bin=args.pg_bin, key=bytes.fromhex(args.public_key),
-                           foundation_sha=args.base_sha256, domain=args.internal_url, magpie_port=args.magpie_port,
-                           magpie_web_port=args.magpie_web_port) as (ready, database, web):
+        shared = {"home": args.install_dir, "pg_bin": args.pg_bin, "key": bytes.fromhex(args.public_key),
+                  "foundation_sha": args.base_sha256}
+        options = (args.internal_url, args.magpie_port, args.magpie_web_port)
+        if args.resume:
+            source.require(all(v is None for v in options), "Resume uses the original URL and ports")
+            run = resume(launch, source, **shared)
+        else:
+            source.require(all(v is not None for v in options), "Specify the initial URL and dedicated Magpie ports")
+            run = first_install(launch, source, **shared, domain=args.internal_url, magpie_port=args.magpie_port,
+                                magpie_web_port=args.magpie_web_port)
+        with run as (ready, database, web):
             print(json.dumps(ready), flush=True)
             while database.poll() is None and web.poll() is None:
                 time.sleep(0.25)
