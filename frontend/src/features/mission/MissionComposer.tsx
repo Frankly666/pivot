@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
 import type { AttachmentDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, WorkItemDto } from '../../contracts/api'
+import { privateCommand, reviewDraft, type DraftRequest } from '../../lib/capabilityDraft'
 import { createSubmission, sameSubmission } from '../../lib/submissions'
 import { Button, CloseGlyph, ChevronDownGlyph, SearchGlyph } from '../../ui/primitives'
 import { SendSlotIcon, sendSlotState } from './DialogueMotionParts'
@@ -53,7 +54,7 @@ export function MissionComposer({
   readonly preferences: Readonly<Record<string, string>>
   readonly settings?: SettingsDto | null
   readonly dispatch?: ConsoleDispatch
-  readonly transport: { attachmentPreview: (handle: string) => string }
+  readonly transport: { attachmentPreview: (handle: string) => string; capabilityDraft?: DraftRequest }
   readonly onUpload: (file: Blob, name: string, signal?: AbortSignal) => Promise<AttachmentDto>
   readonly initialTarget?: WorkItemDto | null
   readonly onSend: (submission: MessageSubmissionDto) => Promise<MessageReceiptDto>
@@ -212,6 +213,19 @@ export function MissionComposer({
     setSending(true)
     setError(null)
     setHint(null)
+    if (privateCommand(clean)) {
+      try {
+        if (snapshot.target || ready.length || !transport.capabilityDraft) throw new Error('请在主对话中单独发送能力声明，不带任务或附件。')
+        const result = await reviewDraft(clean, transport.capabilityDraft, (message) => window.confirm(message))
+        setHint(result)
+        if (!result.startsWith('已取消')) setDraft((current) => current.trim() === clean ? '' : current)
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : '请重新核对私有草稿。')
+      } finally {
+        setSending(false)
+      }
+      return
+    }
     if (clean) setHistory((items) => [...items, clean])
     setHistIndex(-1)
     histDraft.current = ''

@@ -2130,6 +2130,56 @@
         ]
       }
     },
+    "/api/v1/user/capability-drafts/{action}": {
+      "post": {
+        "operationId": "capability_drafts_api_v1_user_capability_drafts__action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "preview",
+                "confirm",
+                "list",
+                "publish-skill"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Capability Drafts Api V1 User Capability Drafts  Action  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Capability Drafts",
+        "tags": [
+          "user"
+        ]
+      }
+    },
     "/api/v1/user/channels/{name}/{subpath}": {
       "delete": {
         "operationId": "proxy_channel_delete",

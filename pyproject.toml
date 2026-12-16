@@ -63,3 +63,6 @@ line-length = 110
 
 [tool.ruff.lint]
 select = ["F601", "F401", "F811", "ERA"]
+
+[tool.setuptools.package-data]
+pivot_app = ["skills/*/SKILL.md"]
