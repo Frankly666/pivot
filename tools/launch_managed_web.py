@@ -68,6 +68,10 @@ def activation_module():
     return importlib.import_module((__package__ or PKG) + ".activation_receipt")
 
 
+def switch_module():
+    return importlib.import_module((__package__ or PKG) + ".frontend_switch")
+
+
 def read_private(path, limit, source):
     source.private_root(path.parent)
     with open(path, "rb", opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as file:
@@ -145,17 +149,28 @@ def check_foundation(source):
                        and not file.stat().st_mode & 0o022, "Trusted foundation resources are incomplete")
 
 
-def provision(source, profile, payload):
+def provision(source, profile, payload, *, activated_profile=None):
     """Read instance-local runtime settings; never use AppSettings.from_env."""
     check_foundation(source)
-    state = source.private_root(Path(profile).absolute().parent)
+    profile = Path(profile).absolute()
+    state = source.private_root(profile.parent)
     identity = re.fullmatch(r"instance-([0-9a-f]{24})", state.name)
     source.require(identity is not None and not (state.is_relative_to(payload.parent) or
                    payload.is_relative_to(state)), "Use a separate first-install instance directory")
-    conf = json.loads(read_private(state / Path(profile).name, 4096, source),
+    raw = read_private(profile, 4096, source)
+    conf = json.loads(raw,
                       object_pairs_hook=source.unique_object, parse_constant=source.invalid_constant)
-    fields = {"http_port", "db_port", "magpie_port", "magpie_web_port", "db_password", "admin_token"}
-    source.require(type(conf) is dict and conf.keys() == fields, "Invalid instance profile fields")
+    fields = {"profile", "http_port", "db_port", "magpie_port", "magpie_web_port", "db_password", "admin_token"}
+    if activated_profile is not None:
+        # Callers may only supply this binding from activation_receipt.inspect.
+        # It also prevents changes between inspection and the actual load.
+        source.require(activated_profile == (profile, hashlib.sha256(raw).hexdigest()),
+                       "Activated instance profile changed")
+    source.require(type(conf) is dict and (conf.keys() == fields or
+                   (activated_profile is not None and conf.keys() == fields - {"profile"})),
+                   "Invalid instance profile fields or missing activation binding")
+    source.require(profile == state / "web.json" and conf.get("profile", str(profile)) == str(profile),
+                   "Instance profile path differs from original provisioning")
     ports = [conf[k] for k in ("http_port", "db_port", "magpie_port", "magpie_web_port")]
     source.require(all(source.positive(n, 65535) and n >= 1024 and n not in PORTS for n in ports)
                    and len(set(ports)) == 4, "Use distinct non-reserved loopback ports")
@@ -231,7 +246,9 @@ def main(argv=None):
     parser.add_argument("--base-sha256", required=True, help="Trusted runtime foundation identity")
     parser.add_argument("--serve-profile", type=Path, help="Private profile for a separate provisioned instance")
     parser.add_argument("--listener-fd", type=int, help=argparse.SUPPRESS)
-    parser.add_argument("--resume-activated", action="store_true", help=argparse.SUPPRESS)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--resume-activated", action="store_true", help=argparse.SUPPRESS)
+    mode.add_argument("--switch-fds", nargs=2, type=int, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if not sys.flags.isolated or not sys.dont_write_bytecode:
         parser.exit(2, "Start the trusted launcher with python -I -B\n")
@@ -241,14 +258,23 @@ def main(argv=None):
                        "Invalid key or expected digest")
         pin = bytes.fromhex(args.public_key)
         active = None
-        if args.resume_activated:
+        activated_profile = None
+        if args.resume_activated or args.switch_fds:
             source.require(args.serve_profile is not None and args.listener_fd is not None,
                            "Use the first-install controller to resume")
             receipt = activation_module()
             home = args.serve_profile.absolute().parent.parent
             launcher = sys.modules[__name__]
-            active, profile, slot = receipt.inspect(launcher, source, home, pin, args.base_sha256)
-            source.require(profile == args.serve_profile and slot == args.selected, "Active paths differ")
+            ticket = switch_module().read_ticket(source, args.switch_fds[0]) if args.switch_fds else None
+            record, profile, slot = receipt.inspect(launcher, source, home, pin, args.base_sha256, ticket=ticket)
+            source.require(profile == args.serve_profile and slot == args.selected
+                           and record["feed_sha256"] == args.feed_sha256, "Active paths or receipt differ")
+            activated_profile = (profile, record["profile_sha256"])
+            if args.resume_activated:
+                active = record
+        elif args.serve_profile is not None:
+            home = args.serve_profile.absolute().parent.parent
+            source.require(not os.path.lexists(home / "active.json"), "Use the controller for activated instances")
         payload, manifest = selected(source, args.selected, pin, args.feed_sha256, args.base_sha256, activated=active)
         if args.serve_profile is None:
             source.require(args.listener_fd is None, "No listener needed for offline verification")
@@ -257,7 +283,7 @@ def main(argv=None):
         source.require(os.geteuid() != 0, "Run the first boot as an unprivileged instance owner")
         import uvicorn
 
-        state, settings = provision(source, args.serve_profile, payload)
+        state, settings = provision(source, args.serve_profile, payload, activated_profile=activated_profile)
         lock = os.open(state / "web.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
         try:
             info = os.fstat(lock)
@@ -268,6 +294,13 @@ def main(argv=None):
             # occupied port must not allow startup recovery to touch the DB.
             with web_listener(settings["port"], args.listener_fd) as listener:
                 web = create_service(source, payload, manifest, payload.parent, pin, args.feed_sha256, settings)
+                if args.switch_fds:
+                    source.require(all(manifest[k] == record[k] for k in ("version", "sequence", "build_id")),
+                                   "Running build differs from pending switch")
+                    reply = args.switch_fds[1]
+                    source.require(stat.S_ISFIFO(os.fstat(reply).st_mode), "Missing runtime proof channel")
+                    os.write(reply, switch_module().proof(ticket, os.getpid(), record))
+                    os.close(reply)
                 server = uvicorn.Server(uvicorn.Config(web, host="127.0.0.1", port=settings["port"], workers=1))
                 server.run(sockets=[listener])
         finally:

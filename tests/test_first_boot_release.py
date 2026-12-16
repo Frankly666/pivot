@@ -113,7 +113,8 @@ class FirstBoot(StagingFixture):
         state = self.root / ("instance-" + "a" * 24)
         state.mkdir(mode=0o700)
         profile = state / "web.json"
-        config = {"http_port": 27001, "db_port": 27002, "magpie_port": 27003, "magpie_web_port": 27004,
+        config = {"profile": str(profile), "http_port": 27001, "db_port": 27002, "magpie_port": 27003,
+                  "magpie_web_port": 27004,
                   "db_password": "a" * 48, "admin_token": "b" * 48}
         profile.write_bytes(canonical(config))
         profile.chmod(0o600)
@@ -123,10 +124,27 @@ class FirstBoot(StagingFixture):
         self.assertEqual(settings["host"], "127.0.0.1")
         self.assertTrue(settings["database_url"].endswith("/pivot_" + "a" * 24))
         for bad in (config | {"http_port": 8441}, config | {"db_port": 27001},
-                    config | {"magpie_port": 3425}, config | {"database": "old"}):
+                    config | {"magpie_port": 3425}, config | {"database": "old"},
+                    config | {"profile": str(profile.with_name("copy.json"))}):
             profile.write_bytes(canonical(bad))
             with self.assertRaises(stage_release.Mismatch):
                 launch.provision(stage_release, profile, self.payload)
+        elsewhere = self.root / "different-home" / state.name
+        elsewhere.parent.mkdir(mode=0o700)
+        elsewhere.mkdir(mode=0o700)
+        copy = elsewhere / profile.name
+        copy.touch(mode=0o600)
+        copy.write_bytes(canonical(config))
+        with self.assertRaisesRegex(stage_release.Mismatch, "profile path differs"):
+            launch.provision(stage_release, copy, self.payload)
+        del config["profile"]
+        legacy = canonical(config)
+        profile.write_bytes(legacy)
+        with self.assertRaisesRegex(stage_release.Mismatch, "missing activation binding"):
+            launch.provision(stage_release, profile, self.payload)
+        for wrong in ((copy, sha(legacy)), (profile, "0" * 64)):
+            with self.assertRaisesRegex(stage_release.Mismatch, "profile changed"):
+                launch.provision(stage_release, profile, self.payload, activated_profile=wrong)
 
     def test_occupied_port_refuses_before_app_import(self):
         state = self.root / ("instance-" + "e" * 24)
@@ -138,7 +156,8 @@ class FirstBoot(StagingFixture):
             listener.listen(1)
             port = listener.getsockname()[1]
             profile.write_bytes(canonical(
-                {"db_port": 27002, "http_port": port, "magpie_port": 27003, "magpie_web_port": 27004,
+                {"profile": str(profile), "db_port": 27002, "http_port": port,
+                 "magpie_port": 27003, "magpie_web_port": 27004,
                  "db_password": "a" * 48, "admin_token": "b" * 48}))
             code = NETWORK_OFF + """
 import builtins
@@ -177,7 +196,7 @@ builtins.__import__ = gate
         profile = state / "web.json"
         db_pw = "a" * 48
         profile.write_bytes(canonical(
-            {"db_port": db, "http_port": web, "magpie_port": model, "magpie_web_port": magpie_web,
+            {"profile": str(profile), "db_port": db, "http_port": web, "magpie_port": model, "magpie_web_port": magpie_web,
              "db_password": db_pw, "admin_token": "b" * 48}))
         profile.chmod(0o600)
         pg_dir = self.root / "qa-db"

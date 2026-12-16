@@ -184,6 +184,8 @@ def web_entry(html, hashes):
         entries = []
 
         def handle_starttag(self, tag, attrs):
+            if tag == "base" or (tag == "script" and len(dict(attrs)) != len(attrs)):
+                raise ValueError("Ambiguous selected entry")
             if tag == "script":
                 attrs = dict(attrs)
                 src = attrs.get("src")
@@ -191,6 +193,10 @@ def web_entry(html, hashes):
                         or not re.fullmatch(r"/pivot2/assets/[A-Za-z0-9_][A-Za-z0-9_.-]{0,155}\.js", src)):
                     raise ValueError("Unexpected script in selected page")
                 self.entries.append(src)
+
+        def handle_data(self, data):
+            if self.cdata_elem == "script" and data.strip():
+                raise ValueError("Unexpected inline script")
 
     parser = Scripts()
     parser.feed(html.decode("utf-8"))
@@ -308,7 +314,7 @@ def first_install(launch, source, *, home, pg_bin, key, foundation_sha, domain, 
                 with child(pg_command(postgres, pg, db_port), log=log) as database:
                     wait_db(database, pg, db_port)
                     migrate(source, log, database, pg, db_port, ident, password, admin_password, payload)
-                    record = {"http_port": port, "db_port": db_port, "magpie_port": magpie_port,
+                    record = {"profile": str(profile), "http_port": port, "db_port": db_port, "magpie_port": magpie_port,
                               "magpie_web_port": magpie_web_port, "db_password": password,
                               "admin_token": secrets.token_hex(24)}
                     private_write(profile, json.dumps(record).encode())
@@ -337,7 +343,7 @@ def pinned_port(port):
 
 
 @contextlib.contextmanager
-def resume(launch, source, *, home, pg_bin, key, foundation_sha):
+def resume(launch, source, *, home, pg_bin, key, foundation_sha, plan=None, feed=None, confirm=None):
     source.require(os.geteuid() != 0 and sys.platform == "linux" and os.uname().machine == "x86_64",
                    "Use a non-root Linux x86_64 instance owner")
     launch.check_foundation(source)
@@ -348,11 +354,19 @@ def resume(launch, source, *, home, pg_bin, key, foundation_sha):
         domain = ingress(active["internal_url"], source)
         payload, manifest = launch.selected(source, slot, key, active["feed_sha256"], foundation_sha,
                                             activated=active)
-        _, settings = launch.provision(source, profile, payload)
+        _, settings = launch.provision(source, profile, payload, activated_profile=(profile, active["profile_sha256"]))
         port, db_port = settings["port"], urlsplit(settings["database_url"]).port
         pg = home / "postgres"
         source.require(cluster_id(pg_bin, pg, source) == active["database_id"],
                        "Activated database cluster differs")
+        change = None
+        if plan is not None or confirm is not None:
+            switch = launch.switch_module()
+            change = switch.Change(launch, source, home, active, (payload, manifest), key, foundation_sha,
+                                   slot=plan, feed=feed, confirm=confirm)
+            if confirm is None:
+                yield change.preview(), None, None
+                return
         postgres = Path(pg_bin).resolve() / "postgres"
         log_fd = os.open(home / "first-install.log", os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(log_fd, "ab") as log, pinned_port(db_port) as reserve_db, pinned_port(port) as listener:
@@ -362,13 +376,26 @@ def resume(launch, source, *, home, pg_bin, key, foundation_sha):
                            "Untrusted instance log")
             listener.listen(128)
             reserve_db.close()
-            with child(pg_command(postgres, pg, db_port), log=log) as database:
+            with child(pg_command(postgres, pg, db_port), log=log) as database, contextlib.ExitStack() as stack:
                 wait_db(database, pg, db_port)
                 selection = {"directory": str(slot), "feed_sha256": active["feed_sha256"]}
-                cmd = web_command(launch, selection, profile, key, foundation_sha, listener.fileno(), True)
-                with child(cmd, log=log, pass_fds=(listener.fileno(),)) as web:
+                fds = (listener.fileno(),)
+                if change:
+                    switch.check_db(log, FOUNDATION, payload, settings["database_url"])
+                    source.require(pg_owned(database, pg, db_port), "Database ownership changed before switch")
+                    payload, manifest = change.payload, change.manifest
+                    selection = {"directory": str(change.slot), "feed_sha256": change.target["feed_sha256"]}
+                cmd = web_command(launch, selection, profile, key, foundation_sha, listener.fileno(), not change)
+                if change:
+                    channels = change.fence(stack)
+                    cmd.extend(["--switch-fds", *map(str, channels)])
+                    fds += channels
+                with child(cmd, log=log, pass_fds=fds) as web:
                     listener.close()
                     wait_web(web, port, manifest, payload)
+                    if change:
+                        source.require(pg_owned(database, pg, db_port), "Database exited before activation")
+                        change.promote(web, database)
                     yield ready_proof(manifest, port, domain), database, web
 
 
@@ -381,7 +408,11 @@ def main(argv=None):
     parser.add_argument("--magpie-port", type=int)
     parser.add_argument("--magpie-web-port", type=int)
     parser.add_argument("--internal-url")
-    parser.add_argument("--resume", action="store_true", help="Restart the activated instance; never re-install")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--resume", action="store_true", help="Restart the activated instance; never re-install")
+    mode.add_argument("--plan-switch", metavar="SLOT", help="Check a staged frontend and request owner confirmation")
+    mode.add_argument("--confirm-switch", metavar="CHALLENGE", help="Apply the exact unexpired local proposal")
+    parser.add_argument("--feed-sha256", help="Digest of the staged feed, required only for --plan-switch")
     args = parser.parse_args(argv)
     if not sys.flags.isolated or not sys.dont_write_bytecode:
         parser.exit(2, "Start the trusted installer with python -I -B\n")
@@ -398,15 +429,20 @@ def main(argv=None):
         shared = {"home": args.install_dir, "pg_bin": args.pg_bin, "key": bytes.fromhex(args.public_key),
                   "foundation_sha": args.base_sha256}
         options = (args.internal_url, args.magpie_port, args.magpie_web_port)
-        if args.resume:
-            source.require(all(v is None for v in options), "Resume uses the original URL and ports")
-            run = resume(launch, source, **shared)
+        source.require((args.plan_switch is not None) == (args.feed_sha256 is not None),
+                       "Use --plan-switch and --feed-sha256 together")
+        if args.resume or args.plan_switch is not None or args.confirm_switch is not None:
+            source.require(all(v is None for v in options), "Use the original URL and ports")
+            run = resume(launch, source, **shared, plan=args.plan_switch,
+                         feed=args.feed_sha256, confirm=args.confirm_switch)
         else:
             source.require(all(v is not None for v in options), "Specify the initial URL and dedicated Magpie ports")
             run = first_install(launch, source, **shared, domain=args.internal_url, magpie_port=args.magpie_port,
                                 magpie_web_port=args.magpie_web_port)
         with run as (ready, database, web):
             print(json.dumps(ready), flush=True)
+            if args.plan_switch is not None:
+                return
             while database.poll() is None and web.poll() is None:
                 time.sleep(0.25)
             raise OSError("An owned child process exited")
@@ -415,7 +451,7 @@ def main(argv=None):
     except source.Mismatch as error:
         parser.exit(2, f"{error}\n")
     except Exception:
-        parser.exit(2, "Could not prepare or start the new instance; inspect the private log if present.\n")
+        parser.exit(2, "Could not start the instance; inspect its activation and private log before recovery.\n")
 
 
 if __name__ == "__main__":
