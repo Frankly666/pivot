@@ -64,7 +64,11 @@ async def _run_one_round(
             total_usage["input_tokens"] += int(u.get("input_tokens", 0) or 0)
             total_usage["output_tokens"] += int(u.get("output_tokens", 0) or 0)
         elif kind == "error":
-            return emitted, blocks, calls, "", str(_ev_get(ev, "error", "stream_error"))
+            category = str(_ev_get(ev, "error", "stream_error"))
+            if category not in {"upstream_down", "APIStatusError", "APIConnectionError", "APITimeoutError",
+                                "AuthenticationError", "RateLimitError", "IncompleteModelStream", "JSONDecodeError"}:
+                category = "stream_error"
+            return [], [], [], "", category
     full_text = "".join(text_buf)
     # Empty reason is retained only for legacy StreamFn implementations which
     # send an explicit end event. The real SDK adapter requires a final reason.
@@ -101,11 +105,11 @@ async def run_turn(
         emitted, blocks, calls, full_text, err = await _run_one_round(
             system, convo, tool_schemas, stream_fn, cancel_event, usage
         )
-        for ev in emitted:
-            yield ev
         if err is not None:
             yield TurnEvent(kind="error", error=err)
             return
+        for ev in emitted:
+            yield ev
         if not calls:
             yield TurnEvent(kind="turn_end", text=full_text, usage=usage)
             return

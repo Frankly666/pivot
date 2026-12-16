@@ -55,11 +55,13 @@ def _decoded_objects(raw: str) -> list[dict]:
     """Balanced-JSON scan: every `{...}` that decodes to an object, in text order."""
     txt = (raw or "").strip()
     found: list[dict] = []
+    end = 0
     for i, ch in enumerate(txt):
-        if ch != "{":
+        # Skip children of a decoded object, including JSON inside its text.
+        if i < end or ch != "{":
             continue
         try:
-            obj, _end = _DECODER.raw_decode(txt[i:])
+            obj, end = _DECODER.raw_decode(txt, i)
         except json.JSONDecodeError:
             # Never promote a nested dispatch out of a truncated decision.
             if txt[i + 1:].lstrip().startswith('"'):

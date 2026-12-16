@@ -89,3 +89,47 @@ def test_incomplete_replies_never_publish_actions_and_session_survives(database,
                 assert "ModelIdleTimeout" in msgs[1]["text"]
             assert not snapshot["tasks"]
         assert msgs[1]["text"] == "OK"
+
+
+def test_unrelated_wrapper_cannot_promote_nested_job():
+    decision, error = safe_parse_decision('{"example":' + DISPATCH + '}')
+    assert decision is None and error
+
+
+async def test_failed_round_exposes_neither_partial_text_nor_raw_provider_error():
+    async def stream(*_):
+        yield StreamEvent(kind="text_delta", text="untrusted partial result")
+        yield StreamEvent(kind="error", error="secret upstream body")
+
+    events = [event async for event in run_turn("test", [], [], stream)]
+    assert [(e.kind, e.error) for e in events] == [("error", "stream_error")]
+
+
+def test_failing_stream_factory_and_gateway_cannot_block_next_turn(database, tmp_path):
+    cases = iter(["init", "call", "stop", "ok"])
+
+    def factory(_model):
+        case = next(cases)
+        if case == "init":
+            raise RuntimeError("secret upstream body")
+
+        def broken(*_):
+            raise ValueError("secret upstream body")
+
+        async def stream(*_):
+            if case == "stop":
+                yield StreamEvent(kind="error", error="turn_stopped")
+                return
+            yield StreamEvent(kind="text_delta", text='{"kind":"answer","text":"OK"}')
+            yield StreamEvent(kind="message_end", stop_reason="end_turn")
+
+        return broken if case == "call" else stream
+
+    app = create_app(_settings(database, tmp_path, fake=False), stream_for_model=factory)
+    with TestClient(app) as cli:
+        for cid in ("init", "call", "stop", "ok"):
+            cli.post("/api/v1/user/messages", json={"client_message_id": cid, "text": "请核实"}).raise_for_status()
+        snap = _await_terminal(cli, "ok")
+        assert [m["status"] for m in snap["messages"] if m["role"] == "user"] == ["failed"] * 3 + ["done"]
+        assert len(snap["messages"]) == 8 and snap["messages"][-1]["text"] == "OK"
+        assert "secret upstream body" not in str(snap["messages"])

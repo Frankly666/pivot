@@ -94,7 +94,10 @@ class TurnRunner:
             return None, "主脑网关凭据未配置。请由服务端配置凭据；原模型选择未变，未使用模拟回复。"
         if not model:
             return None, "主脑模型未配置。请打开「Magpie 工作台 → Pivot2 主脑模型」，刷新并保存模型后重试。"
-        return self._stream_for_model(model), None
+        try:
+            return self._stream_for_model(model), None
+        except Exception as exc:
+            return None, _model_failure_message(type(exc).__name__)
 
     def request_stop(self, turn_id: str) -> None:
         # The HTTP stop route can run on a worker thread. Signal only the
@@ -112,8 +115,11 @@ class TurnRunner:
                 raise ModelCallError("turn_stopped")
             chunks: list[str] = []
             ended = False
-            iterator = stream_fn(sys_prompt, messages, [])
-            stream_task = asyncio.create_task(anext(iterator, None))
+            try:
+                iterator = stream_fn(sys_prompt, messages, [])
+                stream_task = asyncio.create_task(anext(iterator, None))
+            except Exception as exc:
+                raise ModelCallError(type(exc).__name__) from exc
             cancel_task = asyncio.create_task(cancel.wait())
             try:
                 while True:
@@ -126,6 +132,8 @@ class TurnRunner:
                     if cancel_task in done and cancel.is_set():
                         stream_task.cancel()
                         raise ModelCallError("turn_stopped")
+                    if stream_task.cancelled():
+                        raise ModelCallError("IncompleteModelStream")
                     try:
                         event = stream_task.result()
                     except Exception as exc:
@@ -146,7 +154,8 @@ class TurnRunner:
                         chunks.append(event.text)
                     elif event.kind == "error":
                         if not self._settings.use_fake_router:
-                            raise ModelCallError(event.error)
+                            # A provider error is never an owner stop request.
+                            raise ModelCallError(event.error if event.error != "turn_stopped" else "ModelCallError")
                         return fallback_clarify("模型未返回有效结果")
                     stream_task = asyncio.create_task(anext(iterator, None))
             finally:

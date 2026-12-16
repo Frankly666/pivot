@@ -69,8 +69,11 @@ def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, att
                     attachments=attachments)
 
 
+_NEW_READONLY = re.compile(
+    r"^(?:请)?(?:另派|新建|另开|单独派|再派)(?:一项|一个|一张)?(?:独立|新)?(?:的)?只读(?:任务|卡片?)[：:]\s*\S"
+)
 _ADDENDUM = re.compile(
-    r"^(?:请)?(?:(?:给|向|为|对)?(?:刚才|之前)?"
+    r"^(?:请)?(?:(?:给|向|为|对)?\s*(?:刚才|之前)?"
     r"(?:(?P<label>[^，。！？：:\n]{0,80}?)(?:那张卡|这张卡|任务卡|这项任务|那项任务|卡片)"
     r"|(?P<id>tsk_[a-zA-Z0-9_-]+))\s*)?(?:追加|补充)(?:要求)?[：:]\s*\S", re.DOTALL,
 )
@@ -104,7 +107,7 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
     if any(d.continue_task for d in dispatches):
         if len(dispatches) != 1 or dispatches[0].after_task:
             raise ValueError("续作必须单独指定同一任务，不能混合派单或增加来源。")
-        if message and not target and re.match(r"^(?:请)?另派独立只读任务[：:]", message.text):
+        if message and not target and _NEW_READONLY.match(message.text):
             # A spurious continuation may not hijack an explicit new readonly task.
             d = dispatches[0]
             plugin = plugins.get(d.plugin)
