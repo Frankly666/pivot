@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
+from pivot_ledger.addenda import Addendum, apply_addendum
 from pivot_ledger.messages import owner_matches
 from pivot_ledger.redact import redact_payload, redact_text
 from pivot_ledger.tasks import create_task_in_tx
@@ -37,6 +38,7 @@ class TurnCommit:
     usage: dict[str, Any] = field(default_factory=dict)
     stopped: bool = False
     failed: bool = False
+    addendum: Addendum | None = None
 
 
 @dataclass
@@ -97,8 +99,15 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
     if plan.stopped or _stop_requested(db, plan.turn_id):
         message.status = "aborted"
         return _stopped(message)
-    reply = redact_text(plan.reply or "(已处理)", field="turn.text")
     out = TurnPublication(status="failed" if plan.failed else "done", messages=[])
+    if plan.addendum:
+        if plan.failed or plan.effects:
+            raise LedgerError("mixed_addendum", "追加与其他操作须分开发送。", status=409)
+        reply = apply_addendum(db, message, plan.addendum)
+        out.task_ids.append(plan.addendum.task_id)
+        out.tasks.append(task_to_view(db.get(S.Task, plan.addendum.task_id)).model_dump(mode="json"))
+    else:
+        reply = redact_text(plan.reply or "(已处理)", field="turn.text")
     for idx, effect in enumerate(plan.effects):
         _apply_effect(db, message, effect, idx, out)
     assistant = S.Message(id=f"msg_{uuid.uuid4().hex[:16]}", session_id=message.session_id, channel=message.channel, client_message_id=f"asst_{plan.turn_id}", role="assistant", text=reply, blocks=[{"kind": "task_ref", "task_id": tid} for tid in out.task_ids], status="done", turn_id=plan.turn_id, created_at=utcnow())

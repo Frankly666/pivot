@@ -11,6 +11,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
+from pivot_ledger.addenda import pending_revision
 from pivot_ledger.redact import RedactionError, redact_payload, redact_summary
 from pivot_ledger.types import (
     TERMINAL_TASK_STATES,
@@ -181,10 +182,12 @@ def _compute_next(db: Session, task: S.Task, job: S.Job, ev: WorkerEventV2, head
     elif ev.kind == WorkerEventKind.COMPLETED:
         job.state = "done"; job.updated_at = now
         lr, bl, notify = headline, None, True
-        if task.access == "readonly":
+        revision = task.access == "readonly" and pending_revision(db, job)
+        if task.access == "readonly" and not revision:
             st, na = "done", None
         else:
-            st, na = "waiting", "待你验收采纳或返工"
+            st = "waiting"
+            na = "旧结果不含追加要求，请确认采纳或返工" if revision else "待你验收采纳或返工"
             reuse_or_open_gate(db, session_id=task.session_id, task_id=task.id, kind="review", payload={"headline": headline or "", "detail": clean_det, "artifacts": artifacts}, now=now, params={"task_id": task.id, "iteration": task.iteration, "job_id": job.id})
     elif ev.kind == WorkerEventKind.TRANSIENT_ERROR:
         st, bl, na, requeued = release_or_fail_job(db, task, job, now, headline=headline, reason="transient_error")

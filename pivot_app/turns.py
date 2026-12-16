@@ -1,6 +1,7 @@
 """Pure conversion from a validated Router decision to an atomic Ledger plan."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from pivot_ledger import schema as S
@@ -8,6 +9,7 @@ from pivot_app.actions import publish_task
 from pivot_app.decision import Answer, Clarify, Decision, Dispatch, Lookup, Remember
 from pivot_app.plugin import PluginRegistry
 from pivot_app.message_input import handles_from_message
+from pivot_ledger.addenda import resolve_addendum
 from pivot_ledger.attachments import attachment_meta
 from pivot_ledger import TaskSpec
 from pivot_ledger.turn_commit import TurnCommit, TurnEffect
@@ -67,6 +69,25 @@ def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, att
                     attachments=attachments)
 
 
+_ADDENDUM = re.compile(
+    r"^(?:请)?(?:(?:给|向|为|对)?(?:刚才|之前)?"
+    r"(?:(?P<label>[^，。！？：:\n]{0,80}?)(?:那张卡|这张卡|任务卡|这项任务|那项任务|卡片)"
+    r"|(?P<id>tsk_[a-zA-Z0-9_-]+))\s*)?(?:追加|补充)(?:要求)?[：:]\s*\S", re.DOTALL,
+)
+
+
+def addendum_plan(db, message, turn_id: str, owner: str, attempt: int) -> TurnCommit | None:
+    match = _ADDENDUM.match(message.text)
+    if not match:
+        return None
+    label = (match["id"] or match["label"] or "").strip()
+    target = target_from_blocks(message.blocks)
+    if handles_from_message(message):
+        raise ValueError("追加不能替换来源，请另行提交附件任务。")
+    ref = resolve_addendum(db, message.session_id, label, target)
+    return TurnCommit(turn_id, owner, attempt, reply="", addendum=ref)
+
+
 def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugins: PluginRegistry, *, target: str | None = None, ledger=None, message=None) -> TurnCommit:
     original = None
     if target and ledger is not None:
@@ -80,6 +101,17 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
                 if dispatch.continue_task and (original["state"] not in {"done", "waiting", "failed", "cancelled"} or original["plugin"] != dispatch.plugin):
                     raise ValueError("目标任务当前不可按该插件续作；请查看原任务状态与门禁。")
     dispatches = decision.dispatches if isinstance(decision, Answer) else [decision] if isinstance(decision, Dispatch) else []
+    if any(d.continue_task for d in dispatches):
+        if len(dispatches) != 1 or dispatches[0].after_task:
+            raise ValueError("续作必须单独指定同一任务，不能混合派单或增加来源。")
+        if message and not target and re.match(r"^(?:请)?另派独立只读任务[：:]", message.text):
+            # A spurious continuation may not hijack an explicit new readonly task.
+            d = dispatches[0]
+            plugin = plugins.get(d.plugin)
+            if plugin and plugin.manifest.access == "readonly":
+                decision = d.model_copy(update={"continue_task": None, "goal": message.text,
+                                                "title": message.text[:60]})
+                dispatches = [decision]
     attachments: tuple[dict[str, Any], ...] = ()
     if message is not None and ledger is not None:
         with ledger.readonly() as db:

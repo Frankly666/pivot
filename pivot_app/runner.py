@@ -15,7 +15,7 @@ from pivot_app.plugin import PluginRegistry
 from pivot_app.prompt import build_router_prompt, shanghai_now
 from pivot_app.settings import AppSettings
 from pivot_app.sse import EventBus
-from pivot_app.turns import make_plan, publish_turn, target_from_blocks
+from pivot_app.turns import addendum_plan, make_plan, publish_turn, target_from_blocks
 from pivot_ledger import Ledger, LedgerError
 from pivot_ledger.attachments import attachment_meta
 from pivot_ledger.turn_commit import TurnCommit, TurnPublication
@@ -242,6 +242,9 @@ class TurnRunner:
 
     async def _execute_message(self, turn_id: str, message, stream_fn: StreamFn, owner: str, attempt: int) -> TurnCommit:
         with self._ledger.readonly() as db:
+            addition = addendum_plan(db, message, turn_id, owner, attempt)
+            if addition:
+                return addition
             snap = ledger_snapshot(db, message.session_id)
             handles = handles_from_message(message)
             attachments = [attachment_meta(db, handle, session_id=message.session_id) or {} for handle in handles] if handles else None
