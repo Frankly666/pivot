@@ -74,7 +74,8 @@ def test_user_addition_reaches_only_the_named_task_and_only_once(database, tmp_p
         assert goals[b["id"]] == TEXT["B"]
 
 
-def test_started_addition_keeps_original_and_requires_review_before_downstream(database, tmp_path):
+@pytest.mark.parametrize("decision", ["accept", "rework"])
+def test_started_addition_keeps_original_and_requires_review_before_downstream(database, tmp_path, decision):
     app = create_app(_settings(database, tmp_path))
     with TestClient(app) as cli:
         ledger = app.state.ledger
@@ -110,6 +111,19 @@ def test_started_addition_keeps_original_and_requires_review_before_downstream(d
         assert detail["task"]["state"] == "waiting"
         assert "追加" in detail["task"]["next_action"]
         assert [g["kind"] for g in detail["gates"] if g["state"] == "open"] == ["review"]
+        assert ledger.claim_job(wid, 1).job_id is None
+        gate = next(g for g in detail["gates"] if g["state"] == "open")
+        request = {"decision_id": "review", "decision": decision, "text": "保留事实"}
+        path = f"/api/v1/user/gates/{gate['id']}/resolve"
+        cli.post(path, json=request).raise_for_status()
+        cli.post(path, json=request).raise_for_status()
+        next_job = ledger.claim_job(wid, 1)
+        if decision == "rework":
+            assert next_job.task_id == a.id and next_job.job_id != claim.job_id
+            assert next_job.envelope["goal"] == TEXT["A"] + "\n\n用户追加要求：" + payload["text"]
+            assert next_job.envelope["rework_note"] == request["text"]
+        else:
+            assert next_job.task_id != a.id and next_job.envelope["upstream"][0]["job_id"] == claim.job_id
         assert ledger.claim_job(wid, 1).job_id is None
 
 

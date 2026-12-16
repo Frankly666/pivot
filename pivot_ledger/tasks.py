@@ -10,6 +10,7 @@ from sqlalchemy import desc, select, text, update
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
+from pivot_ledger.addenda import revised_goal
 from pivot_ledger.delivery import dependency
 from pivot_ledger.guard import _cascade_upstream_failure, approval_params, reuse_or_open_gate
 from pivot_ledger.placement import supersede_job
@@ -115,6 +116,8 @@ def _spawn_rework_job(db: Session, task: S.Task, decision: str, clean_note: str 
     new_iter = task.iteration + (1 if decision == "rework" else 0)
     new_jid = f"job_{uuid.uuid4().hex[:14]}"
     env = dict(last_job.envelope or {}) if last_job else {"schema": "pivot.job/v2", "task_id": task.id, "plugin": {"name": task.plugin}, "goal": task.goal}
+    if decision == "rework" and task.access == "readonly" and last_job and last_job.iteration == task.iteration:
+        env["goal"] = revised_goal(db, task, last_job)
     env.update({"job_id": new_jid, "iteration": new_iter, "rework_note": clean_note})
     env["envelope_hash"] = "sha256:" + sha256_text(canonical_json({k: v for k, v in env.items() if k != "envelope_hash"}))
     db.add(S.Job(id=new_jid, task_id=task.id, iteration=new_iter, state="pending", envelope=env, requires=list(last_job.requires or []) if last_job else [], fencing_token=(last_job.fencing_token + 1) if last_job else 1, worker_id=last_job.worker_id if last_job else None, idempotency_key=f"rework:{task.id}:{new_iter}:{uuid.uuid4().hex[:8]}", attempts=0, available_at=now, created_at=now, updated_at=now))

@@ -8,7 +8,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
-from pivot_ledger.redact import redact_text
+from pivot_ledger.redact import RedactionError, redact_text
 from pivot_ledger.types import LedgerError, canonical_json, sha256_text, utcnow
 
 
@@ -82,8 +82,31 @@ def apply_addendum(db: Session, message: S.Message, ref: Addendum) -> str:
     return reply
 
 
-def pending_revision(db: Session, job: S.Job) -> bool:
-    return db.scalar(select(S.Event.id).where(
+def _revision_events(job: S.Job):
+    return select(S.Event).where(
         S.Event.task_id == job.task_id, S.Event.job_id == job.id, S.Event.kind == "task_addendum",
-        S.Event.detail["status"].as_string() == "pending_revision",
-    ).limit(1)) is not None
+        S.Event.actor == "user", S.Event.detail["status"].as_string() == "pending_revision",
+    )
+
+
+def pending_revision(db: Session, job: S.Job) -> bool:
+    return db.scalar(_revision_events(job).limit(1)) is not None
+
+
+def revised_goal(db: Session, task: S.Task, job: S.Job) -> str:
+    """Replay the original additions only when the owner explicitly chooses rework."""
+    goal = job.envelope["goal"]
+    seen = set()
+    for event in db.scalars(_revision_events(job).order_by(S.Event.ingested_at, S.Event.id)):
+        message = db.get(S.Message, event.detail["message_id"])
+        if (message is None or message.session_id != task.session_id or message.role != "user"
+                or message.turn_id != event.detail["turn_id"]
+                or [b.get("task_id") for b in message.blocks if b.get("kind") == "task_ref"] != [task.id]):
+            raise LedgerError("stale_addendum", "追加消息与任务不匹配，未返工。", status=409)
+        if message.id not in seen:
+            seen.add(message.id)
+            try:
+                goal = redact_text(goal + "\n\n用户追加要求：" + message.text, field="job.goal")
+            except RedactionError as exc:
+                raise LedgerError("invalid_addendum", "追加内容过长或受限，未返工。", status=422) from exc
+    return goal
