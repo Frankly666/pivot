@@ -37,6 +37,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          printf '%s\n' 'pyyaml==6.0.5 --hash=sha256:16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426' \
+            > "$RUNNER_TEMP/pyyaml.txt"
           python -m pip --isolated --disable-pip-version-check install --no-cache-dir --require-hashes \
-            'pyyaml==6.0.5' --hash=sha256:16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426
+            -r "$RUNNER_TEMP/pyyaml.txt"
           python -B -m unittest tests.test_native_release_workflow tests.test_main_release_line
