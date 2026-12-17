@@ -83,14 +83,17 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
             raise HTTPException(403, "云端工作台仅接受主人 Web 会话")
         pin = choose_project(request, router_settings, req)
         sid = derive_session_id(req.channel, req.peer_id)
-        with ledger.readonly() as db:
-            existing = db.scalars(select(S.Message).where(S.Message.session_id == sid, S.Message.client_message_id == req.client_message_id)).first()
-        mv = _call(ledger.accept_message, sid, req.client_message_id, req.text, channel=req.channel, peer_id=req.peer_id, task_ref=req.task_ref, attachments=[ref.model_dump() for ref in req.attachments], model=selected_model(ledger, router_settings), worker_model=req.worker_model, priority=req.priority, project_key=req.project_key, repo_pin=pin)
-        if existing is None:
+        accepted = _call(ledger.accept_message_once, sid, req.client_message_id, req.text, channel=req.channel,
+                         peer_id=req.peer_id, task_ref=req.task_ref, attachments=[ref.model_dump() for ref in req.attachments],
+                         model=selected_model(ledger, router_settings), worker_model=req.worker_model, priority=req.priority,
+                         project_key=req.project_key, repo_pin=pin)
+        mv = accepted.view
+        if not accepted.duplicate:
             bus.publish("message", {"message": mv.model_dump(mode="json")}, session_id=sid, channel=req.channel)
+        # A replay may nudge a committed turn whose original scheduling was interrupted.
         if mv.status in {"pending", "processing"} and mv.turn_id:
             runner.schedule(mv.turn_id, session_id=sid, channel=req.channel)
-        return {"message_id": mv.id, "session_id": sid, "client_message_id": mv.client_message_id, "turn_id": mv.turn_id, "status": mv.status, "duplicate": existing is not None}
+        return {"message_id": mv.id, "session_id": sid, "client_message_id": mv.client_message_id, "turn_id": mv.turn_id, "status": mv.status, "duplicate": accepted.duplicate}
 
     @router.post("/turns/abort", response_model=TurnAbortResult)
     async def abort_turn(turn_id: str = Query(min_length=1), sid: str = Depends(derive_session_id)) -> dict[str, Any]:
