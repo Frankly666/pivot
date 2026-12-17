@@ -4,6 +4,7 @@ import base64
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import gzip
+import grp
 import hashlib
 import http.client
 from html.parser import HTMLParser
@@ -11,8 +12,10 @@ import json
 import os
 from pathlib import Path
 import platform
+import posixpath
 import pwd
 import re
+import secrets
 import socket
 import ssl
 import stat
@@ -20,8 +23,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zlib
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 MIB = 1024 * 1024
 SHA = r"[0-9a-f]{64}"
@@ -29,6 +33,72 @@ VERSION = r"(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}"
 MAGPIE = "https://usemagpie.ai/files/v0.1.5565/magpie-cli-linux-amd64"
 MAGPIE_SHA = "a934c87fe4b876a6736f68bf1ef047a81391693b81e6965f1c9fae09c4bf504c"
 MAGPIE_SIZE = 98754722
+GH_VERSION = "2.100.0"
+GH_URL = f"https://github.com/cli/cli/releases/download/v{GH_VERSION}/gh_{GH_VERSION}_linux_amd64.tar.gz"
+GH_ARCHIVE_SIZE = 15152253
+GH_ARCHIVE_SHA = "e4d4bb4498e8d007abe545b6568926793ace1b6447da598294a610018cb164be"
+GH_MEMBER = f"gh_{GH_VERSION}_linux_amd64/bin/gh"
+GH_SHA = "553949e2efa12842771efe6012aa4de21f1d591530ec17fc435f610f10e017ee"
+SERVICE_ACCOUNT = "pivot2"
+INGRESS_ACCOUNT = "pivot2-ingress"
+UPDATER_ACCOUNT = "pivot2-updater"
+INSTALLER_DIR = Path("/usr/local/libexec/pivot2-v1")
+INSTALLER_GUARD = INSTALLER_DIR / "bootstrap.py"
+MANAGED_GH = INSTALLER_DIR / "gh"
+SIGSTORE_ROOT = INSTALLER_DIR / "trusted-root.jsonl"
+SYSTEM_UNIT = Path("/etc/systemd/system/pivot2-v1.service")
+UPDATER_UNIT_NAME = "pivot2-v1-updater.service"
+UPDATER_UNIT = Path("/etc/systemd/system") / UPDATER_UNIT_NAME
+UPDATER_CODE = Path("/opt/pivot2-v1-updater/code")
+UPDATER_RUNTIME = Path("/opt/pivot2-v1-updater/runtime")
+UPDATER_ROOT = Path("/var/lib/pivot2-v1-updater")
+UPDATER_PRIVATE = Path("/var/lib/pivot2-v1-updater-private")
+UPDATER_PYTHON = UPDATER_RUNTIME / "bin/python"
+UPDATER_DB_ROLE = "pivot2_updater"
+UPDATER_DB_DESCRIPTION = UPDATER_PRIVATE / "database.json"
+UPDATE_CONFIG = Path("/etc/pivot2-v1")
+UPDATE_PROFILE = UPDATE_CONFIG / "release-profile.json"
+UPDATE_RECEIPT = UPDATE_CONFIG / "receipt"
+UPDATER_RULE = Path("/etc/polkit-1/rules.d/50-pivot2-v1-updater.rules")
+UNIT_LOCATIONS = (
+    Path("/etc/systemd/system/pivot2-v1.service"),
+    Path("/run/systemd/system/pivot2-v1.service"),
+    Path("/usr/lib/systemd/system/pivot2-v1.service"),
+    Path("/lib/systemd/system/pivot2-v1.service"),
+)
+UPDATER_UNIT_LOCATIONS = (
+    UPDATER_UNIT,
+    Path("/run/systemd/system") / UPDATER_UNIT_NAME,
+    Path("/usr/lib/systemd/system") / UPDATER_UNIT_NAME,
+    Path("/lib/systemd/system") / UPDATER_UNIT_NAME,
+)
+RUNTIME_GLIBC = (2, 34)
+BUNDLED_PG_BIN = Path("runtime/lib/python3.12/site-packages/pgserver/pginstall/bin")
+PG_HOME = Path("/opt/pivot-pgserver-0.1.4")
+# These hashes already belong to the reviewed CI lock. They are not added to the
+# published runtime wheelhouse: that wheelhouse is part of the immutable foundation
+# a web update is forbidden to change.
+PG_WHEELS = (
+    ("fasteners", "0.20", "9422c40d1e350e4259f509fb2e608d6bc43c0136f79a00db1b49046029d0b3b7",
+     18702, "/packages/51/ac/e5d886f892666d2d1e5cb8c1a41146e1d79ae8896477b1153a21711d3b44/fasteners-0.20-py3-none-any.whl"),
+    ("platformdirs", "4.15.1", "0240841bd188c9faa801d410c660650f3996f9e88c630ac94a3e7d9649f0b630",
+     95574, "/packages/7f/ce/807b8c140698bef8dcd0d878ac05772db37971ba7c31f735aaba62632987/platformdirs-4.15.1-py3-none-any.whl"),
+    ("psutil", "7.2.2", "076a2d2f923fd4821644f5ba89f059523da90dc9014e85f8e45a5774ca5bc6f9",
+     155560, "/packages/b5/70/5d8df3b09e25bce090399cf48e452d25c935ab72dad19406c77f4e828045/psutil-7.2.2-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl"),
+    ("pgserver", "0.1.4", "1a5d07c61d51f2abfef4ef61e2ef5cd014b994f7e09de8d3c140d2cf370e84a8",
+     11266316, "/packages/cf/f1/c9d717f66d2e4a27801577e1ae233c25aa88db875c586ac3ebe7d73b6b75/pgserver-0.1.4-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"),
+)
+PYTHON_VERSION = "3.12.16"
+PYTHON_RELEASE = "20261215"
+PYTHON_URL = (
+    "https://github.com/astral-sh/python-build-standalone/releases/download/"
+    f"{PYTHON_RELEASE}/cpython-{PYTHON_VERSION}%2B{PYTHON_RELEASE}-"
+    "x86_64-unknown-linux-gnu-install_only.tar.gz"
+)
+PYTHON_ARCHIVE_SIZE = 59846364
+PYTHON_ARCHIVE_SHA = "bcf13b51a5db1de95ae4e72498c0d46f14dd79a7fee55b58cb7f4166687b9093"
+PYTHON_HOME = Path(f"/opt/pivot-python-{PYTHON_VERSION}")
+PYTHON_BIN = PYTHON_HOME / "python/bin/python3.12"
 FIELDS = frozenset("""
 v purpose channel version build_id build_tree os arch sequence published_at expires_at
 bootstrap_sha256 bootstrap_size archive_sha256 archive_size files file_sizes
@@ -60,6 +130,10 @@ class Blocked(Exception):
     pass
 
 
+class Planned(Exception):
+    """A missing prerequisite the privileged install stage will provide."""
+
+
 def require(condition, message):
     if not condition:
         raise Blocked(message)
@@ -75,6 +149,21 @@ def number(value, limit, minimum=1):
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def stream_sha256(stream):
+    """Hash without loading an archive or executable into memory; compatible with Python 3.8+."""
+    digest = hashlib.sha256()
+    while True:
+        chunk = stream.read(MIB)
+        if not chunk:
+            return digest.hexdigest()
+        digest.update(chunk)
+
+
+def path_sha256(path):
+    with Path(path).open("rb") as stream:
+        return stream_sha256(stream)
 
 
 def authority(url, scheme="https"):
@@ -103,6 +192,30 @@ def local_file(path):
 
 
 @contextmanager
+def install_workdir():
+    """Use a protected temporary parent when possible; sticky /tmp remains supported."""
+    candidates = [Path("/run")] if os.geteuid() == 0 else []
+    try:
+        candidates.append(Path(pwd.getpwuid(os.getuid()).pw_dir))
+    except (KeyError, RuntimeError):
+        pass
+    base = None
+    for candidate in candidates:
+        try:
+            info = candidate.lstat()
+        except OSError:
+            continue
+        if (stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode)
+                and candidate.resolve() == candidate
+                and info.st_uid in (0, os.geteuid()) and info.st_mode & 0o022 == 0
+                and os.access(candidate, os.W_OK | os.X_OK)):
+            base = candidate
+            break
+    with tempfile.TemporaryDirectory(prefix=".pivot-v1-", dir=str(base) if base else None) as folder:
+        yield Path(folder).resolve()
+
+
+@contextmanager
 def fetch(source, path):
     if isinstance(source, Path):
         with local_file(source / path.lstrip("/")) as stream:
@@ -119,6 +232,30 @@ def fetch(source, path):
         connection.close()
 
 
+def fetch_locked_magpie():
+    """Follow only the fixed usemagpie.ai -> official GitHub release redirect, then verify pinned bytes."""
+    parsed = urlsplit(MAGPIE)
+    context = ssl.create_default_context()
+    connection = http.client.HTTPSConnection(parsed.netloc, timeout=20, context=context)
+    try:
+        connection.request("GET", parsed.path, headers={"Accept-Encoding": "identity", "User-Agent": "Pivot-Linux-Installer"})
+        with connection.getresponse() as reply:
+            if reply.status == 200:
+                require(reply.getheader("Content-Encoding", "identity") == "identity",
+                        "Magpie 官方下载响应编码异常。")
+                yield reply
+                return
+            require(reply.status == 302, f"Magpie 官方下载失败（HTTP {reply.status}）。")
+            links = reply.headers.get_all("Location", [])
+            expected = (f"https://github.com/yetone/magpie-releases/releases/download/"
+                        f"v0.1.5565/magpie-cli-linux-amd64")
+            require(links == [expected], "Magpie 官方下载跳到了未批准地址。")
+    finally:
+        connection.close()
+    with _github_download(expected) as reply:
+        yield reply
+
+
 def write_verified(stream, target, length, expected, *, member_only=False):
     h = hashlib.sha256()
     with target.open("xb") as out:
@@ -129,6 +266,44 @@ def write_verified(stream, target, length, expected, *, member_only=False):
             out.write(chunk)
             h.update(chunk)
         require((member_only or not stream.read(1)) and h.hexdigest() == expected, "制品长度或 SHA-256 不符。")
+
+
+@contextmanager
+def _github_download(url):
+    """Fetch one pinned github.com asset after at most one GitHub release CDN redirect."""
+    parsed = urlsplit(url)
+    require(parsed.scheme == "https" and parsed.netloc == "github.com" and parsed.path.startswith("/")
+            and not parsed.username and not parsed.password and not parsed.fragment,
+            "不支持的固定下载地址。")
+    context = ssl.create_default_context()
+    connection = http.client.HTTPSConnection("github.com", timeout=20, context=context)
+    try:
+        connection.request("GET", parsed.path, headers={"Accept-Encoding": "identity", "User-Agent": "Pivot-Linux-Installer"})
+        with connection.getresponse() as reply:
+            if reply.status != 302:
+                require(reply.status == 200 and reply.getheader("Content-Encoding", "identity") == "identity",
+                        f"固定依赖下载失败（HTTP {reply.status}）。")
+                yield reply
+                return
+            links = reply.headers.get_all("Location", [])
+            require(len(links) == 1, "固定依赖下载重定向异常。")
+            location = urlsplit(links[0])
+            require(location.scheme == "https"
+                    and location.hostname in ("release-assets.githubusercontent.com", "objects.githubusercontent.com")
+                    and not location.username and not location.password and not location.fragment
+                    and location.path.startswith("/"), "固定依赖下载跳转到未批准主机。")
+            path = location.path + ("?" + location.query if location.query else "")
+    finally:
+        connection.close()
+    connection = http.client.HTTPSConnection(location.hostname, timeout=20, context=context)
+    try:
+        connection.request("GET", path, headers={"Accept-Encoding": "identity", "User-Agent": "Pivot-Linux-Installer"})
+        with connection.getresponse() as reply:
+            require(reply.status == 200 and reply.getheader("Content-Encoding", "identity") == "identity",
+                    f"固定依赖下载失败（HTTP {reply.status}）。")
+            yield reply
+    finally:
+        connection.close()
 
 
 def verify_signature(raw, signature, pem, trusted_sha, tmp):
@@ -142,7 +317,9 @@ def verify_signature(raw, signature, pem, trusted_sha, tmp):
     require(len(der) == 44 and der[:12] == bytes.fromhex("302a300506032b6570032100"), "仅接受 Ed25519。")
     for name, data in [("manifest.json", raw), ("manifest.sig", signature), ("key.der", der)]:
         (tmp / name).write_bytes(data)
-    command = ["/usr/bin/openssl", "pkeyutl", "-verify", "-pubin", "-keyform", "DER",
+    openssl = system_tool("openssl")
+    require(openssl is not None, "缺少 OpenSSL，无法验证本机签名模式。")
+    command = [str(openssl), "pkeyutl", "-verify", "-pubin", "-keyform", "DER",
                "-inkey", "key.der", "-rawin", "-in", "manifest.json", "-sigfile", "manifest.sig"]
     require(subprocess.run(command, cwd=tmp, env=ENV, capture_output=True, timeout=10).returncode == 0,
             "首装清单验签失败。")
@@ -392,11 +569,11 @@ def verify_attestation(policy, raw, proof, commit, tag):
         home = Path(d)
         (home / INDEX).write_bytes(raw)
         (home / BUNDLE).write_bytes(proof)
-        with regular(policy.trusted_root, admin=True, maximum=2*MIB) as (fd, info):
+        with regular(policy.trusted_root, maximum=2*MIB) as (fd, info):
             data = os.read(fd, 2*MIB + 1)
             require(sha(data) == info["sha256"] == policy.trusted_root_sha256, "受信根摘要不符。")
             (home / "roots.jsonl").write_bytes(data)
-        with regular(policy.gh, admin=True, maximum=256*MIB) as (fd, info):
+        with regular(policy.gh, maximum=256*MIB) as (fd, info):
             require(info["sha256"] == policy.gh_sha256, "GitHub 验证器摘要不符。")
             argv = [str(policy.gh), "attestation", "verify", INDEX, "--repo", REPOSITORY,
                     "--bundle", BUNDLE, "--custom-trusted-root", "roots.jsonl",
@@ -596,7 +773,7 @@ def unpack_stable(args, tmp, doc, archive):
     """Content checks only. Caller must first verify the exact index and its provenance."""
     with local_file(archive) as src:
         require(os.fstat(src.fileno()).st_size == doc["source_size"] <= SOURCE_LIMIT
-                and hashlib.file_digest(src, "sha256").hexdigest() == doc["source_sha256"], "首装制品与批准索引不匹配。")
+                and stream_sha256(src) == doc["source_sha256"], "首装制品与批准索引不匹配。")
     app = tmp / "app"
     with local_file(archive) as stream:
         require(0 < os.fstat(stream.fileno()).st_size <= SOURCE_LIMIT, "正式快照超出大小限制。")
@@ -631,7 +808,8 @@ def acquire_snapshot(args, tmp):
             else:
                 signature = content.read(maximum + 1)
     key = physical(args.key)
-    require(not key.is_relative_to(source), "发布公钥必须从独立已批准渠道取得，不可位于待验证快照内。")
+    require(source not in key.parents and key != source,
+            "发布公钥必须从独立已批准渠道取得，不可位于待验证快照内。")
     with local_file(key) as stream:
         pem = stream.read(2048)
     verify_signature(raw, signature, pem, args.key_sha256, tmp)
@@ -654,12 +832,12 @@ def validate_snapshot(app, metadata):
     with (app / "frontend/dist/index.html").open(encoding="utf-8") as page:
         entry.feed(page.read(MIB + 1))
     require(entry.scripts and all(matches(r"/pivot2/assets/[A-Za-z0-9._/-]+[.]js", name)
-                                  and "frontend/dist/" + name.removeprefix("/pivot2/") in metadata["files"]
+                                  and "frontend/dist/" + name[len("/pivot2/"):] in metadata["files"]
                                   for name in entry.scripts),
             "缺少同一构建已签的前端入口，不启动占位网页。")
     if metadata["channel"] == "stable":
         def compiled(name):
-            path = app / "frontend/dist" / name.removeprefix("/pivot2/")
+            path = app / "frontend/dist" / name[len("/pivot2/"):]
             require(path.stat().st_size <= 64 * MIB, "前端入口过大。")
             data = path.read_bytes()
             return b"pivotBuild" in data and metadata["build_id"].encode() in data
@@ -667,14 +845,34 @@ def validate_snapshot(app, metadata):
     check_wheels(app)
 
 
+def verify_unpacked_tree(app, metadata):
+    """Re-hash the unpacked tree after privilege change, before moving it into the install root."""
+    expected = metadata["files"]
+    sizes = metadata["file_sizes"]
+    actual = {}
+    for folder, directories, names in os.walk(app, followlinks=False):
+        for directory in directories:
+            path = Path(folder) / directory
+            require(not path.is_symlink(), f"首装文件树含有链接目录：{path}")
+        for name in names:
+            path = Path(folder) / name
+            info = path.lstat()
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1,
+                    f"首装文件树含有链接或特殊文件：{path}")
+            relative = str(path.relative_to(app))
+            actual[relative] = (info.st_size, path_sha256(path))
+    require(actual.keys() == expected.keys()
+            and all(actual[name] == (sizes[name], expected[name]) for name in expected),
+            "首装文件树在权限切换后发生变化。")
+
+
 def magpie(args, app, size):
     # Never silently follow GitHub/CDN redirects, switch mirrors, or network-fetch in offline mode.
-    require(args.magpie or not (args.offline or getattr(args, "snapshot", None) or getattr(args, "github_stable", False)),
-            "须提供从批准来源独立取得的官方 Magpie 文件 (--magpie)，不自动联网。")
-    url = urlsplit(MAGPIE)
+    require(args.magpie or not (args.offline or getattr(args, "snapshot", None)),
+            "离线或内网快照模式须提供从批准来源独立取得的官方 Magpie 文件 (--magpie)，不自动联网。")
     binary = app / "bin/magpie"
     binary.parent.mkdir(mode=0o700)
-    with (local_file(args.magpie) if args.magpie else fetch("https://" + url.netloc, url.path)) as stream:
+    with (local_file(args.magpie) if args.magpie else fetch_locked_magpie()) as stream:
         write_verified(stream, binary, size, MAGPIE_SHA)
     binary.chmod(0o700)
 
@@ -694,12 +892,18 @@ def regular(path, *, admin=False, maximum=128 * MIB):
             os.close(fd)
             fd = child
             info = os.fstat(fd)
-            require(info.st_uid in owners and not info.st_mode & 0o022,
-                    "运行路径的所有者不可信或对其他账号可写。")
+            if index < len(path.parts) - 1:
+                sticky = (not admin and stat.S_ISDIR(info.st_mode) and info.st_uid == 0
+                          and info.st_mode & stat.S_ISVTX)
+                require((info.st_uid in owners or sticky) and (not info.st_mode & 0o022 or sticky),
+                        "运行路径的所有者不可信或对其他账号可写。")
+            else:
+                require(info.st_uid in owners, "运行路径的所有者不可信。")
         require(stat.S_ISREG(info.st_mode) and not info.st_mode & 0o6000
-                and info.st_nlink == 1 and 0 < info.st_size <= maximum, "运行文件不是独立受保护的普通文件。")
+                and not info.st_mode & 0o022 and info.st_nlink == 1
+                and 0 < info.st_size <= maximum, "运行文件不是独立受保护的普通文件。")
         with os.fdopen(os.dup(fd), "rb") as src:
-            digest = hashlib.file_digest(src, "sha256").hexdigest()
+            digest = stream_sha256(src)
         os.lseek(fd, 0, os.SEEK_SET)
         yield fd, {"inode": info.st_ino, "size": info.st_size, "sha256": digest}
     finally:
@@ -715,6 +919,9 @@ def invoke(fd, exe, args, **kwargs):
 
 def approved_python(path, expected):
     require(path and matches(SHA, expected), "请指定可信 Python 3.12 绝对路径和独立 SHA-256，不使用 PATH。")
+    path = Path(path)
+    require(path.is_absolute() and re.fullmatch(r"/[A-Za-z0-9_./-]+", str(path))
+            and ".." not in path.parts, "Python 3.12 路径只允许安全的绝对路径字符。")
     probe = ("import json,sys,venv,ensurepip; "
              "print(json.dumps([list(sys.version_info[:2]),sys.executable,sys.prefix,sys.base_prefix]))")
     try:
@@ -815,6 +1022,9 @@ class Preflight:
     def run(self, label, action, describe=None):
         try:
             value = action()
+        except Planned as exc:
+            self.rows.append(("PLAN", label, str(exc)))
+            return None
         except (Blocked, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
             if isinstance(exc, FileNotFoundError) and exc.filename:
                 message = f"文件不存在：{exc.filename}"
@@ -838,8 +1048,21 @@ class Preflight:
 
     def require_ready(self):
         failures = [(label, detail) for status, label, detail in self.rows if status == "BLOCKED"]
+        plans = [(label, detail) for status, label, detail in self.rows if status == "PLAN"]
+        if failures or plans:
+            lines = []
+            if failures:
+                lines.append(f"主机预检有 {len(failures)} 项阻塞：")
+                lines.extend(f"[BLOCKED] {label}：{detail}" for label, detail in failures)
+            if plans:
+                lines.append(f"主机仍有 {len(plans)} 项待自动补齐：")
+                lines.extend(f"[PLAN] {label}：{detail}" for label, detail in plans)
+            raise Blocked("\n".join(lines))
+
+    def require_no_blockers(self, heading="安装前主机检查"):
+        failures = [(label, detail) for status, label, detail in self.rows if status == "BLOCKED"]
         if failures:
-            lines = [f"主机预检有 {len(failures)} 项阻塞："]
+            lines = [f"{heading}有 {len(failures)} 项硬阻塞："]
             lines.extend(f"[BLOCKED] {label}：{detail}" for label, detail in failures)
             raise Blocked("\n".join(lines))
 
@@ -862,7 +1085,8 @@ def check_runtime_deps(args):
 
 def check_postgres(args):
     pg = getattr(args, "pg_bin", None)
-    require(pg is not None, "须提供 PostgreSQL 16 的 --pg-bin 绝对路径，不使用 PATH。")
+    if pg is None:
+        return {"bundled": str(BUNDLED_PG_BIN)}
     pg = physical(pg)
     for name in ("postgres", "initdb"):
         path = pg / name
@@ -894,7 +1118,7 @@ def check_wheels(app):
     actual = []
     for wheel in wheels.glob("*.whl"):
         with wheel.open("rb") as stream:
-            actual.append(hashlib.file_digest(stream, "sha256").hexdigest())
+            actual.append(stream_sha256(stream))
     require(hashes and sorted(hashes) == sorted(actual), "受信依赖与锁不一致。")
 
 
@@ -932,6 +1156,132 @@ for name in ('alembic','anthropic','fastapi','httpx','psycopg','sqlalchemy','uvi
     return sha(encoded)
 
 
+def verify_bundled_postgres(base):
+    folder = base / BUNDLED_PG_BIN
+    for name in ("postgres", "initdb", "psql"):
+        path = folder / name
+        try:
+            with regular(path) as (fd, _):
+                os.fchmod(fd, 0o700)
+                result = subprocess.run([str(path), "--version"], executable=f"/proc/self/fd/{fd}",
+                                        pass_fds=(fd,), capture_output=True, timeout=10, env=dict(ENV))
+        except (Blocked, OSError):
+            raise Blocked(f"签名依赖中没有可用的内置 PostgreSQL 16 {name}；未安装系统数据库。") from None
+        require(result.returncode == 0 and result.stdout.startswith(f"{name} (PostgreSQL) 16.".encode()),
+                f"签名依赖内置的 PostgreSQL 主版本不是 16（{name}）。")
+    return folder
+
+
+def pgserver_bin():
+    return PG_HOME / "pgserver/pginstall/bin"
+
+
+def pg_home_present():
+    return PG_HOME.exists() or PG_HOME.is_symlink()
+
+
+def _postgres_tools_ready(folder):
+    probe = argparse.Namespace(pg_bin=folder)
+    try:
+        check_postgres(probe)
+    except Blocked:
+        return False
+    path = folder / "psql"
+    try:
+        with regular(path, admin=True) as (fd, _):
+            result = subprocess.run([str(path), "--version"], executable=f"/proc/self/fd/{fd}",
+                                    pass_fds=(fd,), capture_output=True, timeout=10, env=dict(ENV))
+    except (Blocked, OSError):
+        return False
+    return result.returncode == 0 and result.stdout.startswith(b"psql (PostgreSQL) 16.")
+
+
+def _lock_pg_tree(root):
+    for dirpath, _dirnames, filenames in os.walk(root, followlinks=False):
+        current = Path(dirpath)
+        require(not current.is_symlink(), "PostgreSQL 安装目录出现符号链接，已拒绝。")
+        os.chown(current, 0, 0, follow_symlinks=False)
+        current.chmod(0o755)
+        for name in filenames:
+            path = current / name
+            info = path.lstat()
+            require(stat.S_ISREG(info.st_mode) and not stat.S_ISLNK(info.st_mode),
+                    "PostgreSQL 安装文件不是普通文件，已拒绝。")
+            os.chown(path, 0, 0, follow_symlinks=False)
+            path.chmod(0o755 if info.st_mode & 0o111 else 0o644)
+
+
+@contextmanager
+def _pypi_wheel(path):
+    """Download one hash-pinned wheel from files.pythonhosted.org. No redirects."""
+    require(path.startswith("/packages/") and ".." not in path.split("/") and path.endswith(".whl"),
+            "未批准的 PostgreSQL 组件地址。")
+    context = ssl.create_default_context()
+    connection = http.client.HTTPSConnection("files.pythonhosted.org", timeout=60, context=context)
+    try:
+        connection.request("GET", path, headers={"Accept-Encoding": "identity",
+                                                 "User-Agent": "Pivot-Linux-Installer"})
+        with connection.getresponse() as reply:
+            require(reply.status == 200 and not reply.headers.get_all("Location")
+                    and reply.getheader("Content-Encoding", "identity") == "identity",
+                    f"锁定的 PostgreSQL 组件下载失败（HTTP {reply.status}）。")
+            yield reply
+    finally:
+        connection.close()
+
+
+def provision_postgres(python):
+    """Install pinned pgserver beside the product runtime so the release foundation stays unchanged."""
+    require(os.geteuid() == 0, "安装锁定的 PostgreSQL 16 需要 root 特权准备阶段。")
+    folder = pgserver_bin()
+    if PG_HOME.exists() or PG_HOME.is_symlink():
+        require(PG_HOME.is_dir() and not PG_HOME.is_symlink() and _postgres_tools_ready(folder),
+                f"{PG_HOME} 已存在但不是可用的锁定 PostgreSQL 16；不会覆盖。")
+        return folder
+    secure_mkdirs(PG_HOME.parent)
+    source = physical(Path(python["source"]))
+    with tempfile.TemporaryDirectory(prefix=".pivot-pg-", dir=str(PG_HOME.parent)) as raw:
+        work = Path(raw)
+        wheels = work / "wheels"
+        wheels.mkdir(mode=0o700)
+        lines = []
+        for name, version, digest, size, wheel_path in PG_WHEELS:
+            target = wheels / Path(wheel_path).name
+            with _pypi_wheel(wheel_path) as stream:
+                write_verified(stream, target, size, digest)
+            lines.append(f"{name}=={version} --hash=sha256:{digest}")
+        lock = work / "requirements.txt"
+        lock.write_text("\n".join(lines) + "\n", encoding="ascii")
+        staging = work / "site"
+        staging.mkdir(mode=0o700)
+        with install_workdir() as home:
+            env = dict(ENV, HOME=str(home), PIP_CONFIG_FILE=os.devnull,
+                       XDG_CACHE_HOME=str(home / "cache"), PYTHONDONTWRITEBYTECODE="1")
+            with regular(source, admin=True) as (fd, _):
+                installed = invoke(
+                    fd, source,
+                    ["-m", "pip", "--isolated", "install", "--disable-pip-version-check",
+                     "--no-cache-dir", "--no-index", "--no-compile", "--only-binary=:all:",
+                     "--require-hashes", "--no-deps", "--find-links", str(wheels),
+                     "--target", str(staging), "-r", str(lock)],
+                    env=env, capture_output=True, timeout=300)
+        require(installed.returncode == 0, "锁定的 PostgreSQL 16 组件安装失败；未改动产品运行时。")
+        _lock_pg_tree(staging)
+        require(not PG_HOME.exists() and not PG_HOME.is_symlink(),
+                f"{PG_HOME} 在安装期间被占用；不会覆盖。")
+        os.rename(staging, PG_HOME)
+    try:
+        require(_postgres_tools_ready(folder), "安装后的 PostgreSQL 16 未能通过版本核验。")
+    except BaseException:
+        failed = PG_HOME.with_name(PG_HOME.name + ".invalid-" + os.urandom(6).hex())
+        try:
+            os.rename(PG_HOME, failed)
+        except OSError:
+            pass
+        raise
+    return folder
+
+
 def check_platform():
     require(sys.platform == "linux" and platform.machine() == "x86_64", "本候选仅支持 Linux x86_64。")
     return "Linux x86_64"
@@ -939,12 +1289,10 @@ def check_platform():
 
 def check_service_account():
     uid, gid = os.geteuid(), os.getegid()
-    if uid == 0 or gid == 0:
-        raise Blocked(
-            f"当前为 UID {uid} / GID {gid} (root)。应用、Magpie 和运行进程必须在独立非 root 服务账号/组下运行；"
-            "root 会取得其余进程和受保护套接字之外的控制权。请管理员先创建专用账号，再用该账号运行；"
-            "安装器不会自动创建、切换账号或提升权限。"
-        )
+    if uid == 0:
+        return "root 仅执行受信的特权准备；安装载荷前会永久降权至专用非 root 服务账号"
+    if gid == 0:
+        raise Blocked(f"当前账号是 UID {uid} / GID 0，不能作为非 root 服务身份。")
     try:
         name = pwd.getpwuid(uid).pw_name
     except KeyError:
@@ -952,31 +1300,73 @@ def check_service_account():
     return f"{name} (UID {uid}, GID {gid})"
 
 
+def uses_update_slot(args):
+    return getattr(args, "github_stable", False) is True and args.mode == "intranet-http"
+
+
+def host_glibc():
+    value = None
+    try:
+        value = os.confstr("CS_GNU_LIBC_VERSION")
+    except (AttributeError, OSError, ValueError):
+        pass
+    if not value:
+        name, version = platform.libc_ver()
+        if name == "glibc" and version:
+            value = f"glibc {version}"
+    match = re.fullmatch(r"glibc\s+([0-9]{1,4})\.([0-9]{1,4})", str(value or ""))
+    require(match is not None, "未检测到 glibc；本正式版的内置 Python 与签名依赖需要 Linux glibc x86_64。")
+    return tuple(int(part) for part in match.groups())
+
+
+def check_runtime_compatibility():
+    actual = host_glibc()
+    require(actual >= RUNTIME_GLIBC,
+            f"签名依赖需要 glibc {RUNTIME_GLIBC[0]}.{RUNTIME_GLIBC[1]} 或更高，当前为 "
+            f"{actual[0]}.{actual[1]}；安装器不能在运行中的系统替换 glibc，请改用满足要求的 Linux x86_64 服务器。")
+    return f"glibc {actual[0]}.{actual[1]}（满足 >= {RUNTIME_GLIBC[0]}.{RUNTIME_GLIBC[1]}）"
+
+
+def runtime_service_account():
+    uid, gid = os.geteuid(), os.getegid()
+    require(uid != 0 and gid != 0, "应用和安装载荷拒绝以 root 身份运行。")
+    try:
+        account = pwd.getpwuid(uid)
+    except KeyError:
+        raise Blocked(f"UID {uid} 不是专用服务账号。") from None
+    return account
+
+
 def check_install_root(args):
     root = args.root
     require(root is not None and root.is_absolute() and str(root) != "/"
             and matches(r"/[A-Za-z0-9_./-]+", str(root)), "安装路径须为绝对路径，只允许字母、数字、点、短线、下划线和斜线。")
     physical(root)
+    if getattr(args, "_prepared_root", False):
+        info = root.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and info.st_gid == os.getegid()
+                and stat.S_IMODE(info.st_mode) == 0o700 and not any(root.iterdir()),
+                "特权阶段准备的空安装根已被改变，拒绝继续。")
+        return f"{root}（由特权阶段创建并交给服务账号的空私有目录）"
     require(not root.exists() and not root.is_symlink(),
             "目标目录已存在，不能覆盖或重装。请检查现有安装状态，并使用全新的私有安装根。")
-    parent = root.parent
+    marker = root.parent
+    while not marker.exists() and not marker.is_symlink():
+        marker = marker.parent
     try:
-        info = parent.lstat()
-    except FileNotFoundError:
-        raise Blocked(f"安装根的父目录不存在：{parent}。请管理员先创建父目录并将写入权交给该服务账号。") from None
+        info = marker.lstat()
     except OSError:
-        raise Blocked(f"安装根的父目录不可访问：{parent}。请管理员检查逐级目录权限。") from None
-    owners = {0} if os.geteuid() == 0 else {0, os.geteuid()}
-    require(stat.S_ISDIR(info.st_mode) and info.st_uid in owners and info.st_mode & 0o022 == 0,
-            "安装根的父目录须受本账号独占写入保护：所有者须为管理员或本账号，组和其他账号不可写。")
-    if os.geteuid() == 0:
-        return f"{root}（路径结构和目标可用性已检查；root 下不判定服务账号写入权）"
-    if os.access in os.supports_effective_ids:
-        writable = os.access(parent, os.W_OK | os.X_OK, effective_ids=True)
-    else:
-        writable = os.access(parent, os.W_OK | os.X_OK)
-    require(writable, f"服务账号不能写入安装根的父目录 {parent}；请管理员授权或改选已准备的新父目录。")
-    return f"{root}（尚不存在，父目录 {parent} 可独占创建）"
+        raise Blocked(f"无法检查安装根的现有上级目录：{marker}。") from None
+    require(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode)
+            and marker.resolve() == marker and info.st_uid == 0 and info.st_mode & 0o022 == 0,
+            f"安装根的现有上级目录 {marker} 须为 root 所有的真实目录，且组和其他账号不可写。")
+    will_create = marker != root.parent
+    if os.geteuid() != 0:
+        return f"{root}（root 特权阶段将创建私有安装根；现有上级目录 {marker} 已核验）"
+    require(os.access(marker, os.W_OK | os.X_OK),
+            f"root 不能写入安装根的现有上级目录 {marker}。")
+    suffix = f"尚不存在，安装时自动补齐 {len(root.parts) - len(marker.parts) - 1} 级父目录" if will_create else "尚不存在"
+    return f"{root}（{suffix}，并创建 0700 私有安装根交专用服务账号所有）"
 
 
 def check_origin(args):
@@ -996,9 +1386,1260 @@ def check_version(args):
     return version
 
 
+def os_release():
+    data = {}
+    try:
+        raw = Path("/etc/os-release").read_text(encoding="utf-8", errors="strict")
+    except OSError:
+        return data
+    require(len(raw) <= 65536, "/etc/os-release 异常。")
+    for line in raw.splitlines():
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if matches(r"[A-Z][A-Z0-9_]{1,63}", key):
+            data[key] = value.strip().strip("\"'")
+    return data
+
+
+def package_manager():
+    for name, path in (("apt", Path("/usr/bin/apt-get")), ("dnf", Path("/usr/bin/dnf")),
+                       ("yum", Path("/usr/bin/yum"))):
+        if path.is_file() and os.access(path, os.X_OK):
+            return name
+    return None
+
+
+def system_tool(name):
+    for folder in (Path("/usr/sbin"), Path("/sbin"), Path("/usr/bin"), Path("/bin")):
+        path = folder / name
+        if path.is_file() and os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def _run_control(argv, label, *, timeout=900, extra_env=None):
+    env = dict(ENV)
+    if extra_env:
+        env.update(extra_env)
+    try:
+        result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, timeout=timeout, env=env)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Blocked(f"{label}无法执行：{type(exc).__name__}。") from None
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", "replace").strip()
+        detail = re.sub(r"[\x00-\x1f\x7f]+", " ", detail)[-600:]
+        suffix = f"；最后输出：{detail}" if detail else ""
+        raise Blocked(f"{label}失败（退出码 {result.returncode}）；系统未完成自动配置{suffix}")
+    return result
+
+
+def _package_env(manager):
+    if manager == "apt":
+        return {"DEBIAN_FRONTEND": "noninteractive", "APT_LISTCHANGES_FRONTEND": "none"}
+    return {"LC_ALL": "C"}
+
+
+def refresh_distro_packages():
+    manager = package_manager()
+    require(manager is not None, "未找到 apt-get、dnf 或 yum，不能自动安装缺少的系统依赖。")
+    if manager == "apt":
+        _run_control(["/usr/bin/apt-get", "-o", "DPkg::Lock::Timeout=120", "update"],
+                     "刷新 APT 软件包索引", extra_env=_package_env(manager))
+    return manager
+
+
+def _apt_package_exists(name):
+    executable = system_tool("apt-cache")
+    if executable is None:
+        return False
+    try:
+        result = subprocess.run([str(executable), "show", name], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                timeout=30, env=dict(ENV))
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def install_distro_packages(packages, *, refresh=True):
+    packages = list(dict.fromkeys(packages))
+    if not packages:
+        return "无需安装系统软件包"
+    require(os.geteuid() == 0, "安装系统依赖需要特权准备阶段。")
+    manager = package_manager()
+    require(manager is not None, "未找到 apt-get、dnf 或 yum，不能自动安装缺少的系统依赖。")
+    env = _package_env(manager)
+    if manager == "apt":
+        if refresh:
+            _run_control(["/usr/bin/apt-get", "-o", "DPkg::Lock::Timeout=120", "update"],
+                         "刷新 APT 软件包索引", extra_env=env)
+        _run_control(["/usr/bin/apt-get", "-y", "--no-install-recommends", "install", *packages],
+                     f"安装 APT 软件包 {' '.join(packages)}", extra_env=env)
+    else:
+        executable = "/usr/bin/dnf" if manager == "dnf" else "/usr/bin/yum"
+        options = ["--setopt=install_weak_deps=False"] if manager == "dnf" else []
+        _run_control([executable, "-y", *options, "install", *packages],
+                     f"安装 {manager} 软件包 {' '.join(packages)}", extra_env=env)
+    return f"已通过 {manager} 安装：{', '.join(packages)}"
+
+
+def _python_archive_members(package):
+    regulars, links, directories = [], [], []
+    seen = set()
+    for member in package.getmembers():
+        name = member.name
+        require(type(name) is str and name and "\x00" not in name and "\\" not in name
+                and not name.startswith("/") and posixpath.normpath(name) == name
+                and (name == "python" or name.startswith("python/"))
+                and ".." not in name.split("/") and name not in seen,
+                "固定 Python 归档含有不安全或重复路径。")
+        seen.add(name)
+        if member.isreg():
+            regulars.append(member)
+        elif member.isdir():
+            directories.append(member)
+        elif member.issym():
+            target = member.linkname
+            require(type(target) is str and target and "\x00" not in target and "\\" not in target
+                    and not target.startswith("/"), "固定 Python 归档含有异常链接。")
+            resolved = posixpath.normpath(posixpath.join(posixpath.dirname(name), target))
+            require(resolved == "python" or resolved.startswith("python/"),
+                    "固定 Python 归档的链接越出安装目录。")
+            links.append(member)
+        else:
+            raise Blocked("固定 Python 归档含有设备、硬链接或其他不支持成员。")
+    return regulars, directories, links
+
+
+def _extract_python(archive, work):
+    """Extract the pinned relocatable CPython tree without tar ownership, links or path traversal."""
+    with tarfile.open(archive, "r:gz") as package:
+        regulars, directories, links = _python_archive_members(package)
+        root = work / "python"
+        root.mkdir(mode=0o755)
+        for member in sorted(directories, key=lambda item: item.name):
+            target = work / member.name
+            target.mkdir(mode=0o755, parents=True, exist_ok=True)
+        for member in sorted(regulars, key=lambda item: item.name):
+            target = work / member.name
+            target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            source = package.extractfile(member)
+            require(source is not None, "固定 Python 归档成员不可读取。")
+            mode = 0o755 if member.mode & 0o111 else 0o644
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+            with os.fdopen(fd, "wb") as output, source:
+                os.fchown(output.fileno(), 0, 0)
+                os.fchmod(output.fileno(), mode)
+                while True:
+                    chunk = source.read(MIB)
+                    if not chunk:
+                        break
+                    output.write(chunk)
+        for member in sorted(links, key=lambda item: item.name):
+            target = work / member.name
+            target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            os.symlink(member.linkname, target)
+            os.chown(target, 0, 0, follow_symlinks=False)
+    root.chmod(0o755)
+    os.chown(root, 0, 0)
+    return root
+
+
+def installed_python():
+    if not PYTHON_HOME.exists() and not PYTHON_HOME.is_symlink():
+        return None
+    require(PYTHON_BIN.is_file() and not PYTHON_BIN.is_symlink(),
+            f"{PYTHON_HOME} 已存在但不是完整的受保护 Python {PYTHON_VERSION}；不会覆盖疑似现有安装。")
+    return approved_python(PYTHON_BIN, path_sha256(PYTHON_BIN))
+
+
+def provision_python():
+    require(os.geteuid() == 0, "安装固定 Python 3.12 需要 root 特权准备阶段。")
+    found = installed_python()
+    if found:
+        return found
+    require(not PYTHON_HOME.exists() and not PYTHON_HOME.is_symlink(),
+            f"{PYTHON_HOME} 已被占用；不会覆盖。")
+    secure_mkdirs(PYTHON_HOME.parent)
+    with tempfile.TemporaryDirectory(prefix=".pivot-python-", dir=str(PYTHON_HOME.parent)) as folder:
+        work = Path(folder)
+        archive = work / "python.tar.gz"
+        with _github_download(PYTHON_URL) as stream:
+            write_verified(stream, archive, PYTHON_ARCHIVE_SIZE, PYTHON_ARCHIVE_SHA)
+        extracted = _extract_python(archive, work)
+        require(not PYTHON_HOME.exists() and not PYTHON_HOME.is_symlink(),
+                f"{PYTHON_HOME} 在安装期间被其他进程占用；不会覆盖。")
+        os.rename(extracted, PYTHON_HOME)
+    try:
+        result = approved_python(PYTHON_BIN, path_sha256(PYTHON_BIN))
+    except BaseException:
+        failed = PYTHON_HOME.with_name(PYTHON_HOME.name + ".invalid-" + os.urandom(6).hex())
+        try:
+            os.rename(PYTHON_HOME, failed)
+        except OSError:
+            pass
+        raise
+    return result
+
+
+def ensure_python(args, *, provisioning):
+    explicit = getattr(args, "python", None)
+    explicit_pin = getattr(args, "python_sha256", None)
+    if explicit is not None or explicit_pin is not None:
+        return approved_python(explicit, explicit_pin)
+    found = installed_python()
+    if found:
+        args.python = Path(found["source"])
+        args.python_sha256 = found["base"]["sha256"]
+        return found
+    if not provisioning:
+        raise Planned(
+            f"将自动下载固定 Python {PYTHON_VERSION}（{PYTHON_RELEASE} 构建），校验 "
+            f"{PYTHON_ARCHIVE_SIZE} 字节与 SHA-256，并安装到 {PYTHON_HOME}")
+    found = provision_python()
+    args.python = Path(found["source"])
+    args.python_sha256 = found["base"]["sha256"]
+    return found
+
+
+def ca_store_available():
+    paths = ssl.get_default_verify_paths()
+    return bool((paths.cafile and Path(paths.cafile).is_file())
+                or (paths.capath and Path(paths.capath).is_dir()))
+
+
+def ensure_ca_store(*, provisioning):
+    if ca_store_available():
+        return "系统 CA 信任库可用"
+    manager = package_manager()
+    if not provisioning:
+        require(manager is not None,
+                "系统缺少 CA 信任库，且当前为只读预检；请用正式安装自动补齐或安装 ca-certificates。")
+        raise Blocked("系统缺少 CA 信任库；正式安装会通过软件包管理器自动安装 ca-certificates。")
+    require(manager is not None, "系统缺少 CA 信任库，且没有 apt-get、dnf 或 yum。")
+    return install_distro_packages(["ca-certificates"])
+
+
+def ensure_support_packages(*, openssl_required, update_manager=False):
+    manager = package_manager()
+    missing = []
+    if manager == "apt":
+        names = {"certificates": "ca-certificates", "openssl": "openssl",
+                 "accounts": "passwd", "systemd": "systemd"}
+    elif manager in ("dnf", "yum"):
+        names = {"certificates": "ca-certificates", "openssl": "openssl",
+                 "accounts": "shadow-utils", "systemd": "systemd"}
+    else:
+        names = {}
+    if not ca_store_available():
+        missing.append("certificates")
+    if openssl_required and system_tool("openssl") is None:
+        missing.append("openssl")
+    if not all(system_tool(name) is not None for name in ("useradd", "groupadd", "usermod")):
+        missing.append("accounts")
+    if system_tool("systemctl") is None:
+        missing.append("systemd")
+    update_missing = (
+        (not Path("/run/dbus/system_bus_socket").is_socket(), _polkit_daemon() is None)
+        if update_manager else (False, False)
+    )
+    if missing or any(update_missing):
+        gaps = []
+        if "certificates" in missing:
+            gaps.append("CA 信任库")
+        if "openssl" in missing:
+            gaps.append("OpenSSL")
+        if "accounts" in missing:
+            gaps.append("专用账号工具")
+        if "systemd" in missing:
+            gaps.append("systemd 命令")
+        if update_missing[0]:
+            gaps.append("D-Bus")
+        if update_missing[1]:
+            gaps.append("Polkit")
+        require(manager is not None,
+                f"系统缺少 {'、'.join(gaps)}，且没有 apt-get、dnf 或 yum 可自动补齐。")
+    refreshed = False
+    if manager == "apt" and update_missing[1]:
+        refresh_distro_packages()
+        refreshed = True
+    packages = [names[key] for key in missing if key in names]
+    if update_missing[0]:
+        packages.append("dbus")
+    if update_missing[1]:
+        if manager == "apt":
+            if _apt_package_exists("polkitd"):
+                packages.append("polkitd")
+            elif _apt_package_exists("policykit-1"):
+                packages.append("policykit-1")
+            else:
+                raise Blocked("APT 软件源中没有可安装的 Polkit（polkitd 或 policykit-1）。")
+        else:
+            packages.append("polkit")
+    if packages:
+        install_distro_packages(packages, refresh=(manager == "apt" and not refreshed))
+    if any(update_missing):
+        ensure_update_manager_services()
+    return "CA 信任库、账号工具与 systemd 命令已就绪"
+
+
+def _group_or_none(name):
+    try:
+        return grp.getgrnam(name)
+    except KeyError:
+        return None
+
+
+def _user_or_none(name):
+    try:
+        return pwd.getpwnam(name)
+    except KeyError:
+        return None
+
+
+def _nonlogin_shell(account):
+    return Path(account.pw_shell).name in ("nologin", "false")
+
+
+def ensure_group(name):
+    existing = _group_or_none(name)
+    if existing:
+        require(existing.gr_gid != 0, f"系统组 {name} 的 GID 为 0，拒绝复用。")
+        return existing
+    require(os.geteuid() == 0, "创建专用系统组需要 root 特权准备阶段。")
+    groupadd = system_tool("groupadd")
+    require(groupadd is not None, "缺少 groupadd，无法创建专用系统组。")
+    _run_control([str(groupadd), "--system", name], f"创建服务组 {name}")
+    created = _group_or_none(name)
+    require(created is not None and created.gr_gid != 0, f"创建系统组 {name} 后未找到非 root 组。")
+    return created
+
+
+def ensure_user(name, group, *, uid=None):
+    matching_group = _group_or_none(group)
+    require(matching_group is not None and matching_group.gr_gid != 0,
+            f"专用账号 {name} 的同名主组 {group} 尚未准备。")
+    existing = _user_or_none(name)
+    if existing:
+        require(existing.pw_uid != 0 and existing.pw_gid != 0, f"{name} 不是允许的服务账号。")
+        require(uid is None or existing.pw_uid == uid,
+                f"现有账号 {name} 的 UID 为 {existing.pw_uid}，与批准的 {uid} 不一致。")
+        require(_nonlogin_shell(existing),
+                f"现有账号 {name} 使用可登录 shell（{existing.pw_shell}），拒绝作为专用服务账号。")
+        require(existing.pw_gid == matching_group.gr_gid,
+                f"现有账号 {name} 的主组不是专用组 {group}，拒绝复用或改写其主组。")
+        return existing
+    if uid is not None:
+        require(type(uid) is int and 1 <= uid <= 2**31 - 1, "账号 UID 无效。")
+        try:
+            occupied = pwd.getpwuid(uid)
+        except KeyError:
+            occupied = None
+        require(occupied is None or occupied.pw_name == name,
+                f"UID {uid} 已被账号 {occupied.pw_name if occupied else ''} 使用。")
+    require(os.geteuid() == 0, "创建专用服务账号需要 root 特权准备阶段。")
+    useradd = system_tool("useradd")
+    require(useradd is not None, "缺少 useradd，无法创建专用服务账号。")
+    shell = system_tool("nologin")
+    if shell is None:
+        shell = system_tool("false")
+    require(shell is not None, "缺少 nologin 或 false，无法建立不可登录的服务账号。")
+    argv = [str(useradd), "--system", "--gid", str(group), "--home-dir", "/nonexistent",
+            "--no-create-home", "--shell", str(shell)]
+    if uid is not None:
+        argv += ["--uid", str(uid)]
+    argv.append(name)
+    _run_control(argv, f"创建专用账号 {name}")
+    created = _user_or_none(name)
+    require(created is not None and created.pw_uid != 0, f"创建账号 {name} 后未找到非 root 身份。")
+    return created
+
+
+def _validate_service_identity(name, group_name, requested_uid=None):
+    """Validate an existing dedicated identity without planning or applying repairs."""
+    group = _group_or_none(group_name)
+    user = _user_or_none(name)
+    if group is not None and group.gr_gid == 0:
+        raise Blocked(f"系统组 {group_name} 的 GID 为 0，拒绝复用。")
+    if group is not None:
+        owners = sorted(item.gr_name for item in grp.getgrall() if item.gr_gid == group.gr_gid)
+        require(owners == [group.gr_name],
+                f"系统组 {group_name} 的 GID {group.gr_gid} 与已有组共用，无法作为独立隔离组。")
+    if user is not None and (user.pw_uid == 0 or user.pw_gid == 0):
+        raise Blocked(f"现有账号 {name} 不是独立非 root 服务身份，拒绝复用。")
+    if user is not None:
+        require(_nonlogin_shell(user),
+                f"现有账号 {name} 使用可登录 shell（{user.pw_shell}），拒绝作为专用服务账号。")
+        require(group is not None,
+                f"现有账号 {name} 的主组 {group_name} 不存在，拒绝猜测或改绑已有账号。")
+        require(user.pw_gid == group.gr_gid,
+                f"现有 {name} 账号/组不是独立非 root 服务身份，拒绝复用。")
+        require(requested_uid is None or user.pw_uid == requested_uid,
+                f"现有账号 {name} 的 UID 为 {user.pw_uid}，与指定值 {requested_uid} 不一致。")
+        owners = sorted(item.pw_name for item in pwd.getpwall() if item.pw_uid == user.pw_uid)
+        require(owners == [name],
+                f"UID {user.pw_uid} 与其他现有账号共用，无法保证 {name} 的独立身份。")
+    elif requested_uid is not None:
+        require(type(requested_uid) is int and 1 <= requested_uid <= 2**31 - 1,
+                "入口账号 UID 必须是非零整数。")
+        owners = sorted(item.pw_name for item in pwd.getpwall() if item.pw_uid == requested_uid)
+        require(not owners, f"UID {requested_uid} 已属于账号 {', '.join(owners)}，不会接管或共用。")
+    return group, user
+
+
+def _ensure_service_group_member(account, group):
+    try:
+        groups = os.getgrouplist(account.pw_name, account.pw_gid)
+    except OSError:
+        groups = []
+    if group.gr_gid in groups:
+        return
+    usermod = system_tool("usermod")
+    require(usermod is not None, f"缺少 usermod，无法把 {account.pw_name} 加入服务组 {group.gr_name}。")
+    _run_control([str(usermod), "-a", "-G", group.gr_name, account.pw_name],
+                 f"将账号 {account.pw_name} 加入服务组 {group.gr_name}")
+    groups = os.getgrouplist(account.pw_name, account.pw_gid)
+    require(group.gr_gid in groups,
+            f"账号 {account.pw_name} 无法加入服务组 {group.gr_name}。")
+
+
+def prepare_service_accounts(args):
+    require(os.geteuid() == 0, "系统账号准备需要 root 特权准备阶段。")
+    names = [SERVICE_ACCOUNT]
+    if args.mode == "intranet-http":
+        names.append(INGRESS_ACCOUNT)
+    if uses_update_slot(args):
+        names.append(UPDATER_ACCOUNT)
+    _require_distinct_identities(names)
+    _validate_service_identity(SERVICE_ACCOUNT, SERVICE_ACCOUNT)
+    if args.mode == "intranet-http":
+        _validate_service_identity(
+            INGRESS_ACCOUNT, INGRESS_ACCOUNT, getattr(args, "ingress_uid", None))
+    if uses_update_slot(args):
+        _validate_service_identity(UPDATER_ACCOUNT, UPDATER_ACCOUNT)
+    service_group = ensure_group(SERVICE_ACCOUNT)
+    service = ensure_user(SERVICE_ACCOUNT, SERVICE_ACCOUNT)
+    require(service.pw_gid == service_group.gr_gid,
+            f"现有账号 {SERVICE_ACCOUNT} 的主组不是专用组 {SERVICE_ACCOUNT}，拒绝接管。")
+    ingress = None
+    if args.mode == "intranet-http":
+        ingress_group = ensure_group(INGRESS_ACCOUNT)
+        ingress = ensure_user(INGRESS_ACCOUNT, INGRESS_ACCOUNT, uid=getattr(args, "ingress_uid", None))
+        require(ingress.pw_gid == ingress_group.gr_gid,
+                f"现有账号 {INGRESS_ACCOUNT} 的主组不是专用组 {INGRESS_ACCOUNT}，拒绝接管。")
+        _ensure_service_group_member(ingress, service_group)
+        args.ingress_uid = ingress.pw_uid
+    updater = None
+    if uses_update_slot(args):
+        ensure_group(UPDATER_ACCOUNT)
+        updater = ensure_user(UPDATER_ACCOUNT, UPDATER_ACCOUNT)
+        require(updater.pw_gid == _group_or_none(UPDATER_ACCOUNT).gr_gid,
+                f"现有账号 {UPDATER_ACCOUNT} 的主组不是专用组 {UPDATER_ACCOUNT}，拒绝接管。")
+        _ensure_service_group_member(updater, service_group)
+    identities = [service] + ([ingress] if ingress else []) + ([updater] if updater else [])
+    require(len({item.pw_uid for item in identities}) == len(identities),
+            "服务、入口和更新控制器必须使用三个独立的非 root UID。")
+    return service, ingress, updater
+
+
+def _require_distinct_identities(names):
+    seen = {}
+    for name in names:
+        user = _user_or_none(name)
+        if user is None:
+            continue
+        require(user.pw_uid not in seen,
+                f"账号 {name} 与 {seen[user.pw_uid]} 共用 UID {user.pw_uid}，拒绝复用。")
+        seen[user.pw_uid] = name
+
+
+def prepare_install_root(args, uid, gid):
+    require(os.geteuid() == 0, "创建受保护安装根需要 root 特权准备阶段。")
+    root = args.root
+    require(root is not None and root.is_absolute() and str(root) != "/"
+            and matches(r"/[A-Za-z0-9_./-]+", str(root)),
+            "安装路径须为绝对路径，只允许字母、数字、点、短线、下划线和斜线。")
+    physical(root)
+    require(not root.exists() and not root.is_symlink(), "目标目录已存在，不会覆盖或重装。")
+    marker = root.parent
+    missing = []
+    while True:
+        try:
+            marker.lstat()
+            break
+        except FileNotFoundError:
+            missing.append(marker)
+            marker = marker.parent
+    info = marker.lstat()
+    require(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode)
+            and marker.resolve() == marker and info.st_uid == 0
+            and info.st_mode & 0o022 == 0,
+            f"安装根的现有上级目录 {marker} 不可信或可被其他账号写入。")
+    for directory in reversed(missing):
+        directory.mkdir(mode=0o711)
+        directory.chmod(0o711)
+        os.chown(directory, 0, 0)
+    root.mkdir(mode=0o700)
+    os.chown(root, uid, gid)
+    root.chmod(0o700)
+    args._prepared_root = True
+    return root
+
+
+def ensure_bootstrap_guard():
+    require(os.geteuid() == 0, "安装受保护启动器需要 root 特权准备阶段。")
+    data = Path(__file__).read_bytes()
+    return install_admin_bytes(INSTALLER_GUARD, data, sha(data), mode=0o755)
+
+
+def chown_tree(path, uid, gid):
+    def visit(item):
+        info = item.lstat()
+        require(not stat.S_ISLNK(info.st_mode), f"暂存目录含有链接：{item}")
+        os.chown(item, uid, gid, follow_symlinks=False)
+        if stat.S_ISDIR(info.st_mode):
+            for child in sorted(item.iterdir()):
+                visit(child)
+
+    visit(path)
+    path.chmod(0o700)
+
+
+def drop_privileges(uid, gid, groups=()):
+    require(os.geteuid() == 0 and type(uid) is int and uid > 0
+            and type(gid) is int and gid > 0, "特权降级参数无效。")
+    groups = tuple(groups)
+    require(all(type(item) is int and item > 0 for item in groups), "附加服务组参数无效。")
+    os.setgroups(list(dict.fromkeys(groups)))
+    os.setgid(gid)
+    os.setuid(uid)
+    require(os.geteuid() == uid and os.getegid() == gid, "未能切换到专用非 root 服务账号。")
+
+
+def run_as_user(argv, uid, gid, label, *, cwd=None, env=None, data=b"", timeout=180, groups=()):
+    require(os.geteuid() == 0 and type(uid) is int and 0 < uid < 2**31
+            and type(gid) is int and 0 < gid < 2**31, "受限子进程身份无效。")
+    require(all(isinstance(item, (str, Path)) for item in argv), "受限子进程命令无效。")
+    try:
+        process = subprocess.Popen(
+            [str(item) for item in argv], cwd=cwd, env=dict(ENV, **(env or {})),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            preexec_fn=lambda: drop_privileges(uid, gid, groups))
+        stdout, stderr = process.communicate(data, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.communicate()
+        raise Blocked(f"{label}超时；已终止该子进程。") from None
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Blocked(f"{label}无法执行：{type(exc).__name__}。") from None
+    if process.returncode != 0:
+        detail = stderr.decode("utf-8", "replace").strip()
+        detail = re.sub(r"[\x00-\x1f\x7f]+", " ", detail)[-400:]
+        suffix = f"；最后输出：{detail}" if detail else ""
+        raise Blocked(f"{label}失败（退出码 {process.returncode}）{suffix}")
+    return stdout
+
+
+def service_unit(base, uid, gid, pin, *, guard_python=PYTHON_BIN, managed=None):
+    base = physical(base)
+    require(matches(SHA, pin),
+            "服务运行时绑定无效。")
+    require(type(uid) is int and 0 < uid < 2**31 and type(gid) is int and 0 < gid < 2**31,
+            "服务账号 UID/GID 无效。")
+    require(re.fullmatch(r"/[A-Za-z0-9_./-]+", str(base)) and ".." not in base.parts,
+            "安装路径含不安全字符。")
+    guard_python = physical(Path(guard_python))
+    require(re.fullmatch(r"/[A-Za-z0-9_./-]+", str(guard_python)) and ".." not in guard_python.parts,
+            "启动保护解释器路径含不安全字符。")
+    run = f"{guard_python} -I -B -S {INSTALLER_GUARD} --service {base} {pin}"
+    extra = ""
+    if managed is not None:
+        profile, expected = managed
+        require(re.fullmatch(r"/[A-Za-z0-9_./-]+", str(profile)) and ".." not in Path(profile).parts
+                and matches(SHA, expected), "更新控制配置路径或摘要无效。")
+        extra = f" --web-update {profile} {expected}"
+    return f"""[Unit]
+Description=Pivot V1 private workspace
+After=network.target
+StartLimitIntervalSec=180
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User={uid}
+Group={gid}
+WorkingDirectory={base}/app
+RuntimeDirectory=pivot2-v1
+RuntimeDirectoryMode=0750
+UMask=0077
+ExecStart={run} start{extra}
+ExecStartPost={run} ready{extra}
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=150
+TimeoutStopSec=75
+KillMode=mixed
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths={base}/state
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def install_system_service(base, uid, gid, pin, *, guard_python=PYTHON_BIN, managed=None):
+    require(os.geteuid() == 0, "登记系统服务需要 root 特权准备阶段。")
+    check_service_registration()
+    content = service_unit(base, uid, gid, pin, guard_python=guard_python, managed=managed).encode()
+    systemctl = system_tool("systemctl")
+    require(systemctl is not None, "缺少 systemctl，不能登记和启动系统服务。")
+    created = False
+    try:
+        fd = os.open(SYSTEM_UNIT, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+        created = True
+        try:
+            os.fchown(fd, 0, 0)
+            os.fchmod(fd, 0o644)
+            view = memoryview(content)
+            while view:
+                written = os.write(fd, view)
+                require(written > 0, "写入 systemd 单元失败。")
+                view = view[written:]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        analyzer = system_tool("systemd-analyze")
+        if analyzer is not None:
+            _run_control([str(analyzer), "verify", str(SYSTEM_UNIT)], "校验 systemd 单元", timeout=45)
+        _run_control([str(systemctl), "daemon-reload"], "重新加载 systemd 配置", timeout=45)
+        _run_control([str(systemctl), "enable", "--now", "pivot2-v1.service"],
+                     "启用并启动 Pivot 服务", timeout=190)
+        _run_control([str(systemctl), "is-active", "--quiet", "pivot2-v1.service"],
+                     "确认 Pivot 服务状态", timeout=30)
+        state = Path(base) / "state"
+        info = state.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == uid and info.st_gid == gid
+                and stat.S_IMODE(info.st_mode) == 0o700,
+                "首次实例状态目录的归属或权限不正确。")
+        instance = state / "instance"
+        record = instance.lstat()
+        require(stat.S_ISREG(record.st_mode) and record.st_nlink == 1
+                and record.st_uid == uid and record.st_gid == gid
+                and not record.st_mode & 0o077 and 0 < record.st_size <= 1024,
+                "服务未完成首次实例初始化。")
+        require(not (state / "first-start").exists(), "首次数据库和实例初始化未完成。")
+    except BaseException:
+        if created:
+            for argv in ([str(systemctl), "disable", "--now", "pivot2-v1.service"],
+                         [str(systemctl), "daemon-reload"]):
+                try:
+                    subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, timeout=45, env=dict(ENV))
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            try:
+                current = SYSTEM_UNIT.lstat()
+                if (stat.S_ISREG(current.st_mode) and current.st_nlink == 1
+                        and SYSTEM_UNIT.read_bytes() == content):
+                    SYSTEM_UNIT.unlink()
+                    subprocess.run([str(systemctl), "daemon-reload"], stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   timeout=45, env=dict(ENV))
+            except (OSError, subprocess.SubprocessError):
+                pass
+        raise
+    return SYSTEM_UNIT
+
+
+def install_updater_code(source):
+    """Install an independent root-owned controller tree from the verified snapshot."""
+    require(os.geteuid() == 0, "准备受控更新控制器需要 root 特权准备阶段。")
+    source = physical(Path(source))
+    require(source.is_dir() and not source.is_symlink(), "受审源码目录不可用。")
+    require(not UPDATER_CODE.parent.exists() and not UPDATER_CODE.parent.is_symlink(),
+            f"更新控制器目录 {UPDATER_CODE.parent} 已存在，拒绝接管。")
+    secure_mkdirs(UPDATER_CODE.parent, mode=0o755)
+    UPDATER_CODE.mkdir(mode=0o755)
+    os.chown(UPDATER_CODE, 0, 0)
+    UPDATER_CODE.chmod(0o755)
+    for name in ("deploy", "pivot_release_update", "pivot_cloud"):
+        _copy_plain_tree(source / name, UPDATER_CODE / name)
+    install_root = UPDATER_CODE / "install"
+    install_root.mkdir(mode=0o755)
+    os.chown(install_root, 0, 0)
+    install_root.chmod(0o755)
+    bootstrap = Path(__file__).read_bytes()
+    install_owned_bytes(install_root / "pivot.py", bootstrap, 0, 0, 0o644)
+    verify_root_tree(UPDATER_CODE)
+    return UPDATER_CODE
+
+
+def provision_updater_runtime(python, wheelhouse):
+    """Create a separate root-owned dependency runtime for the update controller."""
+    require(os.geteuid() == 0, "准备受控更新运行时需要 root 特权准备阶段。")
+    require(not UPDATER_RUNTIME.exists() and not UPDATER_RUNTIME.is_symlink(),
+            f"更新控制器运行时 {UPDATER_RUNTIME} 已存在，拒绝接管。")
+    UPDATER_RUNTIME.mkdir(mode=0o755)
+    os.chown(UPDATER_RUNTIME, 0, 0)
+    UPDATER_RUNTIME.chmod(0o755)
+    source = physical(Path(python["source"]))
+    with install_workdir() as home:
+        env = dict(ENV, HOME=str(home), PIP_CONFIG_FILE=os.devnull,
+                   XDG_CACHE_HOME=str(home / "cache"), PYTHONDONTWRITEBYTECODE="1")
+        with regular(source, admin=True) as (fd, _):
+            made = invoke(fd, source, ["-m", "venv", "--copies", str(UPDATER_RUNTIME)],
+                          env=env, capture_output=True, timeout=300)
+        require(made.returncode == 0, "创建受控更新控制器独立运行时失败。")
+        runtime_python = UPDATER_RUNTIME / "bin/python"
+        with regular(runtime_python, admin=True) as (fd, _):
+            installed = invoke(
+                fd, runtime_python,
+                ["-m", "pip", "--isolated", "install", "--disable-pip-version-check",
+                 "--no-cache-dir", "--no-index", "--no-compile", "--only-binary=:all:",
+                 "--require-hashes", "--find-links", str(wheelhouse),
+                 "-r", str(Path(wheelhouse) / "requirements.txt")],
+                env=env, capture_output=True, timeout=600)
+        require(installed.returncode == 0, "受控更新控制器离线依赖安装失败。")
+    verify_root_tree(UPDATER_RUNTIME, allowed_roots=(Path(python["source"]).parent.parent,))
+    return UPDATER_RUNTIME
+
+
+def _polkit_daemon():
+    for path in (Path("/usr/lib/polkit-1/polkitd"), Path("/usr/libexec/polkitd")):
+        if path.is_file():
+            return path
+    return None
+
+
+def ensure_update_manager_services():
+    """Start the installed D-Bus and Polkit services without replacing other units."""
+    require(os.geteuid() == 0, "启动 D-Bus 与 Polkit 需要 root 特权准备阶段。")
+    systemctl = system_tool("systemctl")
+    require(systemctl is not None, "缺少 systemctl，不能启用受控更新权限。")
+    if not Path("/run/dbus/system_bus_socket").is_socket():
+        _run_control([str(systemctl), "start", "dbus.service"], "启动 D-Bus", timeout=60)
+    _run_control([str(systemctl), "start", "polkit.service"], "启动 Polkit", timeout=60)
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if Path("/run/dbus/system_bus_socket").is_socket() and _polkit_daemon() is not None:
+            return "D-Bus 与 Polkit 已运行"
+        time.sleep(0.25)
+    raise Blocked("D-Bus 或 Polkit 启动后仍不可用；未安装受控更新槽。")
+
+
+def updater_unit(profile, profile_sha256):
+    require(os.geteuid() == 0, "生成更新控制器单元需要 root 特权准备阶段。")
+    updater = _user_or_none(UPDATER_ACCOUNT)
+    require(updater is not None and updater.pw_uid > 0 and updater.pw_gid > 0,
+            "更新控制器专用账号尚未创建。")
+    require(matches(SHA, profile_sha256), "更新控制器配置摘要无效。")
+    profile = physical(Path(profile))
+    require(re.fullmatch(r"/[A-Za-z0-9_./-]+", str(profile)) and ".." not in profile.parts,
+            "更新控制器配置路径无效。")
+    command = (
+        f"{UPDATER_RUNTIME / 'bin/python'} -I -B "
+        f"{UPDATER_CODE / 'deploy/release_service.py'} "
+        f"--profile {profile} --profile-sha256 {profile_sha256}"
+    )
+    return f"""[Unit]
+Description=Pivot V1 controlled release updater
+After=network-online.target pivot2-v1.service
+Wants=network-online.target
+StartLimitIntervalSec=180
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User={updater.pw_uid}
+Group={updater.pw_gid}
+SupplementaryGroups={SERVICE_ACCOUNT}
+WorkingDirectory={UPDATER_CODE}
+UMask=0077
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart={command}
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=45
+TimeoutStopSec=75
+KillMode=mixed
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths={UPDATER_ROOT}
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def updater_polkit_rule(updater_uid):
+    require(type(updater_uid) is int and 0 < updater_uid < 2**31, "更新控制器 UID 无效。")
+    return f"""polkit.addRule(function(action, subject) {{
+    if (action.id !== "org.freedesktop.systemd1.manage-units") {{
+        return polkit.Result.NOT_HANDLED;
+    }}
+    var unit = action.lookup("unit");
+    var verb = action.lookup("verb");
+    if (subject.uid === {updater_uid} && unit === "pivot2-v1.service" &&
+        (verb === "start" || verb === "stop")) {{
+        return polkit.Result.YES;
+    }}
+    return polkit.Result.NOT_HANDLED;
+}});
+"""
+
+
+DATABASE_PROVISION = r"""
+import json
+import re
+import sys
+from pathlib import Path
+
+import psycopg
+from psycopg import sql
+
+
+base = Path(sys.argv[1])
+port = int(sys.argv[2])
+action = sys.argv[3]
+runtime = base / "runtime"
+if not (sys.platform == "linux" and sys.executable == str(runtime / "bin/python")
+        and sys.prefix == str(runtime) and 1 <= port <= 65535):
+    raise SystemExit("database helper runtime is not the selected instance")
+try:
+    payload = json.load(sys.stdin)
+except Exception:
+    raise SystemExit("database helper input is invalid")
+if not isinstance(payload, dict):
+    raise SystemExit("database helper input is invalid")
+key_path = base / "state" / "postgres.key"
+key = key_path.read_text(encoding="ascii").strip()
+if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", key):
+    raise SystemExit("instance database credential is malformed")
+admin_dsn = f"postgresql://pivot:{key}@127.0.0.1:{port}/postgres"
+try:
+    with psycopg.connect(admin_dsn, connect_timeout=5) as db:
+        db.execute("SET LOCAL statement_timeout = '5000ms'")
+        data_directory = db.execute("SHOW data_directory").fetchone()[0]
+        schema = db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+        if Path(data_directory) != base / "state" / "postgres" or schema != "0003":
+            raise SystemExit("instance database identity or schema mismatch")
+        if action == "inspect":
+            result = {"schema": schema, "data_directory": data_directory}
+        elif action == "reader":
+            role = payload.get("role")
+            password = payload.get("password")
+            if (role != "pivot2_updater"
+                    or not isinstance(password, str)
+                    or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", password)):
+                raise SystemExit("database reader request is invalid")
+            if db.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).fetchone():
+                raise SystemExit("database reader role already exists")
+            db.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                sql.Identifier(role), sql.Literal(password)))
+            db.execute(sql.SQL("GRANT CONNECT ON DATABASE postgres TO {}").format(sql.Identifier(role)))
+            db.execute(sql.SQL("GRANT pg_read_all_settings TO {}").format(sql.Identifier(role)))
+            db.execute(sql.SQL("GRANT pg_read_all_data TO {}").format(sql.Identifier(role)))
+            flags = db.execute(
+                "SELECT rolsuper, rolcreaterole, rolcreatedb, rolbypassrls FROM pg_roles WHERE rolname=%s",
+                (role,)).fetchone()
+            memberships = [db.execute("SELECT pg_has_role(%s, %s, 'MEMBER')",
+                                      (role, builtin)).fetchone()[0]
+                           for builtin in ("pg_read_all_settings", "pg_read_all_data")]
+            if flags != (False, False, False, False) or memberships != [True, True]:
+                raise SystemExit("database reader role permissions are not minimal")
+            result = {"schema": schema, "data_directory": data_directory, "role": role}
+        else:
+            raise SystemExit("unknown database helper action")
+except (psycopg.Error, OSError, ValueError, TypeError):
+    raise SystemExit("instance database operation failed")
+print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+"""
+
+
+def provision_instance_database(args, base, service, *, create_reader=False):
+    """Inspect the fresh instance database and optionally create its restricted reader."""
+    password = secrets.token_urlsafe(32) if create_reader else None
+    payload = {} if not create_reader else {"role": UPDATER_DB_ROLE, "password": password}
+    runtime_python = physical(base) / "runtime/bin/python"
+    output = run_as_user(
+        [runtime_python, "-I", "-B", "-c", DATABASE_PROVISION, str(base),
+         str(args.port + 1), "reader" if create_reader else "inspect"],
+        service.pw_uid, service.pw_gid,
+        "准备更新控制器只读数据库账号" if create_reader else "核对首次数据库版本",
+        cwd=base, env={"HOME": str(base / "state/home")},
+        data=json.dumps(payload, separators=(",", ":")).encode("ascii"), timeout=60)
+    try:
+        result = json.loads(output)
+    except (UnicodeError, ValueError):
+        raise Blocked("数据库核对结果无效；未建立受控更新槽。") from None
+    require(type(result) is dict and result.get("schema") == "0003"
+            and result.get("data_directory") == str(physical(base) / "state/postgres")
+            and (not create_reader or result.get("role") == UPDATER_DB_ROLE),
+            "首次数据库版本或数据目录不符合受控更新要求。")
+    return password, result
+
+
+def prepare_update_directories(service_group, updater):
+    require(os.geteuid() == 0, "创建受控更新目录需要 root 特权准备阶段。")
+    create_protected_dir(UPDATE_CONFIG, 0, 0, 0o755)
+    create_protected_dir(UPDATE_RECEIPT, 0, updater.pw_gid, 0o750)
+    create_protected_dir(UPDATER_PRIVATE, updater.pw_uid, updater.pw_gid, 0o700)
+    create_protected_dir(UPDATER_ROOT, updater.pw_uid, service_group.gr_gid, 0o710)
+
+
+def _updater_environment(updater):
+    return {"HOME": str(UPDATER_PRIVATE), "TMPDIR": str(UPDATER_PRIVATE),
+            "PYTHONDONTWRITEBYTECODE": "1"}
+
+
+def prepare_update_profile(args, host, updater, service_group):
+    """Run the signed offline profile preparer as the independent controller identity."""
+    script = UPDATER_CODE / "deploy/prepare_github_update_profile.py"
+    require(script.is_file() and not script.is_symlink(), "更新控制器配置工具缺失。")
+    with tempfile.TemporaryDirectory(prefix=".profile-", dir=UPDATER_PRIVATE) as folder:
+        work = Path(folder)
+        os.chown(work, updater.pw_uid, updater.pw_gid)
+        work.chmod(0o700)
+        host_raw = json.dumps(host, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+        host_path = work / "host.json"
+        install_owned_bytes(host_path, host_raw, updater.pw_uid, updater.pw_gid, 0o600)
+        draft = work / "profile.json"
+        output = run_as_user(
+            [UPDATER_PYTHON, "-I", "-B", script, "--host", host_path, "--github-immutable",
+             "--gh", args.gh, "--gh-sha256", args.gh_sha256,
+             "--trusted-root", args.trusted_root, "--trusted-root-sha256", args.trusted_root_sha256,
+             "--output", draft],
+            updater.pw_uid, updater.pw_gid, "生成受控更新控制器配置",
+            cwd=UPDATER_CODE, env=_updater_environment(updater),
+            timeout=120, groups=(service_group.gr_gid,))
+        reported = output.decode("ascii", "strict").strip()
+        require(matches(SHA, reported), "更新控制器配置工具未返回精确摘要。")
+        raw = read_owned_bytes(draft, updater.pw_uid, updater.pw_gid, 8192, {0o600})
+        require(sha(raw) == reported, "更新控制器配置摘要与生成内容不一致。")
+        decoded = json.loads(raw, object_pairs_hook=_object)
+        require(type(decoded) is dict and decoded.get("v") == 3
+                and decoded.get("source") == NATIVE
+                and all(decoded.get(key) == value for key, value in host.items())
+                and decoded.get("gh") == str(args.gh)
+                and decoded.get("gh_sha256") == args.gh_sha256
+                and decoded.get("trusted_root") == str(args.trusted_root)
+                and decoded.get("trusted_root_sha256") == args.trusted_root_sha256,
+                "更新控制器配置没有精确绑定本机身份和验证器。")
+        return raw, reported
+
+
+def write_update_receipt(base, service, updater, pin, evidence, profile_sha256, worker_protocol):
+    """Copy only first-install evidence into a root-owned receipt controlled by installer."""
+    require(os.geteuid() == 0, "登记更新证据需要 root 特权准备阶段。")
+    base = physical(base)
+    for name, expected in evidence.items():
+        actual = read_owned_bytes(base / name, service.pw_uid, service.pw_gid,
+                                  max(len(expected), 1), {0o600})
+        require(actual == expected, f"首装文件 {name} 在准备期间发生变化。")
+    installation_raw = read_owned_bytes(base / "installation.json", service.pw_uid, service.pw_gid,
+                                        65536, {0o600})
+    seal_raw = read_owned_bytes(base / "runtime.seal", service.pw_uid, service.pw_gid,
+                                65536, {0o600})
+    require(sha(seal_raw) == pin, "首装运行时绑定已改变。")
+    instance_raw = read_owned_bytes(base / "state/instance", service.pw_uid, service.pw_gid,
+                                    1024, {0o600}).strip()
+    try:
+        instance = instance_raw.decode("ascii")
+    except UnicodeError:
+        raise Blocked("首次实例标识不是 ASCII。") from None
+    require(matches(r"[0-9a-f]{32}", instance), "首次实例标识无效。")
+    manifest_sha256 = sha(evidence[INDEX])
+    approval = {
+        "v": 1,
+        "instance": instance,
+        "schema": "0003",
+        "worker_protocol": worker_protocol,
+        "profile_sha256": profile_sha256,
+        "manifest_sha256": manifest_sha256,
+        "runtime_sha256": pin,
+    }
+    approval_raw = json.dumps(approval, sort_keys=True, separators=(",", ":"),
+                              ensure_ascii=True).encode("ascii")
+    files = {
+        "approval.json": approval_raw,
+        "installation.json": installation_raw,
+        "runtime.seal": seal_raw,
+        "manifest.json": evidence["manifest.json"],
+        INDEX: evidence[INDEX],
+        BUNDLE: evidence[BUNDLE],
+    }
+    for name, data in files.items():
+        install_admin_bytes(
+            UPDATE_RECEIPT / name, data, sha(data), mode=0o640, gid=updater.pw_gid)
+    return {"instance": instance, "approval_sha256": sha(approval_raw)}
+
+
+def _system_service_state(name):
+    systemctl = system_tool("systemctl")
+    require(systemctl is not None, "缺少 systemctl。")
+    try:
+        result = subprocess.run(
+            [str(systemctl), "--no-ask-password", "--no-pager", "show",
+             "--property=MainPID", "--property=ActiveState", name],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, env=dict(ENV))
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Blocked(f"无法读取 {name} 状态：{type(exc).__name__}。") from None
+    require(result.returncode == 0, f"systemd 无法读取 {name} 状态。")
+    values = {}
+    for line in result.stdout.splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            values[key] = value
+    try:
+        pid = int(values["MainPID"])
+    except (KeyError, ValueError):
+        raise Blocked(f"{name} 返回了无效的主进程状态。") from None
+    require(pid >= 0 and values.get("ActiveState") in {
+        "active", "activating", "deactivating", "inactive", "failed", "reloading"},
+        f"{name} 返回了无法识别的 systemd 状态。")
+    return pid, values["ActiveState"]
+
+
+def _wait_system_service(name, *, active, timeout):
+    deadline = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            pid, state = _system_service_state(name)
+            if active and pid > 0 and state == "active":
+                return pid
+            if not active and pid == 0 and state in {"inactive", "failed"}:
+                return 0
+            last = f"MainPID={pid}，ActiveState={state}"
+        except Blocked as exc:
+            last = str(exc)
+        time.sleep(0.3)
+    raise Blocked(f"{name} 未达到预期状态（{last or '无状态'}）；不会打开入口。")
+
+
+def stop_pivot_service():
+    systemctl = system_tool("systemctl")
+    require(systemctl is not None, "缺少 systemctl。")
+    _run_control([str(systemctl), "stop", "pivot2-v1.service"],
+                 "停止首次初始化服务以建立受控更新槽", timeout=90)
+    _wait_system_service("pivot2-v1.service", active=False, timeout=45)
+
+
+def start_pivot_service(name, *, timeout=45):
+    systemctl = system_tool("systemctl")
+    require(systemctl is not None, "缺少 systemctl。")
+    _run_control([str(systemctl), "start", name], f"启动 {name}", timeout=200)
+    return _wait_system_service(name, active=True, timeout=timeout)
+
+
+def install_update_manager_files(args, updater, profile_sha256):
+    unit_raw = updater_unit(UPDATE_PROFILE, profile_sha256).encode("ascii")
+    rule_raw = updater_polkit_rule(updater.pw_uid).encode("ascii")
+    install_admin_bytes(UPDATER_RULE, rule_raw, sha(rule_raw), mode=0o644)
+    args._polkit_rule = rule_raw
+    install_admin_bytes(UPDATER_UNIT, unit_raw, sha(unit_raw), mode=0o644)
+    args._updater_unit = unit_raw
+    return unit_raw, rule_raw
+
+
+def replace_managed_service_unit(args, base, service, pin, profile_sha256):
+    """Replace only the exact unmanaged unit this installer created moments ago."""
+    old = service_unit(base, service.pw_uid, service.pw_gid, pin,
+                       guard_python=PYTHON_BIN).encode("ascii")
+    current = read_owned_bytes(SYSTEM_UNIT, 0, 0, MIB, {0o644})
+    require(current == old, "原服务单元已被其他操作修改，拒绝替换为受控更新单元。")
+    new = service_unit(base, service.pw_uid, service.pw_gid, pin, guard_python=PYTHON_BIN,
+                       managed=(UPDATE_PROFILE, profile_sha256)).encode("ascii")
+    temporary = SYSTEM_UNIT.with_name(f".{SYSTEM_UNIT.name}.{secrets.token_hex(6)}")
+    try:
+        install_owned_bytes(temporary, new, 0, 0, 0o644)
+        require(read_owned_bytes(SYSTEM_UNIT, 0, 0, MIB, {0o644}) == old,
+                "原服务单元在替换前发生变化。")
+        os.replace(temporary, SYSTEM_UNIT)
+        args._managed_unit = new
+        directory = os.open(SYSTEM_UNIT.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+    require(read_owned_bytes(SYSTEM_UNIT, 0, 0, MIB, {0o644}) == new,
+            "受控更新服务单元写入后校验失败。")
+    return new
+
+
+def _run_update_initializer(args, service_group, updater, approval_sha256, *, check):
+    command = [
+        UPDATER_PYTHON, "-I", "-B", UPDATER_CODE / "deploy/initialize_github_update.py",
+        "--profile", UPDATE_PROFILE, "--profile-sha256", args._update_profile_sha256,
+        "--receipt", UPDATE_RECEIPT, "--approval-sha256", approval_sha256,
+    ]
+    if check:
+        command.append("--check")
+    return run_as_user(
+        command, updater.pw_uid, updater.pw_gid,
+        "预检同版本受控更新槽" if check else "初始化同版本受控更新槽",
+        cwd=UPDATER_CODE, env=_updater_environment(updater),
+        timeout=900, groups=(service_group.gr_gid,))
+
+
+def _verify_update_slot(base, service, service_group, updater, pin, profile_sha256, evidence,
+                        instance):
+    doc = json.loads(evidence[INDEX], object_pairs_hook=_object)
+    build_id = doc["commit"]
+    root = physical(UPDATER_ROOT)
+    info = root.lstat()
+    require(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode)
+            and root.resolve(strict=True) == root
+            and info.st_uid == updater.pw_uid and info.st_gid == service_group.gr_gid
+            and stat.S_IMODE(info.st_mode) == 0o710 and not _overlap(base, root),
+            "受控更新槽根目录必须是更新账号所有、服务组 0710、且不与应用根重叠的真实目录。")
+    lock = (root / "lock").lstat()
+    require(stat.S_ISREG(lock.st_mode) and lock.st_nlink == 1 and lock.st_size == 0
+            and lock.st_uid == updater.pw_uid and lock.st_gid == updater.pw_gid
+            and stat.S_IMODE(lock.st_mode) == 0o600,
+            "受控更新槽锁文件的归属或权限不符合要求。")
+    for name, uid, gid, modes in (
+        ("state.json", updater.pw_uid, updater.pw_gid, {0o600}),
+        ("admission.json", updater.pw_uid, service_group.gr_gid, {0o640}),
+        ("controller/pivot2-v1.service", updater.pw_uid, updater.pw_gid, {0o600}),
+    ):
+        read_owned_bytes(root / name, uid, gid, 2 * MIB, modes)
+    release_dir = root / "releases" / build_id
+    release_info = release_dir.lstat()
+    require(stat.S_ISDIR(release_info.st_mode) and not stat.S_ISLNK(release_info.st_mode)
+            and release_info.st_uid == updater.pw_uid and release_info.st_gid == service_group.gr_gid
+            and stat.S_IMODE(release_info.st_mode) == 0o750,
+            "受控更新槽没有本次正式版本的发布目录。")
+    for name, mode in (("releases", 0o710), ("rpc", 0o750), ("controller", 0o700)):
+        item = root / name
+        info = item.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == updater.pw_uid
+                and (info.st_gid == updater.pw_gid if name == "controller"
+                     else info.st_gid == service_group.gr_gid)
+                and stat.S_IMODE(info.st_mode) == mode,
+                f"受控更新槽目录 {name} 的归属或权限不符合要求。")
+    current = root / "current"
+    require(current.is_symlink() and os.readlink(current) == f"releases/{build_id}",
+            "受控更新槽的 current 未指向本次正式版本。")
+    draft = read_owned_bytes(root / "controller/pivot2-v1.service",
+                             updater.pw_uid, updater.pw_gid, MIB, {0o600})
+    expected = service_unit(base, service.pw_uid, service.pw_gid, pin, guard_python=PYTHON_BIN,
+                            managed=(UPDATE_PROFILE, profile_sha256)).encode("ascii")
+    require(draft == expected, "同版本受控更新槽生成的单元与本机绑定不一致。")
+    admission = json.loads(read_owned_bytes(
+        root / "admission.json", updater.pw_uid, service_group.gr_gid, 4096, {0o640}),
+        object_pairs_hook=_object)
+    require(admission.get("install_id") == instance
+            and admission.get("build_id") == build_id and admission.get("phase") == "active"
+            and admission.get("schema") == "0003",
+            "受控更新槽的初始准入记录与本次实例不一致。")
+    return doc
+
+
+def attach_update_slot(args, base, service, service_group, updater, pin, evidence):
+    """Provision the same-version controller slot after verified first initialization."""
+    require(os.geteuid() == 0 and uses_update_slot(args), "只有正式受控首装可建立更新槽。")
+    base = physical(base)
+    doc = json.loads(evidence[INDEX], object_pairs_hook=_object)
+    worker_protocol = doc["manifest"]["worker_protocol"]
+    require(number(worker_protocol, 2**31 - 1) and doc["manifest"]["schema"] == "0003",
+            "正式版更新协议或数据库版本不受本首装支持。")
+    prepare_update_directories(service_group, updater)
+
+    inspection_password, inspected = provision_instance_database(args, base, service)
+    verification_password, verified = provision_instance_database(
+        args, base, service, create_reader=True)
+    require(inspection_password is None and verification_password not in (None, "")
+            and inspected["schema"] == verified["schema"] == "0003",
+            "更新控制器只读数据库准备失败。")
+    dsn = (f"postgresql://{UPDATER_DB_ROLE}:{quote(verification_password, safe='')}"
+           f"@127.0.0.1:{args.port + 1}/postgres")
+    db_description = json.dumps(
+        {"dsn": dsn, "data_directory": str(base / "state/postgres")},
+        sort_keys=True, separators=(",", ":")).encode("ascii")
+    install_owned_bytes(UPDATER_DB_DESCRIPTION, db_description, updater.pw_uid, updater.pw_gid, 0o600)
+
+    instance_raw = read_owned_bytes(base / "state/instance", service.pw_uid, service.pw_gid,
+                                    1024, {0o600}).strip()
+    try:
+        instance = instance_raw.decode("ascii")
+    except UnicodeError:
+        raise Blocked("首次实例标识不是 ASCII。") from None
+    require(matches(r"[0-9a-f]{32}", instance), "首次实例标识无效。")
+    base_digest = doc["foundation"]["base_sha256"]
+    require(matches(SHA, base_digest), "正式发行未绑定运行基础摘要。")
+    host = {
+        "installation": instance,
+        "app_base": str(base),
+        "release_root": str(UPDATER_ROOT),
+        "controller_uid": updater.pw_uid,
+        "app_uid": service.pw_uid,
+        "sharing_gid": service_group.gr_gid,
+        "public_origin": args.origin,
+        "base_digest": base_digest,
+        "db_description": str(UPDATER_DB_DESCRIPTION),
+    }
+    profile_raw, profile_sha256 = prepare_update_profile(args, host, updater, service_group)
+    install_admin_bytes(UPDATE_PROFILE, profile_raw, profile_sha256,
+                        mode=0o640, gid=service_group.gr_gid)
+    args._update_profile_sha256 = profile_sha256
+    args._update_instance = instance
+    receipt = write_update_receipt(base, service, updater, pin, evidence, profile_sha256, worker_protocol)
+    args._update_instance = receipt["instance"]
+
+    stop_pivot_service()
+    _run_update_initializer(args, service_group, updater, receipt["approval_sha256"], check=True)
+    require(not any(UPDATER_ROOT.iterdir()), "受控更新槽 --check 后仍残留写入；拒绝继续。")
+    _run_update_initializer(args, service_group, updater, receipt["approval_sha256"], check=False)
+    _verify_update_slot(base, service, service_group, updater, pin, profile_sha256, evidence,
+                        instance)
+    unit_raw, rule_raw = install_update_manager_files(args, updater, profile_sha256)
+    replace_managed_service_unit(args, base, service, pin, profile_sha256)
+
+    systemctl = system_tool("systemctl")
+    require(systemctl is not None, "缺少 systemctl。")
+    _run_control([str(systemctl), "daemon-reload"], "重新加载 systemd 配置", timeout=45)
+    _run_control([str(systemctl), "enable", "pivot2-v1-updater.service"],
+                 "启用受控更新控制器", timeout=45)
+    start_pivot_service("pivot2-v1.service")
+    start_pivot_service("pivot2-v1-updater.service")
+    rpc = UPDATER_ROOT / "rpc/release.sock"
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        try:
+            info = rpc.lstat()
+            if stat.S_ISSOCK(info.st_mode) and info.st_uid == updater.pw_uid \
+                    and info.st_gid == service_group.gr_gid \
+                    and stat.S_IMODE(info.st_mode) == 0o660:
+                break
+        except FileNotFoundError:
+            pass
+        _system_service_state("pivot2-v1-updater.service")
+        time.sleep(0.25)
+    else:
+        raise Blocked("受控更新控制器未发布受保护的本地 RPC 套接字。")
+    time.sleep(1)
+    _wait_system_service("pivot2-v1.service", active=True, timeout=5)
+    _wait_system_service("pivot2-v1-updater.service", active=True, timeout=5)
+    return {"profile_sha256": profile_sha256, "updater_unit_sha256": sha(unit_raw),
+            "polkit_rule_sha256": sha(rule_raw), "instance": instance}
+
+
 def check_systemd():
     require(Path("/run/systemd/system").is_dir(),
-            "未检测到运行中的 systemd，不能保证退出 SSH 后常驻。请管理员提供以 systemd 为 PID 1 的主机。")
+            "未检测到运行中的 systemd（PID 1）。安装器可以安装 systemd 软件包，但不能在本次运行中把 init "
+            "替换为 PID 1，也不会自动重启主机；请在已由 systemd 启动的服务器或容器运行。")
     return "systemd 正在运行"
 
 
@@ -1026,40 +2667,56 @@ def check_ports(args):
     return f"{args.port}-{args.port + 3} 可用于本机私有服务"
 
 
-def check_ingress_uid(args):
+def check_ingress_uid(args, *, allow_create=False):
     if args.mode != "intranet-http":
         return "当前模式不需要独立入口 UID"
-    uid = getattr(args, "ingress_uid", None)
-    require(type(uid) is int and 1 <= uid <= 2**31 - 1,
-            "内网模式须提供独立非零专用入口账号的 --ingress-uid。")
-    require(uid != os.geteuid(), "入口账号必须独立于 Pivot 服务账号，不能复用同一 UID。")
+    requested = getattr(args, "ingress_uid", None)
+    if requested is not None:
+        require(type(requested) is int and 1 <= requested <= 2**31 - 1,
+                "入口账号 UID 必须是非零整数。")
+    service_group, service = _validate_service_identity(SERVICE_ACCOUNT, SERVICE_ACCOUNT)
+    ingress_group, ingress = _validate_service_identity(
+        INGRESS_ACCOUNT, INGRESS_ACCOUNT, requested)
+    _require_distinct_identities((SERVICE_ACCOUNT, INGRESS_ACCOUNT, UPDATER_ACCOUNT))
+    missing = []
+    if service_group is None or service is None:
+        missing.append(f"专用非 root 账号 {SERVICE_ACCOUNT} 及隔离组")
+    if ingress_group is None or ingress is None:
+        missing.append(f"专用非 root 入口账号 {INGRESS_ACCOUNT} 及主组")
+    if missing:
+        message = f"将创建{'、'.join(missing)}，并把 {INGRESS_ACCOUNT} 加入 {SERVICE_ACCOUNT} 组"
+        if allow_create:
+            raise Planned(message)
+        raise Blocked(f"{message}；正式安装会自动完成。")
+    require(service.pw_uid != ingress.pw_uid,
+            "入口账号必须独立于 Pivot 服务账号，不能复用同一 UID。")
     try:
-        ingress = pwd.getpwuid(uid)
-    except KeyError:
-        raise Blocked(f"主机上没有 UID {uid} 的专用入口账号；请管理员创建该非 root 账号。") from None
-    try:
-        allowed = os.getegid() in os.getgrouplist(ingress.pw_name, ingress.pw_gid)
+        allowed = service_group.gr_gid in os.getgrouplist(ingress.pw_name, ingress.pw_gid)
     except OSError:
         allowed = False
-    require(allowed, f"入口账号 {ingress.pw_name} (UID {uid}) 不属于服务组 {os.getegid()}；"
-                     "请管理员设置专用组与套接字隔离，不要使用 root 或共用代理账号。")
-    return f"{ingress.pw_name} (UID {uid})，与服务组 {os.getegid()} 的隔离关系已确认"
+    if not allowed:
+        if allow_create:
+            raise Planned(f"将把专用入口账号 {INGRESS_ACCOUNT} 加入服务组 {SERVICE_ACCOUNT}")
+        raise Blocked(f"入口账号 {INGRESS_ACCOUNT} 不属于服务组 {SERVICE_ACCOUNT}。")
+    return (f"{INGRESS_ACCOUNT} (UID {ingress.pw_uid})，已加入独立服务组 "
+            f"{SERVICE_ACCOUNT} (GID {service_group.gr_gid})")
 
 
-def check_magpie_source(args):
+def check_magpie_source(args, *, allow_download=False):
     path = getattr(args, "magpie", None)
-    require(path or not (getattr(args, "offline", None) or getattr(args, "snapshot", None)
-                         or getattr(args, "github_stable", False)),
-            "正式/离线模式须提供从批准来源独立取得的官方 Magpie 文件 (--magpie)，不自动联网。")
     if not path:
-        return "该模式未固定本地文件；预检未下载 Magpie"
+        if getattr(args, "offline", None) or getattr(args, "snapshot", None):
+            raise Blocked("离线或内网快照模式须提供从批准来源独立取得的官方 Magpie 文件 (--magpie)。")
+        if allow_download:
+            raise Planned(f"将从 {MAGPIE} 下载锁定 v0.1.5565，并校验 {MAGPIE_SIZE} 字节与 SHA-256")
+        return "将在下载阶段从锁定官方地址取得并校验 Magpie"
     path = Path(path)
     try:
         with local_file(path) as stream:
             size = os.fstat(stream.fileno()).st_size
             require(size == MAGPIE_SIZE,
                     f"Magpie 大小不符：锁定 v0.1.5565 为 {MAGPIE_SIZE} 字节，实际 {size} 字节。")
-            actual = hashlib.file_digest(stream, "sha256").hexdigest()
+            actual = stream_sha256(stream)
     except FileNotFoundError:
         raise Blocked(f"官方 Magpie 文件不存在：{path}") from None
     except Blocked:
@@ -1068,7 +2725,7 @@ def check_magpie_source(args):
         raise Blocked(f"官方 Magpie 文件不可读取或路径含链接：{path}。") from None
     require(actual == MAGPIE_SHA,
             f"Magpie 摘要不符：锁定 v0.1.5565 为 {MAGPIE_SHA}，实际 {actual}；"
-            "不会改用其他本机版本或自动下载。")
+            "不会改用其他本机版本。")
     return f"锁定官方 v0.1.5565；{path} 的大小与 SHA-256 一致"
 
 
@@ -1102,37 +2759,482 @@ def check_admin_file(path, pinned, label, maximum, *, executable=False):
     return f"{path}（受管理员保护，SHA-256 与独立批准一致）"
 
 
+def secure_mkdirs(path, mode=0o755):
+    path = physical(Path(path))
+    missing = []
+    current = path
+    while not current.exists():
+        missing.append(current)
+        current = current.parent
+    require(current.is_dir() and current.resolve() == current and current.stat().st_mode & 0o022 == 0,
+            f"目录 {current} 不是受保护的真实目录，拒绝在其下创建运行文件。")
+    for directory in reversed(missing):
+        directory.mkdir(mode=mode)
+        directory.chmod(mode)
+        os.chown(directory, 0, 0)
+    info = path.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and info.st_mode & 0o022 == 0,
+            f"目录 {path} 不是管理员独占保护的真实目录。")
+    return path
+
+
+def install_admin_bytes(target, data, expected, *, mode, gid=0):
+    target = physical(Path(target))
+    require(len(data) <= 256 * MIB and sha(data) == expected, "待安装受信字节与批准摘要不符。")
+    require(type(gid) is int and 0 <= gid < 2**31, "受信文件的属组无效。")
+    secure_mkdirs(target.parent)
+    try:
+        destination = target.lstat()
+    except FileNotFoundError:
+        destination = None
+    if destination is not None:
+        require(stat.S_ISREG(destination.st_mode) and destination.st_uid == 0
+                and destination.st_nlink == 1 and not destination.st_mode & 0o022,
+                f"{target} 已存在且不是管理员独占文件，拒绝覆盖。")
+        with regular(target, admin=True) as (_, actual):
+            require(actual["sha256"] == expected, f"{target} 已存在不同内容，拒绝覆盖。")
+        os.chown(target, 0, gid, follow_symlinks=False)
+        target.chmod(mode)
+        return target
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    fd = os.open(target, flags, mode)
+    try:
+        os.fchown(fd, 0, gid)
+        os.fchmod(fd, mode)
+        view = memoryview(data)
+        while view:
+            written = os.write(fd, view)
+            require(written > 0, f"写入 {target} 失败。")
+            view = view[written:]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return target
+
+
+def install_admin_file(source, target, expected, *, mode, gid=0):
+    source = physical(Path(source))
+    with regular(source, admin=True) as (fd, info):
+        require(info["sha256"] == expected, f"待安装受信文件 {source} 的摘要已改变。")
+        data = os.read(fd, info["size"] + 1)
+        require(len(data) == info["size"], f"待安装受信文件 {source} 读取不完整。")
+    return install_admin_bytes(target, data, expected, mode=mode, gid=gid)
+
+
+def read_owned_bytes(path, uid, gid, maximum, modes):
+    """Read one protected file after checking the exact owner and mode."""
+    path = physical(Path(path))
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        raise Blocked(f"受保护文件不存在：{path}") from None
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == uid
+            and info.st_gid == gid and stat.S_IMODE(info.st_mode) in modes
+            and 0 < info.st_size <= maximum, f"受保护文件的归属、权限或长度异常：{path}")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        live = os.fstat(fd)
+        require((live.st_dev, live.st_ino) == (info.st_dev, info.st_ino)
+                and stat.S_ISREG(live.st_mode) and live.st_nlink == 1,
+                f"受保护文件在检查期间发生变化：{path}")
+        with os.fdopen(os.dup(fd), "rb") as stream:
+            data = stream.read(maximum + 1)
+    finally:
+        os.close(fd)
+    require(len(data) == info.st_size, f"受保护文件读取不完整：{path}")
+    return data
+
+
+def install_owned_bytes(target, data, uid, gid, mode):
+    """Create a new protected regular file with the exact intended owner and mode."""
+    target = physical(Path(target))
+    require(type(uid) is int and type(gid) is int and 0 <= uid < 2**31 and 0 <= gid < 2**31
+            and type(mode) is int and 0 <= mode <= 0o777 and not mode & 0o022
+            and len(data) <= 512 * MIB, "待创建受保护文件参数无效。")
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    try:
+        os.fchown(fd, uid, gid)
+        os.fchmod(fd, mode)
+        view = memoryview(data)
+        while view:
+            count = os.write(fd, view)
+            require(count > 0, f"写入受保护文件失败：{target}")
+            view = view[count:]
+        os.fsync(fd)
+    except BaseException:
+        try:
+            os.unlink(target)
+        except OSError:
+            pass
+        raise
+    finally:
+        os.close(fd)
+    return target
+
+
+def create_protected_dir(path, uid, gid, mode):
+    path = physical(Path(path))
+    parent = path.parent
+    parent = physical(parent)
+    info = parent.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
+            f"受保护目录 {path} 的上级不可信：{parent}")
+    require(not path.exists() and not path.is_symlink(), f"受保护目录已存在：{path}")
+    os.mkdir(path, mode)
+    os.chown(path, uid, gid)
+    path.chmod(mode)
+    return path
+
+
+def _copy_plain_tree(source, target):
+    """Copy only root-owned regular files/directories from verified snapshot input."""
+    source = physical(Path(source))
+    info = source.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
+            f"待复制受审目录不可信：{source}")
+    target.mkdir(mode=0o755)
+    os.chown(target, 0, 0)
+    target.chmod(0o755)
+    for item in sorted(source.iterdir()):
+        check = item.lstat()
+        require(check.st_uid == 0 and not stat.S_ISLNK(check.st_mode) and not check.st_mode & 0o022,
+                f"受审目录含有链接或非受信文件：{item}")
+        destination = target / item.name
+        if stat.S_ISDIR(check.st_mode):
+            _copy_plain_tree(item, destination)
+        elif stat.S_ISREG(check.st_mode) and check.st_nlink == 1 and check.st_size <= 512 * MIB:
+            install_owned_bytes(destination, item.read_bytes(), 0, 0, 0o644)
+        else:
+            raise Blocked(f"受审目录含有不支持的文件类型：{item}")
+
+
+def verify_root_tree(path, allowed_roots=()):
+    """Prove a root-owned code/runtime tree cannot be changed by service accounts."""
+    root = physical(Path(path))
+    allowed = tuple(physical(Path(item)) for item in (root, *allowed_roots))
+    pending = [root]
+    while pending:
+        current = pending.pop()
+        info = current.lstat()
+        require(info.st_uid == 0 and not info.st_mode & 0o022 and not info.st_mode & 0o6000,
+                f"运行文件不是 root 只读保护：{current}")
+        if stat.S_ISLNK(info.st_mode):
+            target = current.resolve(strict=True)
+            require(any(target == base or base in target.parents for base in allowed)
+                    and target.stat().st_uid == 0 and not target.stat().st_mode & 0o022,
+                    f"运行文件链接越出受信目录：{current}")
+        elif stat.S_ISDIR(info.st_mode):
+            pending.extend(current.iterdir())
+        else:
+            require(stat.S_ISREG(info.st_mode), f"运行目录含有特殊文件：{current}")
+
+
+def _extract_gh(archive, target):
+    require(archive.stat().st_size == GH_ARCHIVE_SIZE, "固定 GitHub CLI 压缩包长度不符。")
+    with archive.open("rb") as stream:
+        require(stream_sha256(stream) == GH_ARCHIVE_SHA,
+                "固定 GitHub CLI 压缩包 SHA-256 不符。")
+    member = None
+    with tarfile.open(archive, "r:gz") as package:
+        for item in package:
+            if item.name == GH_MEMBER:
+                require(member is None and item.isfile() and not item.linkname
+                        and 0 < item.size <= 64 * MIB, "GitHub CLI 压缩包成员异常。")
+                member = item
+    require(member is not None, "固定 GitHub CLI 压缩包缺少预期二进制。")
+    with tarfile.open(archive, "r:gz") as package, package.extractfile(member) as source:
+        write_verified(source, target, member.size, GH_SHA)
+    target.chmod(0o500)
+    return target
+
+
+def _generate_sigstore_root(gh, target, work):
+    home = work / "gh-home"
+    home.mkdir(mode=0o700)
+    env = dict(ENV, HOME=str(home), GH_CONFIG_DIR=str(home), GH_HOST="github.com",
+               GH_NO_UPDATE_NOTIFIER="1", GH_PROMPT_DISABLED="1")
+    with regular(gh, maximum=256 * MIB) as (fd, _):
+        result = subprocess.run([str(gh), "attestation", "trusted-root"],
+                                executable=f"/proc/self/fd/{fd}", pass_fds=(fd,),
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=45, env=env)
+    require(result.returncode == 0 and 0 < len(result.stdout) <= 2 * MIB,
+            "固定 GitHub CLI 无法取得官方 Sigstore 信任根（无需登录 GitHub）。")
+    lines = [line for line in result.stdout.splitlines() if line.strip()]
+    require(lines and all(type(json.loads(line)) is dict for line in lines),
+            "生成的 Sigstore 信任根格式异常。")
+    with target.open("xb") as stream:
+        stream.write(result.stdout)
+    target.chmod(0o600)
+    return target
+
+
+def prepare_verifiers(args, work, *, persistent=False):
+    provided = [getattr(args, k, None) for k in
+                ("gh", "gh_sha256", "trusted_root", "trusted_root_sha256")]
+    if any(value is not None for value in provided):
+        require(all(value is not None for value in provided),
+                "提供 GitHub CLI 时必须同时提供其 SHA-256、Sigstore 根及根 SHA-256。")
+        check_admin_file(args.gh, args.gh_sha256, "GitHub 验证器 gh", 256 * MIB, executable=True)
+        check_admin_file(args.trusted_root, args.trusted_root_sha256,
+                         "Sigstore 信任根", 2 * MIB)
+        args._managed_verifiers = False
+        return False
+    archive = work / "gh-release.tar.gz"
+    with _github_download(GH_URL) as stream:
+        write_verified(stream, archive, GH_ARCHIVE_SIZE, GH_ARCHIVE_SHA)
+    gh = _extract_gh(archive, work / "gh")
+    roots = _generate_sigstore_root(gh, work / "trusted-root.jsonl", work)
+    if persistent:
+        require(os.geteuid() == 0, "安装管理员级验证器需要 root 特权准备阶段。")
+        target_gh = install_admin_bytes(
+            MANAGED_GH, _read_private_file(gh, GH_SHA, 256 * MIB), GH_SHA, mode=0o755)
+        roots_sha = path_sha256(roots)
+        target_roots = install_admin_bytes(
+            SIGSTORE_ROOT, _read_private_file(roots, roots_sha, 2 * MIB), roots_sha, mode=0o644)
+        gh, roots = target_gh, target_roots
+    args.gh = gh
+    args.gh_sha256 = GH_SHA
+    args.trusted_root = roots
+    args.trusted_root_sha256 = path_sha256(roots)
+    args._managed_verifiers = True
+    return True
+
+
+def _read_private_file(path, expected, maximum):
+    require(path is not None and matches(SHA, expected), "私有验证文件路径或摘要无效。")
+    path = Path(path)
+    require(path.is_absolute() and ".." not in path.parts,
+            "私有验证文件参数无效。")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        raise Blocked(f"私有验证文件不存在：{path}") from None
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1
+                and not info.st_mode & 0o022 and 0 < info.st_size <= maximum,
+                f"私有验证文件权限异常：{path}")
+        data = stream.read(maximum + 1)
+    require(len(data) == info.st_size and sha(data) == expected, f"私有验证文件摘要不符：{path}")
+    return data
+
+
+def check_private_file(path, expected, label, maximum, *, executable=False):
+    data = _read_private_file(path, expected, maximum)
+    if executable:
+        mode = Path(path).lstat().st_mode
+        require(mode & 0o111, f"{label} 不可执行：{path}")
+    return f"{path}（安装器本次取得的私有文件，{len(data)} 字节，SHA-256 一致）"
+
+
 def add_stable_checks(report, args):
     if not getattr(args, "github_stable", False):
         return
     report.run("正式版参数", lambda: check_stable_inputs(args))
+    verifier_check = check_private_file if getattr(args, "_managed_verifiers", False) else check_admin_file
     report.run("GitHub 验证器 gh",
-               lambda: check_admin_file(getattr(args, "gh", None), getattr(args, "gh_sha256", None),
-                                        "GitHub 验证器 gh", 256 * MIB, executable=True))
+               lambda: verifier_check(getattr(args, "gh", None), getattr(args, "gh_sha256", None),
+                                      "GitHub 验证器 gh", 256 * MIB, executable=True))
     report.run("Sigstore 信任根",
-               lambda: check_admin_file(getattr(args, "trusted_root", None),
-                                        getattr(args, "trusted_root_sha256", None),
-                                        "Sigstore 信任根", 2 * MIB))
+               lambda: verifier_check(getattr(args, "trusted_root", None),
+                                      getattr(args, "trusted_root_sha256", None),
+                                      "Sigstore 信任根", 2 * MIB))
 
 
 def host_preflight(args):
+    """Compatibility name for the read-only host plan used by the one-shot installer."""
+    return plan_host(args)
+
+
+def check_privilege_for_install():
+    if os.geteuid() == 0:
+        return "将在受信特权阶段完成后永久降权至非 root 服务账号"
+    raise Planned("正式安装请使用 sudo 启动；root 只做系统准备，随后自动降权")
+
+
+def check_automatic_dependencies(args):
+    missing = []
+    if not ca_store_available():
+        missing.append("CA 证书")
+    if not all(system_tool(name) is not None for name in ("useradd", "groupadd", "usermod")):
+        missing.append("专用账号工具")
+    if system_tool("systemctl") is None:
+        missing.append("systemd 命令")
+    if not getattr(args, "github_stable", False) and system_tool("openssl") is None:
+        missing.append("OpenSSL")
+    if missing:
+        manager = package_manager()
+        require(manager is not None,
+                f"缺少 {', '.join(missing)}，且系统没有 apt-get、dnf 或 yum 可自动补齐。")
+        raise Planned(f"将通过 {manager} 补齐：{', '.join(missing)}")
+    return "CA 证书、账号工具、systemd 命令及本模式所需签名工具已就绪"
+
+
+def check_accounts_plan():
+    group, service = _validate_service_identity(SERVICE_ACCOUNT, SERVICE_ACCOUNT)
+    if group is None or service is None:
+        raise Planned(f"将创建无登录 shell 的专用账号 {SERVICE_ACCOUNT} 及其隔离组")
+    return f"{SERVICE_ACCOUNT} (UID {service.pw_uid}, GID {service.pw_gid}) 已存在"
+
+
+def check_updater_account_plan(args):
+    if not uses_update_slot(args):
+        return "当前模式不需要安装更新控制器"
+    _validate_service_identity(SERVICE_ACCOUNT, SERVICE_ACCOUNT)
+    group, user = _validate_service_identity(UPDATER_ACCOUNT, UPDATER_ACCOUNT)
+    _require_distinct_identities((SERVICE_ACCOUNT, INGRESS_ACCOUNT, UPDATER_ACCOUNT))
+    if group is None or user is None:
+        raise Planned(
+            f"将创建无登录 shell 的专用账号 {UPDATER_ACCOUNT} 及其主组，并加入隔离服务组 {SERVICE_ACCOUNT}")
+    service_group = _group_or_none(SERVICE_ACCOUNT)
+    if service_group is None:
+        raise Planned(f"将创建隔离服务组 {SERVICE_ACCOUNT}，再把 {UPDATER_ACCOUNT} 加入")
+    try:
+        member = service_group.gr_gid in os.getgrouplist(user.pw_name, user.pw_gid)
+    except OSError:
+        member = False
+    if not member:
+        raise Planned(f"将把现有账号 {UPDATER_ACCOUNT} 加入隔离服务组 {SERVICE_ACCOUNT}")
+    return f"{UPDATER_ACCOUNT} (UID {user.pw_uid}, GID {user.pw_gid}) 已就绪"
+
+
+def check_verifiers_plan(args):
+    if not getattr(args, "github_stable", False):
+        return "非 GitHub 原生模式"
+    values = [getattr(args, k, None) for k in ("gh", "gh_sha256", "trusted_root", "trusted_root_sha256")]
+    if not any(value is not None for value in values):
+        raise Planned(f"将下载固定 GitHub CLI v{GH_VERSION}，运行官方 TUF 获取 Sigstore 根；不登录 GitHub")
+    return check_verifier_inputs(args)
+
+
+def check_verifier_inputs(args):
+    provided = [getattr(args, k, None) for k in
+                ("gh", "gh_sha256", "trusted_root", "trusted_root_sha256")]
+    require(all(value is not None for value in provided),
+            "提供外部验证器时须同时提供 gh、其 SHA-256、Sigstore 根及其 SHA-256。")
+    check_admin_file(args.gh, args.gh_sha256, "GitHub 验证器 gh", 256 * MIB, executable=True)
+    check_admin_file(args.trusted_root, args.trusted_root_sha256, "Sigstore 信任根", 2 * MIB)
+    return "用户提供的受保护 gh 与 Sigstore 信任根"
+
+
+def plan_python(args):
+    if uses_update_slot(args):
+        found = installed_python()
+        if found:
+            return found
+        raise Planned(
+            f"将从 python-build-standalone 固定 {PYTHON_RELEASE} 构建自动取得 Python {PYTHON_VERSION}，"
+            f"校验摘要后安装到 {PYTHON_HOME}，供受控启动与更新运行时使用")
+    if getattr(args, "python", None) is not None or getattr(args, "python_sha256", None) is not None:
+        return approved_python(args.python, args.python_sha256)
+    found = installed_python()
+    if found:
+        return found
+    raise Planned(
+        f"将从 python-build-standalone 固定 {PYTHON_RELEASE} 构建自动取得 Python {PYTHON_VERSION}，"
+        f"校验摘要后安装到 {PYTHON_HOME}")
+
+
+def plan_postgres(args):
+    if getattr(args, "pg_bin", None) is not None:
+        return check_postgres(args)
+    folder = pgserver_bin()
+    if pg_home_present():
+        require(PG_HOME.is_dir() and not PG_HOME.is_symlink() and _postgres_tools_ready(folder),
+                f"{PG_HOME} 已存在但不是可用的锁定 PostgreSQL 16；不会覆盖。")
+        return f"将复用锁定的 pgserver：{folder}"
+    raise Planned(
+        f"将下载已锁定的 pgserver 0.1.4（及 fasteners、platformdirs、psutil）到 {PG_HOME}，"
+        "校验 SHA-256 后提供 PostgreSQL 16；不改产品运行时依赖锁")
+
+
+def check_service_registration():
+    for path in UNIT_LOCATIONS:
+        require(not path.exists() and not path.is_symlink(),
+                f"{path} 已存在，拒绝覆盖或接管已有服务。")
+    wants = Path("/etc/systemd/system/multi-user.target.wants/pivot2-v1.service")
+    require(not wants.exists() and not wants.is_symlink(),
+            f"{wants} 已存在，拒绝接管已有服务启用项。")
+    require(not Path("/run/pivot2-v1").exists() and not Path("/run/pivot2-v1").is_symlink(),
+            "/run/pivot2-v1 已被现有部署占用，拒绝接管。")
+    return "systemd 单元名与运行目录未被占用"
+
+
+def _overlap(first, second):
+    first, second = Path(first), Path(second)
+    return first == second or first in second.parents or second in first.parents
+
+
+def check_update_registration(args):
+    if not uses_update_slot(args):
+        return "当前模式不自动登记更新控制器"
+    protected = (UPDATER_CODE.parent, UPDATER_ROOT, UPDATER_PRIVATE, UPDATE_CONFIG)
+    for path in protected:
+        require(not path.exists() and not path.is_symlink(),
+                f"更新控制路径 {path} 已存在，拒绝覆盖或接管已有部署。")
+        require(not _overlap(args.root, path),
+                f"应用安装根 {args.root} 与更新控制路径 {path} 重叠，无法保持两个独立目录。")
+    require(not _overlap(args.root, UPDATER_RULE),
+            f"应用安装根 {args.root} 与更新策略路径重叠。")
+    require(not UPDATER_RULE.exists() and not UPDATER_RULE.is_symlink(),
+            f"{UPDATER_RULE} 已存在，拒绝覆盖已有系统策略。")
+    for path in UPDATER_UNIT_LOCATIONS:
+        require(not path.exists() and not path.is_symlink(),
+                f"{path} 已存在，拒绝覆盖或接管已有更新服务。")
+    wants = Path("/etc/systemd/system/multi-user.target.wants") / UPDATER_UNIT_NAME
+    require(not wants.exists() and not wants.is_symlink(),
+            f"{wants} 已存在，拒绝接管已有更新服务启用项。")
+    return "更新控制器目录、单元名与受限 systemd 策略路径均未被占用"
+
+
+def check_update_manager_plan(args):
+    if not uses_update_slot(args):
+        return "当前模式不需要更新控制器 systemd 权限"
+    missing = []
+    dbus_sock = Path("/run/dbus/system_bus_socket")
+    if dbus_sock.exists() and not dbus_sock.is_socket():
+        raise Blocked(f"{dbus_sock} 已存在但不是 Unix 套接字，拒绝接管 D-Bus 运行路径。")
+    if not dbus_sock.is_socket():
+        missing.append("D-Bus")
+    if _polkit_daemon() is None:
+        missing.append("Polkit")
+    if missing:
+        manager = package_manager()
+        require(manager is not None,
+                f"缺少 {'、'.join(missing)}，且系统没有 apt-get、dnf 或 yum 可自动补齐。")
+        raise Planned(f"将通过 {manager} 安装并启动 {'、'.join(missing)}，用于只放行 pivot2-v1.service 的启停")
+    return "D-Bus 与 Polkit 已就绪；将只登记 pivot2-v1.service 的最小启停策略"
+
+
+def plan_host(args):
+    """Read-only installation plan. Installable gaps are PLAN, hard constraints are BLOCKED."""
     report = Preflight()
+    report.run("特权准备", check_privilege_for_install)
     report.run("平台", check_platform)
-    report.run("服务账号", check_service_account)
-    report.run("安装根", lambda: check_install_root(args))
+    report.run("运行时兼容性", check_runtime_compatibility)
     report.run("版本格式", lambda: check_version(args))
     report.run("入口域名", lambda: check_origin(args))
-    report.run("Python 3.12", lambda: approved_python(getattr(args, "python", None),
-                                                     getattr(args, "python_sha256", None)),
-               lambda python: f"{python['source']}（版本、隔离能力、venv/pip 与独立 SHA-256 一致）")
-    report.run("PostgreSQL 16", lambda: check_postgres(args),
-               lambda _: "postgres 与 initdb 均为受保护的 PostgreSQL 16")
+    report.run("安装根", lambda: check_install_root(args))
     report.run("systemd", check_systemd)
     report.run("Unix 套接字", lambda: check_unix_socket(args))
     report.run("本机端口", lambda: check_ports(args))
-    report.run("专用入口 UID", lambda: check_ingress_uid(args))
-    report.run("官方 Magpie", lambda: check_magpie_source(args))
-    add_stable_checks(report, args)
+    report.run("系统依赖", lambda: check_automatic_dependencies(args))
+    report.run("Python 3.12", lambda: (
+        plan_python(args)), lambda item: f"{item['source']}（Python 3.12 可隔离运行）"
+               if isinstance(item, dict) else "安装器将为当前系统补齐")
+    report.run("PostgreSQL 16", lambda: plan_postgres(args),
+               lambda value: value if getattr(args, "pg_bin", None) is None
+               else "外部 PostgreSQL 16 路径已核验")
+    report.run("服务账号", check_accounts_plan)
+    report.run("更新控制器账号", lambda: check_updater_account_plan(args))
+    report.run("专用入口 UID", lambda: check_ingress_uid(args, allow_create=True))
+    report.run("官方 Magpie", lambda: check_magpie_source(args, allow_download=True))
+    report.run("正式版参数", lambda: check_stable_inputs(args) if getattr(args, "github_stable", False)
+               else "非 GitHub 原生模式")
+    report.run("GitHub 验证器与 Sigstore 根", lambda: check_verifiers_plan(args))
+    report.run("服务登记", check_service_registration)
+    report.run("更新槽登记", lambda: check_update_registration(args))
+    report.run("更新控制器权限", lambda: check_update_manager_plan(args))
     return report
 
 
@@ -1144,7 +3246,7 @@ def check_host(args):
     check_ports(args)
 
 
-def install(args):
+def validate_install(args):
     require(sys.platform == "linux" and platform.machine() == "x86_64", "本候选仅支持 Linux x86_64。")
     require(matches(VERSION, args.version), "版本须为三段数字。")
     snapshot = getattr(args, "snapshot", None)
@@ -1155,9 +3257,10 @@ def install(args):
     require(intranet == bool(snapshot or stable), "公司内网 HTTP 只允许经独立验签的固定源快照。")
     supplied = [getattr(args, k, None) for k in ("build_commit", "build_tree", "bootstrap_sha256", "ingress_uid")]
     if stable:
-        require(not args.key and not args.key_sha256 and args.gh and args.trusted_root
-                and matches(SHA, args.gh_sha256) and matches(SHA, args.trusted_root_sha256),
-                "原生正式版只接受独立核准的 gh 和 Sigstore 信任根。")
+        require(not args.key and not args.key_sha256, "原生正式版不接受本地 Ed25519 公钥模式。")
+        verifier = [getattr(args, k, None) for k in ("gh", "gh_sha256", "trusted_root", "trusted_root_sha256")]
+        require(not any(value is not None for value in verifier) or all(value is not None for value in verifier),
+                "外部 GitHub CLI/Sigstore 根参数必须成对提供；留空时由安装器固定版本自动取得。")
     else:
         require(args.key and matches(SHA, args.key_sha256)
                 and not any(getattr(args, field, None) is not None for field in (
@@ -1165,8 +3268,8 @@ def install(args):
     if intranet:
         require(all(matches(r"[0-9a-f]{40}", item) for item in supplied[:2])
                 and matches(SHA, supplied[2]) and supplied[2] == sha(Path(__file__).read_bytes())
-                and number(supplied[3], 2**31 - 1) and supplied[3] != os.geteuid(),
-                "缺少独立批准的构建/引导器摘要，或接入 UID 不是专用非零账号。")
+                and (supplied[3] is None or number(supplied[3], 2**31 - 1) and supplied[3] > 0),
+                "缺少独立批准的构建/引导器摘要，或接入 UID 无效。")
     else:
         require(not any(v is not None for v in supplied), "当前模式不可混用内网快照参数。")
     if args.origin:
@@ -1174,61 +3277,288 @@ def install(args):
     if args.source:
         authority(args.source)
     require(args.root.is_absolute() and 10000 <= args.port <= 65532, "请提供绝对安装路径与有效端口。")
-    if args.check and stable:
-        material = Preflight()
-        add_stable_checks(material, args)
-        material.require_ready()
-    if not args.check:
-        checks = host_preflight(args)
-        checks.require_ready()
-        python = checks.values["Python 3.12"]
-    with tempfile.TemporaryDirectory(prefix=".pivot-v1-", dir=None if args.check else args.root.parent) as d:
-        tmp = Path(d).resolve()
-        print("正在校验首装签名、版本与安装文件…", flush=True)
-        if stable:
-            metadata = acquire_stable(args, tmp)
-        else:
-            metadata = acquire_snapshot(args, tmp) if intranet else acquire(args, tmp)
-        if args.check:
+    if getattr(args, "python", None) is not None or getattr(args, "python_sha256", None) is not None:
+        require(args.python is not None and matches(SHA, args.python_sha256),
+                "显式指定 --python 时必须同时提供其 SHA-256。")
+
+
+def persist_verifiers(args):
+    require(os.geteuid() == 0 and getattr(args, "_managed_verifiers", False),
+            "只有本次安装器自动取得的固定验证器才写入管理目录。")
+    gh = install_admin_bytes(
+        MANAGED_GH, _read_private_file(Path(args.gh), GH_SHA, 256 * MIB), GH_SHA, mode=0o755)
+    root_sha = path_sha256(Path(args.trusted_root))
+    roots = install_admin_bytes(
+        SIGSTORE_ROOT, _read_private_file(Path(args.trusted_root), root_sha, 2 * MIB),
+        root_sha, mode=0o644)
+    args.gh, args.gh_sha256 = gh, GH_SHA
+    args.trusted_root, args.trusted_root_sha256 = roots, root_sha
+
+
+def stage_external_magpie(args, tmp):
+    if not getattr(args, "magpie", None):
+        return
+    target = tmp / "external-magpie"
+    with local_file(Path(args.magpie)) as stream:
+        write_verified(stream, target, MAGPIE_SIZE, MAGPIE_SHA)
+    target.chmod(0o600)
+    args.magpie = target
+
+
+def finish_service_install(args, tmp, metadata, python, service):
+    require(os.geteuid() == service.pw_uid and os.getegid() == service.pw_gid,
+            "应用安装阶段没有运行在预定的专用服务账号下。")
+    check_systemd()
+    check_unix_socket(args)
+    check_ports(args)
+    check_install_root(args)
+    if args.mode == "intranet-http":
+        check_ingress_uid(args)
+    if getattr(args, "pg_bin", None) is not None:
+        check_postgres(args)
+    validate_snapshot(tmp / "app", metadata)
+    verify_unpacked_tree(tmp / "app", metadata)
+    magpie(args, tmp / "app", metadata["magpie_size"])
+    args.magpie = tmp / "app/bin/magpie"
+    check_magpie_source(args)
+    if args.mode != "intranet-http":
+        require(sys.stdin.isatty(), "首次需本人在独立终端设置登录密码，不要发给 AI。")
+    base = args.root
+    pg_bin = physical(args.pg_bin) if getattr(args, "pg_bin", None) is not None else base / BUNDLED_PG_BIN
+    (tmp / "app").rename(base / "app")
+    record = {"mode": args.mode, "origin": args.origin, "version": args.version,
+              "port": args.port, "pg_bin": str(pg_bin), "build": metadata["build_id"],
+              "tree": metadata["build_tree"], "sequence": metadata["sequence"]}
+    if args.mode == "intranet-http":
+        record.update(ingress_uid=args.ingress_uid, manifest_sha256=sha((tmp / "manifest.json").read_bytes()))
+        encoded = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
+        (base / "installation.json").write_bytes(encoded)
+        pin = prepare_runtime(python, base, installation_sha256=sha(encoded))
+    else:
+        pin = prepare_runtime(python, base)
+        record["archive"] = metadata["archive_sha256"]
+        (base / "installation.json").write_text(json.dumps(record))
+    if getattr(args, "pg_bin", None) is None:
+        verify_bundled_postgres(base)
+    records = (("manifest.json", INDEX, BUNDLE) if getattr(args, "github_stable", False)
+               else ("manifest.sig", "manifest.json", "key.der"))
+    for name in records:
+        (tmp / name).rename(base / name)
+    activate(base, pin, "provision", provisioning=True)
+    return pin
+
+
+def run_service_install(args, tmp, metadata, python, service):
+    read_fd, write_fd = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        os.close(read_fd)
+        code = 2
+        try:
+            drop_privileges(service.pw_uid, service.pw_gid)
+            pin = finish_service_install(args, tmp, metadata, python, service)
+            response = {"ok": True, "pin": pin}
+            code = 0
+        except Blocked as exc:
+            response = {"ok": False, "error": str(exc)}
+        except FileNotFoundError as exc:
+            item = Path(exc.filename).name if exc.filename else "文件"
+            response = {"ok": False, "error": f"缺少 {item}，请核对已授权的制品来源或本机依赖。"}
+        except (OSError, ValueError, TypeError, KeyError, IndexError, subprocess.SubprocessError) as exc:
+            response = {"ok": False, "error": f"本地安装环境异常（{type(exc).__name__}），未启动服务。"}
+        except BaseException:
+            response = {"ok": False, "error": "安装被中断，未启动服务。"}
+        data = json.dumps(response, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        try:
+            while data:
+                count = os.write(write_fd, data)
+                require(count > 0, "安装结果写回失败。")
+                data = data[count:]
+        finally:
+            os.close(write_fd)
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(code)
+    os.close(write_fd)
+    chunks = []
+    while True:
+        chunk = os.read(read_fd, 65536)
+        if not chunk:
+            break
+        chunks.append(chunk)
+    os.close(read_fd)
+    _, status = os.waitpid(pid, 0)
+    try:
+        response = json.loads(b"".join(chunks))
+    except (TypeError, ValueError):
+        response = None
+    require(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0 and type(response) is dict
+            and response.get("ok") is True and matches(SHA, response.get("pin")),
+            response.get("error") if isinstance(response, dict) else "服务安装进程异常终止。")
+    return response["pin"]
+
+
+def quarantine_incomplete(base):
+    if base.exists() and not base.is_symlink():
+        failed = base.with_name(base.name + ".incomplete-" + os.urandom(6).hex())
+        base.rename(failed)
+        print(f"本次未完成的安装已隔离至 {failed}，没有修改已有站点。", file=sys.stderr)
+
+
+def _rollback_failed_install(args, base, *, base_created, update_slot):
+    """Undo only units and policy bytes created by this installer invocation."""
+    systemctl = system_tool("systemctl")
+    allowed = {
+        "initial": getattr(args, "_initial_unit", None),
+        "managed": getattr(args, "_managed_unit", None),
+        "updater": getattr(args, "_updater_unit", None),
+        "rule": getattr(args, "_polkit_rule", None),
+    }
+    stopped = True
+    if systemctl is not None:
+        for path, name, keys in (
+            (UPDATER_UNIT, UPDATER_UNIT_NAME, ("updater",)),
+            (SYSTEM_UNIT, "pivot2-v1.service", ("initial", "managed")),
+        ):
+            try:
+                if path.is_symlink() or not path.is_file():
+                    continue
+                data = path.read_bytes()
+                if data not in {allowed[key] for key in keys if allowed[key] is not None}:
+                    continue
+                subprocess.run([str(systemctl), "disable", "--now", name],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=90, env=dict(ENV))
+                pid, state = _system_service_state(name)
+                if pid != 0 or state not in {"inactive", "failed"}:
+                    stopped = False
+                    print(f"回滚时未能停止 {name}；保留安装目录供排查。", file=sys.stderr)
+                    continue
+                if path.read_bytes() == data:
+                    path.unlink()
+            except (OSError, Blocked, subprocess.SubprocessError):
+                stopped = False
+                print(f"回滚时未能核对 {path}；保留可能仍在使用中的文件。", file=sys.stderr)
+        rule = UPDATER_RULE
+        if allowed["rule"] is not None:
+            try:
+                if rule.is_file() and not rule.is_symlink() and rule.read_bytes() == allowed["rule"]:
+                    rule.unlink()
+            except OSError:
+                pass
+        if not stopped or any(allowed[key] is not None for key in ("initial", "managed", "updater")):
+            try:
+                subprocess.run([str(systemctl), "daemon-reload"],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=45, env=dict(ENV))
+            except (OSError, subprocess.SubprocessError):
+                pass
+    if stopped and update_slot:
+        for path in (UPDATER_CODE.parent, UPDATER_ROOT, UPDATER_PRIVATE, UPDATE_CONFIG):
+            quarantine_incomplete(path)
+    if stopped and base_created:
+        quarantine_incomplete(base)
+
+
+def install(args):
+    validate_install(args)
+    stable = getattr(args, "github_stable", False)
+    intranet = args.mode == "intranet-http"
+    if args.check:
+        with install_workdir() as tmp:
+            if stable:
+                check_stable_inputs(args)
+                prepare_verifiers(args, tmp, persistent=False)
+                material = Preflight()
+                add_stable_checks(material, args)
+                material.require_ready()
+            print("正在校验首装签名、版本与安装文件…", flush=True)
+            if stable:
+                acquire_stable(args, tmp)
+            else:
+                acquire_snapshot(args, tmp) if intranet else acquire(args, tmp)
             if intranet:
                 print("固定源码快照、前端和依赖文件已验签；未安装、未启动，也未验证内网入口。")
             else:
                 print("私有候选验签与解包通过，未安装或启动；未验证依赖、Magpie 或外网。")
             return
+    require(os.geteuid() == 0,
+            "正式安装请使用 sudo/root 启动；安装器会完成系统准备后永久降权，应用和数据库始终以专用非 root 账号运行。")
+    check_platform()
+    plan = plan_host(args)
+    plan.require_no_blockers()
+    root = physical(args.root)
+    require(not root.exists() and not root.is_symlink(), "目标目录已存在，不能覆盖或重装。")
+    if getattr(args, "python", None) is not None or getattr(args, "python_sha256", None) is not None:
+        approved_python(args.python, args.python_sha256)
+    if getattr(args, "pg_bin", None) is not None:
+        check_postgres(args)
+    with install_workdir() as tmp:
+        ensure_ca_store(provisioning=True)
+        managed_verifiers = prepare_verifiers(args, tmp, persistent=False) if stable else False
+        print("正在校验首装签名、版本与安装文件…", flush=True)
+        if stable:
+            metadata = acquire_stable(args, tmp)
+        else:
+            metadata = acquire_snapshot(args, tmp) if intranet else acquire(args, tmp)
         check_wheels(tmp / "app")
-        magpie(args, tmp / "app", metadata["magpie_size"])
-        if not intranet:
-            require(sys.stdin.isatty(), "首次需本人在独立终端设置登录密码，不要发给 AI。")
-        # Use the final venv pathname: generated scripts are not relocatable.
-        # Exclusively claim a new root; no upgrade, deletion or replacement of an existing installation.
+        stage_external_magpie(args, tmp)
+        update_slot = uses_update_slot(args)
+        evidence = {}
+        if update_slot:
+            evidence = {name: (tmp / name).read_bytes() for name in ("manifest.json", INDEX, BUNDLE)}
+            require(bool(evidence["manifest.json"]), "首装清单为空。")
+        ensure_support_packages(openssl_required=not stable, update_manager=update_slot)
+        python = ensure_python(args, provisioning=True)
+        if getattr(args, "pg_bin", None) is None:
+            args.pg_bin = provision_postgres(python)
+        managed_python = None
+        if update_slot:
+            managed_python = installed_python() or provision_python()
+        if managed_verifiers:
+            persist_verifiers(args)
+        service, _, updater = prepare_service_accounts(args)
+        service_group = _group_or_none(SERVICE_ACCOUNT)
+        require(service_group is not None and service_group.gr_gid == service.pw_gid,
+                "无法核对 Pivot 隔离服务组。")
         base = args.root
-        base.mkdir(mode=0o700)
+        prepare_install_root(args, service.pw_uid, service.pw_gid)
+        base_created = getattr(args, "_prepared_root", False)
         try:
-            (tmp / "app").rename(base / "app")
-            record = {"mode": args.mode, "origin": args.origin, "version": args.version,
-                      "port": args.port, "pg_bin": str(args.pg_bin), "build": metadata["build_id"],
-                      "tree": metadata["build_tree"], "sequence": metadata["sequence"]}
-            if intranet:
-                record.update(ingress_uid=args.ingress_uid, manifest_sha256=sha((tmp / "manifest.json").read_bytes()))
-                encoded = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
-                (base / "installation.json").write_bytes(encoded)
-                pin = prepare_runtime(python, base, installation_sha256=sha(encoded))
-            else:
-                pin = prepare_runtime(python, base)
-                record["archive"] = metadata["archive_sha256"]
-                (base / "installation.json").write_text(json.dumps(record))
-            records = ("manifest.json", INDEX, BUNDLE) if stable else ("manifest.sig", "manifest.json", "key.der")
-            for name in records:
-                (tmp / name).rename(base / name)
-            activate(base, pin, "provision", provisioning=True)
+            ensure_bootstrap_guard()
+            if update_slot:
+                require(updater is not None and managed_python is not None,
+                        "受控更新所需专用身份或固定 Python 尚未准备。")
+                install_updater_code(tmp / "app")
+                provision_updater_runtime(managed_python, tmp / "app/wheelhouse")
+            chown_tree(tmp, service.pw_uid, service.pw_gid)
+            pin = run_service_install(args, tmp, metadata, python, service)
+            guard_python = (Path(managed_python["source"]) if update_slot
+                            else Path(python["source"]))
+            initial_unit = service_unit(
+                base, service.pw_uid, service.pw_gid, pin, guard_python=guard_python).encode("ascii")
+            args._initial_unit = initial_unit
+            install_system_service(
+                base, service.pw_uid, service.pw_gid, pin, guard_python=guard_python)
+            update_result = None
+            if update_slot:
+                update_result = attach_update_slot(
+                    args, base, service, service_group, updater, pin, evidence)
         except BaseException:
-            # No service is started by provision. Quarantine only this newly created directory.
-            failed = base.with_name(base.name + ".incomplete-" + os.urandom(6).hex())
-            base.rename(failed)
-            print(f"本次未完成的安装已隔离至 {failed}，没有修改已有站点。", file=sys.stderr)
+            _rollback_failed_install(
+                args, base, base_created=base_created, update_slot=update_slot)
             raise
-    status = "本机文件与独立实例状态已准备" if intranet else "本机文件与登录凭据已准备"
-    print(f"{status}。尚未启动服务或验证内网入口，不会更改现有网关。请审核 {base}/pivot2-v1.service。")
+    print(f"[PASS] Pivot {args.version} 已安装并启动；commit {metadata['build_id']}，tree {metadata['build_tree']}。")
+    print(f"[PASS] 安装根：{base}；运行账号：{SERVICE_ACCOUNT} (UID {service.pw_uid}, GID {service.pw_gid})。")
+    print("[PASS] systemd 单元 pivot2-v1.service 已启用并启动，首次数据库与实例初始化完成，本机 ready 探针通过。")
+    if update_result is not None:
+        print(f"[PASS] 同版本受控更新槽已绑定：{UPDATER_ROOT}；控制器 {UPDATER_ACCOUNT} "
+              f"(UID {updater.pw_uid})，配置 SHA-256 {update_result['profile_sha256']}。")
+        print("[PASS] 只读数据库描述、受保护控制器代码/运行时、更新服务与最小 Polkit 启停规则已就绪。")
+    if intranet:
+        print(f"[PASS] 内网入口目标：{args.origin.rstrip('/')}/pivot2/（外部 Nginx、DNS、认证隔离未改动，入口仍关闭）。")
+    else:
+        print("[PASS] 服务已仅按所批模式启动；未修改外部入口。")
 
 
 def main():
@@ -1263,23 +3593,28 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--python", type=Path)
     parser.add_argument("--python-sha256")
-    parser.add_argument("--pg-bin", type=Path, default=Path("/usr/lib/postgresql/16/bin"))
+    parser.add_argument("--pg-bin", type=Path,
+                        help="可选的外部 PostgreSQL 16 bin；默认下载锁定的 pgserver，不改产品运行时。")
     parser.add_argument("--magpie", type=Path)
     parser.add_argument("--port", type=int, default=18771)
     parser.add_argument("--check", action="store_true", help="只核验发行证据、文件与依赖锁，不运行载荷。")
     parser.add_argument("--check-host", action="store_true",
-                        help="只读检查当前主机条件并列出全部 PASS/BLOCKED；不下载、不创建安装根、不启动服务。")
+                        help="只读检查主机，列出 PASS、安装阶段自动补齐的 PLAN 和硬阻塞 BLOCKED。")
     args = parser.parse_args()
     os.umask(0o077)
     if args.check and args.check_host:
         parser.error("--check 与 --check-host 不能同时使用。")
     if args.check_host:
-        report = host_preflight(args)
+        report = plan_host(args)
         report.show()
         if report.blocked:
             print(f"主机预检未通过：{report.blocked} 项 BLOCKED。未下载、未创建安装根、未启动服务。", file=sys.stderr)
             return 2
-        print("主机预检全部 PASS。未下载或核验发行证据，也未创建安装根；发行证明与依赖锁仍须用 --check 核验。")
+        planned = sum(status == "PLAN" for status, _, _ in report.rows)
+        if planned:
+            print(f"没有硬阻塞；{planned} 项 PLAN 会在正式安装时自动完成。未下载、未创建安装根、未启动服务。")
+        else:
+            print("主机条件均已就绪。未下载或核验发行证据，也未创建安装根；发行证明与依赖锁仍须用 --check 核验。")
         return 0
     if not (args.source or args.offline or args.snapshot or args.github_stable):
         parser.error("安装时须指定 --source、--offline、--snapshot 或 --github-stable。")

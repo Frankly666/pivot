@@ -130,7 +130,7 @@ class FirstInstall(unittest.TestCase):
     def test_missing_or_wrong_dependencies_stops_before_user_setup(self):
         args = self.args + ["--python", "/usr/bin/python3", "--pg-bin", str(self.tmp / "missing")]
         result = self.cli(args=args, check=False)
-        self.assertRegex(result.stderr, "Python 3.12|PostgreSQL 16")
+        self.assertRegex(result.stderr, "Python 3.12|PostgreSQL 16|SHA-256")
         self.assertFalse(self.home.exists())
 
     def test_symlinked_source_and_target_rejected(self):
@@ -255,23 +255,11 @@ class FirstInstall(unittest.TestCase):
                 installer.check_host(args)
 
     def test_quarantines_own_failed_setup_not_an_existing_install(self):
-        args = type("Args", (), {"mode": "cloud", "version": VERSION, "origin": "https://pivot.example.org",
-                    "key": self.key, "key_sha256": digest(self.key.read_bytes()),
-                    "root": self.home, "port": 18771, "source": None, "pg_bin": self.tmp})
         keep = self.tmp / "another"
         keep.write_text("retained")
-        def make_app(_, tmp):
-            (tmp / "app").mkdir()
-            return self.data
-        ready = installer.Preflight()
-        ready.values["Python 3.12"] = {"source": "/fixture/python3.12"}
-        with patch.object(installer, "host_preflight", return_value=ready), \
-                patch.object(installer, "acquire", side_effect=make_app), patch.object(installer, "check_wheels"), \
-                patch.object(installer, "magpie"), patch.object(installer.sys.stdin, "isatty", return_value=True), \
-                patch.object(installer, "prepare_runtime", side_effect=installer.Blocked("fixture")), \
-                self.assertRaisesRegex(installer.Blocked, "fixture"):
-            args.check = False
-            installer.install(args)
+        self.home.mkdir()
+        (self.home / "partial").write_text("new")
+        installer.quarantine_incomplete(self.home)
         self.assertFalse(self.home.exists())
         self.assertEqual(len(list(self.tmp.glob("new.incomplete-*"))), 1)
         self.assertEqual(keep.read_text(), "retained")
@@ -282,14 +270,14 @@ class FirstInstall(unittest.TestCase):
             installer.magpie(args, self.tmp, self.data["magpie_size"])
         request.assert_not_called()
 
-    def test_root_is_refused_with_actionable_isolation_reason(self):
+    def test_root_prepares_then_runtime_refuses_root(self):
         with patch.object(installer.os, "geteuid", return_value=0), \
                 patch.object(installer.os, "getegid", return_value=0):
+            self.assertIn("降权", installer.check_privilege_for_install())
             with self.assertRaises(installer.Blocked) as raised:
-                installer.check_service_account()
+                installer.runtime_service_account()
         message = str(raised.exception)
-        self.assertIn("独立非 root 服务账号", message)
-        self.assertIn("不会自动创建", message)
+        self.assertIn("拒绝以 root", message)
 
     def test_host_preflight_collects_all_blockers_without_short_circuit(self):
         args = SimpleNamespace(mode="intranet-http", origin="http://pivot.example.test", root=self.home,
@@ -297,11 +285,11 @@ class FirstInstall(unittest.TestCase):
                                python=None, python_sha256=None, pg_bin=self.tmp, magpie=None,
                                offline=None, snapshot=None)
         with patch.object(installer, "check_platform", return_value="Linux x86_64"), \
-                patch.object(installer, "check_service_account", side_effect=installer.Blocked("账号阻塞")), \
+                patch.object(installer, "check_accounts_plan", side_effect=installer.Blocked("账号阻塞")), \
                 patch.object(installer, "check_install_root", return_value=str(self.home)), \
                 patch.object(installer, "check_origin", return_value="domain"), \
-                patch.object(installer, "approved_python", side_effect=installer.Blocked("Python 阻塞")), \
-                patch.object(installer, "check_postgres", side_effect=installer.Blocked("PG 阻塞")), \
+                patch.object(installer, "plan_python", side_effect=installer.Blocked("Python 阻塞")), \
+                patch.object(installer, "plan_postgres", side_effect=installer.Blocked("PG 阻塞")), \
                 patch.object(installer, "check_systemd", side_effect=installer.Blocked("systemd 阻塞")), \
                 patch.object(installer, "check_unix_socket", return_value="unix"), \
                 patch.object(installer, "check_ports", return_value="ports"), \
@@ -324,7 +312,10 @@ class FirstInstall(unittest.TestCase):
              "--root", str(target), "--check-host"],
             capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn("[BLOCKED] Python 3.12", result.stdout)
+        self.assertIn("[PLAN] Python 3.12", result.stdout)
+        self.assertIn("[PLAN] PostgreSQL 16", result.stdout)
+        self.assertIn("[BLOCKED] systemd", result.stdout)
+        self.assertNotIn("[BLOCKED] Python 3.12", result.stdout)
         self.assertNotIn("Traceback", result.stderr)
         self.assertFalse(target.exists())
 
@@ -356,11 +347,55 @@ class FirstInstall(unittest.TestCase):
         )
         blocked = installer.Preflight()
         blocked.rows.append(("BLOCKED", "Python 3.12", "missing fixture runtime"))
-        with patch.object(installer, "host_preflight", return_value=blocked), \
+        with patch.object(installer, "plan_host", return_value=blocked), \
                 patch.object(installer.tempfile, "TemporaryDirectory") as temporary, \
                 self.assertRaisesRegex(installer.Blocked, "missing fixture runtime"):
             installer.install(args)
         temporary.assert_not_called()
+
+    def test_missing_runtime_is_planned_not_blocked(self):
+        args = SimpleNamespace(mode="local", github_stable=False, python=None, python_sha256=None,
+                               pg_bin=None)
+        with patch.object(installer, "installed_python", return_value=None):
+            with self.assertRaises(installer.Planned) as planned:
+                installer.plan_python(args)
+        self.assertIn(str(installer.PYTHON_HOME), str(planned.exception))
+        with patch.object(installer, "pg_home_present", return_value=False), \
+                self.assertRaises(installer.Planned) as postgres:
+            installer.plan_postgres(args)
+        self.assertIn("pgserver", str(postgres.exception))
+        self.assertIn(str(installer.PG_HOME), str(postgres.exception))
+
+    def test_postgres_wheels_stay_outside_the_runtime_lock(self):
+        root = Path(__file__).resolve().parents[2]
+        runtime = (root / "packaging/release/python-runtime-linux-amd64.lock").read_text(encoding="ascii")
+        ci = (root / "packaging/release/python-linux-amd64.lock").read_text(encoding="ascii")
+        self.assertNotIn("pgserver==", runtime)
+        for name, version, digest, _size, _path in installer.PG_WHEELS:
+            line = f"{name}=={version} --hash=sha256:{digest}"
+            self.assertIn(line, ci)
+            self.assertNotIn(line, runtime)
+
+    def test_polkit_rule_allows_only_exact_unit_verbs(self):
+        rule = installer.updater_polkit_rule(1501)
+        self.assertIn("subject.uid === 1501", rule)
+        self.assertNotIn("subject.user", rule)
+        self.assertIn('unit === "pivot2-v1.service"', rule)
+        self.assertIn('verb === "start"', rule)
+        self.assertIn('verb === "stop"', rule)
+        self.assertNotIn("sudo", rule)
+        self.assertNotIn("daemon-reload", rule)
+
+    def test_half_configured_account_blocks_without_creating_group(self):
+        account = SimpleNamespace(pw_name="pivot2", pw_uid=1500, pw_gid=1500, pw_shell="/bin/bash")
+        with patch.object(installer, "_user_or_none", return_value=account), \
+                patch.object(installer, "_group_or_none", return_value=None), \
+                patch.object(installer, "ensure_group") as create:
+            with self.assertRaisesRegex(installer.Blocked, "可登录 shell"):
+                installer.check_accounts_plan()
+            with self.assertRaises(installer.Blocked):
+                installer._validate_service_identity("pivot2", "pivot2")
+        create.assert_not_called()
 
     def test_github_throttle_reports_retry_time_and_keeps_source(self):
         retry = installer.Throttled(SimpleNamespace(headers={"Retry-After": "600"}))

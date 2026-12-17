@@ -132,7 +132,7 @@ def main():
         return
     if args.mode == "verify":
         directory.mkdir(mode=0o700)
-        fetch(pin, directory, GitHubReads(), pivot._download_stable)
+        fetch(pin, directory, GitHubReads(token), pivot._download_stable)
     with TemporaryDirectory(prefix="pivot-verifier-") as temp:
         binary = verifier(pivot, Path(temp))
         require(token, 'expected a release-coordinator read token')
@@ -149,6 +149,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
+    except Exception as exc:
         # Never echo CLI output, redirects or short-lived credentials.
-        sys.exit("Predecessor verification failed; do not package or promote.")
+        detail = str(exc).encode("ascii", "replace").decode("ascii").replace("\n", " ")[:160]
+        sys.exit(f"Predecessor verification failed ({type(exc).__name__}: {detail}); do not package or promote.")
