@@ -9,15 +9,20 @@ from tests.coordination_fixture import wait_jobs, with_coordinator, advance
 import json
 import os
 import subprocess
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from pivot_app import AppSettings, create_app
 from pivot_worker import ClaudeCodeExecutor, ExecutorCapabilities, FakeExecutor, WorkerConfig, WorkerHost, WorkerHttpClient, load_toml_executor
+from pivot_worker import host as worker_host
+from pivot_worker.watchdog import WatchdogMonitor
 from pivot_worker.workspace import prepare_workspace
 from tests.test_app_router import _await_terminal
 from tests.test_worker import _TestClientAdapter
@@ -179,6 +184,133 @@ def test_h2_heartbeat_and_watchdog_do_not_depend_on_stdout(tmp_path: Path):
     assert "watchdog:silence_timeout" in [e["summary"] for e in client.events], kinds
     assert set(kinds) == {"heartbeat", "progress"}, kinds  # watchdog only signals; nothing closes the job
     assert ack["status"] == "rejected_terminal" and not _alive(int(pid_file.read_text()))
+
+
+@pytest.mark.parametrize("lose_lease_at", [None, "upload", "repair"])
+def test_h2_delivery_renews_lease_and_stops_after_refusal(tmp_path, monkeypatch, lose_lease_at):
+    delivering, renewed, refused = threading.Event(), threading.Event(), threading.Event()
+    tick = worker_host._Heartbeat._tick
+
+    def observe_tick(beat):
+        kept = tick(beat)
+        if not kept:
+            refused.set()
+        return kept
+
+    monkeypatch.setattr(worker_host._Heartbeat, "_tick", observe_tick)
+    monkeypatch.setattr(WatchdogMonitor, "check_silence",
+                        lambda _self: "watchdog:silence_timeout" if delivering.is_set() else None)
+
+    class GatedClient(_RecordingClient):
+        def send_event(self, event, *, lease_token):
+            ack = super().send_event(event, lease_token=lease_token)
+            if event["kind"] == "heartbeat" and delivering.is_set():
+                if lose_lease_at:
+                    return {"status": "rejected_stale_fencing", "cancel": False, "commands": []}
+                renewed.set()
+            if event["kind"] == "completed" and lose_lease_at == "repair":
+                delivering.set()
+                assert refused.wait(5), "receipt repair must notice a lost lease"
+                return {"status": "rejected_receipt", "reason": "empty_or_placeholder_conclusion"}
+            return ack
+
+        def upload_artifact(self, *args, **kwargs):
+            if not self.uploaded and lose_lease_at != "repair":
+                delivering.set()
+                signal = refused if lose_lease_at else renewed
+                assert signal.wait(5), "lease renewal stopped before the report was delivered"
+            return super().upload_artifact(*args, **kwargs)
+
+    client = GatedClient()
+    host = _host(tmp_path, client, FakeExecutor("probe", mode="complete"))
+    ack = host.execute_job(_job(), extra_artifacts=[("report", "one.md", b"one"), ("report", "two.md", b"two")])
+
+    assert "heartbeat" in _kinds(client)
+    assert not any(e["summary"].startswith("watchdog:") for e in client.events)
+    assert _kinds(client).count("completed") == (0 if lose_lease_at == "upload" else 1)
+    assert not any(e["kind"] == "terminal_failure" for e in client.events)
+    if lose_lease_at == "upload":
+        assert len(client.uploaded) == 1  # the in-flight upload may finish, but nothing new is sent
+    else:
+        assert len(client.uploaded) >= 2
+    assert ack["status"] == ("rejected_stale_fencing" if lose_lease_at else "accepted")
+
+
+def test_h2_delivery_does_not_renew_past_job_deadline(monkeypatch):
+    now, sends = [100.0], []
+    monkeypatch.setattr(worker_host, "monotonic", lambda: now[0])
+
+    def send(kind, *_):
+        sends.append(kind)
+        return {"status": "accepted"}
+
+    watchdog = WatchdogMonitor(started=90.0, limit_s=20)
+    proc = SimpleNamespace(poll=lambda: 0)
+    beat = worker_host._Heartbeat(send, FakeExecutor("probe"), proc, watchdog, 1, threading.Lock())
+    beat.begin_delivery()
+    assert beat._tick() and sends == ["heartbeat"]
+    assert beat.delivery_refusal() is None
+    now[0] = 110.0
+    assert not beat._tick() and sends == ["heartbeat"]
+    assert beat.delivery_refusal() is None  # Stop renewing, but let the ledger judge outstanding receipts.
+
+
+def test_h2_delivery_keeps_lease_until_process_is_reaped(tmp_path, monkeypatch):
+    reaping, renewed = threading.Event(), threading.Event()
+    original = worker_host._reap
+
+    def delayed_reap(proc, adapter):
+        reaping.set()
+        assert renewed.wait(5), "lease renewal stopped before reaping"
+        return original(proc, adapter)
+
+    class Client(_RecordingClient):
+        def send_event(self, event, *, lease_token):
+            ack = super().send_event(event, lease_token=lease_token)
+            if event["kind"] == "heartbeat" and reaping.is_set():
+                assert lease_token == "lse_x" and event["fencing_token"] == 1
+                renewed.set()
+            return ack
+
+    monkeypatch.setattr(worker_host, "_reap", delayed_reap)
+    client = Client()
+    host = _host(tmp_path, client, FakeExecutor("probe", mode="complete"))
+    ack = host.execute_job(_job())
+    assert renewed.is_set() and ack["status"] == "accepted"
+    assert _kinds(client).count("completed") == 1
+
+
+def test_h2_delivery_acceptance_wins_over_later_heartbeat_rejection(tmp_path, monkeypatch):
+    accepted, refused = threading.Event(), threading.Event()
+    observed = []
+    tick = worker_host._Heartbeat._tick
+
+    def observe_tick(beat):
+        kept = tick(beat)
+        if not kept and beat.halt.is_set():
+            observed.append(beat.refusal["status"])
+            refused.set()
+        return kept
+
+    class Client(_RecordingClient):
+        def send_event(self, event, *, lease_token):
+            ack = super().send_event(event, lease_token=lease_token)
+            if event["kind"] == "completed":
+                # The ledger has accepted completion, but its reply is still in flight.
+                accepted.set()
+                assert refused.wait(5), "expected a heartbeat rejection before consuming the accepted receipt"
+            elif event["kind"] == "heartbeat" and accepted.is_set():
+                return {"status": "rejected_terminal", "cancel": False, "commands": []}
+            return ack
+
+    monkeypatch.setattr(worker_host._Heartbeat, "_tick", observe_tick)
+    client = Client()
+    host = _host(tmp_path, client, FakeExecutor("probe", mode="complete"))
+    ack = host.execute_job(_job(), extra_artifacts=[("report", "evidence.md", b"evidence")])
+    assert observed == ["rejected_terminal"]
+    assert ack["status"] == "accepted"
+    assert _kinds(client).count("completed") == 1
+    assert not {"transient_error", "terminal_failure"} & set(_kinds(client))
 
 
 def test_h2_cancel_during_silence_kills_the_child_promptly(tmp_path: Path):

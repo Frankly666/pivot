@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from contextlib import suppress
 from functools import partial
 from pathlib import Path
+from time import monotonic
 from typing import Any, Callable
 
 from pivot_worker.config import WorkerConfig, runtime_labels
@@ -99,6 +100,7 @@ class _Heartbeat(threading.Thread):
         self._stopping = threading.Event()  # not `_stop`: that name belongs to threading.Thread
         self._failures = 0
         self._epoch, self._warned = watchdog.last_output_at, False
+        self._delivery_deadline: float | None = None
         self.halt = threading.Event()
         self.refusal: dict[str, Any] = {}
 
@@ -110,19 +112,31 @@ class _Heartbeat(threading.Thread):
         while not self._stopping.wait(self._interval_s) and self._tick():
             pass
 
-    def _signals(self) -> list[dict[str, Any]]:
-        acks = [self._send("heartbeat", "心跳", {"headline": "心跳", "points": [], "risks": []})]
+    def begin_delivery(self) -> None:
+        # The executor no longer owes stdout. Keep renewing only within the existing job deadline.
+        self._delivery_deadline = self._watchdog.started + self._watchdog.limit_s
+
+    def delivery_refusal(self) -> dict[str, Any] | None:
+        return self.refusal if self.halt.is_set() else None
+
+    def _signal(self) -> dict[str, Any]:
+        ack = self._send("heartbeat", "心跳", {"headline": "心跳", "points": [], "risks": []})
+        if _is_refused(ack) or self._delivery_deadline is not None:
+            return ack
         if self._watchdog.last_output_at != self._epoch:  # new output restarts the silence window
             self._epoch, self._warned = self._watchdog.last_output_at, False
         warn = self._watchdog.check_silence()
-        if warn and (not self._warned or warn.endswith("hard_limit")):  # one signal per silent stretch, not one per heartbeat
+        if self._delivery_deadline is None and warn and (not self._warned or warn.endswith("hard_limit")):
             self._warned = True
-            acks.append(self._send("progress", warn, {"headline": warn, "points": list(self._watchdog.recent_summaries), "risks": [warn]}))
-        return acks
+            return self._send("progress", warn, {"headline": warn, "points": list(self._watchdog.recent_summaries), "risks": [warn]})
+        return ack
 
     def _tick(self) -> bool:
+        if self._delivery_deadline is not None and monotonic() >= self._delivery_deadline:
+            return False  # The ledger still decides whether an in-flight receipt has a valid lease.
         try:
-            refused = next((a for a in self._signals() if _is_refused(a)), None)
+            ack = self._signal()
+            refused = ack if _is_refused(ack) else None
         except Exception:  # noqa: BLE001 - an unreachable control plane cannot renew the lease
             self._failures += 1
             if self._failures < _MAX_SEND_FAILURES:
@@ -133,9 +147,10 @@ class _Heartbeat(threading.Thread):
             if refused is None:
                 return True
             self.refusal = refused
-        with self._lock:
-            self._adapter.cancel(self._proc)
         self.halt.set()
+        with self._lock:
+            if self._proc.poll() is None:
+                self._adapter.cancel(self._proc)
         return False
 
 
@@ -359,19 +374,25 @@ class WorkerHost:
         return None, ack
 
     def _report(self, job: dict[str, Any], lease: str, final: ParsedOutput | None, rc: int, extra_artifacts: list[tuple[str, str, bytes]] | None,
-                *, final_workspace: Path | None = None) -> dict[str, Any]:
-        """Close the job only on a legal final receipt plus exit code 0; artifacts are uploaded after that check."""
+                *, beat: _Heartbeat, final_workspace: Path | None = None) -> dict[str, Any]:
+        """Send only evidence for the current lease; accepted final acknowledgments remain authoritative."""
+        def send(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            return beat.delivery_refusal() or self._send(*args, **kwargs)
+
+        def refuse(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            return beat.delivery_refusal() or self._refuse(*args, **kwargs)
+
         if final is None and rc == 0:
             detail = {"headline": "无终结回执", "points": [], "risks": ["missing_final_receipt"]}
-            return self._send(job, lease, "terminal_failure", "进程以 exit=0 结束，但未收到合法终结回执", detail)
+            return send(job, lease, "terminal_failure", "进程以 exit=0 结束，但未收到合法终结回执", detail)
         if final is None:
             detail = {"headline": f"exit={rc} 无终结回执", "points": [], "risks": ["nonzero_exit", "missing_final_receipt"]}
-            return self._send(job, lease, "transient_error", f"进程退出码 {rc} 非零且无终结回执", detail)
+            return send(job, lease, "transient_error", f"进程退出码 {rc} 非零且无终结回执", detail)
         if final.kind != "completed":
-            return self._send(job, lease, final.kind, final.summary, final.detail, question=final.question)
+            return send(job, lease, final.kind, final.summary, final.detail, question=final.question)
         if rc != 0:
             detail = {"headline": f"exit={rc}", "points": [], "risks": ["nonzero_exit"]}
-            return self._send(job, lease, "transient_error", f"退出码 {rc} 非零，完成回执不可信", detail)
+            return send(job, lease, "transient_error", f"退出码 {rc} 非零，完成回执不可信", detail)
         artifacts = list(extra_artifacts or [])
         if final.report.strip():
             # The ledger clips the summary to 180 chars; the full conclusion is the evidence the user reads.
@@ -381,19 +402,27 @@ class WorkerHost:
                 goal, report = without_local_roots(goal, *roots), without_local_roots(report, *roots)
             title = f"{fold_line(goal, 40) or 'report'}.md"
             artifacts.append(("report", title, report.encode("utf-8")))
-        refs = [self.client.upload_artifact(data, job_id=job["job_id"], lease_token=lease, kind=kind, title=title) for kind, title, data in artifacts]
+        refs = []
+        for kind, title, data in artifacts:
+            if refusal := beat.delivery_refusal():
+                return refusal
+            refs.append(self.client.upload_artifact(data, job_id=job["job_id"], lease_token=lease, kind=kind, title=title))
         if final_workspace is not None and job.get("git_snapshot_paths"):
+            if refusal := beat.delivery_refusal():
+                return refusal
             # Snapshot the completed process's actual workspace. A refused or
             # failed capture can't turn into part of the ordinary report.
             try:
                 from pivot_worker.git_evidence import capture
 
                 if evidence := capture(job, final_workspace, self.cfg):
+                    if refusal := beat.delivery_refusal():
+                        return refusal
                     self.client.stage_git_snapshot(evidence, job=job, lease_token=lease)
             except (ImportError, OSError, RuntimeError, ValueError, subprocess.SubprocessError):
                 print("Git evidence unavailable; ordinary receipt unchanged", flush=True)
         from pivot_worker.receipt import submit_completion
-        return submit_completion(self._send, self._refuse, job, lease, final, refs, artifacts)
+        return submit_completion(send, refuse, job, lease, final, refs, artifacts)
 
     @staticmethod
     def _store_session(config_dir: Path, session_id: str) -> None:
@@ -445,12 +474,14 @@ class WorkerHost:
                     if _is_refused(receipt):
                         return receipt
             final, ack = self._stream(job, lease, adapter, proc, watchdog, outbox, beat)
-            beat.stop()
             if _is_refused(ack):
                 return ack
-            if beat.halt.is_set():
-                return beat.refusal
+            beat.begin_delivery()
+            if refusal := beat.delivery_refusal():
+                return refusal
             rc = _reap(proc, adapter)
+            if refusal := beat.delivery_refusal():
+                return refusal
             workspace = None
             if child and job.get("git_snapshot_paths"):
                 try:
@@ -459,7 +490,7 @@ class WorkerHost:
                     workspace = Path(child.workspace)
                 except OSError:
                     pass  # An unverified process group isn't eligible for capture.
-            return self._report(job, lease, final, rc, extra_artifacts, final_workspace=workspace)
+            return self._report(job, lease, final, rc, extra_artifacts, beat=beat, final_workspace=workspace)
         finally:
             beat.stop()
             if proc.poll() is None:
