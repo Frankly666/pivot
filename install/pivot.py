@@ -28,6 +28,7 @@ SHA = r"[0-9a-f]{64}"
 VERSION = r"(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}"
 MAGPIE = "https://usemagpie.ai/files/v0.1.5565/magpie-cli-linux-amd64"
 MAGPIE_SHA = "a934c87fe4b876a6736f68bf1ef047a81391693b81e6965f1c9fae09c4bf504c"
+MAGPIE_SIZE = 98754722
 FIELDS = frozenset("""
 v purpose channel version build_id build_tree os arch sequence published_at expires_at
 bootstrap_sha256 bootstrap_size archive_sha256 archive_size files file_sizes
@@ -177,7 +178,7 @@ def inspect(raw, version, now, *, snapshot=None):
     require(number(data["bootstrap_size"], MIB) and len(bootstrap) == data["bootstrap_size"]
             and sha(bootstrap) == data["bootstrap_sha256"], "引导器版本不匹配。")
     require(data["magpie_url"] == MAGPIE and data["magpie_sha256"] == MAGPIE_SHA
-            and data["magpie_size"] == 98754722 and type(data["magpie_size"]) is int,
+            and data["magpie_size"] == MAGPIE_SIZE and type(data["magpie_size"]) is int,
             "Magpie 不是已锁定的官方版本。")
     files, sizes = data["files"], data["file_sizes"]
     required = STABLE_REQUIRED if stable else SOURCE_REQUIRED if source else REQUIRED
@@ -326,9 +327,34 @@ def _official(host, path):
 
 class Throttled(Blocked):
     def __init__(self, reply):
-        retry = reply.headers.get("Retry-After", "")
-        self.seconds = min(int(retry), 86400) if matches(r"[0-9]{1,8}", retry) else 3600
-        super().__init__("GitHub 已限流，请稍后再试。")
+        headers = getattr(reply, "headers", None) or {}
+
+        def header(name):
+            value = headers.get(name)
+            if value is None and isinstance(headers, dict):
+                for key, item in headers.items():
+                    if str(key).lower() == name.lower():
+                        return item
+            return value or ""
+
+        retry = str(header("Retry-After"))
+        reset = str(header("x-ratelimit-reset"))
+        seconds = int(retry) if matches(r"[0-9]{1,8}", retry) else None
+        reset_at = None
+        if matches(r"[0-9]{1,12}", reset):
+            epoch = int(reset)
+            remaining = epoch - int(datetime.now(timezone.utc).timestamp())
+            if remaining > 0:
+                if seconds is None or remaining >= seconds:
+                    reset_at = datetime.fromtimestamp(epoch, timezone.utc)
+                    seconds = remaining
+        self.seconds = min(seconds, 86400) if seconds is not None else 3600
+        wait = max(1, ((seconds if seconds is not None else 3600) + 59) // 60)
+        if reset_at is not None:
+            when = reset_at.strftime("%Y-%m-%dT%H:%M:%SZ")
+            super().__init__(f"GitHub 已限流；{when} 后可重试（约 {wait} 分钟）。不会切换来源。")
+        else:
+            super().__init__(f"GitHub 已限流；请约 {wait} 分钟后重试。不会切换来源。")
 
 
 def _metadata(path):
@@ -691,9 +717,16 @@ def approved_python(path, expected):
     require(path and matches(SHA, expected), "请指定可信 Python 3.12 绝对路径和独立 SHA-256，不使用 PATH。")
     probe = ("import json,sys,venv,ensurepip; "
              "print(json.dumps([list(sys.version_info[:2]),sys.executable,sys.prefix,sys.base_prefix]))")
-    with regular(path) as (fd, binary):
-        require(binary["sha256"] == expected, "Python 3.12 与批准的 SHA-256 不符。")
-        outcome = invoke(fd, path, ["-c", probe], env=ENV, capture_output=True, timeout=15)
+    try:
+        with regular(path) as (fd, binary):
+            require(binary["sha256"] == expected, "Python 3.12 与批准的 SHA-256 不符。")
+            outcome = invoke(fd, path, ["-c", probe], env=ENV, capture_output=True, timeout=15)
+    except FileNotFoundError:
+        raise Blocked(f"指定的 Python 3.12 不存在：{path}") from None
+    except Blocked:
+        raise
+    except (OSError, subprocess.SubprocessError):
+        raise Blocked("Python 3.12 路径不可用；须为管理员安装、无链接的原生绝对路径，且能执行隔离探测。") from None
     require(outcome.returncode == 0, "需要完整可信的 Python 3.12、venv 和 pip。")
     version, exe, prefix, base_prefix = json.loads(outcome.stdout)
     require(version == [3, 12] and exe == str(path) and prefix == base_prefix == str(path.parent.parent),
@@ -772,17 +805,81 @@ def activate(base, pin, action, *, provisioning=False, managed=None):
             os.execve(fd, [str(python), "-I", "-B", *args], env)
 
 
+class Preflight:
+    """Collect independent read-only checks so one run reports every blocker."""
+
+    def __init__(self):
+        self.rows = []
+        self.values = {}
+
+    def run(self, label, action, describe=None):
+        try:
+            value = action()
+        except (Blocked, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+            if isinstance(exc, FileNotFoundError) and exc.filename:
+                message = f"文件不存在：{exc.filename}"
+            else:
+                message = str(exc) or type(exc).__name__
+            self.rows.append(("BLOCKED", label, message))
+            return None
+        self.values[label] = value
+        if describe is not None:
+            detail = describe(value)
+        elif value is None:
+            detail = "已通过"
+        else:
+            detail = str(value)
+        self.rows.append(("PASS", label, detail))
+        return value
+
+    @property
+    def blocked(self):
+        return sum(status == "BLOCKED" for status, _, _ in self.rows)
+
+    def require_ready(self):
+        failures = [(label, detail) for status, label, detail in self.rows if status == "BLOCKED"]
+        if failures:
+            lines = [f"主机预检有 {len(failures)} 项阻塞："]
+            lines.extend(f"[BLOCKED] {label}：{detail}" for label, detail in failures)
+            raise Blocked("\n".join(lines))
+
+    def show(self):
+        for status, label, detail in self.rows:
+            print(f"[{status}] {label}：{detail}", flush=True)
+
+
 def check_deps(args, app):
-    python = approved_python(args.python, args.python_sha256)
-    pg = physical(args.pg_bin)
-    for name in ("postgres", "initdb"):
-        path = pg / name
-        require(path.is_file() and os.access(path, os.X_OK), f"缺少 PostgreSQL 16 的 {name}，请指定 --pg-bin。")
-        result = subprocess.run([path, "--version"], capture_output=True, timeout=10, env=ENV)
-        require(result.returncode == 0 and result.stdout.startswith(f"{name} (PostgreSQL) 16.".encode()),
-                f"需要 PostgreSQL 16 的 {name}，不会修改已有数据库。")
+    python = check_runtime_deps(args)
     check_wheels(app)
     return python
+
+
+def check_runtime_deps(args):
+    python = approved_python(args.python, args.python_sha256)
+    check_postgres(args)
+    return python
+
+
+def check_postgres(args):
+    pg = getattr(args, "pg_bin", None)
+    require(pg is not None, "须提供 PostgreSQL 16 的 --pg-bin 绝对路径，不使用 PATH。")
+    pg = physical(pg)
+    for name in ("postgres", "initdb"):
+        path = pg / name
+        require(Path("/proc/self/fd").is_dir(), "系统无法从已核验的文件描述符启动 PostgreSQL 16。")
+        try:
+            with regular(path, admin=True) as (fd, _):
+                require(os.fstat(fd).st_mode & 0o111, f"PostgreSQL 16 的 {name} 不可执行，请检查 --pg-bin。")
+                result = subprocess.run([str(path), "--version"], executable=f"/proc/self/fd/{fd}",
+                                        pass_fds=(fd,), capture_output=True, timeout=10, env=ENV)
+        except FileNotFoundError:
+            raise Blocked(f"缺少 PostgreSQL 16 的 {name}，请指定 --pg-bin。") from None
+        except Blocked as exc:
+            raise Blocked(f"PostgreSQL 16 的 {name} 未通过受保护路径校验：{exc}") from None
+        except OSError:
+            raise Blocked(f"无法执行受保护的 PostgreSQL 16 {name}；须为管理员安装的非链接绝对路径。") from None
+        require(result.returncode == 0 and result.stdout.startswith(f"{name} (PostgreSQL) 16.".encode()),
+                f"需要 PostgreSQL 16 的 {name}，不会修改已有数据库。")
 
 
 def check_wheels(app):
@@ -835,27 +932,216 @@ for name in ('alembic','anthropic','fastapi','httpx','psycopg','sqlalchemy','uvi
     return sha(encoded)
 
 
-def check_host(args):
-    if args.mode == "intranet-http":
-        try:
-            ingress = pwd.getpwuid(args.ingress_uid)
-            allowed = os.getegid() in os.getgrouplist(ingress.pw_name, ingress.pw_gid)
-        except KeyError:
-            allowed = False
-        require(allowed, "未发现具有本次套接字隔离组权限的受审专用接入账号。")
-    if args.mode in ("cloud", "intranet-http"):
-        try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM):
-                pass
-        except OSError:
-            raise Blocked("内网模式需要受保护的 Unix 套接字，当前主机不支持；不会改用可远程访问的 TCP。") from None
-    require(Path("/run/systemd/system").is_dir(), "未检测到运行中的 systemd，不能保证退出 SSH 后常驻。")
+def check_platform():
+    require(sys.platform == "linux" and platform.machine() == "x86_64", "本候选仅支持 Linux x86_64。")
+    return "Linux x86_64"
+
+
+def check_service_account():
+    uid, gid = os.geteuid(), os.getegid()
+    if uid == 0 or gid == 0:
+        raise Blocked(
+            f"当前为 UID {uid} / GID {gid} (root)。应用、Magpie 和运行进程必须在独立非 root 服务账号/组下运行；"
+            "root 会取得其余进程和受保护套接字之外的控制权。请管理员先创建专用账号，再用该账号运行；"
+            "安装器不会自动创建、切换账号或提升权限。"
+        )
+    try:
+        name = pwd.getpwuid(uid).pw_name
+    except KeyError:
+        name = str(uid)
+    return f"{name} (UID {uid}, GID {gid})"
+
+
+def check_install_root(args):
+    root = args.root
+    require(root is not None and root.is_absolute() and str(root) != "/"
+            and matches(r"/[A-Za-z0-9_./-]+", str(root)), "安装路径须为绝对路径，只允许字母、数字、点、短线、下划线和斜线。")
+    physical(root)
+    require(not root.exists() and not root.is_symlink(),
+            "目标目录已存在，不能覆盖或重装。请检查现有安装状态，并使用全新的私有安装根。")
+    parent = root.parent
+    try:
+        info = parent.lstat()
+    except FileNotFoundError:
+        raise Blocked(f"安装根的父目录不存在：{parent}。请管理员先创建父目录并将写入权交给该服务账号。") from None
+    except OSError:
+        raise Blocked(f"安装根的父目录不可访问：{parent}。请管理员检查逐级目录权限。") from None
+    owners = {0} if os.geteuid() == 0 else {0, os.geteuid()}
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid in owners and info.st_mode & 0o022 == 0,
+            "安装根的父目录须受本账号独占写入保护：所有者须为管理员或本账号，组和其他账号不可写。")
+    if os.geteuid() == 0:
+        return f"{root}（路径结构和目标可用性已检查；root 下不判定服务账号写入权）"
+    if os.access in os.supports_effective_ids:
+        writable = os.access(parent, os.W_OK | os.X_OK, effective_ids=True)
+    else:
+        writable = os.access(parent, os.W_OK | os.X_OK)
+    require(writable, f"服务账号不能写入安装根的父目录 {parent}；请管理员授权或改选已准备的新父目录。")
+    return f"{root}（尚不存在，父目录 {parent} 可独占创建）"
+
+
+def check_origin(args):
+    origin = getattr(args, "origin", None)
+    if args.mode == "local":
+        require(not origin, "本机模式不可指定 --origin，不会生成外部入口。")
+        return "仅本机模式，不配置外部入口"
+    scheme = "http" if args.mode == "intranet-http" else "https"
+    require(origin, f"{args.mode} 模式须提供管理员批准的 --origin {scheme.upper()} 域名。")
+    host = authority(origin, scheme)
+    return f"{scheme}://{host}（符合域名与模式规则；获准归属和入口路由仍须管理员确认）"
+
+
+def check_version(args):
+    version = getattr(args, "version", None)
+    require(matches(VERSION, version), "版本须为三段数字。")
+    return version
+
+
+def check_systemd():
+    require(Path("/run/systemd/system").is_dir(),
+            "未检测到运行中的 systemd，不能保证退出 SSH 后常驻。请管理员提供以 systemd 为 PID 1 的主机。")
+    return "systemd 正在运行"
+
+
+def check_unix_socket(args):
+    if args.mode not in ("cloud", "intranet-http"):
+        return "本机模式不需要 Unix 套接字"
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM):
+            pass
+    except OSError:
+        raise Blocked("内网模式需要受保护的 Unix 套接字，当前主机不支持；不会改用可远程访问的 TCP。") from None
+    return "支持 AF_UNIX 流套接字（仅检查能力，未修改入口）"
+
+
+def check_ports(args):
+    require(type(args.port) is int and 10000 <= args.port <= 65532, "端口须在 10000 至 65532 之间。")
+    occupied = []
     for port in range(args.port, args.port + 4):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
                 sock.bind(("127.0.0.1", port))
         except OSError:
-            raise Blocked(f"本机端口 {port} 不可用；不会停止现有服务。") from None
+            occupied.append(port)
+    require(not occupied, f"本机端口 {', '.join(map(str, occupied))} 不可用；不会停止现有服务。")
+    return f"{args.port}-{args.port + 3} 可用于本机私有服务"
+
+
+def check_ingress_uid(args):
+    if args.mode != "intranet-http":
+        return "当前模式不需要独立入口 UID"
+    uid = getattr(args, "ingress_uid", None)
+    require(type(uid) is int and 1 <= uid <= 2**31 - 1,
+            "内网模式须提供独立非零专用入口账号的 --ingress-uid。")
+    require(uid != os.geteuid(), "入口账号必须独立于 Pivot 服务账号，不能复用同一 UID。")
+    try:
+        ingress = pwd.getpwuid(uid)
+    except KeyError:
+        raise Blocked(f"主机上没有 UID {uid} 的专用入口账号；请管理员创建该非 root 账号。") from None
+    try:
+        allowed = os.getegid() in os.getgrouplist(ingress.pw_name, ingress.pw_gid)
+    except OSError:
+        allowed = False
+    require(allowed, f"入口账号 {ingress.pw_name} (UID {uid}) 不属于服务组 {os.getegid()}；"
+                     "请管理员设置专用组与套接字隔离，不要使用 root 或共用代理账号。")
+    return f"{ingress.pw_name} (UID {uid})，与服务组 {os.getegid()} 的隔离关系已确认"
+
+
+def check_magpie_source(args):
+    path = getattr(args, "magpie", None)
+    require(path or not (getattr(args, "offline", None) or getattr(args, "snapshot", None)
+                         or getattr(args, "github_stable", False)),
+            "正式/离线模式须提供从批准来源独立取得的官方 Magpie 文件 (--magpie)，不自动联网。")
+    if not path:
+        return "该模式未固定本地文件；预检未下载 Magpie"
+    path = Path(path)
+    try:
+        with local_file(path) as stream:
+            size = os.fstat(stream.fileno()).st_size
+            require(size == MAGPIE_SIZE,
+                    f"Magpie 大小不符：锁定 v0.1.5565 为 {MAGPIE_SIZE} 字节，实际 {size} 字节。")
+            actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    except FileNotFoundError:
+        raise Blocked(f"官方 Magpie 文件不存在：{path}") from None
+    except Blocked:
+        raise
+    except OSError:
+        raise Blocked(f"官方 Magpie 文件不可读取或路径含链接：{path}。") from None
+    require(actual == MAGPIE_SHA,
+            f"Magpie 摘要不符：锁定 v0.1.5565 为 {MAGPIE_SHA}，实际 {actual}；"
+            "不会改用其他本机版本或自动下载。")
+    return f"锁定官方 v0.1.5565；{path} 的大小与 SHA-256 一致"
+
+
+def check_stable_inputs(args):
+    version = getattr(args, "version", None)
+    commit = getattr(args, "build_commit", None)
+    tree = getattr(args, "build_tree", None)
+    pinned = getattr(args, "bootstrap_sha256", None)
+    require(matches(VERSION, version) and matches(r"[0-9a-f]{40}", commit)
+            and matches(r"[0-9a-f]{40}", tree) and matches(SHA, pinned),
+            "正式版须提供已独立核准的版本、40 位 commit、40 位 tree 和引导器 SHA-256。")
+    require(pinned == sha(Path(__file__).read_bytes()),
+            "当前引导器与管理员独立核准的 --bootstrap-sha256 不一致；立即停止。")
+    return f"{version}，commit {commit}，tree {tree}；本地批准摘要一致（发行证据仍由 --check 核验）"
+
+
+def check_admin_file(path, pinned, label, maximum, *, executable=False):
+    require(path is not None and matches(SHA, pinned),
+            f"缺少独立核准的 {label} 路径或 SHA-256；正式版不会登录 GitHub 或降级到其他验证器。")
+    path = Path(path)
+    try:
+        with regular(path, admin=True, maximum=maximum) as (fd, info):
+            require(info["sha256"] == pinned, f"{label} 的 SHA-256 与独立核准值不符。")
+            require(not executable or os.fstat(fd).st_mode & 0o111, f"{label} 不可执行：{path}。")
+    except FileNotFoundError:
+        raise Blocked(f"{label} 不存在：{path}") from None
+    except Blocked as exc:
+        raise Blocked(f"{label} 未通过管理员独占路径校验：{exc}") from None
+    except OSError:
+        raise Blocked(f"{label} 不存在、含链接或其父路径未由管理员独占保护：{path}。") from None
+    return f"{path}（受管理员保护，SHA-256 与独立批准一致）"
+
+
+def add_stable_checks(report, args):
+    if not getattr(args, "github_stable", False):
+        return
+    report.run("正式版参数", lambda: check_stable_inputs(args))
+    report.run("GitHub 验证器 gh",
+               lambda: check_admin_file(getattr(args, "gh", None), getattr(args, "gh_sha256", None),
+                                        "GitHub 验证器 gh", 256 * MIB, executable=True))
+    report.run("Sigstore 信任根",
+               lambda: check_admin_file(getattr(args, "trusted_root", None),
+                                        getattr(args, "trusted_root_sha256", None),
+                                        "Sigstore 信任根", 2 * MIB))
+
+
+def host_preflight(args):
+    report = Preflight()
+    report.run("平台", check_platform)
+    report.run("服务账号", check_service_account)
+    report.run("安装根", lambda: check_install_root(args))
+    report.run("版本格式", lambda: check_version(args))
+    report.run("入口域名", lambda: check_origin(args))
+    report.run("Python 3.12", lambda: approved_python(getattr(args, "python", None),
+                                                     getattr(args, "python_sha256", None)),
+               lambda python: f"{python['source']}（版本、隔离能力、venv/pip 与独立 SHA-256 一致）")
+    report.run("PostgreSQL 16", lambda: check_postgres(args),
+               lambda _: "postgres 与 initdb 均为受保护的 PostgreSQL 16")
+    report.run("systemd", check_systemd)
+    report.run("Unix 套接字", lambda: check_unix_socket(args))
+    report.run("本机端口", lambda: check_ports(args))
+    report.run("专用入口 UID", lambda: check_ingress_uid(args))
+    report.run("官方 Magpie", lambda: check_magpie_source(args))
+    add_stable_checks(report, args)
+    return report
+
+
+def check_host(args):
+    if args.mode == "intranet-http":
+        check_ingress_uid(args)
+    check_unix_socket(args)
+    check_systemd()
+    check_ports(args)
 
 
 def install(args):
@@ -888,16 +1174,14 @@ def install(args):
     if args.source:
         authority(args.source)
     require(args.root.is_absolute() and 10000 <= args.port <= 65532, "请提供绝对安装路径与有效端口。")
+    if args.check and stable:
+        material = Preflight()
+        add_stable_checks(material, args)
+        material.require_ready()
     if not args.check:
-        require(os.geteuid() != 0, "请切换到独立的非 root 服务账号，不会以 root 启动或修改系统。")
-        physical(args.root)
-        require(os.getegid() != 0, "请使用独立的非特权服务组。")
-        require(matches(r"/[A-Za-z0-9_./-]+", str(args.root)) and args.root != Path("/"),
-                "安装路径仅允许字母、数字、点、短线、下划线和斜线。")
-        parent = args.root.parent.stat()
-        require(parent.st_uid in {0, os.getuid()} and parent.st_mode & 0o022 == 0,
-                "安装目录的父目录必须受本账号独占写入保护。")
-        require(not args.root.exists(), "目标目录已存在，不能覆盖或重装。请检查现有安装状态。")
+        checks = host_preflight(args)
+        checks.require_ready()
+        python = checks.values["Python 3.12"]
     with tempfile.TemporaryDirectory(prefix=".pivot-v1-", dir=None if args.check else args.root.parent) as d:
         tmp = Path(d).resolve()
         print("正在校验首装签名、版本与安装文件…", flush=True)
@@ -911,8 +1195,7 @@ def install(args):
             else:
                 print("私有候选验签与解包通过，未安装或启动；未验证依赖、Magpie 或外网。")
             return
-        python = check_deps(args, tmp / "app")
-        check_host(args)
+        check_wheels(tmp / "app")
         magpie(args, tmp / "app", metadata["magpie_size"])
         if not intranet:
             require(sys.stdin.isatty(), "首次需本人在独立终端设置登录密码，不要发给 AI。")
@@ -968,7 +1251,7 @@ def main():
     parser.add_argument("--gh-sha256")
     parser.add_argument("--trusted-root", type=Path)
     parser.add_argument("--trusted-root-sha256")
-    source = parser.add_mutually_exclusive_group(required=True)
+    source = parser.add_mutually_exclusive_group()
     source.add_argument("--source")
     source.add_argument("--offline", type=Path)
     source.add_argument("--snapshot", type=Path)
@@ -983,9 +1266,23 @@ def main():
     parser.add_argument("--pg-bin", type=Path, default=Path("/usr/lib/postgresql/16/bin"))
     parser.add_argument("--magpie", type=Path)
     parser.add_argument("--port", type=int, default=18771)
-    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--check", action="store_true", help="只核验发行证据、文件与依赖锁，不运行载荷。")
+    parser.add_argument("--check-host", action="store_true",
+                        help="只读检查当前主机条件并列出全部 PASS/BLOCKED；不下载、不创建安装根、不启动服务。")
     args = parser.parse_args()
     os.umask(0o077)
+    if args.check and args.check_host:
+        parser.error("--check 与 --check-host 不能同时使用。")
+    if args.check_host:
+        report = host_preflight(args)
+        report.show()
+        if report.blocked:
+            print(f"主机预检未通过：{report.blocked} 项 BLOCKED。未下载、未创建安装根、未启动服务。", file=sys.stderr)
+            return 2
+        print("主机预检全部 PASS。未下载或核验发行证据，也未创建安装根；发行证明与依赖锁仍须用 --check 核验。")
+        return 0
+    if not (args.source or args.offline or args.snapshot or args.github_stable):
+        parser.error("安装时须指定 --source、--offline、--snapshot 或 --github-stable。")
     try:
         install(args)
     except Blocked as exc:
