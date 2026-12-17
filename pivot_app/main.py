@@ -34,11 +34,17 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        _app.state.source_maintenance = False
+        _app.state.source_draining = False
         await runner.recover()
         terminals.bind(asyncio.get_running_loop())
 
         async def _expire_loop() -> None:
             while True:
+                if _app.state.source_draining:
+                    await asyncio.sleep(1)
+                    continue
+                _app.state.source_maintenance = True
                 try:
                     ledger.expire()
                     AttachmentStore(ledger, cfg).expire()
@@ -46,6 +52,8 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
                     await runner.recover()
                 except Exception:
                     pass
+                finally:
+                    _app.state.source_maintenance = False
                 await asyncio.sleep(15)
 
         task = asyncio.create_task(_expire_loop())
@@ -79,7 +87,7 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
         return {"ok": True, "contract": "pivot2", "plugins": len(plugins.list_views())}
 
     @app.get("/api/v1/user/release-status")
-    async def release_status(response: Response) -> dict[str, str]:
+    async def release_status(response: Response) -> dict[str, str | bool]:
         response.headers["Cache-Control"] = "no-store"
         return {"state": "disabled"} if release_monitor is None else release_monitor.snapshot()
 

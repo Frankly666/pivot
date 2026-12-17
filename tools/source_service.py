@@ -84,8 +84,8 @@ def assets(root, expected):
     return content, entry
 
 
-def verify_db(settings, pg_bin, data, system_id):
-    """Only a newly provisioned private DB; no migration, recovery or old-instance attach."""
+def verify_db(settings, pg_bin, data, system_id, *, resumed=False):
+    """Require a dedicated, idle DB. Only a verified active record permits nonempty data."""
     import psycopg
 
     require(re.fullmatch("[0-9]{10,20}", system_id)
@@ -104,6 +104,8 @@ def verify_db(settings, pg_bin, data, system_id):
         require(row == (db.username, db.username, db.port, db.username, 0), "Not an idle dedicated DB")
         require(conn.execute("SELECT version_num FROM public.alembic_version").fetchall() == [("0002",)],
                 "Unprepared database schema")
+        if resumed:
+            return
         for name in ("tasks", "jobs", "messages", "events", "workers", "gates", "sessions", "settings", "idempotency"):
             require(not conn.execute("SELECT 1 FROM public." + name + " LIMIT 1").fetchone(),
                     "Refusing to run first boot on an existing instance")
@@ -175,6 +177,22 @@ def serve(args):
         require(json.loads(raw).get("profile") == str(profile), "Expected an explicit profile binding")
         _, settings = launch.provision(source, profile, ROOT, activated_profile=(profile, args.profile_sha256))
         with launch.web_listener(settings["port"], None) as listener:
+            origin, key_file = args.update_origin, args.update_key_file
+            require(bool(origin) == bool(key_file), "Supply both source update options")
+            if origin:
+                from .source_update_runtime import active_pin, supervise
+                key = launch.read_private(key_file.absolute(), 256, source).decode("ascii").removesuffix("\n")
+                require(re.fullmatch("[A-Za-z0-9_-]{32,128}", key) and key != settings["admin_token"],
+                        "Expected a separate private ingress key")
+                initial = dict(root=str(ROOT), tag=args.tag, commit=args.commit, assets_sha256=args.assets_sha256)
+                binding = dict(profile=str(profile), profile_sha256=args.profile_sha256, origin=origin,
+                               database_id=args.pg_system_id, port=settings["port"], initial=initial)
+                active = active_pin(home, binding, initial)
+                verify_db(settings, args.pg_bin, home / "postgres", args.pg_system_id,
+                          resumed=active is not None)
+                return supervise(listener=listener, home=home, settings=settings, origin=origin,
+                                 owner_key=key, initial=active or initial, binding=binding)
+            require(not os.path.lexists(home / "source-active.json"), "Resume via the managed source launcher")
             verify_db(settings, args.pg_bin, home / "postgres", args.pg_system_id)
             sys.path.insert(0, str(ROOT))
             app = importlib.import_module("pivot_app.main")
@@ -194,6 +212,8 @@ def main():
         parser.add_argument("--" + name, required=True)
     for name in ("profile", "pg-bin"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--update-origin")
+    parser.add_argument("--update-key-file", type=Path)
     try:
         serve(parser.parse_args())
     except source.Mismatch as error:
