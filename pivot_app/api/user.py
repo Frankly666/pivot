@@ -109,8 +109,23 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
     register(router, ledger, runner, bus, router_settings, derive_session_id, _call, abort_turn)
 
     @router.get("/stream", response_class=StreamingResponse, responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}})
-    async def stream(epoch: str | None = None, after: int = Query(default=0, ge=0), channel: str = Query(default="web"), sid: str = Depends(derive_session_id), once: bool = Query(default=False)) -> StreamingResponse:
-        return StreamingResponse(bus.subscribe(after_cursor=after, epoch=epoch, channel=channel, session_id=sid, once=once), media_type="text/event-stream")
+    async def stream(request: Request, epoch: str | None = None, after: int = Query(default=0, ge=0),
+                     channel: str = Query(default="web"), sid: str = Depends(derive_session_id),
+                     once: bool = Query(default=False), work_activity: bool = Query(default=False)) -> StreamingResponse:
+        # Legacy stream access is unchanged. Only explicitly opted-in, local,
+        # same-origin owner connections may receive the new transient facts.
+        include_activity = False
+        if (work_activity and not once and not router_settings.cloud_origin
+                and channel == "web" and sid == "user:primary"
+                and request.headers.get("sec-fetch-site") in (None, "same-origin")):
+            try:
+                private_web(request, router_settings)
+            except HTTPException:
+                pass
+            else:
+                include_activity = True
+        return StreamingResponse(bus.subscribe(after_cursor=after, epoch=epoch, channel=channel, session_id=sid,
+                                              once=once, work_activity=include_activity), media_type="text/event-stream")
 
     @router.get("/snapshot", response_model=SnapshotView)
     def get_snapshot(sid: str = Depends(derive_session_id)) -> dict[str, Any]:

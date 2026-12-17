@@ -6,6 +6,7 @@ import type { ImportedWorkflow } from '../contracts/workflow'
 import { uid } from './ids'
 import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, JoinCodeRevokeDto, JoinCodeViewDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../contracts/api'
 import { STREAM_STALE_MS } from './reconnect'
+import { TurnLookupActivityState } from './turnLookupActivity'
 import type { ScheduleAction, ScheduleDraft, SchedulePlan, ScheduleRun } from '../contracts/schedules'
 
 declare const __PIVOT_API_BASE__: string | undefined
@@ -78,6 +79,8 @@ export interface NavigationOrder {
 }
 
 export class KernelTransport {
+  readonly workLookupActivity = new TurnLookupActivityState()
+
   navigation(signal?: AbortSignal) {
     return this.req<NavigationOrder>('/user/navigation', { signal, cache: 'no-store' })
   }
@@ -459,8 +462,9 @@ export class KernelTransport {
    * STREAM_STALE_MS" as a disconnect (the kernel heartbeats every 15s).
    */
   openStream(handlers: StreamHandlers, after = 0, staleMs: number = STREAM_STALE_MS): () => void {
+    this.workLookupActivity.clear()
     const start = Math.max(0, after)
-    const es = new EventSource(`${this.base}/user/stream?after=${start}${this.epoch ? `&epoch=${encodeURIComponent(this.epoch)}` : ''}`)
+    const es = new EventSource(`${this.base}/user/stream?after=${start}${this.epoch ? `&epoch=${encodeURIComponent(this.epoch)}` : ''}&work_activity=true`)
     let last = start
     let settled = false
     let watchdog: ReturnType<typeof setTimeout> | null = null
@@ -475,6 +479,7 @@ export class KernelTransport {
       settled = true
       if (watchdog !== null) clearTimeout(watchdog)
       es.close()
+      this.workLookupActivity.clear()
       handlers.onDisconnect({ reason, status: null, cursor: last })
     }
     const arm = () => {
@@ -490,16 +495,25 @@ export class KernelTransport {
         handler(event as MessageEvent)
       })
     }
-    // `role=reasoning` uses the existing `message` event: `payload.message` has
-    // `turn_id` (main-brain turn, `id=reasoning_{turn_id}`) or `task_id` with
-    // `turn_id=null` and the worker event's `id`. No seventh SSE kind, no new route.
+    // Activity never becomes a message, reasoning row, or next replay cursor.
+    es.addEventListener('turn_activity', (event) => {
+      if (settled) return
+      try {
+        if (this.workLookupActivity.receive(JSON.parse((event as MessageEvent).data))) arm()
+      } catch { /* An invalid transient frame does not affect normal replay. */ }
+    })
     on('message', (e) => handlers.onMessage({ ...JSON.parse(e.data), cursor: cursor(e) }))
     on('task', (e) => {
       const payload = JSON.parse(e.data)
       if (payload.task) handlers.onWorkItem({ ...payload.task, cursor: cursor(e) })
     })
     on('gate', (e) => handlers.onGate({ ...JSON.parse(e.data), cursor: cursor(e) }))
-    on('turn', (e) => handlers.onTurn({ ...JSON.parse(e.data), cursor: cursor(e) }))
+    on('turn', (e) => {
+      const frame = JSON.parse(e.data)
+      if (frame.phase === 'end' && frame.session_id === 'user:primary' && frame.channel === 'web')
+        this.workLookupActivity.finish(frame.turn_id)
+      handlers.onTurn({ ...frame, cursor: cursor(e) })
+    })
     on('runtime', (e) => handlers.onRuntime({ ...JSON.parse(e.data), cursor: cursor(e) }))
     on('resync_required', (e) => { cursor(e); settle('resync') })
     on('heartbeat', (e) => { cursor(e); handlers.onHeartbeat() })
@@ -510,6 +524,7 @@ export class KernelTransport {
       settled = true
       if (watchdog !== null) clearTimeout(watchdog)
       es.close()
+      this.workLookupActivity.clear()
     }
   }
 }

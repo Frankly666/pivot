@@ -56,7 +56,7 @@ describe('stream watchdog and reconnect', () => {
     vi.stubGlobal('EventSource', FakeEventSource)
     const seen: StreamDisconnect[] = []
     const close = new KernelTransport('/api/v1').openStream(handlers((info) => seen.push(info)), 3, 1000)
-    expect(FakeEventSource.last?.url).toBe('/api/v1/user/stream?after=3')
+    expect(FakeEventSource.last?.url).toBe('/api/v1/user/stream?after=3&work_activity=true')
 
     vi.advanceTimersByTime(900)
     FakeEventSource.last?.emit('heartbeat', {})
@@ -89,6 +89,49 @@ describe('stream watchdog and reconnect', () => {
     FakeEventSource.last?.onerror?.()
     vi.advanceTimersByTime(5000)
     expect(seen).toHaveLength(0)
+  })
+
+  it('keeps only live owner lookup facts, never advances cursor or shows an ended turn', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const open = new KernelTransport('/api/v1')
+    const onCursor = vi.fn()
+    const onMessage = vi.fn()
+    const onTurn = vi.fn()
+    const handlersWithCursor = { ...handlers(vi.fn()), onCursor, onMessage, onTurn }
+    open.openStream(handlersWithCursor, 3, 1000)
+    const es = FakeEventSource.last!
+    const turn = 'trn_' + '5'.repeat(16)
+    const activity = { kind: 'lookup', phase: 'begin', activity_id: 'c'.repeat(32), turn_id: turn, channel: 'web', session_id: 'user:primary' }
+    es.emit('turn_activity', { ...activity, session_id: 'daily:test' })
+    es.emit('turn_activity', { ...activity, kind: 'model_thought' })
+    es.emit('turn_activity', { ...activity, phase: 'pending', activity_id: 'malformed' })
+    expect(open.workLookupActivity.has(turn)).toBe(false)
+    es.emit('turn_activity', activity, '88')
+    es.emit('turn_activity', { ...activity, activity_id: 'd'.repeat(32) })
+    expect(open.workLookupActivity.has(turn)).toBe(true)
+    expect(open.workLookupActivity.has('trn_' + '6'.repeat(16))).toBe(false)
+    expect(onCursor).not.toHaveBeenCalled()
+    expect(onMessage).not.toHaveBeenCalled()
+    es.emit('turn_activity', { ...activity, phase: 'failed' })
+    expect(open.workLookupActivity.has(turn)).toBe(true)
+    es.emit('turn', { phase: 'end', turn_id: turn, channel: 'web', session_id: 'user:primary' }, '6')
+    expect(onTurn).toHaveBeenCalledOnce()
+    expect(open.workLookupActivity.has(turn)).toBe(false)
+    es.emit('turn_activity', activity)
+    expect(open.workLookupActivity.has(turn)).toBe(false)
+    expect(onCursor.mock.calls).toEqual([[6]])
+
+    const next = 'trn_' + '6'.repeat(16)
+    es.emit('turn_activity', { ...activity, turn_id: next })
+    expect(open.workLookupActivity.has(next)).toBe(true)
+    es.onerror?.()
+    expect(open.workLookupActivity.has(next)).toBe(false)
+    const close = open.openStream(handlersWithCursor, 6, 1000)
+    expect(open.workLookupActivity.has(next)).toBe(false)
+    es.emit('turn_activity', { ...activity, turn_id: next })
+    expect(open.workLookupActivity.has(next)).toBe(false)
+    close()
   })
 
   it('keeps the stale window above two kernel heartbeats and the backoff capped', () => {
