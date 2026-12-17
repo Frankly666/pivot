@@ -54,6 +54,10 @@ FOUNDATION_RESOURCES = (
 ROOT_PACKAGES = ("pivot_app", "pivot_ai", "pivot_ledger", "pivot_loop", "pivot_tools", "pivot_im")
 PKG = "_pivot_trusted_foundation"
 PORTS = {83, 3425, 3430, 3645, 5432, 8441, 8442, 13426, 18771, 52188}
+# Non-secret placeholder documented in docs/m1-loop-verification.md for an
+# anonymous local Magpie gateway. The dedicated loopback gateway needs no real
+# credential, but the runner requires a non-empty key to allow a live call.
+LOOPBACK_MODEL_API_KEY = "pivot-local-loopback"
 
 
 def foundation():
@@ -188,7 +192,7 @@ def provision(source, profile, payload, *, activated_profile=None):
         database_url=f"postgresql+psycopg://{name}:{conf['db_password']}@127.0.0.1:{ports[1]}/{name}",
         model_gateway_url=f"http://127.0.0.1:{ports[2]}",
         admin_token=conf["admin_token"],
-        model_api_key="",
+        model_api_key=LOOPBACK_MODEL_API_KEY,
         router_model="",
         use_fake_router=False,
         model_console_mode="same-origin",
