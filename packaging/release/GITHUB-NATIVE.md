@@ -11,7 +11,13 @@
 
 ## 构建和只读核验
 
-以下命令描述受保护 tag 内部的构建入口。手工运行只产出候选，不能代替 Actions：
+创建附注标签之前，先对远端 `main` 上已经验收的完整 SHA 运行同一检查。提交不在 `main`，或 `Main release line` 检查没有成功，就不要打标签。失败的标签号也不能复用或移动：
+
+```sh
+GH_TOKEN="$READ_TOKEN" python3 -B packaging/release/check_main_acceptance.py --commit "$COMMIT"
+```
+
+以下命令描述受保护 tag 内部的构建入口。标签工作流会在安装依赖和打包之前重做上面的检查；不通过就停止，不构建、不发布。手工运行只产出候选，不能代替 Actions：
 
 ```sh
 python3 -B scripts/pivot_github_native_release.py build \

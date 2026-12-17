@@ -116,19 +116,25 @@ class NativeReleaseWorkflow(unittest.TestCase):
 
     def test_first_release_requires_positive_evidence_not_a_missing_latest(self):
         gates = SPEC["jobs"]["build"]["steps"]
-        self.assertEqual(gates[2]["if"], "github.ref_name == 'v0.1.0'")
-        self.assertIn("test ! -e packaging/release/native-previous.json", gates[1]["run"])
-        self.assertEqual(gates[2]["env"], {"READ_TOKEN": "$" + "{{ github.token }}"})
-        self.assertEqual(gates[4]["if"], "github.ref_name != 'v0.1.0'")
-        self.assertEqual(gates[4]["env"], {"GH_TOKEN": "$" + "{{ github.token }}"})
-        self.assertIn("check_previous_release.py verify", gates[4]["run"])
+        self.assertEqual(gates[1]["name"], "Require the tagged commit to be accepted on main")
+        self.assertIn("check_main_acceptance.py --commit", gates[1]["run"])
+        self.assertLess(
+            next(i for i, step in enumerate(gates) if step.get("name") == gates[1]["name"]),
+            next(i for i, step in enumerate(gates) if str(step.get("uses", "")).startswith("actions/setup-python")),
+        )
+        self.assertEqual(gates[3]["if"], "github.ref_name == 'v0.1.0'")
+        self.assertIn("test ! -e packaging/release/native-previous.json", gates[2]["run"])
+        self.assertEqual(gates[3]["env"], {"READ_TOKEN": "$" + "{{ github.token }}"})
+        self.assertEqual(gates[5]["if"], "github.ref_name != 'v0.1.0'")
+        self.assertEqual(gates[5]["env"], {"GH_TOKEN": "$" + "{{ github.token }}"})
+        self.assertIn("check_previous_release.py verify", gates[5]["run"])
         self.assertIn("--previous-index", BODY)
         self.assertIn("check_previous_release.py sequence", BODY)
-        self.assertNotIn("github.token", json.dumps(gates[5:]))
+        self.assertNotIn("github.token", json.dumps(gates[6:]))
         self.assertNotIn("github.token", json.dumps(ATTEST))
         # Exercise the template's Python offline with no credentials or HTTP connection.
         from unittest.mock import patch
-        code = gates[2]["run"].split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
+        code = gates[3]["run"].split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
         repo = {"id": 1487027785, "full_name": "Frankly666/pivot-agent-console",
                 "visibility": "public", "archived": False}
         item = {"tag_name": "v0.0.6", "prerelease": True, "draft": False}
