@@ -2,6 +2,7 @@ import { statusFact, taskPresentation, type TaskPresentation } from './workerPre
 import { type MessageDto } from '../../contracts/api'
 import { type ConsoleState } from '../../lib/store'
 import { orcaMessageTaskRef, type OrcaChatMessage, type OrcaToolCall, type OrcaTurnTiming, stamp, compareOrcaMessagesByTime, placeSplitRows, orcaThinking, orcaReasoning, attachmentTitles } from './orcaChatMessages'
+import { acceptedWorkerClaim, taskReferenceFact, type TaskReferenceFact } from './workActivityFacts'
 
 /* ── Layer 1: global Super Agent conversation ─────────────────────────────── */
 
@@ -173,7 +174,11 @@ export function orcaTurnTimings(state: ConsoleState, rows?: readonly OrcaChatMes
 
 /** One dispatch per distinct assistant reference in this conversation.
  * A turn can finish before its tasks arrive or long before the workers do. */
-export type DispatchCall = OrcaToolCall & { readonly presentation?: TaskPresentation }
+export type DispatchCall = OrcaToolCall & {
+  readonly presentation?: TaskPresentation
+  readonly referenceFact?: TaskReferenceFact
+  readonly workerClaimed?: boolean
+}
 
 function dispatchRefs(message: MessageDto, sessionId?: string) {
   if (message.role !== 'assistant' || message.task_id || orcaMessageTaskRef(message) ||
@@ -193,11 +198,17 @@ export function orcaDispatchedTasks(state: ConsoleState, turnId: string): readon
     for (const id of dispatchRefs(message, state.sessionId)) {
       if (calls.has(id)) continue
       const item = items.get(id)
-      const task = item?.session_id === message.session_id ? item : undefined
+      const task = state.sessionId && item?.session_id === state.sessionId && message.session_id === state.sessionId
+        ? item : undefined
+      const workerClaimed = !!task && acceptedWorkerClaim(task, state.connected && !state.paused)
+      const presentation = task ? taskPresentation(task, state) : statusFact('sync')
       calls.set(id, {
         id: `${turnId}:${id}`, name: 'agent', input: task?.goal ?? '关联任务', task,
         // This is a completed reference, NOT a verdict on the task.
-        state: 'completed', presentation: task ? taskPresentation(task, state) : statusFact('sync'),
+        state: 'completed',
+        presentation: presentation.phase === 'claimed' && !workerClaimed ? statusFact('sync') : presentation,
+        referenceFact: taskReferenceFact(state.sessionId, message.session_id, turnId, task),
+        workerClaimed,
       })
     }
   }

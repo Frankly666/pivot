@@ -28,6 +28,8 @@ import {
   orcaGlobalMessages, orcaTaskMessages, orcaTaskThinking, orcaTurnTimings,
   orcaWorkerRows,
 } from './orcaChatAdapter'
+import { WorkActivity } from './WorkActivity'
+import { workActivityFacts } from './workActivityFacts'
 import { orcaDispatchedTasks, orcaDispatchedTurnKeys } from './orcaChatAdapter'
 import { subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
 
@@ -332,6 +334,10 @@ export function OrcaChatHost({
         memoryKey={selectedItem ? `task:${selectedItem.id}` : 'global'}
         messages={messages}
         timings={timings}
+        workActivity={selectedItem && <WorkActivity facts={
+          workActivityFacts(state.sessionId, selectedItem, current,
+            state.connected && !state.paused)
+        } />}
         foldWorker={!!selectedItem && ['done', 'failed', 'cancelled'].includes(selectedItem.state)}
         working={working}
         workerGroups={workerGroups}

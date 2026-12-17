@@ -9,6 +9,7 @@ import { cn } from '@/lib/class-names'
 import { translate } from '@/i18n/orca-i18n-pivot'
 import { formatNativeChatDuration } from '../../vendor/orca/src/shared/native-chat/transcript/turns/native-chat-duration'
 import { nativeChatReasoningHeadline } from '../../vendor/orca/src/shared/native-chat/transcript/row-content/native-chat-reasoning-row'
+import { WorkActivityLabel } from './WorkActivity'
 import { nativeChatToolRunSentence } from './orcaToolRunSentence'
 import { type OrcaChatMessage, type OrcaToolCall } from './orcaChatAdapter'
 import { type OrcaTranscriptRow } from './orcaTurnSlots'
@@ -176,13 +177,16 @@ export function OrcaDispatchedRoster({ calls, disclosure, onOpenTask }: {
   if (!calls.length) return null
   const facts = calls.map(({ presentation, task }) =>
     presentation ?? (task ? taskPresentation(task) : statusFact('sync')))
-  const rows = calls.map(({ id, task, input }, index) => {
+  const rows = calls.map(({ id, task, input, referenceFact, workerClaimed }, index) => {
     const fact = facts[index]!
     return (
       <button key={id} type="button" className="pivot-roster" disabled={!task || !onOpenTask}
         onClick={() => { if (task) onOpenTask?.(task) }}>
-        <Bot aria-hidden size={15} /><span>{input}</span>
-        <small data-dispatch-status={fact.phase} data-fact-tone={fact.tone}>{fact.label}</small>
+        <Bot aria-hidden size={15} /><span>{input}{referenceFact &&
+          <small className="mt-0.5 block text-muted-foreground"><WorkActivityLabel fact={referenceFact} /></small>}</span>
+        <small data-dispatch-status={fact.phase} data-fact-tone={fact.tone}>
+          {workerClaimed && fact.phase === 'claimed' ? <WorkActivityLabel fact="worker-claimed" /> : fact.label}
+        </small>
         {task && <ChevronRight aria-hidden size={14} />}
       </button>
     )
