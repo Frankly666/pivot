@@ -1,6 +1,11 @@
 """Synthetic signed source verification, not a running intranet service or deployment."""
 from datetime import datetime, timedelta, timezone
+from contextlib import contextmanager
+from email.message import Message
 import hashlib
+import io
+import tarfile
+from types import SimpleNamespace
 import importlib.util
 import json
 import os
@@ -215,6 +220,119 @@ class SignedSnapshot(unittest.TestCase):
                      {"ingress_uid": None}):
             with self.subTest(opts=opts):
                 self.reject(**opts)
+
+    def stable_arguments(self):
+        return SimpleNamespace(
+            github_stable=True, build_commit=COMMIT, build_tree=TREE, version=VERSION,
+            bootstrap_sha256=digest(BOOT.read_bytes()), key=self.public, key_sha256=digest(self.public.read_bytes()),
+            mode="intranet-http", origin=ORIGIN, snapshot=None, source=None, ingress_uid=UID,
+            check=True, port=18771, root=self.target)
+
+    def stable_archive(self, *, channel="stable", compiled=COMMIT, extra=False):
+        for name in bootstrap.STABLE_REQUIRED - bootstrap.SOURCE_REQUIRED:
+            self.put(name, b"synthetic file only")
+        self.put(ENTRY, f"document.body.dataset.pivotBuild='{compiled}'".encode())
+        self.build = dict(self.metadata(), channel=channel)
+        self.sign()
+        output = self.tmp / "stable.tar"
+        with tarfile.open(output, mode="w:", format=tarfile.USTAR_FORMAT) as archive:
+            for name in ["manifest.json", "manifest.sig", *("files/" + x for x in sorted(self.build["files"]))]:
+                data = (self.dist / name).read_bytes()
+                member = tarfile.TarInfo(name)
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+            if extra:
+                archive.addfile(tarfile.TarInfo("files/deploy/unapproved.py"))
+        return output
+
+    def github(self, data):
+        repo = bootstrap.REPOSITORY
+        tag, ref = "v" + VERSION, "c" * 40
+        def asset(name, checksum, size):
+            return {"name": name, "state": "uploaded", "digest": "sha256:" + checksum, "size": size,
+                    "browser_download_url": f"https://github.com/{repo}/releases/download/{tag}/{name}"}
+
+        return {
+            "": {"id": bootstrap.REPOSITORY_ID, "full_name": repo, "visibility": "public",
+                 "private": False, "archived": False},
+            "/releases/tags/" + tag: {
+                "tag_name": tag, "draft": False, "prerelease": False, "immutable": True,
+                "html_url": f"https://github.com/{repo}/releases/tag/{tag}", "published_at": "2026-12-15T10:30:00Z",
+                "assets": [asset(f"pivot-{VERSION}-linux-amd64-source.tar", digest(data), len(data)),
+                           asset("d" * 64 + ".tar", "d" * 64, 8096)]},
+            "/git/ref/tags/" + tag: {"ref": "refs/tags/" + tag, "object": {"type": "tag", "sha": ref}},
+            "/git/tags/" + ref: {"tag": tag, "sha": ref, "object": {"type": "commit", "sha": COMMIT}},
+            "/git/commits/" + COMMIT: {"sha": COMMIT, "tree": {"sha": TREE}},
+        }
+
+    def test_github_stable_precheck_binds_official_tag_and_independent_source_signature(self):
+        data = self.stable_archive().read_bytes()
+        fixture = self.github(data)
+        seen = []
+
+        @contextmanager
+        def release(host, path):
+            seen.append((host, path))
+            if host == "api.github.com":
+                self.assertTrue(path.startswith("/repos/" + bootstrap.REPOSITORY))
+                value = json.dumps(fixture[path.removeprefix("/repos/" + bootstrap.REPOSITORY)]).encode()
+            else:
+                self.assertEqual(host, "github.com")
+                self.assertEqual(path, f"/{bootstrap.REPOSITORY}/releases/download/v{VERSION}/"
+                                       f"pivot-{VERSION}-linux-amd64-source.tar")
+                value = data
+            with io.BytesIO(value) as response:
+                response.status, response.headers = 200, Message()
+                yield response
+
+        with patch.object(bootstrap, "_official", release), patch.object(bootstrap, "activate") as activate:
+            bootstrap.install(self.stable_arguments())
+            activate.assert_not_called()
+            self.assertFalse(self.target.exists())
+            self.assertEqual(len(seen), 6)
+            data = data[:-1] + b"!"
+            with self.assertRaisesRegex(bootstrap.Blocked, "SHA"):
+                bootstrap.install(self.stable_arguments())
+
+    def test_stable_release_rejects_wrong_channel_tag_tree_missing_or_duplicate_asset(self):
+        args = self.stable_arguments()
+        for field, value in (("prerelease", True), ("draft", True), ("immutable", False), ("tag_name", "v0.0.1"),
+                             ("assets", []), ("tree", "5" * 40), ("object", {"type": "commit", "sha": COMMIT}),
+                             ("duplicate", None), ("digest", "sha256:" + "8" * 64)):
+            fixture = self.github(b"1")
+            release = fixture["/releases/tags/v" + VERSION]
+            if field == "tree":
+                fixture["/git/commits/" + COMMIT]["tree"]["sha"] = value
+            elif field == "object":
+                fixture["/git/ref/tags/v" + VERSION][field] = value
+            elif field == "duplicate":
+                release["assets"][1] = release["assets"][0]
+            elif field == "digest":
+                release["assets"][1][field] = value
+            else:
+                release[field] = value
+            with self.subTest(field=field), patch.object(bootstrap, "_metadata", fixture.__getitem__), \
+                    self.assertRaises(bootstrap.Blocked):
+                bootstrap.stable_asset(args)
+
+    def test_stable_refuses_test_channel_wrong_compiled_web_and_extra_tar_entries(self):
+        cases = (dict(channel="internal-candidate"), dict(compiled="e" * 40), dict(extra=True))
+        for options in cases:
+            with tempfile.TemporaryDirectory(dir=self.tmp) as temp, self.subTest(options=options), \
+                    self.assertRaises(bootstrap.Blocked):
+                bootstrap.acquire_stable(self.stable_arguments(), Path(temp), archive=self.stable_archive(**options))
+        self.assertFalse(self.target.exists())
+
+    def test_refuses_non_github_asset_redirect(self):
+        @contextmanager
+        def outside(host, path):
+            headers = Message()
+            headers["Location"] = "https://example.invalid/private"
+            yield SimpleNamespace(status=302, headers=headers)
+
+        with patch.object(bootstrap, "_official", outside), self.assertRaises(bootstrap.Blocked):
+            bootstrap._download_stable(self.github(b"1")["/releases/tags/v" + VERSION]["assets"][0],
+                                       self.tmp / "bad.tar")
 
 
 class ServiceContract(unittest.TestCase):
