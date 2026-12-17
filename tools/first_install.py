@@ -58,15 +58,20 @@ FIELDS = {"profile", "http_port", "db_port", "magpie_port", "magpie_web_port",
           "db_password", "admin_token"}
 ACTIVE_FIELDS = {"v", "home", "profile", "profile_sha256", "slot", "tag", "commit",
                  "assets_sha256", "database_id", "internal_url", "pg_bin", "source_channel",
-                 "update_origin", "update_key_file", "update_key_sha256"}
+                 "update_origin", "update_key_file", "update_key_sha256", "github_read_credential"}
 _KEY_NAME = "ingress-update.key"
+# Fixed, private instance-owned credential path. Rotation: the deployment owner
+# replaces the bytes of this 0600 file in place (same uid, shape and permissions);
+# resume and every discovery poll re-read it. No token value or header is stored
+# in active.json, profiles, logs, argv, build outputs or API responses.
+_CREDENTIAL_NAME = "github-release-read.token"
 _KEY_SHAPE = re.compile(r"[A-Za-z0-9_-]{32,128}\n?\Z")
 _SHA = re.compile(r"[0-9a-f]{64}")
 _ORIGIN = re.compile(r"https?://[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[1-9][0-9]{0,4})?\Z")
 
 
 def load_foundation():
-    """Load the pinned-source module and Web builder from the trusted foundation."""
+    """Load the pinned source, Web builder and optional read credential from the trusted foundation."""
     base = sys.modules.get(__package__)
     if base is None or getattr(base, "__path__", None) != [str(FOUNDATION / "tools")]:
         # Imported or tested as tools.first_install (or loaded by runpy without
@@ -76,7 +81,13 @@ def load_foundation():
         sys.modules[__package__] = base
     source = importlib.import_module(__package__ + ".stable_source")
     builder = importlib.import_module(__package__ + ".source_update_stage")
-    return source, builder
+    credential = importlib.import_module(__package__ + ".github_read_credential")
+    return source, builder, credential
+
+
+def load_credential(source):
+    """Load the credential module from the same trusted foundation as source."""
+    return importlib.import_module(".github_read_credential", source.__package__)
 
 
 def ingress(value, source):
@@ -309,13 +320,16 @@ def wait_web(child_process, port, entry, index, asset):
 
 
 def web_command(root, profile, profile_sha, pg_bin, system_id, tag, commit, assets_sha, fd,
-                channel, *, origin, key_file, resume=False):
+                channel, *, origin, key_file, credential_file=None, resume=False):
     command = [sys.executable, "-I", "-B", str(root / "tools/source_service.py"),
                "--tag", tag, "--commit", commit, "--assets-sha256", assets_sha,
                "--profile", str(profile), "--profile-sha256", profile_sha,
                "--pg-bin", str(pg_bin), "--pg-system-id", system_id,
                "--source-channel", channel, "--listener-fd", str(fd),
                "--update-origin", origin, "--update-key-file", str(key_file)]
+    if credential_file is not None:
+        # Only the private file path is passed, never the token bytes or header.
+        command += ["--github-read-credential-file", str(credential_file)]
     if resume:
         command.append("--resume-activated")
     return command
@@ -343,7 +357,8 @@ def ready_proof(tag, commit, port, domain):
 
 @contextlib.contextmanager
 def first_install(source, builder, *, home, pg_bin, domain, magpie_port, magpie_web_port,
-                  tag, commit, channel, key_file, proxy=None, ca=None):
+                  tag, commit, channel, key_file, credential_file=None, credential=None,
+                  proxy=None, ca=None):
     source.require(os.geteuid() != 0 and sys.platform == "linux" and os.uname().machine == "x86_64",
                    "Use a non-root Linux x86_64 instance owner")
     source.require(not any(k.startswith("PG") for k in os.environ), "Use a clean database environment")
@@ -351,6 +366,15 @@ def first_install(source, builder, *, home, pg_bin, domain, magpie_port, magpie_
     origin = update_origin(domain)
     key_file = Path(key_file).absolute()
     key_sha, key_bytes = private_key(key_file, source)
+    credential = credential or load_credential(source)
+    if credential_file is not None:
+        credential_file = Path(credential_file).absolute()
+        # An explicitly configured but missing/invalid credential stops first
+        # install here; no anonymous fallback and no token in any child argv.
+        credential_bytes = credential.read_private(credential_file)
+        credential.configure(credential_file)
+    else:
+        credential_bytes = None
     magpie = {magpie_port, magpie_web_port}
     source.require(len(magpie) == 2 and all(type(p) is int and 1024 <= p <= 65535 and p not in PORTS
                    for p in magpie), "Use dedicated local Magpie ports")
@@ -397,6 +421,10 @@ def first_install(source, builder, *, home, pg_bin, domain, magpie_port, magpie_
     # keeps its own private copy so a resume uses one unchanged file and path.
     instance_key = profile.parent / _KEY_NAME
     private_write(instance_key, key_bytes)
+    instance_credential = None
+    if credential_bytes is not None:
+        instance_credential = profile.parent / _CREDENTIAL_NAME
+        private_write(instance_credential, credential_bytes)
     pg = home / "postgres"
     password, admin_password = secrets.token_hex(24), secrets.token_hex(24)
     init_password = home / "bootstrap-password"
@@ -427,7 +455,8 @@ def first_install(source, builder, *, home, pg_bin, domain, magpie_port, magpie_
                 profile_sha = hashlib.sha256(raw).hexdigest()
                 cmd = web_command(root, profile, profile_sha, pg_bin, system_id,
                                   tag, commit, assets_sha, listener.fileno(), channel,
-                                  origin=origin, key_file=instance_key)
+                                  origin=origin, key_file=instance_key,
+                                  credential_file=instance_credential)
                 with child(cmd, log=log, pass_fds=(listener.fileno(),)) as web:
                     listener.close()
                     wait_web(web, port, entry, content["index.html"], content[entry.removeprefix("/pivot2/")])
@@ -437,16 +466,18 @@ def first_install(source, builder, *, home, pg_bin, domain, magpie_port, magpie_
                                   "database_id": system_id, "internal_url": domain,
                                   "pg_bin": str(Path(pg_bin).resolve()), "source_channel": channel,
                                   "update_origin": origin, "update_key_file": instance_key.name,
-                                  "update_key_sha256": key_sha}
+                                  "update_key_sha256": key_sha,
+                                  "github_read_credential": instance_credential is not None}
                     private_write(home / "active.json", json.dumps(activation).encode())
                     yield ready_proof(tag, commit, port, domain), database, web
 
 
 @contextlib.contextmanager
-def resume(source, *, home, pg_bin):
+def resume(source, *, home, pg_bin, credential=None):
     source.require(os.geteuid() != 0 and sys.platform == "linux" and os.uname().machine == "x86_64",
                    "Use a non-root Linux x86_64 instance owner")
     source.require(not any(k.startswith("PG") for k in os.environ), "Use a clean database environment")
+    credential = credential or load_credential(source)
     home = Path(home).absolute()
     source.private_root(home)
     path = home / "active.json"
@@ -472,8 +503,17 @@ def resume(source, *, home, pg_bin):
     origin = update_origin(domain)
     root = home / active["slot"]
     profile = home / active["profile"]
-    source.require(active["update_key_file"] == _KEY_NAME, "Invalid update key binding")
+    source.require(active["update_key_file"] == _KEY_NAME
+                   and type(active["github_read_credential"]) is bool,
+                   "Invalid update key or read credential binding")
     key_file = profile.parent / active["update_key_file"]
+    instance_credential = (profile.parent / _CREDENTIAL_NAME
+                           if active["github_read_credential"] else None)
+    if instance_credential is not None:
+        # Re-read and rebind the same private instance-owned file on resume;
+        # rotation is an in-place byte replacement, so the path never changes.
+        credential.read_private(instance_credential)
+        credential.configure(instance_credential)
     # The activation stores only the digest; the key itself is re-read from the
     # instance's private file on every resume. Content or origin drift stops here.
     key_sha, _ = private_key(key_file, source)
@@ -503,7 +543,8 @@ def resume(source, *, home, pg_bin):
             wait_db(database, home / "postgres", db_port)
             cmd = web_command(root, profile, active["profile_sha256"], pg_bin, active["database_id"],
                               tag, commit, active["assets_sha256"], listener.fileno(),
-                              active["source_channel"], origin=origin, key_file=key_file, resume=True)
+                              active["source_channel"], origin=origin, key_file=key_file,
+                              credential_file=instance_credential, resume=True)
             with child(cmd, log=log, pass_fds=(listener.fileno(),)) as web:
                 listener.close()
                 wait_web(web, port, entry, content["index.html"], content[entry.removeprefix("/pivot2/")])
@@ -524,6 +565,8 @@ def main(argv=None):
     parser.add_argument("--internal-url")
     parser.add_argument("--update-key-file", type=Path,
                         help="Private 0600 file with a 32-128 character ingress key, separate from the admin token")
+    parser.add_argument("--github-read-credential-file", type=Path,
+                        help="Optional private 0600 fine-grained token file for api.github.com reads only")
     parser.add_argument("--proxy", help="Credential-free HTTPS proxy for provisioned egress")
     parser.add_argument("--ca", type=Path, help="Provisioned CA bundle for provisioned egress")
     parser.add_argument("--resume", action="store_true", help="Restart the activated instance; never re-install")
@@ -531,9 +574,13 @@ def main(argv=None):
     if not sys.flags.isolated or not sys.dont_write_bytecode:
         parser.exit(2, "Start the trusted installer with python -I -B\n")
     os.umask(0o077)
-    source, builder = load_foundation()
+    source, builder, credential = load_foundation()
     discovery.bind_source_channel(args.source_channel)
     source.live_pin(args.tag, args.commit, args.source_channel)
+    if args.github_read_credential_file is not None and not args.resume:
+        # Validate and bind the optional read credential before first install's
+        # GitHub API reads. Resume always uses the instance-owned private file.
+        credential.configure(args.github_read_credential_file)
 
     def stopping(_sig, _frame):
         raise KeyboardInterrupt
@@ -542,9 +589,10 @@ def main(argv=None):
     try:
         options = (args.internal_url, args.magpie_port, args.magpie_web_port)
         if args.resume:
-            source.require(all(v is None for v in options) and args.update_key_file is None,
+            source.require(all(v is None for v in options) and args.update_key_file is None
+                           and args.github_read_credential_file is None,
                            "Use the original URL, ports and instance key")
-            run = resume(source, home=args.install_dir, pg_bin=args.pg_bin)
+            run = resume(source, home=args.install_dir, pg_bin=args.pg_bin, credential=credential)
         else:
             source.require(all(v is not None for v in options) and args.update_key_file is not None,
                            "Specify the initial URL, dedicated Magpie ports and private update key file")
@@ -552,7 +600,8 @@ def main(argv=None):
                                 domain=args.internal_url, magpie_port=args.magpie_port,
                                 magpie_web_port=args.magpie_web_port, tag=args.tag, commit=args.commit,
                                 channel=args.source_channel, key_file=args.update_key_file,
-                                proxy=args.proxy, ca=args.ca)
+                                credential_file=args.github_read_credential_file,
+                                credential=credential, proxy=args.proxy, ca=args.ca)
         with run as (ready, database, web):
             print(json.dumps(ready), flush=True)
             while database.poll() is None and web.poll() is None:

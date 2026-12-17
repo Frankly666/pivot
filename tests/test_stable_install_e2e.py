@@ -184,7 +184,7 @@ class RealInstall(unittest.TestCase):
             def _asset_pin(self, root):
                 return asset_pin(root)
 
-        source, _ = first_install.load_foundation()
+        source, _, _ = first_install.load_foundation()
         original_command = first_install.web_command
 
         def platform_wrapper(*args, **kwargs):

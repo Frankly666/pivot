@@ -95,7 +95,7 @@ def activated_record(home, tag, commit, assets_sha256):
 
     fields = {"v", "home", "profile", "profile_sha256", "slot", "tag", "commit",
               "assets_sha256", "database_id", "internal_url", "pg_bin", "source_channel",
-              "update_origin", "update_key_file", "update_key_sha256"}
+              "update_origin", "update_key_file", "update_key_sha256", "github_read_credential"}
     require(doc.keys() == fields and doc["v"] == 1 and doc["home"] == str(home)
             and doc["tag"] == tag and doc["commit"] == commit
             and doc["assets_sha256"] == assets_sha256
@@ -107,6 +107,7 @@ def activated_record(home, tag, commit, assets_sha256):
             and re.fullmatch(r"instance-[0-9a-f]{24}/web.json", doc["profile"])
             and re.fullmatch(r"[0-9a-f]{64}", doc["update_key_sha256"])
             and doc["update_key_file"] == first_install._KEY_NAME
+            and type(doc["github_read_credential"]) is bool
             and doc["update_origin"] == first_install.update_origin(
                 first_install.ingress(doc["internal_url"], source)),
             "Activation belongs to a different installation or channel")
@@ -184,6 +185,10 @@ def serve(args):
     # default; only an explicit test instance selects the prerelease listing.
     from . import source_release_monitor as discovery
     discovery.bind_source_channel(args.source_channel)
+    credential = importlib.import_module(".github_read_credential", __package__)
+    # An explicitly configured token file that is missing/invalid stops the
+    # trusted service; no token value is ever passed on a command line.
+    credential.configure(args.github_read_credential_file)
     require(os.geteuid() != 0 and sys.platform == "linux" and os.uname().machine == "x86_64",
             "Use the dedicated non-root Linux x86_64 owner")
     require(not any(k.startswith("PG") for k in os.environ), "Use a clean database environment")
@@ -209,7 +214,10 @@ def serve(args):
                 and active["database_id"] == args.pg_system_id
                 and active["slot"] == ROOT.name
                 and args.update_key_file is not None
-                and active["update_key_file"] == args.update_key_file.name,
+                and active["update_key_file"] == args.update_key_file.name
+                and active["github_read_credential"] == (args.github_read_credential_file is not None)
+                and (args.github_read_credential_file is None
+                     or args.github_read_credential_file.name == first_install._CREDENTIAL_NAME),
                 "Activation differs from the pinned launch")
     else:
         require(not os.path.lexists(home / "active.json"), "Use the controller for activated instances")
@@ -237,7 +245,8 @@ def serve(args):
                 verify_db(settings, args.pg_bin, home / "postgres", args.pg_system_id,
                           resumed=active is not None)
                 return supervise(listener=listener, home=home, settings=settings, origin=origin,
-                                 owner_key=key, initial=active or initial, binding=binding)
+                                 owner_key=key, initial=active or initial, binding=binding,
+                                 credential=credential)
             require(not os.path.lexists(home / "source-active.json"), "Resume via the managed source launcher")
             verify_db(settings, args.pg_bin, home / "postgres", args.pg_system_id,
                       resumed=active is not None)
@@ -247,6 +256,7 @@ def serve(args):
             monitor = None
             if (ROOT / "tools/source_release_monitor.py").is_file():
                 module = importlib.import_module(".source_release_monitor", __package__)
+                credential.reload()
                 monitor = module.SourceReleaseMonitor(checkout=ROOT, installed_tag=args.tag,
                                                       installed_commit=args.commit)
             service = app.create_app(app.AppSettings(**settings), release_monitor=monitor)
@@ -263,6 +273,8 @@ def main():
     parser.add_argument("--resume-activated", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--update-origin")
     parser.add_argument("--update-key-file", type=Path)
+    parser.add_argument("--github-read-credential-file", type=Path,
+                        help="Private 0600 token file for api.github.com reads only")
     from . import source_release_monitor as discovery
     parser.add_argument("--source-channel", choices=(discovery.STABLE, discovery.TEST),
                         default=discovery.STABLE,

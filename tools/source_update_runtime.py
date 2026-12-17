@@ -139,6 +139,10 @@ async def _run(listener, control, settings, origin, owner_key, pin, instance):
     module = importlib.import_module("pivot_app.main")
     require(Path(module.__file__).resolve() == root / "pivot_app/main.py", "Incorrect Web application")
     from .source_update_gate import make_router
+    # The credential file is the same private instance-owned path bound before
+    # the fork; every monitor poll revalidates it before any API read.
+    credential = importlib.import_module(".github_read_credential", __package__)
+    credential.reload()
     monitor = discovery.SourceReleaseMonitor(checkout=root, installed_tag=pin["tag"],
                                               installed_commit=pin["commit"])
     state = UpdateSession(monitor, control)
@@ -260,8 +264,9 @@ def _activate(child, home, binding):
                       "commit": child.pin["commit"], "ingress_verified": False}), flush=True)
 
 
-def supervise(*, listener, home, settings, origin, owner_key, initial, binding):
+def supervise(*, listener, home, settings, origin, owner_key, initial, binding, credential=None):
     """Run in the single-threaded, trusted Linux launcher holding the instance lease."""
+    credential = credential or importlib.import_module(".github_read_credential", __package__)
     slots = home / "source-slots"
     slots.mkdir(mode=0o700, exist_ok=True)
     private_root(slots)
@@ -270,6 +275,7 @@ def supervise(*, listener, home, settings, origin, owner_key, initial, binding):
     def stop(*_):
         raise KeyboardInterrupt
 
+    credential.reload()
     signal.signal(signal.SIGTERM, stop)
     with _standby(listener, initial, settings, origin, owner_key, instance) as active:
         _activate(active, home, binding)
@@ -280,6 +286,7 @@ def supervise(*, listener, home, settings, origin, owner_key, initial, binding):
             require(request, "Serving child disconnected")
             retiring = False
             try:
+                credential.reload()
                 tag, commit = _fresh(request)
                 current = Path(active.pin["root"])
                 require(discovery._version(tag) > discovery._version(active.pin["tag"])
@@ -287,6 +294,7 @@ def supervise(*, listener, home, settings, origin, owner_key, initial, binding):
                 root, table = staging.stage_release(current_root=current, slots=slots, tag=tag, commit=commit)
                 pin = dict(root=str(root), tag=tag, commit=commit, assets_sha256=table)
                 with _standby(listener, pin, settings, origin, owner_key, instance) as candidate:
+                    credential.reload()
                     _fresh(request)
                     active.socket.sendall(b"drain")
                     active.wait(b"drained", _DRAIN_SECONDS + 5)

@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tools import first_install, source_release_monitor as monitor
+from tools import first_install, github_read_credential as credential, source_release_monitor as monitor
 from tools import stable_source as pinned
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -165,7 +165,7 @@ class InstallerContract(unittest.TestCase):
                "database_id": "1234567890", "internal_url": "http://pivot.intra/pivot2/",
                "pg_bin": "/opt/pg/bin", "source_channel": monitor.STABLE,
                "update_origin": self.origin, "update_key_file": self.key_file.name,
-               "update_key_sha256": self.key_sha}
+               "update_key_sha256": self.key_sha, "github_read_credential": False}
         doc.update(overrides)
         return doc
 
@@ -439,7 +439,7 @@ class InstallerContract(unittest.TestCase):
         with patch.object(first_install.sys, "flags") as flags:
             flags.isolated = True
             with patch.object(first_install.sys, "dont_write_bytecode", True), \
-                    patch.object(first_install, "load_foundation", return_value=(pinned, None)), \
+                    patch.object(first_install, "load_foundation", return_value=(pinned, None, credential)), \
                     patch.object(first_install, "first_install", side_effect=pinned.Mismatch("pinned check")):
                 for missing in ([], ["--tag", self.tag], ["--commit", self.commit]):
                     with self.subTest(missing=missing), self.assertRaises(SystemExit) as stopped:
@@ -479,7 +479,7 @@ class InstallerContract(unittest.TestCase):
         with patch.object(first_install.sys, "flags") as flags:
             flags.isolated = True
             with patch.object(first_install.sys, "dont_write_bytecode", True), \
-                    patch.object(first_install, "load_foundation", return_value=(pinned, None)), \
+                    patch.object(first_install, "load_foundation", return_value=(pinned, None, credential)), \
                     patch.object(first_install, "first_install",
                                  side_effect=pinned.Mismatch("no key file")) as installed, \
                     patch.object(first_install, "resume",

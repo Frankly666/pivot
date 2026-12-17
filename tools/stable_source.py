@@ -115,10 +115,18 @@ def live_pin(tag, commit, channel=None):
 
 @contextmanager
 def response(host, path):
-    """Direct HTTPS only; no environment credentials, proxies or auto-redirects."""
+    """Direct HTTPS only; no environment credentials, proxies or auto-redirects.
+
+    An optional deployment-owned read credential is attached by api_headers()
+    only for requests whose host is exactly api.github.com. Never follow the
+    archive redirect with an Authorization header.
+    """
+    from . import github_read_credential as credential
+
+    headers = {"User-Agent": "Pivot-stable", "Accept-Encoding": "identity",
+               "X-GitHub-Api-Version": "2022-11-28"}
     with closing(http.client.HTTPSConnection(host, timeout=25)) as conn:
-        conn.request("GET", path, headers={"User-Agent": "Pivot-stable", "Accept-Encoding": "identity",
-                                          "X-GitHub-Api-Version": "2022-11-28"})
+        conn.request("GET", path, headers=credential.api_headers(headers, host))
         with conn.getresponse() as stream:
             yield stream
 
@@ -162,6 +170,9 @@ def cdn_path(headers):
 
 def _read(path):
     # Host and routes are fixed here; never taken from a response or a download.
+    from . import github_read_credential as credential
+
+    credential.reload()
     deadline = time.monotonic() + 30
     with response("api.github.com", _API + path) as stream:
         raw = bytearray()

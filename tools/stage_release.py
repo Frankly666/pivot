@@ -23,13 +23,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import stable_source as pinned
+from . import github_read_credential as credential
 from .check_release_publication import Mismatch, REPO, REPO_ID, invalid_constant, unique_object
 
 # Maintainer/foundation modules import these constants from stage_release.
 __all__ = ["CDN", "LIMIT", "MAX_FEED", "MAX_ARCHIVE", "CHUNK", "HEX", "SIDECARS", "FIELDS",
            "REPO", "REPO_ID", "invalid_constant", "unique_object", "require", "positive",
            "canonical", "version", "private_root", "response", "chunks", "cdn_path",
-           "discover", "stage", "main"]
+           "discover", "stage", "main", "configure_read_credential", "read_credential_configured"]
 
 CDN = pinned.CDN
 LIMIT = 2 * 1024 * 1024
@@ -57,6 +58,10 @@ chunks = pinned.chunks
 cdn_path = pinned.cdn_path
 private_root = pinned.private_root
 version = pinned.version
+# The trusted launcher binds an optional deployment-owned api.github.com read
+# credential before any child process starts; nothing here takes it from argv.
+configure_read_credential = credential.configure
+read_credential_configured = credential.configured
 
 
 def unpack(field, limit):

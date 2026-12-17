@@ -56,18 +56,16 @@ def bind_source_channel(channel):
 
 def _fetch(path):
     """One bounded same-host request. Only routes chosen by this module are used."""
+    from . import github_read_credential as credential
+
     deadline = time.monotonic() + _API_BUDGET
-    with closing(http.client.HTTPSConnection("api.github.com", timeout=_API_TIMEOUT)) as conn:
-        conn.request("GET", _API + path, headers={
-            "User-Agent": "Pivot-source-discovery", "Accept": "application/vnd.github+json",
-            "Accept-Encoding": "identity", "X-GitHub-Api-Version": "2022-11-28",
-        })
+    with closing(http.client.HTTPSConnection(credential.API_HOST, timeout=_API_TIMEOUT)) as conn:
+        headers = {"User-Agent": "Pivot-source-discovery", "Accept": "application/vnd.github+json",
+                   "Accept-Encoding": "identity", "X-GitHub-Api-Version": "2022-11-28"}
+        conn.request("GET", _API + path, headers=credential.api_headers(headers, credential.API_HOST))
         with conn.getresponse() as stream:
-            if stream.status == 404:
-                # Only the optional test listing may be absent.
-                if path != _TEST_LISTING:
-                    raise Mismatch("Missing source release metadata")
-                return None
+            # Any error (including unauthorized/insufficient/rate-limited) is a
+            # failure below, never a "no update" or "current" result.
             data = bytearray()
             for chunk in transport.chunks(stream, _MAX_RESPONSE):
                 if time.monotonic() >= deadline:
@@ -77,6 +75,10 @@ def _fetch(path):
 
 
 def _read(path):
+    # Recheck the optional deployment-owned credential on every discovery.
+    from . import github_read_credential as credential
+
+    credential.reload()
     doc = _fetch(path)
     if type(doc) is not dict:
         raise Mismatch("Expected source release metadata")
@@ -85,6 +87,9 @@ def _read(path):
 
 def _read_listing(path):
     """The test listing is the only route that may return a JSON array."""
+    from . import github_read_credential as credential
+
+    credential.reload()
     return _fetch(path)
 
 
