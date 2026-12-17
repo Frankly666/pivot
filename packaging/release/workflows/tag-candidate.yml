@@ -41,7 +41,11 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REPOSITORY_ID" = 1487027785
           # Any subsequent tag needs verify-previous against the real immutable latest; never reset sequence.
-          test "$GITHUB_REF_NAME" = v0.1.0
+          if [[ "$GITHUB_REF_NAME" == v0.1.0 ]]; then
+            test ! -e packaging/release/native-previous.json
+          else
+            test -f packaging/release/native-previous.json && test ! -L packaging/release/native-previous.json || exit 1
+          fi
           test "$GITHUB_REF_PROTECTED" = true
           test "$GITHUB_REF" = "refs/tags/$GITHUB_REF_NAME"
           test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/tag-candidate.yml@$GITHUB_REF"
@@ -61,6 +65,7 @@ jobs:
             "$RUNTIME_SHA" packaging/release/python-runtime-linux-amd64.lock \
             "$NPM_SHA" frontend/package-lock.json | sha256sum --strict --check --status
       - name: Verify the original public repository has no existing stable release
+        if: github.ref_name == 'v0.1.0'
         env:
           READ_TOKEN: ${{ github.token }}
         shell: bash
@@ -97,6 +102,16 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12.16'
+      - name: Verify a pinned immutable predecessor before installing any dependencies
+        if: github.ref_name != 'v0.1.0'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/previous-home"
+          HOME="$RUNNER_TEMP/previous-home" python -I -B -S packaging/release/check_previous_release.py verify \
+            --directory "$RUNNER_TEMP/previous" --version "${GITHUB_REF_NAME#v}" --commit "$GITHUB_SHA"
       - name: Check both Linux locks and every npm archive pin
         env:
           PIVOT_CI_PYTHON_LOCK_SHA256: ${{ vars.PIVOT_CI_PYTHON_LOCK_SHA256 }}
@@ -133,8 +148,15 @@ jobs:
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           out="$RUNNER_TEMP/release"
+          args=()
+          if [[ "$version" != 0.1.0 ]]; then
+            next="$(python -I -B -S packaging/release/check_previous_release.py sequence \
+              --directory "$RUNNER_TEMP/previous" --version "$version" --commit "$GITHUB_SHA")"
+            [[ "$next" =~ ^[1-9][0-9]*$ ]]
+            args=(--sequence "$next" --previous-index "$RUNNER_TEMP/previous/pivot-release.json")
+          fi
           python -B scripts/pivot_github_native_release.py build --commit "$GITHUB_SHA" --version "$version" \
-            --dist frontend/dist --wheels "$RUNNER_TEMP/runtime" --output "$out"
+            --dist frontend/dist --wheels "$RUNNER_TEMP/runtime" --output "$out" "${args[@]}"
           test -z "$(git status --porcelain --untracked-files=no)"
           printf 'index_sha=%s\n' "$(sha256sum "$out/pivot-release.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Keep only the two reviewed payloads as temporary build evidence

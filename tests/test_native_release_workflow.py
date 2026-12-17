@@ -116,9 +116,15 @@ class NativeReleaseWorkflow(unittest.TestCase):
 
     def test_first_release_requires_positive_evidence_not_a_missing_latest(self):
         gates = SPEC["jobs"]["build"]["steps"]
-        self.assertIn('test "$GITHUB_REF_NAME" = v0.1.0', gates[1]["run"])
+        self.assertEqual(gates[2]["if"], "github.ref_name == 'v0.1.0'")
+        self.assertIn("test ! -e packaging/release/native-previous.json", gates[1]["run"])
         self.assertEqual(gates[2]["env"], {"READ_TOKEN": "$" + "{{ github.token }}"})
-        self.assertNotIn("github.token", json.dumps(gates[3:]))
+        self.assertEqual(gates[4]["if"], "github.ref_name != 'v0.1.0'")
+        self.assertEqual(gates[4]["env"], {"GH_TOKEN": "$" + "{{ github.token }}"})
+        self.assertIn("check_previous_release.py verify", gates[4]["run"])
+        self.assertIn("--previous-index", BODY)
+        self.assertIn("check_previous_release.py sequence", BODY)
+        self.assertNotIn("github.token", json.dumps(gates[5:]))
         self.assertNotIn("github.token", json.dumps(ATTEST))
         # Exercise the template's Python offline with no credentials or HTTP connection.
         from unittest.mock import patch
@@ -145,3 +151,44 @@ class NativeReleaseWorkflow(unittest.TestCase):
                 else:
                     with self.assertRaises(SystemExit):
                         exec(code, {})
+
+    def test_successor_requires_a_verified_monotone_predecessor_and_both_pins(self):
+        import importlib.util
+        from unittest.mock import Mock
+        from pivot_release_update.manifest import UpdateError
+        spec = importlib.util.spec_from_file_location("previous", ROOT / "packaging/release/check_previous_release.py")
+        previous = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(previous)
+        files = {"pivot-release.json": canonical(INDEX | {"sequence": 1}), "pivot-release.jsonl": b"proof\n"}
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            for name, raw in files.items():
+                (directory / name).write_bytes(raw)
+            pin = previous.pin_for(directory)
+            self.assertEqual(previous.parse_pin(canonical(pin), "0.1.1", TREE), pin)
+            for version, commit in (("0.1.0", TREE), ("0.0.9", TREE), ("0.1.1", SHA)):
+                with self.assertRaises(UpdateError):
+                    previous.parse_pin(canonical(pin), version, commit)
+            self.assertEqual(previous.bound_sequence(directory, pin), 2)
+            for name, raw in files.items():
+                (directory / name).write_bytes(raw + b" ")
+                with self.assertRaises(UpdateError):
+                    previous.bound_sequence(directory, pin)
+                (directory / name).write_bytes(raw)
+            github = Mock()
+            assets = [{"name": name, "state": "uploaded", "size": len(raw),
+                       "digest": "sha256:" + previous.sha(raw),
+                       "browser_download_url": f"https://github.com/{previous.REPOSITORY}/releases/download/v0.1.0/{name}"}
+                      for name, raw in files.items()] + [{"name": "cold.tar"}, {"name": "update.tar"}]
+            release = dict(tag_name="v0.1.0", immutable=True, prerelease=False, draft=False, assets=assets)
+            download = Mock()
+            for change in ({"immutable": False}, {"tag_name": "v0.0.9"}, {"draft": True}, {"prerelease": True},
+                           {"assets": assets[:3]}, {"assets": [assets[0] | {"digest": "wrong"}, *assets[1:]]}):
+                github.api.return_value = release | change
+                with self.assertRaises(UpdateError):
+                    previous.fetch(pin, directory, github, download)
+            download.assert_not_called()
+            github.api.return_value = release
+            previous.fetch(pin, directory, github, download)
+            self.assertEqual(download.call_count, 2)
+            github.api.assert_called_with("/releases/latest")

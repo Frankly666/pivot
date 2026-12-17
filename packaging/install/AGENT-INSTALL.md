@@ -16,6 +16,31 @@
 
 这是上面 AI 提示词的实际落地步骤。只支持公司已批准、端到目标主机加密保护、仅实例主人可进入的接入；普通办公网、裸 HTTP、通过未验证代理头传身份均不符合条件。入口不接受 Pivot 密码或浏览器票据，公司已有的主人认证和连接隔离由入口负责人核验。应用只经私有 UNIX 套接字接收经操作系统核实的专用本机接入 UID；不是普通共用代理 UID、root 或应用 UID。不能仅靠网络地址、配置文件中一条标记或服务监听宣布可用。
 
+### 正式同仓首装（Linux x86_64）
+
+正式版用 `--github-stable`，**不是**指向某个开发分支。部署代理只读原仓 `Frankly666/pivot-agent-console`（ID `1487027785`）已发布且不可变的最新正式版，解析附注标签 `vX.Y.Z` 对应的 40 位 commit、Git tree 和不带 v 的版本。独立核准这些输入及该提交的 `install/pivot.py` SHA-256，先核实引导器字节再执行。不得把同一份下载的声明当作独立批准。没有正式版本、访问失败或缺少可信材料就停止，不改走旧候选、开发分支或个人签名。
+
+部署机使用独立配置的 [GitHub CLI 验证器与公开 Sigstore 信任根](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/verify-attestations-offline)，不用登录 GitHub 或维护发行私钥。管理员通过受审来源预置 `gh` 及 `gh attestation trusted-root` 导出的根文件；验证器必须支持下面使用的证明约束，根需按官方更新，独立提供两份 SHA-256。两者均为 root 管理、无链接、父目录和文件不准组/其他人写。核对 `--gh-sha256` 的是解压后 **bin/gh 本身**，不是压缩包；例如 Linux AMD64 v2.108.0 受测二进制为 `2b97bfda7384af0f6015b4dbe90e5179e85d875e0f074d83b29a38c62ac11bba`，示例不代替独立核准。
+
+```sh
+/usr/bin/python3 -I -B "$VERIFIED_BOOTSTRAP" --mode intranet-http --origin "$APPROVED_HTTP_ORIGIN" \
+  --version "$VERSION" --build-commit "$BUILD_COMMIT" --build-tree "$BUILD_TREE" \
+  --bootstrap-sha256 "$BOOTSTRAP_PIN" --gh "$TRUSTED_GH" --gh-sha256 "$GH_PIN" \
+  --trusted-root "$SIGSTORE_ROOT" --trusted-root-sha256 "$ROOT_PIN" \
+  --github-stable --root "$NEW_PRIVATE_ROOT" --python "$PY312" \
+  --python-sha256 "$PY312_PIN" --pg-bin "$PG16_BIN" --magpie "$OFFICIAL_MAGPIE_FILE" \
+  --ingress-uid "$APPROVED_CONNECTOR_UID" --check
+```
+
+发行附件恰为四份：`pivot-release.json`、`pivot-release.jsonl`、`pivot-X.Y.Z-linux-amd64-source.tar` 和更新用的 `<SHA-256>.tar`。用本机 gh 和明确指定的根验证前两份的 Actions 证明；签发者是原仓同一提交的 `.github/workflows/tag-candidate.yml`，来自精确标签和 GitHub 托管运行器。证明绑定两份资源摘要和长度。首装仅下载前两份和首装 USTAR，校验清单、全部文件及更新投影。没有额外的 release-channel 配置。只使用本机已经获准并核实的 Magpie 二进制，不从目标制品执行任何引导脚本。主机需具备下述 Linux、独立账号、Python 3.12、PostgreSQL 16、systemd 与入口前置条件。
+
+预检通过仅表示首装证明、文件清单、前端和 wheel 锁匹配，不等于已部署。获准后由非 root 服务账号去掉 `--check` 准备新根；按下文第 4 步审查登记原始单元，**先关闭对外入口**完成首次数据初始化并核实本机就绪，然后按 [首次受控槽](../../docs/WEB_SERVER_UPDATE.md#首次受控槽) 在同址绑定更新服务。验收通过后才按第 5、6 步交付入口。未验证的功能不得报通。
+
+### 仅限已批准的内网候选
+
+下列 `--snapshot` 使用独立本地目录，只允许 `internal-candidate`，不是正式发行替代路线。
+
+
 1. 从批准的内网发行说明取得版本、提交、Git tree、引导器和 Ed25519 公钥独立 SHA。不能让待验目录或同一下载来源自证；执行第一行引导器之前先独立校验它的文件摘要。下载来源未准备好就报告缺授权或发行材料，不假造正式 URL。部署 AI 可从获准的固定内网代码/构建来源取入已审核快照，浏览器用户不下载制品。快照是包含 `manifest.json`、`manifest.sig` 和 `files/` 的真实目录，不需创建离线压缩包、不运行未验源码的构建脚本。
 2. 签名负载是无换行、ASCII 转义、排序键和紧凑分隔的规范 JSON；Ed25519 原始签名 64 字节。沿用原首装的版本、平台、序列、时间、引导器与官方 Magpie 锁字段及 `files`、`file_sizes`，删除两个归档字段，另外签入 `mode=intranet-http`、`purpose=pivot-intranet-source-v1`、`channel=internal-candidate`。 `files` 和 `file_sizes` 的路径都相对 `files/`；必须含同一构建的产品运行源码、可加载的 `frontend/dist`、本项目说明与 Knot 清单及锁定的 wheelhouse。禁止重签不同提交、未登记成员参与安装、软链接和路径越界；原首装包与更新清单都不能用于此入口。
 3. 已经独立验过的引导器由部署 AI 在非 root 专用账号上运行。下方变量必须来自真实审批或本机预检，不是默认值。首轮先带 `--check`，只核签名、文件、前端入口和依赖锁，不启动；全部审批和环境就绪才去掉 `--check`。官方 Magpie 文件由受信来源独立取得，不自动联网补拉。不会要求用户交 Pivot 密码。
@@ -28,6 +53,8 @@
   --python-sha256 "$PY312_PIN" --pg-bin "$PG16_BIN" --magpie "$OFFICIAL_MAGPIE_FILE" \
   --ingress-uid "$APPROVED_CONNECTOR_UID" --check
 ```
+
+### 共用：仅在相应模式已获准后接入
 
 4. 系统管理员核对专用系统账号、父目录、源快照与 `installation.json` 中的域名和接入 UID，将已钉定的相同引导器副本置于管理员独占路径，再审核并登记本次单元。在此之前不触碰已有 systemd 单元、网关、DNS、证书或防火墙。保护脚本把该入站配置和运行时的摘要一同固定进单元绑定；修改批准来源和 UID 要重新审核，不允许直接编辑安装记录提权。
 5. 本机 `ExecStartPost` 必须在已核身份的私有套接字读到本次实例的 `pivot2-intranet-http-v1` 健康状态；用相同本机探针打开工作台与登录页应被拒，不得据此说公司地址可用。入口负责人核验每次请求均通过该实例主人身份验证，且由专用接入 UID 从受保护链路发往套接字。保留浏览器真实 Host/Origin，不带 Authorization、Proxy-Authorization、Cookie 或自报身份及 Forwarded/X-Forwarded-* 头，不代理 Magpie/Worker/PG。不要同一个域名混用已有 HTTPS 实例或旧浏览器会话。再分别从两台获准设备（电脑和手机）打开真实工作台；对未认证路径验证进入失败。只在全部通过时交付固定地址 `http://已确认域名/pivot2/`；不通过就说明停点，不自动开启别的入口。

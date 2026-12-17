@@ -250,6 +250,7 @@ class FirstInstall(unittest.TestCase):
 
     def test_quarantines_own_failed_setup_not_an_existing_install(self):
         args = type("Args", (), {"mode": "cloud", "version": VERSION, "origin": "https://pivot.example.org",
+                    "key": self.key, "key_sha256": digest(self.key.read_bytes()),
                     "root": self.home, "port": 18771, "source": None, "pg_bin": self.tmp})
         keep = self.tmp / "another"
         keep.write_text("retained")
