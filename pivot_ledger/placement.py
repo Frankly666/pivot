@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, aliased
 
 from pivot_ledger import schema as S
 from pivot_ledger.delivery import accepted_source
+from pivot_ledger.dependency_control import PAUSED
 from pivot_ledger.guard import approval_params, gate_params_hash
 from pivot_ledger.types import ClaimResult, canonical_json, sha256_text, utcnow
 
@@ -94,7 +95,8 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None) 
         select(S.Job)
         .join(S.Task, S.Job.task_id == S.Task.id)
         .where(S.Job.state == "pending", S.Job.available_at <= now,
-               S.Job.iteration == S.Task.iteration, S.Task.after_task_id.is_(None) | ready)
+               S.Job.iteration == S.Task.iteration, S.Task.after_task_id.is_(None) | ready,
+               (S.Task.state != "waiting") | S.Task.blocker.is_distinct_from(PAUSED))
         .order_by(S.Task.priority.asc(), (S.Job.worker_id == worker_id).desc(), S.Job.created_at.asc())
         .with_for_update(of=S.Job, skip_locked=True)
         .limit(20)
@@ -103,6 +105,8 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None) 
     for job in db.scalars(stmt).all():
         task = db.get(S.Task, job.task_id)
         if task is None or task.state not in ("queued", "waiting"):
+            continue
+        if task.state == "waiting" and task.blocker == PAUSED:
             continue
         if not _labels_match(list(job.requires or []), labels):
             continue

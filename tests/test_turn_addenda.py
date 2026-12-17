@@ -125,6 +125,22 @@ def test_started_addition_keeps_original_and_requires_review_before_downstream(d
         else:
             assert next_job.task_id != a.id and next_job.envelope["upstream"][0]["job_id"] == claim.job_id
         assert ledger.claim_job(wid, 1).job_id is None
+        if decision == "rework":
+            body = "Android：已测。\niOS：未测，风险待核实，不能判定通过。"
+            revised = worker.upload_artifact(body.encode(), job_id=next_job.job_id, lease_token=next_job.lease_token,
+                                             kind="report", title="分平台验收.md")
+            receipt = WorkerEventV2(event_id="e_revised", job_id=next_job.job_id,
+                                    fencing_token=next_job.envelope["fencing_token"], lease_token=next_job.lease_token,
+                                    kind=WorkerEventKind.COMPLETED, occurred_at=utcnow(),
+                                    summary=body, artifacts=[revised])
+            assert ledger.ingest_event(wid, receipt).status == "accepted"
+            card = cli.get(f"/api/v1/user/tasks/{a.id}").json()["task"]
+            assert card["id"] == a.id and card["state"] == "done"
+            assert [ref["sha256"] for ref in card["artifacts"]] == [report["sha256"], revised["sha256"]]
+            assert cli.get(card["artifacts"][-1]["uri"]).content.decode() == body
+            downstream = ledger.claim_job(wid, 1)
+            source, = downstream.envelope["upstream"]
+            assert (source["job_id"], source["sha256"]) == (next_job.job_id, revised["sha256"])
 
 
 def test_reject_ambiguous_foreign_conflicting_unsafe_or_stale_target(database, tmp_path):

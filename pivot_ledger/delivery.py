@@ -13,15 +13,19 @@ from pivot_ledger.types import LedgerError
 
 def dependency(db: Session, source_id: str, session: str) -> S.Task:
     source = db.get(S.Task, source_id)
-    if source is None or source.session_id != session or source.state == "failed":
-        raise LedgerError("invalid_dependency", "上游任务不存在、不可见或已失败，未派单。")
+    if source is None or source.session_id != session or source.state in {"failed", "cancelled"}:
+        raise LedgerError("invalid_dependency", "上游任务不存在、不可见、已取消或已失败，未派单。")
     return source
 
 
 def accepted_source(db: Session, task: S.Task) -> dict[str, Any] | None:
+    return accepted_report(db, task.after_task_id, task.session_id)
+
+
+def accepted_report(db: Session, task_id: str | None, session_id: str) -> dict[str, Any] | None:
     """Pin a current, formally accepted completion. Never fall back to the goal or old artifacts."""
     up = db.scalars(select(S.Task).where(
-        S.Task.id == task.after_task_id, S.Task.session_id == task.session_id, S.Task.state == "done"
+        S.Task.id == task_id, S.Task.session_id == session_id, S.Task.state == "done"
     ).with_for_update(read=True)).first()
     if up is None:
         return None

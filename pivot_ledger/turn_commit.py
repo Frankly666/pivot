@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
 from pivot_ledger.addenda import Addendum, apply_addendum
+from pivot_ledger.delivery import accepted_report
+from pivot_ledger.dependency_control import apply_dependency_command, dependency_command
 from pivot_ledger.messages import owner_matches
 from pivot_ledger.redact import redact_payload, redact_text
 from pivot_ledger.tasks import create_task_in_tx
@@ -39,6 +41,7 @@ class TurnCommit:
     stopped: bool = False
     failed: bool = False
     addendum: Addendum | None = None
+    report_ref: dict[str, Any] | None = None
 
 
 @dataclass
@@ -100,12 +103,30 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
         message.status = "aborted"
         return _stopped(message)
     out = TurnPublication(status="failed" if plan.failed else "done", messages=[])
+    if plan.report_ref is not None:
+        target = plan.report_ref["task_id"]
+        if (plan.effects or plan.addendum or plan.failed
+                or any(b.get("kind") == "task_ref" and b.get("task_id") != target for b in message.blocks)
+                or accepted_report(db, target, message.session_id) != plan.report_ref):
+            raise LedgerError("stale_report", "任务报告已变化，请重新确认。", status=409)
+        out.task_ids.append(target)
+        if not any(b.get("kind") == "task_ref" for b in message.blocks):
+            message.blocks = [*message.blocks, {"kind": "task_ref", "task_id": target}]
     if plan.addendum:
         if plan.failed or plan.effects:
             raise LedgerError("mixed_addendum", "追加与其他操作须分开发送。", status=409)
         reply = apply_addendum(db, message, plan.addendum)
         out.task_ids.append(plan.addendum.task_id)
         out.tasks.append(task_to_view(db.get(S.Task, plan.addendum.task_id)).model_dump(mode="json"))
+    elif not plan.failed and (command := dependency_command(message.text)):
+        if plan.effects:
+            raise LedgerError("mixed_dependency_control", "暂停或恢复不能混合派单。", status=409)
+        task, reply = apply_dependency_command(db, message, command)
+        if task:
+            out.task_ids.append(task.id)
+            out.tasks.append(task_to_view(task).model_dump(mode="json"))
+        else:
+            out.status = "failed"
     else:
         reply = redact_text(plan.reply or "(已处理)", field="turn.text")
     for idx, effect in enumerate(plan.effects):
@@ -119,7 +140,7 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
         _apply_effect(db, message, effect, idx, out)
     assistant = S.Message(id=f"msg_{uuid.uuid4().hex[:16]}", session_id=message.session_id, channel=message.channel, client_message_id=f"asst_{plan.turn_id}", role="assistant", text=reply, blocks=[{"kind": "task_ref", "task_id": tid} for tid in out.task_ids], status="done", turn_id=plan.turn_id, created_at=utcnow())
     db.add(assistant)
-    message.status = "failed" if plan.failed else "done"
+    message.status = out.status
     db.add(S.Event(id=f"evt_trn_{uuid.uuid4().hex[:12]}", kind="turn_recorded", notify=False, summary=reply[:180], detail={"turn_id": plan.turn_id, "tool_calls": redact_payload(plan.tool_calls), "usage": redact_payload(plan.usage)}, actor="router", occurred_at=utcnow(), ingested_at=utcnow()))
     db.add(S.Idempotency(scope="record_turn", key=plan.turn_id, result={"status": out.status, "task_ids": out.task_ids}, created_at=utcnow()))
     db.flush()

@@ -133,3 +133,100 @@ def test_failing_stream_factory_and_gateway_cannot_block_next_turn(database, tmp
         assert [m["status"] for m in snap["messages"] if m["role"] == "user"] == ["failed"] * 3 + ["done"]
         assert len(snap["messages"]) == 8 and snap["messages"][-1]["text"] == "OK"
         assert "secret upstream body" not in str(snap["messages"])
+
+
+@pytest.mark.parametrize("stage", ["init", "open", "silence", "blank", "close"])
+def test_model_stall_releases_next_turn_without_late_dispatch(database, tmp_path, monkeypatch, stage):
+    """Even a transport swallowing cancellation must not own the next message."""
+    from threading import Event
+
+    monkeypatch.setattr("pivot_app.runner._ROUTER_IDLE_SECONDS", .15)
+    entered, release, finished = Event(), Event(), Event()
+    calls = []
+
+    async def stall():
+        entered.set()
+        try:
+            while not release.is_set():
+                try:
+                    await asyncio.sleep(.01)
+                except asyncio.CancelledError:
+                    continue
+        finally:
+            finished.set()
+
+    async def first():
+        if stage == "silence":
+            await stall()
+        if stage == "blank":
+            entered.set()
+            for _ in range(35):
+                await asyncio.sleep(.01)
+                yield StreamEvent(kind="text_delta", text=" \n")
+        yield StreamEvent(kind="text_delta", text=DISPATCH)
+        if stage == "close":
+            try:
+                yield StreamEvent(kind="message_end", stop_reason="max_tokens")
+            finally:
+                await stall()
+        else:
+            yield StreamEvent(kind="message_end", stop_reason="end_turn")
+
+    async def following(*_):
+        yield StreamEvent(kind="text_delta", text='{"kind":"answer","text":"OK"}')
+        yield StreamEvent(kind="message_end", stop_reason="end_turn")
+
+    def slow_init():
+        entered.set()
+        release.wait(1)
+        finished.set()
+
+    def factory(model):
+        calls.append(model)
+        if len(calls) > 1:
+            return following
+        if stage == "init":
+            slow_init()
+
+        def open_stream(*_):
+            if stage == "open":
+                slow_init()
+            return first()
+
+        return open_stream
+
+    app = create_app(_settings(database, tmp_path, fake=False), stream_for_model=factory)
+    with TestClient(app) as cli:
+        try:
+            payload = {"client_message_id": "first", "text": "请调研"}
+            receipt = cli.post("/api/v1/user/messages", json=payload).json()
+            assert entered.wait(2)
+            cli.post("/api/v1/user/messages", json={"client_message_id": "next", "text": "新问题"}).raise_for_status()
+            duplicate = cli.post("/api/v1/user/messages", json=payload).json()
+            assert duplicate["duplicate"] and duplicate["turn_id"] == receipt["turn_id"]
+            snap = _await_terminal(cli, "next")
+            assert [m["status"] for m in snap["messages"] if m["role"] == "user"] == ["failed", "done"]
+            assert snap["messages"][-1]["text"] == "OK"
+            assert not snap["tasks"] and len(calls) == 2 and not finished.is_set()
+            reply = next(m for m in snap["messages"] if m["role"] == "assistant" and m["turn_id"] == receipt["turn_id"])
+            assert ("TruncatedModelResponse" if stage == "close" else "ModelIdleTimeout") in reply["text"]
+        finally:
+            release.set()
+        if stage != "blank":
+            assert finished.wait(2)
+        after = cli.get("/api/v1/user/snapshot").json()
+        assert not after["tasks"] and len(after["messages"]) == 4
+
+
+def test_real_progress_renews_idle_budget_and_preserves_spaces(database, tmp_path, monkeypatch):
+    monkeypatch.setattr("pivot_app.runner._ROUTER_IDLE_SECONDS", .2)
+
+    async def stream(*_):
+        for piece in ('{"kind":"answer",', '"text":"a', ' ', 'b"}'):
+            await asyncio.sleep(.065)
+            yield StreamEvent(kind="text_delta", text=piece)
+        yield StreamEvent(kind="message_end", stop_reason="end_turn")
+
+    with TestClient(create_app(_settings(database, tmp_path, fake=False), stream_fn=stream)) as cli:
+        cli.post("/api/v1/user/messages", json={"client_message_id": "progress", "text": "请回答"}).raise_for_status()
+        assert _await_terminal(cli, "progress")["messages"][-1]["text"] == "a b"

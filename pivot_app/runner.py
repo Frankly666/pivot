@@ -13,11 +13,13 @@ from pivot_app.model_catalog import ModelCatalog, selected_model
 from pivot_app.message_input import handles_from_message, load_message_content, target_summary
 from pivot_app.plugin import PluginRegistry
 from pivot_app.prompt import build_router_prompt, shanghai_now
+from pivot_app.report_format import format_plan
 from pivot_app.settings import AppSettings
 from pivot_app.sse import EventBus
 from pivot_app.turns import addendum_plan, make_plan, publish_turn, target_from_blocks
 from pivot_ledger import Ledger, LedgerError
 from pivot_ledger.attachments import attachment_meta
+from pivot_ledger.dependency_control import dependency_command
 from pivot_ledger.turn_commit import TurnCommit, TurnPublication
 from pivot_ledger.views import snapshot as ledger_snapshot
 
@@ -80,6 +82,7 @@ class TurnRunner:
         self._stream_for_model = stream_for_model or self._live_stream_for_model
         self._aborts: dict[str, asyncio.Event] = {}
         self._active: dict[str, asyncio.Task[TurnPublication | None]] = {}
+        self._cleanups: set[asyncio.Task] = set()
         self._owner = f"runner_{uuid.uuid4().hex[:12]}"
         self._catalog = catalog or ModelCatalog(settings)
 
@@ -107,6 +110,47 @@ class TurnRunner:
         if current is not None and not current.done() and cancel is not None:
             current.get_loop().call_soon_threadsafe(cancel.set)
 
+    async def _model_step(self, task: asyncio.Future, cancel: asyncio.Event, deadline: float):
+        """Stop waiting on idle/owner stop, even when a transport resists cancellation."""
+        stop = asyncio.create_task(cancel.wait())
+        try:
+            left = deadline - asyncio.get_running_loop().time()
+            if left > 0 and not cancel.is_set():
+                await asyncio.wait({task, stop}, timeout=left, return_when=asyncio.FIRST_COMPLETED)
+            if cancel.is_set():
+                raise ModelCallError("turn_stopped")
+            if left <= 0 or not task.done():
+                raise ModelCallError("ModelIdleTimeout")
+            if task.cancelled():
+                raise ModelCallError("IncompleteModelStream")
+            try:
+                return task.result()
+            except Exception as exc:
+                raise ModelCallError(type(exc).__name__) from exc
+        finally:
+            stop.cancel()
+            if not task.done():
+                task.cancel()
+            elif not task.cancelled():
+                task.exception()  # A concurrent stop can win over a provider error.
+
+    def _retire_stream(self, task: asyncio.Future | None, iterator: AsyncIterator[StreamEvent]) -> None:
+        # Do not close while anext is running. Late results are discarded and
+        # cleanup cannot hold the turn lease or overwrite its original failure.
+        async def finish():
+            if task is not None:
+                await asyncio.gather(task, return_exceptions=True)
+            if hasattr(iterator, "aclose"):
+                try:
+                    async with asyncio.timeout(min(1.0, _ROUTER_IDLE_SECONDS)):
+                        await iterator.aclose()
+                except Exception:
+                    pass
+
+        cleanup = asyncio.create_task(finish())
+        self._cleanups.add(cleanup)
+        cleanup.add_done_callback(self._cleanups.discard)
+
     async def _model_decision(self, sys_prompt: str, user_prompt: str, turn_id: str, stream_fn: StreamFn, content: list[dict[str, Any]] | None = None) -> Decision:
         cancel = self._aborts.setdefault(turn_id, asyncio.Event())
         messages: list[dict[str, Any]] = [{"role": "user", "content": [*(content or []), {"type": "text", "text": user_prompt}]}]
@@ -115,29 +159,18 @@ class TurnRunner:
                 raise ModelCallError("turn_stopped")
             chunks: list[str] = []
             ended = False
-            try:
-                iterator = stream_fn(sys_prompt, messages, [])
-                stream_task = asyncio.create_task(anext(iterator, None))
-            except Exception as exc:
-                raise ModelCallError(type(exc).__name__) from exc
-            cancel_task = asyncio.create_task(cancel.wait())
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + _ROUTER_IDLE_SECONDS
+            opening = asyncio.create_task(asyncio.to_thread(stream_fn, sys_prompt, messages, []))
+            iterator = await self._model_step(opening, cancel, deadline)
+            stream_task = None
             try:
                 while True:
-                    done, _pending = await asyncio.wait(
-                        {stream_task, cancel_task}, timeout=_ROUTER_IDLE_SECONDS,
-                        return_when=asyncio.FIRST_COMPLETED,
-                    )
-                    if not done:
-                        raise ModelCallError("ModelIdleTimeout")
-                    if cancel_task in done and cancel.is_set():
-                        stream_task.cancel()
-                        raise ModelCallError("turn_stopped")
-                    if stream_task.cancelled():
-                        raise ModelCallError("IncompleteModelStream")
                     try:
-                        event = stream_task.result()
+                        stream_task = asyncio.ensure_future(anext(iterator, None))
                     except Exception as exc:
                         raise ModelCallError(type(exc).__name__) from exc
+                    event = await self._model_step(stream_task, cancel, deadline)
                     if event is None:
                         if not ended:
                             raise ModelCallError("IncompleteModelStream")
@@ -150,20 +183,21 @@ class TurnRunner:
                         if event.stop_reason not in ("", "end_turn"):
                             raise ModelCallError("TruncatedModelResponse" if event.stop_reason == "max_tokens" else "IncompleteModelStream")
                         ended = True
+                        deadline = loop.time() + _ROUTER_IDLE_SECONDS
                     elif event.kind == "text_delta":
-                        chunks.append(event.text)
+                        if event.text.strip():
+                            deadline = loop.time() + _ROUTER_IDLE_SECONDS
+                        if event.text:
+                            chunks.append(event.text)
                     elif event.kind == "error":
                         if not self._settings.use_fake_router:
                             # A provider error is never an owner stop request.
                             raise ModelCallError(event.error if event.error != "turn_stopped" else "ModelCallError")
                         return fallback_clarify("模型未返回有效结果")
-                    stream_task = asyncio.create_task(anext(iterator, None))
+                    else:
+                        raise ModelCallError("UnexpectedStreamEvent")
             finally:
-                stream_task.cancel()
-                cancel_task.cancel()
-                await asyncio.gather(stream_task, cancel_task, return_exceptions=True)
-                if hasattr(iterator, "aclose"):
-                    await iterator.aclose()
+                self._retire_stream(stream_task, iterator)
             decision, error = safe_parse_decision("".join(chunks))
             unknown = find_unknown_plugins(decision, self._plugins.names()) if decision is not None else []
             if decision is not None and not unknown:
@@ -196,13 +230,22 @@ class TurnRunner:
         # A recovered turn must publish to its actual channel, never a caller default.
         session_id, channel = message.session_id, message.channel
         self._bus.publish("turn", {"phase": "start", "turn_id": turn_id, "message_id": message.id}, session_id=session_id, channel=channel)
-        stream_fn, config_error = self._turn_stream(next((str(block["id"]) for block in message.blocks if block.get("kind") == "model"), None))
-        plan = TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply=config_error or "", failed=bool(config_error))
+        plan = TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply="")
         heartbeat = asyncio.create_task(self._renew_while_running(turn_id, owner, attempt))
         try:
-            if config_error is None and stream_fn is not None:
+            # Owner pause/resume must remain available when model setup is down.
+            if not dependency_command(message.text):
                 try:
-                    plan = await self._execute_message(turn_id, message, stream_fn, owner, attempt)
+                    model = next((str(block["id"]) for block in message.blocks if block.get("kind") == "model"), None)
+                    cancel = self._aborts.setdefault(turn_id, asyncio.Event())
+                    setup = asyncio.create_task(asyncio.to_thread(self._turn_stream, model))
+                    stream_fn, config_error = await self._model_step(
+                        setup, cancel, asyncio.get_running_loop().time() + _ROUTER_IDLE_SECONDS,
+                    )
+                    if config_error is None and stream_fn is not None:
+                        plan = await self._execute_message(turn_id, message, stream_fn, owner, attempt)
+                    else:
+                        plan.reply, plan.failed = config_error or _model_failure_message("ModelCallError"), True
                 except ModelCallError as exc:
                     plan.reply = "本回合已停止，未派单。" if str(exc) == "turn_stopped" else _model_failure_message(str(exc))
                     plan.stopped = str(exc) == "turn_stopped"
@@ -251,6 +294,9 @@ class TurnRunner:
 
     async def _execute_message(self, turn_id: str, message, stream_fn: StreamFn, owner: str, attempt: int) -> TurnCommit:
         with self._ledger.readonly() as db:
+            formatted = format_plan(db, message, self._settings, turn_id, owner, attempt)
+            if formatted:
+                return formatted
             addition = addendum_plan(db, message, turn_id, owner, attempt)
             if addition:
                 return addition
