@@ -32,17 +32,28 @@ def bind_attachments(db: Session, session_id: str, client_id: str, refs: list[di
     return bound
 
 
-def _bound_message(db: Session, handle: str, client_id: str) -> bool:
-    rows = db.scalars(select(S.Message).where(S.Message.client_message_id == client_id, S.Message.role == "user")).all()
-    return any(any(item.get("handle") == handle for block in row.blocks or [] if block.get("kind") == "attachments" for item in block.get("items", [])) for row in rows)
+def _bound_message(db: Session, handle: str, meta: dict[str, Any]) -> S.Message | None:
+    # Client IDs are unique only within a session. Resolve exactly that owner row.
+    row = db.scalar(select(S.Message).where(
+        S.Message.session_id == meta["session_id"], S.Message.role == "user",
+        S.Message.client_message_id == meta["bound_message_id"],
+    ))
+    if row and any(item.get("handle") == handle for block in row.blocks or []
+                   if block.get("kind") == "attachments" for item in block.get("items", [])):
+        return row
+    return None
 
 
-def attachment_meta(db: Session, handle: str, *, session_id: str | None = None) -> dict[str, Any] | None:
+def attachment_meta(db: Session, handle: str, *, session_id: str | None = None, source_turn: str | None = None) -> dict[str, Any] | None:
     row = db.get(S.Setting, ("attachment", handle))
     meta = dict(row.value or {}) if row else None
     if not meta or session_id is not None and meta.get("session_id") != session_id:
         return None
-    if meta.get("bound_message_id") and not _bound_message(db, handle, str(meta["bound_message_id"])):
+    if meta.get("bound_message_id"):
+        source = _bound_message(db, handle, meta)
+        if source is None or (source_turn is not None and source.turn_id != source_turn):
+            return None
+    elif source_turn is not None:
         return None
     return meta
 
@@ -69,8 +80,7 @@ def authorize_worker_attachment(db: Session, worker_id: str, job_id: str, handle
         raise LedgerError("attachment_forbidden", "附件读取授权无效。", status=403)
     if not any(item.get("handle") == handle for item in (job.envelope or {}).get("attachments", [])):
         raise LedgerError("attachment_forbidden", "附件不属于该 Job。", status=403)
-    meta = attachment_meta(db, handle, session_id=task.session_id)
-    source = db.scalars(select(S.Message).where(S.Message.turn_id == task.created_by_turn, S.Message.role == "user")).first()
-    if not meta or not meta.get("bound_message_id") or source is None or not _bound_message(db, handle, source.client_message_id) or meta.get("bound_message_id") != source.client_message_id:
+    meta = attachment_meta(db, handle, session_id=task.session_id, source_turn=task.created_by_turn)
+    if not task.created_by_turn or not meta:
         raise LedgerError("attachment_forbidden", "附件未绑定该 Job 的源消息。", status=403)
     return meta

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -45,10 +46,16 @@ def materialize_attachments(client: WorkerHttpClient, job: dict[str, Any], root:
             raise RuntimeError("unsafe attachment destination")
         if len(data) > 8 * 1024 * 1024 or len(data) != int(ref.get("size", -1)) or hashlib.sha256(data).hexdigest() != ref.get("digest"):
             raise RuntimeError("attachment integrity failure")
-        fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o400)
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(data)
-        destination.chmod(0o400)
+        # A retry can encounter a prior 0400 input. Replace atomically, never
+        # reopen that inode for writing or change its permissions in place.
+        fd, temp = tempfile.mkstemp(dir=directory)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                os.fchmod(stream.fileno(), 0o400)
+            os.replace(temp, destination)
+        finally:
+            Path(temp).unlink(missing_ok=True)
         if hashlib.sha256(data).digest() != hashlib.sha256(destination.read_bytes()).digest():
             raise RuntimeError("attachment integrity failure")
     return directory
