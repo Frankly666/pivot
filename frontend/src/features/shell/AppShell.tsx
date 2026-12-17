@@ -130,6 +130,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         onHeartbeat: () => act({ type: 'sse', kind: 'heartbeat', payload: {} }),
         onDisconnect: (info) => {
           if (info.reason === 'resync') {
+            act({ type: 'activity-resync' })
             cursorRef.current = info.cursor
             retryTimerRef.current = setTimeout(() => { void connect() }, 0)
             return

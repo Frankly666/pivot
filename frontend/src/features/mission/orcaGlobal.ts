@@ -200,15 +200,17 @@ export function orcaDispatchedTasks(state: ConsoleState, turnId: string): readon
       const item = items.get(id)
       const task = state.sessionId && item?.session_id === state.sessionId && message.session_id === state.sessionId
         ? item : undefined
-      const workerClaimed = !!task && acceptedWorkerClaim(task, state.connected && !state.paused)
+      const referenceFact = taskReferenceFact(state.sessionId, message.session_id, turnId, task)
+      const hasCurrentClaim = !!task && acceptedWorkerClaim(task,
+        state.connected && !state.paused && !state.activityResyncing)
       const presentation = task ? taskPresentation(task, state) : statusFact('sync')
       calls.set(id, {
         id: `${turnId}:${id}`, name: 'agent', input: task?.goal ?? '关联任务', task,
         // This is a completed reference, NOT a verdict on the task.
         state: 'completed',
-        presentation: presentation.phase === 'claimed' && !workerClaimed ? statusFact('sync') : presentation,
-        referenceFact: taskReferenceFact(state.sessionId, message.session_id, turnId, task),
-        workerClaimed,
+        presentation: presentation.phase === 'claimed' && !hasCurrentClaim ? statusFact('sync') : presentation,
+        referenceFact,
+        workerClaimed: referenceFact === 'task-created' && hasCurrentClaim,
       })
     }
   }

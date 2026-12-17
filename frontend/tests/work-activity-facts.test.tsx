@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { MessageDto, TaskDetailDto, TaskEventDto, WorkItemDto } from '../src/contracts/api'
-import { INITIAL_STATE } from '../src/lib/store'
+import { INITIAL_STATE, reduceConsoleState } from '../src/lib/store'
 import { WorkActivity } from '../src/features/mission/WorkActivity'
 import { orcaDispatchedTasks } from '../src/features/mission/orcaGlobal'
 import { OrcaDispatchedRoster } from '../src/features/mission/OrcaRows'
@@ -43,7 +43,9 @@ describe('accepted activity in the Work Orca conversation', () => {
     expect(html).toContain('打开此卡')
     expect(html).not.toContain('执行命令')
     const old = { ...item, created_by_turn: 'other_turn' }
-    expect(orcaDispatchedTasks({ ...state, items: [old] }, 'new_turn')[0]?.referenceFact).toBe('task-linked')
+    expect(orcaDispatchedTasks({ ...state, items: [old] }, 'new_turn')[0]).toMatchObject({
+      referenceFact: 'task-linked', workerClaimed: false,
+    })
     const foreign = { ...item, session_id: 'another_owner' }
     expect(orcaDispatchedTasks({ ...state, items: [foreign] }, 'new_turn')[0]).toMatchObject({
       referenceFact: 'task-linked', workerClaimed: false, task: undefined,
@@ -51,6 +53,21 @@ describe('accepted activity in the Work Orca conversation', () => {
     expect(orcaDispatchedTasks({ ...state, connected: false }, 'new_turn')[0]?.workerClaimed).toBe(false)
     expect(orcaDispatchedTasks({ ...state, items: [{ ...item, active_job: { ...job, started_at: null } }] },
       'new_turn')[0]?.presentation?.phase).toBe('sync')
+  })
+
+  it('hides the remembered claim while the stream recovers without changing send connectivity', () => {
+    const state = { ...INITIAL_STATE, sessionId: 'owner', connected: true, messages: [message], items: [item] }
+    const resyncing = reduceConsoleState(state, { type: 'activity-resync' })
+    expect(resyncing.connected).toBe(true)
+    expect(orcaDispatchedTasks(resyncing, 'new_turn')[0]).toMatchObject({
+      referenceFact: 'task-created', workerClaimed: false, presentation: { phase: 'sync' },
+    })
+    const newer = { ...item, updated_at: '2026-12-18T01:00:10Z' }
+    const ready = reduceConsoleState(resyncing, {
+      type: 'snapshot', snapshot: { sessionId: 'owner', items: [newer], messages: [message],
+        paused: false, gates: [], workers: [], plugins: [], preferences: {} },
+    })
+    expect(orcaDispatchedTasks(ready, 'new_turn')[0]?.workerClaimed).toBe(true)
   })
 
   it('keeps a lease as a claim only and gives real, accepted receipt and artifact different labels', () => {

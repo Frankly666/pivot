@@ -182,10 +182,10 @@ export function OrcaDispatchedRoster({ calls, disclosure, onOpenTask }: {
     return (
       <button key={id} type="button" className="pivot-roster" disabled={!task || !onOpenTask}
         onClick={() => { if (task) onOpenTask?.(task) }}>
-        <Bot aria-hidden size={15} /><span>{input}{referenceFact &&
-          <small className="mt-0.5 block text-muted-foreground"><WorkActivityLabel fact={referenceFact} /></small>}</span>
+        <Bot aria-hidden size={15} /><span>{input}</span>
         <small data-dispatch-status={fact.phase} data-fact-tone={fact.tone}>
           {workerClaimed && fact.phase === 'claimed' ? <WorkActivityLabel fact="worker-claimed" /> : fact.label}
+          {referenceFact && <span className="mt-0.5 block text-muted-foreground"><WorkActivityLabel fact={referenceFact} /></span>}
         </small>
         {task && <ChevronRight aria-hidden size={14} />}
       </button>

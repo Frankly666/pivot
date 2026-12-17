@@ -336,7 +336,7 @@ export function OrcaChatHost({
         timings={timings}
         workActivity={selectedItem && <WorkActivity facts={
           workActivityFacts(state.sessionId, selectedItem, current,
-            state.connected && !state.paused)
+            state.connected && !state.paused && !state.activityResyncing)
         } />}
         foldWorker={!!selectedItem && ['done', 'failed', 'cancelled'].includes(selectedItem.state)}
         working={working}

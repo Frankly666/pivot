@@ -17,6 +17,8 @@ export interface ConsoleState {
   readonly snapshotRevision?: number
   /** Before the first successful snapshot only; later attempts keep the last known board. */
   readonly initialSnapshot?: 'loading' | 'failed'
+  /** The stream requested a fresh snapshot; old activity is not current. */
+  readonly activityResyncing?: boolean
   readonly connected: boolean
   readonly paused: boolean
   readonly activeTurnId: string | null
@@ -58,6 +60,7 @@ export type StoreAction =
   | { type: 'configuration'; configuration: SettingsDto }
   | { type: 'preferences'; preferences: Readonly<Record<string, string>> }
   | { type: 'disconnect'; error?: string }
+  | { type: 'activity-resync' }
   | { type: 'sse'; kind: SseEventKind; payload: Record<string, unknown> }
 
 /** A `role=reasoning` `message` frame is the kernel's real provider thinking
@@ -94,6 +97,7 @@ function upsertById<T extends { readonly id: string }>(list: readonly T[], item:
 }
 
 export function reduceConsoleState(state: ConsoleState, action: StoreAction): ConsoleState {
+  if (action.type === 'activity-resync') return { ...state, activityResyncing: true }
   if (action.type === 'disconnect') {
     return { ...state, connected: false, initialSnapshot: state.initialSnapshot ? 'failed' : undefined,
       error: action.error ?? null }
@@ -120,6 +124,7 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
       sessionId: snapshot.sessionId,
       snapshotRevision: (state.snapshotRevision ?? 0) + 1,
       initialSnapshot: undefined,
+      activityResyncing: false,
       activeTurnId: activeTurn?.turn_id ?? null,
       activeTurnStatus: activeTurn?.status ?? null,
       dispatchedTurnId: null,
