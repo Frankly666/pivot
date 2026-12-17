@@ -283,8 +283,28 @@ describe('cabin / disconnect copy', () => {
     expect(css).toMatch(/\.dock \{[^}]*width: min\(var\(--pivot-cabin-w\), 100%\)/)
     expect(css).toContain('.turnbar { display: flex; align-items: center; gap: 8px; width: min(var(--pivot-cabin-w), 100%);')
   })
+  it('does not show an empty server board or a connection error before the first snapshot', () => {
+    const html = stage()
+    expect(html).toContain('data-mission-loading')
+    expect(html).toContain('正在读取任务')
+    expect(html).not.toContain('data-mission-offline')
+    expect(html).not.toContain('控制面未连接')
+    expect(html).not.toContain('data-mission-column-id="running"')
+    expect(html).toContain('aria-label="本机待办"')
+    expect(html).not.toContain('To Do')
+  })
+  it('shows a known empty board on success, and preserves a known task when the link drops', () => {
+    const ready = stage({ connected: true, initialSnapshot: undefined, snapshotRevision: 1 })
+    expect(sectionsOf(ready)).toEqual(['todo', 'running', 'attention', 'completed', 'archived'])
+    expect(ready).not.toContain('data-mission-loading')
+    expect(ready).not.toContain('data-mission-offline')
+    const stale = stage({ connected: false, initialSnapshot: undefined, snapshotRevision: 1,
+      items: [item({ id: 'known-task', state: 'working', goal: '上次已知的任务' })] })
+    expect(stale).toContain('data-mission-offline')
+    expect(stale).toContain('data-mission-card-id="known-task"')
+  })
   it('does not repeat the offline line below the cabin and keeps just one optional banner', () => {
-    const html = stage({ connected: false, items: [] })
+    const html = stage({ connected: false, initialSnapshot: 'failed', items: [] })
     expect((html.match(/class="offline-bar"/g) ?? []).length).toBe(1)
     expect((html.match(/暂不可发送/g) ?? []).length).toBe(1) // banner only: SA-44 left dispatch composer removed
     expect(html).toContain('<strong>控制面未连接</strong> — 暂不可发送或派发任务')

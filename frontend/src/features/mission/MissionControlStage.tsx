@@ -213,8 +213,12 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
     openComposer: requestGlobalDispatch,
   })
   const taskIds = useMemo(() => new Set(view.items.map(item => item.id)), [view.items])
-  const visibleSections = useMemo(() => boardTracks(viewProj, view.gates, todos.rows.length, filter),
-    [viewProj, view.gates, todos.rows.length, filter])
+  const initialSnapshot = view.connected ? undefined : view.initialSnapshot
+  const visibleSections = useMemo(() => {
+    const tracks = boardTracks(viewProj, view.gates, todos.rows.length, filter)
+    // Local drafts are known immediately. Never mistake unknown server buckets for a successful empty snapshot.
+    return initialSnapshot ? tracks.filter(section => section.id === 'todo') : tracks
+  }, [viewProj, view.gates, todos.rows.length, filter, initialSnapshot])
   const lanes = useMemo(() => laneMap(visibleSections, archivedCollapsed), [visibleSections, archivedCollapsed])
   const failures = viewProj.archived.items.filter(item => item.state === 'failed').length
   useEffect(() => {
@@ -225,6 +229,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
 
   const workOptions = {
     connected: view.connected,
+    initialLoading: initialSnapshot === 'loading',
     paused: shellChrome?.paused ?? false,
     onlineWorkers: shellChrome?.onlineWorkers ?? 0,
     workerTotal: shellChrome?.workerTotal ?? 0,
@@ -279,8 +284,10 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
           <span>搜索：{searchQuery.trim()}</span><X size={16} />
         </button>}
         <div className="scroll">
-          <div className={`wall ${view.connected ? '' : 'is-stale'}`}>
-            {!view.connected ? (
+          <div className={`wall ${view.connected || initialSnapshot === 'loading' ? '' : 'is-stale'}`}>
+            {initialSnapshot === 'loading' ? (
+              <div className="offline-bar" role="status" data-mission-loading>正在读取任务…</div>
+            ) : !view.connected ? (
               <div className="offline-bar" role="status" data-mission-offline>
                 <span className="dot" data-state="archived" aria-hidden="true" />
                 <span><strong>控制面未连接</strong> — 暂不可发送或派发任务</span>
@@ -296,7 +303,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
                   column?.querySelector<HTMLElement>('.col__grip')?.focus({ preventScroll: true })
                   column?.scrollIntoView({ block: 'start', inline: 'nearest' })
                 }}>
-                {section.id === 'todo' ? '待办' : section.id === 'attention' ? '待处理' : section.title}
+                {section.id === 'attention' ? '待处理' : section.title}
                 <span>{boardTrackCount(section)}</span>
                 {section.id === 'completed' && failures > 0 && <span className="board-danger">失败 {failures}</span>}
               </button>)}

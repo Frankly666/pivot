@@ -36,7 +36,9 @@ const noopDispatch: ConsoleDispatch = {
 
 describe('Pivot2 console store & registries', () => {
   it('stays disconnected offline without fake data and reduces all 6 SSE event kinds', () => {
+    expect(INITIAL_STATE.initialSnapshot).toBe('loading')
     const offline = reduceConsoleState(INITIAL_STATE, { type: 'disconnect', error: '控制面未连接' })
+    expect(offline.initialSnapshot).toBe('failed')
     expect(offline.connected).toBe(false)
     expect(offline.items).toHaveLength(0)
 
@@ -53,6 +55,8 @@ describe('Pivot2 console store & registries', () => {
       },
     })
     expect(state.connected).toBe(true)
+    expect(state.initialSnapshot).toBeUndefined()
+    expect(reduceConsoleState(state, { type: 'disconnect' }).initialSnapshot).toBeUndefined()
 
     state = reduceConsoleState(state, {
       type: 'sse',

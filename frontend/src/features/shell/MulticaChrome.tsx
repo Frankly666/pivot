@@ -257,6 +257,7 @@ export function WorkPanel({
 
 interface WorkOptionsProps {
   readonly connected: boolean
+  readonly initialLoading?: boolean
   readonly paused: boolean
   readonly onlineWorkers: number
   readonly workerTotal: number
@@ -270,7 +271,7 @@ interface WorkOptionsProps {
 
 /** Shared between the visible Work heading and the compact board header. */
 function WorkOptions({
-  connected, paused, onlineWorkers, workerTotal, notesOpen, notesText = '',
+  connected, initialLoading, paused, onlineWorkers, workerTotal, notesOpen, notesText = '',
   onToggleNotes, onNotesTextChange, onSendNotesToComposer, onTogglePause,
 }: WorkOptionsProps) {
   const [open, setOpen] = useState(false)
@@ -305,7 +306,7 @@ function WorkOptions({
       </button>
       {open && <div className="mc-display" data-mc="work-options" id={menuId} role="group" aria-label="工作选项">
         <div className="mc-display__section">
-          <div className="mc-display__foot"><span>活跃节点</span><span>{connected ? `${onlineWorkers} / ${workerTotal} 在线` : '未连接'}</span></div>
+          <div className="mc-display__foot"><span>活跃节点</span><span>{initialLoading ? '读取中' : connected ? `${onlineWorkers} / ${workerTotal} 在线` : '未连接'}</span></div>
           <div className="mc-display__foot"><span>接收新任务</span>
             <button type="button" className="mc-display__btn" disabled={!connected || !onTogglePause}
               aria-label={paused ? '恢复接收新任务' : '暂停接收新任务'} onClick={onTogglePause}>{paused ? '恢复' : '暂停'}</button>
@@ -342,7 +343,7 @@ export function PageHeader({
   viewPickerAvailable = true, sidebarVisible = false, onFilter, onOpenExecutors, onOpenPanel, panelOpen,
   onOpenSearch, title, counts, ...workOptions
 }: PageHeaderProps) {
-  const { connected, paused, onlineWorkers } = workOptions
+  const { connected, initialLoading, paused, onlineWorkers } = workOptions
   const [filterOpen, setFilterOpen] = useState(false)
   const filterRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -373,7 +374,8 @@ export function PageHeader({
         onClick={() => setFilterOpen(!filterOpen)}>
         <ListTodo size={16} aria-hidden="true" /><span>{title}</span><ChevronDown size={12} aria-hidden="true" />
       </button> : <div className="mc-page-header__title"><span>{title}</span></div>}
-      {!connected || paused ? <span className="pivot-capacity">{paused ? '已暂停' : '离线'}</span>
+      {initialLoading ? <span className="pivot-capacity">读取中</span>
+        : !connected || paused ? <span className="pivot-capacity">{paused ? '已暂停' : '离线'}</span>
         : !onlineWorkers && <button className="pivot-capacity" type="button" onClick={onOpenExecutors}
             title="查看执行节点设置">暂无在线节点 · 去设置</button>}
       <div className="mc-page-header__spacer" />
