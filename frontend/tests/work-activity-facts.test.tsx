@@ -50,6 +50,13 @@ describe('accepted activity in the Work Orca conversation', () => {
     expect(orcaDispatchedTasks({ ...state, items: [foreign] }, 'new_turn')[0]).toMatchObject({
       referenceFact: 'task-linked', workerClaimed: false, task: undefined,
     })
+    expect(orcaDispatchedTasks({ ...state, sessionId: undefined }, 'new_turn')[0]).toMatchObject({
+      referenceFact: 'task-linked', workerClaimed: false, task: item,
+    })
+    expect(orcaDispatchedTasks({ ...state, sessionId: undefined,
+      items: [{ ...item, session_id: '' }], messages: [{ ...message, session_id: '' }] }, 'new_turn')[0]).toMatchObject({
+      referenceFact: 'task-linked', workerClaimed: false, task: undefined,
+    })
     expect(orcaDispatchedTasks({ ...state, connected: false }, 'new_turn')[0]?.workerClaimed).toBe(false)
     expect(orcaDispatchedTasks({ ...state, items: [{ ...item, active_job: { ...job, started_at: null } }] },
       'new_turn')[0]?.presentation?.phase).toBe('sync')

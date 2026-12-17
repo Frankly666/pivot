@@ -198,10 +198,13 @@ export function orcaDispatchedTasks(state: ConsoleState, turnId: string): readon
     for (const id of dispatchRefs(message, state.sessionId)) {
       if (calls.has(id)) continue
       const item = items.get(id)
-      const task = state.sessionId && item?.session_id === state.sessionId && message.session_id === state.sessionId
+      // Preserve same-session reference navigation in legacy projections.
+      // Only a confirmed snapshot scope can supply a new activity fact.
+      const task = typeof message.session_id === 'string' && message.session_id.length > 0 &&
+        item?.session_id === message.session_id && (!state.sessionId || message.session_id === state.sessionId)
         ? item : undefined
       const referenceFact = taskReferenceFact(state.sessionId, message.session_id, turnId, task)
-      const hasCurrentClaim = !!task && acceptedWorkerClaim(task,
+      const hasCurrentClaim = !!task && state.sessionId === message.session_id && acceptedWorkerClaim(task,
         state.connected && !state.paused && !state.activityResyncing)
       const presentation = task ? taskPresentation(task, state) : statusFact('sync')
       calls.set(id, {
