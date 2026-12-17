@@ -14,6 +14,7 @@ from pivot_tools.lookup import make_lookup_tool
 from pivot_ai import StreamEvent, StreamFn, make_anthropic_stream_fn
 from pivot_app.coordinator import InvalidDecision
 from pivot_app.decision import Answer, Decision, find_unknown_plugins, fallback_clarify, safe_parse_decision
+from pivot_app.lookup_activity import LookupActivity
 from pivot_app.model_catalog import ModelCatalog, selected_model
 from pivot_app.model_text import MODEL_ERRORS, TIMEOUT_ERRORS, TextStreamError
 from pivot_app.message_input import handles_from_message, load_message_content, target_summary
@@ -122,6 +123,7 @@ class TurnRunner:
         self._stream_for_model = stream_for_model or self._live_stream_for_model
         self._aborts: dict[str, asyncio.Event] = {}
         self._active: dict[str, asyncio.Task[None]] = {}
+        self._lookup_activity: dict[str, LookupActivity] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
         self._owner = f"runner_{uuid.uuid4().hex[:12]}"
         self._catalog = catalog or ModelCatalog(settings)
@@ -160,6 +162,9 @@ class TurnRunner:
             return None, "当前预览仅允许混元 4"
 
     def request_stop(self, turn_id: str) -> None:
+        activity = self._lookup_activity.get(turn_id)
+        if activity is not None:
+            activity.close()
         # A queued turn is already stopped durably. Do not allocate a new flag
         # that no running task will ever clear.
         cancel = self._aborts.get(turn_id)
@@ -169,7 +174,7 @@ class TurnRunner:
         if current is not None and not current.done():
             current.cancel()
 
-    async def _model_decision(self, sys_prompt: str, user_prompt: str, turn_id: str, stream_fn: StreamFn, content: list[dict[str, Any]] | None = None, *, session_id=None, audit=None) -> tuple[Decision, dict[str, Any], dict[str, Any] | None]:
+    async def _model_decision(self, sys_prompt: str, user_prompt: str, turn_id: str, stream_fn: StreamFn, content: list[dict[str, Any]] | None = None, *, session_id=None, audit=None, lookup_activity: LookupActivity | None = None) -> tuple[Decision, dict[str, Any], dict[str, Any] | None]:
         """Return (decision, message_end usage of the final model round, reasoning block).
 
         The reasoning block is None unless the upstream stream really emitted thinking
@@ -185,7 +190,10 @@ class TurnRunner:
             thinking: list[str] = []
             thinking_duration_ms: int | None = None
             usage = {}
-            tools = [make_lookup_tool(self._ledger, session_id)] if session_id and not self._cloud else []
+            tools = []
+            if session_id and not self._cloud:
+                lookup = make_lookup_tool(self._ledger, session_id)
+                tools.append(lookup_activity.instrument(lookup) if lookup_activity else lookup)
             async for event in run_turn(sys_prompt, messages, tools, stream_fn, cancel_event=cancel, max_rounds=4):
                 if event.kind == "turn_end":
                     chunks = [event.text]
@@ -360,16 +368,29 @@ class TurnRunner:
         if self._cloud:
             sys_prompt += "\n云端仅提供问答，没有可用的 Worker 或工具。不得声称已派单或已执行。需要实际执行时明确说明尚未启用 Worker。"
         content = load_message_content(self._ledger, self._settings, message, sys_prompt + user_prompt, self._catalog)
-        decision, usage, reasoning = await self._model_decision(sys_prompt, user_prompt, turn_id, stream_fn, content.blocks, session_id=message.session_id, audit=audit)
-        if not self._cloud and handles and _needs_dispatch_correction(decision, message.text):
-            try:
-                decision, usage, retry_reasoning = await self._model_decision(sys_prompt, user_prompt + _CORRECTION_HINT, turn_id, stream_fn, None, session_id=message.session_id, audit=audit)
-                if reasoning is None:
-                    reasoning = retry_reasoning
-            except ModelCallError as exc:
-                if str(exc) == "turn_stopped":
-                    raise
-                # keep the first valid decision rather than failing the turn
+        lookup_activity = None
+        if (not self._cloud and not getattr(self._settings, "use_fake_router", False)
+                and message.session_id == "user:primary" and getattr(message, "channel", None) == "web"
+                and message.role == "user" and message.task_id is None
+                and not any(block.get("kind") == "task_ref" for block in message.blocks)):
+            lookup_activity = LookupActivity(self._ledger, self._bus, turn_id, message.id, owner, attempt)
+            self._lookup_activity[turn_id] = lookup_activity
+        try:
+            decision, usage, reasoning = await self._model_decision(sys_prompt, user_prompt, turn_id, stream_fn, content.blocks, session_id=message.session_id, audit=audit, lookup_activity=lookup_activity)
+            if not self._cloud and handles and _needs_dispatch_correction(decision, message.text):
+                try:
+                    decision, usage, retry_reasoning = await self._model_decision(sys_prompt, user_prompt + _CORRECTION_HINT, turn_id, stream_fn, None, session_id=message.session_id, audit=audit, lookup_activity=lookup_activity)
+                    if reasoning is None:
+                        reasoning = retry_reasoning
+                except ModelCallError as exc:
+                    if str(exc) == "turn_stopped":
+                        raise
+                    # keep the first valid decision rather than failing the turn
+        finally:
+            if lookup_activity is not None:
+                lookup_activity.close()
+                if self._lookup_activity.get(turn_id) is lookup_activity:
+                    del self._lookup_activity[turn_id]
         plan = make_plan(turn_id, owner, attempt, decision, self._plugins, target=target_from_blocks(message.blocks), ledger=self._ledger, message=message, cloud=self._cloud)
         plan.tool_calls.extend(audit)
         return plan, usage, reasoning

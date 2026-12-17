@@ -340,6 +340,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   }, [state.plugins])
   const mission: MissionViewControls = useMemo(() => ({
     pluginShortcut, registeredDetail,
+    workLookupActivity: transport.workLookupActivity.view,
     chatOpen, setChatOpen, boardRequest,
     searchQuery,
     seedText: notesSeedText,
@@ -355,7 +356,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     onSendNotesToComposer: sendNotesToComposer,
     onOpenWorkbench: openWorkbenchTrigger,
     onOpenSettingsPane: openSettingsPane,
-  }), [pluginShortcut, registeredDetail, chatOpen, boardRequest, searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger, openSettingsPane])
+  }), [transport, pluginShortcut, registeredDetail, chatOpen, boardRequest, searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger, openSettingsPane])
 
   const shellChrome = useMemo(() => ({
     counts,
