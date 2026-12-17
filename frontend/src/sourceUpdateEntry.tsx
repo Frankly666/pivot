@@ -1,6 +1,10 @@
 import { createRoot } from 'react-dom/client'
 import { SourceUpdateAction } from './features/shell/SourceUpdateAction'
 
+// U3 bad-prerelease fixture: deliberate syntax error so source_update_stage
+// _build() fails before any candidate checkout may be activated or served.
+const u3BrokenBuild = (
+
 // Optional sidecar; wait for the existing rail without modifying the app bootstrap.
 const app = document.getElementById('root')
 if (app) {
