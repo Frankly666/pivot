@@ -295,7 +295,7 @@ describe('cabin / disconnect copy', () => {
   })
   it('shows a known empty board on success, and preserves a known task when the link drops', () => {
     const ready = stage({ connected: true, initialSnapshot: undefined, snapshotRevision: 1 })
-    expect(sectionsOf(ready)).toEqual(['todo', 'running', 'attention', 'completed', 'archived'])
+    expect(sectionsOf(ready)).toEqual(['todo', 'running', 'attention', 'completed'])
     expect(ready).not.toContain('data-mission-loading')
     expect(ready).not.toContain('data-mission-offline')
     const stale = stage({ connected: false, initialSnapshot: undefined, snapshotRevision: 1,
