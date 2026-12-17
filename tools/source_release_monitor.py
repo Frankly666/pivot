@@ -1,4 +1,9 @@
-"""Discover a stable source release; never download, switch, or install it."""
+"""Discover a source release; never download, switch, or install it.
+
+Production discovery reads only ``/releases/latest``. A test instance may be
+explicitly bound to the prerelease listing of the same pinned repository; that
+channel is opt-in and never changes the production default.
+"""
 
 import http.client
 import json
@@ -21,9 +26,36 @@ _API_TIMEOUT = 5
 _API_BUDGET = 12
 _MAX_RESPONSE = 512 * 1024
 
+# Explicit, test-instance-only channel binding. The only non-default value is
+# an exact literal; no URL, repository, tag or route can be supplied here.
+CHANNEL_ENV = "PIVOT_SOURCE_CHANNEL"
+STABLE, TEST = "stable", "test"
+_TEST_LISTING = "/releases?per_page=100"
+_MAX_LISTING = 100
 
-def _read(path):
-    # The host and all routes are chosen here, never taken from metadata.
+
+def source_channel():
+    """The channel bound to this process by the trusted launcher.
+
+    ``stable`` is the unconditional default: /releases/latest never returns a
+    prerelease on GitHub, so a prerelease can never reach the stable entrance.
+    Only the exact ``test`` literal selects the same-repo prerelease listing.
+    """
+    value = os.environ.get(CHANNEL_ENV, STABLE)
+    if value not in (STABLE, TEST):
+        raise Mismatch("Invalid source release channel")
+    return value
+
+
+def bind_source_channel(channel):
+    """Called only once, by the trusted launcher, before any child is forked."""
+    if type(channel) is not str or channel not in (STABLE, TEST):
+        raise Mismatch("Invalid source release channel")
+    os.environ[CHANNEL_ENV] = channel
+
+
+def _fetch(path):
+    """One bounded same-host request. Only routes chosen by this module are used."""
     deadline = time.monotonic() + _API_BUDGET
     with closing(http.client.HTTPSConnection("api.github.com", timeout=_API_TIMEOUT)) as conn:
         conn.request("GET", _API + path, headers={
@@ -31,20 +63,34 @@ def _read(path):
             "Accept-Encoding": "identity",
         })
         with conn.getresponse() as stream:
+            if stream.status == 404:
+                # Only the optional test listing may be absent.
+                if path != _TEST_LISTING:
+                    raise Mismatch("Missing source release metadata")
+                return None
             data = bytearray()
             for chunk in transport.chunks(stream, _MAX_RESPONSE):
                 if time.monotonic() >= deadline:
                     raise Mismatch("Source release metadata timed out")
                 data.extend(chunk)
-    doc = json.loads(data, object_pairs_hook=unique_object, parse_constant=invalid_constant)
+    return json.loads(data, object_pairs_hook=unique_object, parse_constant=invalid_constant)
+
+
+def _read(path):
+    doc = _fetch(path)
     if type(doc) is not dict:
         raise Mismatch("Expected source release metadata")
     return doc
 
 
+def _read_listing(path):
+    """The test listing is the only route that may return a JSON array."""
+    return _fetch(path)
+
+
 def _version(tag):
     if type(tag) is not str or not tag.startswith("v"):
-        raise Mismatch("Invalid stable source tag")
+        raise Mismatch("Invalid source tag")
     return transport.version(tag[1:])
 
 
@@ -62,10 +108,43 @@ def _object_sha(obj, kind):
 
 def _published(value):
     if type(value) is not str or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", value) is None:
-        raise Mismatch("Missing stable publication time")
+        raise Mismatch("Missing publication time")
     published = datetime.fromisoformat(value[:-1] + "+00:00")
     if published > datetime.now(timezone.utc) + timedelta(minutes=5):
-        raise Mismatch("Stable publication time is in the future")
+        raise Mismatch("Publication time is in the future")
+
+
+def _stable_release():
+    """The one production entrance. GitHub excludes prereleases and drafts."""
+    return _read("/releases/latest")
+
+
+def _test_release():
+    """Select the highest-version published prerelease from the same-repo listing.
+
+    Only this opt-in path reads /releases. GitHub orders it newest-first, but
+    every entry is screened before the highest ``vX.Y.Z`` wins; there is no
+    caller-supplied tag, id, URL or cross-repository field in the selection.
+    """
+    listing = _read_listing(_TEST_LISTING)
+    if type(listing) is not list or not 1 <= len(listing) <= _MAX_LISTING:
+        raise Mismatch("Invalid source prerelease listing")
+    best = None
+    for release in listing:
+        if type(release) is not dict:
+            raise Mismatch("Invalid source prerelease entry")
+        tag = release.get("tag_name")
+        _version(tag)
+        if (
+            release.get("draft") is not False or release.get("prerelease") is not True
+            or release.get("immutable") is not True
+            or release.get("html_url") != f"https://github.com/{REPO}/releases/tag/{tag}"
+        ):
+            raise Mismatch("Not a published immutable source prerelease")
+        _published(release.get("published_at"))
+        if best is None or _version(tag) > _version(best["tag_name"]):
+            best = release
+    return best
 
 
 def _release_record():
@@ -78,16 +157,23 @@ def _release_record():
     ):
         raise Mismatch("Source repository identity differs")
 
-    release = _read("/releases/latest")
+    channel = source_channel()
+    release = _test_release() if channel == TEST else _stable_release()
     tag = release.get("tag_name")
     _version(tag)
     if (
-        release.get("draft") is not False or release.get("prerelease") is not False
+        release.get("draft") is not False
+        or release.get("prerelease") is not (channel == TEST)
         or release.get("immutable") is not True
         or release.get("html_url") != f"https://github.com/{REPO}/releases/tag/{tag}"
     ):
         raise Mismatch("Not a published immutable source release")
     _published(release.get("published_at"))
+    if channel == TEST:
+        exact = _read("/releases/tags/" + tag)
+        identity = ("tag_name", "draft", "prerelease", "immutable", "html_url", "published_at")
+        if any(exact.get(field) != release.get(field) for field in identity):
+            raise Mismatch("Source prerelease identity differs")
 
     refname = f"refs/tags/{tag}"
     ref = _read(f"/git/ref/tags/{tag}")
@@ -101,7 +187,7 @@ def _release_record():
 
 
 def latest_source_release():
-    """Discover the stable tag and commit. This alone never authorizes a switch."""
+    """Discover the bound channel's tag and commit. This alone never authorizes a switch."""
     return _release_record()[:2]
 
 

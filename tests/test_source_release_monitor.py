@@ -84,6 +84,7 @@ class SourceReleaseMonitorTests(unittest.TestCase):
     @contextmanager
     def local_github(self, docs):
         routes = []
+        missing = []  # routes that returned 404, recorded separately
         prefix = "/repos/" + monitor.REPO
 
         class Fixture(BaseHTTPRequestHandler):
@@ -91,6 +92,7 @@ class SourceReleaseMonitorTests(unittest.TestCase):
                 route = self.path.removeprefix(prefix)
                 routes.append(route)
                 if self.path != prefix + route or route not in docs:
+                    missing.append(route)
                     self.send_error(404)
                     return
                 payload = json.dumps(docs[route]).encode()
@@ -112,12 +114,42 @@ class SourceReleaseMonitorTests(unittest.TestCase):
                 with opener.open(f"http://127.0.0.1:{server.server_port}{prefix}{route}", timeout=2) as response:
                     return json.load(response)
 
+            def read_listing(route):
+                if route not in docs:
+                    return None
+                return read(route)
+
             try:
-                with patch.object(monitor, "_read", side_effect=read):
+                with patch.object(monitor, "_read", side_effect=read), \
+                        patch.object(monitor, "_read_listing", side_effect=read_listing):
                     yield routes
             finally:
                 server.shutdown()
                 runner.join(2)
+
+    @contextmanager
+    def channel(self, value):
+        with patch.dict("os.environ", {monitor.CHANNEL_ENV: value} if value is not None else {},
+                        clear=value is None):
+            yield
+
+    def prerelease(self, tag="v1.2.0", **overrides):
+        release = {"tag_name": tag, "draft": False, "prerelease": True, "immutable": True,
+                   "published_at": "2025-01-01T00:00:00Z",
+                   "html_url": f"https://github.com/{monitor.REPO}/releases/tag/{tag}"}
+        release.update(overrides)
+        return release
+
+    def test_docs(self, releases=(), *, stable="v1.2.0", extra=None):
+        """Same-repo fixture with a stable /releases/latest and a test listing."""
+        docs = self.metadata(stable)
+        docs.update(self.metadata("v1.3.0"))
+        docs["/releases/latest"] = self.metadata(stable)["/releases/latest"]
+        docs[monitor._TEST_LISTING] = list(releases)
+        for release in [docs["/releases/latest"], *releases]:
+            docs["/releases/tags/" + release["tag_name"]] = release
+        docs.update(extra or {})
+        return docs
 
     def new_monitor(self, tag="v1.1.0"):
         path = self.checkouts[tag]
@@ -258,6 +290,121 @@ class SourceReleaseMonitorTests(unittest.TestCase):
                 annotation["message"] = message
                 with self.subTest(message=repr(message)[:50]), self.assertRaises(monitor.Mismatch):
                     monitor.latest_source_details()
+
+
+class TestSourceChannelTests(SourceReleaseMonitorTests):
+    """Explicit same-repository prerelease discovery, never the stable entrance."""
+
+    def test_channel_defaults_to_stable_and_only_exact_literal_binds_test(self):
+        with self.channel(None):
+            self.assertEqual(monitor.source_channel(), monitor.STABLE)
+        with self.channel(monitor.STABLE):
+            self.assertEqual(monitor.source_channel(), monitor.STABLE)
+        with self.channel(monitor.TEST):
+            self.assertEqual(monitor.source_channel(), monitor.TEST)
+        for bad in ("", "prerelease", "TEST", "stable,test", "test\n", "../releases"):
+            with self.subTest(bad=bad), self.channel(bad):
+                with self.assertRaises(monitor.Mismatch):
+                    monitor.source_channel()
+        for bad in (None, 1, b"test", "test "):
+            with self.subTest(bad=bad), self.assertRaises(monitor.Mismatch):
+                monitor.bind_source_channel(bad)
+        with self.channel(None):
+            monitor.bind_source_channel(monitor.TEST)
+            self.assertEqual(monitor.source_channel(), monitor.TEST)
+
+    def test_stable_default_ignores_prereleases_and_never_reads_listing(self):
+        docs = self.test_docs([self.prerelease()], stable="v1.1.0")
+        with self.channel(None), self.local_github(docs) as routes:
+            self.assertEqual(monitor.latest_source_release(), ("v1.1.0", self.objects["v1.1.0"][1]))
+            self.assertNotIn(monitor._TEST_LISTING, routes)
+            self.assertEqual(routes[1], "/releases/latest")
+        with self.channel(monitor.STABLE), self.local_github(docs) as routes:
+            self.assertEqual(monitor.latest_source_release()[0], "v1.1.0")
+            self.assertNotIn(monitor._TEST_LISTING, routes)
+
+    def test_production_stable_entrance_rejects_a_prerelease(self):
+        docs = self.test_docs([self.prerelease()])
+        docs["/releases/latest"]["prerelease"] = True
+        with self.channel(None), self.local_github(docs), self.assertRaises(monitor.Mismatch):
+            monitor.latest_source_release()
+
+    def test_test_channel_discovers_highest_prerelease_with_full_identity_and_notes(self):
+        releases = [self.prerelease("v1.3.0"), self.prerelease("v1.2.0")]
+        docs = self.test_docs(releases, stable="v1.1.0")
+        annotation = docs["/git/tags/" + self.objects["v1.3.0"][0]]
+        annotation["message"] = "Pivot-Update: non_breaking\nReal test release notes\n"
+        with self.channel(monitor.TEST), self.local_github(docs) as routes:
+            expected = ("v1.3.0", self.objects["v1.3.0"][1], "Real test release notes", "non_breaking")
+            self.assertEqual(monitor.latest_source_details(), expected)
+            self.assertEqual(routes[1], monitor._TEST_LISTING)
+            self.assertEqual(routes[2], "/releases/tags/v1.3.0")
+            self.assertNotIn("/releases/latest", routes)
+            self.assertEqual(routes[3:], ["/git/ref/tags/v1.3.0",
+                                         "/git/tags/" + self.objects["v1.3.0"][0]])
+        with self.channel(monitor.TEST):
+            watcher, main = self.new_monitor()
+            with self.local_github(docs), watcher.running(main):
+                self.assertTrue(wait_for(lambda: watcher.snapshot() ==
+                                        {"state": "available", "version": "1.3.0"}))
+                self.assertEqual(watcher.candidate(), expected[:2])
+                self.assertEqual(watcher.candidate_details(fresh=True), expected)
+
+    def test_test_channel_rejects_any_stable_draft_mutable_or_mismatched_entry(self):
+        base = self.prerelease()
+        bad = [("prerelease", False), ("prerelease", None), ("draft", True), ("draft", None),
+               ("immutable", False), ("immutable", 1), ("published_at", None),
+               ("html_url", f"https://github.com/other/repo/releases/tag/{base['tag_name']}"),
+               ("tag_name", "v1.2.0-rc.1"), ("tag_name", "v01.2.0")]
+        for field, value in bad:
+            docs = self.test_docs([dict(base, **{field: value})])
+            with self.subTest(field=field, value=value), self.channel(monitor.TEST), \
+                    self.local_github(docs), self.assertRaises(monitor.Mismatch):
+                monitor.latest_source_release()
+        for field in ("draft", "prerelease", "immutable", "published_at", "html_url"):
+            docs = self.test_docs([base])
+            del docs[monitor._TEST_LISTING][0][field]
+            with self.subTest(missing=field), self.channel(monitor.TEST), \
+                    self.local_github(docs), self.assertRaises(monitor.Mismatch):
+                monitor.latest_source_release()
+
+    def test_test_channel_rejects_invalid_listing_and_exact_tag_disagreement(self):
+        for listing in (None, [], "v1.2.0", [None], [dict(self.prerelease(), extra="x")],
+                        [self.prerelease()] * (monitor._MAX_LISTING + 1)):
+            docs = self.test_docs()
+            docs[monitor._TEST_LISTING] = listing
+            with self.subTest(listing=type(listing).__name__), self.channel(monitor.TEST), \
+                    self.local_github(docs), self.assertRaises(monitor.Mismatch):
+                monitor.latest_source_release()
+        docs = self.test_docs([self.prerelease()])
+        del docs["/releases/tags/v1.2.0"]
+        with self.channel(monitor.TEST), self.local_github(docs), \
+                self.assertRaises((monitor.Mismatch, OSError)):
+            monitor.latest_source_release()
+        docs = self.test_docs([self.prerelease()])
+        docs["/releases/tags/v1.2.0"]["prerelease"] = False
+        with self.channel(monitor.TEST), self.local_github(docs), self.assertRaises(monitor.Mismatch):
+            monitor.latest_source_release()
+
+    def test_test_channel_still_requires_same_repo_annotated_tag_and_declaration(self):
+        docs = self.test_docs([self.prerelease()])
+        docs[""]["id"] = 11
+        with self.channel(monitor.TEST), self.local_github(docs), self.assertRaises(monitor.Mismatch):
+            monitor.latest_source_release()
+        docs = self.test_docs([self.prerelease()])
+        ref = "/git/ref/tags/v1.2.0"
+        docs[ref]["object"] = {"type": "commit", "sha": self.objects["v1.2.0"][1]}
+        with self.channel(monitor.TEST), self.local_github(docs), self.assertRaises(monitor.Mismatch):
+            monitor.latest_source_release()
+        docs = self.test_docs([self.prerelease()])
+        with self.channel(monitor.TEST), self.local_github(docs):
+            with self.assertRaises(monitor.Mismatch):
+                monitor.latest_source_details()
+            docs["/git/tags/" + self.objects["v1.2.0"][0]]["message"] = (
+                "Pivot-Update: breaking_reversible\nCheck the risk marker.\n")
+            self.assertEqual(monitor.latest_source_details(),
+                             ("v1.2.0", self.objects["v1.2.0"][1],
+                              "Check the risk marker.", "breaking_reversible"))
 
 
 if __name__ == "__main__":

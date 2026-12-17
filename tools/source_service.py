@@ -161,6 +161,10 @@ def run_app(app, listener, content, entry, tag, commit):
 
 
 def serve(args):
+    # Bind discovery before any child is forked. Production keeps the stable
+    # default; only an explicit test instance selects the prerelease listing.
+    from . import source_release_monitor as discovery
+    discovery.bind_source_channel(args.source_channel)
     require(os.geteuid() != 0 and sys.platform == "linux" and os.uname().machine == "x86_64",
             "Use the dedicated non-root Linux x86_64 owner")
     require(not any(k.startswith("PG") for k in os.environ), "Use a clean database environment")
@@ -186,7 +190,8 @@ def serve(args):
                         "Expected a separate private ingress key")
                 initial = dict(root=str(ROOT), tag=args.tag, commit=args.commit, assets_sha256=args.assets_sha256)
                 binding = dict(profile=str(profile), profile_sha256=args.profile_sha256, origin=origin,
-                               database_id=args.pg_system_id, port=settings["port"], initial=initial)
+                               database_id=args.pg_system_id, port=settings["port"], initial=initial,
+                               source_channel=discovery.source_channel())
                 active = active_pin(home, binding, initial)
                 verify_db(settings, args.pg_bin, home / "postgres", args.pg_system_id,
                           resumed=active is not None)
@@ -214,6 +219,10 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--update-origin")
     parser.add_argument("--update-key-file", type=Path)
+    from . import source_release_monitor as discovery
+    parser.add_argument("--source-channel", choices=(discovery.STABLE, discovery.TEST),
+                        default=discovery.STABLE,
+                        help="stable: /releases/latest (default); test: same-repo prereleases only")
     try:
         serve(parser.parse_args())
     except source.Mismatch as error:
