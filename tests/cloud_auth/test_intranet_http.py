@@ -255,3 +255,132 @@ async def test_intranet_release_status_is_owner_only_pure_and_exact(intranet, mo
                                 base_url=ORIGIN, trust_env=False) as direct:
         reply = await direct.get("/api/v1/user/release-status", headers={"X-Pivot-Owner": "true"})
         assert reply.status_code == 403
+
+
+_DRAFT = API + "/capability-drafts/"
+_SKILL = {"kind": "skill", "name": "weekly-note", "spec": {"content": "按日期整理已提供的事实。"}}
+
+
+def _review():
+    return {"Origin": ORIGIN, "X-Pivot-Intent": "cloud", "X-Command-Id": str(uuid4())}
+
+
+async def test_intranet_drafts_need_the_approved_transport_and_exact_post(intranet):
+    headers = _review()
+    for sock in (None, SyntheticSocket(uid=UID + 1), SyntheticSocket(uid=os.geteuid())):
+        async with client(intranet, sock) as denied:
+            for action in ("preview", "confirm", "list", "publish-skill"):
+                spoof = {**headers, "X-Pivot-Owner": "true", "X-Connector-Uid": str(UID)}
+                assert (await denied.post(_DRAFT + action, headers=spoof, json={})).status_code == 403
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=intranet.app), base_url=ORIGIN) as direct:
+        assert (await direct.post(_DRAFT[7:] + "list", headers=headers, json={})).status_code == 403
+    async with client(intranet, SyntheticSocket()) as owner:
+        for verb, path in (("GET", _DRAFT + "list"), ("PUT", _DRAFT + "confirm"),
+                           ("POST", _DRAFT + "publish"), ("POST", _DRAFT + "preview/"),
+                           ("POST", API + "/capabilities/drafts"), ("POST", API + "/plugins/imports")):
+            assert (await owner.request(verb, path, headers=headers, json={})).status_code == 404
+        for delta in ({"Origin": "http://not-owner.test"}, {"Host": "other.pivot.test"},
+                      {"X-Forwarded-Host": "other.pivot.test"}, {"Sec-Fetch-Site": "cross-site"},
+                      {"Cookie": "legacy=1"}, {"X-Command-Id": "bad"}, {"X-Pivot-Intent": "wrong"},
+                      {"Content-Type": "text/plain"}):
+            assert (await owner.post(_DRAFT + "list", headers={**headers, **delta}, json={})).status_code == 403
+        for suffix in ("list?override=1", "%6cist"):
+            assert (await owner.post(_DRAFT + suffix, headers=headers, json={})).status_code == 403
+        assert (await owner.post(_DRAFT + "preview", headers=headers, json={"x": "a" * 16384})).status_code == 403
+        assert (await owner.post(_DRAFT + "list", headers=headers, json={})).json() == {"drafts": []}
+
+
+async def test_intranet_drafts_private_create_only_and_separate_workspace_review(intranet, gateway):
+    bodies = [_SKILL, {"kind": "mcp", "name": "docs", "spec": {"url": "https://docs.example.org/mcp"}},
+              {"kind": "tool", "name": "digest", "spec": {"summary": "只读摘要"}},
+              {"kind": "plugin", "name": "project-planning", "spec": {
+                  "summary": "核对计划", "when_to_use": "核对验收时", "instructions": "注明未测项。"}}]
+    async with client(intranet, SyntheticSocket()) as owner:
+        for body in bodies:
+            headers = _review()
+            response = await owner.post(_DRAFT + "preview", headers=headers, json=body)
+            assert response.status_code == 200 and response.headers["cache-control"] == "private, no-store"
+            assert "set-cookie" not in response.headers and not owner.cookies
+            preview = response.json()
+            assert preview["state"] == "preview" and preview["draft"]["enabled"] is False
+            ticket = {k: preview[k] for k in ("id", "sha256")}
+            assert (await owner.post(_DRAFT + "confirm", headers=_review(), json=ticket)).status_code == 409
+            altered = {**ticket, "sha256": "0" * 64}
+            assert (await owner.post(_DRAFT + "confirm", headers=headers, json=altered)).status_code == 409
+            assert (await owner.post(_DRAFT + "confirm", headers=headers, json=ticket)).json() == {
+                "state": "private", "enabled": False, "sha256": ticket["sha256"]}
+            assert (await owner.post(_DRAFT + "confirm", headers=headers, json=ticket)).status_code == 409
+            assert (await owner.post(_DRAFT + "preview", headers=headers, json=body)).status_code == 409
+
+        headers = _review()
+        listing = (await owner.post(_DRAFT + "list", headers=headers, json={})).json()
+        assert len(listing["drafts"]) == 4
+        assert all(not item["enabled"] and not item["auto_attach"] for item in listing["drafts"])
+        assert intranet.app.state.plugins.get("project-planning") is None
+        assert not (await owner.get(API + "/messages")).json()
+        assert gateway.calls == []
+        skill = next(d for d in listing["drafts"] if d["kind"] == "skill")
+        publish = {"name": skill["name"], "sha256": skill["sha256"], "confirm": True}
+        endpoint = _DRAFT + "publish-skill"
+        assert (await owner.post(endpoint, headers=headers, json=publish)).status_code == 422
+        publish["id"] = listing["id"]
+        assert (await owner.post(endpoint, headers=_review(), json=publish)).status_code == 409
+        assert (await owner.post(endpoint, headers=headers, json={**publish, "confirm": False})).status_code == 422
+        assert (await owner.post(endpoint, headers=headers, json={**publish, "name": "docs"})).status_code == 409
+        assert (await owner.post(endpoint, headers=headers, json=publish)).json()["state"] == "workspace"
+        assert (await owner.post(endpoint, headers=headers, json=publish)).status_code == 409
+        with intranet.app.state.ledger.readonly() as db:
+            saved = db.get(S.Setting, ("capability", "skill:weekly-note")).value
+            assert not saved["enabled"] and not saved["auto_attach"] and saved["access_tier"] == "readonly"
+            assert db.get(S.Setting, ("capability", "mcp:docs")) is None
+
+
+async def test_intranet_drafts_expires_and_does_not_leak_to_another_instance(intranet, monkeypatch):
+    from pivot_app.api import conversation_drafts as drafts
+
+    alt = Gateway(intranet.app, {"version": "test", "instance_id": "fa" * 16}, None, UDS, CLOUD_ROUTES)
+    headers = _review()
+    async with client(intranet, SyntheticSocket()) as owner, client(alt, SyntheticSocket()) as other:
+        preview = (await owner.post(_DRAFT + "preview", headers=headers, json=_SKILL)).json()
+        ticket = {k: preview[k] for k in ("id", "sha256")}
+        assert (await other.post(_DRAFT + "confirm", headers=headers, json=ticket)).status_code == 409
+        now = drafts.time.monotonic()
+        monkeypatch.setattr(drafts, "time", SimpleNamespace(monotonic=lambda: now + 301))
+        assert (await owner.post(_DRAFT + "confirm", headers=headers, json=ticket)).status_code == 409
+        preview = (await owner.post(_DRAFT + "preview", headers=headers, json=_SKILL)).json()
+        ticket = {k: preview[k] for k in ("id", "sha256")}
+        assert (await owner.post(_DRAFT + "confirm", headers=headers, json=ticket)).status_code == 200
+        assert (await other.post(_DRAFT + "list", headers=headers, json={})).json() == {"drafts": []}
+        assert len((await owner.post(_DRAFT + "list", headers=headers, json={})).json()["drafts"]) == 1
+
+
+async def test_real_linux_unix_socket_rejects_unapproved_service_peer(intranet, tmp_path):
+    # This checks actual SO_PEERCRED, not a second identity or a company login.
+    path = str(tmp_path / "owner.sock")
+    settings = intranet.app.state.settings
+    assert os.geteuid() != settings.intranet_ingress_uid
+    edge = Gateway(intranet.app, {"version": "test", "instance_id": "fa" * 16}, None, path, CLOUD_ROUTES)
+    config = uvicorn.Config(edge, interface="asgi3", http=owner_transport(path), proxy_headers=False,
+                            log_config=None, access_log=False, lifespan="off", ws="none")
+    server = uvicorn.Server(config)
+    try:
+        listener = socket.socket(socket.AF_UNIX)
+    except PermissionError:
+        pytest.skip("Host policy forbids AF_UNIX; real connector transport not exercised.")
+    with listener:
+        listener.bind(path)
+        listener.listen()
+        task = asyncio.create_task(server.serve(sockets=[listener]))
+        try:
+            async with asyncio.timeout(5):
+                while not server.started:
+                    if task.done():
+                        task.result()
+                    await asyncio.sleep(.02)
+            async with httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(uds=path),
+                                         base_url=ORIGIN, trust_env=False) as direct:
+                assert (await direct.get("/api/health")).status_code == 200
+                assert (await direct.post(_DRAFT + "list", headers=_review(), json={})).status_code == 403
+        finally:
+            server.should_exit = True
+            await task

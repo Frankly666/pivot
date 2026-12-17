@@ -61,3 +61,48 @@ it('workspace insertion asks separately and references the saved Skill digest', 
   expect(await reviewDraft('/安装到工作区 digest', request, () => true)).toContain('未启用')
   expect(request.mock.calls.at(-1)).toEqual(['publish-skill', JSON.stringify({ name: 'digest', sha256: ticket.sha256, confirm: true })])
 })
+
+
+it('allows only the protected intranet composer transport and binds each review pair', async () => {
+  const skill = { ...draft, kind: 'skill', name: 'digest', spec: { content: '生成摘要' }, sha256: ticket.sha256 }
+  const workspace = 'W'.repeat(32)
+  const web = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(preview))
+    .mockResolvedValueOnce(Response.json({ state: 'private', sha256: ticket.sha256, enabled: false }))
+    .mockResolvedValueOnce(Response.json({ id: workspace, drafts: [skill] }))
+    .mockResolvedValueOnce(Response.json({ state: 'workspace', sha256: ticket.sha256, enabled: false }))
+  let intranet = false
+  vi.stubGlobal('fetch', web)
+  vi.stubGlobal('document', {
+    querySelector: (selector: string) => selector.includes('pivot-cloud') || intranet,
+  })
+  try {
+    const command = '/安装 ' + JSON.stringify(body)
+    await expect(reviewDraft(command, new KernelTransport().capabilityDraft, () => true)).rejects.toThrow()
+    intranet = true
+    await expect(reviewDraft(command, new KernelTransport('/api/v1').capabilityDraft, () => true)).rejects.toThrow()
+    expect(web).not.toHaveBeenCalled()
+    const transport = new KernelTransport()
+    const ask = vi.fn().mockReturnValue(true)
+    await expect(reviewDraft(command, transport.capabilityDraft, ask)).resolves.toContain('未启用')
+    await expect(reviewDraft('/安装到工作区 digest', transport.capabilityDraft, ask)).resolves.toContain('未启用')
+    expect(ask).toHaveBeenCalledTimes(2)
+    const actions = ['preview', 'confirm', 'list', 'publish-skill']
+    expect(web.mock.calls.map(([path]) => path)).toEqual(actions.map(a => '/pivot2/api/v1/user/capability-drafts/' + a))
+    const ids = web.mock.calls.map(([, options]) => {
+      expect(options).toMatchObject({ method: 'POST', mode: 'same-origin', redirect: 'error', cache: 'no-store' })
+      const headers = new Headers(options?.headers)
+      expect(headers.get('X-Pivot-Intent')).toBe('cloud')
+      return headers.get('X-Command-Id')
+    })
+    expect(ids[0]).toMatch(/^[a-f0-9-]{36}$/)
+    expect(ids[0]).toBe(ids[1])
+    expect(ids[2]).toBe(ids[3])
+    expect(ids[2]).not.toBe(ids[0])
+    expect(JSON.parse(String(web.mock.calls[3][1]?.body))).toEqual({
+      id: workspace, name: 'digest', sha256: ticket.sha256, confirm: true,
+    })
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

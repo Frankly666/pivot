@@ -36,7 +36,7 @@ def _check_name(db, namespace, plugins, draft):
     return old
 
 
-def _save(ledger, namespace, plugins, draft, *, create_only=False):
+def _save(ledger, namespace, plugins, draft, *, create_only=False, before_write=None):
     with ledger._tx() as db:
         db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"), {"scope": namespace})
         old = _check_name(db, namespace, plugins, draft)
@@ -46,12 +46,14 @@ def _save(ledger, namespace, plugins, draft, *, create_only=False):
             existing = db.scalars(select(S.Setting).where(S.Setting.namespace == namespace).limit(64)).all()
             if len(existing) >= 64:
                 raise HTTPException(409, "私有草稿数量已达上限。")
+            if before_write:
+                before_write()
             db.add(S.Setting(namespace=namespace, key=capability_key(draft.kind, draft.slug),
                              value=draft.model_dump(mode="json"), updated_at=utcnow()))
     return draft
 
 
-def _publish(ledger, settings, plugins, namespace, body):
+def _publish(ledger, settings, plugins, namespace, body, *, before_write=None):
     key = capability_key("skill", body.slug)
     with ledger._tx() as db:
         # Serialize content-addressed writes too; use INSERT, never the legacy upsert.
@@ -69,11 +71,15 @@ def _publish(ledger, settings, plugins, namespace, body):
                           kind="skill", slug=body.slug)
         record = record_of(parsed)
         store = CapabilityStore(ledger, settings)
+        if before_write:
+            before_write()
         digest = store.put(draft.content)
         if store.read(digest) != draft.content.encode():
             raise HTTPException(409, "正文校验失败，请重新确认。")
         now = utcnow()
         record.update(sha256=digest, source="user", updated_at=now.isoformat())
+        if before_write:
+            before_write()
         db.add(S.Setting(namespace=CAPABILITY_NS, key=key, value=record, updated_at=now))
         return _view(record)
 

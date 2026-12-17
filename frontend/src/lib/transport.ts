@@ -1,4 +1,4 @@
-import { isCloud } from './cloud'
+import { isCloud, isIntranetHttp } from './cloud'
 import type { CapabilityView, CapabilityWrite, Kind } from '../contracts/capabilities'
 import type { PluginCatalogDto } from '../contracts/api'
 import type { ToolboxSource } from '../contracts/toolbox'
@@ -229,9 +229,15 @@ export class KernelTransport {
     return this.req<SettingsDto>('/user/settings', { method: 'PUT', body: JSON.stringify({ model }) })
   }
 
-  capabilityDraft: DraftRequest = (action, body) => {
-    if (isCloud()) return Promise.reject(new Error('私有草稿仅限本机工作台，请从本机主人会话进入。'))
-    return this.req('/user/capability-drafts/' + action, { method: 'POST', body, mode: 'same-origin', redirect: 'error', cache: 'no-store' })
+  capabilityDraft: DraftRequest = (action, body, commandId) => {
+    const intranet = isCloud() && isIntranetHttp()
+    if (isCloud() && (!intranet || this.base !== '/pivot2/api/v1' || !commandId)) {
+      return Promise.reject(new Error('请从本机或受保护的内网主人工作台进入。'))
+    }
+    return this.req('/user/capability-drafts/' + action, {
+      method: 'POST', body, mode: 'same-origin', redirect: 'error', cache: 'no-store',
+      headers: intranet && commandId ? { 'X-Pivot-Intent': 'cloud', 'X-Command-Id': commandId } : undefined,
+    })
   }
 
   sendMessage(submission: MessageSubmissionDto): Promise<MessageReceiptDto> {

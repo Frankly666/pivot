@@ -341,15 +341,29 @@ def run_gh(binary, *args):
 
 def verify_actions(gh, directory, doc):
     tag, commit = doc["tag"], doc["commit"]
-    return run_gh(gh, "attestation", "verify", str(directory / INDEX), "--repo", REPOSITORY,
-                  "--bundle", str(directory / BUNDLE), "--predicate-type", PREDICATE,
-                  "--cert-oidc-issuer", "https://token.actions.githubusercontent.com",
-                  "--cert-identity", f"https://github.com/{REPOSITORY}/{WORKFLOW}@refs/tags/{tag}",
-                  "--signer-workflow", f"{REPOSITORY}/{WORKFLOW}", "--signer-digest", commit,
-                  "--source-ref", f"refs/tags/{tag}", "--source-digest", commit, "--deny-self-hosted-runners")
+    require(len(read_file(directory / BUNDLE, BUNDLE_LIMIT).splitlines()) == 1, "expected a single build proof")
+    identity = f"https://github.com/{REPOSITORY}/{WORKFLOW}@refs/tags/{tag}"
+    raw = run_gh(gh, "attestation", "verify", str(directory / INDEX), "--repo", REPOSITORY,
+                 "--bundle", str(directory / BUNDLE), "--predicate-type", PREDICATE,
+                 "--cert-oidc-issuer", "https://token.actions.githubusercontent.com",
+                 "--cert-identity", identity, "--signer-workflow", f"{REPOSITORY}/{WORKFLOW}",
+                 "--signer-digest", commit, "--source-ref", f"refs/tags/{tag}", "--source-digest", commit,
+                 "--deny-self-hosted-runners", "--format", "json")
+    require(0 < len(raw) <= 4 * MIB, "invalid verifier output")
+    records = json.loads(raw)
+    require(isinstance(records, list) and len(records) == 1, "expected one verified Actions proof")
+    result = records[0]["verificationResult"]
+    cert, statement = result["signature"]["certificate"], result["statement"]
+    require(cert["sourceRepositoryIdentifier"] == str(REPOSITORY_ID)
+            and cert["sourceRepositoryURI"] == f"https://github.com/{REPOSITORY}"
+            and cert["sourceRepositoryDigest"] == commit and cert["sourceRepositoryRef"] == f"refs/tags/{tag}"
+            and cert["buildSignerURI"] == identity and bool(result["verifiedTimestamps"])
+            and statement["predicateType"] == PREDICATE
+            and statement["subject"] == [{"name": INDEX, "digest": {"sha256": sha(read_file(directory / INDEX, INDEX_LIMIT))}}],
+            "verified proof identity or named subject does not match this build")
 
 
-def verify_remote(remote, doc, measured, *, draft=False):
+def verify_remote(remote, doc, measured, *, latest=False):
     repo = remote.api()
     require((repo.get("id"), repo.get("full_name"), repo.get("private"), repo.get("archived"), repo.get("visibility"))
             == (REPOSITORY_ID, REPOSITORY, False, False, "public"), "release repository identity or visibility changed")
@@ -366,7 +380,7 @@ def verify_remote(remote, doc, measured, *, draft=False):
     require(commit.get("sha") == doc["commit"] and (commit.get("tree") or {}).get("sha") == doc["tree"],
             "GitHub tag does not pin the native payload tree")
     release = remote.api(f"/releases/tags/{tag}")
-    require(not draft and release.get("draft") is False and release.get("prerelease") is False
+    require(release.get("draft") is False and release.get("prerelease") is False
             and release.get("immutable") is True and release.get("tag_name") == tag
             and release.get("html_url") == f"https://github.com/{REPOSITORY}/releases/tag/{tag}"
             and bool(stamp(release.get("published_at"))), "not a published immutable stable GitHub Release")
@@ -382,6 +396,10 @@ def verify_remote(remote, doc, measured, *, draft=False):
         require(asset.get("size") == size and asset.get("digest") == "sha256:" + checksum,
                 "published asset metadata does not match the local evidence")
     require({a["name"] for a in assets} == measured.keys(), "duplicate asset name in immutable release")
+    if latest:
+        top = remote.api("/releases/latest")
+        require(integer(release.get("id")) == integer(top.get("id")) and top.get("tag_name") == tag
+                and top.get("immutable") is True, "previous release is not the current immutable stable release")
 
 
 def verify(directory, version, gh, *, released):
@@ -403,6 +421,25 @@ def verify(directory, version, gh, *, released):
     return measured[INDEX][1]
 
 
+def verify_previous(directory, version, gh):
+    gh = gh.resolve(strict=True)
+    require(gh.is_file() and os.access(gh, os.X_OK), "use a trusted system GitHub CLI binary")
+    require(directory.absolute() == directory.resolve(strict=True) and directory.is_dir()
+            and {p.name for p in directory.iterdir()} == {INDEX, BUNDLE}, "expected only the previous index and proof")
+    doc, manifest = index(read_file(directory / INDEX, INDEX_LIMIT), version, datetime.now(timezone.utc))
+    verify_actions(gh, directory, doc)
+    measured = {
+        INDEX: measure(directory / INDEX, INDEX_LIMIT), BUNDLE: measure(directory / BUNDLE, BUNDLE_LIMIT),
+        doc["source_name"]: (doc["source_size"], doc["source_sha256"]),
+        manifest.archive_sha256 + ".tar": (manifest.archive_size, manifest.archive_sha256),
+    }
+    verify_remote(GitHubReads(), doc, measured, latest=True)
+    run_gh(gh, "release", "verify", doc["tag"], "--repo", REPOSITORY)
+    for name in (INDEX, BUNDLE):
+        run_gh(gh, "release", "verify-asset", doc["tag"], str(directory / name), "--repo", REPOSITORY)
+    return measured[INDEX][1]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -415,7 +452,7 @@ def main():
     candidate.add_argument("--sequence", type=int, default=1)
     candidate.add_argument("--previous-index", type=Path)
     candidate.add_argument("--notes", type=Path)
-    for name in ("verify-build", "verify"):
+    for name in ("verify-build", "verify", "verify-previous"):
         proof = sub.add_parser(name)
         proof.add_argument("--directory", required=True, type=Path)
         proof.add_argument("--version", required=True)
@@ -426,11 +463,15 @@ def main():
             checksum = build(args.repo, args.commit, args.version, args.dist, args.wheels, args.output,
                              args.sequence, args.previous_index, args.notes)
             label = "UNPROVEN CANDIDATE"
+        elif args.command == "verify-previous":
+            checksum = verify_previous(args.directory, args.version, args.gh)
+            label = "PREDECESSOR VERIFIED"
         else:
             checksum = verify(args.directory, args.version, args.gh, released=args.command == "verify")
             label = "IMMUTABLE GITHUB RELEASE VERIFIED" if args.command == "verify" else "ACTIONS BUILD VERIFIED; NOT RELEASED"
         print(f"{label}: {INDEX} sha256:{checksum}")
-    except (UpdateError, OSError, ValueError, KeyError, AttributeError, TypeError, subprocess.SubprocessError) as error:
+    except (UpdateError, OSError, ValueError, KeyError, AttributeError, TypeError, RecursionError,
+            subprocess.SubprocessError) as error:
         parser.exit(1, f"Pivot release refused: {error}\n")
 
 

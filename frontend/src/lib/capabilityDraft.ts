@@ -1,6 +1,9 @@
+import { isCloud, isIntranetHttp } from './cloud'
+import { requestUuid } from './ids'
+
 /** Private commands never go into ordinary chat history, model prompts or the retry queue. */
 export type DraftAction = 'preview' | 'confirm' | 'list' | 'publish-skill'
-export type DraftRequest = (action: DraftAction, body: string) => Promise<{
+export type DraftRequest = (action: DraftAction, body: string, commandId?: string) => Promise<{
   state?: string; id?: string; sha256?: string; enabled?: boolean
   draft?: Draft; drafts?: Draft[]
 }>
@@ -15,14 +18,20 @@ export function privateCommand(text: string) {
 const sha = /^[a-f0-9]{64}$/
 const show = (draft: Draft) => `${draft.kind} · ${draft.name}\n${JSON.stringify(draft.spec, null, 2)}`
 
-export async function reviewDraft(text: string, send: DraftRequest, confirm: (message: string) => boolean): Promise<string> {
+export async function reviewDraft(text: string, request: DraftRequest, confirm: (message: string) => boolean): Promise<string> {
+  // A fresh per-review correlation ID lives only in this closure, not in chat/history.
+  const command = isCloud() && isIntranetHttp() ? requestUuid() : undefined
+  const send: DraftRequest = command ? (action, body) => request(action, body, command) : request
   const publish = /^\/安装到工作区\s+([a-z][a-z0-9-]{0,47})$/.exec(text)
   if (publish) {
     const library = await send('list', '{}')
     const skill = library.drafts?.find((d) => d.kind === 'skill' && d.name === publish[1])
     if (!skill || !skill.sha256 || !sha.test(skill.sha256)) throw new Error('未找到此私有 Skill。')
+    if (command && (!library.id || !/^[A-Za-z0-9_-]{32}$/.test(library.id))) throw new Error('请重新核对私有 Skill。')
     if (!confirm(`将此 Skill 仅加入工作区，仍为停用状态？\n${show(skill)}\nSHA-256: ${skill.sha256}`)) return '已取消加入工作区。'
-    const result = await send('publish-skill', JSON.stringify({ name: skill.name, sha256: skill.sha256, confirm: true }))
+    const result = await send('publish-skill', JSON.stringify({
+      name: skill.name, sha256: skill.sha256, confirm: true, ...(command ? { id: library.id } : {}),
+    }))
     if (result.state !== 'workspace' || result.sha256 !== skill.sha256 || result.enabled !== false) throw new Error('请重新核对工作区状态。')
     return '已加入工作区，尚未启用。'
   }

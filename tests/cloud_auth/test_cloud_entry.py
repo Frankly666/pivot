@@ -141,7 +141,9 @@ async def test_layered_auth_and_tls_policy(cloud):
                      API + "/gates/check/resolve", API + "/tasks/t/actions/retry", API + "/feedback",
                      API + "/worker-package", API + "/terminals/t", API + "/tasks/t/walkers",
                      API + "/join-codes", API + "/worker-bootstrap.sh", API + "/cloud/not-reviewed",
-                     API + "/release-status",
+                     API + "/release-status", API + "/capability-drafts/preview",
+                     API + "/capability-drafts/confirm", API + "/capability-drafts/list",
+                     API + "/capability-drafts/publish-skill",
                      "/pivot2/api/v1/admin/channels", "/pivot2/api/v1/worker/claim", "/docs", "/openapi.json"):
             for method in ("GET", "POST"):
                 assert (await ui.request(method, path, headers=DEVICE, json={})).status_code == 404
