@@ -370,7 +370,7 @@ class TurnRunner:
         content = load_message_content(self._ledger, self._settings, message, sys_prompt + user_prompt, self._catalog)
         lookup_activity = None
         if (not self._cloud and not getattr(self._settings, "use_fake_router", False)
-                and message.session_id == "user:primary" and message.channel == "web"
+                and message.session_id == "user:primary" and getattr(message, "channel", None) == "web"
                 and message.role == "user" and message.task_id is None
                 and not any(block.get("kind") == "task_ref" for block in message.blocks)):
             lookup_activity = LookupActivity(self._ledger, self._bus, turn_id, message.id, owner, attempt)

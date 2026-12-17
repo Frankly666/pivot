@@ -36,10 +36,15 @@ class LookupActivity:
         # This method wraps only the captured instance from make_lookup_tool.
         # The loop still validates input before running the original synchronous
         # handler inside its existing to_thread; provider tool_start is not evidence.
+        if lookup.name != "lookup" or lookup.input_model is not LookupInput or not lookup.read_only:
+            return lookup
         original = lookup.handler
 
         def handle(ctx: ToolCtx, validated: LookupInput) -> ToolResult:
-            activity_id = uuid.uuid4().hex
+            try:
+                activity_id = uuid.uuid4().hex
+            except Exception:
+                return original(ctx, validated)
             began = self._emit(activity_id, "begin")
             try:
                 result = original(ctx, validated)
@@ -47,7 +52,7 @@ class LookupActivity:
                 if began:
                     self._emit(activity_id, "failed")
                 raise
-            if began:
+            if began and isinstance(result, ToolResult):
                 self._emit(activity_id, "failed" if result.is_error else "done")
             return result
 
