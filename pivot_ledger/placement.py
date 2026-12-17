@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, aliased
 
 from pivot_ledger import schema as S
 from pivot_ledger.delivery import accepted_source
-from pivot_ledger.dependency_control import PAUSED
+from pivot_ledger.dependency_control import PAUSED, declined_source
 from pivot_ledger.guard import approval_params, gate_params_hash
 from pivot_ledger.types import ClaimResult, canonical_json, sha256_text, utcnow
 
@@ -114,6 +114,8 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None) 
         if task.after_task_id:
             source = accepted_source(db, task)
             if source is None or (job.envelope.get("upstream") and job.envelope["upstream"] != [source]):
+                continue
+            if declined_source(db, job, source):
                 continue
             upstream = [source]
         if _external_approved(db, task, job):

@@ -144,3 +144,50 @@ def test_cancelled_producer_cannot_create_a_permanently_queued_dependent(databas
         ledger.cancel_task("cancel", upstream.id, "user")
         with pytest.raises(LedgerError, match="上游任务"):
             ledger.create_task("new", replace(SPEC, after_task=upstream.id))
+
+
+def test_declined_report_cannot_be_reused_by_new_job_or_after_resume(database, tmp_path):
+    app = create_app(_settings(database, tmp_path))
+    with TestClient(app) as cli:
+        ledger = app.state.ledger
+        wid = _enroll(ledger)
+        up = ledger.create_task("up", SPEC)
+        down = ledger.create_task("down", replace(SPEC, after_task=up.id))
+
+        def complete(seq, body):
+            if seq:
+                ledger.create_task(f"round-{seq}", replace(SPEC, continue_task=up.id))
+            claim = ledger.claim_job(wid, 1)
+            assert claim.task_id == up.id
+            ref = _upload(ledger, wid, claim, body)
+            assert ledger.ingest_event(wid, _event(claim, f"report-{seq}", refs=[ref])).status == "accepted"
+            return ref["sha256"]
+
+        old = complete(0, "仅有旧证据")
+        assert "已暂停" in _send(cli, "refuse", PAUSE, down.id)
+        assert complete(1, "仅有旧证据") == old
+        assert "未恢复" in _send(cli, "bad", "恢复下游", down.id)
+        assert not ledger.claim_job(wid, 1).job_id
+        assert complete(2, "补充证据：第三项未执行") != old
+        assert "已恢复" in _send(cli, "good", "恢复下游", down.id)
+        assert complete(3, "仅有旧证据") == old
+        assert not ledger.claim_job(wid, 1).job_id
+        new = complete(4, "补充证据：第三项未通过")
+        claim = ledger.claim_job(wid, 1)
+        assert claim.task_id == down.id and claim.envelope["upstream"][0]["sha256"] == new
+
+
+def test_formatting_and_foreign_commands_leave_dependency_untouched(database, tmp_path):
+    app = create_app(_settings(database, tmp_path))
+    with TestClient(app) as cli:
+        ledger = app.state.ledger
+        a = ledger.create_task("up", SPEC)
+        b = ledger.create_task("down", replace(SPEC, after_task=a.id))
+        c = ledger.create_task("peer", replace(SPEC, session_id="other"))
+        d = ledger.create_task("foreign", replace(SPEC, session_id="other", after_task=c.id))
+        for idx, text in enumerate(("只改格式，不改事实。换成三行。", "请把「暂停下游」改成三行。", "不要暂停下游")):
+            _send(cli, f"fmt-{idx}", text, b.id)
+        assert "未执行" in _send(cli, "foreign", f"暂停下游 {d.id}")
+        with ledger.readonly() as db:
+            assert all(db.get(S.Task, tid).state == "queued" for tid in (b.id, d.id))
+            assert not db.scalar(select(S.Event).where(S.Event.kind == "dependency_paused"))
