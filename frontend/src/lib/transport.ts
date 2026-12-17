@@ -107,6 +107,21 @@ export class KernelTransport {
     return this.req<SettingsDto>('/user/settings', { method: 'PUT', body: JSON.stringify({ model }) })
   }
 
+  /** Keep previews and single-use confirmations tied to the page’s own service. */
+  async sourceUpdate(action: 'status' | 'prepare' | 'confirm', body?: { id: string; acknowledge_breaking?: true }): Promise<unknown> {
+    const status = action === 'status'
+    const path = status ? '/user/release-status' : '/user/source-update/' + action
+    const response = await fetch(this.base + path, {
+      mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+      signal: AbortSignal.timeout(status ? 10_000 : 45_000),
+      ...(!status && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) }),
+    })
+    if (response.status !== (action === 'confirm' ? 202 : 200)) {
+      throw new TransportError('更新请求未获确认', response.status)
+    }
+    return response.json()
+  }
+
   capabilityDraft: DraftRequest = (action, body) =>
     this.req('/user/capability-drafts/' + action, { method: 'POST', body, mode: 'same-origin', redirect: 'error', cache: 'no-store' })
 
