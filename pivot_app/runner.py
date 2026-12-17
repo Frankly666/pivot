@@ -294,12 +294,12 @@ class TurnRunner:
 
     async def _execute_message(self, turn_id: str, message, stream_fn: StreamFn, owner: str, attempt: int) -> TurnCommit:
         with self._ledger.readonly() as db:
-            formatted = format_plan(db, message, self._settings, turn_id, owner, attempt)
-            if formatted:
-                return formatted
             addition = addendum_plan(db, message, turn_id, owner, attempt)
             if addition:
                 return addition
+            formatted = format_plan(db, message, self._settings, turn_id, owner, attempt)
+            if formatted:
+                return formatted
             snap = ledger_snapshot(db, message.session_id)
             handles = handles_from_message(message)
             attachments = [attachment_meta(db, handle, session_id=message.session_id) or {} for handle in handles] if handles else None

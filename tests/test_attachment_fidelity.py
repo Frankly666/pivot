@@ -1,5 +1,6 @@
 """Same title, distinct messages. Real HTTP/PG/WorkerHost with a deterministic child."""
 import hashlib
+import json
 import sys
 
 import pytest
@@ -29,8 +30,13 @@ print(json.dumps({"type": "result", "result": "标记：" + text, "is_error": Fa
 
 
 def test_distinct_cards_with_same_filename_and_repeated_materialization(database, tmp_path):
+    continuation = None
+
     async def dispatch(*_):
-        yield StreamEvent(kind="text_delta", text='{"kind":"dispatch","plugin":"research","goal":"读取附件标记","title":"核对标记"}')
+        decision = {"kind": "dispatch", "plugin": "research", "goal": "读取附件标记", "title": "核对标记"}
+        if continuation:
+            decision["continue_task"] = continuation
+        yield StreamEvent(kind="text_delta", text=json.dumps(decision))
         yield StreamEvent(kind="message_end")
 
     app = create_app(_settings(database, tmp_path), stream_fn=dispatch)
@@ -74,3 +80,23 @@ def test_distinct_cards_with_same_filename_and_repeated_materialization(database
             assert data.decode().strip() == "标记：" + marker
             with pytest.raises(RuntimeError, match="403"):
                 download_attachment(client, handle, job)
+
+        continuation = jobs[0]["task_id"]
+        original, marker = cards[continuation]
+        replacement = _upload(cli, "OTHER", "note.txt")["handle"]
+        payload = {"text": "继续本卡，核对标记", "task_ref": continuation}
+        cli.post("/api/v1/user/messages", json={**payload, "client_message_id": "replace",
+                 "attachments": [{"handle": replacement}]}).raise_for_status()
+        snap = _await_terminal(cli, "replace")
+        assert any(m["role"] == "assistant" and "不能更换原附件" in m["text"] for m in snap["messages"])
+        assert host._claim(0) is None
+
+        cli.post("/api/v1/user/messages", json={**payload, "client_message_id": "continue"}).raise_for_status()
+        _await_terminal(cli, "continue")
+        assert client.claim(1, labels, [{"name": "claude-code"}]) is None
+        resumed = host._claim(0)
+        assert resumed["task_id"] == continuation and resumed["iteration"] == 2
+        assert resumed["attachments"][0]["handle"] == original
+        assert download_attachment(client, original, resumed) == marker.encode()
+        with pytest.raises(RuntimeError, match="403"):
+            download_attachment(client, replacement, resumed)

@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
@@ -19,6 +19,21 @@ dependency_command = re.compile(
     r"(?:[；;，,]\s*(?P<reject>不要|别|禁止|不得)(?:再)?(?:使用|用|采用|引用)(?:这份|当前|该|旧)(?:上游)?报告"
     r"(?:[，,；;]\s*等我?补[^。！？；;，,?\n]{0,80})?)?[。.!！]?"
 ).fullmatch
+
+
+def declined_source(db: Session, job: S.Job, source: dict | None) -> bool:
+    """A new iteration alone is not new evidence. Check both on resume and at actual claim."""
+    cutoff = db.scalar(select(func.max(S.Event.detail["declined_iteration"].as_integer())).where(
+        S.Event.task_id == job.task_id, S.Event.job_id == job.id, S.Event.kind == "dependency_paused",
+    ))
+    if cutoff is None:
+        return False
+    if not source or source["iteration"] <= cutoff:
+        return True
+    return db.scalar(select(S.Event.id).join(S.Job, S.Event.job_id == S.Job.id).where(
+        S.Event.task_id == source["task_id"], S.Event.kind == "completed", S.Job.iteration <= cutoff,
+        S.Event.detail["accepted_report"]["sha256"].as_string() == source["sha256"],
+    ).limit(1)) is not None
 
 
 def apply_dependency_command(db: Session, message: S.Message, command: re.Match) -> tuple[S.Task | None, str]:
@@ -54,14 +69,8 @@ def apply_dependency_command(db: Session, message: S.Message, command: re.Match)
     if resume:
         if not paused:
             return None, "下游未处于用户暂停状态，未执行恢复。"
-        hold = db.scalar(select(S.Event).where(S.Event.job_id == job.id, S.Event.kind == "dependency_paused")
-                         .order_by(S.Event.ingested_at.desc()).limit(1))
-        if not hold:
-            return None, "未找到暂停记录，未执行恢复。"
-        if refused := hold.detail.get("declined_iteration"):
-            source = accepted_source(db, task)
-            if not source or source["iteration"] <= refused:
-                return None, "未恢复：请先在上游补充证据，待新一轮报告验收后再恢复下游。"
+        if declined_source(db, job, accepted_source(db, task)):
+            return None, "未恢复：请先在上游补充证据，待内容不同的新报告验收后再恢复下游。"
         task.state, task.blocker, task.next_action = "queued", None, None
         kind, reply = "dependency_resumed", f"已恢复下游 {task.id} 排队，仅在上游报告验收后领取。"
     else:
@@ -80,7 +89,7 @@ def apply_dependency_command(db: Session, message: S.Message, command: re.Match)
         kind, reply = "dependency_paused", f"已暂停下游 {task.id}。{instruction}。"
 
     task.updated_at = now
-    if not target or not any(b["kind"] == "task_ref" for b in message.blocks):
+    if not any(b["kind"] == "task_ref" for b in message.blocks):
         message.blocks = [*message.blocks, {"kind": "task_ref", "task_id": task.id}]
     db.add(S.Event(id=f"evt_{uuid.uuid4().hex[:16]}", task_id=task.id, job_id=job.id, kind=kind,
                    summary=reply, notify=True, actor="user", detail=detail, occurred_at=now, ingested_at=now))

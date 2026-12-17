@@ -92,3 +92,17 @@ def test_reformat_bound_current_report_only(database, tmp_path, separator):
 @pytest.mark.parametrize("raw", ['"一／二／三"', '一／二', '一\n二\n三\n四', '一\n二\npassword=private'])
 def test_no_guessing_ambiguous_or_redacted_facts(raw):
     assert _three_lines(raw) is None
+
+
+def test_explicit_pending_addendum_still_updates_job(database, tmp_path):
+    app = create_app(_settings(database, tmp_path))
+    with TestClient(app) as cli:
+        ledger = app.state.ledger
+        card = ledger.create_task("current", TaskSpec(title="核对", goal="核对批次", plugin="research"))
+        payload = {"client_message_id": "add", "task_ref": card.id, "text": "追加：改成三行"}
+        cli.post("/api/v1/user/messages", json=payload).raise_for_status()
+        snap = _await_terminal(cli, "add")
+        assert "已将追加要求写入" in snap["messages"][-1]["text"]
+        with ledger.readonly() as db:
+            job = db.query(S.Job).one()
+            assert job.task_id == card.id and payload["text"] in job.envelope["goal"]

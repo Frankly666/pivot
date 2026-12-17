@@ -115,6 +115,8 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
                 decision = d.model_copy(update={"continue_task": None, "goal": message.text,
                                                 "title": message.text[:60]})
                 dispatches = [decision]
+        if dispatches[0].continue_task and message and handles_from_message(message):
+            raise ValueError("续作不能更换原附件，请单独提交新附件任务。")
     attachments: tuple[dict[str, Any], ...] = ()
     if message is not None and ledger is not None:
         with ledger.readonly() as db:
