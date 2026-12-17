@@ -13,7 +13,7 @@ from time import monotonic
 from uuid import uuid4
 
 from .discovery import Finding, PluginContract, ReleaseDiscovery, ReleasePreview
-from .manifest import Manifest, UpdateError, authenticate, canonical_json, digest
+from .manifest import Manifest, UpdateError, authenticate, canonical_json, digest, native_source
 from .notes import NOTES_PATH, read_notes
 from .supervisor import ReleaseSupervisor, _sync_dir
 
@@ -98,7 +98,7 @@ class Journal:
 
 
 class ReleaseController:
-    def __init__(self, *, supervisor: ReleaseSupervisor, source, key: bytes, platform: tuple,
+    def __init__(self, *, supervisor: ReleaseSupervisor, source, key: bytes | None, platform: tuple,
                  ready: Callable, inventory: Callable, validate_slot: Callable,
                  validate_boot: Callable, journal: Journal, now: Callable):
         self.supervisor, self.source, self.key, self.platform = supervisor, source, key, platform
@@ -113,7 +113,8 @@ class ReleaseController:
         self._next = 0.0
 
     def _assess(self, state, signed):
-        manifest = authenticate(*signed, self.key, now=self.now())
+        manifest = (self.source.authenticate(*signed, now=self.now()) if native_source(self.source, self.key)
+                    else authenticate(*signed, self.key, now=self.now()))
         discover = ReleaseDiscovery(current=state.current, source=self.source, public_key=self.key,
                                     platform=self.platform, high_water=state.high_water, ready=self.ready, now=self.now)
         try:
@@ -287,7 +288,8 @@ class ReleaseController:
             if (state.install_id, state.current.build_id) != (plan.installation, plan.current) \
                     or not self.ready() or self.now() >= plan.candidate.view.valid_until:
                 raise UpdateError("installation or confirmation changed")
-            signed = self.source.read_manifest()
+            signed = (self.source.read_manifest(force=True) if native_source(self.source, self.key)
+                      else self.source.read_manifest())
             view, candidate = self._assess(state, signed)
             old = plan.candidate
             if (view.state != "available" or candidate is None

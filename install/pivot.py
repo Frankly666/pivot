@@ -1,4 +1,4 @@
-"""Private V1 first install. Run ONLY after independent bootstrap SHA verification, with python3 -I -B."""
+"""Pivot V1 Linux first install. Run ONLY after independent bootstrap SHA verification, with python3 -I -B."""
 import argparse
 import base64
 from contextlib import contextmanager
@@ -118,7 +118,7 @@ def fetch(source, path):
         connection.close()
 
 
-def write_verified(stream, target, length, expected):
+def write_verified(stream, target, length, expected, *, member_only=False):
     h = hashlib.sha256()
     with target.open("xb") as out:
         while length:
@@ -127,7 +127,7 @@ def write_verified(stream, target, length, expected):
             length -= len(chunk)
             out.write(chunk)
             h.update(chunk)
-        require(not stream.read(1) and h.hexdigest() == expected, "制品长度或 SHA-256 不符。")
+        require((member_only or not stream.read(1)) and h.hexdigest() == expected, "制品长度或 SHA-256 不符。")
 
 
 def verify_signature(raw, signature, pem, trusted_sha, tmp):
@@ -155,12 +155,15 @@ def inspect(raw, version, now, *, snapshot=None):
             "不是规范的首装清单。")
     purpose, channel = ("pivot-intranet-source-v1", "internal-candidate") if source else (
         "pivot-first-install", "private-rc")
+    stable = source and getattr(snapshot, "github_stable", False) is True
+    if stable:
+        channel = "stable"
     require(data["purpose"] == purpose and data["channel"] == channel
             and number(data["v"], 1) and number(data["sequence"], 2**53 - 1)
             and data["os"] == "linux" and data["arch"] == "x86_64"
             and matches(VERSION, version) and data["version"] == version
             and all(matches(r"[0-9a-f]{40}", data[k]) for k in ("build_id", "build_tree")),
-            "非当前私有候选、系统、版本或构建。")
+            "发行渠道、系统、版本或构建不匹配。")
     if source:
         require(data["mode"] == "intranet-http"
                 and data["build_id"] == snapshot.build_commit and data["build_tree"] == snapshot.build_tree
@@ -169,7 +172,7 @@ def inspect(raw, version, now, *, snapshot=None):
     fmt = "%Y-%m-%dT%H:%M:%SZ"
     start, end = [datetime.strptime(data[k], fmt).replace(tzinfo=timezone.utc)
                   for k in ("published_at", "expires_at")]
-    require(start <= now < end <= start + timedelta(days=30), "清单已过期或本机时间不正确。")
+    require(start <= now < end and (data["expires_at"] == NATIVE_TIME if stable else end <= start + timedelta(days=30)), "清单已过期或本机时间不正确。")
     bootstrap = Path(__file__).read_bytes()
     require(number(data["bootstrap_size"], MIB) and len(bootstrap) == data["bootstrap_size"]
             and sha(bootstrap) == data["bootstrap_sha256"], "引导器版本不匹配。")
@@ -177,7 +180,7 @@ def inspect(raw, version, now, *, snapshot=None):
             and data["magpie_size"] == 98754722 and type(data["magpie_size"]) is int,
             "Magpie 不是已锁定的官方版本。")
     files, sizes = data["files"], data["file_sizes"]
-    required = SOURCE_REQUIRED if source else REQUIRED
+    required = STABLE_REQUIRED if stable else SOURCE_REQUIRED if source else REQUIRED
     require(isinstance(files, dict) and isinstance(sizes, dict)
             and required <= files.keys() == sizes.keys() and len(files) <= 6000,
             "不完整的安装文件清单。")
@@ -284,6 +287,314 @@ class FrontendEntries(HTMLParser):
             self.scripts.add(attributes["src"])
 
 
+# Independent bootstrap: stdlib only, no checkout imports or user-supplied download hosts.
+REPOSITORY = "Frankly666/pivot-agent-console"
+REPOSITORY_ID = 1487027785
+SOURCE_LIMIT = 1040 * MIB
+STABLE_REQUIRED = SOURCE_REQUIRED | frozenset({
+    "deploy/release_service.py", "deploy/prepare_github_update_profile.py", "deploy/initialize_github_update.py",
+})
+CDN = "release-assets.githubusercontent.com"
+
+
+def _object(items):
+    obj = {}
+    for key, value in items:
+        require(key not in obj, "GitHub 元数据含重复字段。")
+        obj[key] = value
+    return obj
+
+
+@contextmanager
+def _official(host, path):
+    require(host in ("api.github.com", "github.com", CDN) and path.startswith("/")
+            and not path.startswith("//"), "不支持的 GitHub 来源。")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    roots = ssl.get_default_verify_paths()
+    context.load_verify_locations(cafile=roots.openssl_cafile, capath=roots.openssl_capath)
+    conn = http.client.HTTPSConnection(host, timeout=20, context=context)
+    try:
+        headers = {"User-Agent": "Pivot-Linux-Installer", "Accept-Encoding": "identity"}
+        conn.request("GET", path, headers=headers)
+        with conn.getresponse() as reply:
+            require(reply.headers.get_all("Content-Encoding", []) in ([], ["identity"]),
+                    "GitHub 返回不支持的编码。")
+            yield reply
+    finally:
+        conn.close()
+
+
+class Throttled(Blocked):
+    def __init__(self, reply):
+        retry = reply.headers.get("Retry-After", "")
+        self.seconds = min(int(retry), 86400) if matches(r"[0-9]{1,8}", retry) else 3600
+        super().__init__("GitHub 已限流，请稍后再试。")
+
+
+def _metadata(path):
+    with _official("api.github.com", f"/repos/{REPOSITORY}" + path) as reply:
+        if reply.status in (403, 429):
+            raise Throttled(reply)
+        require(reply.status == 200, f"无法读取原仓正式发行记录（HTTP {reply.status}）；未切换来源。")
+        raw = reply.read(MIB + 1)
+    require(len(raw) <= MIB, "GitHub 元数据过大。")
+    obj = json.loads(raw, object_pairs_hook=_object)
+    require(type(obj) is dict, "无效的 GitHub 元数据。")
+    return obj
+
+
+NATIVE = "github-immutable-v1"
+WORKFLOW = REPOSITORY + "/.github/workflows/tag-candidate.yml"
+INDEX, BUNDLE = "pivot-release.json", "pivot-release.jsonl"
+NATIVE_TIME = "9999-12-31T23:59:59Z"
+SLOT_ROOTS = frozenset("pivot_app pivot_ai pivot_ledger pivot_loop pivot_tools pivot_im".split())
+NATIVE_FIELDS = frozenset("""
+v source repository repository_id tag commit tree version sequence source_name source_sha256
+source_size manifest compat foundation notes
+""".split())
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("ascii")
+
+
+def verify_attestation(policy, raw, proof, commit, tag):
+    """Only pinned offline gh verifies the exact index. Neither secrets nor the user's gh config are used."""
+    require(0 < len(raw) <= MIB and 0 < len(proof) <= 2*MIB and len(proof.splitlines()) == 1
+            and matches(r"v" + VERSION, tag) and matches(r"[a-f0-9]{40}", commit), "发布证明格式无效。")
+    with tempfile.TemporaryDirectory(prefix=".pivot-proof-") as d:
+        home = Path(d)
+        (home / INDEX).write_bytes(raw)
+        (home / BUNDLE).write_bytes(proof)
+        with regular(policy.trusted_root, admin=True, maximum=2*MIB) as (fd, info):
+            data = os.read(fd, 2*MIB + 1)
+            require(sha(data) == info["sha256"] == policy.trusted_root_sha256, "受信根摘要不符。")
+            (home / "roots.jsonl").write_bytes(data)
+        with regular(policy.gh, admin=True, maximum=256*MIB) as (fd, info):
+            require(info["sha256"] == policy.gh_sha256, "GitHub 验证器摘要不符。")
+            argv = [str(policy.gh), "attestation", "verify", INDEX, "--repo", REPOSITORY,
+                    "--bundle", BUNDLE, "--custom-trusted-root", "roots.jsonl",
+                    "--signer-workflow", WORKFLOW, "--source-ref", "refs/tags/" + tag,
+                    "--source-digest", commit, "--signer-digest", commit,
+                    "--deny-self-hosted-runners", "--format", "json"]
+            result = subprocess.run(argv, cwd=home, executable=f"/proc/self/fd/{fd}", pass_fds=(fd,),
+                                    stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, timeout=30, env=dict(ENV, HOME=d, GH_CONFIG_DIR=d,
+                                    GH_HOST="github.com", GH_NO_UPDATE_NOTIFIER="1", GH_PROMPT_DISABLED="1"))
+    require(result.returncode == 0 and 0 < len(result.stdout) <= 4*MIB, "GitHub 构建证明验证失败。")
+    output = json.loads(result.stdout, object_pairs_hook=_object)
+    require(type(output) is list and len(output) == 1, "需要唯一有效的构建证明。")
+    verified = output[0]["verificationResult"]
+    cert = verified["signature"]["certificate"]
+    statement = verified["statement"]
+    require(cert["issuer"] == "https://token.actions.githubusercontent.com"
+            and cert["runnerEnvironment"] == "github-hosted" and cert["buildSignerDigest"] == commit
+            and cert.get("githubWorkflowTrigger", "push") == "push"
+            and cert["sourceRepositoryIdentifier"] == str(REPOSITORY_ID)
+            and cert["sourceRepositoryURI"] == "https://github.com/" + REPOSITORY
+            and cert["sourceRepositoryRef"] == "refs/tags/" + tag and cert["sourceRepositoryDigest"] == commit
+            and cert["buildSignerURI"] == "https://github.com/" + WORKFLOW + "@refs/tags/" + tag
+            and verified["verifiedTimestamps"] and statement["predicateType"] == "https://slsa.dev/provenance/v1"
+            and len(statement["subject"]) == 1 and statement["subject"][0]["name"] == INDEX
+            and statement["subject"][0]["digest"]["sha256"] == sha(raw),
+            "发行证明不属于原仓、批准工作流、本次标签或提交。")
+
+
+def verified_index(policy, raw, proof, *, expected=None):
+    """Recheck at every trust transition, including the independent initial slot."""
+    doc = json.loads(raw, object_pairs_hook=_object)
+    require(type(doc) is dict and doc.keys() == NATIVE_FIELDS and canonical(doc) == raw
+            and number(doc["v"], 1) and doc["source"] == NATIVE and doc["repository"] == REPOSITORY
+            and type(doc["repository_id"]) is int and doc["repository_id"] == REPOSITORY_ID
+            and matches(VERSION, doc["version"]) and doc["tag"] == "v" + doc["version"]
+            and number(doc["sequence"], 2**53 - 1) and matches(r"[a-f0-9]{40}", doc["commit"])
+            and matches(r"[a-f0-9]{40}", doc["tree"]) and number(doc["source_size"], SOURCE_LIMIT)
+            and doc["source_name"] == f"pivot-{doc['version']}-linux-amd64-source.tar"
+            and matches(SHA, doc["source_sha256"]), "正式发布索引格式错误。")
+    if expected is not None:
+        require((doc["version"], doc["commit"], doc["tree"]) == expected, "版本、提交或源码树不匹配。")
+    verify_attestation(policy, raw, proof, doc["commit"], doc["tag"])
+    manifest = doc["manifest"]
+    require(manifest["version"] == doc["version"] and manifest["build_id"] == doc["commit"]
+            and number(manifest["sequence"], 2**53 - 1) and manifest["sequence"] == doc["sequence"]
+            and manifest["channel"] == "stable" and manifest["expires_at"] == NATIVE_TIME
+            and manifest["os"] == "linux" and manifest["arch"] == "amd64"
+            and matches(SHA, manifest["archive_sha256"]) and number(manifest["archive_size"], 512*MIB)
+            and manifest["published_at"] <= datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "发行索引与更新清单冲突。")
+    for name, key in (("base", "foundation"), ("compat", "compat"), ("notes", "notes")):
+        require(sha(canonical(doc[key])) == manifest["files"][f"pivot_app/release_{name}.json"],
+                "更新元信息与构建证明冲突。")
+    return doc
+
+
+def compare_projection(first, doc):
+    """Both archives must represent the same overlay and the approved fixed runtime."""
+    basis = {k: v for k, v in first["files"].items() if k.split("/", 1)[0] not in SLOT_ROOTS
+             and not k.startswith(("frontend/dist/", "packaging/install/"))}
+    overlay = {k: v for k, v in first["files"].items() if k.split("/", 1)[0] in SLOT_ROOTS
+               or k.startswith("frontend/dist/")}
+    meta = {"pivot_app/release_" + k + ".json" for k in ("base", "compat", "notes")}
+    updates = doc["manifest"]["files"]
+    require((first["build_id"], first["build_tree"], first["version"], first["sequence"]) ==
+            (doc["commit"], doc["tree"], doc["version"], doc["sequence"])
+            and first["published_at"] == doc["manifest"]["published_at"]
+            and first["expires_at"] == doc["manifest"]["expires_at"]
+            and doc["foundation"] == {"v": 1, "base_sha256": sha(canonical(basis))}
+            and overlay.keys().isdisjoint(meta) and updates.keys() == overlay.keys() | meta
+            and all(updates[k] == v for k, v in overlay.items()), "首装与更新基础或可执行内容不一致。")
+
+
+def asset_ids(release):
+    return tuple(sorted((a["name"], a["state"], a["size"], a["digest"], a["browser_download_url"])
+                        for a in release["assets"]))
+
+
+def native_release(policy, tmp, release, *, expected=None):
+    """Only latest non-prerelease, immutable, exactly four assets and offline verified provenance."""
+    tag = release["tag_name"]
+    require(matches("v" + VERSION, tag) and number(release["id"], 2**63-1), "无效的正式版标记。")
+    name = f"pivot-{tag[1:]}-linux-amd64-source.tar"
+    repo = _metadata("")
+    require(type(repo.get("id")) is int and repo["id"] == REPOSITORY_ID
+            and repo.get("full_name") == REPOSITORY and repo.get("visibility") == "public"
+            and repo.get("private") is False and repo.get("archived") is False,
+            "仓库身份不一致。")
+    require(release.get("tag_name") == tag and release.get("immutable") is True
+            and release.get("draft") is False and release.get("prerelease") is False
+            and release.get("html_url") == f"https://github.com/{REPOSITORY}/releases/tag/{tag}"
+            and matches(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", release.get("published_at")),
+            "只接受原仓已发布且不可变的正式稳定版。")
+    ref = _metadata("/git/ref/tags/" + tag)
+    obj = ref.get("object")
+    require(ref.get("ref") == "refs/tags/" + tag and type(obj) is dict and obj.get("type") == "tag"
+            and matches(r"[a-f0-9]{40}", obj.get("sha")), "需要精确附注标签。")
+    annotation = _metadata("/git/tags/" + obj["sha"])
+    target = annotation.get("object")
+    require(annotation.get("sha") == obj["sha"] and annotation.get("tag") == tag
+            and type(target) is dict and target.get("type") == "commit" and matches(r"[0-9a-f]{40}", target.get("sha")),
+            "发布标签与独立批准的提交不一致。")
+    commit_id = target["sha"]
+    commit = _metadata("/git/commits/" + commit_id)
+    tree = commit.get("tree")
+    require(commit.get("sha") == commit_id and type(tree) is dict and matches(r"[0-9a-f]{40}", tree.get("sha")),
+            "提交与批准的 Git tree 不一致。")
+    assets = release.get("assets")
+    require(type(assets) is list and len(assets) == 4 and all(type(a) is dict for a in assets),
+            "正式版需要唯一首装、更新制品、索引和证明。")
+    snapshots = [a for a in assets if a.get("name") == name]
+    updates = [a for a in assets if matches(SHA + r"\.tar", a.get("name"))]
+    require(len(snapshots) == len(updates) == 1, "首装或更新制品缺失或重名。")
+    for asset in assets:
+        require(asset.get("state") == "uploaded" and number(asset.get("size"), SOURCE_LIMIT)
+                and matches("sha256:" + SHA, asset.get("digest"))
+                and asset.get("browser_download_url") ==
+                f"https://github.com/{REPOSITORY}/releases/download/{tag}/{asset['name']}", "制品身份异常。")
+    require(updates[0]["digest"][7:] + ".tar" == updates[0]["name"] and updates[0]["size"] <= 512 * MIB,
+            "更新制品名称与摘要不一致。")
+    by_name = {a["name"]: a for a in assets}
+    require(INDEX in by_name and BUNDLE in by_name and by_name[INDEX]["size"] <= MIB
+            and by_name[BUNDLE]["size"] <= 2*MIB, "发布索引或证明缺失或过大。")
+    for filename in (INDEX, BUNDLE):
+        _download_stable(by_name[filename], tmp / filename)
+    raw, proof = (tmp / INDEX).read_bytes(), (tmp / BUNDLE).read_bytes()
+    doc = verified_index(policy, raw, proof, expected=(tag[1:], commit_id, tree["sha"]))
+    if expected is not None:
+        require(expected == (tag[1:], commit_id, tree["sha"]), "并非批准的当前正式版。")
+    for item, prefix, src in ((snapshots[0], "source_", doc), (updates[0], "archive_", doc["manifest"])):
+        require((item["size"], item["digest"]) == (src[prefix + "size"], "sha256:" + src[prefix + "sha256"]),
+                "发行制品与已验索引不符。")
+    return doc, raw, proof, snapshots[0], updates[0]
+
+
+@contextmanager
+def _asset_stream(asset):
+    def save(reply):
+        if reply.status in (403, 429):
+            raise Throttled(reply)
+        lengths = reply.headers.get_all("Content-Length", [])
+        require(reply.status == 200 and lengths in ([], [str(asset["size"])]), "首装制品下载响应异常。")
+        return reply
+
+    with _official("github.com", urlsplit(asset["browser_download_url"]).path) as reply:
+        if reply.status != 302:
+            yield save(reply)
+            return
+        links = reply.headers.get_all("Location", [])
+        require(len(links) == 1 and 0 < len(links[0]) <= 8192 and "#" not in links[0] and "\\" not in links[0]
+                and all(32 < ord(c) < 127 for c in links[0]), "首装制品重定向异常。")
+        url = urlsplit(links[0])
+        require(url.scheme == "https" and url.netloc == CDN
+                and matches(rf"/github-production-release-asset/{REPOSITORY_ID}/[A-Za-z0-9_-]{{1,128}}", url.path),
+                "仅允许原仓官方 GitHub 资产域名。")
+    with _official(CDN, url.path + ("?" + url.query if url.query else "")) as reply:
+        yield save(reply)
+
+
+def _download_stable(asset, archive):
+    with _asset_stream(asset) as stream:
+        write_verified(stream, archive, asset["size"], asset["digest"][7:])
+
+
+def _member(stream, expected, maximum):
+    # Parse one fixed-size header, never PAX/long-name/sparse descriptors, links or directories.
+    block = stream.read(512)
+    require(len(block) == 512 and block[257:265] == tarfile.POSIX_MAGIC, "只接受标准 USTAR 快照。")
+    member = tarfile.TarInfo.frombuf(block, encoding="ascii", errors="strict")
+    require(member.type == tarfile.REGTYPE and member.name == expected and not member.linkname
+            and not member.mode & 0o7111 and number(member.size, maximum, 0),
+            "首装快照成员异常、缺失或顺序错误。")
+    return member.size
+
+
+def _padding(stream, size):
+    count = -size % 512
+    require(stream.read(count) == bytes(count), "首装快照填充异常。")
+
+
+def acquire_stable(args, tmp):
+    current = _metadata("/releases/latest")
+    doc, _, _, asset, _ = native_release(args, tmp, current,
+                                       expected=(args.version, args.build_commit, args.build_tree))
+    archive = tmp / "github-source.tar"
+    _download_stable(asset, archive)
+    metadata = unpack_stable(args, tmp, doc, archive)
+    latest = _metadata("/releases/latest")
+    require(latest.get("id") == current["id"] and asset_ids(latest) == asset_ids(current)
+            and latest.get("tag_name") == current["tag_name"] and latest.get("immutable") is True
+            and latest.get("draft") is False and latest.get("prerelease") is False, "首装期间正式版发生变化。")
+    return metadata
+
+
+def unpack_stable(args, tmp, doc, archive):
+    """Content checks only. Caller must first verify the exact index and its provenance."""
+    with local_file(archive) as src:
+        require(os.fstat(src.fileno()).st_size == doc["source_size"] <= SOURCE_LIMIT
+                and hashlib.file_digest(src, "sha256").hexdigest() == doc["source_sha256"], "首装制品与批准索引不匹配。")
+    app = tmp / "app"
+    with local_file(archive) as stream:
+        require(0 < os.fstat(stream.fileno()).st_size <= SOURCE_LIMIT, "正式快照超出大小限制。")
+        raw = stream.read(_member(stream, "manifest.json", MIB))
+        _padding(stream, len(raw))
+        (tmp / "manifest.json").write_bytes(raw)
+        metadata = inspect(raw, args.version, datetime.now(timezone.utc), snapshot=args)
+        compare_projection(metadata, doc)
+        app.mkdir(mode=0o700)
+        for name, digest in sorted(metadata["files"].items()):
+            expected = metadata["file_sizes"][name]
+            size = _member(stream, "files/" + name, expected)
+            require(size == expected, "首装快照文件长度与签名不一致。")
+            dest = app / name
+            dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            write_verified(stream, dest, size, digest, member_only=True)
+            _padding(stream, size)
+        tail = stream.read(10753)
+        require(1024 <= len(tail) <= 10752 and len(tail) % 512 == 0 and not tail.strip(b"\0"),
+                "首装快照尾部异常。")
+    validate_snapshot(app, metadata)
+    return metadata
+
+
 def acquire_snapshot(args, tmp):
     source = physical(args.snapshot)
     require(source != Path("/") and source.is_dir(), "请提供已批准的本机源快照目录。")
@@ -307,6 +618,11 @@ def acquire_snapshot(args, tmp):
         size = metadata["file_sizes"][name]
         with snapshot_file(source, "files/" + name, size) as stream:
             write_verified(stream, target, size, digest)
+    validate_snapshot(app, metadata)
+    return metadata
+
+
+def validate_snapshot(app, metadata):
     validate_magpie_lock(app)
     entry = FrontendEntries()
     with (app / "frontend/dist/index.html").open(encoding="utf-8") as page:
@@ -315,13 +631,19 @@ def acquire_snapshot(args, tmp):
                                   and "frontend/dist/" + name.removeprefix("/pivot2/") in metadata["files"]
                                   for name in entry.scripts),
             "缺少同一构建已签的前端入口，不启动占位网页。")
+    if metadata["channel"] == "stable":
+        def compiled(name):
+            path = app / "frontend/dist" / name.removeprefix("/pivot2/")
+            require(path.stat().st_size <= 64 * MIB, "前端入口过大。")
+            data = path.read_bytes()
+            return b"pivotBuild" in data and metadata["build_id"].encode() in data
+        require(any(compiled(name) for name in entry.scripts), "实际前端入口未绑定本次正式提交。")
     check_wheels(app)
-    return metadata
 
 
 def magpie(args, app, size):
     # Never silently follow GitHub/CDN redirects, switch mirrors, or network-fetch in offline mode.
-    require(args.magpie or not (args.offline or getattr(args, "snapshot", None)),
+    require(args.magpie or not (args.offline or getattr(args, "snapshot", None) or getattr(args, "github_stable", False)),
             "须提供从批准来源独立取得的官方 Magpie 文件 (--magpie)，不自动联网。")
     url = urlsplit(MAGPIE)
     binary = app / "bin/magpie"
@@ -540,11 +862,20 @@ def install(args):
     require(sys.platform == "linux" and platform.machine() == "x86_64", "本候选仅支持 Linux x86_64。")
     require(matches(VERSION, args.version), "版本须为三段数字。")
     snapshot = getattr(args, "snapshot", None)
+    stable = getattr(args, "github_stable", False)
     intranet = args.mode == "intranet-http"
     require((args.mode != "local") == bool(args.origin),
             "内网模式必须指定受审公司域名；本机模式不可使用域名。")
-    require(intranet == bool(snapshot), "公司内网 HTTP 只允许经独立验签的固定源快照。")
+    require(intranet == bool(snapshot or stable), "公司内网 HTTP 只允许经独立验签的固定源快照。")
     supplied = [getattr(args, k, None) for k in ("build_commit", "build_tree", "bootstrap_sha256", "ingress_uid")]
+    if stable:
+        require(not args.key and not args.key_sha256 and args.gh and args.trusted_root
+                and matches(SHA, args.gh_sha256) and matches(SHA, args.trusted_root_sha256),
+                "原生正式版只接受独立核准的 gh 和 Sigstore 信任根。")
+    else:
+        require(args.key and matches(SHA, args.key_sha256)
+                and not any(getattr(args, field, None) is not None for field in (
+                    "gh", "trusted_root", "gh_sha256", "trusted_root_sha256")), "缺少公钥或混入其他验证模式。")
     if intranet:
         require(all(matches(r"[0-9a-f]{40}", item) for item in supplied[:2])
                 and matches(SHA, supplied[2]) and supplied[2] == sha(Path(__file__).read_bytes())
@@ -570,7 +901,10 @@ def install(args):
     with tempfile.TemporaryDirectory(prefix=".pivot-v1-", dir=None if args.check else args.root.parent) as d:
         tmp = Path(d).resolve()
         print("正在校验首装签名、版本与安装文件…", flush=True)
-        metadata = acquire_snapshot(args, tmp) if intranet else acquire(args, tmp)
+        if stable:
+            metadata = acquire_stable(args, tmp)
+        else:
+            metadata = acquire_snapshot(args, tmp) if intranet else acquire(args, tmp)
         if args.check:
             if intranet:
                 print("固定源码快照、前端和依赖文件已验签；未安装、未启动，也未验证内网入口。")
@@ -600,7 +934,8 @@ def install(args):
                 pin = prepare_runtime(python, base)
                 record["archive"] = metadata["archive_sha256"]
                 (base / "installation.json").write_text(json.dumps(record))
-            for name in ("manifest.sig", "manifest.json", "key.der"):
+            records = ("manifest.json", INDEX, BUNDLE) if stable else ("manifest.sig", "manifest.json", "key.der")
+            for name in records:
                 (tmp / name).rename(base / name)
             activate(base, pin, "provision", provisioning=True)
         except BaseException:
@@ -622,17 +957,22 @@ def main():
         except (Blocked, OSError, ValueError, TypeError, KeyError):
             print("拒绝启动：服务引导器、运行时校验或权限异常。", file=sys.stderr)
             return 2
-    parser = argparse.ArgumentParser(description="Pivot V1 · Linux 私有候选首次安装（不修改公司入口）")
+    parser = argparse.ArgumentParser(description="Pivot V1 · Linux 首次安装（不修改公司入口）", allow_abbrev=False)
     parser.add_argument("--mode", choices=("intranet-http", "cloud", "local"), required=True,
                         help="intranet-http=已批准主人专用受保护内网；cloud=HTTPS；local=仅同机浏览器。")
     parser.add_argument("--origin")
     parser.add_argument("--version", required=True)
-    parser.add_argument("--key", type=Path, required=True)
-    parser.add_argument("--key-sha256", required=True)
+    parser.add_argument("--key", type=Path)
+    parser.add_argument("--key-sha256")
+    parser.add_argument("--gh", type=Path)
+    parser.add_argument("--gh-sha256")
+    parser.add_argument("--trusted-root", type=Path)
+    parser.add_argument("--trusted-root-sha256")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--source")
     source.add_argument("--offline", type=Path)
     source.add_argument("--snapshot", type=Path)
+    source.add_argument("--github-stable", action="store_true", help="仅原仓已发布的不可变正式版签名首装快照。")
     parser.add_argument("--build-commit")
     parser.add_argument("--build-tree")
     parser.add_argument("--bootstrap-sha256")
@@ -655,8 +995,8 @@ def main():
         item = Path(exc.filename).name if exc.filename else "文件"
         print(f"未启动：缺少 {item}，请核对已授权的制品来源或本机依赖。", file=sys.stderr)
         return 2
-    except (OSError, EOFError, ValueError, TypeError, KeyError, IndexError, RecursionError,
-            tarfile.TarError, zlib.error, http.client.HTTPException, subprocess.SubprocessError) as exc:
+    except (OSError, EOFError, ValueError, TypeError, KeyError, IndexError, RecursionError, AttributeError, OverflowError,
+            tarfile.TarError, tarfile.HeaderError, zlib.error, http.client.HTTPException, subprocess.SubprocessError) as exc:
         print(f"未启动：下载、制品或本地环境异常（{type(exc).__name__}）；未改动接入网关。", file=sys.stderr)
         return 2
     return 0

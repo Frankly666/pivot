@@ -10,7 +10,7 @@ from typing import Literal, Protocol
 
 from .artifact import MAX_COMPATIBILITY
 from .manifest import (
-    Release, UpdateError, authenticate, canonical_json, strict_object, token, version_order,
+    Release, UpdateError, authenticate, canonical_json, native_source, strict_object, token, version_order,
 )
 
 COMPAT_PATH = "pivot_app/release_compat.json"
@@ -142,7 +142,8 @@ class ReleaseDiscovery:
         """Only a trusted supervisor calls this, not a Web handler or a user-supplied URL."""
         self._snapshot = None
         current, source, key = self._current, self._source, self._key
-        if current is None or source is None or not key or len(key) != 32 or self._ready is None:
+        native = native_source(source, key)
+        if current is None or source is None or (not native and (not key or len(key) != 32)) or self._ready is None:
             return ReleasePreview(current, "unconfigured")
         try:
             ready = self._ready() is True
@@ -155,7 +156,9 @@ class ReleaseDiscovery:
             return ReleasePreview(current, "unchecked")
         now = clock.astimezone(timezone.utc)
         try:
-            manifest = authenticate(*(signed if signed is not None else source.read_manifest()), key, now=now)
+            evidence = signed if signed is not None else source.read_manifest()
+            manifest = (source.authenticate(*evidence, now=now) if native
+                        else authenticate(*evidence, key, now=now))
         except (OSError, UpdateError):
             return ReleasePreview(current, "unchecked")
         target = manifest.release
@@ -193,7 +196,8 @@ class ReleaseDiscovery:
     def read(self, active: tuple[PluginContract, ...] | None) -> ReleasePreview:
         """Pure projection: does not call ready(), configure a server, or refresh any metadata."""
         if self._snapshot is None:
-            configured = bool(self._current and self._source and self._key and self._ready)
+            configured = bool(self._current and self._source and self._ready
+                              and (self._key or native_source(self._source, self._key)))
             return ReleasePreview(self._current, "unchecked" if configured else "unconfigured")
         view, plugins = self._snapshot
         now = self._now()

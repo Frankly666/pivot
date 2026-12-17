@@ -16,7 +16,7 @@ from typing import BinaryIO, Literal, Protocol
 import uuid
 
 from .artifact import stage_archive
-from .manifest import Manifest, Release, UpdateError, authenticate, token, version_order
+from .manifest import Manifest, Release, UpdateError, authenticate, native_source, token, version_order
 
 Phase = Literal["prepared", "activating", "installed", "rolled_back"]
 TERMINAL = {"installed", "rolled_back"}
@@ -87,7 +87,7 @@ class ReleaseSupervisor:
     """The updater is outside the current directory and uses an exclusive installation lock."""
 
     def __init__(
-        self, root: Path, *, install_id: str, public_key: bytes, host_os: str, arch: str,
+        self, root: Path, *, install_id: str, public_key: bytes | None, host_os: str, arch: str,
         source: Source, adapter: HostAdapter, now: Callable[[], datetime], sharing_gid: int | None = None,
     ) -> None:
         self._root = root
@@ -260,7 +260,9 @@ class ReleaseSupervisor:
 
     def apply(self, raw: bytes, signature: bytes, *, operation_id: str,
               observer: TransitionObserver | None = None) -> State:
-        manifest = authenticate(raw, signature, self._key, now=self._now())
+        manifest = (self._source.authenticate(raw, signature, now=self._now(), apply=True)
+                    if native_source(self._source, self._key)
+                    else authenticate(raw, signature, self._key, now=self._now()))
         operation_id = token(operation_id)
         with self._lock():
             state = self._read()
@@ -303,6 +305,8 @@ class ReleaseSupervisor:
                     raise UpdateError("candidate health, build, ownership or boot could not be proven")
                 if observer is not None:
                     observer.before_activation(manifest)
+                if native_source(self._source, self._key):
+                    self._source.assert_current(manifest)
             except Exception:
                 # No business mutation can be admitted while in prepared/maintenance.
                 return self._rollback(state, op, reason="handoff_or_candidate_not_ready")

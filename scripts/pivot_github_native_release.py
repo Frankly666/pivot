@@ -1,0 +1,496 @@
+"""Build and read back the GitHub-native release artifacts. Never publishes."""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+from hashlib import file_digest, sha256
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tarfile
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from pivot_release_update.artifact import MAX_COMPATIBILITY, stage_archive
+from pivot_release_update.control import RELEASE_BASIS, SLOT_ROOTS
+from pivot_release_update.discovery import COMPAT_PATH, read_compatibility
+from pivot_release_update.managed import check_web_slot
+from pivot_release_update.manifest import (
+    KEYS, MAX_ARCHIVE, MAX_FILES, MAX_MANIFEST, Manifest, Release, UpdateError,
+    canonical_json, digest, integer, stamp, token, validate_path, version_order,
+)
+from pivot_release_update.notes import MAX_NOTES, NOTES_PATH, read_notes
+from scripts.pivot_release import (
+    GitHubReads, REPOSITORY, REPOSITORY_ID, WORKFLOW, file_table, git, git_id,
+    instant, obj, oid, put, read_file, source_files, web_files, _regular_open,
+)
+
+MIB = 1 << 20
+MAX_SNAPSHOT = 1040 * MIB
+LOCK = "packaging/release/python-runtime-linux-amd64.lock"
+CI_LOCK = "packaging/release/python-linux-amd64.lock"
+MAGPIE_URL = "https://usemagpie.ai/files/v0.1.5565/magpie-cli-linux-amd64"
+MAGPIE_SHA = "a934c87fe4b876a6736f68bf1ef047a81391693b81e6965f1c9fae09c4bf504c"
+# Independent publish allowlist. Do not import or run the Git tree being approved.
+BASE_ROOTS = ("pivot_cloud", "pivot_worker", "pivot_release_update")
+EXACT = frozenset("""
+alembic.ini pyproject.toml agent/SYSTEM.md agent/rules/routing.md agent/rules/safety.md
+deploy/preview.py deploy/preview_web.py deploy/cloud_service.py deploy/cloud_web.py
+deploy/magpie-release.lock deploy/release_service.py deploy/prepare_github_update_profile.py
+deploy/initialize_github_update.py
+migrations/env.py migrations/script.py.mako migrations/versions/0001_initial_9_tables.py
+migrations/versions/0002_jobs_available_at.py migrations/versions/0003_scopes.py
+skills/pivot-super-agent/SKILL.md plugins/input-only.json plugins/portable-readonly.json
+plugins/ide-review-sync/plugin.yaml plugins/ide-review-sync/run.sh
+packaging/install/README.md packaging/install/AGENT-INSTALL.md packaging/install/knot-devcloud-domain.json
+""".split()) | frozenset(path for name in ("research", "code-change", "external-publish")
+                       for path in (f"plugins/{name}/plugin.yaml", f"plugins/{name}/skills/{name}/SKILL.md"))
+REQUIRED = EXACT | {root + "/__init__.py" for root in BASE_ROOTS} | {
+    "pivot_cloud/auth.py", "pivot_cloud/gateway.py", "pivot_cloud/peer.py", "pivot_cloud/routes.py",
+    "pivot_worker/host.py", "pivot_app/cloud_business.py", "pivot_app/main.py",
+    "frontend/dist/index.html"}
+BUILTINS = {"pivot_app/skills/capability-install/SKILL.md", "pivot_app/skills/plugin-author/SKILL.md"}
+
+
+def require(ok, message):
+    if not ok:
+        raise UpdateError(message)
+
+
+def sha(raw):
+    return sha256(raw).hexdigest()
+
+
+def filename(version):
+    version_order(version)
+    return f"pivot-{version}-linux-amd64-source.tar"
+
+
+def tracked(git, repo, commit):
+    """Only projected, regular Git blobs; runtime config and local checkout state never enter."""
+    paths = sorted(EXACT | set(BASE_ROOTS) | {"install/pivot.py", LOCK, CI_LOCK})
+    rows = git(repo, "ls-tree", "-r", "-z", commit, "--", *paths).split(b"\0")[:-1]
+    require(len(rows) <= 6000, "too many first-install files")
+    files, total = {}, 0
+    for row in rows:
+        header, name = row.decode("ascii").split("\t", 1)
+        mode, kind, blob = header.split()
+        require(mode in {"100644", "100755"} and kind == "blob" and name not in files
+                and (name in paths or (name.split("/")[0] in BASE_ROOTS and name.endswith(".py"))),
+                "unreviewed first-install Git path or mode")
+        size = int(git(repo, "cat-file", "-s", blob))
+        total += size
+        require(0 <= size <= 512 * MIB and total <= 1024 * MIB, "first-install Git projection too large")
+        files[name] = git(repo, "cat-file", "blob", blob)
+    return files
+
+
+def wheels(directory, read, lock, ci_lock, pin):
+    require(sha(lock) == digest(pin) and 0 < len(lock) <= MIB and lock.endswith(b"\n") and b"\r" not in lock,
+            "runtime lock is not the approved Linux lock")
+    expected, names = {}, set()
+    ci = set(ci_lock.splitlines())
+    require(set(lock.splitlines()) < ci, "runtime lock must be a strict subset of the CI lock")
+    for line in lock.splitlines():
+        match = re.fullmatch(rb"([a-z0-9][a-z0-9.-]*)==([A-Za-z0-9.!+_-]+) --hash=sha256:([0-9a-f]{64})", line)
+        require(match, "invalid runtime lock entry")
+        normalized = re.sub(r"[-_.]+", "-", match[1].decode("ascii"))
+        require(normalized not in names and match[3] not in expected, "duplicate runtime lock entry")
+        names.add(normalized)
+        expected[match[3]] = (normalized, match[2].decode("ascii"))
+    require(0 < len(expected) <= 1000 and directory.absolute() == directory.resolve(strict=True)
+            and directory.is_dir(), "invalid Linux wheel directory")
+    result, total = {}, 0
+    for entry in directory.iterdir():
+        info = entry.lstat()
+        total += info.st_size
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and total <= 1024 * MIB
+                and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]*\.whl", entry.name),
+                "wheelhouse must contain only independent, regular wheels")
+        data = read(entry, 512 * MIB)
+        value = sha(data).encode("ascii")
+        parts = entry.name[:-4].split("-")
+        require(len(parts) in (5, 6) and expected.pop(value, None) ==
+                (re.sub(r"[-_.]+", "-", parts[0]).lower(), parts[1]), "unapproved or mislabeled Linux wheel")
+        result["wheelhouse/" + entry.name] = data
+    require(not expected, "missing approved Linux wheels")
+    return result | {"wheelhouse/requirements.txt": lock}
+
+
+def project(git, read, repo, commit, product, web, wheelhouse, pin):
+    files = tracked(git, repo, commit)
+    require({"install/pivot.py", LOCK, CI_LOCK} <= files.keys(), "cold installer or dependency locks missing")
+    bootstrap = files.pop("install/pivot.py")
+    require(0 < len(bootstrap) <= MIB, "invalid cold-install bootstrap size")
+    wheel_files = wheels(wheelhouse, read, files.pop(LOCK), files.pop(CI_LOCK), pin)
+    require(all(name.endswith(".py") or name in BUILTINS for name in product),
+            "unapproved first-install product path")
+    files.update(product | web | wheel_files)
+    require(REQUIRED | BUILTINS <= files.keys() and len(files) <= 6000 and sum(map(len, files.values())) <= 1024 * MIB,
+            "incomplete or oversized first-install projection")
+    for name, raw in files.items():
+        require(all(re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,254}", p) for p in name.split("/"))
+                and len(raw) <= 512 * MIB and "__pycache__" not in name.split("/"),
+                "unsafe first-install path")
+        # Verify USTAR representability before writing the archives.
+        tarfile.TarInfo("files/" + name).tobuf(tarfile.USTAR_FORMAT)
+    asset = json.loads(files["deploy/magpie-release.lock"])["assets"]["linux-x86_64"]
+    require((asset["url"], asset["sha256"]) == (MAGPIE_URL, MAGPIE_SHA), "unapproved Magpie runtime")
+    return bootstrap, files
+
+
+INDEX = "pivot-release.json"
+BUNDLE = "pivot-release.jsonl"
+NATIVE = "github-immutable-v1"
+PREDICATE = "https://slsa.dev/provenance/v1"
+FOREVER = "9999-12-31T23:59:59Z"
+INDEX_LIMIT = 512 * 1024
+BUNDLE_LIMIT = 1024 * 1024
+INDEX_KEYS = "v source repository repository_id tag commit tree version sequence source_name source_sha256 source_size manifest compat foundation notes"
+SCHEMA = "0003"
+WORKER_PROTOCOL = 1
+
+
+def foundation(files):
+    immutable = {name: value for name, value in files.items()
+                 if name.split("/", 1)[0] not in SLOT_ROOTS
+                 and not name.startswith(("frontend/dist/", "packaging/install/"))}
+    return {"v": 1, "base_sha256": sha(canonical_json(immutable))}
+
+
+def write_tar(path, members, cap):
+    with tarfile.open(path, "x", format=tarfile.USTAR_FORMAT) as out:
+        for name, data in members:
+            entry = tarfile.TarInfo(name)
+            entry.mode, entry.size = 0o644, len(data)
+            out.addfile(entry, BytesIO(data))
+    return measure(path, cap)
+
+
+def measure(path, cap):
+    with open(path, "rb", opener=_regular_open) as stream:
+        size = integer(os.fstat(stream.fileno()).st_size, limit=cap)
+        return size, file_digest(stream, "sha256").hexdigest()
+
+
+def cold_manifest(version, commit, tree, sequence, issued, bootstrap, files):
+    return canonical_json({
+        "v": 1, "purpose": "pivot-intranet-source-v1", "channel": "stable", "mode": "intranet-http",
+        "version": version, "build_id": commit, "build_tree": tree, "os": "linux", "arch": "x86_64",
+        "sequence": sequence, "published_at": issued, "expires_at": FOREVER,
+        "bootstrap_sha256": sha(bootstrap), "bootstrap_size": len(bootstrap),
+        "magpie_url": MAGPIE_URL, "magpie_sha256": MAGPIE_SHA, "magpie_size": 98754722,
+        "files": file_table(files), "file_sizes": {name: len(raw) for name, raw in files.items()},
+    })
+
+
+def known_compatibility(commit):
+    return {
+        "v": 1, "build_id": commit, "apis": ["pivot.plugin/v1"],
+        "runners": ["claude-code", "shell-script"],
+        "renderers": ["code_diff", "ide_link", "publish_receipt", "report"],
+        "builtins": ["code-change", "external-publish", "ide-review-sync", "research"],
+    }
+
+
+def normal_notes(version, commit):
+    return {"v": 1, "build_id": commit, "version": version, "locale": "zh-CN",
+            "features": [], "improvements": [], "fixes": []}
+
+
+def index(raw, version, now):
+    require(0 < len(raw) <= INDEX_LIMIT, "release index too large")
+    doc = obj(raw, INDEX_KEYS)
+    require(type(doc["v"]) is int and doc["v"] == 1 and
+            (doc["source"], doc["repository"], doc["repository_id"]) == (NATIVE, REPOSITORY, REPOSITORY_ID)
+            and type(doc["repository_id"]) is int, "wrong native index protocol or repository")
+    require(doc["version"] == version and doc["tag"] == "v" + version
+            and doc["source_name"] == filename(version), "wrong native index tag or asset")
+    oid(doc["commit"])
+    oid(doc["tree"])
+    digest(doc["source_sha256"])
+    integer(doc["source_size"], limit=MAX_SNAPSHOT)
+    sequence = integer(doc["sequence"])
+    data = doc["manifest"]
+    require(isinstance(data, dict) and data.keys() == KEYS and len(canonical_json(data)) <= MAX_MANIFEST
+            and type(data["v"]) is int and data["v"] == 1, "bad Web update manifest")
+    require((data["channel"], data["os"], data["arch"], data["version"], data["build_id"],
+             integer(data["sequence"]), integer(data["updater_protocol"]))
+            == ("stable", "linux", "amd64", version, doc["commit"], sequence, 1), "native update identity mismatch")
+    require(data["expires_at"] == FOREVER and stamp(data["published_at"]) <= now < stamp(FOREVER),
+            "native release has conflicting or future dates")
+    files = data["files"]
+    require(isinstance(files, dict) and len(files) <= MAX_FILES and
+            {f"{root}/__init__.py" for root in SLOT_ROOTS} |
+            {"pivot_app/main.py", "frontend/dist/index.html", COMPAT_PATH, RELEASE_BASIS, NOTES_PATH} <= files.keys()
+            and any(p.startswith("frontend/dist/assets/") and p.endswith(".js") for p in files),
+            "incomplete update file table")
+    for p, value in files.items():
+        validate_path(p)
+        require(not p.startswith("plugins/"), "in-place plugin replacement refused")
+        digest(value)
+    release = Release(version, doc["commit"], sequence, token(data["schema"]), integer(data["worker_protocol"]))
+    compat = canonical_json(doc["compat"])
+    read_compatibility(compat, files[COMPAT_PATH], doc["commit"])
+    notes = canonical_json(doc["notes"])
+    read_notes(notes, files[NOTES_PATH], release)
+    base = canonical_json(doc["foundation"])
+    require(len(base) <= MAX_COMPATIBILITY and sha(base) == files[RELEASE_BASIS], "wrong update foundation bytes")
+    parsed_base = obj(base, "v base_sha256")
+    require(type(parsed_base["v"]) is int and parsed_base["v"] == 1, "unknown foundation format")
+    digest(parsed_base["base_sha256"])
+    return doc, Manifest(release, "linux", "amd64", 1, integer(data["archive_size"], limit=MAX_ARCHIVE),
+                         digest(data["archive_sha256"]), tuple(files.items()), sha(canonical_json(data)), stamp(FOREVER))
+
+
+def predecessor(path, doc, now):
+    if path is None:
+        require(doc["sequence"] == 1, "later releases require the verified previous index")
+        return
+    before = read_file(path, INDEX_LIMIT)
+    prev, old = index(before, obj(before, INDEX_KEYS)["version"], now)
+    current = doc["manifest"]
+    require(doc["sequence"] == prev["sequence"] + 1 and doc["commit"] != prev["commit"]
+            and version_order(doc["version"]) > version_order(prev["version"])
+            and stamp(current["published_at"]) >= stamp(prev["manifest"]["published_at"]),
+            "must advance immutable version, commit, sequence and timestamp")
+    require((doc["foundation"], current["schema"], current["worker_protocol"]) ==
+            (prev["foundation"], old.release.schema, old.release.worker_protocol),
+            "Web update cannot change running foundation, schema or Worker protocol")
+
+
+def build(repo, commit, version, dist, wheelhouse, output, sequence, prior, notes_path=None):
+    version_order(version)
+    integer(sequence)
+    tree = git_id(repo, commit)
+    issued = instant(datetime.fromisoformat(git(repo, "show", "-s", "--format=%cI", commit).decode("ascii").strip()))
+    now = datetime.now(timezone.utc)
+    require(stamp(issued) <= now, "commit timestamp is in the future")
+    require(dist.absolute() == repo.absolute() / "frontend/dist", "expected the protected build's frontend/dist")
+    web = web_files(repo)
+    check_web_slot(repo.absolute(), commit, file_table(web))
+    product = source_files(repo, commit)
+    wheel_pin = sha(git(repo, "cat-file", "blob", f"{commit}:{LOCK}"))
+    boot, cold = project(git, read_file, repo, commit, product, web, wheelhouse, wheel_pin)
+    base = foundation(file_table(cold))
+    compat = known_compatibility(commit)
+    notes = obj(read_file(notes_path, MAX_NOTES)) if notes_path is not None else normal_notes(version, commit)
+    slot = product | web | {COMPAT_PATH: canonical_json(compat), RELEASE_BASIS: canonical_json(base),
+                             NOTES_PATH: canonical_json(notes)}
+    require(len(slot) <= MAX_FILES and sum(map(len, slot.values())) <= MAX_ARCHIVE, "Web payload too large")
+    raw_source = cold_manifest(version, commit, tree, sequence, issued, boot, cold)
+    require(len(raw_source) <= MIB, "first-install manifest too large")
+    require(not output.exists() and not output.is_symlink(), "use a fresh output directory")
+    require(output.parent.absolute().resolve(strict=True) == output.parent.absolute(), "unsafe output parent")
+    # Build nonpublic candidates in a temporary neighbor; leave no partial output on rejection.
+    with TemporaryDirectory(prefix=".pivot-candidate-", dir=output.parent) as temp:
+        build_root = Path(temp) / "candidate"
+        build_root.mkdir(mode=0o700)
+        pending = build_root / "payload.tar"
+        update_size, update_sha = write_tar(pending, sorted(slot.items()), MAX_ARCHIVE)
+        pending.rename(build_root / (update_sha + ".tar"))
+        name = filename(version)
+        entries = [("manifest.json", raw_source), *(("files/" + p, data) for p, data in sorted(cold.items()))]
+        source_size, source_sha = write_tar(build_root / name, entries, MAX_SNAPSHOT)
+        document = {
+            "v": 1, "source": NATIVE, "repository": REPOSITORY, "repository_id": REPOSITORY_ID,
+            "tag": "v" + version, "commit": commit, "tree": tree, "version": version, "sequence": sequence,
+            "source_name": name, "source_sha256": source_sha, "source_size": source_size,
+            "manifest": {"v": 1, "channel": "stable", "version": version, "build_id": commit, "sequence": sequence,
+                         "published_at": issued, "expires_at": FOREVER, "os": "linux", "arch": "amd64",
+                         "schema": SCHEMA, "worker_protocol": WORKER_PROTOCOL, "updater_protocol": 1,
+                         "archive_size": update_size, "archive_sha256": update_sha, "files": file_table(slot)},
+            "compat": compat, "foundation": base, "notes": notes,
+        }
+        raw = canonical_json(document)
+        index(raw, version, now)
+        predecessor(prior, document, now)
+        put(build_root / INDEX, raw)
+        build_root.rename(output)
+    return sha(raw)
+
+
+def local_assets(directory, version):
+    require(directory.absolute() == directory.resolve(strict=True) and directory.is_dir(),
+            "expected an independent physical candidate directory")
+    doc, manifest = index(read_file(directory / INDEX, INDEX_LIMIT), version, datetime.now(timezone.utc))
+    update = manifest.archive_sha256 + ".tar"
+    source = doc["source_name"]
+    require({p.name for p in directory.iterdir()} == {INDEX, BUNDLE, update, source},
+            "expected exactly two payloads, one release index and one Actions proof")
+    measured = {name: measure(directory / name, cap)
+                for name, cap in ((update, MAX_ARCHIVE), (source, MAX_SNAPSHOT), (INDEX, INDEX_LIMIT), (BUNDLE, BUNDLE_LIMIT))}
+    require(measured[update] == (manifest.archive_size, manifest.archive_sha256)
+            and measured[source] == (doc["source_size"], doc["source_sha256"]), "payload bytes did not match release index")
+    return doc, manifest, measured
+
+
+def run_gh(binary, *args):
+    result = subprocess.run([str(binary), *args], capture_output=True, check=False, timeout=60,
+                            stdin=subprocess.DEVNULL, env=dict(os.environ, GH_HOST="github.com", GH_PROMPT_DISABLED="1"))
+    # Do not echo token-bearing diagnostics or short-lived URL queries.
+    require(result.returncode == 0, "GitHub CLI did not verify " + " ".join(args[:2]))
+    return result.stdout
+
+
+def verify_actions(gh, directory, doc):
+    tag, commit = doc["tag"], doc["commit"]
+    require(len(read_file(directory / BUNDLE, BUNDLE_LIMIT).splitlines()) == 1, "expected a single build proof")
+    identity = f"https://github.com/{REPOSITORY}/{WORKFLOW}@refs/tags/{tag}"
+    raw = run_gh(gh, "attestation", "verify", str(directory / INDEX), "--repo", REPOSITORY,
+                 "--bundle", str(directory / BUNDLE), "--predicate-type", PREDICATE,
+                 "--cert-oidc-issuer", "https://token.actions.githubusercontent.com",
+                 "--signer-workflow", f"{REPOSITORY}/{WORKFLOW}",
+                 "--signer-digest", commit, "--source-ref", f"refs/tags/{tag}", "--source-digest", commit,
+                 "--deny-self-hosted-runners", "--format", "json")
+    require(0 < len(raw) <= 4 * MIB, "invalid verifier output")
+    records = json.loads(raw)
+    require(isinstance(records, list) and len(records) == 1, "expected one verified Actions proof")
+    result = records[0]["verificationResult"]
+    cert, statement = result["signature"]["certificate"], result["statement"]
+    require(cert["sourceRepositoryIdentifier"] == str(REPOSITORY_ID)
+            and cert["sourceRepositoryURI"] == f"https://github.com/{REPOSITORY}"
+            and cert["sourceRepositoryDigest"] == commit and cert["sourceRepositoryRef"] == f"refs/tags/{tag}"
+            and cert["buildSignerURI"] == identity and bool(result["verifiedTimestamps"])
+            and statement["predicateType"] == PREDICATE
+            and statement["subject"] == [{"name": INDEX, "digest": {"sha256": sha(read_file(directory / INDEX, INDEX_LIMIT))}}],
+            "verified proof identity or named subject does not match this build")
+
+
+def verify_remote(remote, doc, measured, *, latest=False):
+    repo = remote.api()
+    require((repo.get("id"), repo.get("full_name"), repo.get("private"), repo.get("archived"), repo.get("visibility"))
+            == (REPOSITORY_ID, REPOSITORY, False, False, "public"), "release repository identity or visibility changed")
+    tag = doc["tag"]
+    ref = remote.api(f"/git/ref/tags/{tag}")
+    target = ref.get("object") or {}
+    require(ref.get("ref") == f"refs/tags/{tag}" and target.get("type") == "tag",
+            "GitHub tag is missing or not annotated")
+    annotation = remote.api("/git/tags/" + oid(target.get("sha")))
+    target = annotation.get("object") or {}
+    require(annotation.get("tag") == tag and target.get("type") == "commit" and target.get("sha") == doc["commit"],
+            "GitHub tag does not pin the native payload commit")
+    commit = remote.api("/git/commits/" + doc["commit"])
+    require(commit.get("sha") == doc["commit"] and (commit.get("tree") or {}).get("sha") == doc["tree"],
+            "GitHub tag does not pin the native payload tree")
+    release = remote.api(f"/releases/tags/{tag}")
+    require(release.get("draft") is False and release.get("prerelease") is False
+            and release.get("immutable") is True and release.get("tag_name") == tag
+            and release.get("html_url") == f"https://github.com/{REPOSITORY}/releases/tag/{tag}"
+            and bool(stamp(release.get("published_at"))), "not a published immutable stable GitHub Release")
+    assets = release.get("assets")
+    require(isinstance(assets, list) and len(assets) == len(measured) and all(isinstance(a, dict) for a in assets),
+            "unexpected published release assets")
+    for asset in assets:
+        name = asset.get("name")
+        require(name in measured and asset.get("state") == "uploaded"
+                and asset.get("browser_download_url") == f"https://github.com/{REPOSITORY}/releases/download/{tag}/{name}",
+                "unexpected published asset identity")
+        size, checksum = measured[name]
+        require(asset.get("size") == size and asset.get("digest") == "sha256:" + checksum,
+                "published asset metadata does not match the local evidence")
+    require({a["name"] for a in assets} == measured.keys(), "duplicate asset name in immutable release")
+    if latest:
+        top = remote.api("/releases/latest")
+        require(integer(release.get("id")) == integer(top.get("id")) and top.get("tag_name") == tag
+                and top.get("immutable") is True, "previous release is not the current immutable stable release")
+
+
+def verify(directory, version, gh, *, released):
+    gh = gh.resolve(strict=True)
+    require(gh.is_file() and os.access(gh, os.X_OK), "use a trusted system GitHub CLI binary")
+    doc, manifest, measured = local_assets(directory, version)
+    verify_actions(gh, directory, doc)
+    # Only run trusted local consumers from this exact checkout; never import from an archive.
+    repo = Path(__file__).resolve().parents[1]
+    require(git_id(repo, doc["commit"]) == doc["tree"], "recheck on the exact native release checkout")
+    from install import pivot as installer
+    require(hasattr(installer, "unpack_stable") and Path(installer.__file__).resolve() == repo / "install/pivot.py",
+            "trusted native release bootstrap missing")
+    args = SimpleNamespace(github_stable=True, version=version, build_commit=doc["commit"], build_tree=doc["tree"],
+                           bootstrap_sha256=sha(git(repo, "cat-file", "blob", doc["commit"] + ":install/pivot.py")))
+    with TemporaryDirectory(prefix="pivot-native-stage-") as temp:
+        root = Path(temp)
+        cold = root / "cold"
+        cold.mkdir(mode=0o700)
+        try:
+            installer.unpack_stable(args, cold, doc, directory / doc["source_name"])
+        except installer.Blocked as error:
+            raise UpdateError("first-install snapshot rejected by the actual bootstrap") from error
+        archive, payload = root / "archive.tar", root / "app"
+        with open(directory / (manifest.archive_sha256 + ".tar"), "rb", opener=_regular_open) as incoming:
+            stage_archive(incoming, manifest, archive, payload)
+        check_web_slot(payload, doc["commit"], dict(manifest.files))
+    if released:
+        verify_remote(GitHubReads(), doc, measured)
+        run_gh(gh, "release", "verify", doc["tag"], "--repo", REPOSITORY)
+        for name in sorted(measured):
+            run_gh(gh, "release", "verify-asset", doc["tag"], str(directory / name), "--repo", REPOSITORY)
+    return measured[INDEX][1]
+
+
+def verify_previous(directory, version, gh):
+    gh = gh.resolve(strict=True)
+    require(gh.is_file() and os.access(gh, os.X_OK), "use a trusted system GitHub CLI binary")
+    require(directory.absolute() == directory.resolve(strict=True) and directory.is_dir()
+            and {p.name for p in directory.iterdir()} == {INDEX, BUNDLE}, "expected only the previous index and proof")
+    doc, manifest = index(read_file(directory / INDEX, INDEX_LIMIT), version, datetime.now(timezone.utc))
+    verify_actions(gh, directory, doc)
+    measured = {
+        INDEX: measure(directory / INDEX, INDEX_LIMIT), BUNDLE: measure(directory / BUNDLE, BUNDLE_LIMIT),
+        doc["source_name"]: (doc["source_size"], doc["source_sha256"]),
+        manifest.archive_sha256 + ".tar": (manifest.archive_size, manifest.archive_sha256),
+    }
+    verify_remote(GitHubReads(), doc, measured, latest=True)
+    run_gh(gh, "release", "verify", doc["tag"], "--repo", REPOSITORY)
+    for name in (INDEX, BUNDLE):
+        run_gh(gh, "release", "verify-asset", doc["tag"], str(directory / name), "--repo", REPOSITORY)
+    return measured[INDEX][1]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    candidate = sub.add_parser("build", help="create candidate bytes; no GitHub operations or signing")
+    candidate.add_argument("--repo", type=Path, default=Path("."))
+    for name in ("dist", "wheels", "output"):
+        candidate.add_argument("--" + name, type=Path, required=True)
+    candidate.add_argument("--commit", required=True)
+    candidate.add_argument("--version", required=True)
+    candidate.add_argument("--sequence", type=int, default=1)
+    candidate.add_argument("--previous-index", type=Path)
+    candidate.add_argument("--notes", type=Path)
+    for name in ("verify-build", "verify", "verify-previous"):
+        proof = sub.add_parser(name)
+        proof.add_argument("--directory", required=True, type=Path)
+        proof.add_argument("--version", required=True)
+        proof.add_argument("--gh", required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        if args.command == "build":
+            checksum = build(args.repo, args.commit, args.version, args.dist, args.wheels, args.output,
+                             args.sequence, args.previous_index, args.notes)
+            label = "UNPROVEN CANDIDATE"
+        elif args.command == "verify-previous":
+            checksum = verify_previous(args.directory, args.version, args.gh)
+            label = "PREDECESSOR VERIFIED"
+        else:
+            checksum = verify(args.directory, args.version, args.gh, released=args.command == "verify")
+            label = "IMMUTABLE GITHUB RELEASE VERIFIED" if args.command == "verify" else "ACTIONS BUILD VERIFIED; NOT RELEASED"
+        print(f"{label}: {INDEX} sha256:{checksum}")
+    except (UpdateError, OSError, ValueError, KeyError, AttributeError, TypeError, RecursionError,
+            subprocess.SubprocessError) as error:
+        parser.exit(1, f"Pivot release refused: {error}\n")
+
+
+if __name__ == "__main__":
+    main()
+

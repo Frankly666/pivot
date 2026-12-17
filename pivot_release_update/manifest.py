@@ -118,6 +118,13 @@ def authenticate(raw: bytes, signature: bytes, key: bytes, *, now: datetime) -> 
         Ed25519PublicKey.from_public_bytes(key).verify(signature, raw)
     except InvalidSignature as exc:
         raise UpdateError("release signature invalid") from exc
+    return _parse_authenticated(raw, now=now, native=False)
+
+
+def _parse_authenticated(raw, *, now, native):
+    """Shape checks only, called after the selected verifier succeeds."""
+    if not 0 < len(raw) <= MAX_MANIFEST:
+        raise UpdateError("release manifest length invalid")
     try:
         data = json.loads(raw, object_pairs_hook=strict_object)
     except (UnicodeError, ValueError, RecursionError) as exc:
@@ -130,7 +137,8 @@ def authenticate(raw: bytes, signature: bytes, key: bytes, *, now: datetime) -> 
     if now.tzinfo is None:
         raise UpdateError("an aware trusted clock is required")
     trusted_time = now.astimezone(timezone.utc)
-    if not published <= trusted_time < expires or expires - published > timedelta(days=30):
+    if not published <= trusted_time < expires or (
+            data["expires_at"] != "9999-12-31T23:59:59Z" if native else expires - published > timedelta(days=30)):
         raise UpdateError("release manifest outside its validity interval")
     files = data["files"]
     if not isinstance(files, dict) or not REQUIRED_FILES <= files.keys() or len(files) > MAX_FILES:
@@ -146,3 +154,10 @@ def authenticate(raw: bytes, signature: bytes, key: bytes, *, now: datetime) -> 
         integer(data["archive_size"], limit=MAX_ARCHIVE), digest(data["archive_sha256"]),
         tuple(files.items()), hashlib.sha256(raw).hexdigest(), expires,
     )
+
+
+def native_source(source, key):
+    if key is not None or source is None:
+        return False
+    from .github_native import NativeSource
+    return type(source) is NativeSource
