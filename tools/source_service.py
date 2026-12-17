@@ -1,7 +1,6 @@
 """Local-only first boot of an already prepared, independently pinned source checkout."""
 
 import argparse
-import asyncio
 import hashlib
 import importlib
 import json
@@ -47,8 +46,7 @@ def checkout(root, tag, commit):
 
     ref = "refs/tags/" + tag
     require(git("rev-parse", "--show-toplevel") == str(root)
-            and git("remote", "get-url", "origin") in ("https://github.com/" + source.REPO,
-                                                        "https://github.com/" + source.REPO + ".git")
+            and git("remote", "get-url", "origin") == "https://github.com/" + source.REPO + ".git"
             and git("rev-parse", "--abbrev-ref", "HEAD") == "HEAD"
             and git("cat-file", "-t", ref) == "tag"
             and git("rev-parse", ref + "^{commit}") == commit == git("rev-parse", "HEAD")
@@ -82,6 +80,28 @@ def assets(root, expected):
             "Web build table does not match its independent pin")
     entry, _ = first_install.web_entry(content["index.html"], hashes)
     return content, entry
+
+
+def activated_record(home, tag, commit, assets_sha256):
+    """Read one private activation record of the pinned immutable Release."""
+    require(tag.startswith("v") and re.fullmatch("[0-9a-f]{40}", commit)
+            and re.fullmatch("[0-9a-f]{64}", assets_sha256), "Invalid pinned activation")
+    with open(home / "active.json", "rb", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW)) as stream:
+        info = os.fstat(stream.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                and info.st_nlink == 1 and not info.st_mode & 0o077, "Untrusted activation record")
+        doc = source.canonical(stream.read(16384))
+    fields = {"v", "home", "profile", "profile_sha256", "slot", "tag", "commit",
+              "assets_sha256", "database_id", "internal_url", "pg_bin"}
+    require(doc.keys() == fields and doc["v"] == 1 and doc["home"] == str(home)
+            and doc["tag"] == tag and doc["commit"] == commit
+            and doc["assets_sha256"] == assets_sha256
+            and re.fullmatch(r"[0-9a-f]{64}", doc["profile_sha256"])
+            and re.fullmatch(r"[0-9]{10,20}", doc["database_id"])
+            and re.fullmatch(r"source-[0-9a-f]{12}", doc["slot"])
+            and re.fullmatch(r"instance-[0-9a-f]{24}/web.json", doc["profile"]),
+            "Activation belongs to a different installation")
+    return doc
 
 
 def verify_db(settings, pg_bin, data, system_id, *, resumed=False):
@@ -144,18 +164,8 @@ def run_app(app, listener, content, entry, tag, commit):
     import uvicorn
 
     port = listener.getsockname()[1]
-
-    class Server(uvicorn.Server):
-        async def startup(self, sockets=None):
-            await super().startup(sockets=sockets)
-            if self.should_exit or not self.started:
-                return
-            await asyncio.to_thread(check_local, port, content, entry)
-            print(json.dumps({"state": "local-ready", "port": port, "tag": tag, "commit": commit,
-                              "ingress_verified": False}), flush=True)
-
-    server = Server(uvicorn.Config(app, host="127.0.0.1", port=port, workers=1,
-                                   access_log=False, proxy_headers=False, log_config=None))
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, workers=1,
+                                           access_log=False, proxy_headers=False, log_config=None))
     server.run(sockets=[listener])
     require(server.started, "Service did not start")
 
@@ -172,15 +182,31 @@ def serve(args):
     content, entry = assets(ROOT, args.assets_sha256)
     profile = args.profile.absolute()
     home = profile.parent.parent
-    require(not home.is_relative_to(ROOT) and not ROOT.is_relative_to(home)
-            and not os.path.lexists(home / "active.json") and not os.path.lexists(home / "switch-pending.json"),
+    # The first-install controller and the source update supervisor both keep
+    # version slots under the instance's private home; the profile/database and
+    # all writable state stay in their own instance-<id> and postgres dirs.
+    require(not home.is_relative_to(ROOT)
+            and (not ROOT.is_relative_to(home) or re.fullmatch(r"source-[a-z0-9_-]{1,64}", ROOT.name))
+            and not os.path.lexists(home / "switch-pending.json"),
             "Separate new source instance required")
+    active = None
+    if args.resume_activated:
+        # The trusted first-install controller hands us the same listener fd and
+        # the activation record it wrote only after its local checks passed.
+        require(args.listener_fd is not None, "Use the first-install controller to resume")
+        active = activated_record(home, args.tag, args.commit, args.assets_sha256)
+        require(active["profile"] == str(profile.relative_to(home))
+                and active["profile_sha256"] == args.profile_sha256
+                and active["database_id"] == args.pg_system_id
+                and active["slot"] == ROOT.name, "Activation differs from the pinned launch")
+    else:
+        require(not os.path.lexists(home / "active.json"), "Use the controller for activated instances")
     with activation_receipt.lease(home, source):
         raw = launch.read_private(profile, 4096, source)
         require(digest(raw) == args.profile_sha256, "Provisioned profile differs")
         require(json.loads(raw).get("profile") == str(profile), "Expected an explicit profile binding")
-        _, settings = launch.provision(source, profile, ROOT, activated_profile=(profile, args.profile_sha256))
-        with launch.web_listener(settings["port"], None) as listener:
+        _, settings = launch.provision(source, profile, ROOT)
+        with launch.web_listener(settings["port"], args.listener_fd) as listener:
             origin, key_file = args.update_origin, args.update_key_file
             require(bool(origin) == bool(key_file), "Supply both source update options")
             if origin:
@@ -198,7 +224,8 @@ def serve(args):
                 return supervise(listener=listener, home=home, settings=settings, origin=origin,
                                  owner_key=key, initial=active or initial, binding=binding)
             require(not os.path.lexists(home / "source-active.json"), "Resume via the managed source launcher")
-            verify_db(settings, args.pg_bin, home / "postgres", args.pg_system_id)
+            verify_db(settings, args.pg_bin, home / "postgres", args.pg_system_id,
+                      resumed=active is not None)
             sys.path.insert(0, str(ROOT))
             app = importlib.import_module("pivot_app.main")
             require(Path(app.__file__).resolve() == ROOT / "pivot_app/main.py", "Wrong application entry")
@@ -217,6 +244,8 @@ def main():
         parser.add_argument("--" + name, required=True)
     for name in ("profile", "pg-bin"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--listener-fd", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--resume-activated", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--update-origin")
     parser.add_argument("--update-key-file", type=Path)
     from . import source_release_monitor as discovery

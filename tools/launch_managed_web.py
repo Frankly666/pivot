@@ -155,7 +155,9 @@ def provision(source, profile, payload, *, activated_profile=None):
     profile = Path(profile).absolute()
     state = source.private_root(profile.parent)
     identity = re.fullmatch(r"instance-([0-9a-f]{24})", state.name)
-    source.require(identity is not None and not (state.is_relative_to(payload.parent) or
+    # The instance state must never live inside the served payload (or vice
+    # versa); sibling version slots under the same private home are fine.
+    source.require(identity is not None and not (state.is_relative_to(payload) or
                    payload.is_relative_to(state)), "Use a separate first-install instance directory")
     raw = read_private(profile, 4096, source)
     conf = json.loads(raw,

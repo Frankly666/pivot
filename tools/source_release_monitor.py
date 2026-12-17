@@ -60,7 +60,7 @@ def _fetch(path):
     with closing(http.client.HTTPSConnection("api.github.com", timeout=_API_TIMEOUT)) as conn:
         conn.request("GET", _API + path, headers={
             "User-Agent": "Pivot-source-discovery", "Accept": "application/vnd.github+json",
-            "Accept-Encoding": "identity",
+            "Accept-Encoding": "identity", "X-GitHub-Api-Version": "2022-11-28",
         })
         with conn.getresponse() as stream:
             if stream.status == 404:
@@ -156,7 +156,12 @@ def _test_release():
 
 
 def _release_record():
-    """Read release identity and the annotation from one pinned tag object."""
+    """Read release identity and the annotation from one pinned tag object.
+
+    First install and web updates share this path: the original repository's
+    published, immutable, non-prerelease GitHub Release. A branch, plain tag,
+    draft, prerelease or demo is never a stable source.
+    """
     repo = _read("")
     if (
         type(repo.get("id")) is not int or repo["id"] != REPO_ID or repo.get("full_name") != REPO
@@ -233,9 +238,18 @@ class SourceReleaseMonitor:
     """Opt-in monitor for a verified source checkout; one poller per Web process."""
 
     def __init__(self, *, checkout, installed_tag, installed_commit):
+        from . import stable_source
+
         self._checkout = Path(checkout)
         _version(installed_tag)
         _sha(installed_commit)
+        # First install is pinned to one immutable Release. When that pin is
+        # provisioned, the web updater must start from exactly the same identity.
+        pin_tag, pin_commit = stable_source.PIN
+        if pin_tag or pin_commit:
+            stable_source.live_pin()
+            if (installed_tag, installed_commit) != (pin_tag, pin_commit):
+                raise Mismatch("Installed source differs from the pinned stable Release")
         self._installed = self._highest = (installed_tag, installed_commit)
         self._seen = {installed_commit}
         self._lock = threading.Lock()
