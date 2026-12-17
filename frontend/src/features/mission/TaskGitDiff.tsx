@@ -6,11 +6,13 @@ import { NATIVE_CHAT_DIFF_RENDER_OPTIONS, warmNativeChatDiffHighlighter } from '
 
 // Orca v1.4.310 NativeChatDiffCardBody: same stacked classic diff,
 // no inner file heading and matching chat tokens. No EditProvider or actions.
+// Only the sticky column, not the lines behind it, needs an opaque surface.
+const scrollGutterCSS = '[data-overflow=scroll] [data-gutter]{background-color:var(--surface,light-dark(#fff,#1b1b1d))}'
 const diffOptions = {
   ...NATIVE_CHAT_DIFF_RENDER_OPTIONS,
   diffStyle: 'unified', disableFileHeader: true, hunkSeparators: 'simple',
   diffIndicators: 'classic',
-  unsafeCSS: '[data-line],[data-no-newline],[data-gutter-buffer],[data-column-number]{--mix-light:0%;--mix-dark:0%}',
+  unsafeCSS: '[data-line],[data-no-newline],[data-gutter-buffer],[data-column-number]{--mix-light:0%;--mix-dark:0%}' + scrollGutterCSS,
 } as const
 const style: CSSProperties & Record<`--${string}`, string> = {
   colorScheme: 'inherit',
@@ -34,11 +36,6 @@ const style: CSSProperties & Record<`--${string}`, string> = {
   '--diffs-bg-addition-number-override': 'var(--diff-added-gutter)',
   '--diffs-bg-deletion-number-override': 'var(--diff-removed-gutter)',
 }
-// In scroll mode the sticky number column overlays moving code. Its surface
-// must be opaque so the code cannot show through the line numbers.
-const scrollStyle = {
-  ...style, '--diffs-bg-context-gutter-override': 'var(--surface, light-dark(#fff, #1b1b1d))',
-}
 // A missing side is null, not an empty file. The worker omits rather than truncates oversized files.
 const side = (name: string, contents: string | null) => contents === null ? null : { name, contents }
 
@@ -46,8 +43,9 @@ export default function TaskGitDiff({ file, selected, wrap }: { file: GitFileBod
   useEffect(() => warmNativeChatDiffHighlighter(file.path), [file.path])
   const overflow = wrap ? 'wrap' : 'scroll'
   const options = useMemo(() => ({ ...diffOptions, overflow }) satisfies FileDiffOptions<undefined, undefined>, [overflow])
-  const fileOptions = useMemo(() => ({ overflow, disableFileHeader: true }) satisfies FileOptions<undefined, undefined>, [overflow])
-  const codeStyle = wrap ? style : scrollStyle
+  const fileOptions = useMemo<FileOptions<undefined, undefined>>(
+    () => ({ overflow, disableFileHeader: true, unsafeCSS: scrollGutterCSS }), [overflow],
+  )
   const { path, before, after } = file
   const diff = useMemo(() => {
     if (!before && !after) return null
@@ -60,7 +58,7 @@ export default function TaskGitDiff({ file, selected, wrap }: { file: GitFileBod
   if (selected === 'file') {
     const which = side(path, after ?? before)
     if (!which || which.contents === '') return <p data-task-git-empty-file="">空文件</p>
-    return <File file={which} options={fileOptions} style={codeStyle} />
+    return <File file={which} options={fileOptions} style={style} />
   }
   if (!before && !after) {
     return <p data-task-git-empty-file="">{file.status === 'added' ? '新增空文件' : '删除空文件'}</p>
@@ -73,7 +71,7 @@ export default function TaskGitDiff({ file, selected, wrap }: { file: GitFileBod
   return <>
     {count && diff.hunks.length > 0 && <p className="task-git-change-count">此文件 · 新增 {count.added} 行 · 删除 {count.deleted} 行</p>}
     {diff.hunks.length > 0
-      ? <FileDiff fileDiff={diff} options={options} style={codeStyle} />
+      ? <FileDiff fileDiff={diff} options={options} style={style} />
       : <p className="task-git-note" role="status">没有可显示的逐行差异。</p>}
   </>
 }
