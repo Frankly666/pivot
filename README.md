@@ -14,7 +14,7 @@ graph LR
 
 ## 用 AI 安装
 
-每人部署到自己的 Linux x86_64 服务器，再用电脑或手机浏览器打开自己的工作台。首装只用本仓 [GitHub Releases](https://github.com/Frankly666/pivot-agent-console/releases) 中**你从 GitHub 独立读取并指定**的固定不可变正式稳定 Release：精确的 `--tag vX.Y.Z` 和完整 40 位 `--commit`，默认 source channel 为 `stable`；仅测试实例显式传 `--source-channel test`，它读取同仓的测试 prerelease。仓库里没有、也不会有「已提交的 pin／公钥／频道文件」：tag 提交必须先于该 Release 的源码包生成，提交自身无法写入自己的包摘要。目前该仓还没有任何 Release 或 tag，也没有可指定的 tag/commit；等正式版发布、你独立核对过 tag 与 commit 后，再把下面这段交给能操作目标服务器的 AI，无需先手动克隆。
+每人部署到自己的 Linux x86_64 服务器，再用电脑或手机浏览器打开自己的工作台。首装只用本仓 [GitHub Releases](https://github.com/Frankly666/pivot-agent-console/releases) 中**你从 GitHub 独立读取并指定**的固定不可变正式稳定 Release：精确的 `--tag vX.Y.Z` 和完整 40 位 `--commit`，默认 source channel 为 `stable`；仅测试实例显式传 `--source-channel test`，它读取同仓的测试 prerelease。仓库里没有、也不会有「已提交的 pin／公钥／频道文件」：tag 提交必须先于该 Release 的源码包生成，提交自身无法写入自己的包摘要。正式稳定 Release 发布后，调用方必须先**独立**从原仓 GitHub 读取最新已发布的不可变正式稳定版本（非 prerelease），取得该版本的精确 tag 与完整 40 位十六进制 commit SHA 并独立核对，再把下面这段交给能操作目标服务器的 AI，无需先手动克隆。
 
 ```text
 请在我指定的 Linux x86_64 服务器上部署 Pivot。先确认目标服务器和操作授权。只使用此仓：https://github.com/Frankly666/pivot-agent-console/releases。从 GitHub API 独立读取：该 Release 属于本仓且公开、已发布、不可变（immutable）、非 draft、非 prerelease；annotated tag 精确指向一个完整 40 位 commit SHA；源码制品是上传完成的 `pivot-<版本>.tar.gz`。把读到的精确 `--tag vX.Y.Z` 与 `--commit <40hex>` 作为首装参数，并独立核对这两个值，不要从下载响应或本仓文件里取，也不要改用普通分支、WIP、Demo、只有标签没有 Release 的版本、旧体验包或第三方镜像；下载响应自带的摘要／公钥不是独立信任来源。稳定入口不得看到 prerelease；只有明确的测试实例才用 `--source-channel test` 且只接受同仓 prerelease。

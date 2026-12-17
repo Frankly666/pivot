@@ -4,7 +4,7 @@
 
 ## 当前状态与前置条件
 
-原仓目前没有任何 Release 或 tag，因此没有可传入的精确 tag/commit；缺参数时安装器明确停止，不回退到分支、WIP、Demo、只有标签没有 Release 的版本、旧体验包或第三方镜像。发布后，调用方必须先**独立**从 GitHub 核对并交出：
+正式稳定 Release 发布后，调用方必须先**独立**从 GitHub 读取原仓最新已发布的、不可变的非 prerelease GitHub Release，取得并独立核对它的精确 tag 与完整 40 位十六进制 commit SHA；缺参数时安装器明确停止，不回退到分支、WIP、Demo、只有标签没有 Release 的版本、旧体验包或第三方镜像。调用方必须交出：
 
 1. 精确 `vX.Y.Z` annotated tag，以及它指向的完整 commit SHA（`/repos/{REPO}/git/ref/tags/{tag}`、`/git/tags/{sha}`）；不得从下载包、下载响应或本仓文件里读取这两个值。
 2. 同仓 `/releases/tags/{tag}` 的 Release 状态：仓库 ID 与 `full_name`、公开可见、已发布、`draft=False`、`immutable=True`。`stable` 只接受 `prerelease=False` 的正式稳定版；`test` 只接受同仓 `prerelease=True` 的测试版。正式稳定入口不能看到 prerelease，测试入口不能把正式稳定版当测试源。
