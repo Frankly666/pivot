@@ -375,7 +375,8 @@ def verify_attestation(policy, raw, proof, commit, tag):
             argv = [str(policy.gh), "attestation", "verify", INDEX, "--repo", REPOSITORY,
                     "--bundle", BUNDLE, "--custom-trusted-root", "roots.jsonl",
                     "--signer-workflow", WORKFLOW, "--source-ref", "refs/tags/" + tag,
-                    "--source-digest", commit, "--deny-self-hosted-runners", "--format", "json"]
+                    "--source-digest", commit, "--signer-digest", commit,
+                    "--deny-self-hosted-runners", "--format", "json"]
             result = subprocess.run(argv, cwd=home, executable=f"/proc/self/fd/{fd}", pass_fds=(fd,),
                                     stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, timeout=30, env=dict(ENV, HOME=d, GH_CONFIG_DIR=d,
@@ -386,7 +387,10 @@ def verify_attestation(policy, raw, proof, commit, tag):
     verified = output[0]["verificationResult"]
     cert = verified["signature"]["certificate"]
     statement = verified["statement"]
-    require(cert["sourceRepositoryIdentifier"] == str(REPOSITORY_ID)
+    require(cert["issuer"] == "https://token.actions.githubusercontent.com"
+            and cert["runnerEnvironment"] == "github-hosted" and cert["buildSignerDigest"] == commit
+            and cert.get("githubWorkflowTrigger", "push") == "push"
+            and cert["sourceRepositoryIdentifier"] == str(REPOSITORY_ID)
             and cert["sourceRepositoryURI"] == "https://github.com/" + REPOSITORY
             and cert["sourceRepositoryRef"] == "refs/tags/" + tag and cert["sourceRepositoryDigest"] == commit
             and cert["buildSignerURI"] == "https://github.com/" + WORKFLOW + "@refs/tags/" + tag

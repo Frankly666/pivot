@@ -305,6 +305,8 @@ class ReleaseSupervisor:
                     raise UpdateError("candidate health, build, ownership or boot could not be proven")
                 if observer is not None:
                     observer.before_activation(manifest)
+                if native_source(self._source, self._key):
+                    self._source.assert_current(manifest)
             except Exception:
                 # No business mutation can be admitted while in prepared/maintenance.
                 return self._rollback(state, op, reason="handoff_or_candidate_not_ready")

@@ -108,6 +108,14 @@ class NativeSource:
             fingerprint = hashlib.sha256(raw + b"\0" + proof).hexdigest()
             return replace(manifest, fingerprint=fingerprint)
 
+    def assert_current(self, manifest):
+        """Last check in maintenance. An activating or installed slot must never depend on the network."""
+        with self._check():
+            seen = self._seen()
+            if (self.authenticate(seen.index, seen.proof, now=self._now()) != manifest
+                    or _identity(pivot._metadata("/releases/latest")) != seen.identity):
+                raise UpdateError("release withdrawn before opening writes")
+
     def _metadata(self, checksum, names):
         seen = self._seen()
         doc = json.loads(seen.index)

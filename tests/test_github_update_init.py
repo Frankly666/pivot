@@ -290,3 +290,200 @@ def test_failed_final_switch_leaves_no_admission(installation, monkeypatch):
     assert not installation.profile.gate.exists()
     with pytest.raises(UpdateError):
         init.initialize(installation.args)
+
+
+
+@pytest.fixture
+def web_switch(installation, monkeypatch):
+    """An actual subprocess with synthetic health replies, not production systemd or a browser."""
+    from tests import test_release_update as adapter
+
+    i = installation
+    init.initialize(i.args)
+    monkeypatch.setattr(adapter, "CHILD", adapter.CHILD.replace("'pg-1'", "'0003'"))
+    now = lambda: datetime.now(timezone.utc)
+    source, host = managed.release_source(i.profile, now=now), Host()
+    manager = ReleaseSupervisor(i.root, install_id=i.profile.installation, public_key=None, host_os="linux",
+                                arch="amd64", source=source, adapter=host, now=now, sharing_gid=i.profile.sharing_gid)
+    host.old_boot = host.restore(manager.status().current).boot_id
+    lifecycle = []
+
+    def before_writes(release, inventory):
+        lifecycle.append("checked")
+        if i.withdraw:
+            i.api["/releases/latest"]["immutable"] = False
+
+    def verify(manifest, payload, old):
+        managed.check_web_slot(payload, manifest.release.build_id, dict(manifest.files))
+        lifecycle.append("staged")
+
+    ctrl = ReleaseController(
+        supervisor=manager, source=source, key=None, platform=("linux", "amd64"), ready=lambda: True,
+        inventory=lambda: Inventory(i.profile.base_digest, (), ()), validate_slot=verify,
+        validate_boot=before_writes, journal=Journal(i.root / "controller" / "operation.json"), now=now)
+    i.manager, i.ctrl, i.source, i.host, i.lifecycle = manager, ctrl, source, host, lifecycle
+    i.withdraw, i.new = False, "c"*40
+    i.calls.clear()
+    i.requests.clear()
+    try:
+        yield i
+    finally:
+        wait_for(lambda: not ctrl.active)
+        host.close()
+
+
+@pytest.mark.parametrize("mode", ["success", "withdraw", "bad-assets", "start", "bad-payload", "withdraw-early"])
+def test_owner_confirmation_refresh_and_single_writer(web_switch, mode):
+    i = web_switch
+    i.ctrl.refresh()
+    assert i.ctrl.read()["state"] == "current"
+    i.calls.clear()
+    i.requests.clear()
+    i.ctrl._next = 0
+    i.ctrl.refresh()
+    assert i.requests == ["/releases/latest"] and not i.calls
+    asset = i.publish(version="1.2.4", seq=2, commit=i.new)
+    i.ctrl._next = 0
+    i.ctrl.refresh()
+    assert i.ctrl.read()["state"] == "available" and i.calls == [pivot.INDEX, pivot.BUNDLE]
+    nonce = i.ctrl.check(BIND)["confirmation"]
+    with pytest.raises(UpdateError, match="unknown"):
+        i.ctrl.confirm(nonce, OTHER)
+    assert i.manager.status().current.build_id == sample.COMMIT
+    if mode == "withdraw":
+        i.withdraw = True
+    elif mode == "withdraw-early":
+        i.api["/releases/latest"]["immutable"] = False
+    elif mode == "bad-payload":
+        i.blobs[asset] = b"broken"
+    elif mode in {"bad-assets", "start"}:
+        i.host.failure = mode
+    i.ctrl.confirm(nonce, BIND)
+    expected = "installed" if mode == "success" else (
+        "failed" if mode in {"withdraw-early", "bad-payload"} else "rolled_back")
+    terminal(i, expected)
+    state = i.manager.status()
+    selected = i.new if mode == "success" else sample.COMMIT
+    assert state.current.build_id == selected and i.host.read(state.current).writes_enabled
+    assert (i.root / "current").resolve() == i.root / "releases" / selected
+    assert (i.new in i.host.activated) == (mode == "success")
+    if mode in {"success", "withdraw"}:
+        assert i.lifecycle == ["staged", "checked"]
+    if mode == "withdraw-early":
+        assert asset not in i.calls
+    else:
+        assert i.calls.count(asset) == 1
+    with pytest.raises(UpdateError, match="unknown"):
+        i.ctrl.confirm(nonce, BIND)
+
+
+def test_native_proof_cache_bound_to_observation(web_switch):
+    from pivot_release_update.discovery import ReleaseDiscovery
+    from threading import Thread
+
+    i = web_switch
+    now = lambda: datetime.now(timezone.utc)
+    probe = ReleaseDiscovery(current=i.manager.status().current, source=i.source, public_key=None,
+                             platform=("linux", "amd64"), high_water=1, ready=lambda: True, now=now)
+    assert probe.read(()).state == "unchecked"
+    raw, proof = i.source.read_manifest()
+    assert probe.check((), signed=(raw, proof)).state == "current"
+    assert probe.check((), signed=(raw, proof+b"x")).state == "unchecked"
+    result = []
+    t = Thread(target=lambda: result.append(probe.check((), signed=(raw, proof)).state))
+    t.start()
+    t.join(2)
+    assert result == ["unchecked"]
+
+
+def test_limit_defers_all_github_requests_without_an_alternate_source(web_switch, monkeypatch):
+    calls = []
+
+    def limited(path):
+        calls.append(path)
+        raise pivot.Throttled(SimpleNamespace(headers={"Retry-After": "600"}))
+    monkeypatch.setattr(pivot, "_metadata", limited)
+    for force in (False, True):
+        with pytest.raises(UpdateError):
+            web_switch.source.read_manifest(force=force)
+    assert calls == ["/releases/latest"]
+
+
+@contextmanager
+def fake_admin(path, *, admin, maximum):
+    assert admin
+    with path.open("rb") as src:
+        yield src.fileno(), {"sha256": sha(path.read_bytes()), "size": path.stat().st_size}
+
+
+def test_offline_gh_is_pinned_and_bound(tmp_path, monkeypatch):
+    gh, roots = tmp_path / "gh", tmp_path / "roots"
+    gh.write_bytes(b"gh fixture")
+    roots.write_bytes(b"root fixture")
+    policy = SimpleNamespace(gh=gh, gh_sha256=sha(gh.read_bytes()), trusted_root=roots,
+                             trusted_root_sha256=sha(roots.read_bytes()))
+    monkeypatch.setattr(pivot, "regular", fake_admin)
+    raw, proof = b"index", b"fixture\n"
+    ref = "refs/tags/v" + sample.VERSION
+    cert = dict(issuer="https://token.actions.githubusercontent.com", runnerEnvironment="github-hosted",
+                buildSignerDigest=sample.COMMIT, sourceRepositoryIdentifier=str(pivot.REPOSITORY_ID),
+                sourceRepositoryURI="https://github.com/" + pivot.REPOSITORY, sourceRepositoryRef=ref,
+                sourceRepositoryDigest=sample.COMMIT, buildSignerURI="https://github.com/" + pivot.WORKFLOW + "@" + ref)
+    result = [dict(verificationResult=dict(
+        signature=dict(certificate=cert), verifiedTimestamps=[{}],
+        statement=dict(predicateType="https://slsa.dev/provenance/v1",
+                       subject=[dict(name=pivot.INDEX, digest=dict(sha256=sha(raw)))])))]
+
+    def invoke(argv, **kw):
+        assert kw["executable"] == "/proc/self/fd/" + str(kw["pass_fds"][0])
+        assert not ({"GH_TOKEN", "GITHUB_TOKEN", "HTTPS_PROXY"} & kw["env"].keys())
+        assert argv[1:4] == ["attestation", "verify", pivot.INDEX] and "--deny-self-hosted-runners" in argv
+        assert argv[argv.index("--signer-digest")+1] == argv[argv.index("--source-digest")+1] == sample.COMMIT
+        assert argv[argv.index("--source-ref")+1] == ref
+        assert argv[argv.index("--signer-workflow")+1] == pivot.WORKFLOW
+        assert (kw["cwd"] / pivot.BUNDLE).read_bytes() == proof and (kw["cwd"] / pivot.INDEX).read_bytes() == raw
+        assert (kw["cwd"] / "roots.jsonl").read_bytes() == roots.read_bytes()
+        return SimpleNamespace(returncode=0, stdout=encode(result))
+    monkeypatch.setattr(pivot.subprocess, "run", invoke)
+    verify = lambda: pivot.verify_attestation(policy, raw, proof, sample.COMMIT, "v" + sample.VERSION)
+    verify()
+    for k in list(cert) + ["githubWorkflowTrigger"]:
+        with monkeypatch.context() as change:
+            change.setitem(cert, k, "unexpected")
+            with pytest.raises(pivot.Blocked):
+                verify()
+    result.append(result[0])
+    with pytest.raises(pivot.Blocked):
+        verify()
+    result.pop()
+    for file in (gh, roots):
+        content = file.read_bytes()
+        file.write_bytes(b"unknown")
+        with pytest.raises(pivot.Blocked):
+            verify()
+        file.write_bytes(content)
+
+
+def test_profile_draft_is_local_and_single_mode(installation, monkeypatch, tmp_path):
+    from deploy import prepare_github_update_profile as helper
+    profile = installation.profile
+    monkeypatch.setattr(pivot, "regular", fake_admin)
+    profile.gh.write_bytes(b"gh fixture")
+    profile.trusted_root.write_bytes(b"root fixture")
+    host = {k: str(getattr(profile, k)) if isinstance(getattr(profile, k), Path) else getattr(profile, k)
+            for k in managed.HOST_FIELDS}
+    src, dest = tmp_path / "host", tmp_path / "v3"
+    src.write_bytes(encode(host))
+    args = ["--host", str(src), "--output", str(dest), "--github-immutable", "--gh", str(profile.gh),
+            "--gh-sha256", sha(profile.gh.read_bytes()), "--trusted-root", str(profile.trusted_root),
+            "--trusted-root-sha256", sha(profile.trusted_root.read_bytes())]
+    with pytest.raises(SystemExit):
+        helper.main([*args, "--public-key", "legacy"])
+    assert not dest.exists() and helper.main(args) == 0
+    saved = dest.read_bytes()
+    parsed = managed._decode_profile(saved)
+    assert parsed.source == pivot.NATIVE and parsed.raw_key is None
+    assert helper.main(args) != 0 and dest.read_bytes() == saved
+    for change in (dict(v=2), dict(raw_key="9"*64), dict(source=managed.GITHUB_SOURCE), dict(gh="../gh")):
+        with pytest.raises(UpdateError):
+            managed._decode_profile(encode({**json.loads(saved), **change}))

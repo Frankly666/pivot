@@ -196,7 +196,8 @@ class ReleaseDiscovery:
     def read(self, active: tuple[PluginContract, ...] | None) -> ReleasePreview:
         """Pure projection: does not call ready(), configure a server, or refresh any metadata."""
         if self._snapshot is None:
-            configured = bool(self._current and self._source and self._key and self._ready)
+            configured = bool(self._current and self._source and self._ready
+                              and (self._key or native_source(self._source, self._key)))
             return ReleasePreview(self._current, "unchecked" if configured else "unconfigured")
         view, plugins = self._snapshot
         now = self._now()
