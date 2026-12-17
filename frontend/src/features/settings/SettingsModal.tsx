@@ -131,6 +131,8 @@ export default function SettingsPage({
   }, [activeId, onPaneChange])
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
+      // While the native update dialog is open it owns Escape, even when its active button has just disappeared.
+      if (event.key === 'Escape' && document.querySelector('dialog.pivot-update-panel:modal')) return
       if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && !(event.target instanceof HTMLSelectElement)) onClose()
     }
     document.addEventListener('keydown', handleKey)

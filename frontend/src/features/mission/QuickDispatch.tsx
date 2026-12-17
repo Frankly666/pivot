@@ -7,19 +7,21 @@ import { PriorityPicker } from './PriorityPicker'
 import { KernelTransport } from '../../lib/transport'
 import { scheduleCommand } from '../schedules/scheduleText'
 import { skillCommand } from '../../plugins/capabilities/skillCommand'
+import './QuickDispatch.css'
 
 const ScheduleDialog = lazy(() => import('../schedules/ScheduleDialog'))
 const ToolboxDialog = lazy(() => import('../../plugins/capabilities/ToolboxDialog'))
 
 interface Props {
   connected: boolean
+  initialLoading?: boolean
   send: (message: MessageSubmissionDto) => Promise<unknown>
   onSent: () => void
   onExpand?: (trigger: HTMLButtonElement) => void
 }
 
 /** This is a new global turn even when a task is open. Never consume the chat draft. */
-export function QuickDispatch({ connected, send, onSent, onExpand }: Props) {
+export function QuickDispatch({ connected, initialLoading, send, onSent, onExpand }: Props) {
   const [draft, setDraft] = useState('')
   const [priority, setPriority] = useState<TaskPriority>()
   const [error, setError] = useState('')
@@ -99,8 +101,11 @@ export function QuickDispatch({ connected, send, onSent, onExpand }: Props) {
         aria-label="展开完整派活" title="展开完整派活" onClick={event => onExpand(event.currentTarget)}><ArrowUpRight size={15} aria-hidden="true" /></button>}
       <div className="quick-dispatch__bar">
         <PriorityPicker automatic label="快捷派活优先级" value={priority} onChange={setPriority} busy={busy} disabled={!connected} />
-        <span role="status">{privateCommand(draft.trim()) ? '私有草稿 · 不派发' : intent !== null ? priority !== undefined ? '定时 · 保留优先级，不派发' : '定时 · 先核对，不派发' : command !== null ? '沉淀技能 · 不派发' : !connected ? '等待重新连接' : busy ? '正在发送…' : '回车派发任务'}</span>
-        <button type="submit" aria-label={label} title={label} disabled={disabled} data-quick-skill-command={command === null ? undefined : ''}>
+        <span className="quick-dispatch__status" role="status">{privateCommand(draft.trim()) ? '私有草稿 · 不派发' : intent !== null ? priority !== undefined ? '定时 · 保留优先级，不派发' : '定时 · 先核对，不派发' : command !== null ? '沉淀技能 · 不派发' : !connected ? (initialLoading ? '正在读取…' : '等待重新连接') : busy ? '正在发送…' : <>
+          <span className="quick-dispatch__desktop-hint">回车派发任务</span>
+          <span className="quick-dispatch__touch-hint">点发送派发任务</span>
+        </>}</span>
+        <button type="submit" className="quick-dispatch__send" aria-label={label} title={label} disabled={disabled} data-quick-skill-command={command === null ? undefined : ''}>
           {busy ? <Loader2 size={15} /> : intent !== null ? <Clock3 size={16} aria-hidden /> : command !== null ? <BookOpen size={16} aria-hidden /> : <ArrowUp size={16} strokeWidth={2.3} />}
         </button>
       </div>

@@ -179,3 +179,23 @@
 [data-composer-field] .tb-command-hint {
   color: var(--p2-ink); min-height: 44px; border-radius: 8px; background: var(--p2-subtle);
 }
+
+/* The focused textarea uses the capsule edge as its indicator. Toolbar
+   controls keep their own keyboard outlines when focus moves to them. */
+@supports selector(:has(*)) {
+  [data-composer-field] .native-chat-composer-card textarea[data-native-chat-composer-input]:focus {
+    outline: none;
+    box-shadow: none;
+  }
+  :root [data-orca-chat] [data-composer-field] .native-chat-composer-card:has(textarea[data-native-chat-composer-input]:focus) {
+    border-color: var(--p2-ring, var(--focus-ring, Highlight));
+    box-shadow: inset 0 0 0 1px var(--p2-ring, var(--focus-ring, Highlight));
+  }
+  @media (forced-colors: active) {
+    :root [data-orca-chat] [data-composer-field] .native-chat-composer-card:has(textarea[data-native-chat-composer-input]:focus) {
+      border-color: Highlight;
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+}

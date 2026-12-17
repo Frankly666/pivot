@@ -36,11 +36,24 @@
    reveal a card; each track scrolls as one unit inside its fixed heading. */
 .pivot-workspace [data-desktop-board] .board {
   --desktop-board-lane-max: 320px;
+  --desktop-board-padding: 18px;
   --pivot-board-gutter: 12px; --pivot-card-stack-gap: 10px; --card-pad: 14px 15px 13px;
-  --lane-inset: 9px; background: var(--p2-surface); padding: 18px; gap: var(--pivot-board-gutter);
+  --lane-inset: 9px; background: var(--p2-surface); padding: var(--desktop-board-padding); gap: var(--pivot-board-gutter);
 }
 .pivot-workspace [data-desktop-board] .board[data-mission-filter=all] { justify-content: safe center; }
 .pivot-workspace [data-desktop-board] .board[data-mission-filter=all] > .col-wrap { flex: 1 1 0; min-width: 0; max-width: var(--desktop-board-lane-max); }
+
+/* The dock covers the workspace, not the board's horizontal scrollbar.
+   Size tracks from the unchanged page container so they do not compress. */
+.pivot-workspace[data-task-board-docked] [data-desktop-board] .board[data-mission-filter=all] {
+  width: calc(100% - var(--task-board-dock-width, 0px) - 8px);
+  justify-content: flex-start;
+  scroll-padding-inline: var(--desktop-board-padding);
+}
+.pivot-workspace[data-task-board-docked] [data-desktop-board] .board[data-mission-filter=all] > .col-wrap {
+  flex: 0 0 min(var(--desktop-board-lane-max), calc((100cqw - 2 * var(--desktop-board-padding) - 3 * var(--pivot-board-gutter)) / 4));
+}
+.pivot-workspace[data-task-board-docked] [data-desktop-board] .board[data-mission-filter=all]::after { content: none; }
 .pivot-workspace [data-desktop-board] .board .col {
   position: relative; gap: 0; padding: 0 var(--lane-inset) var(--lane-inset); border-radius: 12px;
 }
@@ -126,13 +139,17 @@
 }
 @container (max-width: 1000px) {
   .pivot-workspace [data-desktop-board] .board {
-    --pivot-board-gutter: 8px; --card-pad: 11px 10px; --lane-inset: 6px; padding: 12px;
+    --desktop-board-padding: 12px;
+    --pivot-board-gutter: 8px; --card-pad: 11px 10px; --lane-inset: 6px;
   }
   .pivot-workspace [data-desktop-board] .board .col__head { padding-inline: 4px; }
   .pivot-workspace [data-desktop-board] .board .col__heading { gap: 4px; }
   .pivot-workspace [data-desktop-board] .board .col__affordances .board-link { padding-inline: 3px; }
   .pivot-workspace [data-desktop-board] .board :is(.card__goal, .local-draft .todo-copy) { font-size: 14px; }
   .pivot-workspace [data-desktop-board] .board :is(.card__line, .draft-body) { font-size: 13px; }
+  .pivot-workspace [data-desktop-board] .board .card:is(:hover, :focus-within) .card__line {
+    display: block; overflow: visible; overflow-wrap: anywhere; -webkit-line-clamp: unset; line-clamp: none;
+  }
   .pivot-workspace [data-desktop-board] .board .card__meta :is(time, .card__agent-name, .board-detail-hint, button) { font-size: 12px; }
 }
 /* Distinguish view options from filtering without adding a new action. */

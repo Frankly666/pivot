@@ -337,7 +337,7 @@ describe('wall rendering', () => {
     expect(groups).toEqual(['todo', 'running', 'attention', 'completed', 'archived'])
     expect(html).toContain('data-board-action="create-todo"')
     expect(html).toContain('data-board-group="archived"')
-    const offline = renderToStaticMarkup(createElement(MissionControlStage, { view: { ...view, connected: false }, dispatch: {} as never, theme: 'light-frost' }))
+    const offline = renderToStaticMarkup(createElement(MissionControlStage, { view: { ...view, connected: false, initialSnapshot: undefined }, dispatch: {} as never, theme: 'light-frost' }))
     expect(offline).toContain('data-mission-offline')
     expect(offline).toContain('data-mission-section="archived"')
     expect(offline).toContain('<strong>控制面未连接</strong> — 暂不可发送或派发任务')

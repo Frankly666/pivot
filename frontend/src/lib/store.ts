@@ -15,6 +15,8 @@ export interface ConsoleState {
   /** Snapshot scope; never derive ownership from the first visible card. */
   readonly sessionId?: string
   readonly snapshotRevision?: number
+  /** Before the first successful snapshot only; later attempts keep the last known board. */
+  readonly initialSnapshot?: 'loading' | 'failed'
   readonly connected: boolean
   readonly paused: boolean
   readonly activeTurnId: string | null
@@ -33,6 +35,7 @@ export interface ConsoleState {
 
 export const INITIAL_STATE: ConsoleState = {
   connected: false,
+  initialSnapshot: 'loading',
   paused: false,
   activeTurnId: null,
   activeTurnStatus: null,
@@ -49,7 +52,7 @@ export const INITIAL_STATE: ConsoleState = {
 }
 
 export type StoreAction =
-  | { type: 'snapshot'; snapshot: Omit<ConsoleState, 'snapshotRevision' | 'connected' | 'activeTurnId' | 'activeTurnStatus' | 'dispatchedTurnId' | 'lastTurnStatus' | 'settings' | 'error'> & { active_turn?: { turn_id: string; status: 'pending' | 'processing' } | null }; settings?: SettingsDto }
+  | { type: 'snapshot'; snapshot: Omit<ConsoleState, 'snapshotRevision' | 'initialSnapshot' | 'connected' | 'activeTurnId' | 'activeTurnStatus' | 'dispatchedTurnId' | 'lastTurnStatus' | 'settings' | 'error'> & { active_turn?: { turn_id: string; status: 'pending' | 'processing' } | null }; settings?: SettingsDto }
   | { type: 'workers'; workers: readonly WorkerNodeDto[] }
   | { type: 'notice'; error: string }
   | { type: 'configuration'; configuration: SettingsDto }
@@ -92,7 +95,8 @@ function upsertById<T extends { readonly id: string }>(list: readonly T[], item:
 
 export function reduceConsoleState(state: ConsoleState, action: StoreAction): ConsoleState {
   if (action.type === 'disconnect') {
-    return { ...state, connected: false, error: action.error ?? null }
+    return { ...state, connected: false, initialSnapshot: state.initialSnapshot ? 'failed' : undefined,
+      error: action.error ?? null }
   }
   if (action.type === 'workers') return { ...state, workers: action.workers }
   if (action.type === 'notice') return { ...state, error: action.error }
@@ -115,6 +119,7 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
       messages,
       sessionId: snapshot.sessionId,
       snapshotRevision: (state.snapshotRevision ?? 0) + 1,
+      initialSnapshot: undefined,
       activeTurnId: activeTurn?.turn_id ?? null,
       activeTurnStatus: activeTurn?.status ?? null,
       dispatchedTurnId: null,
