@@ -29,7 +29,7 @@ python -I -B tools/source_service.py \
 ```
 
 - 可选值只有 `stable`（默认）和 `test`；其他值在启动参数解析或发现阶段被拒绝。启动器把它写成进程级 `PIVOT_SOURCE_CHANNEL`，并在 fork 任何候选子进程前固定；该值进入实例私有的 `source-active.json` 绑定，改变绑定后恢复启动会被拒绝。不要把该环境变量设到生产实例或共用 shell 配置中。
-- `test` 只访问同一个 `Frankly666/pivot-agent-console` 仓库的 `/releases?per_page=100`，逐项要求非草稿、prerelease、不可变、精确 `vX.Y.Z` 标签、本仓 `html_url` 和发布时间，再按版本号选最高的；随后再用 `/releases/tags/<tag>` 精确复核该 Release 身份。不接受 URL、仓库、标签或路由输入，不跨仓，不改生产默认，`/releases/latest` 在这条路径上完全不读。
+- `test` 只访问同一个 `Frankly666/pivot-agent-console` 仓库的 `/releases?per_page=100`；该列表会同时含正式稳定 Release、也可能含 draft，二者直接忽略，只对 prerelease 候选逐项要求非草稿、不可变、精确 `vX.Y.Z` 标签、本仓 `html_url` 和发布时间，再按版本号选最高的；随后再用 `/releases/tags/<tag>` 精确复核该 Release 身份。不接受 URL、仓库、标签或路由输入，不跨仓，不改生产默认，`/releases/latest` 在这条路径上完全不读。
 - 稳定入口仍只走 `/releases/latest` 并要求 `prerelease=False`；即使原仓存在 test Release，正式稳定入口也发现不了它。两者都继续核验仓库身份、annotated tag、精确 commit、附注说明首行的 `Pivot-Update:` 风险标记与说明文本。
 
 ### 原仓真实测试 Release 的 U1→U2 验收

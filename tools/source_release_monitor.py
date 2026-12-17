@@ -122,9 +122,12 @@ def _stable_release():
 def _test_release():
     """Select the highest-version published prerelease from the same-repo listing.
 
-    Only this opt-in path reads /releases. GitHub orders it newest-first, but
-    every entry is screened before the highest ``vX.Y.Z`` wins; there is no
-    caller-supplied tag, id, URL or cross-repository field in the selection.
+    Only this opt-in path reads /releases. The same-repo listing also carries
+    stable releases and, for an authorized caller, drafts; those are not test
+    candidates and are ignored without reading their tag, URL or publication
+    time. Every remaining entry is screened before the highest ``vX.Y.Z`` wins;
+    there is no caller-supplied tag, id, URL or cross-repository field in the
+    selection.
     """
     listing = _read_listing(_TEST_LISTING)
     if type(listing) is not list or not 1 <= len(listing) <= _MAX_LISTING:
@@ -133,6 +136,9 @@ def _test_release():
     for release in listing:
         if type(release) is not dict:
             raise Mismatch("Invalid source prerelease entry")
+        if release.get("prerelease") is False or release.get("draft") is True:
+            # A stable release or a draft can never win the test selection.
+            continue
         tag = release.get("tag_name")
         _version(tag)
         if (
@@ -144,6 +150,8 @@ def _test_release():
         _published(release.get("published_at"))
         if best is None or _version(tag) > _version(best["tag_name"]):
             best = release
+    if best is None:
+        raise Mismatch("No published immutable source prerelease")
     return best
 
 

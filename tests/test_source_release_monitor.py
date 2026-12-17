@@ -350,6 +350,37 @@ class TestSourceChannelTests(SourceReleaseMonitorTests):
                 self.assertEqual(watcher.candidate(), expected[:2])
                 self.assertEqual(watcher.candidate_details(fresh=True), expected)
 
+    def test_test_channel_ignores_stable_and_draft_but_selects_highest_prerelease(self):
+        """The real /releases listing mixes stable, draft and prerelease entries."""
+        low, high = self.prerelease("v1.2.0"), self.prerelease("v1.3.0")
+        stable = dict(low, tag_name="v1.1.0", prerelease=False,
+                      html_url=f"https://github.com/{monitor.REPO}/releases/tag/v1.1.0")
+        draft = dict(high, tag_name="v1.9.0", draft=True, published_at=None,
+                     html_url=f"https://github.com/{monitor.REPO}/releases/tag/v1.9.0")
+        # Newest-first, with stable/draft entries interleaved ahead of both candidates.
+        docs = self.test_docs([high, draft, stable, low], stable="v1.1.0")
+        annotation = docs["/git/tags/" + self.objects["v1.3.0"][0]]
+        annotation["message"] = "Pivot-Update: non_breaking\nReal test release notes\n"
+        expected = ("v1.3.0", self.objects["v1.3.0"][1], "Real test release notes", "non_breaking")
+        with self.channel(monitor.TEST), self.local_github(docs) as routes:
+            self.assertEqual(monitor.latest_source_details(), expected)
+            self.assertEqual(routes[1], monitor._TEST_LISTING)
+            self.assertEqual(routes[2], "/releases/tags/v1.3.0")
+            self.assertNotIn("/releases/tags/v1.1.0", routes)
+            self.assertNotIn("/releases/tags/v1.9.0", routes)
+            self.assertNotIn("/releases/latest", routes)
+            self.assertEqual(routes[3:], ["/git/ref/tags/v1.3.0",
+                                         "/git/tags/" + self.objects["v1.3.0"][0]])
+        # The stable entrance is unchanged even with a mixed listing present.
+        with self.channel(None), self.local_github(docs) as routes:
+            self.assertEqual(monitor.latest_source_release(), ("v1.1.0", self.objects["v1.1.0"][1]))
+            self.assertNotIn(monitor._TEST_LISTING, routes)
+            self.assertEqual(routes[1], "/releases/latest")
+        # Only stable/draft entries leave no valid test candidate.
+        with self.channel(monitor.TEST), self.local_github(self.test_docs([stable, draft, stable])), \
+                self.assertRaises(monitor.Mismatch):
+            monitor.latest_source_release()
+
     def test_test_channel_rejects_any_stable_draft_mutable_or_mismatched_entry(self):
         base = self.prerelease()
         bad = [("prerelease", False), ("prerelease", None), ("draft", True), ("draft", None),
