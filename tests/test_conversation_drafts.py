@@ -13,6 +13,7 @@ from pivot_app import AppSettings, create_app
 from pivot_app.prompt import build_router_prompt
 from pivot_ledger import schema as S
 from pivot_ledger.types import Projection
+from tests.cloud_auth.conftest import pg_server  # noqa: F401  isolated TCP/SCRAM, same as intranet coverage
 
 BASE = "/api/v1/user/capability-drafts/"
 SKILL = {"kind": "skill", "name": "weekly-note", "spec": {"content": "按日期整理已提供的事实。"}}
