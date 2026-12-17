@@ -73,6 +73,8 @@ def create_task_in_tx(db: Session, key: str, spec: TaskSpec, clean_title: str, c
     allowed = set((pol.value or {}).get("allowed_access", ["readonly", "worktree", "external"])) if pol else {"readonly", "worktree", "external"}
     if spec.access not in allowed:
         raise LedgerError("policy_denied", f"策略不允许权限档 {spec.access}", status=403)
+    if spec.continue_task and spec.attachments:
+        raise LedgerError("continuation_denied", "续作不能更换原附件，请单独提交新附件任务。", status=409)
     if spec.after_task is not None:
         if spec.continue_task or not spec.after_task:
             raise LedgerError("invalid_dependency", "续作不能同时更换上游来源。")
@@ -80,22 +82,25 @@ def create_task_in_tx(db: Session, key: str, spec: TaskSpec, clean_title: str, c
     now = utcnow()
     task_row, iteration = _upsert_or_continue_task(db, spec, clean_title, clean_goal, now)
     job_id = f"job_{uuid.uuid4().hex[:14]}"
+    attachments = list(spec.attachments)
     goal, rework_note = clean_goal, None
     if spec.continue_task:
         # The next run starts in a fresh workspace with no memory of the previous one, so it receives the original
         # goal plus the user's new instruction as the rework note (same shape as a review-gate rework).
         last = db.scalars(select(S.Job).where(S.Job.task_id == task_row.id).order_by(desc(S.Job.created_at))).first()
-        goal = str((last.envelope or {}).get("goal") or "") if last is not None else ""
+        previous = last.envelope if last else {}
+        attachments = previous.get("attachments") or []
+        goal = str(previous.get("goal") or "")
         goal, rework_note = goal or clean_goal, clean_goal
     env: dict[str, Any] = {
         "schema": "pivot.job/v2", "job_id": job_id, "task_id": task_row.id, "iteration": iteration,
         "fencing_token": 1, "plugin": {"name": spec.plugin, "sha256": spec.plugin_sha256, "bundle_uri": spec.plugin_bundle_uri},
         "access": spec.access, "executor": spec.executor, "repo": {"key": spec.repo} if spec.repo else None,
         "goal": goal, "rework_note": rework_note, "upstream": [], "model": spec.model, "effort": spec.effort, "timeout_s": spec.timeout_s,
-        "attachments": list(spec.attachments),
+        "attachments": attachments,
     }
     env["envelope_hash"] = "sha256:" + sha256_text(canonical_json(env))
-    db.add(S.Job(id=job_id, task_id=task_row.id, iteration=iteration, state="pending", envelope=env, requires=[*spec.requires, f"executor:{spec.executor}", *(("attachment_input",) if spec.attachments else ())], fencing_token=1, idempotency_key=f"{key}:{iteration}", attempts=0, available_at=now, created_at=now, updated_at=now))
+    db.add(S.Job(id=job_id, task_id=task_row.id, iteration=iteration, state="pending", envelope=env, requires=[*spec.requires, f"executor:{spec.executor}", *(("attachment_input",) if attachments else ())], fencing_token=1, idempotency_key=f"{key}:{iteration}", attempts=0, available_at=now, created_at=now, updated_at=now))
     if spec.access == "external":
         _open_approval(db, task_row.id, iteration, spec.session_id, clean_title, clean_goal, spec.plugin, spec.repo, spec.access, now)
     db.execute(
