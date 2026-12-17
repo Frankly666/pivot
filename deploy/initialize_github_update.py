@@ -3,6 +3,7 @@ import argparse
 from dataclasses import asdict
 from datetime import datetime, timezone
 import fcntl
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -16,9 +17,13 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 # Independent administrator-reviewed controller checkout, never app_base/app.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from install import pivot
-from deploy.cloud_service import service_unit
+BASE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BASE))
+# deploy/install.py and unrelated packages named install are not the approved bootstrap.
+spec = importlib.util.spec_from_file_location("pivot_verified_bootstrap", BASE / "install/pivot.py")
+pivot = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pivot)
+from deploy.cloud_service import local, service_unit
 from pivot_release_update.artifact import stage_archive
 from pivot_release_update.control import RELEASE_BASIS, SLOT_ROOTS
 from pivot_release_update.discovery import COMPAT_PATH, read_compatibility
@@ -219,7 +224,7 @@ def main(argv=None):
     os.umask(0o077)
     try:
         initialize(args)
-    except (UpdateError, pivot.Blocked, InvalidSignature, OSError, ValueError, KeyError, TypeError,
+    except (UpdateError, pivot.Blocked, local.Blocked, InvalidSignature, OSError, ValueError, KeyError, TypeError,
             AttributeError, RecursionError, OverflowError) as exc:
         print(f"Initial slot refused ({type(exc).__name__}); do not start managed service.", file=sys.stderr)
         return 2

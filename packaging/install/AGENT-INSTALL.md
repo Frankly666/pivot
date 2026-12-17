@@ -16,6 +16,27 @@
 
 这是上面 AI 提示词的实际落地步骤。只支持公司已批准、端到目标主机加密保护、仅实例主人可进入的接入；普通办公网、裸 HTTP、通过未验证代理头传身份均不符合条件。入口不接受 Pivot 密码或浏览器票据，公司已有的主人认证和连接隔离由入口负责人核验。应用只经私有 UNIX 套接字接收经操作系统核实的专用本机接入 UID；不是普通共用代理 UID、root 或应用 UID。不能仅靠网络地址、配置文件中一条标记或服务监听宣布可用。
 
+### 正式同仓首装（Linux x86_64）
+
+正式版用 `--github-stable`，**不是**指向某个开发分支。先从独立批准记录核实完整版本号（不带 v）、40 位 commit 与 Git tree、引导器与 Ed25519 公钥的 SHA-256；核对引导器字节后才能启动。缺少获准的正式签发、已发布稳定版、配置或内网身份入口时必须停在对应环节，不能改用旧候选或代签。
+
+```sh
+/usr/bin/python3 -I -B "$VERIFIED_BOOTSTRAP" --mode intranet-http --origin "$APPROVED_HTTP_ORIGIN" \
+  --version "$VERSION" --build-commit "$BUILD_COMMIT" --build-tree "$BUILD_TREE" \
+  --bootstrap-sha256 "$BOOTSTRAP_PIN" --key "$INDEPENDENT_PEM" --key-sha256 "$PEM_PIN" \
+  --github-stable --root "$NEW_PRIVATE_ROOT" --python "$PY312" \
+  --python-sha256 "$PY312_PIN" --pg-bin "$PG16_BIN" --magpie "$OFFICIAL_MAGPIE_FILE" \
+  --ingress-uid "$APPROVED_CONNECTOR_UID" --check
+```
+
+原仓 `Frankly666/pivot-agent-console` 中 `vX.Y.Z` 附注标签必须指向批准的提交和 tree；对应公开不可变的正式 Release 有且只有两项附件。首装取 `pivot-X.Y.Z-linux-amd64-source.tar`（未压缩 USTAR；签名目的 `pivot-intranet-source-v1`、渠道 `stable`），更新取独立签名清单绑定的 `<SHA-256>.tar`。两种清单均在 30 天以内有效；过期不会回退到其他来源。只使用本机已经获准并核实的 Magpie 二进制，不从目标制品执行任何引导脚本。主机需具备下述 Linux、独立账号、Python 3.12、PostgreSQL 16、systemd 与入口前置条件。
+
+预检通过仅表示首装签名、文件清单、前端和 wheel 锁匹配，不等于已部署。获准后由非 root 服务账号去掉 `--check` 准备新根；按下文第 4 步审查登记原始单元，**先关闭对外入口**完成首次数据初始化并核实本机就绪，然后按 [首次受控槽](../../docs/WEB_SERVER_UPDATE.md#首次受控槽) 在同址绑定更新服务。验收通过后才按第 5、6 步交付入口。未验证的功能不得报通。
+
+### 仅限已批准的内网候选
+
+下列 `--snapshot` 使用独立本地目录，只允许 `internal-candidate`，不是正式发行替代路线。
+
 1. 从批准的内网发行说明取得版本、提交、Git tree、引导器和 Ed25519 公钥独立 SHA。不能让待验目录或同一下载来源自证；执行第一行引导器之前先独立校验它的文件摘要。下载来源未准备好就报告缺授权或发行材料，不假造正式 URL。部署 AI 可从获准的固定内网代码/构建来源取入已审核快照，浏览器用户不下载制品。快照是包含 `manifest.json`、`manifest.sig` 和 `files/` 的真实目录，不需创建离线压缩包、不运行未验源码的构建脚本。
 2. 签名负载是无换行、ASCII 转义、排序键和紧凑分隔的规范 JSON；Ed25519 原始签名 64 字节。沿用原首装的版本、平台、序列、时间、引导器与官方 Magpie 锁字段及 `files`、`file_sizes`，删除两个归档字段，另外签入 `mode=intranet-http`、`purpose=pivot-intranet-source-v1`、`channel=internal-candidate`。 `files` 和 `file_sizes` 的路径都相对 `files/`；必须含同一构建的产品运行源码、可加载的 `frontend/dist`、本项目说明与 Knot 清单及锁定的 wheelhouse。禁止重签不同提交、未登记成员参与安装、软链接和路径越界；原首装包与更新清单都不能用于此入口。
 3. 已经独立验过的引导器由部署 AI 在非 root 专用账号上运行。下方变量必须来自真实审批或本机预检，不是默认值。首轮先带 `--check`，只核签名、文件、前端入口和依赖锁，不启动；全部审批和环境就绪才去掉 `--check`。官方 Magpie 文件由受信来源独立取得，不自动联网补拉。不会要求用户交 Pivot 密码。
