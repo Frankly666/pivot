@@ -6,7 +6,7 @@ import re
 import secrets
 import threading
 import time
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -24,6 +24,7 @@ from pivot_ledger.redact import redact_payload
 from pivot_ledger.types import canonical_json, sha256_text, utcnow
 
 _ACTION = Literal["preview", "confirm", "list", "publish-skill"]
+_COMMAND = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 _NAME = re.compile(r"[a-z][a-z0-9-]{0,47}")
 _URL = re.compile(r"https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?:/[a-z0-9_-]{1,32}){0,5}/?")
 _UNSAFE = re.compile(
@@ -117,12 +118,46 @@ def _available(db, plugins, namespace, draft):
     return key
 
 
+class _Preview(NamedTuple):
+    expires: float
+    namespace: str
+    command: str
+    body: dict
+    digest: str | None  # None = eligible Skill names/digests from a private list, never a draft.
+
+
 def register_conversation_drafts(router: APIRouter, ledger: Ledger, cfg: AppSettings, plugins: PluginRegistry):
     # Process-local, short lived, read-only previews. A restart invalidates all tickets.
-    pending: dict[str, tuple[float, str, dict, str]] = {}
+    pending: dict[str, _Preview] = {}
     lock = threading.Lock()
 
-    def process(action, namespace, designs, body):
+    def issue(namespace, command, body, digest):
+        with lock:
+            now = time.monotonic()
+            for token in [k for k, v in pending.items() if v.expires <= now]:
+                pending.pop(token)
+            if len(pending) >= 64:
+                raise HTTPException(429, "预览过多，请稍后重试。")
+            token = secrets.token_urlsafe(24)
+            pending[token] = _Preview(now + 300, namespace, command, body, digest)
+            return token
+
+    def consume(token, namespace, command, digest, *, skill=None):
+        with lock:
+            ticket = pending.get(token)
+            if (not ticket or ticket.expires <= time.monotonic() or ticket.namespace != namespace
+                    or ticket.command != command
+                    or (skill is None and ticket.digest != digest)
+                    or (skill is not None and (ticket.digest is not None or ticket.body.get(skill) != digest))):
+                raise HTTPException(409, "预览已过期或不匹配，请重新预览。")
+            return pending.pop(token).body
+
+    def process(action, namespace, designs, body, command, device):
+        def check_owner():
+            if device is not None and not device.active:
+                raise HTTPException(403, "主人会话已失效。")
+
+        check_owner()
         if action == "preview":
             draft, item, digest = _prepare(body)
             with ledger.readonly() as db:
@@ -130,32 +165,25 @@ def register_conversation_drafts(router: APIRouter, ledger: Ledger, cfg: AppSett
                     _available(db, plugins, designs, draft)
                 elif _check_name(db, namespace, plugins, item):
                     raise HTTPException(409, "已有同名私有草稿，不会覆盖。")
-            with lock:
-                now = time.monotonic()
-                for token in [k for k, v in pending.items() if v[0] <= now]:
-                    pending.pop(token)
-                if len(pending) >= 64:
-                    raise HTTPException(429, "预览过多，请稍后重试。")
-                token = secrets.token_urlsafe(24)
-                pending[token] = (now + 300, namespace, body, digest)
+            token = issue(namespace, command, body, digest)
             return dict(state="preview", id=token, sha256=digest, draft=draft, expires_in=300)
         if action == "list" and not body:
             library = [_as_command(row) for row in _stored(ledger, namespace)]
-            return {"drafts": library + _stored(ledger, designs)}
+            result = {"drafts": library + _stored(ledger, designs)}
+            if command:
+                skills = {row["name"]: row["sha256"] for row in library if row["kind"] == "skill"}
+                if skills:
+                    result["id"] = issue(namespace, command, skills, None)
+            return result
         digest = body.get("sha256")
         if not isinstance(digest, str) or not re.fullmatch("[a-f0-9]{64}", digest):
             raise ValueError
         if action == "confirm" and set(body) == {"id", "sha256"} and isinstance(body["id"], str):
-            with lock:
-                ticket = pending.get(body["id"])
-                if not ticket or ticket[0] <= time.monotonic() or ticket[1] != namespace or ticket[3] != digest:
-                    raise HTTPException(409, "预览已过期或不匹配，请重新预览。")
-                pending.pop(body["id"])
-            draft, item, current = _prepare(ticket[2])
+            draft, item, current = _prepare(consume(body["id"], namespace, command, digest))
             if current != digest:
                 raise HTTPException(409, "草稿已变化。")
             if item is not None:
-                _save(ledger, namespace, plugins, item, create_only=True)
+                _save(ledger, namespace, plugins, item, create_only=True, before_write=check_owner)
             else:
                 # The typed ToolDraft library cannot store plugin designs or tool descriptions.
                 with ledger._tx() as db:
@@ -164,15 +192,24 @@ def register_conversation_drafts(router: APIRouter, ledger: Ledger, cfg: AppSett
                     existing = db.scalars(select(S.Setting.key).where(S.Setting.namespace == designs).limit(64))
                     if len(existing.all()) >= 64:
                         raise HTTPException(409, "私有库已满。")
+                    check_owner()
                     db.add(S.Setting(namespace=designs, key=key,
                                      value={**draft, "sha256": digest}, updated_at=utcnow()))
             return dict(state="private", sha256=digest, enabled=False)
-        if (action == "publish-skill" and set(body) == {"name", "sha256", "confirm"}
+        fields = {"name", "sha256", "confirm"}
+        if command:
+            fields.add("id")
+        if (action == "publish-skill" and set(body) == fields
                 and body["confirm"] is True and isinstance(body["name"], str) and _NAME.fullmatch(body["name"])):
             if body["name"] in ("capability-install", "plugin-author"):
                 raise HTTPException(409, "与内置技能重名，不会覆盖。")
+            if command:
+                if not isinstance(body["id"], str):
+                    raise ValueError
+                consume(body["id"], namespace, command, digest, skill=body["name"])
             published = _publish(ledger, cfg, plugins, namespace,
-                                 PublishSkill(slug=body["name"], sha256=digest, confirm=True))
+                                 PublishSkill(slug=body["name"], sha256=digest, confirm=True),
+                                 before_write=check_owner)
             # The confirmation pins the original draft, not the content-only artifact hash.
             return dict(state="workspace", sha256=digest, enabled=published["enabled"])
         raise ValueError
@@ -183,11 +220,27 @@ def register_conversation_drafts(router: APIRouter, ledger: Ledger, cfg: AppSett
                 or len(request.headers.getlist("origin")) != 1
                 or request.headers.getlist("sec-fetch-site") not in ([], ["same-origin"])):
             raise HTTPException(403, "请从同源工作台进入。")
-        namespace = private_namespace(request, response, cfg, "toolbox")
-        designs = private_namespace(request, response, cfg, "designs")
+        command, device = "", None
+        if cfg.cloud_origin:
+            from pivot_cloud.auth import require_cloud_owner
+
+            device = require_cloud_owner(request, cfg)
+            libraries = request.scope.get("pivot.intranet_drafts")
+            command = request.headers.get("x-command-id", "")
+            # Never authenticate by browser-provided IDs. The protected connector
+            # reauthenticates on every request; this ID only binds the review pair.
+            if (cfg.intranet_ingress_uid is None or not libraries
+                    or request.headers.getlist("x-pivot-intent") != ["cloud"]
+                    or request.headers.getlist("x-command-id") != [command] or not _COMMAND.fullmatch(command)):
+                raise HTTPException(403, "请从受保护的内网主人入口重新预览。")
+            namespace, designs = libraries
+            response.headers["Cache-Control"] = "private, no-store"
+        else:
+            namespace = private_namespace(request, response, cfg, "toolbox")
+            designs = private_namespace(request, response, cfg, "designs")
         try:
             body = await _body(request)
-            return await run_in_threadpool(process, action, namespace, designs, body)
+            return await run_in_threadpool(process, action, namespace, designs, body, command, device)
         except (ValueError, RecursionError):
             raise HTTPException(422, "草稿或确认格式无效；请移除凭据、命令和不支持的字段。") from None
         except IntegrityError:

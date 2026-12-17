@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import hmac
 import os
 import re
 from contextlib import suppress
@@ -26,6 +27,9 @@ from .routes import browser_route, cloud_routes, worker_route
 _STATIC = re.compile(r"/pivot2/(?:images|assets)/(?:[a-zA-Z0-9_-]+/)*[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _FORM_ROUTES = {"/login", "/devices/revoke", "/logout"}
 _INTRACONNECT_TTL = 60  # bound SSE lifetime; the owner entrance must check each reconnect
+_DRAFT_POSTS = frozenset(
+    "/api/v1/user/capability-drafts/" + action for action in ("preview", "confirm", "list", "publish-skill")
+)
 _HEADERS = {
     "cache-control": "private, no-store",
     "x-content-type-options": "nosniff",
@@ -120,6 +124,17 @@ class Gateway:
         self.sessions = Sessions(config, derive) if self.ingress_uid is None else None
         contract = "pivot2-intranet-http-v1" if self.ingress_uid is not None else "pivot2-cloud-v1"
         self.identity = {"contract": contract, "version": config["version"], "instance": config["instance_id"]}
+        # A stable, separate library for this one approved intranet owner. Never
+        # expose the local owner cookie or reuse a local/ordinary HTTPS namespace.
+        self.draft_libraries = None
+        if self.ingress_uid is not None and re.fullmatch("[0-9a-f]{32}", config["instance_id"]):
+            key = self.settings.terminal_cookie
+            if len(key) >= 32:
+                scope = f"pivot/intranet-drafts/v1/{config['instance_id']}/{self.ingress_uid}/{self.origin}"
+                self.draft_libraries = tuple(
+                    library + "_" + hmac.digest(key.encode(), f"{scope}/{library}".encode(), "sha256").hex()[:48]
+                    for library in ("toolbox", "designs")
+                )
         if self.release_profile is not None and (web_root is None
                 or len({self.ingress_uid, self.release_profile.app_uid, self.release_profile.controller_uid}) != 3
                 or self.ingress_uid is None):
@@ -254,7 +269,11 @@ class Gateway:
                 response = Response(status_code=404)
         elif path.startswith("/pivot2/api/"):
             api = path[7:]
-            business = (method, api) in self.business
+            draft = intranet and method == "POST" and api in _DRAFT_POSTS
+            if draft and (not self.draft_libraries or scope.get("query_string")
+                          or headers.getlist("content-type") != ["application/json"] or not _bounded(headers, 16384)):
+                return await Response(status_code=403)(scope, receive, secure)
+            business = (method, api) in self.business or draft
             # Status is a read-only projection, never a write/refresh/upgrade path.
             release_status = ((intranet or self.release_control is not None) and method == "GET"
                               and api == "/api/v1/user/release-status" and not scope.get("query_string"))
@@ -271,6 +290,8 @@ class Gateway:
                 policy, internal = _DATA, True
                 clean = [(k, v) for k, v in scope["headers"] if k.lower() not in (b"cookie", b"authorization")]
                 child = grant(dict(scope, headers=clean, path=api, raw_path=scope["raw_path"][7:]), device)
+                if draft:
+                    child["pivot.intranet_drafts"] = self.draft_libraries
                 if api.endswith("/stream"):
                     return await _stream(self.app, child, receive, secure, device)
                 return await self.app(child, receive, secure)
