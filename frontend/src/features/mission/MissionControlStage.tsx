@@ -1,4 +1,4 @@
-import { followColumn, revealColumn } from './columnScrollTarget'
+import { exposeFocusedColumn, followColumn, revealColumn } from './columnScrollTarget'
 import { Button } from '../../ui/primitives'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { X } from 'lucide-react'
@@ -305,7 +305,12 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
             <BoardTransitions board={boardRef} lanes={lanes} connected={view.connected} dragging={!!drag} reduce={reduce}
               scope={JSON.stringify([view.sessionId, view.snapshotRevision, activeView, activeProjectId, searchQuery, columnOrder, isCompact])}>
             <LayoutGroup id="mission-board">
-              <div className="board" ref={boardRef} onClick={event => {
+              <div className="board" ref={boardRef} onFocusCapture={event => {
+                const board = event.currentTarget
+                if (!desktop || filter !== 'all' || !board.closest('[data-task-board-docked]')) return
+                const column = event.target.closest<HTMLElement>('[data-mission-column-id]')
+                if (column && board.contains(column)) exposeFocusedColumn(board, column)
+              }} onClick={event => {
                 // Header and + share the same one-shot alignment as a card.
                 const target = event.target as HTMLElement
                 if (isCompact || !target.closest('header') || target.closest('.col__grip, [data-mission-card-id]')) return

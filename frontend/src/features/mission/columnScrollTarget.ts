@@ -20,6 +20,19 @@ export function revealColumn(board: HTMLElement, column: HTMLElement, reduce: bo
   return true
 }
 
+/** Only move enough to keep the keyboard-focused track clear of the dock. */
+export function focusedColumnDelta(left: number, right: number, visibleLeft: number, visibleRight: number) {
+  if (left < visibleLeft) return left - visibleLeft
+  return Math.max(0, right - visibleRight)
+}
+
+export function exposeFocusedColumn(board: HTMLElement, column: HTMLElement) {
+  const left = board.getBoundingClientRect().left + board.clientLeft
+  const bounds = column.getBoundingClientRect()
+  const delta = focusedColumnDelta(bounds.left, bounds.right, left, left + board.clientWidth)
+  if (delta) board.scrollBy({ left: delta, behavior: 'instant' })
+}
+
 /** Follow layout while the user is still reading the selected pair of columns. */
 export function followColumn(board: HTMLElement, column: HTMLElement) {
   let frame = 0
@@ -29,6 +42,12 @@ export function followColumn(board: HTMLElement, column: HTMLElement) {
   }
   const keyboard = (event: KeyboardEvent) => {
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') manual = true
+  }
+  const focus = (event: FocusEvent) => {
+    if (event.target instanceof Element) {
+      const focused = event.target.closest('[data-mission-column-id]')
+      if (focused && focused !== column) manual = true
+    }
   }
   const pointer = (event: PointerEvent) => {
     if (event.target === board || event.pointerType === 'touch') manual = true
@@ -45,11 +64,13 @@ export function followColumn(board: HTMLElement, column: HTMLElement) {
   board.addEventListener('wheel', wheel, { passive: true })
   board.addEventListener('keydown', keyboard)
   board.addEventListener('pointerdown', pointer)
+  board.addEventListener('focusin', focus)
   return () => {
     observer?.disconnect()
     cancelAnimationFrame(frame)
     board.removeEventListener('wheel', wheel)
     board.removeEventListener('keydown', keyboard)
     board.removeEventListener('pointerdown', pointer)
+    board.removeEventListener('focusin', focus)
   }
 }
