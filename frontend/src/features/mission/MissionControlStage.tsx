@@ -1,6 +1,6 @@
-import { followColumn, revealColumn } from './columnScrollTarget'
+import { exposeFocusedColumn, followColumn, revealColumn } from './columnScrollTarget'
 import { Button } from '../../ui/primitives'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { X } from 'lucide-react'
 import { LayoutGroup } from 'motion/react'
 import type { CardAction, CardActionRequest, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
@@ -92,12 +92,15 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
 
   const openTask = useCallback((item: WorkItemDto, origin?: HTMLElement | null) => {
     const active = document.activeElement
-    taskTriggerRef.current = origin ?? (active?.closest('.mc-panel') ? document.querySelector('button[aria-controls="work-panel"]')
-      : active instanceof HTMLElement ? active : null)
+    const card = active?.closest<HTMLElement>('[data-mission-card-id]')
+    const title = card?.dataset.missionCardId === item.id ? card.querySelector<HTMLElement>('.card__goal') : null
+    taskTriggerRef.current = origin ?? title ?? (active?.closest('.mc-panel') && !sidebarVisible
+      ? stageRef.current?.querySelector<HTMLElement>('button[aria-controls="work-panel"]') ?? null
+      : active instanceof HTMLElement && active !== document.body ? active : null)
     dispatchOpener.current = null
     setGlobalDrawerOpen(false)
     setSelectedId((current) => (current === item.id ? null : item.id))
-  }, [setGlobalDrawerOpen])
+  }, [setGlobalDrawerOpen, sidebarVisible])
   const openGlobalDrawer = useCallback(() => {
     dispatchOpener.current = null
     setSelectedId(null)
@@ -149,19 +152,17 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
     return followColumn(board, column)
   }, [selectedId, isCompact, reduce])
   const closeTask = useCallback(() => {
+    const trigger = taskTriggerRef.current
+    taskTriggerRef.current = null
     setSelectedId(null)
     requestAnimationFrame(() => {
-      const trigger = taskTriggerRef.current
+      if (taskTriggerRef.current) return
       const fallback = trigger?.hasAttribute('data-work-search') ? searchReturnFocus() : null
-      const target = trigger?.isConnected && trigger.getClientRects().length ? trigger : fallback ?? (selectedId && boardCard(boardRef.current, selectedId)?.querySelector<HTMLElement>('.card__goal'))
+      const target = trigger?.isConnected && trigger.getClientRects().length && !trigger.closest('[inert]')
+        ? trigger : fallback ?? (selectedId && boardCard(boardRef.current, selectedId)?.querySelector<HTMLElement>('.card__goal'))
       if (target) target.focus({ preventScroll: true })
     })
   }, [selectedId, searchReturnFocus])
-  const handleTaskFocus = useCallback((event: FocusEvent<HTMLDivElement>) => {
-    if (event.target.closest('[data-mission-card-id]') || event.target === event.currentTarget) {
-      taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    }
-  }, [])
   // W-A03/W-B03 second rework: 待你处理 receives EVERY session-level
   // (`task_id:null`) open clarify gate from the snapshot — one pseudo card per
   // gate, each id bound to its own gate id. No new column / style, and no
@@ -213,8 +214,12 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
     openComposer: requestGlobalDispatch,
   })
   const taskIds = useMemo(() => new Set(view.items.map(item => item.id)), [view.items])
-  const visibleSections = useMemo(() => boardTracks(viewProj, view.gates, todos.rows.length, filter),
-    [viewProj, view.gates, todos.rows.length, filter])
+  const initialSnapshot = view.connected ? undefined : view.initialSnapshot
+  const visibleSections = useMemo(() => {
+    const tracks = boardTracks(viewProj, view.gates, todos.rows.length, filter)
+    // Local drafts are known immediately. Never mistake unknown server buckets for a successful empty snapshot.
+    return initialSnapshot ? tracks.filter(section => section.id === 'todo') : tracks
+  }, [viewProj, view.gates, todos.rows.length, filter, initialSnapshot])
   const lanes = useMemo(() => laneMap(visibleSections, archivedCollapsed), [visibleSections, archivedCollapsed])
   const failures = viewProj.archived.items.filter(item => item.state === 'failed').length
   useEffect(() => {
@@ -225,6 +230,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
 
   const workOptions = {
     connected: view.connected,
+    initialLoading: initialSnapshot === 'loading',
     paused: shellChrome?.paused ?? false,
     onlineWorkers: shellChrome?.onlineWorkers ?? 0,
     workerTotal: shellChrome?.workerTotal ?? 0,
@@ -236,7 +242,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
     onTogglePause: shellChrome?.onTogglePause,
   }
   const stage = (
-    <div className="mission-stage" data-mission-control-stage ref={stageRef} data-desktop-board={desktop || undefined} data-right-drawer={globalDrawerOpen && !selectedItem ? 'global' : undefined} onFocusCapture={handleTaskFocus}>
+    <div className="mission-stage" data-mission-control-stage ref={stageRef} data-desktop-board={desktop || undefined} data-right-drawer={globalDrawerOpen && !selectedItem ? 'global' : undefined}>
       {/* space-panel.tsx / work-panel.tsx: real 视图 + 项目 tree, dispatch at the bottom. */}
       {panel.open && <div className="mobile-panel-backdrop" aria-hidden onClick={panel.dismiss} />}
       <WorkPanel
@@ -248,6 +254,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
         mobileOpen={panel.open}
         onCloseMobile={panel.dismiss}
         connected={view.connected}
+        initialLoading={initialSnapshot === 'loading'}
         onSendMessage={dispatch.sendMessage}
         items={view.items}
         counts={boardCounts}
@@ -279,8 +286,10 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
           <span>搜索：{searchQuery.trim()}</span><X size={16} />
         </button>}
         <div className="scroll">
-          <div className={`wall ${view.connected ? '' : 'is-stale'}`}>
-            {!view.connected ? (
+          <div className={`wall ${view.connected || initialSnapshot === 'loading' ? '' : 'is-stale'}`}>
+            {initialSnapshot === 'loading' ? (
+              <div className="offline-bar" role="status" data-mission-loading>正在读取任务…</div>
+            ) : !view.connected ? (
               <div className="offline-bar" role="status" data-mission-offline>
                 <span className="dot" data-state="archived" aria-hidden="true" />
                 <span><strong>控制面未连接</strong> — 暂不可发送或派发任务</span>
@@ -296,7 +305,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
                   column?.querySelector<HTMLElement>('.col__grip')?.focus({ preventScroll: true })
                   column?.scrollIntoView({ block: 'start', inline: 'nearest' })
                 }}>
-                {section.id === 'todo' ? '待办' : section.id === 'attention' ? '待处理' : section.title}
+                {section.id === 'attention' ? '待处理' : section.title}
                 <span>{boardTrackCount(section)}</span>
                 {section.id === 'completed' && failures > 0 && <span className="board-danger">失败 {failures}</span>}
               </button>)}
@@ -304,7 +313,12 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
             <BoardTransitions board={boardRef} lanes={lanes} connected={view.connected} dragging={!!drag} reduce={reduce}
               scope={JSON.stringify([view.sessionId, view.snapshotRevision, activeView, activeProjectId, searchQuery, columnOrder, isCompact])}>
             <LayoutGroup id="mission-board">
-              <div className="board" ref={boardRef} onClick={event => {
+              <div className="board" ref={boardRef} onFocusCapture={event => {
+                const board = event.currentTarget
+                if (!desktop || filter !== 'all' || !board.closest('[data-task-board-docked]')) return
+                const column = event.target.closest<HTMLElement>('[data-mission-column-id]')
+                if (column && board.contains(column)) exposeFocusedColumn(board, column)
+              }} onClick={event => {
                 // Header and + share the same one-shot alignment as a card.
                 const target = event.target as HTMLElement
                 if (isCompact || !target.closest('header') || target.closest('.col__grip, [data-mission-card-id]')) return

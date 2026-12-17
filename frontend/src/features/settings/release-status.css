@@ -68,8 +68,28 @@
 .mc-rail__footer > .pivot-update-trigger:focus-visible { opacity: 1; z-index: 1; outline: 2px solid var(--ds-ring); }
 .pivot-update-trigger:hover { background: #edeaff; }
 .dark .pivot-update-trigger { background: #262039; color: #d9d2ff; border-color: #6354a5; }
-.pivot-update-panel footer { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; padding-top:16px; }
-.pivot-update-panel footer button { padding: 5px 9px; border-radius: 6px; border: 1px solid var(--ds-surface-border); }
+.pivot-update-panel {
+  --update-top: max(12px, env(safe-area-inset-top));
+  --update-right: max(12px, env(safe-area-inset-right));
+  --update-bottom: max(12px, env(safe-area-inset-bottom));
+  --update-left: max(12px, env(safe-area-inset-left));
+  position: fixed;
+  inset: var(--update-top) var(--update-right) var(--update-bottom) var(--update-left);
+  margin: auto;
+  width: min(440px, calc(100% - var(--update-left) - var(--update-right)));
+  max-height: min(620px, calc(100dvh - var(--update-top) - var(--update-bottom)));
+  overflow: auto;
+  padding: clamp(12px, 4vw, 20px);
+}
+.pivot-update-panel[open] { display: flex; flex-direction: column; }
+.pivot-update-panel h2 { flex: none; overflow-wrap: anywhere; }
+.pivot-update-panel__content { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.pivot-update-panel footer {
+  display: flex; flex: none; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding-top: 16px;
+}
+.pivot-update-panel footer button {
+  min-height: 44px; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--ds-surface-border);
+}
 .pivot-update-warning { color: var(--ds-destructive, #962c20); padding: 8px; background: var(--ds-muted); border-radius: 8px; }
 .pivot-update-primary { background: #5148df; color: white; }
 .pivot-update-blocked:disabled { border-color: #aa6251; color: #aa6251; opacity: .85; }

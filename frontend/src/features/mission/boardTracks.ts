@@ -32,7 +32,7 @@ export function boardTracks(projection: MissionProjection, gates: readonly GateD
   const { sections, archived } = projection
   const tracks: ColumnSection[] = []
   if (!filter || filter === 'all') {
-    tracks.push({ id: 'todo', bucket: 'todo', title: 'To Do', count: todoCount, items: [], archived })
+    tracks.push({ id: 'todo', bucket: 'todo', title: '本机待办', count: todoCount, items: [], archived })
   }
   for (const id of ['running', 'attention', 'completed', 'archived'] as const) {
     if (filter && filter !== 'all' && filter !== id) continue

@@ -147,22 +147,24 @@ export function ReleaseUpdate({ upper, footer, settings = false }: Props) {
         trigger.current?.focus()
       }}>
       <h2 id={headline}>{view.target ? '更新到 ' + view.target.version : '服务器更新'}</h2>
-      {view.current && <p>{available ? '当前服务版本' : '上次核实版本'} {view.current.version}</p>}
-      {!available && <p role="status">{checking ? '正在核对更新状态。'
-        : '正在重新连接同一工作台。此时不判断更新是否完成。'}</p>}
-      {phase && <p role="status">{phase}{down?.ratio != null ? ' · ' + Math.floor(down.ratio * 100) + '%' : ''}</p>}
-      {notice && <p role="status">{notice}</p>}
-      {view.state === 'blocked' && <section className="pivot-update-warning" role="status">
-        <strong>此版本不能直接更新</strong>
-        <ul>{(Array.isArray(view.findings) ? view.findings : []).slice(0, 20).map((item, i) =>
-          <li key={i}>{item.plugin ? item.plugin + '：' : ''}{FINDING[item.code] ?? '有尚未验证的兼容项。'}</li>)}</ul>
-      </section>}
-      {view.notes && GROUPS.map(([key, title]) => {
-        const rows = view.notes?.[key]
-        if (!Array.isArray(rows) || !rows.length) return null
-        return <section key={key}><h3>{title}</h3><ul>{rows.slice(0, 12).map((line, i) =>
-          typeof line === 'string' && <li key={i}>{line.slice(0, 320)}</li>)}</ul></section>
-      })}
+      <div className="pivot-update-panel__content">
+        {view.current && <p>{available ? '当前服务版本' : '上次核实版本'} {view.current.version}</p>}
+        {!available && <p role="status">{checking ? '正在核对更新状态。'
+          : '正在重新连接同一工作台。此时不判断更新是否完成。'}</p>}
+        {phase && <p role="status">{phase}{down?.ratio != null ? ' · ' + Math.floor(down.ratio * 100) + '%' : ''}</p>}
+        {notice && <p role="status">{notice}</p>}
+        {view.state === 'blocked' && <section className="pivot-update-warning" role="status">
+          <strong>此版本不能直接更新</strong>
+          <ul>{(Array.isArray(view.findings) ? view.findings : []).slice(0, 20).map((item, i) =>
+            <li key={i}>{item.plugin ? item.plugin + '：' : ''}{FINDING[item.code] ?? '有尚未验证的兼容项。'}</li>)}</ul>
+        </section>}
+        {view.notes && GROUPS.map(([key, title]) => {
+          const rows = view.notes?.[key]
+          if (!Array.isArray(rows) || !rows.length) return null
+          return <section key={key}><h3>{title}</h3><ul>{rows.slice(0, 12).map((line, i) =>
+            typeof line === 'string' && <li key={i}>{line.slice(0, 320)}</li>)}</ul></section>
+        })}
+      </div>
       <footer>
         <button type="button" onClick={() => dialog.current?.close()}>稍后</button>
         {!updating(operation?.phase) && operation?.phase !== 'uncertain' && !canConfirm && view.state !== 'blocked' &&
