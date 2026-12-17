@@ -94,7 +94,8 @@ def activated_record(home, tag, commit, assets_sha256):
     from . import source_release_monitor as discovery
 
     fields = {"v", "home", "profile", "profile_sha256", "slot", "tag", "commit",
-              "assets_sha256", "database_id", "internal_url", "pg_bin", "source_channel"}
+              "assets_sha256", "database_id", "internal_url", "pg_bin", "source_channel",
+              "update_origin", "update_key_file", "update_key_sha256"}
     require(doc.keys() == fields and doc["v"] == 1 and doc["home"] == str(home)
             and doc["tag"] == tag and doc["commit"] == commit
             and doc["assets_sha256"] == assets_sha256
@@ -103,7 +104,11 @@ def activated_record(home, tag, commit, assets_sha256):
             and re.fullmatch(r"[0-9a-f]{64}", doc["profile_sha256"])
             and re.fullmatch(r"[0-9]{10,20}", doc["database_id"])
             and re.fullmatch(r"source-[0-9a-f]{12}", doc["slot"])
-            and re.fullmatch(r"instance-[0-9a-f]{24}/web.json", doc["profile"]),
+            and re.fullmatch(r"instance-[0-9a-f]{24}/web.json", doc["profile"])
+            and re.fullmatch(r"[0-9a-f]{64}", doc["update_key_sha256"])
+            and doc["update_key_file"] == first_install._KEY_NAME
+            and doc["update_origin"] == first_install.update_origin(
+                first_install.ingress(doc["internal_url"], source)),
             "Activation belongs to a different installation or channel")
     return doc
 
@@ -202,7 +207,10 @@ def serve(args):
         require(active["profile"] == str(profile.relative_to(home))
                 and active["profile_sha256"] == args.profile_sha256
                 and active["database_id"] == args.pg_system_id
-                and active["slot"] == ROOT.name, "Activation differs from the pinned launch")
+                and active["slot"] == ROOT.name
+                and args.update_key_file is not None
+                and active["update_key_file"] == args.update_key_file.name,
+                "Activation differs from the pinned launch")
     else:
         require(not os.path.lexists(home / "active.json"), "Use the controller for activated instances")
     with activation_receipt.lease(home, source):
@@ -215,9 +223,12 @@ def serve(args):
             require(bool(origin) == bool(key_file), "Supply both source update options")
             if origin:
                 from .source_update_runtime import active_pin, supervise
-                key = launch.read_private(key_file.absolute(), 256, source).decode("ascii").removesuffix("\n")
-                require(re.fullmatch("[A-Za-z0-9_-]{32,128}", key) and key != settings["admin_token"],
-                        "Expected a separate private ingress key")
+                raw_key = launch.read_private(key_file.absolute(), 256, source)
+                key = raw_key.decode("ascii").removesuffix("\n")
+                require(re.fullmatch("[A-Za-z0-9_-]{32,128}", key) and key != settings["admin_token"]
+                        and (active is None or hashlib.sha256(raw_key).hexdigest()
+                             == active["update_key_sha256"]),
+                        "Expected the activated separate private ingress key")
                 initial = dict(root=str(ROOT), tag=args.tag, commit=args.commit, assets_sha256=args.assets_sha256)
                 binding = dict(profile=str(profile), profile_sha256=args.profile_sha256, origin=origin,
                                database_id=args.pg_system_id, port=settings["port"], initial=initial,

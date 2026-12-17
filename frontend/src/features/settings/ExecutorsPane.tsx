@@ -6,7 +6,7 @@ import { uid } from '../../lib/ids'
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
 import ExecutorAgentIcon, { friendlyModelLabel } from './ExecutorAgentIcon'
-import ExecutorCatalog from './ExecutorCatalog'
+import ExecutorCatalog from './ExecutorCatalog.tsx'
 import {
   CATALOG_LABELS, DEFAULT_CLASSES, WORKER_CLASSES, catalogEntry,
   type ExecutorCatalogEntry,

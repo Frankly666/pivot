@@ -6,8 +6,11 @@ GitHub by the caller; ``--source-channel`` is ``stable`` by default and only a
 test instance passes ``test``. The source comes only from the original
 repository's immutable GitHub Release matching that exact tag/commit/channel,
 never a branch, WIP, demo or a download-supplied key. The channel is bound to
-the instance's service and activation record. This controller supervises its
-own PostgreSQL and Web children in the foreground; it creates a new private
+the instance's service and activation record. The provisioned trusted ingress
+key is handed to the source service on the first start; the activation record
+binds only its digest, the derived origin and the channel. A resume re-reads
+the same key file and refuses drift. This controller supervises its own
+PostgreSQL and Web children in the foreground; it creates a new private
 instance directory, database and profile and never opens a public port.
 """
 
@@ -39,7 +42,12 @@ PORTS = {83, 3425, 3430, 3645, 5432, 8441, 8442, 13426, 18771, 52188}
 FIELDS = {"profile", "http_port", "db_port", "magpie_port", "magpie_web_port",
           "db_password", "admin_token"}
 ACTIVE_FIELDS = {"v", "home", "profile", "profile_sha256", "slot", "tag", "commit",
-                 "assets_sha256", "database_id", "internal_url", "pg_bin", "source_channel"}
+                 "assets_sha256", "database_id", "internal_url", "pg_bin", "source_channel",
+                 "update_origin", "update_key_file", "update_key_sha256"}
+_KEY_NAME = "ingress-update.key"
+_KEY_SHAPE = re.compile(r"[A-Za-z0-9_-]{32,128}\n?\Z")
+_SHA = re.compile(r"[0-9a-f]{64}")
+_ORIGIN = re.compile(r"https?://[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[1-9][0-9]{0,4})?\Z")
 
 
 def load_foundation():
@@ -71,6 +79,39 @@ def private_write(file, data):
     fd = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "wb") as stream:
         stream.write(data)
+
+
+def update_origin(domain):
+    """Derive the trusted browser origin exactly from the validated ingress URL."""
+    url = urlsplit(domain)
+    return f"{url.scheme}://{url.netloc}"
+
+
+def private_key(path, source):
+    """Verify one private ingress key file; return only its digest and bytes."""
+    path = Path(path).absolute()
+    source.private_root(path.parent)
+    with open(path, "rb", opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW)) as stream:
+        info = os.fstat(stream.fileno())
+        source.require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                       and info.st_nlink == 1 and not info.st_mode & 0o077
+                       and info.st_size <= 129, "Use a private 0600 update key file")
+        raw = stream.read(130)
+    try:
+        shape = bool(_KEY_SHAPE.fullmatch(raw.decode("ascii")))
+    except UnicodeDecodeError:
+        shape = False
+    source.require(shape, "Expected an independent 32-128 character ingress key")
+    return hashlib.sha256(raw).hexdigest(), raw
+
+
+def key_binding(active, *, domain, origin, key_file, key_sha):
+    """Bind the active instance to one origin and one independent key file."""
+    return (active["update_origin"] == origin == update_origin(domain)
+            and active["update_key_file"] == key_file.name
+            and active["update_key_sha256"] == key_sha
+            and _ORIGIN.fullmatch(origin) and _SHA.fullmatch(key_sha)
+            and key_file.name == _KEY_NAME)
 
 
 def child_command(argv, *, log, secret=None):
@@ -249,12 +290,13 @@ def wait_web(child_process, port, entry, index, asset):
 
 
 def web_command(root, profile, profile_sha, pg_bin, system_id, tag, commit, assets_sha, fd,
-                channel, *, resume=False):
+                channel, *, origin, key_file, resume=False):
     command = [sys.executable, "-I", "-B", str(root / "tools/source_service.py"),
                "--tag", tag, "--commit", commit, "--assets-sha256", assets_sha,
                "--profile", str(profile), "--profile-sha256", profile_sha,
                "--pg-bin", str(pg_bin), "--pg-system-id", system_id,
-               "--source-channel", channel, "--listener-fd", str(fd)]
+               "--source-channel", channel, "--listener-fd", str(fd),
+               "--update-origin", origin, "--update-key-file", str(key_file)]
     if resume:
         command.append("--resume-activated")
     return command
@@ -282,11 +324,14 @@ def ready_proof(tag, commit, port, domain):
 
 @contextlib.contextmanager
 def first_install(source, builder, *, home, pg_bin, domain, magpie_port, magpie_web_port,
-                  tag, commit, channel, proxy=None, ca=None):
+                  tag, commit, channel, key_file, proxy=None, ca=None):
     source.require(os.geteuid() != 0 and sys.platform == "linux" and os.uname().machine == "x86_64",
                    "Use a non-root Linux x86_64 instance owner")
     source.require(not any(k.startswith("PG") for k in os.environ), "Use a clean database environment")
     domain = ingress(domain, source)
+    origin = update_origin(domain)
+    key_file = Path(key_file).absolute()
+    key_sha, key_bytes = private_key(key_file, source)
     magpie = {magpie_port, magpie_web_port}
     source.require(len(magpie) == 2 and all(type(p) is int and 1024 <= p <= 65535 and p not in PORTS
                    for p in magpie), "Use dedicated local Magpie ports")
@@ -329,6 +374,10 @@ def first_install(source, builder, *, home, pg_bin, domain, magpie_port, magpie_
     ident = secrets.token_hex(12)
     profile = home / ("instance-" + ident) / "web.json"
     profile.parent.mkdir(mode=0o700)
+    # The provisioned key file stays outside the served checkout; the instance
+    # keeps its own private copy so a resume uses one unchanged file and path.
+    instance_key = profile.parent / _KEY_NAME
+    private_write(instance_key, key_bytes)
     pg = home / "postgres"
     password, admin_password = secrets.token_hex(24), secrets.token_hex(24)
     init_password = home / "bootstrap-password"
@@ -358,7 +407,8 @@ def first_install(source, builder, *, home, pg_bin, domain, magpie_port, magpie_
                 private_write(profile, raw)
                 profile_sha = hashlib.sha256(raw).hexdigest()
                 cmd = web_command(root, profile, profile_sha, pg_bin, system_id,
-                                  tag, commit, assets_sha, listener.fileno(), channel)
+                                  tag, commit, assets_sha, listener.fileno(), channel,
+                                  origin=origin, key_file=instance_key)
                 with child(cmd, log=log, pass_fds=(listener.fileno(),)) as web:
                     listener.close()
                     wait_web(web, port, entry, content["index.html"], content[entry.removeprefix("/pivot2/")])
@@ -366,7 +416,9 @@ def first_install(source, builder, *, home, pg_bin, domain, magpie_port, magpie_
                                   "profile_sha256": profile_sha, "slot": root.relative_to(home).as_posix(),
                                   "tag": tag, "commit": commit, "assets_sha256": assets_sha,
                                   "database_id": system_id, "internal_url": domain,
-                                  "pg_bin": str(Path(pg_bin).resolve()), "source_channel": channel}
+                                  "pg_bin": str(Path(pg_bin).resolve()), "source_channel": channel,
+                                  "update_origin": origin, "update_key_file": instance_key.name,
+                                  "update_key_sha256": key_sha}
                     private_write(home / "active.json", json.dumps(activation).encode())
                     yield ready_proof(tag, commit, port, domain), database, web
 
@@ -398,8 +450,17 @@ def resume(source, *, home, pg_bin):
                    and Path(active["pg_bin"]).resolve() == Path(pg_bin).resolve(),
                    "Activation belongs to a different installation, pin or channel")
     domain = ingress(active["internal_url"], source)
+    origin = update_origin(domain)
     root = home / active["slot"]
     profile = home / active["profile"]
+    source.require(active["update_key_file"] == _KEY_NAME, "Invalid update key binding")
+    key_file = profile.parent / active["update_key_file"]
+    # The activation stores only the digest; the key itself is re-read from the
+    # instance's private file on every resume. Content or origin drift stops here.
+    key_sha, _ = private_key(key_file, source)
+    source.require(key_binding(active, domain=domain, origin=origin,
+                               key_file=key_file, key_sha=key_sha),
+                   "Trusted update origin or ingress key drifted")
     source.private_root(root)
     raw = profile.read_bytes()
     source.require(hashlib.sha256(raw).hexdigest() == active["profile_sha256"]
@@ -423,7 +484,7 @@ def resume(source, *, home, pg_bin):
             wait_db(database, home / "postgres", db_port)
             cmd = web_command(root, profile, active["profile_sha256"], pg_bin, active["database_id"],
                               tag, commit, active["assets_sha256"], listener.fileno(),
-                              active["source_channel"], resume=True)
+                              active["source_channel"], origin=origin, key_file=key_file, resume=True)
             with child(cmd, log=log, pass_fds=(listener.fileno(),)) as web:
                 listener.close()
                 wait_web(web, port, entry, content["index.html"], content[entry.removeprefix("/pivot2/")])
@@ -444,6 +505,8 @@ def main(argv=None):
     parser.add_argument("--magpie-port", type=int)
     parser.add_argument("--magpie-web-port", type=int)
     parser.add_argument("--internal-url")
+    parser.add_argument("--update-key-file", type=Path,
+                        help="Private 0600 file with a 32-128 character ingress key, separate from the admin token")
     parser.add_argument("--proxy", help="Credential-free HTTPS proxy for provisioned egress")
     parser.add_argument("--ca", type=Path, help="Provisioned CA bundle for provisioned egress")
     parser.add_argument("--resume", action="store_true", help="Restart the activated instance; never re-install")
@@ -462,14 +525,17 @@ def main(argv=None):
     try:
         options = (args.internal_url, args.magpie_port, args.magpie_web_port)
         if args.resume:
-            source.require(all(v is None for v in options), "Use the original URL and ports")
+            source.require(all(v is None for v in options) and args.update_key_file is None,
+                           "Use the original URL, ports and instance key")
             run = resume(source, home=args.install_dir, pg_bin=args.pg_bin)
         else:
-            source.require(all(v is not None for v in options), "Specify the initial URL and dedicated Magpie ports")
+            source.require(all(v is not None for v in options) and args.update_key_file is not None,
+                           "Specify the initial URL, dedicated Magpie ports and private update key file")
             run = first_install(source, builder, home=args.install_dir, pg_bin=args.pg_bin,
                                 domain=args.internal_url, magpie_port=args.magpie_port,
                                 magpie_web_port=args.magpie_web_port, tag=args.tag, commit=args.commit,
-                                channel=args.source_channel, proxy=args.proxy, ca=args.ca)
+                                channel=args.source_channel, key_file=args.update_key_file,
+                                proxy=args.proxy, ca=args.ca)
         with run as (ready, database, web):
             print(json.dumps(ready), flush=True)
             while database.poll() is None and web.poll() is None:

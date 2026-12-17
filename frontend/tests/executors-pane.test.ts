@@ -1,4 +1,6 @@
 /** 设置「执行机」：左列表/右详情；本机走 executor-local-setup，远程才复制；目录加入 Cursor 等。 */
+// @ts-ignore -- Node builtin types are not in the app tsconfig; Vitest runs this file in Node.
+import { readFileSync, readdirSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MantineProvider } from '@mantine/core'
 import type { ExecutorProfileDto, ExecutorProfilesDto, JoinCodeCreatedDto, LocalSetupResultDto } from '../src/contracts/api'
@@ -39,6 +41,25 @@ function fakeTransport(overrides: Record<string, unknown> = {}) {
     ...overrides,
   } as unknown as KernelTransport & Record<string, ReturnType<typeof vi.fn>>
 }
+
+const settingsDir = new URL('../src/features/settings/', import.meta.url)
+
+describe('执行机面板的目录模块导入大小写与前端构建一致', () => {
+  it('显式按磁盘上的真实大小写导入组件与数据模块', () => {
+    const files = readdirSync(settingsDir)
+    expect(files).toContain('ExecutorCatalog.tsx')
+    expect(files).toContain('executorCatalog.ts')
+    expect(files).not.toContain('executorCatalog.tsx')
+    expect(files).not.toContain('ExecutorCatalog.ts')
+    const pane = readFileSync(new URL('../src/features/settings/ExecutorsPane.tsx', import.meta.url), 'utf8')
+    expect(pane).toContain("from './ExecutorCatalog.tsx'")
+    expect(pane).toContain("from './executorCatalog'")
+    expect(pane).not.toContain("from './ExecutorCatalog'")
+    expect(pane).not.toContain("from './executorCatalog.tsx'")
+    const config = JSON.parse(readFileSync(new URL('../tsconfig.app.json', import.meta.url), 'utf8'))
+    expect(config.compilerOptions.allowImportingTsExtensions).toBe(true)
+  })
+})
 
 const noopDispatch = { setTheme: () => undefined } as unknown as ConsoleDispatch
 const pane = (transport: KernelTransport) => el(MantineProvider, { theme: pivotTheme, env: 'test' },

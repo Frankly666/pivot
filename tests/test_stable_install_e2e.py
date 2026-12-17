@@ -56,7 +56,8 @@ class RealInstall(unittest.TestCase):
         (self.author / "migrations" / "versions").mkdir(exist_ok=True)
         self.files = {}
         for path in ROOT.rglob("*"):
-            if not path.is_file() or ".git" in path.parts or "__pycache__" in path.parts:
+            if (not path.is_file() or ".git" in path.parts or "__pycache__" in path.parts
+                    or path.suffix == ".tsbuildinfo"):
                 continue
             rel = path.relative_to(ROOT).as_posix()
             if rel.startswith(("tests/", "_impl-briefs/", "docs/", "deploy/", "frontend/node_modules/",
@@ -70,7 +71,8 @@ class RealInstall(unittest.TestCase):
         # Replace the checkout's installer/foundation with the trusted working copy.
         for name in ("first_install.py", "stable_source.py", "source_service.py",
                      "source_release_monitor.py", "stage_release.py", "activation_receipt.py",
-                     "source_update_stage.py", "check_release_publication.py"):
+                     "source_update_stage.py", "source_update_runtime.py", "source_update_gate.py",
+                     "check_release_publication.py"):
             self.files["tools/" + name] = (ROOT / "tools" / name).read_bytes()
             (self.author / "tools" / name).write_bytes(self.files["tools/" + name])
         self.files["frontend/index.html"] = (ROOT / "frontend/index.html").read_bytes()
@@ -161,6 +163,11 @@ class RealInstall(unittest.TestCase):
 
     def test_real_first_install_and_local_ready(self):
         home = self.root / "new-instance"
+        key_file = self.root / "provisioned-update.key"
+        key = "K" * 48 + "-_ingress_only"
+        key_file.write_text(key + "\n")
+        key_file.chmod(0o600)
+        instance_key_name = first_install._KEY_NAME
         # A real asset pin is computed from the copied dist, not from a fixture.
         from tools import source_update_stage
 
@@ -200,6 +207,12 @@ def getsockopt(self, *a):
             return 1  # macOS lacks this Linux-only option; the listener is bound
     return real_getsockopt(self, *a)
 socket.socket.getsockopt = getsockopt
+real_socketpair = socket.socketpair
+def socketpair(family=socket.AF_UNIX, kind=socket.SOCK_STREAM, proto=0):
+    if kind == socket.SOCK_SEQPACKET:
+        return real_socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    return real_socketpair(family, kind, proto)
+socket.socketpair = socketpair
 sys.argv[0] = {cmd[3]!r}
 import importlib.util
 class LinuxPlatform(types.ModuleType):
@@ -229,7 +242,7 @@ mod.main()
             with first_install.first_install(source, Builder(self), home=home, pg_bin=self.pg_bin,
                                             domain="http://pivot.intra/pivot2/", magpie_port=26001,
                                             magpie_web_port=26002, tag=self.tag, commit=self.commit,
-                                            channel=monitor.STABLE) as (proof, database, web):
+                                            channel=monitor.STABLE, key_file=key_file) as (proof, database, web):
                 self.assertEqual(proof["state"], "local-ready")
                 self.assertEqual(proof["tag"], "v1.0.0")
                 self.assertEqual(proof["commit"], self.commit)
@@ -250,8 +263,16 @@ mod.main()
                 self.assertTrue((home / "active.json").is_file())
                 self.assertTrue((home / "first-install.log").is_file())
                 self.assertEqual((home / "active.json").stat().st_mode & 0o777, 0o600)
-                self.assertEqual(json.loads((home / "active.json").read_bytes())["source_channel"],
-                                 monitor.STABLE)
+                active = json.loads((home / "active.json").read_bytes())
+                self.assertEqual(active["source_channel"], monitor.STABLE)
+                self.assertEqual(active["update_origin"], "http://pivot.intra")
+                self.assertEqual(active["update_key_file"], instance_key_name)
+                self.assertEqual(active["update_key_sha256"], sha((key + "\n").encode()))
+                self.assertNotIn(key, (home / "active.json").read_text())
+                self.assertNotIn(key, (home / "first-install.log").read_bytes().decode("utf-8", "replace"))
+                instance_key = next(home.glob(f"instance-*/{instance_key_name}"))
+                self.assertEqual(instance_key.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(instance_key.read_text(), key + "\n")
                 self.assertFalse((home / "bootstrap-password").exists())
                 self.assertTrue((home / "postgres" / "postmaster.pid").exists())
         self.assertIsNotNone(database.poll())

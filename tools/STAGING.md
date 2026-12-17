@@ -10,7 +10,7 @@
 2. 同仓 `/releases/tags/{tag}` 的 Release 状态：仓库 ID 与 `full_name`、公开可见、已发布、`draft=False`、`immutable=True`。`stable` 只接受 `prerelease=False` 的正式稳定版；`test` 只接受同仓 `prerelease=True` 的测试版。正式稳定入口不能看到 prerelease，测试入口不能把正式稳定版当测试源。
 3. 该 Release 上传完成的 `pivot-<版本>.tar.gz` 源码制品（名字由 tag 精确推导，不以响应里出现的任意名字为准）。它的 `size` 与 `digest` 会与下载字节复核，但真正的独立权威是**该精确 commit 的 Git tree blob**：归档里每个文件都必须与该 commit 的 blob 一致，不允许链接、额外文件或执行位。
 
-目标 Linux x86_64 主机须由部署方预备：非 root 实例所有者、可信 PostgreSQL `initdb`/`postgres`/`pg_controldata`、已配置的 Python 3.11/3.12 项目依赖、Node/npm（`frontend/package-lock.json` 固定 registry）、用户已授权的内网入口与专用 Magpie 端口。安装器不安装系统依赖，不读取或复制凭据。
+目标 Linux x86_64 主机须由部署方预备：非 root 实例所有者、可信 PostgreSQL `initdb`/`postgres`/`pg_controldata`、已配置的 Python 3.11/3.12 项目依赖、Node/npm（`frontend/package-lock.json` 固定 registry）、用户已授权的内网入口、专用 Magpie 端口，以及一个独立的私有更新入口密钥文件（0600、32–128 位 `[A-Za-z0-9_-]`，末尾最多一个换行；值与实例 `admin_token` 不同）。安装器不安装系统依赖，不读取或复制凭据，也不向日志、浏览器或仓库写入该密钥。
 
 ## 只读暂存（不启动、不切换）
 
@@ -35,16 +35,19 @@ python -m tools.stage_release --root "$PRIVATE_STAGE" \
   --install-dir "$NEW_PRIVATE_DIRECTORY" --pg-bin "$TRUSTED_POSTGRES_BIN" \
   --tag "$INDEPENDENTLY_READ_TAG" --commit "$INDEPENDENTLY_READ_COMMIT" \
   --magpie-port "$DEDICATED_MAGPIE_API_PORT" --magpie-web-port "$DEDICATED_MAGPIE_WEB_PORT" \
-  --internal-url "$APPROVED_INTERNAL_PIVOT_URL"
+  --internal-url "$APPROVED_INTERNAL_PIVOT_URL" --update-key-file "$PRIVATE_INGRESS_KEY_FILE"
 ```
 
 **仅测试实例**在命令上显式增加 `--source-channel test`，并把 `--tag`/`--commit` 指向同仓已发布的测试 prerelease。调用方给出的 tag/commit 必须与 channel 相符：`stable` 遇到 prerelease、`test` 遇到正式稳定版都会在安装前停止。
 
 可选 `--proxy` 与 `--ca` 只用于部署方预备的无凭据 HTTPS 出口和 CA bundle：它们只传给 `git fetch` 与 npm 构建子进程，GitHub API/制品下载仍走直连 HTTPS，不继承调用方的凭据或其它环境。安装器按显式身份重新核验并下载归档，逐文件比对 Git blob，用 `source_update_stage._build()` 从该版本的锁定依赖构建前端，再在新目录独占创建 PostgreSQL 数据目录、SCRAM 口令、数据库 `pivot_<24 位实例 ID>` 与实例档案，并执行该检出内的 Alembic 迁移。最终把预绑定的 127.0.0.1 监听 fd 交给 `tools/source_service.py` 启动真实 Pivot。拒绝现有安装目录、被占用端口、错误频道或不完整制品。
 
-- **channel 绑定**：首装的 `--source-channel` 传给 `source_service.py`，在 fork 任何子进程前写成进程级 `PIVOT_SOURCE_CHANNEL`，写进实例的 `active.json` 与 `source-active.json` binding；`--resume` 复核该值后仍用同一频道重启。因此测试实例 U1 重启或热更新后仍只发现原仓测试 prerelease U2；默认正式实例只发现原仓正式稳定 Release。改 binding/激活记录中的频道会被拒绝。
+- **首装即启用受管网页更新**：安装器只接受已校验的 `--internal-url`（`http(s)://<内网域名>/pivot2/`），并**精确派生**更新 origin 为 `scheme://netloc`（协议＋主机＋非默认端口，无路径、无尾斜杠、无查询或片段）。它读取独立的 `--update-key-file`（0600、32–128 字符、与 admin token 不同），把密钥复制到实例私有目录，并把 `--update-origin` 与 `--update-key-file` 传给 `tools/source_service.py` 的受管更新模式。因此第一次启动就是 `source_update_runtime.supervise` 的单监听受管服务，网页更新可用；**无需第二次启动**、无需单独更新服务器、无需新增 Pivot 账号。密钥内容不进命令行、日志、浏览器或仓库；`active.json` 只保存 `update_origin`、`update_key_file` 与 `update_key_sha256`（密钥字节的 SHA-256）。
+- **可信入口的两条路由**：入口必须识别实例所有者，**丢弃客户端伪造的** `X-Pivot-Update-Key` 与 `X-Pivot-Owner-Session`，只给已授权的同源 `POST /pivot2/api/v1/user/source-update/prepare` 和 `POST /pivot2/api/v1/user/source-update/confirm` 注入这两项（后者为该会话稳定的非敏感 ID）；保留原始 Host 与 Origin。服务以 `proxy_headers=False` 启动，不信任客户端断言，也不向别的路由放密钥。入口认证与配置仍属部署方前置条件，见 `docs/source-web-update.md`。
+- **origin/key 漂移拒绝**：`--resume` 不得再传 `--internal-url`、端口或 `--update-key-file`；它重新读取激活记录里的 URL 派生同一 origin、复核实例私有密钥文件的字节摘要，并用同一 origin 和同一密钥路径启动。URL、origin、密钥文件名、密钥内容或摘要任一漂移都在启动子进程前拒绝。`source_service.py` 在 `--resume-activated` 时还要求激活记录的 origin 与派生值一致、密钥文件名与启动参数一致、密钥摘要相符。
+- **channel 绑定**：首装的 `--source-channel` 传给 `source_service.py`，在 fork 任何子进程前写成进程级 `PIVOT_SOURCE_CHANNEL`，写进实例的 `active.json` 与 `source-active.json` binding；`--resume` 复核该值后仍用同一频道重启。因此测试实例 U1 重启或热更新后仍只发现原仓测试 prerelease U2；默认正式实例只发现原仓正式稳定 Release。改 binding/激活记录中的频道会被拒绝。稳定/测试 channel 与上述更新入口、origin、key 的绑定互不替代。
 - `local-ready` 输出说明本机 API 与已构建前端文件已实际响应，托管进程仍在运行；`local_port` 供已授权的内网入口连接，`internal_url` 初始仍是待验证地址。AI 必须独立从该地址检查页面和 API 后才能报告内网可用；不能验证就明确写「内网入口未验证」，不能把 localhost 当最终链接。
-- 在已授权的进程托管方式中保持安装器运行；退出会关闭它自己的 Web 与 PostgreSQL 子进程，并保留新目录供恢复或诊断。只需重启原实例时，用 `--install-dir`、`--pg-bin`、`--tag`、`--commit`（同一 `--source-channel`）加 `--resume`：它复核激活记录里的显式身份与频道、档案、数据库簇标识和原端口，不重新下载或迁移。
+- 在已授权的进程托管方式中保持安装器运行；退出会关闭它自己的 Web 与 PostgreSQL 子进程，并保留新目录供恢复或诊断。只需重启原实例时，用 `--install-dir`、`--pg-bin`、`--tag`、`--commit`（同一 `--source-channel`）加 `--resume`：它复核激活记录里的显式身份、频道、更新 origin/密钥绑定、档案、数据库簇标识和原端口，不重新下载或迁移。
 - 服务启动后 `tools/source_release_monitor.py` 每 300 秒按绑定频道读取原仓：`stable` 只读 `/releases/latest`，`test` 只读同仓 `/releases?per_page=100` 中的 prerelease 候选并精确复核。仓库/tag/commit 身份核验不等于密码学签名，网页更新还需 `docs/source-web-update.md` 所述的可信所有者入口与确认流程。
 - Magpie 的模型供应商授权由用户在自己的浏览器完成，不读取旧网关凭据。系统服务注册、生产签发和网页热切换不在首装范围内。
 
@@ -60,4 +63,4 @@ python -m pytest tests/test_stable_source.py tests/test_stable_first_install.py 
 PIVOT_STABLE_INSTALL_E2E=1 python -m pytest tests/test_stable_install_e2e.py -q
 ```
 
-测试用本地临时 Git 仓、显式 tag/commit 的 fixture 归档与模拟 GitHub API 响应，覆盖显式来源参数与形状校验、stable/test 状态互不混入、channel 贯穿首装/激活记录/重启、无自指 pin 文件、draft/prerelease/可变/错 tag/错 commit、制品元数据与字节不符、归档与 Git blob 不符、入口结构与端口校验。E2E 另用真实 PostgreSQL、迁移与真实 Pivot 服务验证 `local-ready`；仅 GitHub 读取、npm 构建和非 Linux 主机的 OS 身份检查被 fixture 替代。
+测试用本地临时 Git 仓、显式 tag/commit 的 fixture 归档与模拟 GitHub API 响应，覆盖显式来源参数与形状校验、stable/test 状态互不混入、channel 贯穿首装/激活记录/重启、无自指 pin 文件、draft/prerelease/可变/错 tag/错 commit、制品元数据与字节不符、归档与 Git blob 不符、入口结构与端口校验。另覆盖更新 origin 的精确派生、私有密钥形状/权限、首装带 `--update-origin`/`--update-key-file` 启动、`--resume` 保留同一入口与密钥、URL/origin/文件名/密钥内容/摘要漂移被拒绝、channel 绑定；前端 `ExecutorsPane.tsx` 按正确大小写显式导入 `./ExecutorCatalog.tsx`，由 `npm run build` 与 `tests/executors-pane.test.ts` 复核。E2E 另用真实 PostgreSQL、迁移与真实 Pivot 服务验证 `local-ready`；仅 GitHub 读取、npm 构建和非 Linux 主机的 OS 身份检查被 fixture 替代。
