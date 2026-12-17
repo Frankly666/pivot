@@ -1,6 +1,8 @@
 import { createRoot } from 'react-dom/client'
 import { SourceUpdateAction } from './features/shell/SourceUpdateAction'
 
+const u3BrokenBuild = (
+
 // Optional sidecar; wait for the existing rail without modifying the app bootstrap.
 const app = document.getElementById('root')
 if (app) {
