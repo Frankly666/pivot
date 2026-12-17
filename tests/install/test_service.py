@@ -170,10 +170,13 @@ class ServiceTest(unittest.TestCase):
                             "UMask=0077", "RuntimeDirectoryMode=0750", "KillMode=mixed",
                             "WantedBy=multi-user.target", "ExecStartPost=", "bootstrap.py --service", "f" * 64 + " ready"):
             self.assertIn(requirement, unit)
+        self.assertIn("/opt/pivot-python-3.12.16/python/bin/python3.12", unit)
         self.assertNotIn("sudo", unit)
         self.assertNotIn(CFG["origin"], unit)
 
-    @unittest.skipUnless(Path("/usr/bin/systemd-analyze").exists(), "no offline systemd unit verifier")
+    @unittest.skipUnless(Path("/usr/bin/systemd-analyze").exists()
+                         and Path("/opt/pivot-python-3.12.16/python/bin/python3.12").is_file(),
+                         "no offline systemd verifier or pinned Python")
     def test_systemd_offline_parse_only(self):
         (self.root / "runtime/bin").mkdir(parents=True)
         (self.root / "runtime/bin/python").symlink_to(sys.executable)
