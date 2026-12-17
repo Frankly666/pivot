@@ -1,0 +1,80 @@
+# Pivot V1 首装 · 安装代理技术契约
+
+本页供执行安装的 AI 和维护者使用。用户入口只有 [AI 安装提示词](README.md)。不要把下方技术命令作为另一套面向用户的安装方式。
+
+这是独立的首次安装链，不是 `install.sh`，也不是旧版仅本机的 `deploy/preview.py`。本版不开放公网。V1 用户走专用 `intranet-http`，旧 `cloud` 模式仍指 HTTPS。签名制品、目标授权或验证记录缺失时，不能假定已发布或可访问。当前候选只接受明确授权、符合校验的完整 DNS 域名；`.internal`、`.local` 等特殊后缀仍会被拒绝。不要自行改校验、改域名或把它们替换为 IP。
+
+## 可选：识别本机的 DevCloud 域名
+
+如果用户已填写域名，跳过此步骤，不覆盖。否则读取同一已验证安装制品或同一受信发行版本的 [Knot 域名助手清单](knot-devcloud-domain.json)。它是项目附带的调用入口，不是 Skill 本体；不需要把 Skill 复制到仓库或绑进启动服务。
+
+只有用户明确同意使用域名助手，并已授权操作目标 DevCloud 部署机时，才从公司批准的 Knot Market 流程核对清单里的 Skill ID、版本和官方元数据 `file_hash`。该值只固定市场元数据，不能作为已安装文件摘要或源码授权。若还未安装，需要另经用户批准走官方安装入口；无法从批准来源确认实际安装来历、版本或执行权限时，停止尝试该助手。没有可信公司工具、Bash 4+ 或目标机所需的已授权身份环境时，也直接转手填；不要代填身份变量，不收集凭据。
+
+获准后只在**同一台授权部署机**运行经官方流程验证的助手，只看它给出的本机域名候选。没有候选、只有 IP、域名歧义、来源不明，或与用户授权范围不匹配时，保留原有输入并让用户手填获准的 FQDN。单一结果也只是预填建议，先让用户确认。不要从外部电脑找同事机器、扫描网络、替代理登记 DNS、修改 Nginx、申请证书、开放公网或保存、回传原始技能输出及身份变量。候选不是证书、代理路由、网络访问或发布授权的证据；后续仍须走独立的企业 TLS/Host 和两端可达验证。本文没有宣称实际安装或调用了该 Skill。
+
+## V1 内网 HTTP：固定源快照，不给浏览器打包
+
+这是上面 AI 提示词的实际落地步骤。只支持公司已批准、端到目标主机加密保护、仅实例主人可进入的接入；普通办公网、裸 HTTP、通过未验证代理头传身份均不符合条件。入口不接受 Pivot 密码或浏览器票据，公司已有的主人认证和连接隔离由入口负责人核验。应用只经私有 UNIX 套接字接收经操作系统核实的专用本机接入 UID；不是普通共用代理 UID、root 或应用 UID。不能仅靠网络地址、配置文件中一条标记或服务监听宣布可用。
+
+1. 从批准的内网发行说明取得版本、提交、Git tree、引导器和 Ed25519 公钥独立 SHA。不能让待验目录或同一下载来源自证；执行第一行引导器之前先独立校验它的文件摘要。下载来源未准备好就报告缺授权或发行材料，不假造正式 URL。部署 AI 可从获准的固定内网代码/构建来源取入已审核快照，浏览器用户不下载制品。快照是包含 `manifest.json`、`manifest.sig` 和 `files/` 的真实目录，不需创建离线压缩包、不运行未验源码的构建脚本。
+2. 签名负载是无换行、ASCII 转义、排序键和紧凑分隔的规范 JSON；Ed25519 原始签名 64 字节。沿用原首装的版本、平台、序列、时间、引导器与官方 Magpie 锁字段及 `files`、`file_sizes`，删除两个归档字段，另外签入 `mode=intranet-http`、`purpose=pivot-intranet-source-v1`、`channel=internal-candidate`。 `files` 和 `file_sizes` 的路径都相对 `files/`；必须含同一构建的产品运行源码、可加载的 `frontend/dist`、本项目说明与 Knot 清单及锁定的 wheelhouse。禁止重签不同提交、未登记成员参与安装、软链接和路径越界；原首装包与更新清单都不能用于此入口。
+3. 已经独立验过的引导器由部署 AI 在非 root 专用账号上运行。下方变量必须来自真实审批或本机预检，不是默认值。首轮先带 `--check`，只核签名、文件、前端入口和依赖锁，不启动；全部审批和环境就绪才去掉 `--check`。官方 Magpie 文件由受信来源独立取得，不自动联网补拉。不会要求用户交 Pivot 密码。
+
+```sh
+/usr/bin/python3 -I -B "$VERIFIED_BOOTSTRAP" --mode intranet-http --origin "$APPROVED_HTTP_ORIGIN" \
+  --version "$VERSION" --build-commit "$BUILD_COMMIT" --build-tree "$BUILD_TREE" \
+  --bootstrap-sha256 "$BOOTSTRAP_PIN" --key "$INDEPENDENT_PEM" --key-sha256 "$PEM_PIN" \
+  --snapshot "$AUTHORIZED_SNAPSHOT_DIR" --root "$NEW_PRIVATE_ROOT" --python "$PY312" \
+  --python-sha256 "$PY312_PIN" --pg-bin "$PG16_BIN" --magpie "$OFFICIAL_MAGPIE_FILE" \
+  --ingress-uid "$APPROVED_CONNECTOR_UID" --check
+```
+
+4. 系统管理员核对专用系统账号、父目录、源快照与 `installation.json` 中的域名和接入 UID，将已钉定的相同引导器副本置于管理员独占路径，再审核并登记本次单元。在此之前不触碰已有 systemd 单元、网关、DNS、证书或防火墙。保护脚本把该入站配置和运行时的摘要一同固定进单元绑定；修改批准来源和 UID 要重新审核，不允许直接编辑安装记录提权。
+5. 本机 `ExecStartPost` 必须在已核身份的私有套接字读到本次实例的 `pivot2-intranet-http-v1` 健康状态；用相同本机探针打开工作台与登录页应被拒，不得据此说公司地址可用。入口负责人核验每次请求均通过该实例主人身份验证，且由专用接入 UID 从受保护链路发往套接字。保留浏览器真实 Host/Origin，不带 Authorization、Proxy-Authorization、Cookie 或自报身份及 Forwarded/X-Forwarded-* 头，不代理 Magpie/Worker/PG。不要同一个域名混用已有 HTTPS 实例或旧浏览器会话。再分别从两台获准设备（电脑和手机）打开真实工作台；对未认证路径验证进入失败。只在全部通过时交付固定地址 `http://已确认域名/pivot2/`；不通过就说明停点，不自动开启别的入口。
+6. 供应商首次授权走本机官方 Magpie 管理流程，用户自己打开供应商授权链接。不是所有供应商都支持异机回调，按官方提示操作，不暴露 Magpie 管理链接、回环口、票据或账号。Worker 同样由本人单独接入和配置所选 Agent，首次服务启动不把模型和 Agent 未配置当错误。首装工具不运行产品升级；既有 Web 更新说明、风险确认、真实进度、重启验证和回滚需按原受审更新链单独验，不把源码快照当升级件。
+
+## 附录：旧模式，仅 HTTPS 与本机
+
+下方命令及管理员步骤只属于旧 cloud（HTTPS）和 local，不适用于本版 intranet-http，也不是第二条用户入口。
+
+## 输入和信任
+
+- Linux x86_64，独立服务账号与隔离组，非 root，受信父目录下新建私有安装根（不要直接指向已有部署）。配置、密码和库在 `state/`，应用在 `app/`，解释器在 `runtime/`。系统安装引导用受信的系统 Python 3.11+ 和 /usr/bin/openssl 3；应用按此候选固定受信的原生 Python 3.12 + venv/pip、PG16 的 postgres/initdb。需要管理员核过的 Python 3.12 真实绝对路径（非链接）、独立文件 SHA 和所属系统标准库。不会从 PATH 自动找解释器。Debian 13 的默认软件名对应版本可能不同，不得仅据“已安装 Python 和 PG”判定就绪。
+- 只从**已批准的发行说明**取得以下信息。脚本独立 SHA 和公钥 PEM 字节 SHA 必须由可信渠道钉死，不能从同一个待验证下载目录自证。用户不需要 Git。不可 `curl | sh`，不传密钥。不要把示例变量当成实际发布地址。
+- `--source` 仅接受固定的 HTTPS 原点，无路径、跳转、凭据或查询参数。清单在 `/install/v1/<版本>/manifest.json` 和 `manifest.sig`；制品在 `/install/v1/blobs/<SHA256>.tar.gz`。离线把 `--source "$SOURCE"` 换为 `--offline "$ABSOLUTE_MIRROR_ROOT"`，目录结构相同，另加 `--magpie "$OFFICIAL_MAGPIE_FILE"` 指向独立取得的官方文件。离线模式不降级网络拉取。不要把第三方程序混入 Pivot 发布件。
+- 仅在网络政策允许时，从锁定的官方地址独立取 Magpie 0.1.5565，校验签名清单与锁文件中的 SHA、实际字节数；仅下载，不在此处授权第三方插件或账号。依赖用离线 wheelhouse + 完整 SHA，不在安装时浮动解析 PyPI。允许尚未配置供应商；模型列表为空不代表安装失败，更不能声称已可推理。默认主端口 18771，主端口 +1 为私有数据库、+2 为模型网关、+3 为本机 Magpie 管理口；不公开这些端口或管理凭据。切换模式、重新部署或升级须走专门流程，当前首次安装拒绝已有目录。
+
+```sh
+# 请按已批准的发行说明填入变量；BOOTSTRAP_SHA256 与 PEM_SHA256 来自独立信任锚。
+set -eu
+umask 077
+: "${BOOTSTRAP_URL:?缺少受信引导器 URL}" "${PEM_URL:?缺少公钥 URL}"
+: "${BOOTSTRAP_SHA256:?缺少独立脚本摘要}" "${PEM_SHA256:?缺少独立公钥摘要}"
+TEMP_DIR=$(mktemp -d)
+BOOTSTRAP="$TEMP_DIR/pivot.py"
+PEM="$TEMP_DIR/key.pem"
+get() {
+  status=$(curl -q --proto '=https' --silent --show-error --fail --max-time 60 \
+           --max-filesize 1048576 --output "$2" --write-out '%{http_code}' -- "$1")
+  test "$status" = 200
+}
+get "$BOOTSTRAP_URL" "$BOOTSTRAP"
+get "$PEM_URL" "$PEM"
+printf '%s  %s\n' "$BOOTSTRAP_SHA256" "$BOOTSTRAP" "$PEM_SHA256" "$PEM" | sha256sum --check --strict -
+set -- --mode cloud --origin "$ORIGIN" --version "$VERSION" --key "$PEM" --key-sha256 "$PEM_SHA256" \
+       --source "$SOURCE" --root "$NEW_ROOT" --python "$PY312" --python-sha256 "$PY312_SHA256" --pg-bin "$PG16_BIN"
+# 仅本机：将 --mode cloud --origin "$ORIGIN" 换为 --mode local。不要增加公网站点。
+/usr/bin/python3 -I -B "$BOOTSTRAP" "$@" --check
+/usr/bin/python3 -I -B "$BOOTSTRAP" "$@"
+```
+
+`--check` 仅验清单、签名、引导器、压缩包和所有文件的路径/摘要/长度，不运行载荷，也不代表依赖可用。实际安装校验运行依赖、本机端口、systemd 与内网 Unix 套接字能力，再校验官方程序、准备运行时与初始身份。文件准备成功不等于服务已启动。
+
+## 管理员接续与撤回
+
+1. 准备服务时，管理员将同一受信引导器复制到 root 独占的 `/usr/local/libexec/pivot2-v1/bootstrap.py`；**复制后**再次对照独立 SHA 复核，整个路径仅管理员可写。已存在不同版本时停止，不能覆盖。系统服务由 `/usr/bin/python3 -I -B -S` 执行这个保护程序，只有它能用单元里固定的摘要验证 `runtime.seal`，核对原生 3.12、`runtime/bin/python` 和 `runtime/pyvenv.cfg` 对象、摘要和权限，再在同一文件描述符上进入虚拟环境。`venv --copies` 不提供独立标准库，不代替系统运行时的管理与更新；升级或替换基础解释器之后须重新审核，不能复用旧绑定。不能拿 `runtime/python3.12/…`、`bin/python3`、系统解释器做替代。
+2. 管理员单独核实服务名 `pivot2-v1.service`、安装根和端口均未被其他部署使用。不要直接把可被普通账号改写的单元作为 root 执行。把生成的单元**复制到管理员独占的暂存文件后审阅这一个副本**，仅允许 `User/Group` 为指定非零账号/隔离组、两个固定的 Python 命令和本安装根。审核并做 `systemd-analyze verify` 后，获得授权才登记到系统单元目录，执行 daemon-reload、enable --now；不覆盖同名文件。
+3. `ExecStartPost` 要求就绪探针通过。手动复验由专用账号执行审核后单元 `ExecStartPost=` 对应的完整保护命令，不直接运行运行目录里的 Python。本机模式仅限本机浏览器。内网模式同时验证 UNIX 对端身份、受保护的套接字、应用/实例版本和未登录跳转，不能以监听端口替代。失败先看本单元的去敏错误；切勿向外发送日志或原始状态目录。
+4. 管理员仅审核已批准的同机接入组件连接 `/run/pivot2-v1/owner.sock` 的隔离组权限，不由安装器改动网关；远端网关不能直接连接本机套接字，若无已授权同机接入组件，停在此处。目录 0750、套接字 0660。只接专用 HTTPS 域名，保留精确 Host 与浏览器真实 Origin，清理客户端转发头；禁止路径归一化绕开产品边界。不能把 Worker、数据库、Magpie 工作台或网关的 TCP 端口暴露给公网。不得未经授权安装、修改或重新加载现有代理。
+5. 从企业内网核对内网 DNS 的 A/AAAA、域名、企业证书完整链及 SNI、实际 `/api/health` 的 `contract=pivot2-cloud-v1`、`version` 与 `state/instance` 的非敏感标识、`/pivot2/` 未登录 303 到 `/login`。电脑、手机分别在公司网络或授权 VPN 上登录，确认会话不互踢、工作台消息和实时流可用，SSH 退出及重启后地址不变。缺任一证据只报本段已验证范围。
+6. 校验或取件失败不会创建目标安装根。首次准备失败将**仅本次新建的根**隔离到同级的 `.incomplete-…` 目录；可能含私有状态，不外发、不自动删除。意外中断遗留的目录需人工核实，不自动重置旧库。服务启动失败只撤本次登记的单元；入口失败只复原本次目标站点修改并验证原站。未完成恢复不可报正常。此候选不提供跨版本数据库回退，不更改既有发行升级器的白名单、来源、信任锚和保护逻辑。

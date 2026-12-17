@@ -16,8 +16,17 @@ class ReturnRequest(BaseModel):
     note: str = Field(default='',max_length=200)
 
 
-def owner(request,settings):
+def local_owner(request, settings):
+    """Shared loopback owner check, independent of whether a terminal is enabled."""
     from pivot_app.api.takeover import local_only
+
+    local_only(settings, request.headers)
+    cookie = request.cookies.get("pivot_owner", "")
+    if not settings.terminal_cookie or not secrets.compare_digest(cookie.encode(), settings.terminal_cookie.encode()):
+        raise HTTPException(403, "请从本机工作台重新进入")
+
+
+def owner(request,settings):
     if not settings.terminal_enabled:
         raise HTTPException(404,'终端未启用')
     if settings.public_origin:
@@ -27,9 +36,7 @@ def owner(request,settings):
             request.scope.get('pivot.owner') is not True):
             raise HTTPException(403,'需要受信任的主人会话')
     else:
-        local_only(settings,request.headers)
-        if not settings.terminal_cookie or not secrets.compare_digest(request.cookies.get('pivot_owner',''),settings.terminal_cookie):
-            raise HTTPException(403,'请从本机工作台重新进入')
+        local_owner(request, settings)
 
 
 def record(ledger,terminals,wid,frame):

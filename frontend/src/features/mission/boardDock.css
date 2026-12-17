@@ -1,0 +1,87 @@
+/* Single-view cards share the lane scrollport, not one scroll per row.
+   The ordinary all/project board keeps its four tracks and horizontal reveal. */
+.pivot-workspace [data-board-drawer] { animation: none; }
+/* Presence removal can follow the last animation frame by one commit.
+   Once its inline movement clears, an exiting sheet must stay offstage. */
+.pivot-workspace [data-board-drawer][inert] {
+  pointer-events: none; transform: translateX(calc(100% + 8px));
+}
+.pivot-workspace:has([data-board-drawer]:not([inert])) [data-board-drawer][inert] { visibility: hidden; }
+
+@media (min-width: 768px) {
+  .pivot-workspace:has(.board:not([data-mission-filter="all"])) {
+    /* 274px of usable page width plus the panel's 8px trailing inset.
+       Both the page and the drawer resolve percentages against the stage. */
+    --board-sidebar: var(--workspace-sidebar);
+    --board-drawer: min(clamp(478px, 38.5vw, 636px), calc(100% - var(--board-sidebar) - 282px));
+  }
+  .pivot-workspace:has(.board:not([data-mission-filter="all"])) [data-board-drawer] {
+    width: var(--board-drawer);
+  }
+  .pivot-workspace:has([data-board-drawer]:not([inert])) .mission-page:has(.board:not([data-mission-filter="all"])) {
+    margin-inline-end: calc(var(--board-drawer) + 8px);
+    --board-cell: max(212px, 40%);
+  }
+  /* A steady inset prevents a visible jump across the four-lane board's
+     1000px container breakpoint, also during intermediate motion frames. */
+  .pivot-workspace [data-desktop-board] .board:not([data-mission-filter="all"]) {
+    --lane-inset: 9px; --card-pad: 14px 15px 13px; padding: 18px;
+  }
+  .pivot-workspace [data-desktop-board] .board:not([data-mission-filter="all"]) .card__goal { font-size: 15px; }
+  .pivot-workspace [data-desktop-board] .board:not([data-mission-filter="all"]) .card__line { font-size: 13.5px; }
+  .pivot-workspace .mission-page .board:not([data-mission-filter="all"])::after { content: none; }
+  .pivot-workspace .mission-page .board:not([data-mission-filter="all"]) > .col-wrap {
+    flex: 1 1 auto; width: 100%; max-width: none; min-width: 0;
+  }
+  .pivot-workspace .board:not([data-mission-filter="all"]) .col__list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--board-cell, 242px)), 1fr));
+    grid-auto-rows: max-content;
+    align-content: start;
+    align-items: stretch;
+  }
+  .pivot-workspace .board:not([data-mission-filter="all"]) .col__list > .card {
+    min-width: 0; max-width: none;
+  }
+  .pivot-workspace .board:not([data-mission-filter="all"]) .card__host,
+  .pivot-workspace .board:not([data-mission-filter="all"]) .card__underlay {
+    width: 100%; height: 100%; min-width: 0; transition-property: box-shadow, border-color;
+  }
+  .pivot-workspace .board:not([data-mission-filter="all"]) .card__meta {
+    margin-top: auto; padding-top: 12px;
+  }
+  /* Only while interpolating the two measured grids. Nodes stay in DOM order. */
+  .pivot-workspace .board:not([data-mission-filter="all"]) .col__list[data-reflow] {
+    display: block; position: relative;
+  }
+  .pivot-workspace .col__list[data-reflow] > .card {
+    position: absolute; inset: 0 auto auto 0;
+    transition: none; overflow: hidden;
+  }
+  .pivot-workspace .col__list[data-reflow] .card__underlay { overflow: hidden; }
+  .pivot-workspace .col__list[data-reflow] .card__meta { flex: none; }
+
+  @container (max-width: 510px) {
+    .pivot-workspace .mission-page .mc-page-header { gap: 4px; padding-inline: 8px; }
+    .pivot-workspace .mission-page .mc-page-header .board-dispatch-label { display: none; }
+    .pivot-workspace .mission-page .mc-page-header__tools .mc-page-header__icon:last-child {
+      margin-inline-start: 2px; padding-inline: 7px;
+    }
+    .pivot-workspace .mission-page .mc-page-header .pivot-capacity {
+      min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .pivot-workspace .mission-page .mc-display { max-width: calc(100% - 16px); }
+  }
+  @container (max-width: 380px) {
+    .pivot-workspace .mission-page .mc-page-header { gap: 1px; padding-inline: 4px; }
+    .pivot-workspace .mission-page .mc-page-header__title {
+      font-size: 14px; padding-inline: 4px; gap: 4px; min-width: 0;
+    }
+    .pivot-workspace .mission-page .mc-page-header__title svg:first-child { display: none; }
+    .pivot-workspace .mission-page .mc-page-header__tools { gap: 1px; }
+    .pivot-workspace .mission-page .mc-page-header .board-filter { padding-inline: 4px; }
+  }
+}
+@media (min-width: 768px) and (max-width: 900px) {
+  .pivot-workspace:has(.board:not([data-mission-filter="all"])) { --board-sidebar: 0px; }
+}

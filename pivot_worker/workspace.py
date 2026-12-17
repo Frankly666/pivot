@@ -11,6 +11,8 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable
 
+from pivot_worker.pinned_repo import WorkspaceBindingError, git_local, verified_checkout
+
 # Only Magpie gateway wiring is copied from the operator's Claude settings into the
 # per-job CLAUDE_CONFIG_DIR. Everything else (other secrets, personal preferences) stays out.
 MAGPIE_GATEWAY_ENV_KEYS = frozenset({
@@ -28,10 +30,28 @@ def _run_git(cwd: Path, *args: str) -> tuple[int, str]:
     return proc.returncode, (proc.stdout or "").strip()
 
 
-def prepare_workspace(job: dict[str, Any], work_root: Path) -> Path:
+def worktree_for(work_root, job_id):
+    name = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(job_id or "job"))[:48]
+    return work_root / "worktrees" / name
+
+
+def prepare_workspace(job: dict[str, Any], work_root: Path, *, project_root=None, projects=None) -> Path:
     access = str(job.get("access") or "readonly")
     job_id = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(job.get("job_id") or "job"))[:48]
     repo_info = job.get("repo") or {}
+    if access == "worktree":
+        repo = verified_checkout(project_root, projects or {}, repo_info)
+        directory = worktree_for(work_root, job_id)
+        if directory.exists() or directory.is_symlink() or directory != directory.resolve():
+            raise WorkspaceBindingError("existing worktree requires explicit review")
+        directory.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            git_local(repo, "worktree", "add", "--detach", str(directory), repo_info["base_sha"])
+            if git_local(directory, "rev-parse", "--verify", "HEAD") != repo_info["base_sha"]:
+                raise WorkspaceBindingError("created worktree does not match the pin")
+        except (subprocess.SubprocessError, OSError, UnicodeError):
+            raise WorkspaceBindingError("could not create the pinned worktree") from None
+        return directory
     repo_path = Path(str(repo_info.get("path"))) if isinstance(repo_info, dict) and repo_info.get("path") else None
     if access == "readonly" or repo_path is None or not (repo_path / ".git").exists():
         ws = work_root / "scratch" / job_id
@@ -83,13 +103,16 @@ def magpie_gateway_env(host_settings: dict[str, Any] | None = None) -> dict[str,
     return {**copied, "ANTHROPIC_BASE_URL": base.rstrip("/"), "ANTHROPIC_AUTH_TOKEN": token}
 
 
-def write_magpie_settings(config_root: Path, *, job_model: str | None = None, host_settings: dict[str, Any] | None = None) -> Path:
+def write_magpie_settings(config_root: Path, *, job_model: str | None = None, host_settings: dict[str, Any] | None = None,
+                          gateway: tuple[str, str] | None = None) -> Path:
     """Materialize settings.json with Magpie gateway wiring into the job config dir.
 
     Called from `materialize_claude_config`; `--model` on the CLI remains authoritative,
     and interactive takeover reuses this same config dir.
     """
-    data: dict[str, Any] = {"env": magpie_gateway_env(host_settings)}
+    api_env = (magpie_gateway_env(host_settings) if gateway is None
+               else {"ANTHROPIC_BASE_URL": gateway[0], "ANTHROPIC_AUTH_TOKEN": gateway[1]})
+    data: dict[str, Any] = {"env": api_env}
     model = str(job_model or "").strip()
     if "/" in model and not any(ch.isspace() for ch in model):
         data["model"] = model
@@ -152,6 +175,7 @@ def materialize_claude_config(
     job_model: str | None = None,
     equipment: list[dict[str, Any]] | None = None,
     skill_fetch: Callable[[dict[str, Any]], bytes] | None = None,
+    gateway: tuple[str, str] | None = None,
 ) -> dict[str, Any]:
     """Overlay the Worker template, the plugin and the job's equipment into CLAUDE_CONFIG_DIR.
 
@@ -185,5 +209,5 @@ def materialize_claude_config(
     env_keys = _merge_equipment_mcp(servers, equipment or [])
     if servers:
         _write_private(config_root / "mcp.json", json.dumps({"mcpServers": servers}, ensure_ascii=False, indent=2) + "\n")
-    write_magpie_settings(config_root, job_model=job_model)
+    write_magpie_settings(config_root, job_model=job_model, gateway=gateway)
     return {"servers": sorted(servers), "mcp_env_keys": sorted(set(env_keys)), "skills": [str(r.get("slug")) for r in equipment or [] if r.get("kind") == "skill"]}

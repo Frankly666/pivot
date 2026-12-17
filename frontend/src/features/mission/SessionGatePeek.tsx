@@ -9,42 +9,46 @@
  * There is deliberately no composer, no task-detail GET, no artifact or walker
  * path — this is a session gate, not a task.
  */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { CardAction, GateDto, WorkItemDto } from '../../contracts/api'
+import { keepDialogFocus } from '../../ui/keepDialogFocus'
 import { CloseGlyph } from '../../ui/primitives'
 import { CardSheet } from './CardSheet'
-import { motion, peekPanelMotion, useReduceMotion } from './boardMotion'
+import { BoardDock } from './BoardDock'
 import { sessionCardActions } from './sessionGates'
 
-export function SessionGatePeek({ item, gate, connected, onClose, onRunAction }: {
+export function SessionGatePeek({ item, gate, connected, compact, onClose, onRunAction }: {
   readonly item: WorkItemDto
   readonly gate: GateDto
   readonly connected: boolean
+  readonly compact?: boolean
   readonly onClose: () => void
   readonly onRunAction: (action: CardAction, text?: string) => void
 }) {
-  const reduce = useReduceMotion()
-  const pm = peekPanelMotion(reduce)
   const actions = sessionCardActions(item, [gate])
-  const [sheet, setSheet] = useState<CardAction | null>(actions[0] ?? null)
+  const sheet = actions[0]
+  const [folded, setFolded] = useState(false)
+  const reopen = useRef<HTMLButtonElement>(null)
+  const reply = useRef<HTMLDivElement>(null)
   const message = typeof gate.payload?.question === 'string' ? gate.payload.question : ''
   return (
-    <motion.aside
+    <BoardDock
       className="mission-peek"
       data-mission-peek="open"
       data-mission-session-gate-peek={gate.id}
       role="dialog"
-      aria-modal="false"
+      aria-modal={!!compact}
+      onKeyDown={event => {
+        if (compact) keepDialogFocus(event)
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing) onClose()
+      }}
       aria-labelledby="mission-session-gate-title"
-      initial={pm.initial}
-      animate={pm.animate}
-      exit={pm.exit}
     >
       <header className="mission-modal-bar">
         <div className="mission-modal-bar__title-wrap">
           <h2 id="mission-session-gate-title" title={message}>会话澄清</h2>
         </div>
-        <button type="button" className="mission-modal-bar__btn" aria-label="关闭" title="关闭弹窗 (Esc)" onClick={onClose}>
+        <button type="button" autoFocus={compact} className="mission-modal-bar__btn" aria-label="关闭" title="关闭弹窗 (Esc)" onClick={onClose}>
           <CloseGlyph />
         </button>
       </header>
@@ -63,7 +67,7 @@ export function SessionGatePeek({ item, gate, connected, onClose, onRunAction }:
         </div>
       </div>
       {sheet ? (
-        <div className="mission-peek__sheet" data-peek-card-sheet data-kernel-gate-sheet data-kernel-gate-id={gate.id}>
+        <div ref={reply} hidden={folded} className="mission-peek__sheet" data-peek-card-sheet data-kernel-gate-sheet data-kernel-gate-id={gate.id}>
           <CardSheet
             key={sheet.id}
             item={item}
@@ -71,11 +75,19 @@ export function SessionGatePeek({ item, gate, connected, onClose, onRunAction }:
             actions={actions}
             initial={sheet}
             connected={connected}
-            onRun={(action, text) => { setSheet(null); onClose(); onRunAction(action, text) }}
-            onClose={() => setSheet(null)}
+            onRun={(action, text) => { onClose(); onRunAction(action, text) }}
+            onClose={() => {
+              setFolded(true)
+              requestAnimationFrame(() => reopen.current?.focus({ preventScroll: true }))
+            }}
           />
         </div>
       ) : null}
-    </motion.aside>
+      {/* Folding is not cancellation: keep CardSheet mounted and retain its draft until this gate closes. */}
+      {sheet && folded && <button ref={reopen} className="mobile-gate-reopen" type="button" onClick={() => {
+        setFolded(false)
+        requestAnimationFrame(() => reply.current?.querySelector('input')?.focus())
+      }}>回答问题</button>}
+    </BoardDock>
   )
 }

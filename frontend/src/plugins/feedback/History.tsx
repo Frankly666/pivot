@@ -3,9 +3,11 @@ import { Image as ImageIcon, Inbox } from 'lucide-react'
 import type { FeedbackItem } from '../../contracts/feedback'
 import { api, device } from './input'
 
+type PreviewImage = (url: string, trigger: HTMLButtonElement) => void
+
 const labels = { pending: '待分析', processing: '处理中', verifying: '待验证', resolved: '已解决' }
 
-function Original({ id, index, preview }: { id: string; index: number; preview: (url: string) => void }) {
+function Original({ id, index, preview }: { id: string; index: number; preview: PreviewImage }) {
   const [url, setUrl] = useState('')
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -19,12 +21,12 @@ function Original({ id, index, preview }: { id: string; index: number; preview: 
     }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
     return () => { controller.abort(); if (src) URL.revokeObjectURL(src) }
   }, [id, index])
-  return <button className="fb-original" aria-label={`查看原图 ${index + 1}`} disabled={!url} onClick={() => preview(url)}>
+  return <button className="fb-original" aria-label={`查看原图 ${index + 1}`} disabled={!url} onClick={event => preview(url, event.currentTarget)}>
     {url ? <img src={url} alt="" /> : failed ? '加载失败' : <ImageIcon size={16} />}
   </button>
 }
 
-export function FeedbackHistory({ preview }: { preview: (url: string) => void }) {
+export function FeedbackHistory({ preview }: { preview: PreviewImage }) {
   const [rows, setRows] = useState<FeedbackItem[]>()
   const [page, setPage] = useState(0)
   const [failed, setFailed] = useState(false)

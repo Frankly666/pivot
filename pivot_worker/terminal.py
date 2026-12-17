@@ -11,6 +11,7 @@ import sys
 import codecs
 import pty
 import queue
+import re
 import select
 import shutil
 import signal
@@ -27,16 +28,19 @@ from pivot_worker.procguard import JobChild, kill_group_if_ours, spawn_terminal_
 from pivot_worker.workspace import prepare_workspace
 
 _FRAME_LIMIT = 4096
+_LOCAL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 
 
 def read_session_id(config_dir: Path) -> str | None:
     """Session id persisted by the -p adapter's `system/init` parse."""
     path = Path(config_dir) / "session_id"
     try:
+        if not path.is_file() or path.resolve() != path.absolute() or path.stat().st_size > 130:
+            return None
         raw = path.read_text(encoding="utf-8").strip()
-    except OSError:
+    except (OSError, UnicodeError, RuntimeError):
         return None
-    return raw if raw and all(ch.isalnum() or ch in "-_" for ch in raw) and len(raw) <= 128 else None
+    return raw if _LOCAL_ID.fullmatch(raw) else None
 
 
 def terminal_env(config_dir: Path, state_dir: Path, access: str, readonly_only: bool) -> dict[str, str]:
@@ -69,16 +73,21 @@ class TerminalPTY:
         self.command = command
         self.terminal_id = str(command.get("terminal_id") or "")
         self.job_id = str(command.get("job_id") or "")
+        if command.get("mode") == "resume" and (not _LOCAL_ID.fullmatch(self.job_id) or not command.get("workspace_path")):
+            raise PermissionError("resume unavailable")
         self.workspace = Path(command['workspace_path']).resolve() if command.get('workspace_path') else prepare_workspace({'job_id':self.job_id},state_dir)
         if self.workspace not in {(state_dir/folder/self.job_id).absolute() for folder in ('scratch','worktrees')} or not self.workspace.is_dir():
             raise ValueError('workspace unavailable')
         self.config_dir = state_dir / "configs" / self.job_id
-        self.session_id = str(command.get("claude_session_id") or "") or read_session_id(self.config_dir)
+        self.session_id = None
         writable = (not command.get('readonly_only') and command.get('access')=='worktree' and command.get('mode')=='pause')
         env = {'PATH':'/usr/bin:/bin','HOME':str(self.workspace),'TERM':'xterm-256color','LANG':'C.UTF-8',
                'HISTFILE':'/dev/null','PS1':'\\w $ '}
         if command.get('mode')=='resume':
-            if command.get('readonly_only') or not self.session_id or command.get('access')!='worktree':
+            self.session_id = read_session_id(self.config_dir)
+            recorded = command.get("claude_session_id")
+            if (command.get("readonly_only") or command.get("access") != "worktree" or not self.session_id
+                    or (recorded is not None and recorded != self.session_id)):
                 raise PermissionError('resume unavailable')
             env = terminal_env(self.config_dir,state_dir,'worktree',False)
             command_line = [*build_interactive_cmd('worktree',False,self.session_id),'--model','workbuddy/hy4std']
@@ -190,7 +199,9 @@ class TerminalManager:
             try:
                 term = self._runner(payload, self.state_dir)
             except Exception as exc:  # noqa: BLE001 - honest error, never a fake terminal
-                self.terminals[tid] = _FailedTerminal(tid, f"终端无法启动：{type(exc).__name__}")
+                reason = ("无法确认或恢复此作业的 Claude Code 原会话，请查看执行记录。"
+                          if payload.get("mode") == "resume" else f"终端无法启动：{type(exc).__name__}")
+                self.terminals[tid] = _FailedTerminal(tid, reason)
                 return
             term.register(self.children, self.records)
             self.terminals[tid] = term

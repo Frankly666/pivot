@@ -1,0 +1,365 @@
+/* Board chrome follows the breakpoint where workspace.css hides the sidebar.
+   Keep desktop and touch controls on the same actions and projection. */
+.mobile-board-control, .mobile-board-query, .mobile-panel-backdrop { display: none; }
+[data-mission-session-gate-peek] [data-peek-card-sheet][hidden] { display: none; }
+.mobile-gate-reopen {
+  flex: none; min-height: 44px; margin: 12px; border-radius: 12px;
+  background: var(--ds-primary); color: var(--ds-primary-foreground);
+}
+
+@media (max-width: 900px) {
+  .pivot-workspace .mc-page-header {
+    gap: 0;
+    padding-inline: 6px;
+    height: 56px;
+    background: var(--ds-surface);
+    border-bottom: 1px solid var(--pivot-hairline);
+  }
+  .pivot-workspace .mc-page-header__title {
+    min-width: 0; flex-shrink: 1; height: 44px; padding-inline: 6px;
+    font-size: 17px; line-height: 24px; font-weight: 650; gap: 5px;
+  }
+  .pivot-workspace .mc-page-header__title span { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+  .pivot-workspace .mc-page-header__title svg { flex: none; }
+  .pivot-workspace .mc-page-header__title svg:first-child { display: none; }
+  .pivot-workspace .mc-page-header__tools { gap: 0; }
+  .pivot-workspace :is(.mobile-board-control, .mc-page-header__icon, .col__icon-btn, .col__grip) {
+    display: inline-grid; place-items: center; flex: none; padding: 0;
+    width: 44px; height: 44px; border: 0; border-radius: 12px;
+    background: transparent; color: var(--phone-secondary); cursor: pointer;
+  }
+  .pivot-workspace :is(.mc-page-header__icon, .col__icon-btn) svg { width: 19px; height: 19px; }
+  .mc-panel[data-mobile-open] .quick-dispatch button.quick-dispatch__expand {
+    width: 44px; height: 44px;
+  }
+  .mc-panel[data-mobile-open] .quick-dispatch[data-has-expand] textarea { padding-inline-end: 48px; }
+  .pivot-workspace .mc-page-header :is(button:active, button[aria-expanded="true"]) { color: var(--phone-accent); background: var(--phone-tint); }
+  .pivot-workspace .mc-page-header .mc-display {
+    top: calc(100% + 4px); right: 8px;
+    max-width: calc(100% - 16px); padding: 10px;
+    max-height: calc(var(--pivot-viewport-height, 100dvh) - 138px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overflow: auto; overscroll-behavior: contain; border-radius: 16px;
+  }
+  .pivot-workspace .mc-page-header [data-mc='filter-popover'] { left: 8px; right: auto; }
+  .pivot-workspace .mc-display__section { gap: 3px; }
+  .pivot-workspace .mc-display__section + .mc-display__section { margin-top: 6px; border-top: 1px solid var(--pivot-hairline); padding-top: 6px; }
+  .pivot-workspace :is(.mc-display__row, .mc-display__foot) { font-size: 13px; min-height: 28px; }
+  .pivot-workspace .mc-display__action, .pivot-workspace .mc-display__btn { min-height: 44px; min-width: 44px; font-size: 14px; }
+  .pivot-workspace [data-mc='filter-popover'] .mc-display__action { justify-content: space-between; }
+  .pivot-workspace .mc-display__pad { font-size: 16px; line-height: 1.5; }
+
+  .mobile-panel-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 48;
+    background: color-mix(in srgb, var(--ds-primary) 28%, transparent);
+  }
+  .pivot-workspace .mc-panel[data-mobile-open] {
+    position: fixed; inset: var(--pivot-viewport-top, 0px) auto auto 0; z-index: 49;
+    width: min(90vw, 372px); max-height: none; height: var(--pivot-viewport-height, 100dvh);
+    display: flex; overflow: hidden; background: var(--ds-surface);
+    border-radius: 0 20px 20px 0; box-shadow: var(--ds-floating-shadow);
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .mc-panel[data-mobile-open] .mc-panel__header { justify-content: space-between; height: 56px; border-bottom: 1px solid var(--pivot-hairline); }
+  .mc-panel[data-mobile-open] h2 { font-size: 17px; }
+  .mc-panel[data-mobile-open] .mc-section { margin-top: 6px; }
+  .mc-panel[data-mobile-open] :is(.mc-section__head, .mc-section__toggle, .mc-row, .mc-tree__link, .mc-tree__issue, .mc-tree__more button) {
+    min-height: 44px; height: auto; font-size: 14px; border-radius: 11px;
+  }
+  .mc-panel[data-mobile-open] .mc-section__toggle { flex: 1; }
+  .mc-panel[data-mobile-open] .mc-tree__caret { width: 44px; height: 44px; }
+  .mc-panel[data-mobile-open] .mc-tree__row { gap: 0; padding: 0 10px 0 0; }
+  .mc-panel[data-mobile-open] .mc-row__label { font-size: 14px; }
+  .mc-panel[data-mobile-open] .mc-row[data-active="true"] { color: var(--phone-accent); background: var(--phone-tint); }
+  .mc-panel[data-mobile-open] .mc-panel__footer { flex: none; padding: 10px 12px; max-height: 52%; overflow-y: auto; }
+  .mc-panel[data-mobile-open] .quick-dispatch { border-radius: 16px; background: var(--ds-page-canvas); }
+  .mc-panel[data-mobile-open] .quick-dispatch textarea { min-height: 44px; max-height: min(120px, 19dvh); font-size: 16px; line-height: 1.45; }
+  .mc-panel[data-mobile-open] .quick-dispatch__bar { margin-top: 0; font-size: 12px; }
+  .mc-panel[data-mobile-open] .quick-dispatch__bar button { width: 44px; height: 44px; }
+  .mc-panel[data-mobile-open] .quick-dispatch__bar svg { width: 20px; height: 20px; }
+
+  .pivot-workspace .mc-search__overlay { inset: var(--pivot-viewport-top, 0px) 0 auto; height: var(--pivot-viewport-height, 100dvh); }
+  .pivot-workspace .mc-search { width: 100%; height: 100%; margin: 0; border-radius: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .pivot-workspace .mc-search__frame { height: 100%; border-radius: 0; }
+  .pivot-workspace .mc-search__input-row { padding: 8px 10px 8px 18px; gap: 6px; }
+  .pivot-workspace .mc-search__input { font-size: 16px; min-height: 44px; padding: 0 10px; border-radius: 12px; background: var(--pivot-wash); }
+  .pivot-workspace .mc-search__input:focus-visible { outline: 2px solid color-mix(in srgb, var(--phone-accent) 60%, transparent); outline-offset: -2px; }
+  .pivot-workspace .mc-search__input-row button:last-of-type { color: var(--phone-accent); font-size: 14px; }
+  .pivot-workspace .mc-search__list { flex: 1; min-height: 0; max-height: none; overscroll-behavior-y: contain; }
+  .pivot-workspace .mc-search__row { min-height: 56px; padding: 12px 18px; font-size: 15px; line-height: 1.5; border-bottom: 1px solid var(--pivot-hairline); }
+  .pivot-workspace .mc-search__row-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  .pivot-workspace .mc-search__row-meta { font-size: 12px; max-width: 30%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+  .pivot-workspace .mc-search__esc, .pivot-workspace .mc-search__footer span:first-child { display: none; }
+  .mobile-board-query {
+    display: flex; flex: none; align-items: center; gap: 12px; max-width: calc(100% - 24px); min-height: 44px;
+    margin: 5px 12px 0; padding-inline: 12px; border-radius: 12px; font-size: 14px;
+    color: var(--phone-accent); background: var(--phone-tint); align-self: flex-start;
+  }
+  .mobile-board-query span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+  .mobile-board-query svg { flex: none; }
+  .pivot-workspace .offline-bar { gap: 6px; margin: 0; padding-block: 4px; border-radius: 0; }
+  .pivot-workspace .offline-bar button { flex: none; min-height: 44px; }
+  .sa41-shell .pivot-workspace .col__grip { touch-action: none; justify-content: center; }
+  .pivot-workspace .col__grip svg { width: 16px; height: 16px; }
+  .pivot-workspace .col__head { height: 44px; padding: 0; margin: 0; }
+  .pivot-workspace .col__title { font-size: 15px; margin-left: -6px; }
+  .pivot-workspace .col__count { min-width: 21px; line-height: 21px; padding: 0 6px; text-align: center; border-radius: 8px; background: var(--pivot-wash); color: var(--phone-secondary); }
+}
+
+@media (min-width: 768px) and (max-width: 900px) {
+  .pivot-workspace .mission-page .board > .col-wrap {
+    flex: 0 0 calc((100% - 2 * var(--pivot-board-gutter)) / 3);
+    min-width: 214px;
+  }
+  .pivot-workspace .col__title { white-space: nowrap; font-size: 14px; }
+  .pivot-workspace .board .card__priority { margin-left: 0; }
+}
+
+/* One scroll owner below 768px. With larger touch screens keep the original
+   horizontal board and vertical lanes, but every sidebar action is reachable. */
+@media (max-width: 767px) {
+  .pivot-workspace .mission-page .board {
+    flex-direction: column; flex: 1 1 0%; gap: 12px;
+    overflow: hidden auto; overscroll-behavior-y: contain;
+    padding: 4px clamp(10px, 3.6vw, 22px) 24px;
+    background: color-mix(in srgb, var(--ds-surface) 56%, var(--ds-app-shell));
+  }
+  .pivot-workspace .board :is(.col-wrap, .col, .col__scroll) {
+    flex: none; min-width: 0; width: 100%; min-height: 0; height: auto;
+    max-height: none; overflow: visible; padding: 0; gap: 2px;
+  }
+  .pivot-workspace .board__drop-line { inset: -4px 0 auto; width: 100%; height: 2px; }
+
+  .pivot-workspace [data-mission-session-gate-peek] {
+    inset: 0; width: 100%; border-radius: 0; box-shadow: none;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+}
+
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse) {
+  [data-mission-session-gate-peek] .mission-modal-bar__btn,
+  [data-mission-session-gate-peek] .mission-peek__sheet .card-sheet__close { width: 44px; height: 44px; }
+  .pivot-workspace [data-mission-session-gate-peek] .mission-peek__page { padding: 16px; }
+  [data-mission-session-gate-peek] .mission-peek__title { font-size: 19px; line-height: 1.5; }
+  [data-mission-session-gate-peek] .mission-peek__pill { max-width: 100%; overflow-wrap: anywhere; white-space: normal; height: auto; min-height: 28px; }
+  [data-mission-session-gate-peek] :is(.mission-peek__description, .card-sheet__head, .card-sheet__body, .card-sheet__hint, .capsule__clip) { display: none; }
+  [data-mission-session-gate-peek] .mission-peek__sheet {
+    position: static; flex: none; width: 100%; max-height: 56%;
+    padding: 0 14px 10px; border-top: 1px solid var(--pivot-hairline);
+    scrollbar-gutter: auto; border-radius: 0; box-shadow: none;
+  }
+  [data-mission-session-gate-peek] .mission-peek__sheet .card-sheet { height: auto; padding: 0; }
+  [data-mission-session-gate-peek] .mission-peek__sheet .card-sheet__title-row { margin: 0 0 4px; }
+  [data-mission-session-gate-peek] .mission-peek__sheet .card-sheet__footer { padding-bottom: 0; }
+  [data-mission-session-gate-peek] .mission-peek__sheet .card-sheet__capsule { border-radius: 13px; height: 46px; min-width: 0; }
+  [data-mission-session-gate-peek] .mission-peek__sheet .card-sheet__capsule input { min-width: 0; width: 100%; height: 44px; font-size: 16px; }
+  [data-mission-session-gate-peek] .mission-peek__sheet .card-sheet__cta { height: 46px; min-width: 66px; border-radius: 13px; font-size: 14px; background: var(--ds-primary); color: var(--ds-primary-foreground); }
+}
+
+@media (max-width: 900px) and (max-height: 420px) {
+  .mc-panel[data-mobile-open] .mc-panel__header { height: 44px; }
+  .mc-panel[data-mobile-open] .mc-panel__footer { max-height: 55%; padding-block: 4px; }
+  .mc-panel[data-mobile-open] .quick-dispatch {
+    display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 8px; padding: 6px;
+  }
+  .mc-panel[data-mobile-open] .quick-dispatch__bar span { display: none; }
+  .mc-panel[data-mobile-open] .quick-dispatch p { grid-column: 1/-1; }
+}
+
+/* Let labels carry meaning. Only the small state glyphs, focus rings and
+   actionable links need colour; no tinted lanes or status pills. */
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse) {
+  .pivot-workspace .mission-stage {
+    --status-muted: var(--p2-muted);
+    --status-review: var(--p2-icon);
+    --status-approval: var(--p2-wait);
+    --status-blocked: var(--p2-danger);
+    --status-running: var(--p2-accent);
+  }
+  .pivot-workspace .mc-page-header__title { font-weight: 600; }
+  .pivot-workspace .mc-page-header :is(.mobile-board-control, .mc-page-header__icon) {
+    background: transparent; color: var(--p2-icon); border-radius: 9px;
+  }
+  .pivot-workspace .mc-page-header button:is(:active, [aria-expanded='true']) { background: var(--p2-subtle); color: var(--p2-ink); }
+  .pivot-workspace .mc-page-header .mc-display { border-radius: 12px; }
+  .pivot-workspace .mc-display__status-dot[data-state='done'] { background: var(--p2-ok); }
+  .pivot-workspace .mc-display__pad, .pivot-workspace .mc-search__input { border-radius: 9px; }
+  .pivot-workspace .mc-search__input:focus-visible, .pivot-workspace .mc-display__pad:focus-visible {
+    outline: 2px solid var(--p2-ring); outline-offset: -2px;
+  }
+  .pivot-workspace .mc-search__input-row button:last-of-type { color: var(--p2-accent); }
+  .pivot-workspace .mc-panel[data-mobile-open] { border-radius: 0 14px 14px 0; }
+  .mc-panel[data-mobile-open] .mc-row { border-radius: 8px; color: var(--p2-muted); }
+  .mc-panel[data-mobile-open] .mc-row:is(button, .mc-tree__row):hover { color: var(--p2-ink); background: var(--p2-hover); }
+  .mc-panel[data-mobile-open] .mc-row[data-active='true'] { color: var(--p2-ink); font-weight: 550; }
+  .mc-panel[data-mobile-open] .mc-row[data-active='true'] svg { color: inherit; }
+  .mc-panel[data-mobile-open] .quick-dispatch { border-radius: 12px; box-shadow: none; background: var(--p2-bg); }
+  .mc-panel[data-mobile-open] .quick-dispatch:focus-within { border-color: var(--p2-ring); }
+  .mc-panel[data-mobile-open] .quick-dispatch button { background: var(--p2-primary); color: var(--p2-on-primary); }
+  .pivot-workspace .mission-page .board { background: var(--p2-bg); }
+  /* The existing banner names the offline state. Never dim readable history. */
+  .pivot-workspace .wall.is-stale .board { opacity: 1; }
+  .pivot-workspace .offline-bar { color: var(--p2-ink); background: var(--p2-subtle); border-color: var(--p2-border); }
+  .pivot-workspace [data-mission-session-gate-peek] :is(.mission-modal-bar, .mission-modal-body, .mission-peek__sheet) {
+    color: var(--p2-ink); background: var(--p2-surface);
+  }
+  .pivot-workspace [data-mission-session-gate-peek] .mission-peek__facts dt { color: var(--p2-muted); }
+  .pivot-workspace [data-mission-session-gate-peek] .mission-peek__facts dd { color: var(--p2-ink); }
+  .pivot-workspace [data-mission-session-gate-peek] .mission-peek__pill { background: var(--p2-subtle); color: var(--p2-muted); border: none; }
+  .pivot-workspace [data-mission-session-gate-peek] .mission-action-badge__dot { background: var(--p2-wait); }
+  .pivot-workspace [data-mission-session-gate-peek] :is(.card-sheet__capsule, .card-sheet__cta) { border-radius: 10px; }
+  .pivot-workspace [data-mission-session-gate-peek] .card-sheet__capsule {
+    border: 1px solid var(--p2-border); background: var(--p2-bg); box-shadow: none;
+  }
+  .pivot-workspace [data-mission-session-gate-peek] .card-sheet__capsule:focus-within { border-color: var(--p2-ring); }
+  .pivot-workspace [data-mission-session-gate-peek] .card-sheet__cta:hover:not(:disabled) {
+    background: var(--p2-primary); color: var(--p2-on-primary);
+  }
+}
+
+/* Phone and touch boards keep the shared projection and drag handles.
+   The board scrolls vertically below 768px; larger viewports scroll by lane.
+   Only the fine-pointer desktop has its own compact controls. */
+@media (max-width: 1023px), (pointer: coarse), (pointer: none) {
+  .pivot-workspace .mission-stage .mission-page {
+    --board-hit: 44px;
+    --lane-inset: 8px;
+    --lane-fill: color-mix(in srgb, var(--p2-subtle) 72%, var(--p2-surface));
+  }
+  .pivot-workspace .mission-page .board[data-mission-board] {
+    --pivot-card-stack-gap: 10px;
+    --status-running: var(--p2-accent);
+    --status-approval: var(--p2-wait);
+    background: var(--p2-surface);
+  }
+  .pivot-workspace .mission-page .board .col-wrap:not(.is-dragging, .is-drop-slot) > .col {
+    background: var(--lane-fill);
+  }
+  .pivot-workspace .mission-page .board .col {
+    position: relative;
+    box-sizing: border-box;
+    gap: 0;
+    border-radius: 12px;
+    padding: 0 var(--lane-inset) var(--lane-inset);
+  }
+  .pivot-workspace .mission-page .board .col__head {
+    flex: none; padding: 0; height: 44px; margin: 0 calc(-1 * var(--lane-inset));
+    font-family: var(--p2-font);
+  }
+  .pivot-workspace .mission-page .board .col__heading { gap: 7px; }
+  .pivot-workspace .mission-page .board .col__heading .col__grip {
+    display: inline-flex; justify-content: center; width: 44px; height: 44px;
+    margin: 0; padding: 0; color: var(--p2-muted);
+  }
+  .pivot-workspace .mission-page .board .col__grip[data-bucket='running'] { color: var(--p2-accent); }
+  .pivot-workspace .mission-page .board .col__grip[data-bucket='attention'] { color: var(--p2-wait); }
+  .pivot-workspace .mission-page .board .col__grip[data-bucket='completed'] { color: var(--p2-ok); }
+  .pivot-workspace .mission-page .board .col__grip svg { width: 16px; height: 16px; }
+  .pivot-workspace .mission-page .board .col__heading .col__title {
+    margin-left: -8px; font: 600 15px/21px var(--p2-font); white-space: nowrap;
+  }
+  .pivot-workspace .mission-page .board .col__count {
+    padding: 0; min-width: 0; color: var(--p2-muted); background: none;
+    font: 400 13px/20px var(--p2-font); font-variant-numeric: tabular-nums;
+  }
+  .pivot-workspace .mission-page .board :is(.board-link, .board-archive-toggle) {
+    min-width: 44px; min-height: 44px; padding-inline: 10px; font-size: 13px;
+  }
+  .pivot-workspace .mission-page .board .col__list,
+  .pivot-workspace .mission-page .board .board-todos { gap: 10px; }
+  .pivot-workspace .mission-page .board .col__hint {
+    text-align: left; padding: 2px 6px 0; line-height: 20px; color: var(--p2-muted);
+  }
+  .pivot-workspace .mission-page [data-board-group='other'] { margin: 0; border: none; }
+  .pivot-workspace .mission-page [data-board-group='archived'] { margin-top: 4px; }
+  /* Keep the visually hidden count in the scrolled list. Otherwise it
+     anchors to .col and makes jump-to-archive move every header off screen. */
+  .pivot-workspace .mission-page .board .board-archive-toggle { position: relative; }
+  .pivot-workspace .mission-page .board .col__scroll { gap: 10px; }
+  .pivot-workspace .mission-page .mc-page-header button.pivot-capacity { min-height: 44px; }
+  .pivot-workspace .mission-page .board :is(.card, .card__host, .card__underlay) {
+    width: 100%; min-width: 0; border-radius: 10px;
+  }
+  .pivot-workspace .mission-page .board .card .card__underlay,
+  .pivot-workspace .mission-page .board :is(.board-todo, [data-todo-editor]) {
+    padding: 12px; background: var(--p2-surface); border: 1px solid var(--p2-border);
+    border-radius: 10px; box-shadow: none;
+  }
+  .pivot-workspace .mission-page .board .card:active .card__underlay { background: var(--p2-subtle); }
+  .pivot-workspace .mission-page .board .card[data-peeked=true] .card__underlay { border-color: var(--p2-accent); }
+  .pivot-workspace .mission-page .board .card__head { height: auto; min-height: 21px; margin-bottom: 9px; }
+  .pivot-workspace .mission-page .board .card__head .priority-field {
+    height: 44px; align-self: center; margin: -11px 0 -9px -4px;
+  }
+  .pivot-workspace .mission-page .board :is(.card__priority, .priority-field b, .card__activity, .card__agent-name, .card__time) {
+    font: 500 12.5px/18px var(--p2-font); font-variant-numeric: tabular-nums;
+    color: var(--p2-muted);
+  }
+  .pivot-workspace .mission-page .board :is(.card__priority-icon, .priority-field b) { color: inherit; }
+  .pivot-workspace .mission-page .board .card__priority-icon[data-priority='0'],
+  .pivot-workspace .mission-page .board .card__priority-icon[data-priority='0'] + .card__priority { color: var(--p2-danger); }
+  .pivot-workspace .mission-page .board .card__activity { padding: 0; gap: 5px; background: none; }
+  .pivot-workspace .mission-page .board .card__activity svg { width: 14px; height: 14px; color: inherit; background: none; }
+  .pivot-workspace .mission-page .board [data-mission-state=working] .card__activity { color: var(--p2-accent); }
+  .pivot-workspace .mission-page .board :is([data-mission-state=approval], [data-mission-state=clarify], [data-mission-state=review]) .card__activity { color: var(--p2-wait); }
+  .pivot-workspace .mission-page .board [data-mission-state=done] .card__activity { color: var(--p2-ok); }
+  .pivot-workspace .mission-page .board :is([data-mission-state=failed], [data-mission-state=blocked]) .card__activity { color: var(--p2-danger); }
+  .pivot-workspace .mission-page .board :is(.card__goal, .todo-copy) {
+    font: 600 15px/22px var(--p2-font); color: var(--p2-ink); margin: 0 0 4px;
+  }
+  .pivot-workspace .mission-page .board .card__body { min-height: 0; }
+  .pivot-workspace .mission-page .board .card__line {
+    font: 400 14px/20px var(--p2-font); color: var(--p2-muted); overflow-wrap: anywhere;
+  }
+  .pivot-workspace .mission-page .board .card__meta { margin-top: 11px; }
+  .pivot-workspace .mission-page .board .card__avatar { height: 16px; width: 16px; color: var(--p2-muted); }
+  .pivot-workspace .mission-page .board .card__avatar > .lucide { height: 14px; width: 14px; }
+  /* Keep one native button wired to the original editor and focus return.
+     Its containing block is the track, not the scrolling list below it. */
+  .pivot-workspace .mission-page .board-todos [data-board-action=create-todo] {
+    position: absolute; top: 0; right: 0;
+    padding: 0; justify-content: center; min-width: 44px; min-height: 44px;
+    color: var(--p2-ink); background: transparent; border: 0;
+  }
+  .pivot-workspace .mission-page .board-todos:has([data-todo-editor]) [data-board-action=create-todo] { display: none; }
+  .pivot-workspace .mission-page .board-todos [data-board-action=create-todo] svg { width: 19px; height: 19px; }
+  .pivot-workspace .mission-page .board-todos [data-board-action=create-todo] span { display: none; }
+  .pivot-workspace .mission-page .board-todos .todo-copy { margin-block: 6px 0; }
+  .pivot-workspace .mission-page .board-todos textarea { font-size: 16px; }
+  .pivot-workspace .mission-page .board-todos .todo-tools button { min-width: 44px; font-size: 13px; }
+  .pivot-workspace .mission-page .board-todos .todo-note { font-size: 12.5px; line-height: 19px; }
+  .pivot-workspace .mission-page :is(.col__grip, .board-link, .board-todos button, .board-archive-toggle, .board-shortcuts button):focus-visible {
+    outline: 2px solid var(--p2-ring); outline-offset: -3px;
+  }
+}
+@media (max-width: 1023px) {
+  .pivot-workspace .mission-page .board-shortcuts {
+    gap: 2px; padding: 0; margin: 0 8px 6px; font-variant-numeric: tabular-nums;
+  }
+  .pivot-workspace .mission-page .board-shortcuts button {
+    flex: 1 0 max-content; padding-inline: 3px; gap: 4px;
+  }
+  .pivot-workspace .mission-page .board-shortcuts button span { font-size: 12px; }
+  .pivot-workspace .mission-page .board-shortcuts .board-danger { margin-left: 2px; }
+}
+@media (max-width: 767px) {
+  .pivot-workspace .mission-page .board[data-mission-board] { padding: 4px clamp(9px, 3vw, 20px) 20px; }
+  .pivot-workspace .mission-page .board :is(.card__goal, .todo-copy) { font-size: 16px; line-height: 23px; }
+}
+@media (min-width: 901px) and (max-width: 1023px), (min-width: 901px) and (pointer: coarse), (min-width: 901px) and (pointer: none) {
+  .sa41-shell .mc-rail .mc-rail__icon { min-width: 44px; min-height: 44px; }
+  .pivot-workspace .mission-page .board > .col-wrap { min-width: 214px; }
+  .pivot-workspace .mission-stage .mc-panel :is(.mc-row, .mc-tree__link, .mc-tree__issue, .mc-tree__more button, .mc-section__toggle) {
+    min-height: 44px;
+  }
+  .pivot-workspace .mission-stage .mc-panel :is(.mc-tree__caret, .quick-dispatch__bar button, .priority-field) {
+    min-width: 44px; min-height: 44px;
+  }
+  .pivot-workspace .mission-stage .mc-panel .quick-dispatch textarea { min-height: 44px; font-size: 16px; }
+  .pivot-workspace .mission-stage .quick-dispatch__bar { flex-wrap: wrap; gap: 3px; }
+  .pivot-workspace .mission-stage .quick-dispatch__bar > [role=status] {
+    order: 1; flex-basis: 100%; line-height: 18px; font-size: 12px;
+  }
+  .pivot-workspace .mission-page .mc-page-header :is(.mc-page-header__title, .mc-page-header__icon, .mc-display__action, .mc-display__btn) {
+    min-width: 44px; min-height: 44px;
+  }
+}

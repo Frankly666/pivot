@@ -22,6 +22,7 @@ from pivot_app.terminals import (CAPABILITIES, MAX_SESSIONS_PER_TASK, MAX_SESSIO
                                  TICKET_TTL_S, TerminalRegistry, utc_iso)
 from pivot_ledger import Ledger
 from pivot_ledger import schema as S
+from pivot_ledger.placement import executor_available
 
 _TERMINAL_STATES = frozenset({"done", "failed", "cancelled", "dead"})
 _ACTIVE_STATES = frozenset({"leased", "blocked"})
@@ -161,6 +162,23 @@ def _terminal_dto(sess: Any, ticket: str) -> dict[str, Any]:
             "expires_at": utc_iso(time.time() + TICKET_TTL_S)}
 
 
+def _can_resume(db: Session, task: S.Task, job: S.Job, worker: S.Worker) -> bool:
+    """Only the current completed Claude job, never an active process or a different iteration."""
+    env, labels = job.envelope or {}, worker.labels or {}
+    paused = db.get(S.Setting, ("runtime", "paused"))
+    policy = db.get(S.Setting, ("runtime", "policy"))
+    return bool(
+        job.task_id == task.id and job.worker_id == worker.id and job.iteration == task.iteration
+        and job.state == "done" and task.state != "cancelled" and job.workspace_path
+        and task.access == env.get("access") == "worktree" and env.get("executor") == "claude-code"
+        and not worker.paused and not worker.revoked and not labels.get("readonly_only")
+        and labels.get("terminal") is True and executor_available(labels.get("executor:claude-code"))
+        and worker.last_seen_at and 0 <= time.time() - worker.last_seen_at.timestamp() <= 100
+        and not (paused and (paused.value or {}).get("paused"))
+        and (not policy or "worktree" in (policy.value or {}).get("allowed_access", ["worktree"]))
+    )
+
+
 def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSettings, terminals: TerminalRegistry) -> None:
     @router.get("/tasks/{task_id}/walkers", response_model=list[WalkerDto])
     def get_walkers(task_id: str, request: Request, sid: str = Depends(derive_session_id)) -> list[dict[str, Any]]:
@@ -186,8 +204,8 @@ def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSet
                 raise HTTPException(409,'执行节点离线')
             if req.mode=='pause' and job.state not in ('blocked','leased'):
                 raise HTTPException(409,'作业已结束')
-            if req.mode=='resume' and (readonly_only or access!='worktree' or job.state!='done'):
-                raise HTTPException(403,'此作业不支持恢复 CLI')
+            if req.mode == "resume" and (not req.job_id or not req.worker_id or not _can_resume(db, task, job, worker)):
+                raise HTTPException(403, "此作业当前不能恢复 Claude Code 原会话")
             fencing_token = int(job.fencing_token or 0)
             lease_until = job.lease_until.timestamp() if job.lease_until else None
         opened = terminals.create(
@@ -199,6 +217,8 @@ def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSet
         if opened is None:
             if req.reissue:
                 raise HTTPException(status_code=404, detail="交互会话已结束，请重新进入工作机")
+            if req.mode == "resume":
+                raise HTTPException(429, "原会话已打开或终端配额已满，请先关闭已有连接")
             raise HTTPException(status_code=429, detail=f"会话配额已满（每任务 {MAX_SESSIONS_PER_TASK}、每执行机 {MAX_SESSIONS_PER_WORKER}）")
         session, ticket = opened
         return _terminal_dto(session, ticket)
@@ -343,6 +363,15 @@ def _close_dead_sessions(ledger: Ledger, worker_id: str, terminals: TerminalRegi
         runtime = db.get(S.Setting, ("runtime", "paused"))
         if runtime is not None and bool((runtime.value or {}).get("paused", False)):
             terminals.close_for_worker(worker_id)
+        for sess in terminals.all_sessions():
+            if sess.worker_id != worker_id or sess.mode != "resume":
+                continue
+            task = _owned(db, sess.task_id, sess.session_id)
+            job = db.get(S.Job, sess.job_id)
+            if (not task or not job or not worker or not _can_resume(db, task, job, worker)
+                    or sess.claude_session_id != (str(job.envelope.get("session_id") or "") or None)
+                    or sess.workspace_path != job.workspace_path or sess.fencing_token != job.fencing_token):
+                terminals.close(sess.terminal_id)
         dead = list(db.scalars(select(S.Job).where(S.Job.worker_id == worker_id, S.Job.state.in_(tuple(_TERMINAL_STATES)))).all())
     for job in dead:
         stamp = job.updated_at.timestamp()

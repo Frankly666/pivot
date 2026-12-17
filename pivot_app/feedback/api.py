@@ -57,7 +57,12 @@ def router(store: FeedbackStore, wake: asyncio.Event):
     def history(offset: int = Query(0, ge=0), device=Depends(owner)):
         return store.history(device, offset)
 
-    @api.get("/{item}/images/{index}", response_class=Response)
+    @api.get("/{item}/images/{index}", response_class=Response, responses={
+        200: {"content": {
+            "image/png": {"schema": {"type": "string", "format": "binary"}},
+            "image/jpeg": {"schema": {"type": "string", "format": "binary"}},
+        }},
+    })
     def original(item: UUID, index: int, device=Depends(owner)):
         row = store.image(device, item, index) if 0 <= index < 6 else None
         if not row:

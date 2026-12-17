@@ -1,9 +1,11 @@
 """Durable message receipts, per-message turns, and fenced execution ownership."""
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import lru_cache
 from typing import Any
 
 from sqlalchemy import select, text, tuple_
@@ -11,8 +13,9 @@ from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
 from pivot_ledger.redact import redact_payload, redact_text
-from pivot_ledger.types import LedgerError, MessageView, canonical_json, sha256_text, utcnow
+from pivot_ledger.types import LedgerError, MessageView, canonical_json, sha256_text, utcnow, validate_priority
 from pivot_ledger.views import msg_to_view
+from pivot_ledger.repo_pin import valid_pin
 
 
 @dataclass(frozen=True)
@@ -30,7 +33,15 @@ class ClaimedTurn:
     version: int
 
 
-def request_hash(text: str, task_ref: str | None, attachments: list[dict[str, Any]], worker_model=None) -> str:
+def request_hash(text: str, task_ref: str | None, attachments: list[dict[str, Any]], worker_model=None,
+                 priority: int | None = None, project_key: str | None = None) -> str:
+    if project_key is not None:
+        return sha256_text(canonical_json({"request": request_hash(text, task_ref, attachments, worker_model, priority),
+                                           "project_key": project_key}))
+    # Existing receipts use separate hashes. Keep them byte-for-byte
+    # compatible when the user has not overridden this turn's priority.
+    if priority is not None:
+        return sha256_text(canonical_json([text, task_ref, attachments, worker_model, priority]))
     if worker_model is not None:
         return sha256_text(canonical_json([text,task_ref,attachments,worker_model]))
     return sha256_text(canonical_json({"text": text, "task_ref": task_ref, "attachments": attachments}))
@@ -56,8 +67,13 @@ def _existing(db: Session, session_id: str, client_id: str, digest: str) -> Acce
     return AcceptedMessage(msg_to_view(row), True)
 
 
-def accept_message(db: Session, session_id: str, client_id: str, text: str, *, channel: str, peer_id: str | None, task_ref: str | None, attachments: list[dict[str, Any]] | None, model: str | None = None, worker_model=None) -> AcceptedMessage:
+def accept_message(db: Session, session_id: str, client_id: str, text: str, *, channel: str, peer_id: str | None, task_ref: str | None, attachments: list[dict[str, Any]] | None, model: str | None = None, worker_model=None, priority: int | None = None,
+                   project_key: str | None = None, repo_pin=None) -> AcceptedMessage:
     lock_scope(db,session_id,task_ref)
+    if priority is not None:
+        validate_priority(priority)
+        if session_id.startswith("daily:") or task_ref is not None:
+            raise LedgerError("priority_scope", "仅可为本轮新建任务指定优先级。", status=422)
     if session_id.startswith('daily:') and (task_ref or worker_model):
         raise LedgerError('daily_only','日常对话不可派单',status=422)
     clean = redact_text(text, field="message.text")
@@ -67,10 +83,13 @@ def accept_message(db: Session, session_id: str, client_id: str, text: str, *, c
     refs = redact_payload(attachments or [], field="message.attachments")
     if len(refs) > 4 or any(set(ref) != {"handle"} or not isinstance(ref.get("handle"), str) for ref in refs):
         raise LedgerError("invalid_attachments", "附件引用格式或数量无效。", status=422)
-    digest = request_hash(clean, task_ref, refs, worker_model)
+    digest = request_hash(clean, task_ref, refs, worker_model, priority, project_key)
     found = _existing(db, session_id, client_id, digest)
     if found:
         return found
+    if project_key is not None and (session_id != "user:primary" or channel != "web" or task_ref or
+                                   not valid_pin(repo_pin) or repo_pin["key"] != project_key):
+        raise LedgerError("project_unavailable", "未找到可选的编程项目，请核对本机登记。", status=422)
     if task_ref:
         target = db.get(S.Task, task_ref, with_for_update=True)
         if target is None or target.session_id != session_id:
@@ -90,6 +109,10 @@ def accept_message(db: Session, session_id: str, client_id: str, text: str, *, c
         pref = db.get(S.Setting, ('preference','model.worker'))
         chosen = worker_model if worker_model is not None else (pref.value.get('value') if pref else '')
         blocks.append({'kind':'worker_model','id':chosen or ''})
+        if priority is not None:
+            blocks.append({"kind": "priority", "value": priority})
+    if project_key is not None:
+        blocks.append({"kind": "repo_pin", "repo": dict(repo_pin)})
     message = S.Message(id=mid, task_id=task_ref, session_id=session_id, channel=channel, client_message_id=client_id, role="user", text=clean, blocks=blocks, status="pending", turn_id=tid, created_at=now)
     db.add(message)
     db.flush()
@@ -169,21 +192,45 @@ def next_pending_turn(db: Session, session_id: str) -> str | None:
     return row.turn_id if row else None
 
 
+@lru_cache(maxsize=128)
+def _warn_skipped_leases(first_turn_hash: str, count: int, hour: int) -> None:
+    """Coalesce repeated 15-second sweeps without retaining any lease or message data."""
+    logging.getLogger(__name__).warning(
+        "Recovery skipped %d missing or invalid leases; inspect manually (first turn SHA-256 prefix: %s)",
+        count, first_turn_hash,
+    )
+
+
 def recoverable_turns(db: Session, session_id: str | None = None) -> list[str]:
     """Recoverable turns across all sessions, or only those that belong to `session_id`."""
     stmt = select(S.Message).where(S.Message.role.in_(("user", "wake")), S.Message.status.in_(("pending", "processing")))
     if session_id is not None:
         stmt = stmt.where(S.Message.session_id == session_id)
     rows = db.scalars(stmt.order_by(S.Message.created_at)).all()
-    result = []
+    now = utcnow()
+    result, skipped = [], []
     for row in rows:
-        owner = _owner(db, row.turn_id or "")
-        if row.status == "pending" and not owner:
-            result.append(row.turn_id or "")
+        if not row.turn_id:
             continue
-        if owner and datetime.fromisoformat(str(owner.value.get("lease_until"))) <= utcnow():
-            result.append(row.turn_id or "")
-    return [turn for turn in result if turn]
+        owner = _owner(db, row.turn_id)
+        if row.status == "pending" and owner is None:
+            result.append(row.turn_id)
+            continue
+        # Corrupt historical metadata is not proof of expiry. Leave that turn untouched
+        # without blocking pending or overdue turns in other conversations.
+        meta = owner.value if owner is not None else None
+        raw = meta.get("lease_until") if isinstance(meta, dict) else None
+        try:
+            deadline = datetime.fromisoformat(raw) if isinstance(raw, str) else None
+        except ValueError:
+            deadline = None
+        if deadline is None or deadline.tzinfo is None:
+            skipped.append(row.turn_id)
+        elif deadline <= now:
+            result.append(row.turn_id)
+    if skipped:
+        _warn_skipped_leases(sha256_text(skipped[0])[:12], len(skipped), int(now.timestamp() // 3600))
+    return result
 
 
 def owner_matches(db: Session, message: S.Message, owner: str, attempt: int) -> bool:

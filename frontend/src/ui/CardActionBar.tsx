@@ -15,6 +15,7 @@
  *   - link                  -> run (the executor resolves the href and opens a new window)
  */
 
+import './CardActionBarMobile.css'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { CardAction, CardActionContext } from '../contracts/api'
 import { SendGlyph } from './primitives'
@@ -109,7 +110,7 @@ export function CardActionBar({ actions, context, disabled = false, pending = fa
   const confirming = actions.find((action) => action.id === confirmingId)
   if (confirming) {
     return (
-      <div className="card__decision card-action-confirm" role="group" aria-label="确认">
+      <div data-card-actions="" className="card__decision card-action-confirm" role="group" aria-label="确认">
         <span className="card-action-confirm__text">{confirming.confirm}</span>
         <button type="button" className={`card-action ${TONE_CLASS[confirming.tone]}`} disabled={disabled || pending} onClick={() => fire(confirming)}>确认</button>
         <button type="button" className="card-action card-action--default" disabled={pending} onClick={() => { reset(); onCancel?.() }}>取消</button>
@@ -120,7 +121,7 @@ export function CardActionBar({ actions, context, disabled = false, pending = fa
   const opened = actions.find((action) => action.id === openId && action.input)
   if (opened?.input) {
     return (
-      <div className="card__inline-form" role="group" aria-label={opened.label}>
+      <div data-card-actions="" className="card__inline-form" role="group" aria-label={opened.label}>
         <input
           ref={inputRef}
           value={text}
@@ -144,7 +145,7 @@ export function CardActionBar({ actions, context, disabled = false, pending = fa
   const buttons = actions.filter((action) => !action.input).sort((a, b) => Number(Boolean(a.confirm)) - Number(Boolean(b.confirm)))
   const field = inline ? actions.find((action) => action.input) : undefined
   return (
-    <div className="card__decision" role="group">
+    <div data-card-actions="" className="card__decision" role="group">
       {buttons.map((action) => action.kind === 'link' && action.href && resolveHref ? (
         // A link is a real anchor: the href is resolved by transport and opens in a new window.
         <a key={action.id} className={`card-action ${TONE_CLASS[action.tone]}`} href={resolveHref(action.href)} target="_blank" rel="noopener noreferrer">{action.label}</a>

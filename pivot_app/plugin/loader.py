@@ -14,7 +14,9 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from pivot_ledger.placement import PLATFORM_REQUIREMENTS, PORTABLE_OS, platform_matches
 from pivot_ledger.types import TaskState
+from pivot_release_update.discovery import PluginContract
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,39}$")
 
@@ -35,6 +37,7 @@ class PluginFollowupSpec(BaseModel):
     """A followup is offered on the card when the task enters one of `on`; `goal` may use {goal} and {result}."""
 
     model_config = ConfigDict(extra="forbid")
+    id: str | None = Field(default=None, pattern=_NAME_RE.pattern, exclude_if=lambda value: value is None)
     label: str
     plugin: str
     goal: str = ""
@@ -119,6 +122,9 @@ def validate_plugin_dir(
     except (yaml.YAMLError, ValidationError) as exc:
         return None, [str(exc)], warnings
 
+    stable_ids = [entry.id for entry in manifest.followups if entry.id]
+    if len(set(stable_ids)) != len(stable_ids):
+        errors.append("duplicate followup id")
     for ref in manifest.coordination.recommend:
         if not re.fullmatch(r'(skill|mcp|tool):[a-z0-9_-]{1,64}',ref):
             errors.append('invalid capability key')
@@ -154,7 +160,10 @@ def validate_plugin_dir(
 
 def _labels_ok(requires: list[str], labels: dict[str, Any]) -> bool:
     for r in requires:
-        if "=" in r:
+        if r in PLATFORM_REQUIREMENTS:
+            if not platform_matches(r, labels):
+                return False
+        elif "=" in r:
             k, v = r.split("=", 1)
             if str(labels.get(k, "")) != v:
                 return False
@@ -163,10 +172,31 @@ def _labels_ok(requires: list[str], labels: dict[str, Any]) -> bool:
     return True
 
 
+def _platform_view(sub: Path, manifest: PluginManifest, builtin_root: Path) -> PluginManifest:
+    """Apply a release-owned scheduling policy, never mutate the frozen plugin archive."""
+    if (sub.parent != builtin_root or builtin_root.is_symlink() or sub.is_symlink()
+            or manifest.name != sub.name or manifest.requires != ["os=linux"]
+            or manifest.access != "readonly" or manifest.runner.executor != "claude-code"
+            or manifest.outputs != ["report"]):
+        return manifest
+    policy = builtin_root / "portable-readonly.json"
+    if not policy.is_file() or policy.is_symlink():
+        return manifest
+    try:
+        approved = json.loads(policy.read_text(encoding="utf-8"))
+        digest = hashlib.sha256((sub / "plugin.yaml").read_bytes()).hexdigest()
+    except (OSError, ValueError, RecursionError):
+        return manifest
+    if approved != {"plugin": manifest.name, "manifest_sha256": digest}:
+        return manifest
+    return manifest.model_copy(update={"requires": [PORTABLE_OS]})
+
+
 class PluginRegistry:
     """In-memory snapshot of validated declarative plugins + frozen sha256 archive cache."""
 
-    def __init__(self, search_dirs: list[Path]) -> None:
+    def __init__(self, search_dirs: list[Path], *, builtin_root: Path | None = None) -> None:
+        self._builtin_root = builtin_root or Path(__file__).resolve().parents[2] / "plugins"
         self._search_dirs = list(search_dirs)
         self._by_name: dict[str, LoadedPlugin] = {}
         self._by_sha: dict[tuple[str, str], bytes] = {}
@@ -185,6 +215,7 @@ class PluginRegistry:
                 if manifest is None or errs:
                     continue
                 raw_tar, digest = _pack_plugin_dir(sub)
+                manifest = _platform_view(sub, manifest, self._builtin_root)
                 lp = LoadedPlugin(manifest=manifest, root_dir=sub, sha256=digest, archive_bytes=raw_tar)
                 loaded[manifest.name] = lp
                 archives[(manifest.name, digest)] = raw_tar
@@ -206,6 +237,17 @@ class PluginRegistry:
 
     def catalog_lines(self) -> list[str]:
         return [self._by_name[k].catalog_line() for k in sorted(self._by_name)]
+
+    def release_compatibility_inventory(self) -> tuple[PluginContract, ...]:
+        """Active external plugins only, from a single validated in-memory registry version."""
+        active = self._by_name
+        return tuple(
+            PluginContract(name, lp.manifest.version, lp.sha256, lp.manifest.apiVersion,
+                           lp.manifest.runner.executor, lp.manifest.ui.renderer,
+                           tuple(sorted(ref.plugin for ref in lp.manifest.followups)))
+            for name, lp in sorted(active.items())
+            if lp.root_dir.parent != self._builtin_root
+        )
 
     def list_views(self) -> list[dict[str, Any]]:
         return [

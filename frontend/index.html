@@ -1,20 +1,27 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light-frost">
+<html lang="zh-CN" data-theme="light-frost" data-material="A">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <script>
-      /* Appearance mode before the first paint, so a dark page never flashes light.
-       * Mirrors src/lib/appearance.ts: key `pivot2.appearanceMode`, default `system`.
-       * Only toggles `.dark`; the light colour scheme in data-theme is untouched.
-       * Use the system font stack for the offline preview. */
+      /* Keep these first-paint defaults aligned with lib/appearance.ts and lib/prefs.ts. */
       (function () {
-        try {
-          var saved = window.localStorage.getItem('pivot2.appearanceMode')
-          var mode = saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system'
-          var dark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-          document.documentElement.classList.toggle('dark', dark)
-        } catch (e) {}
+        function read(key) {
+          try { return window.localStorage.getItem('pivot2.' + key) } catch (e) { return null }
+        }
+        var root = document.documentElement
+        var theme = read('theme')
+        var material = read('material')
+        var mode = read('appearanceMode')
+        var density = read('density')
+        if (theme === 'light' || theme === 'light-paper' || theme === 'light-pure') root.dataset.theme = theme
+        if (material === 'B' || material === 'C') root.dataset.material = material
+        if (density === 'compact' || density === 'comfortable') root.dataset.density = density
+        if (read('reduceMotion') === 'true') root.dataset.reducedMotion = 'true'
+        if (read('highContrast') === 'true') root.dataset.contrast = 'high'
+        var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        root.classList.toggle('dark', dark)
+        root.style.colorScheme = dark ? 'dark' : 'light'
       })()
     </script>
     <link rel="icon" type="image/svg+xml" href="./images/pivot-icon.svg" />

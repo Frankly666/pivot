@@ -1,0 +1,35 @@
+.task-git-result { border: 1px solid var(--ds-border); border-radius: 9px; min-width: 0; }
+.task-git-result > summary, .task-git-file {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; min-width: 0; font-size: 13px;
+}
+.task-git-result > summary { list-style: none; }
+.task-git-result > summary::-webkit-details-marker { display: none; }
+.task-git-result > summary > span, .task-git-file code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.task-git-result[open] > summary > svg:last-child { transform: rotate(90deg); }
+.task-git-result > small, .task-git-note { display: block; padding: 4px 10px; color: var(--text-secondary); }
+.task-git-file { width: 100%; border: 0; border-top: 1px solid var(--ds-border); border-radius: 0; text-align: start; background: transparent; }
+.task-git-file small, .task-git-file svg, .task-git-result svg { flex: none; }
+.task-git-file:hover, .task-git-result > summary:hover { background: var(--p2-hover, var(--surface-inset)); }
+.task-git-preview { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+.task-git-preview > header {
+  display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 53px;
+  padding-inline: 12px; border-bottom: 1px solid var(--ds-border);
+}
+.task-git-preview > header > code {
+  flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px;
+}
+.task-git-preview > header > svg { flex: none; }
+.task-git-preview > header button {
+  padding: 6px 8px; border-radius: 7px; color: var(--text-secondary); cursor: pointer; font-size: 12px;
+}
+.task-git-preview > header button:hover, .task-git-preview > header button[aria-pressed=true] {
+  color: var(--text-primary); background: var(--p2-hover, var(--surface-inset));
+}
+.task-git-preview > header > div { display: flex; white-space: nowrap; }
+.task-git-source { min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; }
+.task-git-source:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.task-git-provenance { flex: none; padding: 7px 12px; color: var(--text-secondary); font-size: 12px; }
+.task-git-preview [data-task-git-empty-file] { padding: 12px; color: var(--text-secondary); }
+@media (pointer: coarse) {
+  .task-git-file, .task-git-result > summary, .task-git-preview > header button { min-height: 44px; }
+}

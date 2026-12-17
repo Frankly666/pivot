@@ -197,7 +197,7 @@ describe('Pivot2 console store & registries', () => {
     const viewProps = { view: settingsState, dispatch: noopDispatch, theme: 'light-frost' as const }
     const verify = async () => ({ state: 'blocked' as const, embed_url: null, open_url: null, message: 'blocked' })
     // ONE top-level dialog: one title, one close, one backdrop, one aria-modal.
-    const collapsed = renderToStaticMarkup(createElement(WorkbenchModal, { ...viewProps, onVerify: verify, onClose: () => undefined, initialPickerExpanded: false }))
+    const collapsed = renderToStaticMarkup(createElement(WorkbenchModal, { ...viewProps, onVerify: verify, onClose: () => undefined, onOpenModelSettings: () => undefined }))
     expect(collapsed).toContain('关闭 Magpie 工作台')
     expect(collapsed).toContain('其他 Agent')
     expect(collapsed.match(/role="dialog"/g)).toHaveLength(1)
@@ -206,19 +206,20 @@ describe('Pivot2 console store & registries', () => {
     expect(collapsed.match(/class="workbench-dialog__close"/g)).toHaveLength(1)
     expect(collapsed).toContain('Magpie 工作台</h2>')
     expect(collapsed).not.toContain('Pivot2 · 模型与用量')
-    // Native iframe is ALWAYS mounted (unchanged src), even with picker collapsed.
+    // Native iframe is ALWAYS mounted (unchanged src).
     expect(collapsed).toContain('workbench-dialog__frame')
-    // Composer shortcut opens the SAME dialog with picker expanded.
-    const expanded = renderToStaticMarkup(createElement(WorkbenchModal, { ...viewProps, onVerify: verify, onClose: () => undefined, initialPickerExpanded: true }))
-    expect(expanded).toContain('Pivot2 主脑模型')
-    expect(expanded).toContain('刷新模型目录')
-    expect(expanded).toContain('workbench-dialog__frame')
-    expect(expanded.match(/role="dialog"/g)).toHaveLength(1)
-    expect(expanded.match(/aria-modal="true"/g)).toHaveLength(1)
-    expect(expanded.match(/class="workbench-dialog__close"/g)).toHaveLength(1)
-    // The picker is a non-modal collapsible region (no own backdrop/close).
-    const picker = renderToStaticMarkup(createElement(ModelSettingsDrawer, { ...viewProps, expanded: true, onToggle: () => undefined }))
-    expect(picker).toContain('刷新模型目录')
+    // The shortcut shows status without offering a second model picker or write path.
+    expect(collapsed).toContain('Pivot2 主脑模型')
+    expect(collapsed).toContain('前往设置')
+    expect(collapsed).not.toContain('<select')
+    expect(collapsed).not.toContain('保存选模')
+    const picker = renderToStaticMarkup(createElement(ModelSettingsDrawer, {
+      view: { ...settingsState, settings: { ...settingsState.settings, model: 'vendor/known' } },
+      onOpenModelSettings: () => undefined,
+    }))
+    expect(picker).toContain('vendor/known')
+    expect(picker).toContain('目录未验证')
+    expect(picker).toContain('前往设置')
     expect(picker).not.toContain('aria-modal')
     expect(picker).not.toContain('关闭')
   })

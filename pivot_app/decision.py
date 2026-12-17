@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Annotated, Iterable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -21,11 +22,24 @@ class Dispatch(BaseModel):
     priority: int = Field(default=2, ge=0, le=3)
 
 
+class Calculation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["calculation"]
+    expression: str = Field(min_length=1, max_length=64)
+
+
+class TaskStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["task_status"]
+    task_id: str = Field(pattern=r"^tsk_[0-9a-f]{14}$")
+
+
 class Answer(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["answer"] = "answer"
     text: str
     dispatches: list[Dispatch] = Field(default_factory=list,max_length=8)
+    immediate: Annotated[Calculation | TaskStatus, Field(discriminator="kind")] | None = None
 
 
 class Clarify(BaseModel):
@@ -53,36 +67,39 @@ class Remember(BaseModel):
 Decision = Annotated[Answer | Dispatch | Clarify | Lookup | Remember, Field(discriminator="kind")]
 _DECISION_ADAPTER = TypeAdapter(Decision)
 _DECODER = json.JSONDecoder()
-
-
-def _decoded_objects(raw: str) -> list[dict]:
-    """Balanced-JSON scan: every `{...}` that decodes to an object, in text order."""
-    txt = (raw or "").strip()
-    found: list[dict] = []
-    for i, ch in enumerate(txt):
-        if ch != "{":
-            continue
-        try:
-            obj, _end = _DECODER.raw_decode(txt[i:])
-        except json.JSONDecodeError:
-            continue
-        if isinstance(obj, dict):
-            found.append(obj)
-    return found
+_DELIMITER = re.compile(r"[{}\[\]]")
+_PROSE_LABEL = re.compile(r"\{[^\W\d_]+\}")
 
 
 def parse_decision(raw: str) -> Decision:
-    """Strict validation over the first Decision-shaped object; prose/braces/fences tolerated."""
-    objects = _decoded_objects(raw)
-    if not objects:
-        raise json.JSONDecodeError("no JSON object in model output", (raw or "").strip(), 0)
-    first_error: ValidationError | None = None
-    for obj in objects:
-        try:
-            return _DECISION_ADAPTER.validate_python(obj)
-        except ValidationError as exc:
-            first_error = first_error or exc
-    raise first_error  # type: ignore[misc]
+    """Decode one complete outer decision; never promote a child or pick a sibling."""
+    txt = (raw or "").strip()
+    end = 0
+    decision = None
+    while mark := _DELIMITER.search(txt, end):
+        start = mark.start()
+        if decision is not None or mark[0] != "{":
+            raise ValueError("expected exactly one top-level decision object")
+        # Legacy prose wrappers can have a non-JSON label (e.g. 备注{见下})
+        # and a textual note before the decision. Never skip a malformed object.
+        if label := _PROSE_LABEL.match(txt, start):
+            end = label.end()
+            continue
+        extra_braces = txt.startswith("{{", start)
+        obj, end = _DECODER.raw_decode(txt, start + int(extra_braces))
+        if extra_braces:
+            if not txt.startswith("}", end):
+                raise ValueError("incomplete decision wrapper")
+            end += 1
+        if (obj.keys() == {"note"} and isinstance(obj["note"], str)
+                and txt[end:].lstrip()[:1].isalpha()):
+            continue
+        # raw_decode consumes all nested arrays, objects and string contents.
+        # Continue scanning only after the whole value to reject trailing JSON.
+        decision = _DECISION_ADAPTER.validate_python(obj)
+    if decision is None:
+        raise json.JSONDecodeError("no JSON object in model output", txt, 0)
+    return decision
 
 
 def find_unknown_plugins(decision: Decision, allowed_plugins: Iterable[str]) -> list[str]:

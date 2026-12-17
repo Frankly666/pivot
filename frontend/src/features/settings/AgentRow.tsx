@@ -1,11 +1,13 @@
+import { AppearanceSelect } from './appearanceControls'
 import { AgentGuide, type Detection } from './AgentDetection'
 import { GUIDES } from './executorCatalog'
+import { BUNDLED_TOOL } from './workerReadiness'
 import { useId, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfileRequest } from '../../contracts/api'
 import { uid } from '../../lib/ids'
 import type { KernelTransport } from '../../lib/transport'
-import { AgentSetup } from './AgentSetup'
+import { AgentSetup, type SetupRoute } from './AgentSetup'
 import { CATALOG_LABELS } from './executorCatalog'
 import ExecutorAgentIcon, { friendlyModelLabel } from './ExecutorAgentIcon'
 
@@ -36,13 +38,15 @@ type Props = {
   open: boolean
   detection?: Detection
   onlineNodes?: number
+  setup?: { route: SetupRoute }
+  onRecheck?: () => void
   onToggle: () => void
   onSaved?: (profile: ExecutorProfileDto) => void
 }
 
 /** Orca AgentCatalogRow interaction, backed by one complete Pivot executor profile.
  * Collapsing the row keeps its unsaved draft. Access remains server-defined. */
-export function AgentRow({ id, initial, models, transport, connected, open, detection = {status:'未知',adapter:false,remote:false}, onlineNodes, onToggle, onSaved }: Props) {
+export function AgentRow({ id, initial, models, transport, connected, open, detection = {status:'未知',adapter:false,remote:false}, onlineNodes, onToggle, onSaved, onRecheck, setup }: Props) {
   const label = CATALOG_LABELS[id] ?? id
   const panelId = useId()
   const [saved, setSaved] = useState(() => editable(initial))
@@ -92,7 +96,7 @@ export function AgentRow({ id, initial, models, transport, connected, open, dete
           </span>
           <span className="agent-detection">{detection.status}</span>
           <span className={`agent-row-badge${dirty ? ' is-dirty' : notice ? ' is-saved' : saved.enabled && onlineNodes ? ' is-online' : ''}`} role="status">
-            {busy ? '保存中…' : dirty ? '未保存' : notice || (!saved.enabled ? '已停用' : onlineNodes === undefined ? '' : onlineNodes > 0 ? `${onlineNodes} 节点在线` : '待接入节点')}
+            {busy ? '保存中…' : dirty ? '未保存' : notice || (!saved.enabled ? '已停用' : onlineNodes === undefined ? '' : onlineNodes > 0 ? `${onlineNodes} 节点上报` : id === BUNDLED_TOOL ? '待接入节点' : '仅预设 · 待适配')}
           </span>
         </button>
         <button type="button" className="agent-switch" role="switch" aria-label={label + ' 启用状态'}
@@ -109,22 +113,20 @@ export function AgentRow({ id, initial, models, transport, connected, open, dete
             <div className="agent-fields">
               {(['model', 'fallback_model'] as const).map((key) => (
                 <label key={key}>{key === 'model' ? '执行模型' : '备用模型'}
-                  <span className="agent-select">
-                    <select value={draft[key]} disabled={!models.length} onChange={(e) => change({ [key]: e.target.value })}>
-                      {[...new Set([saved[key], draft[key], ...models])].map((value) =>
-                        <option key={value} value={value}>{modelName(value)}</option>)}
-                    </select>
-                    <ChevronDown size={14} aria-hidden="true" />
-                  </span>
+                  <AppearanceSelect ariaLabel={key === 'model' ? '执行模型' : '备用模型'}
+                    value={draft[key]} disabled={!models.length || busy} minMenuWidth={270}
+                    options={[...new Set([saved[key], draft[key], ...models])].map((value) => ({
+                      value, label: modelName(value) || '未选择模型',
+                    }))}
+                    onChange={(value) => change({ [key]: value })}
+                  />
                 </label>
               ))}
               <label>思考强度
-                <span className="agent-select">
-                  <select value={draft.effort} onChange={(e) => change({ effort: e.target.value })}>
-                    {Object.entries(effortLabels).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
-                  </select>
-                  <ChevronDown size={14} aria-hidden="true" />
-                </span>
+                <AppearanceSelect ariaLabel="思考强度" value={draft.effort} disabled={busy}
+                  options={Object.entries(effortLabels).map(([value, label]) => ({ value, label }))}
+                  onChange={(effort) => change({ effort })}
+                />
               </label>
               {numeric.map(({ key, label, min, max }) => (
                 <label key={key}>{label}
@@ -141,14 +143,18 @@ export function AgentRow({ id, initial, models, transport, connected, open, dete
             </div>
           </fieldset>
         </form>
-        {open && <fieldset disabled={dirty || unavailable || !saved.enabled}>
-          <AgentSetup activeClass={id} profile={saved} transport={transport} />
-          {(!saved.enabled || dirty) && (
+        <fieldset disabled={!open || dirty || unavailable || !saved.enabled}>
+          {id === BUNDLED_TOOL && (
+            <AgentSetup activeClass={id} profile={saved} transport={transport} setup={setup} visible={open}
+              localReady={!detection.remote && detection.adapter && detection.installed === true && detection.managedSetup === true}
+              modelReady={models.includes(saved.model)} onRecheck={onRecheck} />
+          )}
+          {id === BUNDLED_TOOL && (!saved.enabled || dirty) && (
             <p className="agent-setup-hint">
               {!saved.enabled ? '启用该执行器后，可进行本机配置或生成远程接入说明。' : '请先保存或撤销上方配置更改，再接入执行节点。'}
             </p>
           )}
-        </fieldset>}
+        </fieldset>
       </div>
     </div>
   )

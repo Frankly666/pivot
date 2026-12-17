@@ -1,0 +1,193 @@
+@import './mobile-palette.css';
+
+/* The app rail is the navigation on every device, never a second copy.
+   Keep the layout in flow so the last item cannot land behind the tab bar. */
+.mc-mobile-caption, .mc-touch-glyph { display: none; }
+
+@media (max-width: 900px) {
+  .sa41-shell[data-pivot-shell] {
+    position: fixed;
+    inset: var(--pivot-viewport-top, 0px) 0 auto;
+    height: var(--pivot-viewport-height, 100dvh);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    box-sizing: border-box;
+    --phone-accent: var(--ds-info);
+    --phone-tint: color-mix(in srgb, var(--phone-accent) 10%, transparent);
+    --phone-secondary: color-mix(in srgb, var(--ds-muted-foreground) 82%, var(--ds-foreground));
+  }
+  .sa41-shell .sa41-shell__content { flex: 1 1 0%; }
+  .sa41-shell :is(.mc-rail, .mission-stage) button { touch-action: manipulation; }
+  .sa41-shell :is(.mc-rail, .mission-stage) :is(button, [role="button"]):focus-visible {
+    outline: 2px solid var(--phone-accent);
+    outline-offset: -2px;
+  }
+  .sa41-shell .mc-rail__icon { width: 44px; height: 44px; }
+  .sa41-shell .magpie-native__notice {
+    overflow: auto;
+    justify-content: safe center;
+    padding: clamp(16px, 5vw, 28px);
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+  }
+  .sa41-shell .magpie-native__notice p { font-size: 14px; }
+  .sa41-shell .magpie-native__notice a {
+    min-height: 44px;
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    text-align: start;
+  }
+  .sa41-shell[data-main-view="board"]:has(.mc-panel[data-mobile-open], .mc-search__overlay) .mc-rail { visibility: hidden; }
+}
+
+/* Short landscape: keep all six destinations reachable at full touch size. */
+@media (min-width: 768px) and (max-height: 410px) {
+  .sa41-shell[data-pivot-shell] .mc-rail { padding-block: 6px max(6px, env(safe-area-inset-bottom)); }
+  .sa41-shell .mc-rail .mc-rail__brand { display: none; }
+  .sa41-shell .mc-rail .mc-rail__spaces { margin-top: 0; gap: 2px; }
+  .sa41-shell .mc-rail .mc-rail__space { height: 48px; gap: 2px; }
+}
+
+@media (max-width: 767px) {
+  .sa41-shell[data-pivot-shell] { flex-direction: column-reverse; }
+  .sa41-shell[data-pivot-shell] .mc-rail {
+    flex: none;
+    width: 100%;
+    height: calc(64px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 5px max(6px, env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+    overflow: hidden;
+    border: 0;
+    border-top: 1px solid var(--pivot-hairline);
+    background: var(--ds-surface);
+  }
+  .sa41-shell .mc-rail :is(.mc-rail__spaces, .mc-rail__spaces > li, .mc-rail__footer) { display: contents; }
+  .sa41-shell .mc-rail :is(.mc-rail__brand, .mc-rail__action > span) { display: none; }
+  .sa41-shell .mc-rail :is(.mc-rail__space, .mc-rail__icon) {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 4px;
+    height: 52px;
+    width: 100%;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--phone-secondary);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 14px;
+  }
+  .sa41-shell .mc-rail :is(.mc-mobile-caption, .mc-rail__space-label) { display: block; font: inherit; }
+  .sa41-shell .mc-rail [data-rail-more][data-state='open'] { box-shadow: inset 0 0 0 1px var(--p2-border); }
+  .mc-rail__more-menu {
+    width: min(190px, var(--radix-dropdown-menu-content-available-width));
+    max-height: var(--radix-dropdown-menu-content-available-height);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: 90;
+    background: var(--p2-surface);
+    color: var(--p2-ink);
+    border: 1px solid var(--p2-border);
+    box-shadow: var(--p2-popup-shadow);
+    border-radius: 14px;
+    padding: 6px;
+    font: 500 14px/1.4 var(--p2-font);
+  }
+  .mc-rail__more-link {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    border-radius: 9px;
+    padding: 8px 12px;
+    cursor: pointer;
+    touch-action: manipulation;
+    user-select: none;
+    outline: none;
+  }
+  .mc-rail__more-link > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .mc-rail__more-link > svg { flex: none; stroke-width: var(--p2-stroke); }
+  .mc-rail__more-link[aria-current='page'] { color: var(--p2-accent); background: var(--p2-subtle); }
+  .mc-rail__more-link:is([data-highlighted], :active) { background: var(--p2-hover); }
+  .mc-rail__more-link:focus-visible { outline: 2px solid var(--p2-ring); outline-offset: -2px; }
+  .sa41-shell .mc-rail .mc-rail__space:not([aria-current]):not(:hover) > * { opacity: 1; }
+  .sa41-shell .mc-rail button:is([aria-current='page'], :active) {
+    background: var(--phone-tint);
+    color: var(--phone-accent);
+    font-weight: 500;
+  }
+  /* Activity keeps the board mounted while other pages are visible. */
+  .sa41-shell[data-main-view="board"]:has(.pivot-workspace[data-peek-open], [data-mission-session-gate-peek]) { padding: 0; }
+  .sa41-shell[data-main-view="board"]:has(.pivot-workspace[data-peek-open], [data-mission-session-gate-peek],
+      .mc-panel[data-mobile-open], .mc-search__overlay) .mc-rail { display: none; }
+  @media (max-height: 480px) {
+    .sa41-shell[data-pivot-shell]:has(textarea:focus, input:focus, [contenteditable]:focus) .mc-rail { display: none; }
+  }
+}
+
+@media (max-width: 900px) and (prefers-reduced-motion: reduce) {
+  .sa41-shell :where(.mc-rail *, .mission-stage *) { scroll-behavior: auto; }
+}
+
+/* The narrow and intermediate touch breakpoints use the same visual language.
+   Alias only the rail and board, not the independently themed chat or plugins. */
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse) {
+  .sa41-shell[data-pivot-shell] {
+    --phone-accent: var(--p2-ink);
+    --phone-tint: var(--p2-subtle);
+    --phone-secondary: var(--p2-muted);
+    background: var(--p2-surface);
+  }
+  .sa41-shell :is(.mc-rail, .mission-stage, .magpie-native__notice) {
+    --ds-foreground: var(--p2-ink);
+    --ds-muted-foreground: var(--p2-muted);
+    --ds-faint-foreground: var(--p2-muted);
+    --ds-primary: var(--p2-primary);
+    --ds-primary-foreground: var(--p2-on-primary);
+    --ds-surface: var(--p2-surface);
+    --ds-surface-raised: var(--p2-surface);
+    --ds-page-canvas: var(--p2-bg);
+    --ds-surface-selected: var(--p2-subtle);
+    --ds-surface-hover: var(--p2-hover);
+    --ds-border: var(--p2-border);
+    --ds-surface-border: var(--p2-border);
+    --ds-muted: var(--p2-subtle);
+    --pivot-hairline: var(--p2-border);
+    --pivot-wash: var(--p2-subtle);
+    --ds-floating-shadow: var(--p2-popup-shadow);
+    --ds-menu-shadow: var(--p2-popup-shadow);
+    font-family: var(--p2-font);
+    color: var(--p2-ink);
+  }
+  .sa41-shell :is(.mc-rail, .mission-stage) :is(button, input, textarea, [role="button"]) { font-family: var(--p2-font); }
+  .sa41-shell :is(.mc-rail, .mission-stage) :is(button, [role="button"], input, textarea):focus-visible {
+    outline-color: var(--p2-ring);
+  }
+  .sa41-shell :is(.mc-rail, .mission-stage) svg.lucide {
+    stroke-width: var(--p2-stroke); stroke-linejoin: round; stroke-linecap: round;
+  }
+  .sa41-shell :is(.mc-rail, .mc-page-header) .mc-touch-glyph { display: block; }
+  .sa41-shell :is(.mc-rail, .mc-page-header) .mc-wide-glyph { display: none; }
+  .sa41-shell .mc-rail { background: var(--p2-surface); }
+  .sa41-shell .mc-rail .mc-rail__brand { box-shadow: none; background: var(--p2-surface); border-color: var(--p2-border); }
+  .sa41-shell .mc-rail button:is(.mc-rail__icon, .mc-rail__space) {
+    color: var(--p2-muted);
+    border-radius: 10px;
+    font-weight: 450;
+    letter-spacing: 0;
+  }
+  .sa41-shell .mc-rail button:is(.mc-rail__icon, .mc-rail__space):is(:active, [aria-current='page']) {
+    background: var(--p2-subtle);
+    color: var(--p2-ink);
+    font-weight: 500;
+  }
+  .sa41-shell .mc-rail :is(.mc-rail__space, .mc-rail__icon) svg { width: 20px; height: 20px; }
+  /* Optical inset inside the same 20px slot, without resizing brand marks. */
+  .sa41-shell .mc-rail button > svg.lucide { width: 19px; height: 19px; margin-block: .5px; }
+  .sa41-shell .mc-rail .mc-rail__space:not([aria-current]) > * { opacity: 1; }
+}

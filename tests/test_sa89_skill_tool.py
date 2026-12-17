@@ -174,8 +174,30 @@ def test_case07_every_capability_route_declares_its_response(database: str, tmp_
                 assert "content" in operation["responses"]["200"], f"{method} {path}"
     additions = {'/api/v1/user/tasks/{tid}/equipment','/api/v1/user/terminals/{terminal_id}/return'}
     additions.update('/api/v1/user/'+route for route in ('executor-detection','daily','daily/{thread}','daily/{thread}/attachments','daily/{thread}/stop','daily/{thread}/stream'))
-    assert additions <= set(spec['paths'])
-    assert len(set(spec['paths'])-additions)<=46
+    # Keep the original budget for all other paths. Enumerate each reviewed
+    # extension and its exact operations, not an entire route prefix.
+    reviewed = {
+        "/api/v1/user/navigation": {"get", "put"},
+        "/api/v1/user/schedules": {"get", "post"},
+        "/api/v1/user/schedules/unread": {"get"},
+        "/api/v1/user/schedules/preview": {"post"},
+        "/api/v1/user/schedules/{plan_id}": {"put"},
+        "/api/v1/user/schedules/{plan_id}/runs": {"get"},
+        "/api/v1/user/schedules/{plan_id}/{action}": {"post"},
+        "/api/v1/user/feedback": {"get", "post"},
+        "/api/v1/user/feedback/{item}/images/{index}": {"get"},
+        "/api/v1/user/plugins/imports": {"get"},
+        "/api/v1/user/plugins/preview": {"post"},
+        "/api/v1/user/plugins/import": {"post"},
+        "/api/v1/user/capabilities/drafts": {"get", "post"},
+        "/api/v1/user/capabilities/drafts/preview": {"post"},
+        "/api/v1/user/capabilities/drafts/publish": {"post"},
+    }
+    for path, methods in reviewed.items():
+        assert set(spec["paths"].get(path, {})) == methods, path
+    additions.update(reviewed)
+    assert additions <= set(spec["paths"])
+    assert len(set(spec["paths"]) - additions) <= 46
 
 
 # ---------- S2: one assembly point ----------

@@ -16,6 +16,8 @@ def routes(router, ledger, session):
         task = db.get(S.Task,tid,with_for_update=lock)
         if not task or task.session_id!=sid:
             raise HTTPException(404,'任务不存在')
+        if (task.dispatch_spec or {}).get('input_only_v1'):
+            return {}, {}
         executor = task.model_policy.get('executor','claude-code')
         options = {k:v for k,v in library_entries(db).items() if v.get('enabled',True) and
                    may_carry(v,access=task.access,executor=executor)}

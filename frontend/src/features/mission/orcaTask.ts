@@ -1,4 +1,5 @@
 import { type GateDto, type MessageDto, type TaskEventDto, type WorkItemDto } from '../../contracts/api'
+import { cardRetry } from '../../lib/messageDelivery'
 import { eventLabel, isHeartbeatEvent } from '../../lib/labels'
 import { orcaMessageTaskRef, type OrcaChatMessage, stamp, compareOrcaMessagesByTime, placeSplitRows, orcaThinking, orcaReasoning, orcaEventThinking, toolCallOf, attachmentTitles } from './orcaChatMessages'
 
@@ -47,7 +48,8 @@ export function orcaTaskMessages(input: {
   const replies = new Set(messages.filter(m => m.task_id === taskId && m.role === 'assistant')
     .map(m => m.text.slice(0, 220).trim()))
   for (const event of input.events) {
-    if (event.kind === 'coordination' && !event.thinking && replies.has(event.summary.trim())) continue
+    if ((event.kind === 'coordination' || event.kind === 'coordination_failed') &&
+      !event.thinking && replies.has(event.summary.trim())) continue
     if (isHeartbeatEvent(event.kind)) continue
     const at = stamp(event.occurred_at)
     // `kind == 'progress' && thinking != null`: the kernel's real worker
@@ -146,6 +148,7 @@ export function orcaTaskMessages(input: {
       role: message.role === 'user' ? 'user' : 'assistant',
       text: message.text,
       delivery: message.status,
+      retryCount: cardRetry(message) || undefined,
       attachmentTitles: attachmentTitles(message),
       timestamp: stamp(message.created_at),
       turnId: message.turn_id,

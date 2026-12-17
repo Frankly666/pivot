@@ -1,3 +1,4 @@
+import { isCloud } from '../../lib/cloud'
 import { tabState } from '../../lib/prefs'
 /* UX-TWO · 逐文件照抄出处（A 阶段 FILE-features__shell__AppShell.md）
  * 权威成品：.artifacts/ui-explore/js/app.js:889 (data-act="rework-cancel")；
@@ -11,10 +12,11 @@ import { tabState } from '../../lib/prefs'
 
 import { Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { CardActionRequest, DecisionChoice, SettingsDto } from '../../contracts/api'
-import { executeCardAction } from '../../lib/cardActionRunner'
+import { executeCardAction, executeResultAction } from '../../lib/cardActionRunner'
+import { researchShortcut } from '../../registry/contributions'
 import { uid } from '../../lib/ids'
 import { countMissionBuckets } from '../../lib/missionCounts'
-import { applyTheme, loadTheme, type ThemeMode } from '../../lib/prefs'
+import { applyTheme, loadTheme, paintTheme, type ThemeMode } from '../../lib/prefs'
 import { reconnectDelay } from '../../lib/reconnect'
 import { INITIAL_STATE, reduceConsoleState } from '../../lib/store'
 import { submitWithReconciliation } from '../../lib/submissions'
@@ -23,9 +25,13 @@ import { SCREENS } from '../../registry/screens'
 import { WorkbenchModalHost } from '../../registry/workbench'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import { activeWorkerCount } from '../../ui/ConsoleTopbar'
+import { ScheduleTasks } from '../../ui/ScheduleTasks'
 import { AppRail } from './MulticaChrome'
 import MainSurface, { type MainView } from './MainSurface'
 import { requestGlobalDispatch } from '../mission/globalDispatch'
+
+import { useMobileViewport } from './useMobileViewport'
+import '../../styles/mobile-shell.css'
 
 const STREAM_LOST = '控制面连接已断开'
 const CONTROL_PLANE_DOWN = '控制面未连接'
@@ -33,6 +39,7 @@ const ACTION_EXPIRED = '按钮已过期，请刷新'
 const ACTION_FAILED = '动作执行失败'
 
 export function AppShell({ transport: injectedTransport }: { readonly transport?: KernelTransport }) {
+  useMobileViewport()
   const transport = useMemo(() => injectedTransport ?? new KernelTransport(), [injectedTransport])
   const [state, act] = useReducer(reduceConsoleState, INITIAL_STATE)
   const [theme, setThemeState] = useState<ThemeMode>(() => loadTheme())
@@ -47,7 +54,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     if (mainView === 'daily' || mainView === 'board') tabState.setItem('pivot.space', mainView)
   }, [mainView])
   const [settingsPane, setSettingsPane] = useState('appearance')
-  const [workbenchState, setWorkbenchState] = useState<{ readonly open: boolean; readonly initialPickerExpanded: boolean }>({ open: false, initialPickerExpanded: false })
+  const [workbenchOpen, setWorkbenchOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
   const [boardRequest, setBoardRequest] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
@@ -59,17 +66,14 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const workbenchTriggerRef = useRef<HTMLButtonElement>(null)
   // The real external trigger clicked to open the dialog (captured before opening).
   const workbenchReturnRef = useRef<HTMLElement | null>(null)
-  const openWorkbench = useCallback((initialPickerExpanded: boolean) => {
+  const openWorkbenchTrigger = useCallback(() => {
+    if (isCloud()) { setMainView('magpie'); return }
     workbenchReturnRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    setWorkbenchState({ open: true, initialPickerExpanded })
+    setMainView('board')
+    setWorkbenchOpen(true)
   }, [])
-  // ScreenProps callback (composer model button): open with picker expanded.
-  const openWorkbenchFromComposer = useCallback(() => openWorkbench(true), [openWorkbench])
-  /* Topbar / rail Magpie trigger: default official native full area (picker collapsed).
-   * Leaving the worker page first keeps the three main-content states mutually exclusive. */
-  const openWorkbenchTrigger = useCallback(() => { setMainView('board'); openWorkbench(false) }, [openWorkbench])
   const closeWorkbench = useCallback(() => {
-    setWorkbenchState((current) => ({ ...current, open: false }))
+    setWorkbenchOpen(false)
     const target = workbenchReturnRef.current ?? workbenchTriggerRef.current
     target?.focus()
   }, [])
@@ -103,6 +107,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
       act({
         type: 'snapshot',
         snapshot: {
+          sessionId: snap.session_id,
           active_turn: snap.active_turn,
           paused: snap.paused,
           messages: snap.messages,
@@ -146,7 +151,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   }, [transport, clearRetry])
 
   useEffect(() => {
-    applyTheme(theme)
+    paintTheme(theme)
   }, [theme])
 
   useEffect(() => {
@@ -212,6 +217,16 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         }
       }
       return {
+        runResultAction: async (parent, detail, id, commandId) => {
+          if (parent.session_id !== sessionRef.current) throw new Error('会话已切换。')
+          const created = await executeResultAction(transport, parent, detail, id, commandId)
+          // The POST receipt can arrive before the task event. The reducer
+          // merges by id and timestamp, so a newer SSE row always wins.
+          if (aliveRef.current && created.session_id === sessionRef.current) {
+            act({ type: 'sse', kind: 'task', payload: { task: created } })
+          }
+          return created
+        },
         sendMessage: (submission) => submitWithReconciliation(transport, submission),
         stopTurn: async (turnId) => {
           const stopped = await transport.stopTurn(turnId)
@@ -220,6 +235,14 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
         },
         resolveGate: async (gateId, decision: DecisionChoice, text?: string) => { await transport.resolveGate(gateId, uid('dec'), decision, text) },
         cancelItem: async (id) => { await transport.cancelWorkItem(id, uid('cmd')) },
+        setTaskPriority: async (item, value, commandId) => {
+          if (item.session_id !== sessionRef.current) throw new Error('当前会话无权修改这项任务')
+          const saved = await transport.setTaskPriority(item.id, value, commandId)
+          if (saved.id !== item.id || saved.session_id !== item.session_id || saved.session_id !== sessionRef.current ||
+              saved.priority !== value || !Number.isFinite(Date.parse(saved.updated_at))) throw new Error('优先级未确认')
+          // A receipt and its SSE echo use the same freshness-checked upsert.
+          if (aliveRef.current) act({ type: 'sse', kind: 'task', payload: { task: saved } })
+        },
         setPaused: async (paused) => { await transport.setPaused(paused, uid('cmd')) },
         refreshModels: () => updateConfiguration(() => transport.fetchSettings(true)),
         saveModel: (model) => updateConfiguration(() => transport.saveModel(model)),
@@ -257,6 +280,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   const visibleScreens = SCREENS.filter((s) => s.visible(state))
   const currentScreen = visibleScreens.find((s) => s.id === activeScreenId) ?? visibleScreens[0]
   const ScreenComponent = currentScreen?.mount
+  const scheduleTasks = useMemo(() => state.items.map(({ id, goal, repo }) => ({ id, goal, repo })), [state.items])
   const counts = useMemo(() => countMissionBuckets(state.items), [state.items])
   const onlineWorkers = useMemo(() => activeWorkerCount(state.workers, Date.now()), [state.workers])
   const sendNotesToComposer = useCallback((text: string) => {
@@ -269,9 +293,8 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   /* Three-state main content (see MainView). Closing either non-board page returns to the board;
    * there is no back-stack, so closing one never lands on the other. */
   /* User 20:18/20:22: the rail's Magpie mark swaps the whole content area to the
-   * official native iframe (no dialog, no settings pane). The composer's model
-   * button and the drawer's three-dot button keep their own workbench dialog. */
-  const openMagpieNative = useCallback(() => { setWorkbenchState((current) => ({ ...current, open: false })); setMainView('magpie') }, [])
+   * official native iframe (no dialog, no settings pane). */
+  const openMagpieNative = useCallback(() => { setWorkbenchOpen(false); setMainView('magpie') }, [])
   const openSettings = useCallback(() => setMainView((current) => current === 'settings' ? 'board' : 'settings'), [])
   const openAppearance = useCallback(() => { setSettingsPane('appearance'); setMainView('settings') }, [])
   const closeSurface = useCallback(() => setMainView('board'), [])
@@ -281,6 +304,11 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     if (pane) setSettingsPane(pane)
     setMainView('settings')
   }, [])
+  const openModelSettings = useCallback(() => {
+    // Do not restore focus to an opener that will be hidden with the board.
+    setWorkbenchOpen(false)
+    openSettingsPane('executors')
+  }, [openSettingsPane])
   const handleSettingsPaneChange = useCallback((pane: string) => {
     setSettingsPane(pane)
   }, [])
@@ -294,6 +322,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     if (mainView !== 'board') return
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        if (event.isComposing || document.querySelector('[data-mobile-open], [data-peek-content][inert], [data-mission-session-gate-peek][aria-modal="true"]')) return
         event.preventDefault()
         setSearchOpen((open) => !open)
       }
@@ -302,7 +331,14 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     return () => document.removeEventListener('keydown', onKey)
   }, [mainView])
 
+  const [registeredDetail, showDetail] = useState<string>()
+  const pluginShortcut = useMemo(() => {
+    const entry = researchShortcut(state.plugins)
+    if (!entry) return
+    return { ...entry, open: () => { showDetail(entry.plugin); setMainView('screen:plugins') } }
+  }, [state.plugins])
   const mission: MissionViewControls = useMemo(() => ({
+    pluginShortcut, registeredDetail,
     chatOpen, setChatOpen, boardRequest,
     searchQuery,
     seedText: notesSeedText,
@@ -318,7 +354,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     onSendNotesToComposer: sendNotesToComposer,
     onOpenWorkbench: openWorkbenchTrigger,
     onOpenSettingsPane: openSettingsPane,
-  }), [chatOpen, boardRequest, searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger, openSettingsPane])
+  }), [pluginShortcut, registeredDetail, chatOpen, boardRequest, searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger, openSettingsPane])
 
   const shellChrome = useMemo(() => ({
     counts,
@@ -339,12 +375,14 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   }), [counts, state.connected, state.paused, state.plugins.length, onlineWorkers, state.workers.length, theme, dispatch, openWorkbenchTrigger, openAppearance, openSettings, openSettingsPane, focusDispatch, openSearch])
 
   return (
-    <div className="pivot-shell super-shell sa41-shell" data-pivot-shell data-sa41-shell>
+    <div className="pivot-shell super-shell sa41-shell" data-pivot-shell data-sa41-shell data-main-view={mainView}>
       {/* Multica dashboard-layout.tsx: AppRail + AppShellCard (space panel + page). */}
       {/* SA-84 #11: AppRailProps no longer has onOpenAppearance. User 19:44: the rail has
-       * 工作 / 聊天 / 自动化 plus the footer Magpie mark + 设置 — no search button,
+       * 工作 / 聊天 / registry workspaces plus Magpie, feedback and 设置 — no search button,
        * no 收件箱 badge, no compose input (user 20:19). Search stays on ⌘K. */}
       <AppRail
+        workspaceScreens={visibleScreens}
+        onSelectScreen={id => { showDetail(undefined); setMainView(`screen:${id}`) }}
         onOpenSettings={openSettings}
         onOpenMagpie={openMagpieNative}
         chatOpen={mainView === 'daily'}
@@ -355,22 +393,24 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
       {/* Main content is MainSurface's job: SA-45 settings on `sa41-card sa41-card--settings`
        * (Multica full-page settings, no scrim; worker is its embedded `executors` pane) or the board
        * screen on `sa41-card`. `mainView` is never set to `worker` any more. */}
-      <MainSurface
-        mainView={mainView}
-        onVerifyWorkbench={verifyWorkbench}
-        view={state}
-        dispatch={dispatch}
-        theme={theme}
-        screen={ScreenComponent}
-        settingsPane={settingsPane}
-        onSettingsPaneChange={handleSettingsPaneChange}
-        onClose={closeSurface}
-        openWorkbench={openWorkbenchFromComposer}
-        runCardAction={runCardAction}
-        mission={mission}
-        shellChrome={shellChrome}
-      />
-      {workbenchState.open ? <Suspense fallback={null}><WorkbenchModalHost view={state} dispatch={dispatch} theme={theme} onVerify={verifyWorkbench} onClose={closeWorkbench} initialPickerExpanded={workbenchState.initialPickerExpanded} /></Suspense> : null}
+      <ScheduleTasks value={scheduleTasks}>
+        <MainSurface
+          mainView={mainView}
+          onVerifyWorkbench={verifyWorkbench}
+          view={state}
+          dispatch={dispatch}
+          theme={theme}
+          screen={ScreenComponent}
+          settingsPane={settingsPane}
+          onSettingsPaneChange={handleSettingsPaneChange}
+          onClose={closeSurface}
+          openWorkbench={openWorkbenchTrigger}
+          runCardAction={runCardAction}
+          mission={mission}
+          shellChrome={shellChrome}
+        />
+      </ScheduleTasks>
+      {workbenchOpen ? <Suspense fallback={null}><WorkbenchModalHost view={state} dispatch={dispatch} theme={theme} onVerify={verifyWorkbench} onClose={closeWorkbench} onOpenModelSettings={openModelSettings} /></Suspense> : null}
     </div>
   )
 }

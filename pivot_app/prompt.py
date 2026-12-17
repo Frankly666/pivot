@@ -94,6 +94,15 @@ def build_router_prompt(
     trimmed as projection text instead of riding after it outside the budget.
     """
     rules_block = _read_agent_docs(agent_dir)
+    # Only packaged, reviewed skills are part of the model prompt; never private drafts.
+    intent = current_text.lower()
+    for skill, hints in (
+        ("capability-install", ("安装", "导入", "skill", "技能", "mcp", "添加工具")),
+        ("plugin-author", ("插件", "plugin", "做个面板", "开发面板")),
+    ):
+        path = Path(__file__).parent / "skills" / skill / "SKILL.md"
+        if any(hint in intent for hint in hints) and path.is_file():
+            rules_block += "\n\n" + path.read_text(encoding="utf-8").strip()
     cat_block = "\n".join(catalog_lines) or "(当前未加载插件)"
     pref_lines = [f"- {k}: {v}" for k, v in sorted(preferences.items())]
     pref_block = "\n".join(pref_lines) or "(无)"

@@ -1,0 +1,70 @@
+/* Keep the alternate HUD / timeline surfaces usable in the legacy peek as well. */
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse), (min-width: 901px) and (max-height: 480px) and (pointer: coarse) {
+  [data-hud-tabs], [data-hud-tabs] [data-hud-tab] { min-width: 0; }
+  [data-hud-tabs-bar] [data-slot=tabs-list] {
+    width: 100%;
+    min-height: 48px;
+    gap: 2px;
+    padding-inline: 0;
+  }
+  [data-hud-tabs-bar] [data-slot=tabs-trigger] {
+    min-height: 44px;
+    padding: 0 5px;
+    font-size: 13px;
+    flex: 1 0 auto;
+  }
+  [data-hud-tab]:not([data-hud-tab=conversation]) {
+    padding: 10px 12px calc(16px + env(safe-area-inset-bottom));
+    overflow-wrap: anywhere;
+  }
+  [data-hud-tab] :is([data-hud-timeline-filter] button, [data-sub-task-row], [data-hud-process-fold] > button,
+    [data-hud-branch-fold] > button, [data-hud-artifact] a) { min-height: 44px; }
+  [data-hud-tab] [data-hud-branch-fold] { margin-inline-start: 0; }
+  [data-hud-tab] [data-hud-turn-branches] { margin-inline-start: 16px; }
+  [data-hud-deliverables] .truncate,
+  [data-hud-tab] [data-sub-task-row] > span:first-of-type > .truncate {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+  }
+  [data-task-timeline] :is(.timeline__step, .timeline__step.is-tool) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+    padding-left: 14px;
+    overflow-wrap: anywhere;
+  }
+  [data-task-timeline] :is(.timeline__kind, .timeline__summary) { grid-column: 1 / -1; }
+  [data-task-timeline] .timeline__actor { white-space: normal; }
+  [data-task-timeline] :is(.tool-activity-card__head, .tool-activity-card__toggle, .timeline__toggle) {
+    flex-wrap: wrap;
+    min-height: 44px;
+    min-width: 44px;
+  }
+  [data-task-timeline] :is(.work-group__actor, .work-group__path) { max-width: 100%; }
+}
+
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse) {
+  [data-hud-tabs-bar], [data-hud-tab]:not([data-hud-tab=conversation]) {
+    font-family: var(--p2-font, var(--font-sans));
+    background: var(--p2-surface, var(--surface));
+    color: var(--p2-ink, var(--text-primary));
+  }
+  [data-hud-tabs-bar] [role=tab], [data-hud-timeline-filter] button,
+  [data-hud-tab]:not([data-hud-tab=conversation]) .text-muted-foreground {
+    color: var(--p2-muted, var(--text-secondary));
+  }
+  [data-hud-tabs-bar] [aria-selected=true], [data-hud-timeline-filter] [aria-pressed=true] {
+    color: var(--p2-ink, var(--text-primary));
+    font-weight: 600;
+  }
+  [data-hud-timeline-filter] [aria-pressed=true], [data-hud-dispatch] { background: var(--p2-subtle, var(--surface-inset)); }
+  [data-hud-turn] .bg-brand { background: var(--p2-icon, var(--text-secondary)); }
+  [data-hud-tab] :is([data-hud-process-fold], [data-hud-duration], [data-hud-artifact]) svg.lucide {
+    color: var(--p2-icon, var(--text-secondary));
+    stroke-width: var(--p2-stroke, 1.65);
+  }
+  :is([data-hud-tabs-bar], [data-hud-tab]:not([data-hud-tab=conversation])) :is(a, button):focus-visible {
+    outline: 2px solid var(--p2-ring, var(--focus-ring));
+    outline-offset: -2px;
+  }
+}

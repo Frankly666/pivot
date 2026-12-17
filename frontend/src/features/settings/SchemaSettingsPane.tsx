@@ -2,15 +2,19 @@
  * Provenance: packages/views/settings/components/appearance-tab.tsx ColorSection
  * + theme-swatch.tsx ThemeSwatch + common/segmented-toggle.tsx
  * Ban Pivot six-theme card grid. Theme packages = Pivot built-in light themes.
- * Mode dark/system UI present; kernel ThemeMode remains light-only (residual).
+ * Surface material, colour scheme and light/dark mode are independent preferences.
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { ChevronDown, FileArchive, FolderInput } from 'lucide-react'
+import { FileArchive, FolderInput } from 'lucide-react'
 import { Monitor, Moon, Sun } from './multicaModeIcons'
 import type { ScreenProps } from '../../registry/types'
 import type { ThemeMode } from '../../lib/prefs'
 import {
   getAppearanceMode,
+  getDisplayOptions,
+  setDisplayOption,
+  type Density,
+  type Material,
   resolveAppearance,
   setAppearanceMode,
   subscribeAppearance,
@@ -21,7 +25,6 @@ import { McSwitch } from '../../ui/multica-primitives'
 import { AppearanceSelect, AppearanceSlider, type AppearanceOption } from './appearanceControls'
 
 type ModeChoice = 'light' | 'dark' | 'system'
-type DensityChoice = 'compact' | 'default' | 'comfortable'
 type LeadingChoice = 'compact' | 'default' | 'relaxed'
 type UiFont = 'inter' | 'system' | 'serif' | 'mono'
 type CjkFont = 'sans' | 'serif' | 'kai'
@@ -152,53 +155,19 @@ function ThemePicker({
   readonly mode: ModeChoice
   readonly onChange: (id: ThemeMode) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const onDoc = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
-    }
-    document.addEventListener('mousedown', onDoc)
-    return () => document.removeEventListener('mousedown', onDoc)
-  }, [open])
-
   return (
-    <div className="mc-theme-picker" ref={rootRef}>
-      <button
-        type="button"
-        className="mc-theme-picker__trigger"
-        aria-label="主题"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span className="mc-theme-picker__value">
-          <ThemeSwatch theme={selected} mode={mode === 'system' ? 'light' : mode} />
-          <span className="mc-theme-picker__label">{selected.label}</span>
-        </span>
-        <ChevronDown size={14} aria-hidden="true" className="mc-theme-picker__chevron" />
-      </button>
-      {open ? (
-        <ul className="mc-theme-picker__menu" role="listbox" aria-label="内置主题">
-          <li className="mc-theme-picker__group-label" role="presentation">内置</li>
-          {BUILT_IN_THEMES.map((theme) => {
-            const active = theme.id === selected.id
-            return (
-              <li key={theme.id} role="option" aria-selected={active}>
-                <button
-                  type="button"
-                  className={`mc-theme-picker__option${active ? ' is-active' : ''}`}
-                  onClick={() => { onChange(theme.id); setOpen(false) }}
-                >
-                  <ThemeSwatch theme={theme} mode={mode === 'system' ? 'light' : mode} />
-                  <span>{theme.label}</span>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      ) : null}
+    <div className="mc-theme-picker">
+      <AppearanceSelect ariaLabel="主题" listLabel="内置主题" className="mc-theme-picker__trigger"
+        value={selected.id} minMenuWidth={216}
+        options={BUILT_IN_THEMES.map((theme) => ({
+          value: theme.id, label: theme.label, group: '内置',
+          icon: <ThemeSwatch theme={theme} mode={mode === 'system' ? 'light' : mode} />,
+        }))}
+        onChange={(value) => {
+          const theme = BUILT_IN_THEMES.find((entry) => entry.id === value)
+          if (theme) onChange(theme.id)
+        }}
+      />
     </div>
   )
 }
@@ -207,29 +176,18 @@ function ThemePicker({
 function ThemeImportRow() {
   const zipRef = useRef<HTMLInputElement>(null)
   const folderRef = useRef<HTMLInputElement>(null)
-  const [open, setOpen] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
-  const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     folderRef.current?.setAttribute('webkitdirectory', '')
   }, [])
-  useEffect(() => {
-    if (!open) return
-    const onDoc = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
-    }
-    document.addEventListener('mousedown', onDoc)
-    return () => document.removeEventListener('mousedown', onDoc)
-  }, [open])
 
   const onPick = (files: FileList | null, kind: 'zip' | 'folder') => {
-    setOpen(false)
     if (!files || files.length === 0) return
     setStatus(
       kind === 'zip'
-        ? `已选择 ${files[0]?.name ?? '主题.zip'}（自定义主题安装接线未接入内核）`
-        : `已选择文件夹（${files.length} 个文件；自定义主题安装接线未接入内核）`,
+        ? `已选择 ${files[0]?.name ?? '主题.zip'}（尚未安装）`
+        : `已选择文件夹（${files.length} 个文件；尚未安装）`,
     )
   }
 
@@ -241,39 +199,21 @@ function ThemeImportRow() {
           <span className="mc-settings-badge">Beta</span>
         </span>
       }
-      description="在对话或任务里让任意智能体帮你做一个，从 .zip 或文件夹导入主题，或从当前主题的副本开始。"
+      description="可选择 .zip 或文件夹。暂不支持安装或应用自定义主题。"
       anchor="theme-import"
     >
-      <div className="mc-theme-import" ref={rootRef}>
-        <button
-          type="button"
-          className="mc-btn mc-btn--outline mc-btn--sm"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-        >
-          导入主题
-          <ChevronDown size={14} aria-hidden="true" />
-        </button>
-        {open ? (
-          <ul className="mc-theme-import__menu" role="menu">
-            <li role="none">
-              <button type="button" role="menuitem" className="mc-theme-import__item" onClick={() => zipRef.current?.click()}>
-                <FileArchive size={16} aria-hidden="true" />
-                主题文件（.zip）
-              </button>
-            </li>
-            <li role="none">
-              <button type="button" role="menuitem" className="mc-theme-import__item" onClick={() => folderRef.current?.click()}>
-                <FolderInput size={16} aria-hidden="true" />
-                主题文件夹
-              </button>
-            </li>
-          </ul>
-        ) : null}
+      <div className="mc-theme-import">
+        <AppearanceSelect actionMenu value="" ariaLabel="导入主题" minMenuWidth={206}
+          options={[
+            { value: 'zip', label: '主题文件（.zip）', icon: <FileArchive size={16} aria-hidden="true" /> },
+            { value: 'folder', label: '主题文件夹', icon: <FolderInput size={16} aria-hidden="true" /> },
+          ]}
+          onChange={(value) => (value === 'zip' ? zipRef : folderRef).current?.click()}
+        />
         <input
           ref={zipRef}
           type="file"
+          tabIndex={-1}
           accept=".zip,application/zip"
           className="sr-only"
           aria-label="主题文件（.zip）"
@@ -285,6 +225,7 @@ function ThemeImportRow() {
         <input
           ref={folderRef}
           type="file"
+          tabIndex={-1}
           multiple
           className="sr-only"
           aria-label="主题文件夹"
@@ -317,11 +258,9 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
    * component: it is read before the first paint by index.html and survives a reload. */
   const mode = useSyncExternalStore(subscribeAppearance, getAppearanceMode, getAppearanceMode)
   /* "跟随系统" is resolved against prefers-color-scheme, never pinned to light. */
-  const appliedMode = resolveAppearance(mode)
-  // Multica appearance defaults; local-only (no Pivot appearance store to persist into).
-  const [density, setDensity] = useState<DensityChoice>('default')
-  const [reduceMotion, setReduceMotion] = useState(false)
-  const [highContrast, setHighContrast] = useState(false)
+  const appliedMode = useSyncExternalStore(subscribeAppearance, () => resolveAppearance(getAppearanceMode()), () => 'light' as const)
+  const { material, density, reduceMotion, highContrast } = useSyncExternalStore(subscribeAppearance, getDisplayOptions, getDisplayOptions)
+  // Font controls are local previews, separate from persistent display preferences.
   const [uiFont, setUiFont] = useState<UiFont>('inter')
   const [uiCjkFont, setUiCjkFont] = useState<CjkFont>('sans')
   const [fontSize, setFontSize] = useState<number>(DEFAULT_FONT_SIZE)
@@ -365,8 +304,9 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
       <SettingsSection title="颜色" anchor="color">
         <SettingsCard>
           <SettingsRow label="模式" anchor="mode">
-            <div role="group" aria-label="模式">
+            <div>
               <SegmentedToggle<ModeChoice>
+                ariaLabel="模式"
                 value={mode}
                 onChange={setAppearanceMode}
                 buttonClassName="mc-segmented__btn--mode"
@@ -378,7 +318,20 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
               />
             </div>
           </SettingsRow>
-          <SettingsRow label="主题" description="全局的颜色、边框、阴影和圆角。" anchor="theme">
+          <SettingsRow label="界面材质" anchor="material"
+            description={{ A: '轻透的浮层，清晰的正文。', B: '利落的细边框，紧凑的圆角。', C: '温润的底色，柔和的轮廓。' }[material]}
+          >
+            <div>
+              <SegmentedToggle<Material>
+                ariaLabel="界面材质"
+                value={material}
+                onChange={(next) => setDisplayOption('material', next)}
+                buttonClassName="mc-material-choice"
+                options={[['A', '轻透'], ['B', '精密'], ['C', '柔瓷']]}
+              />
+            </div>
+          </SettingsRow>
+          <SettingsRow label="主题" description="选择浅色模式下的底色与文字配色。" anchor="theme">
             <div className="mc-theme-row">
               <ThemePicker
                 selected={selected}
@@ -477,8 +430,9 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
             />
           </SettingsRow>
           <SettingsRow label="行高" anchor="content-leading">
-            <div role="group" aria-label="行高">
+            <div>
               <SegmentedToggle<LeadingChoice>
+                ariaLabel="行高"
                 value={contentLeading}
                 onChange={setContentLeading}
                 buttonClassName="px-3 py-1 text-label"
@@ -493,19 +447,19 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
         </SettingsCard>
       </SettingsSection>
 
-      {/* Multica LayoutSection (appearance-tab.tsx:1166-1217). Local display state only:
-        * Pivot has no appearance store, so density / reduce-motion / contrast are not persisted. */}
+
       <SettingsSection title="布局与辅助功能" anchor="layout">
         <SettingsCard>
           <SettingsRow
             label="信息密度"
-            description="任务列表、搜索结果和侧边栏的行高，以及看板的间距。"
+            description="调整桌面侧边栏、对话历史和搜索结果的行间距。"
             anchor="density"
           >
-            <div role="group" aria-label="信息密度">
-              <SegmentedToggle<DensityChoice>
+            <div>
+              <SegmentedToggle<Density>
+                ariaLabel="信息密度"
                 value={density}
-                onChange={setDensity}
+                onChange={(next) => setDisplayOption('density', next)}
                 buttonClassName="px-3 py-1 text-label"
                 options={[
                   ['compact', '紧凑'],
@@ -523,7 +477,7 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
             <McSwitch
               aria-label="减少动态效果"
               checked={reduceMotion}
-              onClick={() => setReduceMotion((v) => !v)}
+              onClick={() => setDisplayOption('reduceMotion', !reduceMotion)}
             />
           </SettingsRow>
           <SettingsRow
@@ -534,7 +488,7 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
             <McSwitch
               aria-label="提高对比度"
               checked={highContrast}
-              onClick={() => setHighContrast((v) => !v)}
+              onClick={() => setDisplayOption('highContrast', !highContrast)}
             />
           </SettingsRow>
         </SettingsCard>

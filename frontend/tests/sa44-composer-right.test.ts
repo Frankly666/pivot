@@ -65,17 +65,18 @@ describe('SA-44 REWORK · IA 钉死: right drawer owns all conversation input', 
     expect(column).not.toContain('.mc-panel__dispatch textarea')
     expect(appShell).not.toContain('.mc-panel__dispatch textarea')
   })
-  it('opens the global Super Agent drawer on New / quick dispatch / column +', () => {
+  it('opens the Super Agent drawer from the sidebar, not a duplicate running-column shortcut', () => {
     expect(stage).toContain('<OrcaChatHost')
     expect(stage).toContain('subscribeGlobalDispatch(openGlobalDrawer)')
     expect(stage).toContain('data-right-drawer')
-    expect(chrome).toContain('onClick={() => requestGlobalDispatch()}')
+    expect(chrome).toContain('onExpand={onOpenDispatch}')
+    expect(stage).toContain('onOpenDispatch={openFullDispatch}')
     expect(appShell).toContain('requestGlobalDispatch()')
-    expect(column).toContain('onClick={() => requestGlobalDispatch()}')
+    expect(column).not.toContain('requestGlobalDispatch')
     const header = renderToStaticMarkup(createElement(PageHeader, {
       title: '全部任务', counts: countMissionBuckets([]), connected: true, paused: false, onlineWorkers: 0, workerTotal: 0,
     }))
-    expect(header).toContain('aria-label="新建任务"')
+    expect(header).not.toContain('aria-label="快捷派活"')
   })
   it('queues focus until the composer mounts (composer-focus.ts registry)', () => {
     const opened: string[] = []

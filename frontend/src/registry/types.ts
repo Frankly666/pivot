@@ -7,16 +7,18 @@
  */
 /** Shared props interface for registry-driven screens & settings panels (02 §3.8). */
 
-import type { CardActionRequest, DecisionChoice, MessageReceiptDto, MessageSubmissionDto, PluginCatalogDto } from '../contracts/api'
+import type { TaskDetailDto, CardActionRequest, DecisionChoice, MessageReceiptDto, MessageSubmissionDto, PluginCatalogDto, TaskPriority, WorkItemDto } from '../contracts/api'
 import type { MissionFilter } from '../lib/missionCounts'
 import type { ConsoleState } from '../lib/store'
 import type { ThemeMode } from '../lib/prefs'
 
 export interface ConsoleDispatch {
+  readonly runResultAction?: (parent: WorkItemDto, detail: TaskDetailDto, id: string, commandId: string) => Promise<WorkItemDto>
   readonly sendMessage: (submission: MessageSubmissionDto) => Promise<MessageReceiptDto>
   readonly stopTurn: (turnId: string) => Promise<{ turn_id: string; status: MessageReceiptDto['status']; aborted: boolean }>
   readonly resolveGate: (gateId: string, decision: DecisionChoice, text?: string) => Promise<void>
   readonly cancelItem: (id: string) => Promise<void>
+  readonly setTaskPriority?: (item: WorkItemDto, value: TaskPriority, commandId: string) => Promise<void>
   readonly setPaused: (paused: boolean) => Promise<void>
   readonly refreshModels: () => Promise<void>
   readonly saveModel: (model: string) => Promise<void>
@@ -28,6 +30,8 @@ export interface ConsoleDispatch {
 }
 
 export interface MissionViewControls {
+  readonly pluginShortcut?: { label: string; plugin: string; open: () => void }
+  readonly registeredDetail?: string
   readonly chatOpen?: boolean
   readonly setChatOpen?: (open: boolean) => void
   readonly boardRequest?: number
@@ -72,6 +76,7 @@ export interface ShellChrome {
 }
 
 export interface ScreenProps {
+  readonly registeredDetail?: string
   readonly view: ConsoleState
   readonly dispatch: ConsoleDispatch
   readonly theme: ThemeMode

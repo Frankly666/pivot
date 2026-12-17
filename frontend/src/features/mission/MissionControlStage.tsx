@@ -1,6 +1,7 @@
 import { followColumn, revealColumn } from './columnScrollTarget'
 import { Button } from '../../ui/primitives'
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent } from 'react'
+import { X } from 'lucide-react'
 import { LayoutGroup } from 'motion/react'
 import type { CardAction, CardActionRequest, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import { KernelTransport } from '../../lib/transport'
@@ -17,12 +18,39 @@ import { useBoardColumns } from './useBoardColumns'
 import { countMissionBuckets, classifyBucket } from '../../lib/missionCounts'
 import { PageHeader, WorkPanel, WORK_VIEW_META, type WorkViewKey } from '../shell/MulticaChrome'
 import { OrcaChatHost } from './OrcaChatHost'
-import { subscribeGlobalDispatch } from './globalDispatch'
+import { requestGlobalDispatch, subscribeGlobalDispatch } from './globalDispatch'
+import { BoardTransitions, boardCard } from './BoardTransitions'
+import { boardTrackCount, boardTracks, laneMap } from './boardTracks'
+import { TodoColumnBody } from './TodoColumnBody'
+import { useBoardTodos } from './useBoardTodos'
+
+import { useMobilePanel } from './useMobilePanel'
+import '../../styles/mobile-board.css'
+import './boardWorkflow.css'
+import './desktopBoard.css'
+
+const desktopBoard = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(min-width: 1024px) and (pointer: fine)') : null
+const compactWorkPanel = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(max-width: 900px)') : null
+function subscribeWorkPanel(refresh: () => void) {
+  compactWorkPanel?.addEventListener('change', refresh)
+  return () => compactWorkPanel?.removeEventListener('change', refresh)
+}
+function subscribeDesktop(refresh: () => void) {
+  desktopBoard?.addEventListener('change', refresh)
+  return () => desktopBoard?.removeEventListener('change', refresh)
+}
+
+const ignoreSearch = () => undefined
 
 export { dropIndexAt, orderColumns } from './useBoardColumns'
 
 export default function MissionControlStage({ view, dispatch, runCardAction, mission, shellChrome }: ScreenProps) {
+  const desktop = useSyncExternalStore(subscribeDesktop, () => !!desktopBoard?.matches, () => false)
+  const sidebarVisible = useSyncExternalStore(subscribeWorkPanel, () => compactWorkPanel?.matches === false, () => false)
   const transport = useMemo(() => new KernelTransport(), [])
+  const panel = useMobilePanel()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [localOpen, setLocalOpen] = useState(false)
   const globalDrawerOpen = mission?.chatOpen ?? localOpen
@@ -38,21 +66,63 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
   const [archivedCollapsed, setArchivedCollapsed] = useState(false)
   const [keyboardColumn, setKeyboardColumn] = useState<MissionBoardColumnId | null>(null)
   // SA-41 kernel mapping: Multica view rows → Pivot filters / missionCounts / board projection.
+  const [viewsOpen, setViewsOpen] = useState(true)
   const [activeView, setActiveView] = useState<WorkViewKey>('all_issues')
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
   const taskTriggerRef = useRef<HTMLElement | null>(null)
+  const searchOpener = useRef<HTMLElement | null>(null)
+  const dispatchOpener = useRef<HTMLElement | null>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const searchReturnFocus = useCallback(() => {
+    const opener = searchOpener.current
+    if (opener?.getClientRects().length && !opener.closest('[inert]')) return opener
+    return stageRef.current?.querySelector<HTMLElement>('[data-work-search]') ?? null
+  }, [])
+  const openSearch = mission?.onOpenSearch
+  const launchSearch = openSearch ? (trigger: HTMLButtonElement) => {
+    searchOpener.current = trigger
+    openSearch()
+  } : undefined
+  const closeSearch = mission?.onCloseSearch
+  const forgetSearchOpener = useCallback(() => { searchOpener.current = null }, [])
   const boardRef = useRef<HTMLDivElement>(null)
   const reduce = useReduceMotion()
   const searchQuery = mission?.searchQuery ?? ''
   const onSearchChange = mission?.onSearchChange ?? (() => undefined)
 
-  const openTask = useCallback((item: WorkItemDto) => {
-    taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const openTask = useCallback((item: WorkItemDto, origin?: HTMLElement | null) => {
+    const active = document.activeElement
+    taskTriggerRef.current = origin ?? (active?.closest('.mc-panel') ? document.querySelector('button[aria-controls="work-panel"]')
+      : active instanceof HTMLElement ? active : null)
+    dispatchOpener.current = null
     setGlobalDrawerOpen(false)
     setSelectedId((current) => (current === item.id ? null : item.id))
   }, [setGlobalDrawerOpen])
-  const openGlobalDrawer = useCallback(() => { setSelectedId(null); setGlobalDrawerOpen(true) }, [setGlobalDrawerOpen])
-  const closeGlobalDrawer = useCallback(() => setGlobalDrawerOpen(false), [setGlobalDrawerOpen])
+  const openGlobalDrawer = useCallback(() => {
+    dispatchOpener.current = null
+    setSelectedId(null)
+    setGlobalDrawerOpen(true)
+  }, [setGlobalDrawerOpen])
+  const openFullDispatch = (trigger: HTMLButtonElement) => {
+    if (panel.open) panel.handOff()
+    requestGlobalDispatch()
+    dispatchOpener.current = trigger
+  }
+  const closeGlobalDrawer = useCallback(() => {
+    const opener = dispatchOpener.current
+    dispatchOpener.current = null
+    setGlobalDrawerOpen(false)
+    if (!opener) return
+    requestAnimationFrame(() => {
+      const active = document.activeElement
+      if (dispatchOpener.current || (active !== document.body
+        && !active?.closest('[data-orca-chat-panel][data-right-drawer="global"]'))) return
+      const visible = (el?: HTMLElement | null) => !!el?.getClientRects().length && !el.closest('[inert]')
+      const fallback = stageRef.current?.querySelector<HTMLElement>('button[aria-controls="work-panel"]')
+      const target = visible(opener) ? opener : visible(fallback) ? fallback : null
+      target?.focus({ preventScroll: true })
+    })
+  }, [setGlobalDrawerOpen])
   useEffect(() => subscribeGlobalDispatch(openGlobalDrawer), [openGlobalDrawer])
   // chat-page.tsx: `layout={isCompact ? "float" : "dock"}` — useIsCompact's
   // COMPACT_BREAKPOINT = 768 (`max-width: 767px`); too-narrow docked hosts fall
@@ -80,8 +150,13 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
   }, [selectedId, isCompact, reduce])
   const closeTask = useCallback(() => {
     setSelectedId(null)
-    taskTriggerRef.current?.focus({ preventScroll: true })
-  }, [])
+    requestAnimationFrame(() => {
+      const trigger = taskTriggerRef.current
+      const fallback = trigger?.hasAttribute('data-work-search') ? searchReturnFocus() : null
+      const target = trigger?.isConnected && trigger.getClientRects().length ? trigger : fallback ?? (selectedId && boardCard(boardRef.current, selectedId)?.querySelector<HTMLElement>('.card__goal'))
+      if (target) target.focus({ preventScroll: true })
+    })
+  }, [selectedId, searchReturnFocus])
   const handleTaskFocus = useCallback((event: FocusEvent<HTMLDivElement>) => {
     if (event.target.closest('[data-mission-card-id]') || event.target === event.currentTarget) {
       taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -92,7 +167,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
   // gate, each id bound to its own gate id. No new column / style, and no
   // `/user/tasks/*` traffic for them.
   const boardItems = useMemo(() => withSessionGate(view.items, view.gates), [view.items, view.gates])
-  const boardCounts = useMemo(() => countMissionBuckets(boardItems), [boardItems])
+  const boardCounts = useMemo(() => countMissionBuckets(boardItems, view.gates), [boardItems, view.gates])
   // The detail follows the live projection: the open task is always the current row, never a stale copy.
   const selectedItem = useMemo(() => (selectedId
     ? boardItems.find((item) => item.id === selectedId) ?? null
@@ -118,60 +193,91 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
     void execute({ action, context, commandId: '', text }).catch(() => undefined)
   }, [view.gates, execute])
 
-  const proj = useMemo(() => buildMissionProjection(view.items, searchQuery), [view.items, searchQuery])
+  const proj = useMemo(() => buildMissionProjection(view.items, 'all', searchQuery), [view.items, searchQuery])
   // Kernel hook: view row filter + project grouping narrow the card rows; column semantics stay Pivot.
   const viewItems = useMemo(() => {
     const filter = WORK_VIEW_META[activeView].filter
     let items = boardItems
-    if (filter && filter !== 'all') items = items.filter((item) => classifyBucket(item) === filter)
+    if (filter && filter !== 'all') items = items.filter((item) => classifyBucket(item, view.gates) === filter)
     if (activeProjectId) {
       const project = activeProjectId.replace(/^project:/, '')
       items = items.filter((item) => item.repo?.trim() === project)
     }
     return items
-  }, [boardItems, activeView, activeProjectId])
-  const viewProj = useMemo(() => buildMissionProjection(viewItems, searchQuery), [viewItems, searchQuery])
+  }, [boardItems, activeView, activeProjectId, view.gates])
+  const viewProj = useMemo(() => buildMissionProjection(viewItems, 'all', searchQuery, view.gates), [viewItems, searchQuery, view.gates])
+  const filter = WORK_VIEW_META[activeView].filter
+  const project = activeProjectId?.replace(/^project:/, '') ?? null
+  const todos = useBoardTodos({
+    sessionId: view.sessionId, project, searchQuery, items: view.items, messages: view.messages,
+    openComposer: requestGlobalDispatch,
+  })
+  const taskIds = useMemo(() => new Set(view.items.map(item => item.id)), [view.items])
+  const visibleSections = useMemo(() => boardTracks(viewProj, view.gates, todos.rows.length, filter),
+    [viewProj, view.gates, todos.rows.length, filter])
+  const lanes = useMemo(() => laneMap(visibleSections, archivedCollapsed), [visibleSections, archivedCollapsed])
+  const failures = viewProj.archived.items.filter(item => item.state === 'failed').length
+  useEffect(() => {
+    if (isCompact) boardRef.current?.scrollTo({ top: 0 })
+  }, [activeView, activeProjectId, searchQuery, isCompact])
   const { sections, columnOrder, visibleOrder, drag, startColumnDrag, moveColumnDrag, endColumnDrag, onColumnKeyDown }
-    = useBoardColumns(viewProj.sections, boardRef)
+    = useBoardColumns(visibleSections, boardRef, !!isCompact)
 
+  const workOptions = {
+    connected: view.connected,
+    paused: shellChrome?.paused ?? false,
+    onlineWorkers: shellChrome?.onlineWorkers ?? 0,
+    workerTotal: shellChrome?.workerTotal ?? 0,
+    notesOpen: mission?.notesOpen,
+    notesText: mission?.notesText,
+    onToggleNotes: mission?.onToggleNotes,
+    onNotesTextChange: mission?.onNotesTextChange,
+    onSendNotesToComposer: mission?.onSendNotesToComposer,
+    onTogglePause: shellChrome?.onTogglePause,
+  }
   const stage = (
-    <div className="mission-stage" data-mission-control-stage data-right-drawer={globalDrawerOpen && !selectedItem ? 'global' : undefined} onFocusCapture={handleTaskFocus}>
+    <div className="mission-stage" data-mission-control-stage ref={stageRef} data-desktop-board={desktop || undefined} data-right-drawer={globalDrawerOpen && !selectedItem ? 'global' : undefined} onFocusCapture={handleTaskFocus}>
       {/* space-panel.tsx / work-panel.tsx: real 视图 + 项目 tree, dispatch at the bottom. */}
+      {panel.open && <div className="mobile-panel-backdrop" aria-hidden onClick={panel.dismiss} />}
       <WorkPanel
+        viewsOpen={viewsOpen}
+        onOpenSearch={sidebarVisible ? launchSearch : undefined}
+        workOptions={sidebarVisible ? workOptions : undefined}
+        onOpenDispatch={openFullDispatch}
+        onViewsOpenChange={setViewsOpen}
+        mobileOpen={panel.open}
+        onCloseMobile={panel.dismiss}
         connected={view.connected}
         onSendMessage={dispatch.sendMessage}
         items={view.items}
         counts={boardCounts}
         projection={proj}
         activeView={activeView}
-        onSelectView={(key) => { setActiveProjectId(null); setActiveView(key); setArchivedCollapsed(false) }}
+        onSelectView={(key) => { panel.dismiss(); setActiveProjectId(null); setActiveView(key); setArchivedCollapsed(false) }}
         activeProjectId={activeProjectId}
-        onSelectProject={(id) => { setActiveProjectId(id); setActiveView('all_issues'); setArchivedCollapsed(false) }}
-        onOpenDetail={openTask}
+        onSelectProject={(id) => { panel.dismiss(); setActiveProjectId(id); setActiveView('all_issues'); setArchivedCollapsed(false) }}
+        onOpenDetail={item => { panel.dismiss(); openTask(item) }}
         peekedId={selectedId}
         mission={mission}
       />
 
-      <div className="mission-page">
-        {/* page-header.tsx: single 48px Multica row (title + filter | display + new). */}
+      <div className="mission-page" inert={panel.open || !!mission?.searchOpen || (!!isCompact && isSessionPeek)}>
+        {/* Desktop uses the visible Work sidebar; compact widths retain access here. */}
         <PageHeader
+          viewPickerAvailable={!sidebarVisible || !viewsOpen || !!activeProjectId}
+          onOpenPanel={panel.show}
+          panelOpen={panel.open}
+          sidebarVisible={sidebarVisible}
+          onOpenSearch={launchSearch}
           title={activeProjectId?.replace(/^project:/, '') ?? (activeView === 'all_issues' ? '全部任务' : WORK_VIEW_META[activeView].label)}
           counts={boardCounts}
           onOpenExecutors={() => mission?.onOpenSettingsPane('executors')}
-          onFilter={(key) => { setActiveProjectId(null); setActiveView(key) }}
-          connected={view.connected}
-          paused={shellChrome?.paused ?? false}
-          onlineWorkers={shellChrome?.onlineWorkers ?? 0}
-          workerTotal={shellChrome?.workerTotal ?? 0}
-          notesOpen={mission?.notesOpen}
-          notesText={mission?.notesText}
-          onToggleNotes={mission?.onToggleNotes}
-          onNotesTextChange={mission?.onNotesTextChange}
-          onSendNotesToComposer={mission?.onSendNotesToComposer}
-          onOpenSettings={shellChrome?.onOpenSettings}
-          onOpenAppearance={shellChrome?.onOpenAppearance}
-          onTogglePause={shellChrome?.onTogglePause}
+          onFilter={(key) => { setActiveProjectId(null); setActiveView(key); setArchivedCollapsed(false) }}
+          {...workOptions}
         />
+        {searchQuery.trim() && <button type="button" className="mobile-board-query" aria-label="清除任务筛选" onClick={() => onSearchChange('')}>
+          <span>搜索：{searchQuery.trim()}</span><X size={16} />
+        </button>}
         <div className="scroll">
           <div className={`wall ${view.connected ? '' : 'is-stale'}`}>
             {!view.connected ? (
@@ -183,6 +289,20 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
             ) : null}
 
             {/* board-view.tsx: flex flex-1 min-h-0 gap-4 overflow-x-auto p-2 + trailing peek spacer. */}
+            {sections.length > 1 && <nav className="board-shortcuts" aria-label="跳转到看板分组">
+              {sections.map(section => <button key={section.id} type="button" data-board-jump={section.id}
+                onClick={() => {
+                  const column = boardRef.current?.querySelector<HTMLElement>(`[data-mission-column-id="${section.id}"]`)
+                  column?.querySelector<HTMLElement>('.col__grip')?.focus({ preventScroll: true })
+                  column?.scrollIntoView({ block: 'start', inline: 'nearest' })
+                }}>
+                {section.id === 'todo' ? '待办' : section.id === 'attention' ? '待处理' : section.title}
+                <span>{boardTrackCount(section)}</span>
+                {section.id === 'completed' && failures > 0 && <span className="board-danger">失败 {failures}</span>}
+              </button>)}
+            </nav>}
+            <BoardTransitions board={boardRef} lanes={lanes} connected={view.connected} dragging={!!drag} reduce={reduce}
+              scope={JSON.stringify([view.sessionId, view.snapshotRevision, activeView, activeProjectId, searchQuery, columnOrder, isCompact])}>
             <LayoutGroup id="mission-board">
               <div className="board" ref={boardRef} onClick={event => {
                 // Header and + share the same one-shot alignment as a card.
@@ -193,26 +313,26 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
                 if (column) requestAnimationFrame(() => {
                   if (board.contains(column)) revealColumn(board, column, !!reduce)
                 })
-              }} data-mission-board data-mission-filter="all" data-mission-column-order={columnOrder.join(',')}>
+              }} data-mission-board data-mission-filter={filter ?? 'all'} data-mission-column-order={visibleOrder.join(',')}>
                 {sections.map((section, index) => {
                   const dragging = drag?.id === section.id
                   const sourceIndex = drag ? visibleOrder.indexOf(drag.id) : -1
                   const dropLine = !!drag && drag.targetIndex === index && index !== sourceIndex
                   const dropSlot = !!drag && drag.targetIndex === index
-                  const collapsed = section.id === 'archived' && archivedCollapsed
                   return (
                     <motion.div
                       key={section.id}
                       className={`col-wrap${dragging ? ' is-dragging' : ''}${dropSlot ? ' is-drop-slot' : ''}`}
                       data-mission-column-id={section.id}
-                      data-collapsed={collapsed ? 'true' : undefined}
                       layout={reduce ? false : 'position'}
-                      animate={reduce || !dragging ? { x: 0 } : { x: drag.offset }}
+                      layoutDependency={visibleOrder.join(',')}
+                      animate={{ x: !reduce && dragging && !isCompact ? drag.offset : 0, y: !reduce && dragging && isCompact ? drag.offset : 0 }}
                       transition={reduce ? { duration: 0 } : columnLayoutTransition}
                       style={{ ...(dragging ? { zIndex: 12 } : {}) }}
                     >
                       {dropLine ? <div className="board__drop-line" aria-hidden="true" data-mission-drop-line={index} /> : null}
                       <MissionBoardColumn
+                        desktop={desktop}
                         section={section}
                         gates={view.gates}
                         connected={view.connected}
@@ -221,12 +341,20 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
                         dropTarget={dropSlot && !dragging}
                         onGripPointerDown={(event) => startColumnDrag(section.id, event)}
                         onGripPointerMove={moveColumnDrag}
-                        onGripPointerUp={() => endColumnDrag(false)}
+                        onGripPointerUp={event => endColumnDrag(event.type === 'pointercancel')}
                         onGripKeyDown={(event) => onColumnKeyDown(section.id, event)}
                         onGripFocus={() => setKeyboardColumn(section.id)}
-                        collapsed={collapsed}
-                        onToggleCollapsed={section.id === 'archived' ? () => setArchivedCollapsed((value) => !value) : undefined}
+                        single={sections.length === 1}
+                        draftList={section.id === 'todo' ? <TodoColumnBody desktop={desktop} key={JSON.stringify([view.sessionId, project])}
+                          todos={todos} project={project} searching={!!searchQuery.trim()} taskIds={taskIds}
+                          onOpenTask={id => {
+                            const item = view.items.find(row => row.id === id)
+                            if (item) openTask(item)
+                          }} /> : undefined}
+                        archiveCollapsed={archivedCollapsed}
+                        toggleArchive={() => setArchivedCollapsed(value => !value)}
                         onOpenDetail={openTask}
+                        onPriority={dispatch.setTaskPriority}
                         peekedId={selectedId}
                       />
                     </motion.div>
@@ -235,18 +363,21 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
 
               </div>
             </LayoutGroup>
+            </BoardTransitions>
           </div>
         </div>
       </div>
 
-      {/* SA-42 D: Multica SearchCommand palette, opened by rail SearchButton / ⌘K. */}
+      {/* SA-42 D: Existing SearchCommand, shared by both toolbar positions and ⌘K. */}
       <SearchCommand
         open={mission?.searchOpen ?? false}
         query={searchQuery}
         onQueryChange={onSearchChange}
-        onClose={mission?.onCloseSearch ?? (() => undefined)}
+        onClose={closeSearch ?? ignoreSearch}
+        returnFocus={searchReturnFocus}
+        onAfterClose={forgetSearchOpener}
         items={view.items}
-        onOpenDetail={openTask}
+        onOpenDetail={item => openTask(item, searchReturnFocus())}
       />
 
       <AnimatePresence initial={false}>
@@ -255,6 +386,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
           key={`session-gate-peek:${sessionGate.id}`}
           item={selectedItem}
           gate={sessionGate}
+          compact={isCompact}
           connected={view.connected}
           onClose={closeTask}
           onRunAction={(action, text) => runAction(selectedItem, action, text)}
@@ -269,16 +401,20 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
 
   return (
     <OrcaChatHost
+      key={view.sessionId}
+      todos={todos}
       state={view}
       globalOpen={globalDrawerOpen}
       layout={isCompact ? 'float' : 'dock'}
       onOpenExecutors={mission && (() => mission.onOpenSettingsPane('executors'))}
+      runResultAction={dispatch.runResultAction}
       onAction={execute}
       onOpenTask={openTask}
       transport={transport}
       savePreference={dispatch.savePreference}
       onSend={send}
       onClose={closeGlobalDrawer}
+      onReconnect={dispatch.retryConnect}
       onStop={async turnId => { await dispatch.stopTurn(turnId) }}
       selectedItem={selectedItem && !isSessionPeek ? selectedItem : null}
       onClearSelection={closeTask}

@@ -1,12 +1,28 @@
+import { isCloud } from '../../lib/cloud'
+import { AnimatePresence } from './boardMotion'
+import { BoardDock } from './BoardDock'
+import type { PromptPreview } from './PromptBubble'
+import './OrcaMobile.css'
+import './OrcaInteraction.css'
+import { inChat, mergeChatMessages } from './chatLifecycle'
+import { workerOverride } from './workerModelPolicy'
+import { taskPresentation } from './workerPresentation'
 import { composerModelView } from './composerModels'
-import { TaskPanel } from './TaskPanel'
+import { TaskPanel, type TaskSidePane } from './TaskPanel'
+import { TaskDrawerFrame } from './TaskDrawerFrame'
+import { TaskGitFiles, TaskGitPreview } from './TaskGitEvidence'
+import { useTaskGitEvidence } from './useTaskGitEvidence'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createChatDrafts } from './chatDrafts'
 import { TaskBrief } from './TaskBrief'
-import type { CardActionRequest, MessageDto, MessageSubmissionDto, TaskDetailDto, WorkItemDto } from '../../contracts/api'
+import { createAttempts, ResultAction } from './ResultAction'
+import { resultAction } from '../../registry/contributions'
+import type { ConsoleDispatch } from '../../registry/types'
+import type { CardActionRequest, MessageDto, MessageReceiptDto, MessageSubmissionDto, TaskDetailDto, WorkItemDto } from '../../contracts/api'
 import type { ConsoleState } from '../../lib/store'
 import type { KernelTransport } from '../../lib/transport'
 import { useChatOutbox } from './useChatOutbox'
+import type { BoardTodos } from './useBoardTodos'
 import {
   orcaGlobalMessages, orcaTaskMessages, orcaTaskThinking, orcaTurnTimings,
   orcaWorkerRows,
@@ -17,17 +33,24 @@ import { subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
 // Keep the transcript, Markdown parser and translation catalog off the board's first paint.
 const OrcaChatView = lazy(async () => ({ default: (await import('./OrcaChatTranscript')).OrcaChatView }))
 
+function leaseKey(job: WorkItemDto['active_job']) {
+  return job ? JSON.stringify([job.job_id, job.worker_id, job.attempts, job.fencing_token, job.job_state]) : null
+}
+
 export interface OrcaChatHostProps {
+  readonly todos?: BoardTodos
   readonly savePreference?: (key: string, value: string | null) => Promise<void>
   readonly globalOpen?: boolean
   readonly onOpenTask?: (item: WorkItemDto) => void
   readonly onOpenExecutors?: () => void
+  readonly runResultAction?: ConsoleDispatch['runResultAction']
   readonly onAction?: (request: CardActionRequest) => Promise<void>
   readonly state: ConsoleState
   readonly transport: KernelTransport
-  readonly onSend: (submission: MessageSubmissionDto) => Promise<unknown>
+  readonly onSend: (submission: MessageSubmissionDto) => Promise<MessageReceiptDto>
   readonly onClose: () => void
-  readonly onStop?: (turnId: string) => void
+  readonly onStop?: (turnId: string) => Promise<void>
+  readonly onReconnect?: () => void
   /** The card the board selected; null = global Super Agent conversation. */
   readonly selectedItem: WorkItemDto | null
   readonly onClearSelection: () => void
@@ -36,48 +59,87 @@ export interface OrcaChatHostProps {
 }
 
 export function OrcaChatHost({
-  state, transport, onSend, onAction, onOpenExecutors, onClose, onStop, selectedItem, onClearSelection, children,
-  layout = 'dock', globalOpen = false, onOpenTask, savePreference,
+  runResultAction,
+  state, transport, onSend, onAction, onOpenExecutors, onClose, onStop, onReconnect, selectedItem, onClearSelection, children,
+  layout = 'dock', globalOpen = false, onOpenTask, savePreference, todos,
 }: OrcaChatHostProps) {
   const [drafts] = useState(createChatDrafts)
   const [saving, setSaving] = useState(false)
-  const choice = !selectedItem && savePreference ? {
-    current: state.preferences['model.worker'] ?? '', catalog: composerModelView(state.settings), busy: saving,
-    async change(value: string) {
+  const todo = !selectedItem ? todos?.composer : undefined
+  const [globalModel, setGlobalModel] = useState('')
+  const [globalError, setGlobalError] = useState('')
+  const selectedModel = todo?.model ?? globalModel
+  const selectModel = (model: string) => todo ? todo.change({ model }) : setGlobalModel(model)
+  const setModelError = (modelError: string) => todo ? todo.change({ modelError }) : setGlobalError(modelError)
+  const catalog = composerModelView(state.settings)
+  const explicitModel = isCloud() ? undefined : workerOverride(selectedItem?.id, selectedModel, catalog)
+  const choice = !isCloud() && !selectedItem && savePreference ? {
+    current: selectedModel, saved: state.preferences['model.worker'] ?? '', catalog, busy: saving,
+    unavailable: !!selectedModel && !explicitModel,
+    error: todo?.modelError ?? globalError,
+    change(value: string) {
+      if (value && !workerOverride(undefined, value, catalog)) return
+      setModelError('')
+      selectModel(value)
+    },
+    async save(value: string) {
+      if (saving || !state.connected || (value && value !== explicitModel)) return
       setSaving(true)
-      drafts.update('global', { error: '' })
-      try { await savePreference('model.worker', value || null) }
-      catch { drafts.update('global', { error: '执行模型偏好保存失败，请重试' }) }
+      setModelError('')
+      try {
+        await savePreference('model.worker', value || null)
+        selectModel('')
+      } catch { setModelError('执行模型偏好保存失败，请重试') }
       finally { setSaving(false) }
     },
   } : undefined
-  const [loaded, setDetail] = useState<TaskDetailDto | null>(null)
-  const detail = loaded?.task.id === selectedItem?.id ? loaded : null
+  const [attempts] = useState(createAttempts)
+  const [loaded, setDetail] = useState<{ record: TaskDetailDto; snapshot?: number } | null>(null)
+  const [actionRevision, setActionRevision] = useState('')
+  const sameRound = (task: WorkItemDto) => task.id === selectedItem?.id
+    && task.session_id === selectedItem.session_id && task.iteration === selectedItem.iteration
+  const detail = loaded && sameRound(loaded.record.task) ? loaded.record : null
   const [detailError, setDetailError] = useState(false)
   const [retry, setRetry] = useState(0)
   /** `GET /user/messages` reads the same `MessageDto` shape as the snapshot;
    * its assistant `blocks[0].kind=reasoning` is the durable copy of a main-brain
    * turn's real thinking (the `role=reasoning` SSE frame is the live copy). */
   const [historyMessages, setHistoryMessages] = useState<readonly MessageDto[]>([])
+  const [cardWindow, setCardWindow] = useState<readonly MessageDto[]>([])
+  const cardRead = useRef(0)
+  const mergeHistory = useCallback((rows: readonly MessageDto[], scope?: string) => {
+    if (!scope) return setHistoryMessages(previous => mergeChatMessages(rows, previous))
+    cardRead.current++
+    // Retain the newer delivery status for overlapping IDs, never cache a previous card.
+    const scoped = rows.filter(m => m.session_id === state.sessionId && m.task_id === scope)
+    const ids = new Set(scoped.map(m => m.id))
+    setCardWindow(previous => mergeChatMessages(scoped, previous.filter(m => ids.has(m.id))))
+  }, [state.sessionId])
   const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const append = (text: string) => drafts.update('global', {
-      text: [drafts.read('global').text, text].filter(Boolean).join('\n'),
-    })
+    const append = (text: string) => {
+      // Notes and rail seeds always target the ordinary draft.
+      todos?.composer?.release()
+      drafts.update('global', { text: [drafts.read('global').text, text].filter(Boolean).join('\n') })
+    }
     const initial = takeGlobalSeed()
     if (initial) append(initial)
     return subscribeGlobalSeed(append)
-  }, [drafts])
+  }, [drafts, todos?.composer])
 
   // Layer 2: the task's own kernel detail, re-read on SSE task pushes (updated_at).
   const taskId = selectedItem?.id
+  const lease = leaseKey(selectedItem?.active_job)
   const detailKey = selectedItem
-    ? `${selectedItem.id}|${selectedItem.updated_at}|${selectedItem.state}|${selectedItem.iteration}`
+    ? JSON.stringify([selectedItem.session_id, selectedItem.id, selectedItem.updated_at, selectedItem.state, selectedItem.iteration,
+      state.paused, state.snapshotRevision, lease, state.gates.filter(g => g.task_id === taskId).map(g => g.id)])
     : ''
+  const revision = JSON.stringify([detailKey, retry, state.connected])
   const loadedFor = useRef<string | null>(null)
   useEffect(() => {
     setDetailError(false)
+    setActionRevision('')
     if (!taskId) { setDetail(null); loadedFor.current = null; return }
     const controller = new AbortController()
     let active = true
@@ -85,8 +147,10 @@ export function OrcaChatHost({
     void transport.fetchTaskDetail(taskId, controller.signal)
       .then((next) => {
         if (!active) return
+        if (!sameRound(next.task)) { setDetailError(true); return }
         loadedFor.current = taskId
-        setDetail(next)
+        setDetail({ record: next, snapshot: state.snapshotRevision })
+        setActionRevision(revision)
       })
       .catch(() => { if (active) setDetailError(true) })
     return () => { active = false; controller.abort() }
@@ -99,18 +163,40 @@ export function OrcaChatHost({
     const controller = new AbortController()
     let active = true
     void transport.fetchMessages(controller.signal)
-      .then((messages) => { if (active) setHistoryMessages(messages) })
+      .then((messages) => { if (active) mergeHistory(messages) })
       .catch(() => { /* the snapshot/SSE projection is authoritative */ })
     return () => { active = false; controller.abort() }
-  }, [transport])
+  }, [transport, state.connected, mergeHistory])
+  // Other conversations can evict every row of this card from the session snapshot.
+  useEffect(() => {
+    setCardWindow(previous => previous.some(m => m.task_id !== taskId || m.session_id !== state.sessionId) ? [] : previous)
+    if (!taskId || !state.connected) return
+    const controller = new AbortController()
+    // A slow opening read must not erase the outbox's newer result rows.
+    const openedAt = cardRead.current
+    void transport.fetchMessages(controller.signal, taskId).then(rows => {
+      if (!controller.signal.aborted && cardRead.current === openedAt) mergeHistory(rows, taskId)
+    }).catch(() => { /* Existing rows and live updates remain available. */ })
+    return () => controller.abort()
+  }, [transport, taskId, state.connected, state.sessionId, mergeHistory])
+  const { messages: live, activeTurnId, activeTurnStatus, lastTurnStatus } = state
+  // A history-only user row isn't in the SSE reducer. Preserve end events
+  // for that row as well, even after the next turn replaces lastTurnStatus.
+  useEffect(() => {
+    if (!lastTurnStatus) return
+    const settle = (rows: readonly MessageDto[]) => rows.map(row =>
+      row.role === 'user' && row.turn_id === lastTurnStatus.turnId
+        ? { ...row, status: lastTurnStatus.status } : row)
+    setHistoryMessages(settle)
+    setCardWindow(settle)
+  }, [lastTurnStatus])
   const dialogMessages = useMemo(() => {
-    if (historyMessages.length === 0) return state.messages
-    const byId = new Map(state.messages.map((m) => [m.id, m]))
-    for (const message of historyMessages) if (!byId.has(message.id)) byId.set(message.id, message)
-    return [...byId.values()]
-  }, [state.messages, historyMessages])
-  const active = dialogMessages.find(m => m.role === 'user' && m.turn_id && m.status === 'processing' &&
-    (m.task_id ?? null) === (taskId ?? null))
+    const selected = cardWindow.filter(m => m.task_id === taskId && m.session_id === state.sessionId)
+    return mergeChatMessages(live, [...historyMessages, ...selected], {
+      activeTurnId, activeTurnStatus, lastTurnStatus,
+    })
+  }, [live, historyMessages, cardWindow, taskId, state.sessionId, activeTurnId, activeTurnStatus, lastTurnStatus])
+  const active = dialogMessages.find(m => m.turn_id && m.status === 'processing' && inChat(m, taskId ?? null))
   const dialogState = useMemo(() => ({ ...state, messages: dialogMessages, activeTurnId: active?.turn_id ?? null }),
     [state, dialogMessages, active])
   const showGlobal = globalOpen && !selectedItem
@@ -152,16 +238,49 @@ export function OrcaChatHost({
     thinkingSse,
   }) : [], [selectedItem, taskEvents, dialogMessages, thinkingSse])
 
-  const workerGroups = useMemo(() => {
-    if (!selectedItem) return []
-    return orcaWorkerRows({ item: selectedItem, workers: state.workers, events: detail?.events }).map(group => ({
-      ...group, rows: group.rows.map(row => ({ ...row, transcript: taskMessages })),
-    }))
-  }, [selectedItem, state.workers, detail, taskMessages])
+  // A previous snapshot can remain readable, but can't grant actions or prove
+  // that a newly assigned Worker has already reported progress.
+  const detailState = detailError || !state.connected
+    ? detail ? 'stale' : 'failed'
+    : detail && actionRevision === revision ? 'ready' : detail ? 'refreshing' : 'loading'
+  const current = detailState === 'ready' ? detail : null
+  const gates = current?.gates ?? state.gates
+  const detailContext = { detailState, events: detail?.events ?? [], paused: state.paused } as const
+  const sameLease = detail && leaseKey(detail.task.active_job) === lease
+  const retaining = detailState === 'refreshing' && !!lease && !state.paused && loaded?.snapshot === state.snapshotRevision
+  const workerEvents = sameLease && (current || retaining) ? detail.events : undefined
+  const workerSource = useMemo(() => ({
+    events: workerEvents, gates, connected: state.connected, paused: state.paused,
+  }), [workerEvents, gates, state.connected, state.paused])
+  const briefContext = { ...detailContext, taskStatus: selectedItem ? taskPresentation(selectedItem, workerSource).label : undefined }
+  const workerGroups = useMemo(() => selectedItem
+    ? orcaWorkerRows({ item: selectedItem, workers: state.workers, ...workerSource }) : [],
+  [selectedItem, state.workers, workerSource])
 
   const scope = selectedItem?.id ?? 'global'
-  const outbox = useChatOutbox(dialogMessages, transport, onSend, setHistoryMessages)
-  const submit = (text: string, handles: readonly string[] = []) => outbox.submit(selectedItem?.id ?? null, text, handles, state.preferences['model.worker'] ?? '')
+  const peekScope = selectedItem ? JSON.stringify([selectedItem.session_id, selectedItem.id]) : ''
+  const [peek, setPeek] = useState<{ scope: string; side: TaskSidePane }>()
+  const git = useTaskGitEvidence(selectedItem, state.connected, transport)
+  const requestedSide = selectedItem && peek?.scope === peekScope ? peek.side : null
+  const side = requestedSide === 'diff' && !git.active ? null : requestedSide
+  useEffect(() => { setPeek(current => current?.scope === peekScope ? current : undefined) }, [peekScope])
+  const setSide = (next: TaskSidePane, restoreGitFocus = false) => {
+    if (next !== 'diff') git.close(restoreGitFocus)
+    setPeek({ scope: peekScope, side: next })
+  }
+  const outbox = useChatOutbox(dialogMessages, transport, onSend, mergeHistory, state.connected, taskId ?? null)
+  const priority = todo ? {
+    value: todo.priority,
+    onChange: (value?: typeof todo.priority) => todo.change({ priority: value }),
+  } : outbox.priority
+  const observe = todos?.observe
+  useEffect(() => observe?.(dialogMessages, outbox.entries), [observe, dialogMessages, outbox.entries])
+  const submit = async (text: string, handles: readonly string[] = [], preview?: PromptPreview) => {
+    // Freeze the override on the submitted payload, not on the next draft.
+    // The outbox retries that same payload even if the user changes defaults.
+    await outbox.submit(taskId ?? null, text, handles, explicitModel, todo, preview)
+    if (!taskId && !todo) { selectModel(''); setModelError('') }
+  }
 
   const close = useCallback(() => {
     if (selectedItem) onClearSelection()
@@ -177,11 +296,13 @@ export function OrcaChatHost({
   const working = timings.some((timing) => timing.workedSeconds === null)
   const open = !!selectedItem || globalOpen
 
+  const action = selectedItem && !state.paused && current ? resultAction(selectedItem, current) : null
   const chat = (
     <Suspense fallback={<div role="status" className="pivot-empty">正在加载对话…</div>}>
       <OrcaChatView key={`chat:${scope}`}
         onOpenTask={selectedItem ? undefined : onOpenTask}
-        composer={{ drafts, connected: state.connected, choice, transport, scope }}
+        composer={{ drafts: todo?.drafts ?? drafts, todo, connected: state.connected, choice, transport, scope, onReconnect, turnId: active?.turn_id,
+          priority: selectedItem ? undefined : priority }}
         title={title}
         memoryKey={selectedItem ? `task:${selectedItem.id}` : 'global'}
         messages={messages}
@@ -191,6 +312,15 @@ export function OrcaChatHost({
         workerGroups={workerGroups}
         dispatchedTasks={selectedItem ? null : (turnId: string) => orcaDispatchedTasks(dialogState, turnId)}
         dispatchedTurnKeys={selectedItem ? undefined : dispatchedTurnKeys}
+        resultAction={<>
+          {action && detail && selectedItem && onOpenTask && runResultAction &&
+            <ResultAction key={action.id} attempts={attempts} action={action} detail={detail}
+              item={selectedItem} connected={state.connected} run={runResultAction}
+              onRefresh={() => setRetry(n => n + 1)} onOpen={onOpenTask} />}
+          <TaskGitFiles rows={git.rows} onOpen={(snapshot, file, trigger) => {
+            if (git.open(snapshot, file, trigger)) setSide('diff')
+          }} />
+        </>}
         outbox={outbox.render(selectedItem?.id ?? null)}
         onSend={submit}
         onStop={active?.turn_id && onStop ? () => onStop(active.turn_id!) : undefined}
@@ -204,27 +334,44 @@ export function OrcaChatHost({
       <div data-peek-content="" inert={open && layout === 'float'}>
         {children}
       </div>
+      <AnimatePresence>
       {selectedItem || globalOpen ? (
-        <aside data-orca-chat-panel="" data-right-drawer={selectedItem ? 'task' : 'global'}
+        <BoardDock key="conversation" data-orca-chat-panel="" data-right-drawer={selectedItem ? 'task' : 'global'}
           className="absolute z-30 flex flex-col [-webkit-app-region:no-drag] right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))] overflow-hidden rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border above-chat-launcher"
           onKeyDown={(event) => {
-            if (event.key === 'Escape' && !(event.target as HTMLElement).closest('[data-takeover-terminal]') && !event.defaultPrevented && !event.nativeEvent.isComposing) close()
+            if (event.key !== 'Escape' || (event.target as HTMLElement).closest('[data-takeover-terminal]')
+              || event.defaultPrevented || event.nativeEvent.isComposing) return
+            if (side) {
+              const inChat = !!(event.target as HTMLElement).closest('#panel-chat')
+              const restore = side === 'diff' ? null
+                : event.currentTarget.querySelector<HTMLElement>(side === 'flow' ? '#tab-flow' : '#tab-terminal')
+              setSide(null, side === 'diff' && !inChat)
+              if (!inChat) restore?.focus({ preventScroll: true })
+              return
+            }
+            close()
           }}
           role="dialog" aria-modal="false" aria-label={title}>
-          {selectedItem && detailError && <div className="pivot-warning" role="alert">执行记录加载失败
-            <button type="button" onClick={() => setRetry((n) => n + 1)}>重试</button></div>}
-          {selectedItem ? <TaskPanel gates={detail?.gates ?? state.gates} key={scope} item={selectedItem} events={detail?.events ?? []} workers={state.workers}
-            transport={transport} connected={state.connected} onClose={close}>
-            <TaskBrief item={selectedItem}
-              resultInChat={taskMessages.some(row => row.role === 'assistant' && !row.event &&
+          {selectedItem ? <TaskDrawerFrame span={side === 'flow' ? 'column' : side ? 'workspace' : 'none'}>
+            <TaskPanel gates={gates} key={scope} item={selectedItem} {...detailContext} workers={state.workers}
+            sidePane={side} onSidePane={setSide} transport={transport} connected={state.connected} onClose={close}
+            gitPreview={git.active && <TaskGitPreview key={git.active.snapshot.id + ':' + git.active.file.id}
+              snapshot={git.active.snapshot} file={git.active.file} body={git.response?.value} failed={git.response?.failed}
+              retry={git.retry} close={() => setSide(null, true)} />}
+            notice={detailError && <div className="pivot-warning" role="alert">执行记录加载失败
+              <button type="button" onClick={() => setRetry((n) => n + 1)}>重试</button></div>}
+            brief={<TaskBrief item={selectedItem} {...briefContext}
+              resultInChat={taskMessages.some(row => row.role === 'assistant' && (!row.event || row.event.kind === 'completed') &&
                 row.text.trim() === selectedItem.latest_result?.trim())}
-              gates={detail?.gates ?? state.gates} workers={state.workers}
+              gates={gates} workers={state.workers}
               plugin={state.plugins.find(p => p.name === selectedItem.plugin)} onOpenExecutors={onOpenExecutors}
-              transport={transport} connected={state.connected} onAction={onAction} />
+              transport={transport} connected={state.connected} onAction={onAction} />}>
             {chat}
-          </TaskPanel> : chat}
-        </aside>
+            </TaskPanel>
+          </TaskDrawerFrame> : chat}
+        </BoardDock>
       ) : null}
+      </AnimatePresence>
     </div>
   )
 }

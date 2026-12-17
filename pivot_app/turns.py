@@ -1,11 +1,17 @@
 """Pure conversion from a validated Router decision to an atomic Ledger plan."""
 from __future__ import annotations
 
+import operator
+import re
+from fractions import Fraction
 from typing import Any
+
+from sqlalchemy import select
 
 from pivot_ledger import schema as S
 from pivot_app.actions import publish_task
-from pivot_app.decision import Answer, Clarify, Decision, Dispatch, Lookup, Remember
+from pivot_app.decision import Answer, Calculation, Clarify, Decision, Dispatch, Lookup, Remember, TaskStatus
+from pivot_app.handoff import requested_handoff, task_heading
 from pivot_app.plugin import PluginRegistry
 from pivot_app.message_input import handles_from_message
 from pivot_ledger.attachments import attachment_meta
@@ -17,6 +23,41 @@ WORKER_MODEL_PREF_KEY = "model.worker"
 
 # Executor names in plugin manifests -> settings(namespace="executor") profile keys.
 EXECUTOR_PROFILE_KEYS = {"claude-code": "claude-code", "codex": "codex", "pi": "pi"}
+
+_OPERATIONS = {"+": operator.add, "-": operator.sub, "*": operator.mul, "×": operator.mul,
+               "/": operator.truediv, "÷": operator.truediv}
+_TASK_STATES = {"queued": "排队中", "working": "执行中", "waiting": "等待中",
+                "done": "已完成", "failed": "失败", "cancelled": "已取消"}
+
+
+def _immediate_reply(request: Calculation | TaskStatus | None, message, ledger) -> str:
+    """The model may point to a source, never supply the value or a receipt."""
+    if not request or not message or message.role != "user":
+        return ""
+    if isinstance(request, Calculation):
+        expr = request.expression
+        parts = re.fullmatch(r"([0-9]{1,12}) *([-+*/×÷]) *([0-9]{1,12})", expr)
+        if not parts or expr not in message.text:
+            return ""
+        # Reject a slice of a longer number, decimal or compound expression.
+        token = r"[A-Za-z0-9._+*/×÷%()^-]"
+        compact = re.sub(r"\s*([-+*/×÷%()^])\s*", r"\1", message.text)
+        if not re.search(rf"(?<!{token}){re.escape(expr.replace(' ', ''))}(?!{token})", compact):
+            return ""
+        a, op, b = parts.groups()
+        if op in ("/", "÷") and not int(b):
+            return ""
+        result = _OPERATIONS[op](Fraction(a), Fraction(b))
+        return f"{expr} = {result}。"
+    if isinstance(request, TaskStatus) and ledger is not None:
+        tid = request.task_id
+        if not re.search(rf"(?<![a-zA-Z0-9_]){re.escape(tid)}(?![a-zA-Z0-9_])", message.text):
+            return ""
+        with ledger.readonly() as db:
+            state = db.scalar(select(S.Task.state).where(S.Task.session_id == message.session_id, S.Task.id == tid))
+        if state in _TASK_STATES:
+            return f"此前任务 {tid} 查询时的状态：{_TASK_STATES[state]}。"
+    return ""
 
 
 def _full_model_id(raw: Any) -> str | None:
@@ -66,8 +107,67 @@ def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, att
                     attachments=attachments)
 
 
-def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugins: PluginRegistry, *, target: str | None = None, ledger=None, message=None) -> TurnCommit:
+def _handoff_reply(decision: Answer | Dispatch, effects: list[TurnEffect], message, ledger) -> str:
+    """A caption cannot prove a handoff. Only a successful commit publishes this receipt."""
+    tasks = [e.task for e in effects if e.kind == "dispatch" and e.task]
+    if not tasks and isinstance(decision, Answer) and not requested_handoff(message):
+        return decision.text
+    reply = "已提交后台任务，结果尚未返回。可在任务卡查看进度。" if tasks else "本轮未创建任务，也没有新的执行结果。"
+    external = dict.fromkeys(task.plugin for task in tasks if task.access == "external")
+    if external:
+        reply += f"插件 {'、'.join(external)} 涉及外部写入，须经你在门禁卡批准后才能执行。"
+    if isinstance(decision, Answer) and (immediate := _immediate_reply(decision.immediate, message, ledger)):
+        reply = f"{immediate}\n\n{reply}"
+    return reply
+
+
+def _new_task_priority(message, default: int) -> int:
+    """The accepted user message, not mutable defaults or a model echo, owns the override."""
+    if message and message.role == "user" and not message.task_id:
+        for block in message.blocks:
+            if block.get("kind") == "priority":
+                from pivot_ledger.types import validate_priority
+                return validate_priority(block.get("value"))
+    return default
+
+
+def _selected_repo(message, decision, target):
+    pin = next((b["repo"] for b in message.blocks if b.get("kind") == "repo_pin"), None) if message else None
+    if pin is not None:
+        from pivot_ledger.repo_pin import valid_pin
+        rows = decision.dispatches if isinstance(decision, Answer) else [decision] if isinstance(decision, Dispatch) else []
+        if not valid_pin(pin) or target or len(rows) > 1 or any(row.continue_task for row in rows):
+            raise ValueError("已选项目只能新建一张编程卡，不能改投或续办其他卡。")
+    return pin
+
+
+def _bind_worktree(spec, pin):
+    if pin is None:
+        if spec.access == "worktree":
+            raise ValueError("请先在私人工作台选择已登记的编程项目，未创建任务。")
+        return spec
+    if spec.access != "worktree" or spec.executor != "claude-code":
+        raise ValueError("已选项目只用于编程任务，未创建其他任务。")
+    from dataclasses import replace
+    return replace(spec, repo=pin["key"], repo_pin=pin)
+
+
+def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugins: PluginRegistry, *, target: str | None = None, ledger=None, message=None, cloud: bool = False) -> TurnCommit:
+    if cloud:
+        # Never enter legacy same-card forwarding, gates, or Worker model fallback.
+        if isinstance(decision, Answer) and not decision.dispatches and not target and not requested_handoff(message):
+            reply = decision.text
+        elif isinstance(decision, Clarify):
+            reply = decision.question
+        elif isinstance(decision, Lookup) and not decision.operation:
+            from pivot_app.routing import lookup_reply
+            reply = lookup_reply(ledger, decision, message, target)
+        else:
+            return TurnCommit(turn_id, owner, attempt, "云端暂未启用 Worker，仅支持问答。本轮未创建任务或执行操作。",
+                              failed=True, failure_kind="config")
+        return TurnCommit(turn_id, owner, attempt, reply, tool_calls=[{"kind": decision.kind}])
     from pivot_app.routing import same_card
+    pin = _selected_repo(message, decision, target)
     scoped = same_card(turn_id, owner, attempt, decision, ledger, message, target)
     if scoped:
         return scoped
@@ -93,7 +193,10 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
             continue
         if d.continue_task or target:
             raise ValueError('请通过只读产物引用关联已有结果')
-        spec = _dispatch_spec(d, plugins, None, attachments, ledger=ledger)
+        heading = task_heading(d.title, d.goal, message)
+        frozen = {"title": heading, "priority": _new_task_priority(message, d.priority)}
+        spec = _dispatch_spec(d.model_copy(update=frozen), plugins, None, attachments, ledger=ledger)
+        spec = _bind_worktree(spec, pin)
         model = requested or spec.model
         if requested == '' and ledger:
             with ledger.readonly() as db:
@@ -106,12 +209,9 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
         effects = [TurnEffect(kind="clarify", question=decision.question)]
     if isinstance(decision, Remember):
         effects = [TurnEffect(kind="remember", key=decision.key, value=decision.value)]
-    reply = decision.text if isinstance(decision, Answer) else ""
-    if isinstance(decision, Dispatch):
-        reply = f"我理解为「{decision.title}」，已派给 `{decision.plugin}`。"
-        lp = plugins.get(decision.plugin)
-        if lp and lp.manifest.access == "external":
-            reply += "该操作涉及外部写入，请在门禁卡点击批准。"
+    reply = ""
+    if isinstance(decision, (Answer, Dispatch)):
+        reply = _handoff_reply(decision, effects, message, ledger)
     if isinstance(decision, Clarify):
         reply = decision.question
     if isinstance(decision, Lookup):

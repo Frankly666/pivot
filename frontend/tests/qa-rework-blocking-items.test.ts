@@ -13,7 +13,7 @@ import { cardActions } from '../src/features/mission/cardActions'
 import { statusOf, statusWord } from '../src/ui/StatusIcon'
 import { classifyBucket, isBlocked } from '../src/lib/missionCounts'
 import { buildMissionProjection } from '../src/features/mission/missionProjection'
-import { cardLayout, columnLayoutTransition, UI_EASE_OUT } from '../src/features/mission/boardMotion'
+import { columnLayoutTransition, UI_EASE_OUT } from '../src/features/mission/boardMotion'
 import { isToolEventRunning } from '../src/features/mission/TaskTimeline'
 import { KernelTransport } from '../src/lib/transport'
 
@@ -135,6 +135,14 @@ describe('B3 · board fold always has the 已完成 group structure (when open)'
 })
 
 describe('B4 · long columns scroll inside their own viewport', () => {
+  it('reserves natural height for every stack, including approvals, archive and local drafts', () => {
+    const workflowCss = readFileSync(new URL('../src/features/mission/boardWorkflow.css', import.meta.url), 'utf8')
+    expect(stageSource).toContain("import './boardWorkflow.css'")
+    expect(workflowCss).toMatch(/\.pivot-workspace \.board \.col__scroll > \* \{[^}]*flex: 0 0 auto/)
+    expect(columnSource).toContain('data-board-group="other"')
+    expect(columnSource).toContain('data-board-group="archived"')
+  })
+
   it('wraps the stack in a scrollable region that fills the fluid column above the dock', () => {
     expect(columnSource).toContain('className="col__scroll"')
     expect(missionCss).toMatch(/\.col__scroll \{[^}]*overflow-y: auto/)
@@ -201,27 +209,21 @@ describe('B6 · true column FLIP and stable card identity', () => {
   })
   it('measures drop midlines from transform-free layout offsets, not the ghost rect', () => {
     const columns = readFileSync(new URL('../src/features/mission/useBoardColumns.ts', import.meta.url), 'utf8')
-    expect(stageSource).toContain('useBoardColumns(viewProj.sections, boardRef)')
+    expect(stageSource).toContain('useBoardColumns(visibleSections, boardRef, !!isCompact)')
+    expect(columns).toContain('node.offsetTop + node.offsetHeight / 2')
     expect(columns).toContain('node.offsetLeft + node.offsetWidth / 2')
     expect(columns).not.toContain('box.left + box.width / 2')
   })
-  it('keeps the card cross-column layoutId + LayoutGroup contract', () => {
-    const props = cardLayout('tsk_move', false) as {
-      layout: boolean
-      layoutId: string
-      onLayoutAnimationStart?: unknown
-      onLayoutAnimationComplete?: unknown
-    }
-    expect(props).toMatchObject({ layout: true, layoutId: 'mission-card:tsk_move' })
-    expect(typeof props.onLayoutAnimationStart).toBe('function')
-    expect(typeof props.onLayoutAnimationComplete).toBe('function')
+  it('moves one inert paint layer only after a committed change and never opens the scrollports', () => {
+    const flight = readFileSync(new URL('../src/features/mission/BoardTransitions.tsx', import.meta.url), 'utf8')
     expect(stageSource).toContain('LayoutGroup id="mission-board"')
-    expect(columnSource).toContain("mode={reduce ? 'sync' : 'popLayout'}")
-    expect(columnSource).toContain('layoutScroll')
-    expect(missionCss).toContain("data-card-layout-flying='true'")
-    expect(missionCss).toMatch(/\.board\[data-card-layout-flying='true'\] \.col-wrap \{[^}]*overflow: visible/)
-    expect(missionCss).toMatch(/\.board\[data-card-layout-flying='true'\] \.col__scroll \{[^}]*overflow-y: auto/)
-    expect(missionCss).not.toMatch(/\.board\[data-card-layout-flying='true'\] \.col__scroll \{[^}]*overflow(?:-y)?: visible/)
+    expect(stageSource).toContain('view.snapshotRevision')
+    expect(columnSource).not.toContain('popLayout')
+    expect(flight).toContain('getSnapshotBeforeUpdate')
+    expect(flight).toContain('prefers-reduced-motion: reduce')
+    expect(flight).toContain('ghost.inert = true')
+    expect(flight).toContain('UI_MOTION_DURATION.standard * 1000')
+    expect(missionCss).not.toContain('data-card-layout-flying')
   })
 })
 

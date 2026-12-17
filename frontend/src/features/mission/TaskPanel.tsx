@@ -1,15 +1,21 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
-import { GitBranch, MessageSquare, SquareTerminal, X } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { GitBranch, SquareTerminal, X } from 'lucide-react'
 import type { GateDto, TaskEventDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../../contracts/api'
 import type { KernelTransport } from '../../lib/transport'
+import { TransportError } from '../../lib/transport'
+import { canOpenWorkspace, workerKey } from './terminalTarget'
+import type { DetailState } from './EventEvidence'
 import { TaskFlow } from './TaskFlow'
 import './taskPanel.css'
 
 const Terminal = lazy(async () => ({ default: (await import('./TakeoverPanel')).TakeoverPanel }))
-const tabs = [ ['chat', '对话', MessageSquare], ['flow', '流程线', GitBranch], ['terminal', '终端', SquareTerminal] ] as const
-type Tab = typeof tabs[number][0]
+const tabs = [ ['flow', '流程线', GitBranch], ['terminal', '终端', SquareTerminal] ] as const
+type Tab = 'chat' | typeof tabs[number][0]
+export type TaskSidePane = Exclude<Tab, 'chat'> | 'diff' | null
 
 interface Props {
+  detailState?: DetailState
+  paused?: boolean
   gates?: readonly GateDto[]
   item: WorkItemDto
   events: readonly TaskEventDto[]
@@ -17,69 +23,123 @@ interface Props {
   transport: KernelTransport
   connected: boolean
   onClose: () => void
+  brief?: ReactNode
+  notice?: ReactNode
+  gitPreview?: ReactNode
+  sidePane?: TaskSidePane
+  onSidePane?: (side: TaskSidePane) => void
   children: ReactNode
 }
 
 /** Keyed by task at the host. Switching views preserves the draft, approval and terminal session. */
-export function TaskPanel({ gates = [], item, events, workers, transport, connected, onClose, children }: Props) {
-  const [tab, select] = useState<Tab>('chat')
+export function TaskPanel({ gates = [], item, detailState, paused, events, workers, transport, connected, onClose, brief, notice, gitPreview, sidePane = null, onSidePane, children }: Props) {
+  const tab = sidePane ?? 'chat'
+  const header = useRef<HTMLDivElement>(null)
+  const tabBar = useRef<HTMLDivElement>(null)
   const [flowOpened, showFlow] = useState(false)
   const [walkers, setWalkers] = useState<readonly WalkerDto[]>([])
-  const [target, setTarget] = useState<readonly WalkerDto[] | null>(null)
-  const [failed, setFailed] = useState(false)
+  const [target, setTarget] = useState<{ key?: string } | null>(null)
+  const [failed, setFailed] = useState('')
+  const [loading, setLoading] = useState(true)
   const [attempt, retry] = useState(0)
   const version = `${item.updated_at}:${item.iteration}:${item.state}:${item.active_job?.job_id}:${item.active_job?.worker_id}`
   useEffect(() => {
     if (!connected) return
     const controller = new AbortController()
+    let latest = 0
     const refresh = () => {
+      const request = ++latest
+      setLoading(true)
       void transport.fetchWalkers(item.id, controller.signal).then(rows => {
-        if (controller.signal.aborted) return
-        setWalkers(rows.filter(row => row.takeover_ready && row.worker_id && (!row.readonly_only || row.access === 'readonly')))
-        setFailed(false)
-      }).catch(() => { if (!controller.signal.aborted) { setWalkers([]); setFailed(true) } })
+        if (controller.signal.aborted || request !== latest) return
+        setWalkers(rows)
+        setFailed('')
+        setLoading(false)
+      }).catch(cause => {
+        if (controller.signal.aborted || request !== latest) return
+        setWalkers([])
+        setFailed(cause instanceof TransportError && [401, 403].includes(cause.status)
+          ? '仅主人会话可查看工作机' : '节点状态读取失败')
+        setLoading(false)
+      })
     }
     refresh()
     window.addEventListener('focus', refresh)
     return () => { controller.abort(); window.removeEventListener('focus', refresh) }
   }, [transport, item.id, version, connected, attempt])
-  function openTerminal(rows: readonly WalkerDto[]) {
-    setTarget(rows.length === 1 ? rows : target ?? rows)
-    select('terminal')
+  function select(id: Tab) {
+    if (id !== tab) {
+      const details = header.current?.querySelector<HTMLDetailsElement>('.pivot-brief')
+      if (details) details.open = false
+      onSidePane?.(id === 'chat' ? null : id)
+    }
   }
-  const visible = tabs.filter(([id]) => id !== 'terminal' || target || (connected && walkers.length))
+  function focusTab(id: Tab) {
+    tabBar.current?.querySelector<HTMLButtonElement>('#tab-' + id)?.focus({ preventScroll: true })
+  }
+  function openTerminal(row?: WalkerDto) {
+    // Pass an identity, never a snapshot of available nodes. Keep an open
+    // terminal mounted across tabs; a flow jump must not replace a live CLI.
+    if (!target || row) {
+      setTarget({ key: row ? workerKey(row) : undefined })
+      if (connected) { setLoading(true); retry(n => n + 1) }
+    }
+    select('terminal')
+    focusTab('terminal')
+  }
   return <>
-    <div className="task-tabs">
-      <div role="tablist" aria-label="任务视图">
-        {visible.map(([id, label, Icon], index) => <button key={id} role="tab" id={'tab-' + id}
-          aria-selected={tab === id} aria-controls={'panel-' + id} tabIndex={tab === id ? 0 : -1}
-          onKeyDown={event => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-            event.preventDefault()
-            const next = event.key === 'Home' ? 0 : event.key === 'End' ? visible.length - 1
-              : (index + (event.key === 'ArrowLeft' ? -1 : 1) + visible.length) % visible.length
-            const button = event.currentTarget.parentElement?.querySelectorAll('button')[next]
-            button?.focus(); button?.click()
-          }} onClick={() => {
-            if (id === 'flow') showFlow(true)
-            if (id === 'terminal') openTerminal(walkers)
-            else select(id)
-          }}>
-          <Icon size={14} aria-hidden />{label}
-        </button>)}
+    <div className="task-drawer-main">
+    <div ref={header} className="task-header" data-has-brief={brief ? '' : undefined}>
+      {brief}
+      <div className="task-tabs">
+        <div ref={tabBar} role="group" aria-label="任务视图">
+          {tabs.map(([id, label, Icon], index) => <button key={id} type="button" id={'tab-' + id}
+            data-task-view="" data-selected={tab === id}
+            title={label} aria-label={label}
+            aria-expanded={tab === id} aria-controls={'panel-' + id}
+            onKeyDown={event => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+              event.preventDefault()
+              const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+                : (index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length
+              const button = event.currentTarget.parentElement?.querySelectorAll('button')[next]
+              button?.focus(); button?.click()
+            }} onClick={() => {
+              if (id === tab) {
+                select('chat')
+                return
+              }
+              if (id === 'flow') showFlow(true)
+              if (id === 'terminal') openTerminal()
+              else select(id)
+            }}>
+            <Icon size={15} aria-hidden /><span>{label}</span>
+          </button>)}
+        </div>
+        <button type="button" aria-label="关闭任务" title="关闭任务" onClick={onClose}><X size={18} aria-hidden /></button>
       </div>
-      <button aria-label="关闭任务" onClick={onClose}><X size={16} /></button>
     </div>
-    <section className="task-view" id="panel-chat" aria-labelledby="tab-chat" role="tabpanel" hidden={tab !== 'chat'}>{children}</section>
-    <section className="task-view" id="panel-flow" aria-labelledby="tab-flow" role="tabpanel" hidden={tab !== 'flow'}>
-      {failed && <button className="pivot-warning" onClick={() => retry(n => n + 1)}>节点状态读取失败，重试</button>}
-      {flowOpened && <TaskFlow gates={gates} active={tab === 'flow'} item={item} events={events} workers={workers} connected={connected}
-        transport={transport} walkers={connected ? walkers : []} onTerminal={row => openTerminal([row])} />}
+    {notice}
+    {connected && failed && tab === 'terminal' && <div role="alert" className="task-nodes-warning">
+      {failed}
+      <button type="button" onClick={() => { focusTab(tab); retry(n => n + 1) }}>重试</button>
+    </div>}
+    <section className="task-view" id="panel-chat" aria-label="任务对话">{children}</section>
+    </div>
+    <div className="task-drawer-side" hidden={!sidePane} data-task-drawer-side={sidePane ?? undefined}>
+    <span className="task-drawer-short-note" role="status">{sidePane === 'flow' ? '流程线' : sidePane === 'diff' ? '改动预览' : '终端'} · 收起键盘后可继续查看</span>
+    <section className="task-view" id="panel-flow" aria-labelledby="tab-flow" hidden={tab !== 'flow'} inert={tab !== 'flow'}>
+      {flowOpened && <TaskFlow gates={gates} detailState={detailState} paused={paused} active={tab === 'flow'} item={item} events={events} workers={workers} connected={connected}
+        transport={transport} walkers={connected && !loading ? walkers.filter(canOpenWorkspace) : []} onTerminal={openTerminal} />}
     </section>
-    <section className="task-view" id="panel-terminal" role="tabpanel" aria-label="终端" hidden={tab !== 'terminal'}>
+    {gitPreview && sidePane === 'diff' && <section className="task-view" id="panel-git" aria-label="改动预览">{gitPreview}</section>}
+    <section className="task-view" id="panel-terminal" aria-labelledby="tab-terminal" hidden={tab !== 'terminal'} inert={tab !== 'terminal'}>
       {target && <Suspense fallback={<p className="pivot-empty">正在载入终端…</p>}>
-        <Terminal key={target[0]?.job_id} item={item} walkers={target} transport={transport} onClose={() => { setTarget(null); select('chat') }} />
+        <Terminal key={item.id} item={item} walkers={walkers} requested={target} events={events}
+          connected={connected} visible={tab === 'terminal'} loading={loading} failed={!!failed} transport={transport}
+          onRefresh={() => retry(n => n + 1)} onClose={() => { setTarget(null); select('chat'); focusTab('terminal') }} />
       </Suspense>}
     </section>
+    </div>
   </>
 }

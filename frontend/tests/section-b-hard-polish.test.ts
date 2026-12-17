@@ -218,7 +218,7 @@ describe('§B invariants', () => {
     expect(css).toContain('@media (prefers-reduced-motion: reduce)')
     const motion = readFileSync(new URL('../src/features/mission/boardMotion.tsx', import.meta.url), 'utf8')
     expect(motion).toContain('MOTION_DUR = { fast: 0.12, med: 0.18, slow: 0.24 }')
-    expect(readFileSync(new URL('../src/features/mission/CardSheet.tsx', import.meta.url), 'utf8')).toContain('armBoardCardLayoutFlying()')
+    expect(readFileSync(new URL('../src/features/mission/CardSheet.tsx', import.meta.url), 'utf8')).not.toContain('armBoardCardLayoutFlying()')
   })
   it('never puts forbidden product strings in the UI', () => {
     for (const source of [stage, modal, composerSource, markdownSource, timeline, css]) {

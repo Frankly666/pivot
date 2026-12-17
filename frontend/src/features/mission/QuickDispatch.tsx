@@ -1,23 +1,39 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, Loader2 } from 'lucide-react'
-import type { MessageSubmissionDto } from '../../contracts/api'
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
+import { ArrowUp, ArrowUpRight, BookOpen, Clock3, Loader2 } from 'lucide-react'
+import type { MessageSubmissionDto, TaskPriority } from '../../contracts/api'
+import { privateCommand, reviewDraft } from '../../lib/capabilityDraft'
 import { createSubmission, sameSubmission } from '../../lib/submissions'
+import { PriorityPicker } from './PriorityPicker'
+import { KernelTransport } from '../../lib/transport'
+import { scheduleCommand } from '../schedules/scheduleText'
+import { skillCommand } from '../../plugins/capabilities/skillCommand'
+
+const ScheduleDialog = lazy(() => import('../schedules/ScheduleDialog'))
+const ToolboxDialog = lazy(() => import('../../plugins/capabilities/ToolboxDialog'))
 
 interface Props {
   connected: boolean
   send: (message: MessageSubmissionDto) => Promise<unknown>
   onSent: () => void
+  onExpand?: (trigger: HTMLButtonElement) => void
 }
 
 /** This is a new global turn even when a task is open. Never consume the chat draft. */
-export function QuickDispatch({ connected, send, onSent }: Props) {
+export function QuickDispatch({ connected, send, onSent, onExpand }: Props) {
   const [draft, setDraft] = useState('')
+  const [priority, setPriority] = useState<TaskPriority>()
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
   const previous = useRef<MessageSubmissionDto | null>(null)
   const field = useRef<HTMLTextAreaElement>(null)
-  const disabled = !connected || busy || !draft.trim()
+  const command = skillCommand(draft)
+  const intent = scheduleCommand(draft)
+  const [schedule, openSchedule] = useState<{ text: string; seed: string }>()
+  const [workshop, openWorkshop] = useState<{ steps: string; api: KernelTransport }>()
+  const disabled = busy || !draft.trim() || (!connected && command === null && intent === null)
+  const label = privateCommand(draft.trim()) ? '核对私有草稿' : intent !== null ? '预览定时计划' : command === null ? '发送任务' : '快捷输入沉淀为技能'
   useLayoutEffect(() => {
     if (!field.current) return
     field.current.style.height = 'auto'
@@ -25,14 +41,42 @@ export function QuickDispatch({ connected, send, onSent }: Props) {
   }, [draft])
   async function submit() {
     if (disabled || pending.current) return
+    // This sidebar bypasses OrcaComposer. Reserve the same exact command here
+    // before allocating an outbox ID or changing the priority / retry state.
+    if (privateCommand(draft.trim())) {
+      pending.current = true
+      setBusy(true)
+      setError('')
+      setNotice('')
+      try {
+        const result = await reviewDraft(draft.trim(), new KernelTransport().capabilityDraft, message => window.confirm(message))
+        setNotice(result)
+        if (!result.startsWith('已取消')) setDraft(latest => latest === draft ? '' : latest)
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : '请重新核对私有草稿。')
+      } finally {
+        pending.current = false
+        setBusy(false)
+      }
+      return
+    }
+    if (command !== null) {
+      openWorkshop({ steps: command, api: new KernelTransport() })
+      return
+    }
+    if (intent !== null) {
+      openSchedule({ text: draft, seed: intent })
+      return
+    }
     pending.current = true
     setBusy(true)
     setError('')
-    const message = createSubmission(draft.trim(), null, [])
+    const message = createSubmission(draft.trim(), null, [], priority)
     if (!previous.current || !sameSubmission(previous.current, message)) previous.current = message
     try {
       await send(previous.current)
       previous.current = null
+      setPriority(undefined)
       setDraft((latest) => latest === draft ? '' : latest)
       if (field.current?.getClientRects().length) onSent()
     } catch (cause) {
@@ -43,21 +87,38 @@ export function QuickDispatch({ connected, send, onSent }: Props) {
     }
   }
   return (
-    <form className="quick-dispatch" aria-label="快捷派活" onSubmit={(e) => { e.preventDefault(); void submit() }}>
+    <form className="quick-dispatch" data-has-expand={!!onExpand || undefined} aria-label="快捷派活" onSubmit={(e) => { e.preventDefault(); void submit() }}>
       <textarea ref={field} rows={1} value={draft} aria-label="快捷输入" placeholder="交给 Super Agent…"
-        onChange={(event) => { setDraft(event.target.value); setError('') }}
+        onChange={(event) => { setDraft(event.target.value); setError(''); setNotice('') }}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
           event.preventDefault()
           void submit()
         }} />
+      {onExpand && <button type="button" className="quick-dispatch__expand" data-full-dispatch
+        aria-label="展开完整派活" title="展开完整派活" onClick={event => onExpand(event.currentTarget)}><ArrowUpRight size={15} aria-hidden="true" /></button>}
       <div className="quick-dispatch__bar">
-        <span role="status">{!connected ? '等待重新连接' : busy ? '正在发送…' : '回车派发任务'}</span>
-        <button type="submit" aria-label="发送任务" title="发送任务" disabled={disabled}>
-          {busy ? <Loader2 size={15} /> : <ArrowUp size={16} strokeWidth={2.3} />}
+        <PriorityPicker automatic label="快捷派活优先级" value={priority} onChange={setPriority} busy={busy} disabled={!connected} />
+        <span role="status">{privateCommand(draft.trim()) ? '私有草稿 · 不派发' : intent !== null ? priority !== undefined ? '定时 · 保留优先级，不派发' : '定时 · 先核对，不派发' : command !== null ? '沉淀技能 · 不派发' : !connected ? '等待重新连接' : busy ? '正在发送…' : '回车派发任务'}</span>
+        <button type="submit" aria-label={label} title={label} disabled={disabled} data-quick-skill-command={command === null ? undefined : ''}>
+          {busy ? <Loader2 size={15} /> : intent !== null ? <Clock3 size={16} aria-hidden /> : command !== null ? <BookOpen size={16} aria-hidden /> : <ArrowUp size={16} strokeWidth={2.3} />}
         </button>
       </div>
+      {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
+      {schedule && <Suspense fallback={<span role="status">正在打开计划…</span>}>
+        <ScheduleDialog seed={schedule.seed} onClose={saved => {
+          openSchedule(undefined)
+          if (saved) setDraft(latest => latest === schedule.text ? '' : latest)
+          requestAnimationFrame(() => field.current?.focus({ preventScroll: true }))
+        }} />
+      </Suspense>}
+      {workshop && <Suspense fallback={<span role="status">正在打开工具箱…</span>}>
+        <ToolboxDialog api={workshop.api} start="command" steps={workshop.steps} onClose={() => {
+          openWorkshop(undefined)
+          requestAnimationFrame(() => field.current?.focus({ preventScroll: true }))
+        }} />
+      </Suspense>}
     </form>
   )
 }

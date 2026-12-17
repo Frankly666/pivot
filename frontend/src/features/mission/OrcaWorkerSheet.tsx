@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import type { ResolvedAppearance } from '../../lib/appearance'
 import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronLeft, X } from 'lucide-react'
 import { translate } from '@/i18n/orca-i18n-pivot'
-import { type OrcaWorkerGroup, type OrcaWorkerRow } from './orcaChatAdapter'
-import { NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS, useOrcaDisclosures, OrcaReasoningRow, OrcaToolRun, groupRuns } from './OrcaRows'
-import { OrcaMessageRow } from './OrcaMessageRow'
-import { workerDockStateLabel, shortTimeAgo } from './OrcaWorkerDock'
+import { type OrcaWorkerGroup } from './orcaChatAdapter'
+import type { WorkerReceipt } from './orcaWorkers'
+import { formatClock } from '../../lib/labels'
+import { workerDockStateLabel } from './OrcaWorkerDock'
 
 const SHEET_STYLE: CSSProperties = {
   height: 'max(80%, min(100%, calc((400px - 100%) * 1000)))',
@@ -30,20 +31,17 @@ function trapNativeChatSubagentSheetTab(event: React.KeyboardEvent, sheet: HTMLE
 
 /** Orca's `NativeChatSubagentSheetLayer` wraps the conversation in `contents`
  * and makes it inert while the sheet is shown; the sheet portals into the host. */
-export function OrcaWorkerSheet({ groups, row, onSwitch, onClose, host }: {
+export function OrcaWorkerSheet({ scheme, groups, row, onSwitch, onClose, host }: {
+  readonly scheme: ResolvedAppearance
   readonly groups: readonly OrcaWorkerGroup[]
-  readonly row: OrcaWorkerRow
+  readonly row: WorkerReceipt
   readonly onSwitch: (id: string | null) => void
   readonly onClose: () => void
   readonly host: HTMLDivElement | null
 }) {
   const sheetRef = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const [switcherOpen, setSwitcherOpen] = useState(false)
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000)
-    return () => clearInterval(timer)
-  }, [])
   const rows = useMemo(() => groups.flatMap((group) => [...group.rows]), [groups])
   const titleId = 'orca-subagent-sheet-title'
   useLayoutEffect(() => {
@@ -52,41 +50,62 @@ export function OrcaWorkerSheet({ groups, row, onSwitch, onClose, host }: {
     if (sheet && (active === null || active === document.body || !sheet.contains(active))) sheet.focus({ preventScroll: true })
   }, [row.id])
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { if (switcherOpen) setSwitcherOpen(false); else onClose() }
+    if (!switcherOpen) return
+    sheetRef.current?.querySelector<HTMLButtonElement>('[role=menuitemradio][aria-checked=true]')?.focus()
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !trigger.current?.parentElement?.contains(event.target)) setSwitcherOpen(false)
     }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose, switcherOpen])
-  const disclosures = useOrcaDisclosures(`sheet:${row.id}`)
-  const messages = row.transcript ?? []
-  const transcriptRows = groupRuns(messages)
+    document.addEventListener('pointerdown', outside, true)
+    return () => document.removeEventListener('pointerdown', outside, true)
+  }, [switcherOpen])
   const stateLabel = workerDockStateLabel(row.state)
   if (!host) return null
   return createPortal(
     <>
       <div aria-hidden className="absolute inset-0 z-40 bg-black/35 animate-in fade-in-0 duration-[220ms] motion-reduce:animate-none" onClick={onClose} />
       <div ref={sheetRef} data-native-chat-subagent-sheet="" role="dialog" aria-modal="true"
-        aria-labelledby={titleId} tabIndex={-1} data-orca-chat-portal=""
+        aria-labelledby={titleId} tabIndex={-1} data-orca-chat-portal="" data-native-chat-scheme={scheme}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.defaultPrevented) return
+          if (switcherOpen && ['Home', 'End', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+            const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'))
+            const index = options.findIndex(option => option === document.activeElement)
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1
+              : event.key === 'ArrowUp' ? (index <= 0 ? options.length - 1 : index - 1) : (index + 1) % options.length
+            event.preventDefault()
+            options[next]?.focus()
+            return
+          }
           trapNativeChatSubagentSheetTab(event, event.currentTarget)
-          if (event.key === 'Escape' && !switcherOpen) { event.preventDefault(); onClose() }
+          if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
+          event.preventDefault()
+          event.stopPropagation()
+          if (switcherOpen) {
+            setSwitcherOpen(false)
+            trigger.current?.focus({ preventScroll: true })
+          } else onClose()
         }}
         style={SHEET_STYLE}
-        className="@container/subagent-sheet absolute inset-x-0 bottom-0 z-40 flex max-h-full flex-col overflow-hidden rounded-t-[14px] border-t border-chat-composer-border bg-chat-sheet [--chat-pane:var(--chat-sheet)] shadow-[0_-10px_30px_rgba(0,0,0,0.25)] outline-none animate-in slide-in-from-bottom duration-[220ms] ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:animate-none">
+        className="native-chat-appearance @container/subagent-sheet absolute inset-x-0 bottom-0 z-40 flex max-h-full flex-col overflow-hidden rounded-t-[14px] border-t border-chat-composer-border bg-chat-sheet [--chat-pane:var(--chat-sheet)] shadow-[0_-10px_30px_rgba(0,0,0,0.25)] outline-none animate-in slide-in-from-bottom duration-[220ms] ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:animate-none">
         {/* NativeChatSubagentSheetHeader: parent, switcher, state line, Close. */}
-        <div className="shrink-0">
+        <div data-chat-sheet-header="" className="shrink-0">
           <div className="flex items-start gap-2 border-b border-border/60 py-2 pr-2 pl-4">
             <div className="min-w-0 flex-1">
-              <div className="flex h-6 min-w-0 items-center gap-1.5 text-chat-foreground-strong">
+              <div data-chat-sheet-title="" className="flex h-6 min-w-0 items-center gap-1.5 text-chat-foreground-strong">
                 <button type="button" aria-label={translate('components.native-chat.subagents.mainAgent', 'Main agent')}
                   onClick={() => onSwitch(null)}
                   className="-ml-1.5 inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">
                   <ChevronLeft aria-hidden className="size-3" />
                   <span>{translate('components.native-chat.subagents.mainAgent', 'Main agent')}</span>
                 </button>
-                <div className="relative -ml-1 min-w-0 shrink">
-                  <button type="button" aria-haspopup="menu" aria-expanded={switcherOpen}
+                <div data-chat-worker-select="" className="relative -ml-1 min-w-0 shrink">
+                  <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={switcherOpen}
+                    onKeyDown={event => {
+                      if (!switcherOpen && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                        event.preventDefault()
+                        setSwitcherOpen(true)
+                      }
+                    }}
                     onClick={() => setSwitcherOpen((open) => !open)}
                     className="inline-flex h-6 min-w-0 items-center gap-1 rounded-md px-1.5 hover:bg-accent hover:text-accent-foreground">
                     <span id={titleId} className="min-w-0 truncate font-semibold">{row.name}</span>
@@ -101,7 +120,7 @@ export function OrcaWorkerSheet({ groups, row, onSwitch, onClose, host }: {
                       </button>
                       {rows.map((item) => (
                         <button key={item.id} type="button" role="menuitemradio" aria-checked={item.id === row.id}
-                          onClick={() => { setSwitcherOpen(false); onSwitch(item.id) }}
+                          onClick={() => { setSwitcherOpen(false); onSwitch(item.id); trigger.current?.focus({ preventScroll: true }) }}
                           style={{ paddingInlineStart: `${2 + (item.kind === 'agent' ? 0.875 : 0)}rem` }}
                           className="rounded-sm px-2 py-1.5 text-left text-xs hover:bg-accent">
                           <span className="line-clamp-2 min-w-0 flex-1 break-words">{item.name}</span>
@@ -116,7 +135,7 @@ export function OrcaWorkerSheet({ groups, row, onSwitch, onClose, host }: {
                 </span>
               </div>
               <div aria-live="polite" className="h-4 min-w-0 truncate pl-[18px] text-xs text-chat-foreground-faint tabular-nums">
-                {stateLabel}{row.changedAt ? ` · ${shortTimeAgo(row.changedAt, now)}` : ''}
+                {stateLabel}
               </div>
             </div>
             <div className="flex h-6 shrink-0 items-center gap-1">
@@ -128,38 +147,17 @@ export function OrcaWorkerSheet({ groups, row, onSwitch, onClose, host }: {
             </div>
           </div>
         </div>
-        {/* NativeChatSubagentViewBar: chain back to the main agent. */}
-        <div className="shrink-0 border-b border-border/60 bg-chat-pane px-3 sm:px-4">
-          <nav aria-label={translate('components.native-chat.subagents.path', 'Subagent path')}
-            className="mx-auto flex h-10 w-full max-w-(--chat-content-max-width) min-w-0 items-center gap-1 px-[5px] text-chat-foreground-strong">
-            <button type="button" onClick={() => onSwitch(null)}
-              className="-ml-1.5 inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">
-              <ChevronLeft aria-hidden className="size-3" />
-              {translate('components.native-chat.subagents.mainAgent', 'Main agent')}
-            </button>
-            <span aria-hidden className="shrink-0 text-xs text-chat-foreground-faint">/</span>
-            <span className="min-w-0 truncate">{row.name}</span>
-          </nav>
-        </div>
-        {/* NativeChatSubagentTranscripts: the sheet's own NativeChatMessageList. */}
-        <div className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto overflow-x-clip px-4 py-3">
-          <div className={NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS}>
-            {transcriptRows.length === 0 ? (
-              <p className="text-xs text-chat-foreground-faint">{translate('components.native-chat.subagents.noSteps', 'No steps yet')}</p>
-            ) : transcriptRows.map((item) => {
-              if (item.kind === 'run') {
-                const disclosure = { open: disclosures.read(`sheet-run:${item.id}`) ?? false, setOpen: (next: boolean) => disclosures.write(`sheet-run:${item.id}`, next) }
-                return <OrcaToolRun key={item.id} calls={item.calls} disclosure={disclosure} />
-              }
-              if (item.kind === 'roster') return null
-              if (item.message.role === 'reasoning') {
-                const disclosure = { open: disclosures.read(`sheet-reasoning:${item.id}`) ?? false, setOpen: (next: boolean) => disclosures.write(`sheet-reasoning:${item.id}`, next) }
-                return <OrcaReasoningRow key={item.id} message={item.message} disclosure={disclosure} />
-              }
-              return <OrcaMessageRow key={item.id} message={item.message} />
-            })}
-          </div>
-        </div>
+        <section className="worker-receipts" aria-label="节点记录" key={row.id}>
+          <h3>{row.title}</h3>
+          <p>{[row.agent, row.attempts && `该步骤已领取 ${row.attempts} 次`].filter(Boolean).join(' · ')}</p>
+          {row.trace?.length ? <ol>
+            {row.trace.map(entry => <li key={entry.id} data-worker-receipt="">
+              <time dateTime={entry.at}>{formatClock(entry.at)}</time>
+              <span>{entry.label}</span>
+            </li>)}
+          </ol> : <p>暂无匹配的节点记录</p>}
+          <small>这里只列当前节点在该步骤的记录。任务结果以任务状态为准。</small>
+        </section>
       </div>
     </>,
     host,

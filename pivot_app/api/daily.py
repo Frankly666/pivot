@@ -47,6 +47,8 @@ def register(router, ledger, runner, bus, settings, owner, call, abort):
 
     @router.post('/daily/{thread}', response_model=MessageView)
     async def ask(req: Question, sid=Depends(scope)):
+        if req.text.lstrip().startswith(("/安装", "/确认安装")):
+            raise HTTPException(422, "请使用工作台的私有能力预览入口。")
         row = await asyncio.to_thread(call, ledger.accept_message, sid, str(req.client_message_id),
             req.text, channel='web', attachments=[a.model_dump() for a in req.attachments],
             model=selected_model(ledger,settings))

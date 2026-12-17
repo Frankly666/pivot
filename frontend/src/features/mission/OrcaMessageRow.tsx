@@ -4,8 +4,13 @@ import ReactMarkdown from 'react-markdown'
 import { eventLabel, formatClock } from '../../lib/labels'
 import { type PluggableList } from 'unified'
 import { commentMarkdownRemarkPlugins, doubleTildeStrikethrough } from '../../vendor/orca/src/shared/markdown/comment-markdown-remark-plugins'
-import { Paperclip } from 'lucide-react'
+import { PromptBubble } from './PromptBubble'
 import { type OrcaChatMessage } from './orcaChatAdapter'
+
+export function chatEventLabel(kind: string) {
+  if (kind === 'leased' || kind === 'job_leased') return '领取任务'
+  return eventLabel(kind === 'created' ? 'task_created' : kind)
+}
 
 /** Orca's markdown stack, used unchanged: `commentMarkdownRemarkPlugins`
  * (shared/markdown/comment-markdown-remark-plugins.ts:8-12) spreads
@@ -65,7 +70,7 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
 export function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage }) {
   const event = message.event
   if (event) {
-    const label = event.kind === 'job_leased' ? '领取任务' : eventLabel(event.kind)
+    const label = chatEventLabel(event.kind)
     const summary = displaySummary(event.summary).replace(/^Worker (.+) 已领取任务$/, '$1')
       .replace(/^(创建任务|产物已登记)\s+/, '')
     const showLabel = event.kind !== 'progress'
@@ -84,20 +89,17 @@ export function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage 
   }
   if (message.role === 'user') {
     return (
-      <div className="group relative flex flex-col gap-0.5 items-end">
-        <div className="min-w-0 max-w-[80%] rounded-xl border border-chat-user-border bg-chat-user-surface px-3.5 py-2.5 text-sm text-chat-foreground-strong select-text">
-          <div className="-mx-3.5 px-3.5">
-            {message.attachmentTitles?.map((title, index) =>
-              <div key={index} className="pivot-attached"><Paperclip size={13} />{title}</div>)}
-            <div className="native-chat-markdown text-sm" data-native-chat-find-entry={message.id}>
-              <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
-            </div>
-          </div>
-        </div>
-        {message.delivery === 'pending' && <small className="delivery">待处理</small>}
-        {message.delivery === 'failed' && <small className="delivery">处理失败</small>}
-        {message.delivery === 'aborted' && <small className="delivery">已停止</small>}
-      </div>
+      <PromptBubble id={message.id} titles={message.attachmentTitles} body={
+        <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
+      }>
+        {message.retryCount
+          ? <small className="delivery" role="status" data-delivery="retry">
+              上次处理未完成，{message.delivery === 'processing' ? '正在' : '已安排'}第 {message.retryCount} 次重试
+            </small>
+          : message.delivery === 'pending' && <small className="delivery" role="status" data-delivery="pending">已排队</small>}
+        {message.delivery === 'failed' && <small className="delivery" role="status" data-delivery="failed">处理失败</small>}
+        {message.delivery === 'aborted' && <small className="delivery" role="status" data-delivery="aborted">已停止</small>}
+      </PromptBubble>
     )
   }
   return (

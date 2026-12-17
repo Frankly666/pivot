@@ -98,6 +98,8 @@ def summary_context(memo):
 
 def pick(ledger):
     with ledger._tx() as db:
+        if not ledger.accepts_new_work:
+            return None
         eligible = (S.Setting.value['rounds'].as_integer()>8) | (S.Setting.value['chars'].as_integer()>=5600)
         q = select(S.Setting).where(S.Setting.namespace=='memory',eligible,
             S.Setting.updated_at<=utcnow()).order_by(S.Setting.updated_at).limit(1).with_for_update(skip_locked=True)

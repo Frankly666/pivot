@@ -3,10 +3,24 @@
 from __future__ import annotations
 
 import os
+import shutil
+import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+
+def runtime_labels(configured: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Describe this execution host, not a copied TOML, browser or controller."""
+    labels = {key: value for key, value in (configured or {}).items()
+              if key not in {"terminal", "input_only_v1", "attachment_input"} and not key.startswith("executor:")}
+    labels["os"] = sys.platform if sys.platform in ("darwin", "linux") else "unsupported"
+    if not shutil.which("git"):
+        labels.pop("git", None)
+    elif not configured:
+        labels["git"] = "1"
+    return labels
 
 
 def advertised_capabilities() -> dict[str, bool]:
@@ -34,6 +48,11 @@ class WorkerConfig:
     model_map: dict[str, str] = field(default_factory=dict)
     readonly_model: str = ""
     fallback_model: str = ""
+    managed_gateway_url: str = ""
+    managed_claude_bin: str = ""
+    project_root: Path | None = None
+    projects: dict[str, dict[str, str]] = field(default_factory=dict)
+    git_snapshot_paths: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     @classmethod
     def from_env_and_toml(cls, toml_path: Path | None = None) -> "WorkerConfig":
@@ -45,7 +64,7 @@ class WorkerConfig:
             worker_id=str(data.get("worker_id") or os.getenv("PIVOT_WORKER_ID") or ""),
             secret=str(data.get("secret") or os.getenv("PIVOT_WORKER_SECRET") or ""),
             name=str(data.get("name") or os.getenv("PIVOT_WORKER_NAME") or "worker-local"),
-            labels=dict(data.get("labels") or {"os": "linux", "git": "1"}),
+            labels=runtime_labels(data.get("labels")),
             capacity=int(data.get("capacity") or 2),
             state_dir=Path(str(data.get("state_dir") or ".pivot-worker")).resolve(),
             template_dir=Path(data["template_dir"]).resolve() if data.get("template_dir") else None,
@@ -56,6 +75,12 @@ class WorkerConfig:
             model_map={str(k): str(v) for k, v in (data.get("model_map") or {}).items()},
             readonly_model=str(data.get("readonly_model") or ""),
             fallback_model=str(data.get("fallback_model") or ""),
+            managed_gateway_url=str(data.get("managed_gateway_url") or ""),
+            managed_claude_bin=str(data.get("managed_claude_bin") or ""),
+            project_root=Path(data["project_root"]) if data.get("project_root") else None,
+            projects=dict(data.get("projects") or {}),
+            git_snapshot_paths={key: tuple(paths) for key, paths in (data.get("git_snapshot_paths") or {}).items()
+                                if isinstance(paths, list)},
         )
 
 

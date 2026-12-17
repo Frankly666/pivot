@@ -1,0 +1,121 @@
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse) {
+  .sa41-card > .agent-settings {
+    width: 100%;
+    overflow-y: auto;
+    padding: 14px 14px 32px;
+    --prefs-muted: var(--ds-muted-foreground);
+    --prefs-wash: var(--pivot-wash);
+    --prefs-line: var(--ds-surface-border);
+  }
+  .agent-settings { overflow-wrap: anywhere; min-width: 0; }
+  .agent-settings .agent-row { padding: 3px 12px; }
+  /* Preserve recognisable provider marks and their cutouts without brand
+     gradients or a second coloured tile inside every executor row. */
+  .agent-settings .agent-icon { border-color: transparent; background: transparent; }
+  .agent-settings .worker-mark-20 { color: var(--p2-icon, var(--ds-foreground)); }
+  .agent-settings .worker-mark-20 path[fill^='url('],
+  .agent-settings [data-agent='claude-code'] .worker-mark-20 path { fill: currentColor; }
+  .agent-settings [data-agent='codex'] .worker-mark-20 path:first-of-type { fill: transparent; }
+  .agent-settings .agent-pill { background: transparent; color: var(--prefs-muted); }
+  .agent-settings .agent-guide a { color: var(--p2-accent, var(--ds-brand)); }
+  .agent-settings .agent-guide code { background: var(--prefs-wash); }
+  .agent-settings .agent-switch[aria-checked=false] { background-color: var(--p2-muted, var(--ds-muted-foreground)); }
+  .agent-settings .agent-switch[aria-checked=true] { background-color: var(--p2-primary, var(--ds-foreground)); }
+
+  /* Only the title shares its line with the two controls. Give the full
+     model / effort / concurrency summary the width of the card. */
+  .agent-settings .agent-row-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px 44px;
+    align-items: start;
+    gap: 3px;
+  }
+  .agent-settings .agent-row-head > button:first-child {
+    grid-area: 1 / 1 / 2 / -1;
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 5px 9px;
+    padding: 5px 0;
+  }
+  .agent-settings .agent-identity { display: contents; }
+  .agent-settings .agent-identity strong {
+    grid-column: 2 / -1;
+    padding-right: 94px;
+    min-height: 34px;
+    display: flex;
+    align-items: center;
+    line-height: 1.45;
+  }
+  .agent-settings .agent-row .agent-identity small {
+    grid-column: 1 / -1;
+    white-space: normal;
+    line-height: 1.55;
+    font-size: 12px;
+  }
+  .agent-settings .agent-row-head .agent-detection { grid-column: 1 / 3; }
+  .agent-settings .agent-row-badge {
+    grid-column: 3;
+    border-radius: 5px;
+    white-space: normal;
+    padding-inline: 0;
+    font-size: 12px;
+  }
+  .agent-settings .agent-row-badge:is(.is-dirty, .is-saved, .is-online) { padding-inline: 8px; }
+  .agent-settings .agent-row .agent-row-badge.is-online {
+    color: var(--p2-muted, var(--ds-muted-foreground));
+    background: var(--p2-subtle, var(--ds-muted));
+  }
+  .agent-settings .agent-switch { grid-area: 1 / 2; }
+  .agent-settings .agent-expand { grid-area: 1 / 3; }
+  .agent-settings .agent-switch[aria-checked] {
+    width: 44px;
+    height: 44px;
+    border: solid transparent;
+    border-width: 11px 3px;
+    border-radius: 14px / 22px;
+    background-clip: padding-box;
+  }
+  .agent-settings .agent-switch > span {
+    width: 18px;
+    height: 18px;
+    background: var(--p2-on-primary, var(--ds-page-canvas));
+    box-shadow: none;
+  }
+  .agent-settings .agent-switch[aria-checked=true] > span { transform: translateX(16px); }
+  .agent-settings .agent-expand { width: 44px; height: 44px; }
+  .agent-settings .agent-expand svg { width: 19px; height: 19px; }
+  .agent-settings .agent-row[data-expanded=true] .agent-expand { background: var(--prefs-wash); }
+  .agent-settings .agent-options {
+    padding: 12px;
+    margin: 0 0 12px;
+    background: transparent;
+    border-color: transparent;
+    border-top-color: var(--prefs-line);
+    border-radius: 0;
+  }
+  .agent-settings .agent-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; }
+  .agent-settings .agent-fields label:nth-child(-n+2) { grid-column: 1 / -1; }
+  .agent-settings .agent-fields label { grid-template-rows: 1fr auto; }
+  .agent-settings .agent-select { min-width: 0; }
+  .agent-settings :is(select, input, summary, a, button), .sa41-card--settings .agent-header-btn { min-height: 44px; }
+  .agent-settings :is(select, input) { min-width: 0; max-width: 100%; font-size: 16px; }
+  .agent-settings .agent-target { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 10px; margin-bottom: 3px; }
+  .agent-settings .agent-target select { width: 100%; max-width: none; }
+  .agent-settings .agent-target small { grid-column: 1 / -1; }
+  .agent-settings .agent-guide { padding-top: 0; }
+  .agent-settings .agent-guide ol { margin-top: 0; }
+  .agent-settings .agent-guide li + li { margin-top: 5px; }
+  .agent-settings .agent-line > :first-child { flex-basis: 100%; }
+  .agent-settings .agent-line button { flex: 1 1 auto; }
+  .agent-settings .worker-preview-block__head { flex-wrap: wrap; }
+  .agent-settings .pivot-nodes ul { max-height: none; }
+  .agent-settings .pivot-nodes li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px 12px;
+    padding: 14px;
+  }
+  .agent-settings .pivot-nodes .pivot-node-meta { grid-column: 1; white-space: normal; }
+  .agent-settings .pivot-node-status { text-align: right; }
+  .agent-settings .pivot-node-action { grid-column: 2; grid-row: 2 / span 2; min-width: 56px; }
+}

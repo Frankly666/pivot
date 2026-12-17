@@ -1,0 +1,100 @@
+.pivot-workspace > [data-board-drawer][data-right-drawer=task]:has(> .task-drawer-frame) {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+.task-drawer-frame {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: calc(100% + var(--task-drawer-extra, 0px));
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--surface);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--ds-border), var(--shadow-card);
+  transition: inline-size var(--ds-dur-standard) var(--ds-ease-out);
+}
+.task-drawer-main, .task-drawer-side {
+  position: absolute;
+  inset-block: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.task-drawer-main {
+  inset-inline-end: 0;
+  inline-size: var(--task-drawer-chat-width);
+  padding: 1px;
+}
+.task-drawer-side {
+  inset-inline-end: var(--task-drawer-chat-width);
+  inline-size: var(--task-drawer-extra, 0px);
+  padding: 1px 0 1px 1px;
+  border-inline-end: 1px solid var(--ds-border);
+  overflow: hidden;
+}
+.task-drawer-side[hidden] { display: none; }
+.task-drawer-short-note { display: none; }
+.task-drawer-main > .pivot-warning { flex: none; }
+
+[data-task-drawer-covered] {
+  visibility: hidden;
+  transition: visibility 0s var(--ds-dur-standard);
+}
+
+
+.task-drawer-frame[data-task-drawer-layout=stack] {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  padding: inherit;
+  container: task-drawer / size;
+  transition: none;
+}
+[data-task-drawer-layout=stack] .task-drawer-main { display: contents; }
+[data-task-drawer-layout=stack] .task-drawer-main > .task-header { order: -3; }
+[data-task-drawer-layout=stack] .task-drawer-main > :is(.pivot-warning, .task-nodes-warning) { order: -2; }
+[data-task-drawer-layout=stack] .task-drawer-main > .pivot-warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+}
+[data-task-drawer-layout=stack] .task-drawer-main > .pivot-warning button { min-height: 44px; min-width: 44px; }
+[data-task-drawer-layout=stack] .task-drawer-side {
+  position: relative;
+  inset: auto;
+  order: -1;
+  flex: 0 1 auto;
+  inline-size: 100%;
+  min-height: 44px;
+  max-height: min(38cqh, 22rem);
+  padding: 0;
+  border-inline-end: 0;
+  border-block-end: 1px solid var(--ds-border);
+}
+[data-task-drawer-layout=stack] .task-drawer-side > .task-view { min-height: min(38cqh, 22rem); }
+[data-task-drawer-layout=stack] .task-drawer-main > #panel-chat { min-height: 0; }
+@container task-drawer (max-height: 320px) {
+  [data-task-drawer-layout=stack] .task-drawer-side { min-height: 0; }
+  [data-task-drawer-layout=stack] .task-drawer-side > .task-view:not([hidden]) {
+    /* Keep the live terminal mounted while leaving the composer room. */
+    display: none;
+  }
+  [data-task-drawer-layout=stack] .task-drawer-short-note {
+    display: block;
+    padding: 8px 12px;
+    color: var(--text-secondary);
+    font-size: 12px;
+  }
+}
+@media (max-width: 767px) {
+  .task-drawer-frame { box-shadow: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-drawer-frame, [data-task-drawer-covered] { transition: none; }
+}
+:root[data-reduced-motion=true] :is(.task-drawer-frame, [data-task-drawer-covered]) { transition: none; }

@@ -1,19 +1,21 @@
 # 交给 6.3 Astra 的接手提示词
 
+**各阶段通用约束：** 6.3 Astra 不要过度防御式编程。内部逻辑直接表达不变量，把必要校验放在输入、权限、持久化与并发边界，不以简化为由削弱测试覆盖。参见[开发规矩 §11.1](three-layer-orchestration-plan.md)和[插件开发手册](PLUGIN_DEV_GUIDE.md)。
+
 ## 第一阶段启动提示词（桌面 Web 核心体验与界面重构）
 
 ```text
 你是本次接手 Pivot2 项目的核心主开发，使用的是 6.3 Astra。
 
 工作目录
-/Users/franklynxu/pivot2-codex/pivot-agent-console
-（禁止使用旧目录 /Users/franklynxu/pivot-codex-handoff/）
+仓库根目录（以当前 checkout 为准）
+（不要使用先前的交接副本。）
 
-第一步请先完整阅读以下两份文档，掌握当前状态与完整方案
-1. /Users/franklynxu/pivot2-codex/pivot-agent-console/docs/three-layer-orchestration-plan.md
-2. /Users/franklynxu/pivot2-codex/pivot-agent-console/docs/DEV_PROGRESS.md（当前实时进度账本）
-3. /Users/franklynxu/pivot2-codex/pivot-agent-console/AGENTS.md（常驻精简防屎山规矩）
-4. /Users/franklynxu/pivot2-codex/交接说明.md（若有样式或架构规则冲突，以 three-layer-orchestration-plan.md 和本提示词为准）
+第一步请先完整阅读以下文档，掌握当前状态与完整方案
+1. docs/three-layer-orchestration-plan.md
+2. docs/DEV_PROGRESS.md（当前实时进度账本）
+3. AGENTS.md（常驻精简防屎山规矩）
+4. 如另有交接说明，先阅读该说明（若有样式或架构规则冲突，以 three-layer-orchestration-plan.md 和本提示词为准）
 
 你的核心目标
 把 Pivot2 桌面 Web 端（手机端后续单独处理）做到全流程畅通、长期稳定运行，并且具备 Orca、Agent HUD 与 CMUX 级别的高级视觉与交互质感，同时建立轻量化开放插件体系并恪守 AGENTS.md 中的五条防腐化铁律。
@@ -52,13 +54,13 @@
 你是本次接手 Pivot2 第二阶段内核升级的主开发，使用的是 6.3 Astra。
 
 工作目录
-/Users/franklynxu/pivot2-codex/pivot-agent-console
-（禁止使用旧目录 /Users/franklynxu/pivot-codex-handoff/）
+仓库根目录（以当前 checkout 为准）
+（不要使用先前的交接副本。）
 
 请先阅读以下三份文档，核对阶段一实际落地的代码、接口契约、开发规矩与最新进度
-1. /Users/franklynxu/pivot2-codex/pivot-agent-console/AGENTS.md
-2. /Users/franklynxu/pivot2-codex/pivot-agent-console/docs/DEV_PROGRESS.md
-3. /Users/franklynxu/pivot2-codex/pivot-agent-console/docs/three-layer-orchestration-plan.md（重点看第 2、4、5、6、7、8、9、10、11、12 节）
+1. AGENTS.md
+2. docs/DEV_PROGRESS.md
+3. docs/three-layer-orchestration-plan.md（重点看第 2、4、5、6、7、8、9、10、11、12 节）
 
 本阶段目标
 在隔离内核副本 .artifacts/pivot-check/kernel 上完成【阶段二 内核三层底座、防爆上下文、监测探针、Worker 终端通道与后端插件体系完善】，补齐面向 AI 阅读的 docs/PLUGIN_DEV_GUIDE.md 后端插件规范，并与阶段一前端完成端到端联调（阶段三），最终在 http://127.0.0.1:19127/pivot2/ 跑通全流程实机闭环。

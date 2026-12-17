@@ -85,6 +85,12 @@ class LedgerError(Exception):
         self.status = status
 
 
+def validate_priority(value: int) -> int:
+    if type(value) is not int or not 0 <= value <= 3:
+        raise LedgerError("invalid_priority", "优先级必须是 0 至 3 的整数。", status=422)
+    return value
+
+
 @dataclass(frozen=True)
 class TaskSpec:
     title: str
@@ -110,6 +116,7 @@ class TaskSpec:
     after_tasks: tuple[str, ...] = ()
     references: tuple[tuple[str, str], ...] = ()
     attachments: tuple[dict[str, Any], ...] = ()
+    repo_pin: dict[str, str] | None = None
 
 
 class ArtifactItem(BaseModel):

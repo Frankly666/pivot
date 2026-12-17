@@ -1,0 +1,58 @@
+"""Explicit cloud capability boundary. Never proxy an entire API namespace."""
+from __future__ import annotations
+
+import re
+
+USER = "/api/v1/user"
+_ID = "[A-Za-z0-9_-]{1,128}"
+_SHA = "[a-f0-9]{64}"
+
+# A route changing method or gaining a subpath must be reviewed separately.
+_BROWSER = {
+    "GET": (
+        "snapshot", "messages", "stream", "tasks", "workers", "settings", "navigation",
+        "coding-projects", "preferences", "plugins", "daily", "schedules", "schedules/unread",
+        f"daily/{_ID}", f"daily/{_ID}/stream", f"tasks/{_ID}", f"tasks/{_ID}/equipment",
+        f"tasks/{_ID}/git-snapshots", f"tasks/{_ID}/git-snapshots/{_ID}/files/{_ID}",
+        f"attachments/{_ID}", f"artifacts/{_SHA}", f"schedules/{_ID}/runs",
+    ),
+    "POST": (
+        "messages", "turns/abort", "attachments", "schedules", "schedules/preview",
+        f"tasks/{_ID}/(?:cancel|priority)",
+        f"schedules/{_ID}/(?:pause|resume|run|skip|archive|read)",
+    ),
+    "PUT": ("navigation", "preferences", "settings", f"schedules/{_ID}"),
+}
+_PRIVATE = {
+    "GET": (f"attachments/{_ID}", rf"artifacts/{_SHA}(?:\.blob)?", rf"plugins/{_ID}/{_SHA}\.tar"),
+    "POST": ("claim", "events"),
+    "PUT": (f"artifacts/{_SHA}",),
+}
+
+
+def _compile(paths):
+    return {method: re.compile("|".join(routes)) for method, routes in paths.items()}
+
+
+_WEB_ROUTES, _WORKER_ROUTES = _compile(_BROWSER), _compile(_PRIVATE)
+
+
+def _match(rules, method, path, prefix):
+    return method in rules and path.startswith(prefix) and rules[method].fullmatch(path[len(prefix):]) is not None
+
+
+def browser_route(method, path):
+    return _match(_WEB_ROUTES, method, path, USER + "/")
+
+
+def worker_route(method, path):
+    return _match(_WORKER_ROUTES, method, path, "/api/v1/worker/")
+
+
+def cloud_routes(extra):
+    result = frozenset(extra)
+    for method, path in result:
+        if (method not in {"GET", "POST", "PUT", "DELETE"}
+                or not re.fullmatch(r"/api/v1/user/cloud/[a-z][-a-z0-9]*(?:/[a-z][-a-z0-9]*)*", path)):
+            raise ValueError("invalid cloud business route")
+    return result

@@ -5,32 +5,30 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ConsoleDto } from '../../contracts/api'
 import type { ScreenProps } from '../../registry/types'
 import { CloseGlyph } from '../../ui/primitives'
+import './phone-workbench.css'
 import ModelSettingsDrawer from './ModelSettingsDrawer'
 
 const FOCUSABLE = 'a[href], button:not(:disabled), select:not(:disabled), input:not(:disabled), iframe, [tabindex]:not([tabindex="-1"])'
 
 /** Single top-level dialog: ONE title, ONE close, ONE backdrop, ONE aria-modal.
- *  The complete native Magpie iframe is always mounted with an unchanged src —
- *  collapsing the Pivot2 picker never removes or reloads it. The Pivot2 picker
- *  is parent content inside this dialog, never injected into the official UI. */
+ *  Preserve the native frame and its isolated parent controls. */
 export function WorkbenchModal({
   onVerify,
   onClose,
-  initialPickerExpanded,
+  onOpenModelSettings,
   ...screenProps
 }: ScreenProps & {
   readonly onVerify: () => Promise<ConsoleDto>
   readonly onClose: () => void
-  readonly initialPickerExpanded: boolean
+  readonly onOpenModelSettings: () => void
 }) {
   const closeRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLElement>(null)
   const [consoleView, setConsoleView] = useState<ConsoleDto | null>(null)
-  const [pickerExpanded, setPickerExpanded] = useState(initialPickerExpanded)
 
   useEffect(() => {
     let active = true
@@ -40,24 +38,7 @@ export function WorkbenchModal({
     return () => { active = false }
   }, [onVerify])
 
-  const togglePicker = useCallback(() => setPickerExpanded((open) => !open), [])
-
-  // The catalog lives on the server and is empty until it is read from the
-  // gateway. Load it when the dialog opens so the picker shows the live Magpie
-  // pool instead of an empty list; provider changes made inside the official
-  // iframe still use the explicit refresh button. A gateway failure only
-  // records a notice here: the console and the official iframe keep working.
-  const catalogState = screenProps.view.settings?.model_catalog.state
-  const refreshModels = screenProps.dispatch.refreshModels
-  const attemptedRef = useRef(false)
-  useEffect(() => {
-    if (catalogState !== 'unverified' || attemptedRef.current) return
-    attemptedRef.current = true
-    void refreshModels().catch(() => undefined)
-  }, [catalogState, refreshModels])
-
-  // One dialog focus trap covering the picker AND the iframe. Return focus to
-  // the external trigger is owned by AppShell (captured before opening).
+  // One focus trap covers the settings shortcut and the iframe.
   useEffect(() => {
     closeRef.current?.focus()
     const previousOverflow = document.body.style.overflow
@@ -97,7 +78,7 @@ export function WorkbenchModal({
           <button ref={closeRef} type="button" className="workbench-dialog__close" aria-label="关闭 Magpie 工作台" onClick={onClose}><CloseGlyph /></button>
         </header>
 
-        <ModelSettingsDrawer {...screenProps} expanded={pickerExpanded} onToggle={togglePicker} />
+        <ModelSettingsDrawer view={screenProps.view} onOpenModelSettings={onOpenModelSettings} />
 
         <div className="workbench-dialog__body">
           <iframe className="workbench-dialog__frame" src={embedUrl ?? undefined} title="Magpie 官方工作台" sandbox="allow-scripts allow-forms allow-same-origin allow-downloads allow-popups allow-popups-to-escape-sandbox" />
@@ -111,7 +92,7 @@ export function WorkbenchModal({
           {!consoleView ? <div className="workbench-dialog__blocked model-settings__notice" role="note"><strong>正在读取</strong><p>正在读取受信工作台配置…</p></div> : null}
         </div>
 
-        <footer className="workbench-dialog__footer">供应商配置完成后，在上方「Pivot2 主脑模型」刷新目录并保存；下一回合生效。</footer>
+        <footer className="workbench-dialog__footer">配置供应商后，可在「设置 › 执行器与模型」刷新模型目录并切换主脑。</footer>
       </section>
     </div>
   )

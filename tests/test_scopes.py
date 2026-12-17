@@ -29,6 +29,7 @@ async def test_resync_and_thinking():
         yield {'kind':'thinking_delta','text':'a'}
         yield {'kind':'thinking_duration','thinking_duration_ms':37}
         yield {'kind':'text_delta','text':'b'}
+        yield {'kind':'message_end'}
     events = [e async for e in run_turn('', [], [], stream)]
     assert events[0].text == 'a' and events[1].thinking_duration_ms == 37 and events[-1].text == 'b'
 

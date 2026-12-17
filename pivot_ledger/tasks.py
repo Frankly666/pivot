@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, Mapping
 
-from sqlalchemy import desc, select, text, update
+from sqlalchemy import desc, select, text, tuple_, update
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
@@ -14,6 +14,7 @@ from pivot_ledger.equipment import capability_key, equipment_digest, library_ent
 from pivot_ledger.guard import approval_params, reuse_or_open_gate
 from pivot_ledger.messages import accept_message as accept_message_in_tx
 from pivot_ledger.placement import supersede_job
+from pivot_ledger.repo_pin import valid_pin
 from pivot_ledger.types import (
     TERMINAL_TASK_STATES,
     GateResolution,
@@ -176,9 +177,30 @@ def _resolve_coordinated_gate(db, task, gate, decision, clean_note):
     db.flush()
 
 
-def resolve_gate_in_tx(db: Session, gate_id: str, actor: str, decision: Literal["approve", "reject", "answer", "accept", "rework"], clean_note: str | None) -> GateResolution:
+def _clarified_repo(db: Session, gate: S.Gate, now: datetime, project_pins: Mapping[str, str] | None) -> dict[str, str] | None:
+    """Only the asking turn may carry a selected repo into its explicit answer."""
+    asking_turn = (gate.payload or {}).get("turn_id")
+    if gate.session_id != "user:primary" or not asking_turn:
+        return None
+    m = S.Message
+    source = db.scalars(select(m).where(m.turn_id == asking_turn, m.session_id == gate.session_id,
+        m.role == "user", m.channel == "web", m.task_id.is_(None), m.status == "done")).first()
+    pins = [block.get("repo") for block in (source.blocks or []) if block.get("kind") == "repo_pin"] if source else []
+    if not pins:
+        return None
+    if (len(pins) != 1 or not valid_pin(pins[0]) or (project_pins or {}).get(pins[0]["key"]) != pins[0]["base_sha"]
+            or not gate.expires_at or gate.expires_at <= now):
+        raise LedgerError("project_unavailable", "编程项目或澄清已失效，请重新选择项目后提交。", status=409)
+    if db.scalar(select(m.id).where(m.session_id == gate.session_id, m.role == "user", m.task_id.is_(None),
+                                    tuple_(m.created_at, m.id) > (source.created_at, source.id)).limit(1)):
+        raise LedgerError("stale_project_clarify", "已有更新请求，请重新选择项目后提交。", status=409)
+    return pins[0]
+
+
+def resolve_gate_in_tx(db: Session, gate_id: str, actor: str, decision: Literal["approve", "reject", "answer", "accept", "rework"], clean_note: str | None, *, project_pins: Mapping[str, str] | None = None) -> GateResolution:
     db.scalar(select(S.Task).join(S.Gate, S.Gate.task_id == S.Task.id).where(S.Gate.id == gate_id).with_for_update(of=S.Task))
-    gate = db.scalars(select(S.Gate).where(S.Gate.id == gate_id).with_for_update()).first()
+    gate = db.scalars(select(S.Gate).where(S.Gate.id == gate_id).with_for_update()
+                      .execution_options(populate_existing=True)).first()
     if gate is None:
         raise LedgerError("not_found", f"门禁不存在: {gate_id}", status=404)
     if gate.state != "open":
@@ -191,11 +213,13 @@ def resolve_gate_in_tx(db: Session, gate_id: str, actor: str, decision: Literal[
     # conversational turn instead of being swallowed. One message per gate: the stable
     # client_message_id makes a repeated resolve a duplicate, never a second message.
     answer_turn: str | None = None
+    pin = None
+    now = utcnow()
     if gate.kind == "clarify" and gate.task_id is None:
         answer = (clean_note or "").strip()
         if not answer:
             raise LedgerError("empty_clarify_answer", "请填写回答后再提交。", status=422)
-    now = utcnow()
+        pin = _clarified_repo(db, gate, now, project_pins)
     gate.state, gate.resolved_by, gate.resolved_at = "resolved", actor, now
     gate.payload = {**dict(gate.payload or {}), "decision": decision, "text": clean_note}
     if gate.kind == "clarify" and gate.task_id is None:
@@ -203,7 +227,7 @@ def resolve_gate_in_tx(db: Session, gate_id: str, actor: str, decision: Literal[
         answer_turn = accept_message_in_tx(
             db, gate.session_id, f"clarify_answer:{gate.id}", answer,
             channel=sess.channel if sess is not None else "web", peer_id=sess.peer_id if sess is not None else None,
-            task_ref=None, attachments=None,
+            task_ref=None, attachments=None, project_key=pin["key"] if pin else None, repo_pin=pin,
         ).view.turn_id
     task = db.scalars(select(S.Task).where(S.Task.id == gate.task_id).with_for_update()).first() if gate.task_id else None
     if task is not None:

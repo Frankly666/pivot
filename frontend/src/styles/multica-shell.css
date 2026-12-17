@@ -124,7 +124,7 @@
 
 /* ═══════════ space-panel.tsx / work-panel.tsx / panel-nav.tsx ═══════════ */
 .mc-panel { display: flex; flex: none; flex-direction: column; width: var(--mc-space-panel-w); min-height: 0; border-right: 1px solid var(--ds-border); background: var(--ds-page-canvas); color: var(--ds-foreground); }
-.mc-panel__header { display: flex; flex: none; align-items: center; gap: 4px; height: var(--mc-page-header-h); padding: 0 10px 0 20px; }
+.mc-panel__header { position: relative; display: flex; flex: none; align-items: center; gap: 4px; height: var(--mc-page-header-h); padding: 0 10px 0 20px; }
 .mc-panel__header h2 { margin: 0; color: var(--ds-foreground); font-size: var(--ds-text-title-sm); font-weight: 600; line-height: var(--ds-text-title-sm-lh); }
 .mc-panel__body { flex: 1 1 auto; min-height: 0; padding: 0 8px 16px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--ds-scrollbar-thumb) transparent; }
 .mc-panel__body::-webkit-scrollbar { width: 6px; }
@@ -188,7 +188,7 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
 .mc-page-header__icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--ds-radius-sm); background: transparent; color: var(--ds-muted-foreground); cursor: pointer; }
 .mc-page-header__icon:hover { background: var(--ds-surface-hover); color: var(--ds-foreground); }
 .mc-page-header__spacer { flex: 1 1 auto; }
-/* view-header.tsx: flex shrink-0 items-center gap-1 — exactly two icon controls. */
+/* Compact fallback tools; desktop keeps these actions in the Work sidebar. */
 .mc-page-header__tools { display: inline-flex; flex: none; align-items: center; gap: 4px; }
 
 /* User 14:20 · the main-brain model select is a settings row now; its control
@@ -219,6 +219,20 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
  * overflow-hidden rounded-xl! p-0 sm:max-w-[640px]! + CommandPrimitive frame
  * (flex size-full flex-col rounded-xl), input row flex gap-2 border-b px-4 py-3,
  * list max-h-[min(440px,55vh)] overflow-y-auto py-1. */
+.mc-panel__search { margin-bottom: 4px; color: var(--ds-muted-foreground); }
+.mc-panel__header .mc-work-options { margin-inline-start: auto; }
+/* Align with the 28px trigger and keep both edges inside the actual Work panel. */
+.mc-panel__header .mc-work-options .mc-display {
+  top: calc(50% + 20px); right: 10px; width: min(224px, calc(100% - 20px));
+}
+.mc-panel .quick-dispatch[data-has-expand] { position: relative; }
+.mc-panel .quick-dispatch[data-has-expand] textarea { padding-inline-end: 30px; }
+.mc-panel .quick-dispatch button.quick-dispatch__expand {
+  position: absolute; inset: 5px 5px auto auto; width: 26px; height: 26px;
+  color: var(--ds-muted-foreground); background: transparent; border-radius: var(--ds-radius-sm);
+}
+.mc-panel .quick-dispatch button.quick-dispatch__expand:hover { color: var(--ds-foreground); background: var(--ds-surface-hover); }
+
 .mc-search__overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-start; justify-content: center; background: rgb(15 23 42 / 0.28); }
 .mc-search { width: min(640px, calc(100% - 32px)); margin-top: 20vh; overflow: hidden; border-radius: var(--ds-radius-xl); background: var(--ds-surface); color: var(--ds-foreground); box-shadow: var(--ds-floating-shadow), 0 0 0 1px var(--ds-floating-border); }
 .mc-search__frame { display: flex; flex-direction: column; width: 100%; overflow: hidden; border-radius: var(--ds-radius-xl); }

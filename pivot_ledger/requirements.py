@@ -2,6 +2,11 @@
 import re
 
 from pivot_ledger.receipts import problem
+from pivot_ledger.release_assessment import (
+    MISSING_HOLD, UNCLEAR_HOLD, conflicting_review, pending_rollback_review, reported_hold, reports_observed_gap,
+    review_quantity_problem,
+)
+from pivot_ledger.types import fold_clip
 
 _DOCUMENT = re.compile(r'报告|简报|周报|月报|报表|文档|书面|文件|report\b|document\b', re.I)
 _ORAL = re.compile(r'仅口头|无需(?:提交|交付|生成)?(?:文件|报告)|no (?:file|report) required', re.I)
@@ -17,6 +22,16 @@ _PRECISION = re.compile(r'(?:百分比|百分数|百分率)[^，。；\n]{0,10}?
 _TAG = re.compile(r'(?:代号|编号|标识码)(?:为|是)?[：:\s]*([A-Za-z][A-Za-z0-9_-]*\d[A-Za-z0-9_-]*)')
 _RATE = re.compile(r'(?:率|比例|百分比|percentage\b|rate\b)', re.I)
 _RESULT = re.compile(r'\d(?:\.\d+)?\s*[%％]|\b0\.\d+|(?:率|比例)\s*(?:为|是|[:：=])\s*\d+/\d+')
+
+# A one-value transcription can report an explicit result without a unit or a
+# fabricated "verified" verb. Only a complete report can supply both rows.
+_SCALAR_REPORT = re.compile(
+    r"(?:[-*][ \t]+)?原始(?:输入|数据)[：:][ \t]*"
+    r"(?P<label>[^\W\d_][\w -]{0,39}?)[ \t]*(?:[=＝]|为|是)[ \t]*"
+    r"(?P<value>-?[0-9]+(?:\.[0-9]+)?)[。.]?[ \t]*\r?\n[ \t]*"
+    r"(?:[-*][ \t]+)?(?:一句)?(?:上游)?结论[：:][ \t]*"
+    r"(?P=label)[ \t]*(?:[=＝]|为|是)[ \t]*(?P=value)[。.]?"
+)
 
 
 def output_format(text):
@@ -153,28 +168,74 @@ def retire(req, retired):
     req['documents'] = max(len(req['subjects']), req['documents'] - len(removed))
 
 
-def read_report(db, ref):
+def job_report(db, task, job, ref, *, hold_review=False, require_full=False, proof=None):
+    """Call only with references verified by delivery.reports for this job."""
+    from pivot_ledger.source_reports import expected
+    proof = not hold_review and (proof or expected(db, task, job))
+    if proof and (len(job.artifact_refs) != 1 or ref != job.artifact_refs[0]):
+        return ''
+    source = (proof, job.brief_result, {}) if proof else None
+    return read_report(db, ref, hold_review=hold_review, require_full=require_full, source=source)
+
+
+def read_report(db, ref, *, hold_review=False, require_full=False, allow_scalar=True, scalar_summary=None, source=None):
     verify = db.info.get('verify_blob')
     data = verify and verify(ref['sha256'])
     if not isinstance(data, bytes) or ref.get('kind') != 'report':
         return ''
+    # The verifier can return a preview only. At the cap the full text is not proven.
+    full = len(data) < 65_536
+    if (hold_review or require_full) and not full:
+        return ''
     try:
-        body = data.decode('utf-8-sig').strip()
+        decoded = data.decode('utf-8-sig')
+        body = decoded.strip()
     except UnicodeError:
         return ''
-    if len(body) < 4 or problem(body, {}):
+    if len(body) < 4:
         return ''
-    return body
+    if source and not hold_review:
+        from pivot_ledger.source_reports import consistent
+        if not full or not consistent(body, *source):
+            return ''
+        return decoded if require_full else body
+    issue = problem(body, {})
+    if issue:
+        scalar = (allow_scalar and not hold_review and full
+                  and issue == 'empty_or_placeholder_conclusion' and _SCALAR_REPORT.fullmatch(body))
+        # The native executor folds the report into the receipt. Do not rescue a
+        # different or truncated user-facing conclusion using a scalar report.
+        if scalar and scalar_summary is not None:
+            scalar = fold_clip(body, len(body)) == scalar_summary
+        if not scalar and not (hold_review and reports_observed_gap(body)):
+            return ''
+    return decoded if require_full else body
 
 
-def coverage(db, task, jobs):
+def coverage(db, task, jobs, *, hold_review=None):
     from pivot_ledger.delivery import reports
     spec = task.dispatch_spec
     req = spec.get('requirements') or manifest('', spec['goal'])
-    if not req['documents']:
+    if hold_review is None:
+        hold_review = pending_rollback_review(task)
+    if not req['documents'] and not hold_review:
         return []
-    docs = {a['sha256']:body for j in jobs.values() for a in reports(db, j)
-            if (body := read_report(db, a))}
+    docs = {a['sha256']:body for j in jobs.values() if not hold_review or j.envelope.get('revision') == req['revision']
+            for a in reports(db, j) if (body := job_report(db, task, j, a, hold_review=hold_review))}
+    if hold_review:
+        if not docs or any(conflicting_review(body) for body in docs.values()):
+            return [MISSING_HOLD]
+        checked = {}
+        for sha, body in docs.items():
+            if reports_observed_gap(body):
+                issue = review_quantity_problem(spec.get('request', ''), body)
+                if issue and issue != UNCLEAR_HOLD:
+                    return [issue]
+                if not issue:
+                    checked[sha] = body
+        docs = {sha:body for sha,body in checked.items() if reported_hold(body)}
+        if not docs:
+            return (check_documents(req, checked) if checked else []) or [UNCLEAR_HOLD]
     missing = check_documents(req, docs)
     if not any(j.envelope.get('revision', 1) == req['revision'] for j in jobs.values()):
         missing.append('缺少本次修订的执行凭据')

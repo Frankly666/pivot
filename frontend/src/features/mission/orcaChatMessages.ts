@@ -22,6 +22,7 @@ export function orcaMessageTaskRef(message: MessageDto): string | null {
 /** The subset of Orca's NativeChatMessage we can fill from kernel data. */
 export interface OrcaChatMessage {
   readonly delivery?: MessageDto['status']
+  readonly retryCount?: number
   readonly event?: TaskEventDto
   readonly attachmentTitles?: readonly string[]
   readonly id: string

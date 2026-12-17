@@ -1,0 +1,126 @@
+/* Keep the board's desktop scrollports and the mobile single-scroll stack. */
+.board-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.board-dispatch-label, .board-shortcuts { display: none; }
+.pivot-workspace .mission-page {
+  --board-hit: 32px;
+  --board-quiet: var(--p2-muted);
+}
+.pivot-workspace .board .col__head { min-height: var(--board-hit); gap: 4px; }
+.pivot-workspace .board .col__title { font-size: 14px; font-weight: 600; }
+.pivot-workspace .board .col__heading { flex: 0 1 auto; min-width: 0; }
+.pivot-workspace .board .col__count, .board-count-note { color: var(--board-quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
+.pivot-workspace .board .col__grip:disabled { cursor: default; }
+.pivot-workspace .board :is(.board-todos, .board-link, .board-archive-toggle) svg.lucide {
+  stroke-width: var(--p2-stroke, 1.65);
+}
+@media (min-width: 901px) and (pointer: fine) {
+  /* Inside the 32px header the 12px status mark has 14px of whitespace
+     before it and a 6px gap to the title. Borrow all but 2px on either side
+     for hit testing, keeping the mark, text and count in their original slots. */
+  .pivot-workspace .board .col__grip:enabled {
+    box-sizing: border-box; width: 28px; height: 28px;
+    margin-inline: -12px -4px; padding-inline: 12px 4px;
+  }
+  .pivot-workspace .board .col__grip:enabled svg[data-mc='status-icon'] { cursor: inherit; }
+  .pivot-workspace .board .col__grip:focus-visible { outline: 2px solid var(--p2-ring); outline-offset: -2px; }
+}
+.pivot-workspace .board .col__scroll { overflow-anchor: none; }
+/* Scroll the whole track, not the primary stack. Shrinking a min-height: 0
+   list lets its cards paint underneath the next heading and another card. */
+.pivot-workspace .board .col__scroll > * { flex: 0 0 auto; }
+.pivot-workspace .board [data-mission-column='attention'] > header .col__grip { color: var(--p2-wait); }
+.pivot-workspace .board [data-mission-column='running'] > header .col__grip { color: var(--p2-ink); }
+.pivot-workspace .board :is([data-mission-state='approval'], [data-mission-state='blocked']) .card__activity { color: var(--p2-wait); }
+.pivot-workspace .board [data-mission-state='done'] .card__activity { color: var(--p2-ok); }
+.pivot-workspace .board [data-mission-state='failed'] .card__activity, .pivot-workspace .board-danger { color: var(--p2-danger); }
+.pivot-workspace .board-next {
+  margin: 5px 0 0; color: var(--p2-ink); line-height: 1.5; font-size: 12px;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.pivot-workspace .board .col__hint { padding: 12px 8px; font-size: 13px; color: var(--board-quiet); }
+.pivot-workspace .board-subgroup { margin-top: 12px; border-top: 1px solid var(--p2-border); min-width: 0; }
+.pivot-workspace .board-subgroup h3, .pivot-workspace .board .board-archive-toggle {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 0 6px;
+  font: 600 14px/1.4 var(--p2-font); margin: 4px 0; min-height: 40px;
+}
+.pivot-workspace .board-subgroup h3 span { font-weight: 400; color: var(--board-quiet); }
+.pivot-workspace .board-archive-toggle[aria-expanded=false] svg { transform: rotate(-90deg); }
+.pivot-workspace .board .board-archive-toggle .col__title { margin-left: 0; }
+.pivot-workspace :is(.board-todos button, .board-link, .board-archive-toggle, .board-shortcuts button) {
+  border: 0; border-radius: 8px; background: transparent; padding: 0 6px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  color: var(--p2-ink); cursor: pointer; min-height: var(--board-hit);
+  font: 500 12px/1.4 var(--p2-font); white-space: nowrap;
+}
+.pivot-workspace .board .board-archive-toggle { justify-content: flex-start; }
+.pivot-workspace .board-link { color: var(--board-quiet); }
+.pivot-workspace .board-todos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+.pivot-workspace .board-todos [data-board-action] {
+  background: var(--p2-surface); border: 1px solid var(--p2-border); border-radius: 10px;
+  font-size: 14px; min-height: 44px; gap: 6px; justify-content: flex-start; padding-inline: 12px;
+}
+.pivot-workspace .board-todos :is(button:disabled, textarea:disabled) { opacity: .6; cursor: default; }
+.pivot-workspace .board-todos :is(.todo-note, [role=alert]) {
+  font: 12px/1.6 var(--p2-font); margin: 0; padding-inline: 5px; color: var(--board-quiet);
+  overflow-wrap: anywhere;
+}
+.pivot-workspace .board-todos .todo-note:empty, .pivot-workspace .board-todos .todo-tools:empty { display: none; }
+.pivot-workspace .board-todos :is([role=alert], [data-todo-action=confirm-remove]) { color: var(--p2-danger); }
+.pivot-workspace :is(.board-todo, [data-todo-editor]) {
+  min-width: 0; background: var(--p2-surface); border: 1px solid var(--p2-border);
+  border-radius: 11px; padding: 12px; overflow-wrap: anywhere; font: 13px/1.5 var(--p2-font);
+}
+.pivot-workspace [data-todo-editor] textarea {
+  display: block; font: 14px/1.55 var(--p2-font); width: 100%; padding: 7px 9px;
+  box-sizing: border-box; background: var(--p2-bg); color: var(--p2-ink); border: 1px solid var(--p2-border);
+  resize: vertical; border-radius: 8px; min-height: 76px; max-height: 30dvh; margin-top: 6px;
+}
+.pivot-workspace [data-todo-editor] textarea:focus-visible { outline: 2px solid var(--p2-ring); outline-offset: 1px; }
+.pivot-workspace .todo-tools, .pivot-workspace .todo-info { display: flex; gap: 4px; align-items: center; justify-content: flex-end; }
+.pivot-workspace .todo-info { justify-content: space-between; color: var(--board-quiet); font-size: 12px; }
+.pivot-workspace .todo-info span + span { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pivot-workspace .todo-copy {
+  font-size: 14px; line-height: 1.5; font-weight: 500; white-space: pre-wrap;
+  margin: 7px 0 0; color: var(--p2-ink); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+}
+.pivot-workspace .todo-tools { flex-wrap: wrap; margin: 6px -4px -4px; }
+.pivot-workspace .todo-tools .todo-icon { width: var(--board-hit); color: var(--board-quiet); }
+.pivot-workspace .todo-tools button[data-todo-action=compose] { gap: 4px; margin-right: auto; }
+.pivot-workspace .todo-tools button[data-todo-action=save] { background: var(--p2-primary); color: var(--p2-on-primary); padding-inline: 12px; }
+.pivot-workspace [data-todo-linked] summary { min-height: 44px; line-height: 44px; cursor: pointer; color: var(--board-quiet); font-size: 13px; }
+.pivot-workspace [data-todo-linked] .board-todo { margin-bottom: 8px; }
+@media (hover: hover) {
+  .pivot-workspace :is(.board-link, .board-archive-toggle, .board-shortcuts button, .board-todos button:not([data-todo-action=save])):enabled:hover {
+    color: var(--p2-ink); background: var(--p2-hover);
+  }
+}
+@media (min-width: 901px) {
+  .pivot-workspace .mc-page-header .mc-page-header__tools .mc-page-header__icon:last-child {
+    display: inline-flex; width: auto; padding-inline: 10px; gap: 6px; align-items: center;
+  }
+  .pivot-workspace .board-dispatch-label { display: inline; white-space: nowrap; font-size: 13px; }
+  .pivot-workspace .board:not([data-mission-filter='all']) > .col-wrap { max-width: 420px; }
+}
+@media (max-width: 1023px) {
+  .pivot-workspace .board-shortcuts {
+    flex: none; display: flex; gap: 2px; margin: 0 10px 6px; align-items: stretch;
+    border-block-end: 1px solid var(--p2-border); overflow-x: auto; scrollbar-width: thin;
+  }
+  .pivot-workspace .board-shortcuts button { flex: 1; min-width: 44px; font-size: 13px; min-height: 44px; }
+  .pivot-workspace .board-shortcuts span:not(.board-danger) { color: var(--board-quiet); font-weight: 400; }
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .pivot-workspace .mission-page { --board-hit: 44px; }
+  .pivot-workspace [data-todo-editor] textarea { font-size: 16px; }
+  .pivot-workspace .board .board-archive-toggle { min-height: 44px; }
+}
+@media (max-width: 767px) {
+  .pivot-workspace .board .col__title { font-size: 15px; }
+  .pivot-workspace .board .col__hint { padding: 0 10px 6px; }
+  .pivot-workspace .board .board-subgroup { margin: 6px 0 0; }
+  .pivot-workspace .board .col__heading { gap: 5px; }
+  .pivot-workspace .board-todos { gap: 6px; }
+  .pivot-workspace .board-todos .todo-tools button { font-size: 13px; }
+  .pivot-workspace .board-todos .todo-note { font-size: 12px; }
+  .pivot-workspace :is(.board-link, .board-next) { font-size: 13px; }
+}

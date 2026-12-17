@@ -1,9 +1,10 @@
 from __future__ import annotations
 from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
-from pivot_app.actions import TaskCard
+from pivot_app.actions import ActionView, TaskCard
 from pivot_app.model_catalog import SettingsView, ConsoleDto
 from pivot_app.plugin.loader import PluginManifest
+from pivot_ledger.repo_pin import KEY_PATTERN
 from pivot_ledger.types import GateView, MessageView
 
 class AttachmentRefReq(BaseModel):
@@ -16,6 +17,8 @@ class PostMessageReq(BaseModel):
     client_message_id: str = Field(min_length=1, max_length=128)
     text: str = Field(default="", max_length=4000)
     task_ref: str | None = None
+    project_key: str | None = Field(default=None, pattern=KEY_PATTERN)
+    priority: int | None = Field(default=None, strict=True, ge=0, le=3)
     worker_model: str | None = Field(default=None, pattern=r'^(workbuddy/hy4(std|flash))?$')
     attachments: list[AttachmentRefReq] = Field(default_factory=list, max_length=4)
     channel: str = "web"
@@ -94,6 +97,7 @@ class EventView(BaseModel):
 
 class TaskDetail(BaseModel):
     task: TaskCard
+    result_actions: list[ActionView] = Field(default_factory=list)
     events: list[EventView] = Field(default_factory=list)
     gates: list[GateView] = Field(default_factory=list)
 
@@ -119,7 +123,7 @@ class ResolveGateReq(BaseModel):
 
 class PriorityReq(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    priority: int = Field(ge=0, le=3)
+    priority: int = Field(strict=True, ge=0, le=3)
 
 
 class FollowupReq(BaseModel):

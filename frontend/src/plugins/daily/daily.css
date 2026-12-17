@@ -2,7 +2,7 @@
 .daily-history { flex:none; width:clamp(206px,16vw,252px); padding:12px; border-right:1px solid var(--ds-border); overflow:auto }
 .daily-history h2,.daily-history p { font-size:12px; line-height:1.7; color:var(--ds-muted-foreground); margin:22px 10px 8px; font-weight:500 }
 .daily-history p { margin-top:0; font-weight:400 }
-.daily-history button,.daily-main header button { display:flex; align-items:center; gap:9px; min-height:34px; padding:7px 10px; width:100%; border-radius:7px; font-size:13px; color:inherit; background:transparent; border:0; cursor:pointer }
+.daily-history button,.daily-main header button { display:flex; align-items:center; gap:9px; min-height:34px; padding:7px 10px; width:100%; border-radius:8px; font-size:13px; color:inherit; background:transparent; border:0; cursor:pointer }
 .daily-history button:first-child { background:var(--surface); font-weight:500; border:1px solid var(--ds-border) }
 .daily button:hover:not(:disabled),.daily-history [aria-current] { background:color-mix(in srgb,currentColor 7%,transparent) }
 .daily-history span,.daily-main header strong { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
@@ -20,8 +20,111 @@
 .daily-column article[data-role=user] > div > div { border:none; background:var(--surface-inset); padding:10px 16px; border-radius:14px }
 .daily .daily-dock [data-composer-field] { background:transparent }
 .daily .native-chat-composer-gutter { padding:10px 0 }
-.daily .native-chat-composer-card { border:1px solid var(--ds-border); border-radius:16px; padding:10px; box-shadow:0 3px 16px color-mix(in srgb,var(--ds-foreground) 5%,transparent); background:var(--surface) }
-.daily .native-chat-composer-card:focus-within { border-color:color-mix(in srgb,var(--ds-foreground) 32%,transparent) }
+.daily .native-chat-composer-card { border:1px solid var(--ds-border); border-radius:16px; padding:10px; box-shadow:none; background:var(--surface) }
+.daily .native-chat-composer-card:focus-within { border-color:var(--p2-ring, var(--ds-ring)) }
+.daily .daily-dock [data-composer-toolbar] button > svg.lucide { stroke-width:var(--p2-stroke, 1.65) }
 .daily textarea { font-size:15px; line-height:1.65 }
 .daily .daily-dock small,.daily [role=status],.daily [role=alert] { display:block; text-align:center; font-size:12px; color:var(--ds-muted-foreground); padding:2px 0 16px }
 .daily [role=alert],.daily article button { color:var(--danger) }
+
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse) {
+  .daily {
+    --daily-paper: var(--p2-surface, var(--surface));
+    --daily-line: var(--p2-border, var(--ds-surface-border));
+    --daily-subtle: var(--p2-subtle, var(--ds-muted));
+    color: var(--p2-ink, var(--ds-foreground));
+    font-family: var(--p2-font, system-ui, sans-serif);
+  }
+  .daily-main, .daily-chat[data-orca-chat], .daily-history { background: var(--daily-paper); }
+  .daily :is(header, .daily-history) button svg {
+    stroke-width: var(--p2-stroke, 1.65);
+    color: var(--p2-icon, var(--ds-muted-foreground));
+  }
+  .daily :is(header, .daily-history) button:focus-visible {
+    outline: 2px solid var(--p2-ring, var(--ds-ring));
+    outline-offset: -2px;
+  }
+  .daily-history button:first-child { background: transparent; border-color: var(--daily-line); }
+  .daily-history :is(h2, p), .daily .daily-dock small { color: var(--p2-muted, var(--ds-muted-foreground)); }
+  .daily-history button[aria-current] { color: inherit; font-weight: 550; background: var(--daily-subtle); }
+  .daily-column article[data-role=user] > div > div { background: var(--daily-subtle); border-radius: 10px; }
+  .daily-chat .daily-welcome h1 { font-family: var(--p2-font, system-ui, sans-serif); }
+}
+
+/* Landscape keeps both columns and the original 54px header height. */
+@media (min-width: 768px) and (max-width: 900px) and (pointer: coarse) {
+  .daily-main > header { padding: 5px 12px; }
+  .daily-main > header button, .daily-history button, .daily [role=alert] button, .daily article > button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .daily-main > header button { justify-content: center; }
+}
+
+/* Keep the desktop history preference independent of the phone drawer. */
+@media (max-width: 767px) {
+  .daily { min-width: 0; }
+  .daily-main > header {
+    flex: none;
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    gap: 6px;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--daily-line);
+  }
+  .daily-main > header strong { text-align: center; font-size: 15px; font-weight: 550; }
+  .daily-main > header button, .daily-history button, .daily [role=alert] button, .daily article > button {
+    min-height: 44px;
+    min-width: 44px;
+    border-radius: 8px;
+  }
+  .daily-main > header button { justify-content: center; color: inherit; }
+  .daily-drawer {
+    position: fixed;
+    inset: var(--pivot-viewport-top, 0px) auto auto 0;
+    width: min(86vw, 350px);
+    height: var(--pivot-viewport-height, 100dvh);
+    max-width: none;
+    max-height: none;
+    border: 0;
+    border-radius: 0 10px 10px 0;
+    color: inherit;
+    background: var(--daily-paper);
+    box-shadow: var(--p2-popup-shadow, var(--ds-floating-shadow));
+    margin: 0;
+    padding: 0;
+  }
+  .daily-drawer::backdrop { background: var(--backdrop); }
+  .daily-drawer .daily-history {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    padding: calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
+    border: 0;
+    overscroll-behavior: contain;
+  }
+  .daily-history button { font-size: 14px; text-align: left; }
+  .daily-drawer .daily-history .daily-dismiss {
+    position: absolute;
+    inset: calc(12px + env(safe-area-inset-top)) 12px auto auto;
+    width: 44px;
+    justify-content: center;
+    background: transparent;
+    border: 0;
+  }
+  .daily-history > div > button:first-child { width: calc(100% - 52px); }
+  .daily-history h2 { margin-top: 18px; }
+  .daily-column, .daily-dock { width: calc(100% - 24px); min-width: 0; }
+  .daily-column { padding-block: 18px; gap: 18px; }
+  .daily-column article { min-width: 0; overflow-wrap: anywhere; }
+  .daily-chat[data-orca-chat] { overflow-y: auto; overscroll-behavior: contain; }
+  .daily-chat[data-empty=true] { justify-content: safe center; padding: 0; }
+  .daily-chat .daily-welcome { flex: 1; display: grid; place-items: center; }
+  .daily-chat .daily-welcome h1 { margin: 16px 0; font-size: clamp(21px, 5.6vw, 26px); }
+  .daily-scroll { min-height: min(96px, 24dvh); }
+  .daily-dock { flex: none; }
+  .daily .daily-dock small { font-size: 11px; padding: 0 0 8px; line-height: 1.55; }
+  .daily .daily-dock textarea { font-size: 16px; }
+  .daily [role=alert] { padding: 2px 12px; background: var(--daily-subtle); }
+  .daily [role=alert] button, .daily article > button { color: var(--ds-foreground); padding-inline: 10px; }
+}

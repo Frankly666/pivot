@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
+from typing import Mapping
+
+from pivot_ledger.repo_pin import valid_pin
+from pivot_worker.git_contract import valid_paths
 
 JOB_MAX_RETRIES = 3
 LEASE_TTL_SECONDS = 120
@@ -14,6 +20,46 @@ CLARIFY_TTL_HOURS = 24
 WORKER_CLAIM_WAIT_SECONDS = 25
 WORKER_TIMESTAMP_SKEW_SECONDS = 120
 NONCE_RETENTION_SECONDS = 600
+
+
+@dataclass(frozen=True)
+class SuperAgentPort:
+    """One named installation; replacing credentials does not rename its requests."""
+    caller: str
+    query_token: str = field(repr=False)
+    dispatch_token: str = field(repr=False)
+    port: int = 18761
+
+    def __post_init__(self):
+        if (not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", self.caller)
+                or type(self.port) is not int or not 1024 <= self.port <= 65535 or self.port == 8441
+                or self.query_token == self.dispatch_token
+                or not all(re.fullmatch(r"[a-zA-Z0-9_-]{32,128}", value)
+                           for value in (self.query_token, self.dispatch_token))):
+            raise ValueError("invalid Super Agent listener settings")
+
+    @classmethod
+    def from_env(cls):
+        if os.getenv("PIVOT_SUPER_AGENT_ENABLED") != "1":
+            return None
+        raw = os.getenv("PIVOT_SUPER_AGENT_PORT", "18761")
+        if not re.fullmatch(r"[1-9][0-9]{3,4}", raw):
+            raise ValueError("invalid Super Agent port")
+        return cls(os.getenv("PIVOT_SUPER_AGENT_CALLER", ""),
+                   os.getenv("PIVOT_SUPER_AGENT_QUERY_TOKEN", ""),
+                   os.getenv("PIVOT_SUPER_AGENT_DISPATCH_TOKEN", ""), int(raw))
+
+
+@dataclass(frozen=True)
+class CodingProject:
+    base_sha: str
+    worker_ids: tuple[str, ...]
+    git_snapshot_paths: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        if not valid_paths(self.git_snapshot_paths):
+            raise ValueError("Git evidence requires explicit approved file paths")
+        object.__setattr__(self, "git_snapshot_paths", tuple(self.git_snapshot_paths))
 
 
 @dataclass(frozen=True)
@@ -43,6 +89,40 @@ class AppSettings:
     port: int = 8441
     feedback_repository: str = ""
     feedback_publish: bool = False
+    super_agent: SuperAgentPort | None = None
+    # A deliberately private instance; an empty map disables new coding work but keeps the owner guard.
+    coding_projects: Mapping[str, CodingProject] | None = None
+
+    # Only the explicit cloud launcher supplies this. It is not a switch to trust proxy headers.
+    cloud_origin: str = ""
+    intranet_ingress_uid: int | None = None
+
+    def __post_init__(self):
+        projects = self.coding_projects
+        ingress = self.intranet_ingress_uid
+        if ingress is not None:
+            if (not self.cloud_origin or type(ingress) is not int
+                    or not 0 < ingress < 2**31 or ingress == os.geteuid()):
+                raise ValueError("intranet HTTP needs a distinct, approved local ingress UID")
+        if self.cloud_origin:
+            from pivot_cloud.auth import authority
+            authority(self.cloud_origin, scheme="http" if ingress is not None else "https")
+            if (projects != {} or self.host != "127.0.0.1" or self.public_origin
+                    or self.terminal_enabled or self.super_agent or self.model_console_mode or self.model_console_url):
+                raise ValueError("cloud requires private control-plane settings and an empty owner-only project map")
+        if projects is not None:
+            if (self.public_origin or self.host not in {"127.0.0.1", "localhost"}
+                    or len(self.terminal_cookie) < 32 or len(projects) > 16):
+                raise ValueError("coding projects require a private owner-only loopback instance")
+            for key, cfg in projects.items():
+                if (not isinstance(cfg, CodingProject) or not valid_pin({"key": key, "base_sha": cfg.base_sha})
+                        or not cfg.worker_ids or not all(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", wid) for wid in cfg.worker_ids)):
+                    raise ValueError("invalid coding project")
+            object.__setattr__(self, "coding_projects", MappingProxyType(dict(projects)))
+        local = self.super_agent
+        if local and (local.port == self.port or {local.query_token, local.dispatch_token}
+                      .intersection((self.admin_token, self.terminal_cookie, self.model_api_key))):
+            raise ValueError("Super Agent needs its own port and credentials")
 
     @classmethod
     def from_env(cls, *, root_dir: Path | None = None, database_url: str | None = None) -> "AppSettings":
@@ -56,6 +136,7 @@ class AppSettings:
         artifacts = Path(os.getenv("PIVOT_ARTIFACTS_DIR") or (root / ".artifacts" / "blobs")).resolve()
         return cls(
             root_dir=root,
+            super_agent=SuperAgentPort.from_env(),
             feedback_repository=os.getenv("PIVOT_FEEDBACK_REPOSITORY", ""),
             feedback_publish=os.getenv("PIVOT_FEEDBACK_PUBLISH") == "1",
             database_url=db_url,

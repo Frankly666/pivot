@@ -1,0 +1,84 @@
+@media (max-width: 767px), (max-width: 940px) and (max-height: 480px) {
+  /* The official frame stays mounted and has its own scroll context. Only
+     the Pivot-owned model picker scrolls when expanded on a short screen. */
+  .workbench-backdrop {
+    inset: var(--pivot-viewport-top, 0px) 0 auto;
+    height: var(--pivot-viewport-height, 100dvh);
+    padding: 0;
+    z-index: 150;
+  }
+  .workbench-dialog {
+    --wb-padding: clamp(12px, 4vw, 18px);
+    border: none;
+    border-radius: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .workbench-dialog__header { padding: 10px 8px 10px var(--wb-padding); align-items: flex-start; }
+  .workbench-dialog__header h2 { font-size: 17px; font-weight: 600; }
+  .workbench-dialog__header p { font-size: 12px; max-width: none; line-height: 1.5; }
+  .workbench-dialog__close { width: 44px; height: 44px; flex: none; }
+  .workbench-dialog__close svg { width: 18px; height: 18px; }
+  .workbench-dialog .model-drawer { display: flex; flex-direction: column; max-height: 60%; min-height: 0; }
+  .model-drawer__bar {
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 8px var(--wb-padding);
+    gap: 6px 8px;
+  }
+  .model-drawer__toggle { min-height: 44px; gap: 4px; justify-content: space-between; border-radius: 10px; }
+  .model-drawer__value {
+    grid-column: 1 / -1;
+    width: 100%;
+    max-width: none;
+    color: var(--text-secondary);
+    font: 12px/1.5 var(--font-mono);
+  }
+  .model-drawer__panel { flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; padding: 12px var(--wb-padding); }
+  .model-drawer__panel .model-settings > p { overflow-wrap: anywhere; }
+  .model-settings__controls { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .model-settings__picker { font-size: 13px; }
+  .model-settings__picker select { font-size: 16px; height: 44px; border-radius: 10px; }
+  .model-settings__controls .settings-row__actions { display: grid; grid-template-columns: 1.2fr 1fr; }
+  .workbench-dialog .pivot-btn { min-height: 44px; font-size: 13px; }
+  .workbench-dialog__body { padding: 0; min-height: 112px; }
+  .workbench-dialog__blocked { inset: 0; overflow-y: auto; overflow-wrap: anywhere; }
+  .workbench-dialog__footer { padding-inline: var(--wb-padding); font-size: 12px; line-height: 1.5; }
+  .workbench-dialog :is(button, select):focus-visible { outline: 2px solid var(--ds-ring); outline-offset: -2px; }
+}
+@media (max-width: 940px) and (max-height: 480px) {
+  .workbench-dialog__header { position: sticky; top: 0; z-index: 2; background: var(--surface); }
+  .workbench-dialog .model-drawer { max-height: max(70%, 208px); }
+  .workbench-dialog__body { min-height: 170px; }
+}
+
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse) {
+  /* Parent chrome only. Do not style or mask the official iframe. */
+  .workbench-dialog {
+    --surface: var(--p2-surface, var(--ds-surface));
+    --surface-inset: var(--p2-subtle, var(--ds-muted));
+    --surface-hover: var(--p2-hover, var(--ds-surface-hover));
+    --text-primary: var(--p2-ink, var(--ds-foreground));
+    --text-secondary: var(--p2-muted, var(--ds-muted-foreground));
+    --text-muted: var(--text-secondary);
+    --hairline: var(--p2-border, var(--ds-surface-border));
+    --hairline-soft: var(--hairline);
+    --accent: var(--p2-primary, var(--ds-primary));
+    --accent-hover: var(--accent);
+    --accent-contrast: var(--p2-on-primary, var(--ds-primary-foreground));
+    color: var(--text-primary);
+    font-family: var(--p2-font, system-ui, sans-serif);
+    box-shadow: none;
+  }
+  .workbench-dialog__close svg { color: var(--p2-icon, var(--text-secondary)); stroke-width: var(--p2-stroke, 1.65); }
+  .workbench-dialog .model-drawer { background: var(--p2-bg, var(--surface)); }
+  .workbench-dialog :is(.workbench-dialog__close, .model-drawer__toggle, .model-settings__picker select, .pivot-btn) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .workbench-dialog :is(.model-drawer__toggle, .model-settings__picker select, .pivot-btn) { border-radius: 7px; }
+  .workbench-dialog .chip[data-tone] { background: transparent; color: var(--text-secondary); border-color: transparent; }
+  .workbench-dialog :is(button, select, a):focus-visible { outline: 2px solid var(--p2-ring, var(--ds-ring)); outline-offset: -2px; }
+}

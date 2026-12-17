@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import tarfile
+import tomllib
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
@@ -36,7 +37,7 @@ CLASS_VERSION_CHECKS = {
     "cursor": "cursor-agent --version",
 }
 
-_REMOTE_TEMPLATE = """你是这台远程 Linux 机器上的配置助手。请把这台机器接入 Pivot2 的执行机体系。模型线路与控制面本机统一：都经这台机器自己的 Magpie 网关（127.0.0.1:3425）。不要单独登录 Claude Code、Codex 或 Pi（不要执行 /login，不要绑定厂商官方账号），也不要改接其它模型网关。
+_REMOTE_TEMPLATE = """你是这台远程 macOS 或 Linux 机器上的配置助手。请把这台机器接入 Pivot2 的执行机体系。模型线路与控制面本机统一：都经这台机器自己的 Magpie 网关（127.0.0.1:3425）。不要单独登录 Claude Code、Codex 或 Pi（不要执行 /login，不要绑定厂商官方账号），也不要改接其它模型网关。
 
 【接入信息】
 - 控制面：{server}
@@ -45,7 +46,8 @@ _REMOTE_TEMPLATE = """你是这台远程 Linux 机器上的配置助手。请把
 {class_catalog}
 
 【硬性约束】
-- 所有命令都在这台远程机器上执行。
+- 所有命令都在这台远程机器上执行。先确认系统与 Python 3.11+；执行机自动上报系统，不能手工伪装。
+- macOS 仅支持首次接入；若 ~/.config/pivot2/worker 已存在，立即停止，不改绑、不重启。若下载或校验失败，仅请用户核对本次创建的目录，不要覆盖或删除。
 - 模型只经 Magpie 路由，模型 ID 必须与上面列出的控制面档案一致；不要自行更换模型。
 - 不要把这台机器的 3425 端口暴露到机器之外（不放行防火墙、不加反向代理、不挂公网预览）。
 - 不要打印任何令牌、口令或密钥的值。
@@ -73,12 +75,12 @@ _REMOTE_TEMPLATE = """你是这台远程 Linux 机器上的配置助手。请把
    - `magpie status`：网关在 127.0.0.1:3425
    - `magpie ls`：本次启用的工具类已指向第 3 步的模型
    - 各工具类版本命令有输出：{version_checks}
-   - 守护进程存活：`systemctl --user is-active pivot2-worker` 为 active；若没有 systemd，确认 `~/.config/pivot2/worker/worker.pid` 记录的进程仍在
+   - 检查进程：Linux 使用 systemd 时确认 `systemctl --user is-active pivot2-worker` 为 active；macOS 或没有 systemd 时确认 `~/.config/pivot2/worker/worker.pid` 记录的进程仍在
    - 控制面可达：`curl -fsS {server}/api/health` 有响应
    - 执行机配置 `~/.config/pivot2/worker/pivot2.toml` 的 executors 包含本次工具类，且 gateway_url 为 http://127.0.0.1:3425（不要打开或输出凭据文件）
 
 6. 回报四件事
-   worker_id；已启用的工具类与 CLI 版本；上述自检每一项的通过/失败；守护方式（systemd --user 或 nohup）。
+   worker_id；已启用的工具类与 CLI 版本；上述自检每一项的通过/失败；启动方式（macOS 独立会话，不随开机自启；Linux 使用 systemd --user 或 nohup）。
    不要输出接入码、凭据、同步口令或网关 key。
 """
 
@@ -101,8 +103,19 @@ done
 [ -n "$SERVER" ] || { echo "--server required" >&2; exit 2; }
 STATE_DIR="${HOME}/.config/pivot2/worker"
 BIN_DIR="$STATE_DIR/bin"
-mkdir -p "$BIN_DIR" && chmod 700 "$STATE_DIR" "$BIN_DIR"
-TMP_PKG="$(mktemp "${STATE_DIR}/package.XXXXXX.tar.gz")"
+if [ "$(uname -s)" = Darwin ]; then
+  umask 077
+  python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3,11) else "Python 3.11+ required")'
+  mkdir -p "${HOME}/.config/pivot2"
+  mkdir "$STATE_DIR" || { echo "new worker directory required; existing setup unchanged. Inspect any prior failed setup without overwriting or deleting it." >&2; exit 1; }
+  mkdir "$BIN_DIR"
+  cd "$BIN_DIR"
+  unset PYTHONPATH
+  TMP_PKG="$(mktemp "${STATE_DIR}/package.XXXXXXXX")"
+else
+  mkdir -p "$BIN_DIR" && chmod 700 "$STATE_DIR" "$BIN_DIR"
+  TMP_PKG="$(mktemp "${STATE_DIR}/package.XXXXXX.tar.gz")"
+fi
 trap 'rm -f "$TMP_PKG"' EXIT
 curl -fsSL "$SERVER/api/v1/user/worker-package" -o "$TMP_PKG"
 python3 -c 'import hashlib,sys; d=open(sys.argv[1],"rb").read(); assert hashlib.sha256(d).hexdigest()==sys.argv[2], "sha256 mismatch"' "$TMP_PKG" "$PKG_SHA256"
@@ -113,7 +126,24 @@ if [ ! -s "$STATE_DIR/enrollment.json" ]; then
   python3 -m pivot_worker enroll --server "$SERVER" --join-code "$JOIN_CODE" --state-dir "$STATE_DIR"
 fi
 python3 -m pivot_worker setup --server "$SERVER" --join-code "$JOIN_CODE" --executors "$EXECUTORS" --state-dir "$STATE_DIR"
-if [ -d /run/systemd/system ] && systemctl --user show-environment >/dev/null 2>&1; then
+if [ "$(uname -s)" = Darwin ]; then
+  python3 - "$STATE_DIR" <<'PYWORKER'
+from pathlib import Path
+import subprocess, sys
+state = Path(sys.argv[1])
+args = [sys.executable, "-m", "pivot_worker", "run", "--config", str(state / "pivot2.toml")]
+with (state / "worker.log").open("xb") as log, (state / "worker.pid").open("x") as pid:
+    worker = subprocess.Popen(args, start_new_session=True, stdin=subprocess.DEVNULL,
+                              stdout=log, stderr=subprocess.STDOUT)
+    try:
+        pid.write(str(worker.pid))
+        pid.flush()
+    except OSError:
+        worker.terminate()
+        raise
+    print("worker process started; verify the first report before dispatch")
+PYWORKER
+elif [ -d /run/systemd/system ] && systemctl --user show-environment >/dev/null 2>&1; then
   UNIT_DIR="${HOME}/.config/systemd/user"
   mkdir -p "$UNIT_DIR"
   cat > "$UNIT_DIR/pivot2-worker.service" <<UNIT
@@ -353,24 +383,43 @@ def bind_magpie(
     }
 
 
-def _read_existing_executors(state_dir: Path) -> list[str]:
-    path = state_dir / "pivot2.toml"
-    if not path.is_file():
-        return []
-    out: list[str] = []
+def _managed_config(server: str, state: Path, classes: list[str]) -> str:
+    return "\n".join([
+        f'server_url = {json.dumps(server, ensure_ascii=False)}',
+        'name = "worker-local"',
+        f'state_dir = {json.dumps(str(state), ensure_ascii=False)}',
+        'gateway_url = "http://127.0.0.1:3425"',
+        "executors = " + json.dumps(classes),
+        "heartbeat_interval_s = 5.0",
+        "readonly_only = true",
+        "",
+    ])
+
+
+def check_local_config(state: Path, server: str) -> list[str]:
+    """Only reconfigure a matching, locally managed file. Preserve custom labels and identities."""
+    config, identity = state / "pivot2.toml", state / "enrollment.json"
     try:
-        for line in path.read_text(encoding="utf-8").splitlines():
-            stripped = line.strip()
-            if not stripped.startswith("executors"):
-                continue
-            _, _, rhs = stripped.partition("=")
-            for token in rhs.replace("[", " ").replace("]", " ").replace(",", " ").replace('"', " ").split():
-                if token in KNOWN_CLASSES and token not in out:
-                    out.append(token)
-            break
-    except OSError:
-        return []
-    return out
+        if any(p.is_symlink() for p in (state, config, identity)):
+            raise ValueError
+        if not config.exists() and not identity.exists():
+            if state.exists() and any(state.iterdir()):
+                raise ValueError
+            return []
+        info = json.loads(identity.read_text(encoding="utf-8"))
+        if not isinstance(info, dict) or info.get("server_url") != server:
+            raise ValueError
+        if not all(isinstance(info.get(k), str) and info[k] for k in ("worker_id", "secret")):
+            raise ValueError
+        if not config.exists():
+            return []
+        data = tomllib.loads(config.read_text(encoding="utf-8"))
+        classes = validate_classes(data["executors"])
+        if data != tomllib.loads(_managed_config(server, state.resolve(), classes)):
+            raise ValueError
+        return classes
+    except (OSError, ValueError, KeyError, TypeError):
+        raise LocalSetupError("LOCAL_CONFIG_CONFLICT") from None
 
 
 def write_local_worker_config(
@@ -384,33 +433,21 @@ def write_local_worker_config(
     """Idempotent merge of classes into ~/.config/pivot2/worker (pivot_worker setup equivalent)."""
     root = validate_server(server)
     known = validate_classes(classes)
-    target = (state_dir or LOCAL_WORKER_STATE).expanduser().resolve()
+    target = (state_dir or LOCAL_WORKER_STATE).expanduser()
+    merged = check_local_config(target, root)
     target.mkdir(parents=True, exist_ok=True)
     target.chmod(0o700)
     if worker_id and secret:
-        enrollment = target / "enrollment.json"
-        enrollment.write_text(
-            json.dumps({"server_url": root, "worker_id": worker_id, "secret": secret}, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
-        enrollment.chmod(0o600)
-    merged = _read_existing_executors(target)
-    for cls in known:
-        if cls not in merged:
-            merged.append(cls)
-    ordered = [c for c in KNOWN_CLASSES if c in merged]
-    lines = [
-        f'server_url = "{root}"',
-        'name = "worker-local"',
-        f'state_dir = "{target}"',
-        'gateway_url = "http://127.0.0.1:3425"',
-        "executors = [" + ", ".join(f'"{c}"' for c in ordered) + "]",
-        "heartbeat_interval_s = 5.0",
-        "readonly_only = true",
-        "",
-    ]
+        try:
+            with (target / "enrollment.json").open("x", encoding="utf-8") as out:
+                os.fchmod(out.fileno(), 0o600)
+                json.dump({"server_url": root, "worker_id": worker_id, "secret": secret}, out)
+                out.write("\n")
+        except FileExistsError:
+            raise LocalSetupError("LOCAL_CONFIG_CONFLICT") from None
+    ordered = [c for c in KNOWN_CLASSES if c in merged or c in known]
     toml_path = target / "pivot2.toml"
-    toml_path.write_text("\n".join(lines), encoding="utf-8")
+    toml_path.write_text(_managed_config(root, target.resolve(), ordered), encoding="utf-8")
     toml_path.chmod(0o600)
     return {
         "cmd": f"pivot_worker setup --executors {','.join(ordered)}",
@@ -442,6 +479,8 @@ def local_executor_setup(
     # Full bootstrap still requires a real join-code via remote「复制远程配置说明」.
     fallback = " && ".join(magpie_lines(known, resolved_models))
     try:
+        if also_enroll_worker:
+            check_local_config((state_dir or LOCAL_WORKER_STATE).expanduser(), validate_server(server))
         for cls in known:
             steps.append(bind_magpie(cls, resolved_models[cls], magpie_bin=magpie_bin, runner=runner))
         if also_enroll_worker:
@@ -468,7 +507,7 @@ def local_executor_setup(
             "models": resolved_models,
             "steps": merged_steps or steps,
             "error": exc.message,
-            "command": fallback,
+            "command": None if exc.message == "LOCAL_CONFIG_CONFLICT" else fallback,
         }
     except ValueError as exc:
         return {

@@ -10,6 +10,8 @@ from pivot_ledger.views import gate_to_view, task_to_view
 def schedule_wakes(ledger):
     results = []
     with ledger._tx() as db:
+        if not ledger.accepts_new_work:
+            return []
         paused = db.get(S.Setting, ('runtime', 'paused'))
         if paused and paused.value.get('paused'):
             return []
@@ -48,14 +50,18 @@ def schedule_wakes(ledger):
 def take_batch(db, row, view):
     # Followers remain pending under the leader's scope fence until the atomic commit.
     # Retry can reassemble the batch after a crash, stop never consumes followers.
-    if row.session_id.startswith('daily:') or row.role != 'user' or any(b.get('kind')=='attachments' for b in row.blocks):
+    from pivot_ledger.presentation import eligible, request_mode
+    if (row.session_id.startswith('daily:') or row.role != 'user'
+            or (request_mode(row) and eligible(db.get(S.Task, row.task_id)))
+            or any(b.get('kind') in {'attachments', 'repo_pin'} for b in row.blocks)):
         return view, []
     rest = db.scalars(select(S.Message).where(S.Message.session_id==row.session_id,
         S.Message.task_id==row.task_id, S.Message.status=='pending', S.Message.id!=row.id)
         .order_by(S.Message.created_at, S.Message.id).limit(7))
     ids, lines = [], [row.text]
     for other in rest:
-        if other.channel != row.channel or other.blocks != row.blocks or other.role != 'user':
+        if (other.channel != row.channel or other.blocks != row.blocks or other.role != 'user'
+                or (request_mode(other) and eligible(db.get(S.Task, other.task_id)))):
             break
         if sum(map(len, lines)) + len(other.text) + len(lines) > 4000:
             break

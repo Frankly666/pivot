@@ -9,6 +9,8 @@ interface Picture { file: File; url: string }
 
 export default function Feedback({ close }: { close: (message?: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const historyNav = useRef<HTMLButtonElement>(null)
+  const previewTrigger = useRef<HTMLButtonElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const command = useRef('')
   const pending = useRef(false)
@@ -57,6 +59,16 @@ export default function Feedback({ close }: { close: (message?: string) => void 
     setImages(images.filter(image => image.url !== url))
   }
 
+  function showPreview(url: string, trigger: HTMLButtonElement) {
+    previewTrigger.current = trigger
+    setPreview(url)
+  }
+
+  function showHistory(next: boolean) {
+    setHistory(next)
+    requestAnimationFrame(() => historyNav.current?.focus({ preventScroll: true }))
+  }
+
   const ready = Boolean(images.length || description.trim())
   async function submit() {
     if (pending.current || !ready) return
@@ -77,7 +89,10 @@ export default function Feedback({ close }: { close: (message?: string) => void 
   }
 
   function dismiss() {
-    if (preview) setPreview('')
+    if (preview) {
+      setPreview('')
+      requestAnimationFrame(() => previewTrigger.current?.focus({ preventScroll: true }))
+    }
     else if (!pending.current) close()
   }
 
@@ -98,19 +113,19 @@ export default function Feedback({ close }: { close: (message?: string) => void 
     }}
     onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }}
     onDrop={e => { e.preventDefault(); e.stopPropagation(); setDragging(false); add(Array.from(e.dataTransfer.files)) }}>
-    <div className="fb-inner" inert={!!preview}>
+    <div className="fb-inner" inert={!!preview} data-history={history}>
       <header>
-        {history && <button aria-label="返回填写" onClick={() => setHistory(false)}><ArrowLeft size={17} /></button>}
+        {history && <button ref={historyNav} aria-label="返回填写" onClick={() => showHistory(false)}><ArrowLeft size={17} /></button>}
         <h2 id="fb-heading">{history ? '我的反馈' : '反馈问题与建议'}</h2>
-        {!history && <button disabled={busy} onClick={() => setHistory(true)}><History size={14} />我的反馈</button>}
+        {!history && <button ref={historyNav} disabled={busy} onClick={() => showHistory(true)}><History size={14} />我的反馈</button>}
         <button disabled={busy} aria-label="关闭反馈" onClick={dismiss}><X size={17} /></button>
       </header>
-      {history ? <FeedbackHistory preview={setPreview} /> : <>
+      {history ? <FeedbackHistory preview={showPreview} /> : <>
         <input hidden ref={picker} type="file" multiple accept="image/png,image/jpeg" aria-label="选择截图"
           onChange={e => { add(Array.from(e.target.files || [])); e.target.value = '' }} />
         <div className="fb-images" data-drag={dragging}>
           {images.map(({ url }, i) => <div className="fb-thumb" key={url}>
-            <button onClick={() => setPreview(url)} aria-label={`预览截图 ${i + 1}`}><img src={url} alt="" /></button>
+            <button onClick={event => showPreview(url, event.currentTarget)} aria-label={`预览截图 ${i + 1}`}><img src={url} alt="" /></button>
             <button className="fb-remove" disabled={busy} onClick={() => remove(url)} aria-label={`删除截图 ${i + 1}`}><X size={12} /></button>
           </div>)}
           {images.length < 6 && <button className={images.length ? 'fb-add' : 'fb-drop'} disabled={busy}

@@ -1,0 +1,50 @@
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse), (min-width: 901px) and (max-height: 480px) and (pointer: coarse) {
+  .artifact-card[data-artifact-card] { border-radius: 12px; }
+  .artifact-card .artifact-card__head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'icon name action' 'icon size action';
+    min-height: 56px;
+    gap: 2px 8px;
+    padding: 10px;
+  }
+  .artifact-card__head .artifact-card__chevron { grid-area: icon; }
+  .artifact-card__head .artifact-card__title { grid-area: name; font-size: 14px; }
+  .artifact-card__head .artifact-card__action { grid-area: action; font-size: 12px; }
+  .artifact-card__head .artifact-card__count { grid-area: size; overflow-wrap: anywhere; }
+  .artifact-card__body > .chip, .report[data-report-state] .report__open,
+  .report[data-report-state] .report__more a, .report[data-report-state] .copy-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 44px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .report[data-report-state] { min-width: 0; overflow-wrap: anywhere; }
+  .report[data-report-state] .report__body { font-size: 15px; line-height: 1.68; }
+  .report[data-report-state] .report__head { flex-wrap: wrap; }
+  .report[data-report-state] .report__title { flex: 1 1 80px; font-size: 14px; }
+  .report[data-report-state] :is(.md-code__pre, .md-table-scroll) { overscroll-behavior-inline: contain; }
+  .report[data-report-state] .md-code__text { font-size: 13px; }
+}
+
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse) {
+  :is(.artifact-card[data-artifact-card], .report[data-report-state]) {
+    --surface: var(--p2-surface, var(--ds-surface));
+    --surface-inset: var(--p2-subtle, var(--ds-muted));
+    --surface-sunken: var(--surface-inset);
+    --surface-hover: var(--p2-hover, var(--surface-inset));
+    --hairline-soft: var(--p2-border, var(--ds-border));
+    --text-primary: var(--p2-ink, var(--ds-foreground));
+    --text-secondary: var(--p2-muted, var(--ds-muted-foreground));
+    --text-muted: var(--text-secondary);
+    --link: var(--p2-accent, var(--text-primary));
+    --focus-ring: var(--p2-ring, var(--text-primary));
+    font-family: var(--p2-font, system-ui);
+  }
+  :is(.artifact-card[data-artifact-card], .report[data-report-state]) svg { stroke-width: var(--p2-stroke, 1.65); }
+  .artifact-card__head .artifact-card__action { color: var(--text-secondary); }
+  .report[data-report-state] .md-code { border-color: transparent; border-radius: 8px; }
+}

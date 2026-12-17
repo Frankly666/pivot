@@ -9,7 +9,12 @@
 
 import type { GateDto, MessageDto, PluginCatalogDto, SettingsDto, SseEventKind, WorkItemDto, WorkerNodeDto } from '../contracts/api'
 
+import { deliveryRank, unsettled } from './messageDelivery'
+
 export interface ConsoleState {
+  /** Snapshot scope; never derive ownership from the first visible card. */
+  readonly sessionId?: string
+  readonly snapshotRevision?: number
   readonly connected: boolean
   readonly paused: boolean
   readonly activeTurnId: string | null
@@ -44,7 +49,7 @@ export const INITIAL_STATE: ConsoleState = {
 }
 
 export type StoreAction =
-  | { type: 'snapshot'; snapshot: Omit<ConsoleState, 'connected' | 'activeTurnId' | 'activeTurnStatus' | 'dispatchedTurnId' | 'lastTurnStatus' | 'settings' | 'error'> & { active_turn?: { turn_id: string; status: 'pending' | 'processing' } | null }; settings?: SettingsDto }
+  | { type: 'snapshot'; snapshot: Omit<ConsoleState, 'snapshotRevision' | 'connected' | 'activeTurnId' | 'activeTurnStatus' | 'dispatchedTurnId' | 'lastTurnStatus' | 'settings' | 'error'> & { active_turn?: { turn_id: string; status: 'pending' | 'processing' } | null }; settings?: SettingsDto }
   | { type: 'workers'; workers: readonly WorkerNodeDto[] }
   | { type: 'notice'; error: string }
   | { type: 'configuration'; configuration: SettingsDto }
@@ -96,10 +101,20 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
   }
   if (action.type === 'preferences') return { ...state, preferences: action.preferences }
   if (action.type === 'snapshot') {
-    const { active_turn: activeTurn, ...snapshot } = action.snapshot
+    const { active_turn, ...snapshot } = action.snapshot
+    const prior = new Map(state.messages.filter(m => m.role === 'user').map(m => [m.id, m]))
+    const messages = snapshot.messages.map(m => {
+      const old = m.role === 'user' && prior.get(m.id)
+      return old && old.session_id === m.session_id && deliveryRank(old) > deliveryRank(m) ? old : m
+    })
+    const activeTurn = active_turn && !messages.some(m => m.role === 'user' &&
+      m.turn_id === active_turn.turn_id && !unsettled(m.status)) ? active_turn : null
     return {
       ...state,
       ...snapshot,
+      messages,
+      sessionId: snapshot.sessionId,
+      snapshotRevision: (state.snapshotRevision ?? 0) + 1,
       activeTurnId: activeTurn?.turn_id ?? null,
       activeTurnStatus: activeTurn?.status ?? null,
       dispatchedTurnId: null,
@@ -115,8 +130,10 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
   if (kind === 'turn') {
     const phase = String(payload.phase ?? '')
     const turnId = String(payload.turn_id ?? '')
+    if (phase === 'start' && (state.lastTurnStatus?.turnId === turnId ||
+      state.messages.some(m => m.role === 'user' && m.turn_id === turnId && !unsettled(m.status)))) return state
     const setDelivery = (status: MessageDto['status']) => state.messages.map(m =>
-      m.role === 'user' && m.turn_id === turnId ? { ...m, status } : m)
+      m.role === 'user' && m.turn_id === turnId && unsettled(m.status) ? { ...m, status } : m)
     if (phase === 'start') return { ...state, messages: setDelivery('processing'), activeTurnId: turnId, activeTurnStatus: 'processing', dispatchedTurnId: null }
     const status = String(payload.status ?? '')
     const lastTurnStatus: ConsoleState['lastTurnStatus'] = status === 'done' || status === 'failed' || status === 'aborted' ? { turnId, status } : null
@@ -133,6 +150,9 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
     if (msg.role === 'reasoning' && (typeof msg.text !== 'string' || !msg.text.trim()) &&
       !(msg.blocks ?? []).some((block) => block.kind === 'reasoning')) return state
     const idx = state.messages.findIndex((m) => m.id === msg.id)
+    if (msg.role === 'user' && unsettled(msg.status) && (
+      state.lastTurnStatus?.turnId === msg.turn_id ||
+      (idx >= 0 && deliveryRank(state.messages[idx]) > deliveryRank(msg)))) return state
     const messages = idx === -1 ? [...state.messages, msg] : state.messages.map((m, i) => (i === idx ? msg : m))
     return { ...state, messages }
   }

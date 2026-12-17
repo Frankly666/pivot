@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, desc, or_, select
+from sqlalchemy import and_, case, desc, or_, select
 from sqlalchemy.orm import Session, object_session
 from pivot_ledger.active_job import active_job_view
 
@@ -55,10 +55,61 @@ def msg_to_view(row: S.Message) -> MessageView:
     )
 
 
+def with_card_retry(dto: dict[str, Any], failures: int) -> dict[str, Any]:
+    """Response-only state; never persist into the prompt, claims or message hash."""
+    if failures not in (1, 2):
+        return dto
+    return {**dto, "blocks": [*dto["blocks"], {"kind": "card_retry", "failures": failures}]}
+
+
+def user_snapshot(db: Session, session_id: str) -> dict[str, Any]:
+    """Add the retry hint on GET too, scoped to already selected user rows."""
+    snap = snapshot(db, session_id)
+    _project_retries(db, session_id, snap["messages"])
+    return snap
+
+
+def card_messages(db: Session, session_id: str, task_id: str) -> list[dict[str, Any]]:
+    """Read the latest window of one authorized card, not 40 unrelated session rows."""
+    query = select(S.Message).where(
+        S.Message.session_id == session_id, S.Message.task_id == task_id, S.Message.role != "wake",
+    ).order_by(S.Message.created_at.desc(), S.Message.id.desc()).limit(40)
+    rows = [msg_to_view(msg).model_dump(mode="json") for msg in db.scalars(query)]
+    rows.reverse()
+    _project_retries(db, session_id, rows)
+    return rows
+
+
+def _project_retries(db: Session, session_id: str, rows: list[dict[str, Any]]) -> None:
+    turns = {m["turn_id"]: i for i, m in enumerate(rows)
+             if m["role"] == "user" and m["session_id"] == session_id and m["task_id"]
+             and m["turn_id"] and m["status"] in ("pending", "processing")}
+    if turns:
+        for setting in db.scalars(select(S.Setting).where(
+                S.Setting.namespace == "turn_owner", S.Setting.key.in_(turns))):
+            if setting.key in turns:
+                i = turns[setting.key]
+                rows[i] = with_card_retry(rows[i], (setting.value or {}).get("failures", 0))
+
+
+def _snapshot_tasks(db: Session, session_id: str) -> list[S.Task]:
+    # Rank before limiting. Separate bounded windows keep old urgent work
+    # visible without letting a busy active queue crowd out recent history.
+    ids = select(S.Task.id).where(S.Task.session_id == session_id)
+    active = S.Task.state.in_(ACTIVE_STATES)
+    latest = (desc(S.Task.updated_at), S.Task.id)
+    live = ids.where(active).order_by(S.Task.priority, *latest).limit(50)
+    history = ids.where(~active).order_by(*latest).limit(50)
+    # A single read avoids double-delivery if a task completes between windows.
+    stmt = select(S.Task).where(S.Task.session_id == session_id,
+                                or_(S.Task.id.in_(live), S.Task.id.in_(history)))
+    return list(db.scalars(stmt.order_by(case((active, S.Task.priority), else_=4), *latest)).all())
+
+
 def snapshot(db: Session, session_id: str) -> dict[str, Any]:
     msgs = list(db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.role != "wake").order_by(desc(S.Message.created_at)).limit(40)).all())
     msgs.reverse()
-    tasks = list(db.scalars(select(S.Task).where(S.Task.session_id == session_id).order_by(desc(S.Task.updated_at)).limit(50)).all())
+    tasks = _snapshot_tasks(db, session_id)
     gates = list(db.scalars(select(S.Gate).where(S.Gate.state == "open", S.Gate.session_id == session_id).order_by(desc(S.Gate.created_at))).all())
     active = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.role == "user", S.Message.status.in_(("pending", "processing"))).order_by(S.Message.created_at)).first()
     rt = db.get(S.Setting, ("runtime", "paused"))
@@ -85,6 +136,7 @@ def list_tasks(db: Session, *, state: str | None = None, limit: int = 50, sessio
 
 
 from pivot_ledger.event_fields import event_diff_fields, event_reasoning_fields, is_reasoning_detail
+from pivot_ledger.git_evidence import STAGED_KIND
 
 
 def get_task(db: Session, task_id: str, session_id: str | None = None) -> dict[str, Any] | None:
@@ -101,7 +153,7 @@ def get_task(db: Session, task_id: str, session_id: str | None = None) -> dict[s
         return {'gate_id':e.detail.get('gate_id') if e.detail.get('gate_id') in opened else None,'job_id':j.id,'step_id':e.step_id or j.step_id,'branch_id':e.branch_id or j.id,
                 'equipment':equipment if e.kind=='job_leased' else [],'role_label':j.role_label,
                 'artifact_sha256':e.detail.get('sha256')}
-    evs = list(db.scalars(select(S.Event).where(S.Event.task_id == task_id).order_by(S.Event.occurred_at)).all())
+    evs = list(db.scalars(select(S.Event).where(S.Event.task_id == task_id, S.Event.kind != STAGED_KIND).order_by(S.Event.occurred_at)).all())
     gates = list(db.scalars(select(S.Gate).where(S.Gate.task_id == task_id).order_by(desc(S.Gate.created_at))).all())
     return {
         "task": task_to_view(row).model_dump(mode="json"),
@@ -119,7 +171,7 @@ def search_tasks(db: Session, query: str, limit: int = 10, session_id: str | Non
 
 
 def events_after(db: Session, cursor: int, limit: int = 50) -> list[dict[str, Any]]:
-    rows = list(db.scalars(select(S.Event).order_by(S.Event.ingested_at).offset(max(0, cursor)).limit(limit)).all())
+    rows = list(db.scalars(select(S.Event).where(S.Event.kind != STAGED_KIND).order_by(S.Event.ingested_at).offset(max(0, cursor)).limit(limit)).all())
     return [{"id": e.id, "task_id": e.task_id, "job_id": e.job_id, "kind": e.kind, "notify": e.notify, "summary": e.summary, "actor": e.actor, "occurred_at": e.occurred_at.isoformat()} for e in rows]
 
 

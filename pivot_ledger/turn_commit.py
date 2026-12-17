@@ -14,7 +14,7 @@ from pivot_ledger.messages import owner_matches
 from pivot_ledger.redact import redact_payload, redact_text
 from pivot_ledger.tasks import create_task_in_tx
 from pivot_ledger.types import LedgerError, TaskSpec, utcnow
-from pivot_ledger.views import gate_to_view, msg_to_view, task_to_view
+from pivot_ledger.views import gate_to_view, msg_to_view, task_to_view, with_card_retry
 
 
 @dataclass(frozen=True)
@@ -43,6 +43,7 @@ class TurnCommit:
     # `reasoning` block for this turn's assistant message, or None when the model stream
     # emitted no thinking. This is the provider's own text, never a summary of `reply`.
     reasoning: dict[str, Any] | None = None
+    failure_kind: str = "other"
 
 
 @dataclass
@@ -175,7 +176,25 @@ def _bind_card_attachments(db, card, message):
             card.dispatch_spec = {**card.dispatch_spec,'attachments':attachments}
 
 
-def _defer_card_failure(db, card, message, plan):
+def _unchanged_delivery(db, card, message, plan, followers=()):
+    """Preserve the accepted revision, independently of whether it can be redisplayed."""
+    from pivot_ledger.commitments import pending
+    from pivot_ledger.presentation import plain_card_input
+    if (not plan.failed or card.state != 'done' or card.access != 'readonly'
+            or not card.latest_result or not card.dispatch_spec or card.handled_version != card.wake_version
+            or plan.card or plan.effects or plan.tool_calls or len(followers) != len(plan.batch)
+            or card.dispatch_spec.get('review_pending') or card.dispatch_spec.get('intent_pending')
+            or pending(card)):
+        return False
+    if any(m.task_id != card.id or m.session_id != card.session_id or not plain_card_input(m)
+           for m in (message, *followers)):
+        return False
+    active = select(S.Job.id).where(S.Job.task_id == card.id, S.Job.state.in_(('pending', 'leased', 'blocked')))
+    gates = select(S.Gate.id).where(S.Gate.task_id == card.id, S.Gate.state == 'open')
+    return not (db.scalar(active.limit(1)) or db.scalar(gates.limit(1)))
+
+
+def _defer_card_failure(db, card, message, plan, followers):
     """Reuse the leased input, preserving the user instruction and any completed work."""
     from pivot_ledger.coordination import event
     from pivot_ledger.delivery import successful
@@ -185,18 +204,33 @@ def _defer_card_failure(db, card, message, plan):
     retry = count < 3
     plan.reply = f'任务 {card.id} {stage}失败，已保留现有记录。' + (
         '将自动重试。' if retry else '请在本卡确认后继续，勿重复派单。')
+    keep_delivery = _unchanged_delivery(db, card, message, plan, followers)
+    if keep_delivery:
+        scope = f'本批 {len(followers) + 1} 条追问' if followers else '本次追问'
+        plan.reply = scope + '处理失败，新要求未生效。上次交付保持不变。' + (
+            '将自动重试。' if retry else '请重新发送本次要求。')
+    kind = plan.failure_kind if plan.failure_kind in ('config', 'timeout', 'model', 'schema', 'ledger') else 'other'
     event(db, card, 'coordination_failed', plan.reply, turn=plan.turn_id,
-          stage=stage, failures=count, retry=retry)
+          stage=stage, failures=count, retry=retry, failure_kind=kind)
+    if keep_delivery and not retry:
+        return _publish_commit(db, message, followers, plan, TurnPublication(status='failed'), card, plan.reply)
     if retry:
         message.status = 'pending'
+        meta.value = {**meta.value, 'failures':count,
+                      'lease_until':(utcnow()+timedelta(seconds=2**count)).isoformat()}
+        # Publish the same user id, not a new reply or a fake completed turn.
+        retrying = TurnPublication(status='pending')
+        if message.role == 'user' and message.session_id == card.session_id:
+            retrying.messages.append(with_card_retry(msg_to_view(message).model_dump(mode='json'), count))
+        if keep_delivery:
+            return retrying
         if card.state in ('done', 'failed'):
             card.state = 'working'
             plan.reply = '前版结果已保留，本次要求尚未完成。' + plan.reply
             card.latest_result = None
         card.phase, card.progress_summary = 'retrying', plan.reply
-        meta.value = {**meta.value, 'failures':count,
-                      'lease_until':(utcnow()+timedelta(seconds=2**count)).isoformat()}
-        return TurnPublication(status='pending', tasks=[task_to_view(card).model_dump(mode='json')])
+        retrying.tasks.append(task_to_view(card).model_dump(mode='json'))
+        return retrying
 
 
 def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
@@ -204,7 +238,7 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
     if message is None:
         raise LedgerError("turn_not_found", "回合不存在。", status=404)
     if message.status in {"done", "failed", "aborted"}:
-        return _stopped(message) if message.status == "aborted" else TurnPublication(status=message.status, duplicate=True)
+        return TurnPublication(status=message.status, duplicate=True)
     if not owner_matches(db, message, plan.owner, plan.attempt):
         raise LedgerError("stale_turn_owner", "回合执行租约已失效，未提交迟到结果。", status=409)
     if plan.stopped or _stop_requested(db, plan.turn_id):
@@ -228,11 +262,18 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
         meta = db.get(S.Setting,('turn_owner',plan.turn_id))
         meta.value = {**meta.value,'lease_until':utcnow().isoformat()}
         return TurnPublication(status='pending', duplicate=True)
+    from pivot_ledger.presentation import eligible, reply as present, request_mode
+    if eligible(card) and not followers and (mode := request_mode(message)):
+        # Classify the persisted input again under the existing owner/card fence.
+        # Never bind attachments or call the task reducer for this display turn.
+        text = present(db, card, message, mode)
+        display = TurnCommit(plan.turn_id, plan.owner, plan.attempt, text, tool_calls=[{'kind':'presentation'}])
+        return _publish_commit(db, message, (), display, TurnPublication(status='done'), card, text)
     if card and (card.dispatch_spec or plan.card is not None):
         if plan.failed:
-            retry = _defer_card_failure(db, card, message, plan)
-            if retry:
-                return retry
+            deferred = _defer_card_failure(db, card, message, plan, followers)
+            if deferred:
+                return deferred
         _bind_card_attachments(db, card, message)
         from pivot_ledger.coordination import reduce_card
         reduce_card(db,card,message,plan,out,followers)

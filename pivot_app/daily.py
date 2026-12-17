@@ -1,6 +1,7 @@
 """Use the provider directly. Never parse router decisions or expose a tool."""
 import time
 from pivot_app.message_input import load_message_content
+from pivot_app.model_text import complete_text
 from pivot_ledger.memory import memory, recent_history, excerpt, summary_context
 from pivot_ledger.turn_commit import TurnCommit
 
@@ -19,16 +20,14 @@ async def answer(runner, message, stream, owner, attempt):
     prompt = ('历史摘要：'+summary+'\n\n' if summary else '') + message.text
     context = load_message_content(runner._ledger,runner._settings,message,prompt,runner._catalog)
     transcript.append({'role':'user','content':[*context.blocks,{'type':'text','text':prompt}]})
-    parts, last = [], 0
-    async for event in stream(SYSTEM,transcript,[]):
-        if event.kind == 'text_delta':
-            parts.append(event.text)
-            if time.monotonic()-last > .08:
-                runner._bus.publish('daily_text',{'turn_id':message.turn_id,'text':''.join(parts)},
-                                    session_id=sid,channel='web')
-                last = time.monotonic()
-        elif event.kind == 'message_end' and ''.join(parts).strip():
-            return TurnCommit(message.turn_id,owner,attempt,''.join(parts)),event.usage,None
-        elif event.kind in ('error','tool_use'):
-            break
-    raise ValueError('未收到完整回答，请重试')
+    last = 0
+
+    def preview(parts):
+        nonlocal last
+        if time.monotonic()-last > .08:
+            runner._bus.publish('daily_text',{'turn_id':message.turn_id,'text':''.join(parts)},
+                                session_id=sid,channel='web')
+            last = time.monotonic()
+
+    text, usage = await complete_text(stream, SYSTEM, transcript, preview=preview)
+    return TurnCommit(message.turn_id, owner, attempt, text), usage, None

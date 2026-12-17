@@ -19,7 +19,8 @@
  * the `client_message_id` of a legacy followup (so a retry keeps the same identity and the server dedupes).
  */
 
-import type { CardActionRequest } from '../contracts/api'
+import type { CardActionRequest, TaskDetailDto, WorkItemDto } from '../contracts/api'
+import { resultAction } from '../registry/contributions'
 import { submitWithReconciliation } from './submissions'
 import type { KernelTransport } from './transport'
 
@@ -42,8 +43,23 @@ export function isKernelActionId(id: string): boolean {
   return id === 'cancel' || kernelGateAction(id) !== null || /^followup:\d+$/.test(id)
 }
 
+/** Only a current, owner-projected action can create a new research task.
+ * No text, user-defined URL or model override is accepted here. */
+export async function executeResultAction(transport: KernelTransport, item: WorkItemDto, detail: TaskDetailDto,
+  id: string, commandId: string): Promise<WorkItemDto> {
+  if (!id || !commandId || resultAction(item, detail)?.id !== id) throw new CardActionError('操作已更新，请刷新。', true)
+  const { task, created_task: created } = await transport.runTaskAction(item.id, id, commandId)
+  if (task?.id !== item.id || task.session_id !== item.session_id || task.iteration !== item.iteration ||
+    !created?.id || created.id === item.id || created.session_id !== item.session_id || created.after_task_id !== item.id ||
+    created.plugin !== item.plugin || created.access !== 'readonly') throw new CardActionError('尚未核对新任务。', false)
+  return created
+}
+
 export async function executeCardAction(transport: KernelTransport, request: CardActionRequest): Promise<void> {
   const { action, context, commandId, text } = request
+  if (action.id.startsWith('followup:') && !isKernelActionId(action.id)) {
+    throw new CardActionError('不支持的后续任务操作。', true)
+  }
   if (action.kind === 'link') {
     if (!action.href) throw new CardActionError('动作缺少链接。', false)
     window.open(transport.resolveHref(action.href), '_blank', 'noopener,noreferrer')

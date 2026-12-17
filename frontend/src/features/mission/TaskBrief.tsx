@@ -1,36 +1,54 @@
 import { displaySummary, cleanMarkdownSnippet } from './summaryText'
 import { RENDERERS, resolveArtifactRenderer } from '../../registry/renderers'
-import { Suspense, useRef, useState } from 'react'
-import { ChevronRight, Download, FileText } from 'lucide-react'
-import type { ArtifactDto, CardAction, CardActionRequest, GateDto, PluginCatalogDto, WorkerNodeDto, WorkItemDto } from '../../contracts/api'
+import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { ChevronDown, Download, FileText, Paperclip } from 'lucide-react'
+import type { ArtifactDto, CardAction, CardActionRequest, GateDto, PluginCatalogDto, TaskEventDto, WorkerNodeDto, WorkItemDto } from '../../contracts/api'
 import { Markdown } from '../../lib/markdown'
 import type { KernelTransport } from '../../lib/transport'
 import { isKernelActionId, kernelGateAction } from '../../lib/cardActionRunner'
 import { uid } from '../../lib/ids'
+import { closeDetails, fileRecords, TaskEvidence, type DetailState } from './EventEvidence'
 import { nodeHint } from './taskFlowModel'
 
 export function Report({ file, transport }: { file: ArtifactDto; transport: KernelTransport }) {
   const [open, setOpen] = useState(false)
+  const preview = useId()
+  const row = useRef<HTMLDivElement>(null)
   const href = transport.resolveHref('/api/v1/user/artifacts/' + encodeURIComponent(file.sha256))
   const Renderer = resolveArtifactRenderer(file.kind)
-  return <div>
+  const canPreview = Object.hasOwn(RENDERERS, file.kind)
+  const title = file.title || (canPreview ? '报告' : file.kind)
+  useEffect(() => {
+    // Bring the preview into the brief's own scrollport without moving the conversation.
+    const body = row.current?.closest('.pivot-brief-body')
+    if (open && body && row.current) {
+      body.scrollTop += row.current.getBoundingClientRect().top - body.getBoundingClientRect().top
+    }
+  }, [open])
+  return <div ref={row} className="task-report">
     <div className="pivot-file">
-      <FileText size={15} />
-      {Object.hasOwn(RENDERERS, file.kind)
-        ? <button type="button" className="pivot-file-name" aria-expanded={open} title={file.title || '报告'} onClick={() => setOpen(!open)}>{file.title || '报告'}</button>
-        : <span className="pivot-file-name" title={file.title || file.kind}>{file.title || file.kind}</span>}
-      <a className="pivot-file-dl" download={file.title || file.sha256} href={href}>
-        <Download size={13} aria-hidden="true" />
-        <span>下载</span>
+      <FileText size={15} aria-hidden />
+      {canPreview
+        ? <button type="button" className="pivot-file-name" aria-expanded={open} aria-controls={preview}
+            title={title} onClick={() => setOpen(!open)}>{title}<ChevronDown size={14} aria-hidden /></button>
+        : <span className="pivot-file-name" title={title}>{title}</span>}
+      <a className="pivot-file-dl" aria-label={'下载 ' + title} download={file.title || file.sha256} href={href}>
+        <Download size={14} aria-hidden /><span>下载</span>
       </a>
     </div>
-    {open && <div className="pivot-report"><Suspense fallback={<p role="status">正在加载预览…</p>}>
-      <Renderer artifact={file} href={href} transport={transport} />
-    </Suspense></div>}
+    <div id={preview} hidden={!open}>
+      {open && <div className="pivot-report"><Suspense fallback={<p role="status">正在加载预览…</p>}>
+        <Renderer artifact={file} href={href} transport={transport} />
+      </Suspense></div>}
+    </div>
   </div>
 }
 
 interface BriefProps {
+  events?: readonly TaskEventDto[]
+  detailState?: DetailState
+  paused?: boolean
+  taskStatus?: string
   resultInChat?: boolean
   item: WorkItemDto
   gates: readonly GateDto[]
@@ -42,18 +60,49 @@ interface BriefProps {
   onAction?: (request: CardActionRequest) => Promise<void>
 }
 
-export const taskStateLabels = { queued: '排队中', working: '执行中', waiting: '待你处理', done: '已完成', failed: '执行失败', cancelled: '已中断' }
+export const taskStateLabels = { queued: '排队中', working: '执行中', waiting: '等待中', done: '已完成', failed: '执行失败', cancelled: '已取消' }
 
-export function TaskBrief({ item, resultInChat = false, gates, transport, connected, plugin, workers = [], onOpenExecutors, onAction }: BriefProps) {
+export function TaskBrief({ item, taskStatus, events = [], detailState = 'ready', paused, resultInChat = false, gates, transport, connected, plugin, workers = [], onOpenExecutors, onAction }: BriefProps) {
+  const state = !connected && detailState === 'ready' ? 'stale' : detailState
+  const records = useMemo(() => state === 'failed' || state === 'loading' ? [] : fileRecords(events), [state, events])
   const [selected, select] = useState<string | null>(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<{ text: string; error?: boolean }>()
+  const brief = useRef<HTMLDetailsElement>(null)
+  const title = useRef<HTMLElement>(null)
+  const [clipped, setClipped] = useState(false)
   const attempt = useRef<{ key: string; id: string } | null>(null)
-  const actions = (item.actions ?? []).filter((action) => !action.id.startsWith('followup:') && isKernelActionId(action.id))
+  const openGates = gates.filter(gate => gate.session_id === item.session_id && gate.task_id === item.id && gate.state === 'open')
+  const actions = (item.actions ?? []).filter(action => {
+    if (!isKernelActionId(action.id) || action.id.startsWith('followup:')) return false
+    const gate = kernelGateAction(action.id)
+    return !gate || openGates.some(g => g.id === gate.gateId)
+  })
   const current = actions.find((action) => action.id === selected)
-  const questions = gates.filter((gate) => gate.task_id === item.id && gate.state === 'open')
-    .map((gate) => gate.payload.question).filter((q): q is string => typeof q === 'string' && q !== item.blocker)
+  const questions = openGates.map((gate) => gate.payload.question).filter((q): q is string => typeof q === 'string' && q !== item.blocker)
+  const requirements = item.state === 'queued' && plugin && !item.blocker && !openGates.length &&
+    item.phase !== 'dependency' && item.phase !== 'planning' && (!item.active_job || item.active_job.job_state === 'pending')
+  const needsWorker = requirements && connected && !paused && item.active_job?.job_state === 'pending'
+  const needsReview = item.state === 'waiting' || item.state === 'failed' || Boolean(item.blocker || needsWorker)
+    || openGates.length > 0 || actions.some(action => kernelGateAction(action.id))
+  const gateIds = openGates.map(gate => gate.id).join(':')
+  useEffect(() => {
+    // Reopen for new decisions/errors, not for every streamed event after a manual collapse.
+    if (!brief.current || !(needsReview || notice?.error)) return
+    brief.current.open = true
+    const body = brief.current.querySelector('.pivot-brief-body')
+    if (body) body.scrollTop = 0
+  }, [needsReview, gateIds, item.blocker, notice])
+  useEffect(() => {
+    const node = title.current
+    if (!node) return
+    const measure = () => setClipped(node.scrollWidth > node.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [item.goal])
   function confirmation(action: CardAction) {
     if (action.confirm) return action.confirm
     if (item.access === 'external' && kernelGateAction(action.id)?.decision === 'approve') {
@@ -63,7 +112,7 @@ export function TaskBrief({ item, resultInChat = false, gates, transport, connec
   }
   async function run(action: CardAction) {
     if (!onAction || busy || !connected) return
-    setNotice('')
+    setNotice(undefined)
     if (action !== current && (action.input || confirmation(action))) {
       select(action.id)
       setText('')
@@ -78,21 +127,33 @@ export function TaskBrief({ item, resultInChat = false, gates, transport, connec
       attempt.current = null
       select(null)
       setText('')
-      setNotice('已提交')
+      setNotice({ text: '已提交' })
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : '提交失败，请重试')
+      setNotice({ error: true, text: error instanceof Error ? error.message : '提交失败，请重试' })
     } finally { setBusy(false) }
   }
-  return <details open className="pivot-brief">
-    <summary>
-      <ChevronRight size={14} />
-      <span>{item.goal}</span>
-      <small className={`pivot-state-pill is-${item.state}`}>{taskStateLabels[item.state]}</small>
+  return <details ref={brief} open={needsReview} className="pivot-brief" onKeyDown={closeDetails}>
+    <summary title={item.goal}>
+      <span className="task-heading">
+        <strong ref={title}>{item.goal}</strong>
+        <span className="task-heading-meta">
+          <small className={'pivot-state-pill is-' + item.state}>{taskStatus ?? taskStateLabels[item.state]}</small>
+          {item.artifacts.length > 0 && <small className="task-files-count">
+            <Paperclip size={12} aria-hidden />{item.artifacts.length} 个文件
+          </small>}
+          {!item.artifacts.length && records.length > 0 && state === 'ready' &&
+            <small className="task-tools-count" aria-label={`工具记录 ${records.length} 条`}>
+              <span>工具</span>记录 {records.length} 条
+            </small>}
+        </span>
+      </span>
+      <ChevronDown size={15} aria-hidden />
     </summary>
     <div className="pivot-brief-body">
-      {item.state === 'queued' && plugin && !item.active_job?.worker_id &&
+      {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
+      {requirements &&
         <div className="pivot-requirements">
-          <p>{workers.length ? nodeHint(plugin, workers, Date.now()) : '等待可用节点领取'}</p>
+          {needsWorker && <p>{workers.length ? nodeHint(plugin, workers, Date.now()) : '等待可用节点领取'}</p>}
           <span>执行器 {plugin.executor}{plugin.requires.length ? ' · ' + plugin.requires.join('、') : ''}</span>
           {onOpenExecutors && <button type="button" onClick={onOpenExecutors}>查看节点</button>}
         </div>}
@@ -100,9 +161,6 @@ export function TaskBrief({ item, resultInChat = false, gates, transport, connec
         <p className="pivot-access">外部操作 · {item.plugin}</p>}
       {item.blocker && <p>{displaySummary(item.blocker)}</p>}
       {questions.map((q, i) => <p key={i}>{q}</p>)}
-      {!resultInChat && item.latest_result && item.latest_result !== item.blocker && <div className="pivot-result"><Markdown text={cleanMarkdownSnippet(item.latest_result)} /></div>}
-      {item.next_action && item.next_action !== item.blocker && item.next_action !== item.latest_result && <p>下一步 · {displaySummary(item.next_action)}</p>}
-      {item.artifacts.map((file) => <Report key={file.sha256} file={file} transport={transport} />)}
       {current && <div>
         {confirmation(current)}
         {current.input && <textarea autoFocus aria-label={current.input.placeholder} placeholder={current.input.placeholder}
@@ -110,11 +168,17 @@ export function TaskBrief({ item, resultInChat = false, gates, transport, connec
       </div>}
       {onAction && actions.length > 0 && <div className="pivot-actions">
         {(current ? [current] : actions).map((action) => <button key={action.id} type="button" data-tone={action.tone}
-          disabled={busy || !connected || !!(current?.input?.required && !text.trim())}
+          disabled={busy || !connected || !!(current?.input?.required && !text.trim()) ||
+            (state !== 'ready' && !!kernelGateAction(action.id))}
           onClick={() => void run(action)}>{current ? '确认' : ''}{action.label}</button>)}
         {current && <button type="button" disabled={busy} onClick={() => select(null)}>返回</button>}
       </div>}
-      {notice && <p role="status">{notice}</p>}
+      <TaskEvidence rows={records} state={state} />
+      {item.artifacts.map((file) => <Report key={file.sha256} file={file} transport={transport} />)}
+      {clipped && <p className="task-full-goal">{item.goal}</p>}
+      {!resultInChat && item.latest_result && item.latest_result !== item.blocker && <div className="pivot-result"><Markdown text={cleanMarkdownSnippet(item.latest_result)} /></div>}
+      {item.next_action && item.next_action !== item.blocker && item.next_action !== item.latest_result && <p>下一步 · {displaySummary(item.next_action)}</p>}
+      <small className="task-context">第 {item.iteration} 轮 · {item.plugin} · {item.access === 'readonly' ? '只读' : item.access === 'worktree' ? '工作区' : '外部操作'}</small>
     </div>
   </details>
 }

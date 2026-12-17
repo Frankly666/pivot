@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hmac
 import http.client
+import json
+import re
 import socket
 import ssl
 from datetime import datetime
@@ -128,12 +131,23 @@ class _PinnedLoopbackTransport(httpx.BaseTransport):
             connection.close()
 
 
+_ROUTE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*/[a-zA-Z0-9][a-zA-Z0-9_.-]*")
+CLOUD_CONTRACT = "magpie-messages-text-v1"
+
+
+def cloud_route_id(value: object) -> bool:
+    """Explicit provider/model IDs only. Never pick a bare alias or a URL."""
+    return (isinstance(value, str) and len(value) <= 128 and ".." not in value
+            and bool(_ROUTE.fullmatch(value)) and "auto" not in value.casefold().split("/"))
+
+
 class ModelCatalog:
     """Convert only model IDs from the configured gateway; retain last good DTO."""
 
     def __init__(self, settings: AppSettings) -> None:
         self._settings = settings
         self._last = ModelCatalogDto()
+        self.cloud_instance = ""
         self._console = ConsoleDto()
         # Explicit loopback-only local TLS trust; never disable TLS verification.
         ca_path = Path(settings.model_console_ca).expanduser() if settings.model_console_ca else None
@@ -205,15 +219,63 @@ class ModelCatalog:
         limit = raw.get("max_input_tokens")
         return ModelItem(id=str(raw["id"]), image_input=supported is True, max_input_tokens=int(limit) if isinstance(limit, int) else None)
 
+    def cloud_signature(self, model: str, verified_at: str) -> str | None:
+        """Bind a text-only proof to this installation, key and current directory.
+
+        A cold start has no trusted catalog. A changed or unavailable route must
+        not silently adopt a previously selected model or its credentials.
+        """
+        current, settings = self.current, self._settings
+        if (not self.cloud_instance or not getattr(settings, "cloud_origin", "")
+                or not settings.model_api_key or not cloud_route_id(model)
+                or current.state != "verified" or not any(m.id == model for m in current.models)):
+            return None
+        directory = sorted((m.id, m.image_input, m.max_input_tokens) for m in current.models)
+        payload = [CLOUD_CONTRACT, self.cloud_instance, settings.cloud_origin,
+                   settings.model_gateway_url, model, verified_at, directory]
+        return hmac.digest(settings.model_api_key.encode(), json.dumps(payload).encode(), "sha256").hex()
+
+    def cloud_selection(self, ledger: Ledger) -> tuple[str | None, str | None]:
+        """Return the saved choice and, only if still bound, its proof time."""
+        with ledger.readonly() as db:
+            row = db.get(S.Setting, ("model", "router"))
+            value = row.value if row and isinstance(row.value, dict) else {}
+        model = value.get("id")
+        if not cloud_route_id(model):
+            return None, None
+        proof = value.get("cloud")
+        if (not isinstance(proof, dict) or proof.get("contract") != CLOUD_CONTRACT
+                or proof.get("instance") != self.cloud_instance
+                or not isinstance(proof.get("verified_at"), str)
+                or not re.fullmatch("[0-9a-f]{64}", str(proof.get("signature")))):
+            return model, None
+        timestamp = proof["verified_at"]
+        expected = self.cloud_signature(model, timestamp)
+        return model, timestamp if expected and hmac.compare_digest(expected, proof["signature"]) else None
+
     def refresh(self) -> ModelCatalogDto:
         url = f"{self._settings.model_gateway_url.rstrip('/')}/v1/models"
         headers = {"Authorization": f"Bearer {self._settings.model_api_key}"} if self._settings.model_api_key else {}
         try:
-            response = httpx.get(url, headers=headers, timeout=self._settings.model_catalog_timeout)
+            cloud = bool(getattr(self._settings, "cloud_origin", ""))
+            if cloud:
+                from pivot_app.local_worker import target_gateway
+                target_gateway(self._settings.model_gateway_url)
+                if not headers:
+                    raise ValueError("missing private gateway credential")
+                with httpx.Client(trust_env=False, follow_redirects=False) as client:
+                    response = client.get(url, headers=headers, timeout=self._settings.model_catalog_timeout)
+            else:
+                response = httpx.get(url, headers=headers, timeout=self._settings.model_catalog_timeout)
             response.raise_for_status()
             raw = response.json()
             items = raw.get("data", []) if isinstance(raw, dict) else []
+            if cloud and (not isinstance(raw, dict) or not isinstance(raw.get("data"), list)
+                          or any(not isinstance(item, dict) or not isinstance(item.get("id"), str) for item in items)):
+                raise ValueError("invalid model directory")
             models = [self._item(item) for item in items if isinstance(item, dict) and item.get("id")]
+            if cloud and len({m.id for m in models}) != len(models):
+                raise ValueError("ambiguous model directory")
             unique = list({item.id: item for item in models}.values())[: self._settings.model_catalog_limit]
             if not unique:
                 self._last = ModelCatalogDto(state="empty", message="网关返回空目录；请在官方工作台配置供应商后刷新。")
@@ -308,4 +370,6 @@ class ModelCatalog:
 
 
 def selected_model(ledger: Ledger, settings: AppSettings) -> str | None:
+    if getattr(settings, "cloud_origin", ""):
+        return read_model_selection(ledger)
     return read_model_selection(ledger) or (settings.router_model or None)

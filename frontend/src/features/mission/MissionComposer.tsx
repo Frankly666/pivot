@@ -1,3 +1,4 @@
+import { isCloud } from '../../lib/cloud'
 /* UX-TWO · 逐文件照抄出处（A 阶段 FILE-features__mission__MissionComposer.md）
  * 权威成品：.artifacts/ui-explore/js/app.js:927 (data-act="wb-refresh")；
  * 内核契约：.artifacts/ui-explore/js/kernel.js:178,205,345（6 态 / 3 门禁 / 5 回合态）；
@@ -7,6 +8,7 @@
  */
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
 import type { AttachmentDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, WorkItemDto } from '../../contracts/api'
+import { privateCommand, reviewDraft, type DraftRequest } from '../../lib/capabilityDraft'
 import { createSubmission, sameSubmission } from '../../lib/submissions'
 import { Button, CloseGlyph, ChevronDownGlyph, SearchGlyph } from '../../ui/primitives'
 import { SendSlotIcon, sendSlotState } from './DialogueMotionParts'
@@ -56,7 +58,7 @@ export function MissionComposer({
   readonly preferences: Readonly<Record<string, string>>
   readonly settings?: SettingsDto | null
   readonly dispatch?: ConsoleDispatch
-  readonly transport: { attachmentPreview: (handle: string) => string }
+  readonly transport: { attachmentPreview: (handle: string) => string; capabilityDraft?: DraftRequest }
   readonly onUpload: (file: Blob, name: string, signal?: AbortSignal) => Promise<AttachmentDto>
   readonly initialTarget?: WorkItemDto | null
   readonly onSend: (submission: MessageSubmissionDto) => Promise<MessageReceiptDto>
@@ -212,11 +214,24 @@ export function MissionComposer({
     const ready = attachments.filter((item) => item.state === 'ready' && item.uploaded)
     if ((!clean && !ready.length) || !connected || sending || uploading || attachments.some((item) => item.state === 'failed')) return
     const snapshot = { text: clean, target: target?.id ?? null, handles: ready.map((item) => item.uploaded!.handle), keys: ready.map((item) => item.key) }
-    const candidate = createSubmission(snapshot.text, snapshot.target, snapshot.handles)
-    const submission = failedSubmission && sameSubmission(failedSubmission, candidate) ? failedSubmission : candidate
     setSending(true)
     setError(null)
     setHint(null)
+    if (privateCommand(clean)) {
+      try {
+        if (snapshot.target || ready.length || !transport.capabilityDraft) throw new Error('请在主对话中单独发送能力声明，不带任务或附件。')
+        const result = await reviewDraft(clean, transport.capabilityDraft, (message) => window.confirm(message))
+        setHint(result)
+        if (!result.startsWith('已取消')) setDraft((current) => current.trim() === clean ? '' : current)
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : '请重新核对私有草稿。')
+      } finally {
+        setSending(false)
+      }
+      return
+    }
+    const candidate = createSubmission(snapshot.text, snapshot.target, snapshot.handles)
+    const submission = failedSubmission && sameSubmission(failedSubmission, candidate) ? failedSubmission : candidate
     if (clean) setHistory((items) => [...items, clean])
     setHistIndex(-1)
     histDraft.current = ''
@@ -280,10 +295,12 @@ export function MissionComposer({
         <div className="mission-composer__toolbar">
           <div className="mission-composer__controls">
             {dispatchRail && !rightDrawer ? null : <ComposerMenu tasks={tasks} onAttach={() => fileRef.current?.click()} onTarget={setTarget} />}
+            {isCloud() ? <span>Super Agent · 仅问答</span> : <>
             <button ref={mainTriggerRef} type="button" className={`mission-composer__model is-main${picker === 'main' ? ' is-picker-open' : ''}`} aria-expanded={picker === 'main'} onClick={() => togglePicker('main')}>{dispatchRail && !rightDrawer ? <span className="mission-composer__dispatch-label">Super<br />Agent</span> : <>主脑{mainModel ? ` · ${shortModelId(mainModel)}` : ''}</>}<ChevronDownGlyph /></button>
             <button ref={workerTriggerRef} type="button" className={`mission-composer__model is-secondary${picker === 'worker' ? ' is-picker-open' : ''}`} aria-expanded={picker === 'worker'} onClick={() => togglePicker('worker')}>{dispatchRail && !rightDrawer ? '@worker' : <>工作机{workerModel ? ` · ${shortModelId(workerModel)}` : ''}</>}<ChevronDownGlyph /></button>
+            </>}
           </div>
-          {dispatchRail && !rightDrawer
+          {dispatchRail && !rightDrawer && !isCloud()
             ? <button type="submit" className="mission-composer__submit is-dispatch" aria-label="派发" disabled={!ready}><span>派<br />发</span></button>
             : <button type="submit" className="mission-composer__submit" aria-label="发送" disabled={!ready}><SendSlotIcon state={slot} /></button>}
         </div>

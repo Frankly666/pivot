@@ -1,11 +1,17 @@
+import { isCloud } from './cloud'
 import type { CapabilityView, CapabilityWrite, Kind } from '../contracts/capabilities'
+import type { PluginCatalogDto } from '../contracts/api'
+import type { ToolboxSource } from '../contracts/toolbox'
+import type { ImportedWorkflow } from '../contracts/workflow'
 import { uid } from './ids'
 import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, JoinCodeRevokeDto, JoinCodeViewDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../contracts/api'
 import { STREAM_STALE_MS } from './reconnect'
+import type { ScheduleAction, ScheduleDraft, SchedulePlan, ScheduleRun } from '../contracts/schedules'
 
 declare const __PIVOT_API_BASE__: string | undefined
 
 export function resolveApiBase(): string {
+  if (isCloud()) return '/pivot2/api/v1'
   const envBase = (import.meta.env?.VITE_PIVOT_API_BASE as string | undefined) || ''
   if (envBase) return envBase.replace(/\/$/, '')
   if (typeof __PIVOT_API_BASE__ !== 'undefined' && __PIVOT_API_BASE__) return __PIVOT_API_BASE__
@@ -63,9 +69,25 @@ export interface TaskActionResultDto {
 }
 
 import type { FeedbackItem, FeedbackSubmission } from '../contracts/feedback'
+import type { DraftRequest } from './capabilityDraft'
 import type { Thread, Question, AgentProbe } from '../contracts/daily'
 
+export interface NavigationOrder {
+  revision: number
+  order: string[]
+}
+
 export class KernelTransport {
+  navigation(signal?: AbortSignal) {
+    return this.req<NavigationOrder>('/user/navigation', { signal, cache: 'no-store' })
+  }
+
+  setNavigation(value: NavigationOrder) {
+    return this.req<NavigationOrder>('/user/navigation', {
+      method: 'PUT', body: JSON.stringify(value), signal: AbortSignal.timeout(8000),
+    })
+  }
+
   submitFeedback(device: string, submission: FeedbackSubmission, signal?: AbortSignal) {
     return this.req<{ id: string }>('/user/feedback', {
       method: 'POST', headers: { 'X-Feedback-Device': device }, body: JSON.stringify(submission), signal,
@@ -141,7 +163,42 @@ export class KernelTransport {
 
   /** One task with its ledger events and gates. */
   fetchTaskDetail(taskId: string, signal?: AbortSignal): Promise<TaskDetailDto> {
-    return this.req<TaskDetailDto>(`/user/tasks/${encodeURIComponent(taskId)}`, { signal })
+    return this.req<TaskDetailDto>(`/user/tasks/${encodeURIComponent(taskId)}`, { signal, cache: 'no-store' })
+  }
+
+  scheduleUnread(signal: AbortSignal) {
+    return this.req<{ unread_count: number }>('/user/schedules/unread', { mode: 'same-origin', cache: 'no-store', signal })
+  }
+
+  schedules(signal: AbortSignal) {
+    return this.req<{ items: SchedulePlan[]; server_now: string }>('/user/schedules', { mode: 'same-origin', cache: 'no-store', signal })
+  }
+
+  scheduleRuns(id: string, signal: AbortSignal, before?: string) {
+    const cursor = before ? '?before=' + encodeURIComponent(before) : ''
+    return this.req<{ items: ScheduleRun[]; has_more: boolean }>('/user/schedules/' + encodeURIComponent(id) + '/runs' + cursor, {
+      mode: 'same-origin', cache: 'no-store', signal,
+    })
+  }
+
+  previewSchedule(draft: ScheduleDraft, signal: AbortSignal) {
+    return this.req<{ next_runs: string[] }>('/user/schedules/preview', {
+      mode: 'same-origin', method: 'POST', body: JSON.stringify(draft), signal,
+    })
+  }
+
+  saveSchedule(draft: ScheduleDraft, request_id: string, signal: AbortSignal, plan?: SchedulePlan) {
+    const path = plan ? '/user/schedules/' + encodeURIComponent(plan.id) : '/user/schedules'
+    return this.req<SchedulePlan>(path, { mode: 'same-origin', method: plan ? 'PUT' : 'POST', signal,
+      body: JSON.stringify({ request_id, draft, version: plan?.version }) })
+  }
+
+  scheduleAction(plan: SchedulePlan, action: ScheduleAction, request_id: string, signal: AbortSignal) {
+    return this.req<SchedulePlan>('/user/schedules/' + encodeURIComponent(plan.id) + '/' + action, {
+      mode: 'same-origin', method: 'POST', signal, body: JSON.stringify({
+        request_id, version: plan.version, through_run_id: action === 'read' ? plan.last_run?.id : undefined,
+      }),
+    })
   }
 
   fetchWorkbench(): Promise<ConsoleDto> {
@@ -159,8 +216,9 @@ export class KernelTransport {
   /** `GET /user/messages`: the same `MessageDto` shape as `snapshot.messages`,
    * including an assistant's first `{"kind":"reasoning","text":...,"duration_ms":...}`
    * block when the model stream really gave thinking. */
-  fetchMessages(signal?: AbortSignal): Promise<readonly MessageDto[]> {
-    return this.req<readonly MessageDto[]>('/user/messages', { signal })
+  fetchMessages(signal?: AbortSignal, taskId?: string): Promise<readonly MessageDto[]> {
+    const query = taskId ? '?task_id=' + encodeURIComponent(taskId) : ''
+    return this.req<readonly MessageDto[]>('/user/messages' + query, { signal, cache: 'no-store' })
   }
 
   fetchSettings(refreshModels = false): Promise<SettingsDto> {
@@ -169,6 +227,11 @@ export class KernelTransport {
 
   saveModel(model: string): Promise<SettingsDto> {
     return this.req<SettingsDto>('/user/settings', { method: 'PUT', body: JSON.stringify({ model }) })
+  }
+
+  capabilityDraft: DraftRequest = (action, body) => {
+    if (isCloud()) return Promise.reject(new Error('私有草稿仅限本机工作台，请从本机主人会话进入。'))
+    return this.req('/user/capability-drafts/' + action, { method: 'POST', body, mode: 'same-origin', redirect: 'error', cache: 'no-store' })
   }
 
   sendMessage(submission: MessageSubmissionDto): Promise<MessageReceiptDto> {
@@ -197,6 +260,16 @@ export class KernelTransport {
     if (/^wss?:/i.test(href)) return new WebSocket(href)
     const url = new URL(href, window.location.href)
     return new WebSocket(`${url.protocol === 'https:' ? 'wss:' : 'ws:'}//${url.host}${url.pathname}${url.search}`)
+  }
+
+  fetchTaskGitSnapshots(taskId: string, signal?: AbortSignal): Promise<unknown> {
+    return this.req(`/user/tasks/${encodeURIComponent(taskId)}/git-snapshots`,
+      { method: 'GET', mode: 'same-origin', cache: 'no-store', signal })
+  }
+
+  fetchTaskGitFile(taskId: string, snapshot: string, file: string, signal?: AbortSignal): Promise<unknown> {
+    return this.req(`/user/tasks/${encodeURIComponent(taskId)}/git-snapshots/${encodeURIComponent(snapshot)}/files/${encodeURIComponent(file)}`,
+      { method: 'GET', mode: 'same-origin', cache: 'no-store', signal })
   }
 
   fetchWalkers(taskId: string, signal?: AbortSignal): Promise<readonly WalkerDto[]> {
@@ -239,6 +312,7 @@ export class KernelTransport {
   runTaskAction(taskId: string, actionId: string, commandId: string, text?: string): Promise<TaskActionResultDto> {
     return this.req<TaskActionResultDto>(`/user/tasks/${encodeURIComponent(taskId)}/actions/${encodeURIComponent(actionId)}`, {
       method: 'POST',
+      ...(actionId.startsWith('followup:dig-deeper:') ? { mode: 'same-origin', redirect: 'error' } as const : {}),
       body: JSON.stringify({ command_id: commandId, ...(text ? { text } : {}) }),
     })
   }
@@ -269,6 +343,53 @@ export class KernelTransport {
   taskEquipment(id: string, choice?: { key: string; op: string }, signal?: AbortSignal) {
     return this.req<{ key: string; name: string; op: string }[]>(`/user/tasks/${encodeURIComponent(id)}/equipment`,
       choice ? { method: 'PUT', body: JSON.stringify(choice), signal } : { signal })
+  }
+
+  registeredPlugins(signal?: AbortSignal) {
+    return this.req<PluginCatalogDto[]>('/user/plugins', { signal, cache: 'no-store' })
+  }
+
+  // Owner-only staging never follows a redirect or posts a local file to a
+  // cross-origin API override. It does not use or modify the shared snapshot.
+  importedWorkflows(signal?: AbortSignal) {
+    return this.req<ImportedWorkflow[]>('/user/plugins/imports', {
+      signal, mode: 'same-origin', redirect: 'error', cache: 'no-store',
+    })
+  }
+
+  previewWorkflow(manifest: string, signal?: AbortSignal) {
+    return this.req<ImportedWorkflow>('/user/plugins/preview', {
+      method: 'POST', body: JSON.stringify({ manifest }), signal,
+      mode: 'same-origin', redirect: 'error', cache: 'no-store',
+    })
+  }
+
+  importWorkflow(manifest: string, sha256: string, signal?: AbortSignal) {
+    return this.req<ImportedWorkflow>('/user/plugins/import', {
+      method: 'POST', body: JSON.stringify({ manifest, sha256, confirm: true }), signal,
+      mode: 'same-origin', redirect: 'error', cache: 'no-store',
+    })
+  }
+
+  /** Only the owner-only, create-only draft endpoints accept imported material.
+   * Never retry these writes through the legacy shared UPSERT route. */
+  private toolbox(path: string, body: unknown, signal: AbortSignal) {
+    return this.req<unknown>('/user/capabilities/drafts' + path, {
+      method: body === undefined ? 'GET' : 'POST', body: JSON.stringify(body),
+      signal, mode: 'same-origin', redirect: 'error', cache: 'no-store',
+    })
+  }
+  privateDrafts(signal: AbortSignal) {
+    return this.toolbox('', undefined, signal)
+  }
+  previewDraft(source: ToolboxSource, signal: AbortSignal) {
+    return this.toolbox('/preview', source, signal)
+  }
+  createDraft(source: ToolboxSource, sha256: string, signal: AbortSignal) {
+    return this.toolbox('', { ...source, sha256, confirm: true }, signal)
+  }
+  publishSkill(slug: string, sha256: string, signal: AbortSignal) {
+    return this.toolbox('/publish', { slug, sha256, confirm: true }, signal)
   }
 
   capabilities(catalog = false, signal?: AbortSignal) {
@@ -302,12 +423,12 @@ export class KernelTransport {
     })
   }
 
-  /** 本机真一键：POST /user/executor-local-setup（同机 Magpie CLI + worker）；成功路径不经剪贴板。 */
+  /** 在明确选中的控制服务主机上绑定和启动只读 Worker。 */
   localExecutorSetup(classes: readonly string[], commandId: string, alsoEnrollWorker = true): Promise<LocalSetupResultDto> {
     return this.req<LocalSetupResultDto>('/user/executor-local-setup', {
       method: 'POST',
       headers: { 'X-Command-Id': commandId },
-      body: JSON.stringify({ classes: [...classes], also_enroll_worker: alsoEnrollWorker }),
+      body: JSON.stringify({ target: 'control-host', classes: [...classes], also_enroll_worker: alsoEnrollWorker }),
     })
   }
 

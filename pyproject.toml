@@ -16,6 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+updater = ["cryptography>=44"]
 im = [
   "httpx>=0.28,<1",
   "certifi>=2024.0",
@@ -23,6 +24,7 @@ im = [
   "qrcode>=7,<9",
 ]
 test = [
+  "cryptography>=44",
   "pytest>=8,<10",
   "pytest-asyncio>=0.25,<2",
   "pgserver>=0.1,<0.2",
@@ -35,6 +37,7 @@ channels = "pivot_im:notify"
 [project.scripts]
 pivot-plugin = "pivot_app.plugin.cli:main"
 pivot-worker = "pivot_worker.cli:main"
+pivot-super-agent = "pivot_im.super_agent:main"
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -48,6 +51,7 @@ include = [
   "pivot_ledger*",
   "pivot_tools*",
   "pivot_app*",
+  "pivot_release_update*",
   "pivot_worker*",
   "pivot_im*",
 ]
@@ -64,3 +68,6 @@ line-length = 110
 
 [tool.ruff.lint]
 select = ["F601", "F401", "F811", "ERA"]
+
+[tool.setuptools.package-data]
+pivot_app = ["skills/*/SKILL.md"]

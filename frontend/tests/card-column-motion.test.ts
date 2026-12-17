@@ -1,15 +1,17 @@
+import { transitions } from '../src/features/mission/BoardTransitions'
 /** Focused checks for cross-column identity, sheet presence and running loader. */
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 // @ts-ignore -- Node builtin types are not in the app tsconfig; Vitest runs this file in Node.
 import { readFileSync } from 'node:fs'
-import type { WorkItemDto } from '../src/contracts/api'
+import type { GateDto, WorkItemDto } from '../src/contracts/api'
 import { MissionBoardColumn } from '../src/features/mission/MissionBoardColumn'
 import { MissionCard } from '../src/features/mission/MissionCard'
+import { sessionGateCard } from '../src/features/mission/sessionGates'
 import { CardSheet } from '../src/features/mission/CardSheet'
 import { cardActions } from '../src/features/mission/cardActions'
-import { MOTION_DUR, MOTION_EASE, cardLayout, sheetMotion, sheetPresence } from '../src/features/mission/boardMotion'
+import { MOTION_DUR, MOTION_EASE, sheetMotion, sheetPresence } from '../src/features/mission/boardMotion'
 import { buildMissionProjection } from '../src/features/mission/missionProjection'
 import { statusOf } from '../src/ui/StatusIcon'
 
@@ -28,9 +30,50 @@ function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
 const column = (bucket: 'attention' | 'running' | 'completed' | 'archived', items: readonly WorkItemDto[]) => renderToStaticMarkup(createElement(MissionBoardColumn, {
   section: { bucket, title: bucket, items }, gates: [], connected: true, onOpenDetail: () => undefined,
 }))
-const card = (it: WorkItemDto) => renderToStaticMarkup(createElement(MissionCard, {
-  item: it, gates: [], connected: true, onOpenDetail: () => undefined,
+const card = (it: WorkItemDto, gates: readonly GateDto[] = []) => renderToStaticMarkup(createElement(MissionCard, {
+  item: it, gates, connected: true, onOpenDetail: () => undefined,
 }))
+
+describe('board card metadata identifies the source, not an inferred outcome', () => {
+  const active_job = {
+    worker_name: '校验节点', worker_id: 'w1', job_id: 'job1', job_state: 'leased', executor: 'codex',
+    started_at: null, completed_at: null, attempts: 1, fencing_token: 1,
+  }
+  it('renders a queued card with a clock, not a spinning worker or a guessed node', () => {
+    const html = card(item({ state: 'queued' }))
+    expect(html).toContain('排队中')
+    expect(html).toContain('data-status="queued"')
+    expect(html).toContain('lucide-clock-3')
+    expect(html).not.toContain('执行中')
+    expect(html).not.toContain('执行节点：')
+  })
+  it('keeps progress, status and update time separate from the node', () => {
+    const html = card(item({ state: 'working', priority: 1, goal: '抽查移动端适配结果',
+      latest_result: '已汇总 12 项样本，当前无差异。', updated_at: '2026-12-14T09:20:00Z', active_job }))
+    expect(html).toContain('执行节点：校验节点 · 插件：x')
+    expect(html).toContain('lucide-monitor')
+    expect(html).not.toContain('>校</span>')
+    expect(html).toContain('执行中')
+    expect(html).toContain('已汇总 12 项样本，当前无差异。')
+    expect(html).toContain('aria-label="更新于 ')
+    expect(card(item({ active_job: { ...active_job, job_state: 'done' } }))).toContain('最近节点：校验节点')
+    expect(card(item({ state: 'queued', active_job: { ...active_job, job_state: 'pending' } }))).toContain('关联节点：校验节点')
+  })
+  it('names an access scope or session without assigning a fictitious node', () => {
+    const html = card(item({ active_job: { ...active_job, worker_name: null } }))
+    expect(html).toContain('任务权限：只读任务')
+    expect(html).toContain('lucide-eye')
+    expect(html).not.toContain('>只</span>')
+    expect(html).not.toContain('更新于')
+    expect(card(item({ access: 'worktree' }))).toContain('任务权限：工作区任务')
+    expect(card(item({ access: 'external' }))).toContain('任务权限：外部操作')
+    const gate: GateDto = { id: 'ask', session_id: 'user:primary', task_id: null, kind: 'clarify',
+      payload: { question: '选择哪一周？' }, state: 'open', expires_at: null, resolved_by: null, created_at: '' }
+    const session = card(sessionGateCard(gate), [gate])
+    expect(session).toContain('会话澄清 · Super Agent')
+    expect(session).not.toContain('只读任务')
+  })
+})
 /** The section an item's stable data-mission-card-id is projected into. */
 function bucketOf(html: string, id: string): string | null {
   const sections = html.split('data-mission-section="').slice(1)
@@ -54,10 +97,14 @@ describe('cross-column FLIP keeps a stable card identity', () => {
     expect(moved).toContain('data-mission-card-id="tsk_move"')
     expect(bucketOf(initial, 'tsk_move')).toBe('running')
     expect(bucketOf(moved, 'tsk_move')).toBe('attention')
-    expect(cardLayout('tsk_move', false).layoutId).toBe('mission-card:tsk_move')
-    expect(cardLayout('tsk_move', false).layout).toBe(true)
-    expect(cardLayout('tsk_move', true)).toEqual({ layout: false })
-    expect(cardLayout('tsk_sibling', false).layoutId).not.toBe(cardLayout('tsk_move', false).layoutId)
+    const previous = { lanes: new Map([['tsk_move', 'running'], ['tsk_sibling', 'running']]), connected: true, dragging: false, scope: 'session:1' }
+    const current = { ...previous, lanes: new Map([['tsk_move', 'attention'], ['tsk_sibling', 'running']]) }
+    expect(transitions(previous, current)).toEqual(['tsk_move'])
+    expect(transitions(current, current)).toEqual([])
+    expect(transitions(previous, { ...current, scope: 'session:2' })).toEqual([])
+    expect(transitions(previous, { ...current, dragging: true })).toEqual([])
+    expect(transitions(previous, { ...current, connected: false })).toEqual([])
+    expect(transitions({ ...previous, lanes: new Map() }, current)).toEqual([])
     expect(initial.match(/data-mission-card-id=/g)).toHaveLength(2)
   })
   it('keeps 受阻 as a card status and places it in 待你处理 (four columns)', () => {

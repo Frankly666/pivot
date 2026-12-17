@@ -1,0 +1,108 @@
+/* Dispatch status belongs to its existing card, never another floating bar. */
+[data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]) {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--dialog-line);
+  border-radius: 10px;
+  padding: 9px 11px;
+  min-height: 40px;
+  color: var(--dialog-ink);
+  background: var(--p2-surface, var(--chat-sheet));
+  text-align: left;
+  font-size: 13px;
+}
+[data-orca-chat-panel] [data-native-chat-subagent-run] .pivot-roster > span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+[data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]) svg {
+  flex: none;
+  stroke-width: var(--p2-stroke, 1.65);
+  color: var(--dialog-meta);
+}
+[data-orca-chat-panel] [data-dispatch-group] strong { flex: none; font-weight: 550; }
+[data-orca-chat-panel] [data-dispatch-group] svg:last-child { margin-inline-start: auto; }
+[data-orca-chat-panel] [data-dispatch-group][aria-expanded=true] svg:last-child { transform: rotate(90deg); }
+[data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]) small {
+  color: var(--dialog-meta);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+[data-orca-chat-panel] .pivot-roster small[data-dispatch-status] { flex: none; }
+[data-orca-chat-panel] .pivot-roster small[data-fact-tone=error] { color: var(--dialog-danger); }
+[data-orca-chat-panel] .pivot-roster small[data-fact-tone=waiting] { color: var(--p2-wait, var(--dialog-ink)); }
+[data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]):enabled:hover,
+[data-orca-chat-panel] [data-chat-worker-select] [aria-checked=true] { background: var(--dialog-layer); }
+[data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group], [data-native-chat-subagent-sheet] button):focus-visible {
+  outline: 2px solid var(--p2-ring, var(--focus-ring));
+  outline-offset: -2px;
+}
+[data-orca-chat-panel] [data-worker-dock-chip] { border-radius: 20px; }
+[data-orca-chat-panel] [data-worker-dock-glyph] > span { background: var(--dialog-meta); }
+[data-orca-chat-panel] [data-worker-dock-glyph=ask] > span { background: var(--p2-wait, var(--dialog-meta)); }
+[data-orca-chat-panel] [data-worker-dock-glyph=failed] > span { background: var(--dialog-danger); }
+[data-orca-chat-panel] [data-worker-dock-glyph=done] > span { background: var(--p2-ok, var(--dialog-meta)); }
+[data-orca-chat-panel] [data-worker-dock-glyph=running] > span { background: var(--p2-accent, var(--dialog-ink)); }
+[data-orca-chat-panel] [data-worker-dock-open] .orca-worker-name {
+  display: block;
+  max-width: 42%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 550;
+}
+[data-orca-chat-panel] [data-chat-worker-select] [role=menuitemradio] {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+[data-orca-chat-panel] [data-chat-worker-select] [aria-haspopup=menu] { max-width: 100%; }
+[data-orca-chat-panel] [data-chat-worker-select] [role=menu] { max-width: calc(100cqw - 24px); overflow-y: auto; }
+[data-orca-chat-panel] [data-native-chat-subagent-sheet] { container-type: size; }
+[data-orca-chat-panel] .worker-receipts {
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--dialog-meta);
+  font: 13px/1.6 var(--p2-font, sans-serif);
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+[data-orca-chat-panel] .worker-receipts h3 { color: var(--dialog-ink); font-weight: 550; font-size: 14px; }
+[data-orca-chat-panel] .worker-receipts ol { margin: 14px 0; padding: 0; list-style: none; }
+[data-orca-chat-panel] [data-worker-receipt] {
+  display: grid;
+  grid-template-columns: 8ch 1fr;
+  gap: 14px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  min-height: 33px;
+  border-bottom: 1px solid var(--dialog-line);
+}
+[data-orca-chat-panel] [data-worker-receipt] span { color: var(--dialog-ink); }
+[data-orca-chat-panel] .worker-receipts small { font-size: 12px; display: block; margin-top: 10px; }
+@media (min-width: 901px), (min-width: 768px) and (pointer: fine) {
+  [data-orca-chat-panel] [data-chat-sheet-header] { position: relative; z-index: 1; }
+  [data-orca-chat-panel] [data-chat-sheet-title] { height: auto; }
+  [data-orca-chat-panel] [data-chat-sheet-header] button { min-height: 32px; min-width: 32px; }
+  [data-orca-chat-panel] [data-chat-worker-select] { position: static; }
+  [data-orca-chat-panel] [data-chat-worker-select] [role=menu] {
+    inset: 100% auto auto 12px;
+    max-height: calc(100cqh - 86px);
+  }
+}
+@media (pointer: coarse), (max-width: 767px) {
+  [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group], [data-worker-dock-pill],
+      [data-worker-dock-open], [data-chat-sheet-header] button, [data-chat-worker-select] [role=menuitemradio]) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

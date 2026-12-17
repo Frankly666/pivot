@@ -1,3 +1,4 @@
+import { statusFact, taskPresentation, type TaskPresentation } from './workerPresentation'
 import { type MessageDto } from '../../contracts/api'
 import { type ConsoleState } from '../../lib/store'
 import { orcaMessageTaskRef, type OrcaChatMessage, type OrcaToolCall, type OrcaTurnTiming, stamp, compareOrcaMessagesByTime, placeSplitRows, orcaThinking, orcaReasoning, attachmentTitles } from './orcaChatMessages'
@@ -170,44 +171,45 @@ export function orcaTurnTimings(state: ConsoleState, rows?: readonly OrcaChatMes
   }).sort((a, b) => a.startedAt - b.startedAt)
 }
 
-/** An assistant reply's `task_ref` blocks are the kernel's own dispatch
- * references; they are Orca `NativeChatToolCallBlock`s with the `agent` row
- * word (`subAgentActivity` in `native-chat-tool-icon.ts`) AND Orca's durable
- * `subagentGroup`/`backgroundTask` roster row, which `outlivesTurn` keeps
- * drawn while a settled turn's work folds. No tool block or dispatch is
- * invented: the same `task_id` links the WorkItemDto goal. */
-export function orcaDispatchedTasks(state: ConsoleState, turnId: string): readonly OrcaToolCall[] {
+/** One dispatch per distinct assistant reference in this conversation.
+ * A turn can finish before its tasks arrive or long before the workers do. */
+export type DispatchCall = OrcaToolCall & { readonly presentation?: TaskPresentation }
+
+function dispatchRefs(message: MessageDto, sessionId?: string) {
+  if (message.role !== 'assistant' || message.task_id || orcaMessageTaskRef(message) ||
+      (sessionId && message.session_id !== sessionId)) return []
+  return (message.blocks ?? []).flatMap(block => {
+    const id = block.task_ref ?? block.task_id
+    return block.kind === 'task_ref' && typeof id === 'string' && id.trim() ? [id] : []
+  })
+}
+
+export function orcaDispatchedTasks(state: ConsoleState, turnId: string): readonly DispatchCall[] {
   if (taskTurns(state).has(turnId)) return []
-  const items = new Map(state.items.map((item) => [item.id, item]))
-  const calls: OrcaToolCall[] = []
+  const items = new Map(state.items.map(item => [item.id, item]))
+  const calls = new Map<string, DispatchCall>()
   for (const message of state.messages) {
-    if (message.turn_id !== turnId || orcaMessageTaskRef(message) !== null) continue
-    for (const [index, block] of (message.blocks ?? []).entries()) {
-      if (block.kind !== 'task_ref') continue
-      const id = block.task_ref ?? block.task_id
-      if (typeof id === 'string' && id) calls.push({
-        id: `${message.id}:${index}`,
-        name: 'agent',
-        input: items.get(id)?.goal ?? id,
-        task: items.get(id),
-        state: 'completed',
+    if (message.turn_id !== turnId) continue
+    for (const id of dispatchRefs(message, state.sessionId)) {
+      if (calls.has(id)) continue
+      const item = items.get(id)
+      const task = item?.session_id === message.session_id ? item : undefined
+      calls.set(id, {
+        id: `${turnId}:${id}`, name: 'agent', input: task?.goal ?? '关联任务', task,
+        // This is a completed reference, NOT a verdict on the task.
+        state: 'completed', presentation: task ? taskPresentation(task, state) : statusFact('sync'),
       })
     }
   }
-  return calls
+  return [...calls.values()]
 }
 
-/** The turn keys (kernel `turn_id`) whose assistant `task_ref` blocks prove
- * a dispatched roster/task row exists in the global conversation. Orca draws
- * these as `NativeChatSubagentRun` / `NativeChatBackgroundTaskRun` members of
- * the run's standalone rows, which stay outside the settled-turn fold. */
 export function orcaDispatchedTurnKeys(state: ConsoleState): ReadonlySet<string> {
   const keys = new Set<string>()
   const scoped = taskTurns(state)
   for (const message of state.messages) {
-    if (scoped.has(message.turn_id)) continue
-    if (!message.turn_id || orcaMessageTaskRef(message) !== null) continue
-    if ((message.blocks ?? []).some((block) => block.kind === 'task_ref')) keys.add(message.turn_id)
+    if (!message.turn_id || scoped.has(message.turn_id)) continue
+    if (dispatchRefs(message, state.sessionId).length) keys.add(message.turn_id)
   }
   return keys
 }

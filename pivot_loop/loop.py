@@ -10,6 +10,9 @@ from typing import Any
 
 from pivot_loop.types import SteeringQueue, StreamFn, Tool, ToolCtx, ToolResult, TurnEvent
 
+# Scripted streams may omit stop_reason, but never the explicit end marker.
+TEXT_STOPS = ("", "end_turn", "stop", "stop_sequence")
+
 
 def _ev_get(ev: Any, key: str, default: Any = None) -> Any:
     return ev.get(key, default) if isinstance(ev, dict) else getattr(ev, key, default)
@@ -40,10 +43,16 @@ async def _run_one_round(
     blocks: list[dict[str, Any]] = []
     calls: list[tuple[str, str, dict[str, Any]]] = []
     text_buf: list[str] = []
+    ended = False
     async for ev in stream_fn(system, convo, tool_schemas):
         if cancel_event is not None and cancel_event.is_set():
             return emitted, blocks, calls, "", "aborted"
         kind = _ev_get(ev, "kind", "")
+        if kind == "error":
+            return emitted, blocks, calls, "", str(_ev_get(ev, "error", "stream_error"))
+        if ended:
+            # Do not accept another response, tool call or usage record after the boundary.
+            return emitted, blocks, calls, "", "IncompleteModelStream"
         if kind == "text_delta":
             txt = str(_ev_get(ev, "text", ""))
             if txt:
@@ -61,11 +70,17 @@ async def _run_one_round(
             calls.append((cid, cname, cinput))
             blocks.append({"type": "tool_use", "id": cid, "name": cname, "input": cinput})
         elif kind == "message_end":
+            reason = _ev_get(ev, "stop_reason") or ""
+            if reason not in TEXT_STOPS and not (reason == "tool_use" and calls):
+                return emitted, blocks, calls, "", "IncompleteModelStream"
+            ended = True
             u = _ev_get(ev, "usage", {}) or {}
             total_usage["input_tokens"] += int(u.get("input_tokens", 0) or 0)
             total_usage["output_tokens"] += int(u.get("output_tokens", 0) or 0)
-        elif kind == "error":
-            return emitted, blocks, calls, "", str(_ev_get(ev, "error", "stream_error"))
+    # A transport can close cleanly after any delta, even a perfectly valid JSON
+    # object. Only commit a round once the provider explicitly finished it.
+    if not ended:
+        return emitted, blocks, calls, "", "IncompleteModelStream"
     full_text = "".join(text_buf)
     if full_text:
         blocks.insert(0, {"type": "text", "text": full_text})
@@ -98,6 +113,9 @@ async def run_turn(
         )
         for ev in emitted:
             yield ev
+        if cancel_event is not None and cancel_event.is_set():
+            yield TurnEvent(kind="error", error="aborted")
+            return
         if err is not None:
             yield TurnEvent(kind="error", error=err)
             return
@@ -107,6 +125,9 @@ async def run_turn(
         convo.append({"role": "assistant", "content": blocks})
         for cid, cname, cinput in calls:
             yield TurnEvent(kind="tool_start", tool_call_id=cid, tool_name=cname, tool_input=cinput)
+        if cancel_event is not None and cancel_event.is_set():
+            yield TurnEvent(kind="error", error="aborted")
+            return
         results = await asyncio.gather(
             *[_exec_tool(tool_map.get(cname), ToolCtx(turn_id=turn_id, call_id=cid), cinput) for cid, cname, cinput in calls]
         )

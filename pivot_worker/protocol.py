@@ -40,12 +40,14 @@ class WorkerHttpClient:
             headers.update(extra)
         return headers
 
-    def _request(self, method: str, path: str, body: bytes = b"", extra_headers: dict[str, str] | None = None, *, sign: bool = True) -> tuple[int, bytes]:
+    def _request(self, method: str, path: str, body: bytes = b"", extra_headers: dict[str, str] | None = None, *, sign: bool = True, timeout: float | None = None) -> tuple[int, bytes]:
         url = f"{self.base_url}{path}"
         headers = self._signed_headers(method, path.split("?", 1)[0], body, extra_headers) if sign else dict(extra_headers or {})
         req = urllib.request.Request(url, data=body if method in {"POST", "PUT"} else None, headers=headers, method=method)
         try:
-            budget = min(self.timeout,2.0) if path.endswith('/terminals/sync') else self.timeout
+            budget = min(self.timeout, timeout) if timeout else self.timeout
+            if path.endswith('/terminals/sync'):
+                budget = min(budget, 2.0)
             with urllib.request.urlopen(req, timeout=budget) as resp:
                 return int(resp.status), resp.read()
         except urllib.error.HTTPError as exc:
@@ -61,12 +63,16 @@ class WorkerHttpClient:
         self.secret = str(data["secret"])
         return self.worker_id, self.secret
 
-    def claim(self, free_slots: int, labels: dict[str, Any], executors: list[dict[str, Any]], *, wait_s: int = 0, capabilities: dict[str, bool] | None = None) -> dict[str, Any] | None:
+    def claim(self, free_slots: int, labels: dict[str, Any], executors: list[dict[str, Any]], *, wait_s: int = 0, capabilities: dict[str, bool] | None = None,
+              pinned_repos: dict[str, str] | None = None) -> dict[str, Any] | None:
         from pivot_worker.config import advertised_capabilities
         labels = {**labels, 'coordinator_v1': True, 'skill_context': True,
                   'capability_env': advertised_capabilities()}
         path = "/api/v1/worker/claim"
-        body = json.dumps({"free_slots": free_slots, "labels": labels, "executors": executors, "capabilities": capabilities or {}}, separators=(",", ":")).encode("utf-8")
+        claim = {"free_slots": free_slots, "labels": labels, "executors": executors, "capabilities": capabilities or {}}
+        if pinned_repos:
+            claim["pinned_repos"] = pinned_repos
+        body = json.dumps(claim, separators=(",", ":")).encode("utf-8")
         headers = self._signed_headers("POST", path, body, {"Content-Type": "application/json"})
         url = f"{self.base_url}{path}?wait_s={wait_s}" if wait_s > 0 else f"{self.base_url}{path}"
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
@@ -94,6 +100,14 @@ class WorkerHttpClient:
         if status >= 400:
             raise RuntimeError(f"upload_artifact failed {status}: {raw.decode('utf-8', 'ignore')}")
         return json.loads(raw.decode("utf-8"))
+
+    def stage_git_snapshot(self, data: bytes, *, job: dict[str, Any], lease_token: str) -> None:
+        digest = hashlib.sha256(data).hexdigest()
+        status, _ = self._request("PUT", f"/api/v1/worker/jobs/{job['job_id']}/git-snapshots/{digest}", data,
+                                  {"Content-Type": "application/json", "X-Pivot-Lease": lease_token,
+                                   "X-Pivot-Fence": str(job["fencing_token"])}, timeout=3.0)
+        if status != 204:
+            raise RuntimeError("Git evidence was not accepted for staging")
 
     def sync_terminals(self, frames_out: list[dict[str, Any]], acks: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
         """Outbound terminal frame channel; works with no active Job."""

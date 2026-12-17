@@ -7,18 +7,19 @@ import uuid
 import asyncio
 from contextlib import contextmanager
 from datetime import datetime, timedelta
-from typing import Any, Callable, Iterator, Literal
+from typing import Any, Callable, Iterator, Literal, Mapping
 
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from pivot_ledger import schema as S
-from pivot_ledger.guard import ingest_event_in_tx, register_artifact, release_or_fail_job, reuse_or_open_gate
-from pivot_ledger.messages import ClaimedTurn, accept_message as accept_message_in_tx, claim_turn as claim_turn_in_tx, next_pending_turn, owner_matches, recoverable_turns, renew_turn_lease, request_hash
+from pivot_ledger.guard import current_lease, ingest_event_in_tx, lock_job, register_artifact, release_or_fail_job, reuse_or_open_gate
+from pivot_ledger.messages import ClaimedTurn, accept_message as accept_message_in_tx, claim_turn as claim_turn_in_tx, lock_scope, next_pending_turn, owner_matches, recoverable_turns, renew_turn_lease, request_hash
 from pivot_ledger.attachments import attachment_meta, authorize_worker_attachment, expire_attachments, register_attachment
 from pivot_ledger.placement import claim_job as claim_job_in_tx
 from pivot_ledger.placement import mark_lease_commands, supersede_job
 from pivot_ledger.redact import redact_payload, redact_text
+from pivot_ledger.repo_pin import valid_pin
 from pivot_ledger.tasks import cancel_task_in_tx, create_task_in_tx, resolve_gate_in_tx
 from pivot_ledger.turn_commit import TurnCommit, TurnPublication, commit_turn as commit_turn_in_tx
 from pivot_ledger.types import (
@@ -34,11 +35,12 @@ from pivot_ledger.types import (
     Projection,
     TaskSpec,
     TaskView,
-    WorkerCredential,
+    TERMINAL_TASK_STATES,
     WorkerEventV2,
     canonical_json,
     sha256_text,
     utcnow,
+    validate_priority,
 )
 from pivot_ledger.views import gate_to_view, msg_to_view, project as project_view, task_to_view
 
@@ -51,12 +53,17 @@ from pivot_ledger.workers import WorkerDirectory
 class Ledger(WorkerDirectory):
     """Single write entry point owning all DB transactions and redaction."""
 
-    def __init__(self, dsn: str, *, plugin_exists: Callable[[str], bool] | None = None, pool_size: int = 5, verify_blob=None) -> None:
+    def __init__(self, dsn: str, *, plugin_exists: Callable[[str], bool] | None = None, pool_size: int = 5, verify_blob=None, release_fence=None) -> None:
+        self._release_fence = release_fence
         self._engine = create_engine(dsn, pool_size=pool_size, pool_pre_ping=True, future=True)
         self._Session = sessionmaker(bind=self._engine, info={"verify_blob": verify_blob}, autoflush=False, expire_on_commit=False)
         self._plugin_exists = plugin_exists or (lambda _name: True)
         self._turn_scheduler: Callable[[str, str, str], None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
+
+    @property
+    def accepts_new_work(self) -> bool:
+        return self._release_fence is None or self._release_fence.claims_enabled
 
     def dispose(self) -> None:
         self._engine.dispose()
@@ -65,6 +72,8 @@ class Ledger(WorkerDirectory):
     def _tx(self) -> Iterator[Session]:
         db = self._Session()
         try:
+            if self._release_fence is not None:
+                self._release_fence.guard(db)
             yield db
             db.commit()
         except Exception:
@@ -77,6 +86,8 @@ class Ledger(WorkerDirectory):
     def readonly(self) -> Iterator[Session]:
         db = self._Session()
         try:
+            if self._release_fence is not None:
+                db.execute(text("SET TRANSACTION READ ONLY"))
             yield db
         finally:
             db.close()
@@ -88,15 +99,16 @@ class Ledger(WorkerDirectory):
     def _idem_put(self, db: Session, scope: str, key: str, result: dict[str, Any]) -> None:
         db.add(S.Idempotency(scope=scope, key=key, result=result, created_at=utcnow()))
 
-    def accept_message(self, session_id: str, client_message_id: str, text_body: str, *, channel: str, peer_id: str | None = None, task_ref: str | None = None, attachments: list[dict[str, Any]] | None = None, model: str | None = None, worker_model=None) -> MessageView:
+    def accept_message(self, session_id: str, client_message_id: str, text_body: str, *, channel: str, peer_id: str | None = None, task_ref: str | None = None, attachments: list[dict[str, Any]] | None = None, model: str | None = None, worker_model=None, priority: int | None = None,
+                       project_key: str | None = None, repo_pin=None) -> MessageView:
         from sqlalchemy.exc import IntegrityError
         try:
             with self._tx() as db:
-                return accept_message_in_tx(db, session_id, client_message_id, text_body, channel=channel, peer_id=peer_id, task_ref=task_ref, attachments=attachments, model=model, worker_model=worker_model).view
+                return accept_message_in_tx(db, session_id, client_message_id, text_body, channel=channel, peer_id=peer_id, task_ref=task_ref, attachments=attachments, model=model, worker_model=worker_model, priority=priority, project_key=project_key, repo_pin=repo_pin).view
         except IntegrityError:
             with self._tx() as db:
                 clean = redact_text(text_body, field="message.text").strip()
-                digest = request_hash(clean, task_ref, attachments or [], worker_model)
+                digest = request_hash(clean, task_ref, attachments or [], worker_model, priority, project_key)
                 found = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.client_message_id == client_message_id).with_for_update()).first()
                 saved = self._idem_get(db, "message_accept", f"{session_id}:{client_message_id}") or {}
                 if found is None or saved.get("request_hash") != digest:
@@ -126,6 +138,8 @@ class Ledger(WorkerDirectory):
 
     def claim_turn(self, turn_id: str, owner: str) -> ClaimedTurn | None:
         with self._tx() as db:
+            if not self.accepts_new_work:
+                return None
             return claim_turn_in_tx(db, turn_id, owner)
 
     def renew_turn_lease(self, turn_id: str, owner: str, attempt: int) -> bool:
@@ -141,16 +155,19 @@ class Ledger(WorkerDirectory):
             return commit_turn_in_tx(db, plan)
 
     def request_turn_stop(self, turn_id: str, session_id: str) -> MessageView:
+        return self.request_turn_stop_once(turn_id, session_id)[0]
+
+    def request_turn_stop_once(self, turn_id: str, session_id: str) -> tuple[MessageView, bool]:
+        """Check and transition under the same lock. Only the winner publishes the stop."""
         with self._tx() as db:
             row = db.scalars(select(S.Message).where(S.Message.turn_id == turn_id, S.Message.session_id == session_id, S.Message.role == "user").with_for_update()).first()
             if row is None:
                 raise LedgerError("turn_not_found", "回合不存在或无权停止。", status=404)
-            if row.status in {"done", "failed", "aborted"}:
-                return msg_to_view(row)
-            if row.status in {"pending", "processing"}:
-                row.status = "aborted"
+            if row.status not in {"pending", "processing"}:
+                return msg_to_view(row), False
+            row.status = "aborted"
             db.add(S.Event(id=f"evt_stop_{uuid.uuid4().hex[:12]}", kind="turn_stop_requested", notify=False, summary="停止指定回合", detail={"turn_id": turn_id}, actor="user", occurred_at=utcnow(), ingested_at=utcnow()))
-            return msg_to_view(row)
+            return msg_to_view(row), True
 
     def turn_stop_requested(self, turn_id: str, session_id: str) -> bool:
         with self.readonly() as db:
@@ -162,12 +179,12 @@ class Ledger(WorkerDirectory):
     def commit_stopped_turn(self, turn_id: str, owner: str, attempt: int) -> MessageView | None:
         with self._tx() as db:
             row = db.scalars(select(S.Message).where(S.Message.turn_id == turn_id, S.Message.role == "user").with_for_update()).first()
-            if row is None or not owner_matches(db, row, owner, attempt):
+            if row is None or row.status != "processing" or not owner_matches(db, row, owner, attempt):
                 return None
             row.status = "aborted"
             return msg_to_view(row)
 
-    def create_task(self, key: str, spec: TaskSpec) -> TaskView:
+    def create_task(self, key: str, spec: TaskSpec, *, require_repo_pin: bool = False) -> TaskView:
         if not self._plugin_exists(spec.plugin):
             raise LedgerError("plugin_not_found", f"未知插件: {spec.plugin}", status=422)
         clean_goal, clean_title = redact_text(spec.goal, field="task.goal"), redact_text(spec.title, field="task.title", max_chars=200)
@@ -175,6 +192,10 @@ class Ledger(WorkerDirectory):
             cached = self._idem_get(db, "create_task", key)
             if cached is not None:
                 return TaskView.model_validate(cached)
+            if require_repo_pin and spec.access == "worktree":
+                pin = spec.repo_pin or {}
+                if not valid_pin(pin) or spec.repo != pin.get("key"):
+                    raise LedgerError("project_required", "请从已授权项目新建代码任务，未创建任务。", status=409)
             view = create_task_in_tx(db, key, spec, clean_title, clean_goal)
             self._idem_put(db, "create_task", key, view.model_dump(mode="json"))
             return view
@@ -206,17 +227,22 @@ class Ledger(WorkerDirectory):
                     existing.value, existing.updated_at = {"value": clean_val}, utcnow()
             self._idem_put(db, "remember", key, {"pref_key": pref_key, "value": clean_val})
 
-    def resolve_gate(self, decision_id: str, gate_id: str, actor: str, decision: Literal["approve", "reject", "answer", "accept", "rework"], text_note: str | None = None, session_id: str | None = None) -> GateResolution:
+    def resolve_gate(self, decision_id: str, gate_id: str, actor: str, decision: Literal["approve", "reject", "answer", "accept", "rework"], text_note: str | None = None, session_id: str | None = None, *, project_pins: Mapping[str, str] | None = None) -> GateResolution:
         clean_note = redact_text(text_note, field="gate.text") if text_note else None
         with self._tx() as db:
             gate = db.get(S.Gate, gate_id)
             if gate is None or session_id is not None and gate.session_id != session_id:
                 raise LedgerError("not_found", "门禁不存在或无权操作。", status=404)
+            # Serialize a private session answer before resolving or reading its replay.
+            if project_pins is not None and session_id == "user:primary" and gate.kind == "clarify" and gate.task_id is None:
+                lock_scope(db, session_id, None)
             cached = self._idem_get(db, "resolve_gate", decision_id)
             res = None if cached is None else GateResolution.model_validate(cached)
             if res is None:
-                res = resolve_gate_in_tx(db, gate_id, actor, decision, clean_note)
+                res = resolve_gate_in_tx(db, gate_id, actor, decision, clean_note, project_pins=project_pins)
                 self._idem_put(db, "resolve_gate", decision_id, res.model_dump(mode="json"))
+            elif res.gate.id != gate_id or res.gate.session_id != gate.session_id:
+                raise LedgerError("decision_conflict", "该操作编号已用于其他门禁，请刷新后重试。", status=409)
             # An already-resolved gate is replayed as-is: the answer turn is never created twice.
             retry = None
             if res.turn:
@@ -262,19 +288,31 @@ class Ledger(WorkerDirectory):
             return view
 
     def set_priority(self, command_id: str, task_id: str, priority: int) -> TaskView:
-        prio = max(0, min(3, int(priority)))
+        return self.set_priority_once(command_id, task_id, priority)[0]
+
+    def set_priority_once(self, command_id: str, task_id: str, priority: int,
+                          session_id: str | None = None) -> tuple[TaskView, bool]:
+        validate_priority(priority)
+        if not command_id or len(command_id) > 192:
+            raise LedgerError("invalid_command_id", "优先级操作标识无效。", status=422)
         with self._tx() as db:
+            # Different cards may receive the same command concurrently; a
+            # task row lock alone would not serialize that idempotency key.
+            db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 1))"),
+                       {"key": f"set_priority:{command_id}"})
+            task = db.get(S.Task, task_id, with_for_update=True)
+            if task is None or (session_id is not None and task.session_id != session_id):
+                raise LedgerError("not_found", "任务不存在或无权操作。", status=404)
             cached = self._idem_get(db, "set_priority", command_id)
             if cached is not None:
-                return TaskView.model_validate(cached)
-            task = db.scalars(select(S.Task).where(S.Task.id == task_id).with_for_update()).first()
-            if task is None:
-                raise LedgerError("not_found", f"任务不存在: {task_id}", status=404)
-            db.execute(text("UPDATE tasks SET priority = :p, updated_at = :now WHERE id = :tid"), {"p": prio, "now": utcnow(), "tid": task.id})
-            db.refresh(task)
+                if cached["id"] != task.id or cached["priority"] != priority:
+                    raise LedgerError("command_conflict", "同一操作标识不能更改任务或优先级。", status=409)
+                return task_to_view(task), False
+            task.priority, task.updated_at = priority, utcnow()
+            db.flush()
             view = task_to_view(task)
             self._idem_put(db, "set_priority", command_id, view.model_dump(mode="json"))
-            return view
+            return view, True
 
     def set_runtime(self, command_id: str, *, paused: bool) -> None:
         with self._tx() as db:
@@ -293,9 +331,14 @@ class Ledger(WorkerDirectory):
             if sess is not None:
                 sess.focus_task_id, sess.updated_at = task_id, utcnow()
 
-    def claim_job(self, worker_id: str, free_slots: int, *, now: datetime | None = None) -> ClaimResult:
+    def claim_job(self, worker_id: str, free_slots: int, *, now: datetime | None = None,
+                  input_only: bool = False, reported_os: str | None = None,
+                  pinned_repos: dict[str, str] | None = None) -> ClaimResult:
         with self._tx() as db:
-            return claim_job_in_tx(db, worker_id, free_slots, now=now)
+            if not self.accepts_new_work:
+                return ClaimResult()
+            return claim_job_in_tx(db, worker_id, free_slots, now=now, input_only=input_only,
+                                   reported_os=reported_os, pinned_repos=pinned_repos)
 
     def ingest_event(self, worker_id: str, event: WorkerEventV2 | dict[str, Any], *, now: datetime | None = None) -> EventAck:
         with self._tx() as db:
@@ -308,14 +351,44 @@ class Ledger(WorkerDirectory):
                     ack.commands, ack.cancel = cmds, any(c["kind"] == "cancel" for c in cmds)
             return ack
 
-    def put_artifact(self, worker_id: str, job_id: str, sha256_val: str, kind: str, title: str, size: int, *, lease_token: str | None = None) -> ArtifactRef:
+    def stage_git_snapshot(self, worker_id, job_id, digest, capture, projects, lease, fence, persist):
+        from pivot_ledger.git_evidence import context, stage_id, stage_snapshot
+
+        with self._tx() as db:
+            task, job = lock_job(db, job_id)
+            worker = db.get(S.Worker, worker_id)
+            paused = db.get(S.Setting, ("runtime", "paused"))
+            policy = db.get(S.Setting, ("runtime", "policy"))
+            scope = context(projects, task, job, worker_id)
+            if (not scope or not worker or worker.revoked or worker.paused
+                    or (paused and (paused.value or {}).get("paused"))
+                    or (policy and "worktree" not in (policy.value or {}).get("allowed_access", ["worktree"]))
+                    or task.state in TERMINAL_TASK_STATES or not current_lease(job, utcnow())
+                    or job.fencing_token != fence or job.iteration != task.iteration
+                    or job.envelope.get("revision") != task.dispatch_spec.get("requirements", {}).get("revision")
+                    or not lease or not secrets.compare_digest(sha256_text(lease), job.lease_token_hash)
+                    or capture.base_sha != scope[0]["base_sha"] or not capture.paths.issubset(scope[1])):
+                raise LedgerError("forbidden", "此任务不允许接收该次代码证据。", status=403)
+            prior = db.get(S.Event, stage_id(job.id, fence))
+            if prior:
+                if prior.detail.get("digest") != digest:
+                    raise LedgerError("git_evidence_conflict", "本次执行的证据已锁定。", status=409)
+            else:
+                db.add(stage_snapshot(task, job, digest, capture))
+            persist()
+
+    def put_artifact(self, worker_id: str, job_id: str, sha256_val: str, kind: str, title: str, size: int, *,
+                     lease_token: str | None = None, persist: Callable[[], None] | None = None) -> ArtifactRef:
         clean_title = redact_text(title or kind, field="artifact.title", max_chars=200)
         with self._tx() as db:
-            job = db.get(S.Job, job_id)
-            if job is None or job.worker_id != worker_id:
-                raise LedgerError("forbidden", "Job 与 Worker 不匹配", status=403)
-            if job.lease_token_hash and (not lease_token or sha256_text(lease_token) != job.lease_token_hash):
-                raise LedgerError("forbidden", "无效租约令牌", status=403)
+            task, job = lock_job(db, job_id)
+            worker = db.get(S.Worker, worker_id)
+            if (not worker or worker.revoked or not task or task.state in TERMINAL_TASK_STATES
+                    or not job or job.worker_id != worker_id or not current_lease(job, utcnow())
+                    or not lease_token or not secrets.compare_digest(sha256_text(lease_token), job.lease_token_hash)):
+                raise LedgerError("forbidden", "执行租约无效，未登记产物", status=403)
+            if persist:
+                persist()
             register_artifact(db, job, sha256_val, kind, clean_title, size)
             return ArtifactRef(sha256=sha256_val, kind=kind, title=clean_title, size=size, uri=f"/api/v1/user/artifacts/{sha256_val}")
 

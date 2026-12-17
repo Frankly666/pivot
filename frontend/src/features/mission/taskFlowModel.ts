@@ -62,7 +62,8 @@ export function taskFlow(item: WorkItemDto, events: readonly TaskEventDto[], now
     .sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at))
   const entries = sorted.filter((e, i) => {
     const next = sorted[i + 1]
-    return e.kind !== 'progress' || e.thinking?.trim() || e.path || e.tool_args || e.equipment?.length ||
+    return e.kind !== 'progress' || e.thinking?.trim() || e.path?.trim() || e.tool_args || e.equipment?.length ||
+      Number.isFinite(e.additions) || Number.isFinite(e.deletions) ||
       (e.summary.trim() && !(next?.kind === 'completed' && next.actor === e.actor && next.job_id === e.job_id && next.summary.trim() === e.summary.trim()))
   })
   const live = item.state === 'working' || item.state === 'queued'

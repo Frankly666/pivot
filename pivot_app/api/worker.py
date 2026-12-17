@@ -6,12 +6,13 @@ import asyncio
 import hashlib
 import hmac
 import json
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from pivot_app.plugin import PluginRegistry
 from pivot_app.attachments import AttachmentStore
@@ -20,6 +21,8 @@ from pivot_app.sse import EventBus
 from pivot_app.actions import ActionProjector, bind
 from pivot_ledger import Ledger, LedgerError
 from pivot_ledger import schema as S
+from pivot_ledger.placement import executor_available
+from pivot_ledger.repo_pin import valid_pin
 from pivot_ledger.views import is_reasoning_detail
 
 
@@ -37,6 +40,43 @@ class ClaimReq(BaseModel):
     labels: dict[str, Any] = Field(default_factory=dict)
     executors: list[dict[str, Any]] = Field(default_factory=list)
     capabilities: dict[str, bool] = Field(default_factory=dict)
+    pinned_repos: dict[str, str] = Field(default_factory=dict, max_length=16)
+
+    @field_validator("capabilities", mode="before")
+    @classmethod
+    def strict_capabilities(cls, value):
+        if isinstance(value, dict):
+            return {key: (entry is True) if key in {"input_only_v1", "pinned_repo_v1"} else entry
+                    for key, entry in value.items()}
+        return value
+
+
+def _claim_labels(req: ClaimReq) -> dict[str, Any]:
+    """The latest probe overrides static labels, including when the binary disappeared."""
+    merged = {k: v for k, v in req.labels.items() if not k.startswith("executor:") or executor_available(v)}
+    reports = {ex["name"]: ex for ex in req.executors if isinstance(ex.get("name"), str) and ex["name"]}
+    for name, report in reports.items():
+        key = f"executor:{name}"
+        version = report.get("version", "1")  # Legacy name-only inventories did not report versions.
+        if not executor_available(version):
+            merged.pop(key, None)
+            continue
+        merged[key] = str(version)
+        if report.get("attachment_input") is True:
+            merged["attachment_input"] = True
+    if req.capabilities.get("readonly_only"):
+        merged["readonly_only"] = True
+    # Neither a copied static label nor a compatible version alone enables a restricted mode.
+    merged.pop("terminal", None)
+    merged.pop("input_only_v1", None)
+    merged.pop("pinned_repo_v1", None)
+    linux = merged.get("os") == "linux"
+    if linux and req.capabilities.get("terminal"):
+        merged["terminal"] = True
+    if (linux and req.capabilities.get("input_only_v1") is True
+            and reports.get("claude-code", {}).get("version") in ("2.1.332", "2.1.332 (Claude Code)")):
+        merged["input_only_v1"] = True
+    return merged
 
 
 def _verify_worker_hmac(ledger: Ledger, *, worker_id: str, nonce: str, timestamp: str, signature: str, method: str, path: str, body: bytes) -> None:
@@ -60,8 +100,16 @@ def _verify_worker_hmac(ledger: Ledger, *, worker_id: str, nonce: str, timestamp
         raise HTTPException(status_code=401, detail="invalid signature")
 
 
-async def _auth_worker(request: Request, ledger: Ledger) -> tuple[str, bytes]:
-    body = await request.body()
+async def _auth_worker(request: Request, ledger: Ledger, *, max_bytes: int | None = None) -> tuple[str, bytes]:
+    if max_bytes is None:
+        body = await request.body()
+    else:
+        chunks = bytearray()
+        async for chunk in request.stream():
+            if len(chunks) + len(chunk) > max_bytes:
+                raise HTTPException(413, "request too large")
+            chunks.extend(chunk)
+        body = bytes(chunks)
     wid = request.headers.get("X-Pivot-Worker", "")
     _verify_worker_hmac(
         ledger, worker_id=wid, nonce=request.headers.get("X-Pivot-Nonce", ""),
@@ -71,7 +119,14 @@ async def _auth_worker(request: Request, ledger: Ledger) -> tuple[str, bytes]:
     return wid, body
 
 
-def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus, projector: ActionProjector, terminals: Any | None = None) -> None:
+def _allowed_repos(req, worker_id, projects):
+    if req.capabilities.get("pinned_repo_v1") is not True or req.labels.get("os") != "linux":
+        return {}
+    return {key: sha for key, sha in req.pinned_repos.items()
+            if valid_pin({"key": key, "base_sha": sha}) and key in projects and worker_id in projects[key].worker_ids}
+
+
+def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus, projector: ActionProjector, terminals: Any | None = None, *, projects=None) -> None:
     @router.post("/enroll")
     def enroll(req: EnrollReq) -> dict[str, Any]:
         try:
@@ -83,23 +138,27 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus,
     async def claim(request: Request, wait_s: int = 0) -> Response:
         wid, body = await _auth_worker(request, ledger)
         req = ClaimReq.model_validate_json(body or b"{}")
-        merged = {**req.labels, **{f"executor:{ex['name']}": str(ex.get("version") or "1") for ex in req.executors if isinstance(ex, dict) and ex.get("name")}}
-        if req.capabilities.get("terminal"):
-            merged["terminal"] = True
-        if req.capabilities.get("readonly_only"):
-            merged["readonly_only"] = True
-        if any(isinstance(ex, dict) and ex.get("attachment_input") is True for ex in req.executors):
-            merged["attachment_input"] = True
-        ledger.update_worker_presence(wid, labels=merged)
-        res = ledger.claim_job(wid, req.free_slots)
+        labels = _claim_labels(req)
+        ledger.update_worker_presence(wid, labels=labels)
+        input_only = labels.get("input_only_v1") is True
+        reported_os = str(labels.get("os") or "")
+        repos = _allowed_repos(req, wid, projects or {})
+        claim_scope = {"pinned_repos": repos} if repos else {}
+        res = ledger.claim_job(wid, req.free_slots, input_only=input_only, reported_os=reported_os, **claim_scope)
         deadline = time.monotonic() + min(max(0, wait_s), WORKER_CLAIM_WAIT_SECONDS)
         while res.job_id is None and req.free_slots > 0 and time.monotonic() < deadline:
             await asyncio.sleep(0.5)
-            res = ledger.claim_job(wid, req.free_slots)
+            res = ledger.claim_job(wid, req.free_slots, input_only=input_only, reported_os=reported_os, **claim_scope)
         if res.job_id is None:
             return Response(status_code=204)
         projector.publish(bus, res.task_id or "")
-        return Response(content=json.dumps({**dict(res.envelope or {}), "lease_token": res.lease_token}, ensure_ascii=False), media_type="application/json")
+        env = dict(res.envelope or {})
+        pin = env.get("repo")
+        if env.get("access") == "worktree" and valid_pin(pin):
+            project = (projects or {}).get(pin["key"])
+            if project and project.git_snapshot_paths and repos.get(pin["key"]) == pin["base_sha"]:
+                env["git_snapshot_paths"] = project.git_snapshot_paths
+        return Response(content=json.dumps({**env, "lease_token": res.lease_token}, ensure_ascii=False), media_type="application/json")
 
     @router.post("/events")
     async def ingest_event(request: Request, x_pivot_lease: str = Header(default="")) -> dict[str, Any]:
@@ -147,11 +206,19 @@ def _register_blobs(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, 
             raise HTTPException(status_code=413, detail="artifact too large")
         if hashlib.sha256(body).hexdigest() != sha256:
             raise HTTPException(status_code=422, detail="sha256 mismatch")
-        # Bytes are durable before the ledger binds the digest to the Job, so a registered artifact always exists.
-        settings.artifacts_dir.mkdir(parents=True, exist_ok=True)
-        (settings.artifacts_dir / Path(sha256).name).write_bytes(body)
+        # Called under the current lease, before registration. Readers must
+        # never see a partially written copy, even on a repeated upload.
+        def persist():
+            root = settings.artifacts_dir
+            root.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=root) as tmp:
+                path = Path(tmp) / sha256
+                path.write_bytes(body)
+                path.replace(root / sha256)
+
         try:
-            ref = ledger.put_artifact(wid, x_pivot_job, sha256, x_pivot_kind, unquote(x_pivot_title), len(body), lease_token=x_pivot_lease)
+            ref = await asyncio.to_thread(ledger.put_artifact, wid, x_pivot_job, sha256, x_pivot_kind,
+                                           unquote(x_pivot_title), len(body), lease_token=x_pivot_lease, persist=persist)
         except LedgerError as exc:
             raise HTTPException(status_code=exc.status, detail=exc.message)
         return ref.model_dump(mode="json")
@@ -187,7 +254,11 @@ def make_worker_router(ledger: Ledger, plugins: PluginRegistry, bus: EventBus, s
 
     router = APIRouter(prefix="/api/v1/worker", tags=["worker"])
     reg = terminals or TerminalRegistry()
-    _register_claim_and_events(router, ledger, bus, bind(bus, ledger, plugins), reg)
+    _register_claim_and_events(router, ledger, bus, bind(bus, ledger, plugins), reg,
+                               projects=getattr(settings, "coding_projects", None))
     _register_blobs(router, ledger, plugins, settings)
+    from pivot_app.api.git_evidence import register_worker_git_evidence
+
+    register_worker_git_evidence(router, ledger, settings, _auth_worker)
     register_worker_sync(router, ledger, reg)
     return router

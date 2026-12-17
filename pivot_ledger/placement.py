@@ -7,19 +7,46 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import and_, false, func, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
 from pivot_ledger.equipment import equipment_digest
 from pivot_ledger.guard import approval_params, gate_params_hash
+from pivot_ledger.repo_pin import task_pin
 from pivot_ledger.types import ClaimResult, canonical_json, sha256_text, utcnow
+
+
+PORTABLE_OS = "os=linux|darwin"
+PLATFORM_REQUIREMENTS = (PORTABLE_OS, "os=linux", "os=darwin")
+
+
+def platform_matches(requirement: str, labels: dict[str, Any]) -> bool:
+    # One explicit portable pair; arbitrary plugin labels still use literal equality.
+    if requirement == PORTABLE_OS:
+        return labels.get("os") in ("linux", "darwin")
+    return labels.get("os") == requirement.partition("=")[2]
+
+
+def executor_available(value: object) -> bool:
+    """Accept legacy presence flags and versions, never a failed probe or structured data."""
+    if isinstance(value, str):
+        return value.strip().casefold() not in {
+            "", "0", "false", "off", "none", "null", "unavailable", "unknown", "disabled", "missing",
+        }
+    return value is True or (type(value) in (int, float) and value > 0)
 
 
 def _labels_match(requires: list[str], worker_labels: dict[str, Any]) -> bool:
     for req in requires:
-        if "=" in req:
-            k, v = req.split("=", 1)
+        if req in PLATFORM_REQUIREMENTS:
+            if not platform_matches(req, worker_labels):
+                return False
+            continue
+        k, exact, v = req.partition("=")
+        if k.startswith("executor:") and not executor_available(worker_labels.get(k)):
+            return False
+        if exact:
             if str(worker_labels.get(k, "")) != v:
                 return False
         else:
@@ -79,7 +106,43 @@ def _lease_matched_job(db: Session, worker: S.Worker, job: S.Job, task: S.Task, 
     return ClaimResult(job_id=job.id, task_id=task.id, lease_token=lease_token, envelope=env)
 
 
-def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None) -> ClaimResult:
+def _candidates(worker_id, now, compatible, labels, pinned_repos=None):
+    # Filter before LIMIT so a busy card cannot starve other cards.
+    waiting = select(S.Message.id).where(
+        S.Message.task_id == S.Task.id, S.Message.role == "user",
+        S.Message.status.in_(("pending", "processing"))).exists()
+    stmt = (
+        select(S.Job)
+        .join(S.Task, S.Job.task_id == S.Task.id)
+        .where(S.Job.state == "pending", S.Job.available_at <= now, ~waiting,
+               S.Task.state.in_(("queued", "waiting", "working")))
+        .order_by(S.Task.priority.asc(), (S.Job.worker_id == worker_id).desc(), S.Job.created_at.asc())
+        .with_for_update(of=[S.Task, S.Job], skip_locked=True)
+        .limit(20)
+    )
+    # Linux-only jobs must not fill a Mac's whole candidate window (or vice versa).
+    for req in PLATFORM_REQUIREMENTS:
+        if not platform_matches(req, labels):
+            stmt = stmt.where(~S.Job.requires.contains([req]))
+    repo = S.Job.envelope["repo"]
+    matches = [and_(repo["key"].as_string() == key, repo["base_sha"].as_string() == sha)
+               for key, sha in (pinned_repos or {}).items()]
+    stmt = stmt.where(or_(S.Task.access != "worktree", or_(false(), *matches)))
+    if not compatible:
+        stmt = stmt.where(S.Job.envelope["input_only_v1"].as_boolean().is_not(True))
+    return stmt
+
+
+def _repo_allowed(task, job, pinned_repos):
+    if task.access != "worktree":
+        return True
+    pin = task_pin(job, task)
+    return bool(pin and (pinned_repos or {}).get(pin["key"]) == pin["base_sha"])
+
+
+def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None,
+              input_only: bool = False, reported_os: str | None = None,
+              pinned_repos: dict[str, str] | None = None) -> ClaimResult:
     """Claim one eligible pending job whose backoff has elapsed, via FOR UPDATE SKIP LOCKED."""
     if free_slots <= 0:
         return ClaimResult()
@@ -96,40 +159,35 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None) 
     quota = int(policy.value.get('max_concurrent', 8)) if policy else 8
     if db.scalar(active) >= quota or db.scalar(active.where(S.Job.worker_id == worker_id)) >= worker.capacity:
         return ClaimResult()
-    worker.last_seen_at = now
-    # Filter before LIMIT so a busy card cannot starve other cards.
-    waiting = select(S.Message.id).where(
-        S.Message.task_id == S.Task.id, S.Message.role == "user",
-        S.Message.status.in_(("pending", "processing"))).exists()
-    stmt = (
-        select(S.Job)
-        .join(S.Task, S.Job.task_id == S.Task.id)
-        .where(S.Job.state == "pending", S.Job.available_at <= now, ~waiting,
-               S.Task.state.in_(("queued", "waiting", "working")))
-        .order_by(S.Task.priority.asc(), (S.Job.worker_id == worker_id).desc(), S.Job.created_at.asc())
-        .with_for_update(of=[S.Task, S.Job], skip_locked=True)
-        .limit(20)
-    )
     labels = dict(worker.labels or {})
-    for job in db.scalars(stmt).all():
+    if reported_os is not None and reported_os != labels.get("os", ""):
+        return ClaimResult()
+    worker.last_seen_at = now
+    compatible = input_only is True and labels.get("input_only_v1") is True
+    for job in db.scalars(_candidates(worker_id, now, compatible, labels, pinned_repos)).all():
         task = db.get(S.Task, job.task_id)
         if task is None or task.state not in ("queued", "waiting", "working"):
             continue
+        if task.dispatch_spec.get("input_only_v1") or job.envelope.get("input_only_v1"):
+            if (not compatible or task.dispatch_spec.get("input_only_v1") is not True
+                    or job.envelope.get("input_only_v1") is not True):
+                continue
         # READ COMMITTED statement snapshots may predate the row lock.
         if db.scalar(select(S.Message.id).where(S.Message.task_id == task.id, S.Message.role == "user",
                 S.Message.status.in_(("pending", "processing"))).limit(1)):
             continue
         if task.dispatch_spec.get("review_pending") or task.dispatch_spec.get("intent_pending"):
             continue
-        if labels.get("readonly_only") and task.access != "readonly":
+        if (labels.get("readonly_only") and task.access != "readonly") or not _repo_allowed(task, job, pinned_repos):
             continue
         if not _labels_match(list(job.requires or []), labels):
             continue
         up_ok, upstream = _upstream_done(db, task.after_task_id)
-        from pivot_ledger.dependencies import check_inputs
-        if not check_inputs(db, job):
+        from pivot_ledger.dependencies import input_blocker
+        blocker = input_blocker(db, job)
+        if blocker:
             from pivot_ledger.guard import reuse_or_open_gate
-            task.blocker = task.next_action = '前序产物不可读，请核查来源后再继续。'
+            task.blocker = task.next_action = blocker
             task.state, job.state = 'waiting', 'blocked'
             reuse_or_open_gate(db, session_id=task.session_id, task_id=task.id, kind='clarify',
                                payload={'question':task.blocker, 'job_id':job.id}, now=now)

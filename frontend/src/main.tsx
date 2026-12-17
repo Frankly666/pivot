@@ -51,10 +51,19 @@ import { MantineProvider } from '@mantine/core'
 import { AppShell } from './features/shell/AppShell'
 import { pivotTheme } from './theme/pivotTheme'
 import { applyAppearance, getAppearanceMode, watchAppearance } from './lib/appearance'
+import './styles/desktop-palette.css'
+import './styles/mobile-toolbox-controls.css'
+import './styles/materials.css'
 
 /* Appearance mode: repaint now, then follow the OS colour scheme and other tabs. */
 applyAppearance(getAppearanceMode())
 watchAppearance()
+
+// Set by the actual loaded entry, not from an HTTP status response.
+const builtRelease = import.meta.env.VITE_PIVOT_BUILD_ID
+if (typeof builtRelease === 'string' && /^[0-9a-f]{40}$/.test(builtRelease)) {
+  document.documentElement.dataset.pivotBuild = builtRelease
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

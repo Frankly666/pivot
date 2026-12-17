@@ -1,0 +1,34 @@
+.p2-result {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+  color: var(--p2-muted, var(--ds-muted-foreground));
+  font: 13px/1.55 var(--p2-font, system-ui);
+  overflow-wrap: anywhere;
+}
+.p2-result p { color: var(--p2-ink); width: 100%; margin: 0; }
+.p2-result button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--p2-border);
+  color: var(--p2-ink);
+  background: var(--p2-surface);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.p2-result button:hover:not(:disabled) { background: var(--p2-hover); }
+.p2-result button:focus-visible { outline: 2px solid var(--p2-ring); outline-offset: 2px; }
+.p2-result button[data-result-confirm] { background: var(--p2-primary); color: var(--p2-on-primary); }
+.p2-result button[data-result-confirm]:hover:not(:disabled) { background: var(--p2-primary); }
+.p2-result button:disabled { cursor: default; color: var(--p2-muted); background: var(--p2-subtle); }
+@media (max-width: 767px), (pointer: coarse) {
+  .p2-result button { min-height: 44px; min-width: 44px; }
+}

@@ -119,7 +119,7 @@ describe('official E5 silent card', () => {
   it('keeps only the info shell: head / title / body lines, no kernel chrome', () => {
     const html = card(item({ state: 'working', priority: 1 }))
     expect(html).toContain('status-icon')
-    expect(html).toContain('进行中')
+    expect(html).toContain('执行中')
     expect(html).toContain('P1')
     expect(html).toContain('card__line')
     expect(html).not.toContain('card__identifier')
@@ -325,14 +325,18 @@ describe('wall rendering', () => {
     expect((html.match(/data-mission-card-id=/g) ?? []).length).toBe(20)
     expect(html).toContain('还有 11 条已完成任务')
   })
-  it('stacks three vertical columns and keeps the offline banner in the wall', () => {
-    const view = { ...INITIAL_STATE, connected: true, items: [item()], gates: [gate('clarify', null)] }
+  it('separates local drafts from four kernel groups in four tracks and preserves the offline banner', () => {
+    const view = { ...INITIAL_STATE, connected: true, items: [item(), item({ id: 'previous', state: 'cancelled' })], gates: [gate('clarify', null)] }
     const html = renderToStaticMarkup(createElement(MissionControlStage, { view, dispatch: {} as never, theme: 'light-frost' }))
     expect(html).not.toContain('data-clarify-gate')
     expect(html).not.toContain('mission-clarify')
     expect(html).not.toContain('等待回答')
-    expect((html.match(/data-mission-section=/g) ?? []).length).toBe(4)
-    expect(html.match(/data-mission-section="[^"]+"/g)).toEqual(['data-mission-section="attention"', 'data-mission-section="running"', 'data-mission-section="completed"', 'data-mission-section="archived"'])
+    const tracks = [...html.matchAll(/data-mission-column-id="([^"]+)"/g)].map(match => match[1])
+    const groups = [...html.matchAll(/data-mission-section="([^"]+)"/g)].map(match => match[1])
+    expect(tracks).toEqual(['todo', 'running', 'attention', 'completed'])
+    expect(groups).toEqual(['todo', 'running', 'attention', 'completed', 'archived'])
+    expect(html).toContain('data-board-action="create-todo"')
+    expect(html).toContain('data-board-group="archived"')
     const offline = renderToStaticMarkup(createElement(MissionControlStage, { view: { ...view, connected: false }, dispatch: {} as never, theme: 'light-frost' }))
     expect(offline).toContain('data-mission-offline')
     expect(offline).toContain('data-mission-section="archived"')

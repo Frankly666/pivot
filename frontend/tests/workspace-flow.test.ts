@@ -44,9 +44,9 @@ describe('桌面任务流程', () => {
     expect(renderToStaticMarkup(createElement(TaskBrief, { ...props, item: { ...task, state: 'working' } }))).not.toContain('查看节点')
   })
 
-  it('只显示有内核来源的列，保留用户先前调整的顺序', () => {
+  it('本地待办与内核桶独立，恢复之前调整的轨道顺序', () => {
     expect(parseColumnOrder('["todo","running","attention","archived","completed"]'))
-      .toEqual(['running', 'attention', 'archived', 'completed'])
+      .toEqual(['todo', 'running', 'attention', 'completed'])
     const { sections } = buildMissionProjection([task, { ...task, id: 'other', state: 'waiting' }])
     expect(sections.map((s) => s.id)).toEqual(['attention', 'running', 'completed', 'archived'])
     expect(sections[0]?.items[0]?.id).toBe('other')
@@ -125,22 +125,44 @@ describe('桌面任务流程', () => {
       createElement(AgentRow, {
         id: 'codex', initial: baseProfile, models: ['workbuddy/hy4std', 'workbuddy/hy4flash'],
         transport, connected: true, onlineNodes: 1, open: true, onToggle: vi.fn(),
+        detection: { adapter: true, remote: true, status: '已上报' },
       }),
     ))
     expect(expanded).toContain('Codex')
-    expect(expanded).toContain('1 节点在线')
+    expect(expanded).toContain('1 节点上报')
+    expect(expanded).not.toContain('1 节点在线')
     expect(expanded).toContain('思考强度 高 · 并发 2 · 超时 900s')
     expect(expanded).toContain('任务权限 · 只读')
-    expect(expanded).toContain('接入执行节点')
+    expect(expanded).toContain('不会安装或登记节点')
+    expect(expanded).not.toContain('接入执行节点')
+    expect(expanded).not.toContain('通过下方入口')
+
+    const bundled = renderToStaticMarkup(createElement(MantineProvider, { theme: pivotTheme, env: 'test' },
+      createElement(AgentRow, {
+        id: 'claude-code', initial: baseProfile, models: ['workbuddy/hy4std'],
+        transport, connected: true, open: true, onToggle: vi.fn(),
+      }),
+    ))
+    expect(bundled).toContain('接入执行节点')
 
     const disabled = renderToStaticMarkup(createElement(MantineProvider, { theme: pivotTheme, env: 'test' },
       createElement(AgentRow, {
-        id: 'pi', initial: { ...baseProfile, enabled: false }, models: ['workbuddy/hy4std'],
+        id: 'claude-code', initial: { ...baseProfile, enabled: false }, models: ['workbuddy/hy4std'],
         transport, connected: true, open: true, onToggle: vi.fn(),
       }),
     ))
     expect(disabled).toContain('已停用')
     expect(disabled).toContain('启用该执行器后，可进行本机配置或生成远程接入说明。')
+
+    const preset = renderToStaticMarkup(createElement(MantineProvider, { theme: pivotTheme, env: 'test' },
+      createElement(AgentRow, {
+        id: 'pi', initial: { ...baseProfile, enabled: false }, models: ['workbuddy/hy4std'],
+        transport, connected: true, open: true, onToggle: vi.fn(),
+      }),
+    ))
+    expect(preset).toContain('已停用')
+    expect(preset).toContain('可保存预设')
+    expect(preset).not.toContain('可进行本机配置')
   })
 
   it('任务流程线按真实租约与进度事件构建泳道，排队时给出具体缺口原因', () => {

@@ -1,0 +1,57 @@
+/* The Skill sheet is a portal; share dimensions, not button resets. */
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse) {
+  :root {
+    --p2-control-target: 44px;
+    --p2-action-height: 48px;
+    --p2-control-radius: 14px;
+    --p2-sheet-radius: 20px;
+  }
+
+  .plugin-library .pl-frame > header .pl-primary,
+  .caps .tb-launch button[data-toolbox-action] {
+    --entry-pressed: color-mix(in srgb, var(--p2-primary), var(--p2-surface) 14%);
+    min-width: var(--p2-control-target);
+    min-height: var(--p2-action-height);
+    padding: 8px 16px;
+    border-radius: var(--p2-control-radius);
+    border-color: transparent;
+    font: 500 15px/1.4 var(--p2-font);
+    transition: none;
+  }
+
+  /* Keep a single prominent action when switching tools or reviewing an import. */
+  .plugin-library .pl-frame:has(.tb-launch) > header .pl-primary,
+  .plugin-library .pl-frame > header .pl-primary[aria-expanded=true],
+  .caps .tb-launch button[data-toolbox-action=library] {
+    --entry-pressed: var(--p2-hover);
+    color: var(--p2-ink);
+    background: var(--p2-subtle);
+  }
+
+  .caps .tb-launch button[data-toolbox-action]:disabled {
+    color: var(--p2-muted);
+    background: var(--p2-subtle);
+    opacity: 1;
+  }
+
+  .plugin-library .pl-frame > header .pl-primary:focus-visible,
+  .caps .tb-launch button[data-toolbox-action]:focus-visible {
+    outline: 2px solid var(--p2-ring);
+    outline-offset: 2px;
+  }
+
+  .plugin-library .pl-frame > header .pl-primary:active,
+  .caps .tb-launch button[data-toolbox-action]:enabled:active {
+    background-color: var(--entry-pressed);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .plugin-library .pl-frame > header .pl-primary,
+    .caps .tb-launch button[data-toolbox-action] { transition: background-color 100ms ease-out; }
+  }
+}
+
+@media (max-width: 540px) {
+  .caps .tb-launch > div:last-child,
+  .caps .tb-launch button[data-toolbox-action] { flex: 1 1 auto; }
+}

@@ -6,7 +6,7 @@
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
 /** SA-33 projection: 3 columns × 280 (进行中 · 待你处理 · 已归档) + board-level 已完成 fold. */
-import type { WorkItemDto } from '../../contracts/api'
+import type { GateDto, WorkItemDto } from '../../contracts/api'
 import {
   classifyBucket, COLUMN_TITLES, DEFAULT_COLUMN_ORDER, countMissionBuckets, endedColumnCount,
   type BucketSection, type ColumnSection, type MissionBoardColumnId, type MissionBucket, type MissionFilter,
@@ -42,6 +42,7 @@ export function buildMissionProjection(
   items: readonly WorkItemDto[],
   filterOrQuery: MissionFilter | string = 'all',
   legacyQuery = '',
+  gates: readonly GateDto[] = [],
 ): MissionProjection {
   const query = typeof filterOrQuery === 'string' && !isMissionFilter(filterOrQuery) ? filterOrQuery : legacyQuery
   const q = query.trim().toLowerCase()
@@ -50,12 +51,11 @@ export function buildMissionProjection(
     : items
 
   const buckets: Record<MissionBucket, WorkItemDto[]> = { attention: [], running: [], completed: [], archived: [] }
-  for (const item of matched) buckets[classifyBucket(item)].push(item)
+  for (const item of matched) buckets[classifyBucket(item, gates)].push(item)
 
   const archived: BucketSection = { bucket: 'archived', title: '已归档', items: buckets.archived }
   const byId: Record<MissionBoardColumnId, ColumnSection> = {
-    // SA-84 #3: the Todo column has no independent kernel data — it is always empty and never
-    // receives 待你处理 cards.
+    // Local drafts are projected only by boardTracks; never fabricate kernel rows.
     todo: { id: 'todo', bucket: 'todo', title: COLUMN_TITLES.todo, count: 0, items: [], archived },
     running: { id: 'running', bucket: 'running', title: COLUMN_TITLES.running, count: buckets.running.length, items: buckets.running, archived },
     attention: { id: 'attention', bucket: 'attention', title: COLUMN_TITLES.attention, count: buckets.attention.length, items: buckets.attention, archived },
@@ -67,7 +67,7 @@ export function buildMissionProjection(
     archived: buckets.archived,
     count: endedColumnCount(buckets.completed.length, buckets.archived.length),
   }
-  return { sections: DEFAULT_COLUMN_ORDER.map((id) => byId[id]), counts: countMissionBuckets(items), archived, history }
+  return { sections: DEFAULT_COLUMN_ORDER.map((id) => byId[id]), counts: countMissionBuckets(items, gates), archived, history }
 }
 
 function isMissionFilter(value: string): value is MissionFilter {

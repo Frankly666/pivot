@@ -13,7 +13,9 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
-from pivot_worker.config import WorkerConfig
+from pivot_worker.config import WorkerConfig, runtime_labels
+from pivot_worker.pinned_repo import WorkspaceBindingError, evidence_detail, repo_inventory, without_local_roots
+from pivot_worker import input_only
 from pivot_worker.attachments import materialize_attachments
 from pivot_worker.executors import (
     DEFAULT_READONLY_FALLBACK_MODEL,
@@ -30,7 +32,7 @@ from pivot_worker.procguard import ChildGroupRegistry, ChildRecordStore, JobChil
 from pivot_worker.protocol import WorkerHttpClient
 from pivot_worker.terminal import TerminalManager
 from pivot_worker.watchdog import WatchdogMonitor
-from pivot_worker.workspace import materialize_claude_config, prepare_workspace
+from pivot_worker.workspace import materialize_claude_config, prepare_workspace, worktree_for
 
 _END = object()
 _POLL_S = 0.2
@@ -168,7 +170,9 @@ class WorkerHost:
         found = discover_executors([cfg.state_dir / "executors"])
         model_kw = {"model_map": cfg.model_map, "readonly_model": cfg.readonly_model or DEFAULT_READONLY_MODEL, "fallback_model": cfg.fallback_model or DEFAULT_READONLY_FALLBACK_MODEL}
         if isinstance(found.get("claude-code"), ClaudeCodeExecutor):
-            found["claude-code"] = ClaudeCodeExecutor(**model_kw)
+            if cfg.managed_gateway_url:
+                model_kw["fallback_model"] = ""
+            found["claude-code"] = ClaudeCodeExecutor(binary=cfg.managed_claude_bin, **model_kw)
         return {name: found[name] for name in cfg.enabled_executors if name in found and name != "fake"}
 
     def executor_inventory(self) -> list[dict[str, Any]]:
@@ -190,26 +194,53 @@ class WorkerHost:
         return True
 
     def _claim(self, wait_s: int) -> dict[str, Any] | None:
-        caps = {"terminal": True, "readonly_only": self.cfg.readonly_only}
+        labels = runtime_labels(self.cfg.labels)
+        if labels["os"] == "unsupported":
+            return None
+        linux = labels["os"] == "linux" and not self.cfg.managed_gateway_url
+        caps = {"terminal": linux, "readonly_only": self.cfg.readonly_only,
+                "input_only_v1": linux and type(self.executors.get("claude-code")) is ClaudeCodeExecutor}
+        inventory = self.executor_inventory()
+        supports_coding = (linux and not self.cfg.readonly_only and labels.get("git")
+                           and any(x["name"] == "claude-code" and x["version"] != "unavailable" for x in inventory))
+        repos = repo_inventory(self.cfg.project_root, self.cfg.projects) if supports_coding else {}
+        if repos:
+            caps["pinned_repo_v1"] = True
         try:
-            return self.client.claim(free_slots=1, labels=self.cfg.labels, executors=self.executor_inventory(), wait_s=wait_s, capabilities=caps)
+            return self.client.claim(free_slots=1, labels=labels, executors=inventory, wait_s=wait_s, capabilities=caps,
+                                     **({"pinned_repos": repos} if repos else {}))
         except TypeError:  # legacy test doubles
-            return self.client.claim(free_slots=1, labels=self.cfg.labels, executors=self.executor_inventory(), wait_s=wait_s)
+            return self.client.claim(free_slots=1, labels=labels, executors=self.executor_inventory(), wait_s=wait_s)
 
     def handle_command(self, command: dict[str, Any]) -> None:
-        self.terminals.handle(command)
+        if not self.cfg.managed_gateway_url:
+            self.terminals.handle(command)
 
-    def _prepare_job(self, job: dict[str, Any]) -> tuple[dict[str, Any], ExecutorAdapter]:
+    def _prepare_job(self, job: dict[str, Any]) -> tuple[dict[str, Any], ExecutorAdapter, tuple[Path, ...]]:
         ex_name = str(job.get("executor") or "")
+        if self.cfg.managed_gateway_url:
+            model = job.get("model")
+            if not isinstance(model, str) or "/" not in model or model.startswith("-") or any(c.isspace() for c in model):
+                raise RuntimeError("managed Worker needs the dispatched gateway model id")
         adapter = self.executors.get(ex_name)
         if adapter is None:
             raise RuntimeError(f"no matching executor capability for job: {ex_name!r}")
+        if "input_only_v1" in job:
+            if self.cfg.managed_gateway_url:
+                raise RuntimeError("managed Worker does not offer input-only isolation")
+            input_only.validate(job, adapter)
+        if "attachment_files" in job or "attachment_dir" in job:
+            raise RuntimeError("attachment paths must come from this Worker")
         if job.get("attachments") and not adapter.probe().capabilities.attachments:
             raise RuntimeError(f"executor does not support attachment handoff: {ex_name}")
         from pivot_worker.references import with_sources
         job = with_sources(self.client, job)
-        attachment_dir = materialize_attachments(self.client, job, self.cfg.state_dir)
-        return ({**job, "attachment_dir": str(attachment_dir)} if attachment_dir else job), adapter
+        files = materialize_attachments(self.client, job, self.cfg.state_dir)
+        if files:
+            job = {**job, "attachment_dir": str(files[0].parent)}
+            if (job.get("access") or "readonly") == "readonly" and isinstance(adapter, ClaudeCodeExecutor):
+                job["attachment_files"] = tuple(map(str, files))
+        return job, adapter, files
 
     def reap_orphans(self) -> list[dict[str, Any]]:
         """Kill executor groups a previous Worker left behind, if they still are that Job's executor."""
@@ -221,33 +252,42 @@ class WorkerHost:
         self.terminals.close_all()
         self.children.kill_all()
 
-    def _spawn(self, job: dict[str, Any], adapter: ExecutorAdapter) -> subprocess.Popen[str]:
+    def _launch(self, job, adapter):
+        if "input_only_v1" in job:
+            return input_only.launch(job, adapter, self.cfg.state_dir, spawn_contained)
+        ws = prepare_workspace(job, self.cfg.state_dir, project_root=self.cfg.project_root, projects=self.cfg.projects)
         plugin_info = job.get("plugin") or {}
-        plugin_dir = self.client.ensure_plugin_cached(
-            str(plugin_info.get("name") or ""),
-            str(plugin_info.get("sha256") or ""),
-            str(plugin_info.get("bundle_uri") or ""),
-            self.cfg.state_dir / "plugins",
-        )
-        ws = prepare_workspace(job, self.cfg.state_dir)
+        plugin_dir = self.client.ensure_plugin_cached(str(plugin_info.get("name") or ""),
+            str(plugin_info.get("sha256") or ""), str(plugin_info.get("bundle_uri") or ""), self.cfg.state_dir / "plugins")
         equipment = list(job.get("equipment") or [])
         cfg_dir = self.cfg.state_dir / "configs" / str(job["job_id"])
-        # A client without the method (a Worker older than SA-89, or a test double) cannot run a job that carries a skill.
         fetch = getattr(self.client, "fetch_skill", None)
-        materialized = materialize_claude_config(cfg_dir, template_dir=self.cfg.template_dir, plugin_dir=plugin_dir, job_model=job.get("model"), equipment=equipment, skill_fetch=fetch)
+        gateway = None
+        if self.cfg.managed_gateway_url:
+            token = os.environ.get("PIVOT_MAGPIE_TOKEN")
+            if not token:
+                raise RuntimeError("managed Worker needs its configured Magpie authorization")
+            gateway = (self.cfg.managed_gateway_url, token)
+        materialized = materialize_claude_config(cfg_dir, template_dir=self.cfg.template_dir, plugin_dir=plugin_dir, job_model=job.get("model"), equipment=equipment, skill_fetch=fetch, gateway=gateway)
         env = dict(os.environ)
         strip_control_plane_secrets(env)
+        if gateway is not None:
+            # No shell/login overrides reach the CLI. The explicit gateway and
+            # its token are passed only in the job's private settings.
+            env = {"HOME": str(self.cfg.state_dir / "home"), "PATH": os.defpath, "LANG": "C.UTF-8"}
         guard_bin = ensure_boundary_guard_shims(self.cfg.state_dir / "guard_bin")
         env["PATH"] = f"{guard_bin}:{env.get('PATH', '')}"
         env["CLAUDE_CONFIG_DIR"] = str(cfg_dir)
-        # An MCP server names the credentials it needs; the values come from this machine only, and travel to
-        # the server through the executor's environment (control-plane secrets already stripped), never a file.
+        # MCP credential values come from the Worker, never from the envelope.
         missing = [key for key in materialized["mcp_env_keys"] if not env.get(key)]
         if missing:
             print(f"job={job['job_id']} mcp credentials not set on this machine: {', '.join(missing)}", flush=True)
         apply_git_boundary_config(env, external_approved=job.get("access") == "external")
         cmd = adapter.build_cmd(job, ws, config_dir=cfg_dir, plugin_dir=plugin_dir)
-        proc = spawn_contained(cmd, cwd=str(ws), env=env)
+        return spawn_contained(cmd, cwd=str(ws), env=env), cmd, ws
+
+    def _spawn(self, job: dict[str, Any], adapter: ExecutorAdapter) -> subprocess.Popen[str]:
+        proc, cmd, ws = self._launch(job, adapter)
         # `pgid == pid` (own session). The record is what a later Worker checks before killing this group.
         child = JobChild(job_id=str(job["job_id"]), pgid=proc.pid, marker=Path(cmd[0]).name, workspace=str(ws))
         self.children.add(child)
@@ -271,6 +311,11 @@ class WorkerHost:
         self.child_records.remove(child.job_id)
 
     def _send(self, job: dict[str, Any], lease: str, kind: str, summary: str, detail: dict[str, Any], *, question: str | None = None, artifacts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        if job.get("access") == "worktree":
+            workspace = worktree_for(self.cfg.state_dir, job["job_id"])
+            roots = (workspace, self.cfg.project_root, self.cfg.state_dir)
+            summary, question = without_local_roots(summary, *roots), without_local_roots(question, *roots)
+            detail = evidence_detail(detail, *roots)
         ack = self.client.send_event(_make_event(job, kind, summary, detail, question=question, artifacts=artifacts, session_id=detail.get("session_id")), lease_token=lease)
         for c in ack.get("commands") or []:
             if c.get("kind") == "inject" and self.on_inject:
@@ -295,7 +340,8 @@ class WorkerHost:
             if not parsed.summary and parsed.session_id:
                 self._store_session(self.cfg.state_dir / "configs" / str(job["job_id"]), parsed.session_id)
                 continue  # a metadata-only frame is not a progress receipt
-            warn = watchdog.record_output(parsed.summary, parsed.detail) if parsed.summary and parsed.kind not in FINAL_KINDS else None
+            warn = (watchdog.record_output(parsed.summary, parsed.detail, tool_name=parsed.tool_name)
+                    if parsed.summary and parsed.kind not in FINAL_KINDS else None)
             if warn:
                 ack = self._send(job,lease,'progress',warn,{'headline':warn,'points':list(watchdog.recent_summaries),'risks':[warn]})
                 if _is_refused(ack):
@@ -312,7 +358,8 @@ class WorkerHost:
                 return None, ack
         return None, ack
 
-    def _report(self, job: dict[str, Any], lease: str, final: ParsedOutput | None, rc: int, extra_artifacts: list[tuple[str, str, bytes]] | None) -> dict[str, Any]:
+    def _report(self, job: dict[str, Any], lease: str, final: ParsedOutput | None, rc: int, extra_artifacts: list[tuple[str, str, bytes]] | None,
+                *, final_workspace: Path | None = None) -> dict[str, Any]:
         """Close the job only on a legal final receipt plus exit code 0; artifacts are uploaded after that check."""
         if final is None and rc == 0:
             detail = {"headline": "无终结回执", "points": [], "risks": ["missing_final_receipt"]}
@@ -328,9 +375,23 @@ class WorkerHost:
         artifacts = list(extra_artifacts or [])
         if final.report.strip():
             # The ledger clips the summary to 180 chars; the full conclusion is the evidence the user reads.
-            title = f"{fold_line(str(job.get('goal') or ''), 40) or 'report'}.md"
-            artifacts.append(("report", title, final.report.encode("utf-8")))
+            goal, report = str(job.get("goal") or ""), final.report
+            if job.get("access") == "worktree":
+                roots = (worktree_for(self.cfg.state_dir, job["job_id"]), self.cfg.project_root, self.cfg.state_dir)
+                goal, report = without_local_roots(goal, *roots), without_local_roots(report, *roots)
+            title = f"{fold_line(goal, 40) or 'report'}.md"
+            artifacts.append(("report", title, report.encode("utf-8")))
         refs = [self.client.upload_artifact(data, job_id=job["job_id"], lease_token=lease, kind=kind, title=title) for kind, title, data in artifacts]
+        if final_workspace is not None and job.get("git_snapshot_paths"):
+            # Snapshot the completed process's actual workspace. A refused or
+            # failed capture can't turn into part of the ordinary report.
+            try:
+                from pivot_worker.git_evidence import capture
+
+                if evidence := capture(job, final_workspace, self.cfg):
+                    self.client.stage_git_snapshot(evidence, job=job, lease_token=lease)
+            except (ImportError, OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+                print("Git evidence unavailable; ordinary receipt unchanged", flush=True)
         from pivot_worker.receipt import submit_completion
         return submit_completion(self._send, self._refuse, job, lease, final, refs, artifacts)
 
@@ -355,13 +416,17 @@ class WorkerHost:
             headline = f"本机 Worker 只接只读任务，该任务需要 {access} 权限的 Worker"
             return self._refuse(job, lease, headline, f"{headline}（access={access}）", "worker_readonly_only")
         try:
-            job, adapter = self._prepare_job(job)
+            job, adapter, files = self._prepare_job(job)
             proc = self._spawn(job, adapter)
+        except WorkspaceBindingError:
+            return self._refuse(job, lease, "未定位已登记的项目提交", "工作区与所选项目提交不匹配，未启动执行器。",
+                                "workspace_not_verified")
         except Exception as exc:  # noqa: BLE001 - a Job this Worker cannot start must close, not hang and not kill the host
             self.child_records.remove(str(job.get("job_id") or ""))
             return self._refuse(job, lease, "执行器无法启动", f"执行器无法启动（{type(exc).__name__}），未执行任何动作", "executor_unavailable")
         child = self.children.get(getattr(proc, "pid", None))
-        watchdog = WatchdogMonitor(silence_timeout_s=self.silence_timeout_s,limit_s=int(job.get("timeout_s") or 1800))
+        watchdog = WatchdogMonitor(silence_timeout_s=self.silence_timeout_s, limit_s=int(job.get("timeout_s") or 1800),
+                                  attachment_files=files if access == "readonly" else ())
         watchdog.workspace = child.workspace if child else ""
         if job.get("grace"):
             watchdog.repeat_threshold, watchdog.silence_timeout_s = 8, watchdog.silence_timeout_s*2
@@ -375,7 +440,8 @@ class WorkerHost:
                 with self.io.lock:
                     self.io.running[job['job_id']] = (proc,watchdog,job['fencing_token'])
                 if job.get('schema') == 'pivot.job/v2':
-                    receipt = self._send(job,lease,'heartbeat','心跳',{'workspace_path':child.workspace})
+                    detail = {} if access == 'worktree' else {'workspace_path':child.workspace}
+                    receipt = self._send(job,lease,'heartbeat','心跳',detail)
                     if _is_refused(receipt):
                         return receipt
             final, ack = self._stream(job, lease, adapter, proc, watchdog, outbox, beat)
@@ -384,7 +450,16 @@ class WorkerHost:
                 return ack
             if beat.halt.is_set():
                 return beat.refusal
-            return self._report(job, lease, final, _reap(proc, adapter), extra_artifacts)
+            rc = _reap(proc, adapter)
+            workspace = None
+            if child and job.get("git_snapshot_paths"):
+                try:
+                    os.killpg(child.pgid, 0)
+                except ProcessLookupError:
+                    workspace = Path(child.workspace)
+                except OSError:
+                    pass  # An unverified process group isn't eligible for capture.
+            return self._report(job, lease, final, rc, extra_artifacts, final_workspace=workspace)
         finally:
             beat.stop()
             if proc.poll() is None:

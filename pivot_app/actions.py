@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Iterable, Literal
+from typing import Any, Iterable, Literal, Mapping
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -191,7 +191,7 @@ class ActionProjector:
         scope = ACTION_SCOPES.get(kind)
         if scope is None:
             return False, None
-        rows = [db.get(S.Idempotency, (name, command_id)) for name in set(ACTION_SCOPES.values())]
+        rows = [db.get(S.Idempotency, (name, command_id)) for name in {*ACTION_SCOPES.values(), "result_action"}]
         row = db.get(S.Idempotency, (scope, command_id))
         if not any(rows):
             return False, None
@@ -215,9 +215,9 @@ class ActionProjector:
         return card
 
 
-def resolve_gate_action(projector: ActionProjector, bus: EventBus, ledger: Ledger, decision_id: str, gate_id: str, decision: str, text: str | None, session_id: str | None) -> GateResolutionCard:
+def resolve_gate_action(projector: ActionProjector, bus: EventBus, ledger: Ledger, decision_id: str, gate_id: str, decision: str, text: str | None, session_id: str | None, *, project_pins: Mapping[str, str] | None = None) -> GateResolutionCard:
     """Shared by the legacy resolve route and the generic action route; publishes gate, then the fresh card."""
-    res = ledger.resolve_gate(decision_id, gate_id, "user", decision, text, session_id)  # type: ignore[arg-type]
+    res = ledger.resolve_gate(decision_id, gate_id, "user", decision, text, session_id, project_pins=project_pins)  # type: ignore[arg-type]
     bus.publish("gate", {"gate": res.gate.model_dump(mode="json")}, session_id=res.gate.session_id, channel="web")
     # A session clarify answer becomes a conversational turn: publish its receipt like post_message does.
     answer = ledger.clarify_answer_message(res.gate.id, res.gate.session_id) if res.turn else None
@@ -244,7 +244,8 @@ def _execute(projector: ActionProjector, bus: EventBus, ledger: Ledger, plugins:
         raise HTTPException(status_code=409, detail="按钮已过期，请刷新")
     created = ledger.create_task(req.command_id, TaskSpec(title=spec.label, goal=render_goal(spec.goal or spec.label, card), plugin=target.manifest.name, after_task=card.id,  # type: ignore[arg-type]
                                                          session_id=session_id, access=target.manifest.access, requires=tuple(target.manifest.requires),
-                                                         plugin_sha256=target.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{target.manifest.name}/{target.sha256}.tar"))
+                                                         plugin_sha256=target.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{target.manifest.name}/{target.sha256}.tar"),
+                                require_repo_pin=True)
     projector.publish(bus, created.id, gates=True)
     return created.id
 

@@ -72,16 +72,37 @@ def register_artifact(db: Session, job: S.Job, sha256_val: str, kind: str, title
     )
 
 
-def _receipt_problem(db: Session, job: S.Job, clean_sum: str, clean_det: dict[str, Any], artifacts: list[Any]) -> str | None:
+def _receipt_problem(db: Session, job: S.Job, clean_sum: str, clean_det: dict[str, Any], artifacts: list[Any], *, hold_review: bool = False, task: S.Task | None = None) -> str | None:
     """Return why a `completed` receipt is not credible, or None when it carries evidence."""
     for art in artifacts:
         if not _artifact_registered(db, job.id, art.sha256, art.kind):
             return f"artifact_not_uploaded_for_job:{art.sha256[:12]}"
     from pivot_ledger.receipts import problem
     error = problem(clean_sum, clean_det)
+
+    if task is not None and not hold_review:
+        from pivot_ledger.source_reports import expected
+        from pivot_ledger.requirements import read_report
+        if proof := expected(db, task, job):
+            if len(artifacts) == 1 and read_report(
+                db, artifacts[0].model_dump(), source=(proof, clean_sum, clean_det)
+            ):
+                return None
+            return error or 'source_report_mismatch'
+    if hold_review:
+        from pivot_ledger.release_assessment import receipt_without_observed_gap, reports_observed_gap
+        from pivot_ledger.requirements import read_report
+        if error == "no_action_without_checks_and_reason" and any(
+            reports_observed_gap(read_report(db, a.model_dump(), hold_review=True)) for a in artifacts
+        ):
+            error = receipt_without_observed_gap(clean_sum, clean_det)
     if error == 'empty_or_placeholder_conclusion' and clean_sum.strip() and artifacts:
         from pivot_ledger.requirements import read_report
-        if any(read_report(db, a.model_dump()) for a in artifacts):
+        headline = clean_det.get('headline')
+        # A scalar report cannot rescue a contradictory visible card result.
+        allow_scalar = not hold_review and (not headline or headline == clean_sum[:80])
+        if any(read_report(db, a.model_dump(), allow_scalar=allow_scalar, scalar_summary=clean_sum)
+               for a in artifacts):
             return None
     return error
 
@@ -192,9 +213,19 @@ def _apply_transition(db: Session, *, worker_id: str, task: S.Task, job: S.Job, 
     )
 
 
+def lock_job(db: Session, job_id: str):
+    """Lock in the same order for receipts and artifact registration."""
+    task = db.scalar(select(S.Task).join(S.Job).where(S.Job.id == job_id).with_for_update(of=S.Task))
+    job = db.scalars(select(S.Job).where(S.Job.id == job_id).with_for_update()).first()
+    return task, job
+
+
+def current_lease(job: S.Job, now: Any) -> bool:
+    return bool(job.state == "leased" and job.lease_token_hash and job.lease_until and job.lease_until > now)
+
+
 def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | dict[str, Any], *, now: Any = None) -> EventAck:
     """Guard order: event_id -> schema -> identity -> fencing -> terminal -> paused -> policy -> receipt -> transition."""
-    now = now or utcnow()
     raw_eid = raw_event.get("event_id", "") if isinstance(raw_event, dict) else raw_event.event_id
     if raw_eid and db.get(S.Event, raw_eid) is not None:
         return EventAck(event_id=raw_eid, status="duplicate")
@@ -206,11 +237,10 @@ def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | d
         return _audit_reject(db, raw_eid or f"evt_bad_{uuid.uuid4().hex[:8]}", None, None, worker_id, "rejected_schema", str(exc))
     if db.get(S.Event, ev.event_id) is not None:
         return EventAck(event_id=ev.event_id, status="duplicate")
-    worker = db.get(S.Worker, worker_id)
-    task = db.scalar(select(S.Task).join(S.Job).where(S.Job.id == ev.job_id).with_for_update(of=S.Task))
+    task, job = lock_job(db, ev.job_id)
     if db.get(S.Event, ev.event_id) is not None:
         return EventAck(event_id=ev.event_id, status="duplicate")
-    job = db.scalars(select(S.Job).where(S.Job.id == ev.job_id).with_for_update()).first()
+    worker = db.get(S.Worker, worker_id)
     if worker is None or worker.revoked or job is None or job.worker_id != worker_id:
         return _audit_reject(db, ev.event_id, ev.job_id, job.task_id if job else None, worker_id, "rejected_identity", "worker_or_job_mismatch")
     if job.lease_token_hash and (not ev.lease_token or sha256_text(ev.lease_token) != job.lease_token_hash):
@@ -221,6 +251,10 @@ def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | d
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_stale_fencing", f"expected={job.fencing_token},got={ev.fencing_token}")
     if task.state in TERMINAL_TASK_STATES or job.state != "leased":
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_terminal", f"task={task.state},job={job.state}")
+    # A row lock can outlast the lease. The sweeper handles requeue, not validity.
+    now = now or utcnow()
+    if not current_lease(job, now):
+        return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_stale_fencing", "lease_not_current")
     rt = db.get(S.Setting, ("runtime", "paused"))
     if (rt and bool((rt.value or {}).get("paused", False))) or worker.paused:
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_paused", "system_or_worker_paused")
@@ -233,7 +267,10 @@ def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | d
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id,
                              "rejected_receipt", "unregistered_artifact")
     if ev.kind == WorkerEventKind.COMPLETED:
-        problem = _receipt_problem(db, job, clean_sum, clean_det, list(ev.artifacts))
+        from pivot_ledger.release_assessment import rollback_review_revision
+        revision = rollback_review_revision(task)
+        problem = _receipt_problem(db, job, clean_sum, clean_det, list(ev.artifacts), task=task,
+                                   hold_review=revision is not None and job.envelope.get("revision") == revision)
         if not problem and not task.dispatch_spec:
             from pivot_ledger.requirements import check_documents, manifest, read_report
             req = manifest('', job.envelope.get('goal', ''))
@@ -243,6 +280,12 @@ def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | d
                     problem = 'missing_required_report'
         if problem:
             return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_receipt", problem)
+        if task.access == "worktree":
+            from pivot_ledger.git_evidence import accepted_pointer
+
+            if digest := accepted_pointer(db, task, job):
+                clean_det.update(git_snapshot_sha256=digest, git_snapshot_fence=job.fencing_token,
+                                 git_snapshot_attempt=job.attempts)
     worker.last_seen_at = now
     _apply_transition(db, worker_id=worker_id, task=task, job=job, ev=ev, clean_sum=clean_sum, clean_det=clean_det, now=now)
     return EventAck(event_id=ev.event_id, status="accepted", cancel=False)

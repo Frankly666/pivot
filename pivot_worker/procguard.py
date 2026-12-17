@@ -56,10 +56,10 @@ def parent_death_preexec() -> Callable[[], None] | None:
     return _set
 
 
-def spawn_contained(cmd: list[str], *, cwd: str, env: dict[str, str]) -> subprocess.Popen[str]:
+def spawn_contained(cmd: list[str], *, cwd: str, env: dict[str, str], stdin=None) -> subprocess.Popen[str]:
     """Start `cmd` in its own process group (so `pgid == pid`) and tie it to this process's lifetime."""
     return subprocess.Popen(
-        cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        cmd, cwd=cwd, env=env, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         start_new_session=True, preexec_fn=parent_death_preexec(),
     )
 

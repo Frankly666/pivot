@@ -12,8 +12,10 @@ from typing import Any
 from pivot_loop import run_turn
 from pivot_tools.lookup import make_lookup_tool
 from pivot_ai import StreamEvent, StreamFn, make_anthropic_stream_fn
+from pivot_app.coordinator import InvalidDecision
 from pivot_app.decision import Answer, Decision, find_unknown_plugins, fallback_clarify, safe_parse_decision
 from pivot_app.model_catalog import ModelCatalog, selected_model
+from pivot_app.model_text import MODEL_ERRORS, TIMEOUT_ERRORS, TextStreamError
 from pivot_app.message_input import handles_from_message, load_message_content, target_summary
 from pivot_app.plugin import PluginRegistry
 from pivot_app.prompt import build_router_prompt, shanghai_now
@@ -30,6 +32,13 @@ logger = logging.getLogger("pivot_app.runner")
 
 
 def _model_failure_message(reason: str) -> str:
+    category = reason.partition(":")[0].strip()
+    if category in TIMEOUT_ERRORS:
+        return "模型响应超时，本回合未创建任务。请稍后重试。"
+    if category == "IncompleteModelStream":
+        return "未收到完整的模型回复，本回合未创建任务。请重试。"
+    if category == "max_tokens":
+        return "模型回复达到长度上限，未收到完整回答。请分段提问后重试。"
     low = reason.lower()
     if any(s in low for s in ("401", "403", "authentication", "permission")):
         action = "模型鉴权失败。请由服务端检查网关凭据后重试"
@@ -39,7 +48,11 @@ def _model_failure_message(reason: str) -> str:
         action = "所选模型已失效。请在顶栏「Magpie 工作台 → Pivot2 主脑模型」刷新并重新保存"
     else:
         action = "主脑调用失败。请检查网关连接、所选模型与供应商状态后重试"
-    return f"{action}；原选择未变，未生成模拟回复。错误类型：{reason.split(':', 1)[0][:80]}"
+    # The transport can include request details after the category. Never echo
+    # an opaque upstream string as an error type.
+    if category not in MODEL_ERRORS:
+        category = "ModelError"
+    return f"{action}；原选择未变，未生成模拟回复。错误类型：{category}"
 
 
 class ModelCallError(RuntimeError):
@@ -112,14 +125,27 @@ class TurnRunner:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._owner = f"runner_{uuid.uuid4().hex[:12]}"
         self._catalog = catalog or ModelCatalog(settings)
+        self._cloud = bool(getattr(settings, "cloud_origin", ""))
 
     def _live_stream_for_model(self, model: str) -> StreamFn:
         from pivot_app.coordinator import MODELS
+        if self._cloud:
+            selected, proof = self._catalog.cloud_selection(self._ledger)
+            if model != selected or not proof or self._settings.use_fake_router:
+                raise ValueError("unverified cloud model")
+            return make_anthropic_stream_fn(base_url=self._settings.model_gateway_url,
+                                            api_key=self._settings.model_api_key, model=model, pinned=True)
         if model not in MODELS:
             raise ValueError('预览仅允许混元 4')
         return make_anthropic_stream_fn(base_url=self._settings.model_gateway_url, api_key=self._settings.model_api_key, model=model)
 
     def _turn_stream(self, model: str | None) -> tuple[StreamFn | None, str | None]:
+        if self._cloud:
+            try:
+                # Explicitly pinned to the model captured at message acceptance.
+                return self._live_stream_for_model(model or ""), None
+            except ValueError:
+                return None, "请在「Magpie」选择并验证模型，确认后再发送。本轮未调用模型，也未创建任务。"
         if self._stream_fn is not None or self._settings.use_fake_router:
             return self._stream_fn or make_scripted_stream_fn(self._plugins), None
         model = model or selected_model(self._ledger, self._settings)
@@ -134,7 +160,11 @@ class TurnRunner:
             return None, "当前预览仅允许混元 4"
 
     def request_stop(self, turn_id: str) -> None:
-        self._aborts.setdefault(turn_id, asyncio.Event()).set()
+        # A queued turn is already stopped durably. Do not allocate a new flag
+        # that no running task will ever clear.
+        cancel = self._aborts.get(turn_id)
+        if cancel is not None:
+            cancel.set()
         current = self._active.get(turn_id)
         if current is not None and not current.done():
             current.cancel()
@@ -155,7 +185,7 @@ class TurnRunner:
             thinking: list[str] = []
             thinking_duration_ms: int | None = None
             usage = {}
-            tools = [make_lookup_tool(self._ledger, session_id)] if session_id else []
+            tools = [make_lookup_tool(self._ledger, session_id)] if session_id and not self._cloud else []
             async for event in run_turn(sys_prompt, messages, tools, stream_fn, cancel_event=cancel, max_rounds=4):
                 if event.kind == "turn_end":
                     chunks = [event.text]
@@ -167,12 +197,16 @@ class TurnRunner:
                 elif event.kind == "thinking_duration" and event.thinking_duration_ms is not None:
                     thinking_duration_ms = event.thinking_duration_ms
                 elif event.kind == "error":
+                    if cancel.is_set():
+                        raise ModelCallError("turn_stopped")
+                    if event.error == "IncompleteModelStream":
+                        raise ModelCallError(event.error)
                     if self._settings.use_fake_router:
                         return fallback_clarify(event.error), usage, _reasoning_block(thinking, thinking_duration_ms)
-                    if not attempt and not cancel.is_set() and event.error in ('APIStatusError','APIConnectionError','APITimeoutError'):
+                    if not attempt and event.error in ('APIStatusError', 'APIConnectionError', 'APITimeoutError'):
                         await asyncio.sleep(1.5)
                         break
-                    raise ModelCallError("turn_stopped" if cancel.is_set() else event.error)
+                    raise ModelCallError(event.error)
             if not chunks:
                 continue
             decision, error = safe_parse_decision("".join(chunks))
@@ -212,7 +246,17 @@ class TurnRunner:
         message, owner, attempt = claimed.message, self._owner, claimed.attempt
         if message.role=='user':
             self._bus.publish("turn", {"phase": "start", "turn_id": turn_id, "message_id": message.id}, session_id=session_id, channel=channel)
-        stream_fn, config_error = self._turn_stream(next((str(block["id"]) for block in message.blocks if block.get("kind") == "model"), None))
+        from pivot_ledger.presentation import eligible, request_mode
+        presentation = False
+        if not claimed.batch and request_mode(message):
+            with self._ledger.readonly() as db:
+                presentation = eligible(db.get(S.Task, message.task_id))
+        if self._cloud and (message.task_id or message.role != "user"):
+            stream_fn, config_error = None, "云端暂不支持续作或调度 Worker，原任务未改动。"
+        elif presentation:
+            stream_fn, config_error = None, None  # The fenced commit selects and reads the current source.
+        else:
+            stream_fn, config_error = self._turn_stream(next((str(block["id"]) for block in message.blocks if block.get("kind") == "model"), None))
         plan = TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply=config_error or "")
         reasoning: dict[str, Any] | None = None
         heartbeat = asyncio.create_task(self._renew_while_running(turn_id, owner, attempt))
@@ -220,6 +264,8 @@ class TurnRunner:
         usage: dict[str, Any] = {}
         try:
             plan.failed = bool(config_error)
+            if config_error:
+                plan.failure_kind = "config"
             if config_error is None and stream_fn is not None:
                 try:
                     if message.session_id.startswith('daily:'):
@@ -234,8 +280,24 @@ class TurnRunner:
                     plan.reply = "本回合已停止，未派单。" if str(exc) == "turn_stopped" else _model_failure_message(str(exc))
                     plan.stopped = str(exc) == "turn_stopped"
                     plan.failed = not plan.stopped
-                except (ValueError, LedgerError, RuntimeError, TimeoutError) as exc:
-                    plan.reply = f"无法完成该回合：{str(exc)[:180]}；未创建任务。"
+                    plan.failure_kind = "timeout" if str(exc) in TIMEOUT_ERRORS else "model"
+                except TimeoutError:
+                    plan.failure_kind = "timeout"
+                    plan.reply = _model_failure_message("TimeoutError")
+                    plan.failed = True
+                except (ValueError, LedgerError, RuntimeError) as exc:
+                    # Coordinator streams signal model errors as RuntimeError.
+                    category = str(exc).partition(":")[0].strip()
+                    if isinstance(exc, InvalidDecision):
+                        plan.failure_kind = "schema"
+                    elif category in TIMEOUT_ERRORS:
+                        plan.failure_kind = "timeout"
+                    elif isinstance(exc, TextStreamError) or category in MODEL_ERRORS or category == "IncompleteModelStream":
+                        plan.failure_kind = "model"
+                    if isinstance(exc, TextStreamError) or category in TIMEOUT_ERRORS or category == "IncompleteModelStream":
+                        plan.reply = _model_failure_message(category)
+                    else:
+                        plan.reply = f"无法完成该回合：{str(exc)[:180]}；未创建任务。"
                     plan.failed = True
             # This turn's model usage plus its wall-clock time, kept on the turn_recorded event detail.
             plan.usage = {**usage, "duration_ms": int((time.monotonic() - started) * 1000)}
@@ -273,7 +335,7 @@ class TurnRunner:
             reason = ('回答未能保存，请分段提问或缩短要求后重试。' if message.session_id.startswith('daily:')
                       else '决策未通过账本校验，请补充指令。')
             failure = TurnCommit(turn_id,owner,attempt,reason,
-                                 failed=True,batch=claimed.batch,version=claimed.version)
+                                 failed=True,batch=claimed.batch,version=claimed.version,failure_kind="ledger")
             publication = await asyncio.to_thread(self._ledger.commit_turn,failure)
         return publication
 
@@ -295,9 +357,11 @@ class TurnRunner:
         sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=snap["preferences"], projection=projection, current_text=message.text, attachments=attachments, now=self._now_fn(), target_summary=target, equipment_labels=labels)
         from pivot_app.routing import RULES
         sys_prompt += RULES
+        if self._cloud:
+            sys_prompt += "\n云端仅提供问答，没有可用的 Worker 或工具。不得声称已派单或已执行。需要实际执行时明确说明尚未启用 Worker。"
         content = load_message_content(self._ledger, self._settings, message, sys_prompt + user_prompt, self._catalog)
         decision, usage, reasoning = await self._model_decision(sys_prompt, user_prompt, turn_id, stream_fn, content.blocks, session_id=message.session_id, audit=audit)
-        if handles and _needs_dispatch_correction(decision, message.text):
+        if not self._cloud and handles and _needs_dispatch_correction(decision, message.text):
             try:
                 decision, usage, retry_reasoning = await self._model_decision(sys_prompt, user_prompt + _CORRECTION_HINT, turn_id, stream_fn, None, session_id=message.session_id, audit=audit)
                 if reasoning is None:
@@ -306,7 +370,7 @@ class TurnRunner:
                 if str(exc) == "turn_stopped":
                     raise
                 # keep the first valid decision rather than failing the turn
-        plan = make_plan(turn_id, owner, attempt, decision, self._plugins, target=target_from_blocks(message.blocks), ledger=self._ledger, message=message)
+        plan = make_plan(turn_id, owner, attempt, decision, self._plugins, target=target_from_blocks(message.blocks), ledger=self._ledger, message=message, cloud=self._cloud)
         plan.tool_calls.extend(audit)
         return plan, usage, reasoning
 

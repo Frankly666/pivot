@@ -1,0 +1,176 @@
+/* Complement the existing touch styles. Keep all sizing, layout, responsive
+   breakpoints and typography preferences in their owning components. */
+@media (min-width: 901px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  /* Retain the three built-in light choices. Dark mode is a separate axis. */
+  :root:not(.dark)[data-theme='light-paper'] {
+    --p2-bg: var(--theme-paper-canvas);
+    --p2-ink: var(--theme-paper-ink);
+  }
+  :root:not(.dark)[data-theme='light-pure'] {
+    --p2-bg: var(--theme-pure-canvas);
+    --p2-ink: var(--theme-pure-ink);
+  }
+
+  /* Multica's --ds-* roles already reference --mc-*; legacy Pivot roles
+     derive from --theme-*. Map both sources instead of repainting each row. */
+  :root, :root[data-theme], :root.dark[data-theme] {
+    --font-sans: var(--font-ui, system-ui), var(--font-cjk, var(--p2-font));
+    --theme-canvas: var(--p2-bg);
+    --theme-ink: var(--p2-ink);
+    --theme-muted: var(--p2-muted);
+    --theme-surface: var(--p2-surface);
+    --theme-message: var(--p2-subtle);
+    --theme-border: var(--p2-border);
+    --theme-accent: var(--p2-accent);
+    --accent-contrast: var(--p2-on-primary);
+    --focus-ring: var(--p2-ring);
+    --surface-selected: var(--p2-hover);
+    --state-running: var(--p2-ok);
+    --state-attention: var(--p2-wait);
+    --state-danger: var(--p2-danger);
+    --status-review: var(--p2-icon);
+    --status-blocked: var(--p2-danger);
+    --status-running: var(--p2-ok);
+    --danger: var(--p2-danger);
+    --pivot-hairline: var(--p2-border);
+    --pivot-wash: var(--p2-subtle);
+    --shadow-card: var(--p2-popup-shadow);
+    --shadow-modal: var(--p2-popup-shadow);
+    --shadow-pop: var(--p2-popup-shadow);
+
+    --mc-app-shell: var(--p2-bg);
+    --mc-page-canvas: var(--p2-bg);
+    --mc-surface: var(--p2-surface);
+    --mc-surface-raised: var(--p2-surface);
+    --mc-surface-foreground: var(--p2-ink);
+    --mc-surface-selected: var(--p2-hover);
+    --mc-surface-selected-foreground: var(--p2-ink);
+    --mc-surface-hover: var(--p2-subtle);
+    --mc-surface-border: var(--p2-border);
+    --mc-surface-shadow: 0 0 0 transparent;
+    --mc-floating-shadow: var(--p2-popup-shadow);
+    --mc-menu-shadow: var(--p2-popup-shadow);
+    --mc-foreground: var(--p2-ink);
+    --mc-popover-foreground: var(--p2-ink);
+    --mc-primary: var(--p2-primary);
+    --mc-primary-foreground: var(--p2-on-primary);
+    --mc-muted: var(--p2-subtle);
+    --mc-muted-foreground: var(--p2-muted);
+    --mc-faint-foreground: var(--p2-muted);
+    --mc-accent: var(--p2-subtle);
+    --mc-accent-foreground: var(--p2-ink);
+    --mc-border: var(--p2-border);
+    --mc-input: color-mix(in srgb, var(--p2-ink) 16%, var(--p2-surface));
+    --mc-ring: var(--p2-ring);
+    --mc-sidebar: var(--p2-surface);
+    --mc-sidebar-foreground: var(--p2-ink);
+    --mc-sidebar-accent: var(--p2-hover);
+    --mc-sidebar-accent-foreground: var(--p2-ink);
+    --mc-sidebar-border: var(--p2-border);
+    --mc-brand: var(--p2-accent);
+    --mc-brand-foreground: var(--p2-on-primary);
+    --mc-info: var(--p2-icon);
+    --mc-success: var(--p2-ok);
+    --mc-warning: var(--p2-wait);
+    --mc-destructive: var(--p2-danger);
+    --mc-priority-high: var(--p2-muted);
+  }
+
+  /* The rail and sidebars share the same selected / hover hierarchy.
+     Keep the approved Pivot silhouette, removing the bevel and blue tint. */
+  .sa41-shell .mc-rail, .pivot-workspace .mc-panel, .mc-panel .mc-panel__footer,
+  .daily-history, [data-mc='settings'] .settings-page__nav {
+    background: var(--p2-surface);
+  }
+  .sa41-shell .mc-rail__brand {
+    --pivot-mark-pillar-start: var(--p2-ink);
+    --pivot-mark-pillar-end: var(--p2-ink);
+    --pivot-mark-wing-start: var(--p2-icon);
+    --pivot-mark-wing-end: var(--p2-icon);
+    --pivot-mark-core-start: var(--p2-muted);
+    --pivot-mark-core-end: var(--p2-muted);
+    background: var(--p2-surface);
+    border-color: var(--p2-border);
+    box-shadow: none;
+  }
+  .sa41-shell .mc-rail .mc-rail__space:not([aria-current]):not(:hover) > * { opacity: 1; }
+  .sa41-shell .mc-rail .mc-rail__space:not([aria-current]) { color: var(--p2-icon); }
+  .sa41-shell .mc-rail .mc-rail__space[aria-current] { background: var(--p2-hover) padding-box; }
+  .sa41-shell :is(.mc-rail, .mc-page-header) .mc-wide-glyph { display: none; }
+  .sa41-shell :is(.mc-rail, .mc-page-header) .mc-touch-glyph { display: block; }
+  .mc-rail .mc-rail__icon .mc-touch-glyph { width: 18px; height: 18px; }
+  .mc-page-header .mc-page-header__icon .mc-touch-glyph { width: 16px; height: 16px; }
+  .sa41-shell :is(.mc-rail, .mc-panel, .mc-page-header, .daily-history, .daily-main > header,
+                   [data-mc='settings']) svg[stroke='currentColor'],
+  .fb-panel svg[stroke='currentColor'] { stroke-width: var(--p2-stroke); }
+  .mc-panel .mc-row[data-active='true'], .daily .daily-history button[aria-current],
+  [data-mc='settings'] .settings-nav-item.is-active {
+    color: var(--p2-ink);
+    background: var(--p2-hover);
+    font-weight: 550;
+  }
+  .pivot-workspace .board :is(.col__head, .col__title) { font-family: var(--font-sans); }
+  .mc-panel .mc-row__count, .board :is(.col__count, .card__priority) { font-variant-numeric: tabular-nums; }
+  .mc-panel .quick-dispatch { background: var(--p2-bg); box-shadow: none; }
+  .mc-panel .quick-dispatch:focus-within { border-color: var(--p2-ring); }
+  .mc-panel .quick-dispatch button { color: var(--p2-on-primary); }
+
+  /* A single canvas under the board. Reserve status colour for small glyphs,
+     not whole cards or lanes. Keep offline history legible under its banner. */
+  .pivot-workspace .wall.is-stale .board { opacity: 1; }
+  .pivot-workspace .offline-bar { border-color: var(--p2-wait); }
+  .pivot-workspace .board .col-wrap:not(.is-dragging, .is-drop-slot) > .col { background: transparent; }
+  .pivot-workspace .board .col__grip[data-bucket] { color: var(--p2-icon); }
+  .pivot-workspace .board .col__grip[data-bucket='completed'],
+  .pivot-workspace .board .status-icon[data-status='done'] { color: var(--p2-ok); }
+  .pivot-workspace .board .col__grip[data-bucket='completed'] path[fill='white'] { fill: var(--p2-on-primary); }
+  .pivot-workspace .board [data-mission-card-state='queued'] .status-icon { color: var(--p2-muted); }
+  .pivot-workspace .board .status-icon[data-status='failed'],
+  .pivot-workspace .board .card__priority-icon[data-priority='0'] { color: var(--p2-danger); }
+  .pivot-workspace .board .status-icon { background: transparent; }
+  .pivot-workspace .board .card__goal { color: var(--p2-ink); font-weight: 500; }
+  .pivot-workspace .board :is(.card__agent-name, .card__time, .card__line) { color: var(--p2-muted); }
+  .pivot-workspace .board .card .card__underlay { box-shadow: none; }
+  .pivot-workspace .board .card:hover .card__underlay {
+    border-color: color-mix(in srgb, var(--p2-icon) 45%, var(--p2-border));
+  }
+  .pivot-workspace .board .card[data-peeked='true'] .card__underlay { border-color: var(--p2-icon); }
+  .pivot-workspace .mc-display__status-dot[data-state='done'] { background: var(--p2-ok); }
+  .pivot-workspace [data-mission-session-gate-peek] .mission-peek__pill { color: var(--p2-icon); background: var(--p2-subtle); }
+
+  /* Settings and feedback are also lazy chunks and body-mounted dialogs. */
+  [data-mc='settings'].settings-page, .fb-panel, .appearance-options, .workbench-dialog {
+    font-family: var(--font-sans);
+  }
+  [data-mc='settings'] :is(.mc-segmented, .mc-segmented__btn) { font-family: inherit; }
+  [data-mc='settings'] :is(.mc-settings-card, .cap-list, .mc-segmented__indicator) { box-shadow: none; }
+  [data-mc='settings'] .mc-segmented__indicator { background: var(--p2-surface); border: 1px solid var(--p2-border); }
+  [data-mc='settings'] .pivot-btn.is-warning { color: var(--p2-wait); background: var(--p2-subtle); }
+  .agent-settings .agent-icon { border-color: transparent; background: transparent; }
+  .agent-settings .worker-mark-20 { color: var(--p2-icon); }
+  .agent-settings .worker-mark-20 path[fill^='url('],
+  .agent-settings [data-agent='claude-code'] .worker-mark-20 path { fill: currentColor; }
+  .agent-settings [data-agent='codex'] .worker-mark-20 path:first-of-type { fill: transparent; }
+  .agent-settings :is(.agent-row-badge, .agent-pill):is(.is-online, .is-saved) {
+    color: var(--p2-ok); background: var(--p2-subtle);
+  }
+  .agent-settings .agent-row-badge.is-dirty { color: var(--p2-wait); background: var(--p2-subtle); }
+  .agent-settings .pivot-node-dot.is-online { background: var(--p2-ok); }
+  .agent-settings .pivot-node-dot.is-warn { background: var(--p2-wait); }
+  .agent-settings .agent-switch[aria-checked=false] { background: var(--p2-muted); }
+  .agent-settings .agent-switch > span { box-shadow: none; background: var(--p2-on-primary); }
+  .fb-panel .fb-drop b, .agent-settings .agent-guide a { color: var(--p2-accent); }
+  .fb-panel .fb-row [data-status='processing'] { color: var(--p2-ink); background: var(--p2-subtle); }
+  .fb-panel .fb-row [data-status='verifying'] { color: var(--p2-wait); background: var(--p2-subtle); }
+  .fb-panel .fb-inner textarea:focus { border-color: var(--p2-ring); box-shadow: none; }
+  :is(.fb-panel, .mc-panel, .mc-search, [data-mc='settings']) :is(input, textarea)::placeholder {
+    color: var(--p2-muted);
+    opacity: 1;
+  }
+  :is(.sa41-shell .mc-rail, .mc-panel, .mission-page, .daily-history, .daily-main > header,
+      [data-mc='settings'], .appearance-options, .workbench-dialog, .fb-panel)
+      :is(button, a, select, input, textarea, summary, [role='slider'], [role='button']):focus-visible {
+    outline: 2px solid var(--p2-ring);
+    outline-offset: -2px;
+  }
+}

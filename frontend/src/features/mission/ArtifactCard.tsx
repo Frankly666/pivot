@@ -1,4 +1,5 @@
 /** Collapsible artifact/plan preview card. Replaces the flat evidence wall in task details. */
+import './OrcaEvidenceMobile.css'
 import { Suspense, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import type { ArtifactDto } from '../../contracts/api'

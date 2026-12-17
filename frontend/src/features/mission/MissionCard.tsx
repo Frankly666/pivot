@@ -10,15 +10,19 @@ import { displaySummary } from './summaryText'
  * PriorityIcon from packages/views/issues/components/priority-icon.tsx (three-bar frame).
  * Pivot kernel: status = statusOf(item, gate); id = WorkItemDto.id; goal = title;
  *   summary = kernel blocker / latest_result / next_action; updated_at → relative time.
- *   Card click → open side peek is the ONLY interaction (SA-38: no kernel action rows).
+ *   The priority picker is independent of the title/detail action.
  */
+import { ArrowUpRight, CircleCheck, Clock3, Eye, Folder, MessageCircle, Monitor } from 'lucide-react'
 import type { GateDto, WorkItemDto } from '../../contracts/api'
 import { statusOf, statusWord, StatusIcon } from '../../ui/StatusIcon'
 import { SummaryMarkdown } from '../../lib/markdown'
-import { cardLayout, cardPresenceMotion, motion, useReduceMotion } from './boardMotion'
-import { gateForSessionCard } from './sessionGates'
+import { boardGate, isApproval } from './boardTracks'
+import { TaskPriorityEditor } from './PriorityPicker'
+import type { ConsoleDispatch } from '../../registry/types'
 
 export interface MissionCardProps {
+  readonly desktop?: boolean
+  readonly onPriority?: ConsoleDispatch['setTaskPriority']
   readonly item: WorkItemDto
   readonly gates: readonly GateDto[]
   readonly connected?: boolean
@@ -49,16 +53,25 @@ export function twoLines(text: string): readonly string[] {
   return second ? [first, second] : [clean]
 }
 
-/** priority-icon.tsx: three bars, filled count = severity (none = quiet dash). */
-export function PriorityIcon({ priority }: { readonly priority: number }) {
-  const filled = priority === 0 ? 3 : priority === 1 ? 2 : 1
-  const heights = [6, 9, 12]
-  return (
-    <svg className="card__priority-icon" data-mc="priority-icon" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
-      {heights.map((height, index) => <rect key={index} x={2 + index * 4.25} y={14 - height} width="3.5" height={height} rx="1" opacity={index < filled ? 1 : 0.35} />)}
-    </svg>
-  )
+export { PriorityIcon } from './PriorityPicker'
+
+const accessSources = {
+  readonly: { label: '只读任务', icon: Eye },
+  worktree: { label: '工作区任务', icon: Folder },
+  external: { label: '外部操作', icon: ArrowUpRight },
 }
+
+function cardSource(item: WorkItemDto, gate?: GateDto) {
+  if (gate?.task_id === null) return { label: '会话澄清', icon: MessageCircle, kind: '' }
+  const job = item.active_job
+  if (!job?.worker_name) return { ...accessSources[item.access], kind: '任务权限' }
+  // The ledger can project the most recent job when none is active.
+  const kind = item.state === 'working' && job.job_state === 'leased' ? '执行节点'
+    : ['done', 'failed', 'dead'].includes(job.job_state) ? '最近节点' : '关联节点'
+  return { label: job.worker_name, icon: Monitor, kind }
+}
+
+const updateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false })
 
 /** Multica `useTimeAgo` shape for a kernel ISO timestamp. */
 export function relativeTime(iso: string, now: number): string {
@@ -73,33 +86,40 @@ export function relativeTime(iso: string, now: number): string {
   return `${days} 天前`
 }
 
-export function MissionCard({ item, gates, connected = true, onOpenDetail, peeked = false }: MissionCardProps) {
-  const reduce = useReduceMotion()
-  // W0 second rework: a session card's status/summary come from ITS OWN gate id,
-  // not the first `task_id:null` gate in the snapshot.
-  const gate = gateForSessionCard(item, gates)
-    ?? gates.find((candidate) => candidate.task_id === item.id && candidate.state === 'open')
-  const status = statusOf(item, gate)
-  const rawSummary = gate?.kind === 'clarify'
-    ? String(gate.payload.question ?? '')
-    : gate?.kind === 'approval'
-      ? item.blocker || item.next_action || ''
-      : gate?.kind === 'review'
-        ? item.latest_result || ''
-        : item.state === 'waiting' || item.state === 'failed'
-          ? item.blocker || item.next_action || item.latest_result || ''
-          : item.state === 'queued' || item.state === 'working'
-            ? item.blocker || item.latest_result || item.next_action || (item.state === 'queued' ? '等待执行节点领取' : '正在执行任务，等待最新结果')
-            : item.latest_result || ''
-  const statusText = status === 'running' && item.state === 'queued' ? '排队中'
-    : status === 'running' && item.state === 'waiting' ? '待处理' : statusWord(status)
-  const priority = item.priority === 0 ? 'P0' : item.priority === 1 ? 'P1' : null
-  const agent = item.active_job?.worker_name || (gate?.task_id === null ? '会话澄清' : {
-    readonly: '只读任务', worktree: '工作区任务', external: '外部操作',
-  }[item.access])
-  const initials = /^[a-z0-9]{2}/i.test(agent) ? agent.slice(0, 2).toUpperCase() : Array.from(agent)[0]
+export function MissionCard({ desktop, item, gates, connected = true, onOpenDetail, onPriority, peeked = false }: MissionCardProps) {
+  const gate = boardGate(item, gates)
+  const status = gate?.kind ?? statusOf(item)
+  const pendingApproval = status === 'approval' && !isApproval(item, gate)
+  const statusText = pendingApproval ? '审批待同步' : status === 'approval' ? '待审批'
+    : status === 'clarify' ? '待答复' : status === 'review' ? '待验收'
+    : status === 'running' && item.state === 'queued' ? '排队中'
+    : status === 'running' && item.state === 'waiting' ? '等待中' : status === 'running' ? '执行中' : statusWord(status)
+  const detailHint = desktop && (isApproval(item, gate) ? '查看请求' : status === 'clarify' ? '答复' : '')
+  const question = typeof gate?.payload.question === 'string' ? gate.payload.question : ''
+  const result = item.progress_summary || item.latest_result
+  const context = status === 'approval' ? question || item.blocker || '请核对执行范围和操作权限'
+    : status === 'clarify' ? question || item.blocker || '请打开任务补充说明'
+    : status === 'review' ? item.latest_result || '请核对任务结果'
+    : status === 'failed' || status === 'cancelled' ? item.blocker || item.latest_result
+    : status === 'done' ? item.latest_result || item.progress_summary
+    : item.blocker || result
+  const fallback = item.state === 'queued' ? '等待执行节点领取'
+    : item.state === 'working' ? '正在执行任务，等待最新进度'
+    : item.state === 'waiting' ? '等待下一步处理'
+    : '查看任务记录'
+  const summary = displaySummary(context || item.next_action || fallback)
+  const next = pendingApproval ? '刷新任务详情，核对审批状态'
+    : item.next_action && item.next_action !== context && context ? displaySummary(item.next_action) : ''
+  const { label, kind, icon: SourceIcon } = cardSource(item, gate)
+  const source = kind ? `${kind}：${label} · 插件：${item.plugin}` : `${label} · ${item.plugin}`
+  const age = relativeTime(item.updated_at, Date.now())
+  const updated = age ? `更新于 ${updateFormat.format(new Date(item.updated_at))}` : undefined
   return (
-    <motion.article className="card" role="button" data-mission-card-id={item.id} data-mission-card-state={item.state} data-peeked={peeked ? 'true' : undefined} data-mission-card-connected={connected ? 'true' : undefined} tabIndex={0} aria-label={`查看任务：${item.goal}`} {...cardLayout(item.id, reduce)} {...cardPresenceMotion(reduce)} onClick={() => onOpenDetail(item)} onKeyDown={(event) => {
+    <article className="card" data-mission-state={status === 'running' ? item.state : status} data-gate-kind={gate?.kind} data-mission-card-id={item.id} data-mission-card-state={item.state} data-peeked={peeked ? 'true' : undefined} data-mission-card-connected={connected ? 'true' : undefined} tabIndex={-1} onClick={(event) => {
+      if ((event.target as Element).closest('.priority-field, .priority-failure')) return
+      if (event.detail) event.currentTarget.focus({ preventScroll: true })
+      onOpenDetail(item)
+    }} onKeyDown={(event) => {
       if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); onOpenDetail(item) }
     }}>
       {/* board-card.tsx BoardCardContent: information rows only (status / identifier / title / preview / meta). */}
@@ -110,24 +130,30 @@ export function MissionCard({ item, gates, connected = true, onOpenDetail, peeke
            * number (board-card.tsx:216) and Pivot has none, so `WorkItemDto.id` (tsk_…)
            * must not stand in for it. */}
           <div className="card__head">
-            <PriorityIcon priority={item.priority} />
-            {priority ? <span className="card__priority">{priority}</span> : null}
+            <TaskPriorityEditor desktop={desktop} item={item} connected={connected} save={onPriority} />
             <span className="card__activity" aria-label={statusText}>
-              <StatusIcon kind={status} />
+              {status === 'running' && item.state === 'queued' ? <Clock3 className="status-icon" data-status="queued" size={14} aria-hidden />
+                : status === 'done' ? <CircleCheck className="status-icon" data-status="done" size={14} aria-hidden /> : <StatusIcon kind={status} />}
               <span className="card__activity-word">{statusText}</span>
             </span>
           </div>
           {/* Row 2: bold title. */}
-          <div className="card__goal" title={item.goal}>{item.goal}</div>
+          <button type="button" className="card__goal" title={item.goal} aria-label={`查看任务：${item.goal}`}>{item.goal}</button>
           {/* Row 3: description preview (one line in vendor; Pivot keeps its 2-line clamped summary). */}
-          <div className="card__body" title={displaySummary(rawSummary)}><SummaryMarkdown text={displaySummary(rawSummary)} className="card__line" /></div>
-          {/* Meta row: assignee avatar/name left, relative time right. */}
+          <div className="card__body" title={summary}><SummaryMarkdown text={summary} className="card__line" /></div>
+          {next && <p className="board-next" title={next}>下一步 · {next}</p>}
+          {/* Meta row: job source or scope left, last card update right. */}
           <div className="card__meta">
-            <span className="card__assignee" title={item.plugin}><span className="card__avatar" aria-hidden="true">{initials}</span><span className="card__agent-name">{agent}</span></span>
-            <time className="card__time" dateTime={item.updated_at}>{relativeTime(item.updated_at, Date.now())}</time>
+            {detailHint ? <span className="board-detail-hint" title={source}>{detailHint}<ArrowUpRight size={13} aria-hidden /></span> :
+            <span className="card__assignee" title={source}>
+              <span className="card__avatar" aria-hidden="true"><SourceIcon size={14} /></span>
+              {kind && <span className="sr-only">{kind}：</span>}
+              <span className="card__agent-name">{label}</span>
+            </span>}
+            <time className="card__time" dateTime={item.updated_at} title={updated} aria-label={updated}>{age}</time>
           </div>
         </div>
       </div>
-    </motion.article>
+    </article>
   )
 }

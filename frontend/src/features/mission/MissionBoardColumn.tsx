@@ -6,29 +6,15 @@
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
 /** One vertical 280 column (进行中 / 待你处理 / 已归档). 已完成 lives in BoardArchiveFold below the board. */
-import { useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { Plus } from 'lucide-react'
+import { useRef, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { ChevronDown, Archive, CircleDashed, CircleDot, CircleCheck, LoaderCircle } from 'lucide-react'
 import type { GateDto, WorkItemDto } from '../../contracts/api'
-import { MissionCard } from './MissionCard'
-import { StatusIcon } from '../../vendor/multica/product/status-icon'
+import { MissionCard, type MissionCardProps } from './MissionCard'
 import type { BoardArchive, BucketSection, ColumnSection, MissionBoardColumnId } from './missionProjection'
-import { AnimatePresence, motion, useReduceMotion } from './boardMotion'
-import { requestGlobalDispatch } from './globalDispatch'
+import { boardTrackCount } from './boardTracks'
 
 const COMPLETED_RENDER_LIMIT = 20
-
-/** Column → Multica built-in status key, so the column head shows the donor StatusIcon glyph
- * (status-heading.tsx:20). The donor's unstarted → started → done glyphs:
- * 已归档 = backlog (dotted ring, BacklogIcon), 待你处理 = todo (hollow ring, TodoIcon) — unchanged —,
- * 进行中 = in_progress (half-filled, InProgressIcon), 已完成 = done (check, DoneIcon).
- * SA-84 #3: the new Todo column uses the same `todo` glyph; 待你处理's key is NOT renamed. */
-const COLUMN_STATUS_KEY: Readonly<Record<MissionBoardColumnId, string>> = {
-  todo: 'todo',
-  running: 'in_progress',
-  attention: 'todo',
-  archived: 'backlog',
-  completed: 'done',
-}
+const trackGlyph = { todo: CircleDashed, running: LoaderCircle, attention: CircleDot, completed: CircleCheck, archived: Archive }
 
 /** Tap-vs-drag threshold on the column head. Copied from Multica
  * packages/views/editor/hooks/use-drag-to-scroll.ts (MUL-4908): 4–6px, 5 in the middle —
@@ -45,7 +31,13 @@ type HeadGesture = {
 }
 
 export interface MissionBoardColumnProps {
+  readonly desktop?: boolean
+  readonly onPriority?: MissionCardProps['onPriority']
   readonly section: ColumnSection | BucketSection
+  readonly draftList?: ReactNode
+  readonly archiveCollapsed?: boolean
+  readonly toggleArchive?: () => void
+  readonly single?: boolean
   readonly gates: readonly GateDto[]
   readonly connected: boolean
   readonly focused?: boolean
@@ -64,28 +56,29 @@ export interface MissionBoardColumnProps {
   readonly peekedId?: string | null
 }
 
-function CardStack({ items, gates, connected, onOpenDetail, peekedId }: {
+function CardStack({ desktop, items, gates, connected, onOpenDetail, onPriority, peekedId }: {
+  readonly desktop?: boolean
+  readonly onPriority?: MissionCardProps['onPriority']
   readonly items: readonly WorkItemDto[]
   readonly gates: readonly GateDto[]
   readonly connected: boolean
   readonly onOpenDetail: (item: WorkItemDto) => void
   readonly peekedId?: string | null
 }) {
-  const reduce = useReduceMotion()
   return (
     <div className="col__list">
-      <AnimatePresence mode={reduce ? 'sync' : 'popLayout'} initial={false}>
         {items.map((item) => (
           <MissionCard
             key={item.id}
+            desktop={desktop}
             item={item}
             gates={gates}
             connected={connected}
             onOpenDetail={onOpenDetail}
+            onPriority={onPriority}
             peeked={peekedId === item.id}
           />
         ))}
-      </AnimatePresence>
     </div>
   )
 }
@@ -103,21 +96,30 @@ function asColumnSection(section: ColumnSection | BucketSection): ColumnSection 
 }
 
 export function MissionBoardColumn({
-  section: rawSection, gates, connected,
+  desktop, section: rawSection, gates, connected, draftList, archiveCollapsed, toggleArchive, single,
   focused = false, dragging = false, dropTarget = false,
   onGripPointerDown, onGripPointerMove, onGripPointerUp, onGripKeyDown, onGripFocus,
   collapsed = false, onToggleCollapsed,
-  onOpenDetail, peekedId = null,
+  onOpenDetail, onPriority, peekedId = null,
 }: MissionBoardColumnProps) {
   const section = asColumnSection(rawSection)
-  const ordered = [...section.items].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
-  const empty = section.count === 0
-  const stack = { gates, connected, onOpenDetail, peekedId }
+  const active = section.bucket === 'attention' || section.bucket === 'running'
+  const ordered = [...section.items].sort(active ? byActivePriority : byUpdatedDesc)
+  const other = section.other && [...section.other].sort(byActivePriority)
+  const archived = section.includeArchive ? [...section.archived.items].sort(byUpdatedDesc) : []
+  const failed = archived.filter(item => item.state === 'failed').length
+  const empty = !section.count && !other?.length && !archived.length
+  const stack = { desktop, gates, connected, onOpenDetail, onPriority, peekedId }
+  const title = section.title
+  const count = boardTrackCount(section)
+  const Glyph = trackGlyph[section.id]
+  const showArchive = section.includeArchive && archived.length > 0
   // Tap-vs-drag on the head (dot / title / count). The grip itself still owns the column
   // reorder drag; these handlers only watch the same pointer events to tell a click from
   // that drag. Refs, not state: a drag re-renders at pointermove rate.
   const gestureRef = useRef<HeadGesture | null>(null)
   const draggedRef = useRef(false)
+  const archiveHead = useRef<HTMLButtonElement>(null)
   const onHeadingPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     draggedRef.current = false
     // Secondary buttons open the context menu; they are neither a tap nor a drag.
@@ -149,7 +151,7 @@ export function MissionBoardColumn({
     <section
       className={`col${empty ? ' is-empty' : ''}${dragging ? ' is-dragging' : ''}${dropTarget ? ' is-drop-target' : ''}`}
       data-mission-section={section.bucket}
-      aria-label={`${section.title} · ${section.count} 项任务`}
+      aria-label={section.id === 'todo' ? 'To Do · 本机待办' : `${title} · ${count} 项任务`}
       data-mission-column={section.id}
       data-collapsed={collapsed ? 'true' : undefined}
     >
@@ -175,8 +177,9 @@ export function MissionBoardColumn({
               type="button"
               className="col__grip"
               data-bucket={section.bucket}
-              aria-label={`拖动调整列顺序：${section.title}`}
-              title="拖动调整列顺序 · Alt+←/→ 换序 · Esc 取消"
+              disabled={single}
+              aria-label={single ? title : `拖动调整列顺序：${title}`}
+              title={single ? undefined : '拖动调整列顺序 · Alt+方向键换序 · Esc 取消'}
               data-focused={focused ? 'true' : undefined}
               aria-expanded={onToggleCollapsed ? !collapsed : undefined}
               onPointerDown={onGripPointerDown}
@@ -186,36 +189,54 @@ export function MissionBoardColumn({
               onKeyDown={onGripKeyDown}
               onFocus={onGripFocus}
             >
-              {/* status-heading.tsx:20 `<StatusIcon ... className="h-3 w-3" />`. The ported utility
-               * layer has size-3 (= h-3 w-3, calc(var(--spacing) * 3)) but not h-3 / w-3.
-               * inheritColor: the port has no text-status-* utilities, so the bucket colour
-               * stays on .col__grip[data-bucket] and reaches the glyph through currentColor. */}
-              <StatusIcon status={COLUMN_STATUS_KEY[section.id]} className="size-3 shrink-0" inheritColor />
+              <Glyph data-mc="status-icon" size={16} aria-hidden />
             </button>
-            <span className="col__title">{section.title}</span>
+            <span className="col__title">{title}</span>
           </span>
-          <span className="col__count" data-mission-column-count={section.id}>{section.count}</span>
+          <span className="col__count" data-mission-column-count={section.id}>{count}</span>
         </div>
         <div className="col__affordances">
-          {/* board-column.tsx:306 `{onCreateIssue && !archived && (` — the archived column has no new-task +. */}
-          {section.id !== 'archived' ? <button type="button" className="col__icon-btn" aria-label="新建任务" title="新建任务" onClick={() => requestGlobalDispatch()}><Plus size={14} /></button> : null}
+          {showArchive && <button type="button" className="board-link" data-archive-jump=""
+            title="跳到已归档任务" aria-label={'跳到已归档任务' + (failed ? '，失败 ' + failed : '')}
+            onClick={() => {
+              if (archiveCollapsed) toggleArchive?.()
+              archiveHead.current?.focus()
+              archiveHead.current?.scrollIntoView({ block: 'start', inline: 'nearest' })
+            }}>
+            {failed ? <span className="board-danger">失败 {failed}</span> : <Archive size={15} aria-hidden />}
+          </button>}
         </div>
       </header>
-      {/* Folded: the head alone is rendered; the card list is not mounted. */}
-      {collapsed ? null : (
-        <motion.div className="col__scroll" layoutScroll>
-          {ordered.length > 0 ? <CardStack items={ordered} {...stack} /> : null}
-          {empty && <p className="col__hint" data-mission-empty-column={section.id}>
-            {{todo:'暂无任务', attention:'没有待处理事项',running:'暂无进行中的任务',completed:'完成的任务将显示在这里',archived:'暂无归档'}[section.id]}
-          </p>}
-        </motion.div>
-      )}
+      {!collapsed && <div className="col__scroll">
+        {draftList ?? (ordered.length ? <CardStack items={ordered} {...stack} /> : !empty ? null : <p className="col__hint" data-mission-empty-column={section.id}>
+          {{ todo: '暂无待办', attention: '暂无待处理事项', running: '暂无进行中的任务', completed: '完成的任务将显示在这里', archived: '暂无归档' }[section.id]}
+        </p>)}
+        {other && other.length > 0 && <section className="board-subgroup" data-board-group="other" aria-label="其他待处理">
+          <CardStack items={other} {...stack} />
+        </section>}
+        {showArchive && <section className="board-subgroup" data-board-group="archived" data-mission-column="archived"
+          data-mission-section="archived" aria-label="已归档">
+          <button type="button" ref={archiveHead} className="board-archive-toggle" aria-expanded={!archiveCollapsed}
+            onClick={toggleArchive}>
+            <ChevronDown size={15} aria-hidden /><span className="col__title">已归档</span>
+            <span className="sr-only" data-mission-column-count="archived">{archived.length}</span>
+          </button>
+          {!archiveCollapsed && (archived.length
+            ? <CardStack items={archived} {...stack} />
+            : <p className="col__hint" data-mission-empty-column="archived">暂无归档</p>)}
+        </section>}
+      </div>}
     </section>
   )
 }
 
 function byUpdatedDesc(a: WorkItemDto, b: WorkItemDto): number {
   return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+}
+
+/** Within each active lane only. Never mutate the shared snapshot / search results. */
+export function byActivePriority(a: WorkItemDto, b: WorkItemDto): number {
+  return a.priority - b.priority || byUpdatedDesc(a, b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 }
 
 /** Board-level fold under the columns. Collapsed by default. The 已归档 (failed/cancelled) cards

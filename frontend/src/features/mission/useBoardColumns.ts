@@ -4,15 +4,15 @@ import { loadColumnOrder, moveColumn, persistColumnOrder } from './columnOrder'
 
 type DragState = {
   readonly id: MissionBoardColumnId
-  readonly startX: number
+  readonly startCoord: number
   readonly offset: number
   readonly targetIndex: number
 }
 
-/** Pointer x → insertion index using the column midlines (MOTION.md). */
-export function dropIndexAt(centers: readonly number[], pointerX: number, sourceIndex: number): number {
+/** Pointer coordinate → insertion index using the column midlines (MOTION.md). */
+export function dropIndexAt(centers: readonly number[], coordinate: number, sourceIndex: number): number {
   let index = 0
-  for (const center of centers) if (pointerX >= center) index += 1
+  for (const center of centers) if (coordinate >= center) index += 1
   const insertion = Math.max(0, Math.min(centers.length, index))
   return Math.max(0, Math.min(centers.length - 1, insertion > sourceIndex ? insertion - 1 : insertion))
 }
@@ -22,11 +22,11 @@ export function orderColumns(sections: readonly ColumnSection[], order: readonly
   return order.map((id) => sections.find((section) => section.id === id)).filter((section): section is ColumnSection => !!section)
 }
 
-export function useBoardColumns(source: readonly ColumnSection[], boardRef: RefObject<HTMLDivElement | null>) {
+export function useBoardColumns(source: readonly ColumnSection[], boardRef: RefObject<HTMLDivElement | null>, vertical = false) {
   const dragRef = useRef<DragState | null>(null)
   const [columnOrder, setColumnOrder] = useState<readonly MissionBoardColumnId[]>(loadColumnOrder)
   const [drag, setDrag] = useState<DragState | null>(null)
-  const sections = useMemo(() => orderColumns(source, columnOrder), [source, columnOrder])
+  const sections = useMemo(() => source.length === 1 ? source : orderColumns(source, columnOrder), [source, columnOrder])
 
   const visibleOrder = sections.map(({ id }) => id)
 
@@ -34,12 +34,14 @@ export function useBoardColumns(source: readonly ColumnSection[], boardRef: RefO
   const columnCenters = useCallback((): readonly number[] => {
     const board = boardRef.current
     if (!board) return []
-    const origin = board.getBoundingClientRect().left
+    const bounds = board.getBoundingClientRect()
     return sections.map(({ id }) => {
       const node = board.querySelector<HTMLElement>(`[data-mission-column-id="${id}"]`)
-      return node ? origin - board.scrollLeft + node.offsetLeft + node.offsetWidth / 2 : 0
+      if (!node) return 0
+      return vertical ? bounds.top - board.scrollTop + node.offsetTop + node.offsetHeight / 2
+        : bounds.left - board.scrollLeft + node.offsetLeft + node.offsetWidth / 2
     })
-  }, [sections, boardRef])
+  }, [sections, boardRef, vertical])
 
   const commitDrag = useCallback((state: DragState) => {
     const target = visibleOrder[state.targetIndex]
@@ -58,13 +60,14 @@ export function useBoardColumns(source: readonly ColumnSection[], boardRef: RefO
     if (sourceIndex < 0 || event.button !== 0) return
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
-    setDragging({ id, startX: event.clientX, offset: 0, targetIndex: sourceIndex })
+    setDragging({ id, startCoord: vertical ? event.clientY : event.clientX, offset: 0, targetIndex: sourceIndex })
   }
   const moveColumnDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const state = dragRef.current
     if (!state) return
-    const offset = event.clientX - state.startX
-    const targetIndex = dropIndexAt(columnCenters(), event.clientX, visibleOrder.indexOf(state.id))
+    const coordinate = vertical ? event.clientY : event.clientX
+    const offset = coordinate - state.startCoord
+    const targetIndex = dropIndexAt(columnCenters(), coordinate, visibleOrder.indexOf(state.id))
     setDragging({ ...state, offset, targetIndex })
   }
   const endColumnDrag = (cancel = false) => {
@@ -89,9 +92,11 @@ export function useBoardColumns(source: readonly ColumnSection[], boardRef: RefO
     persistColumnOrder(next)
   }
   const onColumnKeyDown = (id: MissionBoardColumnId, event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+    const before = vertical ? 'ArrowUp' : 'ArrowLeft'
+    const after = vertical ? 'ArrowDown' : 'ArrowRight'
+    if (!event.altKey || (event.key !== before && event.key !== after)) return
     event.preventDefault()
-    shiftColumn(id, event.key === 'ArrowLeft' ? -1 : 1)
+    shiftColumn(id, event.key === before ? -1 : 1)
   }
 
   return { sections, columnOrder, visibleOrder, drag, startColumnDrag, moveColumnDrag, endColumnDrag, onColumnKeyDown }

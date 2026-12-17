@@ -194,7 +194,7 @@ def _host(tmp_path: Path, client: _RecordingClient, lines: list[str], **cfg_kw: 
     cfg = WorkerConfig("http://worker.invalid", "w", "s", "probe", {"os": "linux"}, state_dir=tmp_path / "state", **cfg_kw)
     host = WorkerHost(cfg, client=client, executors={"claude-code": _StreamExecutor(lines)})
     host._spawn = lambda job, adapter: _Proc()  # type: ignore[method-assign]
-    host._prepare_job = lambda job: (job, host.executors["claude-code"])  # type: ignore[method-assign]
+    host._prepare_job = lambda job: (job, host.executors["claude-code"], ())  # type: ignore[method-assign]
     return host
 
 

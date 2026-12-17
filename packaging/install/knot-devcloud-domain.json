@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "purpose": "pivot-v1-devcloud-domain-suggestion",
+  "provider": "enterprise-knot-market",
+  "skill": {
+    "id": "69061",
+    "version": "1.0.0",
+    "metadata_file_hash": "95df2e805ec4f01500d9069a79e18b65fc940ecea057e6ab08f80596faf2fa5b",
+    "metadata_hash_scope": "official-market-metadata-file_hash-only-not-installed-integrity",
+    "bundled": false
+  },
+  "invocation": {
+    "default": "manual",
+    "mode": "suggest-only",
+    "target": "user-authorized-current-devcloud-host",
+    "requires_explicit_user_approval": true,
+    "requires_separate_install_approval_if_missing": true,
+    "requires_approved_source_and_verified_installation": true,
+    "requires_user_confirmation_of_suggested_fqdn": true,
+    "fallback": "preserve-input-and-request-approved-fqdn",
+    "allow_ip_as_ready_evidence": false,
+    "persist_or_forward_raw_output": false,
+    "automatic_ingress_dns_tls_or_firewall_changes": false
+  }
+}

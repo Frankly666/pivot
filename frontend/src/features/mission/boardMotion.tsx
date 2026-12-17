@@ -2,6 +2,8 @@
  * --dur-fast: 120ms, --dur-med: 180ms, --dur-slow: 240ms; --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1).
  * Motion runs JS transforms, so it cannot read CSS vars; mirror them as seconds here and nowhere else.
  */
+import { useSyncExternalStore } from 'react'
+import { getMotionPreference, subscribeAppearance } from '../../lib/appearance'
 import { AnimatePresence, motion, useReducedMotion, type Transition } from 'motion/react'
 
 /** Seconds mirror of tokens.css --dur-*; keep the two tables in sync. */
@@ -23,11 +25,6 @@ export const DROP_SETTLE_DURATION = 0.17
 export const PEEK_WIDTH = 520
 export const PEEK_INSET = 8
 
-/** Layout FLIP for cards (including cross-column layoutId handoff) and sibling reflow. */
-export const cardLayoutTransition: Transition = {
-  layout: { type: 'tween', duration: UI_MOTION_DURATION.standard, ease: UI_EASE_OUT },
-  opacity: { type: 'tween', duration: UI_MOTION_DURATION.standard, ease: UI_EASE_OUT },
-}
 /** Column drag: follow the pointer with no tween; on drop the order commit is a 240ms
  * layout FLIP for the source AND its sibling columns (no x→0 + DOM swap double offset). */
 export const columnLayoutTransition = {
@@ -65,52 +62,10 @@ export const sheetMotion = {
 export const instantTransition: Transition = { duration: 0 }
 
 /** Motion runs JS transforms, so CSS `animation: none` cannot reach it — read the OS setting here. */
-export const useReduceMotion = (): boolean => useReducedMotion() ?? false
-
-/** Refcount so sibling reflow + the jumping card keep overflow open for the whole Play. */
-let layoutFlyingCount = 0
-let layoutFlyingTimer: ReturnType<typeof setTimeout> | null = null
-
-function setBoardCardLayoutFlying(active: boolean) {
-  if (typeof document === 'undefined') return
-  const board = document.querySelector<HTMLElement>('[data-mission-board]')
-  if (!board) return
-  if (active) {
-    layoutFlyingCount += 1
-    if (layoutFlyingTimer) {
-      clearTimeout(layoutFlyingTimer)
-      layoutFlyingTimer = null
-    }
-    board.setAttribute('data-card-layout-flying', 'true')
-    return
-  }
-  layoutFlyingCount = Math.max(0, layoutFlyingCount - 1)
-  if (layoutFlyingCount > 0) return
-  // Hold a beat past the FLIP duration so the last paint is not clipped as overflow restores.
-  layoutFlyingTimer = setTimeout(() => {
-    layoutFlyingTimer = null
-    if (layoutFlyingCount === 0) board.removeAttribute('data-card-layout-flying')
-  }, Math.round(UI_MOTION_DURATION.standard * 1000) + 40)
-}
-
-
-/** Call before a status change that will remount a card in another column, so the
- * first projected frame is not clipped before onLayoutAnimationStart runs. */
-export function armBoardCardLayoutFlying() {
-  setBoardCardLayoutFlying(true)
-}
-
-/** Card layout props: stable layoutId, calm 240ms reflow, no projection when reduced motion is on.
- * Only the board and column wrappers change stacking while the list stays scrollable. */
-export function cardLayout(id: string, reduce: boolean) {
-  if (reduce) return { layout: false as const }
-  return {
-    layout: true as const,
-    layoutId: `mission-card:${id}`,
-    transition: cardLayoutTransition,
-    onLayoutAnimationStart: () => setBoardCardLayoutFlying(true),
-    onLayoutAnimationComplete: () => setBoardCardLayoutFlying(false),
-  }
+export function useReduceMotion(): boolean {
+  const local = useSyncExternalStore(subscribeAppearance, getMotionPreference, getMotionPreference)
+  const system = useReducedMotion()
+  return local || !!system
 }
 
 /** Sheet presence props: CSS `sheet-in` still handles enter; Motion only keeps the exit alive. */
@@ -133,17 +88,6 @@ export function peekPanelMotion(reduce: boolean) {
     initial: { opacity: 0, transform: slide(16) },
     animate: { opacity: 1, transform: 'translateX(0px)', transition: { duration: UI_MOTION_DURATION.standard, ease: UI_EASE_OUT } },
     exit: { opacity: 0, transform: slide(8), transition: { duration: UI_MOTION_DURATION.fast, ease: UI_EASE_OUT } },
-  }
-}
-
-/** Card enter into / leave from a column: enter fast 0.15s ease-out, exit micro 0.1s ease-in,
- * opacity only (no displacement in the source column recipe). */
-export function cardPresenceMotion(reduce: boolean) {
-  if (reduce) return { initial: false as const }
-  return {
-    initial: { opacity: 0 },
-    animate: { opacity: 1, transition: { duration: UI_MOTION_DURATION.fast, ease: UI_EASE_OUT } },
-    exit: { opacity: 0, transition: { duration: UI_MOTION_DURATION.micro, ease: UI_EASE_IN } },
   }
 }
 

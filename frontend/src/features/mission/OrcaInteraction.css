@@ -1,0 +1,234 @@
+/* One transcript, one status per operation. Events remain inspectable; the
+   measured worker dock owns the only permanently reserved space at its end. */
+[data-orca-chat-panel] {
+  --dialog-meta: var(--p2-muted, var(--ds-muted-foreground));
+  --dialog-danger: var(--p2-danger, var(--danger));
+  --dialog-ink: var(--p2-ink, var(--ds-foreground));
+  --dialog-layer: var(--p2-subtle, var(--surface-inset));
+  --dialog-line: var(--p2-border, var(--ds-border));
+}
+[data-orca-chat-panel] > .task-header { order: -1; }
+[data-orca-chat-panel] > .pivot-warning {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 14px;
+  color: var(--dialog-danger);
+  border-bottom: 1px solid var(--dialog-line);
+}
+[data-orca-chat-panel] > .pivot-warning button,
+[data-orca-chat-panel] .orca-offline button,
+[data-orca-chat-panel] .outbox button {
+  flex: none;
+  min-height: 32px;
+  padding-inline: 5px;
+  font-weight: 500;
+  color: var(--p2-accent, var(--dialog-ink));
+}
+[data-orca-chat-panel] [data-native-chat-root] [data-chat-transcript] .native-chat-transcript-inset {
+  padding-bottom: calc(12px + var(--native-chat-worker-chip-room, 0px));
+}
+[data-orca-chat-panel] [data-native-chat-transcript-column] { gap: 14px; }
+[data-orca-chat-panel] [data-chat-row] { min-width: 0; overflow-wrap: anywhere; }
+[data-orca-chat-panel] [data-chat-row=user] { gap: 6px; }
+[data-orca-chat-panel] .outbox[data-outbox-state] { min-width: 0; max-width: none; align-self: stretch; }
+[data-orca-chat-panel] [data-chat-bubble] {
+  background: var(--dialog-layer);
+  color: var(--dialog-ink);
+  border: 0;
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+[data-orca-chat-panel] [data-chat-bubble] .native-chat-markdown { font: inherit; }
+[data-orca-chat-panel] :is([data-native-chat-turn-status], .outbox small, .delivery) {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dialog-meta);
+}
+[data-orca-chat-panel] [data-native-chat-turn-status] { margin-block: 0; }
+[data-orca-chat-panel] :is([data-delivery=failed], [data-outbox-state=error] small, [data-composer-field] .pivot-warning[role=alert]) {
+  color: var(--dialog-danger);
+}
+[data-orca-chat-panel] [data-native-chat-turn-status=active]:not([data-disconnected])::before,
+[data-orca-chat-panel] [data-outbox-state=sending] small::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  aspect-ratio: 1;
+  margin-inline-end: 5px;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: currentColor;
+}
+[data-orca-chat-panel] [data-chat-activity] > button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  max-width: 100%;
+  padding-inline: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--dialog-meta);
+  border-radius: 9px;
+  cursor: pointer;
+}
+[data-orca-chat-panel] [data-chat-activity] > button span {
+  padding-inline-start: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 400;
+}
+[data-orca-chat-panel] [data-chat-activity] > button svg { flex: none; }
+[data-orca-chat-panel] [data-chat-activity] > button[aria-expanded=true] svg:last-child { transform: rotate(90deg); }
+[data-orca-chat-panel] [data-chat-activity] > button:is(:hover, [aria-expanded=true]) {
+  background: var(--dialog-layer);
+  color: var(--dialog-ink);
+}
+[data-orca-chat-panel] [data-chat-activity] > div {
+  display: grid;
+  gap: 10px;
+  padding: 10px 0 4px 6px;
+}
+[data-orca-chat-panel] .pivot-step:is([data-step=terminal_failure], [data-step=transient_error],
+  [data-step=coordination_failed], [data-step=event_rejected], [data-step=upstream_failed]) strong {
+  color: var(--dialog-danger);
+}
+/* A unique completed result is an answer, not another timestamped log line. */
+[data-orca-chat-panel] [data-chat-row] .pivot-step[data-step=completed] {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 9px;
+}
+[data-orca-chat-panel] [data-chat-row] .pivot-step[data-step=completed] > div { display: contents; }
+[data-orca-chat-panel] [data-chat-row] .pivot-step[data-step=completed] strong { grid-area: 1 / 1; }
+[data-orca-chat-panel] [data-chat-row] .pivot-step[data-step=completed] time { grid-area: 1 / 2; }
+[data-orca-chat-panel] [data-chat-row] .pivot-step[data-step=completed] :is(.pivot-step-md, div > code) {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-orca-chat-panel] [data-chat-row] .pivot-step[data-step=completed] > div::before { display: none; }
+[data-orca-chat-panel] [data-chat-row] .pivot-step[data-step=completed] :is(time, strong) { color: var(--dialog-meta); }
+[data-orca-chat-panel] [data-chat-row] .pivot-step-md { font-size: 14px; line-height: 1.65; }
+[data-orca-chat-panel] [data-worker-dock-chip] {
+  align-self: flex-start;
+  background: var(--p2-surface, var(--chat-canvas));
+  border: 1px solid var(--dialog-line);
+  border-radius: 12px;
+  box-shadow: none;
+}
+[data-orca-chat-panel] [data-native-chat-dock] { overflow-y: auto; overscroll-behavior: contain; }
+[data-orca-chat-panel] [data-composer-field] .orca-offline {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 5px;
+  min-height: 28px;
+  color: var(--dialog-meta);
+}
+[data-orca-chat-panel] .orca-offline button { margin-inline-start: auto; }
+[data-orca-chat-panel] [data-composer-field] .pivot-warning {
+  overflow-wrap: anywhere;
+  max-height: 5em;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.5;
+}
+/* Task follow-ups need no model selector. Use the toolbar's real middle
+   space for the expanding field; never overlap a file strip or a control. */
+[data-right-drawer=task] .native-chat-composer-card:not(:has(.orca-files)) .orca-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+}
+[data-right-drawer=task] .orca-entry > * { grid-area: 1 / 1; }
+[data-right-drawer=task] .native-chat-composer-card:not(:has(.orca-files)) .orca-controls {
+  pointer-events: none;
+  padding-top: 0;
+}
+[data-right-drawer=task] .orca-entry button { pointer-events: auto; }
+[data-right-drawer=task] .native-chat-composer-card:not(:has(.orca-files)) .orca-text {
+  min-width: 0;
+  margin-inline: 46px;
+}
+[data-right-drawer=task] .native-chat-composer-card:not(:has(.orca-files)):has([data-native-chat-critical-action]) .orca-text {
+  margin-inline-end: 95px;
+}
+[data-orca-chat-panel] :is([data-chat-activity] button, .pivot-warning button, .outbox button):focus-visible {
+  outline: 2px solid var(--p2-ring, var(--focus-ring));
+  outline-offset: -2px;
+}
+@media (max-width: 767px), (pointer: coarse) {
+  [data-orca-chat-panel] :is([data-chat-activity] > button, .orca-offline button, .outbox button) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none), (min-width: 901px) and (min-height: 481px) {
+  [data-orca-chat-panel] [data-native-chat-root] { min-width: 0; }
+  [data-orca-chat-panel] [data-chat-transcript] { min-height: min(72px, 40%); }
+  [data-orca-chat-panel] [data-worker-dock-pill] { min-height: 32px; }
+  [data-orca-chat-panel] [data-composer-field] .native-chat-composer-gutter { padding-block: 7px 12px; }
+  [data-orca-chat-panel] [data-composer-field] .native-chat-composer-card {
+    padding: 6px;
+    border-radius: 16px;
+    border: 1px solid var(--dialog-line);
+    background: var(--p2-surface, var(--chat-composer-surface));
+    box-shadow: none;
+  }
+  [data-orca-chat-panel] [data-composer-field] .native-chat-composer-card:focus-within {
+    border-color: var(--p2-ring, var(--focus-ring));
+  }
+  [data-orca-chat-panel] [data-composer-field] textarea[data-native-chat-composer-input] {
+    display: block;
+    font-size: 14px;
+    line-height: 22px;
+    padding: 7px;
+    min-height: 36px;
+    max-height: clamp(44px, 20dvh, 164px);
+    color: var(--dialog-ink);
+  }
+  [data-orca-chat-panel] [data-native-chat-composer-input]::placeholder { color: var(--dialog-meta); }
+  [data-orca-chat-panel] [data-composer-toolbar] :is(.pivot-attach, .composer-actions button) {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+  }
+  [data-orca-chat-panel] [data-composer-toolbar] .composer-actions button:last-child {
+    background: var(--p2-primary, var(--dialog-ink));
+    color: var(--p2-on-primary, var(--chat-canvas));
+  }
+  [data-orca-chat-panel] [data-composer-toolbar] :is(.pivot-attach, .composer-actions button:last-child) svg {
+    width: 18px;
+    height: 18px;
+  }
+  [data-orca-chat-panel] [data-composer-field] svg { stroke-width: var(--p2-stroke, 1.65); }
+  [data-orca-chat-panel] [data-composer-field] :is(.pivot-attach, .task-model) { color: var(--dialog-meta); }
+  [data-orca-chat-panel] [data-composer-field] .task-model { min-height: 32px; border-radius: 9px; }
+  [data-orca-chat-panel] .orca-files { display: flex; gap: 6px; overflow-x: auto; }
+  [data-orca-chat-panel] .orca-files button { flex: none; max-width: min(86%, 260px); }
+  [data-orca-chat-panel] .orca-files span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-orca-chat-panel] [data-native-chat-turn-status=active]:not([data-disconnected])::before,
+  [data-orca-chat-panel] [data-outbox-state=sending] small::before {
+    animation: orca-pulse 1.4s ease-in-out infinite alternate;
+  }
+  [data-orca-chat-panel] [data-chat-activity] > div {
+    animation: orca-arrive 160ms ease-out;
+  }
+  [data-orca-chat-panel] [data-chat-activity] button svg:last-child,
+  [data-orca-chat-panel] [data-composer-field] :is(button, .native-chat-composer-card) {
+    transition: transform 150ms ease, border-color 150ms ease, background 150ms ease;
+  }
+  [data-orca-chat-panel] [data-composer-toolbar] button:enabled:active { transform: scale(.96); }
+  @keyframes orca-pulse { to { opacity: .38; } }
+  @keyframes orca-arrive { from { opacity: .4; transform: translateY(2px); } }
+}

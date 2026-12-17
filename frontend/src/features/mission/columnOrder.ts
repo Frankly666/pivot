@@ -1,33 +1,28 @@
-/* spec-lib-25-kanban · local-only column order (MOTION.md / LAYOUT.md).
- * Only the DISPLAY order of the three columns is persisted; task state is never touched.
- */
 import { browserPreferences } from '../../lib/prefs'
-import { DEFAULT_COLUMN_ORDER, type MissionBoardColumnId } from '../../lib/missionCounts'
+import type { MissionBoardColumnId } from '../../lib/missionCounts'
+import { TRACK_ORDER } from './boardTracks'
 
-/** SA-84 #3: v2 — the board went from three columns to five (Todo first, 已完成 last). A v1 order
- * would otherwise be accepted as a subset and get Todo / 已完成 appended at the END. */
-export const COLUMN_ORDER_KEY = 'pivot2:board-column-order:v2'
+// v2 had no working To Do lane and separate archive/completion columns.
+// Preserve the relative order of explicitly arranged tracks during migration.
+export const COLUMN_ORDER_KEY = 'pivot2:board-column-order:v3'
+const LEGACY_KEY = 'pivot2:board-column-order:v2'
 
-/** A stored order is accepted when it is a permutation of the official columns. Legacy orders
- * stored before 已归档 became a column are a permutation of a SUBSET: the missing columns are
- * appended in DEFAULT order, so an old two-column local order survives instead of being reset. */
 export function parseColumnOrder(raw: string | null): readonly MissionBoardColumnId[] | null {
   if (!raw) return null
   let parsed: unknown
   try { parsed = JSON.parse(raw) } catch { return null }
-  if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > DEFAULT_COLUMN_ORDER.length + 1) return null
-  const ids = parsed.filter((id) => id !== 'todo')
-  if (!ids.length) return null
-  if (ids.some((id) => typeof id !== 'string' || !DEFAULT_COLUMN_ORDER.includes(id as MissionBoardColumnId))) return null
-  if (new Set(ids).size !== ids.length) return null
-  const stored = ids as MissionBoardColumnId[]
-  const missing = DEFAULT_COLUMN_ORDER.filter((id) => !stored.includes(id))
-  return [...stored, ...missing]
+  if (!Array.isArray(parsed) || !parsed.length || new Set(parsed).size !== parsed.length) return null
+  if (parsed.some(id => !TRACK_ORDER.includes(id) && id !== 'archived')) return null
+  const prior = parsed.filter(id => id !== 'archived')
+  if (!prior.includes('todo')) prior.unshift('todo')
+  return [...prior, ...TRACK_ORDER.filter(id => !prior.includes(id))]
 }
 
 export function loadColumnOrder(): readonly MissionBoardColumnId[] {
-  try { return parseColumnOrder(browserPreferences.read(COLUMN_ORDER_KEY)) ?? DEFAULT_COLUMN_ORDER }
-  catch { return DEFAULT_COLUMN_ORDER }
+  try {
+    return parseColumnOrder(browserPreferences.read(COLUMN_ORDER_KEY)) ??
+      parseColumnOrder(browserPreferences.read(LEGACY_KEY)) ?? TRACK_ORDER
+  } catch { return TRACK_ORDER }
 }
 
 export function persistColumnOrder(order: readonly MissionBoardColumnId[]): void {

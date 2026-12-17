@@ -3,55 +3,91 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
 import time
+import tomllib
 import uuid
 from pathlib import Path
 
-from pivot_worker.config import WorkerConfig
+from pivot_worker.config import WorkerConfig, runtime_labels
 from pivot_worker.host import WorkerHost
 from pivot_worker.procguard import install_signal_kill
 from pivot_worker.protocol import WorkerHttpClient
 
 
 def _enroll(server: str, join_code: str, name: str, state_dir: Path | None) -> int:
+    labels = runtime_labels()
+    if labels["os"] == "unsupported":
+        print("Worker requires macOS or Linux.", file=sys.stderr)
+        return 2
     cli = WorkerHttpClient(server)
-    wid, sec = cli.enroll(join_code, name, {"os": "linux"}, 2)
+    wid, sec = cli.enroll(join_code, name, labels, 2)
     # The secret goes to a 0600 file, never to stdout or the process arguments.
     target = (state_dir or Path(".pivot-worker")).resolve()
     target.mkdir(parents=True, exist_ok=True)
     target.chmod(0o700)
     path = target / "enrollment.json"
-    path.write_text(f'{{"server_url": "{server}", "worker_id": "{wid}", "secret": "{sec}"}}\n', encoding="utf-8")
+    path.write_text(json.dumps({"server_url": server, "worker_id": wid, "secret": sec}) + "\n", encoding="utf-8")
     path.chmod(0o600)
     print(f"enrolled worker_id={wid} credential_file={path}")
     return 0
 
 
+def _managed_target(target: Path, server: str, config: str, known: set[str]) -> bool:
+    """Only replace our own generated configuration and never repoint a different identity."""
+    path, identity = target / "pivot2.toml", target / "enrollment.json"
+    if path.is_symlink() or identity.is_symlink():
+        return False
+    try:
+        if identity.exists():
+            data = json.loads(identity.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or data.get("server_url") != server:
+                return False
+            if not all(isinstance(data.get(k), str) and data[k] for k in ("worker_id", "secret")):
+                return False
+        if not path.exists():
+            return True
+        old = tomllib.loads(path.read_text(encoding="utf-8"))
+        classes = old.get("executors")
+        return (isinstance(classes, list) and all(c in known for c in classes)
+                and old == {**tomllib.loads(config), "executors": classes})
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def _setup(server: str, join_code: str, executors: list[str], state_dir: Path) -> int:
     """Idempotent state dir + enrollment + TOML with the requested executor classes."""
     target = state_dir.resolve()
-    target.mkdir(parents=True, exist_ok=True)
-    target.chmod(0o700)
-    if not (target / "enrollment.json").is_file() and join_code:
-        rc = _enroll(server, join_code, f"worker-{uuid.uuid4().hex[:6]}", target)
-        if rc != 0:
-            return rc
+    path = target / "pivot2.toml"
+    if runtime_labels()["os"] == "unsupported":
+        print("Worker requires macOS or Linux.", file=sys.stderr)
+        return 2
     # Kept in sync with pivot_app.onboarding.KNOWN_CLASSES; worker package must not import pivot_app.
     known = {"claude-code", "codex", "pi", "cursor"}
     classes = [c for c in executors if c in known] or ["claude-code"]
     lines = [
-        f'server_url = "{server}"',
+        f'server_url = {json.dumps(server, ensure_ascii=False)}',
         f'name = "worker-local"',
-        f'state_dir = "{target}"',
+        f'state_dir = {json.dumps(str(target), ensure_ascii=False)}',
         'gateway_url = "http://127.0.0.1:3425"',
         "executors = [" + ", ".join(f'"{c}"' for c in classes) + "]",
         "heartbeat_interval_s = 5.0",
         'readonly_only = true',
         "",
     ]
-    path = target / "pivot2.toml"
-    path.write_text("\n".join(lines), encoding="utf-8")
+    config = "\n".join(lines)
+    if state_dir.is_symlink() or not _managed_target(target, server, config, known):
+        print("Review the existing Worker configuration and enrollment before setup.", file=sys.stderr)
+        return 2
+    target.mkdir(parents=True, exist_ok=True)
+    target.chmod(0o700)
+    if not (target / "enrollment.json").is_file() and join_code:
+        rc = _enroll(server, join_code, f"worker-{uuid.uuid4().hex[:6]}", target)
+        if rc != 0:
+            return rc
+    path.write_text(config, encoding="utf-8")
     path.chmod(0o600)
     print(f"setup done state_dir={target} executors={','.join(classes)}")
     return 0
@@ -64,7 +100,6 @@ def _with_enrollment(cfg: WorkerConfig) -> WorkerConfig:
     path = cfg.state_dir / "enrollment.json"
     if not path.is_file():
         return cfg
-    import json
     from dataclasses import replace
 
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -73,11 +108,18 @@ def _with_enrollment(cfg: WorkerConfig) -> WorkerConfig:
 
 def _run(config: Path | None, once: bool) -> int:
     cfg = _with_enrollment(WorkerConfig.from_env_and_toml(config))
+    if cfg.labels["os"] == "unsupported":
+        print("Worker requires macOS or Linux.", file=sys.stderr)
+        return 2
     if not cfg.worker_id or not cfg.secret:
         print("worker not enrolled: run `python -m pivot_worker enroll` first", file=sys.stderr)
         return 2
+    if cfg.managed_gateway_url and (not cfg.readonly_only or not cfg.managed_claude_bin
+                                    or not os.environ.get("PIVOT_MAGPIE_TOKEN")):
+        print("invalid managed Worker configuration", file=sys.stderr)
+        return 2
     host = WorkerHost(cfg)
-    print(f"worker {cfg.name} ({cfg.worker_id}) -> {cfg.server_url} readonly_only={cfg.readonly_only} executors={sorted(host.executors)}", flush=True)
+    print(f"worker {cfg.name} ({cfg.worker_id}) -> {cfg.server_url} os={cfg.labels['os']} readonly_only={cfg.readonly_only} executors={sorted(host.executors)}", flush=True)
     # A previous Worker may have been killed without a chance to clean up; reap only what is provably its own.
     for r in host.reap_orphans():
         print(f"orphan job={r['job_id']} pgid={r['pgid']} -> {r['outcome']}", flush=True)

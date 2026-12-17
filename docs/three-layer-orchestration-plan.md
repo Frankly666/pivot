@@ -387,6 +387,8 @@ CMUX 本体基于 macOS 原生 Swift 与 `libghostty` 构建，无法直接作�
 
 ### 11.1 低 Token 防屎山开发规矩（三层精简治理）
 
+**6.3 Astra 开发约束：不要过度防御式编程。** 内部逻辑优先用清晰的类型、前置条件和单一路径表达不变量；只在外部输入、权限、持久化和并发等真实边界处理可说明的失败。不要重复校验、吞错或为假想需求堆叠回退。保留必要的安全检查、失败用例和回归覆盖。新增扩展先查[插件开发手册](PLUGIN_DEV_GUIDE.md)。
+
 为了防止项目腐化成难以维护的代码，同时杜绝冗长教条拖慢开发和浪费高阶模型 Token，仓库采用**超短常驻铁律 + 按需翻阅手册 + 免费工具自动卡口**的三层轻治理模式。
 
 1. **仓库根目录 `AGENTS.md` 控制在 30 行以内（约 600 Token）** 只放 5 条高杠杆架构铁律与 3 个文档指针，绝不堆砌常识性编码废话，所有会话自动挂载零负担。
@@ -415,7 +417,7 @@ CMUX 本体基于 macOS 原生 Swift 与 `libghostty` 构建，无法直接作�
 
 ### 11.3 实时进度账本与迭代交接纪律（强制执行）
 
-为保证跨会话接力零信息丢失、方便后续持续迭代，仓库设立唯一实时进度账本 `/Users/franklynxu/pivot2-codex/pivot-agent-console/docs/DEV_PROGRESS.md`，所有开发代理须遵守以下四条纪律。
+为保证跨会话接力零信息丢失、方便后续持续迭代，仓库设立唯一实时进度账本 `docs/DEV_PROGRESS.md`，所有开发代理须遵守以下四条纪律。
 
 1. **进场先读账本** 每次新开会话或阶段切换，先读 `docs/DEV_PROGRESS.md` 对齐当前真实现状、已落地文件、已知问题与下一优先项，禁止凭记忆猜测或重复返工。
 2. **每完一子项立即回写** 严禁等到整个阶段全部结束才补记总结。每完成一个独立子任务，必须在同一轮内立即更新 `docs/DEV_PROGRESS.md` 中的状态勾选与变更流水。
@@ -426,7 +428,7 @@ CMUX 本体基于 macOS 原生 Swift 与 `libghostty` 构建，无法直接作�
 
 ## 12. 环境、约束与交接红线（必须严格遵守）
 
-- **工作仓库** `/Users/franklynxu/pivot2-codex/pivot-agent-console`（严禁使用旧目录 `/Users/franklynxu/pivot-codex-handoff/`），当前开发分支为 `feat/dialog-orca-thinking-frontend-rework-83b93136`。
+- **工作仓库** `仓库根目录（以当前 checkout 为准）`（不要使用先前的交接副本），当前开发分支为 `feat/dialog-orca-thinking-frontend-rework-83b93136`。
 - **严格限定混元 4 模型** 在 Pivot 测试与验证中只能使用 `workbuddy/hy4std` 与 `workbuddy/hy4flash`，本机 Magpie 网关（`127.0.0.1:3425`）预览密钥已配置模型白名单，禁止放开或调用其他计费模型。
 - **本地常驻预览环境** Web 地址为 `http://127.0.0.1:19127/pivot2/`（常驻脚本 `.artifacts/pivot-check/server-daemon.py`，隔离内核位于 `.artifacts/pivot-check/kernel`，常驻 Linux 执行节点为 Docker 容器 `pivot2-hy4-local`）。
 - **禁止触碰项**

@@ -1,6 +1,8 @@
 """Super Agent handoffs. New cards can point only to existing same-session cards."""
+import re
+
 from pivot_ledger import schema as S
-from pivot_ledger.delivery import reports, successful
+from pivot_ledger.delivery import artifact_gap, reports, successful
 from pivot_ledger.types import LedgerError, utcnow
 
 
@@ -19,15 +21,26 @@ def source_card(db, task, source):
     return card
 
 
-def published(db, source):
+def _published(db, source):
     if source.state != 'done':
-        return []
-    jobs = list(successful(db, source).values())
-    expected = [(j.id,a['sha256']) for j in jobs for a in j.artifact_refs if a['kind']=='report']
-    refs = [dict(task_id=source.id, job_id=job.id, sha256=a['sha256'],
-                 title=a.get('title', '')[:100], size=a.get('size'))
-            for job in jobs for a in reports(db, job) if a['kind']=='report']
-    return refs if len(refs) == len(expected) else []
+        return [], 'source_not_delivered'
+    jobs = successful(db, source)
+    if not jobs:
+        return [], 'no_current_success'
+    refs = []
+    for job in jobs.values():
+        for ref in job.artifact_refs:
+            if ref['kind'] != 'report':
+                continue
+            if gap := artifact_gap(db, job, ref):
+                return [], gap
+            refs.append(dict(task_id=source.id, job_id=job.id, sha256=ref['sha256'],
+                             title=ref.get('title', '')[:100], size=ref.get('size')))
+    return refs, None if refs else 'no_report_ref'
+
+
+def published(db, source):
+    return _published(db, source)[0]
 
 
 def initialise_sources(db, task, spec):
@@ -45,7 +58,6 @@ def initialise_sources(db, task, spec):
 
 def supplement(db, task, note):
     """A user may explicitly authorize a completed source at the existing gate."""
-    import re
     ids = list(dict.fromkeys(re.findall(r'\btsk_[a-zA-Z0-9]+\b', note or '')))
     if not ids or not re.fullmatch(r'(?:请)?(?:补充来源|授权来源|添加来源|使用来源)[：: ]+tsk_[a-zA-Z0-9]+(?:[ ，、,]+tsk_[a-zA-Z0-9]+)*[。]?', note.strip()):
         return
@@ -77,12 +89,17 @@ def ready(db, task):
             task.next_action = f'等待前序任务 {sid} 完成'
             task.updated_at = utcnow()
             return False
-        group = published(db, source)
-        if not group:
+        group, gap = _published(db, source)
+        if gap:
             task.state, task.phase = 'waiting', 'dependency'
-            task.blocker = task.next_action = f'前序任务 {sid} 未提供完整可读产物，请核查来源后重试。'
+            hint = '请核查报告原件是否可读取后重试。'
+            if gap == 'source_not_delivered':
+                hint = '请先核查前序任务的交付状态。'
+            elif gap in ('no_current_success', 'no_report_ref', 'report_unregistered'):
+                hint = '请让前序任务补交可核验的报告后重试。'
+            task.blocker = task.next_action = f'前序任务 {sid} 未提供完整可读产物，{hint}'
             reuse_or_open_gate(db, session_id=task.session_id, task_id=task.id, kind='clarify',
-                               payload={'question': task.blocker}, now=utcnow())
+                               payload={'question': task.blocker, 'dependency_reason': gap}, now=utcnow())
             return False
         refs.extend(r for r in group if r not in refs)
     task.dispatch_spec = {**spec, 'references':refs, 'bound_source':sources[0]}
@@ -92,24 +109,61 @@ def ready(db, task):
     return True
 
 
-def check_inputs(db, job):
+_UNREADABLE = '前序产物不可读，请核查来源后再继续。'
+
+
+def _source_gap(position, parent):
+    # Only a verified step on this card can supply a label, never a ref or file title.
+    step = parent.step_id or ''
+    label = f'（步骤 {step}）' if re.fullmatch(r'[\w-]{1,24}', step) else ''
+    return f'本卡第{position}份来源{label}未通过核验，请检查这一步的产物和引用。'
+
+
+class _MissingOriginal(ValueError):
+    def __init__(self, position, parent):
+        super().__init__('本卡接力原件缺失')
+        self.blocker = _source_gap(position, parent)
+
+
+def input_blocker(db, job) -> str | None:
     refs = job.envelope.get('references', [])
     verify = db.info.get('verify_blob')
-    if not all(verify and verify(ref['sha256']) for ref in refs):
-        return False
+    declared = job.envelope.get('parent_job_ids')
+    # parents() verifies every local blob against its registration. Checking
+    # these out of context first would discard which input failed.
+    if refs and not verify:
+        return _UNREADABLE
+    if not all(verify(ref['sha256']) for ref in refs if not declared or ref['task_id'] != job.task_id):
+        return _UNREADABLE
     card = db.get(S.Task, job.task_id)
     local = [r for r in refs if r['task_id'] == card.id]
-    if local:
+    if declared:
+        # Validate the declared join, not just whichever references survived.
+        try:
+            rows, expected = parents(db, card, job.envelope)
+        except _MissingOriginal as exc:
+            return exc.blocker
+        except ValueError:
+            return _UNREADABLE
+        if local != expected:
+            # Do not blame a source for extra, reordered or substituted refs.
+            missing = {r['job_id'] for r in expected if r not in local}
+            if len(rows) > 1 and len(missing) == 1 and local == [r for r in expected if r in local]:
+                for position, parent in enumerate(rows, 1):
+                    if parent.id in missing:
+                        return _source_gap(position, parent)
+            return _UNREADABLE
+    elif local:
         valid = successful(db, card)
         for ref in local:
             parent = valid.get(ref['job_id'])
             if not parent or not any(a['sha256']==ref['sha256'] for a in reports(db, parent)):
-                return False
+                return _UNREADABLE
     for sid in {r['task_id'] for r in refs} - {job.task_id}:
         available = published(db, source_card(db, card, sid))
         if any(r not in available for r in refs if r['task_id'] == sid):
-            return False
-    return True
+            return _UNREADABLE
+    return None
 
 
 def parents(db, task, item):
@@ -119,13 +173,15 @@ def parents(db, task, item):
         return [], []
     valid = successful(db, task)
     rows, refs = [], []
-    for key in ids:
+    for position, key in enumerate(ids, 1):
         parent = valid.get(key)
         if not parent or parent.envelope.get('hop',0) >= 3:
             raise ValueError('无效接力来源')
         verified = reports(db, parent)
         if len(verified) != len(parent.artifact_refs) or (len(ids)>1 and not verified):
-            raise ValueError('本卡接力原件缺失')
+            if len(ids) == 1:
+                raise ValueError('本卡接力原件缺失')
+            raise _MissingOriginal(position, parent)
         rows.append(parent)
         refs.extend(dict(task_id=task.id, job_id=parent.id, sha256=r['sha256']) for r in verified)
     return rows, refs

@@ -87,7 +87,7 @@ describe('quiet topbar with header entries; counts live in the header filter pop
     const chrome = readFileSync(new URL('../src/features/shell/MulticaChrome.tsx', import.meta.url), 'utf8')
     for (const label of ['全部', '待你处理', '进行中', '已归档']) expect(chrome).toContain(label)
     expect(chrome).toContain('data-mc="filter-popover"')
-    expect(chrome).toContain('data-mc="display-popover"')
+    expect(chrome).toContain('data-mc="work-options"')
     const palette = readFileSync(new URL('../src/features/search/SearchCommand.tsx', import.meta.url), 'utf8')
     expect(palette).toContain('aria-label="搜索任务"')
     expect(palette).toContain('placeholder="搜索任务…"')
@@ -113,11 +113,11 @@ describe('four vertical kanban columns / fluid board', () => {
     item({ id: 'e', state: 'failed' }),
     item({ id: 'f', state: 'cancelled' }),
   ]
-  it('renders 待你处理 → 进行中 → 已完成 → 已归档 columns', () => {
+  it('renders To Do, active tracks, then completed and archived history groups', () => {
     const html = stage({ connected: true, items })
-    expect(sectionsOf(html)).toEqual(['attention', 'running', 'completed', 'archived'])
+    expect(sectionsOf(html)).toEqual(['todo', 'running', 'attention', 'completed', 'archived'])
     expect((html.match(/data-mission-column-id=/g) ?? []).length).toBe(4)
-    expect(html).toContain('data-mission-column-order="attention,running,completed,archived"')
+    expect(html).toContain('data-mission-column-order="todo,running,attention,completed"')
     expect(html).toContain('col__title">进行中')
     expect(html).toContain('col__title">待你处理')
     expect(html).toContain('col__title">已归档')
@@ -179,9 +179,9 @@ describe('four vertical kanban columns / fluid board', () => {
   })
   it('uses one quiet line for empty columns and no dashed empty-state box', () => {
     const html = stage({ connected: true, items: [] })
-    expect(html).toContain('data-mission-column-count="archived">0<')
+    expect(html).not.toContain('data-mission-column-count="archived"')
     expect((html.match(/class="col__hint"/g) ?? []).length).toBe(4)
-    expect((html.match(/没有待处理事项|暂无进行中的任务|完成的任务将显示在这里|暂无归档/g) ?? []).length).toBe(4)
+    expect((html.match(/暂无待处理事项|暂无进行中的任务|完成的任务将显示在这里|暂无待办/g) ?? []).length).toBe(4)
     expect(html).not.toContain('border-style: dashed')
     expect(css).not.toMatch(/\.col__hint \{[^}]*border/)
   })
@@ -325,12 +325,12 @@ describe('§A / §B structural assertions', () => {
     expect(stageSrc).not.toContain('<BoardSubbar')
     expect(stageSrc).toContain('<SearchCommand')
     const palette = readFileSync(new URL('../src/features/search/SearchCommand.tsx', import.meta.url), 'utf8')
-    expect(palette).toContain('buildMissionProjection(items, query)')
+    expect(palette).toContain("buildMissionProjection(items, 'all', query)")
     expect(palette).toContain('data-mc="command-palette"')
     const chrome = readFileSync(new URL('../src/features/shell/MulticaChrome.tsx', import.meta.url), 'utf8')
-    expect(chrome).toContain('data-mc="display-popover"')
+    expect(chrome).toContain('data-mc="work-options"')
     const card = readFileSync(new URL('../src/features/mission/MissionCard.tsx', import.meta.url), 'utf8')
-    expect(card).toContain('<SummaryMarkdown text={displaySummary(rawSummary)} className="card__line" />')
+    expect(card).toContain('<SummaryMarkdown text={summary} className="card__line" />')
     expect(css).toMatch(/\.card__line \{[^}]*-webkit-line-clamp: 2/)
   })
   it('transplants the chat/composer presentation without a second shell or interrupt control', () => {

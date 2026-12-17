@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { taskStateLabels } from './TaskBrief'
+import { statusFact, taskPresentation } from './workerPresentation'
+import type { DispatchCall } from './orcaGlobal'
+import './WorkerFacts.css'
 import { type WorkItemDto } from '../../contracts/api'
 import { Bot, Brain, Check, ChevronRight, Eye, SquareTerminal } from 'lucide-react'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
@@ -40,7 +42,8 @@ export function useOrcaDisclosures(memoryKey: string): DisclosureStore {
 
 /** `NativeChatWorkingStatus`: the clock beneath the prompt; after settlement
  * its duration toggles turn details. Only `workedSeconds == null` is active. */
-export function OrcaWorkingStatus({ startedAt, workedSeconds, expanded, onToggle, joinsBelow }: {
+export function OrcaWorkingStatus({ startedAt, workedSeconds, expanded, onToggle, joinsBelow, disconnected }: {
+  readonly disconnected?: boolean
   readonly startedAt: number | null
   readonly workedSeconds?: number | null
   readonly expanded?: boolean
@@ -49,17 +52,16 @@ export function OrcaWorkingStatus({ startedAt, workedSeconds, expanded, onToggle
 }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    if (workedSeconds != null) return
+    if (workedSeconds != null || disconnected) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [workedSeconds])
+  }, [workedSeconds, disconnected])
   const elapsed = workedSeconds == null ? Math.max(0, Math.floor((now - (startedAt ?? now)) / 1000)) : 0
   const duration = formatNativeChatDuration(workedSeconds ?? elapsed)
-  const label = workedSeconds === 0 ? '用时不到 1 秒' : translate(
-    workedSeconds != null ? 'components.native-chat.status.workedFor' : 'components.native-chat.status.workingFor',
-    workedSeconds != null ? 'Worked for {{value0}}' : 'Working for {{value0}}',
-    { value0: duration },
-  )
+  const label = workedSeconds == null
+    ? (disconnected ? '等待同步' : `处理中 · ${duration}`)
+    : workedSeconds === 0 ? '用时不到 1 秒'
+      : translate('components.native-chat.status.workedFor', 'Worked for {{value0}}', { value0: duration })
   const className = cn(
     'flex min-h-6 items-center gap-1 text-sm text-chat-foreground-faint tabular-nums',
     joinsBelow && '-mb-2',
@@ -75,7 +77,8 @@ export function OrcaWorkingStatus({ startedAt, workedSeconds, expanded, onToggle
       aria-expanded={expanded} onClick={onToggle}>{content}</button>
   ) : (
     <div className={className} data-native-chat-turn-status={workedSeconds == null ? 'active' : 'settled'}
-      aria-label={workedSeconds == null ? translate('components.native-chat.status.responding', 'Agent is responding') : undefined}>{content}</div>
+      data-disconnected={disconnected || undefined}
+      aria-label={workedSeconds == null ? (disconnected ? '等待同步' : '处理中') : undefined}>{content}</div>
   )
 }
 
@@ -163,38 +166,42 @@ export function OrcaToolRun({ calls, disclosure, live = false }: {
   )
 }
 
-/** Orca `NativeChatToolRun.tsx:165-178` `standaloneRows`: durable
- * subagent/task cards draw above the tool header and outlive their turn.
- * Pivot2's only such card is the assistant's real `task_ref` dispatch block;
- * its members are that block's own goals (WorkItemDto.goal), no invented tree. */
+/** Keep the real dispatch as a single stable row even while the original
+ * conversation turn settles. Only this row opens the linked task. */
 export function OrcaDispatchedRoster({ calls, disclosure, onOpenTask }: {
   readonly onOpenTask?: (item: WorkItemDto) => void
-  readonly calls: readonly OrcaToolCall[]
+  readonly calls: readonly DispatchCall[]
   readonly disclosure: { open: boolean; setOpen: (next: boolean) => void }
 }) {
-  if (calls.length === 0) return null
-  // Orca `NativeChatSubagentRun` with `header.total === 1`: the dispatch's own
-  // goal is the row's name (`NativeChatEventRow`'s one-line mark + words).
-  // More than one dispatch draws one `NativeChatEventRow` per real task goal.
-  const rows = calls.map(({ id, task, input }) => (
-    <button key={id} type="button" className="pivot-roster" disabled={!task || !onOpenTask}
-      onClick={() => { if (task) onOpenTask?.(task) }}>
-      <Bot size={15} /><span>{input}</span><small>{task ? taskStateLabels[task.state] : '已派单'}</small>
-      {task && <ChevronRight size={14} />}
-    </button>
-  ))
-  if (rows.length === 1) return <div className="mb-2 flex flex-col gap-1" data-native-chat-subagent-run="">{rows}</div>
-  const header = `已派出 ${rows.length} 个任务`
+  if (!calls.length) return null
+  const facts = calls.map(({ presentation, task }) =>
+    presentation ?? (task ? taskPresentation(task) : statusFact('sync')))
+  const rows = calls.map(({ id, task, input }, index) => {
+    const fact = facts[index]!
+    return (
+      <button key={id} type="button" className="pivot-roster" disabled={!task || !onOpenTask}
+        onClick={() => { if (task) onOpenTask?.(task) }}>
+        <Bot aria-hidden size={15} /><span>{input}</span>
+        <small data-dispatch-status={fact.phase} data-fact-tone={fact.tone}>{fact.label}</small>
+        {task && <ChevronRight aria-hidden size={14} />}
+      </button>
+    )
+  })
+  if (rows.length === 1) return <div data-native-chat-subagent-run="">{rows}</div>
+  const waiting = facts.filter(f => f.tone === 'waiting').length
+  const failed = facts.filter(f => f.phase === 'failed').length
+  const done = facts.filter(f => f.phase === 'done').length
+  const cancelled = facts.filter(f => f.phase === 'cancelled').length
+  const summary = [waiting && `${waiting} 待处理`, failed && `${failed} 失败`, cancelled && `${cancelled} 取消`,
+    done && `${done} 完成`].filter(Boolean).join(' · ')
   return (
-    <div className="mb-2 flex flex-col gap-1">
+    <div className="flex flex-col gap-1">
       <button type="button" onClick={() => disclosure.setOpen(!disclosure.open)}
-        aria-expanded={disclosure.open} data-native-chat-subagent-run=""
-        className="group/event-row relative flex min-h-6 items-start gap-1.5 font-sans text-sm leading-relaxed text-chat-foreground-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-        <span className="relative mt-[5px] flex shrink-0"><Bot aria-hidden="true" className="size-3.5" /></span>
-        <span className="relative flex min-w-0 items-center gap-x-1 overflow-x-clip whitespace-nowrap">
-          <span className="text-chat-foreground">{header}</span>
-        </span>
-        <ChevronRight aria-hidden="true" className={cn('relative mt-[5px] -ml-0.5 size-3.5 shrink-0 transition-transform motion-reduce:transition-none', disclosure.open && 'rotate-90')} />
+        aria-expanded={disclosure.open} data-native-chat-subagent-run="" data-dispatch-group="">
+        <Bot aria-hidden size={15} />
+        <strong>{rows.length} 项任务</strong>
+        {summary && <small>{summary}</small>}
+        <ChevronRight aria-hidden size={14} />
       </button>
       <Collapsible open={disclosure.open}>
         <CollapsibleContent animation="height">
@@ -256,6 +263,8 @@ export function groupRunsWithDispatches(
       if (dispatchedTurnKeys?.has(turnKey) && !rosterByTurn.has(turnKey)) {
         rosterByTurn.add(turnKey)
         out.push({ kind: 'roster', id: `roster:${turnKey}`, turnKey })
+        // The dispatch reference already has a durable card. It isn't a second tool call.
+        continue
       }
       const last = out[out.length - 1]
       if (last?.kind === 'run' && last.turnKey === turnKey) last.calls.push(...calls)

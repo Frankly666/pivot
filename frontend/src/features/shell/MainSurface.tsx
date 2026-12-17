@@ -1,3 +1,5 @@
+import { isCloud } from '../../lib/cloud'
+import { CloudSetup } from '../settings/CloudSetup'
 /** One page fills the workspace next to the app rail. Activity keeps drafts and
  * selection while suspending the board's subscriptions and keyboard handlers. */
 import { Activity, Suspense, useEffect, useState, type ComponentType, type LazyExoticComponent } from 'react'
@@ -11,7 +13,7 @@ import type { ConsoleDispatch, MissionViewControls, ScreenProps, ShellChrome } f
  * User 20:18 Magpie native page (the whole area right of the rail becomes the official iframe). */
 import { SCREENS } from '../../registry/screens'
 const Daily = SCREENS.find(screen => screen.id === 'daily')?.mount
-export type MainView = 'daily' | 'board' | 'settings' | 'worker' | 'magpie'
+export type MainView = 'daily' | 'board' | 'settings' | 'worker' | 'magpie' | `screen:${string}`
 
 interface MainSurfaceProps {
   readonly mainView: MainView
@@ -38,6 +40,8 @@ export default function MainSurface({
   settingsPane, onSettingsPaneChange, onClose,
   openWorkbench, runCardAction, mission, shellChrome,
 }: MainSurfaceProps) {
+  const workspace = SCREENS.find(entry => entry.workspaceIcon && mainView === `screen:${entry.id}` && entry.visible(view))
+  const Workspace = workspace?.mount
   return (
     <div className="sa41-shell__content">
       <Activity mode={mainView === 'board' ? 'visible' : 'hidden'}>
@@ -50,6 +54,11 @@ export default function MainSurface({
           </div>
         </main>
       </Activity>
+      {Workspace && <main className="sa41-card" aria-label={workspace?.title}>
+        <Suspense fallback={<p role="status">正在打开{workspace?.title}…</p>}>
+          <Workspace view={view} dispatch={dispatch} theme={theme} registeredDetail={mission.registeredDetail} />
+        </Suspense>
+      </main>}
       {mainView === 'daily' && Daily && <main className="sa41-card">
         <Suspense fallback={<p role="status">正在打开对话…</p>}>
           <Daily view={view} dispatch={dispatch} theme={theme} />
@@ -63,7 +72,9 @@ export default function MainSurface({
           </Suspense>
         </main>
       )}
-      {mainView === 'magpie' && <MagpieNativePage onVerifyWorkbench={onVerifyWorkbench} />}
+      {mainView === 'magpie' && (isCloud()
+        ? <main className="sa41-card" data-mc="page"><CloudSetup dispatch={dispatch} page /></main>
+        : <MagpieNativePage onVerifyWorkbench={onVerifyWorkbench} />)}
       {mainView === 'worker' && (
         <main className="sa41-card" data-mc="page">
           <Suspense fallback={null}>

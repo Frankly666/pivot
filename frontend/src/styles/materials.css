@@ -1,0 +1,277 @@
+/* Material is separate from the light palette and the current colour mode.
+   Use the existing --p2-* roles so portals and lazy pages inherit the same surface. */
+:root[data-material] {
+  --p2-bg: #f9fafc;
+  --p2-surface: #fff;
+  --p2-subtle: #f1f4f8;
+  --p2-hover: #e9eef5;
+  --p2-selected: #e1ecfb;
+  --p2-lane: #eef2f6;
+  --p2-border: #dce2e9;
+  --p2-ink: #19232f;
+  --p2-muted: #5e6a7a;
+  --p2-icon: color-mix(in srgb, var(--p2-muted) 74%, var(--p2-ink));
+  --p2-primary: #1967ca;
+  --p2-on-primary: #fff;
+  --p2-accent: #185fbd;
+  --p2-ring: var(--p2-accent);
+  --p2-ok: #18735e;
+  --p2-wait: #945615;
+  --p2-danger: #b6333d;
+  --p2-stroke: 1.72;
+  --p2-radius: 10px;
+  --p2-card-radius: 14px;
+  --p2-panel-radius: 18px;
+  --p2-bubble: var(--p2-subtle);
+  --p2-bubble-radius: 15px;
+  --p2-card-shadow: 0 1px 2px #25324a08, 0 3px 9px #25324a04;
+  --p2-popup-shadow: 0 12px 38px #1f30461b, 0 2px 7px #1f30460a, inset 0 1px 0 #ffffff80;
+  --p2-floating: var(--p2-surface);
+  --p2-blur: none;
+  --p2-response: 165ms;
+  --p2-selection-ink: var(--p2-accent);
+}
+:root[data-material="B"] {
+  --p2-bg: #fff;
+  --p2-subtle: #f6f6f5;
+  --p2-hover: #ededeb;
+  --p2-selected: #e6e7e5;
+  --p2-lane: #f6f6f5;
+  --p2-ink: #1e211f;
+  --p2-muted: #60645f;
+  --p2-border: #dcddda;
+  --p2-primary: #232524;
+  --p2-accent: #284f8d;
+  --p2-ok: #246a53;
+  --p2-wait: #89531e;
+  --p2-danger: #aa3137;
+  --p2-selection-ink: var(--p2-ink);
+  --p2-radius: 5px;
+  --p2-card-radius: 8px;
+  --p2-panel-radius: 10px;
+  --p2-bubble-radius: 8px;
+  --p2-stroke: 1.6;
+  --p2-card-shadow: none;
+  --p2-popup-shadow: 0 1px 2px #0000000d, 0 7px 19px #12151112;
+  --p2-response: 110ms;
+}
+:root[data-material="C"] {
+  --p2-bg: #fdfcf9;
+  --p2-subtle: #f3f2ed;
+  --p2-hover: #ebece5;
+  --p2-selected: #dfebe5;
+  --p2-lane: #f1f1eb;
+  --p2-ink: #1f2d29;
+  --p2-muted: #5d6b65;
+  --p2-border: #e1e4dd;
+  --p2-primary: #1e6657;
+  --p2-accent: #196857;
+  --p2-ok: #20705a;
+  --p2-wait: #8b5615;
+  --p2-danger: #b23836;
+  --p2-radius: 12px;
+  --p2-card-radius: 16px;
+  --p2-panel-radius: 20px;
+  --p2-bubble-radius: 18px 18px 6px 18px;
+  --p2-bubble: color-mix(in srgb, var(--p2-accent) 9%, var(--p2-surface));
+  --p2-stroke: 1.92;
+  --p2-card-shadow: 0 2px 5px #37342506, 0 1px 1px #3734250a;
+  --p2-popup-shadow: 0 12px 40px #32291b1a, 0 2px 8px #37281309;
+  --p2-response: 205ms;
+}
+:root.dark[data-material] {
+  --p2-bg: #14171c;
+  --p2-surface: #21252d;
+  --p2-subtle: #1a1f25;
+  --p2-hover: #333b48;
+  --p2-selected: #263f5d;
+  --p2-lane: #1b1f26;
+  --p2-ink: #eff3fb;
+  --p2-muted: #b5bfcd;
+  --p2-border: #393f49;
+  --p2-primary: #9dc6ff;
+  --p2-on-primary: #101c30;
+  --p2-accent: #96c5ff;
+  --p2-ok: #83dcb5;
+  --p2-wait: #ffca83;
+  --p2-danger: #ff9c9b;
+  --p2-popup-shadow: 0 12px 40px #0004, 0 1px 4px #0002, inset 0 1px 0 #ffffff0a;
+}
+:root.dark[data-material="B"] {
+  --p2-bg: #181918;
+  --p2-surface: #252624;
+  --p2-subtle: #1e201e;
+  --p2-hover: #333533;
+  --p2-selected: #393c39;
+  --p2-lane: #1c1e1c;
+  --p2-ink: #f6f6f4;
+  --p2-muted: #babeb8;
+  --p2-border: #3b3e3a;
+  --p2-primary: #f5f5f1;
+  --p2-on-primary: #1d211e;
+  --p2-popup-shadow: 0 6px 18px #0003;
+}
+:root.dark[data-material="C"] {
+  --p2-bg: #18201e;
+  --p2-surface: #252e2b;
+  --p2-subtle: #202724;
+  --p2-hover: #35443e;
+  --p2-selected: #2b4b41;
+  --p2-lane: #1e2623;
+  --p2-ink: #f5f5ef;
+  --p2-muted: #bfc8c4;
+  --p2-border: #414c48;
+  --p2-accent: #8cdbbf;
+  --p2-primary: #94dec4;
+  --p2-on-primary: #10251e;
+}
+:root:not(.dark)[data-theme="light-paper"] {
+  --p2-bg: var(--theme-paper-canvas);
+  --p2-ink: var(--theme-paper-ink);
+}
+:root:not(.dark)[data-theme="light-pure"] {
+  --p2-bg: var(--theme-pure-canvas);
+  --p2-ink: var(--theme-pure-ink);
+}
+
+/* The reading and typing surfaces stay opaque, including when a popup overlaps them. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  :root[data-material="A"] {
+    --p2-floating: color-mix(in srgb, var(--p2-surface) 93%, transparent);
+    --p2-blur: saturate(115%) blur(18px);
+  }
+}
+:root[data-material] :is(.mc-display, .mc-search, .appearance-options, .mc-rail__more-menu) {
+  background: var(--p2-floating);
+  -webkit-backdrop-filter: var(--p2-blur);
+  backdrop-filter: var(--p2-blur);
+  box-shadow: var(--p2-popup-shadow);
+  border-radius: var(--p2-card-radius);
+}
+:root[data-material] :is(.mc-panel .mc-row, .daily-history button, .settings-nav-item,
+  .mc-rail__space, .mc-rail__icon, .mc-rail__more-link, .mc-display__action) {
+  border-radius: var(--p2-radius);
+}
+:root[data-material] :is(.mc-panel .mc-row[data-active="true"], .daily-history button[aria-current],
+  .settings-nav-item.is-active, .mc-rail .mc-rail__space[aria-current], .mc-rail .mc-rail__icon[aria-current]) {
+  color: var(--p2-selection-ink);
+  background-color: var(--p2-selected);
+}
+:root[data-material] [data-desktop-board] {
+  --lane-fill: var(--p2-lane);
+  --card-edge: var(--p2-border);
+}
+:root[data-material] .pivot-workspace [data-desktop-board] .board {
+  background: var(--p2-bg);
+}
+:root[data-material] .pivot-workspace .board .col { border-radius: var(--p2-panel-radius); }
+:root[data-material] .pivot-workspace .board :is(.card .card__underlay, .board-todo, [data-todo-editor]) {
+  border-radius: var(--p2-card-radius);
+  box-shadow: var(--p2-card-shadow);
+}
+:root[data-material] .pivot-workspace .board .card[data-peeked=true] .card__underlay {
+  border-color: var(--p2-ring);
+  box-shadow: inset 0 0 0 1px var(--p2-ring);
+}
+@media (min-width: 901px) {
+  :root[data-material] .pivot-workspace [data-orca-chat-panel] {
+    border-radius: var(--p2-panel-radius);
+    border-color: var(--p2-border);
+    box-shadow: 0 0 0 1px var(--p2-border), var(--p2-popup-shadow);
+  }
+}
+:root[data-material] [data-orca-chat-panel] [data-chat-bubble],
+:root[data-material] .daily-column article[data-role=user] > div > div {
+  background: var(--p2-bubble);
+  border-radius: var(--p2-bubble-radius);
+  color: var(--p2-ink);
+}
+:root[data-material="B"] :is([data-chat-bubble], .daily-column article[data-role=user] > div > div) {
+  box-shadow: inset 0 0 0 1px var(--p2-border);
+}
+:root[data-material] :is([data-orca-chat-panel] [data-composer-field], .daily) .native-chat-composer-card,
+:root[data-material] .mc-panel .quick-dispatch {
+  background: var(--p2-surface);
+  box-shadow: var(--p2-card-shadow);
+  border-color: var(--p2-border);
+  border-radius: var(--p2-card-radius);
+}
+:root[data-material="C"] :is(.native-chat-composer-card, .mc-panel .quick-dispatch):not(:focus-within) {
+  background: var(--p2-subtle);
+}
+:root[data-material] :is([data-orca-chat-panel] [data-composer-field], .daily) .native-chat-composer-card:focus-within,
+:root[data-material] .mc-panel .quick-dispatch:focus-within {
+  border-color: var(--p2-ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--p2-ring) 12%, transparent);
+}
+:root[data-material="B"] :is([data-orca-chat-panel] [data-composer-field], .daily) .native-chat-composer-card:focus-within {
+  box-shadow: inset 2px 0 var(--p2-ring);
+}
+
+/* Settings, worker, plugins, tools and body-mounted feedback use the same edges. */
+:root[data-material] :is(.mc-settings-card, .agent-settings .agent-list, .cap-list, .plugin-library .pl-list,
+  .plugin-library .pl-import, .fb-panel .fb-drop, .fb-panel .fb-images) {
+  border-radius: var(--p2-card-radius);
+  box-shadow: var(--p2-card-shadow);
+}
+:root[data-material] .fb-panel {
+  background: var(--p2-surface);
+  border-radius: var(--p2-panel-radius);
+  box-shadow: var(--p2-popup-shadow);
+}
+:root[data-material] :is(.mc-btn, .mc-segmented, .mc-page-header .mc-page-header__icon,
+  .pivot-btn, .agent-select, .plugin-library .pl-search, .plugin-library .pl-action, .fb-panel button,
+  .cap-form input, .cap-form textarea, .appearance-select, .settings-page__search-input,
+  .fb-inner textarea, .settings-row__input) {
+  border-radius: var(--p2-radius);
+}
+:root[data-material] [data-mc=settings] .mc-segmented__indicator {
+  border-radius: max(3px, var(--p2-radius) - 2px);
+  box-shadow: var(--p2-card-shadow);
+  background: var(--p2-surface);
+}
+:root[data-material="B"] [data-mc=settings] .mc-segmented__indicator {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: inset 0 -2px var(--p2-ink);
+}
+:root[data-material="C"] [data-mc=settings] .mc-segmented__indicator { background: var(--p2-selected); }
+:root[data-material] [data-mc=settings] .mc-material-choice {
+  font-size: 13px;
+  padding-inline: 14px;
+  min-height: 30px;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :root[data-material] :is(.mc-row, .settings-nav-item, .mc-display__action, .pl-action, .mc-btn, .pivot-btn) {
+    transition: background-color var(--p2-response) ease-out, color var(--p2-response) ease-out;
+  }
+}
+@media (min-width: 901px) and (pointer: fine) {
+  :root[data-density=compact] { --p2-row-height: 30px; --p2-row-y: 4px; }
+  :root[data-density=comfortable] { --p2-row-height: 40px; --p2-row-y: 9px; }
+  :root:is([data-density=compact], [data-density=comfortable]) :is(.mc-panel .mc-row, .daily-history button, .mc-search__row) {
+    min-height: var(--p2-row-height);
+    padding-block: var(--p2-row-y);
+  }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  :root[data-material] [data-mc=settings] .mc-material-choice { padding-inline: 4px; min-height: 40px; }
+}
+:root[data-material][data-contrast=high] {
+  --p2-muted: color-mix(in srgb, var(--p2-ink) 82%, var(--p2-surface));
+  --p2-border: color-mix(in srgb, var(--p2-ink) 58%, var(--p2-surface));
+  --p2-floating: var(--p2-surface);
+  --p2-blur: none;
+}
+@media (prefers-contrast: more), (forced-colors: active), (prefers-reduced-transparency: reduce) {
+  :root[data-material] { --p2-floating: var(--p2-surface); --p2-blur: none; }
+}
+:root[data-reduced-motion=true] *,
+:root[data-reduced-motion=true] *::before,
+:root[data-reduced-motion=true] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+  scroll-behavior: auto !important;
+}

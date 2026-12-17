@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import secrets
+import sys
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from pivot_app import onboarding
+from pivot_app.local_worker import LocalWorkerSetup, require_control_host
 from pivot_ledger import Ledger, LedgerError
 from pivot_ledger import schema as S
 from pivot_ledger.types import sha256_text, utcnow
@@ -81,7 +83,8 @@ class ProfileView(BaseModel):
 class LocalSetupReq(BaseModel):
     model_config = ConfigDict(extra="forbid")
     classes: list[str] = Field(min_length=1, max_length=len(onboarding.KNOWN_CLASSES))
-    also_enroll_worker: bool = True
+    also_enroll_worker: Literal[True] = True
+    target: Literal["control-host"]
 
 
 class LocalSetupResult(BaseModel):
@@ -91,7 +94,9 @@ class LocalSetupResult(BaseModel):
     models: dict[str, str]
     steps: list[dict[str, Any]]
     error: str | None = None
-    command: str | None = None  # copyable fallback only when ok is false
+    stage: str
+    worker_id: str | None = None
+    observation_since: str | None = None
 
 
 def _seed_profiles(ledger: Ledger) -> dict[str, dict[str, Any]]:
@@ -132,16 +137,15 @@ def _server_of(request: Request) -> str:
 
 def _mint_local_enrollment(ledger: Ledger, classes: list[str]) -> tuple[str, str]:
     """Issue a one-shot join code and enroll a local worker; join_code never returned to the client."""
+    if sys.platform not in ("linux", "darwin"):
+        raise HTTPException(status_code=409, detail="本机 Worker 仅支持 macOS 或 Linux。")
     code = f"jc_{secrets.token_urlsafe(12)}"
     code_id = f"jcd_{uuid.uuid4().hex[:12]}"
-    try:
-        ledger.issue_join_code(
-            code_id=code_id, digest=sha256_text(code), ttl_s=onboarding.JOIN_CODE_TTL_S,
-            uses=1, classes=classes, note="executor-local-setup",
-        )
-        cred = ledger.enroll(code, "worker-local", {"os": "linux", "source": "executor-local-setup"}, 2)
-    except LedgerError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.message) from exc
+    ledger.issue_join_code(
+        code_id=code_id, digest=sha256_text(code), ttl_s=onboarding.JOIN_CODE_TTL_S,
+        uses=1, classes=classes, note="executor-local-setup",
+    )
+    cred = ledger.enroll(code, "worker-local", {"os": sys.platform, "source": "executor-local-setup"}, 1)
     return cred.worker_id, cred.secret
 
 
@@ -158,8 +162,19 @@ def detect_local() -> dict[str, dict[str, bool | None]]:
         result[name] = {'installed':installed, 'adapter':name == 'claude-code'}
     return result
 
-def _register_profile_routes(router: APIRouter, ledger: Ledger) -> None:
-    router.get("/executor-detection")(detect_local)
+def _register_profile_routes(router: APIRouter, ledger: Ledger, settings=None, catalog=None,
+                             local_worker: LocalWorkerSetup | None = None) -> None:
+    @router.get("/executor-detection")
+    def detection(request: Request):
+        result = detect_local()
+        try:
+            require_control_host(request, settings)
+        except HTTPException:
+            result["claude-code"]["managed_setup"] = False
+        else:
+            result["claude-code"]["managed_setup"] = local_worker is not None and catalog is not None
+        return result
+
     @router.get("/executor-profiles", response_model=ProfilesView)
     def get_executor_profiles() -> dict[str, Any]:
         return _profile_payload(ledger)
@@ -180,44 +195,26 @@ def _register_profile_routes(router: APIRouter, ledger: Ledger) -> None:
         body: LocalSetupReq,
         x_command_id: str = Header(default=""),
     ) -> dict[str, Any]:
-        """Same-host Magpie CLI bind + local worker enroll/setup (ADR-0005 §2 loopback exception).
-
-        Magpie :3425 has no HTTP set-agent API — subprocess CLI only. Does not use
-        materialize_claude_config (job isolation). On failure returns ok=false + copyable command.
-        """
-        if not x_command_id.strip():
-            raise HTTPException(status_code=422, detail="缺少 X-Command-Id")
-        try:
-            classes = onboarding.validate_classes(body.classes)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc) or "工具类无效") from exc
-        profiles = _seed_profiles(ledger)
-        models = {
-            cls: str((profiles.get(cls) or {}).get("model") or onboarding.DEFAULT_MODEL)
-            for cls in classes
-        }
-        server = _server_of(request)
-        enroll_credential = None
-        if body.also_enroll_worker:
-            state = onboarding.LOCAL_WORKER_STATE.expanduser().resolve()
-            if not (state / "enrollment.json").is_file():
-                enroll_credential = _mint_local_enrollment(ledger, classes)
-        result = onboarding.local_executor_setup(
-            classes,
-            models,
-            server=server,
-            also_enroll_worker=body.also_enroll_worker,
-            enroll_credential=enroll_credential,
-        )
-        # Never echo join_code. command only when ok is false (UI copy fallback).
-        return {
-            "ok": bool(result.get("ok")),
-            "classes": list(result.get("classes") or classes),
-            "models": dict(result.get("models") or models),
-            "steps": list(result.get("steps") or []),
-            "error": result.get("error"),
-            "command": result.get("command") if not result.get("ok") else None,
-        }
+        require_control_host(request, settings)
+        if local_worker is None or catalog is None:
+            raise HTTPException(status_code=403, detail="此控制服务不能托管本机工作机。")
+        if not x_command_id.strip() or len(x_command_id) > 128:
+            raise HTTPException(status_code=422, detail="缺少有效的 X-Command-Id")
+        if body.classes != ["claude-code"]:
+            raise HTTPException(status_code=422, detail="本机一键仅支持已安装的 Claude Code。")
+        with ledger.readonly() as db:
+            row = db.get(S.Setting, ("executor", "claude-code"))
+            profile = dict(row.value or {}) if row is not None else {}
+        model = profile.get("model")
+        from pivot_app.coordinator import MODELS
+        if (not profile.get("enabled") or "readonly" not in profile.get("allowed_access", [])
+                or model not in MODELS):
+            return local_worker.result("failed", error="PROFILE_NOT_READY")
+        from pivot_app.turns import resolve_worker_model
+        effective_model = resolve_worker_model(ledger, "claude-code", model)
+        if effective_model not in MODELS:
+            return local_worker.result("failed", error="PROFILE_NOT_READY")
+        return local_worker.apply(ledger, settings, catalog, effective_model, _mint_local_enrollment)
 
 
 def _register_join_code_routes(router: APIRouter, ledger: Ledger) -> None:
@@ -277,9 +274,10 @@ def _register_bootstrap_routes(router: APIRouter) -> None:
                         headers={"X-Pivot-Sha256": onboarding.package_sha256(), "Cache-Control": "no-store"})
 
 
-def register_executor_routes(router: APIRouter, ledger: Ledger) -> None:
+def register_executor_routes(router: APIRouter, ledger: Ledger, settings=None, catalog=None,
+                             local_worker: LocalWorkerSetup | None = None) -> None:
     """Include the routes on the existing user router, keeping user.py small."""
-    _register_profile_routes(router, ledger)
+    _register_profile_routes(router, ledger, settings, catalog, local_worker)
     _register_join_code_routes(router, ledger)
     _register_bootstrap_routes(router)
 

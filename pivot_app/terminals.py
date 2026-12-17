@@ -106,9 +106,13 @@ class TerminalRegistry:
             if reissue:
                 if (existing is None or existing.state == "closed" or existing.session_id != session_id
                         or existing.task_id != task_id or existing.job_id != job_id or existing.worker_id != worker_id
+                        or existing.mode != mode or existing.access != access or existing.readonly_only != readonly_only
+                        or existing.workspace_path != workspace_path or existing.claude_session_id != claude_session_id
                         or existing.fencing_token != fencing_token or stamp > existing.expires_at
                         or (existing.state != "connected" and stamp - existing.last_active >= IDLE_SESSION_TTL_S)):
                     return None
+            elif mode == "resume" and any(s.job_id == job_id and s.mode == mode for s in self._sessions.values()):
+                return None  # Reconnect by ticket; never launch two CLIs on one native conversation.
             elif any(s.job_id==job_id and 'pause' in (mode,s.mode) and s.state!='ready' for s in self._sessions.values()):
                 return None
             else:
@@ -182,6 +186,10 @@ class TerminalRegistry:
             loop.call_soon_threadsafe(sess.output.put_nowait, frame)
 
     def _end(self, sess: TerminalSession) -> None:
+        if sess.mode == "resume":
+            # A close before the first Worker sync must not start the CLI just to stop it.
+            pending = self._commands.get(sess.worker_id, [])
+            pending[:] = [c for c in pending if c["payload"]["terminal_id"] != sess.terminal_id]
         self._queue(sess, "close_terminal")
         self._frames_in.pop(sess.terminal_id, None)
         if sess.worker_id in self._frames_out:

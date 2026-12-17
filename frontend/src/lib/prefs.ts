@@ -26,18 +26,20 @@ export function loadTheme(): ThemeMode {
   }
 }
 
-export function applyTheme(theme: ThemeMode): void {
+export function paintTheme(theme: ThemeMode): void {
   if (typeof document !== 'undefined') {
     document.documentElement.dataset.theme = theme
   }
+  applyAppearance(getAppearanceMode())
+}
+
+export function applyTheme(theme: ThemeMode): void {
+  paintTheme(theme)
   try {
     window.localStorage.setItem(THEME_KEY, theme)
   } catch {
     // ignore storage quota
   }
-  // The colour scheme above is always one of the three light sets; the saved
-  // light/dark mode is a separate axis and must survive this call.
-  applyAppearance(getAppearanceMode())
 }
 
 /** Keep transient space and draft state scoped to this browser tab. */
@@ -48,6 +50,8 @@ export const tabState = {
 }
 
 export const browserPreferences = {
+  keys(prefix: string) { return Object.keys(window.localStorage).filter(key => key.startsWith(prefix)) },
+  remove(key: string) { window.localStorage.removeItem(key) },
   read(key: string) { return window.localStorage.getItem(key) },
   write(key: string, value: string) { window.localStorage.setItem(key, value) },
 }

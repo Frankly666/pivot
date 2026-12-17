@@ -93,6 +93,10 @@ async def _body(request: Request) -> dict[str, Any]:
 
 
 def register_capability_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, settings: AppSettings) -> None:
+    from pivot_app.api.capability_drafts import register_draft_routes
+
+    register_draft_routes(router, ledger, plugins, settings)
+
     @router.get("/capabilities", response_model=list[CapabilityView])
     def list_capabilities(catalog_only: bool = False) -> list[dict[str, Any]]:
         if catalog_only:

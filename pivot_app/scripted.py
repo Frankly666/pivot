@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from pivot_app.decision import Answer, Decision, Dispatch, Lookup, Remember
+from pivot_app.decision import Answer, Calculation, Decision, Dispatch, Lookup, Remember
 
 
 def _pick_by_access(plugins: list[dict[str, Any]], access: str, text: str = "") -> str:
@@ -22,8 +22,11 @@ def default_heuristic_decision(text: str, plugins: list[dict[str, Any]]) -> Deci
     ro, wt, ext = (_pick_by_access(plugins, access, text) for access in ("readonly", "worktree", "external"))
     if "external" in low or "外部" in low or "发pr" in low:
         return Dispatch(plugin=ext, goal=text, title=text[:50])
-    if "回答1+1" in low and ("三个" in low or "3个" in low):
-        return Answer(text="1+1 等于 2。已同步派发三个只读调研任务。", dispatches=[Dispatch(plugin=ro, goal=f"调研任务{i}: {text}", title=f"只读调研{i}") for i in range(1, 4)])
+    if "回答1+1" in low and any(n in low for n in ("三个", "3个", "两个", "2个")):
+        count = 3 if "三个" in low or "3个" in low else 2
+        return Answer(text="", immediate=Calculation(kind="calculation", expression="1+1"),
+                      dispatches=[Dispatch(plugin=ro, goal=f"调研任务{i}: {text}", title=f"只读调研{i}",
+                                           after_task=None) for i in range(1, count + 1)])
     if "两个" in low and "调研" in low:
         return Answer(text="已为你派发两个只读调研任务。", dispatches=[Dispatch(plugin=ro, goal=f"只读调研任务{i}", title=f"只读调研{i}") for i in range(1, 3)])
     if any(k in low for k in ("修改代码", "修复", "改一下", "写代码")):

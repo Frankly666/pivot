@@ -5,7 +5,7 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-import type { MessageDto, MessageReceiptDto, MessageSubmissionDto } from '../contracts/api'
+import type { MessageDto, MessageReceiptDto, MessageSubmissionDto, TaskPriority } from '../contracts/api'
 import { TransportError } from './transport'
 
 export interface SubmissionTransport {
@@ -27,12 +27,15 @@ export function createClientMessageId(): string {
   return `cm_${value}`
 }
 
-export function createSubmission(text: string, taskRef: string | null, handles: readonly string[]): MessageSubmissionDto {
-  return { client_message_id: createClientMessageId(), text, task_ref: taskRef, attachments: handles.map((handle) => ({ handle })) }
+export function createSubmission(text: string, taskRef: string | null, handles: readonly string[], priority?: TaskPriority): MessageSubmissionDto {
+  return {
+    client_message_id: createClientMessageId(), text, task_ref: taskRef, attachments: handles.map((handle) => ({ handle })),
+    ...(taskRef === null && priority !== undefined ? { priority } : {}),
+  }
 }
 
 export function sameSubmission(a: MessageSubmissionDto, b: MessageSubmissionDto): boolean {
-  return a.worker_model === b.worker_model && a.text === b.text && a.task_ref === b.task_ref && JSON.stringify(a.attachments) === JSON.stringify(b.attachments)
+  return a.priority === b.priority && a.worker_model === b.worker_model && a.text === b.text && a.task_ref === b.task_ref && JSON.stringify(a.attachments) === JSON.stringify(b.attachments)
 }
 
 export async function submitWithReconciliation(transport: SubmissionTransport, submission: MessageSubmissionDto): Promise<MessageReceiptDto> {

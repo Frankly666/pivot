@@ -1,0 +1,68 @@
+# Deliberately outside .github/workflows. Activate only after the handbook's
+# public-source, license, dependency-lock and repository-admin checks pass.
+name: Pivot public release candidate (no signing or publishing)
+on:
+  push:
+    tags:
+      - 'v*'
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'Frankly666/pivot-agent-console' && github.repository_id == '1487027785'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate the exact tag and trusted lock
+        shell: bash
+        env:
+          PIVOT_CI_PYTHON_LOCK_SHA256: ${{ vars.PIVOT_CI_PYTHON_LOCK_SHA256 }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF_TYPE" = tag
+          test "$GITHUB_REF_PROTECTED" = true
+          test "$GITHUB_REF" = "refs/tags/$GITHUB_REF_NAME"
+          test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/tag-candidate.yml@$GITHUB_REF"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          [[ "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          [[ "$PIVOT_CI_PYTHON_LOCK_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$PIVOT_CI_PYTHON_LOCK_SHA256" packaging/release/python-linux-amd64.lock | sha256sum --strict --check --status
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.16'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+      - name: Build and check public release code without private fixtures
+        shell: bash
+        env:
+          VITE_PIVOT_BUILD_ID: ${{ github.sha }}
+          PIVOT_ROUTER_MODE: simulated
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+        run: |
+          set -euo pipefail
+          python -m pip --isolated --disable-pip-version-check install --no-compile --only-binary=:all: --require-hashes -r packaging/release/python-linux-amd64.lock
+          npm --prefix frontend ci --no-audit --no-fund
+          npm --prefix frontend run build
+          npm --prefix frontend test
+          python -B -m pytest -p no:cacheprovider tests/test_release_discovery.py tests/test_release_update.py tests/test_release_publisher.py
+          test -z "$(git status --porcelain --untracked-files=no)"
+          version="$(printf '%s' "$GITHUB_REF_NAME" | cut -c2-)"
+          python -B scripts/pivot_release.py measure-build --repo . --commit "$GITHUB_SHA" \
+            --version "$version" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --git-ref "$GITHUB_REF" --ref-type "$GITHUB_REF_TYPE" --event "$GITHUB_EVENT_NAME" \
+            --workflow-ref "$GITHUB_WORKFLOW_REF" --workflow-sha "$GITHUB_WORKFLOW_SHA" \
+            --out "$RUNNER_TEMP/build-evidence.json"
+          # This structured receipt contains public ref/identifiers and file digests only.
+          cat "$RUNNER_TEMP/build-evidence.json"; printf '\n'
+          sha256sum "$RUNNER_TEMP/build-evidence.json" | cut -d' ' -f1
+# No upload-artifact, publisher, fork/PR workflow, token input, signing key or
+# production runner. A separate previously reviewed operator approves release.

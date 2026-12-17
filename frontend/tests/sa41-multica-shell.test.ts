@@ -78,17 +78,16 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
     expect(shellCss).not.toContain('@apply')
     expect(chrome).not.toContain('from "tailwindcss"')
   })
-  it('SA-42 D: converges PageHeader to the live Multica 2-icon right cluster', () => {
+  it('keeps only work options in the compact page header tools', () => {
     const html = renderToStaticMarkup(createElement(PageHeader, {
       title: '全部任务', counts: countMissionBuckets([]), connected: true, paused: false,
       onlineWorkers: 2, workerTotal: 3,
     }))
     expect(html).toContain('mc-page-header__tools')
-    expect(html).toContain('data-mc="display-trigger"')
-    expect(html).toContain('aria-label="新建任务"')
-    // Exactly two icon buttons in the right tools cluster (Display + New).
+    expect(html).toContain('data-work-options')
+    expect(html).not.toContain('aria-label="快捷派活"')
     const tools = html.slice(html.indexOf('mc-page-header__tools'), html.indexOf('</header>', html.indexOf('mc-page-header__tools')))
-    expect((tools.match(/class="mc-page-header__icon"/g) ?? []).length).toBe(2)
+    expect((tools.match(/class="mc-page-header__icon(?: [^"]*)?"/g) ?? []).length).toBe(1)
     expect(html).not.toContain('mc-page-header__search')
     expect(html).not.toContain('<input')
     expect(html).not.toContain('data-kernel-pulse')
@@ -109,25 +108,27 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
     expect(html).not.toContain('class="board-subbar"')
     expect(html).not.toContain('data-board-subbar')
     expect(html).toContain('data-mission-board')
-    expect(html).toContain('data-mission-column-id="archived"')
+    expect(html).toContain('data-mission-column-id="todo"')
+    // The empty archive is still a filter, but no longer a redundant in-lane header.
+    expect(html).not.toContain('data-mission-column="archived"')
+    expect(html).toContain('data-mission-column="completed"')
     const headerEnd = html.indexOf('</header>')
     expect(html.indexOf('class="board"')).toBeGreaterThan(headerEnd)
   })
-  it('SA-42 D: relocates kernel fields into the display popover + rail search palette', () => {
+  it('keeps Work options and the existing search palette', () => {
     const html = renderToStaticMarkup(createElement(PageHeader, {
       title: '全部任务', counts: countMissionBuckets([item()]), connected: true, paused: false,
       onlineWorkers: 2, workerTotal: 3, notesOpen: true, notesText: '想法',
     }))
     // Static markup has the popover closed; kernel fields must be wired, not in the row.
-    expect(chrome).toContain('data-mc="display-popover"')
+    expect(chrome).toContain('data-mc="work-options"')
     expect(chrome).toContain('mc-display__action')
     expect(chrome).toContain('mc-display__pad')
-    expect(chrome).toContain('statusText')
     expect(chrome).toContain('活跃节点')
     expect(html).not.toContain('mc-display')
     // User 19:44: the rail search button is gone; search stays on ⌘K → mission.onOpenSearch.
     expect(appShell).toContain('onOpenSearch: openSearch')
-    expect(stage).toContain('onClose={mission?.onCloseSearch')
+    expect(stage).toContain('onClose={closeSearch ?? ignoreSearch}')
     const palette = renderToStaticMarkup(createElement(SearchCommand, {
       open: true, query: '任务', onQueryChange: () => undefined, onClose: () => undefined,
       items: [item({ goal: '任务目标' })], onOpenDetail: () => undefined,
@@ -141,6 +142,57 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
     expect(shellCss).toContain('width: min(640px, calc(100% - 32px))')
     expect(searchRows([item()], '任务').map((r) => r.id)).toEqual(['tsk_1'])
     expect(searchRows([item()], 'nomatch')).toEqual([])
+  })
+})
+
+describe('Mobile board · same data and actions as the desktop shell', () => {
+  it('exposes touch triggers and preserves the single project tree and dispatch form', () => {
+    const items = [item({ repo: 'demo/mobile' })]
+    const html = renderToStaticMarkup(createElement(MissionControlStage, {
+      view: { ...INITIAL_STATE, connected: true, items }, dispatch: { sendMessage: async () => undefined },
+      mission: { onOpenSearch: () => undefined, searchQuery: 'running' }, theme: 'light-frost',
+    } as never))
+    expect(html).toContain('aria-controls="work-panel"')
+    expect(html).toContain('aria-label="项目与快捷派活"')
+    expect(html).toContain('aria-label="搜索任务"')
+    expect(html).toContain('aria-label="清除任务筛选"')
+    expect(html.match(/data-work-project="project:demo\/mobile"/g)).toHaveLength(1)
+    expect(html.match(/aria-label="快捷输入"/g)).toHaveLength(1)
+    expect(html.match(/aria-label="展开完整派活"/g)).toHaveLength(1)
+    expect(html.match(/data-full-dispatch/g)).toHaveLength(1)
+    expect(html).not.toContain('data-mission-card-id="tsk_1"')
+  })
+  it('keeps the running column free of a second quick-dispatch control at both widths', () => {
+    for (const desktop of [false, true]) {
+      const column = renderToStaticMarkup(createElement(MissionBoardColumn, {
+        desktop, section: { bucket: 'running', title: '进行中', items: [] }, gates: [], connected: true,
+        onOpenDetail: () => undefined,
+      }))
+      expect(column).toContain('进行中')
+      expect(column).not.toContain('快捷派活')
+      expect(column).not.toContain('aria-label="展开完整派活"')
+    }
+  })
+  it('makes the drawer a dismissible modal on touch without changing the desktop sidebar', () => {
+    const items = [item()]
+    const panel = (mobileOpen: boolean) => renderToStaticMarkup(createElement(WorkPanel, {
+      items, mobileOpen, counts: countMissionBuckets(items), projection: buildMissionProjection(items),
+      onOpenDetail: () => undefined, peekedId: null, activeView: 'all_issues', activeProjectId: null,
+      onSelectView: () => undefined, onSelectProject: () => undefined, onCloseMobile: () => undefined,
+    }))
+    expect(panel(true)).toContain('aria-modal="true"')
+    expect(panel(true)).toContain('aria-label="关闭工作面板"')
+    expect(panel(false)).not.toContain('aria-modal=')
+  })
+  it('matches literal status words and offers clear and close without a keyboard', () => {
+    const items = [item(), item({ id: 'tsk_2', goal: 'Running migrations' })]
+    expect(searchRows(items, 'running').map(row => row.id)).toEqual(['tsk_2'])
+    const html = renderToStaticMarkup(createElement(SearchCommand, {
+      open: true, query: 'running', items, onQueryChange: () => undefined,
+      onClose: () => undefined, onOpenDetail: () => undefined,
+    }))
+    expect(html).toContain('aria-label="清空搜索"')
+    expect(html).toContain('aria-label="关闭搜索"')
   })
 })
 
@@ -184,8 +236,8 @@ describe('SA-41 · Multica fluid board geometry', () => {
     expect(stage).toContain('onSend={send}')
     expect(stage).toContain('dispatch.stopTurn(turnId)')
     expect(stage).toContain('<OrcaChatHost')
-    expect(stage).toContain('onToggleCollapsed={section.id === \'archived\'')
-    expect(stage).toContain('buildMissionProjection(viewItems, searchQuery)')
+    expect(stage).toContain('toggleArchive={() => setArchivedCollapsed')
+    expect(stage).toContain("buildMissionProjection(viewItems, 'all', searchQuery, view.gates)")
     expect(stage).toContain('WORK_VIEW_META[activeView].filter')
     expect(stage).toContain('activeProjectId')
     expect(stage).toContain('data-mission-board')

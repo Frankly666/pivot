@@ -7,6 +7,7 @@
  */
 /** Renderer for `report` artifacts: the report body shown inline, plus a link to the original. */
 
+import './OrcaEvidenceMobile.css'
 import { useEffect, useState } from 'react'
 import type { RendererProps } from '../../registry/renderers'
 import { Markdown } from '../../lib/markdown'

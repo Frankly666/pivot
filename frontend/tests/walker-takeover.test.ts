@@ -64,8 +64,10 @@ describe('takeover panel is a main-area surface with a walker chooser', () => {
     expect(html).toContain('打开与该任务相同工作区的交互会话')
     expect(html).toContain('返回')
     expect(html).toContain('选择执行节点')
-    expect((html.match(/<option /g) ?? []).length).toBe(2)
-    expect(html).toContain('claude-code · worker-1 · leased · 第 1 轮')
+    expect((html.match(/type="radio"/g) ?? []).length).toBe(2)
+    expect(html).toContain('worker-1')
+    expect(html).toContain('Claude Code · 第 1 轮 · 执行中')
+    expect(html).toContain('当前命令行不支持实时接入')
     expect(html).not.toContain('data-takeover-terminal')
   })
   it('fills the tab with the terminal and keeps a padded fit surface', () => {

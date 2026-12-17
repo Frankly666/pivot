@@ -1,70 +1,95 @@
+import { isCloud, isIntranetHttp } from '../../lib/cloud'
+import { CloudSetup } from './CloudSetup'
 /** Full workspace navigation follows Orca SettingsSidebar and SettingsHeader. */
-import { Suspense, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ChevronDown, RefreshCw, Search, X } from 'lucide-react'
+import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, RefreshCw, Search, X } from 'lucide-react'
+import './phone-settings.css'
+import './selection-controls.css'
+import { AppearanceSelect } from './appearanceControls'
 import { SETTINGS_PANES } from '../../registry/settings'
 import type { ScreenProps } from '../../registry/types'
 import { composerModelView, selectedModel } from '../mission/composerModels'
 import { friendlyModelLabel } from './ExecutorAgentIcon'
-import { SettingsCard, SettingsHeaderContext, SettingsRow, SettingsSection } from './settingsChrome'
+import { SettingsHeaderContext } from './settingsChrome'
+import { ReleaseStatus } from './ReleaseStatus'
+import { ReleaseUpdate } from './ReleaseUpdate'
 
 const NAV_GROUPS = [{ id: 'personal', label: '个人' }, { id: 'workspace', label: '工作台' }]
 
 type SearchHit = { readonly id: string; readonly title: string; readonly group: string }
 
+type RequestState =
+  | { phase: 'refreshing' }
+  | { phase: 'saving' | 'saved'; model: string }
+  | { phase: 'failed'; model?: string; message: string }
+
+function modelLabel(id: string) {
+  const friendly = friendlyModelLabel(id)
+  return friendly === '自定义模型' || friendly === id ? id : `${friendly} · ${id}`
+}
+
 function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispatch'>) {
   const model = selectedModel('main', view.settings, view.preferences)
   const catalog = composerModelView(view.settings)
-  const options = catalog.models.map((entry) => entry.id)
-  const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const options = catalog.models.map(({ id }) => ({ value: id, label: modelLabel(id) }))
+  const [request, setRequest] = useState<RequestState | null>(null)
+  const inFlight = useRef(false)
+  const statusId = useId()
+  const busy = request?.phase === 'refreshing' || request?.phase === 'saving'
+  const canSave = (id: string) => id !== model && options.some((entry) => entry.value === id)
+
   async function update(id?: string) {
-    setBusy(true)
-    setNotice('')
+    if (inFlight.current || (id && !canSave(id))) return
+    inFlight.current = true
+    setRequest(id ? { phase: 'saving', model: id } : { phase: 'refreshing' })
     try {
       if (id) await dispatch.saveModel(id)
       else await dispatch.refreshModels()
-      if (id) setNotice('已保存，将在下一回合生效')
+      setRequest(id ? { phase: 'saved', model: id } : null)
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : '请求失败，请重试')
-    } finally { setBusy(false) }
+      setRequest({
+        phase: 'failed', model: id,
+        message: error instanceof Error ? error.message : '请稍后重试。',
+      })
+    } finally { inFlight.current = false }
   }
+
+  const retryModel = request?.phase === 'failed' && request.model && canSave(request.model)
+    ? request.model : undefined
+  const failed = request?.phase === 'failed'
+  const notice = request?.phase === 'saving' ? '正在保存主脑模型…'
+    : request?.phase === 'refreshing' ? '正在刷新模型目录…'
+    : failed ? `${request.model ? '保存' : '刷新'}失败：${request.message}`
+    : request?.phase === 'saved' && request.model === model ? '已保存，下一轮对话生效。'
+    : catalog.state === 'unverified' && view.settings ? '模型目录尚未验证，请先刷新目录。'
+    : catalog.notice ?? (model && !options.some(entry => entry.value === model)
+      ? '已保存的模型不在当前目录中，请重新选择。' : '选择后自动保存，下一轮对话生效。')
+
   return (
-    <SettingsSection
-      title="主脑对话"
-      description="负责拆解需求、直接回复与向后台派发任务。"
-      anchor="main-brain-model"
-      action={
-        <button type="button" className="agent-header-btn" aria-label="刷新模型目录" title="刷新模型目录" onClick={() => void update()} disabled={busy}>
-          <RefreshCw size={13} className={busy ? 'animate-spin' : undefined} />
-          <span>{busy ? '刷新中…' : '刷新目录'}</span>
+    <section className="brain-card" data-settings-anchor="main-brain-model"
+      data-mc="main-brain-model" aria-label="主脑对话">
+      <div className="brain-card__heading">
+        <h2>主脑模型</h2>
+        <button type="button" aria-label="刷新模型目录" aria-disabled={busy}
+          className="agent-header-btn" onClick={() => void update()}>
+          <RefreshCw size={14} aria-hidden="true" className={request?.phase === 'refreshing' ? 'animate-spin' : undefined} />
+          {request?.phase === 'refreshing' ? '刷新中…' : '刷新目录'}
         </button>
-      }
-    >
-      <SettingsCard>
-        <SettingsRow label="主脑模型" description={notice || catalog.notice || '选择后将在下一回合生效。'} anchor="model">
-          <label className="mc-settings-model" data-mc="main-brain-model">
-            <select
-              data-slot="select-trigger"
-              data-size="sm"
-              className="w-48"
-              aria-label="主脑模型"
-              title="主脑模型（下一条消息生效）"
-              value={model}
-              disabled={busy || !options.length}
-              onChange={(event) => { if (event.target.value) void update(event.target.value) }}
-            >
-              {!model ? <option value="">未选择模型</option> : null}
-              {model && !options.includes(model) ? <option value={model}>{friendlyModelLabel(model) === '自定义模型' ? model : `${friendlyModelLabel(model)} (${model})`}</option> : null}
-              {options.map((id) => {
-                const label = friendlyModelLabel(id)
-                return <option key={id} value={id}>{label === '自定义模型' ? id : `${label} (${id})`}</option>
-              })}
-            </select>
-            <ChevronDown size={15} aria-hidden="true" className="mc-settings-model__chevron" />
-          </label>
-        </SettingsRow>
-      </SettingsCard>
-    </SettingsSection>
+      </div>
+      <p>负责对话和任务分派，不改变工作机的执行模型。</p>
+      <div className="brain-card__control" data-settings-anchor="model">
+        <AppearanceSelect ariaLabel="主脑模型" describedBy={statusId} value={model}
+          placeholder={model ? modelLabel(model) : '未选择模型'} disabled={!options.length} busy={busy}
+          options={options} minMenuWidth={310} onChange={(value) => void update(value)} />
+        <div className="brain-card__feedback">
+          <span id={statusId} role={failed ? 'alert' : 'status'}>{notice}</span>
+          {failed && <button type="button" onClick={() => void update(retryModel)}
+            title={retryModel ? modelLabel(retryModel) : undefined}>
+            {retryModel ? '重试保存' : '重试刷新'}
+          </button>}
+        </div>
+      </div>
+    </section>
   )
 }
 
@@ -83,6 +108,18 @@ export default function SettingsPage({
   const ordered = SETTINGS_PANES
   const [activeId, setActiveId] = useState(() => ordered.find((p) => p.id === initialPane)?.id ?? ordered[0]?.id ?? '')
   const [query, setQuery] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true })
+  }, [])
+  const searchInput = useRef<HTMLInputElement>(null)
+  const searchToggle = useRef<HTMLButtonElement>(null)
+  function closeSearch() {
+    setSearchOpen(false)
+    setQuery('')
+    searchToggle.current?.focus({ preventScroll: true })
+  }
   const [activeResult, setActiveResult] = useState(0)
   const current = ordered.find((p) => p.id === activeId) ?? ordered[0]
   const Pane = current?.pane
@@ -102,6 +139,7 @@ export default function SettingsPage({
 
   const openPane = (id: string) => {
     setActiveId(id)
+    if (searchOpen) closeSearch()
   }
 
   const groups = NAV_GROUPS.map((group) => ({
@@ -121,6 +159,10 @@ export default function SettingsPage({
 
   useEffect(() => { setActiveResult(0) }, [query])
 
+  useEffect(() => {
+    if (query) document.getElementById(`settings-hit-${activeResult}`)?.scrollIntoView({ block: 'nearest' })
+  }, [activeResult, query])
+
   const openResult = (position: number) => {
     const hit = results[position]
     if (!hit) return
@@ -135,7 +177,7 @@ export default function SettingsPage({
       role="region"
       aria-label="设置"
     >
-      <aside className="settings-page__nav" aria-label="设置">
+      <aside className="settings-page__nav" aria-label="设置" data-search-open={searchOpen}>
         <div className="settings-page__nav-head">
           <button type="button" className="settings-back" onClick={onClose}>
             <ArrowLeft size={16} />返回工作区
@@ -162,9 +204,22 @@ export default function SettingsPage({
         </div>
 
         {/* Multica: desktop search h-8 */}
-        <div className="settings-page__search">
+        <button className="phone-settings-search" type="button" ref={searchToggle}
+          aria-label={searchOpen ? '收起设置搜索' : '展开设置搜索'}
+          aria-controls="settings-search" aria-expanded={searchOpen}
+          onClick={() => {
+            if (searchOpen) closeSearch()
+            else {
+              setSearchOpen(true)
+              requestAnimationFrame(() => searchInput.current?.focus())
+            }
+          }}>
+          {searchOpen ? <X size={18} /> : <Search size={18} />}
+        </button>
+        <div className="settings-page__search" id="settings-search">
           <Search aria-hidden="true" className="settings-page__search-icon" size={16} />
           <input
+            ref={searchInput}
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -179,6 +234,9 @@ export default function SettingsPage({
               } else if (event.key === 'Enter') {
                 event.preventDefault()
                 openResult(activeResult)
+              } else if (event.key === 'Escape' && !query && searchOpen) {
+                event.preventDefault()
+                closeSearch()
               } else if (event.key === 'Escape' && query) {
                 event.preventDefault()
                 setQuery('')
@@ -186,6 +244,8 @@ export default function SettingsPage({
             }}
             placeholder="搜索设置"
             aria-label="搜索设置"
+            role="combobox" aria-autocomplete="list" aria-expanded={Boolean(query)}
+            aria-activedescendant={results[activeResult] ? `settings-hit-${activeResult}` : undefined}
             aria-controls={query ? 'settings-search-results' : undefined}
             className="settings-page__search-input"
           />
@@ -209,10 +269,10 @@ export default function SettingsPage({
               </p>
               <ul id="settings-search-results" role="listbox" aria-label="搜索设置">
                 {results.map((hit, position) => (
-                  <li key={hit.id}>
+                  <li role="none" key={hit.id}>
                     <button
                       type="button"
-                      role="option"
+                      role="option" id={`settings-hit-${position}`} tabIndex={-1}
                       aria-selected={position === activeResult}
                       className={`settings-page__search-hit${position === activeResult ? ' is-active' : ''}`}
                       onClick={() => openResult(position)}
@@ -263,21 +323,25 @@ export default function SettingsPage({
             <span>{groups.find((g) => g.entries.some((e) => e.id === activeId))?.label}</span>
             <span aria-hidden="true">/</span><strong aria-current="page">{current?.title}</strong>
           </nav>
+          {(!isCloud() || isIntranetHttp()) && <ReleaseStatus />}
+          {isIntranetHttp() && <ReleaseUpdate settings />}
         </header>
         <div key={activeId} className="settings-page__content" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 1)}>
           <div className="settings-page__content-inner">
-            <h1>{current?.title}</h1>
-            {current?.id === 'executors' && (
+            <h1 tabIndex={-1} ref={heading}>{current?.title}</h1>
+            {current?.id === 'executors' && !isCloud() && (
               <p className="settings-page__subtitle">配置主脑模型、后台执行器档案与执行节点接入。</p>
             )}
             <SettingsHeaderContext.Provider value={true}>
-              {current?.id === 'executors' && (
+              {current?.id === 'executors' && !isCloud() && (
                 <div className="brain-settings">
                   <MainBrainModelRow view={view} dispatch={dispatch} />
                 </div>
               )}
               <Suspense fallback={<p role="status" className="settings-page__loading">加载中…</p>}>
-                {Pane && <Pane view={view} dispatch={dispatch} {...screenProps} />}
+                {current?.id === 'executors' && isCloud()
+                  ? <CloudSetup dispatch={dispatch} />
+                  : Pane && <Pane view={view} dispatch={dispatch} {...screenProps} />}
               </Suspense>
             </SettingsHeaderContext.Provider>
           </div>

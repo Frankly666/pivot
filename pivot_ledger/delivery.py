@@ -14,21 +14,33 @@ def successful(db, task):
             (j.envelope.get('revision', 1) == req.get('revision', 1) or j.id in req.get('reuse', []))}
 
 
-def reports(db, job):
+def artifact_gap(db, job, ref):
+    """Return a bounded reason if this exact registered blob cannot be verified."""
     from pivot_ledger.guard import _artifact_registered
     verify = db.info.get('verify_blob')
-    return [a for a in job.artifact_refs if verify and
-            _artifact_registered(db, job.id, a['sha256'], a['kind']) and verify(a['sha256'])]
+    if not verify:
+        return 'verifier_unavailable'
+    if not _artifact_registered(db, job.id, ref['sha256'], ref['kind']):
+        return 'report_unregistered'
+    if not verify(ref['sha256']):
+        return 'blob_unverified'
+    return None
 
 
-def prove(db, task, previous, updates):
+def reports(db, job):
+    return [ref for ref in job.artifact_refs if artifact_gap(db, job, ref) is None]
+
+
+def prove(db, task, previous, updates, *, audit=None):
     from pivot_ledger.commitments import merge
     promises = merge(previous, updates)
     old = {c['id']: c for c in previous}
     patches = {c['id']: c for c in updates or []}
     jobs = successful(db, task)
-    from pivot_ledger.requirements import read_report, scope
+    from pivot_ledger.requirements import job_report, scope
+    from pivot_ledger.release_assessment import rollback_review_revision
     req = task.dispatch_spec.get('requirements', {})
+    review_revision = rollback_review_revision(task)
     used = set()
     for row in promises:
         key = row['id']
@@ -46,6 +58,8 @@ def prove(db, task, previous, updates):
         if step:
             row['step_id'] = step
         if not row['done']:
+            if audit is not None:
+                audit.setdefault('first_commitment_gap', 'declared_open' if patch else 'update_omitted')
             continue
         requested = contract.get('job_id') if contract.get('job_id') in jobs else patch.get('job_id')
         matches = [j for j in jobs.values() if (not requested or j.id == requested)
@@ -54,9 +68,12 @@ def prove(db, task, previous, updates):
         if kind == 'artifact':
             subject = scope(row['text'])
             labels = [s for s in req.get('subjects', []) if s in subject]
-            candidates = [(j,a) for j in matches for a in reports(db, j)
+            registered = [(j, a) for j in matches for a in reports(db, j) if a['kind'] == 'report']
+            candidates = [(j, a) for j, a in registered
                           if (req.get('merged') or a['sha256'] not in used)
-                          and (body := read_report(db, a)) and all(s in body for s in labels)]
+                          and (body := job_report(db, task, j, a, hold_review=review_revision is not None
+                                                   and j.envelope.get('revision') == review_revision))
+                          and all(s in body for s in labels)]
             if candidates and (requested or step or labels or len(matches) == 1):
                 job, ref = candidates[0]
                 refs = [ref]
@@ -66,6 +83,11 @@ def prove(db, task, previous, updates):
         else:
             job = matches[0] if len(matches) == 1 else None
         if not job or (kind == 'artifact' and not refs):
+            if audit is not None:
+                gap = 'no_matching_job' if not matches else 'ambiguous_evidence'
+                if matches and kind == 'artifact' and not candidates:
+                    gap = 'unmatched_report' if registered else 'no_verified_report'
+                audit.setdefault('first_commitment_gap', gap)
             row['done'] = False
             row.pop('job_id', None)
             row.pop('sha256', None)

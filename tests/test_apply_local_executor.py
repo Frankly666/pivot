@@ -1,141 +1,303 @@
-"""SA-20: POST /api/v1/user/executor-local-setup — Magpie CLI stub + local worker."""
+"""Owner-only local Worker setup; test fixtures use no real model or user files."""
 
-from __future__ import annotations
-
+from contextlib import contextmanager
 from dataclasses import replace
+import json
+import os
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
-from pivot_app import AppSettings, create_app
-from pivot_app import onboarding
+from pivot_app import AppSettings, create_app, onboarding
+from pivot_app.api.executors import register_executor_routes
+from pivot_ledger import schema as S
+from pivot_ledger.types import utcnow
+from pivot_app import local_worker as managed
 
 ROOT = Path(__file__).resolve().parents[1]
+SERVER = "http://127.0.0.1:19653"
+GATEWAY = "http://127.0.0.1:19654"
+COOKIE = "fixture-owner-private-cookie-not-a-used-secret"
+SETUP = "/api/v1/user/executor-local-setup"
+REQUEST = {"classes": ["claude-code"], "target": "control-host"}
+HEADERS = {"Origin": SERVER, "X-Command-Id": "cfg-1"}
+
+
+class LedgerFixture:
+    # A minimal store fixture; persistence and lease delivery are separately tested.
+    def __init__(self):
+        self.profile = SimpleNamespace(key="claude-code", value=onboarding.default_profile())
+        self.workers = {}
+
+    @contextmanager
+    def readonly(self):
+        yield self
+
+    def get(self, table, key):
+        if table is S.Setting:
+            return self.profile if key == ("executor", "claude-code") else getattr(self, "preference", None)
+        return self.workers.get(key)
+
+    def scalars(self, _):
+        return SimpleNamespace(all=lambda: [self.profile])
+
+    def upsert_setting(self, _, _key, data):
+        self.profile.value = data
+
+    def issue_join_code(self, **values):
+        return {"code_id": values["code_id"], "expires_at": utcnow().isoformat()}
+
+    def enroll(self, *_):
+        assert not self.workers
+        wid, secret = "wrk_fixture", "synthetic-worker-key"
+        self.workers[wid] = SimpleNamespace(secret=secret, revoked=False, paused=False, labels={},
+                                           created_at=utcnow(), last_seen_at=utcnow())
+        return SimpleNamespace(worker_id=wid, secret=secret)
+
+    def verify_worker_secret(self, wid):
+        return self.workers[wid].secret
+
+    def update_worker_presence(self, wid, labels):
+        row = self.workers[wid]
+        row.labels, row.last_seen_at = labels, utcnow()
+
+
+@contextmanager
+def _client(tmp_path, monkeypatch, database=None):
+    settings = replace(AppSettings.from_env(root_dir=ROOT, database_url=database),
+                       port=19653, host="127.0.0.1", public_origin="",
+                       terminal_cookie=COOKIE, coding_projects=None, use_fake_router=True,
+                       feedback_publish=False, super_agent=None,
+                       model_gateway_url=GATEWAY, model_api_key="synthetic-magpie-key")
+    state = tmp_path / "worker"
+    monkeypatch.setattr(onboarding, "LOCAL_WORKER_STATE", state)
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "must-not-copy")
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/never-read")
+    monkeypatch.setattr(onboarding, "bind_magpie", lambda *a, **k: pytest.fail("global binding"))
+    binary = tmp_path / "claude"
+    binary.write_text("fixture")
+    binary.chmod(0o700)
+    monkeypatch.setattr(managed, "shutil", SimpleNamespace(which=lambda _: str(binary)))
+    launches = []
+    def run(cmd, **kwargs):
+        assert cmd == [str(binary), "--version"]
+        assert kwargs["env"]["HOME"] != os.environ.get("HOME")
+        assert "ANTHROPIC_AUTH_TOKEN" not in kwargs["env"]
+        assert "PIVOT_MAGPIE_TOKEN" not in kwargs["env"]
+        return SimpleNamespace(returncode=0, stdout="2.1.337 (Claude Code)")
+    class Process:
+        def __init__(self, command, **args):
+            assert command[1:4] == ["-m", "pivot_worker", "run"]
+            assert "synthetic-magpie-key" not in " ".join(command)
+            assert args["env"]["PIVOT_MAGPIE_TOKEN"] == "synthetic-magpie-key"
+            assert "SSH_AUTH_SOCK" not in args["env"]
+            self.fd = os.dup(args["pass_fds"][0])
+            self.returncode = None
+            launches.append(self)
+        def poll(self):
+            return self.returncode
+        def terminate(self):
+            os.close(self.fd); self.returncode = -15
+        def wait(self, timeout=None):
+            return self.returncode
+    monkeypatch.setattr(managed, "subprocess", SimpleNamespace(
+        run=run, Popen=Process, DEVNULL=-3))
+    if database:
+        app = create_app(settings)
+        # The temporary database fixture may live in /tmp. Trusted binary path
+        # validation is covered by the independent fixture; this one tests the wire.
+        monkeypatch.setattr(managed, "_trusted_binary", lambda value: value)
+        app.state.ledger.upsert_setting("executor", "claude-code", onboarding.default_profile())
+        manager = None
+    else:
+        app = FastAPI()
+        router = APIRouter(prefix="/api/v1/user")
+        app.state.ledger = LedgerFixture()
+        app.state.model_catalog = SimpleNamespace()
+        manager = managed.LocalWorkerSetup()
+        register_executor_routes(router, app.state.ledger, settings, app.state.model_catalog, manager)
+        app.include_router(router)
+    app.state.settings = settings
+    monkeypatch.setattr(app.state.model_catalog, "refresh", lambda: SimpleNamespace(
+        state="verified", models=[SimpleNamespace(id="workbuddy/hy4std")]), raising=False)
+    try:
+        with TestClient(app, base_url=SERVER, client=("127.0.0.1", 45454), headers=HEADERS,
+                        cookies={"pivot_owner": COOKIE}) as c:
+            c.launches = launches
+            yield c, state.with_name("managed-worker")
+    finally:
+        if manager is not None:
+            manager.close()
 
 
 @pytest.fixture()
-def cli(database: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    settings = replace(AppSettings.from_env(root_dir=ROOT, database_url=database), use_fake_router=True)
-    state = tmp_path / "worker"
-    state.mkdir()
-    monkeypatch.setattr(onboarding, "LOCAL_WORKER_STATE", state)
-
-    def fake_run(cmd, check=False, capture_output=True, text=True, timeout=120):  # noqa: ANN001
-        cp = MagicMock()
-        cp.returncode = 0
-        cp.stdout = f"bound {' '.join(str(c) for c in cmd[1:])}"
-        cp.stderr = ""
-        return cp
-
-    monkeypatch.setattr(onboarding.subprocess, "run", fake_run)
-    monkeypatch.setattr(onboarding.shutil, "which", lambda _: "/usr/bin/magpie")
-    with TestClient(create_app(settings)) as c:
-        yield c, state
+def cli(tmp_path, monkeypatch):
+    # Keep the purely synthetic contract tests portable to /tmp.
+    monkeypatch.setattr(managed, "_trusted_binary", lambda value: value)
+    with _client(tmp_path, monkeypatch) as bundle:
+        yield bundle
 
 
-def test_local_setup_binds_magpie_and_enrolls_without_join_code(cli):
+def test_postgres_setup_and_signed_worker_presence(database, tmp_path, monkeypatch):
+    from pivot_worker.protocol import WorkerHttpClient
+
+    with _client(tmp_path, monkeypatch, database) as (client, state):
+        response = client.post(SETUP, json=REQUEST)
+        assert response.status_code == 200
+        assert response.json()["stage"] == "waiting_for_worker"
+        identity = json.loads((state / "enrollment.json").read_text())
+        worker = WorkerHttpClient(SERVER, identity["worker_id"], identity["secret"])
+        path = "/api/v1/worker/claim"
+        data = {"free_slots": 1, "labels": {"coordinator_v1": True, "os": "linux"},
+                "executors": [{"name": "claude-code", "version": "2.1.337"}],
+                "capabilities": {"readonly_only": True}}
+        body = json.dumps(data).encode()
+        claim_headers = worker._signed_headers("POST", path, body, {"Content-Type": "application/json"})
+        assert client.post(path, content=body, headers=claim_headers).status_code == 204
+        current = client.post(SETUP, json=REQUEST).json()
+        assert current["stage"] == "online_unverified"
+        assert current["worker_id"] == response.json()["worker_id"]
+        assert len(client.launches) == 1
+        with client.app.state.ledger.readonly() as db:
+            worker_rows = db.query(S.Worker).all()
+            assert len(worker_rows) == 1
+            assert worker_rows[0].labels.get("readonly_only") is True
+
+
+def test_local_setup_is_idempotent_and_reports_observed_status(cli):
     client, state = cli
-    r = client.post(
-        "/api/v1/user/executor-local-setup",
-        json={"classes": ["claude-code"], "also_enroll_worker": True},
-        headers={"X-Command-Id": "cmd_setup_1"},
-    )
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["ok"] is True
-    assert body["classes"] == ["claude-code"]
-    assert body["models"]["claude-code"] == "workbuddy/hy4std"
-    assert body.get("command") in (None, "")
-    assert "join_code" not in body
-    assert body["steps"][0]["cmd"] == "magpie claude workbuddy/hy4std"
-    assert body["steps"][0]["ok"] is True
-    assert 'executors = ["claude-code"]' in (state / "pivot2.toml").read_text(encoding="utf-8")
-    assert (state / "enrollment.json").is_file()
+    first = client.post(SETUP, json=REQUEST)
+    assert first.status_code == 200, first.text
+    assert first.json()["stage"] == "waiting_for_worker"
+    assert "synthetic-magpie-key" not in first.text
+    identity = (state / "enrollment.json").read_bytes()
+    config = (state / "pivot2.toml").read_text()
+    assert GATEWAY in config and "synthetic-magpie-key" not in config and "readonly_only = true" in config
+    assert (state / "enrollment.json").stat().st_mode & 0o777 == 0o600
+    assert client.post(SETUP, json=REQUEST).json() == first.json()
+    assert client.post(SETUP, json=REQUEST, headers={"X-Command-Id": "new"}).json() == first.json()
+    assert len(client.launches) == 1
+    wid = json.loads(identity)["worker_id"]
+    assert first.json()["worker_id"] == wid
+    client.app.state.ledger.update_worker_presence(wid, {
+        "coordinator_v1": True, "readonly_only": True, "executor:claude-code": "2.1.337",
+    })
+    assert client.post(SETUP, json=REQUEST).json()["stage"] == "online_unverified"
+    assert (state / "enrollment.json").read_bytes() == identity
+    client.launches[0].terminate()
+    assert client.post(SETUP, json=REQUEST).json()["stage"] == "waiting_for_worker"
+    assert client.post(SETUP, json=REQUEST).json()["stage"] == "waiting_for_worker"
+    assert len(client.launches) == 2
+    assert (state / "enrollment.json").read_bytes() == identity
 
 
-def test_local_setup_merges_classes(cli):
+@pytest.mark.parametrize(("header", "value"), [
+    ("Origin", ""), ("Origin", "https://elsewhere.test"),
+    ("X-Forwarded-Proto", "http"), ("X-Forwarded-Host", "127.0.0.1:19653"),
+    ("Host", "elsewhere.test"),
+])
+def test_rejects_untrusted_origin_and_forwarding(cli, header, value):
     client, state = cli
-    assert client.post(
-        "/api/v1/user/executor-local-setup",
-        json={"classes": ["claude-code"]},
-        headers={"X-Command-Id": "cmd_a"},
-    ).json()["ok"] is True
-    assert client.post(
-        "/api/v1/user/executor-local-setup",
-        json={"classes": ["codex"]},
-        headers={"X-Command-Id": "cmd_b"},
-    ).json()["ok"] is True
-    assert 'executors = ["claude-code", "codex"]' in (state / "pivot2.toml").read_text(encoding="utf-8")
+    assert client.post(SETUP, json=REQUEST, headers={header: value}).status_code == 403
+    assert not state.exists() and not client.launches
 
 
-def test_local_setup_unknown_class_422(cli):
-    client, _ = cli
-    r = client.post(
-        "/api/v1/user/executor-local-setup",
-        json={"classes": ["other"]},
-        headers={"X-Command-Id": "cmd_x"},
-    )
-    assert r.status_code == 422
-    assert "unknown executor class" in r.json()["detail"] or "工具类" in r.json()["detail"]
-    assert r.json()["detail"] != "Not Found"
-
-
-def test_local_setup_requires_command_id(cli):
-    client, _ = cli
-    r = client.post("/api/v1/user/executor-local-setup", json={"classes": ["pi"]})
-    assert r.status_code == 422
-    assert "X-Command-Id" in r.json()["detail"]
-
-
-def test_local_setup_magpie_failure_returns_fallback_command(cli, monkeypatch: pytest.MonkeyPatch):
-    client, _ = cli
-
-    def boom(*_a, **_k):  # noqa: ANN001
-        cp = MagicMock()
-        cp.returncode = 1
-        cp.stdout = ""
-        cp.stderr = "gateway down"
-        return cp
-
-    monkeypatch.setattr(onboarding.subprocess, "run", boom)
-    r = client.post(
-        "/api/v1/user/executor-local-setup",
-        json={"classes": ["pi"], "also_enroll_worker": False},
-        headers={"X-Command-Id": "cmd_fail"},
-    )
-    assert r.status_code == 200
-    body = r.json()
-    assert body["ok"] is False
-    assert "Magpie 绑定失败" in (body["error"] or "")
-    assert body["command"] and "magpie pi" in body["command"]
-    assert "jc_" not in body["command"]  # no fake join code in fallback
-
-
-def test_local_setup_cursor_binds_magpie_agent_and_enrolls(cli, monkeypatch: pytest.MonkeyPatch):
+def test_requires_owner_even_with_other_headers(cli):
     client, state = cli
-    calls: list[list[str]] = []
-    def spy(cmd, check=False, capture_output=True, text=True, timeout=120):  # noqa: ANN001
-        calls.append([str(c) for c in cmd])
-        cp = MagicMock()
-        cp.returncode = 0
-        cp.stdout = "ok"
-        cp.stderr = ""
-        return cp
-    monkeypatch.setattr(onboarding.subprocess, "run", spy)
-    r = client.post(
-        "/api/v1/user/executor-local-setup",
-        json={"classes": ["cursor"], "also_enroll_worker": True},
-        headers={"X-Command-Id": "cmd_cursor"},
-    )
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["ok"] is True and body["classes"] == ["cursor"]
-    assert calls[0][1:] == ["cursor", "workbuddy/hy4std"]
-    assert 'executors = ["cursor"]' in (state / "pivot2.toml").read_text(encoding="utf-8")
-    assert client.put("/api/v1/user/executor-profiles/cursor", json=onboarding.default_profile(), headers={"X-Command-Id": "cmd_profile_cursor"}).status_code == 200
+    client.cookies.clear()
+    assert client.post(SETUP, json=REQUEST).status_code == 403
+    assert not state.exists()
+
+
+@pytest.mark.parametrize("body", [
+    {"classes": ["pi"], "target": "control-host"},
+    {"classes": ["claude-code"], "target": "another-host"},
+    {"classes": ["claude-code"], "target": "control-host", "gateway": "http://elsewhere.test"},
+])
+def test_only_explicit_supported_target_and_class(cli, body):
+    client, state = cli
+    assert client.post(SETUP, json=body).status_code == 422
+    assert not state.exists()
+
+
+def test_missing_cli_or_model_never_enrolls(cli, monkeypatch):
+    client, state = cli
+    with monkeypatch.context() as patch:
+        patch.setattr(managed.shutil, "which", lambda _: None)
+        assert client.post(SETUP, json=REQUEST).json()["error"] == "CLI_MISSING"
+    monkeypatch.setattr(client.app.state.model_catalog, "refresh",
+                        lambda: SimpleNamespace(state="verified", models=[SimpleNamespace(id="other/model")]))
+    assert client.post(SETUP, json=REQUEST).json()["error"] == "MODEL_NOT_AVAILABLE"
+    assert not state.exists() and not client.launches
+
+
+def test_legacy_configuration_is_not_overwritten(cli):
+    client, state = cli
+    legacy = state.with_name("worker")
+    legacy.mkdir()
+    (legacy / "pivot2.toml").write_text("keep")
+    assert client.post(SETUP, json=REQUEST).json()["error"] == "LOCAL_CONFIG_CONFLICT"
+    assert (legacy / "pivot2.toml").read_text() == "keep"
+    assert not state.exists()
+
+
+def test_explicit_profile_is_not_replaced_by_default(cli):
+    client, state = cli
+    ledger = client.app.state.ledger
+    profile = {**onboarding.default_profile(), "model": "another/provider"}
+    ledger.upsert_setting("executor", "claude-code", profile)
+    assert client.post(SETUP, json=REQUEST).json()["error"] == "PROFILE_NOT_READY"
+    assert not state.exists() and not client.launches
+
+
+def test_prefers_actual_dispatch_model_without_overwriting_preference(cli, monkeypatch):
+    client, _ = cli
+    ledger = client.app.state.ledger
+    ledger.preference = SimpleNamespace(value={"value": "workbuddy/hy4flash"})
+    monkeypatch.setattr(client.app.state.model_catalog, "refresh", lambda: SimpleNamespace(
+        state="verified", models=[SimpleNamespace(id="workbuddy/hy4flash")]))
+    assert client.post(SETUP, json=REQUEST).json()["models"] == {"claude-code": "workbuddy/hy4flash"}
+    assert ledger.profile.value["model"] == "workbuddy/hy4std"
+    assert ledger.preference.value == {"value": "workbuddy/hy4flash"}
+
+
+def test_no_setup_without_configured_gateway_auth(cli):
+    client, state = cli
+    settings = replace(client.app.state.settings, model_api_key="")
+    def must_not(*_a):
+        pytest.fail("must not call catalog or enroll without reusable authorization")
+    result = managed.LocalWorkerSetup().apply(client.app.state.ledger, settings,
+                                              SimpleNamespace(refresh=must_not), "workbuddy/hy4std", must_not)
+    assert result["error"] == "GATEWAY_AUTH_REQUIRED"
+    assert not state.exists()
+
+
+def test_atomic_setup_guard_does_not_wait_or_duplicate(cli, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    client, state = cli
+    ready, continue_ = Event(), Event()
+    original = client.app.state.model_catalog.refresh
+    def delayed():
+        ready.set()
+        assert continue_.wait(timeout=2)
+        return original()
+    monkeypatch.setattr(client.app.state.model_catalog, "refresh", delayed)
+    with ThreadPoolExecutor() as pool:
+        first = pool.submit(client.post, SETUP, json=REQUEST)
+        try:
+            assert ready.wait(timeout=2)
+            response = client.post(SETUP, json=REQUEST)
+            assert response.json()["stage"] == "configuring"
+            assert not state.exists()
+        finally:
+            continue_.set()
+        assert first.result(timeout=3).json()["stage"] == "waiting_for_worker"
+    assert len(client.launches) == 1
 
 
 def test_catalog_excludes_competitor_product_names():

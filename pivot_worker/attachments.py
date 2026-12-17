@@ -22,16 +22,17 @@ def download_attachment(client: WorkerHttpClient, handle: str, job: dict[str, An
     return data
 
 
-def materialize_attachments(client: WorkerHttpClient, job: dict[str, Any], root: Path) -> Path | None:
+def materialize_attachments(client: WorkerHttpClient, job: dict[str, Any], root: Path) -> tuple[Path, ...]:
     refs = list(job.get("attachments") or [])
     if not refs:
-        return None
+        return ()
     job_id = re.sub(r"[^a-zA-Z0-9_-]", "-", str(job.get("job_id") or "job"))[:64]
-    directory = (root / "attachments" / job_id).resolve()
-    if root.resolve() not in directory.parents:
+    directory = root.resolve() / "attachments" / job_id
+    if directory.resolve() != directory:
         raise RuntimeError("invalid attachment directory")
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     directory.chmod(0o700)
+    files = []
     for index, ref in enumerate(refs):
         handle = str(ref.get("handle") or "")
         if not re.fullmatch(r"att_[A-Za-z0-9_-]{32}", handle):
@@ -51,4 +52,5 @@ def materialize_attachments(client: WorkerHttpClient, job: dict[str, Any], root:
         destination.chmod(0o400)
         if hashlib.sha256(data).digest() != hashlib.sha256(destination.read_bytes()).digest():
             raise RuntimeError("attachment integrity failure")
-    return directory
+        files.append(destination)
+    return tuple(files)

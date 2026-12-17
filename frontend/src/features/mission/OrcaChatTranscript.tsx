@@ -1,15 +1,17 @@
-import { getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
+import type { PromptPreview } from './PromptBubble'
+import { getMotionPreference, getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
 import { useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { type WorkItemDto } from '../../contracts/api'
-import { ArrowDown, Bot, X } from 'lucide-react'
+import { ArrowDown, Bot, ChevronRight, ListChecks, X } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import { translate, i18n } from '@/i18n/orca-i18n-pivot'
 import { components } from '@/i18n/locales/zh.json'
-import { type OrcaChatMessage, type OrcaToolCall, type OrcaTurnTiming, type OrcaWorkerGroup, type OrcaWorkerRow, compareWorkerDockCardRows, orcaWorkerCounts, workerDockChipLabel, workerDockGlyph, workerDockSummary } from './orcaChatAdapter'
+import { type OrcaChatMessage, type OrcaToolCall, type OrcaTurnTiming, type OrcaWorkerGroup, compareWorkerDockCardRows, orcaWorkerCounts, workerDockChipLabel, workerDockGlyph, workerDockSummary } from './orcaChatAdapter'
+import { activityRows } from './chatLifecycle'
 import { orcaWorkerRosterMeasuredVars } from './orcaWorkerDockMeasure'
 import { buildOrcaTurnSlots } from './orcaTurnSlots'
 import { NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS, useOrcaDisclosures, OrcaWorkingStatus, OrcaReasoningRow, OrcaToolRun, OrcaDispatchedRoster, groupRunsWithDispatches } from './OrcaRows'
-import { OrcaMessageRow } from './OrcaMessageRow'
+import { chatEventLabel, OrcaMessageRow } from './OrcaMessageRow'
 import { OrcaWorkerChip, OrcaWorkerRoster } from './OrcaWorkerDock'
 import { OrcaWorkerSheet } from './OrcaWorkerSheet'
 import { type ComposerContext, OrcaComposer } from './OrcaComposer'
@@ -46,6 +48,7 @@ const NATIVE_CHAT_APPEARANCE_STYLE: CSSProperties = {
 /* ── The chat surface itself ───────────────────────────────────────────────── */
 
 export interface OrcaChatViewProps {
+  readonly resultAction?: React.ReactNode
   readonly outbox?: readonly React.ReactNode[]
   readonly onOpenTask?: (item: WorkItemDto) => void
   readonly composer?: ComposerContext
@@ -59,7 +62,7 @@ export interface OrcaChatViewProps {
   readonly dispatchedTasks?: ((turnId: string) => readonly OrcaToolCall[]) | null
   /** Turns whose assistant `task_ref` blocks prove a durable roster/task row. */
   readonly dispatchedTurnKeys?: ReadonlySet<string>
-  readonly onSend: (text: string, handles?: readonly string[]) => Promise<unknown>
+  readonly onSend: (text: string, handles?: readonly string[], preview?: PromptPreview) => Promise<unknown>
   readonly onStop?: () => void
   readonly onClose?: () => void
   readonly seed?: string | null
@@ -68,14 +71,14 @@ export interface OrcaChatViewProps {
 }
 
 export function OrcaChatView({
-  messages, outbox, foldWorker, timings = [], working = false, workerGroups = [],
+  title, messages, outbox, resultAction, foldWorker, timings = [], working = false, workerGroups = [],
   dispatchedTasks = null, dispatchedTurnKeys, onSend, onStop, onClose, seed, memoryKey, composer, onOpenTask,
 }: OrcaChatViewProps) {
   const disclosures = useOrcaDisclosures(memoryKey)
-  const scheme = useSyncExternalStore(subscribeAppearance, () => resolveAppearance(getAppearanceMode()), () => 'light')
+  const scheme = useSyncExternalStore(subscribeAppearance, () => resolveAppearance(getAppearanceMode()), () => 'light' as const)
   const [expandedTurns, setExpandedTurns] = useState<ReadonlySet<string>>(() => new Set())
   const [rosterOpen, setRosterOpen] = useState(false)
-  const [sheetRow, setSheetRow] = useState<OrcaWorkerRow | null>(null)
+  const [sheetId, setSheetId] = useState<string | null>(null)
   const [sheetHost, setSheetHost] = useState<HTMLDivElement | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -104,26 +107,57 @@ export function OrcaChatView({
   const counts = orcaWorkerCounts(workerGroups)
   const chipGlyph = sortedRows.length ? workerDockGlyph(sortedRows[0]!) : 'done'
 
-  // Orca's follow policy: new rows scroll to the end unless the reader moved up.
-  useLayoutEffect(() => {
-    const scroller = scrollRef.current
-    if (scroller && followRef.current) scroller.scrollTop = scroller.scrollHeight
-  }, [slots, rosterOpen, outbox?.length])
+  // Follow only when already near the end. Both the viewport (keyboard,
+  // growing draft) and content (async markdown, outbox, worker dock) can resize.
   const onScroll = useCallback(() => {
     const scroller = scrollRef.current
-    if (!scroller || jumpingRef.current) return
-    const atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48
-    followRef.current = atEnd
-    setShowJump(!atEnd)
+    if (!scroller || !scroller.clientHeight) return
+    const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+    if (jumpingRef.current && distance > 2) return
+    jumpingRef.current = false
+    followRef.current = distance < 48
+    setShowJump(!followRef.current)
   }, [])
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current
+    if (scroller && followRef.current && !jumpingRef.current) scroller.scrollTop = scroller.scrollHeight
+  }, [slots, rosterOpen, outbox?.length])
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current
+    if (!scroller) return
+    const resize = new ResizeObserver(() => {
+      if (followRef.current && !jumpingRef.current) scroller.scrollTop = scroller.scrollHeight
+      else onScroll()
+    })
+    resize.observe(scroller)
+    if (scroller.firstElementChild) resize.observe(scroller.firstElementChild)
+    const interrupt = () => { jumpingRef.current = false; onScroll() }
+    // Expanding a record is an explicit request to read it, not to jump to
+    // the newest message. Re-evaluate the distance after the disclosure grows.
+    const read = (event: MouseEvent) => {
+      if ((event.target as Element).closest?.('[aria-expanded="false"]')) {
+        jumpingRef.current = false
+        followRef.current = false
+        requestAnimationFrame(onScroll)
+      }
+    }
+    const events = ['wheel', 'touchstart', 'pointerdown', 'keydown', 'scrollend']
+    events.forEach(name => scroller.addEventListener(name, interrupt, { passive: true }))
+    scroller.addEventListener('click', read, true)
+    return () => {
+      resize.disconnect()
+      events.forEach(name => scroller.removeEventListener(name, interrupt))
+      scroller.removeEventListener('click', read, true)
+    }
+  }, [onScroll])
   const jump = useCallback(() => {
     const scroller = scrollRef.current
     if (!scroller) return
-    jumpingRef.current = true
+    const smooth = 'onscrollend' in scroller && !getMotionPreference() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    jumpingRef.current = smooth
     followRef.current = true
     setShowJump(false)
-    scroller.scrollTo({ top: scroller.scrollHeight, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
-    window.setTimeout(() => { jumpingRef.current = false }, 600)
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth ? 'smooth' : 'instant' })
   }, [])
   useEffect(() => {
     if (!counts.total) return
@@ -153,7 +187,8 @@ export function OrcaChatView({
     const press = (event: PointerEvent) => {
       const target = event.target
       if (!(target instanceof Element) || rosterRoot.current?.contains(target)) return
-      if (target.closest('[role="dialog"],[role="alertdialog"]')) return
+      const dialog = target.closest('[role="dialog"],[role="alertdialog"]')
+      if (dialog && dialog !== rootRef.current?.closest('[role="dialog"]')) return
       setRosterOpen(false)
     }
     const onKey = (event: KeyboardEvent) => {
@@ -179,10 +214,35 @@ export function OrcaChatView({
   // for `continuesTurn` when `endsBlock`, the response's actions in a settled
   // turn and the "New" line do not keep the whole gap.
   const content: React.ReactNode[] = []
+  const routine = useMemo(() => activityRows(messages), [messages])
+  let group: OrcaChatMessage[] = []
+  function displayActivity() {
+    if (!group.length) return
+    const key = 'execution:' + group[0]!.id
+    const open = disclosures.read(key) ?? false
+    const latest = group.at(-1)!.event!
+    content.push(
+      <div data-chat-activity="" key={key}>
+        <button type="button" aria-expanded={open} onClick={() => disclosures.write(key, !open)}>
+          <ListChecks size={16} aria-hidden />
+          执行记录 · {group.length}
+          <span>{latest.kind === 'progress' && latest.summary.trim() ? latest.summary : chatEventLabel(latest.kind)}</span>
+          <ChevronRight size={15} aria-hidden />
+        </button>
+        {open && <div>{group.map(message => <OrcaMessageRow key={message.id} message={message} />)}</div>}
+      </div>,
+    )
+    group = []
+  }
   const workerNotes = foldWorker ? messages.filter(m => m.role === 'reasoning' && !m.turnId) : []
   const notesOpen = disclosures.read('notes') ?? false
   for (const slot of slots) {
     const { row, status, turnKey } = slot
+    if (slot.drawsRow && row.kind === 'message' && !status && routine.has(row.id)) {
+      group.push(row.message)
+      continue
+    }
+    displayActivity()
     if (workerNotes.length && row.kind === 'message' && !row.message.turnId) {
       if (row.id === workerNotes[0]?.id) content.push(
         <button key="notes" className="worker-notes" aria-expanded={notesOpen} onClick={() => disclosures.write('notes', !notesOpen)}>
@@ -191,14 +251,15 @@ export function OrcaChatView({
       if (!notesOpen && (row.message.role === 'reasoning' || row.message.event?.thinking)) continue
     }
     if (!slot.drawsRow && !status) continue
-    const statusRow = status ? (
-      <OrcaWorkingStatus startedAt={status.startedAt} workedSeconds={status.workedSeconds}
+    const failed = row.kind === 'message' && ['aborted', 'failed'].includes(row.message.delivery ?? '')
+    const statusRow = status && (!failed || slot.turnFolds) ? (
+      <OrcaWorkingStatus disconnected={composer?.connected === false} startedAt={status.startedAt} workedSeconds={status.workedSeconds}
         expanded={turnKey ? expandedTurns.has(turnKey) : undefined}
         onToggle={slot.turnFolds && turnKey ? () => toggleTurn(turnKey) : undefined}
         joinsBelow />
     ) : null
     const rowNode = row.kind === 'run'
-      ? <OrcaToolRun calls={row.calls} disclosure={useDisclosure(`run:${row.id}`, false)} live={working} />
+      ? <OrcaToolRun calls={row.calls} disclosure={useDisclosure(`run:${row.id}`, false)} />
       : row.kind === 'roster'
         ? <OrcaDispatchedRoster onOpenTask={onOpenTask} calls={turnKey ? dispatchRuns(turnKey) : []}
             disclosure={useDisclosure(`roster:${row.id}`, false)} />
@@ -208,7 +269,7 @@ export function OrcaChatView({
     content.push(
       // NativeChatTranscriptRow: statusAbove on provider-opened turns (no
       // prompt in this conversation); otherwise beneath the user's prompt.
-      <div key={row.id} className={cn('flex flex-col gap-4',
+      <div key={row.id} data-chat-row={row.kind === 'message' ? row.message.role : row.kind} className={cn('flex flex-col gap-4',
         slot.continuesTurn && !slot.endsBlock &&
           !(slot.endsResponse && !slot.activeTurnIsWorking) && '-mb-2')}>
         {slot.statusAbove ? statusRow : null}
@@ -218,7 +279,18 @@ export function OrcaChatView({
     )
   }
 
-  const sheetShown = sheetRow !== null
+  displayActivity()
+
+  const sheetRow = sortedRows.find(row => row.id === sheetId)
+  const sheetShown = !!sheetRow
+  const closeWorker = useCallback(() => {
+    setSheetId(null)
+    setRosterOpen(false)
+    requestAnimationFrame(() => (chipBox.current?.querySelector('button') ?? rootRef.current)?.focus({ preventScroll: true }))
+  }, [])
+  useLayoutEffect(() => {
+    if ((sheetId !== null && !sheetRow) || (rosterOpen && !sortedRows.length)) closeWorker()
+  }, [sheetId, sheetRow, rosterOpen, sortedRows.length, closeWorker])
   return (
     <div ref={rootRef} data-native-chat-root="true" data-native-chat-working={working ? 'true' : 'false'} data-orca-chat=""
       tabIndex={-1} data-native-chat-scheme={scheme} style={NATIVE_CHAT_APPEARANCE_STYLE}
@@ -227,12 +299,12 @@ export function OrcaChatView({
           inert still reaches every descendant while the sheet is shown. */}
       <div className="contents" inert={sheetShown}>
         {/* NativeChatDockTranscript */}
-        <div className="relative flex min-h-[clamp(calc(var(--spacing)*20),40%,calc(var(--spacing)*65))] flex-1 flex-col [[data-native-chat-dock-fit~=transcript]_&]:min-h-[var(--native-chat-worker-chip-floor,0px)]">
+        <div data-chat-transcript="" data-roster-open={rosterOpen} className="relative flex min-h-[clamp(calc(var(--spacing)*20),40%,calc(var(--spacing)*65))] flex-1 flex-col [[data-native-chat-dock-fit~=transcript]_&]:min-h-[var(--native-chat-worker-chip-floor,0px)]">
           {/* Orca NativeChatMessageList's inner column: the worker chip's slot
               shares this scope, whose parent carries the measured vars. */}
           <div className="relative flex min-h-0 flex-1 flex-col bg-chat-pane">
           <div className="relative min-h-[var(--native-chat-worker-chip-room,0px)] flex-1">
-            <div ref={scrollRef} onScroll={onScroll} data-native-chat-scroll
+            <div ref={scrollRef} onScroll={onScroll} data-native-chat-scroll data-reading-history={showJump || undefined}
               aria-label={translate('components.native-chat.transcriptLabel', 'Conversation')}
               className="scrollbar-sleek relative h-full overflow-x-hidden overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges] focus-visible:outline-none">
               <div className="native-chat-transcript-inset overflow-x-clip pt-10 pb-[calc(var(--spacing)*8+var(--native-chat-worker-chip-room,0px))] px-3 sm:px-4">
@@ -241,8 +313,8 @@ export function OrcaChatView({
                     <div className="pivot-welcome"><Bot size={25} /><h2>想完成什么？</h2>
                       <p>直接提问，或交代一项任务。需要后台执行时，可以在看板跟进进度和结果。</p></div>}
                   {content}
+                  {resultAction}
                   {outbox}
-                  {counts.total > 0 ? <div style={{ height: 'calc(var(--spacing)*8)' }} /> : null}
                 </div>
               </div>
             </div>
@@ -274,7 +346,7 @@ export function OrcaChatView({
                   </div>
                   {rosterOpen ? (
                     <div className="pointer-events-auto flex w-full max-w-(--chat-content-max-width) px-3">
-                      <OrcaWorkerRoster groups={workerGroups} now={now} onOpen={(row) => { setSheetRow(row); setRosterOpen(false) }} />
+                      <OrcaWorkerRoster scheme={scheme} groups={workerGroups} now={now} onOpen={(row) => { setSheetId(row.id); setRosterOpen(false) }} />
                     </div>
                   ) : null}
                 </div>
@@ -291,21 +363,24 @@ export function OrcaChatView({
       </div>
       <div ref={setSheetHost} className="contents" />
       {sheetRow ? (
-        <OrcaWorkerSheet groups={workerGroups} row={sheetRow} host={sheetHost}
+        <OrcaWorkerSheet scheme={scheme} groups={workerGroups} row={sheetRow} host={sheetHost}
           onSwitch={(id) => {
-            if (id === null) { setSheetRow(null); return }
+            if (id === null) { closeWorker(); return }
             const next = sortedRows.find((row) => row.id === id)
-            if (next) setSheetRow(next)
+            if (next) setSheetId(next.id)
           }}
-          onClose={() => setSheetRow(null)} />
+          onClose={closeWorker} />
       ) : null}
       {/* The pane's own close control belongs to the host drawer, not Orca's
           Surface: A1 requires the root's first layer to be the transcript. */}
       {onClose ? (
-        <button type="button" aria-label={translate('components.native-chat.subagents.close', 'Close')} onClick={onClose}
-          className="absolute right-2 top-2 z-10 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent">
-          <X aria-hidden="true" className="size-4" />
-        </button>
+        <div className="orca-global-bar" inert={sheetShown}>
+          <span className="orca-global-title"><Bot aria-hidden size={18} /><strong>Super Agent</strong><span>{title}</span></span>
+          <button type="button" aria-label={translate('components.native-chat.subagents.close', 'Close')} onClick={onClose}
+            className="absolute right-2 top-2 z-10 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent">
+            <X aria-hidden="true" className="size-4" />
+          </button>
+        </div>
       ) : null}
     </div>
   )

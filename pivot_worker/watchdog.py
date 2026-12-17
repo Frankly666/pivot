@@ -2,7 +2,8 @@
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from pathlib import PurePosixPath
+from os.path import abspath
+from pathlib import Path, PurePosixPath
 
 
 def oscillating(rows):
@@ -30,24 +31,44 @@ class WatchdogMonitor:
     cooldown: int = 0
     paused: bool = False
     workspace: str = ''
+    attachment_files: tuple[Path, ...] = ()
 
-    def record_output(self, summary, detail=None):
+    def _bound_attachment_path(self, detail):
+        if self.attachment_files and detail.get('path'):
+            candidate = Path(self.workspace) / detail['path']
+            if Path(abspath(candidate)) in self.attachment_files:
+                return candidate
+        return None
+
+    @staticmethod
+    def _is_materialized_file(candidate):
+        try:
+            # Match the exact file installed for this job, not a directory, basename or symlink alias.
+            resolved = candidate.resolve(strict=True)
+            return resolved == Path(abspath(candidate)) and resolved.is_file()
+        except (OSError, RuntimeError):
+            return False
+
+    def record_output(self, summary, detail=None, *, tool_name=None):
         self.last_output_at = time.monotonic()
         self.steps += 1
         self.recent_summaries.append(summary[:96])
         rows = list(self.recent_summaries)
         if self.steps>=120 or time.monotonic()-self.started>=self.limit_s:
             return 'watchdog:hard_limit'
-        if self.steps<self.cooldown and not scope_changed(detail or {}):
+        detail = detail or {}
+        attachment = self._bound_attachment_path(detail)
+        if attachment is not None and tool_name == 'Read' and self._is_materialized_file(attachment):
+            detail = {**detail, 'path': None}  # only exempt the path; keep other signals
+        if self.steps<self.cooldown and not scope_changed(detail):
             return None
-        if self.workspace and detail and detail.get('path'):
+        if self.workspace and detail.get('path') and attachment is None:
             try:
-                from pathlib import Path
                 path = (Path(self.workspace)/detail['path']).resolve().relative_to(Path(self.workspace).resolve())
                 detail = {**detail,'path':str(path)}
-            except (ValueError,OSError):
+            except (ValueError, OSError, RuntimeError):
                 pass
-        signal = next((k for k,rule in RULES.items() if rule(rows,detail or {})),None)
+        signal = next((k for k,rule in RULES.items() if rule(rows,detail)),None)
         if len(rows)>=self.repeat_threshold and len(set(rows[-self.repeat_threshold:]))==1:
             signal = 'repeated_output_loop'
         if not signal and self.steps%15==0:

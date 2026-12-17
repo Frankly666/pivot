@@ -8,6 +8,7 @@
 /** Generated-style contract types matching OpenAPI + 6 SSE events (03 §6, §6.2). */
 
 export type WorkItemState = 'queued' | 'working' | 'waiting' | 'done' | 'failed' | 'cancelled'
+export type TaskPriority = 0 | 1 | 2 | 3
 export type GateKind = 'approval' | 'clarify' | 'review'
 export type DecisionChoice = 'approve' | 'reject' | 'answer' | 'accept' | 'rework'
 
@@ -35,6 +36,8 @@ export interface MessageDto {
   readonly blocks: readonly Record<string, unknown>[]
   readonly status: 'pending' | 'processing' | 'done' | 'failed' | 'aborted'
   readonly turn_id: string | null
+  /** A batched input can be consumed by a different, leading turn. */
+  readonly consumed_by_turn_id?: string | null
   /** A worker thinking SSE frame carries its task binding (`turn_id` is null).
    * One row per (task_id, event id); snapshot assistant messages never carry it. */
   readonly task_id?: string | null
@@ -58,6 +61,7 @@ export interface AttachmentDto {
 
 export interface MessageSubmissionDto {
   readonly worker_model?: string
+  readonly priority?: TaskPriority
   readonly client_message_id: string
   readonly text: string
   readonly task_ref: string | null
@@ -130,6 +134,8 @@ import type { TaskEventDto } from './execution'
 export type { TaskEventDto, WalkerDto, TerminalSessionDto } from './execution'
 
 export interface TaskDetailDto {
+  /** Owner-only task-detail projection; never inferred from snapshot actions. */
+  readonly result_actions?: readonly CardAction[]
   readonly task: WorkItemDto
   readonly events: readonly TaskEventDto[]
   readonly gates: readonly GateDto[]
@@ -240,7 +246,9 @@ export interface LocalSetupResultDto {
   readonly models: Readonly<Record<string, string>>
   readonly steps: readonly LocalSetupStepDto[]
   readonly error?: string | null
-  readonly command?: string | null
+  readonly stage: 'configuring' | 'waiting_for_worker' | 'online_unverified' | 'failed'
+  readonly worker_id?: string | null
+  readonly observation_since?: string | null
 }
 
 /** 一次性接入码创建结果；`command` / `prompt` 由服务端渲染，界面只复制。 */

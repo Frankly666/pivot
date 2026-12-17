@@ -1,0 +1,114 @@
+.worker-guide {
+  color: var(--pick-ink);
+  background: var(--pick-surface);
+  border: 1px solid var(--pick-border);
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 14px 18px 8px;
+  overflow-wrap: anywhere;
+}
+.worker-guide header, .worker-guide__actions, .worker-guide ul li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.worker-guide header, .worker-guide ul li { justify-content: space-between; }
+.worker-guide h2 { font-size: 16px; font-weight: 600; margin: 0; }
+.worker-guide p, .worker-guide small { margin: 0; color: var(--pick-muted); }
+.worker-guide small { font-size: 12px; }
+.worker-guide button:not([data-slot]) {
+  min-height: var(--pick-control);
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  background: var(--pick-surface);
+  color: var(--pick-ink);
+  border: 1px solid var(--pick-border);
+}
+.worker-guide header button:not([data-slot]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--p2-primary, var(--ds-primary));
+  color: var(--p2-on-primary, var(--ds-primary-foreground));
+  border-color: transparent;
+}
+.worker-guide header button:disabled { cursor: default; opacity: .65; }
+.worker-guide__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+.worker-guide__fields label { min-width: 0; display: grid; gap: 5px; color: var(--pick-muted); font-size: 12px; }
+.settings-page[data-mc='settings'] .worker-guide__fields [data-slot='select-trigger'] { width: 100%; }
+.worker-guide__fields output {
+  display: flex;
+  align-items: center;
+  min-height: var(--pick-control);
+  padding-inline: 10px;
+  border-radius: 8px;
+  background: var(--pick-subtle);
+  color: var(--pick-ink);
+  font-size: 13px;
+}
+.worker-guide__result { padding: 12px 14px; border-radius: 9px; background: var(--pick-subtle); }
+.worker-guide[data-guide-state=failed] strong { color: var(--p2-danger, var(--ds-destructive)); }
+.worker-guide[data-guide-state=ready] strong { color: var(--p2-ok, var(--pick-ink)); }
+.worker-guide ol, .worker-guide ul { padding: 0; list-style: none; display: grid; gap: 7px; margin: 8px 0 0; }
+.worker-guide ol li { display: grid; grid-template-columns: 16px 54px minmax(0, 1fr); align-items: start; gap: 6px; }
+.worker-guide ol li > span:first-child { display: grid; place-items: center; line-height: 20px; min-height: 20px; font-size: 12px; }
+.worker-guide ol b { font-weight: 550; }
+.worker-guide ol li > span:last-child, .worker-guide ul li > span:last-child { color: var(--pick-muted); }
+.worker-guide__actions { margin-top: 12px; flex-wrap: wrap; }
+.worker-guide__actions small { flex: 1 1 180px; }
+.worker-guide details { margin-top: 10px; border-top: 1px solid var(--pick-border); }
+.worker-guide summary { width: fit-content; cursor: pointer; color: var(--pick-muted); padding: 9px 0; font-size: 12px; }
+.worker-guide summary:focus-visible { outline: 2px solid var(--pick-ring); outline-offset: 0; }
+.worker-guide ul { margin-bottom: 8px; }
+@media (hover: hover) {
+  .worker-guide header button:enabled:hover { opacity: .86; }
+  .worker-guide__actions button:not([data-slot]):hover { background: var(--pick-hover); }
+  .worker-guide summary:hover { color: var(--pick-ink); }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .worker-guide { padding: 12px 14px 2px; }
+  .worker-guide header { margin-bottom: 6px; }
+  .worker-guide summary { min-height: 44px; padding-block: 12px; }
+  .worker-guide__fields { gap: 8px; }
+  .worker-guide__fields output {
+  display: flex;
+  align-items: center;
+  min-height: var(--pick-control);
+  padding-inline: 10px;
+  border-radius: 8px;
+  background: var(--pick-subtle);
+  color: var(--pick-ink);
+  font-size: 13px;
+}
+.worker-guide__result { padding: 10px; }
+}
+@media (max-width: 365px) {
+  .worker-guide__fields { grid-template-columns: minmax(0, 1fr); }
+}
+.worker-guide__actions button[data-guide-connect=local],
+.agent-settings .agent-confirm button[data-setup-confirm]:enabled {
+  color: var(--p2-on-primary, var(--ds-primary-foreground));
+  background: var(--p2-primary, var(--ds-primary));
+  border-color: transparent;
+}
+.agent-settings .agent-confirm {
+  overflow-wrap: anywhere;
+  border: 1px solid var(--pick-border);
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--pick-surface);
+}
+.agent-settings .agent-confirm button { min-height: var(--pick-control); }
+.agent-settings .agent-setup:focus-visible, .worker-guide:focus-visible {
+  outline: 2px solid var(--pick-ring);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .worker-guide__actions button[data-guide-connect=local]:hover {
+    opacity: .86;
+    background: var(--p2-primary, var(--ds-primary));
+  }
+}

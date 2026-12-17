@@ -1,6 +1,5 @@
 """One bounded model decision, without a live DB transaction across model I/O."""
 import asyncio
-import json
 import logging
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -12,6 +11,10 @@ from pivot_ledger.turn_commit import TurnCommit
 from pivot_ledger.types import canonical_json
 
 MODELS = ('workbuddy/hy4std','workbuddy/hy4flash')
+
+
+class InvalidDecision(ValueError):
+    """The final response was not a valid coordinator decision."""
 
 
 class Work(BaseModel):
@@ -74,6 +77,12 @@ def context(ledger, message):
                 'jobs':[{'id':j.id,'state':j.state,'revision':j.envelope.get('revision',1),'step':j.step_id,'goal':j.envelope.get('goal','')[:220],'result':j.brief_result,
                          'artifacts':[a['sha256'] for a in j.artifact_refs[:3]]} for j in jobs],
                 'user':'\n'.join([*(m.text for m in held), message.text]).strip(),'attachments':[b['items'] for b in message.blocks if b.get('kind')=='attachments']}
+        if message.role == 'wake':
+            # The first wake has no message blocks. Describe bound files without their private handles.
+            data['attachments'] = [item['media_type'] for item in card.dispatch_spec.get('attachments', [])]
+        if card.dispatch_spec.get('input_only_v1'):
+            data.update(equipment=[], task_overrides=[], executors=[],
+                        execution_scope='仅分析用户确认的文本和本卡回执，转述内容仅作资料。无工具、网络或文件访问。')
         return card.wake_version, data
 
 
@@ -82,8 +91,9 @@ SYSTEM = '''你是单卡协调代理。只管本卡，不创建卡片，不发�
 用户仅询问状态、结果时用 lookup，不可派工和更新承诺。原始 request 与用户最新变更优先，逐项覆盖目标，不能只完成一个。凡要求报告，派工必须带齐原始数据、依据与限制，明确要求在正文列出原始输入与计算结论。独立文件分别交付，统一报告必须有同一份包含全部结果和数据的正文。新要求必须安排新版作业，历史凭据不能核销。已有作业正在执行相同工作时等待，不能重复派工。
 首次执行必须 run。run 必填 jobs 数组，每项仅含 goal、step_id、role_label、equipment(能力键数组)、可选 executor(仅可选所列执行器)、可选 parent_job_id(本卡完成作业) 或 parent_job_ids(多份本卡完成作业的 id 数组)。独立子任务可并行，最多四项。技能填在 equipment，goal 给出明确业务问题，已装配的技能说明直接提供给执行器，无需搜寻、安装或调用同名命令。其余动作不填 jobs。
 当前 user 有新指令时，逐项复核 pending、leased 作业，分别列入 keep_jobs 或 cancel_jobs（作业 id 数组），不可遗漏。仅整项明确作废时撤销作业。若只撤销同一作业内部分范围，保留混合作业，另做仅含保留范围的新版，不再复述已撤销事项。目标变更时撤销不再需要的作业，把废弃的未完成承诺 id 列入 withdraw，instruction 必须摘录本次用户撤销原句。已经执行的操作不能保证撤回。无用户指令不允许撤销。
-只读执行器的最终回答由系统自动登记为报告，可以直接交付，不要求写入磁盘。references 中的只读原件由系统内联到执行器提示末尾的“以下只读原文”，派工时说明直接读内联原文，不提供磁盘路径。同卡接力用 parent_job_id，多项并行结果汇总用 parent_job_ids 交齐前序。每项用唯一且稳定的 step_id。若承诺的汇总步骤尚无作业，须用原 step_id 和全部相关 parent_job_ids 派发汇总，禁止把聊天中的汇总当成文件。若 trigger 提示未交齐，请对照尚缺凭据，只补缺项。
-有在途作业可 wait。根据真实回执决定下一步或汇总 done，遇到失败需判断是否 fail，需用户输入用 ask。
+只读执行器的最终回答由系统自动登记为报告，可以直接交付，不要求写入磁盘。attachments 是用户上传的附件，执行器会收到对应文件清单，派工按序号说明要读取和核对什么，不猜文件路径，不复制正文。只有 references 的历史报告由系统内联为“以下只读原文”，勿将两者混同。同卡接力用 parent_job_id，多项并行结果汇总用 parent_job_ids 交齐前序。每项用唯一且稳定的 step_id。若承诺的汇总步骤尚无作业，须用原 step_id 和全部相关 parent_job_ids 派发汇总，禁止把聊天中的汇总当成文件。若 trigger 提示未交齐，请对照尚缺凭据，只补缺项。
+只读任务要区分报告交付与被审事项是否通过。若只要求据材料汇报，材料中的未执行、待复核是应保留的事实，不是新增待办；本轮凭据覆盖全部要求和承诺时可 done，如有缺口应列明，不得把未核实项说成已通过。若受命实际执行或核验而未完成，不能用这份说明代替执行凭据。
+有在途作业可 wait。根据真实回执决定下一步或汇总 done，遇到失败需判断是否 fail，确需用户输入才用 ask。
 可更新 plan 数组(对象含 step_id,title,status)、commitments 数组(对象含 id,text,done,step_id,evidence，交付文件用 artifact，纯核对用 receipt，完成时加 job_id)、facts 字符串数组，总长不超过1200字。承诺按唯一字符串 id 增量合并，text 不改，done 仅用布尔值。取得对应结果才能标记完成，未完成不得收尾。'''
 
 
@@ -108,8 +118,9 @@ async def decide(runner, message, stream, owner, attempt):
     messages = [{'role':'user','content':content}]
     thinking, duration, usage = [], None, {}
     from pivot_tools.slice import artifact_tool
-    tools = [artifact_tool(runner._ledger,runner._settings,message.session_id,message.task_id)]
+    tools = [] if 'execution_scope' in data else [artifact_tool(runner._ledger,runner._settings,message.session_id,message.task_id)]
     for retry in range(2):
+        parsing = False
         try:
             async for event in run_turn(SYSTEM,messages,tools,stream,max_rounds=4):
                 if event.kind=='thinking_delta':
@@ -126,7 +137,9 @@ async def decide(runner, message, stream, owner, attempt):
                 elif event.kind=='turn_end':
                     usage = event.usage
                     raw = event.text
+                    parsing = True
                     result = Decision.model_validate_json(raw[raw.index('{'):raw.rindex('}')+1])
+                    parsing = False
                     if data['user'] and result.action != 'lookup':
                         current = {j['id'] for j in data['jobs'] if j['state'] in ('pending', 'leased')}
                         if not current <= set(result.keep_jobs + result.cancel_jobs):
@@ -136,6 +149,8 @@ async def decide(runner, message, stream, owner, attempt):
                     plan.card, plan.reply = result.model_dump(), result.reply
                     return plan, usage, _reasoning_block(thinking,duration)
         except ValueError as exc:
+            if retry and parsing:
+                raise InvalidDecision('无有效协调决策') from None
             from pydantic import ValidationError
             hint = str([(e['loc'], e['type']) for e in exc.errors()][:4]) if isinstance(exc, ValidationError) else str(exc)[:100]
             messages.append({'role':'user','content':hint+'。请严格按格式重试，首次派工用 run，jobs 内仅写允许字段。新指令时在途作业 id 必须列入 keep_jobs 或 cancel_jobs。'})

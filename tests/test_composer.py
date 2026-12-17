@@ -206,8 +206,8 @@ def test_worker_reads_only_leased_job_attachment(database: str, tmp_path: Path):
         else:
             raise AssertionError("stale fencing allowed attachment read")
         root = tmp_path / "worker"
-        path = materialize_attachments(client, job, root)
-        assert path and (path / "input-1.txt").read_bytes() == b"WORKER_ACTUAL_CONTENT"
+        path, = materialize_attachments(client, job, root)
+        assert path.name == "input-1.txt" and path.read_bytes() == b"WORKER_ACTUAL_CONTENT"
         host = WorkerHost(WorkerConfig("http://testserver", wid, secret, "isolated", {"os": "linux"}, state_dir=root), client=client, executors={"claude-code": FakeExecutor("claude-code", capabilities=ExecutorCapabilities(attachments=True))})
         assert host.execute_job(job)["status"] == "accepted"
 
@@ -224,6 +224,7 @@ def test_slow_stream_stop_does_not_dispatch_or_stop_next_turn(database: str, tmp
         while not release.is_set():
             await asyncio.sleep(0.01)
         yield StreamEvent(kind="text_delta", text='{"kind":"dispatch","plugin":"research","goal":"不应派单","title":"停止竞态"}')
+        yield StreamEvent(kind="message_end")
 
     settings = _settings(database, tmp_path)
     app = create_app(settings, stream_fn=slow)

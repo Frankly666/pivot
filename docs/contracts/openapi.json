@@ -989,6 +989,76 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HistoryItem": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue"
+          },
+          "retrying": {
+            "title": "Retrying",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "processing",
+              "verifying",
+              "resolved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "description",
+          "count",
+          "status",
+          "title",
+          "retrying",
+          "issue"
+        ],
+        "title": "HistoryItem",
+        "type": "object"
+      },
       "JoinCodeCreated": {
         "properties": {
           "classes": {
@@ -1090,6 +1160,7 @@
         "additionalProperties": false,
         "properties": {
           "also_enroll_worker": {
+            "const": true,
             "default": true,
             "title": "Also Enroll Worker",
             "type": "boolean"
@@ -1102,10 +1173,16 @@
             "minItems": 1,
             "title": "Classes",
             "type": "array"
+          },
+          "target": {
+            "const": "control-host",
+            "title": "Target",
+            "type": "string"
           }
         },
         "required": [
-          "classes"
+          "classes",
+          "target"
         ],
         "title": "LocalSetupReq",
         "type": "object"
@@ -1119,17 +1196,6 @@
             },
             "title": "Classes",
             "type": "array"
-          },
-          "command": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Command"
           },
           "error": {
             "anyOf": [
@@ -1149,9 +1215,24 @@
             "title": "Models",
             "type": "object"
           },
+          "observation_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observation Since"
+          },
           "ok": {
             "title": "Ok",
             "type": "boolean"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
           },
           "steps": {
             "items": {
@@ -1160,13 +1241,25 @@
             },
             "title": "Steps",
             "type": "array"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Id"
           }
         },
         "required": [
           "ok",
           "classes",
           "models",
-          "steps"
+          "steps",
+          "stage"
         ],
         "title": "LocalSetupResult",
         "type": "object"
@@ -1380,6 +1473,31 @@
         "title": "ModelItem",
         "type": "object"
       },
+      "NavigationOrder": {
+        "additionalProperties": false,
+        "properties": {
+          "order": {
+            "items": {
+              "pattern": "^(work|chat|magpie|settings|(screen|action):[a-zA-Z0-9._-]{1,64})$",
+              "type": "string"
+            },
+            "maxItems": 128,
+            "title": "Order",
+            "type": "array"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "order"
+        ],
+        "title": "NavigationOrder",
+        "type": "object"
+      },
       "PluginFollowupSpec": {
         "additionalProperties": false,
         "description": "A followup is offered on the card when the task enters one of `on`; `goal` may use {goal} and {result}.",
@@ -1388,6 +1506,18 @@
             "default": "",
             "title": "Goal",
             "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9-]{1,39}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
           },
           "label": {
             "title": "Label",
@@ -1588,6 +1718,31 @@
               }
             ],
             "title": "Peer Id"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "maximum": 3.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
+          "project_key": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9-]{1,39}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Key"
           },
           "task_ref": {
             "anyOf": [
@@ -1816,6 +1971,20 @@
         "title": "Question",
         "type": "object"
       },
+      "Receipt": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
       "ResolveGateReq": {
         "additionalProperties": false,
         "properties": {
@@ -1883,6 +2052,445 @@
           "revoked"
         ],
         "title": "RevokeResult",
+        "type": "object"
+      },
+      "ScheduleCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "through_run_id": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,9}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Through Run Id"
+          },
+          "version": {
+            "exclusiveMinimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_id",
+          "version"
+        ],
+        "title": "ScheduleCommand",
+        "type": "object"
+      },
+      "ScheduleCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/ScheduleDraft"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "draft"
+        ],
+        "title": "ScheduleCreate",
+        "type": "object"
+      },
+      "ScheduleDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "default": "",
+            "maxLength": 1200,
+            "title": "Body",
+            "type": "string"
+          },
+          "end_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End At"
+          },
+          "kind": {
+            "enum": [
+              "reminder",
+              "inspect"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/ScheduleRule"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "timezone": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "watch": {
+            "anyOf": [
+              {
+                "enum": [
+                  "failed",
+                  "waiting",
+                  "status"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watch"
+          }
+        },
+        "required": [
+          "title",
+          "kind",
+          "timezone",
+          "schedule"
+        ],
+        "title": "ScheduleDraft",
+        "type": "object"
+      },
+      "ScheduleEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/ScheduleDraft"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "version": {
+            "exclusiveMinimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_id",
+          "draft",
+          "version"
+        ],
+        "title": "ScheduleEdit",
+        "type": "object"
+      },
+      "ScheduleHistory": {
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleRun"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "title": "ScheduleHistory",
+        "type": "object"
+      },
+      "ScheduleList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "server_now": {
+            "format": "date-time",
+            "title": "Server Now",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "server_now"
+        ],
+        "title": "ScheduleList",
+        "type": "object"
+      },
+      "SchedulePreview": {
+        "properties": {
+          "next_runs": {
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "title": "Next Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "next_runs"
+        ],
+        "title": "SchedulePreview",
+        "type": "object"
+      },
+      "ScheduleRule": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "maximum": 43200.0,
+                "minimum": 15.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes"
+          },
+          "type": {
+            "enum": [
+              "once",
+              "interval",
+              "daily",
+              "weekly"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "weekdays": {
+            "anyOf": [
+              {
+                "items": {
+                  "maximum": 7.0,
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "maxItems": 7,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekdays"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "ScheduleRule",
+        "type": "object"
+      },
+      "ScheduleRun": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "notified": {
+            "title": "Notified",
+            "type": "boolean"
+          },
+          "ran_at": {
+            "format": "date-time",
+            "title": "Ran At",
+            "type": "string"
+          },
+          "scheduled_at": {
+            "format": "date-time",
+            "title": "Scheduled At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "reminded",
+              "changed",
+              "unchanged",
+              "failed",
+              "skipped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Task Ids",
+            "type": "array"
+          },
+          "trigger": {
+            "enum": [
+              "scheduled",
+              "manual"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "trigger",
+          "status",
+          "scheduled_at",
+          "ran_at",
+          "summary",
+          "task_ids",
+          "notified"
+        ],
+        "title": "ScheduleRun",
+        "type": "object"
+      },
+      "ScheduleUnread": {
+        "properties": {
+          "unread_count": {
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unread_count"
+        ],
+        "title": "ScheduleUnread",
+        "type": "object"
+      },
+      "ScheduleView": {
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/ScheduleDraft"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "paused",
+              "archived",
+              "completed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "unread_count": {
+            "title": "Unread Count",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "draft",
+          "state",
+          "next_run_at",
+          "last_run",
+          "unread_count"
+        ],
+        "title": "ScheduleView",
         "type": "object"
       },
       "SettingsDto": {
@@ -2262,6 +2870,13 @@
             "title": "Gates",
             "type": "array"
           },
+          "result_actions": {
+            "items": {
+              "$ref": "#/components/schemas/ActionView"
+            },
+            "title": "Result Actions",
+            "type": "array"
+          },
           "task": {
             "$ref": "#/components/schemas/TaskCard"
           }
@@ -2343,6 +2958,52 @@
           "expires_at"
         ],
         "title": "TerminalSessionDto",
+        "type": "object"
+      },
+      "ToolDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "skill",
+              "mcp"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "slug": {
+            "pattern": "^[a-z][a-z0-9-]{1,39}$",
+            "title": "Slug",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "content",
+          "slug",
+          "name",
+          "summary",
+          "sha256"
+        ],
+        "title": "ToolDraft",
         "type": "object"
       },
       "TurnAbortResult": {
@@ -2881,6 +3542,246 @@
         ]
       }
     },
+    "/api/v1/user/capabilities/drafts": {
+      "get": {
+        "operationId": "drafts_api_v1_user_capabilities_drafts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ToolDraft"
+                  },
+                  "title": "Response Drafts Api V1 User Capabilities Drafts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Drafts",
+        "tags": [
+          "user"
+        ]
+      },
+      "post": {
+        "operationId": "save_draft_api_v1_user_capabilities_drafts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "title": "Confirm",
+                    "type": "boolean"
+                  },
+                  "content": {
+                    "title": "Content",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "skill",
+                      "mcp"
+                    ],
+                    "title": "Kind",
+                    "type": "string"
+                  },
+                  "name": {
+                    "anyOf": [
+                      {
+                        "maxLength": 60,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Name"
+                  },
+                  "sha256": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "title": "Sha256",
+                    "type": "string"
+                  },
+                  "slug": {
+                    "anyOf": [
+                      {
+                        "pattern": "^[a-z][a-z0-9-]{1,39}$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Slug"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "content",
+                  "sha256",
+                  "confirm"
+                ],
+                "title": "DraftConfirm",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolDraft"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Save Draft",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/capabilities/drafts/preview": {
+      "post": {
+        "operationId": "preview_draft_api_v1_user_capabilities_drafts_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "content": {
+                    "title": "Content",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "skill",
+                      "mcp"
+                    ],
+                    "title": "Kind",
+                    "type": "string"
+                  },
+                  "name": {
+                    "anyOf": [
+                      {
+                        "maxLength": 60,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Name"
+                  },
+                  "slug": {
+                    "anyOf": [
+                      {
+                        "pattern": "^[a-z][a-z0-9-]{1,39}$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Slug"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "content"
+                ],
+                "title": "DraftRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolDraft"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Preview Draft",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/capabilities/drafts/publish": {
+      "post": {
+        "operationId": "publish_skill_api_v1_user_capabilities_drafts_publish_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "title": "Confirm",
+                    "type": "boolean"
+                  },
+                  "sha256": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "title": "Sha256",
+                    "type": "string"
+                  },
+                  "slug": {
+                    "pattern": "^[a-z][a-z0-9-]{1,39}$",
+                    "title": "Slug",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "slug",
+                  "sha256",
+                  "confirm"
+                ],
+                "title": "PublishSkill",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilityView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Publish Skill",
+        "tags": [
+          "user"
+        ]
+      }
+    },
     "/api/v1/user/capabilities/{kind}/{slug}": {
       "delete": {
         "description": "Drops the library row. The stored skill text stays: a job may still reference its digest.",
@@ -3067,6 +3968,56 @@
           }
         },
         "summary": "Put Capability",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/capability-drafts/{action}": {
+      "post": {
+        "operationId": "capability_drafts_api_v1_user_capability_drafts__action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "preview",
+                "confirm",
+                "list",
+                "publish-skill"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Capability Drafts Api V1 User Capability Drafts  Action  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Capability Drafts",
         "tags": [
           "user"
         ]
@@ -3713,35 +4664,18 @@
     },
     "/api/v1/user/executor-detection": {
       "get": {
-        "description": "PATH presence in the control service. No credential or login inference.",
-        "operationId": "detect_local_api_v1_user_executor_detection_get",
+        "operationId": "detection_api_v1_user_executor_detection_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "additionalProperties": {
-                      "anyOf": [
-                        {
-                          "type": "boolean"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "type": "object"
-                  },
-                  "title": "Response Detect Local Api V1 User Executor Detection Get",
-                  "type": "object"
-                }
+                "schema": {}
               }
             },
             "description": "Successful Response"
           }
         },
-        "summary": "Detect Local",
+        "summary": "Detection",
         "tags": [
           "user"
         ]
@@ -3749,7 +4683,6 @@
     },
     "/api/v1/user/executor-local-setup": {
       "post": {
-        "description": "Same-host Magpie CLI bind + local worker enroll/setup (ADR-0005 §2 loopback exception).\n\nMagpie :3425 has no HTTP set-agent API — subprocess CLI only. Does not use\nmaterialize_claude_config (job isolation). On failure returns ok=false + copyable command.",
         "operationId": "executor_local_setup_api_v1_user_executor_local_setup_post",
         "parameters": [
           {
@@ -3881,6 +4814,132 @@
         "summary": "Put Executor Profile",
         "tags": [
           "user"
+        ]
+      }
+    },
+    "/api/v1/user/feedback": {
+      "get": {
+        "operationId": "history_api_v1_user_feedback_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HistoryItem"
+                  },
+                  "title": "Response History Api V1 User Feedback Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "History",
+        "tags": [
+          "feedback"
+        ]
+      },
+      "post": {
+        "operationId": "submit_api_v1_user_feedback_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Submit",
+        "tags": [
+          "feedback"
+        ]
+      }
+    },
+    "/api/v1/user/feedback/{item}/images/{index}": {
+      "get": {
+        "operationId": "original_api_v1_user_feedback__item__images__index__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "title": "Index",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Original",
+        "tags": [
+          "feedback"
         ]
       }
     },
@@ -4090,6 +5149,24 @@
           },
           {
             "in": "query",
+            "name": "task_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "channel",
             "required": false,
             "schema": {
@@ -4186,6 +5263,66 @@
         ]
       }
     },
+    "/api/v1/user/navigation": {
+      "get": {
+        "operationId": "get_navigation_api_v1_user_navigation_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NavigationOrder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Navigation",
+        "tags": [
+          "user"
+        ]
+      },
+      "put": {
+        "operationId": "set_navigation_api_v1_user_navigation_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NavigationOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NavigationOrder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Navigation",
+        "tags": [
+          "user"
+        ]
+      }
+    },
     "/api/v1/user/plugins": {
       "get": {
         "operationId": "list_plugins_api_v1_user_plugins_get",
@@ -4206,6 +5343,126 @@
           }
         },
         "summary": "List Plugins",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/plugins/import": {
+      "post": {
+        "operationId": "import_workflow_api_v1_user_plugins_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "title": "Confirm",
+                    "type": "boolean"
+                  },
+                  "manifest": {
+                    "title": "Manifest",
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "title": "Sha256",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "manifest",
+                  "sha256",
+                  "confirm"
+                ],
+                "title": "ImportRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Import Workflow",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/plugins/imports": {
+      "get": {
+        "operationId": "private_workflows_api_v1_user_plugins_imports_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PluginView"
+                  },
+                  "title": "Response Private Workflows Api V1 User Plugins Imports Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Private Workflows",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/plugins/preview": {
+      "post": {
+        "operationId": "preview_workflow_api_v1_user_plugins_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "manifest": {
+                    "title": "Manifest",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "manifest"
+                ],
+                "title": "PreviewRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Preview Workflow",
         "tags": [
           "user"
         ]
@@ -4299,6 +5556,312 @@
           }
         },
         "summary": "Put Preferences",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/schedules": {
+      "get": {
+        "operationId": "list_schedules_api_v1_user_schedules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Schedules",
+        "tags": [
+          "user"
+        ]
+      },
+      "post": {
+        "operationId": "create_schedule_api_v1_user_schedules_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Schedule",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/schedules/preview": {
+      "post": {
+        "operationId": "preview_schedule_api_v1_user_schedules_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchedulePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Schedule",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/schedules/unread": {
+      "get": {
+        "operationId": "unread_schedules_api_v1_user_schedules_unread_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleUnread"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Unread Schedules",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/schedules/{plan_id}": {
+      "put": {
+        "operationId": "edit_schedule_api_v1_user_schedules__plan_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Schedule",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/schedules/{plan_id}/runs": {
+      "get": {
+        "operationId": "schedule_runs_api_v1_user_schedules__plan_id__runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 2147483647,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Schedule Runs",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/schedules/{plan_id}/{action}": {
+      "post": {
+        "operationId": "schedule_command_api_v1_user_schedules__plan_id___action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "pause",
+                "resume",
+                "run",
+                "skip",
+                "archive",
+                "read"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Schedule Command",
         "tags": [
           "user"
         ]

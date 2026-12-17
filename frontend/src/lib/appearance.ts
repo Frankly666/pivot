@@ -59,10 +59,62 @@ export function resolveAppearance(mode: AppearanceMode): ResolvedAppearance {
 export function applyAppearance(mode: AppearanceMode): ResolvedAppearance {
   const resolved = resolveAppearance(mode)
   document.documentElement.classList.toggle('dark', resolved === 'dark')
+  document.documentElement.style.colorScheme = resolved
   return resolved
 }
 
 /* ── Store: one value per page, so React can subscribe without owning it ── */
+
+export type Material = 'A' | 'B' | 'C'
+export type Density = 'compact' | 'default' | 'comfortable'
+type DisplayOptions = Readonly<{
+  material: Material
+  density: Density
+  reduceMotion: boolean
+  highContrast: boolean
+}>
+
+// Keep each dimension independent: changing material must not reset another tab's choices.
+const keys = {
+  material: 'pivot2.material',
+  density: 'pivot2.density',
+  reduceMotion: 'pivot2.reduceMotion',
+  highContrast: 'pivot2.highContrast',
+}
+
+function readDisplayOptions(): DisplayOptions {
+  const read = (key: string) => {
+    try { return window.localStorage.getItem(key) } catch { return null }
+  }
+  const material = read(keys.material)
+  const density = read(keys.density)
+  return {
+    material: material === 'B' || material === 'C' ? material : 'A',
+    density: density === 'compact' || density === 'comfortable' ? density : 'default',
+    reduceMotion: read(keys.reduceMotion) === 'true',
+    highContrast: read(keys.highContrast) === 'true',
+  }
+}
+
+let display = readDisplayOptions()
+export const getDisplayOptions = () => display
+export const getMotionPreference = () => display.reduceMotion
+
+function applyDisplayOptions(): void {
+  const data = document.documentElement.dataset
+  data.material = display.material
+  data.density = display.density
+  data.reducedMotion = String(display.reduceMotion)
+  data.contrast = display.highContrast ? 'high' : 'normal'
+}
+
+export function setDisplayOption<K extends keyof DisplayOptions>(key: K, value: DisplayOptions[K]): void {
+  if (display[key] === value) return
+  display = { ...display, [key]: value }
+  try { window.localStorage.setItem(keys[key], String(value)) } catch { /* Page-local if blocked. */ }
+  applyDisplayOptions()
+  emit()
+}
 
 let current: AppearanceMode = readAppearanceMode()
 const listeners = new Set<() => void>()
@@ -99,6 +151,7 @@ let watching = false
 export function watchAppearance(): void {
   if (watching || typeof window === 'undefined') return
   watching = true
+  applyDisplayOptions()
 
   if (typeof window.matchMedia === 'function') {
     const query = window.matchMedia('(prefers-color-scheme: dark)')
@@ -111,9 +164,17 @@ export function watchAppearance(): void {
   }
 
   window.addEventListener('storage', (event) => {
-    if (event.key !== APPEARANCE_MODE_KEY || !isAppearanceMode(event.newValue)) return
-    current = event.newValue
-    applyAppearance(current)
-    emit()
+    if (event.storageArea !== window.localStorage) return
+    const modeChanged = event.key === null || event.key === APPEARANCE_MODE_KEY
+    const displayChanged = event.key === null || Object.values(keys).includes(event.key)
+    if (modeChanged) {
+      current = readAppearanceMode()
+      applyAppearance(current)
+    }
+    if (displayChanged) {
+      display = readDisplayOptions()
+      applyDisplayOptions()
+    }
+    if (modeChanged || displayChanged) emit()
   })
 }

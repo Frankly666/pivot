@@ -29,6 +29,7 @@ import { useProcessFoldState, DonorProcessBlock } from '../../vendor/multica/pro
 import { SubTaskList } from './SubTaskList'
 import { DiffStatLabel } from './TaskTimeline'
 import { readDiffHint } from './timelineDiff'
+import './mobileHud.css'
 import { messageTaskRef, taskEventToFeedEntry } from './activityFeedAdapter'
 import { KernelTransport } from '../../lib/transport'
 import {

@@ -1,66 +1,77 @@
-import { type TaskEventDto, type WorkItemDto, type WorkerNodeDto } from '../../contracts/api'
-import { eventLabel, isHeartbeatEvent } from '../../lib/labels'
+import type { TaskEventDto, WorkItemDto, WorkerNodeDto } from '../../contracts/api'
 import { type OrcaWorkerRow, type OrcaWorkerGroup, stamp } from './orcaChatMessages'
+import { isTaskPhase, statusFact, taskPresentation, type WorkerContext } from './workerPresentation'
 
-/* ── Layer 3: worker chip / roster / sheet ───────────────────────────────── */
+/** Only a typed, attributed event makes it onto a node's sheet. Never repeat
+ * a conversation, a coordinator decision, a tool payload or reasoning here. */
+const records = {
+  job_leased: '领取步骤', progress: '上报进展', completed: '提交步骤结果',
+  blocked: '上报阻塞', transient_error: '临时错误', terminal_failure: '步骤失败',
+  artifact_registered: '登记产物', lease_expired: '领取已过期',
+} as const
 
-/** Orca WorkerDockState words reachable from the kernel's WorkItemState +
- * active_job.job_state. Absent fields never produce a state claim. */
-const WORKER_STATE: Readonly<Record<string, string>> = {
-  queued: 'starting', working: 'running', waiting: 'needs-you',
-  done: 'idle', failed: 'failed', cancelled: 'unexpected',
+type Entry = { id: string; label: string; at: string }
+export type WorkerReceipt = OrcaWorkerRow & {
+  readonly trace?: readonly Entry[]
+  readonly attempts?: number
 }
 
-export function orcaWorkerRows(input: {
+const workerKey = (job: string | null, actor: string) => JSON.stringify([job, actor])
+function workerTrace(events: readonly TaskEventDto[]) {
+  const traces = new Map<string, Entry[]>()
+  for (const e of events) {
+    if (!e.actor || e.thinking || !Object.hasOwn(records, e.kind) || !stamp(e.occurred_at)) continue
+    // Unkeyed legacy receipts prove the actor, not a link to any other event.
+    if (!e.job_id && e.kind !== 'job_leased') continue
+    const key = workerKey(e.job_id ?? null, e.actor)
+    const trace = traces.get(key) ?? []
+    traces.set(key, trace)
+    trace.push({ id: e.id, label: records[e.kind as keyof typeof records], at: e.occurred_at })
+  }
+  return traces
+}
+
+export function orcaWorkerRows(input: WorkerContext & {
   readonly item: WorkItemDto
   readonly items?: readonly WorkItemDto[]
   readonly workers?: readonly WorkerNodeDto[]
-  /** `GET /user/tasks/{id}` events: `job_leased.actor` is the ledger's real
-   * `worker_id`, and its summary is the kernel's worker name. This is the only
-   * worker edge the kernel publishes when `active_job` is absent (today's read
-   * model); nothing is guessed from progress-event text. */
-  readonly events?: readonly TaskEventDto[]
 }): readonly OrcaWorkerGroup[] {
   const { item, workers = [], events = [] } = input
-  const own: OrcaWorkerRow[] = []
   const job = item.active_job
-  if (job) {
-    const node = workers.find((w) => w.id === job.worker_id)
-    own.push({
-      id: job.job_id,
-      taskId: item.id,
-      name: job.worker_name ?? node?.name ?? job.worker_id ?? job.job_id,
-      title: item.goal,
-      state: WORKER_STATE[item.state] ?? 'running',
-      kind: 'worker',
-      changedAt: stamp(job.completed_at ?? job.started_at ?? item.updated_at),
-      progressNote: item.latest_result ?? item.next_action ?? null,
-      agent: job.executor ?? null,
+  const rows: WorkerReceipt[] = []
+  const seen = new Set<string>()
+  const traces = workerTrace(events)
+  function append(actor: string, jobId: string | null, at: number, current: boolean) {
+    if (seen.has(actor)) return
+    seen.add(actor)
+    const node = workers.find(w => w.id === actor)
+    const id = workerKey(jobId, actor)
+    const trace = traces.get(id) ?? []
+    const fact = current ? taskPresentation(item, input) : statusFact('recorded')
+    const claimed = current && job?.job_state === 'leased'
+    const state = claimed || ['sync', 'paused', 'cancelled', 'done', 'failed', 'blocked'].includes(fact.phase)
+      ? fact.phase : current && job?.job_state === 'done' ? 'stepDone'
+        : current && job?.job_state === 'failed' ? 'stepFailed' : 'recorded'
+    rows.push({
+      id, taskId: item.id,
+      name: (current && job?.worker_name) || node?.name || actor, title: item.goal, kind: 'worker',
+      state, changedAt: stamp(trace.at(-1)?.at) || at, progressNote: null,
+      agent: current ? job?.executor ?? null : null, trace,
+      attempts: current && job && job.attempts > 0 ? job.attempts : undefined,
     })
-  } else {
-    // Each kernel `job_leased` is one real worker lease for THIS task; dedupe by
-    // worker id so a second iteration does not create a second roster identity.
-    const seen = new Set<string>()
-    for (const event of events) {
-      if (event.kind !== 'job_leased' || !event.actor || seen.has(event.actor)) continue
-      seen.add(event.actor)
-      const node = workers.find((w) => w.id === event.actor)
-      own.push({
-        id: event.id,
-        taskId: item.id,
-        name: node?.name ?? event.actor,
-        title: item.goal,
-        state: WORKER_STATE[item.state] ?? 'running',
-        kind: 'worker',
-        changedAt: stamp(event.occurred_at),
-        progressNote: item.latest_result ?? item.next_action ?? null,
-        agent: null,
-      })
+  }
+  // A pending retry can retain the previous worker_id. It is not a lease.
+  if (job?.worker_id && job.job_state !== 'pending') {
+    append(job.worker_id, job.job_id, stamp(job.completed_at ?? job.started_at), true)
+  }
+  // Keep prior workers discoverable as records, never as a live headcount.
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!
+    if (event.kind === 'job_leased' && event.actor) {
+      append(event.actor, event.job_id ?? null, stamp(event.occurred_at), false)
     }
   }
-  const groups: OrcaWorkerGroup[] = []
-  if (own.length) groups.push({ label: '工作者', rows: own })
-  return groups
+  return rows.length ? [{ label: '执行节点', rows }] : []
 }
 
 /* ── Orca's workerDockSummary / workerDockCountText / workerDockChipLabel ────── */
@@ -68,6 +79,7 @@ export function orcaWorkerRows(input: {
  * worker-dock-labels.ts: provider subagents count apart from workers. Kernel
  * child tasks are the only 'agent' edge; own leases are 'worker'. */
 export interface OrcaWorkerSummary {
+  readonly receiptLabel?: string
   readonly failures: number
   readonly needsYou: number
   readonly running: number
@@ -137,13 +149,22 @@ export function workerDockSummary(
       : running
         ? t('components.native-chat.workerDock.runningCount', '{{count}} running', { count: running })
         : ''
-  return { failures, needsYou, running, mixed: kinds.size > 1, total, workers, subagents,
+  const latest = identities.find(row => row.state !== 'recorded') ?? identities[0]
+  // History is not a concurrent count. Only the projected lease gets a status.
+  let receiptLabel: string | undefined
+  if (latest && isTaskPhase(latest.state)) {
+    const status = statusFact(latest.state).label
+    receiptLabel = latest.state === 'recorded' ? '节点记录 · ' + total
+      : total > 1 ? status + ' · 另有 ' + (total - 1) + ' 个节点记录' : '执行节点 · ' + status
+  }
+  return { receiptLabel, failures, needsYou, running, mixed: kinds.size > 1, total, workers, subagents,
     commands, label: chip, spoken, count: [spoken, status].filter(Boolean).join(' · ') }
 }
 
 /** Orca's `workerDockChipLabel`: attention / running / count / empty branches. */
 export function workerDockChipLabel(t: WorkerDockTranslator, summary: OrcaWorkerSummary): string {
   if (!summary.total) return ''
+  if (summary.receiptLabel) return summary.receiptLabel
   if (summary.failures === summary.total) {
     return t('components.native-chat.workerDock.failedCount', '{{count}} failed', { count: summary.failures })
   }
@@ -161,17 +182,19 @@ export function workerDockChipLabel(t: WorkerDockTranslator, summary: OrcaWorker
 
 /** `workerDockGlyph` / `compareWorkerDockCardRows` tiers: ask > failed >
  * running > queued > done; within a tier, most recently changed first. */
-export function workerDockGlyph(row: OrcaWorkerRow): 'ask' | 'failed' | 'running' | 'queued' | 'done' {
+export function workerDockGlyph(row: OrcaWorkerRow): 'ask' | 'failed' | 'running' | 'queued' | 'done' | 'history' {
   switch (row.state) {
-    case 'needs-you': return 'ask'
-    case 'failed': case 'unexpected': return 'failed'
+    case 'blocked': case 'approval': case 'review': case 'clarify': case 'needs-you': return 'ask'
+    case 'recorded': case 'cancelled': case 'sync': case 'paused': return 'history'
+    case 'claimed': case 'progress': return 'running'
+    case 'stepFailed': case 'failed': case 'unexpected': return 'failed'
     case 'starting': case 'running': case 'saving': case 'stopping': return 'running'
-    case 'waiting': case 'coordinator': case 'unavailable': return 'queued'
+    case 'waiting': case 'coordinating': case 'coordinator': case 'unavailable': return 'queued'
     default: return 'done'
   }
 }
 const GLYPH_TIER: Record<ReturnType<typeof workerDockGlyph>, number> =
-  { ask: 0, failed: 1, running: 2, queued: 3, done: 4 }
+  { ask: 0, failed: 1, running: 2, queued: 3, done: 4, history: 5 }
 export function compareWorkerDockCardRows(a: OrcaWorkerRow, b: OrcaWorkerRow): number {
   return GLYPH_TIER[workerDockGlyph(a)] - GLYPH_TIER[workerDockGlyph(b)] ||
     (b.changedAt ?? 0) - (a.changedAt ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
@@ -183,19 +206,13 @@ export function orcaWorkerCounts(groups: readonly OrcaWorkerGroup[]): { total: n
   return { total: rows.length, running: rows.filter((row) => row.state === 'running').length }
 }
 
-/** Sheet content for one roster row: only the kernel's own task detail. */
-export function orcaWorkerDetail(input: {
+/** Legacy text projection follows the same scoped receipts as the sheet. */
+export function orcaWorkerDetail({ row, item, events }: {
   readonly row: OrcaWorkerRow
   readonly item: WorkItemDto
   readonly events: readonly TaskEventDto[]
 }): readonly string[] {
-  const { row, item, events } = input
-  const lines = [row.name, row.title]
-  if (row.agent) lines.push(row.agent)
-  if (item.active_job?.started_at) lines.push(item.active_job.started_at)
-  for (const event of events.slice(-12)) {
-    if (isHeartbeatEvent(event.kind)) continue
-    lines.push([eventLabel(event.kind), event.summary].filter(Boolean).join(' · '))
-  }
-  return lines
+  if (row.taskId !== item.id) return []
+  const trace = workerTrace(events).get(row.id) ?? []
+  return [row.name, row.title, ...trace.slice(-12).map(entry => entry.label)]
 }

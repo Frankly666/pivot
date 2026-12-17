@@ -15,7 +15,7 @@
  * a 受阻 card STATUS inside 进行中, never a fifth bucket.
  */
 
-import type { WorkItemDto } from '../contracts/api'
+import type { GateDto, WorkItemDto } from '../contracts/api'
 
 export type MissionBucket = 'attention' | 'running' | 'completed' | 'archived'
 export type MissionBoardColumnId = 'todo' | 'running' | 'attention' | 'archived' | 'completed'
@@ -48,6 +48,8 @@ export interface ColumnSection {
   /** All tasks of this column, for the head count. */
   readonly count: number
   readonly items: readonly WorkItemDto[]
+  readonly other?: readonly WorkItemDto[]
+  readonly includeArchive?: boolean
   readonly archived: BucketSection
 }
 
@@ -66,17 +68,18 @@ export function isBlocked(item: WorkItemDto): boolean {
   return !!item.blocker && (item.state === 'queued' || item.state === 'working')
 }
 
-export function classifyBucket(item: WorkItemDto): MissionBucket {
+export function classifyBucket(item: WorkItemDto, gates: readonly GateDto[] = []): MissionBucket {
+  if (item.state === 'done') return 'completed'
+  if (item.state === 'failed' || item.state === 'cancelled') return 'archived'
+  if (gates.some(g => g.task_id === item.id && g.session_id === item.session_id && g.state === 'open')) return 'attention'
   if (item.state === 'waiting') return 'attention'
   if (isBlocked(item)) return 'attention'
-  if (item.state === 'queued' || item.state === 'working') return 'running'
-  if (item.state === 'failed' || item.state === 'cancelled') return 'archived'
-  return 'completed'
+  return 'running'
 }
 
-export function countMissionBuckets(items: readonly WorkItemDto[]): Record<MissionFilter, number> {
+export function countMissionBuckets(items: readonly WorkItemDto[], gates: readonly GateDto[] = []): Record<MissionFilter, number> {
   const counts: Record<MissionFilter, number> = { all: items.length, attention: 0, running: 0, completed: 0, archived: 0 }
-  for (const item of items) counts[classifyBucket(item)] += 1
+  for (const item of items) counts[classifyBucket(item, gates)] += 1
   return counts
 }
 

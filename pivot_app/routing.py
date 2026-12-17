@@ -9,10 +9,14 @@ RULES = """
 任务卡以真实 ID 定位。仅查询一张卡须 lookup 带 task_id，不要只写在回答中。
 跨卡查询用 lookup 工具，queries 按简称逐项检索，逐卡列出结果和报告依据，单列缺项。
 混合查询对话与任务时用工具查询卡片再用 answer 分别作答，不能只返回一张卡的 lookup。查询历史对话还要看用户原文和后续改口。单说序号、指代不明用 clarify，不凭展示顺序猜。
-续办、改口、补充约束时，已有唯一相关卡必须用 dispatch.continue_task 指向原 ID，保持原插件。
+总控收到目标完整的独立派单，未要求续办、改口或补充时，新建任务，不填 continue_task。即使旧卡目标相同或仍在 waiting，也不能仅凭相似或状态转交。
+仅当用户要修改或继续原任务时，才用 dispatch.continue_task 指向唯一对应的原 ID，保持原插件；指代不清先 clarify。
 若同条消息已合批，尚无卡则只建一次，目标包含最新约束。无关请求独立处理。
 暂停或取消整卡只用 lookup 指定 task_id 和 operation=pause 或 cancel，由界面确认，不得派单。
-要求一份报告又需并行时，优先给同一张卡，由卡内拆作业与汇总。逐项检查原始目标、数字、交付形式。独立文件可分卡，合并交付须保留一张汇总卡，不能只有分项。
+以用户最后明确的范围为准；后来取消、缩小范围、只分析或条件未满足时，不要照原方案派单。
+仍需分开派发两个前后依赖的任务时，用 answer.dispatches 表达，第二项用 after_task="@1"。某一步要一份报告不等于全局合并。
+下游以验收后的前序报告取证，不预填结果；如果用户指定只用前序报告，不要加旧卡或额外来源。没有要求汇总不用另派汇总卡。
+未要求分卡而只要一份总报告时，优先在同一张卡拆作业。分卡且明确要求合并交付时，末项依赖全部分项。逐项保留原始目标、数字和交付形式。
 派单保留原始数据。每个后续派单声明 after_task，独立填 null；依赖一份填前项序号如 @1，
 依赖多份填 after_tasks 数组如 ["@1","@2"]。已有来源填真实任务ID或 references 数组 [[任务ID,sha256]]。
 """
@@ -29,11 +33,10 @@ def check_plan(decision, text):
         return '派单漏掉原始数据，请核对每项原文再输出完整计划。'
     if req['subjects'] and any(s not in combined for s in req['subjects']):
         return '应逐项明确原请求中的交付范围，不能遗漏。'
-    if req['merged'] and req['documents'] and not any(
-        set(d.after_tasks) == {f'@{n}' for n in range(1,len(rows))} and d is rows[-1]
-        for d in rows
-    ):
-        return '合并报告缺少汇总。请一张卡覆盖全部要求，或增加依赖所有分项的汇总卡。'
+    final = rows[-1]
+    sources = {s for s in (final.after_task, *final.after_tasks) if s}
+    if req['merged'] and req['documents'] and sources != {f'@{n}' for n in range(1, len(rows))}:
+        return '汇总缺少对全部分项的依赖。请保留用户要求分别派发的任务，为汇总项补齐来源。'
     return None
 
 
@@ -81,6 +84,10 @@ def lookup_reply(ledger, decision, message, target):
         return f'已定位 {tid}。未执行{verb}，请在任务卡查看可用操作并确认。'
     payload = lookup_payload(ledger, task_id=tid, query=decision.query,
                              queries=decision.queries, session_id=session)
+    from pivot_ledger.presentation import fields_only, status_fields
+    row = payload["details"].get("task")
+    if row and fields_only(message.text, row["id"]):
+        return status_fields(row["state"], row["phase"])
     content = str(payload["content"])
     if target or payload['is_error'] or not getattr(message, 'created_at', None):
         return content

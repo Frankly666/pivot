@@ -1,0 +1,181 @@
+/* Shared by the global, task and daily editors. The desktop toolbar keeps its
+   measured, intrinsic geometry; mobile reserves room for both Stop and Send. */
+.orca-files { display: contents; }
+
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse), (min-width: 901px) and (max-height: 480px) and (pointer: coarse) {
+  [data-orca-chat] [data-composer-field] {
+    container-type: inline-size;
+    min-width: 0;
+  }
+  [data-orca-chat] [data-composer-field] .native-chat-composer-gutter {
+    padding-block: 6px 8px;
+  }
+  [data-orca-chat-panel] [data-native-chat-dock] {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  [data-orca-chat] [data-composer-field] .native-chat-composer-card {
+    min-width: 0;
+    padding: 6px;
+    border: 1px solid var(--chat-composer-border);
+    border-radius: 20px;
+    background: var(--chat-composer-surface);
+    box-shadow: var(--shadow-composer);
+  }
+  [data-orca-chat] [data-composer-field] .native-chat-composer-card:focus-within {
+    border-color: var(--chat-focus-ring);
+    box-shadow: var(--shadow-composer-focus), 0 0 0 2px var(--pivot-wash);
+  }
+  [data-orca-chat] [data-composer-field] textarea[data-native-chat-composer-input] {
+    display: block;
+    font: 400 16px/1.5 var(--chat-font-family, system-ui);
+    min-height: 44px;
+    max-height: clamp(44px, calc(var(--pivot-viewport-height, 100dvh) * .19), 152px);
+    width: 100%;
+    padding: 9px 9px 6px;
+    overscroll-behavior: contain;
+    caret-color: var(--chat-foreground-strong);
+  }
+  [data-orca-chat] .orca-files {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+  }
+  [data-orca-chat] .orca-files .pivot-attachment {
+    flex: none;
+    max-width: min(86%, 240px);
+    min-height: 44px;
+    padding-inline: 12px;
+    border-radius: 13px;
+    color: var(--chat-foreground-strong);
+    background: var(--chat-user-surface);
+    font-size: 13px;
+  }
+  [data-orca-chat] .pivot-attachment span, [data-orca-chat] .task-model span {
+    min-width: 0;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  [data-orca-chat] .pivot-attachment svg, [data-orca-chat] .task-model svg { flex: none; }
+  [data-orca-chat] [data-composer-field] .pivot-warning {
+    overflow-wrap: anywhere;
+    max-height: 4.5em;
+    overflow-y: auto;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--status-warning-foreground);
+  }
+
+  [data-orca-chat] [data-composer-toolbar] { gap: 4px; }
+  [data-orca-chat] [data-composer-trailing] { flex: 1; gap: 4px; min-width: 0; }
+  [data-orca-chat] [data-composer-primary] { margin-inline-start: auto; }
+  [data-orca-chat] [data-composer-control="model"] { min-width: 0; flex-shrink: 1; }
+  [data-orca-chat] [data-composer-trailing] .task-model {
+    min-width: 0;
+    min-height: 44px;
+    max-width: clamp(88px, calc(100cqi - 186px), 180px);
+    border-radius: 14px;
+    font-size: 13px;
+    color: var(--chat-foreground);
+    background: var(--chat-user-surface);
+  }
+  [data-orca-chat] .task-model select { height: 100%; font-size: 16px; }
+  [data-orca-chat] [data-composer-toolbar] :is(.pivot-attach, .composer-actions button) {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
+    touch-action: manipulation;
+  }
+  [data-orca-chat] [data-composer-toolbar] .pivot-attach { color: var(--chat-foreground); }
+  [data-orca-chat] [data-composer-toolbar] .composer-actions { gap: 5px; }
+  [data-orca-chat] [data-composer-toolbar] .composer-actions button {
+    color: var(--chat-canvas);
+    background: var(--chat-foreground-strong);
+  }
+  [data-orca-chat] [data-composer-toolbar] button[data-native-chat-critical-action] {
+    color: var(--destructive);
+    background: color-mix(in srgb, var(--destructive) 11%, transparent);
+  }
+  [data-orca-chat] [data-composer-toolbar] :is(.pivot-attach, .composer-actions button:last-child) svg {
+    width: 20px;
+    height: 20px;
+  }
+  [data-orca-chat] [data-composer-field] :is(button:enabled:active, .task-model:focus-within) {
+    box-shadow: inset 0 0 0 2px var(--chat-focus-ring);
+  }
+
+  [data-orca-chat-panel][data-right-drawer="task"] [data-native-chat-root] {
+    container: task-chat / size;
+  }
+  /* A task can have the summary, soft keyboard, files and a long draft open at
+     once. Use the toolbar's spare space between Attach and Stop/Send rather
+     than making the reader scroll to find Send. No model picker in this row. */
+  @container task-chat (max-height: 280px) {
+    [data-orca-chat-panel] [data-chat-transcript] { min-height: 48px; }
+    [data-orca-chat] [data-composer-field] .native-chat-composer-gutter { padding-block: 3px; }
+    [data-orca-chat] [data-composer-field] .native-chat-composer-card { position: relative; padding: 4px; }
+    [data-orca-chat] [data-composer-field] textarea[data-native-chat-composer-input] {
+      max-height: clamp(44px, calc(100cqh - 120px), 64px);
+    }
+    [data-orca-chat] .native-chat-composer-card:not(:has(.task-model)) .orca-files {
+      position: absolute;
+      z-index: 1;
+      inset: auto 52px 4px;
+      scrollbar-width: none;
+    }
+    [data-orca-chat] .native-chat-composer-card:has([data-native-chat-critical-action]) .orca-files {
+      inset-inline-end: 101px;
+    }
+    [data-orca-chat] .orca-files .pivot-attachment { max-width: 100%; }
+  }
+}
+
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse) {
+  [data-orca-chat] [data-composer-field] {
+    --chat-composer-surface: var(--p2-surface, var(--ds-surface));
+    --chat-composer-border: var(--p2-border, var(--ds-border));
+    --chat-foreground: var(--p2-ink, var(--ds-foreground));
+    --chat-foreground-strong: var(--chat-foreground);
+    --chat-foreground-faint: var(--p2-muted, var(--ds-muted-foreground));
+    --chat-focus-ring: var(--p2-ring, var(--focus-ring));
+    --chat-font-family: var(--p2-font, system-ui);
+    --chat-user-surface: var(--p2-subtle, var(--surface-inset));
+  }
+  [data-orca-chat] [data-composer-field] .native-chat-composer-card {
+    border-radius: 16px;
+    box-shadow: none;
+  }
+  [data-orca-chat] [data-composer-field] .native-chat-composer-card:focus-within {
+    border-color: var(--chat-focus-ring);
+    box-shadow: none;
+  }
+  [data-orca-chat] [data-composer-field] svg { stroke-width: var(--p2-stroke, 1.65); }
+  [data-orca-chat] [data-composer-toolbar] .pivot-attach { color: var(--p2-icon, var(--chat-foreground)); }
+  [data-orca-chat] [data-composer-trailing] .task-model,
+  [data-orca-chat] .orca-files .pivot-attachment { border-radius: 9px; }
+  [data-orca-chat] [data-composer-toolbar] .composer-actions button:last-child {
+    background: var(--p2-primary, var(--chat-foreground));
+    color: var(--p2-on-primary, var(--chat-canvas));
+  }
+  [data-orca-chat] [data-composer-toolbar] button[data-native-chat-critical-action] {
+    color: var(--chat-foreground);
+    background: var(--chat-user-surface);
+  }
+  [data-orca-chat] [data-composer-field] :is(button:focus-visible, .task-model:focus-within) {
+    outline: 2px solid var(--chat-focus-ring);
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+}
+
+[data-composer-field] :is(.tb-command-note, .tb-command-hint) {
+  color: var(--p2-muted); line-height: 1.5; font-size: 13px; margin: 0; padding: 4px 8px;
+}
+[data-composer-field] .tb-command-hint {
+  color: var(--p2-ink); min-height: 44px; border-radius: 8px; background: var(--p2-subtle);
+}

@@ -4,6 +4,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 from pivot_ledger import Ledger
 from pivot_ledger.history import history
+from pivot_ledger.presentation import status_fields
 from pivot_loop import Tool, ToolCtx, ToolResult
 
 
@@ -19,7 +20,7 @@ def describe(items, missing):
     size = max(90, (3700 - sum(map(len, lines))) // max(len(items), 1))
     for t in items:
         refs = ' '.join(a['sha256'] for a in t['artifacts'][-1:])
-        prefix = f"{t['id']} {t['goal'][:45]}（{t['state']}）"
+        prefix = f"{t['id']} {t['goal'][:45]}（{status_fields(t['state'], t['phase'])}）"
         result = t['latest_result'] or t['blocker'] or t['progress_summary'] or t['phase']
         lines.append(f"{prefix} {result[:max(20, size-len(prefix)-len(refs)-8)]} {refs}".rstrip())
     return '\n'.join(lines) or '未找到匹配任务'

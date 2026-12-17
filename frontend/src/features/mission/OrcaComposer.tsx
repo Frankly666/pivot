@@ -1,12 +1,23 @@
-import { WorkerModel, type WorkerChoice } from './WorkerModel'
-import { useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { previewPrompt, type PromptPreview } from './PromptBubble'
+import './OrcaComposerMobile.css'
+import type { WorkerChoice } from './WorkerModel'
+import { lazy, Suspense, useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { PriorityPicker, type PrioritySelection } from './PriorityPicker'
 import { createChatDrafts } from './chatDrafts'
+import { privateCommand, reviewDraft } from '../../lib/capabilityDraft'
 import { type KernelTransport } from '../../lib/transport'
 import { registerGlobalComposerFocus } from './globalDispatch'
-import { ArrowUp, Ellipsis, Paperclip, Square, X } from 'lucide-react'
+import { scheduleCommand } from '../schedules/scheduleText'
+import { skillCommand } from '../../plugins/capabilities/skillCommand'
+import { ArrowUp, BookOpen, Clock3, Ellipsis, Paperclip, Square, WifiOff, X } from 'lucide-react'
 import { translate } from '@/i18n/orca-i18n-pivot'
 
 /* ── Composer: NativeChatComposerField + NativeChatComposerToolbar ──────────── */
+
+// Keep the accessible menu implementation out of daily and task chat.
+const ScheduleDialog = lazy(() => import('../schedules/ScheduleDialog'))
+const ToolboxDialog = lazy(() => import('../../plugins/capabilities/ToolboxDialog'))
+const WorkerModel = lazy(async () => ({ default: (await import('./WorkerModel')).WorkerModel }))
 
 type ComposerControl = {
   readonly id: string
@@ -16,11 +27,10 @@ type ComposerControl = {
 
 /** Orca's `NativeChatComposerToolbar` measure: data-compact, priority hide,
  * moreWidth, --composer-atomic-width, terminal overflow, ResizeObserver. */
-function OrcaComposerToolbar({ left, right, primary, textarea }: {
+function OrcaComposerToolbar({ left, right, primary }: {
   readonly left: readonly ComposerControl[]
   readonly right: readonly ComposerControl[]
   readonly primary: React.ReactNode
-  readonly textarea: React.RefObject<HTMLTextAreaElement | null>
 }) {
   const root = useRef<HTMLDivElement>(null)
   const primaryRef = useRef<HTMLDivElement>(null)
@@ -106,7 +116,7 @@ function OrcaComposerToolbar({ left, right, primary, textarea }: {
   }
   const more = layout.hidden.length > 0 || open
   return (
-    <div ref={root} data-compact={layout.compact} data-terminal={layout.terminal}
+    <div ref={root} data-composer-toolbar="" data-compact={layout.compact} data-terminal={layout.terminal}
       className="group/toolbar flex w-full items-center justify-between gap-2 text-chat-foreground-faint data-[terminal=true]:flex-wrap data-[terminal=true]:justify-end data-[terminal=true]:[&_[data-composer-primary-label]]:hidden data-[terminal=true]:[&_[data-composer-primary-icon]]:block data-[terminal=false]:[&_[data-composer-primary-icon]]:hidden data-[compact=true]:[&_[data-composer-label]]:invisible data-[compact=true]:[&_[data-composer-label]]:absolute data-[compact=true]:[&_[data-composer-label]]:w-max data-[compact=true]:[&_[data-composer-compact-icon]]:block data-[compact=false]:[&_[data-composer-compact-icon]]:hidden">
       <div className="flex shrink-0 items-center gap-0.5 group-data-[terminal=true]/toolbar:contents">
         {left.map(renderControl)}
@@ -124,18 +134,21 @@ function OrcaComposerToolbar({ left, right, primary, textarea }: {
           </div>
         ) : null}
       </div>
-      <div className="ml-auto flex shrink-0 items-center gap-1.5 group-data-[terminal=true]/toolbar:contents">
+      <div data-composer-trailing="" className="ml-auto flex shrink-0 items-center gap-1.5 group-data-[terminal=true]/toolbar:contents">
         {right.map(renderControl)}
-        <div ref={primaryRef} className="inline-flex shrink-0">{primary}</div>
+        <div ref={primaryRef} data-composer-primary="" className="inline-flex shrink-0">{primary}</div>
       </div>
-      <span className="sr-only" aria-live="polite">{textarea.current?.value ?? ''}</span>
     </div>
   )
 }
 
 export interface ComposerContext {
+  todo?: { source: { id: string; project: string | null }; release(): void }
+  priority?: PrioritySelection
   drafts: ReturnType<typeof createChatDrafts>
   connected: boolean
+  turnId?: string | null
+  onReconnect?: () => void
   daily?: string
   choice?: WorkerChoice
   transport: KernelTransport
@@ -144,12 +157,15 @@ export interface ComposerContext {
 
 export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
   readonly composer?: ComposerContext
-  readonly onSend: (text: string, handles?: readonly string[]) => Promise<unknown>
+  readonly onSend: (text: string, handles?: readonly string[], preview?: PromptPreview) => Promise<unknown>
   readonly working: boolean
   readonly onStop?: () => void
   readonly seed?: string | null
 }) {
   const textarea = useRef<HTMLTextAreaElement>(null)
+  const composing = useRef(false)
+  const stoppingRef = useRef<string | null>(null)
+  const [stopRequest, setStopRequest] = useState<{ key: string; failed: boolean } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const [local] = useState(createChatDrafts)
   const drafts = composer?.drafts ?? local
@@ -157,20 +173,57 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
   const { text: draft, files, uploading, error } = useSyncExternalStore(
     drafts.subscribe, () => drafts.read(scope), () => drafts.read(scope),
   )
+  const privatePending = useRef(false)
+  const [notice, setNotice] = useState<{ scope: string; text: string }>()
+  const isPrivate = privateCommand(draft.trim())
+  const turnKey = composer?.turnId ?? scope
+  const stopState = working && stopRequest?.key === turnKey ? stopRequest : null
+  const stopping = stopState?.failed === false
   const offline = composer?.connected === false
   const showOffline = offline && !composer?.daily
+  const issue = [
+    error, composer?.choice?.error, composer?.choice?.unavailable && '所选模型已不可用，请重新选择或跟随默认',
+    stopState?.failed && '停止失败，请重试',
+  ].filter(Boolean).join(' · ')
+  const state = showOffline ? 'offline' : stopping ? 'stopping' : uploading ? 'uploading' : issue ? 'error' : 'ready'
   const disabled = composer?.choice?.busy || uploading || offline
   const global = composer?.scope === 'global'
+  const priority = global && !composer?.daily ? composer?.priority : undefined
+  const todo = composer?.todo
+  const canPackage = !!composer && !composer.daily && !todo
+  const command = composer ? skillCommand(draft) : null
+  const canSchedule = global && !composer?.daily && !todo
+  const intentFor = (text: string) => composer && !composer.daily && (canSchedule || /^\/(?:定时|schedule)(?:\s|$)/i.test(text.trim()))
+    ? scheduleCommand(text) : null
+  const intent = intentFor(draft)
+  const scheduleBlocked = !canSchedule || uploading || !!files.length
+  const [schedule, openSchedule] = useState<{ text: string; seed: string }>()
+  const [workshop, openWorkshop] = useState<{ scope: string; steps: string }>()
+  useEffect(() => { if (todo) textarea.current?.focus() }, [todo?.source.id])
+  const sendDisabled = disabled || composer?.choice?.unavailable || priority?.busy
   useEffect(() => {
     if (global) return registerGlobalComposerFocus('global', () => textarea.current?.focus())
   }, [global])
   useEffect(() => { if (seed) { drafts.update(scope, { text: seed }); textarea.current?.focus() } }, [seed, drafts, scope])
-  useLayoutEffect(() => {
+  const fitDraft = useCallback(() => {
     const input = textarea.current
     if (!input) return
     input.style.height = 'auto'
     input.style.height = input.scrollHeight + 'px'
-  }, [draft])
+  }, [])
+  useLayoutEffect(fitDraft, [draft, fitDraft])
+  useLayoutEffect(() => {
+    const input = textarea.current
+    if (!input) return
+    let width = input.clientWidth
+    const resize = new ResizeObserver(() => {
+      if (width === input.clientWidth) return
+      width = input.clientWidth
+      fitDraft()
+    })
+    resize.observe(input)
+    return () => resize.disconnect()
+  }, [fitDraft])
   async function upload(file: File) {
     if (!composer || disabled) return
     drafts.update(scope, { uploading: true, error: '' })
@@ -182,21 +235,65 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
     } finally { drafts.update(scope, { uploading: false }) }
   }
   const send = () => {
-    if (!disabled) return drafts.send(scope, onSend)
+    // Intercept before drafts.send clears files or the outbox receives anything.
+    // Never interpret a task transcript, pasted attachment or server response.
+    const current = drafts.read(scope)
+    if (privateCommand(current.text.trim())) {
+      if (privatePending.current) return
+      if (!composer || !global || composer.daily || todo || current.uploading || current.files.length) {
+        drafts.update(scope, { error: '请在主对话中单独发送能力声明，不带任务或附件。' })
+        return
+      }
+      privatePending.current = true
+      setNotice(undefined)
+      drafts.update(scope, { error: '' })
+      return reviewDraft(current.text.trim(), composer.transport.capabilityDraft, message => window.confirm(message))
+        .then(result => {
+          setNotice({ scope, text: result })
+          if (!result.startsWith('已取消') && drafts.read(scope).text === current.text) drafts.update(scope, { text: '' })
+        })
+        .catch(cause => drafts.update(scope, { error: cause instanceof Error ? cause.message : '请重新核对私有草稿。' }))
+        .finally(() => { privatePending.current = false })
+    }
+    const steps = composer ? skillCommand(current.text) : null
+    if (steps !== null) {
+      if (canPackage) openWorkshop({ scope, steps })
+      return
+    }
+    const seed = intentFor(current.text)
+    if (seed !== null) {
+      if (canSchedule && !current.uploading && !current.files.length) openSchedule({ seed, text: current.text })
+      return
+    }
+    if (!sendDisabled) return drafts.send(scope, (text, handles) =>
+      onSend(text, handles, previewPrompt(textarea.current, files.map(file => file.title))))
   }
   const stop = async () => {
-    try { await onStop?.() }
-    catch { drafts.update(scope, { error: '停止失败，请重试' }) }
+    if (!onStop || offline || stoppingRef.current === turnKey) return
+    stoppingRef.current = turnKey
+    setStopRequest({ key: turnKey, failed: false })
+    try {
+      await onStop()
+      if (stoppingRef.current === turnKey) setStopRequest(null)
+    } catch {
+      if (stoppingRef.current === turnKey) setStopRequest({ key: turnKey, failed: true })
+    } finally {
+      if (stoppingRef.current === turnKey) stoppingRef.current = null
+    }
   }
   const left: readonly ComposerControl[] = composer ? [
-    { id: 'attach', content: <button type="button" disabled={disabled} aria-label="上传附件" title="上传图片或文档"
+    { id: 'attach', content: <button type="button" disabled={disabled || command !== null || intent !== null || isPrivate} aria-label="上传附件" title="上传图片或文档"
       className="pivot-attach" onClick={() => fileRef.current?.click()}><Paperclip size={16} /></button> },
+    ...(priority ? [{ id: 'priority', content: <PriorityPicker automatic label="本次任务优先级" disabled={disabled} {...priority} /> }] : []),
   ] : []
   const right: readonly ComposerControl[] = composer?.choice ? [
-    { id: 'model', content: <WorkerModel choice={composer.choice} /> },
+    { id: 'model', content:
+      <Suspense fallback={<span role="status" className="task-model">读取模型…</span>}>
+        <WorkerModel choice={composer.choice} offline={offline} />
+      </Suspense> },
   ] : []
   return (
-    <div data-composer-field="" className="@container/composer-field shrink-0 bg-chat-pane">
+    <div data-composer-field="" data-composer-state={state} className="@container/composer-field shrink-0 bg-chat-pane">
       <div className="native-chat-composer-gutter pt-2 pb-4">
         <div className="relative w-full mx-auto max-w-(--chat-content-max-width)">
           <div data-native-chat-dock-pinned=""
@@ -206,36 +303,84 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
               if (file) void upload(file)
               event.target.value = ''
             }} />
-            {files.map((file) => <button key={file.handle} type="button" className="pivot-attachment"
-              onClick={() => drafts.update(scope, { files: files.filter((f) => f.handle !== file.handle) })} aria-label={'移除 ' + file.title}>
-              {file.title}<X size={12} /></button>)}
-            {(showOffline || error || uploading) && <div className="pivot-warning" role="status">
-              {showOffline ? '连接中断，恢复后可发送' : uploading ? '正在上传…' : error}</div>}
-            <div className="group/suggestion relative">
-              <textarea ref={textarea} rows={1} value={draft} data-native-chat-composer-input=""
-                onChange={(event) => drafts.update(scope, { text: event.target.value, error: '' })}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-                    event.preventDefault(); void send()
-                  }
-                }}
-                aria-label={composer?.daily ? '输入问题' : global ? '发起对话' : '追问任务'} placeholder={composer?.daily ? '输入问题，或添加一份资料…' : global ? '描述目标，或附上资料…' : '补充要求或追问结果…'}
-                className="w-full bg-transparent px-2 py-1 text-sm outline-none min-h-12 max-h-[calc(8lh+0.5rem)] text-chat-foreground-strong placeholder:text-chat-foreground-faint overflow-y-auto scrollbar-sleek resize-none" />
-            </div>
-            <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              <OrcaComposerToolbar left={left} right={right} textarea={textarea}
-                primary={
-                  <div className="composer-actions">
-                    {working && onStop && <button type="button" data-native-chat-critical-action="stop"
-                      aria-label="停止当前回合" title="停止当前回合" disabled={offline} onClick={() => void stop()}>
-                      <Square aria-hidden size={12} fill="currentColor" />
-                    </button>}
-                    <button type="button" aria-label="发送" disabled={disabled || !draft.trim()}
-                      onMouseDown={event => event.preventDefault()} onClick={() => void send()}>
-                      <ArrowUp aria-hidden size={16} />
-                    </button>
-                  </div>
-                } />
+            {todo && <div data-todo-composer="" className="flex min-w-0 items-center justify-between gap-2 px-2 text-xs text-chat-foreground">
+              <span className="truncate" title={todo.source.project ?? undefined}>待办 · {todo.source.project ?? '核对后发送'}</span>
+              <button type="button" className="min-h-11 shrink-0 underline" onClick={todo.release}>返回原草稿</button>
+            </div>}
+            {files.length > 0 && <div className="orca-files" role="group" aria-label="已添加附件">
+              {files.map((file) => <button key={file.handle} type="button" className="pivot-attachment" title={file.title}
+                onClick={() => drafts.update(scope, { files: files.filter((f) => f.handle !== file.handle) })} aria-label={'移除 ' + file.title}>
+                <span>{file.title}</span><X aria-hidden size={12} /></button>)}
+            </div>}
+            {showOffline && <div className="pivot-warning orca-offline" role="status">
+              <WifiOff aria-hidden size={14} /><span>连接中断，草稿保留</span>
+              {composer?.onReconnect && <button type="button" onClick={composer.onReconnect}>重新连接</button>}
+            </div>}
+            {issue && <div className="pivot-warning" role="alert">{issue}</div>}
+            {notice?.scope === scope && <p className="tb-command-note" role="status">{notice.text}</p>}
+            {(uploading || stopping) && <div className="pivot-warning" role="status">{stopping ? '正在停止…' : '正在上传…'}</div>}
+            {canPackage && draft.trim() === '/' && <button type="button" className="tb-command-hint"
+              onClick={() => { drafts.update(scope, { text: '/skill ' }); textarea.current?.focus() }}>
+              /skill · 沉淀为技能
+            </button>}
+            {canSchedule && draft.trim() === '/' && <button type="button" className="tb-command-hint"
+              onClick={() => { drafts.update(scope, { text: '/定时 ' }); textarea.current?.focus() }}>
+              /定时 · 新建计划
+            </button>}
+            {intent !== null && <p className="tb-command-note" role="status">
+              {!canSchedule ? '请在工作区快捷输入或总控对话创建计划，当前草稿保留。'
+                : scheduleBlocked ? '计划不能携带附件，请先移除附件。草稿未发送。'
+                  : '先核对计划，不派发任务。优先级和模型选择保留。'}
+            </p>}
+            {schedule && canSchedule && <Suspense fallback={<span role="status">正在打开计划…</span>}>
+              <ScheduleDialog seed={schedule.seed} onClose={saved => {
+                openSchedule(undefined)
+                if (saved && drafts.read(scope).text === schedule.text) drafts.update(scope, { text: '' })
+                requestAnimationFrame(() => textarea.current?.focus({ preventScroll: true }))
+              }} />
+            </Suspense>}
+            {command !== null && <p className="tb-command-note" role="status">
+              {canPackage ? '沉淀为技能 · 不发消息，不带附件' : '此命令仅用于全局或任务对话，当前草稿不会发送。'}
+            </p>}
+            {composer && canPackage && workshop?.scope === scope && <Suspense fallback={<span role="status">正在打开工具箱…</span>}>
+              <ToolboxDialog api={composer.transport} start="command" steps={workshop.steps} onClose={() => {
+                openWorkshop(undefined)
+                requestAnimationFrame(() => textarea.current?.focus({ preventScroll: true }))
+              }} />
+            </Suspense>}
+            <div className="orca-entry">
+              <div className="group/suggestion relative orca-text">
+                <textarea ref={textarea} rows={1} value={draft} data-native-chat-composer-input=""
+                  onChange={(event) => { setNotice(undefined); drafts.update(scope, { text: event.target.value, error: '' }) }}
+                  onCompositionStart={() => { composing.current = true }}
+                  onCompositionEnd={() => { composing.current = false }}
+                  onBlur={() => { composing.current = false }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.shiftKey && !composing.current &&
+                      !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && event.keyCode !== 229) {
+                      event.preventDefault()
+                      if (!event.repeat) void send()
+                    }
+                  }}
+                  aria-label={composer?.daily ? '输入问题' : global ? '发起对话' : '追问任务'} placeholder={composer?.daily ? '输入问题，或添加一份资料…' : global ? '描述目标，或附上资料…' : '补充要求或追问结果…'}
+                  className="w-full bg-transparent px-2 py-1 text-sm outline-none min-h-12 max-h-[calc(8lh+0.5rem)] text-chat-foreground-strong placeholder:text-chat-foreground-faint overflow-y-auto scrollbar-sleek resize-none" />
+              </div>
+              <div className="orca-controls flex flex-wrap items-center gap-2 pt-0.5">
+                <OrcaComposerToolbar left={left} right={right}
+                  primary={
+                    <div className="composer-actions">
+                      {working && onStop && <button type="button" data-native-chat-critical-action="stop"
+                        aria-label="停止当前回合" title="停止当前回合" aria-busy={stopping} disabled={offline || stopping} onClick={() => void stop()}>
+                        <Square aria-hidden size={12} fill="currentColor" />
+                      </button>}
+                      <button type="button" aria-label={isPrivate ? '核对私有草稿' : intent !== null ? '预览定时计划' : command === null ? '发送' : '沉淀为技能'}
+                        data-skill-command={command === null ? undefined : ''} disabled={intent !== null ? scheduleBlocked : command === null ? sendDisabled || !draft.trim() : !canPackage}
+                        onMouseDown={event => event.preventDefault()} onClick={event => { if (!(event.detail > 1)) void send() }}>
+                        {intent !== null ? <Clock3 aria-hidden size={16} /> : command === null ? <ArrowUp aria-hidden size={16} /> : <BookOpen aria-hidden size={16} />}
+                      </button>
+                    </div>
+                  } />
+              </div>
             </div>
           </div>
         </div>

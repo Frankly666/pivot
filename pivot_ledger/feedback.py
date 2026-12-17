@@ -63,7 +63,7 @@ class FeedbackStore:
     def claim(self, repo: str | None):
         # Persist the destination before attempting any publication. Never redirect an in-flight issue.
         with self.ledger._tx() as db:
-            if not installed(db):
+            if not self.ledger.accepts_new_work or not installed(db):
                 return None
             return db.execute(text("""
                 UPDATE feedback_inbox SET lease=:lease, due=now()+interval '5 minutes',

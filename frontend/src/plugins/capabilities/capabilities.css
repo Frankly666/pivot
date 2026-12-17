@@ -5,14 +5,17 @@
 .caps header { margin-bottom: 12px; flex-wrap: wrap; }
 .caps h2 { flex: 1; font-size: 15px; font-weight: 600; }
 .caps h2 small { font-weight: 400; padding-left: 4px; }
-.caps button { border: 1px solid var(--ds-border); border-radius: 8px; cursor: pointer; padding: 6px 10px; font-size: 12px; line-height: 16px; gap: 5px; background: var(--surface); }
+.caps button { border: 1px solid var(--ds-border); border-radius: 8px; cursor: pointer; padding: 6px 10px; font-size: 13px; font-weight: 500; line-height: 16px; gap: 5px; background: var(--surface); }
+.caps :is(button, .cap-icon) > svg.lucide { stroke-width: var(--p2-stroke, 1.65); }
+.caps :is(button, input, textarea, select):focus-visible { outline: 2px solid var(--p2-ring, var(--ds-ring)); outline-offset: -2px; }
+.caps button:is(.strong, [role=switch]):focus-visible { outline-offset: 2px; }
 .caps button.icon { padding: 6px; border-color: transparent; color: var(--text-secondary); background: transparent; }
 .caps button:not(:disabled):hover, .caps button[aria-expanded=true] { background: var(--surface-inset); color: var(--text-primary); }
 .caps button:disabled { opacity: .5; cursor: default; }
-.cap-list { border-radius: 12px; background: var(--surface); border: 1px solid var(--ds-border); overflow: hidden; box-shadow: var(--shadow-card); }
+.cap-list { border-radius: 12px; background: var(--surface); border: 1px solid var(--ds-border); overflow: hidden; }
 .cap-list > * + *, .cap-catalog article + article, .cap-form, .cap-list article footer { border-top: 1px solid var(--ds-border); }
 .cap-row { padding: 16px; gap: 12px; }
-.cap-icon { width: 32px; height: 32px; flex: none; display: grid; place-items: center; background: var(--surface-inset); color: var(--text-secondary); border-radius: 9px; }
+.cap-icon { width: 32px; height: 32px; flex: none; display: grid; place-items: center; color: var(--p2-icon, var(--text-secondary)); }
 .cap-meta { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cap-meta strong { font-weight: 550; font-size: 14px; }
 .cap-meta code { font: 11px var(--font-mono); color: var(--text-secondary); background: var(--surface-inset); padding: 2px 5px; border-radius: 5px; }
@@ -27,9 +30,54 @@
 .cap-form fieldset { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; border: none; padding: 0; min-width: 0; }
 .cap-form :is(p,footer,.span) { grid-column: 1/-1; }
 .cap-form label { display: grid; gap: 5px; min-width: 0; font-size: 12px; }
-.cap-form :is(input,textarea,select) { width: 100%; border: 1px solid var(--ds-border); background: var(--surface); padding: 7px 9px; color: var(--text-primary); border-radius: 7px; font: inherit; }
+.cap-form :is(input,textarea,select) { width: 100%; border: 1px solid var(--ds-border); background: var(--surface); padding: 7px 9px; color: var(--text-primary); border-radius: 8px; font: inherit; }
+.caps .cap-form :is(input, textarea)::placeholder { color: var(--p2-muted, var(--ds-muted-foreground)); opacity: 1; }
 .cap-form textarea { font-family: var(--font-mono); resize: vertical; }
 .caps footer { justify-content: flex-end; }
 .cap-list article footer { padding: 14px; }
 .caps [role=alert], .caps button.remove { color: var(--danger); overflow-wrap: anywhere; }
 .cap-list > button { width: 100%; justify-content: center; padding: 10px; }
+
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse) {
+  .caps { font-size: 14px; overflow-wrap: anywhere; }
+  .caps section { margin-top: 22px; }
+  .caps header { margin-bottom: 10px; }
+  .caps h2 { margin: 0; flex-basis: 100%; }
+  .caps button { min-height: 44px; justify-content: center; }
+  .caps header button { flex: 1 1 auto; }
+  .caps header button[aria-expanded=true] { background: var(--surface-inset); font-weight: 500; }
+  .caps .cap-list { border-radius: 10px; }
+  .caps .cap-row { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px; }
+  .caps .cap-icon { align-self: flex-start; }
+  .caps .cap-meta code { background: transparent; }
+  .caps .cap-meta { flex: 1 1 calc(100% - 40px); }
+  .caps .cap-meta p { white-space: normal; margin: 4px 0; font-size: 13px; }
+  .caps .cap-meta small { font-size: 12px; }
+  .caps .cap-row > button:not(.icon) { width: 100%; }
+  .caps .cap-row > label { font-size: 12px; gap: 0; }
+  .caps .cap-row > button.icon { width: 44px; height: 44px; color: var(--p2-icon, var(--text-secondary)); }
+  .caps .cap-row > button.icon[aria-expanded] { margin-left: auto; }
+  .caps .cap-row > button.icon[aria-expanded=true] { color: var(--text-primary); background: var(--surface-inset); }
+  .caps .cap-row > button.icon svg.lucide { width: 16px; height: 16px; }
+  .caps button[role=switch][aria-checked] {
+    width: 44px;
+    height: 44px;
+    border: solid transparent;
+    border-width: 11px 3px;
+    border-radius: 14px / 22px;
+    background-clip: padding-box;
+    justify-content: flex-start;
+  }
+  .caps button[role=switch]::before { width: 18px; height: 18px; background: var(--p2-on-primary, var(--surface)); }
+  .caps button[role=switch][aria-checked=true]::before { transform: translateX(16px); }
+  .caps button[role=switch]:not(:disabled):hover { background-clip: padding-box; }
+  .caps button[role=switch][aria-checked=false]:not(:disabled):hover { background-color: var(--text-secondary); }
+  .caps button.strong:enabled:hover { background: var(--accent-hover); color: var(--accent-contrast); }
+  .caps .cap-form { padding: 14px; background: transparent; }
+  .caps .cap-form fieldset { grid-template-columns: minmax(0, 1fr); margin: 0; }
+  .caps .cap-form label { font-size: 13px; }
+  .caps .cap-form :is(input, select, textarea) { font-size: 16px; min-height: 44px; min-width: 0; }
+  .caps .cap-form textarea { line-height: 1.5; }
+  .caps footer { flex-wrap: wrap; justify-content: flex-start; }
+  .caps footer button { flex: 1 0 auto; }
+}

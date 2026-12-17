@@ -4,6 +4,7 @@ import type { CapabilityDefinition, CapabilityView, CapabilityWrite, Kind } from
 import { KernelTransport } from '../../lib/transport'
 import { blank, metadata, tiers } from './definitions'
 import { Editor } from './Editor'
+import ToolboxDialog from './ToolboxDialog'
 import './capabilities.css'
 
 const keyOf = (entry: CapabilityDefinition) => `${entry.kind}/${entry.slug}`
@@ -11,6 +12,7 @@ const title = (entry: CapabilityView) => entry.kind === 'skill' ? '技能' : ent
 const errorText = (err: unknown) => err instanceof Error ? err.message : '请求失败，请重试'
 
 export default function Capabilities() {
+  const [toolbox, openToolbox] = useState<'import' | 'library'>()
   const [api] = useState(() => new KernelTransport())
   const [library, setLibrary] = useState<CapabilityView[]>()
   const [catalog, setCatalog] = useState<CapabilityView[]>()
@@ -86,6 +88,12 @@ export default function Capabilities() {
     </article>
   }
   return <div className="caps">
+    <div className="tb-launch" data-toolbox="">
+      <div><strong>工具箱</strong><p>导入 SKILL.md 或 HTTPS MCP 配置。在任务对话里输入 /skill 也能沉淀步骤。</p></div>
+      <div><button type="button" data-toolbox-action="library" disabled={busy} onClick={() => openToolbox('library')}>私有草稿</button>
+        <button type="button" data-toolbox-action="import" disabled={busy} onClick={() => openToolbox('import')}>导入技能或 MCP</button></div>
+    </div>
+    {toolbox && <ToolboxDialog api={api} start={toolbox} onClose={() => openToolbox(undefined)} onPublished={() => refresh(n => n + 1)} />}
     <p>启用后可供任务选择。开启自动装配后，符合权限和执行器要求的任务会默认加载该能力。</p>
     {error && <p role="alert">{error} <button disabled={busy} onClick={() => refresh(n => n + 1)}>重新读取</button></p>}
     {!library && !error && <p role="status">正在读取能力库…</p>}
@@ -101,7 +109,7 @@ export default function Capabilities() {
         </header>
         <div className="cap-list">
           {skills && open === 'catalog' && <div className="cap-catalog">{catalog?.length ? catalog.map(c => row(c, true)) : <p>暂无内置技能</p>}</div>}
-          {adding && edit(kind)}
+          {adding && <><p className="tb-manual-note">手工新建会直接加入工作区并启用。只想先保存私有草稿？请用上方「导入技能或 MCP」。</p>{edit(kind)}</>}
           {!items.length && !adding && !(skills && open === 'catalog') && <div className="cap-row">
             <span className="cap-icon"><Icon size={16} /></span><div className="cap-meta">
               <strong>{skills ? '添加第一项技能' : '连接外部工具'}</strong>
