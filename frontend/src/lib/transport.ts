@@ -510,8 +510,10 @@ export class KernelTransport {
     on('gate', (e) => handlers.onGate({ ...JSON.parse(e.data), cursor: cursor(e) }))
     on('turn', (e) => {
       const frame = JSON.parse(e.data)
-      if (frame.phase === 'end' && frame.session_id === 'user:primary' && frame.channel === 'web')
-        this.workLookupActivity.finish(frame.turn_id)
+      if (frame.session_id === 'user:primary' && frame.channel === 'web') {
+        if (frame.phase === 'start') this.workLookupActivity.dismiss(frame.turn_id)
+        if (frame.phase === 'end') this.workLookupActivity.finish(frame.turn_id)
+      }
       handlers.onTurn({ ...frame, cursor: cursor(e) })
     })
     on('runtime', (e) => handlers.onRuntime({ ...JSON.parse(e.data), cursor: cursor(e) }))

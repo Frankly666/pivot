@@ -449,7 +449,7 @@ def verify_previous(directory, version, gh):
         doc["source_name"]: (doc["source_size"], doc["source_sha256"]),
         manifest.archive_sha256 + ".tar": (manifest.archive_size, manifest.archive_sha256),
     }
-    verify_remote(GitHubReads(), doc, measured, latest=True)
+    verify_remote(GitHubReads(os.environ.get("GH_TOKEN")), doc, measured, latest=True)
     run_gh(gh, "release", "verify", doc["tag"], "--repo", REPOSITORY)
     for name in (INDEX, BUNDLE):
         run_gh(gh, "release", "verify-asset", doc["tag"], str(directory / name), "--repo", REPOSITORY)

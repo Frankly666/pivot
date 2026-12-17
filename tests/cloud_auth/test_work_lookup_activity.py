@@ -183,6 +183,10 @@ async def test_real_lookup_live_only_no_private_content_or_late_completion(work_
                         active = app.state.runner._active.get(turn)
                         if active is not None:
                             await asyncio.wait_for(asyncio.shield(active), 5)
+                        if finish == "replaced":
+                            # The same connection remains healthy after the stale runner exits.
+                            bus.publish("heartbeat", {"ok": True})
+                            bus.publish("heartbeat", {"ok": True})
                         bus.publish("runtime", {"test_cutoff": True})
 
                     await finish_turn()
@@ -200,6 +204,9 @@ async def test_real_lookup_live_only_no_private_content_or_late_completion(work_
                         assert returned[0]["is_error"] == (finish == "failed")
                     elif finish == "aborted":
                         assert not returned
+                    elif finish == "replaced":
+                        assert sum(f[0] == "heartbeat" for f in tail) == 2
+                        assert not any(ended(f) for f in tail)
                 assert not any(e.event == "turn_activity" for e in bus.after(0))
     finally:
         released.set()

@@ -28,6 +28,9 @@ import {
   orcaGlobalMessages, orcaTaskMessages, orcaTaskThinking, orcaTurnTimings,
   orcaWorkerRows,
 } from './orcaChatAdapter'
+import { WorkActivity } from './WorkActivity'
+import { TurnLookupActivity } from './TurnLookupActivity'
+import { workActivityFacts } from './workActivityFacts'
 import { orcaDispatchedTasks, orcaDispatchedTurnKeys } from './orcaChatAdapter'
 import { subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
 
@@ -201,6 +204,9 @@ export function OrcaChatHost({
   const dialogState = useMemo(() => ({ ...state, messages: dialogMessages, activeTurnId: active?.turn_id ?? null }),
     [state, dialogMessages, active])
   const showGlobal = globalOpen && !selectedItem
+  const lookupTurnId = showGlobal && !isCloud() && state.connected && !state.activityResyncing
+    && state.sessionId === 'user:primary' && active?.role === 'user' && active.channel === 'web'
+    ? active.turn_id : null
   const globalMessages = useMemo(() => showGlobal ? orcaGlobalMessages(dialogState) : [], [showGlobal, dialogState])
   // Worker `role=reasoning` `message` SSE frames bound to this task, keyed by
   // their `TaskEventDto.id`. `orcaTaskMessages` dedupes them against the same
@@ -332,6 +338,10 @@ export function OrcaChatHost({
         memoryKey={selectedItem ? `task:${selectedItem.id}` : 'global'}
         messages={messages}
         timings={timings}
+        workActivity={selectedItem ? <WorkActivity facts={
+          workActivityFacts(state.sessionId, selectedItem, current,
+            state.connected && !state.paused && !state.activityResyncing)
+        } /> : lookupTurnId && <TurnLookupActivity transport={transport} turnId={lookupTurnId} />}
         foldWorker={!!selectedItem && ['done', 'failed', 'cancelled'].includes(selectedItem.state)}
         working={working}
         workerGroups={workerGroups}

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { reconnectDelay, STREAM_STALE_MS } from '../src/lib/reconnect'
 import { KernelTransport, type StreamDisconnect, type StreamHandlers } from '../src/lib/transport'
+import { TurnLookupActivityState, WORK_LOOKUP_HINT_TTL_MS } from '../src/lib/turnLookupActivity'
 
 class FakeEventSource {
   static readonly CONNECTING = 0
@@ -123,15 +124,80 @@ describe('stream watchdog and reconnect', () => {
     expect(onCursor.mock.calls).toEqual([[6]])
 
     const next = 'trn_' + '6'.repeat(16)
-    es.emit('turn_activity', { ...activity, turn_id: next })
+    es.emit('turn_activity', { ...activity, turn_id: next, activity_id: 'e'.repeat(32) })
     expect(open.workLookupActivity.has(next)).toBe(true)
     es.onerror?.()
     expect(open.workLookupActivity.has(next)).toBe(false)
     const close = open.openStream(handlersWithCursor, 6, 1000)
     expect(open.workLookupActivity.has(next)).toBe(false)
-    es.emit('turn_activity', { ...activity, turn_id: next })
+    es.emit('turn_activity', { ...activity, turn_id: next, activity_id: 'e'.repeat(32) })
     expect(open.workLookupActivity.has(next)).toBe(false)
     close()
+  })
+
+  it('expires real begin with no terminal while heartbeat and duplicate delivery continue', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const wire = new KernelTransport('/api/v1')
+    const noDisconnect = vi.fn()
+    const close = wire.openStream(handlers(noDisconnect))
+    const source = FakeEventSource.last!
+    const turn_id = 'trn_' + '8'.repeat(16)
+    const begin = { turn_id, activity_id: 'a'.repeat(32), session_id: 'user:primary', channel: 'web', kind: 'lookup', phase: 'begin' }
+    source.emit('turn_activity', begin)
+    expect(wire.workLookupActivity.has(turn_id)).toBe(true)
+    vi.advanceTimersByTime(WORK_LOOKUP_HINT_TTL_MS / 2)
+    source.emit('heartbeat', {}, '5')
+    source.emit('turn_activity', begin)
+    vi.advanceTimersByTime(WORK_LOOKUP_HINT_TTL_MS / 2)
+    source.emit('heartbeat', {}, '6')
+    source.emit('turn_activity', begin)
+    expect(wire.workLookupActivity.has(turn_id)).toBe(false)
+    expect(noDisconnect).not.toHaveBeenCalled()
+    close()
+  })
+
+  it('retiring a prior claim neither revives its activity nor suppresses a new real ID', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const wire = new KernelTransport('/api/v1')
+    const close = wire.openStream(handlers(vi.fn()))
+    const source = FakeEventSource.last!
+    const turn_id = 'trn_' + '8'.repeat(16)
+    const scope = { turn_id, session_id: 'user:primary', channel: 'web' }
+    const begin = { ...scope, activity_id: 'a'.repeat(32), kind: 'lookup', phase: 'begin' }
+    source.emit('turn_activity', begin)
+    source.emit('turn', {...scope, channel: 'im', phase: 'start'})
+    expect(wire.workLookupActivity.has(turn_id)).toBe(true)
+    source.emit('turn', {...scope, phase: 'start'}, '8')
+    expect(wire.workLookupActivity.has(turn_id)).toBe(false)
+    source.emit('turn_activity', begin)
+    expect(wire.workLookupActivity.has(turn_id)).toBe(false)
+    const next = {...begin, activity_id: 'b'.repeat(32)}
+    source.emit('turn_activity', next)
+    expect(wire.workLookupActivity.has(turn_id)).toBe(true)
+    source.emit('turn_activity', {...begin, phase: 'done'})
+    expect(wire.workLookupActivity.has(turn_id)).toBe(true)
+    source.emit('turn', {...scope, phase: 'end', status: 'aborted'}, '10')
+    source.emit('turn_activity', {...begin, activity_id: 'c'.repeat(32)})
+    source.emit('turn', {...scope, phase: 'start'}, '11')
+    source.emit('turn_activity', {...begin, activity_id: 'd'.repeat(32)})
+    expect(wire.workLookupActivity.has(turn_id)).toBe(false)
+    close()
+  })
+
+  it('has refuses an expired hint even before throttled timers have run', () => {
+    vi.useFakeTimers()
+    let now = 42
+    const activity = new TurnLookupActivityState(8_000, () => now)
+    const turn_id = 'trn_' + '8'.repeat(16)
+    activity.receive({ turn_id, activity_id: 'a'.repeat(32), session_id: 'user:primary',
+      channel: 'web', kind: 'lookup', phase: 'begin' })
+    expect(activity.has(turn_id)).toBe(true)
+    now += 8_001
+    expect(activity.has(turn_id)).toBe(false)
+    activity.clear()
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('keeps the stale window above two kernel heartbeats and the backoff capped', () => {
