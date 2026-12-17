@@ -1,4 +1,4 @@
-"""Opt-in Web confirmation gate for a source update. Never starts an update."""
+"""Owner confirmation gate. Only a trusted launcher can inject a submit callback."""
 
 import json
 import re
@@ -39,8 +39,10 @@ class _Ticket:
     expires: float
 
 
-def _valid(preview):
-    if type(preview) is not SourceUpdatePreview or preview.risk != "non_breaking":
+def _valid(preview, *, executable):
+    if type(preview) is not SourceUpdatePreview or not (
+        preview.risk == "non_breaking" or executable and preview.risk == "breaking_reversible"
+    ):
         return False
     if any(type(value) is not str for value in (
         preview.instance_id, preview.current_tag, preview.current_commit,
@@ -104,14 +106,16 @@ def source_update_router(
     verify_owner: Callable[[Request], str | None],
     preview: Callable[[], SourceUpdatePreview | None],
     revalidate: Callable[[], SourceUpdatePreview | None],
+    submit: Callable[[SourceUpdatePreview], bool] | None = None,
 ) -> APIRouter:
-    """Opt in only with existing trusted deployment authentication and read-only state.
+    """Opt in only with existing trusted deployment authentication.
 
     verify_owner returns a stable non-secret authenticated owner/session ID, not
     an unverified header or the user's credential. preview returns a verified
     snapshot; revalidate independently rechecks the installed identity, the
-    same-repository immutable tag and verified notes/risk. No callbacks execute
-    actions. Tickets are single-process, memory-only and lost on restart.
+    same-repository immutable tag and verified notes/risk. Without submit,
+    verification remains read-only. The launcher must atomically refuse a
+    second operation while busy. Memory-only tickets are lost on restart.
     """
     expected_origin = _origin(deployment_origin)
     router = APIRouter(prefix="/api/v1/user/source-update")
@@ -150,7 +154,7 @@ def source_update_router(
             update = await run_in_threadpool(preview)
         except Exception:
             return _reply("unavailable", 503)
-        if not _valid(update):
+        if not _valid(update, executable=submit is not None):
             return _reply("unavailable", 503)
         with lock:
             now = time.monotonic()
@@ -168,8 +172,10 @@ def source_update_router(
             return rejection
         try:
             body = await _request_body(request)
-            if type(body) is not dict or set(body) != {"id"}:
+            if type(body) is not dict or set(body) not in ({"id"}, {"id", "acknowledge_breaking"}):
                 raise ValueError("Expected confirmation ID")
+            if "acknowledge_breaking" in body and body["acknowledge_breaking"] is not True:
+                raise ValueError("Expected explicit acknowledgment")
             key = body["id"]
             if type(key) is not str or _ID.fullmatch(key) is None:
                 raise ValueError("Invalid confirmation ID")
@@ -180,6 +186,8 @@ def source_update_router(
             ticket = tickets.get(key)
             if ticket is None or ticket.owner_session != session_id:
                 return _reply("invalid_confirmation", 409)
+            if ("acknowledge_breaking" in body) != (ticket.preview.risk == "breaking_reversible"):
+                return _reply("invalid_confirmation", 409)
         try:
             fresh = await run_in_threadpool(revalidate)
         except Exception:
@@ -189,8 +197,16 @@ def source_update_router(
             if tickets.get(key) is not ticket:
                 return _reply("invalid_confirmation", 409)
             del tickets[key]
-            if not _valid(fresh) or fresh != ticket.preview:
+            if not _valid(fresh, executable=submit is not None) or fresh != ticket.preview:
                 return _reply("unavailable", 503)
-        return _reply("verified")
+        if submit is None:
+            return _reply("verified")
+        try:
+            accepted = await run_in_threadpool(submit, fresh)
+        except Exception:
+            return _reply("unavailable", 503)
+        if accepted is not True:
+            return _reply("busy", 409)
+        return _reply("accepted", 202, update_started=True)
 
     return router

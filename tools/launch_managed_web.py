@@ -230,6 +230,9 @@ def create_service(source, payload, manifest, active, pin, feed_digest, settings
 def web_listener(port, fd):
     with (socket.socket() if fd is None else socket.socket(fileno=fd)) as listener:
         if fd is None:
+            # Allow restart after the previous listener closed (TIME_WAIT).
+            # This is not SO_REUSEPORT: a second active listener is still rejected.
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listener.bind(("127.0.0.1", port))
             listener.listen(128)
         if listener.family != socket.AF_INET or listener.getsockname() != ("127.0.0.1", port) or \

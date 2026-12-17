@@ -1,16 +1,18 @@
 """Isolated ASGI checks for the source-update gate; no real owner system or executor."""
 
 import json
+import secrets
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from pivot_app.api import source_updates as updates
+from tools.source_update_gate import make_router
 
 
 _ORIGIN = "http://testserver"
@@ -147,6 +149,82 @@ class SourceUpdateRoutesTests(unittest.TestCase):
             jobs = [pool.submit(self.post, "confirm", body={"id": ticket}) for _ in range(2)]
             outcomes = sorted(job.result(timeout=6).status_code for job in jobs)
         self.assertEqual(outcomes, [200, 409])
+
+
+class SourceUpdateControllerTests(unittest.TestCase):
+    def setUp(self):
+        self.monitor = Mock(installed=(_PREVIEW.current_tag, _PREVIEW.current_commit))
+        self.monitor.candidate_details.return_value = (
+            _PREVIEW.target_tag, _PREVIEW.target_commit, _PREVIEW.notes, _PREVIEW.risk
+        )
+        self.submit = Mock(return_value=True)
+        key = secrets.token_urlsafe(32)
+        self.headers = {"origin": _ORIGIN, "x-pivot-owner-session": "owner-session-01",
+                        "x-pivot-update-key": key}
+        self.app = FastAPI()
+        self.app.include_router(make_router(monitor=self.monitor, origin=_ORIGIN, owner_key=key,
+                                            instance_id=_PREVIEW.instance_id, submit=self.submit))
+        self.client = TestClient(self.app, client=("127.0.0.1", 55555), headers=self.headers)
+        self.addCleanup(self.client.close)
+
+    def prepare(self):
+        res = self.client.post(_BASE + "prepare", json={})
+        self.assertEqual(res.status_code, 200)
+        self.monitor.candidate_details.assert_called_with(fresh=False)
+        return res.json()["id"]
+
+    def test_only_the_local_authenticated_gateway_may_prepare(self):
+        with TestClient(self.app, headers=self.headers) as remote:
+            res = remote.post(_BASE + "prepare", json={}, headers={"X-Forwarded-For": "127.0.0.1"})
+            self.assertEqual(res.status_code, 401)
+        for override in ({"host": "other"}, {"x-pivot-owner-session": ""},
+                         {"x-pivot-update-key": "wrong"}, {"x-pivot-owner-session": "owner, other"}):
+            self.assertEqual(self.client.post(_BASE + "prepare", json={}, headers=override).status_code, 401)
+        self.monitor.candidate_details.assert_not_called()
+        self.submit.assert_not_called()
+
+    def test_ticket_bound_to_owner_and_submit_called_only_once(self):
+        body = {"id": self.prepare()}
+        route = _BASE + "confirm"
+        self.assertEqual(self.client.post(route, json=body,
+                                          headers={"x-pivot-owner-session": "owner-session-02"}).status_code, 409)
+        self.submit.assert_not_called()
+        result = self.client.post(route, json=body)
+        self.assertEqual(result.status_code, 202)
+        self.assertEqual(result.json(), {"state": "accepted", "update_started": True})
+        self.monitor.candidate_details.assert_called_with(fresh=True)
+        self.assertEqual(self.client.post(route, json=body).status_code, 409)
+        self.submit.assert_called_once_with(_PREVIEW)
+
+    def test_reversible_breaking_update_requires_explicit_acknowledgment(self):
+        data = self.monitor.candidate_details.return_value
+        self.monitor.candidate_details.return_value = (*data[:3], "breaking_reversible")
+        body = {"id": self.prepare()}
+        route = _BASE + "confirm"
+        self.assertEqual(self.client.post(route, json=body).status_code, 409)
+        for value in (1, "yes", False):
+            self.assertEqual(self.client.post(route, json={**body, "acknowledge_breaking": value}).status_code, 400)
+        self.submit.assert_not_called()
+        self.assertEqual(self.client.post(route, json={**body, "acknowledge_breaking": True}).status_code, 202)
+        self.submit.assert_called_once_with(replace(_PREVIEW, risk="breaking_reversible"))
+
+    def test_drift_busy_and_error_cannot_claim_start(self):
+        route = _BASE + "confirm"
+        ticket = self.prepare()
+        self.monitor.candidate_details.return_value = None
+        self.assertEqual(self.client.post(route, json={"id": ticket}).status_code, 503)
+        self.submit.assert_not_called()
+        self.monitor.candidate_details.return_value = (
+            _PREVIEW.target_tag, _PREVIEW.target_commit, _PREVIEW.notes, _PREVIEW.risk
+        )
+        self.submit.side_effect = [False, RuntimeError("sensitive failure")]
+        for code in (409, 503):
+            body = {"id": self.prepare()}
+            result = self.client.post(route, json=body)
+            self.assertEqual(result.status_code, code)
+            self.assertFalse(result.json()["update_started"])
+            self.assertNotIn("sensitive", result.text)
+            self.assertEqual(self.client.post(route, json=body).status_code, 409)
 
 
 if __name__ == "__main__":
