@@ -49,6 +49,7 @@ const NATIVE_CHAT_APPEARANCE_STYLE: CSSProperties = {
 
 export interface OrcaChatViewProps {
   readonly resultAction?: React.ReactNode
+  readonly workActivity?: React.ReactNode
   readonly outbox?: readonly React.ReactNode[]
   readonly onOpenTask?: (item: WorkItemDto) => void
   readonly composer?: ComposerContext
@@ -71,7 +72,7 @@ export interface OrcaChatViewProps {
 }
 
 export function OrcaChatView({
-  title, messages, outbox, resultAction, foldWorker, timings = [], working = false, workerGroups = [],
+  title, messages, outbox, resultAction, workActivity, foldWorker, timings = [], working = false, workerGroups = [],
   dispatchedTasks = null, dispatchedTurnKeys, onSend, onStop, onClose, seed, memoryKey, composer, onOpenTask,
 }: OrcaChatViewProps) {
   const disclosures = useOrcaDisclosures(memoryKey)
@@ -313,6 +314,7 @@ export function OrcaChatView({
                     <div className="pivot-welcome"><Bot size={25} /><h2>想完成什么？</h2>
                       <p>直接提问，或交代一项任务。需要后台执行时，可以在看板跟进进度和结果。</p></div>}
                   {content}
+                  {workActivity}
                   {resultAction}
                   {outbox}
                 </div>
