@@ -1,11 +1,13 @@
-"""First-install one isolated Pivot instance from the pinned immutable Release.
+"""First-install one isolated Pivot instance from an explicitly pinned Release.
 
 Run this trusted script with the provisioned Python environment and -I -B.
-The source comes only from the original repository's pinned, immutable stable
-GitHub Release (fixed tag and full commit SHA), never a branch, WIP, demo,
-prerelease or a download-supplied key. `tools/source_release_monitor.py` is the
-web updater's view of the same Release. This controller supervises its own
-PostgreSQL and Web children in the foreground; it creates a new private
+``--tag vX.Y.Z`` and full 40-hex ``--commit`` must be read independently from
+GitHub by the caller; ``--source-channel`` is ``stable`` by default and only a
+test instance passes ``test``. The source comes only from the original
+repository's immutable GitHub Release matching that exact tag/commit/channel,
+never a branch, WIP, demo or a download-supplied key. The channel is bound to
+the instance's service and activation record. This controller supervises its
+own PostgreSQL and Web children in the foreground; it creates a new private
 instance directory, database and profile and never opens a public port.
 """
 
@@ -37,7 +39,7 @@ PORTS = {83, 3425, 3430, 3645, 5432, 8441, 8442, 13426, 18771, 52188}
 FIELDS = {"profile", "http_port", "db_port", "magpie_port", "magpie_web_port",
           "db_password", "admin_token"}
 ACTIVE_FIELDS = {"v", "home", "profile", "profile_sha256", "slot", "tag", "commit",
-                 "assets_sha256", "database_id", "internal_url", "pg_bin"}
+                 "assets_sha256", "database_id", "internal_url", "pg_bin", "source_channel"}
 
 
 def load_foundation():
@@ -246,12 +248,13 @@ def wait_web(child_process, port, entry, index, asset):
     raise OSError("The selected Web build did not pass local readiness checks")
 
 
-def web_command(root, profile, profile_sha, pg_bin, system_id, tag, commit, assets_sha, fd, *, resume=False):
+def web_command(root, profile, profile_sha, pg_bin, system_id, tag, commit, assets_sha, fd,
+                channel, *, resume=False):
     command = [sys.executable, "-I", "-B", str(root / "tools/source_service.py"),
                "--tag", tag, "--commit", commit, "--assets-sha256", assets_sha,
                "--profile", str(profile), "--profile-sha256", profile_sha,
                "--pg-bin", str(pg_bin), "--pg-system-id", system_id,
-               "--listener-fd", str(fd)]
+               "--source-channel", channel, "--listener-fd", str(fd)]
     if resume:
         command.append("--resume-activated")
     return command
@@ -279,7 +282,7 @@ def ready_proof(tag, commit, port, domain):
 
 @contextlib.contextmanager
 def first_install(source, builder, *, home, pg_bin, domain, magpie_port, magpie_web_port,
-                  proxy=None, ca=None):
+                  tag, commit, channel, proxy=None, ca=None):
     source.require(os.geteuid() != 0 and sys.platform == "linux" and os.uname().machine == "x86_64",
                    "Use a non-root Linux x86_64 instance owner")
     source.require(not any(k.startswith("PG") for k in os.environ), "Use a clean database environment")
@@ -298,8 +301,9 @@ def first_install(source, builder, *, home, pg_bin, domain, magpie_port, magpie_
     if ca:
         os.environ["NODE_EXTRA_CA_CERTS"] = str(Path(ca).resolve())
         os.environ["SSL_CERT_FILE"] = str(Path(ca).resolve())
-    tag, commit, release = source.release_identity()
-    name, size, digest = source.archive_identity(release)
+    tag, commit, channel = source.live_pin(tag, commit, channel)
+    tag, commit, release = source.release_identity(tag, commit, channel)
+    name, size, digest = source.archive_identity(release, tag, commit, channel)
     home = Path(home).absolute()
     source.private_root(home.parent)
     source.require(not os.path.lexists(home), "Install into a new directory; do not overwrite an instance")
@@ -311,7 +315,7 @@ def first_install(source, builder, *, home, pg_bin, domain, magpie_port, magpie_
             archive.seek(0)
             blobs = source.archive_blobs(archive)
         # Fetch the same pinned annotated tag; every blob must match the archive.
-        source.checkout(checkout, tag, commit)
+        source.checkout(checkout, tag, commit, channel)
         source.require(source.git_blobs(checkout, commit) == blobs,
                        "Source archive differs from the pinned commit")
         builder._build(checkout)
@@ -354,7 +358,7 @@ def first_install(source, builder, *, home, pg_bin, domain, magpie_port, magpie_
                 private_write(profile, raw)
                 profile_sha = hashlib.sha256(raw).hexdigest()
                 cmd = web_command(root, profile, profile_sha, pg_bin, system_id,
-                                  tag, commit, assets_sha, listener.fileno())
+                                  tag, commit, assets_sha, listener.fileno(), channel)
                 with child(cmd, log=log, pass_fds=(listener.fileno(),)) as web:
                     listener.close()
                     wait_web(web, port, entry, content["index.html"], content[entry.removeprefix("/pivot2/")])
@@ -362,7 +366,7 @@ def first_install(source, builder, *, home, pg_bin, domain, magpie_port, magpie_
                                   "profile_sha256": profile_sha, "slot": root.relative_to(home).as_posix(),
                                   "tag": tag, "commit": commit, "assets_sha256": assets_sha,
                                   "database_id": system_id, "internal_url": domain,
-                                  "pg_bin": str(Path(pg_bin).resolve())}
+                                  "pg_bin": str(Path(pg_bin).resolve()), "source_channel": channel}
                     private_write(home / "active.json", json.dumps(activation).encode())
                     yield ready_proof(tag, commit, port, domain), database, web
 
@@ -372,7 +376,6 @@ def resume(source, *, home, pg_bin):
     source.require(os.geteuid() != 0 and sys.platform == "linux" and os.uname().machine == "x86_64",
                    "Use a non-root Linux x86_64 instance owner")
     source.require(not any(k.startswith("PG") for k in os.environ), "Use a clean database environment")
-    tag, commit = source.live_pin()
     home = Path(home).absolute()
     source.private_root(home)
     path = home / "active.json"
@@ -381,15 +384,19 @@ def resume(source, *, home, pg_bin):
         source.require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
                        and info.st_nlink == 1 and not info.st_mode & 0o077, "Untrusted activation record")
         active = source.canonical(stream.read(16384))
+    tag, commit = active["tag"], active["commit"]
+    _, _, channel = source.live_pin(tag, commit)
     source.require(active.keys() == ACTIVE_FIELDS and active["v"] == 1 and active["home"] == str(home)
-                   and active["tag"] == tag and active["commit"] == commit
+                   and re.fullmatch(r"v(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}", tag)
+                   and re.fullmatch(r"[0-9a-f]{40}", commit)
+                   and active["source_channel"] == channel
                    and re.fullmatch(r"[0-9a-f]{64}", active["assets_sha256"])
                    and re.fullmatch(r"[0-9a-f]{64}", active["profile_sha256"])
                    and re.fullmatch(r"[0-9]{10,20}", active["database_id"])
                    and re.fullmatch(r"source-[0-9a-f]{12}", active["slot"])
                    and re.fullmatch(r"instance-[0-9a-f]{24}/web.json", active["profile"])
                    and Path(active["pg_bin"]).resolve() == Path(pg_bin).resolve(),
-                   "Activation belongs to a different installation or pin")
+                   "Activation belongs to a different installation, pin or channel")
     domain = ingress(active["internal_url"], source)
     root = home / active["slot"]
     profile = home / active["profile"]
@@ -415,7 +422,8 @@ def resume(source, *, home, pg_bin):
         with child(pg_command(Path(pg_bin).resolve() / "postgres", home / "postgres", db_port), log=log) as database:
             wait_db(database, home / "postgres", db_port)
             cmd = web_command(root, profile, active["profile_sha256"], pg_bin, active["database_id"],
-                              tag, commit, active["assets_sha256"], listener.fileno(), resume=True)
+                              tag, commit, active["assets_sha256"], listener.fileno(),
+                              active["source_channel"], resume=True)
             with child(cmd, log=log, pass_fds=(listener.fileno(),)) as web:
                 listener.close()
                 wait_web(web, port, entry, content["index.html"], content[entry.removeprefix("/pivot2/")])
@@ -423,9 +431,16 @@ def resume(source, *, home, pg_bin):
 
 
 def main(argv=None):
+    from . import source_release_monitor as discovery
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install-dir", type=Path, required=True)
     parser.add_argument("--pg-bin", type=Path, required=True, help="Trusted PostgreSQL bin directory")
+    parser.add_argument("--tag", required=True, help="Exact independently read vX.Y.Z Release tag")
+    parser.add_argument("--commit", required=True, help="Full 40-hex annotated-tag commit")
+    parser.add_argument("--source-channel", choices=(discovery.STABLE, discovery.TEST),
+                        default=discovery.STABLE,
+                        help="stable: official stable Release (default); test: same-repo prerelease")
     parser.add_argument("--magpie-port", type=int)
     parser.add_argument("--magpie-web-port", type=int)
     parser.add_argument("--internal-url")
@@ -437,6 +452,8 @@ def main(argv=None):
         parser.exit(2, "Start the trusted installer with python -I -B\n")
     os.umask(0o077)
     source, builder = load_foundation()
+    discovery.bind_source_channel(args.source_channel)
+    source.live_pin(args.tag, args.commit, args.source_channel)
 
     def stopping(_sig, _frame):
         raise KeyboardInterrupt
@@ -451,7 +468,8 @@ def main(argv=None):
             source.require(all(v is not None for v in options), "Specify the initial URL and dedicated Magpie ports")
             run = first_install(source, builder, home=args.install_dir, pg_bin=args.pg_bin,
                                 domain=args.internal_url, magpie_port=args.magpie_port,
-                                magpie_web_port=args.magpie_web_port, proxy=args.proxy, ca=args.ca)
+                                magpie_web_port=args.magpie_web_port, tag=args.tag, commit=args.commit,
+                                channel=args.source_channel, proxy=args.proxy, ca=args.ca)
         with run as (ready, database, web):
             print(json.dumps(ready), flush=True)
             while database.poll() is None and web.poll() is None:

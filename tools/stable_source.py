@@ -1,18 +1,19 @@
-"""Pinned immutable GitHub Release source for first installation and web updates.
+"""Explicitly pinned immutable GitHub Release source for first installation.
 
-The original immutable Release is the only authority. ``PIN`` is an independent
-trust anchor: an exact ``vX.Y.Z`` tag and the full annotated-tag commit SHA. It
-is deliberately empty until a real immutable non-prerelease Release exists in
-the original repository; no branch, WIP commit, tag without a Release, demo or
-third-party mirror can stand in for it.
+The caller supplies ``--tag vX.Y.Z`` and the full 40-hex ``--commit`` after
+reading them independently from GitHub, plus a ``stable`` (default) or ``test``
+source channel. No trust anchor lives in this checkout: the tag commit precedes
+its Release's source archive, so a committed pin or archive SHA-256 could only
+be self-referential. Identity is proven at install time against GitHub's
+immutable Release metadata (repository id, immutable/draft/prerelease state,
+annotated tag and exact commit), and every archive file is compared byte for
+byte with the Git blob of that exact commit.
 
-There is no signed channel and no download-supplied key here. Identity is bound
-by GitHub's immutable Release metadata (repository id, tag, annotated-tag SHA,
-commit), by the independently pinned tag/commit, and by the source archive's
-SHA-256 recorded in ``tools/first_install_pin.json`` in this trusted checkout.
-That digest is recomputed from the exact downloaded bytes, never read from the
-download. ``tools/source_release_monitor.py`` is the web updater's source of
-the same tag and commit.
+Release/asset digests that arrive *with* the download are metadata to check,
+never an independent trust source. The authoritative tree is the Git tree
+fetched from the original repository's annotated tag; if an asset is missing,
+ambiguous or its reported digest disagrees with its bytes, that is a hard
+failure, not a reason to fall back to a branch or another mirror.
 """
 
 import hashlib
@@ -31,18 +32,15 @@ from urllib.parse import urlsplit
 
 from .check_release_publication import REPO, REPO_ID, Mismatch, invalid_constant, unique_object
 
-# Independent pin: (tag, 40-hex commit) of the first official immutable Release.
-# Empty by design until a real immutable Release is published and independently
-# confirmed. Do not fill this from a branch, draft, prerelease or a plain tag.
-PIN = ("", "")
-PIN_FILE = "first_install_pin.json"
+# No pin/key/channel file is read here: the caller supplies the exact tag and
+# full commit SHA and the source channel explicitly. The web updater's channel
+# binding lives in source_release_monitor, which this module never imports.
 _API = f"/repos/{REPO}"
 _MAX_ARCHIVE = 512 * 1024 * 1024
 _MAX_FILES = 4000
 _MAX_FILE = 64 * 1024 * 1024
 _CHUNK = 65536
 _SHA = re.compile(r"[0-9a-f]{40}")
-_HEX = re.compile(r"[0-9a-f]{64}")
 _TAG = re.compile(r"v(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
 ORIGIN = f"https://github.com/{REPO}.git"
 CDN = "release-assets.githubusercontent.com"
@@ -97,34 +95,22 @@ def private_root(root):
     return root
 
 
-def pin_record():
-    """Read the independently provisioned source digest from the trusted checkout."""
-    path = Path(__file__).resolve().parent / PIN_FILE
-    with open(path, "rb", opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW)) as stream:
-        info = os.fstat(stream.fileno())
-        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "Untrusted pin path")
-        doc = canonical(stream.read(1024 * 1024))
-    tag, commit = PIN
-    require(doc.keys() == {"v", "tag", "commit", "archive"}
-            and type(doc["v"]) is int and doc["v"] == 1
-            and doc["tag"] == tag and doc["commit"] == commit
-            and type(doc["archive"]) is dict
-            and doc["archive"].keys() == {"name", "size", "sha256"}
-            and type(doc["archive"]["name"]) is str
-            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.tar\.gz", doc["archive"]["name"])
-            and type(doc["archive"]["size"]) is int and 0 < doc["archive"]["size"] <= _MAX_ARCHIVE
-            and type(doc["archive"]["sha256"]) is str and _HEX.fullmatch(doc["archive"]["sha256"]),
-            "Incomplete independent release pin")
-    return doc
+def live_pin(tag, commit, channel=None):
+    """Validate the caller's independently read identity and bind one channel.
 
+    There is deliberately no committed pin, public key or channel file to read:
+    those could never be published before the Release whose archive they claim
+    to pin. Both values must be explicitly supplied and exactly shaped, and the
+    caller must have checked them against GitHub out of band.
+    """
+    from . import source_release_monitor as discovery
 
-def live_pin():
-    tag, commit = PIN
-    require(_TAG.fullmatch(tag) and _SHA.fullmatch(commit),
-            "No independently pinned official immutable Release")
-    require(pin_record()["tag"] == tag and pin_record()["commit"] == commit,
-            "Pin file does not match the independent release pin")
-    return tag, commit
+    require(type(tag) is str and _TAG.fullmatch(tag) and type(commit) is str and _SHA.fullmatch(commit),
+            "Supply an exact --tag vX.Y.Z and full 40-hex --commit")
+    channel = discovery.source_channel() if channel is None else channel
+    require(type(channel) is str and channel == discovery.source_channel()
+            and channel in (discovery.STABLE, discovery.TEST), "Invalid source channel")
+    return tag, commit, channel
 
 
 @contextmanager
@@ -186,18 +172,30 @@ def _read(path):
     return canonical(raw)
 
 
-def release_identity():
-    """Verify that the pinned Release is immutable, public, stable and exact."""
-    tag, commit = live_pin()
+def release_identity(tag, commit, channel=None):
+    """Verify the original repo's immutable Release and exact annotated tag.
+
+    ``stable`` accepts only a published, immutable, non-prerelease Release;
+    ``test`` only a published, immutable prerelease of the same repository.
+    Neither channel can see the other's Release as a source.
+    """
+    from . import source_release_monitor as discovery
+
+    tag, commit, channel = live_pin(tag, commit, channel)
     repo = _read("")
     require(type(repo.get("id")) is int and repo["id"] == REPO_ID and repo.get("full_name") == REPO
             and repo.get("private") is False and repo.get("archived") is False
             and repo.get("visibility") == "public", "Source repository identity differs")
     release = _read("/releases/tags/" + tag)
     require(release.get("tag_name") == tag and release.get("draft") is False
-            and release.get("prerelease") is False and release.get("immutable") is True
+            and release.get("prerelease") is (channel == discovery.TEST)
+            and release.get("immutable") is True
             and release.get("html_url") == f"https://github.com/{REPO}/releases/tag/{tag}",
-            "Not the pinned published immutable stable Release")
+            "Not the pinned published immutable Release for this channel")
+    published = release.get("published_at")
+    require(type(published) is str
+            and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", published),
+            "Missing publication time")
     ref = _read(f"/git/ref/tags/{tag}")
     require(ref.get("ref") == "refs/tags/" + tag and type(ref.get("object")) is dict
             and ref["object"].get("type") == "tag" and type(ref["object"].get("sha")) is str
@@ -210,22 +208,34 @@ def release_identity():
     return tag, commit, release
 
 
-def archive_identity(release):
-    """Bind the exact source archive to the independently pinned digest."""
-    tag, _ = live_pin()
-    pin = pin_record()["archive"]
-    name, size, digest = pin["name"], pin["size"], pin["sha256"]
+def archive_identity(release, tag, commit, channel=None):
+    """Select the exact source archive attached to the verified Release.
+
+    The asset's digest, name, size and URL are checked as GitHub-reported
+    metadata and rechecked against the downloaded bytes, but they are never an
+    independent trust anchor: every extracted blob must also equal the Git blob
+    of the caller's exact commit before any build or database work starts.
+    """
+    from . import source_release_monitor as discovery
+
+    tag, commit, channel = live_pin(tag, commit, channel)
+    require(type(release) is dict and release.get("tag_name") == tag
+            and release.get("draft") is False and release.get("prerelease") is (channel == discovery.TEST)
+            and release.get("immutable") is True, "Release differs from the verified identity")
     assets = release.get("assets")
     require(type(assets) is list and 0 < len(assets) <= 1000, "Invalid asset listing")
+    name = f"pivot-{tag[1:]}.tar.gz"
     matched = [a for a in assets if type(a) is dict and a.get("name") == name]
-    require(len(matched) == 1, "Pinned source archive is missing or ambiguous")
+    require(len(matched) == 1, "Exact source archive is missing or ambiguous")
     asset = matched[0]
-    require(asset.get("state") == "uploaded" and asset.get("size") == size
-            and asset.get("digest") == "sha256:" + digest
+    size, digest = asset.get("size"), asset.get("digest")
+    require(asset.get("state") == "uploaded" and type(size) is int
+            and 0 < size <= _MAX_ARCHIVE and type(digest) is str
+            and re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
             and asset.get("browser_download_url") ==
             f"https://github.com/{REPO}/releases/download/{tag}/{name}",
-            "Archive metadata differs from the independent pin")
-    return name, size, digest
+            "Source archive metadata is not the immutable Release's uploaded asset")
+    return name, size, digest.removeprefix("sha256:")
 
 
 def _download_url(tag, name):
@@ -293,12 +303,12 @@ def extract_source(archive, directory):
             total += member.size
             count += 1
             require(count <= _MAX_FILES and total <= _MAX_ARCHIVE, "Source archive too large")
-    require(_REQUIRED <= hashes.keys(), "Incomplete pinned source tree")
+    require(_REQUIRED <= hashes.keys(), "Incomplete source tree")
     return hashes
 
 
 def git_blobs(checkout, commit):
-    """SHA-1 blob identities of the exact pinned commit (independent of the archive)."""
+    """SHA-1 blob identities of the exact commit's tree (independent of the archive)."""
     objects = {}
     try:
         text = subprocess.check_output(
@@ -363,7 +373,7 @@ def web_assets(root, assets_sha256):
         hashes["frontend/dist/" + relative] = hashlib.sha256(raw).hexdigest()
     require("index.html" in content
             and hashlib.sha256(activation_receipt.encode(hashes)).hexdigest() == assets_sha256,
-            "Web build table does not match its independent pin")
+            "Web build table does not match the local asset pin")
     entry = source_service_assets_entry(content, hashes)
     return content, entry
 
@@ -440,16 +450,14 @@ def configure_transport(*, proxy=None, ca=None):
     _transport_env()  # validate before any child starts
 
 
-def checkout(root, tag, commit):
-    """Fetch the same pinned annotated tag and prove the exact commit is checked out.
+def checkout(root, tag, commit, channel=None):
+    """Fetch the same annotated tag and prove the exact commit is checked out.
 
-    The archive bytes are already pinned by SHA-256. This gives an independent
-    Git-object check: ``git_blobs`` of the fetched commit must equal the archive's
-    blob identities before any build or database work starts.
+    This gives the independent Git-object authority: ``git_blobs`` of the
+    fetched commit must equal the archive's blob identities before any build or
+    database work starts. The tag's Release must still match the bound channel.
     """
-    live_pin()
-    require(_TAG.fullmatch(tag) and _SHA.fullmatch(commit) and (tag, commit) == PIN,
-            "Refusing an unpinned source revision")
+    tag, commit, channel = live_pin(tag, commit, channel)
     # The pinned archive has already been extracted into a fresh 0700 payload
     # directory when called from staging/first install. git init is safe on top
     # of it, and the checkout below must overwrite those files with the exact

@@ -1,4 +1,4 @@
-"""Opt-in real first-install rehearsal from a pinned immutable-Release fixture.
+"""Opt-in real first-install rehearsal from an explicitly pinned Release fixture.
 
 Run with PIVOT_STABLE_INSTALL_E2E=1 on Linux x86_64 with the project's test
 dependencies (pgserver provides PostgreSQL). GitHub API/archive reads and the
@@ -17,10 +17,12 @@ import tarfile
 import tempfile
 import unittest
 from contextlib import closing
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from tools import first_install, stable_source as pinned
+from tools import first_install, source_release_monitor as monitor
+from tools import stable_source as pinned
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -91,13 +93,10 @@ class RealInstall(unittest.TestCase):
         self.archive = buf.getvalue()
         self.name = "pivot-1.0.0.tar.gz"
         self.digest = sha(self.archive)
-        self.pin = {"v": 1, "tag": "v1.0.0", "commit": self.commit,
-                    "archive": {"name": self.name, "size": len(self.archive), "sha256": self.digest}}
-        self.pin_file = ROOT / "tools" / "e2e_pin.json"
-        self.pin_file.write_bytes(json.dumps(self.pin).encode())
-        self.addCleanup(lambda: self.pin_file.unlink(missing_ok=True))
+        self.tag = "v1.0.0"
         self.release = {"tag_name": "v1.0.0", "draft": False, "prerelease": False, "immutable": True,
                         "html_url": f"https://github.com/{pinned.REPO}/releases/tag/v1.0.0",
+                        "published_at": (datetime.now() - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
                         "assets": [{"name": self.name, "state": "uploaded", "size": len(self.archive),
                                     "digest": "sha256:" + self.digest,
                                     "browser_download_url":
@@ -110,8 +109,7 @@ class RealInstall(unittest.TestCase):
                      "/git/tags/" + self.tag_sha: {"sha": self.tag_sha, "tag": "v1.0.0",
                                                   "object": {"type": "commit", "sha": self.commit}}}
         self.patches = [
-            patch.object(pinned, "PIN", ("v1.0.0", self.commit)),
-            patch.object(pinned, "PIN_FILE", self.pin_file.name),
+            patch.dict("os.environ", {monitor.CHANNEL_ENV: monitor.STABLE}),
             patch.dict(pinned._GIT_PROXY, {"fetch_origin": str(self.remote)}),
             patch.dict(pinned._GIT_ENV, {"GIT_ALLOW_PROTOCOL": "https:file"}),
             patch.object(pinned.os, "geteuid", return_value=1000),
@@ -222,8 +220,7 @@ mod.main()
 
         # load_foundation() creates an isolated trusted-foundation package, so
         # patch the returned module rather than tools.stable_source.
-        with patch.object(source, "PIN", ("v1.0.0", self.commit)), \
-                patch.object(source, "PIN_FILE", self.pin_file.name), \
+        with patch.dict("os.environ", {monitor.CHANNEL_ENV: monitor.STABLE}), \
                 patch.dict(source._GIT_PROXY, {"fetch_origin": str(self.remote)}), \
                 patch.dict(source._GIT_ENV, {"GIT_ALLOW_PROTOCOL": "https:file"}), \
                 patch.object(source, "_read", side_effect=self.api), \
@@ -231,7 +228,8 @@ mod.main()
                 patch.object(first_install, "web_command", side_effect=platform_wrapper):
             with first_install.first_install(source, Builder(self), home=home, pg_bin=self.pg_bin,
                                             domain="http://pivot.intra/pivot2/", magpie_port=26001,
-                                            magpie_web_port=26002) as (proof, database, web):
+                                            magpie_web_port=26002, tag=self.tag, commit=self.commit,
+                                            channel=monitor.STABLE) as (proof, database, web):
                 self.assertEqual(proof["state"], "local-ready")
                 self.assertEqual(proof["tag"], "v1.0.0")
                 self.assertEqual(proof["commit"], self.commit)
@@ -252,14 +250,15 @@ mod.main()
                 self.assertTrue((home / "active.json").is_file())
                 self.assertTrue((home / "first-install.log").is_file())
                 self.assertEqual((home / "active.json").stat().st_mode & 0o777, 0o600)
+                self.assertEqual(json.loads((home / "active.json").read_bytes())["source_channel"],
+                                 monitor.STABLE)
                 self.assertFalse((home / "bootstrap-password").exists())
                 self.assertTrue((home / "postgres" / "postmaster.pid").exists())
         self.assertIsNotNone(database.poll())
         self.assertIsNotNone(web.poll())
 
         # Restart the same instance with --resume: no download, no migration.
-        with patch.object(source, "PIN", ("v1.0.0", self.commit)), \
-                patch.object(source, "PIN_FILE", self.pin_file.name), \
+        with patch.dict("os.environ", {monitor.CHANNEL_ENV: monitor.STABLE}), \
                 patch.object(first_install, "migrate", side_effect=AssertionError("must not migrate")), \
                 patch.object(source, "_read", side_effect=AssertionError("must not fetch metadata")), \
                 patch.object(first_install, "web_command", side_effect=platform_wrapper):

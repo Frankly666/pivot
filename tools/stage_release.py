@@ -1,10 +1,11 @@
-"""Stage the pinned immutable Release's source into an inactive Linux directory.
+"""Stage an explicitly pinned immutable Release's source into an inactive dir.
 
-Run with `python -m tools.stage_release`. The original repository's pinned
-immutable stable GitHub Release (fixed tag and full commit SHA) is the only
-authority. There is no signed channel and no download-supplied key: identity is
-bound by the independent pin in `tools/first_install_pin.json` and by the exact
-SHA-256 of the source archive. This module never activates or starts a service.
+Run with `python -m tools.stage_release --tag vX.Y.Z --commit <40hex>` (and
+optionally `--source-channel test`). The tag and full commit SHA are supplied by
+the caller after independently reading GitHub; there is no committed pin, public
+key or digest file. The Release asset's GitHub-reported digest is checked, but
+the real authority is the exact Git tree of that commit. This module never
+activates or starts a service.
 
 The read-only primitives, private-root rules and compatibility helpers used by
 the rest of the trusted foundation live in `tools/stable_source.py`.
@@ -80,34 +81,37 @@ def valid_now(manifest):
             "Release is not current")
 
 
-def discover():
-    """Verify the pinned immutable Release and its exact source archive metadata."""
-    tag, commit, release = pinned.release_identity()
-    name, size, digest = pinned.archive_identity(release)
-    return {"tag": tag, "commit": commit, "asset": name,
+def discover(*, tag, commit, channel=None):
+    """Verify the explicit immutable Release and its exact source archive metadata."""
+    from . import source_release_monitor as discovery
+
+    tag, commit, channel = pinned.live_pin(tag, commit, channel)
+    tag, commit, release = pinned.release_identity(tag, commit, channel)
+    name, size, digest = pinned.archive_identity(release, tag, commit, channel)
+    return {"tag": tag, "commit": commit, "asset": name, "source_channel": discovery.source_channel(),
             "archive_size": size, "archive_sha256": digest}
 
 
-def stage(root, *, progress=None):
-    """Return a fresh inactive checkout of the pinned Release source."""
+def stage(root, *, tag, commit, channel=None):
+    """Return a fresh inactive checkout of the explicitly pinned Release source."""
     require(platform.system() == "Linux" and platform.machine() in ("x86_64", "amd64"),
             "Expected Linux x86_64")
     root = private_root(root)
-    tag, commit, release = pinned.release_identity()
-    name, size, digest = pinned.archive_identity(release)
+    tag, commit, release = pinned.release_identity(tag, commit, channel)
+    name, size, digest = pinned.archive_identity(release, tag, commit, channel)
     directory = Path(tempfile.mkdtemp(prefix=".staging-", dir=root))
     try:
         with pinned.download_archive(tag, name, size, digest, directory) as archive:
             pinned.extract_source(archive, directory / "payload")
             archive.seek(0)
             blobs = pinned.archive_blobs(archive)
-        pinned.checkout(directory / "payload", tag, commit)
+        pinned.checkout(directory / "payload", tag, commit, channel)
         require(pinned.git_blobs(directory / "payload", commit) == blobs,
                 "Source archive differs from the pinned commit")
-        (directory / "pin.json").write_bytes(json.dumps(
+        (directory / "identity.json").write_bytes(json.dumps(
             {"tag": tag, "commit": commit, "asset": name,
              "archive_sha256": digest}, sort_keys=True, separators=(",", ":")).encode("ascii"))
-        (directory / "pin.json").chmod(0o600)
+        (directory / "identity.json").chmod(0o600)
         inactive = root / ("inactive-" + directory.name.removeprefix(".staging-"))
         require(not os.path.lexists(inactive), "Inactive path already exists")
         directory.rename(inactive)
@@ -120,15 +124,23 @@ def stage(root, *, progress=None):
 
 
 def main(argv=None):
+    from . import source_release_monitor as discovery
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True, help="Existing private staging directory (0700)")
+    parser.add_argument("--tag", required=True, help="Exact independently read vX.Y.Z Release tag")
+    parser.add_argument("--commit", required=True, help="Full 40-hex annotated-tag commit")
+    parser.add_argument("--source-channel", choices=(discovery.STABLE, discovery.TEST),
+                        default=discovery.STABLE,
+                        help="stable: official stable Release (default); test: same-repo prerelease")
     args = parser.parse_args(argv)
     try:
-        result = stage(args.root)
+        discovery.bind_source_channel(args.source_channel)
+        result = stage(args.root, tag=args.tag, commit=args.commit, channel=args.source_channel)
     except Mismatch as err:
         parser.exit(2, f"{err}\n")
     except (OSError, ValueError, RecursionError, tarfile.TarError):
-        parser.exit(2, "Could not stage the pinned stable source release\n")
+        parser.exit(2, "Could not stage the explicitly pinned source release\n")
     print(json.dumps(result))
 
 

@@ -91,16 +91,20 @@ def activated_record(home, tag, commit, assets_sha256):
         require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
                 and info.st_nlink == 1 and not info.st_mode & 0o077, "Untrusted activation record")
         doc = source.canonical(stream.read(16384))
+    from . import source_release_monitor as discovery
+
     fields = {"v", "home", "profile", "profile_sha256", "slot", "tag", "commit",
-              "assets_sha256", "database_id", "internal_url", "pg_bin"}
+              "assets_sha256", "database_id", "internal_url", "pg_bin", "source_channel"}
     require(doc.keys() == fields and doc["v"] == 1 and doc["home"] == str(home)
             and doc["tag"] == tag and doc["commit"] == commit
             and doc["assets_sha256"] == assets_sha256
+            and doc["source_channel"] == discovery.source_channel()
+            and doc["source_channel"] in (discovery.STABLE, discovery.TEST)
             and re.fullmatch(r"[0-9a-f]{64}", doc["profile_sha256"])
             and re.fullmatch(r"[0-9]{10,20}", doc["database_id"])
             and re.fullmatch(r"source-[0-9a-f]{12}", doc["slot"])
             and re.fullmatch(r"instance-[0-9a-f]{24}/web.json", doc["profile"]),
-            "Activation belongs to a different installation")
+            "Activation belongs to a different installation or channel")
     return doc
 
 

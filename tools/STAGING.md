@@ -1,51 +1,63 @@
-# 维护者说明：从原仓正式 Release 准备并首装一个隔离实例
+# 维护者说明：从原仓固定 Release 首装一个隔离实例
 
-首装与网页更新共用**同一个来源**：原仓 `Frankly666/pivot-agent-console` 已发布、不可变、非 prerelease 的正式稳定 GitHub Release。没有签名频道、独立 Ed25519 发行公钥或发布工作流；信任来自**独立固定的 tag 与完整 commit SHA**（`tools/stable_source.py` 的 `PIN`）、随可信基础环境提供的 `tools/first_install_pin.json`（精确源码归档名、长度与 SHA-256），以及 GitHub 上该 Release 的仓库标识、不可变状态、附注标签和制品摘要。不从下载内容读取公钥、摘要或版本；不把分支、WIP、Demo、prerelease 或普通 tag 当稳定版。
+首装与网页更新共用**同一个原仓来源**：`Frankly666/pivot-agent-console` 已发布的、不可变的 GitHub Release，由调用方**显式传入**从 GitHub 独立读取的精确 `--tag vX.Y.Z` 与完整 40 位 `--commit`，以及 `--source-channel`（默认 `stable`，仅测试实例显式用 `test`）。仓库里不存在、也不能存在已提交的 pin／独立发行公钥／频道文件：正式 Release 的 tag 提交必须先于该 Release 的源码包生成，提交无法写入自己的包 SHA-256；此类文件若在发布前为空，正式版发布前根本无法做实机验收。下载响应自带的摘要只是要核对的元数据，不是独立信任来源。
 
-## 当前状态：固定正式版尚未发布
+## 当前状态与前置条件
 
-`PIN` 为空，`first_install_pin.json` 是未填写的占位记录，原仓目前没有任何 Release 或 tag。因此 `stage_release`、`first_install` 都会以「No independently pinned official immutable Release」停止。这是预期行为，不是可绕过的检查。发布正式版时，维护者必须：
+原仓目前没有任何 Release 或 tag，因此没有可传入的精确 tag/commit；缺参数时安装器明确停止，不回退到分支、WIP、Demo、只有标签没有 Release 的版本、旧体验包或第三方镜像。发布后，调用方必须先**独立**从 GitHub 核对并交出：
 
-1. 在原仓创建**不可变**的正式稳定 Release（非 draft、非 prerelease），使用递增的 `vX.Y.Z` 附注标签，标签指向确定的完整 commit SHA，并附上由该 commit 生成的源码归档（`.tar.gz`）。把归档精确字节的 SHA-256 和长度作为独立信任材料，经受信基础环境交付，不放在下载包里。
-2. 在可信检出中把 `tools/stable_source.py` 的 `PIN` 设为 `(tag, commit)`，并填写 `tools/first_install_pin.json` 的 `tag`、`commit`、`archive.name`、`archive.size`、`archive.sha256`。这些值与网页更新器 `tools/source_release_monitor.py` 读取的原仓 `/releases/latest` 身份一致；不得临时改成 `/releases/latest` 的响应内容。
-3. 确认目标 Linux x86_64 主机已由部署方预备：非 root 实例所有者、可信 PostgreSQL `initdb`/`postgres`/`pg_controldata`、已配置的 Python 3.11/3.12 项目依赖、Node/npm（`frontend/package-lock.json` 固定 registry）、用户已授权的内网入口与专用 Magpie 端口。安装器不安装系统依赖，不读取或复制凭据。
+1. 精确 `vX.Y.Z` annotated tag，以及它指向的完整 commit SHA（`/repos/{REPO}/git/ref/tags/{tag}`、`/git/tags/{sha}`）；不得从下载包、下载响应或本仓文件里读取这两个值。
+2. 同仓 `/releases/tags/{tag}` 的 Release 状态：仓库 ID 与 `full_name`、公开可见、已发布、`draft=False`、`immutable=True`。`stable` 只接受 `prerelease=False` 的正式稳定版；`test` 只接受同仓 `prerelease=True` 的测试版。正式稳定入口不能看到 prerelease，测试入口不能把正式稳定版当测试源。
+3. 该 Release 上传完成的 `pivot-<版本>.tar.gz` 源码制品（名字由 tag 精确推导，不以响应里出现的任意名字为准）。它的 `size` 与 `digest` 会与下载字节复核，但真正的独立权威是**该精确 commit 的 Git tree blob**：归档里每个文件都必须与该 commit 的 blob 一致，不允许链接、额外文件或执行位。
+
+目标 Linux x86_64 主机须由部署方预备：非 root 实例所有者、可信 PostgreSQL `initdb`/`postgres`/`pg_controldata`、已配置的 Python 3.11/3.12 项目依赖、Node/npm（`frontend/package-lock.json` 固定 registry）、用户已授权的内网入口与专用 Magpie 端口。安装器不安装系统依赖，不读取或复制凭据。
 
 ## 只读暂存（不启动、不切换）
 
-在 Linux x86_64、Python 3.11 或 3.12 上，从可信检出目录调用：
+在 Linux x86_64、Python 3.11 或 3.12 上，从可信检出目录调用；测试实例才追加 `--source-channel test`：
 
 ```bash
-python -m tools.stage_release --root "$PRIVATE_STAGE"
+python -m tools.stage_release --root "$PRIVATE_STAGE" \
+  --tag "$INDEPENDENTLY_READ_TAG" --commit "$INDEPENDENTLY_READ_COMMIT"
 ```
 
-- 目录由当前用户拥有、权限 0700、路径不能有符号链接。不传公钥、私钥或令牌。
-- `release_identity()` 只读原仓 `/repos/{REPO}`、`/releases/tags/{tag}`、`/git/ref/tags/{tag}`、`/git/tags/{sha}`，核对仓库 ID/可见性、不可变正式状态、附注标签与固定 commit；`archive_identity()` 再从该 Release 的 assets 核对独立固定的归档名、长度与 `sha256:` 摘要。
-- 从 `github.com/{REPO}/releases/download/{tag}/{name}` 或 GitHub 资产 CDN 下载该归档，重新计算完整 SHA-256；只接受清单内的普通文件、无链接、无执行位。随后用 `git fetch` 取同一附注标签并逐文件比对归档 blob 与 Git blob。缺固定正式版、信任材料或校验失败即停止，不回退到源码分支。
-- 标准输出为 JSON，`directory` 是全新的 `inactive-*` 目录，含 `payload/` 与 `pin.json`。这一步不激活服务、不改数据库或配置，也不是用户第二种安装方式。
+- 目录由当前用户拥有、权限 0700、路径不能有符号链接。不传公钥、私钥、令牌或 pin 文件。
+- `release_identity(tag, commit, channel)` 只读原仓 `/repos/{REPO}`、`/releases/tags/{tag}`、`/git/ref/tags/{tag}`、`/git/tags/{sha}`，核对仓库 ID/可见性、Release 的 immutable/draft/prerelease 状态、annotated tag 与传入 commit；`archive_identity()` 从该 Release 的 assets 选出唯一精确名字的源码制品，并核对 `state`、`size`、`digest` 与 `browser_download_url`。
+- 从 `github.com/{REPO}/releases/download/{tag}/{name}` 或 GitHub 资产 CDN 下载该归档，重新计算完整 SHA-256；只接受普通文件、无链接、无额外条目。随后 `git fetch` 同一附注标签并逐文件比对归档 blob 与 Git blob。缺参数、状态不符或字节/Git 树不符即停止。
+- 标准输出为 JSON，`directory` 是全新的 `inactive-*` 目录，含 `payload/` 与 `identity.json`（仅记录本次调用的身份，不是信任锚）。这一步不激活服务、不改数据库或配置，也不是用户第二种安装方式。
 
 ## AI 首装调用
 
-这一步由执行 README 安装提示词的 AI 处理，前置条件见上。调用形态：
+这一步由执行 README 安装提示词的 AI 处理，前置条件见上。正式实例命令（`--source-channel` 省略即 `stable`）：
 
 ```bash
 "$FOUNDATION_VENV/bin/python" -I -B "$FOUNDATION/tools/first_install.py" \
   --install-dir "$NEW_PRIVATE_DIRECTORY" --pg-bin "$TRUSTED_POSTGRES_BIN" \
+  --tag "$INDEPENDENTLY_READ_TAG" --commit "$INDEPENDENTLY_READ_COMMIT" \
   --magpie-port "$DEDICATED_MAGPIE_API_PORT" --magpie-web-port "$DEDICATED_MAGPIE_WEB_PORT" \
   --internal-url "$APPROVED_INTERNAL_PIVOT_URL"
 ```
 
-可选 `--proxy` 与 `--ca` 只用于部署方预备的无凭据 HTTPS 出口和 CA bundle：它们只传给 `git fetch` 与 npm 构建子进程，GitHub API/制品下载仍走直连 HTTPS，不继承调用方的凭据或其它环境。安装器按同一固定 Release 重新核验并下载归档，逐文件比对 Git blob，用 `source_update_stage._build()` 从该版本的锁定依赖构建前端，再在新目录独占创建 PostgreSQL 数据目录、SCRAM 口令、数据库 `pivot_<24 位实例 ID>` 与实例档案，并执行该检出内的 Alembic 迁移。最终把预绑定的 127.0.0.1 监听 fd 交给 `tools/source_service.py` 启动真实 Pivot。拒绝现有安装目录、被占用端口或不完整制品。
+**仅测试实例**在命令上显式增加 `--source-channel test`，并把 `--tag`/`--commit` 指向同仓已发布的测试 prerelease。调用方给出的 tag/commit 必须与 channel 相符：`stable` 遇到 prerelease、`test` 遇到正式稳定版都会在安装前停止。
 
+可选 `--proxy` 与 `--ca` 只用于部署方预备的无凭据 HTTPS 出口和 CA bundle：它们只传给 `git fetch` 与 npm 构建子进程，GitHub API/制品下载仍走直连 HTTPS，不继承调用方的凭据或其它环境。安装器按显式身份重新核验并下载归档，逐文件比对 Git blob，用 `source_update_stage._build()` 从该版本的锁定依赖构建前端，再在新目录独占创建 PostgreSQL 数据目录、SCRAM 口令、数据库 `pivot_<24 位实例 ID>` 与实例档案，并执行该检出内的 Alembic 迁移。最终把预绑定的 127.0.0.1 监听 fd 交给 `tools/source_service.py` 启动真实 Pivot。拒绝现有安装目录、被占用端口、错误频道或不完整制品。
+
+- **channel 绑定**：首装的 `--source-channel` 传给 `source_service.py`，在 fork 任何子进程前写成进程级 `PIVOT_SOURCE_CHANNEL`，写进实例的 `active.json` 与 `source-active.json` binding；`--resume` 复核该值后仍用同一频道重启。因此测试实例 U1 重启或热更新后仍只发现原仓测试 prerelease U2；默认正式实例只发现原仓正式稳定 Release。改 binding/激活记录中的频道会被拒绝。
 - `local-ready` 输出说明本机 API 与已构建前端文件已实际响应，托管进程仍在运行；`local_port` 供已授权的内网入口连接，`internal_url` 初始仍是待验证地址。AI 必须独立从该地址检查页面和 API 后才能报告内网可用；不能验证就明确写「内网入口未验证」，不能把 localhost 当最终链接。
-- 在已授权的进程托管方式中保持安装器运行；退出会关闭它自己的 Web 与 PostgreSQL 子进程，并保留新目录供恢复或诊断。只需重启原实例时，用 `--install-dir`、`--pg-bin` 加 `--resume`：它复核固定 pin、激活记录、档案、数据库簇标识和原端口，不重新下载或迁移。
-- 服务启动后由 `tools/source_release_monitor.py` 每 300 秒读取原仓 `/releases/latest` 的不可变正式 Release。首装与网页更新因此指向同一原仓正式来源；仓库/tag/commit 身份核验不等于密码学签名，网页更新还需 `docs/source-web-update.md` 所述的可信所有者入口与确认流程。
+- 在已授权的进程托管方式中保持安装器运行；退出会关闭它自己的 Web 与 PostgreSQL 子进程，并保留新目录供恢复或诊断。只需重启原实例时，用 `--install-dir`、`--pg-bin`、`--tag`、`--commit`（同一 `--source-channel`）加 `--resume`：它复核激活记录里的显式身份与频道、档案、数据库簇标识和原端口，不重新下载或迁移。
+- 服务启动后 `tools/source_release_monitor.py` 每 300 秒按绑定频道读取原仓：`stable` 只读 `/releases/latest`，`test` 只读同仓 `/releases?per_page=100` 中的 prerelease 候选并精确复核。仓库/tag/commit 身份核验不等于密码学签名，网页更新还需 `docs/source-web-update.md` 所述的可信所有者入口与确认流程。
 - Magpie 的模型供应商授权由用户在自己的浏览器完成，不读取旧网关凭据。系统服务注册、生产签发和网页热切换不在首装范围内。
+
+## 校验边界
+
+安装器能证明：GitHub 上原仓身份与 Release 状态、annotated tag 精确指向传入 commit、归档每个文件与该 commit 的 Git blob 一致、归档字节与 GitHub 报告的长度/摘要一致、前端由同版锁定依赖构建、本机 API/前端实际响应。它**不**证明：调用方独立读取 tag/commit 的过程、线上正式发布策略、真实内网入口、授权模型供应商或浏览器中的网页更新确认。精确 tag + commit 由用户/调用方给出并独立核对，是本方案唯一的外部信任锚。
 
 ## 隔离测试
 
 ```bash
-python -m pytest tests/test_stable_source.py tests/test_stable_first_install.py -q
+python -m pytest tests/test_stable_source.py tests/test_stable_first_install.py \
+  tests/test_source_release_monitor.py -q
 PIVOT_STABLE_INSTALL_E2E=1 python -m pytest tests/test_stable_install_e2e.py -q
 ```
 
-测试用本地临时 Git 仓、固定 tag/commit 的固定 fixture 归档与模拟 GitHub API 响应，覆盖正式版缺失时停止、草稿/prerelease/可变/错 tag/错 commit、制品摘要不符、归档与 Git blob 不符、入口结构与端口校验。E2E 另用真实 PostgreSQL、迁移与真实 Pivot 服务验证 `local-ready`；仅 GitHub 读取、npm 构建和非 Linux 主机的 OS 身份检查被 fixture 替代。都不证明线上正式发布、真实内网入口或授权模型供应商已就绪。
+测试用本地临时 Git 仓、显式 tag/commit 的 fixture 归档与模拟 GitHub API 响应，覆盖显式来源参数与形状校验、stable/test 状态互不混入、channel 贯穿首装/激活记录/重启、无自指 pin 文件、draft/prerelease/可变/错 tag/错 commit、制品元数据与字节不符、归档与 Git blob 不符、入口结构与端口校验。E2E 另用真实 PostgreSQL、迁移与真实 Pivot 服务验证 `local-ready`；仅 GitHub 读取、npm 构建和非 Linux 主机的 OS 身份检查被 fixture 替代。

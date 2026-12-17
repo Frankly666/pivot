@@ -1,8 +1,10 @@
-"""Pinned immutable Release identity: real local Git, synthetic GitHub API only.
+"""Explicitly pinned immutable Release identity: real Git, synthetic GitHub API.
 
-The archive fixture has the exact GitHub codeload layout and is bound to an
-independently pinned tag, full commit SHA and SHA-256. No production Release,
-signing key or browser ingress is assumed.
+The archive fixture has the exact GitHub codeload layout. The tag and full
+commit SHA are supplied by the caller (and a stable/test channel bound), with no
+committed pin, public key or archive-digest file. The asset's GitHub-reported
+digest is checked against bytes, but the Git tree of that exact commit is the
+independent authority. No production Release or browser ingress is assumed.
 """
 
 import hashlib
@@ -20,7 +22,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools import stable_source as pinned
-from tools import stage_release, first_install
+from tools import stage_release, first_install, source_release_monitor as monitor
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -88,8 +90,6 @@ class PinnedFixture(unittest.TestCase):
         self.name = "pivot-1.2.3.tar.gz"
         self.digest = sha(self.archive)
         self.size = len(self.archive)
-        self.pin = {"v": 1, "tag": "v1.2.3", "commit": self.commit,
-                    "archive": {"name": self.name, "size": self.size, "sha256": self.digest}}
         self.release = {"tag_name": "v1.2.3", "draft": False, "prerelease": False,
                         "immutable": True, "html_url":
                         f"https://github.com/{pinned.REPO}/releases/tag/v1.2.3",
@@ -109,14 +109,10 @@ class PinnedFixture(unittest.TestCase):
                                            "message": "Pivot-Update: non_breaking\nFixture notes"},
         }
         self.routes = []
-        self.pin_patch = patch.object(pinned, "PIN", ("v1.2.3", self.commit))
-        self.pin_patch.start()
-        self.addCleanup(self.pin_patch.stop)
-        self.pin_file_patch = patch.object(pinned, "PIN_FILE", "fixture_pin.json")
-        self.pin_file_patch.start()
-        self.addCleanup(self.pin_file_patch.stop)
-        (ROOT / "tools" / "fixture_pin.json").write_bytes(json.dumps(self.pin).encode())
-        self.addCleanup(lambda: (ROOT / "tools" / "fixture_pin.json").unlink(missing_ok=True))
+        self.channel_patch = patch.dict("os.environ", {monitor.CHANNEL_ENV: monitor.STABLE})
+        self.channel_patch.start()
+        self.addCleanup(self.channel_patch.stop)
+        self.tag, self.commit_arg = "v1.2.3", self.commit
         self.fetch_patch = patch.dict(pinned._GIT_PROXY, {"fetch_origin": str(self.remote)})
         self.fetch_patch.start()
         self.addCleanup(self.fetch_patch.stop)
@@ -183,23 +179,40 @@ class PinnedFixture(unittest.TestCase):
             return Response(self.archive)
         return patch.object(pinned, "response", side_effect=response)
 
-    def test_empty_pin_stops_before_any_network(self):
-        with patch.object(pinned, "PIN", ("", "")), patch.object(pinned, "_read",
-                                                                 side_effect=AssertionError("no network")):
-            with self.assertRaisesRegex(pinned.Mismatch, "No independently pinned"):
-                pinned.live_pin()
-            with self.assertRaisesRegex(pinned.Mismatch, "No independently pinned"):
-                pinned.release_identity()
-            with self.assertRaisesRegex(pinned.Mismatch, "No independently pinned"):
-                stage_release.discover()
+    def channel(self, value):
+        return patch.dict("os.environ", {monitor.CHANNEL_ENV: value})
+
+    def test_explicit_identity_required_before_any_network_or_channel_file(self):
+        with patch.object(pinned, "_read", side_effect=AssertionError("no network")):
+            for tag, commit in [("", self.commit), ("v1.2", self.commit), ("v1.2.3", "a" * 39),
+                                ("v1.2.3", "A" * 40), ("branch", self.commit), (None, self.commit)]:
+                with self.subTest(tag=tag, commit=commit), \
+                        self.assertRaisesRegex(pinned.Mismatch, "Supply an exact"):
+                    pinned.live_pin(tag, commit)
+            with self.assertRaisesRegex(pinned.Mismatch, "Supply an exact"):
+                pinned.release_identity("v1.2.3", "a" * 39)
+            with self.assertRaisesRegex(pinned.Mismatch, "Supply an exact"):
+                stage_release.discover(tag="", commit=self.commit)
+        self.assertFalse((ROOT / "tools/first_install_pin.json").exists())
+        self.assertFalse(hasattr(pinned, "PIN"))
+        self.assertFalse(hasattr(pinned, "PIN_FILE"))
+        for bad in ("", "prerelease", "TEST", "../releases"):
+            with self.subTest(bad=bad), self.channel(bad), \
+                    self.assertRaisesRegex(pinned.Mismatch, "Invalid source release channel"):
+                pinned.live_pin("v1.2.3", self.commit)
+        with self.channel(monitor.TEST), self.assertRaisesRegex(pinned.Mismatch, "Invalid source channel"):
+            pinned.live_pin("v1.2.3", self.commit, monitor.STABLE)
 
     def test_pinned_release_identity_and_archive_digest(self):
         with self.github() as routes, self.transport():
-            tag, commit, release = pinned.release_identity()
+            tag, commit, release = pinned.release_identity(self.tag, self.commit_arg)
             self.assertEqual((tag, commit), ("v1.2.3", self.commit))
             self.assertEqual(routes, ["", "/releases/tags/v1.2.3", "/git/ref/tags/v1.2.3",
                                       "/git/tags/" + self.tag_sha])
-            self.assertEqual(pinned.archive_identity(release), (self.name, self.size, self.digest))
+            self.assertEqual(pinned.archive_identity(release, tag, commit),
+                             (self.name, self.size, self.digest))
+            self.assertEqual(stage_release.discover(tag=tag, commit=commit)["source_channel"],
+                             monitor.STABLE)
             with pinned.download_archive(tag, self.name, self.size, self.digest, self.private) as archive:
                 self.assertEqual(archive.read(), self.archive)
         self.assertEqual(self.routes[0][0], "github.com")
@@ -223,15 +236,46 @@ class PinnedFixture(unittest.TestCase):
         bad.append(docs)
         for docs in bad:
             with self.subTest(docs=docs), self.github(docs), self.assertRaises(pinned.Mismatch):
-                pinned.release_identity()
+                pinned.release_identity(self.tag, self.commit_arg)
 
-    def test_rejects_asset_digest_or_size_mismatch(self):
-        for field, value in [("size", self.size - 1), ("digest", "sha256:" + "f" * 64),
-                             ("state", "error"), ("name", "other.tar.gz")]:
+    def test_rejects_invalid_asset_metadata(self):
+        for field, value in [("size", 0), ("size", "100"),
+                             ("digest", None), ("state", "error"), ("name", "other.tar.gz"),
+                             ("browser_download_url", "https://example.invalid/")]:
             release = json.loads(json.dumps(self.release))
             release["assets"][0][field] = value
-            with self.subTest(field=field), self.assertRaises(pinned.Mismatch):
-                pinned.archive_identity(release)
+            with self.subTest(field=field, value=value), self.assertRaises(pinned.Mismatch):
+                pinned.archive_identity(release, self.tag, self.commit_arg)
+        for name, size, digest, reason in [(self.name, self.size - 1, "f" * 64, "Response outside size limit"),
+                                           (self.name, self.size, "f" * 64, "Archive digest failed")]:
+            with self.subTest(digest=digest, size=size), self.transport(), \
+                    self.assertRaisesRegex(pinned.Mismatch, reason):
+                # A GitHub-reported digest is metadata, not independent trust:
+                # the exact bytes must agree with it before anything is extracted.
+                with pinned.download_archive(self.tag, name, size, digest, self.private):
+                    self.fail("An asset whose bytes disagree with its digest must not be handed on")
+
+    def test_channel_status_is_never_mixed_between_stable_and_test(self):
+        prerelease = json.loads(json.dumps(self.release))
+        prerelease["prerelease"] = True
+        stable = self.release
+        for channel, release, accepted in [
+            (monitor.STABLE, stable, True), (monitor.STABLE, prerelease, False),
+            (monitor.TEST, prerelease, True), (monitor.TEST, stable, False),
+        ]:
+            with self.subTest(channel=channel, prerelease=release["prerelease"]), \
+                    self.channel(channel), self.github({**self.docs, "/releases/tags/v1.2.3": release}):
+                if accepted:
+                    _, _, found = pinned.release_identity(self.tag, self.commit_arg, channel)
+                    self.assertEqual(found["prerelease"], channel == monitor.TEST)
+                    self.assertEqual(pinned.archive_identity(found, self.tag, self.commit_arg, channel)[0],
+                                     self.name)
+                else:
+                    with self.assertRaisesRegex(pinned.Mismatch, "Not the pinned published immutable"):
+                        pinned.release_identity(self.tag, self.commit_arg, channel)
+                    with self.assertRaisesRegex(pinned.Mismatch, "Release differs"):
+                        pinned.archive_identity(release, self.tag, self.commit_arg, channel)
+        self.assertEqual(monitor.source_channel(), monitor.STABLE)
 
     def test_download_rechecks_exact_bytes_and_rejects_tampering(self):
         with self.transport():
@@ -255,14 +299,14 @@ class PinnedFixture(unittest.TestCase):
     def test_stage_release_checks_out_the_pinned_commit(self):
         with self.github(), self.transport(), patch.object(stage_release.platform, "system", return_value="Linux"), \
                 patch.object(stage_release.platform, "machine", return_value="x86_64"):
-            result = stage_release.stage(self.private)
+            result = stage_release.stage(self.private, tag=self.tag, commit=self.commit_arg)
         self.assertEqual(result["state"], "staged")
         self.assertEqual((result["tag"], result["commit"]), ("v1.2.3", self.commit))
         slot = Path(result["directory"])
         self.assertTrue(slot.name.startswith("inactive-"))
         self.assertEqual((slot / "payload" / "pivot_app/main.py").read_bytes(), self.files["pivot_app/main.py"])
         self.assertEqual(git(slot / "payload", "rev-parse", "HEAD"), self.commit)
-        self.assertEqual(json.loads((slot / "pin.json").read_bytes())["tag"], "v1.2.3")
+        self.assertEqual(json.loads((slot / "identity.json").read_bytes())["tag"], "v1.2.3")
 
     def test_ingress_and_entry_checks(self):
         self.assertEqual(first_install.ingress("http://pivot.intra/pivot2/", pinned),
@@ -285,7 +329,7 @@ class PinnedFixture(unittest.TestCase):
         with self.github() as routes:
             # The web monitor uses its own HTTPS reader; here only its routes
             # and validation are checked against the same Release metadata.
-            tag, commit, _ = pinned.release_identity()
+            tag, commit, _ = pinned.release_identity(self.tag, self.commit_arg)
             self.assertEqual(monitor._version(tag), (1, 2, 3))
             self.assertEqual(monitor._sha(commit), self.commit)
         self.assertEqual(routes[-1], "/git/tags/" + self.tag_sha)

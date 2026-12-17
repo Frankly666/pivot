@@ -14,12 +14,12 @@ graph LR
 
 ## 用 AI 安装
 
-每人部署到自己的 Linux x86_64 服务器，再用电脑或手机浏览器打开自己的工作台。首装只用本仓 [GitHub Releases](https://github.com/Frankly666/pivot-agent-console/releases) 中固定的不可变正式稳定 Release（固定 tag 与完整 commit SHA）；网页更新也读取原仓的正式稳定 Release。目前该仓还没有任何 Release 或 tag，首装入口会明确停止并说明缺项；只有正式版发布并且固定信任材料随版本提供后，才把下面这段交给能操作目标服务器的 AI，无需先手动克隆。
+每人部署到自己的 Linux x86_64 服务器，再用电脑或手机浏览器打开自己的工作台。首装只用本仓 [GitHub Releases](https://github.com/Frankly666/pivot-agent-console/releases) 中**你从 GitHub 独立读取并指定**的固定不可变正式稳定 Release：精确的 `--tag vX.Y.Z` 和完整 40 位 `--commit`，默认 source channel 为 `stable`；仅测试实例显式传 `--source-channel test`，它读取同仓的测试 prerelease。仓库里没有、也不会有「已提交的 pin／公钥／频道文件」：tag 提交必须先于该 Release 的源码包生成，提交自身无法写入自己的包摘要。目前该仓还没有任何 Release 或 tag，也没有可指定的 tag/commit；等正式版发布、你独立核对过 tag 与 commit 后，再把下面这段交给能操作目标服务器的 AI，无需先手动克隆。
 
 ```text
-请在我指定的 Linux x86_64 服务器上部署 Pivot。先确认目标服务器和操作授权。只使用此仓：https://github.com/Frankly666/pivot-agent-console/releases。确认固定的正式稳定 Release 是同仓已发布、不可变、非 prerelease 的版本，并核对固定 tag 与完整 commit SHA、原仓标识及源码制品摘要。没有该正式版或固定校验材料就停止，说明具体缺项，不改用普通分支、WIP、Demo、只有标签没有 Release 的版本、旧体验包或第三方镜像，也不信任下载内容自带的公钥或摘要。
+请在我指定的 Linux x86_64 服务器上部署 Pivot。先确认目标服务器和操作授权。只使用此仓：https://github.com/Frankly666/pivot-agent-console/releases。从 GitHub API 独立读取：该 Release 属于本仓且公开、已发布、不可变（immutable）、非 draft、非 prerelease；annotated tag 精确指向一个完整 40 位 commit SHA；源码制品是上传完成的 `pivot-<版本>.tar.gz`。把读到的精确 `--tag vX.Y.Z` 与 `--commit <40hex>` 作为首装参数，并独立核对这两个值，不要从下载响应或本仓文件里取，也不要改用普通分支、WIP、Demo、只有标签没有 Release 的版本、旧体验包或第三方镜像；下载响应自带的摘要／公钥不是独立信任来源。稳定入口不得看到 prerelease；只有明确的测试实例才用 `--source-channel test` 且只接受同仓 prerelease。
 
-从经独立核验、与该版本匹配的受信基础环境获取首装工具和运行依赖；先自行完成受信检出或获取，不要求我手动克隆。按同版 tools/STAGING.md 的 AI 首装步骤，确认非 root Linux、受信 PostgreSQL 二进制、已配置 Node/npm、专用 Magpie 端口及我已有的授权内网入口。用 tools/first_install.py 自动下载并核对源码与制品、创建新实例数据库并启动，不覆盖已有配置或数据、不擅自开放公网。它在前台托管新实例；用获准的进程托管方式保持它运行，不要关闭后再说安装成功。使用已有域名或受信的域名助手确定内网地址，接好授权入口后用该地址验证页面和 API，再给我实际版本及手机、电脑能打开的完整链接。若只通过本机检查，明确写“内网入口未验证”，不要给 localhost 充作最终链接。
+从经独立核验、与该版本匹配的受信基础环境获取首装工具和运行依赖；先自行完成受信检出或获取，不要求我手动克隆。按同版 tools/STAGING.md 的 AI 首装步骤，确认非 root Linux、受信 PostgreSQL 二进制、已配置 Node/npm、专用 Magpie 端口及我已有的授权内网入口。用 tools/first_install.py 传入上述 `--tag`、`--commit`（正式实例不传 `--source-channel`，测试实例才显式传 `test`）：它自动从原仓固定 Release 下载源码包，核验仓库身份、Release 状态与 annotated tag 指向的 commit，逐文件比对源码包与精确 commit 的 Git tree blob，禁止链接和额外文件，再做构建、独立 PostgreSQL、Alembic 迁移和启动；channel 绑定到该实例的 source service 与激活记录，重启和热更新都不会换频道。不覆盖已有配置或数据、不擅自开放公网。它在前台托管新实例；用获准的进程托管方式保持它运行，不要关闭后再说安装成功。使用已有域名或受信的域名助手确定内网地址，接好授权入口后用该地址验证页面和 API，再给我实际版本及手机、电脑能打开的完整链接。若只通过本机检查，明确写“内网入口未验证”，不要给 localhost 充作最终链接。
 
 把 Magpie 的模型供应商授权留给我在浏览器完成，不要索取或复制凭据。告诉我在哪里配置 Worker Agent，并在我配好后如何用一条只读任务确认从派发到结果都可用。
 ```
