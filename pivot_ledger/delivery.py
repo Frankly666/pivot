@@ -13,8 +13,8 @@ from pivot_ledger.types import LedgerError
 
 def dependency(db: Session, source_id: str, session: str) -> S.Task:
     source = db.get(S.Task, source_id)
-    if source is None or source.session_id != session or source.state == "failed":
-        raise LedgerError("invalid_dependency", "上游任务不存在、不可见或已失败，未派单。")
+    if source is None or source.session_id != session or source.state in {"failed", "cancelled"}:
+        raise LedgerError("invalid_dependency", "上游任务不存在、不可见、已取消或已失败，未派单。")
     return source
 
 

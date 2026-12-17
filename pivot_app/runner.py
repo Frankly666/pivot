@@ -18,6 +18,7 @@ from pivot_app.sse import EventBus
 from pivot_app.turns import addendum_plan, make_plan, publish_turn, target_from_blocks
 from pivot_ledger import Ledger, LedgerError
 from pivot_ledger.attachments import attachment_meta
+from pivot_ledger.dependency_control import dependency_command
 from pivot_ledger.turn_commit import TurnCommit, TurnPublication
 from pivot_ledger.views import snapshot as ledger_snapshot
 
@@ -196,7 +197,9 @@ class TurnRunner:
         # A recovered turn must publish to its actual channel, never a caller default.
         session_id, channel = message.session_id, message.channel
         self._bus.publish("turn", {"phase": "start", "turn_id": turn_id, "message_id": message.id}, session_id=session_id, channel=channel)
-        stream_fn, config_error = self._turn_stream(next((str(block["id"]) for block in message.blocks if block.get("kind") == "model"), None))
+        # Scoped dependency controls must work even during a model outage.
+        model = next((str(block["id"]) for block in message.blocks if block.get("kind") == "model"), None)
+        stream_fn, config_error = (None, None) if dependency_command(message.text) else self._turn_stream(model)
         plan = TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply=config_error or "", failed=bool(config_error))
         heartbeat = asyncio.create_task(self._renew_while_running(turn_id, owner, attempt))
         try:

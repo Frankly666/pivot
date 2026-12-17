@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from pivot_ledger import schema as S
 from pivot_ledger.addenda import revised_goal
 from pivot_ledger.delivery import dependency
+from pivot_ledger.dependency_control import PAUSED
 from pivot_ledger.guard import _cascade_upstream_failure, approval_params, reuse_or_open_gate
 from pivot_ledger.placement import supersede_job
 from pivot_ledger.types import (
@@ -37,6 +38,8 @@ def _upsert_or_continue_task(db: Session, spec: TaskSpec, clean_title: str, clea
             raise LedgerError("not_found", f"任务不存在: {spec.continue_task}", status=404)
         if prev.session_id != spec.session_id or prev.access != spec.access or prev.plugin != spec.plugin or prev.state not in {"done", "waiting", "failed", "cancelled"}:
             raise LedgerError("continuation_denied", "原任务当前不可续作，或权限与插件不一致。", status=409)
+        if prev.state == "waiting" and prev.blocker == PAUSED and prev.after_task_id and prev.access == "readonly":
+            raise LedgerError("dependency_paused", "下游已暂停，不能通过续作解除暂停。")
         db.execute(update(S.Gate).where(S.Gate.task_id == prev.id, S.Gate.state == "open").values(state="cancelled", resolved_by="continuation", resolved_at=now))
         it = prev.iteration + 1
         supersede_job(db, prev.id, "continued_in_place")
