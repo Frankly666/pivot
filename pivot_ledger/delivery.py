@@ -19,9 +19,13 @@ def dependency(db: Session, source_id: str, session: str) -> S.Task:
 
 
 def accepted_source(db: Session, task: S.Task) -> dict[str, Any] | None:
+    return accepted_report(db, task.after_task_id, task.session_id)
+
+
+def accepted_report(db: Session, task_id: str | None, session_id: str) -> dict[str, Any] | None:
     """Pin a current, formally accepted completion. Never fall back to the goal or old artifacts."""
     up = db.scalars(select(S.Task).where(
-        S.Task.id == task.after_task_id, S.Task.session_id == task.session_id, S.Task.state == "done"
+        S.Task.id == task_id, S.Task.session_id == session_id, S.Task.state == "done"
     ).with_for_update(read=True)).first()
     if up is None:
         return None

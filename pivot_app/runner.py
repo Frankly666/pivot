@@ -13,6 +13,7 @@ from pivot_app.model_catalog import ModelCatalog, selected_model
 from pivot_app.message_input import handles_from_message, load_message_content, target_summary
 from pivot_app.plugin import PluginRegistry
 from pivot_app.prompt import build_router_prompt, shanghai_now
+from pivot_app.report_format import format_plan
 from pivot_app.settings import AppSettings
 from pivot_app.sse import EventBus
 from pivot_app.turns import addendum_plan, make_plan, publish_turn, target_from_blocks
@@ -251,6 +252,9 @@ class TurnRunner:
 
     async def _execute_message(self, turn_id: str, message, stream_fn: StreamFn, owner: str, attempt: int) -> TurnCommit:
         with self._ledger.readonly() as db:
+            formatted = format_plan(db, message, self._settings, turn_id, owner, attempt)
+            if formatted:
+                return formatted
             addition = addendum_plan(db, message, turn_id, owner, attempt)
             if addition:
                 return addition

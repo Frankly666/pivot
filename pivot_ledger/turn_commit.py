@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
 from pivot_ledger.addenda import Addendum, apply_addendum
+from pivot_ledger.delivery import accepted_report
 from pivot_ledger.messages import owner_matches
 from pivot_ledger.redact import redact_payload, redact_text
 from pivot_ledger.tasks import create_task_in_tx
@@ -39,6 +40,7 @@ class TurnCommit:
     stopped: bool = False
     failed: bool = False
     addendum: Addendum | None = None
+    report_ref: dict[str, Any] | None = None
 
 
 @dataclass
@@ -100,6 +102,15 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
         message.status = "aborted"
         return _stopped(message)
     out = TurnPublication(status="failed" if plan.failed else "done", messages=[])
+    if plan.report_ref is not None:
+        target = plan.report_ref["task_id"]
+        if (plan.effects or plan.addendum or plan.failed
+                or any(b.get("kind") == "task_ref" and b.get("task_id") != target for b in message.blocks)
+                or accepted_report(db, target, message.session_id) != plan.report_ref):
+            raise LedgerError("stale_report", "任务报告已变化，请重新确认。", status=409)
+        out.task_ids.append(target)
+        if not any(b.get("kind") == "task_ref" for b in message.blocks):
+            message.blocks = [*message.blocks, {"kind": "task_ref", "task_id": target}]
     if plan.addendum:
         if plan.failed or plan.effects:
             raise LedgerError("mixed_addendum", "追加与其他操作须分开发送。", status=409)
