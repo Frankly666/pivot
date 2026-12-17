@@ -1,13 +1,12 @@
-import { useEffect, useSyncExternalStore } from 'react'
-import type { KernelTransport } from '../../lib/transport'
+import { useCallback, useSyncExternalStore } from 'react'
+import type { WorkLookupActivityView } from '../../lib/turnLookupActivity'
 
 /** The Work dialogue host supplies only its active, root user turn. */
-export function TurnLookupActivity({ transport, turnId }: {
-  readonly transport: KernelTransport
-  readonly turnId: string | null
+export function TurnLookupActivity({ activity, turnId }: {
+  readonly activity: WorkLookupActivityView
+  readonly turnId: string
 }) {
-  const activity = transport.workLookupActivity
-  const running = useSyncExternalStore(activity.subscribe, () => activity.has(turnId), () => false)
-  useEffect(() => () => activity.dismiss(turnId), [activity, turnId])
+  const subscribe = useCallback((notify: () => void) => activity.subscribe(turnId, notify), [activity, turnId])
+  const running = useSyncExternalStore(subscribe, () => activity.has(turnId), () => false)
   return running ? <span role="status" className="text-xs text-muted-foreground" data-turn-activity="lookup">查询历史任务</span> : null
 }

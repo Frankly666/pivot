@@ -186,6 +186,21 @@ describe('stream watchdog and reconnect', () => {
     close()
   })
 
+  it('read-only Work view unsubscribes and retires only its currently visible turn', () => {
+    vi.useFakeTimers()
+    const projection = new TurnLookupActivityState()
+    const turn_id = 'trn_' + '8'.repeat(16)
+    const begin = { turn_id, activity_id: 'a'.repeat(32), session_id: 'user:primary',
+      channel: 'web', kind: 'lookup', phase: 'begin' }
+    const close = projection.view.subscribe(turn_id, vi.fn())
+    projection.receive(begin)
+    expect(projection.view.has(turn_id)).toBe(true)
+    close()
+    projection.receive(begin)
+    expect(projection.view.has(turn_id)).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('has refuses an expired hint even before throttled timers have run', () => {
     vi.useFakeTimers()
     let now = 42

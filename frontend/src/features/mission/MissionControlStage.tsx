@@ -425,6 +425,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
       onAction={execute}
       onOpenTask={openTask}
       transport={transport}
+      workLookupActivity={mission?.workLookupActivity}
       savePreference={dispatch.savePreference}
       onSend={send}
       onClose={closeGlobalDrawer}

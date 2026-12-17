@@ -22,6 +22,7 @@ import type { ConsoleDispatch } from '../../registry/types'
 import type { CardActionRequest, MessageDto, MessageReceiptDto, MessageSubmissionDto, TaskDetailDto, WorkItemDto } from '../../contracts/api'
 import type { ConsoleState } from '../../lib/store'
 import type { KernelTransport } from '../../lib/transport'
+import type { WorkLookupActivityView } from '../../lib/turnLookupActivity'
 import { useChatOutbox } from './useChatOutbox'
 import type { BoardTodos } from './useBoardTodos'
 import {
@@ -51,6 +52,7 @@ export interface OrcaChatHostProps {
   readonly onAction?: (request: CardActionRequest) => Promise<void>
   readonly state: ConsoleState
   readonly transport: KernelTransport
+  readonly workLookupActivity?: WorkLookupActivityView
   readonly onSend: (submission: MessageSubmissionDto) => Promise<MessageReceiptDto>
   readonly onClose: () => void
   readonly onStop?: (turnId: string) => Promise<void>
@@ -64,7 +66,7 @@ export interface OrcaChatHostProps {
 
 export function OrcaChatHost({
   runResultAction,
-  state, transport, onSend, onAction, onOpenExecutors, onClose, onStop, onReconnect, selectedItem, onClearSelection, children,
+  state, transport, workLookupActivity, onSend, onAction, onOpenExecutors, onClose, onStop, onReconnect, selectedItem, onClearSelection, children,
   layout = 'dock', globalOpen = false, onOpenTask, savePreference, todos,
 }: OrcaChatHostProps) {
   const [drafts] = useState(createChatDrafts)
@@ -341,7 +343,7 @@ export function OrcaChatHost({
         workActivity={selectedItem ? <WorkActivity facts={
           workActivityFacts(state.sessionId, selectedItem, current,
             state.connected && !state.paused && !state.activityResyncing)
-        } /> : lookupTurnId && <TurnLookupActivity transport={transport} turnId={lookupTurnId} />}
+        } /> : lookupTurnId && workLookupActivity && <TurnLookupActivity activity={workLookupActivity} turnId={lookupTurnId} />}
         foldWorker={!!selectedItem && ['done', 'failed', 'cancelled'].includes(selectedItem.state)}
         working={working}
         workerGroups={workerGroups}

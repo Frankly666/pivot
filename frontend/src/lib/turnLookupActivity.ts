@@ -5,6 +5,11 @@ const MAX_OPEN = 64
 const MAX_RETIRED = 128
 export const WORK_LOOKUP_HINT_TTL_MS = 8_000
 
+export interface WorkLookupActivityView {
+  readonly has: (turnId: string | null) => boolean
+  readonly subscribe: (turnId: string, notify: () => void) => () => void
+}
+
 type OpenLookup = { turnId: string; expires: number; timer: ReturnType<typeof setTimeout> }
 
 export class TurnLookupActivityState {
@@ -18,9 +23,16 @@ export class TurnLookupActivityState {
     private readonly now = () => performance.now(),
   ) {}
 
-  readonly subscribe = (listener: () => void) => {
-    this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
+  /** Narrow view of this stream; unmount retires the observed turn's old hint. */
+  readonly view: WorkLookupActivityView = {
+    has: (turnId) => this.has(turnId),
+    subscribe: (turnId, notify) => {
+      this.listeners.add(notify)
+      return () => {
+        this.listeners.delete(notify)
+        this.dismiss(turnId)
+      }
+    },
   }
 
   has(turnId: string | null): boolean {
