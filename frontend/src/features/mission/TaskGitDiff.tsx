@@ -1,15 +1,15 @@
-import { File, MultiFileDiff } from '@pierre/diffs/react'
-import type { FileOptions } from '@pierre/diffs'
+import { File, FileDiff } from '@pierre/diffs/react'
+import { parseDiffFromFile, type FileOptions } from '@pierre/diffs'
 import type { GitFileBody } from '../../contracts/gitEvidence'
-import { useEffect, type CSSProperties } from 'react'
+import { useEffect, useMemo, type CSSProperties } from 'react'
 import { NATIVE_CHAT_DIFF_RENDER_OPTIONS, warmNativeChatDiffHighlighter } from '../../vendor/orca/src/renderer/src/components/native-chat/tools/diffs/native-chat-diff-worker-pool'
 
-// Orca v1.4.310 NativeChatDiffCardBody: same stacked classic diff, wrap,
+// Orca v1.4.310 NativeChatDiffCardBody: same stacked classic diff,
 // no inner file heading and matching chat tokens. No EditProvider or actions.
-const options = {
+const diffOptions = {
   ...NATIVE_CHAT_DIFF_RENDER_OPTIONS,
-  diffStyle: 'unified', overflow: 'wrap', disableFileHeader: true, hunkSeparators: 'simple',
-  diffIndicators: 'classic', parseDiffOptions: { preferredDiffLib: '@pierre/patches' },
+  diffStyle: 'unified', disableFileHeader: true, hunkSeparators: 'simple',
+  diffIndicators: 'classic',
   unsafeCSS: '[data-line],[data-no-newline],[data-gutter-buffer],[data-column-number]{--mix-light:0%;--mix-dark:0%}',
 } as const
 const style: CSSProperties & Record<`--${string}`, string> = {
@@ -34,24 +34,40 @@ const style: CSSProperties & Record<`--${string}`, string> = {
   '--diffs-bg-addition-number-override': 'var(--diff-added-gutter)',
   '--diffs-bg-deletion-number-override': 'var(--diff-removed-gutter)',
 }
-const fileOptions = { overflow: 'wrap', disableFileHeader: true } as const satisfies FileOptions<undefined, undefined>
+// A missing side is null, not an empty file. The worker omits rather than truncates oversized files.
+const side = (name: string, contents: string | null) => contents === null ? null : { name, contents }
 
-export default function TaskGitDiff({ file, selected }: { file: GitFileBody; selected: 'diff' | 'file' }) {
+export default function TaskGitDiff({ file, selected, wrap }: { file: GitFileBody; selected: 'diff' | 'file'; wrap: boolean }) {
   useEffect(() => warmNativeChatDiffHighlighter(file.path), [file.path])
-  // null means the version is genuinely absent. An empty string is a real file.
-  const side = (contents: string | null) => contents === null ? null : { name: file.path, contents }
+  const overflow = wrap ? 'wrap' : 'scroll'
+  const options = useMemo(() => ({ ...diffOptions, overflow }), [overflow])
+  const fileOptions = useMemo(() => ({ overflow, disableFileHeader: true }) satisfies FileOptions<undefined, undefined>, [overflow])
+  const { path, before, after } = file
+  const diff = useMemo(() => {
+    if (!before && !after) return null
+    try {
+      return parseDiffFromFile(side(path, before), side(path, after), { preferredDiffLib: '@pierre/patches' })
+    } catch {
+      return null
+    }
+  }, [path, before, after])
   if (selected === 'file') {
-    const which = side(file.after ?? file.before)
+    const which = side(path, after ?? before)
     if (!which || which.contents === '') return <p data-task-git-empty-file="">空文件</p>
     return <File file={which} options={fileOptions} style={style} />
   }
-  if (!file.before && !file.after) {
+  if (!before && !after) {
     return <p data-task-git-empty-file="">{file.status === 'added' ? '新增空文件' : '删除空文件'}</p>
   }
-  const oldFile = side(file.before)
-  const newFile = side(file.after)
-  const shared = { options, style }
-  if (oldFile && newFile) return <MultiFileDiff oldFile={oldFile} newFile={newFile} {...shared} />
-  if (oldFile) return <MultiFileDiff oldFile={oldFile} newFile={null} {...shared} />
-  return newFile ? <MultiFileDiff oldFile={null} newFile={newFile} {...shared} /> : null
+  if (!diff) return <p className="task-git-note" role="status">无法显示逐行改动。可以切换到「查看文件」。</p>
+  const count = diff.isPartial ? null : diff.hunks.reduce((totals, hunk) => ({
+    added: totals.added + hunk.additionLines,
+    deleted: totals.deleted + hunk.deletionLines,
+  }), { added: 0, deleted: 0 })
+  return <>
+    {count && diff.hunks.length > 0 && <p className="task-git-change-count">此文件 · 新增 {count.added} 行 · 删除 {count.deleted} 行</p>}
+    {diff.hunks.length > 0
+      ? <FileDiff fileDiff={diff} options={options} style={style} />
+      : <p className="task-git-note" role="status">没有可显示的逐行差异。</p>}
+  </>
 }
