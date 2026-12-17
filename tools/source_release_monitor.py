@@ -68,12 +68,8 @@ def _published(value):
         raise Mismatch("Stable publication time is in the future")
 
 
-def latest_source_release():
-    """Get (stable tag, exact commit) from the pinned, public GitHub repository.
-
-    The release establishes published channel membership, not code safety.
-    A later updater must revalidate both values before executing anything.
-    """
+def _release_record():
+    """Read release identity and the annotation from one pinned tag object."""
     repo = _read("")
     if (
         type(repo.get("id")) is not int or repo["id"] != REPO_ID or repo.get("full_name") != REPO
@@ -101,7 +97,34 @@ def latest_source_release():
     annotated = _read("/git/tags/" + tag_sha)
     if _sha(annotated.get("sha")) != tag_sha or annotated.get("tag") != tag:
         raise Mismatch("Annotated source tag differs")
-    return tag, _object_sha(annotated.get("object"), "commit")
+    return tag, _object_sha(annotated.get("object"), "commit"), annotated.get("message")
+
+
+def latest_source_release():
+    """Discover the stable tag and commit. This alone never authorizes a switch."""
+    return _release_record()[:2]
+
+
+def _details(record):
+    # Release descriptions can be edited. Only show and bind the annotation of
+    # the immutable release's tag, not a mutable body or a semver-based guess.
+    tag, commit, message = record
+    if type(message) is not str:
+        raise Mismatch("No update declaration")
+    heading, _, notes = message.replace("\r\n", "\n").partition("\n")
+    risk = {"Pivot-Update: non_breaking": "non_breaking",
+            "Pivot-Update: breaking_reversible": "breaking_reversible"}.get(heading)
+    notes = notes.rstrip("\n")
+    if (not risk or not notes.strip() or len(notes) > 4096
+            or any(line.lstrip().startswith("Pivot-Update:") for line in notes.splitlines())
+            or re.search(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069\ud800-\udfff]", notes)):
+        raise Mismatch("Invalid update declaration")
+    return tag, commit, notes, risk
+
+
+def latest_source_details():
+    """Resolve the exact tag, commit, notes and risk again before submitting."""
+    return _details(_release_record())
 
 
 def _git(checkout, *args):
@@ -146,7 +169,8 @@ class SourceReleaseMonitor:
     def _poll(self, stop):
         while not stop.is_set():
             try:
-                target = latest_source_release()
+                record = _release_record()
+                target = record[:2]
                 with self._lock:
                     if stop.is_set():
                         return
@@ -156,7 +180,7 @@ class SourceReleaseMonitor:
                         self._highest = target
                         self._seen.add(target[1])
                     state = "current" if target == self._installed else "available"
-                    self._state = (state, target, time.monotonic() + INTERVAL)
+                    self._state = (state, record, time.monotonic() + INTERVAL)
             except Exception:
                 # Keep serving the current build; never expose transport details or stale candidates.
                 with self._lock:
@@ -181,7 +205,22 @@ class SourceReleaseMonitor:
     def candidate(self):
         """The cached tag and commit, not permission to apply. Revalidate on confirmation."""
         state, release = self._active_state()
-        return release if state == "available" else None
+        return release[:2] if state == "available" else None
+
+    @property
+    def installed(self):
+        return self._installed
+
+    def candidate_details(self, *, fresh=False):
+        state, record = self._active_state()
+        if state != "available":
+            return None
+        details = _details(record)
+        if fresh:
+            self._bind(self._checkout / "pivot_app/main.py")
+            if latest_source_details() != details or self._active_state() != (state, record):
+                return None
+        return details
 
     @contextmanager
     def running(self, main_file):

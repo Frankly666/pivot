@@ -225,6 +225,40 @@ class SourceReleaseMonitorTests(unittest.TestCase):
                 self.assertEqual(watcher.snapshot(), {"state": "unavailable"})
                 self.assertIsNone(watcher.candidate())
 
+    def test_preview_annotation_is_cached_but_confirmation_reads_and_rebinds(self):
+        tag = "v1.2.0"
+        docs = self.metadata(body="Pivot-Update: non_breaking\nMutable body")
+        annotation = docs["/git/tags/" + self.objects[tag][0]]
+        annotation["message"] = "Pivot-Update: breaking_reversible\r\nCheck configuration.\n"
+        watcher, main = self.new_monitor()
+        with self.local_github(docs) as routes, watcher.running(main):
+            self.assertTrue(wait_for(watcher.candidate))
+            expected = (tag, self.objects[tag][1], "Check configuration.", "breaking_reversible")
+            self.assertEqual(watcher.candidate_details(), expected)
+            self.assertEqual(len(routes), 4)
+            self.assertEqual(watcher.candidate_details(fresh=True), expected)
+            self.assertEqual(len(routes), 8)
+            annotation["message"] = "Pivot-Update: non_breaking\nChanged declaration"
+            self.assertIsNone(watcher.candidate_details(fresh=True))
+            with patch.object(watcher, "_bind", side_effect=monitor.Mismatch):
+                with self.assertRaises(monitor.Mismatch):
+                    watcher.candidate_details(fresh=True)
+            with patch.object(monitor.time, "monotonic", return_value=time.monotonic() + monitor.INTERVAL + 1):
+                self.assertIsNone(watcher.candidate_details())
+        self.assertIsNone(watcher.candidate_details())
+
+    def test_missing_conflicting_or_unsafe_declaration_never_authorizes_switch(self):
+        docs = self.metadata(body="Pivot-Update: non_breaking\nMutable release body")
+        annotation = docs["/git/tags/" + self.objects["v1.2.0"][0]]
+        with self.local_github(docs):
+            for message in (None, "notes only", "Pivot-Update: unknown\nnotes",
+                            "Pivot-Update: non_breaking\n", "Pivot-Update: non_breaking\n\u202eunsafe",
+                            "Pivot-Update: non_breaking\nnotes\nPivot-Update: breaking_reversible",
+                            "Pivot-Update: non_breaking\n" + "n" * 4097):
+                annotation["message"] = message
+                with self.subTest(message=repr(message)[:50]), self.assertRaises(monitor.Mismatch):
+                    monitor.latest_source_details()
+
 
 if __name__ == "__main__":
     unittest.main()
