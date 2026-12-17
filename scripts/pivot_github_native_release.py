@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tarfile
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -407,9 +408,22 @@ def verify(directory, version, gh, *, released):
     require(gh.is_file() and os.access(gh, os.X_OK), "use a trusted system GitHub CLI binary")
     doc, manifest, measured = local_assets(directory, version)
     verify_actions(gh, directory, doc)
-    # Always exercise the actual runtime extractor and HTML entry check.
+    # Only run trusted local consumers from this exact checkout; never import from an archive.
+    from install import pivot as installer
+    repo = Path(__file__).resolve().parents[1]
+    require(git_id(repo, doc["commit"]) == doc["tree"] and hasattr(installer, "unpack_stable")
+            and Path(installer.__file__).resolve() == repo / "install/pivot.py", "recheck on the exact native release checkout")
+    args = SimpleNamespace(github_stable=True, version=version, build_commit=doc["commit"], build_tree=doc["tree"],
+                           bootstrap_sha256=sha(git(repo, "cat-file", "blob", doc["commit"] + ":install/pivot.py")))
     with TemporaryDirectory(prefix="pivot-native-stage-") as temp:
-        archive, payload = Path(temp) / "archive.tar", Path(temp) / "app"
+        root = Path(temp)
+        cold = root / "cold"
+        cold.mkdir(mode=0o700)
+        try:
+            installer.unpack_stable(args, cold, doc, directory / doc["source_name"])
+        except installer.Blocked as error:
+            raise UpdateError("first-install snapshot rejected by the actual bootstrap") from error
+        archive, payload = root / "archive.tar", root / "app"
         with open(directory / (manifest.archive_sha256 + ".tar"), "rb", opener=_regular_open) as incoming:
             stage_archive(incoming, manifest, archive, payload)
         check_web_slot(payload, doc["commit"], dict(manifest.files))

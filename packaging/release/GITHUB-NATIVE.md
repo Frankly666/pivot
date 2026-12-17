@@ -21,7 +21,7 @@ python3 -B scripts/pivot_github_native_release.py build \
 
 运行时锁是独立审核的严格 CI 锁子集；不放测试轮子、运行配置、账户凭据、数据库或日志。`--notes` 可传已审核的规范 JSON。同一运行基础后续更新，用 `--sequence N --previous-index /path/to/previous/pivot-release.json` 指定已独立验证的上个正式版名录。运行基础、数据库 schema 或 Worker 协议变化不走网页热更。
 
-将真实 Actions 输出的 `pivot-release.jsonl` 原样放入候选目录，再用可信系统的新版 GitHub CLI 验证：
+将真实 Actions 输出的 `pivot-release.jsonl` 原样放入候选目录。在该正式 tag 指向的干净 checkout（不加载附件内的代码）用可信系统的新版 GitHub CLI 验证：
 
 ```sh
 python3 -B scripts/pivot_github_native_release.py verify-build \
