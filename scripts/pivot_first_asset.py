@@ -5,7 +5,6 @@ from datetime import timedelta
 from hashlib import sha256
 from io import BytesIO
 import json
-import os
 import re
 import stat
 import tarfile
@@ -109,7 +108,7 @@ def project(git, read, repo, commit, product, web, wheelhouse, pin):
     require(all(name.endswith(".py") or name in BUILTINS for name in product),
             "unapproved first-install product path")
     files.update(product | web | wheel_files)
-    require(REQUIRED <= files.keys() and len(files) <= 6000 and sum(map(len, files.values())) <= 1024 * MIB,
+    require(REQUIRED | BUILTINS <= files.keys() and len(files) <= 6000 and sum(map(len, files.values())) <= 1024 * MIB,
             "incomplete or oversized first-install projection")
     for name, raw in files.items():
         require(all(re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,254}", p) for p in name.split("/"))

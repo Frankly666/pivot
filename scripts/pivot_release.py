@@ -19,7 +19,7 @@ import re
 import stat
 import subprocess
 import tarfile
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from urllib.parse import urlsplit
 import ssl
 import sys
@@ -37,6 +37,7 @@ from pivot_release_update.manifest import (
     validate_path, version_order,
 )
 from pivot_release_update.notes import MAX_NOTES, NOTES_PATH, read_notes
+from scripts import pivot_first_asset as first
 
 REPOSITORY = "Frankly666/pivot-agent-console"
 REPOSITORY_ID = 1487027785
@@ -330,6 +331,89 @@ def detached(raw, signature, key):
         raise UpdateError("release approval signature invalid") from error
 
 
+def _install_inputs(bundle, repo, wheelhouse, lock_pin, *, test_only=False):
+    """Rebuild approved inputs locally, without executing anything in the checkout."""
+    evidence = read_file(bundle / "build-evidence.json", APPROVAL_LIMIT)
+    record = build_receipt(evidence)
+    require(record["purpose"] == (TEST_BUILD_PURPOSE if test_only else BUILD_PURPOSE),
+            "not an approved build environment")
+    update_raw = read_file(bundle / "manifest.json", MAX_MANIFEST)
+    update = obj(update_raw, " ".join(KEYS))
+    subject = obj(read_file(bundle / "release-subject.json", APPROVAL_LIMIT))
+    require((record["commit"], record["tree"], record["version"], record["tag"],
+             sha(evidence), sha(update_raw), integer(update["sequence"]))
+            == (subject["commit"], subject["tree"], subject["version"], subject["tag"],
+                subject["build_evidence_sha256"], subject["manifest_sha256"], subject["sequence"])
+            and (update["version"], update["build_id"]) == (record["version"], record["commit"]),
+            "first-install and update builds differ")
+    verify_reproduction(repo, record, update["files"])
+    product, web = source_files(repo, record["commit"]), web_files(repo)
+    allowed = {name: hashed for name, hashed in update["files"].items()
+               if name not in {pair[0] for pair in EXTRA.values()}}
+    require(file_table(product | web) == allowed, "first-install and Web payloads differ")
+    bootstrap, files = first.project(git, read_file, repo, record["commit"], product, web, wheelhouse, lock_pin)
+    return record, update, subject, bootstrap, files
+
+
+def prepare_install(bundle, repo, wheelhouse, lock_pin, *, reuse=None, test_only=False):
+    """Produce signing bytes only. Never accept a key or sign in the build job."""
+    record, update, _, bootstrap, files = _install_inputs(bundle, repo, wheelhouse, lock_pin, test_only=test_only)
+    dates = {}
+    if reuse is not None:
+        previous = read_file(reuse, first.MIB)
+        prior = obj(previous)
+        dates = {"issued": prior["published_at"], "expires": prior["expires_at"]}
+    raw = first.manifest(record, update, bootstrap, files, **dates)
+    require(reuse is None or previous == raw, "renewal would change the immutable installation")
+    saved = bundle / "installation-wheels"
+    saved.mkdir(mode=0o700)
+    for name, body in files.items():
+        if name.startswith("wheelhouse/") and name.endswith(".whl"):
+            put(saved / name.split("/")[1], body)
+    put(bundle / "installation-manifest.json", raw)
+    return sha(raw)
+
+
+def install_subject(bundle, repo, trust, lock_pin, now, *, signature=None, test_only=False, observe_only=False):
+    """Bind two signed objects to one approval; reproduce the archive on each check."""
+    record, update, subject, bootstrap, files = _install_inputs(
+        bundle, repo, bundle / "installation-wheels", lock_pin, test_only=test_only)
+    raw = read_file(bundle / "installation-manifest.json", first.MIB)
+    install = obj(raw)
+    signing_input = first.manifest(record, update, bootstrap, files, issued=install["published_at"],
+                                   expires=install["expires_at"])
+    require(raw == signing_input, "first-install manifest does not reproduce the reviewed build")
+    creating = signature is not None
+    if not creating:
+        signature = read_file(bundle / "installation-manifest.sig", 64)
+    detached(raw, signature, trust.release)
+    prior = stamp(install["published_at"]) < stamp(update["published_at"])
+    require(stamp(install["published_at"]) <= now and (observe_only or prior or now < stamp(install["expires_at"])),
+            "installation manifest is outside the accepted interval")
+    require(prior or install["expires_at"] == update["expires_at"], "inconsistent installation validity")
+    name = first.filename(record["version"])
+    path = bundle / name
+    with (path.open("xb") if creating else TemporaryFile()) as stream:
+        first.archive(stream, raw, signature, files)
+        size = stream.tell()
+        if not creating:
+            stream.seek(0)
+            expected = hashlib.file_digest(stream, "sha256").hexdigest()
+    with open(path, "rb", opener=_regular_open) as archive:
+        checksum = _copy_exact(archive, _Discard(), size)
+    require(creating or checksum == expected, "first-install archive does not match the approved build")
+    subject["installation"] = {"name": name, "sha256": checksum, "size": size, "manifest_sha256": sha(raw),
+                               "runtime_lock_sha256": lock_pin, "renewal": prior}
+    combined = canonical_json(subject)
+    if creating:
+        put(bundle / "installation-manifest.sig", signature)
+        put(bundle / "distribution-subject.json", combined)
+    else:
+        require(combined == read_file(bundle / "distribution-subject.json", APPROVAL_LIMIT),
+                "first-install asset is not bound to the approved release")
+    return combined
+
+
 def review_template(subject, acceptance_sha, clearance_sha, observed_receipt, expected_head, empty, now,
                     *, test_only=False):
     require(now.tzinfo is not None, "trusted clock required")
@@ -395,7 +479,10 @@ def prepared(bundle, approval, approval_sig, manifest_sig, trust, now, *, review
     v1(subject)
     evidence = read_file(bundle / "build-evidence.json", APPROVAL_LIMIT)
     record = build_receipt(evidence)
-    review = validate_review(approval, approval_sig, trust, subject_raw, record, now,
+    # Only legacy synthetic fixtures can omit the separately signed installer.
+    full = not test_only or (bundle / "distribution-subject.json").exists()
+    proof = read_file(bundle / "distribution-subject.json", APPROVAL_LIMIT) if full else subject_raw
+    review = validate_review(approval, approval_sig, trust, proof, record, now,
                              test_only=test_only, observe_only=observe_only)
     raw = read_file(bundle / "manifest.json", MAX_MANIFEST)
     at = stamp(obj(raw)["published_at"]) if observe_only else now
@@ -415,6 +502,11 @@ def prepared(bundle, approval, approval_sig, manifest_sig, trust, now, *, review
     }
     require(subject_raw == canonical_json(expected) and (manifest.os, manifest.arch, manifest.updater_protocol)
             == ("linux", "amd64", 1), "approved release subject does not match the authenticated files")
+    if full:
+        pin = digest(obj(proof)["installation"]["runtime_lock_sha256"])
+        require(install_subject(bundle, review_repo, trust, pin, now, test_only=test_only,
+                                observe_only=observe_only) == proof, "installation approval changed")
+        subject = obj(proof)
     declared = dict(manifest.files)
     verify_reproduction(review_repo, record, declared)
     require(not any(path.startswith("plugins/") or path.endswith(".map") for path in declared)
@@ -582,8 +674,13 @@ def verify_release_remote(candidate, remote, source):
     ref = remote.api("/git/ref/tags/" + tag)
     require(ref.get("ref") == "refs/tags/" + tag, "GitHub returned a different tag")
     target = _object_field(ref, "object")
+    install = subject.get("installation")
+    if install:
+        require(target.get("type") == "tag", "stable installation requires an annotated tag")
     if target.get("type") == "tag":
         annotated = remote.api("/git/tags/" + oid(target.get("sha")))
+        if install:
+            require(annotated.get("sha") == target["sha"], "annotated tag identity changed")
         require(annotated.get("tag") == tag, "annotated Git tag does not match the published version")
         target = _object_field(annotated, "object")
     require(target.get("type") == "commit" and oid(target.get("sha")) == subject["commit"],
@@ -602,6 +699,13 @@ def verify_release_remote(candidate, remote, source):
     exact = [asset for asset in assets if asset.get("name") == name]
     require(len(exact) == 1 and exact[0].get("state") == "uploaded" and exact[0].get("size") == manifest.archive_size
             and exact[0].get("digest") in (None, "sha256:" + manifest.archive_sha256), "exact release asset missing or mismatched")
+    if install:
+        cold = [asset for asset in assets if asset.get("name") == install["name"]]
+        require(len(assets) == 2 and len(cold) == 1 and cold[0].get("state") == "uploaded"
+                and cold[0].get("size") == install["size"] and cold[0].get("digest") == "sha256:" + install["sha256"]
+                and exact[0].get("digest") == "sha256:" + manifest.archive_sha256,
+                "expected exactly two independently approved release assets")
+        first.verify_public(source, manifest.release.version, install, _copy_exact, _Discard())
     # Verify the same public byte stream that the installed updater will consume.
     # Do not use browser_download_url, target_commitish or the API digest as proof.
     with source.open_archive(manifest) as incoming:
@@ -615,7 +719,9 @@ class _Discard:
 
 
 def check_predecessor(raw, candidate, trust, now):
+    reused = candidate.subject.get("installation", {}).get("renewal", False)
     if raw is None:
+        require(not reused, "cannot first-publish an old installation")
         require(candidate.review["allow_empty_channel"], "first stable promotion was not independently approved")
         return
     require(not candidate.review["allow_empty_channel"], "channel is no longer empty; review the current release")
@@ -641,6 +747,7 @@ def check_predecessor(raw, candidate, trust, now):
                 and stamp(next_doc["published_at"]) > previous_issued
                 and stamp(next_doc["expires_at"]) > previous.expires_at, "renewal changed release content or did not advance validity")
     else:
+        require(not reused, "new versions need their own installation snapshot")
         require(new.sequence > old.sequence and version_order(new.version) > version_order(old.version)
                 and new.build_id != old.build_id, "stable release must advance version, build and sequence")
 
@@ -702,11 +809,24 @@ def cli(argv=None):
     pack = sub.add_parser("prepare", help="write unsigned deterministic archive, manifest and release subject")
     for name in ("repo", "spec", "build-evidence", "compatibility", "notes", "out"):
         pack.add_argument("--" + name, required=True, type=Path)
+    cold = sub.add_parser("prepare-install", help="project the exact unsigned installation manifest")
+    cold.add_argument("--repo", required=True, type=Path)
+    cold.add_argument("--bundle", required=True, type=Path)
+    cold.add_argument("--wheelhouse", required=True, type=Path)
+    cold.add_argument("--runtime-lock-sha256", required=True)
+    cold.add_argument("--reuse-install-manifest", type=Path)
+    bind = sub.add_parser("bind-install", help="verify a detached installation signature and bind both assets")
+    for name in ("bundle", "review-repo", "installation-signature"):
+        bind.add_argument("--" + name, required=True, type=Path)
     review = sub.add_parser("approval-template", help="write exact bytes for the independent approver, not an approval")
     for name in ("bundle", "acceptance", "clearance", "observed-ci-evidence", "review-repo", "out"):
         review.add_argument("--" + name, required=True, type=Path)
     review.add_argument("--expected-channel-head", required=True)
     review.add_argument("--first-release", action="store_true")
+    for command in (review, bind):
+        command.add_argument("--trust", required=True)
+        command.add_argument("--trust-sha256", required=True)
+        command.add_argument("--runtime-lock-sha256", required=True)
     authorize = sub.add_parser("seal", help="verify both detached signatures and write the one-file channel snapshot")
     plan = sub.add_parser("plan-promotion", help="verify the exact existing GitHub Release and produce a CAS request, not a push")
     for command in (authorize, plan):
@@ -732,8 +852,17 @@ def cli(argv=None):
         elif args.action == "prepare":
             subject = prepare(args.repo, args.spec, args.build_evidence, args.compatibility, args.notes, args.out)
             print(subject.decode("ascii"))
+        elif args.action == "prepare-install":
+            print(prepare_install(args.bundle, args.repo, args.wheelhouse, args.runtime_lock_sha256,
+                                  reuse=args.reuse_install_manifest))
+        elif args.action == "bind-install":
+            subject = install_subject(args.bundle, args.review_repo, trusted_keys(Path(args.trust), args.trust_sha256),
+                                      args.runtime_lock_sha256, now,
+                                      signature=read_file(args.installation_signature, 64))
+            print(subject.decode("ascii"))
         elif args.action == "approval-template":
-            subject = read_file(args.bundle / "release-subject.json", APPROVAL_LIMIT)
+            subject = install_subject(args.bundle, args.review_repo, trusted_keys(Path(args.trust), args.trust_sha256),
+                                      args.runtime_lock_sha256, now)
             observed = read_file(args.observed_ci_evidence, APPROVAL_LIMIT)
             require(observed == read_file(args.bundle / "build-evidence.json", APPROVAL_LIMIT),
                     "approved publisher receipt differs from the independently observed tag attempt")
