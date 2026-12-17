@@ -84,7 +84,10 @@ def create_app(settings: AppSettings | None = None, *, stream_fn: StreamFn | Non
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
-        return {"ok": True, "contract": "pivot2", "plugins": len(plugins.list_views())}
+        # U2 source-update acceptance marker: this key exists only in the
+        # switched revision. Additive so existing health consumers stay valid.
+        return {"ok": True, "contract": "pivot2", "plugins": len(plugins.list_views()),
+                "source_update_marker": "u2-observability"}
 
     @app.get("/api/v1/user/release-status",
              response_model=dict[str, str | bool] if source_updates is not None else dict[str, str])
