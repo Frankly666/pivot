@@ -658,9 +658,12 @@ class PublisherTest(unittest.TestCase):
             self.plan(remote, source)
         self.assertEqual(source.calls, [])
 
-    def test_workflow_template_is_inert_readonly_and_pins_actions(self):
+    def test_activated_workflow_matches_reviewed_template(self):
         root = Path(__file__).resolve().parents[1]
-        text = (root / "packaging/release/workflows/tag-candidate.yml").read_text()
+        template = root / "packaging/release/workflows/tag-candidate.yml"
+        activated = root / ".github/workflows/tag-candidate.yml"
+        self.assertEqual(activated.read_bytes(), template.read_bytes())
+        text = template.read_text()
         import yaml
         doc = yaml.load(text, Loader=yaml.BaseLoader)
         self.assertEqual(doc["on"], {"push": {"tags": ["v*"]}})
@@ -671,7 +674,6 @@ class PublisherTest(unittest.TestCase):
             if "run" in step:
                 subprocess.run(["bash", "-n"], input=step["run"], text=True, check=True)
                 self.assertNotRegex(step["run"], re.compile(r"\b(gh|upload-artifact|curl|git push|openssl)\b"))
-        self.assertFalse((root / ".github/workflows/tag-candidate.yml").exists())
         self.assertNotIn("secrets.", text)
 
 

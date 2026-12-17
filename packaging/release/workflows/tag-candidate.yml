@@ -1,4 +1,4 @@
-# Inert template. Separate owner-approved activation at .github/workflows/tag-candidate.yml.
+# Reviewed workflow. The active file is .github/workflows/tag-candidate.yml and must match this file.
 # Protected annotated tags only. Never creates or publishes a GitHub Release.
 name: Pivot Linux release candidate and GitHub provenance
 on:

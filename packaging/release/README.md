@@ -7,7 +7,7 @@
 启动器、控制器、运行时、数据库迁移、Worker、Magpie、插件和用户数据不由此包更新。
 旧安装如何首次接入 U1 见 [网页更新契约](../../docs/WEB_SERVER_UPDATE.md)。
 
-**当前未启用正式发布。** 模板并非线上 workflow；下列写操作必须由获准维护者在真实验收及
+**正式构建只由受保护 tag 触发。** 已审核工作流是 `.github/workflows/tag-candidate.yml`，必须与 [只读模板](workflows/tag-candidate.yml) 逐字节一致；它不创建、不发布 Release。下列写操作必须由获准维护者在真实验收及
 公开许可通过后亲自执行。从未批准的源码候选、内网实例、私有 QA 仓、日志、数据库、凭据或
 生产私钥取得的内容不能放进公开仓、工作流日志或制品。当前不自动公开任何候选。
 
@@ -29,7 +29,7 @@
    补齐独立批准的 Linux/amd64 Python wheel hash lock
    `packaging/release/python-linux-amd64.lock`，把锁摘要设置为仓变量
    `PIVOT_CI_PYTHON_LOCK_SHA256`。缺锁即停，不用浮动依赖替代。
-   审核[只读 tag 模板](workflows/tag-candidate.yml)后才可移到 `.github/workflows/tag-candidate.yml`。
+   已审核[只读 tag 工作流](workflows/tag-candidate.yml)已接入 `.github/workflows/tag-candidate.yml`，两份必须逐字节一致。
    它只做真实构建、公共回归及摘要，不上传任何候选、私有用例和测试报告。
    固定 Action 版本须单独审核，CI 不需要写 Token 或密钥。
    若团队把后续执行也自动化，签发/发布只能使用受保护的已审核 job 和批准环境；

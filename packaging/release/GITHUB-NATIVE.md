@@ -1,6 +1,6 @@
 # GitHub 原生不可变发行：Pivot Linux amd64
 
-当前仅为候选流程，未启用正式发布。只使用原仓库的 GitHub Actions 构建证明和 GitHub 不可变 Release，不配置 Pivot 私钥，不另设发布地址，不替换既有签章模式。部署目标为 Linux x86_64 上的 Web 服务。
+已审核的 tag 工作流位于 `.github/workflows/tag-candidate.yml`，必须与 `workflows/tag-candidate.yml` 逐字节一致。它只在受保护的 annotated tag 上构建并出具 GitHub Actions 证明，不创建、不发布 Release。正式版以同一次运行的四件附件和不可变 Release 核验为准。只使用原仓库的 GitHub Actions 构建证明和 GitHub 不可变 Release，不配置 Pivot 私钥，不另设发布地址，不替换既有签章模式。部署目标为 Linux x86_64 上的 Web 服务。
 
 ## 固定四件附件
 
