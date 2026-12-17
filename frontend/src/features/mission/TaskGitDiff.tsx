@@ -1,4 +1,4 @@
-import { File, FileDiff } from '@pierre/diffs/react'
+import { File, FileDiff, type FileDiffOptions } from '@pierre/diffs/react'
 import { parseDiffFromFile, type FileOptions } from '@pierre/diffs'
 import type { GitFileBody } from '../../contracts/gitEvidence'
 import { useEffect, useMemo, type CSSProperties } from 'react'
@@ -34,14 +34,20 @@ const style: CSSProperties & Record<`--${string}`, string> = {
   '--diffs-bg-addition-number-override': 'var(--diff-added-gutter)',
   '--diffs-bg-deletion-number-override': 'var(--diff-removed-gutter)',
 }
+// In scroll mode the sticky number column overlays moving code. Its surface
+// must be opaque so the code cannot show through the line numbers.
+const scrollStyle = {
+  ...style, '--diffs-bg-context-gutter-override': 'var(--surface, light-dark(#fff, #1b1b1d))',
+}
 // A missing side is null, not an empty file. The worker omits rather than truncates oversized files.
 const side = (name: string, contents: string | null) => contents === null ? null : { name, contents }
 
 export default function TaskGitDiff({ file, selected, wrap }: { file: GitFileBody; selected: 'diff' | 'file'; wrap: boolean }) {
   useEffect(() => warmNativeChatDiffHighlighter(file.path), [file.path])
   const overflow = wrap ? 'wrap' : 'scroll'
-  const options = useMemo(() => ({ ...diffOptions, overflow }), [overflow])
+  const options = useMemo(() => ({ ...diffOptions, overflow }) satisfies FileDiffOptions<undefined, undefined>, [overflow])
   const fileOptions = useMemo(() => ({ overflow, disableFileHeader: true }) satisfies FileOptions<undefined, undefined>, [overflow])
+  const codeStyle = wrap ? style : scrollStyle
   const { path, before, after } = file
   const diff = useMemo(() => {
     if (!before && !after) return null
@@ -54,7 +60,7 @@ export default function TaskGitDiff({ file, selected, wrap }: { file: GitFileBod
   if (selected === 'file') {
     const which = side(path, after ?? before)
     if (!which || which.contents === '') return <p data-task-git-empty-file="">空文件</p>
-    return <File file={which} options={fileOptions} style={style} />
+    return <File file={which} options={fileOptions} style={codeStyle} />
   }
   if (!before && !after) {
     return <p data-task-git-empty-file="">{file.status === 'added' ? '新增空文件' : '删除空文件'}</p>
@@ -67,7 +73,7 @@ export default function TaskGitDiff({ file, selected, wrap }: { file: GitFileBod
   return <>
     {count && diff.hunks.length > 0 && <p className="task-git-change-count">此文件 · 新增 {count.added} 行 · 删除 {count.deleted} 行</p>}
     {diff.hunks.length > 0
-      ? <FileDiff fileDiff={diff} options={options} style={style} />
+      ? <FileDiff fileDiff={diff} options={options} style={codeStyle} />
       : <p className="task-git-note" role="status">没有可显示的逐行差异。</p>}
   </>
 }

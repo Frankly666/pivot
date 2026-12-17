@@ -1,8 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { GitFileBody, GitSnapshot } from '../src/contracts/gitEvidence'
 import TaskGitDiff from '../src/features/mission/TaskGitDiff'
 import { TaskGitFiles, TaskGitPreview } from '../src/features/mission/TaskGitEvidence'
+
+// SSR has no Web Worker global. Keep the real pinned parser and renderer in this test.
+vi.mock('../src/vendor/orca/src/renderer/src/components/native-chat/tools/diffs/native-chat-diff-worker-pool', () => ({
+  NATIVE_CHAT_DIFF_RENDER_OPTIONS: {},
+  warmNativeChatDiffHighlighter: () => undefined,
+}))
 
 const file = { id: 'a'.repeat(64), path: 'examples/a-change.ts', status: 'modified' as const }
 const snapshot = {
@@ -36,7 +42,7 @@ describe('read-only Git evidence presentation', () => {
     expect(failed).not.toContain('查看文件')
   })
 
-  it('uses parsed change counts, not context or HTML, and distinguishes an absent side from an empty file', () => {
+  it('uses parsed change counts without context and distinguishes an absent side from an empty file', () => {
     expect(diffHtml({ ...file, before: 'same\nold\nend\n', after: 'same\nnext\nlast\nend\n' }))
       .toContain('此文件 · 新增 2 行 · 删除 1 行')
     expect(diffHtml({ ...file, status: 'added', before: null, after: 'one\ntwo' }))
