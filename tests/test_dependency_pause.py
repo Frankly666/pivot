@@ -136,14 +136,30 @@ def test_plain_pause_is_scoped_and_works_without_a_model(database, tmp_path):
         assert ledger.claim_job(wid, 1).task_id == a.id
 
 
-def test_cancelled_producer_cannot_create_a_permanently_queued_dependent(database, tmp_path):
+def test_legacy_followup_requires_accepted_evidence_after_cancelled_source(database, tmp_path):
     app = create_app(_settings(database, tmp_path))
-    with TestClient(app):
+    with TestClient(app) as cli:
         ledger = app.state.ledger
+        worker = _enroll(ledger)
         upstream = ledger.create_task("up", SPEC)
+        first = ledger.claim_job(worker, 1)
+        abandoned = _upload(ledger, worker, first, "旧报告未验收")
         ledger.cancel_task("cancel", upstream.id, "user")
-        with pytest.raises(LedgerError, match="上游任务"):
-            ledger.create_task("new", replace(SPEC, after_task=upstream.id))
+        follow = cli.post(f"/api/v1/user/tasks/{upstream.id}/followup",
+                          json={"plugin": "research", "title": "继续", "goal": "独立复核"})
+        follow.raise_for_status()
+        assert "上游已取消" in follow.json()["next_action"]
+        assert not ledger.claim_job(worker, 1).job_id
+        ledger.create_task("redo", replace(SPEC, continue_task=upstream.id))
+        fresh = ledger.claim_job(worker, 1)
+        assert fresh.task_id == upstream.id and fresh.job_id != first.job_id
+        assert not ledger.claim_job(worker, 1).job_id
+        ref = _upload(ledger, worker, fresh, "新报告已核对")
+        assert ledger.ingest_event(worker, _event(fresh, "fresh", refs=[ref])).status == "accepted"
+        downstream = ledger.claim_job(worker, 1)
+        assert downstream.task_id == follow.json()["id"]
+        bound, = downstream.envelope["upstream"]
+        assert bound["job_id"] == fresh.job_id and bound["sha256"] == ref["sha256"] != abandoned["sha256"]
 
 
 def test_declined_report_cannot_be_reused_by_new_job_or_after_resume(database, tmp_path):

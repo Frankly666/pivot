@@ -76,12 +76,16 @@ def create_task_in_tx(db: Session, key: str, spec: TaskSpec, clean_title: str, c
     allowed = set((pol.value or {}).get("allowed_access", ["readonly", "worktree", "external"])) if pol else {"readonly", "worktree", "external"}
     if spec.access not in allowed:
         raise LedgerError("policy_denied", f"策略不允许权限档 {spec.access}", status=403)
+    source = None
     if spec.after_task is not None:
         if spec.continue_task or not spec.after_task:
             raise LedgerError("invalid_dependency", "续作不能同时更换上游来源。")
-        dependency(db, spec.after_task, spec.session_id)
+        source = dependency(db, spec.after_task, spec.session_id)
     now = utcnow()
     task_row, iteration = _upsert_or_continue_task(db, spec, clean_title, clean_goal, now)
+    if source and source.state == "cancelled" and task_row.access == "readonly":
+        # The legacy followup API permits this card. A cancelled source is never evidence.
+        task_row.next_action = "上游已取消，请先在上游卡内续作并验收新报告"
     job_id = f"job_{uuid.uuid4().hex[:14]}"
     goal, rework_note = clean_goal, None
     if spec.continue_task:
