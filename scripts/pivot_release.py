@@ -468,8 +468,9 @@ def sealed(bundle, proofs, trust, now, *, review_repo, test_only=False, observe_
 class GitHubReads:
     """Fixed public reads. No credentials, URLs supplied by REST, redirects or mutations."""
 
-    def __init__(self):
+    def __init__(self, token=None):
         # Do not use create_default_context: it can enable ambient SSLKEYLOGFILE.
+        self._token = token
         self._tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         paths = ssl.get_default_verify_paths()
         cafile = paths.openssl_cafile if Path(paths.openssl_cafile).is_file() else None
@@ -481,6 +482,8 @@ class GitHubReads:
         headers = {"Accept-Encoding": "identity", "Cache-Control": "no-cache", "User-Agent": "Pivot-Stable-Publisher/1"}
         if json_api:
             headers.update({"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10"})
+        if self._token:
+            headers["Authorization"] = "Bearer " + self._token
         route = urlsplit(url)
         host = "api.github.com" if json_api else "raw.githubusercontent.com"
         require(route.scheme == "https" and route.netloc == host and not route.query and not route.fragment,

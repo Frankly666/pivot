@@ -211,10 +211,13 @@ class SignedSnapshot(unittest.TestCase):
 
     def test_scheme_and_connector_uid_are_explicit_before_source_access(self):
         for opts in ({"origin": "https://pivot.example.test"}, {"origin": "http://pivot.example.test:80"},
-                     {"origin": "http://127.0.0.1"}, {"ingress_uid": os.geteuid()}, {"ingress_uid": 0},
-                     {"ingress_uid": None}):
+                     {"origin": "http://127.0.0.1"}, {"ingress_uid": os.geteuid()}, {"ingress_uid": 0}):
             with self.subTest(opts=opts):
                 self.reject(**opts)
+        omitted = self.cli(ingress_uid=None)
+        self.assertEqual(omitted.returncode, 0, omitted.stderr)
+        self.assertIn("未安装、未启动", omitted.stdout)
+        self.assertFalse(self.target.exists())
 
 
 class ServiceContract(unittest.TestCase):
@@ -240,7 +243,11 @@ class ServiceContract(unittest.TestCase):
         record = self.base / "installation.json"
         raw = json.dumps(self.cfg).encode()
         record.write_bytes(raw)
-        with patch.object(service, "BASE", self.base), patch.dict(service.os.environ, {}, clear=True):
+        os.chown(self.base, 1000, 1000)
+        self.base.chmod(0o700)
+        with patch.object(service, "BASE", self.base), patch.object(service.os, "getuid", return_value=1000), \
+                patch.object(service.os, "getgid", return_value=1000), \
+                patch.dict(service.os.environ, {}, clear=True):
             with self.assertRaises(service.local.Blocked):
                 service.read_config()
             with patch.dict(service.os.environ, {"PIVOT_REVIEWED_INSTALLATION_SHA256": digest(raw)}):
@@ -251,11 +258,15 @@ class ServiceContract(unittest.TestCase):
 
     def test_pinned_runtime_maximum_connector_uid_matches_signed_precheck(self):
         record = self.base / "installation.json"
+        os.chown(self.base, 1000, 1000)
+        self.base.chmod(0o700)
         for uid, correct in ((2**31 - 1, True), (2**31, False), (True, False), (0, False), (os.geteuid(), False)):
             with self.subTest(uid=uid):
                 raw = json.dumps(dict(self.cfg, ingress_uid=uid)).encode()
                 record.write_bytes(raw)
                 with patch.object(service, "BASE", self.base), \
+                        patch.object(service.os, "getuid", return_value=1000), \
+                        patch.object(service.os, "getgid", return_value=1000), \
                         patch.dict(service.os.environ, {"PIVOT_REVIEWED_INSTALLATION_SHA256": digest(raw)}):
                     if correct:
                         self.assertEqual(service.read_config()["ingress_uid"], uid)
