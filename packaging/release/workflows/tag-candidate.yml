@@ -23,9 +23,11 @@ jobs:
           PIVOT_CI_PYTHON_LOCK_SHA256: ${{ vars.PIVOT_CI_PYTHON_LOCK_SHA256 }}
         run: |
           set -euo pipefail
+          test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF_TYPE" = tag
           test "$GITHUB_REF_PROTECTED" = true
+          test "$GITHUB_REPOSITORY_ID" = 1487027785
           test "$GITHUB_REF" = "refs/tags/$GITHUB_REF_NAME"
           test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/tag-candidate.yml@$GITHUB_REF"
           test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
@@ -38,9 +40,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12.16'
+      - name: Check both Linux locks and every npm archive pin before dependency installation
+        env:
+          PIVOT_CI_PYTHON_LOCK_SHA256: ${{ vars.PIVOT_CI_PYTHON_LOCK_SHA256 }}
+        run: python -I -B packaging/release/check_build_inputs.py
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.24.0'
+          package-manager-cache: false
       - name: Build and check public release code without private fixtures
         shell: bash
         env:
@@ -50,10 +57,11 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip --isolated --disable-pip-version-check install --no-compile --only-binary=:all: --require-hashes -r packaging/release/python-linux-amd64.lock
-          npm --prefix frontend ci --no-audit --no-fund
+          python -m pip --isolated check
+          npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
           npm --prefix frontend run build
           npm --prefix frontend test
-          python -B -m pytest -p no:cacheprovider tests/test_release_discovery.py tests/test_release_update.py tests/test_release_publisher.py
+          python -B -m pytest -p no:cacheprovider tests/test_release_discovery.py tests/test_release_update.py tests/test_release_publisher.py tests/test_release_build_inputs.py
           test -z "$(git status --porcelain --untracked-files=no)"
           version="$(printf '%s' "$GITHUB_REF_NAME" | cut -c2-)"
           python -B scripts/pivot_release.py measure-build --repo . --commit "$GITHUB_SHA" \
