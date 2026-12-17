@@ -26,11 +26,15 @@ class Profile:
     sharing_gid: int
     public_origin: str
     stable_origin: str | None
-    raw_key: bytes
+    raw_key: bytes | None
     base_digest: str
     ca_file: Path | None
     db_description: Path
     source: str = "https-origin-v1"
+    gh: Path | None = None
+    gh_sha256: str | None = None
+    trusted_root: Path | None = None
+    trusted_root_sha256: str | None = None
 
     @property
     def gate(self):
@@ -74,6 +78,7 @@ HOST_FIELDS = frozenset({
     "public_origin", "base_digest", "db_description",
 })
 GITHUB_SOURCE = "github-official-v1"
+NATIVE_SOURCE = "github-immutable-v1"
 
 
 def _decode_profile(raw):
@@ -85,11 +90,20 @@ def _decode_profile(raw):
         fields = {"v", "raw_key"} | HOST_FIELDS
         if cfg["v"] == 1 and cfg.keys() == fields | {"stable_origin", "ca_file"}:
             pass  # Exact existing contract. HTTPS origin and CA checks remain in HttpsSource.
-        elif (cfg["v"] == 2 and cfg.keys() == fields | {"source"}
-              and cfg["source"] == GITHUB_SOURCE):
+        elif (cfg["v"] == 2 and cfg.keys() == fields | {"source"} and cfg["source"] == GITHUB_SOURCE) or (
+                cfg["v"] == 3 and cfg.keys() == HOST_FIELDS | {
+                    "v", "source", "gh", "gh_sha256", "trusted_root", "trusted_root_sha256"}
+                and cfg["source"] == NATIVE_SOURCE):
             from pivot_cloud.auth import authority
             authority(cfg["public_origin"], scheme="http")
             cfg.update(stable_origin=None, ca_file=None)
+            if cfg["source"] == NATIVE_SOURCE:
+                cfg["raw_key"] = None
+                for name in ("gh", "trusted_root"):
+                    cfg[name] = Path(cfg[name])
+                    if not cfg[name].is_absolute() or ".." in cfg[name].parts or digest(
+                            cfg[name + "_sha256"]) == "0" * 64:
+                        raise UpdateError("invalid native verifier policy")
             if (cfg["raw_key"] == "0" * 64 or ".." in Path(cfg["db_description"]).parts
                     or any(not Path(cfg[name]).is_dir() for name in ("app_base", "release_root"))):
                 raise UpdateError("bad managed GitHub profile")
@@ -107,7 +121,8 @@ def _decode_profile(raw):
             cfg[name] = Path(cfg[name])
             if not cfg[name].is_absolute() or (name != "db_description" and cfg[name].resolve(strict=True) != cfg[name]):
                 raise UpdateError("unexpected managed directory")
-        cfg["raw_key"] = bytes.fromhex(digest(cfg["raw_key"]))
+        if cfg.get("source") != NATIVE_SOURCE:
+            cfg["raw_key"] = bytes.fromhex(digest(cfg["raw_key"]))
         digest(cfg["base_digest"])
         return Profile(**cfg)
     except (TypeError, ValueError, AttributeError, RecursionError, OSError) as error:
@@ -116,6 +131,13 @@ def _decode_profile(raw):
 
 def release_source(profile: Profile, *, now):
     """This choice is made once by the protected controller, never by the browser."""
+    if profile.source == NATIVE_SOURCE:
+        if profile.raw_key is not None or profile.stable_origin is not None or profile.ca_file is not None:
+            raise UpdateError("mixed native release source")
+        from .github_native import NativeSource
+        return NativeSource(profile, now=now)
+    if any(v is not None for v in (profile.gh, profile.gh_sha256, profile.trusted_root, profile.trusted_root_sha256)):
+        raise UpdateError("mixed legacy release source")
     if profile.source == "https-origin-v1" and profile.stable_origin:
         from .artifact import HttpsSource
         return HttpsSource(profile.stable_origin, ca_file=profile.ca_file)

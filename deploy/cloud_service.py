@@ -54,10 +54,16 @@ def read_config():
     return cfg
 
 
-def service_unit(base, uid, gid, pin):
+def service_unit(base, uid, gid, pin, *, managed=None):
     # No parameters from the URL, credentials, or shell substitutions in this file.
     check(re.fullmatch(r"[0-9a-f]{64}", pin), "缺少受审服务运行时绑定。")
     run = f"/usr/bin/python3 -I -B -S /usr/local/libexec/pivot2-v1/bootstrap.py --service {base} {pin}"
+    extra = ""
+    if managed is not None:
+        profile, expected = managed
+        check(re.fullmatch(r"/[a-zA-Z0-9_./-]+", str(profile)) and ".." not in Path(profile).parts
+              and re.fullmatch(r"[0-9a-f]{64}", expected), "管理员更新入口未固定。")
+        extra = f" --web-update {profile} {expected}"
     return f"""[Unit]
 Description=Pivot V1 private workspace
 After=network.target
@@ -72,8 +78,8 @@ WorkingDirectory={base}/app
 RuntimeDirectory=pivot2-v1
 RuntimeDirectoryMode=0750
 UMask=0077
-ExecStart={run} start
-ExecStartPost={run} ready
+ExecStart={run} start{extra}
+ExecStartPost={run} ready{extra}
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=150
