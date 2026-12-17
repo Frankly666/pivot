@@ -1,6 +1,6 @@
 import { followColumn, revealColumn } from './columnScrollTarget'
 import { Button } from '../../ui/primitives'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { X } from 'lucide-react'
 import { LayoutGroup } from 'motion/react'
 import type { CardAction, CardActionRequest, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
@@ -92,12 +92,15 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
 
   const openTask = useCallback((item: WorkItemDto, origin?: HTMLElement | null) => {
     const active = document.activeElement
-    taskTriggerRef.current = origin ?? (active?.closest('.mc-panel') ? document.querySelector('button[aria-controls="work-panel"]')
-      : active instanceof HTMLElement ? active : null)
+    const card = active?.closest<HTMLElement>('[data-mission-card-id]')
+    const title = card?.dataset.missionCardId === item.id ? card.querySelector<HTMLElement>('.card__goal') : null
+    taskTriggerRef.current = origin ?? title ?? (active?.closest('.mc-panel') && !sidebarVisible
+      ? stageRef.current?.querySelector<HTMLElement>('button[aria-controls="work-panel"]') ?? null
+      : active instanceof HTMLElement && active !== document.body ? active : null)
     dispatchOpener.current = null
     setGlobalDrawerOpen(false)
     setSelectedId((current) => (current === item.id ? null : item.id))
-  }, [setGlobalDrawerOpen])
+  }, [setGlobalDrawerOpen, sidebarVisible])
   const openGlobalDrawer = useCallback(() => {
     dispatchOpener.current = null
     setSelectedId(null)
@@ -149,19 +152,17 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
     return followColumn(board, column)
   }, [selectedId, isCompact, reduce])
   const closeTask = useCallback(() => {
+    const trigger = taskTriggerRef.current
+    taskTriggerRef.current = null
     setSelectedId(null)
     requestAnimationFrame(() => {
-      const trigger = taskTriggerRef.current
+      if (taskTriggerRef.current) return
       const fallback = trigger?.hasAttribute('data-work-search') ? searchReturnFocus() : null
-      const target = trigger?.isConnected && trigger.getClientRects().length ? trigger : fallback ?? (selectedId && boardCard(boardRef.current, selectedId)?.querySelector<HTMLElement>('.card__goal'))
+      const target = trigger?.isConnected && trigger.getClientRects().length && !trigger.closest('[inert]')
+        ? trigger : fallback ?? (selectedId && boardCard(boardRef.current, selectedId)?.querySelector<HTMLElement>('.card__goal'))
       if (target) target.focus({ preventScroll: true })
     })
   }, [selectedId, searchReturnFocus])
-  const handleTaskFocus = useCallback((event: FocusEvent<HTMLDivElement>) => {
-    if (event.target.closest('[data-mission-card-id]') || event.target === event.currentTarget) {
-      taskTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    }
-  }, [])
   // W-A03/W-B03 second rework: 待你处理 receives EVERY session-level
   // (`task_id:null`) open clarify gate from the snapshot — one pseudo card per
   // gate, each id bound to its own gate id. No new column / style, and no
@@ -236,7 +237,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
     onTogglePause: shellChrome?.onTogglePause,
   }
   const stage = (
-    <div className="mission-stage" data-mission-control-stage ref={stageRef} data-desktop-board={desktop || undefined} data-right-drawer={globalDrawerOpen && !selectedItem ? 'global' : undefined} onFocusCapture={handleTaskFocus}>
+    <div className="mission-stage" data-mission-control-stage ref={stageRef} data-desktop-board={desktop || undefined} data-right-drawer={globalDrawerOpen && !selectedItem ? 'global' : undefined}>
       {/* space-panel.tsx / work-panel.tsx: real 视图 + 项目 tree, dispatch at the bottom. */}
       {panel.open && <div className="mobile-panel-backdrop" aria-hidden onClick={panel.dismiss} />}
       <WorkPanel

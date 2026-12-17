@@ -10,6 +10,7 @@ import { taskPresentation } from './workerPresentation'
 import { composerModelView } from './composerModels'
 import { TaskPanel, type TaskSidePane } from './TaskPanel'
 import { TaskDrawerFrame } from './TaskDrawerFrame'
+import { TASK_DESKTOP_KEYS, taskDrawerEscape } from './taskDrawerKeyboard'
 import { TaskGitFiles, TaskGitPreview } from './TaskGitEvidence'
 import { useTaskGitEvidence } from './useTaskGitEvidence'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -264,10 +265,11 @@ export function OrcaChatHost({
   const requestedSide = selectedItem && peek?.scope === peekScope ? peek.side : null
   const side = requestedSide === 'diff' && !git.active ? null : requestedSide
   useEffect(() => { setPeek(current => current?.scope === peekScope ? current : undefined) }, [peekScope])
-  const setSide = (next: TaskSidePane, restoreGitFocus = false) => {
-    if (next !== 'diff') git.close(restoreGitFocus)
+  const closeGit = git.close
+  const setSide = useCallback((next: TaskSidePane, restoreGitFocus = false) => {
+    if (next !== 'diff') closeGit(restoreGitFocus)
     setPeek({ scope: peekScope, side: next })
-  }
+  }, [closeGit, peekScope])
   const outbox = useChatOutbox(dialogMessages, transport, onSend, mergeHistory, state.connected, taskId ?? null)
   const priority = todo ? {
     value: todo.priority,
@@ -286,6 +288,29 @@ export function OrcaChatHost({
     if (selectedItem) onClearSelection()
     else onClose()
   }, [selectedItem, onClearSelection, onClose])
+
+  const dismissLayer = useCallback((target: Element, drawer: HTMLElement) => {
+    if (!side) { close(); return }
+    const inChat = !!target.closest('#panel-chat')
+    const restore = side === 'diff' ? null
+      : drawer.querySelector<HTMLElement>(side === 'flow' ? '#tab-flow' : '#tab-terminal')
+    setSide(null, side === 'diff' && !inChat)
+    if (!inChat) restore?.focus({ preventScroll: true })
+  }, [side, setSide, close])
+
+  useEffect(() => {
+    if (!taskId || layout !== 'dock') return
+    const handleEscape = (event: KeyboardEvent) => {
+      const workspace = rootRef.current
+      const drawer = workspace?.querySelector<HTMLElement>(':scope > [data-right-drawer="task"]:not([inert])')
+      if (!workspace || !drawer || !matchMedia(TASK_DESKTOP_KEYS).matches || !taskDrawerEscape(event, workspace, drawer)) return
+      event.preventDefault()
+      event.stopPropagation()
+      dismissLayer(event.target as Element, drawer)
+    }
+    document.addEventListener('keydown', handleEscape)
+    return () => document.removeEventListener('keydown', handleEscape)
+  }, [taskId, layout, dismissLayer])
 
   const title = selectedItem
     ? selectedItem.goal
@@ -330,6 +355,7 @@ export function OrcaChatHost({
   )
   return (
     <div ref={rootRef} data-peek-open={open || undefined} data-peek-layout={layout}
+      data-task-board-docked={selectedItem && !side && layout === 'dock' ? '' : undefined}
       className="group/peek pivot-workspace flex min-h-0 flex-1 flex-row">
       <div data-peek-content="" inert={open && layout === 'float'}>
         {children}
@@ -339,17 +365,11 @@ export function OrcaChatHost({
         <BoardDock key="conversation" data-orca-chat-panel="" data-right-drawer={selectedItem ? 'task' : 'global'}
           className="absolute z-30 flex flex-col [-webkit-app-region:no-drag] right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))] overflow-hidden rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border above-chat-launcher"
           onKeyDown={(event) => {
+            // Desktop tasks also have focusable board controls outside this aside.
+            if (selectedItem && layout === 'dock' && matchMedia(TASK_DESKTOP_KEYS).matches) return
             if (event.key !== 'Escape' || (event.target as HTMLElement).closest('[data-takeover-terminal]')
               || event.defaultPrevented || event.nativeEvent.isComposing) return
-            if (side) {
-              const inChat = !!(event.target as HTMLElement).closest('#panel-chat')
-              const restore = side === 'diff' ? null
-                : event.currentTarget.querySelector<HTMLElement>(side === 'flow' ? '#tab-flow' : '#tab-terminal')
-              setSide(null, side === 'diff' && !inChat)
-              if (!inChat) restore?.focus({ preventScroll: true })
-              return
-            }
-            close()
+            dismissLayer(event.target as HTMLElement, event.currentTarget)
           }}
           role="dialog" aria-modal="false" aria-label={title}>
           {selectedItem ? <TaskDrawerFrame span={side === 'flow' ? 'column' : side ? 'workspace' : 'none'}>

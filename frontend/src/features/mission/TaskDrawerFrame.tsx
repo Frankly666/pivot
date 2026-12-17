@@ -28,6 +28,10 @@ export function TaskDrawerFrame({ span, children }: { span: DrawerSpan; children
       const base = dock.getBoundingClientRect().width
       if (!base) return
       const narrow = media.matches || root.getAttribute('data-peek-layout') === 'float'
+      // Shrink only the scrollport, not the columns or the surrounding Work layout.
+      if (span === 'none' && !narrow && board.dataset.missionFilter === 'all' && board.closest('[data-desktop-board]')) {
+        root.style.setProperty('--task-board-dock-width', base + 'px')
+      } else root.style.removeProperty('--task-board-dock-width')
       function flat(layout: Measure['layout']) {
         covered.forEach((_, el) => expose(el))
         const next: Measure = { base, extra: 0, span: span === 'none' ? 'none' : 'stack', layout }
@@ -87,6 +91,7 @@ export function TaskDrawerFrame({ span, children }: { span: DrawerSpan; children
     board.addEventListener('scroll', update, { passive: true, capture: true })
     media.addEventListener('change', update)
     return () => {
+      root.style.removeProperty('--task-board-dock-width')
       ro.disconnect()
       mo.disconnect()
       board.removeEventListener('scroll', update, true)
