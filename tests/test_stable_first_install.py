@@ -7,6 +7,9 @@ Local Git objects and private files are real; GitHub reads are fixtures.
 import contextlib
 import hashlib
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,6 +20,112 @@ from tools import stable_source as pinned
 
 ROOT = Path(__file__).resolve().parents[1]
 KEY = "K" * 48 + "-_updateonly"
+SCRIPT = ROOT / "tools" / "first_install.py"
+SERVICE = ROOT / "tools" / "source_service.py"
+
+
+def script(*args, cwd=None, env=None):
+    """Run the documented -I -B direct-script command with a clean environment."""
+    clean = {k: v for k, v in os.environ.items() if k in ("PATH", "LC_ALL")}
+    clean.update(env or {})
+    return subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), *args], cwd=cwd or ROOT,
+                          env=clean, capture_output=True, text=True, timeout=30)
+
+
+class DirectScript(unittest.TestCase):
+    def test_documented_help_works_with_no_package_context(self):
+        # README/STAGING.md run the file itself; main() must import the same
+        # trusted foundation even though -I removes cwd and PYTHONPATH.
+        result = script("--help", cwd=ROOT.parent)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--source-channel {stable,test}", result.stdout)
+        self.assertIn("--update-key-file", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_help_ignores_cwd_pythonpath_and_channel_env(self):
+        with tempfile.TemporaryDirectory(prefix="pivot-cli-cwd-") as cwd:
+            (Path(cwd) / "source_release_monitor.py").write_text("raise RuntimeError('hijacked')\n")
+            result = script("--help", cwd=cwd, env={"PYTHONPATH": cwd,
+                                                    monitor.CHANNEL_ENV: monitor.TEST})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--source-channel {stable,test}", result.stdout)
+        self.assertNotIn("hijacked", result.stderr)
+
+    def test_main_import_path_reaches_the_foundation_from_a_foreign_cwd(self):
+        # A full, side-effect-free main() call: argparse's --help exits before
+        # the -I -B guard, umask, load_foundation() or any install work. So in
+        # addition, exercise a complete non-install argv past those steps with
+        # the network/install boundary armed to fail if it is ever crossed.
+        body = f"""
+import importlib.util, sys, types
+from pathlib import Path
+script = Path({str(SCRIPT)!r})
+pkg = types.ModuleType("_pivot_installer")
+pkg.__path__ = [str(script.parent)]
+sys.modules[pkg.__name__] = pkg
+spec = importlib.util.spec_from_file_location("_pivot_installer.first_install", script)
+installer = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = installer
+spec.loader.exec_module(installer)
+print("DISCOVERY", installer.discovery.__file__)
+print("PACKAGE", installer.__package__)
+print("CHANNEL", installer.discovery.source_channel())
+def must_not_install(*args, **kwargs):
+    raise AssertionError("must not install")
+installer.first_install = must_not_install
+installer.resume = must_not_install
+for argv in (["--help"], ["--install-dir", "/tmp/pivot-cli-no-install", "--pg-bin", "/pg",
+                         "--tag", "v1.0.0", "--commit", "a" * 40, "--source-channel", "test"]):
+    sys.argv = [str(script), *argv]
+    try:
+        installer.main()
+    except SystemExit as stopped:
+        print("EXIT", stopped.code)
+"""
+        with tempfile.TemporaryDirectory(prefix="pivot-cli-main-") as cwd:
+            result = subprocess.run([sys.executable, "-I", "-B", "-c", body], cwd=cwd,
+                                    env={"PATH": os.environ["PATH"]}, capture_output=True,
+                                    text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(str(ROOT / "tools" / "source_release_monitor.py"), result.stdout)
+        self.assertIn("PACKAGE _pivot_installer", result.stdout)
+        self.assertIn("CHANNEL stable", result.stdout)
+        self.assertIn("EXIT 0", result.stdout)
+        self.assertIn("EXIT 2", result.stdout)
+        self.assertIn("Specify the initial URL, dedicated Magpie ports", result.stderr)
+        self.assertNotIn("must not install", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_direct_script_still_refuses_a_relaxed_isolation_mode(self):
+        for flags in (("-B",), ("-I",)):
+            with self.subTest(flags=flags):
+                result = subprocess.run([sys.executable, *flags, str(SCRIPT), "--help"], cwd=ROOT,
+                                        capture_output=True, text=True, timeout=30)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Use python -I -B", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
+    def test_managed_source_service_direct_script_still_works(self):
+        result = subprocess.run([sys.executable, "-I", "-B", str(SERVICE), "--help"], cwd=ROOT.parent,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--source-channel {stable,test}", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_script_bootstrap_uses_only_the_fixed_foundation_path(self):
+        text = SCRIPT.read_text()
+        service = SERVICE.read_text()
+        self.assertIn('__package__ = "_pivot_installer"', text)
+        self.assertIn("sys.flags.isolated or not sys.dont_write_bytecode", text)
+        self.assertIn('__package__ = "_pivot_source_service"', service)
+        self.assertIn('from . import source_release_monitor as discovery', text)
+        self.assertIn("package.__path__ = [str(FOUNDATION / \"tools\")]", text)
+        self.assertIn("package.__path__ = [str(ROOT / \"tools\")]", service)
+        bootstrap = text.split("FOUNDATION = ", 1)[1].split("DEADLINE = 20", 1)[0]
+        self.assertNotIn("sys.path.insert", bootstrap)
+        self.assertNotIn("sys.path.append", bootstrap)
+        self.assertNotIn("environ", bootstrap)
+        self.assertTrue((ROOT / "tools" / "source_release_monitor.py").is_file())
 
 
 class InstallerContract(unittest.TestCase):

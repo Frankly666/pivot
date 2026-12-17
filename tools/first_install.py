@@ -36,6 +36,21 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 FOUNDATION = Path(__file__).resolve().parents[1]
+if not __package__:
+    # The README/STAGING command runs this file as a script with -I -B, so
+    # there is no package context and -I keeps cwd/PYTHONPATH off sys.path.
+    # Like tools/source_service.py, create one private package whose __path__
+    # is only this script's trusted foundation; never fall back to sys.path.
+    if not sys.flags.isolated or not sys.dont_write_bytecode:
+        raise SystemExit("Use python -I -B for the trusted first installer")
+    __package__ = "_pivot_installer"
+    package = sys.modules[__package__] = types.ModuleType(__package__)
+    package.__path__ = [str(FOUNDATION / "tools")]
+
+# Both invocation forms (tools.first_install and the -I -B script above) now
+# resolve the channel binding from the same trusted foundation package.
+from . import source_release_monitor as discovery
+
 DEADLINE = 20
 SAFE_ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
 PORTS = {83, 3425, 3430, 3645, 5432, 8441, 8442, 13426, 18771, 52188}
@@ -52,11 +67,15 @@ _ORIGIN = re.compile(r"https?://[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[1-9][0-9]{0
 
 def load_foundation():
     """Load the pinned-source module and Web builder from the trusted foundation."""
-    base = types.ModuleType("_pivot_installer")
-    base.__path__ = [str(FOUNDATION / "tools")]
-    sys.modules[base.__name__] = base
-    source = importlib.import_module(base.__name__ + ".stable_source")
-    builder = importlib.import_module(base.__name__ + ".source_update_stage")
+    base = sys.modules.get(__package__)
+    if base is None or getattr(base, "__path__", None) != [str(FOUNDATION / "tools")]:
+        # Imported or tested as tools.first_install (or loaded by runpy without
+        # the direct-script bootstrap): install the same trusted package.
+        base = types.ModuleType(__package__)
+        base.__path__ = [str(FOUNDATION / "tools")]
+        sys.modules[__package__] = base
+    source = importlib.import_module(__package__ + ".stable_source")
+    builder = importlib.import_module(__package__ + ".source_update_stage")
     return source, builder
 
 
@@ -492,8 +511,6 @@ def resume(source, *, home, pg_bin):
 
 
 def main(argv=None):
-    from . import source_release_monitor as discovery
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install-dir", type=Path, required=True)
     parser.add_argument("--pg-bin", type=Path, required=True, help="Trusted PostgreSQL bin directory")
