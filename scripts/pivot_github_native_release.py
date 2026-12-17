@@ -334,7 +334,8 @@ def local_assets(directory, version):
 
 
 def run_gh(binary, *args):
-    result = subprocess.run([str(binary), *args], capture_output=True, check=False, timeout=60)
+    result = subprocess.run([str(binary), *args], capture_output=True, check=False, timeout=60,
+                            stdin=subprocess.DEVNULL, env=dict(os.environ, GH_HOST="github.com", GH_PROMPT_DISABLED="1"))
     # Do not echo token-bearing diagnostics or short-lived URL queries.
     require(result.returncode == 0, "GitHub CLI did not verify " + " ".join(args[:2]))
     return result.stdout
@@ -347,7 +348,7 @@ def verify_actions(gh, directory, doc):
     raw = run_gh(gh, "attestation", "verify", str(directory / INDEX), "--repo", REPOSITORY,
                  "--bundle", str(directory / BUNDLE), "--predicate-type", PREDICATE,
                  "--cert-oidc-issuer", "https://token.actions.githubusercontent.com",
-                 "--cert-identity", identity, "--signer-workflow", f"{REPOSITORY}/{WORKFLOW}",
+                 "--signer-workflow", f"{REPOSITORY}/{WORKFLOW}",
                  "--signer-digest", commit, "--source-ref", f"refs/tags/{tag}", "--source-digest", commit,
                  "--deny-self-hosted-runners", "--format", "json")
     require(0 < len(raw) <= 4 * MIB, "invalid verifier output")
@@ -409,10 +410,11 @@ def verify(directory, version, gh, *, released):
     doc, manifest, measured = local_assets(directory, version)
     verify_actions(gh, directory, doc)
     # Only run trusted local consumers from this exact checkout; never import from an archive.
-    from install import pivot as installer
     repo = Path(__file__).resolve().parents[1]
-    require(git_id(repo, doc["commit"]) == doc["tree"] and hasattr(installer, "unpack_stable")
-            and Path(installer.__file__).resolve() == repo / "install/pivot.py", "recheck on the exact native release checkout")
+    require(git_id(repo, doc["commit"]) == doc["tree"], "recheck on the exact native release checkout")
+    from install import pivot as installer
+    require(hasattr(installer, "unpack_stable") and Path(installer.__file__).resolve() == repo / "install/pivot.py",
+            "trusted native release bootstrap missing")
     args = SimpleNamespace(github_stable=True, version=version, build_commit=doc["commit"], build_tree=doc["tree"],
                            bootstrap_sha256=sha(git(repo, "cat-file", "blob", doc["commit"] + ":install/pivot.py")))
     with TemporaryDirectory(prefix="pivot-native-stage-") as temp:

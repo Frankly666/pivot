@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import tarfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from install import pivot as bootstrap
 from scripts import pivot_github_native_release as native
@@ -98,6 +99,28 @@ class NativeReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(native.UpdateError, "previous index"):
             self.build(sequence=2)
         self.assertFalse((self.root / "candidate").exists())
+
+    def test_actions_flags_and_exact_verified_native_identity(self):
+        where, doc, _ = self.build()
+        (where / native.BUNDLE).write_bytes(b'{"fixture_only":true}\n')
+        ref = "refs/tags/" + doc["tag"]
+        cert = {"sourceRepositoryIdentifier": str(native.REPOSITORY_ID),
+                "sourceRepositoryURI": f"https://github.com/{native.REPOSITORY}",
+                "sourceRepositoryDigest": self.commit, "sourceRepositoryRef": ref,
+                "buildSignerURI": f"https://github.com/{native.REPOSITORY}/{native.WORKFLOW}@{ref}"}
+        proof = {"verificationResult": {"signature": {"certificate": cert}, "verifiedTimestamps": [1],
+                 "statement": {"predicateType": native.PREDICATE, "subject": [{"name": native.INDEX,
+                 "digest": {"sha256": native.sha((where / native.INDEX).read_bytes())}}]}}}
+        with patch.object(native, "run_gh", return_value=native.canonical_json([proof])) as cli:
+            native.verify_actions(Path("/usr/bin/true"), where, doc)
+            flags = cli.call_args.args
+            self.assertIn("--signer-workflow", flags)
+            self.assertIn("--signer-digest", flags)
+            self.assertNotIn("--cert-identity", flags)
+        cert["sourceRepositoryIdentifier"] = "1234"
+        with patch.object(native, "run_gh", return_value=native.canonical_json([proof])):
+            with self.assertRaisesRegex(native.UpdateError, "identity"):
+                native.verify_actions(Path("/usr/bin/true"), where, doc)
 
     def test_reject_missing_proof_extra_asset_and_bad_payload(self):
         where, doc, _ = self.build()
