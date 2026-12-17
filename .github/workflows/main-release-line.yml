@@ -1,0 +1,44 @@
+# Read-only gate for the main release line. It does not build a release or create a tag.
+name: Main release line
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  release-line:
+    name: Main release line
+    if: github.repository == 'Frankly666/pivot-agent-console' && github.repository_id == '1487027785'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Confirm this event targets main
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY_ID" = 1487027785
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$GITHUB_REF" = refs/heads/main
+          else
+            test "$GITHUB_EVENT_NAME" = pull_request
+            test "$GITHUB_BASE_REF" = main
+          fi
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cmp -s .github/workflows/tag-candidate.yml packaging/release/workflows/tag-candidate.yml
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.16'
+      - name: Run the release-line checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' 'pyyaml==6.0.5 --hash=sha256:16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426' \
+            > "$RUNNER_TEMP/pyyaml.txt"
+          python -m pip --isolated --disable-pip-version-check install --no-cache-dir --require-hashes \
+            -r "$RUNNER_TEMP/pyyaml.txt"
+          python -B -m unittest tests.test_native_release_workflow tests.test_main_release_line

@@ -28,6 +28,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Require the tagged commit to be accepted on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B packaging/release/check_main_acceptance.py --commit "$GITHUB_SHA"
       - name: Check protected annotated tag, repository, workflow and release locks
         id: tag
         shell: bash
