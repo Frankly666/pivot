@@ -57,7 +57,7 @@ def read_config():
 def service_unit(base, uid, gid, pin, *, managed=None):
     # No parameters from the URL, credentials, or shell substitutions in this file.
     check(re.fullmatch(r"[0-9a-f]{64}", pin), "缺少受审服务运行时绑定。")
-    run = f"/opt/pivot-python-3.12.16/python/bin/python3.12 -I -B -S /usr/local/libexec/pivot2-v1/bootstrap.py --service {base} {pin}"
+    run = f"/usr/bin/python3 -I -B -S /usr/local/libexec/pivot2-v1/bootstrap.py --service {base} {pin}"
     extra = ""
     if managed is not None:
         profile, expected = managed

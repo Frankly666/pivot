@@ -170,7 +170,7 @@ class ServiceTest(unittest.TestCase):
                             "UMask=0077", "RuntimeDirectoryMode=0750", "KillMode=mixed",
                             "WantedBy=multi-user.target", "ExecStartPost=", "bootstrap.py --service", "f" * 64 + " ready"):
             self.assertIn(requirement, unit)
-        self.assertIn("/opt/pivot-python-3.12.16/python/bin/python3.12", unit)
+        self.assertIn("/usr/bin/python3", unit)
         self.assertNotIn("sudo", unit)
         self.assertNotIn(CFG["origin"], unit)
 
