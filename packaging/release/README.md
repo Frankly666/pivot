@@ -32,6 +32,11 @@
    审核[只读 tag 模板](workflows/tag-candidate.yml)后才可移到 `.github/workflows/tag-candidate.yml`。
    它只做真实构建、公共回归及摘要，不上传任何候选、私有用例和测试报告。
    固定 Action 版本须单独审核，CI 不需要写 Token 或密钥。
+   Linux 首装另用 `packaging/release/python-runtime-linux-amd64.lock`，只能是上述
+   CI 锁中经独立批准的运行依赖子集。每行一个标准化名称、精确版本和一个
+   `--hash=sha256:<64 位小写摘要>`，不加注释和空行。只把这些对应的
+   Linux/amd64 Python 3.12 wheel 放在空的受审目录 `$RUNTIME_WHEELS`，不含测试工具。
+   独立渠道给出运行锁的 `$RUNTIME_LOCK_SHA256`；本地计算结果不等于批准。
    若团队把后续执行也自动化，签发/发布只能使用受保护的已审核 job 和批准环境；
    CI 的仓写权限仅授给发布 job，本工具不会替管理员配置。
 
@@ -40,7 +45,7 @@
 下面示例变量由受审记录填入。维护者使用已装项目依赖的受信 Python；代码 checkout 必须与
 签发工具和其依赖分别受审，签发者不执行候选项目的 Python、npm 脚本或 workflow。
 
-1. **固定提交、tag、构建。** 审核产品提交及 Git tree 是否可对外，保护标签
+1. **固定提交、附注 tag、构建。** 审核产品提交及 Git tree 是否可对外，保护标签
    `vX.Y.Z` 后才触发只读构建。出包前在受信 Linux/amd64 构建环境复现同一锁定构建，
    设置 `VITE_PIVOT_BUILD_ID` 为完整提交 SHA。构建完成后，工具核其 HTML 的真正入口和完整
    dist 摘要，并将完整 tag ref、事件类型、工作流 ref、run ID 和 attempt 绑定到收据。
@@ -50,7 +55,7 @@
 
    ```sh
    export VITE_PIVOT_BUILD_ID="$BUILD_COMMIT"
-   npm --prefix "$BUILD_REPO/frontend" ci --no-audit --no-fund
+   npm --prefix "$BUILD_REPO/frontend" ci --ignore-scripts --no-audit --no-fund
    npm --prefix "$BUILD_REPO/frontend" run build
    python -B scripts/pivot_release.py measure-build --repo "$BUILD_REPO" \
      --commit "$BUILD_COMMIT" --version "$VERSION" --run-id "$BUILD_RUN_ID" --run-attempt "$BUILD_RUN_ATTEMPT" \
@@ -79,6 +84,32 @@
    映射文件、内部测试证据。发行包的 `release-subject.json` 绑定仓 ID、提交、tree、
    tag、版本、序列、manifest 摘要、包长和摘要以及已核的构建收据。
 
+   **再生成独立首装清单。** 热更包不含启动器、Worker、迁移或依赖，不能当首装包。
+   下面另从同一个 Git 提交的运行文件白名单、同一份已核 Web 构建和锁定 wheel
+   生成 `installation-manifest.json`；不复制工作区配置，不执行候选引导器。
+   内网入口、Python、Magpie 本体、域名和受信公钥仍按首装手册独立准备。
+
+   ```sh
+   python -B scripts/pivot_release.py prepare-install --repo "$BUILD_REPO" --bundle "$BUNDLE" \
+     --wheelhouse "$RUNTIME_WHEELS" --runtime-lock-sha256 "$RUNTIME_LOCK_SHA256"
+   ```
+
+   获授权的发行者在独立受信环境复核清单及全部输入后，只签该清单的原始字节。
+   不要把钥带进构建或审批环境。验签工具在独立重建的 `$REVIEW_REPO` 上重算投影。
+
+   ```sh
+   # 仅发行者离线执行第一条。第二条只需分离签名和独立钉住的公开记录。
+   openssl pkeyutl -sign -rawin -inkey "$OFFLINE_RELEASE_KEY" \
+     -in "$BUNDLE/installation-manifest.json" -out "$PRIVATE_DIR/installation-manifest.sig"
+   python -B scripts/pivot_release.py bind-install --bundle "$BUNDLE" --review-repo "$REVIEW_REPO" \
+     --trust "$ADMIN_TRUST_JSON" --trust-sha256 "$INDEPENDENT_TRUST_PIN" \
+     --runtime-lock-sha256 "$RUNTIME_LOCK_SHA256" --installation-signature "$PRIVATE_DIR/installation-manifest.sig"
+   ```
+
+   输出 `pivot-$VERSION-linux-amd64-source.tar` 和 `distribution-subject.json`。
+   后者将首装清单与归档摘要、长度、运行锁摘要和原热更发布件绑定在同一次审批中。
+   仅有相同提交号不够。若失败，隔离未完成的候选目录，重新从空目录生成，禁止补写覆盖。
+
 3. **独立验收和授权，再签名。** 审批人在独立的受信 checkout（`$REVIEW_REPO`）重建同一提交的
    前端，保留真实 `frontend/dist`，用该目录核对经独立取得的 tag job 原始收据。
    `approval-template`、`seal`、晋升及核查都从该 checkout 的批准 Git tree
@@ -93,6 +124,8 @@
 
    ```sh
    python -B scripts/pivot_release.py approval-template --bundle "$BUNDLE" \
+     --trust "$ADMIN_TRUST_JSON" --trust-sha256 "$INDEPENDENT_TRUST_PIN" \
+     --runtime-lock-sha256 "$RUNTIME_LOCK_SHA256" \
      --acceptance "$INDEPENDENT_ACCEPTANCE" --clearance "$PUBLIC_DISTRIBUTION_CLEARANCE" \
      --observed-ci-evidence "$VERIFIED_TAG_JOB_BUILD_RECEIPT" --review-repo "$REVIEW_REPO" \
      --expected-channel-head "$CHANNEL_HEAD" --out "$PRIVATE_DIR/approval.json"
@@ -113,17 +146,18 @@
    证据标识，不是授权；合成测试钥或合成工件不能批准这条正式路径。
 
 4. **发布 GitHub Release，暂不晋升。** 通过上述正式验收和公开审批后，授权维护者只把
-   已准公开的单份包附入精确既有标签的草稿。不要附 `$BUNDLE/*`、私有收据或执行日志。
+   已准公开的两份制品附入精确既有附注标签的草稿，不多不少。不要附 `$BUNDLE/*`、
+   私有收据、基础配置、单独签名文件或执行日志。首装归档已内含独立的首装签名。
    发布后 GitHub 资产和 tag 不可变；Release 正文不影响客户端，也不用设置 latest。
 
    ```sh
-   gh release create "$TAG" "$BUNDLE/$ARCHIVE_SHA.tar" \
+   gh release create "$TAG" "$BUNDLE/$ARCHIVE_SHA.tar" "$BUNDLE/pivot-$VERSION-linux-amd64-source.tar" \
      --repo Frankly666/pivot-agent-console --verify-tag --draft --latest=false --title "$TAG"
    gh release edit "$TAG" --repo Frankly666/pivot-agent-console --draft=false --latest=false
    ```
 
 5. **先远端重验，后原子晋升。** 工具核唯一仓和同一 run/attempt 的成功记录、tag 到 commit/tree、
-   非草稿且不可变的 Release，再走产品使用的资产入口实际核对字节和 SHA。GitHub
+   非草稿且不可变的 Release，再从固定入口分别读取首装和热更资产，核对字节和 SHA。GitHub
    [运行尝试 API](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt)
    可能只返回短 ref 名；必须另有从真实 tag-only job 独立取得并经签字绑定的完整 ref 收据。
    通道验证过去的 feed 签名、版本和序列，拒绝倒退或换件。
@@ -152,6 +186,9 @@
 ## 续签、回退和验收边界
 
 稳定签名到期前可为**同一**版本、构建、序列、包和全部兼容材料续签，只改较新签发和有效期。
+此时在 `prepare-install` 中加 `--reuse-install-manifest "$OLD_BUNDLE/installation-manifest.json"`，
+并给 `bind-install` 使用原首装分离签名，复现同一个不可变首装归档，不重发资产。
+续签 feed **不会**延长原首装清单的有效期（最长 30 天）；过期后新装必须发布更高版本。
 使用原构建及收据，重新独立审批、签名并核实已有同一资产，不覆盖不可变 Release。
 不要通过换旧文件或强退发布分支撤回发行；已记录高水位的实例不会重放同序列。
 要修复已发版本，出同基础上更高版本、更新构建和更高序列；真正跨运行基础或 schema

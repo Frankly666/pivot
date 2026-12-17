@@ -480,6 +480,8 @@ def prepared(bundle, approval, approval_sig, manifest_sig, trust, now, *, review
     evidence = read_file(bundle / "build-evidence.json", APPROVAL_LIMIT)
     record = build_receipt(evidence)
     # Only legacy synthetic fixtures can omit the separately signed installer.
+    require(record["purpose"] == (TEST_BUILD_PURPOSE if test_only else BUILD_PURPOSE),
+            "approval is for a different release or environment")
     full = not test_only or (bundle / "distribution-subject.json").exists()
     proof = read_file(bundle / "distribution-subject.json", APPROVAL_LIMIT) if full else subject_raw
     review = validate_review(approval, approval_sig, trust, proof, record, now,
@@ -705,6 +707,11 @@ def verify_release_remote(candidate, remote, source):
                 and cold[0].get("size") == install["size"] and cold[0].get("digest") == "sha256:" + install["sha256"]
                 and exact[0].get("digest") == "sha256:" + manifest.archive_sha256,
                 "expected exactly two independently approved release assets")
+        origin = f"https://github.com/{REPOSITORY}/releases"
+        require(repo.get("visibility") == "public" and release.get("html_url") == f"{origin}/tag/{tag}"
+                and all(asset.get("browser_download_url") == f"{origin}/download/{tag}/{asset['name']}"
+                        for asset in assets), "release paths do not match the official installation channel")
+        stamp(release.get("published_at"))
         first.verify_public(source, manifest.release.version, install, _copy_exact, _Discard())
     # Verify the same public byte stream that the installed updater will consume.
     # Do not use browser_download_url, target_commitish or the API digest as proof.
@@ -824,7 +831,7 @@ def cli(argv=None):
     review.add_argument("--expected-channel-head", required=True)
     review.add_argument("--first-release", action="store_true")
     for command in (review, bind):
-        command.add_argument("--trust", required=True)
+        command.add_argument("--trust", required=True, type=Path)
         command.add_argument("--trust-sha256", required=True)
         command.add_argument("--runtime-lock-sha256", required=True)
     authorize = sub.add_parser("seal", help="verify both detached signatures and write the one-file channel snapshot")
@@ -856,12 +863,12 @@ def cli(argv=None):
             print(prepare_install(args.bundle, args.repo, args.wheelhouse, args.runtime_lock_sha256,
                                   reuse=args.reuse_install_manifest))
         elif args.action == "bind-install":
-            subject = install_subject(args.bundle, args.review_repo, trusted_keys(Path(args.trust), args.trust_sha256),
+            subject = install_subject(args.bundle, args.review_repo, trusted_keys(args.trust, args.trust_sha256),
                                       args.runtime_lock_sha256, now,
                                       signature=read_file(args.installation_signature, 64))
             print(subject.decode("ascii"))
         elif args.action == "approval-template":
-            subject = install_subject(args.bundle, args.review_repo, trusted_keys(Path(args.trust), args.trust_sha256),
+            subject = install_subject(args.bundle, args.review_repo, trusted_keys(args.trust, args.trust_sha256),
                                       args.runtime_lock_sha256, now)
             observed = read_file(args.observed_ci_evidence, APPROVAL_LIMIT)
             require(observed == read_file(args.bundle / "build-evidence.json", APPROVAL_LIMIT),

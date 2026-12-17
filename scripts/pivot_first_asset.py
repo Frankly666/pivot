@@ -74,14 +74,16 @@ def tracked(git, repo, commit):
 def wheels(directory, read, lock, ci_lock, pin):
     require(sha(lock) == digest(pin) and 0 < len(lock) <= MIB and lock.endswith(b"\n") and b"\r" not in lock,
             "runtime lock is not the approved Linux lock")
-    expected, names = set(), set()
+    expected, names = {}, set()
     ci = set(ci_lock.splitlines())
+    require(set(lock.splitlines()) < ci, "runtime lock must be a strict subset of the CI lock")
     for line in lock.splitlines():
-        match = re.fullmatch(rb"([a-z0-9][a-z0-9.-]*)==[A-Za-z0-9.!+_-]+ --hash=sha256:([0-9a-f]{64})", line)
-        require(match and line in ci and match[1] not in names and match[2] not in expected,
-                "invalid or non-CI runtime lock entry")
-        names.add(match[1])
-        expected.add(match[2])
+        match = re.fullmatch(rb"([a-z0-9][a-z0-9.-]*)==([A-Za-z0-9.!+_-]+) --hash=sha256:([0-9a-f]{64})", line)
+        require(match, "invalid runtime lock entry")
+        normalized = re.sub(r"[-_.]+", "-", match[1].decode("ascii"))
+        require(normalized not in names and match[3] not in expected, "duplicate runtime lock entry")
+        names.add(normalized)
+        expected[match[3]] = (normalized, match[2].decode("ascii"))
     require(0 < len(expected) <= 1000 and directory.absolute() == directory.resolve(strict=True)
             and directory.is_dir(), "invalid Linux wheel directory")
     result, total = {}, 0
@@ -93,8 +95,9 @@ def wheels(directory, read, lock, ci_lock, pin):
                 "wheelhouse must contain only independent, regular wheels")
         data = read(entry, 512 * MIB)
         value = sha(data).encode("ascii")
-        require(value in expected, "unapproved or duplicate Linux wheel")
-        expected.remove(value)
+        parts = entry.name[:-4].split("-")
+        require(len(parts) in (5, 6) and expected.pop(value, None) ==
+                (re.sub(r"[-_.]+", "-", parts[0]).lower(), parts[1]), "unapproved or mislabeled Linux wheel")
         result["wheelhouse/" + entry.name] = data
     require(not expected, "missing approved Linux wheels")
     return result | {"wheelhouse/requirements.txt": lock}
