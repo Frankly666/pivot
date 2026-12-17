@@ -140,7 +140,6 @@ export function ReleaseUpdate({ upper, footer, settings = false }: Props) {
       {!down && <span aria-hidden="true">↑ </span>}{label}
     </button>
     <dialog ref={dialog} aria-labelledby={headline} className="pivot-release__panel pivot-update-panel"
-      onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation() }}
       onClose={() => {
         visible.current = false
         ++dialogGeneration.current
