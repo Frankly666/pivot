@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { displaySummary } from './summaryText'
 /* SA-41 · board card = Multica board-card.tsx BoardCardContent contour, full source copy.
  * /workspace/multica/packages/views/issues/components/board-card.tsx:
@@ -108,6 +109,7 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
     : item.state === 'waiting' ? '等待下一步处理'
     : '查看任务记录'
   const summary = displaySummary(context || item.next_action || fallback)
+  const summaryId = useId()
   const next = pendingApproval ? '刷新任务详情，核对审批状态'
     : item.next_action && item.next_action !== context && context ? displaySummary(item.next_action) : ''
   const { label, kind, icon: SourceIcon } = cardSource(item, gate)
@@ -138,9 +140,9 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
             </span>
           </div>
           {/* Row 2: bold title. */}
-          <button type="button" className="card__goal" title={item.goal} aria-label={`查看任务：${item.goal}`}>{item.goal}</button>
+          <button type="button" className="card__goal" title={item.goal} aria-label={`查看任务：${item.goal}`} aria-describedby={summaryId}>{item.goal}</button>
           {/* Row 3: description preview (one line in vendor; Pivot keeps its 2-line clamped summary). */}
-          <div className="card__body" title={summary}><SummaryMarkdown text={summary} className="card__line" /></div>
+          <div className="card__body" id={summaryId} title={summary}><SummaryMarkdown text={summary} className="card__line" /></div>
           {next && <p className="board-next" title={next}>下一步 · {next}</p>}
           {/* Meta row: job source or scope left, last card update right. */}
           <div className="card__meta">

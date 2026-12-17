@@ -151,7 +151,7 @@ export function MissionBoardColumn({
     <section
       className={`col${empty ? ' is-empty' : ''}${dragging ? ' is-dragging' : ''}${dropTarget ? ' is-drop-target' : ''}`}
       data-mission-section={section.bucket}
-      aria-label={section.id === 'todo' ? 'To Do · 本机待办' : `${title} · ${count} 项任务`}
+      aria-label={section.id === 'todo' ? title : `${title} · ${count} 项任务`}
       data-mission-column={section.id}
       data-collapsed={collapsed ? 'true' : undefined}
     >

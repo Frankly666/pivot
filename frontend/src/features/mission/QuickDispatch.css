@@ -1,0 +1,9 @@
+/* Keep the existing 26px circle (44px in the touch drawer) when the hint wraps. */
+.quick-dispatch__bar > .quick-dispatch__send { flex: none; }
+.quick-dispatch__bar > .quick-dispatch__status { min-width: 0; overflow-wrap: anywhere; }
+.quick-dispatch__touch-hint { display: none; }
+
+@media (max-width: 900px) and (pointer: coarse) {
+  .mc-panel[data-mobile-open] .quick-dispatch__desktop-hint { display: none; }
+  .mc-panel[data-mobile-open] .quick-dispatch__touch-hint { display: inline; }
+}
