@@ -11,6 +11,7 @@ import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 BOOT = ROOT / "install/pivot.py"
@@ -109,8 +110,12 @@ class FirstInstall(unittest.TestCase):
         keep = self.tmp / "existing.conf"
         keep.write_text("unchanged")
         self.raw.unlink()
-        result = self.cli(check=False)
-        self.assertIn("manifest.json", result.stderr)
+        args = SimpleNamespace(source=None, offline=self.tmp, version=VERSION,
+                               key=self.key, key_sha256=digest(self.key.read_bytes()))
+        work = self.tmp / "artifact-work"
+        work.mkdir()
+        with self.assertRaises(FileNotFoundError):
+            installer.acquire(args, work)
         self.assertFalse(self.home.exists())
         self.assertEqual(keep.read_text(), "unchanged")
 
@@ -118,7 +123,8 @@ class FirstInstall(unittest.TestCase):
         self.home.mkdir()
         sentinel = self.home / "user-data"
         sentinel.write_text("keep")
-        self.assertIn("不能覆盖", self.cli(check=False).stderr)
+        with self.assertRaisesRegex(installer.Blocked, "不能覆盖"):
+            installer.check_install_root(SimpleNamespace(root=self.home))
         self.assertEqual(sentinel.read_text(), "keep")
 
     def test_missing_or_wrong_dependencies_stops_before_user_setup(self):
@@ -257,8 +263,10 @@ class FirstInstall(unittest.TestCase):
         def make_app(_, tmp):
             (tmp / "app").mkdir()
             return self.data
-        with patch.object(installer, "acquire", side_effect=make_app), \
-                patch.object(installer, "check_host"), patch.object(installer, "check_deps"), \
+        ready = installer.Preflight()
+        ready.values["Python 3.12"] = {"source": "/fixture/python3.12"}
+        with patch.object(installer, "host_preflight", return_value=ready), \
+                patch.object(installer, "acquire", side_effect=make_app), patch.object(installer, "check_wheels"), \
                 patch.object(installer, "magpie"), patch.object(installer.sys.stdin, "isatty", return_value=True), \
                 patch.object(installer, "prepare_runtime", side_effect=installer.Blocked("fixture")), \
                 self.assertRaisesRegex(installer.Blocked, "fixture"):
@@ -273,6 +281,101 @@ class FirstInstall(unittest.TestCase):
         with patch.object(installer, "fetch") as request, self.assertRaises(installer.Blocked):
             installer.magpie(args, self.tmp, self.data["magpie_size"])
         request.assert_not_called()
+
+    def test_root_is_refused_with_actionable_isolation_reason(self):
+        with patch.object(installer.os, "geteuid", return_value=0), \
+                patch.object(installer.os, "getegid", return_value=0):
+            with self.assertRaises(installer.Blocked) as raised:
+                installer.check_service_account()
+        message = str(raised.exception)
+        self.assertIn("独立非 root 服务账号", message)
+        self.assertIn("不会自动创建", message)
+
+    def test_host_preflight_collects_all_blockers_without_short_circuit(self):
+        args = SimpleNamespace(mode="intranet-http", origin="http://pivot.example.test", root=self.home,
+                               version=VERSION, port=18771, ingress_uid=65534, github_stable=False,
+                               python=None, python_sha256=None, pg_bin=self.tmp, magpie=None,
+                               offline=None, snapshot=None)
+        with patch.object(installer, "check_platform", return_value="Linux x86_64"), \
+                patch.object(installer, "check_service_account", side_effect=installer.Blocked("账号阻塞")), \
+                patch.object(installer, "check_install_root", return_value=str(self.home)), \
+                patch.object(installer, "check_origin", return_value="domain"), \
+                patch.object(installer, "approved_python", side_effect=installer.Blocked("Python 阻塞")), \
+                patch.object(installer, "check_postgres", side_effect=installer.Blocked("PG 阻塞")), \
+                patch.object(installer, "check_systemd", side_effect=installer.Blocked("systemd 阻塞")), \
+                patch.object(installer, "check_unix_socket", return_value="unix"), \
+                patch.object(installer, "check_ports", return_value="ports"), \
+                patch.object(installer, "check_ingress_uid", side_effect=installer.Blocked("入口阻塞")), \
+                patch.object(installer, "check_magpie_source", side_effect=installer.Blocked("Magpie 阻塞")):
+            report = installer.host_preflight(args)
+        self.assertEqual(report.blocked, 6)
+        failed = {label for status, label, _ in report.rows if status == "BLOCKED"}
+        self.assertEqual(failed, {"服务账号", "Python 3.12", "PostgreSQL 16", "systemd", "专用入口 UID", "官方 Magpie"})
+        with self.assertRaises(installer.Blocked) as raised:
+            report.require_ready()
+        message = str(raised.exception)
+        for text in ("账号阻塞", "Python 阻塞", "PG 阻塞", "systemd 阻塞", "入口阻塞", "Magpie 阻塞"):
+            self.assertIn(text, message)
+
+    def test_check_host_cli_reports_blockers_and_never_creates_target(self):
+        target = self.tmp / "not-created"
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", str(BOOT), "--mode", "local", "--version", VERSION,
+             "--root", str(target), "--check-host"],
+            capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("[BLOCKED] Python 3.12", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(target.exists())
+
+    def test_magpie_preflight_rejects_locked_size_with_wrong_digest(self):
+        asset = self.tmp / "newer-magpie"
+        with asset.open("xb") as stream:
+            stream.truncate(installer.MAGPIE_SIZE)
+        with self.assertRaisesRegex(installer.Blocked, r"Magpie 摘要不符.*v0\.1\.5565"):
+            installer.check_magpie_source(SimpleNamespace(magpie=asset, github_stable=True))
+
+    def test_stable_preflight_requires_both_admin_verifier_files_before_network(self):
+        args = SimpleNamespace(
+            github_stable=True, version=VERSION, build_commit="a" * 40, build_tree="b" * 40,
+            bootstrap_sha256=digest(BOOT.read_bytes()), gh=None, gh_sha256=None,
+            trusted_root=None, trusted_root_sha256=None)
+        report = installer.Preflight()
+        installer.add_stable_checks(report, args)
+        failed = {label for status, label, _ in report.rows if status == "BLOCKED"}
+        self.assertEqual(failed, {"GitHub 验证器 gh", "Sigstore 信任根"})
+        self.assertEqual(report.blocked, 2)
+
+    def test_install_runs_host_preflight_before_creating_temp_or_fetching(self):
+        args = SimpleNamespace(
+            mode="cloud", origin="https://pivot.example.test", version=VERSION,
+            snapshot=None, github_stable=False, key=self.key, key_sha256=digest(self.key.read_bytes()),
+            trusted_root=None, gh=None, gh_sha256=None, trusted_root_sha256=None,
+            source=None, offline=self.tmp, root=self.home, port=18771, check=False,
+            build_commit=None, build_tree=None, bootstrap_sha256=None, ingress_uid=None,
+        )
+        blocked = installer.Preflight()
+        blocked.rows.append(("BLOCKED", "Python 3.12", "missing fixture runtime"))
+        with patch.object(installer, "host_preflight", return_value=blocked), \
+                patch.object(installer.tempfile, "TemporaryDirectory") as temporary, \
+                self.assertRaisesRegex(installer.Blocked, "missing fixture runtime"):
+            installer.install(args)
+        temporary.assert_not_called()
+
+    def test_github_throttle_reports_retry_time_and_keeps_source(self):
+        retry = installer.Throttled(SimpleNamespace(headers={"Retry-After": "600"}))
+        self.assertEqual(retry.seconds, 600)
+        self.assertIn("10 分钟", str(retry))
+        self.assertIn("不会切换来源", str(retry))
+        reset = int(datetime.now(timezone.utc).timestamp()) + 305
+        limited = installer.Throttled(SimpleNamespace(headers={"x-ratelimit-reset": str(reset)}))
+        self.assertGreaterEqual(limited.seconds, 300)
+        self.assertRegex(str(limited), r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z 后可重试")
+        later = int(datetime.now(timezone.utc).timestamp()) + 30
+        retry_wins = installer.Throttled(SimpleNamespace(
+            headers={"Retry-After": "600", "x-ratelimit-reset": str(later)}))
+        self.assertEqual(retry_wins.seconds, 600)
+        self.assertIn("10 分钟", str(retry_wins))
 
 
 if __name__ == "__main__":
