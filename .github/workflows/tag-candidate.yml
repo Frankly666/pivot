@@ -133,20 +133,29 @@ jobs:
           VITE_PIVOT_BUILD_ID: ${{ github.sha }}
           PIVOT_ROUTER_MODE: simulated
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+          PIVOT_REQUIRE_ATOMIC_POLKIT: '1'
         run: |
           set -euo pipefail
+          platforms="$(python -I -B -S packaging/release/check_glibc_wheels.py --platforms)"
+          target=(--python-version 3.12 --implementation cp --abi cp312)
+          while IFS= read -r platform; do
+            target+=(--platform "$platform")
+          done <<< "$platforms"
           python -m pip --isolated --disable-pip-version-check download --only-binary=:all: --require-hashes \
-            -d "$RUNNER_TEMP/ci" -r packaging/release/python-linux-amd64.lock
+            -d "$RUNNER_TEMP/ci" -r packaging/release/python-linux-amd64.lock "${target[@]}"
           python -m pip --isolated --disable-pip-version-check install --no-index --find-links "$RUNNER_TEMP/ci" \
             --no-compile --only-binary=:all: --require-hashes -r packaging/release/python-linux-amd64.lock
           python -m pip --isolated --disable-pip-version-check check
           python -m pip --isolated --disable-pip-version-check download --no-index --find-links "$RUNNER_TEMP/ci" \
-            --only-binary=:all: --require-hashes -d "$RUNNER_TEMP/runtime" -r packaging/release/python-runtime-linux-amd64.lock
+            "${target[@]}" --only-binary=:all: --require-hashes -d "$RUNNER_TEMP/runtime" -r packaging/release/python-runtime-linux-amd64.lock
+          python -I -B -S packaging/release/check_glibc_wheels.py "$RUNNER_TEMP/ci" "$RUNNER_TEMP/runtime"
           npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
           npm --prefix frontend run build --ignore-scripts
           npm --prefix frontend test -- tests/pivot-release-status.test.tsx tests/capability-draft.test.ts
           python -B -m pytest -p no:cacheprovider tests/test_release_discovery.py tests/test_release_update.py \
-            tests/test_release_build_inputs.py tests/test_native_release_workflow.py tests/test_github_native_release_publisher.py
+            tests/test_release_build_inputs.py tests/test_native_release_workflow.py \
+            tests/test_github_native_release_publisher.py tests/install/test_bootstrap.py \
+            tests/test_glibc_wheels.py tests/install/test_polkit_rule_writer.py
           test -z "$(git status --porcelain --untracked-files=no)"
       - name: Produce one index for the Linux snapshot and the Web update
         id: package

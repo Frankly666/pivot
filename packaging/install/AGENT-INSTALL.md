@@ -49,7 +49,7 @@
 
 安装器自动登记 `pivot2-v1.service`，完成首次初始化后停止该服务，建立同版本受控更新槽、只读数据库角色、root 管理的 v3 profile 和最小 Polkit 规则，再重新启动应用与 `pivot2-v1-updater.service`。Polkit 只允许更新 UID 对精确的 `pivot2-v1.service` 执行 start/stop，不授予 sudo、shell 或任意 unit 权限。共享 Nginx、8441、DNS、证书和外部主人认证仍由入口负责人配置；安装器不代绑模型、Agent 或账号。
 
-发行附件恰为四份：`pivot-release.json`、`pivot-release.jsonl`、`pivot-X.Y.Z-linux-amd64-source.tar` 和更新用的 `<SHA-256>.tar`。用本机 gh 和明确指定的根验证前两份的 Actions 证明；签发者是原仓同一提交的 `.github/workflows/tag-candidate.yml`，来自精确标签和 GitHub 托管运行器。证明绑定两份资源摘要和长度。首装仅下载前两份和首装 USTAR，校验清单、全部文件及更新投影。没有额外的 release-channel 配置。只使用本机已经获准并核实的 Magpie 二进制，不从目标制品执行任何引导脚本。产品运行时依赖锁保持不变，PostgreSQL 16 由安装器按锁定摘要单独安装。
+发行附件恰为四份：`pivot-release.json`、`pivot-release.jsonl`、`pivot-X.Y.Z-linux-amd64-source.tar` 和更新用的 `<SHA-256>.tar`。用本机 gh 和明确指定的根验证前两份的 Actions 证明；签发者是原仓同一提交的 `.github/workflows/tag-candidate.yml`，来自精确标签和 GitHub 托管运行器。证明绑定两份资源摘要和长度。首装仅下载前两份和首装 USTAR，校验清单、全部文件及更新投影。没有额外的 release-channel 配置。只使用本机已经获准并核实的 Magpie 二进制，不从目标制品执行任何引导脚本。新装仅使用该版本独立核准的依赖锁和离线 wheelhouse。兼容 glibc 2.28 的 wheel 摘要变更会改变安装基础摘要；已有实例不能靠网页更新更换这套基础，基础不匹配时停止，须另行审核迁移。PostgreSQL 16 仍由安装器按锁定摘要单独安装。
 
 发行件预检通过仅表示首装证明、文件清单、前端和 wheel 锁匹配，不等于已部署。获准后由 root 去掉预检选项。安装器先关闭对外入口完成首次初始化，再自动绑定同版本受控更新槽。验收通过后才按第 5、6 步交付入口。未在目标 systemd 主机实测的服务启动、网页更新和浏览器入口不得报通。
 
@@ -85,7 +85,7 @@
 
 ## 输入和信任
 
-- Linux x86_64，独立服务账号与隔离组，非 root，受信父目录下新建私有安装根（不要直接指向已有部署）。配置、密码和库在 `state/`，应用在 `app/`，解释器在 `runtime/`。系统安装引导用受信的系统 Python 3.11+ 和 /usr/bin/openssl 3；应用按此候选固定受信的原生 Python 3.12 + venv/pip、PG16 的 postgres/initdb。需要管理员核过的 Python 3.12 真实绝对路径（非链接）、独立文件 SHA 和所属系统标准库。不会从 PATH 自动找解释器。Debian 13 的默认软件名对应版本可能不同，不得仅据“已安装 Python 和 PG”判定就绪。
+- Linux x86_64（glibc 2.28+），独立服务账号与隔离组，非 root，受信父目录下新建私有安装根（不要直接指向已有部署）。配置、密码和库在 `state/`，应用在 `app/`，解释器在 `runtime/`。系统安装引导用受信的系统 Python 3.6.8+ 和 /usr/bin/openssl 3；应用按此候选固定受信的原生 Python 3.12 + venv/pip、PG16 的 postgres/initdb。需要管理员核过的 Python 3.12 真实绝对路径（非链接）、独立文件 SHA 和所属系统标准库。不会从 PATH 自动找解释器。Debian 13 的默认软件名对应版本可能不同，不得仅据“已安装 Python 和 PG”判定就绪。
 - 只从**已批准的发行说明**取得以下信息。脚本独立 SHA 和公钥 PEM 字节 SHA 必须由可信渠道钉死，不能从同一个待验证下载目录自证。用户不需要 Git。不可 `curl | sh`，不传密钥。不要把示例变量当成实际发布地址。
 - `--source` 仅接受固定的 HTTPS 原点，无路径、跳转、凭据或查询参数。清单在 `/install/v1/<版本>/manifest.json` 和 `manifest.sig`；制品在 `/install/v1/blobs/<SHA256>.tar.gz`。离线把 `--source "$SOURCE"` 换为 `--offline "$ABSOLUTE_MIRROR_ROOT"`，目录结构相同，另加 `--magpie "$OFFICIAL_MAGPIE_FILE"` 指向独立取得的官方文件。离线模式不降级网络拉取。不要把第三方程序混入 Pivot 发布件。
 - 仅在网络政策允许时，从锁定的官方地址独立取 Magpie 0.1.5565，校验签名清单与锁文件中的 SHA、实际字节数；仅下载，不在此处授权第三方插件或账号。依赖用离线 wheelhouse + 完整 SHA，不在安装时浮动解析 PyPI。允许尚未配置供应商；模型列表为空不代表安装失败，更不能声称已可推理。默认主端口 18771，主端口 +1 为私有数据库、+2 为模型网关、+3 为本机 Magpie 管理口；不公开这些端口或管理凭据。切换模式、重新部署或升级须走专门流程，当前首次安装拒绝已有目录。

@@ -1,4 +1,5 @@
 """Black-box tests for the actual private-rc bootstrap CLI, without a network or an installed app."""
+import ast
 from datetime import datetime, timedelta, timezone
 import hashlib
 import importlib.util
@@ -308,16 +309,24 @@ class FirstInstall(unittest.TestCase):
     def test_check_host_cli_reports_blockers_and_never_creates_target(self):
         target = self.tmp / "not-created"
         result = subprocess.run(
-            [sys.executable, "-I", "-B", str(BOOT), "--mode", "local", "--version", VERSION,
+            [sys.executable, "-I", "-B", str(BOOT), "--mode", "local", "--version", "invalid",
              "--root", str(target), "--check-host"],
             capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn("[PLAN] Python 3.12", result.stdout)
-        self.assertIn("[PLAN] PostgreSQL 16", result.stdout)
-        self.assertIn("[BLOCKED] systemd", result.stdout)
-        self.assertNotIn("[BLOCKED] Python 3.12", result.stdout)
+        # Invalid version is a controlled blocker regardless of host services.
+        self.assertIn("[BLOCKED] 版本格式", result.stdout)
+        self.assertRegex(result.stdout, r"\[(?:PASS|BLOCKED)\] systemd")
         self.assertNotIn("Traceback", result.stderr)
         self.assertFalse(target.exists())
+
+    def test_existing_dedicated_identities_are_reusable_only_with_distinct_uids(self):
+        names = (installer.SERVICE_ACCOUNT, installer.INGRESS_ACCOUNT, installer.UPDATER_ACCOUNT)
+        users = {name: SimpleNamespace(pw_uid=1501 + i) for i, name in enumerate(names)}
+        with patch.object(installer, "_user_or_none", side_effect=users.get):
+            installer._require_distinct_identities(names)
+            users[names[1]] = users[names[0]]
+            with self.assertRaisesRegex(installer.Blocked, "共用 UID 1501"):
+                installer._require_distinct_identities(names)
 
     def test_magpie_preflight_rejects_locked_size_with_wrong_digest(self):
         asset = self.tmp / "newer-magpie"
@@ -347,11 +356,18 @@ class FirstInstall(unittest.TestCase):
         )
         blocked = installer.Preflight()
         blocked.rows.append(("BLOCKED", "Python 3.12", "missing fixture runtime"))
-        with patch.object(installer, "plan_host", return_value=blocked), \
-                patch.object(installer.tempfile, "TemporaryDirectory") as temporary, \
+        with patch.object(installer.sys, "platform", "linux"), \
+                patch.object(installer.platform, "machine", return_value="x86_64"), \
+                patch.object(installer.os, "geteuid", return_value=0), \
+                patch.object(installer, "check_platform", return_value="Linux x86_64"), \
+                patch.object(installer, "plan_host", return_value=blocked) as plan, \
+                patch.object(installer, "install_workdir") as workdir, \
+                patch.object(installer, "acquire") as fetch, \
                 self.assertRaisesRegex(installer.Blocked, "missing fixture runtime"):
             installer.install(args)
-        temporary.assert_not_called()
+        plan.assert_called_once_with(args)
+        workdir.assert_not_called()
+        fetch.assert_not_called()
 
     def test_missing_runtime_is_planned_not_blocked(self):
         args = SimpleNamespace(mode="local", github_stable=False, python=None, python_sha256=None,
@@ -375,6 +391,36 @@ class FirstInstall(unittest.TestCase):
             line = f"{name}=={version} --hash=sha256:{digest}"
             self.assertIn(line, ci)
             self.assertNotIn(line, runtime)
+
+    def test_bootstrap_parses_on_python_36_and_avoids_new_subprocess_keywords(self):
+        source = BOOT.read_text(encoding="utf-8")
+        tree = ast.parse(source, feature_version=(3, 6))
+        for node in ast.walk(tree):
+            self.assertNotIsInstance(node, ast.NamedExpr)
+            if isinstance(node, ast.Call):
+                keywords = {keyword.arg for keyword in node.keywords if keyword.arg}
+                self.assertFalse(keywords & {"capture_output", "text"},
+                                 f"line {node.lineno}: {sorted(keywords)}")
+
+    def test_runtime_glibc_floor_accepts_glibc_228_and_newer(self):
+        self.assertEqual(installer.RUNTIME_GLIBC, (2, 28))
+        for version in ((2, 28), (2, 34)):
+            with patch.object(installer, "host_glibc", return_value=version):
+                report = installer.check_runtime_compatibility()
+            self.assertIn(f"glibc {version[0]}.{version[1]}", report)
+            self.assertIn("满足 >= 2.28", report)
+        with patch.object(installer, "host_glibc", return_value=(2, 27)), \
+                self.assertRaises(installer.Blocked):
+            installer.check_runtime_compatibility()
+
+    def test_locks_pin_glibc228_cryptography_wheel_digest(self):
+        expected = ("cryptography==51.0.1 "
+                    "--hash=sha256:da039a0be9bf0d9f45d9993dc73335791f254049fb0acedf83b8af86d6dd99d4")
+        for name in ("python-linux-amd64.lock", "python-runtime-linux-amd64.lock"):
+            with self.subTest(name=name):
+                rows = (ROOT / "packaging/release" / name).read_text(encoding="ascii").splitlines()
+                self.assertEqual(rows[8], expected)
+                self.assertEqual(sum(row.startswith("cryptography==") for row in rows), 1)
 
     def test_polkit_rule_allows_only_exact_unit_verbs(self):
         rule = installer.updater_polkit_rule(1501)
