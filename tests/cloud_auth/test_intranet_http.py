@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import socket
 import struct
+import sys
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -189,6 +190,40 @@ async def test_authorized_http_owner_has_no_cookies_owner_routes_stay_closed(int
         assert "event: heartbeat" in stream.text
         assert "access-control-allow-origin" not in stream.headers
         assert not second.cookies
+
+
+def test_native_magpie_marker_and_frame_policy_are_explicit_opt_in(intranet):
+    assert "pivot-native-magpie" not in intranet.page
+    assert "frame-src 'none'" in intranet.policy
+    enabled = Gateway(intranet.app, {
+        "version": "test", "instance_id": "fa" * 16, "native_magpie_path": "/magpie/",
+    }, None, UDS, CLOUD_ROUTES)
+    assert '<meta name="pivot-native-magpie" content="/magpie/">' in enabled.page
+    assert "frame-src 'self'" in enabled.policy
+    assert "frame-ancestors 'none'" in enabled.policy
+    for bad in ("/other/", "", None, 1):
+        with pytest.raises(ValueError):
+            Gateway(intranet.app, {
+                "version": "test", "instance_id": "fa" * 16, "native_magpie_path": bad,
+            }, None, UDS, CLOUD_ROUTES)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="requires Linux SO_PEERCRED transport")
+async def test_native_magpie_http_headers_keep_frame_ancestors_closed(intranet):
+    enabled = Gateway(intranet.app, {
+        "version": "test", "instance_id": "fa" * 16, "native_magpie_path": "/magpie/",
+    }, None, UDS, CLOUD_ROUTES)
+    async with client(intranet, SyntheticSocket()) as owner:
+        plain = await owner.get("/pivot2/")
+        assert "pivot-native-magpie" not in plain.text
+        assert "frame-src 'none'" in plain.headers["content-security-policy"]
+    async with client(enabled, SyntheticSocket()) as owner:
+        page = await owner.get("/pivot2/")
+        assert page.status_code == 200
+        assert '<meta name="pivot-native-magpie" content="/magpie/">' in page.text
+        assert "frame-src 'self'" in page.headers["content-security-policy"]
+        assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+        assert page.headers["x-frame-options"] == "DENY"
 
 
 async def test_actual_cloud_business_over_simulated_ingress_and_real_postgres(intranet, gateway):

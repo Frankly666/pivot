@@ -9,7 +9,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 BOOT = ROOT / "install/pivot.py"
@@ -209,6 +210,18 @@ class SignedSnapshot(unittest.TestCase):
         self.assertFalse(self.target.exists())
         self.reject(ingress_uid=2**31)
 
+    def test_native_magpie_path_is_exact_and_intranet_only(self):
+        result = self.cli(native_magpie_path="/magpie/")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("未安装、未启动", result.stdout)
+        self.reject(native_magpie_path="/other/")
+        with self.assertRaises(bootstrap.Blocked):
+            bootstrap.check_native_magpie_path(SimpleNamespace(
+                mode="cloud", native_magpie_path="/magpie/"))
+        with self.assertRaises(bootstrap.Blocked):
+            bootstrap.check_native_magpie_path(SimpleNamespace(
+                mode="intranet-http", native_magpie_path="/other/"))
+
     def test_scheme_and_connector_uid_are_explicit_before_source_access(self):
         for opts in ({"origin": "https://pivot.example.test"}, {"origin": "http://pivot.example.test:80"},
                      {"origin": "http://127.0.0.1"}, {"ingress_uid": os.geteuid()}, {"ingress_uid": 0}):
@@ -218,6 +231,20 @@ class SignedSnapshot(unittest.TestCase):
         self.assertEqual(omitted.returncode, 0, omitted.stderr)
         self.assertIn("未安装、未启动", omitted.stdout)
         self.assertFalse(self.target.exists())
+
+
+class NativeMagpieOption(unittest.TestCase):
+    def test_helper_accepts_only_exact_intranet_value(self):
+        self.assertIn("不启用", bootstrap.check_native_magpie_path(SimpleNamespace(
+            mode="intranet-http")))
+        self.assertIn("同源 /magpie/", bootstrap.check_native_magpie_path(SimpleNamespace(
+            mode="intranet-http", native_magpie_path="/magpie/")))
+        for mode, path in (("cloud", "/magpie/"), ("local", "/magpie/"),
+                           ("intranet-http", "/other/"), ("intranet-http", ""),
+                           ("intranet-http", "/magpie")):
+            with self.subTest(mode=mode, path=path), self.assertRaises(bootstrap.Blocked):
+                bootstrap.check_native_magpie_path(SimpleNamespace(
+                    mode=mode, native_magpie_path=path))
 
 
 class ServiceContract(unittest.TestCase):
@@ -255,6 +282,83 @@ class ServiceContract(unittest.TestCase):
                 record.write_text(json.dumps(dict(self.cfg, ingress_uid=UID + 1)))
                 with self.assertRaises(service.local.Blocked):
                     service.read_config()
+
+    def test_native_magpie_path_is_exact_and_intranet_only(self):
+        record = self.base / "installation.json"
+        uid, gid = service.os.getuid(), service.os.getgid()
+        if uid == 0:
+            uid, gid = 1000, 1000
+            os.chown(self.base, uid, gid)
+        self.base.chmod(0o700)
+        cases = (
+            (dict(self.cfg, native_magpie_path="/magpie/"), True),
+            (dict(self.cfg, native_magpie_path="/other/"), False),
+            ({"mode": "cloud", "origin": "https://pivot.example.test", "version": VERSION,
+              "port": 18771, "native_magpie_path": "/magpie/"}, False),
+        )
+        with patch.object(service, "BASE", self.base), \
+                patch.object(service.os, "getuid", return_value=uid), \
+                patch.object(service.os, "getgid", return_value=gid), \
+                patch.object(service.sys, "platform", "linux"):
+            for cfg, accepted in cases:
+                raw = json.dumps(cfg).encode()
+                record.write_bytes(raw)
+                with patch.dict(service.os.environ,
+                                {"PIVOT_REVIEWED_INSTALLATION_SHA256": digest(raw)}, clear=True):
+                    if accepted:
+                        self.assertEqual(service.read_config(), cfg)
+                    else:
+                        with self.assertRaises(service.local.Blocked):
+                            service.read_config()
+
+    def test_start_forwards_native_magpie_path_to_gateway_config(self):
+        import cloud_web
+
+        app = self.base / "app"
+        (app / "deploy").mkdir(parents=True)
+        (app / "frontend/dist").mkdir(parents=True)
+        (app / "frontend/dist/index.html").write_text("<html><head></head></html>")
+        magpie = app / "magpie"
+        magpie.write_bytes(b"synthetic-magpie")
+        (app / "deploy/magpie-release.lock").write_text(json.dumps({
+            "assets": {"linux-x86_64": {"sha256": digest(magpie.read_bytes())}},
+        }))
+        state = self.base / "state"
+        state.mkdir(mode=0o700)
+        (state / "settings.json").write_text("{}")
+        ports = service.local.Ports(18771)
+        cfg = dict(self.cfg, origin=ORIGIN, native_magpie_path="/magpie/",
+                   pg_bin=str(self.base / "pg"))
+        serve = MagicMock()
+        with patch.object(service, "APP", app), \
+                patch.object(service, "BASE", self.base), \
+                patch.object(service, "STATE", state), \
+                patch.object(service, "SOCKET", self.base / "owner.sock"), \
+                patch.object(service.local, "MAGPIE", magpie), \
+                patch.object(service.local, "preflight"), \
+                patch.object(service.local, "configure", return_value={"port": ports.web}), \
+                patch.object(service.local, "verify_existing"), \
+                patch.object(service.local, "bind", return_value=MagicMock()), \
+                patch.object(service.local, "start_pg", return_value=(None, None)), \
+                patch.object(service.local, "start_magpie",
+                             return_value=("http://db", "http://backend", None)), \
+                patch.object(service.local, "child_env", return_value={}), \
+                patch.object(service, "owner_socket", return_value=MagicMock()), \
+                patch.object(service.os, "chdir"), \
+                patch.object(service.os.environ, "clear", create=True) as clear_env, \
+                patch.object(service.os.environ, "update", create=True) as update_env, \
+                patch.object(service.signal, "signal"), \
+                patch.object(service.subprocess, "check_output",
+                             side_effect=lambda command, **_kwargs:
+                             f"{Path(command[0]).name} (PostgreSQL) 16.0".encode()), \
+                patch.object(cloud_web, "serve", serve):
+            service.start(cfg, ports, "a" * 32)
+        clear_env.assert_called_once()
+        self.assertTrue(update_env.called)
+        forwarded = serve.call_args.args[7]
+        self.assertEqual(forwarded["mode"], "intranet-http")
+        self.assertEqual(forwarded["ingress_uid"], UID)
+        self.assertEqual(forwarded["native_magpie_path"], "/magpie/")
 
     def test_pinned_runtime_maximum_connector_uid_matches_signed_precheck(self):
         record = self.base / "installation.json"

@@ -308,12 +308,13 @@ class BootstrapDigestCaching(unittest.TestCase):
             python = {"source": "/usr/bin/python3.12", "base": {"sha256": "c" * 64}}
             metadata = {"magpie_size": installer.MAGPIE_SIZE, "build_id": "d" * 40,
                         "build_tree": "e" * 40, "sequence": 1, "archive_sha256": "f" * 64}
-            for mode in ("local", "intranet-http"):
-                with self.subTest(mode=mode):
+            for mode, native in (("local", None), ("intranet-http", None),
+                                 ("intranet-http", "/magpie/")):
+                with self.subTest(mode=mode, native=native):
                     args = SimpleNamespace(
                         mode=mode, origin="http://pivot.example.test" if mode == "intranet-http" else None,
                         version=VERSION, port=18771, pg_bin=base / "pg", root=install_root,
-                        ingress_uid=1501, _bootstrap_sha256=cached)
+                        ingress_uid=1501, native_magpie_path=native, _bootstrap_sha256=cached)
                     with patch.object(installer.os, "geteuid", return_value=1500), \
                             patch.object(installer.os, "getegid", return_value=1500), \
                             patch.object(installer, "check_systemd"), \
@@ -334,6 +335,11 @@ class BootstrapDigestCaching(unittest.TestCase):
                     self.assertEqual(result, pin)
                     self.assertEqual(prepare_runtime.call_args[1]["bootstrap_sha256"], cached)
                     self.assertEqual(activate.call_args[1]["bootstrap_sha256"], cached)
+                    record = json.loads((install_root / "installation.json").read_bytes())
+                    if native is None:
+                        self.assertNotIn("native_magpie_path", record)
+                    else:
+                        self.assertEqual(record["native_magpie_path"], native)
 
 
 class FirstInstall(unittest.TestCase):

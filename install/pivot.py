@@ -2965,6 +2965,15 @@ def check_ingress_uid(args, *, allow_create=False):
             f"{SERVICE_ACCOUNT} (GID {service_group.gr_gid})")
 
 
+def check_native_magpie_path(args):
+    path = getattr(args, "native_magpie_path", None)
+    if path is None:
+        return "不启用同源原生 Magpie 嵌入"
+    require(args.mode == "intranet-http" and path == "/magpie/",
+            "--native-magpie-path 仅用于 intranet-http，且只接受精确值 /magpie/。")
+    return "仅本实例允许在 /pivot2/ 中嵌入同源 /magpie/"
+
+
 def check_magpie_source(args, *, allow_download=False):
     path = getattr(args, "magpie", None)
     if not path:
@@ -3923,6 +3932,7 @@ def plan_host(args):
     report.run("服务账号", check_accounts_plan)
     report.run("更新控制器账号", lambda: check_updater_account_plan(args))
     report.run("专用入口 UID", lambda: check_ingress_uid(args, allow_create=True))
+    report.run("原生 Magpie 嵌入", lambda: check_native_magpie_path(args))
     report.run("官方 Magpie", lambda: check_magpie_source(args, allow_download=True))
     report.run("隔离验收主机", lambda: check_candidate_acceptance(args))
     report.run("正式版参数", lambda: check_stable_inputs(args) if native_mode(args)
@@ -3958,6 +3968,7 @@ def validate_install(args):
     require(selected == (1 if intranet else 0),
             "公司内网 HTTP 只能从正式发行、隔离候选或受审快照中选一个来源。")
     supplied = [getattr(args, k, None) for k in ("build_commit", "build_tree", "bootstrap_sha256", "ingress_uid")]
+    check_native_magpie_path(args)
     if native:
         require(not args.key and not args.key_sha256, "原生正式版不接受本地 Ed25519 公钥模式。")
         verifier = [getattr(args, k, None) for k in ("gh", "gh_sha256", "trusted_root", "trusted_root_sha256")]
@@ -4026,6 +4037,7 @@ def finish_service_install(args, tmp, metadata, python, service):
     check_unix_socket(args)
     check_ports(args)
     check_install_root(args)
+    check_native_magpie_path(args)
     if args.mode == "intranet-http":
         check_ingress_uid(args)
     if getattr(args, "pg_bin", None) is not None:
@@ -4046,6 +4058,8 @@ def finish_service_install(args, tmp, metadata, python, service):
               "tree": metadata["build_tree"], "sequence": metadata["sequence"]}
     if args.mode == "intranet-http":
         record.update(ingress_uid=args.ingress_uid, manifest_sha256=sha((tmp / "manifest.json").read_bytes()))
+        if getattr(args, "native_magpie_path", None) is not None:
+            record["native_magpie_path"] = args.native_magpie_path
         encoded = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
         (base / "installation.json").write_bytes(encoded)
         pin = prepare_runtime(python, base, installation_sha256=sha(encoded),
@@ -4319,6 +4333,8 @@ def main():
     parser.add_argument("--build-tree")
     parser.add_argument("--bootstrap-sha256")
     parser.add_argument("--ingress-uid", type=int)
+    parser.add_argument("--native-magpie-path", choices=("/magpie/",),
+                        help="仅 intranet-http：允许 Pivot 原生内嵌同源 /magpie/ 官方工作台。")
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--python", type=Path)
     parser.add_argument("--python-sha256")
