@@ -305,8 +305,8 @@ def test_tag_protection_requires_owner_only_creation_and_immutable_tags(monkeypa
     def api(_gh, path, *, env, paginate=False, binary=False):
         del env, paginate, binary
         if "/rulesets?" in path:
-            return [{"id": 11, "target": "tag", "enforcement": "active"},
-                    {"id": 12, "target": "tag", "enforcement": "active"}]
+            return [[{"id": 11, "target": "tag", "enforcement": "active"}],
+                    [{"id": 12, "target": "tag", "enforcement": "active"}]]
         return details[int(path.rsplit("/", 1)[1])]
 
     monkeypatch.setattr(flow, "gh_api", api)

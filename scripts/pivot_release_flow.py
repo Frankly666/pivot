@@ -200,8 +200,12 @@ def v_tag_ruleset(item):
 
 
 def check_tag_protection(gh, env, owner_id):
-    listed = gh_api(gh, f"repos/{REPOSITORY}/rulesets?includes_parents=true&per_page=100", env=env)
-    require(isinstance(listed, list) and len(listed) < 100,
+    pages = gh_api(gh, f"repos/{REPOSITORY}/rulesets?includes_parents=true&per_page=100",
+                   env=env, paginate=True)
+    require(isinstance(pages, list) and pages and all(isinstance(page, list) for page in pages),
+            "GitHub tag ruleset history is incomplete")
+    listed = [item for page in pages for item in page]
+    require(len(listed) < 100 or len(pages[-1]) < 100,
             "GitHub tag ruleset history is incomplete")
     rules = []
     for item in listed:
