@@ -19,6 +19,25 @@ from pivot_ledger.types import utcnow
 
 CLOUD_ROUTES = (("GET", "/api/v1/user/cloud/status"), ("POST", "/api/v1/user/cloud/verify"))
 _COMMAND = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+PROBE_REASON_CODES = frozenset({
+    "timeout", "gateway_unavailable", "upstream_rejected", "not_event_stream", "too_large",
+    "invalid_stream", "model_mismatch", "unsupported_content", "incomplete_answer", "answer_mismatch",
+})
+_PROBE_HTTP_TIMEOUT = 30
+_PROBE_TOTAL_TIMEOUT = 36
+_PROBE_MAX_BYTES = 32768
+
+
+class ProbeError(ValueError):
+    def __init__(self, code: str):
+        if code not in PROBE_REASON_CODES:
+            code = "invalid_stream"
+        super().__init__(code)
+        self.code = code
+
+
+def _reject_json_constant(_value: str):
+    raise ValueError("invalid JSON constant")
 
 
 def _object(raw: str) -> dict:
@@ -28,79 +47,257 @@ def _object(raw: str) -> dict:
             raise ValueError("duplicate field")
         return result
 
-    result = json.loads(raw, object_pairs_hook=unique)
+    result = json.loads(raw, object_pairs_hook=unique, parse_constant=_reject_json_constant)
     if not isinstance(result, dict):
         raise ValueError("expected object")
     return result
 
 
+def _frame_event(lines: list[str]) -> tuple[str, str] | None:
+    event: str | None = None
+    data: list[str] = []
+    for line in lines:
+        if not line or line.startswith(":"):
+            continue
+        field, sep, value = line.partition(":")
+        if not sep:
+            value = ""
+        elif value.startswith(" "):
+            value = value[1:]
+        if field == "event":
+            event = value
+        elif field == "data":
+            data.append(value)
+    if event is None and not data:
+        return None
+    if not event or not data:
+        raise ProbeError("invalid_stream")
+    return event, "\n".join(data)
+
+
+def _stream_error_code(payload: dict) -> str:
+    error = payload.get("error")
+    if not isinstance(error, dict) or not isinstance(error.get("type"), str):
+        return "invalid_stream"
+    if error["type"] in ("overloaded_error", "api_error"):
+        return "gateway_unavailable"
+    return "upstream_rejected"
+
+
+def _check_answer(text: str, challenge: dict) -> None:
+    value = text.strip()
+    if value.startswith("```"):
+        lines = value.splitlines()
+        opener = lines[0].strip().lower()
+        if (len(lines) < 3 or not opener.startswith("```")
+                or opener[3:].strip() not in ("", "json") or lines[-1].strip() != "```"):
+            raise ProbeError("answer_mismatch")
+        value = "\n".join(lines[1:-1]).strip()
+    try:
+        answer = _object(value)
+    except (ValueError, RecursionError):
+        raise ProbeError("answer_mismatch") from None
+    if answer != challenge:
+        raise ProbeError("answer_mismatch")
+
+
 def _check_stream(raw: bytes, model: str, challenge: dict) -> None:
-    """Require the requested Messages route and one complete, text-only answer."""
-    frames = raw.decode("utf-8").replace("\r\n", "\n")
-    if not frames.endswith("\n\n"):
-        raise ValueError("incomplete stream")
-    order = ["message_start", "content_block_start", "content_block_delta",
-             "content_block_stop", "message_delta", "message_stop"]
-    phase, chunks = 0, []
-    for frame in frames.split("\n\n"):
-        if not frame or frame.startswith(":") and "\n" not in frame:
-            continue
-        lines = frame.split("\n")
-        if len(lines) != 2 or not lines[0].startswith("event:") or not lines[1].startswith("data:"):
-            raise ValueError("invalid SSE frame")
-        event = lines[0][6:].strip()
-        payload = _object(lines[1][5:])
+    """Require one complete Anthropic Messages stream ending in plain answer text."""
+    try:
+        stream = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ProbeError("invalid_stream") from None
+    if stream.startswith("\ufeff"):
+        stream = stream[1:]
+    lines = stream.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+
+    phase = "start"
+    blocks = 0
+    active: tuple[int, str] | None = None
+    text_seen = False
+    text_complete = False
+    chunks: list[str] = []
+
+    def handle_frame(frame: list[str]) -> None:
+        nonlocal phase, blocks, active, text_seen, text_complete
+        parsed = _frame_event(frame)
+        if parsed is None:
+            if phase == "stopped" and any(not line.startswith(":") for line in frame):
+                raise ProbeError("invalid_stream")
+            return
+        event, data = parsed
+        try:
+            payload = _object(data)
+        except (ValueError, RecursionError):
+            raise ProbeError("invalid_stream") from None
         if payload.get("type") != event:
-            raise ValueError("incorrect SSE type")
-        if event == "ping" and phase < len(order):
-            continue
-        if event == "content_block_delta" and phase == 3:
-            phase = 2
-        if phase >= len(order) or event != order[phase]:
-            raise ValueError("unexpected event")
-        if event.startswith("content_block_") and (type(payload.get("index")) is not int or payload["index"] != 0):
-            raise ValueError("unexpected block")
+            raise ProbeError("invalid_stream")
+        if phase == "stopped":
+            raise ProbeError("invalid_stream")
+        if event == "ping":
+            return
+        if event == "error":
+            raise ProbeError(_stream_error_code(payload))
         if event == "message_start":
-            value = payload.get("message")
-            if (not isinstance(value, dict) or value.get("role") != "assistant" or value.get("type") != "message"
-                    or value.get("model") != model or value.get("content") != []):
-                raise ValueError("unexpected route")
-        elif event == "content_block_start":
-            if payload.get("content_block") != {"type": "text", "text": ""}:
-                raise ValueError("not plain text")
-        elif event == "content_block_delta":
+            if phase != "start":
+                raise ProbeError("invalid_stream")
+            message = payload.get("message")
+            if not isinstance(message, dict):
+                raise ProbeError("invalid_stream")
+            if message.get("model") != model:
+                raise ProbeError("model_mismatch")
+            if (message.get("role") != "assistant" or message.get("type") != "message"
+                    or message.get("content") != []):
+                raise ProbeError("invalid_stream")
+            phase = "blocks"
+            return
+        if event == "content_block_start":
+            if phase != "blocks" or active is not None:
+                raise ProbeError("invalid_stream")
+            index = payload.get("index")
+            if type(index) is not int or index != blocks:
+                raise ProbeError("invalid_stream")
+            block = payload.get("content_block")
+            if not isinstance(block, dict):
+                raise ProbeError("invalid_stream")
+            kind = block.get("type")
+            if not isinstance(kind, str):
+                raise ProbeError("invalid_stream")
+            if kind == "text":
+                if text_seen:
+                    raise ProbeError("unsupported_content")
+                if block.get("text") != "":
+                    raise ProbeError("invalid_stream")
+                text_seen = True
+            elif kind == "thinking":
+                if text_seen:
+                    raise ProbeError("unsupported_content")
+                if not isinstance(block.get("thinking"), str):
+                    raise ProbeError("invalid_stream")
+                if "signature" in block and not isinstance(block["signature"], str):
+                    raise ProbeError("invalid_stream")
+            elif kind == "redacted_thinking":
+                if text_seen:
+                    raise ProbeError("unsupported_content")
+                if not isinstance(block.get("data"), str):
+                    raise ProbeError("invalid_stream")
+            else:
+                raise ProbeError("unsupported_content")
+            active = (index, kind)
+            blocks += 1
+            return
+        if event == "content_block_delta":
+            if phase != "blocks" or active is None:
+                raise ProbeError("invalid_stream")
+            index = payload.get("index")
+            if type(index) is not int or index != active[0]:
+                raise ProbeError("invalid_stream")
             delta = payload.get("delta")
-            if not isinstance(delta, dict) or delta.get("type") != "text_delta" or not isinstance(delta.get("text"), str):
-                raise ValueError("not plain text")
-            chunks.append(delta["text"])
-        elif event == "message_delta":
+            if not isinstance(delta, dict):
+                raise ProbeError("invalid_stream")
+            kind = delta.get("type")
+            if not isinstance(kind, str):
+                raise ProbeError("invalid_stream")
+            if active[1] == "text":
+                if kind != "text_delta":
+                    raise ProbeError("unsupported_content")
+                text = delta.get("text")
+                if not isinstance(text, str):
+                    raise ProbeError("invalid_stream")
+                chunks.append(text)
+            elif active[1] == "thinking":
+                if kind == "thinking_delta":
+                    if not isinstance(delta.get("thinking"), str):
+                        raise ProbeError("invalid_stream")
+                elif kind == "signature_delta":
+                    if not isinstance(delta.get("signature"), str):
+                        raise ProbeError("invalid_stream")
+                else:
+                    raise ProbeError("unsupported_content")
+            else:
+                raise ProbeError("unsupported_content")
+            return
+        if event == "content_block_stop":
+            if phase != "blocks" or active is None:
+                raise ProbeError("invalid_stream")
+            index = payload.get("index")
+            if type(index) is not int or index != active[0]:
+                raise ProbeError("invalid_stream")
+            if active[1] == "text":
+                text_complete = True
+            active = None
+            return
+        if event == "message_delta":
+            if phase != "blocks" or active is not None:
+                raise ProbeError("invalid_stream")
             delta = payload.get("delta")
-            if not isinstance(delta, dict) or delta.get("stop_reason") != "end_turn":
-                raise ValueError("incomplete answer")
-        phase += 1
-    if phase != len(order) or _object("".join(chunks)) != challenge:
-        raise ValueError("invalid answer")
+            if not isinstance(delta, dict):
+                raise ProbeError("invalid_stream")
+            if delta.get("stop_reason") != "end_turn":
+                raise ProbeError("incomplete_answer")
+            if not text_complete:
+                raise ProbeError("incomplete_answer")
+            phase = "delta"
+            return
+        if event == "message_stop":
+            if phase != "delta":
+                raise ProbeError("invalid_stream")
+            phase = "stopped"
+            return
+        raise ProbeError("invalid_stream")
+
+    frame: list[str] = []
+    for line in lines:
+        if line == "":
+            if frame:
+                handle_frame(frame)
+                frame = []
+        else:
+            frame.append(line)
+    if frame and phase == "stopped" and any(not line.startswith(":") for line in frame):
+        raise ProbeError("invalid_stream")
+    if phase != "stopped":
+        raise ProbeError("incomplete_answer")
+    _check_answer("".join(chunks), challenge)
 
 
 async def _probe(settings, model: str) -> None:
     challenge = {"kind": "answer", "text": secrets.token_hex(8)}
     data = {
-        "model": model, "stream": True, "max_tokens": 96,
+        "model": model, "stream": True, "max_tokens": 512,
         "messages": [{"role": "user", "content": "Return only this exact JSON object: " + json.dumps(challenge)}],
     }
-    url = target_gateway(settings.model_gateway_url) + "/v1/messages"
     headers = {"Authorization": "Bearer " + settings.model_api_key, "anthropic-version": "2023-06-01",
                "accept": "text/event-stream", "accept-encoding": "identity"}
-    async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=8) as client:
-        async with client.stream("POST", url, json=data, headers=headers) as response:
-            mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
-            if response.status_code != 200 or mime != "text/event-stream":
-                raise ValueError("not SSE")
-            body = bytearray()
-            async for chunk in response.aiter_raw():
-                if len(body) + len(chunk) > 32768:
-                    raise ValueError("oversized stream")
-                body.extend(chunk)
+    try:
+        url = target_gateway(settings.model_gateway_url) + "/v1/messages"
+        async with httpx.AsyncClient(trust_env=False, follow_redirects=False,
+                                     timeout=_PROBE_HTTP_TIMEOUT) as client:
+            async with client.stream("POST", url, json=data, headers=headers) as response:
+                if response.status_code != 200:
+                    if 400 <= response.status_code < 500:
+                        raise ProbeError("upstream_rejected")
+                    raise ProbeError("gateway_unavailable")
+                mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+                if mime != "text/event-stream":
+                    raise ProbeError("not_event_stream")
+                body = bytearray()
+                async for chunk in response.aiter_raw():
+                    if len(body) + len(chunk) > _PROBE_MAX_BYTES:
+                        raise ProbeError("too_large")
+                    body.extend(chunk)
+    except ProbeError:
+        raise
+    except httpx.TimeoutException:
+        raise ProbeError("timeout") from None
+    except TimeoutError:
+        raise ProbeError("timeout") from None
+    except (httpx.HTTPError, httpx.StreamError, httpx.InvalidURL, OSError):
+        raise ProbeError("gateway_unavailable") from None
+    except ValueError:
+        raise ProbeError("gateway_unavailable") from None
     _check_stream(bytes(body), model, challenge)
 
 
@@ -151,10 +348,19 @@ class CloudBusiness:
             if not device.active:
                 raise HTTPException(403, "会话已失效。")
             try:
-                async with asyncio.timeout(9):
+                async with asyncio.timeout(_PROBE_TOTAL_TIMEOUT):
                     await _probe(self.settings, model)
-            except (httpx.HTTPError, ValueError, OSError, RecursionError, TimeoutError):
-                raise HTTPException(422, "未获得所选模型的完整兼容回复，原选择未变。请检查 Magpie 配置。") from None
+            except TimeoutError:
+                raise HTTPException(422, "timeout") from None
+            except ProbeError as exc:
+                code = exc.code if exc.code in PROBE_REASON_CODES else "invalid_stream"
+                raise HTTPException(422, code) from None
+            except httpx.TimeoutException:
+                raise HTTPException(422, "timeout") from None
+            except (httpx.HTTPError, httpx.StreamError, httpx.InvalidURL, OSError):
+                raise HTTPException(422, "gateway_unavailable") from None
+            except (ValueError, RecursionError):
+                raise HTTPException(422, "invalid_stream") from None
             await asyncio.to_thread(self.catalog.refresh)
             if signature != self.catalog.cloud_signature(model, timestamp):
                 raise HTTPException(409, "模型目录已变化，未保存线路。")

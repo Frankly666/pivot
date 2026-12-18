@@ -15,6 +15,35 @@ type CloudStatus = {
 
 const request = { mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error' } as const
 const path = '/pivot2/api/v1/user/cloud/'
+const probeFallback = '未收到指定模型的完整兼容回复，请检查 Magpie 配置。'
+const probeMessages = new Map<string, string>([
+  ['timeout', '所选模型在 30 秒内未完成验证。请稍后重试，或检查 Magpie 线路的响应速度。'],
+  ['gateway_unavailable', 'Magpie 网关暂时不可用，未能完成验证。请检查 Magpie 连接后重试。'],
+  ['upstream_rejected', '上游供应商拒绝了验证请求。请检查供应商凭据和额度，以及该模型是否可用。'],
+  ['not_event_stream', '所选模型未返回标准流式文本响应。请检查 Magpie 线路的兼容性后重试。'],
+  ['too_large', '所选模型的验证响应超出限制。请检查 Magpie 线路配置后重试。'],
+  ['invalid_stream', '所选模型返回的流式响应格式无效。请检查模型兼容性后重试。'],
+  ['model_mismatch', '上游返回的模型与所选线路不一致。请检查 Magpie 线路映射。'],
+  ['unsupported_content', '所选模型返回了非普通文本内容，无法完成验证。请检查模型兼容性后重试。'],
+  ['incomplete_answer', '所选模型未返回完整文本答案。请检查模型兼容性后重试。'],
+  ['answer_mismatch', '所选模型未按要求原样返回测试 JSON。请检查模型兼容性后重试。'],
+])
+
+export function probeFailureMessage(detail: unknown): string {
+  return typeof detail === 'string' ? probeMessages.get(detail) ?? probeFallback : probeFallback
+}
+
+async function readProbeFailure(response: Response): Promise<string> {
+  try {
+    const payload: unknown = await response.json()
+    if (payload !== null && typeof payload === 'object' && 'detail' in payload) {
+      return probeFailureMessage((payload as { detail?: unknown }).detail)
+    }
+  } catch {
+    return probeFallback
+  }
+  return probeFallback
+}
 
 async function readStatus(signal?: AbortSignal): Promise<CloudStatus> {
   const result = await fetch(path + 'status', { ...request, signal })
@@ -85,7 +114,12 @@ export function CloudSetup({ dispatch, page = false }: {
         // Never put an upstream response, credentials or a raw transport error into the UI.
         if (result.status === 403) warn('登录已失效，请重新登录。')
         else if (result.status === 429) warn('刚刚已验证过，请稍后再试。')
-        else if (result.status === 422) warn('未收到指定模型的完整兼容回复，请检查 Magpie 配置。')
+        else if (result.status === 422) {
+          warn(await readProbeFailure(result))
+          const current = await readStatus().catch(() => undefined)
+          if (current) setStatus(current)
+          return
+        }
         else warn('未确认验证结果，请先刷新查看，避免重复调用。')
         setStatus(await readStatus())
         return

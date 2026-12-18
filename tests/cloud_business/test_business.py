@@ -12,7 +12,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from pivot_app.cloud_business import _check_stream, register_cloud_business
+from pivot_app.cloud_business import ProbeError, _check_stream, register_cloud_business
 from pivot_app.main import create_app
 from pivot_app.model_catalog import ModelCatalog, cloud_route_id, selected_model
 from pivot_app.settings import AppSettings
@@ -30,20 +30,58 @@ CONFIG = {"instance_id": "ab" * 16}
 CHALLENGE = {"kind": "answer", "text": "synthetic"}
 
 
-def frames(model, answer):
+def message_start_event(model):
     msg = {"id": "msg_stub", "type": "message", "role": "assistant", "model": model,
            "content": [], "stop_reason": None, "stop_sequence": None,
            "usage": {"input_tokens": 9, "output_tokens": 0}}
-    events = [
-        {"type": "message_start", "message": msg},
-        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
-        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": answer}},
-        {"type": "content_block_stop", "index": 0},
-        {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None},
-         "usage": {"output_tokens": 12}},
-        {"type": "message_stop"},
+    return {"type": "message_start", "message": msg}
+
+
+def block_start_event(index, block):
+    return {"type": "content_block_start", "index": index, "content_block": block}
+
+
+def block_delta_event(index, delta):
+    return {"type": "content_block_delta", "index": index, "delta": delta}
+
+
+def block_stop_event(index):
+    return {"type": "content_block_stop", "index": index}
+
+
+def message_delta_event(stop_reason="end_turn"):
+    return {"type": "message_delta", "delta": {"stop_reason": stop_reason, "stop_sequence": None},
+            "usage": {"output_tokens": 12}}
+
+
+def message_stop_event():
+    return {"type": "message_stop"}
+
+
+def sse(events):
+    return "".join("event: %s\ndata: %s\n\n" % (row["type"], json.dumps(row)) for row in events)
+
+
+def reply_events(model, answer, stop_reason="end_turn"):
+    return [
+        message_start_event(model),
+        block_start_event(0, {"type": "text", "text": ""}),
+        block_delta_event(0, {"type": "text_delta", "text": answer}),
+        block_stop_event(0),
+        message_delta_event(stop_reason),
+        message_stop_event(),
     ]
-    return "".join("event: %s\ndata: %s\n\n" % (row["type"], json.dumps(row)) for row in events).encode()
+
+
+def frames(model, answer):
+    return sse(reply_events(model, answer)).encode()
+
+
+def assert_stream_error(raw, code, *, model=MODEL, challenge=CHALLENGE):
+    with pytest.raises(ProbeError) as exc:
+        _check_stream(raw, model, challenge)
+    assert exc.value.code == code
+    assert str(exc.value) == code
 
 
 @pytest.fixture
@@ -76,15 +114,23 @@ def gateway():
             assert self.path == "/v1/messages"
             if state.behavior == "redirect":
                 return self.send(SECRET.encode(), "text/plain", 307)
+            if state.behavior == "reject":
+                return self.send(SECRET.encode(), "text/plain", 401)
+            if state.behavior == "unavailable":
+                return self.send(SECRET.encode(), "text/plain", 503)
+            if state.behavior == "plain":
+                return self.send(b"{}", "application/json")
             if state.behavior == "delay":
                 state.reached.set()
                 assert state.release.wait(5)
             text = state.answer
-            if req["max_tokens"] == 96:
+            if req["max_tokens"] == 512:
                 text = req["messages"][0]["content"].partition("object: ")[2]
             body = frames(OTHER if state.behavior == "wrong" else req["model"], text)
             if state.behavior == "truncated":
                 body = body.split(b"event: message_stop")[0]
+            if state.behavior == "oversize":
+                body += b"x" * 33000
             self.send(body, "text/event-stream")
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -198,7 +244,7 @@ async def test_verified_route_one_shot_and_turn_without_worker(cloud, gateway):
         assert (await verify(client, command=command)).status_code == 409
         assert (await verify(client, OTHER)).status_code == 429
     assert len(gateway.calls) == 1
-    assert gateway.calls[0][1]["max_tokens"] == 96
+    assert gateway.calls[0][1]["max_tokens"] == 512
     assert "synthetic" in await turn(cloud, "简短问答")
     gateway.answer = '{"kind":"dispatch","title":"查验","goal":"查验数据","plugin":"research"}'
     assert "未启用 Worker" in await turn(cloud, "请派一个只读任务")
@@ -212,16 +258,28 @@ async def test_verified_route_one_shot_and_turn_without_worker(cloud, gateway):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("behavior", ["wrong", "truncated", "redirect"])
-async def test_failed_probe_keeps_choice_and_no_retry(cloud, gateway, behavior):
+@pytest.mark.parametrize(("behavior", "code"), [
+    ("wrong", "model_mismatch"),
+    ("truncated", "incomplete_answer"),
+    ("redirect", "gateway_unavailable"),
+    ("reject", "upstream_rejected"),
+    ("unavailable", "gateway_unavailable"),
+    ("plain", "not_event_stream"),
+    ("oversize", "too_large"),
+])
+async def test_failed_probe_keeps_choice_and_no_retry(cloud, gateway, behavior, code):
     gateway.data = [{"id": MODEL}, {"id": OTHER}]
     gateway.behavior = behavior
     cloud.ledger.upsert_setting("model", "router", {"id": OTHER})
     async with cloud.client() as client:
         result = await verify(client)
         assert result.status_code == 422
+        assert result.json() == {"detail": code}
         assert SECRET not in result.text
-    assert len(gateway.calls) == 1 and cloud.catalog.cloud_selection(cloud.ledger) == (OTHER, None)
+        assert gateway.url not in result.text
+    assert len(gateway.calls) == 1
+    assert gateway.calls[0][1]["model"] == MODEL
+    assert cloud.catalog.cloud_selection(cloud.ledger) == (OTHER, None)
 
 
 @pytest.mark.asyncio
@@ -269,12 +327,138 @@ def test_not_a_cloud_route(model):
     assert not cloud_route_id(model)
 
 
-def test_strict_stream_boundary():
+def test_stream_accepts_comments_ping_and_multiline_data():
+    start_lines = json.dumps(message_start_event(MODEL), indent=2).splitlines()
+    raw = (
+        ": leading keepalive\n\n"
+        "event: ping\n"
+        "data: {\"type\":\"ping\"}\n\n"
+        ": before message_start\n"
+        "event: message_start\n"
+        ": inside frame\n"
+        + "".join("data: " + line + "\n" for line in start_lines)
+        + "\n"
+        "event: ping\n"
+        "data: {\"type\":\n"
+        "data:  \"ping\"}\n\n"
+        + sse([
+            block_start_event(0, {"type": "text", "text": ""}),
+            block_delta_event(0, {"type": "text_delta", "text": json.dumps(CHALLENGE)}),
+            block_stop_event(0),
+            message_delta_event(),
+            message_stop_event(),
+        ])
+    ).encode()
+    _check_stream(raw, MODEL, CHALLENGE)
+
+
+def test_stream_accepts_thinking_blocks_before_one_text_block():
+    raw = sse([
+        message_start_event(MODEL),
+        block_start_event(0, {"type": "thinking", "thinking": ""}),
+        block_delta_event(0, {"type": "thinking_delta", "thinking": json.dumps(CHALLENGE)}),
+        block_delta_event(0, {"type": "signature_delta", "signature": "sig"}),
+        block_stop_event(0),
+        block_start_event(1, {"type": "redacted_thinking", "data": "opaque"}),
+        block_stop_event(1),
+        block_start_event(2, {"type": "thinking", "thinking": ""}),
+        block_delta_event(2, {"type": "thinking_delta", "thinking": "more"}),
+        block_stop_event(2),
+        block_start_event(3, {"type": "text", "text": ""}),
+        block_delta_event(3, {"type": "text_delta", "text": json.dumps(CHALLENGE)}),
+        block_stop_event(3),
+        message_delta_event(),
+        message_stop_event(),
+    ]).encode()
+    _check_stream(raw, MODEL, CHALLENGE)
+
+
+@pytest.mark.parametrize("answer", [
+    "\n\t " + json.dumps(CHALLENGE) + " \r\n",
+    "```json\n" + json.dumps(CHALLENGE, indent=2) + "\n```",
+    "``` json\n" + json.dumps(CHALLENGE) + "\n```",
+    "```\n" + json.dumps(CHALLENGE) + "\n```",
+])
+def test_stream_accepts_whitespace_and_single_fence(answer):
+    _check_stream(frames(MODEL, answer), MODEL, CHALLENGE)
+
+
+def test_stream_rejects_wrong_model_truncation_and_non_end_turn():
+    assert_stream_error(frames(OTHER, json.dumps(CHALLENGE)), "model_mismatch")
+    no_stop = reply_events(MODEL, json.dumps(CHALLENGE))[:-1]
+    assert_stream_error(sse(no_stop).encode(), "incomplete_answer")
+    assert_stream_error(frames(MODEL, json.dumps(CHALLENGE))[:-1], "incomplete_answer")
+    assert_stream_error(
+        sse(reply_events(MODEL, json.dumps(CHALLENGE), stop_reason="max_tokens")).encode(),
+        "incomplete_answer",
+    )
+
+
+def test_stream_rejects_tool_use_second_text_and_trailing_event():
+    tool_use = sse([
+        message_start_event(MODEL),
+        block_start_event(0, {"type": "tool_use", "id": "toolu_1", "name": "lookup", "input": {}}),
+        block_delta_event(0, {"type": "input_json_delta", "partial_json": "{}"}),
+        block_stop_event(0),
+        message_delta_event(),
+        message_stop_event(),
+    ]).encode()
+    assert_stream_error(tool_use, "unsupported_content")
+
+    second_text = sse(
+        reply_events(MODEL, json.dumps(CHALLENGE))[:-2]
+        + [
+            block_start_event(1, {"type": "text", "text": ""}),
+            block_delta_event(1, {"type": "text_delta", "text": "again"}),
+            block_stop_event(1),
+            message_delta_event(),
+            message_stop_event(),
+        ]
+    ).encode()
+    assert_stream_error(second_text, "unsupported_content")
+
+    trailing = sse(reply_events(MODEL, json.dumps(CHALLENGE)) + [{"type": "ping"}]).encode()
+    assert_stream_error(trailing, "invalid_stream")
+
+
+def test_stream_never_uses_thinking_or_non_text_as_the_answer():
+    thinking_only = sse([
+        message_start_event(MODEL),
+        block_start_event(0, {"type": "thinking", "thinking": ""}),
+        block_delta_event(0, {"type": "thinking_delta", "thinking": json.dumps(CHALLENGE)}),
+        block_stop_event(0),
+        message_delta_event(),
+        message_stop_event(),
+    ]).encode()
+    assert_stream_error(thinking_only, "incomplete_answer")
+
+    thinking_plus_wrong_text = sse([
+        message_start_event(MODEL),
+        block_start_event(0, {"type": "thinking", "thinking": ""}),
+        block_delta_event(0, {"type": "thinking_delta", "thinking": json.dumps(CHALLENGE)}),
+        block_stop_event(0),
+        block_start_event(1, {"type": "text", "text": ""}),
+        block_delta_event(1, {"type": "text_delta", "text": "not the challenge"}),
+        block_stop_event(1),
+        message_delta_event(),
+        message_stop_event(),
+    ]).encode()
+    assert_stream_error(thinking_plus_wrong_text, "answer_mismatch")
+
+
+@pytest.mark.parametrize("answer", [
+    "Here is the answer: " + json.dumps(CHALLENGE),
+    json.dumps(CHALLENGE) + "{}",
+    json.dumps({"kind": "answer", "text": "other"}),
+    '{"kind":"answer","text":"synthetic","text":"synthetic"}',
+    "```json\n" + json.dumps(CHALLENGE) + "\n```\nExtra",
+])
+def test_stream_rejects_non_exact_answer_json(answer):
+    assert_stream_error(frames(MODEL, answer), "answer_mismatch")
+
+
+def test_stream_rejects_malformed_frames():
     good = frames(MODEL, json.dumps(CHALLENGE))
-    _check_stream(good, MODEL, CHALLENGE)
-    for bad in [good[:-1], good + good, good.replace(b"end_turn", b"max_tokens"),
-                good.replace(b"text_delta", b"tool_use"), good.replace(b"message_start", b"wrong", 1),
-                frames(MODEL, '{"kind":"answer","text":"fake","text":"synthetic"}'),
-                frames(MODEL, json.dumps(CHALLENGE) + "{}"), frames(OTHER, json.dumps(CHALLENGE))]:
-        with pytest.raises(ValueError):
-            _check_stream(bad, MODEL, CHALLENGE)
+    assert_stream_error(good.replace(b"event: message_start", b"event: unexpected", 1), "invalid_stream")
+    assert_stream_error(good.replace(b"data: {\"type\": \"message_start\"",
+                                     b"data: {\"type\": \"message_start\", \"x\": }", 1), "invalid_stream")
