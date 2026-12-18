@@ -1186,7 +1186,7 @@ def approved_python(path, expected):
     return {"source": str(path), "base_prefix": base_prefix, "base": binary}
 
 
-def runtime_seal(base, source):
+def runtime_seal(base, source, *, bootstrap_sha256=None):
     target = base / "runtime"
     with regular(target / "bin/python") as (_, binary), regular(target / "pyvenv.cfg", maximum=65536) as (fd, cfg):
         require(binary["sha256"] == source["base"]["sha256"], "私有解释器与批准的基础解释器不一致。")
@@ -1195,7 +1195,10 @@ def runtime_seal(base, source):
         require(len(settings) == len(rows) and settings.get("home") == str(Path(source["source"]).parent)
                 and settings.get("include-system-site-packages") == "false"
                 and settings.get("executable") == source["source"], "venv 基础路径或系统包隔离不匹配。")
-    return dict(source, binary=binary, cfg=cfg, bootstrap=sha(Path(__file__).read_bytes()))
+    if bootstrap_sha256 is None:
+        bootstrap_sha256 = sha(Path(__file__).read_bytes())
+    require(matches(SHA, bootstrap_sha256), "启动保护程序摘要无效。")
+    return dict(source, binary=binary, cfg=cfg, bootstrap=bootstrap_sha256)
 
 
 @contextmanager
@@ -1225,7 +1228,7 @@ runpy.run_path(script, run_name='__main__')
 """
 
 
-def activate(base, pin, action, *, provisioning=False, managed=None):
+def activate(base, pin, action, *, provisioning=False, managed=None, bootstrap_sha256=None):
     require(os.geteuid() != 0 and matches(SHA, pin) and os.execve in os.supports_fd, "服务身份或完整性参数错误。")
     if not provisioning:
         require(action in ("start", "ready"), "未授权的启动操作。")
@@ -1234,7 +1237,12 @@ def activate(base, pin, action, *, provisioning=False, managed=None):
     with regular(base / "runtime.seal", maximum=65536) as (fd, info):
         require(info["sha256"] == pin, "服务单元与运行时绑定不一致。")
         seal = json.loads(os.read(fd, info["size"]))
-    require(sha(Path(__file__).read_bytes()) == seal["bootstrap"], "请使用本次审核的启动保护程序。")
+    if provisioning and bootstrap_sha256 is not None:
+        require(matches(SHA, bootstrap_sha256), "启动保护程序摘要无效。")
+        actual_bootstrap = bootstrap_sha256
+    else:
+        actual_bootstrap = sha(Path(__file__).read_bytes())
+    require(actual_bootstrap == seal["bootstrap"], "请使用本次审核的启动保护程序。")
     python = base / "runtime/bin/python"
     env = dict(ENV, HOME=str(base))
     if "installation_sha256" in seal:
@@ -1368,7 +1376,7 @@ def check_wheels(app):
     require(hashes and sorted(hashes) == sorted(actual), "受信依赖与锁不一致。")
 
 
-def prepare_runtime(source, base, *, installation_sha256=None):
+def prepare_runtime(source, base, *, installation_sha256=None, bootstrap_sha256=None):
     venv = base / "runtime"
     wheels = base / "app/wheelhouse"
     env = dict(ENV, HOME=str(base), PIP_CONFIG_FILE=os.devnull)
@@ -1377,7 +1385,7 @@ def prepare_runtime(source, base, *, installation_sha256=None):
         require(verified == source["base"], "基础解释器在预检后已改变。")
         made = invoke(fd, source["source"], ["-m", "venv", "--copies", venv], **options)
         require(made.returncode == 0, "创建独立 venv 失败。")
-    seal = runtime_seal(base, source)
+    seal = runtime_seal(base, source, bootstrap_sha256=bootstrap_sha256)
     for args in (
         ["-c", PREFIX_CHECK, str(base), source["base_prefix"]],
         ["-m", "pip", "--isolated", "install", "--disable-pip-version-check", "--no-cache-dir",
@@ -2133,8 +2141,8 @@ def prepare_install_root(args, uid, gid):
             and info.st_mode & 0o022 == 0,
             f"安装根的现有上级目录 {marker} 不可信或可被其他账号写入。")
     for directory in reversed(missing):
-        directory.mkdir(mode=0o711)
-        directory.chmod(0o711)
+        directory.mkdir(mode=0o755)
+        directory.chmod(0o755)
         os.chown(directory, 0, 0)
     root.mkdir(mode=0o700)
     os.chown(root, uid, gid)
@@ -4031,6 +4039,7 @@ def finish_service_install(args, tmp, metadata, python, service):
         require(sys.stdin.isatty(), "首次需本人在独立终端设置登录密码，不要发给 AI。")
     base = args.root
     pg_bin = physical(args.pg_bin) if getattr(args, "pg_bin", None) is not None else base / BUNDLED_PG_BIN
+    bootstrap_sha256 = getattr(args, "_bootstrap_sha256", None)
     staged_move(tmp / "app", base / "app")
     record = {"mode": args.mode, "origin": args.origin, "version": args.version,
               "port": args.port, "pg_bin": str(pg_bin), "build": metadata["build_id"],
@@ -4039,9 +4048,10 @@ def finish_service_install(args, tmp, metadata, python, service):
         record.update(ingress_uid=args.ingress_uid, manifest_sha256=sha((tmp / "manifest.json").read_bytes()))
         encoded = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
         (base / "installation.json").write_bytes(encoded)
-        pin = prepare_runtime(python, base, installation_sha256=sha(encoded))
+        pin = prepare_runtime(python, base, installation_sha256=sha(encoded),
+                              bootstrap_sha256=bootstrap_sha256)
     else:
-        pin = prepare_runtime(python, base)
+        pin = prepare_runtime(python, base, bootstrap_sha256=bootstrap_sha256)
         record["archive"] = metadata["archive_sha256"]
         (base / "installation.json").write_text(json.dumps(record))
     if getattr(args, "pg_bin", None) is None:
@@ -4050,11 +4060,12 @@ def finish_service_install(args, tmp, metadata, python, service):
                else ("manifest.sig", "manifest.json", "key.der"))
     for name in records:
         staged_move(tmp / name, base / name)
-    activate(base, pin, "provision", provisioning=True)
+    activate(base, pin, "provision", provisioning=True, bootstrap_sha256=bootstrap_sha256)
     return pin
 
 
 def run_service_install(args, tmp, metadata, python, service):
+    args._bootstrap_sha256 = sha(Path(__file__).read_bytes())
     read_fd, write_fd = os.pipe()
     pid = os.fork()
     if pid == 0:
