@@ -1767,6 +1767,12 @@ def _extract_python(archive, work):
         regulars, directories, links = _python_archive_members(package)
         root = work / "python"
         root.mkdir(mode=0o755)
+        directories_to_chmod = {root}
+        for member in directories + regulars + links:
+            target = work / member.name
+            while target != root:
+                target = target.parent
+                directories_to_chmod.add(target)
         for member in sorted(directories, key=lambda item: item.name):
             target = work / member.name
             target.mkdir(mode=0o755, parents=True, exist_ok=True)
@@ -1790,7 +1796,8 @@ def _extract_python(archive, work):
             target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
             os.symlink(member.linkname, target)
             os.chown(target, 0, 0, follow_symlinks=False)
-    root.chmod(0o755)
+    for directory in sorted(directories_to_chmod, key=str):
+        directory.chmod(0o755)
     os.chown(root, 0, 0)
     return root
 
