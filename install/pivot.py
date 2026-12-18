@@ -1,8 +1,10 @@
 """Pivot V1 Linux first install. Run ONLY after independent bootstrap SHA verification, with python3 -I -B."""
 import argparse
 import base64
+from collections import namedtuple
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+import errno
 import gzip
 import grp
 import hashlib
@@ -72,7 +74,7 @@ UPDATER_UNIT_LOCATIONS = (
     Path("/usr/lib/systemd/system") / UPDATER_UNIT_NAME,
     Path("/lib/systemd/system") / UPDATER_UNIT_NAME,
 )
-RUNTIME_GLIBC = (2, 34)
+RUNTIME_GLIBC = (2, 28)
 BUNDLED_PG_BIN = Path("runtime/lib/python3.12/site-packages/pgserver/pginstall/bin")
 PG_HOME = Path("/opt/pivot-pgserver-0.1.4")
 # These hashes already belong to the reviewed CI lock. They are not added to the
@@ -152,7 +154,7 @@ def sha(data):
 
 
 def stream_sha256(stream):
-    """Hash without loading an archive or executable into memory; compatible with Python 3.8+."""
+    """Hash without loading an archive or executable into memory; compatible with Python 3.6+."""
     digest = hashlib.sha256()
     while True:
         chunk = stream.read(MIB)
@@ -321,7 +323,8 @@ def verify_signature(raw, signature, pem, trusted_sha, tmp):
     require(openssl is not None, "缺少 OpenSSL，无法验证本机签名模式。")
     command = [str(openssl), "pkeyutl", "-verify", "-pubin", "-keyform", "DER",
                "-inkey", "key.der", "-rawin", "-in", "manifest.json", "-sigfile", "manifest.sig"]
-    require(subprocess.run(command, cwd=tmp, env=ENV, capture_output=True, timeout=10).returncode == 0,
+    require(subprocess.run(command, cwd=tmp, env=ENV, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=10).returncode == 0,
             "首装清单验签失败。")
 
 
@@ -388,7 +391,10 @@ def unpack(archive, target, data):
     seen = set()
     with gzip.open(archive, "rb") as gz, tempfile.TemporaryFile(dir=archive.parent) as buf:
         remaining = sum(data["file_sizes"].values()) + 16 * MIB
-        while chunk := gz.read(MIB):
+        while True:
+            chunk = gz.read(MIB)
+            if not chunk:
+                break
             remaining -= len(chunk)
             require(remaining >= 0, "归档展开超出清单上限。")
             buf.write(chunk)
@@ -406,7 +412,10 @@ def unpack(archive, target, data):
                     write_verified(stream, dest, member.size, data["files"][name])
                 seen.add(name)
             buf.seek(package.offset)
-            while chunk := buf.read(MIB):
+            while True:
+                chunk = buf.read(MIB)
+                if not chunk:
+                    break
                 require(not chunk.strip(b"\x00"), "归档尾部含未登记内容。")
     require(seen == data["files"].keys(), "归档有文件缺失。")
     validate_magpie_lock(target)
@@ -857,7 +866,10 @@ def acquire_candidate(args, tmp):
     size = 0
     with regular(source / doc["source_name"], maximum=SOURCE_LIMIT) as (fd, _):
         with os.fdopen(os.dup(fd), "rb") as incoming, archive.open("xb") as out:
-            while chunk := incoming.read(MIB):
+            while True:
+                chunk = incoming.read(MIB)
+                if not chunk:
+                    break
                 size += len(chunk)
                 copied.update(chunk)
                 out.write(chunk)
@@ -1024,7 +1036,8 @@ def approved_python(path, expected):
     try:
         with regular(path) as (fd, binary):
             require(binary["sha256"] == expected, "Python 3.12 与批准的 SHA-256 不符。")
-            outcome = invoke(fd, path, ["-c", probe], env=ENV, capture_output=True, timeout=15)
+            outcome = invoke(fd, path, ["-c", probe], env=ENV, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, timeout=15)
     except FileNotFoundError:
         raise Blocked(f"指定的 Python 3.12 不存在：{path}") from None
     except Blocked:
@@ -1192,7 +1205,8 @@ def check_postgres(args):
             with regular(path, admin=True) as (fd, _):
                 require(os.fstat(fd).st_mode & 0o111, f"PostgreSQL 16 的 {name} 不可执行，请检查 --pg-bin。")
                 result = subprocess.run([str(path), "--version"], executable=f"/proc/self/fd/{fd}",
-                                        pass_fds=(fd,), capture_output=True, timeout=10, env=ENV)
+                                        pass_fds=(fd,), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        timeout=10, env=ENV)
         except FileNotFoundError:
             raise Blocked(f"缺少 PostgreSQL 16 的 {name}，请指定 --pg-bin。") from None
         except Blocked as exc:
@@ -1223,7 +1237,7 @@ def prepare_runtime(source, base, *, installation_sha256=None):
     venv = base / "runtime"
     wheels = base / "app/wheelhouse"
     env = dict(ENV, HOME=str(base), PIP_CONFIG_FILE=os.devnull)
-    options = dict(cwd=base, timeout=300, env=env, capture_output=True)
+    options = dict(cwd=base, timeout=300, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     with regular(source["source"]) as (fd, verified):
         require(verified == source["base"], "基础解释器在预检后已改变。")
         made = invoke(fd, source["source"], ["-m", "venv", "--copies", venv], **options)
@@ -1261,7 +1275,8 @@ def verify_bundled_postgres(base):
             with regular(path) as (fd, _):
                 os.fchmod(fd, 0o700)
                 result = subprocess.run([str(path), "--version"], executable=f"/proc/self/fd/{fd}",
-                                        pass_fds=(fd,), capture_output=True, timeout=10, env=dict(ENV))
+                                        pass_fds=(fd,), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        timeout=10, env=dict(ENV))
         except (Blocked, OSError):
             raise Blocked(f"签名依赖中没有可用的内置 PostgreSQL 16 {name}；未安装系统数据库。") from None
         require(result.returncode == 0 and result.stdout.startswith(f"{name} (PostgreSQL) 16.".encode()),
@@ -1287,7 +1302,8 @@ def _postgres_tools_ready(folder):
     try:
         with regular(path, admin=True) as (fd, _):
             result = subprocess.run([str(path), "--version"], executable=f"/proc/self/fd/{fd}",
-                                    pass_fds=(fd,), capture_output=True, timeout=10, env=dict(ENV))
+                                    pass_fds=(fd,), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    timeout=10, env=dict(ENV))
     except (Blocked, OSError):
         return False
     return result.returncode == 0 and result.stdout.startswith(b"psql (PostgreSQL) 16.")
@@ -1361,7 +1377,7 @@ def provision_postgres(python):
                      "--no-cache-dir", "--no-index", "--no-compile", "--only-binary=:all:",
                      "--require-hashes", "--no-deps", "--find-links", str(wheels),
                      "--target", str(staging), "-r", str(lock)],
-                    env=env, capture_output=True, timeout=300)
+                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
         require(installed.returncode == 0, "锁定的 PostgreSQL 16 组件安装失败；未改动产品运行时。")
         _lock_pg_tree(staging)
         require(not PG_HOME.exists() and not PG_HOME.is_symlink(),
@@ -1947,8 +1963,8 @@ def _require_distinct_identities(names):
         user = _user_or_none(name)
         if user is None:
             continue
-        require(user.pw_uid not in seen,
-                f"账号 {name} 与 {seen[user.pw_uid]} 共用 UID {user.pw_uid}，拒绝复用。")
+        if user.pw_uid in seen:
+            raise Blocked(f"账号 {name} 与 {seen[user.pw_uid]} 共用 UID {user.pw_uid}，拒绝复用。")
         seen[user.pw_uid] = name
 
 
@@ -2189,7 +2205,7 @@ def provision_updater_runtime(python, wheelhouse):
                    XDG_CACHE_HOME=str(home / "cache"), PYTHONDONTWRITEBYTECODE="1")
         with regular(source, admin=True) as (fd, _):
             made = invoke(fd, source, ["-m", "venv", "--copies", str(UPDATER_RUNTIME)],
-                          env=env, capture_output=True, timeout=300)
+                          env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
         require(made.returncode == 0, "创建受控更新控制器独立运行时失败。")
         runtime_python = UPDATER_RUNTIME / "bin/python"
         with regular(runtime_python, admin=True) as (fd, _):
@@ -2199,7 +2215,7 @@ def provision_updater_runtime(python, wheelhouse):
                  "--no-cache-dir", "--no-index", "--no-compile", "--only-binary=:all:",
                  "--require-hashes", "--find-links", str(wheelhouse),
                  "-r", str(Path(wheelhouse) / "requirements.txt")],
-                env=env, capture_output=True, timeout=600)
+                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=600)
         require(installed.returncode == 0, "受控更新控制器离线依赖安装失败。")
     verify_root_tree(UPDATER_RUNTIME, allowed_roots=(Path(python["source"]).parent.parent,))
     return UPDATER_RUNTIME
@@ -2484,7 +2500,8 @@ def _system_service_state(name):
         result = subprocess.run(
             [str(systemctl), "--no-ask-password", "--no-pager", "show",
              "--property=MainPID", "--property=ActiveState", name],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, env=dict(ENV))
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=30, env=dict(ENV))
     except (OSError, subprocess.SubprocessError) as exc:
         raise Blocked(f"无法读取 {name} 状态：{type(exc).__name__}。") from None
     require(result.returncode == 0, f"systemd 无法读取 {name} 状态。")
@@ -2538,8 +2555,7 @@ def start_pivot_service(name, *, timeout=45):
 def install_update_manager_files(args, updater, profile_sha256):
     unit_raw = updater_unit(UPDATE_PROFILE, profile_sha256).encode("ascii")
     rule_raw = updater_polkit_rule(updater.pw_uid).encode("ascii")
-    install_admin_bytes(UPDATER_RULE, rule_raw, sha(rule_raw), mode=0o644)
-    args._polkit_rule = rule_raw
+    args._polkit_rule = write_updater_polkit_rule(rule_raw, sha(rule_raw))
     install_admin_bytes(UPDATER_UNIT, unit_raw, sha(unit_raw), mode=0o644)
     args._updater_unit = unit_raw
     return unit_raw, rule_raw
@@ -2909,6 +2925,437 @@ def install_admin_bytes(target, data, expected, *, mode, gid=0):
     return target
 
 
+def _polkit_root_gid(root_uid):
+    """Production uses root_uid 0 and therefore group 0; tests inject their own uid."""
+    return 0 if root_uid == 0 else os.getgid()
+
+
+def _updater_polkit_components():
+    parts = UPDATER_RULE.relative_to(Path("/")).parts
+    require(parts and all(part and part not in (".", "..") for part in parts),
+            "Polkit 规则路径无效。")
+    return parts[:-1], parts[-1]
+
+
+def _require_polkit_root_uid(root_uid):
+    require(type(root_uid) is int and 0 <= root_uid < 2**31, "Polkit 规则 root UID 无效。")
+
+
+def _check_polkit_ancestor(info, path, root_uid):
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == root_uid
+            and not info.st_mode & 0o022,
+            f"Polkit 规则路径的祖先 {path} 不是 root 独占保护的目录。")
+
+
+def _check_polkit_rule_directory(info, path, root_uid):
+    require(stat.S_ISDIR(info.st_mode), f"Polkit 规则路径 {path} 不是目录。")
+    mode = stat.S_IMODE(info.st_mode)
+    gid = _polkit_root_gid(root_uid)
+    if info.st_uid == root_uid and info.st_gid == gid and mode == 0o755:
+        return
+    try:
+        account = pwd.getpwnam("polkitd")
+    except KeyError:
+        account = None
+    require(account is not None and type(account.pw_uid) is int and account.pw_uid != 0
+            and info.st_uid == account.pw_uid and info.st_gid == gid and mode == 0o700,
+            f"Polkit 规则目录 {path} 的归属或权限不符合 root:root 0755 或 polkitd:root 0700。")
+
+
+def _open_polkit_root(root):
+    try:
+        return os.open(str(root), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        raise Blocked(f"Polkit 规则根目录不存在或不是真实目录：{root}") from None
+
+
+O_TMPFILE = 0x410000
+AT_EMPTY_PATH = 0x1000
+_ACTIVE_LSMS = Path("/sys/kernel/security/lsm")
+_SELINUX_ENFORCE = Path("/sys/fs/selinux/enforce")
+_PolkitReceipt = namedtuple("_PolkitReceipt", "data identity pin")
+
+
+def _open_polkit_rule_directory(root, root_uid):
+    """Open and validate the full Polkit rule directory chain one dirfd at a time."""
+    directories, target_name = _updater_polkit_components()
+    directory_fd = _open_polkit_root(root)
+    try:
+        _check_polkit_ancestor(os.fstat(directory_fd), root, root_uid)
+        current = root
+        for index, component in enumerate(directories):
+            require(component not in (".", "..") and component, "Polkit 规则路径含无效组件。")
+            current = current / component
+            try:
+                child = os.open(component,
+                                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                dir_fd=directory_fd)
+            except OSError:
+                raise Blocked(f"Polkit 规则目录不存在、不是真实目录或不可访问：{current}") from None
+            os.close(directory_fd)
+            directory_fd = child
+            info = os.fstat(directory_fd)
+            if index == len(directories) - 1:
+                _check_polkit_rule_directory(info, current, root_uid)
+            else:
+                _check_polkit_ancestor(info, current, root_uid)
+        directory_info = os.fstat(directory_fd)
+        target = root.joinpath(*directories, target_name)
+        return directory_fd, target, target_name, directory_info
+    except BaseException:
+        try:
+            os.close(directory_fd)
+        except OSError:
+            pass
+        raise
+
+
+def open_updater_polkit_rule_tmpfile(directory_fd):
+    """Create the rule as one anonymous O_TMPFILE inode; fail closed without a named fallback."""
+    require(sys.platform == "linux",
+            "仅在 Linux 上支持以 O_TMPFILE 写入 Polkit 规则，不退回命名暂存文件。")
+    require(type(directory_fd) is int and directory_fd >= 0, "Polkit 规则目录 fd 无效。")
+    try:
+        return os.open(".", os.O_RDWR | O_TMPFILE | os.O_CLOEXEC, 0o600,
+                       dir_fd=directory_fd)
+    except OSError as exc:
+        raise Blocked(f"无法在 Polkit 规则目录创建匿名 O_TMPFILE 文件：{exc}") from None
+
+
+def publish_updater_polkit_rule(anonymous_fd, directory_fd, target_name):
+    """Atomically bind the anonymous inode with linkat(AT_EMPTY_PATH); never overwrite."""
+    require(sys.platform == "linux",
+            "仅在 Linux 上支持以 linkat(AT_EMPTY_PATH) 原子发布 Polkit 规则，不降级为其他方式。")
+    require(type(anonymous_fd) is int and anonymous_fd >= 0
+            and type(directory_fd) is int and directory_fd >= 0
+            and isinstance(target_name, str) and target_name
+            and target_name not in (".", "..") and "/" not in target_name,
+            "Polkit 规则发布参数无效。")
+    try:
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        linkat = libc.linkat
+        linkat.restype = ctypes.c_int
+        linkat.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+                           ctypes.c_char_p, ctypes.c_int]
+    except (OSError, AttributeError, TypeError) as exc:
+        raise Blocked(f"当前系统不支持 linkat(AT_EMPTY_PATH) 原子发布 Polkit 规则：{exc}") from None
+    ctypes.set_errno(0)
+    result = linkat(anonymous_fd, b"", directory_fd, os.fsencode(target_name),
+                    AT_EMPTY_PATH)
+    if result == 0:
+        return
+    error = ctypes.get_errno()
+    if error == errno.EEXIST:
+        raise Blocked("Polkit 规则已存在，拒绝覆盖。")
+    raise Blocked(f"Polkit 规则原子发布失败（linkat：{os.strerror(error)}）。")
+
+
+def fsync_updater_polkit_directory(directory_fd):
+    """Sync the directory entry bound by linkat; failure means published but unconfirmed."""
+    os.fsync(directory_fd)
+
+
+def _selinux_status_queries():
+    import ctypes
+    lib = ctypes.CDLL("libselinux.so.1", use_errno=True)
+    enabled = lib.is_selinux_enabled
+    enforcing = lib.security_getenforce
+    for query in (enabled, enforcing):
+        query.restype = ctypes.c_int
+        query.argtypes = []
+    return enabled, enforcing
+
+
+def _require_kernel_mount(fd, mountpoint, fs_type):
+    # Tie the check to the still-open file, not a pathname lookup or another mount.
+    with open("/proc/self/fdinfo/{}".format(fd), "rb") as fdinfo:
+        ids = [line.split()[1:] for line in fdinfo if line.startswith(b"mnt_id:")]
+    require(len(ids) == 1 and len(ids[0]) == 1 and ids[0][0].isdigit(),
+            "无法确认 SELinux 状态：无法识别已打开文件的挂载。")
+    dev = os.fstat(fd).st_dev
+    device = b"%d:%d" % (os.major(dev), os.minor(dev))
+    matched = False
+    with open("/proc/self/mountinfo", "rb") as mounts:
+        for line in mounts:
+            prefix, separator, suffix = line.partition(b" - ")
+            fields, details = prefix.split(), suffix.split()
+            if fields[:1] != ids[0]:
+                continue
+            require(not matched and separator and len(fields) >= 6 and len(details) == 3
+                    and fields[2:5] == [device, b"/", mountpoint] and details[0] == fs_type,
+                    "无法确认 SELinux 状态：挂载信息异常或文件系统类型不符。")
+            matched = True
+    require(matched, "无法确认 SELinux 状态：找不到已打开文件的挂载。")
+
+
+def _active_lsms():
+    with _ACTIVE_LSMS.open("rb") as active:
+        _require_kernel_mount(active.fileno(), b"/sys/kernel/security", b"securityfs")
+        value = active.read(4097)
+    require(len(value) <= 4096 and re.fullmatch(rb"[a-zA-Z0-9_-]+(,[a-zA-Z0-9_-]+)*\n?", value),
+            "无法确认 SELinux 状态：内核 LSM 清单无效。")
+    return value.strip().split(b",")
+
+
+def _kernel_selinux_mode():
+    fd = os.open(str(_SELINUX_ENFORCE), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        require(stat.S_ISREG(os.fstat(fd).st_mode), "SELinux enforce 不是普通文件。")
+        _require_kernel_mount(fd, b"/sys/fs/selinux", b"selinuxfs")
+        raw = stream.read(3)
+    require(raw in (b"0", b"0\n", b"1", b"1\n"), "内核 SELinux 强制状态无效。")
+    return int(raw)
+
+
+def _selinux_is_enforcing():
+    try:
+        active = b"selinux" in _active_lsms()
+        enabled, enforcing = _selinux_status_queries()
+        status = enabled()
+        if not active and status == 0:
+            return False  # Positive kernel evidence, not absence of selinuxfs.
+        require(active and status == 1, "无法确认 SELinux 状态：内核与 libselinux 状态不一致。")
+        # libselinux resolves the active selinuxfs mount; -1 (also when the
+        # mount is hidden) is never interpreted as permissive or disabled.
+        mode = enforcing()
+        require(mode in (0, 1), "无法确认 SELinux 强制状态：selinuxfs 不可见或查询失败。")
+        require(_kernel_selinux_mode() == mode, "无法确认 SELinux 强制状态：内核与 libselinux 读数不一致。")
+        return mode == 1
+    except (OSError, AttributeError, TypeError, ValueError) as exc:
+        raise Blocked(f"无法确认 SELinux 状态，拒绝发布：{exc}") from None
+
+
+def _load_selinux_library():
+    import ctypes
+    try:
+        libselinux = ctypes.CDLL("libselinux.so.1", use_errno=True)
+        matchpathcon = libselinux.matchpathcon
+        fgetfilecon = libselinux.fgetfilecon
+        freecon = libselinux.freecon
+    except (OSError, AttributeError) as exc:
+        raise Blocked(f"SELinux 已启用但无法加载或解析 libselinux：{exc}") from None
+    try:
+        matchpathcon.restype = ctypes.c_int
+        matchpathcon.argtypes = [ctypes.c_char_p, ctypes.c_uint,
+                                 ctypes.POINTER(ctypes.c_char_p)]
+        fgetfilecon.restype = ctypes.c_int
+        fgetfilecon.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_char_p)]
+        freecon.restype = None
+        freecon.argtypes = [ctypes.c_void_p]
+    except (AttributeError, TypeError) as exc:
+        raise Blocked(f"SELinux 已启用但无法配置 libselinux 核验接口：{exc}") from None
+    return ctypes, matchpathcon, fgetfilecon, freecon
+
+
+def verify_updater_polkit_rule_selinux(target, anonymous_fd):
+    """When SELinux is enforcing, require the anonymous inode context to match final path."""
+    if not _selinux_is_enforcing():
+        return
+    ctypes, matchpathcon, fgetfilecon, freecon = _load_selinux_library()
+    expected = ctypes.c_char_p()
+    current = ctypes.c_char_p()
+    try:
+        ctypes.set_errno(0)
+        rc = matchpathcon(os.fsencode(str(target)), stat.S_IFREG | 0o644,
+                          ctypes.byref(expected))
+        if rc != 0 or not expected.value:
+            error = ctypes.get_errno()
+            detail = os.strerror(error) if error else "matchpathcon 返回 {}".format(rc)
+            raise Blocked(
+                f"SELinux 已启用但无法核验 Polkit 规则 {target} 的预期文件上下文（{detail}）；拒绝发布。")
+        ctypes.set_errno(0)
+        rc = fgetfilecon(anonymous_fd, ctypes.byref(current))
+        if rc < 0 or not current.value:
+            error = ctypes.get_errno()
+            detail = os.strerror(error) if error else "fgetfilecon 返回 {}".format(rc)
+            raise Blocked(
+                f"SELinux 已启用但无法读取匿名 Polkit 规则文件的当前上下文（{detail}）；拒绝发布。")
+        if expected.value != current.value:
+            raise Blocked(
+                f"SELinux 已启用但 Polkit 规则 {target} 的匿名文件上下文与预期不一致；拒绝发布。")
+    finally:
+        if expected.value is not None:
+            freecon(ctypes.cast(expected, ctypes.c_void_p))
+        if current.value is not None:
+            freecon(ctypes.cast(current, ctypes.c_void_p))
+
+
+def write_updater_polkit_rule(data, expected, *, root_dir=Path("/"), root_uid=0):
+    """Write only /etc/polkit-1/rules.d/50-pivot2-v1-updater.rules without touching its directory."""
+    require(isinstance(data, (bytes, bytearray)) and type(expected) is str
+            and matches(SHA, expected) and len(data) <= MIB and sha(data) == expected,
+            "Polkit 规则字节与批准摘要不符。")
+    data = bytes(data)
+    _require_polkit_root_uid(root_uid)
+    root = Path(root_dir)
+    require(root.is_absolute(), "Polkit 规则根目录必须是绝对路径。")
+    directory_fd = None
+    anonymous_fd = None
+    pin = None
+    try:
+        directory_fd, target, target_name, _ = _open_polkit_rule_directory(root, root_uid)
+        anonymous_fd = open_updater_polkit_rule_tmpfile(directory_fd)
+        view = memoryview(data)
+        while view:
+            written = os.write(anonymous_fd, view)
+            require(written > 0, "写入 Polkit 规则匿名文件失败。")
+            view = view[written:]
+        gid = _polkit_root_gid(root_uid)
+        os.fchown(anonymous_fd, root_uid, gid)
+        os.fchmod(anonymous_fd, 0o644)
+        os.fsync(anonymous_fd)
+        os.lseek(anonymous_fd, 0, os.SEEK_SET)
+        chunks = []
+        remaining = len(data) + 1
+        while remaining > 0:
+            chunk = os.read(anonymous_fd, min(MIB, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        actual = b"".join(chunks)
+        require(len(actual) == len(data) and sha(actual) == expected,
+                "Polkit 规则匿名文件回读摘要与批准值不符。")
+        info = os.fstat(anonymous_fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == root_uid
+                and info.st_gid == gid and stat.S_IMODE(info.st_mode) == 0o644
+                and info.st_size == len(data),
+                "Polkit 规则匿名文件的类型、属主、模式或长度不符合要求。")
+        verify_updater_polkit_rule_selinux(target, anonymous_fd)
+        pin = os.fdopen(os.dup(anonymous_fd), "rb")
+        try:
+            publish_updater_polkit_rule(anonymous_fd, directory_fd, target_name)
+        except Blocked:
+            raise
+        except OSError as exc:
+            if exc.errno == errno.EEXIST:
+                raise Blocked(f"Polkit 规则已存在，拒绝覆盖：{target}") from None
+            raise Blocked(f"无法原子发布 Polkit 规则 {target}：{exc}") from None
+        try:
+            fsync_updater_polkit_directory(directory_fd)
+        except OSError as exc:
+            raise Blocked(
+                f"规则已发布但目录同步未确认：{target}（{type(exc).__name__}）；"
+                "未按路径删除已发布文件。") from None
+        receipt = _PolkitReceipt(data, (info.st_dev, info.st_ino), pin)
+        pin = None  # ownership transfers to the install transaction
+        return receipt
+    except Blocked:
+        raise
+    except OSError as exc:
+        raise Blocked(f"写入 Polkit 规则失败：{exc}") from None
+    finally:
+        if pin is not None:
+            pin.close()
+        if anonymous_fd is not None:
+            try:
+                os.close(anonymous_fd)
+            except OSError:
+                pass
+        if directory_fd is not None:
+            try:
+                os.close(directory_fd)
+            except OSError:
+                pass
+
+
+def _matches_polkit_receipt(directory_fd, name, receipt, uid, gid):
+    if not isinstance(receipt, _PolkitReceipt):
+        return False
+    expected, identity, pin = receipt
+    pinned = os.fstat(pin.fileno())
+    if (pinned.st_dev, pinned.st_ino) != identity:
+        return False
+    entry = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+    if (entry.st_dev, entry.st_ino) != identity:
+        return False
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        return (stat.S_ISREG(info.st_mode) and (info.st_dev, info.st_ino) == identity
+                and info.st_nlink == 1 and info.st_uid == uid and info.st_gid == gid
+                and stat.S_IMODE(info.st_mode) == 0o644 and info.st_size == len(expected)
+                and stream.read(len(expected) + 1) == expected)
+
+
+def remove_updater_polkit_rule(receipt, *, root_dir=Path("/"), root_uid=0):
+    """Never unlink the public name after a check; claim it, then check again."""
+    directory_fd = private_fd = None
+    stage_name = None
+    private_empty = False
+    try:
+        _require_polkit_root_uid(root_uid)
+        root = Path(root_dir)
+        require(root.is_absolute(), "Polkit 规则根目录必须是绝对路径。")
+        directory_fd, target, name, directory = _open_polkit_rule_directory(root, root_uid)
+        gid = _polkit_root_gid(root_uid)
+        if not (directory.st_uid == root_uid and directory.st_gid == gid
+                and stat.S_IMODE(directory.st_mode) == 0o755):
+            raise Blocked("polkitd 所有的 0700 可变目录禁止按名删除；授权规则可能仍在。")
+        require(receipt is not None and _matches_polkit_receipt(directory_fd, name, receipt, root_uid, gid),
+                "规则不是本次发布的原件或内容已改变，保留规则文件。")
+        # A second administrator may replace the public name after that check.
+        # Capture it into a new private directory before deciding what to unlink.
+        candidate = ".pivot-rollback-" + secrets.token_hex(16)
+        os.mkdir(candidate, 0o700, dir_fd=directory_fd)
+        stage_name = candidate
+        private_empty = True
+        private_fd = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
+        os.rename(name, "rule", src_dir_fd=directory_fd, dst_dir_fd=private_fd)
+        private_empty = False
+        try:
+            require(_matches_polkit_receipt(private_fd, "rule", receipt, root_uid, gid),
+                    "回滚时目录项被替换或内容已改变。")
+        except (Blocked, OSError) as exc:
+            # Restore without overwriting another concurrent replacement. If
+            # restoration cannot be established, leave the claimed entry intact.
+            try:
+                os.link("rule", name, src_dir_fd=private_fd, dst_dir_fd=directory_fd,
+                        follow_symlinks=False)
+            except OSError:
+                restored = False
+            else:
+                restored = True
+            # Persist the claimed entry and its directory name. Even if the
+            # first sync fails, try the second, but never promise durability.
+            failed = []
+            for label, fd in (("私有目录", private_fd), ("父目录", directory_fd)):
+                try:
+                    fsync_updater_polkit_directory(fd)
+                except OSError as sync_error:
+                    failed.append("{}：{}".format(label, sync_error))
+            if failed:
+                raise Blocked(f"{exc} 保全尚未持久确认（{'; '.join(failed)}）；请人工核查现场。")
+            if not restored:
+                raise Blocked(f"{exc} 未覆盖当前目录项；请核查保留的 {target.parent / candidate / 'rule'}。")
+            os.unlink("rule", dir_fd=private_fd)
+            private_empty = True
+            fsync_updater_polkit_directory(private_fd)
+            raise Blocked(f"{exc} 已保留并恢复目录项。")
+        os.unlink("rule", dir_fd=private_fd)
+        private_empty = True
+        fsync_updater_polkit_directory(private_fd)
+        os.rmdir(stage_name, dir_fd=directory_fd)
+        stage_name = None
+        fsync_updater_polkit_directory(directory_fd)
+        return True
+    except (Blocked, OSError, ValueError) as exc:
+        print(f"回滚警告：未确认 Polkit 规则清理完成：{exc}", file=sys.stderr)
+        return False
+    finally:
+        if private_fd is not None:
+            os.close(private_fd)
+        if private_empty and stage_name is not None:
+            try:
+                os.rmdir(stage_name, dir_fd=directory_fd)
+                fsync_updater_polkit_directory(directory_fd)
+            except OSError:
+                print("回滚警告：临时目录清理或同步未确认。", file=sys.stderr)
+        if directory_fd is not None:
+            os.close(directory_fd)
+
+
 def install_admin_file(source, target, expected, *, mode, gid=0):
     source = physical(Path(source))
     with regular(source, admin=True) as (fd, info):
@@ -3053,7 +3500,8 @@ def _generate_sigstore_root(gh, target, work):
     with regular(gh, maximum=256 * MIB) as (fd, _):
         result = subprocess.run([str(gh), "attestation", "trusted-root"],
                                 executable=f"/proc/self/fd/{fd}", pass_fds=(fd,),
-                                stdin=subprocess.DEVNULL, capture_output=True, timeout=45, env=env)
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                timeout=45, env=env)
     require(result.returncode == 0 and 0 < len(result.stdout) <= 2 * MIB,
             "固定 GitHub CLI 无法取得官方 Sigstore 信任根（无需登录 GitHub）。")
     lines = [line for line in result.stdout.splitlines() if line.strip()]
@@ -3544,13 +3992,8 @@ def _rollback_failed_install(args, base, *, base_created, update_slot):
             except (OSError, Blocked, subprocess.SubprocessError):
                 stopped = False
                 print(f"回滚时未能核对 {path}；保留可能仍在使用中的文件。", file=sys.stderr)
-        rule = UPDATER_RULE
         if allowed["rule"] is not None:
-            try:
-                if rule.is_file() and not rule.is_symlink() and rule.read_bytes() == allowed["rule"]:
-                    rule.unlink()
-            except OSError:
-                pass
+            remove_updater_polkit_rule(allowed["rule"])
         if not stopped or any(allowed[key] is not None for key in ("initial", "managed", "updater")):
             try:
                 subprocess.run([str(systemctl), "daemon-reload"],
@@ -3558,6 +4001,9 @@ def _rollback_failed_install(args, base, *, base_created, update_slot):
                                stderr=subprocess.DEVNULL, timeout=45, env=dict(ENV))
             except (OSError, subprocess.SubprocessError):
                 pass
+    elif allowed["rule"] is not None:
+        stopped = False
+        print("回滚警告：缺少 systemctl，无法核对服务状态；保留规则与安装目录。", file=sys.stderr)
     if stopped and update_slot:
         for path in (UPDATER_CODE.parent, UPDATER_ROOT, UPDATER_PRIVATE, UPDATE_CONFIG):
             quarantine_incomplete(path)
@@ -3659,6 +4105,11 @@ def install(args):
             _rollback_failed_install(
                 args, base, base_created=base_created, update_slot=update_slot)
             raise
+        finally:
+            receipt = getattr(args, "_polkit_rule", None)
+            if receipt is not None:
+                receipt.pin.close()
+                args._polkit_rule = None
     print(f"[PASS] Pivot {args.version} 已安装并启动；commit {metadata['build_id']}，tree {metadata['build_tree']}。")
     print(f"[PASS] 安装根：{base}；运行账号：{SERVICE_ACCOUNT} (UID {service.pw_uid}, GID {service.pw_gid})。")
     print("[PASS] systemd 单元 pivot2-v1.service 已启用并启动，首次数据库与实例初始化完成，本机 ready 探针通过。")
