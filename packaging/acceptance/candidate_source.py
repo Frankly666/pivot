@@ -11,6 +11,7 @@ import hashlib
 import http.client
 import os
 from pathlib import Path
+import re
 import stat
 from threading import RLock
 
@@ -32,6 +33,14 @@ class CandidateSource(NativeSource):
         self._now = now
         self.directory = Path(directory)
         self._expected = (tag, commit, tree)
+        # Only the isolated runner starts this transient unit and supplies the approved ID.
+        self._run_id = int(os.environ.get("PIVOT_ACCEPTANCE_RUN_ID", "0"))
+        self._request_id = os.environ.get("PIVOT_ACCEPTANCE_REQUEST_ID")
+        self._evidence = os.environ.get("PIVOT_ACCEPTANCE_EVIDENCE")
+        if (self._request_id is None) != (self._evidence is None):
+            raise UpdateError("incomplete isolated acceptance evidence configuration")
+        if self._request_id is not None and not re.fullmatch(r"[0-9a-f]{64}", self._request_id):
+            raise UpdateError("invalid isolated acceptance request id")
         self._tag_checked = None
         self._verified = None
         self._artifacts = {}
@@ -70,6 +79,38 @@ class CandidateSource(NativeSource):
             signature = CandidateSource._signature(os.fstat(fd))
         return signature, info["size"], info["sha256"]
 
+    def _record_bad_package(self, name, expected_size, expected_sha256, observed_size, observed_sha256):
+        if self._evidence is None:
+            return
+        path = Path(self._evidence)
+        if (not path.is_absolute() or path.name != "acceptance-bad-package.json"
+                or self._run_id <= 0 or self._request_id is None):
+            raise UpdateError("invalid isolated acceptance evidence destination")
+        document = {
+            "schema": "pivot-bad-candidate-v1",
+            "request_id": self._request_id,
+            "run_id": self._run_id,
+            "tag": self._expected[0],
+            "commit": self._expected[1],
+            "tree": self._expected[2],
+            "artifact": name,
+            "expected_size": expected_size,
+            "observed_size": observed_size,
+            "expected_sha256": expected_sha256,
+            "observed_sha256": observed_sha256,
+        }
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        try:
+            descriptor = os.open(path, flags, 0o600)
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(canonical_json(document))
+                stream.flush()
+                os.fsync(stream.fileno())
+        except OSError as error:
+            raise UpdateError("cannot record rejected candidate evidence") from error
+
     def _verify(self, *, deep=False):
         try:
             directory = self.directory
@@ -86,10 +127,13 @@ class CandidateSource(NativeSource):
             verified = (raw, proof, tag, commit, tree)
             if self._verified is None or self._verified[0] != verified:
                 doc = pivot.verified_index(self.policy, raw, proof,
-                                           expected=(tag[1:], commit, tree))
+                                           expected=(tag[1:], commit, tree), candidate=True,
+                                           approved_run=self._run_id)
                 self._verified = (verified, doc)
             else:
                 doc = self._verified[1]
+                # The signature is immutable; live run status can change even for unchanged bytes.
+                pivot.current_candidate_run(pivot._metadata, self._run_id, tag, commit)
             update = doc["manifest"]["archive_sha256"] + ".tar"
             expected = {pivot.INDEX, pivot.BUNDLE, doc["source_name"], update}
             if {item.name for item in directory.iterdir()} != expected:
@@ -106,6 +150,7 @@ class CandidateSource(NativeSource):
                     signature, observed_size, checksum_now = self._measure(directory, name, maximum)
                     cached = self._artifacts[name] = (signature, observed_size, checksum_now)
                 if (observed_size, cached[2]) != (size, checksum):
+                    self._record_bad_package(name, size, checksum, observed_size, cached[2])
                     raise UpdateError("candidate artifact does not match its proven index")
             identity = (doc["tag"], doc["commit"], doc["tree"])
             if deep or self._tag_checked != identity:

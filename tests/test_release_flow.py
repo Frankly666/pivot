@@ -1,14 +1,18 @@
 """Maintainer release-flow contracts: no formal publish and no trust relaxation."""
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import fcntl
 import hashlib
 import importlib.util
 import io
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
+import sys
 import tarfile
+import tempfile
 from types import SimpleNamespace
 import zipfile
 
@@ -23,18 +27,28 @@ from scripts import pivot_release_flow as flow
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 18, tzinfo=timezone.utc)
+INSTANCE = "c" * 64
+FACTS = {"os": "Linux", "arch": "x86_64", "kernel": "6.1.0-test", "glibc": "2.28",
+         "pid1": "systemd", "systemd": "252", "instance": INSTANCE}
 
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def load_candidate_source():
-    path = ROOT / "packaging/acceptance/candidate_source.py"
-    spec = importlib.util.spec_from_file_location("pivot_candidate_source_under_test", path)
+def load_module(relative, name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / relative)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def load_candidate_source():
+    return load_module("packaging/acceptance/candidate_source.py", "pivot_candidate_source_under_test")
+
+
+def load_isolated_runner():
+    return load_module("packaging/acceptance/isolated_runner.py", "pivot_isolated_runner_under_test")
 
 
 def write_ustar(path, entries):
@@ -112,7 +126,7 @@ def test_candidate_marker_is_required_and_candidate_never_uses_update_slot(tmp_p
     monkeypatch.setattr(installer.os, "geteuid", lambda: 0)
     candidate = tmp_path / "candidate"
     candidate.mkdir()
-    args = SimpleNamespace(mode="intranet-http", github_candidate=str(candidate))
+    args = SimpleNamespace(mode="intranet-http", github_candidate=str(candidate), candidate_run_id=918)
 
     @contextmanager
     def missing_regular(path, *, admin=False, maximum=128 * 1024 * 1024):
@@ -172,10 +186,11 @@ def test_candidate_source_checks_all_four_artifacts_without_changing_formal_sour
     (bundle / source_name).write_bytes(source_bytes)
     (bundle / (manifest["archive_sha256"] + ".tar")).write_bytes(archive_bytes)
 
-    calls = {"verify": 0, "tag": 0}
+    calls = {"verify": 0, "tag": 0, "run": 0}
 
-    def verified_index(policy, raw_value, proof_value, *, expected=None):
+    def verified_index(policy, raw_value, proof_value, *, expected=None, candidate=False, approved_run=None):
         del policy
+        assert candidate is True and approved_run == 918
         calls["verify"] += 1
         if proof_value != proof:
             raise github_pivot.Blocked("bad proof")
@@ -188,9 +203,14 @@ def test_candidate_source_checks_all_four_artifacts_without_changing_formal_sour
         calls["tag"] += 1
         assert (doc["tag"], doc["commit"], doc["tree"]) == (tag, commit, tree)
 
+    def current_run(*_args, **_kwargs):
+        calls["run"] += 1
+
+    monkeypatch.setenv("PIVOT_ACCEPTANCE_RUN_ID", "918")
     monkeypatch.setattr(module.pivot, "regular", regular_from_disk)
     monkeypatch.setattr(module.pivot, "verified_index", verified_index)
     monkeypatch.setattr(module.pivot, "native_tag", native_tag)
+    monkeypatch.setattr(module.pivot, "current_candidate_run", current_run)
     monkeypatch.setattr(module, "OWNER_UID", os.geteuid())
     policy = SimpleNamespace(gh=Path("/gh"), gh_sha256="f" * 64,
                              trusted_root=Path("/roots"), trusted_root_sha256="e" * 64)
@@ -226,25 +246,44 @@ def test_candidate_source_checks_all_four_artifacts_without_changing_formal_sour
 
 
 def test_run_bundle_rejects_retried_actions_attempt(tmp_path, monkeypatch):
-    run_id = 4242
+    run_id, commit = 4242, "a" * 40
+    run = {
+        "id": run_id, "repository": {"id": flow.REPOSITORY_ID}, "head_sha": commit,
+        "event": "push", "path": flow.WORKFLOW, "status": "completed", "conclusion": "success",
+        "head_branch": "v0.1.9", "run_attempt": 2, "run_number": 7,
+    }
 
     def api(gh, path, *, env, paginate=False, binary=False):
-        del gh, path, env, paginate, binary
-        return {
-            "repository": {"id": flow.REPOSITORY_ID},
-            "head_sha": "a" * 40,
-            "event": "push",
-            "path": flow.WORKFLOW,
-            "status": "completed",
-            "conclusion": "success",
-            "head_branch": "v0.1.9",
-            "run_attempt": 2,
-            "run_number": 7,
-        }
+        del gh, env, paginate, binary
+        if "runs?event=push" in path:
+            return {"total_count": 1, "workflow_runs": [run]}
+        if path.endswith(f"/actions/runs/{run_id}"):
+            return run
+        raise AssertionError(path)
 
     monkeypatch.setattr(flow, "gh_api", api)
-    with pytest.raises(RuntimeError, match="was retried"):
-        flow.fetch_run_bundle("gh", {}, "0.1.9", "a" * 40, run_id, tmp_path / "bundle")
+    with pytest.raises((RuntimeError, installer.Blocked), match="首次成功构建|重跑"):
+        flow.fetch_run_bundle("gh", {}, "0.1.9", commit, run_id, tmp_path / "bundle")
+
+
+def test_run_bundle_rejects_two_first_attempt_runs_on_the_same_tag(tmp_path, monkeypatch):
+    run_id, commit = 4242, "a" * 40
+    first = {
+        "id": run_id, "repository": {"id": flow.REPOSITORY_ID}, "head_sha": commit,
+        "event": "push", "path": flow.WORKFLOW, "status": "completed", "conclusion": "success",
+        "head_branch": "v0.1.9", "run_attempt": 1, "run_number": 7,
+    }
+    second = dict(first, id=run_id + 1, run_number=8)
+
+    def api(gh, path, *, env, paginate=False, binary=False):
+        del gh, env, paginate, binary
+        if "runs?event=push" in path:
+            return {"total_count": 2, "workflow_runs": [first, second]}
+        raise AssertionError(path)
+
+    monkeypatch.setattr(flow, "gh_api", api)
+    with pytest.raises((RuntimeError, installer.Blocked), match="不唯一|批次"):
+        flow.fetch_run_bundle("gh", {}, "0.1.9", commit, run_id, tmp_path / "bundle")
 
 
 def test_availability_refuses_an_existing_draft_release(monkeypatch):
@@ -266,6 +305,27 @@ def test_availability_reads_paginated_workflow_run_objects(monkeypatch):
     monkeypatch.setattr(flow, "gh_api", lambda *_args, **_kwargs: pages)
     with pytest.raises(RuntimeError, match="already active"):
         flow.check_remote_availability(ROOT, "0.1.9", "a" * 40, "gh", {})
+
+
+def test_verify_previous_lets_checker_create_its_directory(tmp_path, monkeypatch):
+    target = tmp_path / "previous"
+    seen = {}
+    document = {"tag": "v0.1.7", "commit": "d" * 40, "tree": "e" * 40, "sequence": 1}
+
+    def fake_run(argv, **_kwargs):
+        seen["existed"] = target.exists()
+        assert Path(argv[argv.index("--directory") + 1]) == target
+        target.mkdir(mode=0o700)
+        (target / flow.INDEX).write_bytes(json.dumps(document).encode("ascii"))
+        (target / flow.BUNDLE).write_text("{}\n", encoding="ascii")
+        return ""
+
+    monkeypatch.setattr(flow, "run", fake_run)
+    monkeypatch.setattr(flow, "gh_api", lambda *_args, **_kwargs: {
+        "id": 77, "tag_name": "v0.1.7", "immutable": True, "draft": False, "prerelease": False})
+    previous = flow.verify_previous(ROOT, "0.1.9", "a" * 40, "gh", {}, target)
+    assert seen["existed"] is False
+    assert previous["id"] == 77 and previous["index_sha256"] == sha((target / flow.INDEX).read_bytes())
 
 
 @pytest.mark.parametrize("url", [
@@ -358,17 +418,20 @@ def test_run_bundle_accepts_first_attempt_and_builds_exact_four_files(tmp_path, 
         12: zip_bytes({flow.INDEX: b"{}"}),
         13: zip_bytes({flow.BUNDLE: b"{}\n"}),
     }
+    run = {
+        "id": run_id, "repository": {"id": flow.REPOSITORY_ID},
+        "head_sha": commit, "event": "push", "path": flow.WORKFLOW,
+        "status": "completed", "conclusion": "success",
+        "head_branch": f"v{version}", "run_attempt": 1, "run_number": 12,
+        "html_url": f"https://github.com/{flow.REPOSITORY}/actions/runs/{run_id}",
+    }
 
     def api(gh, path, *, env, paginate=False, binary=False):
         del gh, env, paginate, binary
+        if "runs?event=push" in path:
+            return {"total_count": 1, "workflow_runs": [run]}
         if path.endswith(f"/actions/runs/{run_id}"):
-            return {
-                "repository": {"id": flow.REPOSITORY_ID},
-                "head_sha": commit, "event": "push", "path": flow.WORKFLOW,
-                "status": "completed", "conclusion": "success",
-                "head_branch": f"v{version}", "run_attempt": 1, "run_number": 12,
-                "html_url": f"https://github.com/{flow.REPOSITORY}/actions/runs/{run_id}",
-            }
+            return run
         if path.endswith("/artifacts?per_page=100"):
             return {"artifacts": artifacts, "total_count": len(artifacts)}
         raise AssertionError(path)
@@ -380,7 +443,7 @@ def test_run_bundle_accepts_first_attempt_and_builds_exact_four_files(tmp_path, 
     monkeypatch.setattr(flow, "gh_api", api)
     monkeypatch.setattr(flow, "download_artifact", download)
     run = flow.fetch_run_bundle("gh", {}, version, commit, run_id, tmp_path / "bundle")
-    assert run["attempt"] == 1 and run["number"] == 12
+    assert run["attempt"] == 1 and run["run_number"] == 12 and "number" not in run
     assert {path.name for path in (tmp_path / "bundle").iterdir()} == {
         source_name, update_name, flow.INDEX, flow.BUNDLE}
 
@@ -389,7 +452,7 @@ def test_remote_request_carries_code_bundle_and_baseline_paths():
     root = "/var/lib/pivot2-acceptance/run-9-1-fresh"
     state = {"candidate": {
         "commit": "a" * 40, "tree": "b" * 40, "version": "0.1.9", "tag": "v0.1.9",
-        "bootstrap_sha256": "c" * 64,
+        "bootstrap_sha256": "c" * 64, "kind": flow.CANDIDATE_NORMAL,
         "run": {"id": 9, "attempt": 1},
     }}
     baseline = {
@@ -398,6 +461,7 @@ def test_remote_request_carries_code_bundle_and_baseline_paths():
     }
     request = flow.make_request(state, baseline, "fresh_install", root)
     assert request["task"] == "fresh"
+    assert request["kind"] == flow.CANDIDATE_NORMAL and request["run_id"] == 9
     assert request["code"] == root
     assert request["bundle"] == root + "/bundle"
     assert request["baseline_bootstrap"] == root + "/baseline/bootstrap.py"
@@ -415,7 +479,8 @@ def upload_fixture(tmp_path):
         (bundle / name).write_bytes(raw)
     baseline = tmp_path / "baseline.py"
     baseline.write_bytes(b"baseline\n")
-    return bundle, {"bootstrap": str(baseline)}, {"schema": "fixture", "version": "0.1.9"}
+    return (bundle, {"bootstrap": str(baseline)},
+            {"schema": "fixture", "version": "0.1.9", "kind": flow.CANDIDATE_NORMAL})
 
 
 def test_upload_tree_rejects_links_and_path_escape(tmp_path, monkeypatch):
@@ -464,6 +529,32 @@ def test_upload_tree_sanitizes_source_and_payload_modes(tmp_path, monkeypatch):
         assert members["request.json"].mode == 0o600
 
 
+def test_cold_request_and_upload_use_exactly_three_files_without_baseline(tmp_path, monkeypatch):
+    source = "pivot-0.1.9-linux-amd64-source.tar"
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    for name, raw in ((flow.INDEX, b"cold-index"), (flow.BUNDLE, b"cold-proof\n"), (source, b"source")):
+        (bundle / name).write_bytes(raw)
+    state = {"candidate": {
+        "commit": "a" * 40, "tree": "b" * 40, "version": "0.1.9", "tag": "v0.1.9",
+        "bootstrap_sha256": "c" * 64, "kind": flow.CANDIDATE_COLD,
+        "run": {"id": 10, "attempt": 1},
+    }}
+    request = flow.make_request(state, None, "fresh_install", "/acceptance/run-10")
+    assert request["kind"] == flow.CANDIDATE_COLD
+    assert request["baseline_bootstrap"] is None and "baseline_version" not in request
+    member = tarfile.TarInfo("install/pivot.py")
+    member.mode, member.size = 0o644, 5
+    raw = tar_bytes([(member, b"pivot")])
+    monkeypatch.setattr(flow, "run", lambda *_args, **_kwargs: raw)
+    archive = tmp_path / "cold.tar"
+    flow.upload_tree(tmp_path / "repo", "a" * 40, bundle, None, request, archive)
+    with tarfile.open(archive, "r:") as output:
+        names = set(output.getnames())
+    assert names == {"install/pivot.py", "request.json", "bundle/" + flow.INDEX,
+                     "bundle/" + flow.BUNDLE, "bundle/" + source}
+
+
 def git_repo(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -482,113 +573,844 @@ def git_repo(tmp_path):
     return repo, commit, tree
 
 
-def seeded_resume_state(tmp_path):
+PREVIOUS = {
+    "id": 77, "tag": "v0.1.7", "commit": "d" * 40, "tree": "e" * 40,
+    "index_sha256": "1" * 64, "bundle_sha256": "2" * 64, "sequence": 1,
+}
+
+
+def preflight_record(commit, tree, version="0.1.9", tag="v0.1.9"):
+    return {
+        "commit": commit, "tree": tree, "version": version, "tag": tag, "previous": dict(PREVIOUS),
+        "checks": {name: "passed" for name in (
+            "repository_identity", "main_release_line", "previous_release_proof",
+            "tag_and_release_available", "workflow_and_lock_pins", "tag_protection",
+            "isolated_host")},
+        "host": {"ok": True, "instance": INSTANCE, "marker": "original", "host_facts": dict(FACTS)},
+    }
+
+
+def make_bundle(directory, version, commit, tree, kind):
+    directory.mkdir(parents=True)
+    source = f"pivot-{version}-linux-amd64-source.tar"
+    (directory / flow.BUNDLE).write_bytes(b'{"fixture":true}\n')
+    (directory / source).write_bytes(b"source")
+    if kind == flow.CANDIDATE_NORMAL:
+        update = b"update"
+        update_name = sha(update) + ".tar"
+        (directory / update_name).write_bytes(update)
+        document = {
+            "v": 1, "source": installer.NATIVE, "version": version, "tag": "v" + version,
+            "commit": commit, "tree": tree, "manifest": {"archive_sha256": sha(update)},
+        }
+    else:
+        document = {
+            "v": 1, "source": installer.COLD, "version": version, "tag": "v" + version,
+            "commit": commit, "tree": tree,
+        }
+    (directory / flow.INDEX).write_bytes(json.dumps(document, sort_keys=True).encode("ascii"))
+
+
+def passed_attempt(request_id, number=1, facts=None):
+    return {"attempt": number, "at": "2026-12-18T00:00:00Z", "status": "passed",
+            "request_id": request_id, "host_facts": dict(FACTS if facts is None else facts)}
+
+
+def seeded_resume_state(tmp_path, *, kind=flow.CANDIDATE_NORMAL, passed=(), release_ready=False):
     repo, commit, tree = git_repo(tmp_path)
     state_dir = tmp_path / "state"
     state_dir.mkdir()
     state_path = state_dir / "state.json"
     version, tag, run_id = "0.1.9", "v0.1.9", 555
     run_dir = state_dir / f"run-{run_id}-{version}"
-    bundle = run_dir / "bundle"
-    bundle.mkdir(parents=True)
-    for name, raw in (
-        (flow.INDEX, b"{}"),
-        (flow.BUNDLE, b"{}\n"),
-        (f"pivot-{version}-linux-amd64-source.tar", b"source"),
-        ("c" * 64 + ".tar", b"update"),
-    ):
-        (bundle / name).write_bytes(raw)
-    baseline = run_dir / "baseline"
-    baseline.mkdir()
-    (baseline / "bootstrap.py").write_bytes(b"baseline bootstrap\n")
-    artifacts = flow.bundle_summary(bundle)
+    make_bundle(run_dir / "bundle", version, commit, tree, kind)
+    baseline = None
+    if kind == flow.CANDIDATE_NORMAL:
+        baseline_dir = run_dir / "baseline"
+        baseline_dir.mkdir()
+        bootstrap = baseline_dir / "bootstrap.py"
+        bootstrap.write_bytes(b"baseline bootstrap\n")
+        baseline = {
+            "tag": "v0.1.7", "version": "0.1.7", "commit": "d" * 40, "tree": "e" * 40,
+            "bootstrap": str(bootstrap), "bootstrap_sha256": sha(bootstrap.read_bytes()),
+        }
+    artifacts = flow.bundle_summary(run_dir / "bundle", kind, version)
+    checks = {
+        "artifact_proof": {"status": "passed", "detail": "fixture"},
+        **{name: {"status": "pending", "attempts": []} for name in flow.TASKS},
+    }
+    if kind == flow.CANDIDATE_COLD:
+        for name in flow.TASKS[1:]:
+            checks[name] = {"status": "not_applicable", "attempts": []}
+    for name in passed:
+        checks[name] = {"status": "passed", "attempts": [
+            passed_attempt(flow.request_id_for(commit, run_id, 1, name))]}
     state = {
-        "schema": flow.SCHEMA,
-        "preflight": {
-            "commit": commit, "tree": tree, "version": version, "tag": tag,
-            "checks": {
-                "repository_identity": "passed", "main_release_line": "passed",
-                "previous_release_proof": "passed", "tag_and_release_available": "passed",
-                "workflow_and_lock_pins": "passed", "tag_protection": "passed",
-                "isolated_host": "passed",
-            },
-        },
+        "schema": flow.SCHEMA, "preflight": preflight_record(commit, tree),
         "candidate": {
             "evidence_kind": "real", "formal_release": False, "commit": commit, "tree": tree,
-            "version": version, "tag": tag,
-            "run": {"id": run_id, "attempt": 1, "number": 7,
+            "version": version, "tag": tag, "kind": kind,
+            "candidate_acceptance": "passed" if release_ready else "pending",
+            "release_ready": release_ready,
+            "run": {"id": run_id, "attempt": 1, "run_number": 7,
                     "html_url": "https://github.com/example/actions/runs/555",
                     "artifacts": {"a": 1, "b": 2, "c": 3}},
-            "bundle": str(bundle), "baseline": {
-                "tag": "v0.1.7", "version": "0.1.7", "commit": "d" * 40, "tree": "e" * 40,
-                "bootstrap": str(baseline / "bootstrap.py"),
-                "bootstrap_sha256": sha((baseline / "bootstrap.py").read_bytes()),
-            },
+            "bundle": str(run_dir / "bundle"), "baseline": baseline,
             "bootstrap_sha256": sha((repo / "install/pivot.py").read_bytes()),
-            "artifacts": artifacts,
-            "checks": {
-                "artifact_proof": {"status": "passed", "detail": "fixture"},
-                **{name: {"status": "pending", "attempts": []} for name in flow.TASKS},
-            },
+            "artifacts": artifacts, "artifact_verification": "fixture",
+            "tag_verification": {"annotation": "f" * 40, "commit": commit, "tree": tree},
+            "checks": checks,
         },
-        "release_ready": False,
+        "release_ready": release_ready,
     }
     flow.save_json(state_path, state)
     flow.save_json(flow.claim_path(state_path, run_id, version), {
-        "run_id": run_id, "attempt": 1, "version": version, "commit": commit,
-        "artifacts": artifacts,
+        "run_id": run_id, "attempt": 1, "version": version, "tag": tag,
+        "commit": commit, "tree": tree, "kind": kind, "artifacts": artifacts,
     })
     return SimpleNamespace(
         state=state_path, version=version, commit=commit, run_id=run_id, resume=True,
-        repo=repo, gh="gh", test_host="ssh isolated", reset_command="true",
+        repo=repo, gh="gh", test_host="ssh isolated", reset_command="true", remote_sudo=False,
     )
 
 
-def test_accept_resume_is_local_only_and_does_not_fetch_github(tmp_path, monkeypatch):
-    args = seeded_resume_state(tmp_path)
+def seeded_preflight_state(tmp_path):
+    repo, commit, tree = git_repo(tmp_path)
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    state_path = state_dir / "state.json"
+    flow.save_json(state_path, {
+        "schema": flow.SCHEMA, "preflight": preflight_record(commit, tree),
+        "candidate": None, "release_ready": False,
+    })
+    return SimpleNamespace(
+        state=state_path, version="0.1.9", commit=commit, run_id=555, resume=False,
+        repo=repo, gh="gh", test_host="ssh isolated", reset_command="true", remote_sudo=False,
+    )
 
-    def forbidden(*_args, **_kwargs):
-        raise AssertionError("resume must not call GitHub")
 
-    monkeypatch.setattr(flow, "github_env", forbidden)
-    calls = []
+def allow_resume(monkeypatch, calls=None, run_number=7):
+    calls = [] if calls is None else calls
 
-    def execute_tasks(arguments, state, baseline, backend="real"):
-        del baseline, backend
-        calls.append(arguments.state)
-        state["candidate"]["checks"]["fresh_install"]["status"] = "passed"
-        return True
+    def probe(_host, _sudo, *, expected_instance=None, require_fresh=False):
+        del require_fresh
+        calls.append(("probe", expected_instance))
+        return {"instance": INSTANCE, "host_facts": dict(FACTS)}
 
-    monkeypatch.setattr(flow, "execute_tasks", execute_tasks)
+    monkeypatch.setattr(flow, "probe_host", probe)
+    monkeypatch.setattr(flow, "github_env", lambda _gh: {})
+    monkeypatch.setattr(flow, "github_profile", lambda _gh, _env: {})
+    monkeypatch.setattr(flow, "verify_latest_unchanged", lambda _gh, _env, previous: (
+        calls.append(("latest", previous["id"])) or {"id": previous["id"]}))
+    monkeypatch.setattr(flow, "candidate_run", lambda _gh, _env, _v, _c, run_id: (
+        calls.append(("run", run_id)) or {"id": run_id, "run_attempt": 1, "run_number": run_number}))
+    monkeypatch.setattr(flow, "verify_candidate_tag", lambda _gh, _env, tag, commit, tree: (
+        calls.append(("tag", tag)) or {"annotation": "f" * 40, "commit": commit, "tree": tree}))
+    return calls
+
+
+def test_resume_revokes_green_and_keeps_binding_when_host_is_wrong(tmp_path, monkeypatch):
+    args = seeded_resume_state(tmp_path, passed=flow.TASKS, release_ready=True)
+    before = flow.read_json(args.state)["preflight"]["host"]
+
+    def wrong_host(_host, _sudo, *, expected_instance=None, require_fresh=False):
+        del require_fresh
+        assert expected_instance == INSTANCE
+        raise RuntimeError("host identity differs from the approved preflight host")
+
+    monkeypatch.setattr(flow, "probe_host", wrong_host)
+    monkeypatch.setattr(flow, "github_env", lambda *_args: (_ for _ in ()).throw(
+        AssertionError("wrong host must stop before GitHub")))
+    with pytest.raises(RuntimeError, match="identity differs"):
+        flow.accept(args)
+    after = flow.read_json(args.state)
+    assert after["release_ready"] is False
+    assert after["candidate"]["release_ready"] is False
+    assert after["candidate"]["candidate_acceptance"] != "passed"
+    assert after["preflight"]["host"] == before
+
+
+def test_resume_rechecks_live_latest_run_tag_and_skips_proven_items(tmp_path, monkeypatch):
+    args = seeded_resume_state(tmp_path, passed=flow.TASKS, release_ready=True)
+    calls = allow_resume(monkeypatch)
+
+    def live_run(_gh, _env, _version, _commit, run_id):
+        assert flow.read_json(args.state)["release_ready"] is False
+        calls.append(("run", run_id))
+        return {"id": run_id, "run_attempt": 1, "run_number": 7}
+
+    monkeypatch.setattr(flow, "candidate_run", live_run)
+    monkeypatch.setattr(flow, "execute_remote_task", lambda *_args: (_ for _ in ()).throw(
+        AssertionError("a proven item must not be rerun")))
     assert flow.accept(args) == 0
-    assert calls == [args.state]
     final = flow.read_json(args.state)
+    assert final["release_ready"] is True
     assert final["candidate"]["release_ready"] is True
     assert final["candidate"]["formal_release"] is False
+    assert [len(final["candidate"]["checks"][task]["attempts"]) for task in flow.TASKS] == [1, 1, 1]
+    assert calls == [("probe", INSTANCE), ("latest", 77), ("run", 555), ("tag", "v0.1.9"),
+                     ("latest", 77), ("run", 555), ("tag", "v0.1.9")]
 
 
-def test_accept_refuses_a_second_batch_without_resume_before_github(tmp_path, monkeypatch):
+@pytest.mark.parametrize("failure", ["latest", "tag"])
+def test_resume_stops_on_changed_latest_or_moved_tag_without_restoring_green(tmp_path, monkeypatch, failure):
+    args = seeded_resume_state(tmp_path, passed=flow.TASKS, release_ready=True)
+    allow_resume(monkeypatch)
+    if failure == "latest":
+        monkeypatch.setattr(flow, "verify_latest_unchanged", lambda *_args: (_ for _ in ()).throw(
+            RuntimeError("immutable Latest identity changed since preflight")))
+    else:
+        monkeypatch.setattr(flow, "verify_candidate_tag", lambda *_args: (_ for _ in ()).throw(
+            RuntimeError("candidate annotated tag does not point to the approved commit")))
+    monkeypatch.setattr(flow, "execute_remote_task", lambda *_args: (_ for _ in ()).throw(
+        AssertionError("must not execute after online verification failure")))
+    with pytest.raises(RuntimeError, match="Latest|tag"):
+        flow.accept(args)
+    final = flow.read_json(args.state)
+    assert final["release_ready"] is False
+    assert final["candidate"]["release_ready"] is False
+    assert final["candidate"]["candidate_acceptance"] != "passed"
+
+
+@pytest.mark.parametrize("stage,change", [
+    ("item", "latest"), ("final", "latest"), ("final", "run"), ("final", "tag"),
+])
+def test_accept_rechecks_live_approval_before_items_and_final_green(
+        tmp_path, monkeypatch, stage, change):
+    args = seeded_resume_state(
+        tmp_path, passed=("fresh_install",) if stage == "item" else flow.TASKS,
+        release_ready=stage == "final")
+    allow_resume(monkeypatch)
+    target = {"latest": "immutable Latest", "run": "Actions run", "tag": "candidate tag"}[change]
+    counts = {}
+
+    def changed(name, value):
+        counts[name] = counts.get(name, 0) + 1
+        if name == target and counts[name] == 2:
+            if change == "latest":
+                raise RuntimeError("immutable Latest identity changed since preflight")
+            if change == "run":
+                return {"id": value["id"], "run_attempt": 1, "run_number": 8}
+            return dict(value, annotation="e" * 40)
+        return value
+
+    monkeypatch.setattr(flow, "verify_latest_unchanged", lambda _gh, _env, previous: changed(
+        "immutable Latest", {"id": previous["id"]}))
+    monkeypatch.setattr(flow, "candidate_run", lambda _gh, _env, _v, _c, run_id: changed(
+        "Actions run", {"id": run_id, "run_attempt": 1, "run_number": 7}))
+    monkeypatch.setattr(flow, "verify_candidate_tag", lambda _gh, _env, _tag, commit, tree: changed(
+        "candidate tag", {"annotation": "f" * 40, "commit": commit, "tree": tree}))
+    monkeypatch.setattr(flow, "execute_remote_task", lambda *_args: (_ for _ in ()).throw(
+        AssertionError("changed approval must stop before executing an item")))
+    with pytest.raises(RuntimeError, match="changed"):
+        flow.accept(args)
+    final = flow.read_json(args.state)
+    assert final["release_ready"] is False and final["candidate"]["release_ready"] is False
+    assert final["candidate"]["candidate_acceptance"] == "blocked"
+
+
+@pytest.mark.parametrize("change", ["id", "index", "bundle"])
+def test_latest_identity_or_digest_change_is_rejected(monkeypatch, change):
+    assets = [
+        {"name": flow.INDEX, "state": "uploaded", "size": 1, "digest": "sha256:" + "1" * 64},
+        {"name": flow.BUNDLE, "state": "uploaded", "size": 1, "digest": "sha256:" + "2" * 64},
+        {"name": "pivot-0.1.7-linux-amd64-source.tar", "state": "uploaded", "size": 1,
+         "digest": "sha256:" + "3" * 64},
+        {"name": "4" * 64 + ".tar", "state": "uploaded", "size": 1, "digest": "sha256:" + "4" * 64},
+    ]
+    latest = {"id": 77, "tag_name": "v0.1.7", "immutable": True, "draft": False, "prerelease": False,
+              "assets": assets}
+    if change == "id":
+        latest["id"] = 78
+    elif change == "index":
+        assets[0]["digest"] = "sha256:" + "9" * 64
+    else:
+        assets[1]["digest"] = "sha256:" + "9" * 64
+    monkeypatch.setattr(flow, "gh_api", lambda *_args, **_kwargs: latest)
+    with pytest.raises(RuntimeError, match="identity changed|digest changed"):
+        flow.verify_latest_unchanged("gh", {}, dict(PREVIOUS))
+
+
+@pytest.mark.parametrize("case", [
+    "empty_attempts", "last_failed", "missing_facts", "wrong_instance", "misplaced_receipt",
+    "cold_n_a_attempt", "bundle_changed", "bad_run_id", "missing_run_number", "wrong_run_number",
+    "missing_candidate",
+])
+def test_resume_rejects_corrupt_or_missing_local_evidence_without_restoring_green(
+        tmp_path, monkeypatch, case):
+    cold = case == "cold_n_a_attempt"
+    args = seeded_resume_state(
+        tmp_path, kind=flow.CANDIDATE_COLD if cold else flow.CANDIDATE_NORMAL,
+        passed=("fresh_install",) if cold else flow.TASKS, release_ready=True)
+    state = flow.read_json(args.state)
+    checks = state["candidate"]["checks"] if isinstance(state.get("candidate"), dict) else {}
+
+    def rid(task):
+        run = state["candidate"]["run"]
+        return flow.request_id_for(state["candidate"]["commit"], run["id"], run["attempt"], task)
+
+    if case == "empty_attempts":
+        checks["fresh_install"] = {"status": "passed", "attempts": []}
+    elif case == "last_failed":
+        checks["fresh_install"] = {"status": "passed", "attempts": [
+            passed_attempt(rid("fresh_install")),
+            {"attempt": 2, "at": "2026-12-18T00:00:01Z", "status": "failed",
+             "request_id": rid("fresh_install")}]}
+    elif case == "missing_facts":
+        checks["fresh_install"] = {"status": "passed", "attempts": [
+            {"attempt": 1, "at": "2026-12-18T00:00:00Z", "status": "passed",
+             "request_id": rid("fresh_install")}]}
+    elif case == "wrong_instance":
+        checks["fresh_install"] = {"status": "passed", "attempts": [
+            passed_attempt(rid("fresh_install"), facts=FACTS | {"instance": "d" * 64})]}
+    elif case == "misplaced_receipt":
+        checks["fresh_install"] = {"status": "passed", "attempts": [
+            passed_attempt(rid("same_origin_update"))]}
+    elif case == "cold_n_a_attempt":
+        checks["same_origin_update"] = {"status": "not_applicable", "attempts": [
+            passed_attempt(rid("same_origin_update"))]}
+    elif case == "bundle_changed":
+        bundle = Path(state["candidate"]["bundle"])
+        target = next(path for path in bundle.iterdir() if path.name.endswith("source.tar"))
+        target.write_bytes(target.read_bytes() + b"tampered")
+    elif case == "bad_run_id":
+        state["candidate"]["run"]["id"] = 999
+    elif case == "missing_run_number":
+        state["candidate"]["run"]["number"] = state["candidate"]["run"].pop("run_number")
+    elif case == "wrong_run_number":
+        state["candidate"]["run"]["run_number"] = 8
+    elif case == "missing_candidate":
+        state["candidate"] = None
+    flow.save_json(args.state, state)
+    allow_resume(monkeypatch)
+    monkeypatch.setattr(flow, "execute_remote_task", lambda *_args: (_ for _ in ()).throw(
+        AssertionError("corrupt evidence must not execute")))
+    with pytest.raises(Exception):
+        flow.accept(args)
+    final = flow.read_json(args.state)
+    assert final["release_ready"] is False
+    if isinstance(final.get("candidate"), dict):
+        assert final["candidate"]["release_ready"] is False
+        assert final["candidate"]["candidate_acceptance"] != "passed"
+
+
+def test_accept_refuses_a_second_batch_without_resume_before_host_or_github(tmp_path, monkeypatch):
     args = seeded_resume_state(tmp_path)
     args.resume = False
-
-    def forbidden(*_args, **_kwargs):
-        raise AssertionError("an existing batch must stop before GitHub access")
-
+    forbidden = lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("must stop before remote or GitHub"))
+    monkeypatch.setattr(flow, "probe_host", forbidden)
     monkeypatch.setattr(flow, "github_env", forbidden)
     with pytest.raises(RuntimeError, match="already has a candidate batch"):
         flow.accept(args)
 
 
-def test_tag_refuses_when_isolated_host_was_not_checked(tmp_path, monkeypatch):
-    args = SimpleNamespace(
-        repo=tmp_path, version="0.1.9", commit="a" * 40, state=tmp_path / "state.json",
-        test_host=None, reset_command=None, execute=False, confirm_tag=None,
-    )
-    monkeypatch.setattr(flow, "preflight", lambda _args: {
-        "preflight": {"tag": "v0.1.9", "checks": {"isolated_host": "not_checked"}},
-    })
-    with pytest.raises(RuntimeError, match="isolated systemd host"):
+def test_accept_wrong_host_leaves_initial_binding_unchanged(tmp_path, monkeypatch):
+    args = seeded_preflight_state(tmp_path)
+    before = args.state.read_bytes()
+    monkeypatch.setattr(flow, "probe_host", lambda *_args, **_kwargs: (_ for _ in ()).throw(
+        RuntimeError("host identity differs")))
+    monkeypatch.setattr(flow, "github_env", lambda *_args: (_ for _ in ()).throw(
+        AssertionError("wrong host must stop before GitHub")))
+    with pytest.raises(RuntimeError, match="identity differs"):
+        flow.accept(args)
+    assert args.state.read_bytes() == before
+    assert flow.read_json(args.state)["preflight"]["host"]["instance"] == INSTANCE
+
+
+def test_tag_rechecks_bound_host_before_preflight_and_never_overwrites_binding(tmp_path, monkeypatch):
+    args = seeded_preflight_state(tmp_path)
+    before = args.state.read_bytes()
+    args.execute, args.confirm_tag = False, None
+    seen = []
+
+    def wrong_host(_host, _sudo, *, expected_instance=None, require_fresh=False):
+        del require_fresh
+        seen.append(expected_instance)
+        raise RuntimeError("host identity differs from the approved preflight host")
+
+    monkeypatch.setattr(flow, "probe_host", wrong_host)
+    monkeypatch.setattr(flow, "preflight", lambda *_args: (_ for _ in ()).throw(
+        AssertionError("must not run or overwrite preflight after a mismatched host")))
+    with pytest.raises(RuntimeError, match="identity differs"):
         flow.tag_command(args)
+    assert seen == [INSTANCE]
+    assert args.state.read_bytes() == before
+
+
+def test_unknown_execution_blocks_further_commands_and_stays_unpublishable(tmp_path, monkeypatch):
+    args = seeded_resume_state(tmp_path)
+    allow_resume(monkeypatch)
+    monkeypatch.setattr(flow, "execute_remote_task", lambda *_args: (_ for _ in ()).throw(
+        RuntimeError("SSH connection lost after payload handoff")))
+    assert flow.accept(args) == 2
+    failed = flow.read_json(args.state)
+    assert failed["release_ready"] is False
+    assert failed["candidate"]["release_ready"] is False
+    assert failed["candidate"]["execution"]["state"] == "unknown"
+    for name in ("probe_host", "github_env", "execute_remote_task", "remote", "exchange_receiver"):
+        monkeypatch.setattr(flow, name, lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("unknown outcome must not send more commands")))
+    with pytest.raises(RuntimeError, match="active or unknown"):
+        flow.accept(args)
+    final = flow.read_json(args.state)
+    assert final["release_ready"] is False
+    assert final["candidate"]["release_ready"] is False
+
+
+def remote_task_fixture(tmp_path):
+    args = seeded_preflight_state(tmp_path)
+    state = flow.read_json(args.state)
+    state["candidate"] = {
+        "commit": args.commit, "tree": state["preflight"]["tree"], "version": args.version,
+        "tag": "v0.1.9", "bootstrap_sha256": "a" * 64, "kind": flow.CANDIDATE_COLD,
+        "run": {"id": args.run_id, "attempt": 1, "run_number": 7}, "bundle": str(tmp_path / "bundle"),
+    }
+    return args, state
+
+
+def test_execute_remote_task_checks_and_resets_in_one_connection(tmp_path, monkeypatch):
+    args, state = remote_task_fixture(tmp_path)
+    request_id = flow.request_id_for(args.commit, args.run_id, 1, "fresh_install")
+    calls = []
+    monkeypatch.setattr(flow, "upload_tree", lambda _r, _c, _b, _base, _req, archive: archive.write_bytes(b"tar"))
+    monkeypatch.setattr(flow, "probe_host", lambda *_args, **_kwargs: (_ for _ in ()).throw(
+        AssertionError("reset must not use a separate probe connection")))
+    monkeypatch.setattr(flow, "run", lambda argv, **_kwargs: calls.append(argv) or "")
+    monkeypatch.setattr(flow, "exchange_receiver", lambda *_args: {"state": "completed", "result": {
+        "status": "passed", "request_id": request_id, "host_facts": dict(FACTS)}})
+    assert flow.execute_remote_task(args, state, None, "fresh_install")["status"] == "passed"
+    assert len(calls) == 1
+    command = calls[0][-1]
+    assert command.endswith(f" reset {INSTANCE} true")
+    assert "isolated_marker_problem" in command and "host identity differs" in command
+    fake_identity = {"problems": [], "kernel": "test", "arch": "x86_64", "glibc": "2.28",
+                     "pid1": "systemd", "systemd": "252", "instance": INSTANCE}
+    base = flow.HOST_PROBE.replace("identity = host_identity()", f"identity = {fake_identity!r}")
+    base = base.replace("if os.geteuid() != 0:", "if False:")
+    for expected, marker in (("d" * 64, "None"), (INSTANCE, repr("isolated acceptance marker is absent"))):
+        sentinel = tmp_path / f"reset-ran-{expected == INSTANCE}"
+        script = base.replace("marker = isolated_marker_problem()", f"marker = {marker}")
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", script, "reset", expected, f"touch {sentinel}"],
+            capture_output=True, text=True, timeout=30)
+        assert result.returncode != 0 and not sentinel.exists()
+
+
+def test_execute_remote_task_rejects_misplaced_receipt(tmp_path, monkeypatch):
+    args, state = remote_task_fixture(tmp_path)
+    monkeypatch.setattr(flow, "upload_tree", lambda _r, _c, _b, _base, _req, archive: archive.write_bytes(b"tar"))
+    monkeypatch.setattr(flow, "reset_host", lambda *_args: None)
+    monkeypatch.setattr(flow, "exchange_receiver", lambda *_args: {"state": "completed", "result": {
+        "status": "passed", "request_id": "0" * 64, "host_facts": dict(FACTS)}})
+    with pytest.raises(RuntimeError, match="receipt does not match"):
+        flow.execute_remote_task(args, state, None, "fresh_install")
+
+
+def test_cold_candidate_runs_only_fresh_and_is_never_publishable(tmp_path, monkeypatch):
+    args = seeded_resume_state(tmp_path, kind=flow.CANDIDATE_COLD)
+    allow_resume(monkeypatch)
+    ran = []
+
+    def execute(_args, _state, _baseline, task):
+        ran.append(task)
+        assert task == "fresh_install"
+        return {"status": "passed", "detail": "cold fresh install", "host_facts": dict(FACTS),
+                "request_id": flow.request_id_for(_state["candidate"]["commit"],
+                                                  _state["candidate"]["run"]["id"], 1, task)}
+
+    monkeypatch.setattr(flow, "execute_remote_task", execute)
+    assert flow.accept(args) == 0
+    final = flow.read_json(args.state)
+    assert ran == ["fresh_install"]
+    assert final["release_ready"] is False
+    assert final["candidate"]["release_ready"] is False
+    assert final["candidate"]["formal_release"] is False
+    assert final["candidate"]["candidate_acceptance"] == "passed"
+    assert final["candidate"]["checks"]["fresh_install"]["status"] == "passed"
+    assert final["candidate"]["checks"]["fresh_install"]["attempts"][0]["request_id"] == flow.request_id_for(
+        final["candidate"]["commit"], final["candidate"]["run"]["id"], 1, "fresh_install")
+    for task in flow.TASKS[1:]:
+        assert final["candidate"]["checks"][task] == {"status": "not_applicable", "attempts": []}
+
+
+def test_local_acceptance_lock_blocks_same_host_from_another_state(tmp_path, monkeypatch):
+    args = seeded_resume_state(tmp_path)
+    lock_dir = Path(tempfile.gettempdir()) / f"pivot-release-flow-{os.geteuid()}"
+    lock_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = lock_dir / f"host-{INSTANCE}.lock"
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        monkeypatch.setattr(flow, "probe_host", lambda *_args: (_ for _ in ()).throw(
+            AssertionError("lock must stop before commands")))
+        with pytest.raises(RuntimeError, match="another acceptance process"):
+            flow.accept(args)
+    finally:
+        os.close(fd)
+
+
+def test_accept_reloads_state_after_lock_and_preserves_unknown_execution(tmp_path, monkeypatch):
+    args = seeded_resume_state(tmp_path, passed=flow.TASKS, release_ready=True)
+    real_lock = flow.acceptance_lock
+
+    @contextmanager
+    def racing_lock(path, instance):
+        assert instance == INSTANCE
+        disk = flow.read_json(path)
+        disk["release_ready"] = False
+        disk["candidate"]["release_ready"] = False
+        disk["candidate"]["execution"] = {"task": "fresh_install", "attempt": 1, "state": "unknown"}
+        flow.save_json(path, disk)
+        with real_lock(path, instance):
+            yield
+
+    monkeypatch.setattr(flow, "acceptance_lock", racing_lock)
+    monkeypatch.setattr(flow, "probe_host", lambda *_args, **_kwargs: (_ for _ in ()).throw(
+        AssertionError("must stop on reloaded unknown execution before contacting the host")))
+    with pytest.raises(RuntimeError, match="active or unknown"):
+        flow.accept(args)
+    final = flow.read_json(args.state)
+    assert final["candidate"]["execution"]["state"] == "unknown"
+    assert final["release_ready"] is False and final["candidate"]["release_ready"] is False
+
+
+def test_exchange_receiver_sends_no_payload_before_ready(tmp_path):
+    archive = tmp_path / "payload.tar"
+    archive.write_bytes(b"payload-after-ready")
+    script = (
+        "import hashlib, json, select, sys\n"
+        f"instance = {INSTANCE!r}\n"
+        "if select.select([sys.stdin.buffer], [], [], 0.2)[0]:\n"
+        " print(json.dumps({'state':'refused','error':'payload arrived before READY'}), flush=True)\n"
+        " sys.exit(2)\n"
+        "print(json.dumps({'state':'ready','instance':instance}), flush=True)\n"
+        "data = sys.stdin.buffer.read()\n"
+        "print(json.dumps({'state':'completed','result':{'status':'passed','size':len(data),"
+        "'sha256':hashlib.sha256(data).hexdigest()}}), flush=True)\n"
+    )
+    response = flow.exchange_receiver([sys.executable, "-c", script], archive, INSTANCE)
+    assert response["state"] == "completed"
+    assert response["result"]["size"] == len(b"payload-after-ready")
+    assert response["result"]["sha256"] == sha(b"payload-after-ready")
+
+
+def raw_tar(entries):
+    payload = io.BytesIO()
+    with tarfile.open(fileobj=payload, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        for name, raw in entries:
+            member = tarfile.TarInfo(name)
+            member.mode, member.size = 0o644, len(raw)
+            archive.addfile(member, io.BytesIO(raw))
+    return payload.getvalue()
+
+
+@pytest.mark.parametrize("case", ["good", "digest", "unsafe", "cleanup"])
+def test_local_receiver_promotes_valid_payload_and_fails_closed(tmp_path, case):
+    sentinel = tmp_path / "runner-ran"
+    facts = {name: value for name, value in FACTS.items() if name != "instance"}
+    runner = ("import json, pathlib\n"
+              f"pathlib.Path({str(sentinel)!r}).write_text('ran', encoding='ascii')\n"
+              f"print(json.dumps({{'status':'passed','host_facts':{facts!r}}}))\n")
+    entries = [
+        ("request.json", b'{"schema":"pivot-isolated-acceptance-v1"}'),
+        ("install/pivot.py", b"pivot"),
+        ("packaging/acceptance/isolated_runner.py", runner.encode("ascii")),
+    ]
+    if case == "unsafe":
+        entries.insert(0, ("../escape", b"bad"))
+    raw = raw_tar(entries)
+    archive = tmp_path / "payload.tar"
+    archive.write_bytes(raw)
+    base = tmp_path / "base"
+    base.mkdir(mode=0o700)
+    final = base / "run-555-1-fresh"
+    config = {
+        "base_dir": str(base), "final_root": str(final), "payload_size": len(raw),
+        "payload_sha256": ("0" * 64 if case in {"digest", "cleanup"} else sha(raw)),
+        "member_limit": 100, "byte_limit": 10_000_000, "runner_python": sys.executable,
+        "runner_timeout": 10, "run_id": 555, "task": "fresh",
+    }
+    cleanup = ("ns['remove_private'] = lambda paths: (_ for _ in ()).throw("
+               "OSError('cleanup boom'))\n") if case == "cleanup" else ""
+    wrapper = (
+        "import json, sys\n"
+        "ns = {'__name__': 'receiver_under_test'}\n"
+        f"exec({flow.REMOTE_RECEIVER_CODE!r}, ns)\n"
+        + cleanup
+        + f"config = json.loads(sys.argv[1])\n"
+        + f"identity = {FACTS!r}\n"
+        + "print(json.dumps({'state':'ready','instance':identity['instance']}), flush=True)\n"
+        + "response = ns['receive_and_execute'](config, sys.stdin.buffer, identity)\n"
+        + "print(json.dumps(response), flush=True)\n"
+        + "raise SystemExit(0 if response['state'] in {'completed','rejected'} else 1)\n"
+    )
+    response = flow.exchange_receiver(
+        [sys.executable, "-c", wrapper, json.dumps(config)], archive, INSTANCE)
+    if case == "good":
+        assert response["state"] == "completed"
+        assert response["result"]["status"] == "passed"
+        assert response["result"]["host_facts"]["instance"] == INSTANCE
+        assert final.is_dir() and (final / "request.json").is_file()
+        assert sentinel.read_text(encoding="ascii") == "ran"
+    else:
+        assert response["state"] == ("unknown" if case == "cleanup" else "rejected")
+        assert not final.exists() and not sentinel.exists()
+
+
+def test_service_code_export_is_readable_by_non_root_service_user_but_private_tree_is_isolated(tmp_path):
+    runner = load_isolated_runner()
+    owner, group = os.geteuid(), os.getegid()
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    (private / "request.json").write_text("{}", encoding="ascii")
+    (private / "bundle").mkdir()
+    ingress = tmp_path / "ingress-code"
+    runner.export_code(ROOT, ingress, ("packaging/acceptance/test_ingress.py",), group, owner=owner)
+    files = [
+        "packaging/acceptance/release_service.py", "packaging/acceptance/candidate_source.py",
+        "pivot_cloud/__init__.py", "pivot_cloud/auth.py", "install/pivot.py",
+    ] + [f"pivot_release_update/{path.name}"
+         for path in sorted((ROOT / "pivot_release_update").iterdir()) if path.suffix == ".py"]
+    updater = tmp_path / "updater-code"
+    runner.export_code(ROOT, updater, files, group, owner=owner)
+    for root in (ingress, updater):
+        assert stat.S_IMODE(root.stat().st_mode) == 0o750
+        for path in root.rglob("*"):
+            assert stat.S_IMODE(path.stat().st_mode) == (0o750 if path.is_dir() else 0o440)
+    assert stat.S_IMODE(private.stat().st_mode) == 0o700
+    assert not list(updater.rglob("request.json")) and not list(updater.rglob("bundle"))
+    subprocess.run([sys.executable, "-I", "-B", str(ingress / "packaging/acceptance/test_ingress.py"),
+                    "--help"], check=True, capture_output=True, timeout=30)
+    subprocess.run([sys.executable, "-I", "-B", str(updater / "packaging/acceptance/release_service.py"),
+                    "--help"], check=True, capture_output=True, timeout=30)
+    bundle = tmp_path / "cold-bundle"
+    bundle.mkdir()
+    request = {"version": "0.1.9", "kind": flow.CANDIDATE_COLD, "task": "fresh"}
+    for name in (flow.INDEX, flow.BUNDLE, "pivot-0.1.9-linux-amd64-source.tar"):
+        (bundle / name).write_bytes(b"x")
+    names = runner.bundle_names(request, bundle)
+    assert len(names) == 3
+    copied = runner.copy_bundle(bundle, tmp_path / "copied-cold", names, group=group, owner=owner)
+    assert {path.name for path in copied.iterdir()} == names
+
+
+def test_isolated_runner_echoes_request_id_on_success_and_failure(tmp_path, monkeypatch, capsys):
+    runner = load_isolated_runner()
+    request_id = "a" * 64
+    request_path = tmp_path / "request.json"
+    request_path.write_text(json.dumps({"request_id": request_id}), encoding="ascii")
+    monkeypatch.setattr(runner, "host_facts", lambda: dict(FACTS))
+    monkeypatch.setattr(sys, "argv", ["isolated_runner.py", "--request", str(request_path)])
+    monkeypatch.setattr(runner, "run", lambda _request: {"status": "passed", "detail": "ok"})
+    assert runner.main() == 0
+    success = json.loads(capsys.readouterr().out)
+    assert success["request_id"] == request_id and success["status"] == "passed"
+    monkeypatch.setattr(runner, "run", lambda _request: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert runner.main() == 1
+    failed = json.loads(capsys.readouterr().out)
+    assert failed["request_id"] == request_id and failed["status"] == "failed"
+
+
+def test_cold_ingress_permissions_and_listen_port_wiring(tmp_path, monkeypatch):
+    runner = load_isolated_runner()
+    ingress = load_module("packaging/acceptance/test_ingress.py", "pivot_test_ingress_under_test")
+    runtime, commands, chowns = tmp_path / "ingress-runtime", [], []
+    monkeypatch.setattr(runner, "INGRESS_RUNTIME", runtime)
+    monkeypatch.setattr(runner, "INGRESS_CODE", tmp_path / "ingress-code")
+    monkeypatch.setattr(runner, "export_code", lambda *args, **kwargs: None)
+    monkeypatch.setattr(runner, "command", lambda argv, **kwargs: commands.append([str(item) for item in argv]))
+    monkeypatch.setattr(runner, "wait", lambda *args, **kwargs: None)
+    monkeypatch.setattr(runner.pwd, "getpwnam", lambda _name: SimpleNamespace(pw_uid=1234, pw_gid=2345))
+    monkeypatch.setattr(runner.os, "chown", lambda path, uid, gid: chowns.append((Path(path), uid, gid)))
+    previous_umask = os.umask(0o077)
+    try:
+        credentials = runner.ingress_start(ROOT, {
+            "ingress_port": 18771, "origin": "http://pivot-acceptance.test:18080"})
+    finally:
+        os.umask(previous_umask)
+    auth = runtime / "auth"
+    assert stat.S_IMODE(runtime.stat().st_mode) == 0o750
+    assert stat.S_IMODE(auth.stat().st_mode) == 0o640
+    assert (runtime, 0, 2345) in chowns and (auth, 0, 2345) in chowns
+    assert credentials.startswith(b"owner:")
+    unit = commands[0]
+    assert unit[unit.index("--listen-port") + 1] == "18771"
+    seen = []
+
+    class Server:
+        def __init__(self, address, handler):
+            seen.append(address)
+
+        def serve_forever(self):
+            return None
+
+    monkeypatch.setattr(ingress, "ThreadingHTTPServer", Server)
+    monkeypatch.setattr(sys, "argv", [
+        "test_ingress.py", "--listen-port", "18771", "--origin", "http://pivot-acceptance.test:18080",
+        "--socket", str(tmp_path / "owner.sock"), "--auth-file", str(auth)])
+    ingress.main()
+    assert seen == [("127.0.0.1", 18771)]
+
+
+def test_acceptance_updater_unit_explicitly_receives_validated_run_id(tmp_path, monkeypatch):
+    runner = load_isolated_runner()
+    update_root = tmp_path / "updater"
+    (update_root / "rpc").mkdir(parents=True)
+    profile = tmp_path / "profile.json"
+    profile.write_bytes(b'{"profile":true}')
+    accepted = tmp_path / "receipt" / "accepted"
+    bundle = tmp_path / "bundle"
+    make_bundle(bundle, "0.1.9", "a" * 40, "b" * 40, flow.CANDIDATE_NORMAL)
+    request = {"run_id": 555, "tag": "v0.1.9", "commit": "a" * 40, "tree": "b" * 40,
+               "version": "0.1.9", "kind": flow.CANDIDATE_NORMAL, "request_id": "9" * 64}
+    commands = []
+    monkeypatch.setattr(runner, "UPDATE_ROOT", update_root)
+    monkeypatch.setattr(runner, "PROFILE", profile)
+    monkeypatch.setattr(runner, "ACCEPTED_BUNDLE", accepted)
+    monkeypatch.setattr(runner, "UPDATER_CODE", tmp_path / "updater-code")
+    monkeypatch.setattr(runner.pwd, "getpwnam", lambda _name: SimpleNamespace(pw_uid=1999, pw_gid=2000))
+    monkeypatch.setattr(runner.os, "chown", lambda *args: None)
+    monkeypatch.setattr(runner, "export_code", lambda *args, **kwargs: None)
+    monkeypatch.setattr(runner, "command", lambda argv, **kwargs: commands.append([str(item) for item in argv]))
+    monkeypatch.setattr(runner, "wait", lambda *args, **kwargs: None)
+    assert runner.install_acceptance_updater(ROOT, bundle, request) == accepted
+    unit = next(argv for argv in commands if argv[0] == runner.SYSTEMD_RUN)
+    assert "--setenv=PIVOT_ACCEPTANCE_RUN_ID=555" in unit
+    assert f"--setenv=PIVOT_ACCEPTANCE_REQUEST_ID={'9' * 64}" in unit
+    assert f"--setenv=PIVOT_ACCEPTANCE_EVIDENCE={runner.ACCEPTANCE_BAD_PACKAGE}" in unit
+    assert unit[unit.index("--candidate") + 1] == str(accepted)
+    assert unit[unit.index("--profile") + 1] == str(profile)
+    assert unit[unit.index("--tag") + 1] == "v0.1.9"
+    assert unit[unit.index("--commit") + 1] == "a" * 40 and unit[unit.index("--tree") + 1] == "b" * 40
+    request["run_id"] = 0
+    with pytest.raises(RuntimeError, match="invalid approved run id"):
+        runner.install_acceptance_updater(ROOT, bundle, request)
+    request["run_id"] = 555
+    request["request_id"] = "not-a-request"
+    with pytest.raises(RuntimeError, match="invalid acceptance request id"):
+        runner.install_acceptance_updater(ROOT, bundle, request)
+
+
+def test_bad_candidate_corrupts_accepted_copy_and_candidate_source_reads_it(tmp_path, monkeypatch):
+    runner = load_isolated_runner()
+    version, tag, commit, tree = "0.1.9", "v0.1.9", "a" * 40, "b" * 40
+    source_name, source, update = f"pivot-{version}-linux-amd64-source.tar", b"source", b"update"
+    document = {
+        "v": 1, "source": installer.NATIVE, "version": version, "tag": tag,
+        "commit": commit, "tree": tree, "source_name": source_name,
+        "source_size": len(source), "source_sha256": sha(source),
+        "manifest": {"archive_sha256": sha(update), "archive_size": len(update)},
+    }
+    proven = tmp_path / "proven"
+    proven.mkdir()
+    (proven / flow.INDEX).write_bytes(canonical_json(document))
+    (proven / flow.BUNDLE).write_bytes(b'{"fixture":true}\n')
+    (proven / source_name).write_bytes(source)
+    (proven / (sha(update) + ".tar")).write_bytes(update)
+    before = flow.bundle_summary(proven, flow.CANDIDATE_NORMAL, version)
+    accepted = tmp_path / "accepted"
+    evidence = tmp_path / "acceptance-bad-package.json"
+    baseline_commit = "d" * 40
+    request = {"version": version, "tag": tag, "commit": commit, "tree": tree,
+               "kind": flow.CANDIDATE_NORMAL, "run_id": 555, "request_id": "9" * 64,
+               "baseline_commit": baseline_commit, "ingress_port": 18771,
+               "origin": "http://pivot-acceptance.test:18080"}
+    seen = []
+    module = load_candidate_source()
+    monkeypatch.setenv("PIVOT_ACCEPTANCE_RUN_ID", "555")
+    monkeypatch.setenv("PIVOT_ACCEPTANCE_REQUEST_ID", "9" * 64)
+    monkeypatch.setenv("PIVOT_ACCEPTANCE_EVIDENCE", str(evidence))
+    monkeypatch.setattr(module.pivot, "regular", regular_from_disk)
+    monkeypatch.setattr(module.pivot, "verified_index", lambda *args, **kwargs: json.loads(canonical_json(document)))
+    monkeypatch.setattr(module.pivot, "native_tag", lambda doc: None)
+    monkeypatch.setattr(module.pivot, "current_candidate_run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(module, "OWNER_UID", os.geteuid())
+    policy = SimpleNamespace(gh=Path("/gh"), gh_sha256="f" * 64,
+                             trusted_root=Path("/roots"), trusted_root_sha256="e" * 64)
+
+    def install(_code, source_bundle, req):
+        assert Path(source_bundle) == proven
+        return runner.copy_bundle(source_bundle, accepted, runner.bundle_names(req, source_bundle),
+                                  group=os.getegid(), owner=os.geteuid())
+
+    responses = iter([
+        {"state": "available", "target": {"build_id": commit}},
+        {"operation": {"phase": "failed"}, "current": {"build_id": baseline_commit}},
+    ])
+
+    def post(_port, _origin, _credentials, action, _payload):
+        if action == "check":
+            return {"confirmation": "c" * 16}
+        update_path = next(path for path in accepted.iterdir()
+                           if path.suffix == ".tar" and path.name != source_name)
+        corrupted = update_path.read_bytes()
+        seen.append(sha(corrupted))
+        source = module.CandidateSource(policy, accepted, tag=tag, commit=commit, tree=tree, now=lambda: NOW)
+        with pytest.raises(UpdateError, match="does not match its proven index"):
+            source.read_manifest()
+        return {}
+
+    monkeypatch.setattr(runner.os, "chown", lambda *args: None)
+    monkeypatch.setattr(runner, "UPDATE_ROOT", tmp_path)
+    monkeypatch.setattr(runner, "ACCEPTANCE_BAD_PACKAGE", evidence)
+    monkeypatch.setattr(runner, "baseline_and_marker", lambda *args: (b"owner:test", "marker", "checksum"))
+    monkeypatch.setattr(runner, "install_acceptance_updater", install)
+    monkeypatch.setattr(runner, "release_get", lambda *args: next(responses))
+    monkeypatch.setattr(runner, "release_post", post)
+    monkeypatch.setattr(runner, "marker_present", lambda *args: True)
+    monkeypatch.setattr(runner, "restore_official_updater", lambda: None)
+    monkeypatch.setattr(runner, "wait_page", lambda *args: True)
+    monkeypatch.setattr(runner, "stop_unit", lambda *args: None)
+    assert runner.update_task(request, ROOT, proven, "unused", corrupt=True)["status"] == "passed"
+    assert flow.bundle_summary(proven, flow.CANDIDATE_NORMAL, version) == before
+    update_path = next(path for path in accepted.iterdir()
+                       if path.suffix == ".tar" and path.name != source_name)
+    corrupted = update_path.read_bytes()
+    assert sha(corrupted) != sha(update) and seen == [sha(corrupted)]
+    recorded = json.loads(evidence.read_text())
+    assert recorded["artifact"] == update_path.name
+    assert recorded["expected_sha256"] == sha(update)
+    assert recorded["observed_sha256"] == sha(corrupted)
+    assert (recorded["run_id"], recorded["request_id"]) == (555, "9" * 64)
+
+
+def test_bad_candidate_failure_without_package_read_does_not_pass(tmp_path, monkeypatch):
+    runner = load_isolated_runner()
+    version, tag, commit, tree = "0.1.9", "v0.1.9", "a" * 40, "b" * 40
+    source_name = f"pivot-{version}-linux-amd64-source.tar"
+    bundle = tmp_path / "bundle"
+    make_bundle(bundle, version, commit, tree, flow.CANDIDATE_NORMAL)
+    accepted = tmp_path / "accepted"
+    request = {
+        "version": version, "tag": tag, "commit": commit, "tree": tree,
+        "kind": flow.CANDIDATE_NORMAL, "run_id": 555, "request_id": "9" * 64,
+        "baseline_commit": "d" * 40, "ingress_port": 18771,
+        "origin": "http://pivot-acceptance.test:18080",
+    }
+
+    def install(_code, source_bundle, req):
+        return runner.copy_bundle(
+            source_bundle, accepted, runner.bundle_names(req, source_bundle),
+            group=os.getegid(), owner=os.geteuid())
+
+    responses = iter([
+        {"state": "available", "target": {"build_id": commit}},
+        {"operation": {"phase": "failed"}, "current": {"build_id": request["baseline_commit"]}},
+    ])
+    monkeypatch.setattr(runner.os, "chown", lambda *args: None)
+    monkeypatch.setattr(runner, "UPDATE_ROOT", tmp_path)
+    monkeypatch.setattr(runner, "ACCEPTANCE_BAD_PACKAGE", tmp_path / "acceptance-bad-package.json")
+    monkeypatch.setattr(runner, "baseline_and_marker", lambda *args: (b"owner:test", "marker", "checksum"))
+    monkeypatch.setattr(runner, "install_acceptance_updater", install)
+    monkeypatch.setattr(runner, "release_get", lambda *args: next(responses))
+    monkeypatch.setattr(runner, "release_post", lambda *_args: (
+        {"confirmation": "c" * 16} if _args[3] == "check" else {}))
+    monkeypatch.setattr(runner, "marker_present", lambda *args: True)
+    monkeypatch.setattr(runner, "restore_official_updater", lambda: None)
+    monkeypatch.setattr(runner, "wait_page", lambda *args: True)
+    monkeypatch.setattr(runner, "stop_unit", lambda *args: None)
+    with pytest.raises(RuntimeError, match="failed before the updater read the package"):
+        runner.update_task(request, ROOT, bundle, "unused", corrupt=True)
 
 
 def test_rehearsal_is_simulation_only_and_covers_success_failure_and_resume(tmp_path):

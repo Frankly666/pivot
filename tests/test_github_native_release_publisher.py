@@ -14,7 +14,7 @@ from scripts import pivot_github_native_release as native
 
 class NativeReleaseTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.repo = self.root / "repo"
         self.repo.mkdir()
         lock = native.canonical_json({"assets": {"linux-x86_64": {
@@ -165,3 +165,219 @@ class NativeReleaseTests(unittest.TestCase):
         assets[0]["digest"] = None
         with self.assertRaisesRegex(native.UpdateError, "metadata"):
             native.verify_remote(remote, doc, measured)
+
+    def successor(self, *, change_base, declare):
+        first, previous, _ = self.build()
+        prior = first / native.INDEX
+        name = "pivot_worker/host.py" if change_base else "pivot_app/main.py"
+        with (self.repo / name).open("ab") as changed:
+            changed.write(b"# successor fixture\n")
+        if declare:
+            (self.repo / native.DECLARATION).write_bytes(b"foundation-only\n")
+        self.git("add", ".")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-m", "candidate fixture")
+        self.commit = self.git("rev-parse", "HEAD").strip()
+        (self.dist / "assets/main.js").write_bytes(f'const pivotBuild="{self.commit}";'.encode())
+        return previous, prior, self.root / "successor"
+
+    def build_next(self, prior, output, **overrides):
+        params = dict(run_id=726, run_attempt=1, verified_previous_sha256=native.sha(prior.read_bytes()))
+        native.build(self.repo, self.commit, "0.1.1", self.dist, self.wheels, output, 2, prior,
+                     **(params | overrides))
+
+    @staticmethod
+    def run_listing(*runs):
+        path = (f"/actions/workflows/tag-candidate.yml/runs?event=push"
+                f"&per_page={bootstrap.CANDIDATE_RUN_PAGE_SIZE}&page=1")
+        return {path: {"total_count": len(runs), "workflow_runs": list(runs)}}
+
+    def test_unchanged_foundation_normal_successor(self):
+        _, prior, where = self.successor(change_base=False, declare=False)
+        self.assertEqual(native.preflight_kind(self.repo, self.commit, prior), "normal")
+        with self.assertRaisesRegex(native.UpdateError, "wrong verified previous index digest"):
+            self.build_next(prior, where, verified_previous_sha256="f" * 64)
+        self.assertFalse(where.exists())
+        self.build_next(prior, where)
+        self.assertIsNotNone(native.index((where / native.INDEX).read_bytes(), "0.1.1", datetime.now(timezone.utc))[1])
+
+    def test_changed_foundation_does_not_fallback(self):
+        _, prior, where = self.successor(change_base=True, declare=False)
+        with self.assertRaises(native.UpdateError):
+            native.preflight_kind(self.repo, self.commit, prior)
+        with self.assertRaisesRegex(native.UpdateError, "Web update cannot change"):
+            self.build_next(prior, where)
+        self.assertFalse(where.exists())
+
+    def test_stale_or_wrong_declaration_refused(self):
+        _, prior, where = self.successor(change_base=False, declare=True)
+        with self.assertRaisesRegex(native.UpdateError, "unchanged foundation"):
+            self.build_next(prior, where)
+        self.assertFalse(where.exists())
+
+    def test_cold_only_build_projection_predecessor_and_asset_set(self):
+        previous, prior, where = self.successor(change_base=True, declare=True)
+        self.assertEqual(native.preflight_kind(self.repo, self.commit, prior), "foundation-only")
+        with self.assertRaisesRegex(native.UpdateError, "previous index digest"):
+            self.build_next(prior, where, verified_previous_sha256="1" * 64)
+        self.build_next(prior, where)
+        now = datetime.now(timezone.utc)
+        raw = (where / native.INDEX).read_bytes()
+        doc, manifest = native.candidate_index(raw, "0.1.1", now)
+        self.assertIsNone(manifest)
+        self.assertEqual(doc["source"], native.COLD)
+        self.assertNotIn("manifest", doc)
+        self.assertEqual(doc["previous_index_sha256"], native.sha(prior.read_bytes()))
+        self.assertNotEqual(doc["foundation"], previous["foundation"])
+        with self.assertRaises(native.UpdateError):
+            native.predecessor(prior, doc | {"previous_index_sha256": "0"*64}, now)
+        with self.assertRaises(native.UpdateError):
+            native.index(raw, "0.1.1", now)  # Formal parser never negotiates the candidate type.
+        with self.assertRaises(bootstrap.Blocked):
+            bootstrap.verified_index(SimpleNamespace(github_stable=True), raw, b"{}")
+        args = SimpleNamespace(github_candidate=where, mode="intranet-http", version=doc["version"], build_commit=self.commit,
+                               build_tree=doc["tree"], bootstrap_sha256=native.sha(Path(bootstrap.__file__).read_bytes()))
+        dest = self.root / "reader"
+        dest.mkdir()
+        first = bootstrap.unpack_native_content(args, dest, doc, where / doc["source_name"])
+        self.assertFalse(bootstrap.uses_update_slot(args))
+        with self.assertRaises(bootstrap.Blocked):
+            bootstrap.compare_projection(first, doc | {"foundation": previous["foundation"]})
+        with self.assertRaises(bootstrap.Blocked):
+            bootstrap.unpack_stable(args, dest, doc, where / doc["source_name"])
+        with self.assertRaises(native.UpdateError):
+            native.local_assets(where, "0.1.1")
+        proof = where / native.BUNDLE
+        proof.write_bytes(b"synthetic evidence only\n")
+        self.assertEqual(set(native.local_assets(where, "0.1.1")[2]), {native.INDEX, native.BUNDLE, doc["source_name"]})
+        with self.assertRaisesRegex(native.UpdateError, "not a formal Release"):
+            native.verify(where, "0.1.1", Path("/usr/bin/true"), released=True)
+        extra = where / ("0" * 64 + ".tar")
+        extra.touch()
+        with self.assertRaises(native.UpdateError):
+            native.local_assets(where, "0.1.1")
+        extra.unlink()
+        (where / doc["source_name"]).unlink()
+        with self.assertRaises(native.UpdateError):
+            native.local_assets(where, "0.1.1")
+
+    def test_cold_install_requires_matching_live_predecessor_and_proof_attempt(self):
+        previous, prior, where = self.successor(change_base=True, declare=True)
+        self.build_next(prior, where)
+        raw = (where / native.INDEX).read_bytes()
+        doc = native.obj(raw)
+        policy = SimpleNamespace(github_candidate=where)
+        ref = f"https://github.com/{native.REPOSITORY}/actions/runs/726/attempts/"
+        run = dict(id=726, run_attempt=1, head_branch=doc["tag"], head_sha=self.commit,
+                   path=native.WORKFLOW, event="push", status="completed", conclusion="success",
+                   repository={"id": native.REPOSITORY_ID})
+        metadata = self.run_listing(run) | {"/actions/runs/726": run}
+        for suffix, good in (("1", True), ("2", False)):
+            statement = {"predicate": {"runDetails": {"metadata": {"invocationId": ref + suffix}}}}
+            with patch.object(bootstrap, "verify_attestation", return_value=statement), patch.object(
+                    bootstrap, "_metadata", side_effect=metadata.__getitem__):
+                if good:
+                    self.assertEqual(bootstrap.verified_index(policy, raw, b"fixture", candidate=True, approved_run=726), doc)
+                else:
+                    with self.assertRaises(bootstrap.Blocked):
+                        bootstrap.verified_index(policy, raw, b"fixture", candidate=True, approved_run=726)
+        top = {"id": 1, "tag_name": previous["tag"], "immutable": True,
+               "draft": False, "prerelease": False, "assets": []}
+        def metadata(path):
+            self.assertEqual(path, "/releases/latest")
+            return top
+        with patch.object(bootstrap, "_metadata", side_effect=metadata), patch.object(
+                bootstrap, "native_release", return_value=(previous, prior.read_bytes(), None, None, None)):
+            for n, value in enumerate((doc, doc | {"previous_index_sha256": "f" * 64})):
+                root = self.root / f"predecessor-{n}"
+                root.mkdir()
+                if n == 0:
+                    bootstrap.check_cold_predecessor(policy, root, value)
+                else:
+                    with self.assertRaises(bootstrap.Blocked):
+                        bootstrap.check_cold_predecessor(policy, root, value)
+
+    def test_acquire_candidate_rejects_marker_before_io_and_reads_cold_source_only(self):
+        _, prior, where = self.successor(change_base=True, declare=True)
+        self.build_next(prior, where)
+        doc = native.obj((where / native.INDEX).read_bytes())
+        (where / native.BUNDLE).write_bytes(b"synthetic proof only\n")
+        args = SimpleNamespace(github_candidate=where, candidate_run_id=726, mode="intranet-http", version=doc["version"],
+                               build_commit=doc["commit"], build_tree=doc["tree"],
+                               bootstrap_sha256=native.sha(Path(bootstrap.__file__).read_bytes()))
+        with patch.object(bootstrap, "check_candidate_acceptance", side_effect=bootstrap.Blocked("missing marker")), \
+                patch.object(bootstrap, "verify_attestation") as verifier:
+            with self.assertRaisesRegex(bootstrap.Blocked, "missing marker"):
+                bootstrap.acquire_candidate(args, self.root)
+            verifier.assert_not_called()
+        dest = self.root / "acquired"
+        dest.mkdir()
+        invocation = f"https://github.com/{native.REPOSITORY}/actions/runs/726/attempts/1"
+        statement = {"predicate": {"runDetails": {"metadata": {"invocationId": invocation}}}}
+        # Exercise real index, source bytes, projection and bootstrap. Never claim a real GitHub run.
+        run = dict(id=726, run_attempt=1, head_branch=doc["tag"], head_sha=self.commit,
+                   path=native.WORKFLOW, event="push", status="completed", conclusion="success",
+                   repository={"id": native.REPOSITORY_ID})
+        metadata = self.run_listing(run) | {"/actions/runs/726": run}
+        with patch.object(bootstrap, "_metadata", side_effect=metadata.__getitem__), \
+                patch.object(bootstrap, "check_candidate_acceptance") as admission, \
+                patch.object(bootstrap, "verify_attestation", return_value=statement) as verifier, \
+                patch.object(bootstrap, "native_tag") as tag, patch.object(bootstrap, "check_cold_predecessor") as previous:
+            self.assertEqual(bootstrap.acquire_candidate(args, dest)["build_id"], self.commit)
+            admission.assert_called_once_with(args)
+            verifier.assert_called_once()
+            tag.assert_called_once_with(doc)
+            previous.assert_called_once_with(args, dest, doc)
+        self.assertFalse(bootstrap.uses_update_slot(args))
+
+    def test_verify_build_rejects_historical_success_for_both_candidate_types(self):
+        for source in (native.NATIVE, native.COLD):
+            doc = dict(source=source, tag="v0.1.9", commit=self.commit, run_id=726, run_attempt=1)
+            run = dict(id=726, run_attempt=1, head_branch=doc["tag"], head_sha=self.commit,
+                       path=native.WORKFLOW, event="push", status="completed", conclusion="success",
+                       repository={"id": native.REPOSITORY_ID})
+            records = {"/actions/runs/726": run, "/actions/runs/726/attempts/1": run.copy()}
+            statement = {"predicate": {"runDetails": {"metadata": {"invocationId":
+                f"https://github.com/{native.REPOSITORY}/actions/runs/726/attempts/1"}}}}
+            remote = SimpleNamespace(api=records.__getitem__)
+            listing = self.run_listing(run)
+            measured = {native.INDEX: (1, "a" * 64)}
+            with patch.object(native, "local_assets", return_value=(doc, object() if source == native.NATIVE else None,
+                                                                    measured)), patch.object(
+                    native, "verify_actions", return_value=statement), patch.object(
+                    native, "GitHubReads", return_value=remote), patch.object(
+                    bootstrap, "_metadata", side_effect=listing.__getitem__):
+                run["run_attempt"] = 2
+                with self.assertRaisesRegex(native.UpdateError, "重跑"):
+                    native.verify(self.root, "0.1.9", Path("/usr/bin/true"), released=False, approved_run=726)
+                run["run_attempt"] = 1
+                with self.assertRaisesRegex(native.UpdateError, "批次"):
+                    native.verify(self.root, "0.1.9", Path("/usr/bin/true"), released=False, approved_run=727)
+                second = run | {"id": 727}
+                listing.update(self.run_listing(run, second))
+                with patch.object(bootstrap, "_metadata", side_effect=listing.__getitem__):
+                    with self.assertRaisesRegex(native.UpdateError, "批次"):
+                        native.verify(self.root, "0.1.9", Path("/usr/bin/true"), released=False, approved_run=726)
+
+    def test_direct_verifier_requires_pinned_live_latest_before_consuming_its_proof(self):
+        previous, prior, where = self.successor(change_base=True, declare=True)
+        self.build_next(prior, where)
+        doc = native.obj((where / native.INDEX).read_bytes())
+        assets = [
+            dict(name=native.INDEX, state="uploaded", size=prior.stat().st_size,
+                 digest="sha256:" + doc["previous_index_sha256"]),
+            dict(name=native.BUNDLE, state="uploaded", size=8), {}, {},
+        ]
+        latest = dict(tag_name=previous["tag"], immutable=True, draft=False, prerelease=False, assets=assets)
+        remote = SimpleNamespace(api=lambda path: latest)
+        def download(gh, action, verb, tag, repo_flag, repo_name, pattern_flag, name, dir_flag, directory):
+            self.assertEqual((action, verb, tag, repo_name), ("release", "download", previous["tag"], native.REPOSITORY))
+            (Path(directory) / name).write_bytes(prior.read_bytes() if name == native.INDEX else b"fixture\n")
+        with patch.object(native, "run_gh", side_effect=download), patch.object(
+                native, "verify_previous", return_value=doc["previous_index_sha256"]) as previous_verifier:
+            native.verify_cold_previous(remote, Path("/fixture/gh"), self.root / "prior-readback", doc)
+            previous_verifier.assert_called_once()
+        assets[0]["digest"] = "sha256:" + "0" * 64
+        with patch.object(native, "run_gh") as cli, self.assertRaises(native.UpdateError):
+            native.verify_cold_previous(remote, Path("/fixture/gh"), self.root / "wrong-prior", doc)
+        cli.assert_not_called()

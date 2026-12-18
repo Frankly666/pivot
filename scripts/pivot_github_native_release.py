@@ -19,6 +19,7 @@ from types import SimpleNamespace
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from install import pivot as bootstrap
 from pivot_release_update.artifact import MAX_COMPATIBILITY, stage_archive
 from pivot_release_update.control import RELEASE_BASIS, SLOT_ROOTS
 from pivot_release_update.discovery import COMPAT_PATH, read_compatibility
@@ -155,6 +156,10 @@ FOREVER = "9999-12-31T23:59:59Z"
 INDEX_LIMIT = 512 * 1024
 BUNDLE_LIMIT = 1024 * 1024
 INDEX_KEYS = "v source repository repository_id tag commit tree version sequence source_name source_sha256 source_size manifest compat foundation notes"
+COLD = "github-foundation-only-v1"
+DECLARATION = "packaging/release/foundation-only"
+COLD_KEYS = ("v source repository repository_id tag commit tree version sequence source_name source_sha256 "
+             "source_size foundation schema worker_protocol previous_index_sha256 published_at run_id run_attempt")
 SCHEMA = "0003"
 WORKER_PROTOCOL = 1
 
@@ -251,25 +256,98 @@ def index(raw, version, now):
                          digest(data["archive_sha256"]), tuple(files.items()), sha(canonical_json(data)), stamp(FOREVER))
 
 
-def predecessor(path, doc, now):
-    if path is None:
-        require(doc["sequence"] == 1, "later releases require the verified previous index")
+def cold_declared(repo, commit):
+    rows = git(repo, "ls-tree", "-z", commit, "--", DECLARATION)
+    if not rows:
+        return False
+    require(re.fullmatch(rb"100644 blob [0-9a-f]{40}\t" + re.escape(DECLARATION.encode()) + rb"\x00", rows)
+            and git(repo, "cat-file", "-s", f"{commit}:{DECLARATION}").strip() == str(len(b"foundation-only\n")).encode()
+            and git(repo, "cat-file", "blob", f"{commit}:{DECLARATION}") == b"foundation-only\n",
+            "invalid committed foundation-only declaration")
+    return True
+
+
+def preflight_kind(repo, commit, previous_path):
+    """Detect known foundation changes before a tag. The build still hashes the actual bytes."""
+    before = read_file(previous_path, INDEX_LIMIT)
+    prev, manifest = index(before, obj(before, INDEX_KEYS)["version"], datetime.now(timezone.utc))
+    paths = sorted(set(BASE_ROOTS) | {name for name in EXACT if not name.startswith("packaging/install/")} | {LOCK})
+    def projection(ref):
+        result = {}
+        for row in git(repo, "ls-tree", "-r", "-z", oid(ref), "--", *paths).split(b"\0")[:-1]:
+            header, name = row.decode("ascii").split("\t", 1)
+            if name in paths or name.endswith(".py"):
+                mode, kind, blob = header.split()
+                require(mode in {"100644", "100755"} and kind == "blob", "unsupported foundation path")
+                result[name] = blob
+        return result
+
+    changed = (projection(prev["commit"]) != projection(commit)
+               or (manifest.release.schema, manifest.release.worker_protocol) != (SCHEMA, WORKER_PROTOCOL))
+    declared = cold_declared(repo, commit)
+    require(declared == changed, "foundation change requires committed declaration; unchanged foundation requires normal")
+    return "foundation-only" if declared else "normal"
+
+
+def candidate_index(raw, version, now):
+    require(0 < len(raw) <= INDEX_LIMIT, "candidate index too large")
+    if obj(raw).get("source") != COLD:
+        return index(raw, version, now)
+    doc = obj(raw, COLD_KEYS)
+    require(raw == canonical_json(doc) and type(doc["v"]) is int and doc["v"] == 1
+            and doc["repository"] == REPOSITORY and type(doc["repository_id"]) is int
+            and doc["repository_id"] == REPOSITORY_ID and doc["version"] == version
+            and doc["tag"] == "v" + version and doc["source_name"] == filename(version)
+            and integer(doc["sequence"]) > 1 and stamp(doc["published_at"]) <= now
+            and doc["schema"] == SCHEMA and integer(doc["worker_protocol"]) == WORKER_PROTOCOL,
+            "invalid foundation-only identity, sequence or runtime protocol")
+    for key in ("commit", "tree"):
+        oid(doc[key])
+    for key in ("source_sha256", "previous_index_sha256"):
+        digest(doc[key])
+    integer(doc["source_size"], limit=MAX_SNAPSHOT)
+    integer(doc["run_id"])
+    integer(doc["run_attempt"])
+    base = obj(canonical_json(doc["foundation"]), "v base_sha256")
+    require(type(base["v"]) is int and base["v"] == 1, "unknown foundation format")
+    digest(base["base_sha256"])
+    return doc, None
+
+
+def predecessor_bytes(before, doc, now):
+    if before is None:
+        require(doc["source"] == NATIVE and doc["sequence"] == 1, "later releases require the verified previous index")
         return
-    before = read_file(path, INDEX_LIMIT)
     prev, old = index(before, obj(before, INDEX_KEYS)["version"], now)
-    current = doc["manifest"]
+    cold = doc["source"] == COLD
+    current = doc if cold else doc["manifest"]
     require(doc["sequence"] == prev["sequence"] + 1 and doc["commit"] != prev["commit"]
             and version_order(doc["version"]) > version_order(prev["version"])
             and stamp(current["published_at"]) >= stamp(prev["manifest"]["published_at"]),
             "must advance immutable version, commit, sequence and timestamp")
+    if cold:
+        require(doc["previous_index_sha256"] == sha(before), "wrong previous index digest")
+        require((doc["foundation"], current["schema"], current["worker_protocol"]) !=
+                (prev["foundation"], old.release.schema, old.release.worker_protocol),
+                "unchanged foundation needs a normal candidate")
+        return
     require((doc["foundation"], current["schema"], current["worker_protocol"]) ==
             (prev["foundation"], old.release.schema, old.release.worker_protocol),
             "Web update cannot change running foundation, schema or Worker protocol")
 
 
-def build(repo, commit, version, dist, wheelhouse, output, sequence, prior, notes_path=None):
+def predecessor(path, doc, now):
+    predecessor_bytes(read_file(path, INDEX_LIMIT) if path is not None else None, doc, now)
+
+
+def build(repo, commit, version, dist, wheelhouse, output, sequence, prior, notes_path=None, *, run_id=None, run_attempt=None, verified_previous_sha256=None):
     version_order(version)
     integer(sequence)
+    before = read_file(prior, INDEX_LIMIT) if prior is not None else None
+    if before is not None:
+        require(sha(before) == digest(verified_previous_sha256), "wrong verified previous index digest")
+    else:
+        require(verified_previous_sha256 is None, "previous digest without a previous index")
     tree = git_id(repo, commit)
     issued = instant(datetime.fromisoformat(git(repo, "show", "-s", "--format=%cI", commit).decode("ascii").strip()))
     now = datetime.now(timezone.utc)
@@ -281,11 +359,17 @@ def build(repo, commit, version, dist, wheelhouse, output, sequence, prior, note
     wheel_pin = sha(git(repo, "cat-file", "blob", f"{commit}:{LOCK}"))
     boot, cold = project(git, read_file, repo, commit, product, web, wheelhouse, wheel_pin)
     base = foundation(file_table(cold))
-    compat = known_compatibility(commit)
-    notes = obj(read_file(notes_path, MAX_NOTES)) if notes_path is not None else normal_notes(version, commit)
-    slot = product | web | {COMPAT_PATH: canonical_json(compat), RELEASE_BASIS: canonical_json(base),
-                             NOTES_PATH: canonical_json(notes)}
-    require(len(slot) <= MAX_FILES and sum(map(len, slot.values())) <= MAX_ARCHIVE, "Web payload too large")
+    cold_only = cold_declared(repo, commit)
+    if cold_only:
+        require(prior is not None and notes_path is None, "foundation-only requires the verified previous index and no Web notes")
+        integer(run_id)
+        integer(run_attempt)
+    else:
+        compat = known_compatibility(commit)
+        notes = obj(read_file(notes_path, MAX_NOTES)) if notes_path is not None else normal_notes(version, commit)
+        slot = product | web | {COMPAT_PATH: canonical_json(compat), RELEASE_BASIS: canonical_json(base),
+                                 NOTES_PATH: canonical_json(notes)}
+        require(len(slot) <= MAX_FILES and sum(map(len, slot.values())) <= MAX_ARCHIVE, "Web payload too large")
     raw_source = cold_manifest(version, commit, tree, sequence, issued, boot, cold)
     require(len(raw_source) <= MIB, "first-install manifest too large")
     require(not output.exists() and not output.is_symlink(), "use a fresh output directory")
@@ -294,9 +378,6 @@ def build(repo, commit, version, dist, wheelhouse, output, sequence, prior, note
     with TemporaryDirectory(prefix=".pivot-candidate-", dir=output.parent) as temp:
         build_root = Path(temp) / "candidate"
         build_root.mkdir(mode=0o700)
-        pending = build_root / "payload.tar"
-        update_size, update_sha = write_tar(pending, sorted(slot.items()), MAX_ARCHIVE)
-        pending.rename(build_root / (update_sha + ".tar"))
         name = filename(version)
         entries = [("manifest.json", raw_source), *(("files/" + p, data) for p, data in sorted(cold.items()))]
         source_size, source_sha = write_tar(build_root / name, entries, MAX_SNAPSHOT)
@@ -304,15 +385,25 @@ def build(repo, commit, version, dist, wheelhouse, output, sequence, prior, note
             "v": 1, "source": NATIVE, "repository": REPOSITORY, "repository_id": REPOSITORY_ID,
             "tag": "v" + version, "commit": commit, "tree": tree, "version": version, "sequence": sequence,
             "source_name": name, "source_sha256": source_sha, "source_size": source_size,
-            "manifest": {"v": 1, "channel": "stable", "version": version, "build_id": commit, "sequence": sequence,
-                         "published_at": issued, "expires_at": FOREVER, "os": "linux", "arch": "amd64",
-                         "schema": SCHEMA, "worker_protocol": WORKER_PROTOCOL, "updater_protocol": 1,
-                         "archive_size": update_size, "archive_sha256": update_sha, "files": file_table(slot)},
-            "compat": compat, "foundation": base, "notes": notes,
+            "foundation": base,
         }
+        if cold_only:
+            document.update(source=COLD, schema=SCHEMA, worker_protocol=WORKER_PROTOCOL,
+                            previous_index_sha256=verified_previous_sha256, published_at=issued,
+                            run_id=run_id, run_attempt=run_attempt)
+        else:
+            pending = build_root / "payload.tar"
+            update_size, update_sha = write_tar(pending, sorted(slot.items()), MAX_ARCHIVE)
+            pending.rename(build_root / (update_sha + ".tar"))
+            document.update(manifest={
+                "v": 1, "channel": "stable", "version": version, "build_id": commit, "sequence": sequence,
+                "published_at": issued, "expires_at": FOREVER, "os": "linux", "arch": "amd64",
+                "schema": SCHEMA, "worker_protocol": WORKER_PROTOCOL, "updater_protocol": 1,
+                "archive_size": update_size, "archive_sha256": update_sha, "files": file_table(slot),
+            }, compat=compat, notes=notes)
         raw = canonical_json(document)
-        index(raw, version, now)
-        predecessor(prior, document, now)
+        candidate_index(raw, version, now)
+        predecessor_bytes(before, document, now)
         put(build_root / INDEX, raw)
         build_root.rename(output)
     return sha(raw)
@@ -321,15 +412,17 @@ def build(repo, commit, version, dist, wheelhouse, output, sequence, prior, note
 def local_assets(directory, version):
     require(directory.absolute() == directory.resolve(strict=True) and directory.is_dir(),
             "expected an independent physical candidate directory")
-    doc, manifest = index(read_file(directory / INDEX, INDEX_LIMIT), version, datetime.now(timezone.utc))
-    update = manifest.archive_sha256 + ".tar"
+    doc, manifest = candidate_index(read_file(directory / INDEX, INDEX_LIMIT), version, datetime.now(timezone.utc))
     source = doc["source_name"]
-    require({p.name for p in directory.iterdir()} == {INDEX, BUNDLE, update, source},
-            "expected exactly two payloads, one release index and one Actions proof")
-    measured = {name: measure(directory / name, cap)
-                for name, cap in ((update, MAX_ARCHIVE), (source, MAX_SNAPSHOT), (INDEX, INDEX_LIMIT), (BUNDLE, BUNDLE_LIMIT))}
-    require(measured[update] == (manifest.archive_size, manifest.archive_sha256)
-            and measured[source] == (doc["source_size"], doc["source_sha256"]), "payload bytes did not match release index")
+    caps = {source: MAX_SNAPSHOT, INDEX: INDEX_LIMIT, BUNDLE: BUNDLE_LIMIT}
+    expected = {source: (doc["source_size"], doc["source_sha256"])}
+    if manifest is not None:
+        name = manifest.archive_sha256 + ".tar"
+        caps[name] = MAX_ARCHIVE
+        expected[name] = (manifest.archive_size, manifest.archive_sha256)
+    require({p.name for p in directory.iterdir()} == caps.keys(), "missing or unexpected candidate assets")
+    measured = {name: measure(directory / name, cap) for name, cap in caps.items()}
+    require(all(measured[k] == v for k, v in expected.items()), "payload bytes did not match release index")
     return doc, manifest, measured
 
 
@@ -363,9 +456,18 @@ def verify_actions(gh, directory, doc):
             and statement["predicateType"] == PREDICATE
             and statement["subject"] == [{"name": INDEX, "digest": {"sha256": sha(read_file(directory / INDEX, INDEX_LIMIT))}}],
             "verified proof identity or named subject does not match this build")
+    return statement
 
 
-def verify_remote(remote, doc, measured, *, latest=False):
+def verify_candidate_batch(remote, doc, statement, run_id):
+    try:
+        bootstrap.bind_candidate_proof(statement, doc, run_id)
+        bootstrap.current_candidate_run(remote.api, run_id, doc["tag"], doc["commit"])
+    except bootstrap.Blocked as error:
+        raise UpdateError(str(error)) from error
+
+
+def verify_candidate_tag(remote, doc):
     repo = remote.api()
     require((repo.get("id"), repo.get("full_name"), repo.get("private"), repo.get("archived"), repo.get("visibility"))
             == (REPOSITORY_ID, REPOSITORY, False, False, "public"), "release repository identity or visibility changed")
@@ -381,6 +483,21 @@ def verify_remote(remote, doc, measured, *, latest=False):
     commit = remote.api("/git/commits/" + doc["commit"])
     require(commit.get("sha") == doc["commit"] and (commit.get("tree") or {}).get("sha") == doc["tree"],
             "GitHub tag does not pin the native payload tree")
+
+
+def verify_remote(remote, doc, measured, *, latest=False, cold_candidate=False):
+    require((cold_candidate and not latest and doc["source"] == COLD and len(measured) == 3)
+            or (not cold_candidate and doc["source"] == NATIVE and len(measured) == 4),
+            "formal Release requires the normal four assets")
+    names = {doc["source_name"], INDEX, BUNDLE}
+    if not cold_candidate:
+        names.add(doc["manifest"]["archive_sha256"] + ".tar")
+    require(measured.keys() == names and measured[doc["source_name"]] == (doc["source_size"], doc["source_sha256"]),
+            "wrong remote verification asset set")
+    verify_candidate_tag(remote, doc)
+    tag = doc["tag"]
+    if cold_candidate:
+        return  # There is deliberately no candidate Release.
     release = remote.api(f"/releases/tags/{tag}")
     require(release.get("draft") is False and release.get("prerelease") is False
             and release.get("immutable") is True and release.get("tag_name") == tag
@@ -404,32 +521,70 @@ def verify_remote(remote, doc, measured, *, latest=False):
                 and top.get("immutable") is True, "previous release is not the current immutable stable release")
 
 
-def verify(directory, version, gh, *, released):
+def verify_cold_previous(remote, gh, directory, doc):
+    """Fetch only the pinned index and proof; never download the predecessor payloads."""
+    latest = remote.api("/releases/latest")
+    tag = latest.get("tag_name")
+    require(isinstance(tag, str) and tag.startswith("v") and latest.get("immutable") is True
+            and latest.get("draft") is False and latest.get("prerelease") is False,
+            "candidate needs an immutable stable Latest")
+    version_order(tag[1:])
+    assets = latest.get("assets")
+    require(isinstance(assets, list) and len(assets) == 4, "previous release must have four assets")
+    directory.mkdir(mode=0o700)
+    for name, bound in ((INDEX, INDEX_LIMIT), (BUNDLE, BUNDLE_LIMIT)):
+        match = [asset for asset in assets if isinstance(asset, dict) and asset.get("name") == name]
+        require(len(match) == 1 and match[0].get("state") == "uploaded"
+                and integer(match[0].get("size"), limit=bound)
+                and (name != INDEX or match[0].get("digest") == "sha256:" + doc["previous_index_sha256"]),
+                "missing or wrong immutable predecessor evidence")
+        run_gh(gh, "release", "download", tag, "--repo", REPOSITORY, "--pattern", name, "--dir", str(directory))
+    require(verify_previous(directory, tag[1:], gh) == doc["previous_index_sha256"],
+            "wrong verified immutable predecessor index")
+    predecessor(directory / INDEX, doc, datetime.now(timezone.utc))
+
+
+def verify(directory, version, gh, *, released, approved_run=None):
     gh = gh.resolve(strict=True)
     require(gh.is_file() and os.access(gh, os.X_OK), "use a trusted system GitHub CLI binary")
     doc, manifest, measured = local_assets(directory, version)
-    verify_actions(gh, directory, doc)
+    require(not released or manifest is not None, "foundation-only is not a formal Release")
+    statement = verify_actions(gh, directory, doc)
+    if not released:
+        remote = GitHubReads(os.environ.get("GH_TOKEN"))
+        verify_candidate_batch(remote, doc, statement, approved_run)
+        if manifest is not None:
+            verify_candidate_tag(remote, doc)
     # Only run trusted local consumers from this exact checkout; never import from an archive.
     repo = Path(__file__).resolve().parents[1]
     require(git_id(repo, doc["commit"]) == doc["tree"], "recheck on the exact native release checkout")
+    require(cold_declared(repo, doc["commit"]) == (manifest is None), "candidate kind differs from committed declaration")
     from install import pivot as installer
-    require(hasattr(installer, "unpack_stable") and Path(installer.__file__).resolve() == repo / "install/pivot.py",
+    require(hasattr(installer, "unpack_native_content") and Path(installer.__file__).resolve() == repo / "install/pivot.py",
             "trusted native release bootstrap missing")
-    args = SimpleNamespace(github_stable=True, version=version, build_commit=doc["commit"], build_tree=doc["tree"],
+    args = SimpleNamespace(github_stable=manifest is not None, github_candidate=directory if manifest is None else None,
+                           version=version, build_commit=doc["commit"], build_tree=doc["tree"],
                            bootstrap_sha256=sha(git(repo, "cat-file", "blob", doc["commit"] + ":install/pivot.py")))
     with TemporaryDirectory(prefix="pivot-native-stage-") as temp:
-        root = Path(temp)
+        root = Path(temp).resolve(strict=True)
         cold = root / "cold"
         cold.mkdir(mode=0o700)
         try:
-            installer.unpack_stable(args, cold, doc, directory / doc["source_name"])
+            installer.unpack_native_content(args, cold, doc, directory / doc["source_name"])
         except installer.Blocked as error:
             raise UpdateError("first-install snapshot rejected by the actual bootstrap") from error
+        if manifest is None:
+            verify_remote(remote, doc, measured, cold_candidate=True)
+            verify_cold_previous(remote, gh, root / "previous", doc)
+            verify_candidate_batch(remote, doc, statement, approved_run)
+            return measured[INDEX][1]
         archive, payload = root / "archive.tar", root / "app"
         with open(directory / (manifest.archive_sha256 + ".tar"), "rb", opener=_regular_open) as incoming:
             stage_archive(incoming, manifest, archive, payload)
         check_web_slot(payload, doc["commit"], dict(manifest.files))
-    if released:
+    if not released:
+        verify_candidate_batch(remote, doc, statement, approved_run)
+    else:
         verify_remote(GitHubReads(), doc, measured)
         run_gh(gh, "release", "verify", doc["tag"], "--repo", REPOSITORY)
         for name in sorted(measured):
@@ -468,23 +623,43 @@ def main():
     candidate.add_argument("--sequence", type=int, default=1)
     candidate.add_argument("--previous-index", type=Path)
     candidate.add_argument("--notes", type=Path)
-    for name in ("verify-build", "verify", "verify-previous"):
+    candidate.add_argument("--verified-previous-sha256")
+    candidate.add_argument("--run-id", type=int)
+    candidate.add_argument("--run-attempt", type=int)
+    kind = sub.add_parser("preflight-kind")
+    kind.add_argument("--repo", type=Path, default=Path("."))
+    kind.add_argument("--commit", required=True)
+    kind.add_argument("--previous-index", type=Path, required=True)
+    for name in ("verify-build", "verify-remote", "verify", "verify-previous"):
         proof = sub.add_parser(name)
         proof.add_argument("--directory", required=True, type=Path)
         proof.add_argument("--version", required=True)
         proof.add_argument("--gh", required=True, type=Path)
+        if name in ("verify-build", "verify-remote"):
+            proof.add_argument("--run-id", type=int, required=name == "verify-build",
+                               help="independently approved Actions run (mandatory for unpublished candidates)")
     args = parser.parse_args()
     try:
+        if args.command == "preflight-kind":
+            print(preflight_kind(args.repo, args.commit, args.previous_index))
+            return
         if args.command == "build":
             checksum = build(args.repo, args.commit, args.version, args.dist, args.wheels, args.output,
-                             args.sequence, args.previous_index, args.notes)
+                             args.sequence, args.previous_index, args.notes, run_id=args.run_id, run_attempt=args.run_attempt,
+                             verified_previous_sha256=args.verified_previous_sha256)
             label = "UNPROVEN CANDIDATE"
         elif args.command == "verify-previous":
             checksum = verify_previous(args.directory, args.version, args.gh)
             label = "PREDECESSOR VERIFIED"
         else:
-            checksum = verify(args.directory, args.version, args.gh, released=args.command == "verify")
-            label = "IMMUTABLE GITHUB RELEASE VERIFIED" if args.command == "verify" else "ACTIONS BUILD VERIFIED; NOT RELEASED"
+            # Normal verify-remote reads the immutable Release. A cold candidate has
+            # no Release: recheck its annotated remote tag and verified live predecessor.
+            released = args.command == "verify" or (args.command == "verify-remote" and
+                       candidate_index(read_file(args.directory / INDEX, INDEX_LIMIT), args.version,
+                                       datetime.now(timezone.utc))[1] is not None)
+            checksum = verify(args.directory, args.version, args.gh, released=released,
+                              approved_run=getattr(args, "run_id", None))
+            label = "IMMUTABLE GITHUB RELEASE VERIFIED" if released else "ACTIONS BUILD VERIFIED; NOT RELEASED"
         print(f"{label}: {INDEX} sha256:{checksum}")
     except (UpdateError, OSError, ValueError, KeyError, AttributeError, TypeError, RecursionError,
             subprocess.SubprocessError) as error:

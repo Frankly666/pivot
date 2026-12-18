@@ -31,6 +31,13 @@ def canonical(doc):
 
 
 class NativeReleaseWorkflow(unittest.TestCase):
+    def test_active_workflow_is_identical_and_preserves_three_artifacts(self):
+        self.assertEqual(WORKFLOW.read_bytes(), (ROOT / ".github/workflows/tag-candidate.yml").read_bytes())
+        names = [s["with"]["name"].split("-" + "$")[0]
+                 for job in SPEC["jobs"].values() for s in job["steps"]
+                 if s.get("uses", "").startswith("actions/upload-artifact@")]
+        self.assertEqual(names, ["pivot-payloads", "pivot-index", "pivot-proof"])
+
     def test_protected_tag_only_and_grants_are_separated(self):
         self.assertEqual(SPEC["on"], {"push": {"tags": ["v*"]}})
         self.assertEqual(SPEC["permissions"], {"contents": "read"})
@@ -77,7 +84,7 @@ class NativeReleaseWorkflow(unittest.TestCase):
 
     def run_gate(self, step, root, ok, **env):
         params = {"PATH": "/usr/local/bin:/usr/bin:/bin", "RUNNER_TEMP": str(root),
-                  "GITHUB_REF_NAME": "v0.1.0", "GITHUB_SHA": SHA, "TREE_SHA": TREE,
+                  "KIND": "normal", "GITHUB_REF_NAME": "v0.1.0", "GITHUB_SHA": SHA, "TREE_SHA": TREE,
                   "INDEX_SHA": hashlib.sha256(canonical(INDEX)).hexdigest(), **env}
         proc = subprocess.run(["bash", "-c", ATTEST["steps"][step]["run"]], env=params,
                               cwd=root, capture_output=True, text=True)
@@ -198,3 +205,22 @@ class NativeReleaseWorkflow(unittest.TestCase):
             previous.fetch(pin, directory, github, download)
             self.assertEqual(download.call_count, 2)
             github.api.assert_called_with("/releases/latest")
+
+    def test_cold_gate_requires_declared_kind_batch_predecessor_and_no_web_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "index/pivot-release.json"
+            target.parent.mkdir()
+            cold = {k: v for k, v in INDEX.items() if k != "manifest"}
+            cold.update(source="github-foundation-only-v1", run_id=7, run_attempt=1, sequence=2,
+                        source_size=42, previous_index_sha256="5"*64, schema="0003", worker_protocol=1,
+                        published_at="2026-01-01T00:00:00Z", foundation={"v": 1, "base_sha256": "6"*64})
+            env = dict(GITHUB_RUN_ID="7", GITHUB_RUN_ATTEMPT="1", PREVIOUS_SHA="5"*64, KIND="foundation-only")
+            for overrides, good in (({}, True), ({"run_id": 8}, False), ({"run_attempt": 2}, False),
+                                    ({"previous_index_sha256": "4"*64}, False),
+                                    ({"schema": "0004"}, False), ({"manifest": INDEX["manifest"]}, False)):
+                raw = canonical(cold | overrides)
+                target.write_bytes(raw)
+                self.run_gate(2, root, good, INDEX_SHA=hashlib.sha256(raw).hexdigest(), **env)
+            target.write_bytes(canonical(cold))
+            self.run_gate(2, root, False, INDEX_SHA=hashlib.sha256(canonical(cold)).hexdigest(), KIND="normal")

@@ -12,7 +12,7 @@ jobs:
     if: >-
       github.repository == 'Frankly666/pivot-agent-console' &&
       github.repository_id == '1487027785' &&
-      github.event_name == 'push' && github.event.created &&
+      github.run_attempt == 1 && github.event_name == 'push' && github.event.created &&
       !github.event.deleted && !github.event.forced &&
       github.ref_type == 'tag' && github.ref_protected
     runs-on: ubuntu-24.04
@@ -21,6 +21,8 @@ jobs:
       attempt: ${{ github.run_attempt }}
       index_id: ${{ steps.index.outputs.artifact-id }}
       index_sha: ${{ steps.package.outputs.index_sha }}
+      candidate_kind: ${{ steps.tag.outputs.kind }}
+      previous_sha: ${{ steps.previous.outputs.index_sha }}
       payload_id: ${{ steps.payload.outputs.artifact-id }}
       tree: ${{ steps.tag.outputs.tree }}
     steps:
@@ -65,6 +67,13 @@ jobs:
           test "$(git cat-file tag "$GITHUB_REF" | sed -n '1,3p')" = "$(printf 'object %s\ntype commit\ntag %s' "$GITHUB_SHA" "$GITHUB_REF_NAME")"
           test -z "$(git status --porcelain --untracked-files=no)"
           printf 'tree=%s\n' "$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+          if git ls-tree "$GITHUB_SHA" -- packaging/release/foundation-only | grep -q .; then
+            test -f packaging/release/foundation-only && test ! -L packaging/release/foundation-only
+            printf 'foundation-only\n' | cmp - packaging/release/foundation-only
+            echo 'kind=foundation-only' >> "$GITHUB_OUTPUT"
+          else
+            echo 'kind=normal' >> "$GITHUB_OUTPUT"
+          fi
           for pin in "$CI_SHA" "$RUNTIME_SHA" "$NPM_SHA"; do
             [[ "$pin" =~ ^[0-9a-f]{64}$ ]]
           done
@@ -110,6 +119,7 @@ jobs:
         with:
           python-version: '3.12.16'
       - name: Verify a pinned immutable predecessor before installing any dependencies
+        id: previous
         if: github.ref_name != 'v0.1.0'
         shell: bash
         env:
@@ -119,6 +129,7 @@ jobs:
           mkdir -m 700 "$RUNNER_TEMP/previous-home"
           HOME="$RUNNER_TEMP/previous-home" python -I -B -S packaging/release/check_previous_release.py verify \
             --directory "$RUNNER_TEMP/previous" --version "${GITHUB_REF_NAME#v}" --commit "$GITHUB_SHA"
+          printf 'index_sha=%s\n' "$(sha256sum "$RUNNER_TEMP/previous/pivot-release.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Check both Linux locks and every npm archive pin
         env:
           PIVOT_CI_PYTHON_LOCK_SHA256: ${{ vars.PIVOT_CI_PYTHON_LOCK_SHA256 }}
@@ -154,11 +165,13 @@ jobs:
           npm --prefix frontend test -- tests/pivot-release-status.test.tsx tests/capability-draft.test.ts
           python -B -m pytest -p no:cacheprovider tests/test_release_discovery.py tests/test_release_update.py \
             tests/test_release_build_inputs.py tests/test_native_release_workflow.py \
-            tests/test_github_native_release_publisher.py tests/install/test_bootstrap.py \
+            tests/test_release_flow.py tests/test_github_native_release_publisher.py tests/install/test_bootstrap.py \
             tests/test_glibc_wheels.py tests/install/test_polkit_rule_writer.py
           test -z "$(git status --porcelain --untracked-files=no)"
-      - name: Produce one index for the Linux snapshot and the Web update
+      - name: Produce one index for the declared candidate type
         id: package
+        env:
+          PREVIOUS_SHA: ${{ steps.previous.outputs.index_sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -169,13 +182,29 @@ jobs:
             next="$(python -I -B -S packaging/release/check_previous_release.py sequence \
               --directory "$RUNNER_TEMP/previous" --version "$version" --commit "$GITHUB_SHA")"
             [[ "$next" =~ ^[1-9][0-9]*$ ]]
-            args=(--sequence "$next" --previous-index "$RUNNER_TEMP/previous/pivot-release.json")
+            args=(--sequence "$next" --previous-index "$RUNNER_TEMP/previous/pivot-release.json" --verified-previous-sha256 "$PREVIOUS_SHA")
           fi
           python -B scripts/pivot_github_native_release.py build --commit "$GITHUB_SHA" --version "$version" \
+            --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --dist frontend/dist --wheels "$RUNNER_TEMP/runtime" --output "$out" "${args[@]}"
+          python -I -B -S - "$out" <<'PYTHON'
+          import json, pathlib, re, sys
+          directory = pathlib.Path(sys.argv[1])
+          doc = json.loads((directory / "pivot-release.json").read_bytes())
+          names = {"pivot-release.json", doc["source_name"]}
+          if doc["source"] == "github-immutable-v1":
+              digest = doc["manifest"]["archive_sha256"]
+              if not re.fullmatch("[0-9a-f]{64}", digest):
+                  raise SystemExit("Invalid Web archive identity")
+              names.add(digest + ".tar")
+          elif doc["source"] != "github-foundation-only-v1":
+              raise SystemExit("Unknown candidate kind")
+          if {p.name for p in directory.iterdir()} != names:
+              raise SystemExit("Wrong candidate payload set")
+          PYTHON
           test -z "$(git status --porcelain --untracked-files=no)"
           printf 'index_sha=%s\n' "$(sha256sum "$out/pivot-release.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - name: Keep only the two reviewed payloads as temporary build evidence
+      - name: Keep only the declared payloads as temporary build evidence
         id: payload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -195,7 +224,7 @@ jobs:
   attest:
     needs: build
     if: >-
-      needs.build.result == 'success' && needs.build.outputs.attempt == github.run_attempt &&
+      github.run_attempt == 1 && needs.build.result == 'success' && needs.build.outputs.attempt == github.run_attempt &&
       github.repository == 'Frankly666/pivot-agent-console' &&
       github.repository_id == '1487027785' &&
       github.ref_type == 'tag' && github.ref_protected
@@ -228,6 +257,8 @@ jobs:
         env:
           INDEX_SHA: ${{ needs.build.outputs.index_sha }}
           TREE_SHA: ${{ needs.build.outputs.tree }}
+          KIND: ${{ needs.build.outputs.candidate_kind }}
+          PREVIOUS_SHA: ${{ needs.build.outputs.previous_sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -241,16 +272,34 @@ jobs:
           raw = path.read_bytes()
           doc = json.loads(raw)
           tag = env["GITHUB_REF_NAME"]
-          expected = {"v": 1, "source": "github-immutable-v1", "repository": "Frankly666/pivot-agent-console",
+          cold = env["KIND"] == "foundation-only"
+          if env["KIND"] not in {"normal", "foundation-only"}:
+              raise SystemExit("Unknown candidate kind")
+          expected = {"v": 1, "source": "github-foundation-only-v1" if cold else "github-immutable-v1", "repository": "Frankly666/pivot-agent-console",
                       "repository_id": 1487027785, "tag": tag, "version": tag[1:], "commit": env["GITHUB_SHA"],
                       "tree": env["TREE_SHA"], "source_name": f"pivot-{tag[1:]}-linux-amd64-source.tar"}
           if (hashlib.sha256(raw).hexdigest() != env["INDEX_SHA"]
                   or raw != json.dumps(doc, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("ascii")
                   or not re.fullmatch("[0-9a-f]{40}", env["TREE_SHA"])
                   or any(type(doc[k]) is not type(v) or doc[k] != v for k, v in expected.items())
-                  or doc["manifest"]["build_id"] != env["GITHUB_SHA"] or doc["manifest"]["version"] != tag[1:]
-                  or not all(re.fullmatch("[0-9a-f]{64}", h)
-                             for h in (doc["source_sha256"], doc["manifest"]["archive_sha256"]))):
+                  or not re.fullmatch("[0-9a-f]{64}", doc["source_sha256"])):
+              raise SystemExit("Unbound release index")
+          if cold:
+              if (set(doc) != set(expected) | {"source_sha256", "source_size", "sequence", "foundation", "schema",
+                      "worker_protocol", "previous_index_sha256", "published_at", "run_id", "run_attempt"}
+                      or doc["previous_index_sha256"] != env["PREVIOUS_SHA"]
+                      or not re.fullmatch("[0-9a-f]{64}", env["PREVIOUS_SHA"])
+                      or type(doc["run_id"]) != int or doc["run_id"] != int(env["GITHUB_RUN_ID"])
+                      or type(doc["run_attempt"]) != int or doc["run_attempt"] != int(env["GITHUB_RUN_ATTEMPT"])
+                      or type(doc["sequence"]) != int or doc["sequence"] < 2
+                      or type(doc["source_size"]) != int or not 0 < doc["source_size"] <= 1040*1024**2
+                      or doc["schema"] != "0003" or type(doc["worker_protocol"]) != int or doc["worker_protocol"] != 1
+                      or set(doc["foundation"]) != {"v", "base_sha256"} or type(doc["foundation"]["v"]) != int
+                      or doc["foundation"]["v"] != 1 or not re.fullmatch("[0-9a-f]{64}", doc["foundation"]["base_sha256"])
+                      or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", doc["published_at"])):
+                  raise SystemExit("Invalid cold-only candidate")
+          elif (doc["manifest"]["build_id"] != env["GITHUB_SHA"] or doc["manifest"]["version"] != tag[1:]
+                  or not re.fullmatch("[0-9a-f]{64}", doc["manifest"]["archive_sha256"])):
               raise SystemExit("Unbound release index")
           PY
       - name: Attest the exact public index with GitHub Actions OIDC
@@ -262,6 +311,7 @@ jobs:
           push-to-registry: false
       - name: Bind the bundle to one subject and keep a single JSON line
         env:
+          KIND: ${{ needs.build.outputs.candidate_kind }}
           PROOF_PATH: ${{ steps.proof.outputs.bundle-path }}
           INDEX_SHA: ${{ needs.build.outputs.index_sha }}
         shell: bash
@@ -277,6 +327,11 @@ jobs:
           if (statement["predicateType"] != "https://slsa.dev/provenance/v1"
                   or statement["subject"] != [{"name": "pivot-release.json", "digest": {"sha256": os.environ["INDEX_SHA"]}}]):
               raise SystemExit("Unexpected provenance subject")
+          if os.environ["KIND"] == "foundation-only":
+              invocation = ("https://github.com/Frankly666/pivot-agent-console/actions/runs/"
+                            + os.environ["GITHUB_RUN_ID"] + "/attempts/" + os.environ["GITHUB_RUN_ATTEMPT"])
+              if statement["predicate"]["runDetails"]["metadata"]["invocationId"] != invocation:
+                  raise SystemExit("Unbound Actions attempt")
           target = pathlib.Path(os.environ["RUNNER_TEMP"], "pivot-release.jsonl")
           with target.open("xb") as out:
               out.write(json.dumps(bundle, separators=(",", ":"), allow_nan=False).encode("ascii") + b"\n")
