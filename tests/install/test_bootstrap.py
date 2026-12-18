@@ -1,6 +1,6 @@
 """Black-box tests for the actual private-rc bootstrap CLI, without a network or an installed app."""
 import ast
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime, timedelta, timezone
 import errno
 import hashlib
@@ -196,6 +196,144 @@ class PythonExtraction(unittest.TestCase):
             for directory in (root, root / "bin", root / "lib",
                               root / "lib/python3.12", root / "lib/python3.12/site-packages"):
                 self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o755, str(directory))
+
+
+class InstallRootPermissions(unittest.TestCase):
+    @staticmethod
+    def root_owned_lstat(parent):
+        actual_lstat = Path.lstat
+
+        def lstat(path):
+            info = actual_lstat(path)
+            if path == parent:
+                return os.stat_result((info.st_mode, info.st_ino, info.st_dev, info.st_nlink,
+                                       0, info.st_gid, info.st_size, info.st_atime,
+                                       info.st_mtime, info.st_ctime))
+            return info
+
+        return lstat
+
+    def test_prepare_install_root_creates_0755_parents_and_0700_root(self):
+        with tempfile.TemporaryDirectory() as folder:
+            parent = Path(folder).resolve()
+            root = parent / "srv" / "pivot"
+            previous_umask = os.umask(0o077)
+            try:
+                with patch.object(installer.os, "geteuid", return_value=0), \
+                        patch.object(installer.os, "chown") as chown, \
+                        patch.object(Path, "lstat", self.root_owned_lstat(parent)):
+                    result = installer.prepare_install_root(SimpleNamespace(root=root), 1500, 1500)
+            finally:
+                os.umask(previous_umask)
+            self.assertEqual(result, root)
+            self.assertEqual(stat.S_IMODE((parent / "srv").stat().st_mode), 0o755)
+            self.assertEqual(stat.S_IMODE(root.stat().st_mode), 0o700)
+            chown.assert_any_call(parent / "srv", 0, 0)
+            chown.assert_any_call(root, 1500, 1500)
+
+    def test_prepare_install_root_rejects_group_or_other_writable_existing_parent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            parent = Path(folder).resolve()
+            for mode in (0o775, 0o757):
+                with self.subTest(mode=mode):
+                    parent.chmod(mode)
+                    try:
+                        with patch.object(installer.os, "geteuid", return_value=0), \
+                                patch.object(Path, "lstat", self.root_owned_lstat(parent)), \
+                                self.assertRaisesRegex(installer.Blocked, "可被其他账号写入"):
+                            installer.prepare_install_root(
+                                SimpleNamespace(root=parent / "srv" / "pivot"), 1500, 1500)
+                        self.assertFalse((parent / "srv").exists())
+                    finally:
+                        parent.chmod(0o700)
+
+
+class BootstrapDigestCaching(unittest.TestCase):
+    @contextmanager
+    def approved_runtime(self, *_args):
+        yield 0
+
+    def test_provision_uses_cached_bootstrap_digest_without_rereading_guard(self):
+        cached = digest(b"cached bootstrap")
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            runtime = base / "runtime"
+            (runtime / "bin").mkdir(parents=True)
+            (runtime / "bin/python").write_bytes(b"python")
+            source_path = base / "base/bin/python3.12"
+            (runtime / "pyvenv.cfg").write_text(
+                f"home = {source_path.parent}\n"
+                "include-system-site-packages = false\n"
+                f"executable = {source_path}\n")
+            source = {"source": str(source_path), "base_prefix": str(base / "base"),
+                      "base": {"sha256": digest(b"python")}}
+            with patch.object(Path, "read_bytes", side_effect=PermissionError("root-only bootstrap")):
+                seal = installer.runtime_seal(base, source, bootstrap_sha256=cached)
+            self.assertEqual(seal["bootstrap"], cached)
+            encoded = json.dumps(seal, sort_keys=True, separators=(",", ":")).encode()
+            (base / "runtime.seal").write_bytes(encoded)
+            with patch.object(installer.os, "geteuid", return_value=501), \
+                    patch.object(installer.os, "supports_fd", {installer.os.execve}), \
+                    patch.object(installer, "approved_runtime", self.approved_runtime), \
+                    patch.object(installer, "invoke", return_value=SimpleNamespace(returncode=0)) as invoke, \
+                    patch.object(Path, "read_bytes", side_effect=PermissionError("root-only bootstrap")):
+                installer.activate(base, digest(encoded), "provision", provisioning=True,
+                                   bootstrap_sha256=cached)
+            invoke.assert_called_once()
+
+    def test_run_service_install_caches_bootstrap_before_fork(self):
+        args = SimpleNamespace()
+        expected = digest(BOOT.read_bytes())
+
+        def before_fork():
+            self.assertEqual(args._bootstrap_sha256, expected)
+            raise RuntimeError("stop-before-fork")
+
+        with patch.object(installer.os, "pipe", return_value=(0, 1)), \
+                patch.object(installer.os, "fork", side_effect=before_fork), \
+                self.assertRaisesRegex(RuntimeError, "stop-before-fork"):
+            installer.run_service_install(args, None, None, None, None)
+
+    def test_finish_service_install_forwards_cached_bootstrap_digest(self):
+        cached = "a" * 64
+        pin = "b" * 64
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            install_root = base / "install"
+            install_root.mkdir()
+            work = base / "work"
+            (work / "app").mkdir(parents=True)
+            (work / "manifest.json").write_text("manifest")
+            service = SimpleNamespace(pw_uid=1500, pw_gid=1500)
+            python = {"source": "/usr/bin/python3.12", "base": {"sha256": "c" * 64}}
+            metadata = {"magpie_size": installer.MAGPIE_SIZE, "build_id": "d" * 40,
+                        "build_tree": "e" * 40, "sequence": 1, "archive_sha256": "f" * 64}
+            for mode in ("local", "intranet-http"):
+                with self.subTest(mode=mode):
+                    args = SimpleNamespace(
+                        mode=mode, origin="http://pivot.example.test" if mode == "intranet-http" else None,
+                        version=VERSION, port=18771, pg_bin=base / "pg", root=install_root,
+                        ingress_uid=1501, _bootstrap_sha256=cached)
+                    with patch.object(installer.os, "geteuid", return_value=1500), \
+                            patch.object(installer.os, "getegid", return_value=1500), \
+                            patch.object(installer, "check_systemd"), \
+                            patch.object(installer, "check_unix_socket"), \
+                            patch.object(installer, "check_ports"), \
+                            patch.object(installer, "check_install_root"), \
+                            patch.object(installer, "check_ingress_uid"), \
+                            patch.object(installer, "check_postgres"), \
+                            patch.object(installer, "validate_snapshot"), \
+                            patch.object(installer, "verify_unpacked_tree"), \
+                            patch.object(installer, "magpie"), \
+                            patch.object(installer, "check_magpie_source"), \
+                            patch.object(installer, "staged_move"), \
+                            patch.object(installer.sys.stdin, "isatty", return_value=True), \
+                            patch.object(installer, "prepare_runtime", return_value=pin) as prepare_runtime, \
+                            patch.object(installer, "activate") as activate:
+                        result = installer.finish_service_install(args, work, metadata, python, service)
+                    self.assertEqual(result, pin)
+                    self.assertEqual(prepare_runtime.call_args[1]["bootstrap_sha256"], cached)
+                    self.assertEqual(activate.call_args[1]["bootstrap_sha256"], cached)
 
 
 class FirstInstall(unittest.TestCase):
