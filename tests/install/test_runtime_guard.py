@@ -40,6 +40,36 @@ class FirstInterpreter(unittest.TestCase):
                 b.activate(root, "0" * 64, "start")
 
 
+@unittest.skipUnless(os.geteuid() == 0, "requires root to create root-owned fixture files")
+class RootTreeSymlinkGuard(unittest.TestCase):
+    def test_venv_style_symlink_inside_root_passes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve() / "runtime"
+            (root / "lib").mkdir(parents=True)
+            root.chmod(0o755)
+            (root / "lib").chmod(0o755)
+            (root / "lib64").symlink_to("lib", target_is_directory=True)
+            b.verify_root_tree(root)
+
+    def test_out_of_bounds_or_writable_symlink_target_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            root, allowed, outside = base / "runtime", base / "allowed", base / "outside"
+            for path in (root, allowed, outside):
+                path.mkdir(mode=0o755)
+            (allowed / "target").write_text("allowed")
+            (outside / "target").write_text("outside")
+            (root / "escape").symlink_to(outside, target_is_directory=True)
+            with self.assertRaises(b.Blocked):
+                b.verify_root_tree(root, allowed_roots=(allowed,))
+            (root / "escape").unlink()
+            (root / "allowed-link").symlink_to(allowed / "target")
+            b.verify_root_tree(root, allowed_roots=(allowed,))
+            (allowed / "target").chmod(0o775)
+            with self.assertRaises(b.Blocked):
+                b.verify_root_tree(root, allowed_roots=(allowed,))
+
+
 @unittest.skipUnless(SOURCE, "requires an explicitly approved Python 3.12 binary for an isolated venv")
 class RuntimeIdentity(unittest.TestCase):
     @classmethod

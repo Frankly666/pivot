@@ -3634,17 +3634,22 @@ def verify_root_tree(path, allowed_roots=()):
     while pending:
         current = pending.pop()
         info = current.lstat()
-        require(info.st_uid == 0 and not info.st_mode & 0o022 and not info.st_mode & 0o6000,
-                f"运行文件不是 root 只读保护：{current}")
         if stat.S_ISLNK(info.st_mode):
+            require(info.st_uid == 0, f"运行文件不是 root 只读保护：{current}")
             target = current.resolve(strict=True)
+            target_info = target.stat()
             require(any(target == base or base in target.parents for base in allowed)
-                    and target.stat().st_uid == 0 and not target.stat().st_mode & 0o022,
+                    and target_info.st_uid == 0 and not target_info.st_mode & 0o022
+                    and not target_info.st_mode & 0o6000
+                    and (stat.S_ISREG(target_info.st_mode) or stat.S_ISDIR(target_info.st_mode)),
                     f"运行文件链接越出受信目录：{current}")
-        elif stat.S_ISDIR(info.st_mode):
-            pending.extend(current.iterdir())
         else:
-            require(stat.S_ISREG(info.st_mode), f"运行目录含有特殊文件：{current}")
+            require(info.st_uid == 0 and not info.st_mode & 0o022 and not info.st_mode & 0o6000,
+                    f"运行文件不是 root 只读保护：{current}")
+            if stat.S_ISDIR(info.st_mode):
+                pending.extend(current.iterdir())
+            else:
+                require(stat.S_ISREG(info.st_mode), f"运行目录含有特殊文件：{current}")
 
 
 def _extract_gh(archive, target):
