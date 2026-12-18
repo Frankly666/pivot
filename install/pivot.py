@@ -505,6 +505,14 @@ def _official(host, path):
     conn = http.client.HTTPSConnection(host, timeout=20, context=context)
     try:
         headers = {"User-Agent": "Pivot-Linux-Installer", "Accept-Encoding": "identity"}
+        if host == "api.github.com":
+            token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+            if token is not None:
+                token = token.strip()
+                require(type(token) is str and 20 <= len(token) <= 4096
+                        and all(33 <= ord(char) <= 126 for char in token),
+                        "GitHub 凭据格式无效。")
+                headers["Authorization"] = "Bearer " + token
         conn.request("GET", path, headers=headers)
         with conn.getresponse() as reply:
             require(reply.headers.get_all("Content-Encoding", []) in ([], ["identity"]),
