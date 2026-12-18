@@ -51,6 +51,9 @@ def read_config():
                   "缺少管理员批准的主人专用接入配置，或入站配置已改变。")
     else:
         check(cfg["mode"] == "local" and origin is None, "启动模式与来源不符。")
+    if "native_magpie_path" in cfg:
+        check(mode == "intranet-http" and cfg["native_magpie_path"] == "/magpie/",
+              "原生 Magpie 入口只允许 intranet-http 的精确值 /magpie/。")
     return cfg
 
 
@@ -270,6 +273,8 @@ def start(cfg, ports, instance, managed=None):
             credentials.update(instance_id=instance, version=cfg["version"], worker_socket=web)
             if intranet:
                 credentials.update(mode="intranet-http", ingress_uid=cfg["ingress_uid"])
+                if "native_magpie_path" in cfg:
+                    credentials["native_magpie_path"] = cfg["native_magpie_path"]
             cloud_web.serve(owner, cfg["origin"], db, gateway, backend, STATE, root,
                             credentials, local.derive, pg_proc, mp_proc,
                             release_control=update, release_fence=fence, release_profile=profile,

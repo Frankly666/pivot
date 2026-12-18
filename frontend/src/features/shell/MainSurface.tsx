@@ -1,4 +1,4 @@
-import { isCloud } from '../../lib/cloud'
+import { hasNativeMagpie, isCloud, NATIVE_MAGPIE_PATH } from '../../lib/cloud'
 import { CloudSetup } from '../settings/CloudSetup'
 /** One page fills the workspace next to the app rail. Activity keeps drafts and
  * selection while suspending the board's subscriptions and keyboard handlers. */
@@ -42,6 +42,8 @@ export default function MainSurface({
 }: MainSurfaceProps) {
   const workspace = SCREENS.find(entry => entry.workspaceIcon && mainView === `screen:${entry.id}` && entry.visible(view))
   const Workspace = workspace?.mount
+  const cloud = isCloud()
+  const nativeMagpie = hasNativeMagpie()
   return (
     <div className="sa41-shell__content">
       <Activity mode={mainView === 'board' ? 'visible' : 'hidden'}>
@@ -72,9 +74,11 @@ export default function MainSurface({
           </Suspense>
         </main>
       )}
-      {mainView === 'magpie' && (isCloud()
+      {mainView === 'magpie' && (cloud && !nativeMagpie
         ? <main className="sa41-card" data-mc="page"><CloudSetup dispatch={dispatch} page /></main>
-        : <MagpieNativePage onVerifyWorkbench={onVerifyWorkbench} />)}
+        : nativeMagpie
+          ? <MagpieIntranetPage />
+          : <MagpieNativePage onVerifyWorkbench={onVerifyWorkbench} />)}
       {mainView === 'worker' && (
         <main className="sa41-card" data-mc="page">
           <Suspense fallback={null}>
@@ -83,6 +87,21 @@ export default function MainSurface({
         </main>
       )}
     </div>
+  )
+}
+
+function MagpieIntranetPage() {
+  return (
+    <main className="sa41-card" data-mc="page" data-mc-magpie-native="">
+      <div className="sa41-card__page magpie-native">
+        <iframe
+          className="magpie-native__frame"
+          src={NATIVE_MAGPIE_PATH}
+          title="Magpie 官方工作台"
+          sandbox="allow-scripts allow-forms allow-same-origin allow-downloads allow-popups allow-popups-to-escape-sandbox"
+        />
+      </div>
+    </main>
   )
 }
 

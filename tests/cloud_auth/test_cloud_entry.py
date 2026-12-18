@@ -110,6 +110,16 @@ def test_unreviewed_business_registration_rejected():
             cloud_routes((("POST", value),))
 
 
+def test_ordinary_cloud_has_no_native_magpie_marker_or_frame_permission(cloud):
+    assert "pivot-native-magpie" not in cloud.page
+    assert "frame-src 'none'" in cloud.policy
+    assert "frame-ancestors 'none'" in cloud.policy
+    with pytest.raises(ValueError):
+        Gateway(cloud.app, {
+            **owner_config(), "native_magpie_path": "/magpie/",
+        }, derive, UDS, ())
+
+
 async def test_layered_auth_and_tls_policy(cloud):
     async with client(cloud) as ui:
         health = await ui.get("/api/health")

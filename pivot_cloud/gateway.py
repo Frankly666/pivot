@@ -42,19 +42,24 @@ _FORMS = _BASE + "default-src 'none'; style-src 'unsafe-inline'"
 _DATA = "default-src 'none'; frame-ancestors 'none'; sandbox"
 
 
-def _index(directory, *, intranet=False):
+def _index(directory, *, intranet=False, native_magpie=False):
+    if native_magpie and not intranet:
+        raise ValueError("原生 Magpie 入口只允许 intranet-http")
     page = (directory / "index.html").read_text(encoding="utf-8")
     if page.count("<head>") != 1:
         raise ValueError("Pivot Web build missing head")
     # Authorize the packaged first-paint script by hash, never all inline scripts.
     hashes = ["'sha256-" + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode() + "'"
               for body in re.findall("<script>(.*?)</script>", page, re.S)]
+    frame_src = "'self'" if native_magpie else "'none'"
     policy = (_BASE + "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; "
               "font-src 'self' data:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
-              "frame-src 'none'; script-src 'self' " + " ".join(hashes))
+              "frame-src " + frame_src + "; script-src 'self' " + " ".join(hashes))
     marker = '<head><meta name="pivot-cloud" content="1">'
     if intranet:
         marker += '<meta name="pivot-intranet-http" content="1">'
+    if native_magpie:
+        marker += '<meta name="pivot-native-magpie" content="/magpie/">'
     return page.replace("<head>", marker), policy
 
 
@@ -142,7 +147,11 @@ class Gateway:
         self.web_root = self.settings.root_dir if web_root is None else web_root
         self.directory = self.web_root / "frontend" / "dist"
         self.static = StaticFiles(directory=self.directory)
-        self.page, self.policy = _index(self.directory, intranet=self.ingress_uid is not None)
+        native_magpie = "native_magpie_path" in config
+        if native_magpie and (self.ingress_uid is None or config["native_magpie_path"] != "/magpie/"):
+            raise ValueError("原生 Magpie 入口只允许 intranet-http 的精确值 /magpie/")
+        self.page, self.policy = _index(
+            self.directory, intranet=self.ingress_uid is not None, native_magpie=native_magpie)
         self._checked = 0.0
 
     def _db_ready(self):
