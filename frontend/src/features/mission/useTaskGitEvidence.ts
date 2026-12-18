@@ -24,11 +24,12 @@ export function useTaskGitEvidence(item: WorkItemDto | null, connected: boolean,
   const lastTrigger = useRef<HTMLElement | null>(null)
   const reading = useRef(false)
   const rows = listing?.key === key ? listing.rows : noRows
-  const active = selection?.key === key && rows.some(row => row.id === selection.snapshot.id
+  const activeSnapshot = selection?.key === key ? rows.find(row => row.id === selection.snapshot.id
     && row.sha256 === selection.snapshot.sha256 && row.job_id === selection.snapshot.job_id
     && row.attempt === selection.snapshot.attempt && row.fence === selection.snapshot.fence
     && row.files.some(file => file.id === selection.file.id && file.path === selection.file.path
-      && file.status === selection.file.status)) ? selection : undefined
+      && file.status === selection.file.status)) : undefined
+  const active = activeSnapshot ? selection : undefined
 
   useEffect(() => { reading.current = !!active }, [active])
 
@@ -89,7 +90,7 @@ export function useTaskGitEvidence(item: WorkItemDto | null, connected: boolean,
   }, [active, key, retry, taskId, transport])
 
   return {
-    rows, active,
+    rows, active, activeSnapshot,
     response: loaded?.selection === active && loaded?.attempt === retry ? loaded : undefined,
     open(snapshot: GitSnapshot, file: GitFileEntry, trigger?: HTMLElement) {
       if (!key || !rows.includes(snapshot) || !snapshot.files.includes(file)) return false
@@ -100,8 +101,15 @@ export function useTaskGitEvidence(item: WorkItemDto | null, connected: boolean,
     close(restore: boolean) {
       choose(undefined)
       reply(undefined)
-      if (restore && lastTrigger.current?.isConnected) lastTrigger.current.focus({ preventScroll: true })
+      const trigger = lastTrigger.current
       lastTrigger.current = null
+      // On a compact screen the conversation is hidden until the review closes.
+      if (restore && trigger) requestAnimationFrame(() => {
+        if (!lastTrigger.current && trigger.isConnected && trigger.getClientRects().length
+          && (document.activeElement === document.body || document.activeElement === trigger)) {
+          trigger.focus({ preventScroll: true })
+        }
+      })
     },
     retry: () => setRetry(n => n + 1),
   }

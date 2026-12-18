@@ -30,4 +30,16 @@ describe('accepted Git evidence on a task card', () => {
     expect(() => readGitFile({ ...file, path: 'other.css', before: 'one', after: 'two' }, file)).toThrow()
     expect(() => readGitFile({ ...file, before: '', after: '中文'.repeat(20000) }, file)).toThrow()
   })
+  it('accepts safe optional list counts without changing the strict single-file body', () => {
+    const counts = { added: 2, deleted: 1 }
+    const counted = { ...file, line_counts: counts }
+    expect(readGitListing({ snapshots: [{ ...row, files: [counted] }] }, row.task_id, row.repo_key)[0]?.files[0])
+      .toEqual(counted)
+    for (const added of [-1, 0.5, 32769]) {
+      expect(() => readGitListing({ snapshots: [{ ...row, files: [{ ...counted, line_counts: { ...counts, added } }] }] },
+        row.task_id, row.repo_key)).toThrow()
+    }
+    expect(() => readGitFile({ ...counted, before: 'one\n', after: 'two\n' }, counted)).toThrow()
+    expect(readGitFile({ ...file, before: 'one\n', after: 'two\n' }, counted).id).toBe(file.id)
+  })
 })

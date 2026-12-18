@@ -387,8 +387,9 @@ export function OrcaChatHost({
           {selectedItem ? <TaskDrawerFrame span={side === 'flow' ? 'column' : side ? 'workspace' : 'none'}>
             <TaskPanel gates={gates} key={scope} item={selectedItem} {...detailContext} workers={state.workers}
             sidePane={side} onSidePane={setSide} transport={transport} connected={state.connected} onClose={close}
-            gitPreview={git.active && <TaskGitPreview key={git.active.snapshot.id + ':' + git.active.file.id}
-              snapshot={git.active.snapshot} file={git.active.file} body={git.response?.value} failed={git.response?.failed}
+            gitPreview={git.active && git.activeSnapshot && <TaskGitPreview key={git.active.snapshot.id + ':' + git.active.file.id}
+              snapshot={git.activeSnapshot} file={git.active.file} body={git.response?.value} failed={git.response?.failed}
+              onOpenFile={file => { if (git.activeSnapshot) git.open(git.activeSnapshot, file) }}
               retry={git.retry} close={() => setSide(null, true)} />}
             notice={detailError && <div className="pivot-warning" role="alert">执行记录加载失败
               <button type="button" onClick={() => setRetry((n) => n + 1)}>重试</button></div>}

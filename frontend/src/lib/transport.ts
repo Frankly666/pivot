@@ -272,7 +272,7 @@ export class KernelTransport {
   }
 
   fetchTaskGitSnapshots(taskId: string, signal?: AbortSignal): Promise<unknown> {
-    return this.req(`/user/tasks/${encodeURIComponent(taskId)}/git-snapshots`,
+    return this.req(`/user/tasks/${encodeURIComponent(taskId)}/git-snapshots?line_counts=1`,
       { method: 'GET', mode: 'same-origin', cache: 'no-store', signal })
   }
 

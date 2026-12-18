@@ -167,6 +167,7 @@ async def test_owner_reads_only_exact_accepted_snapshot(database, tmp_path, evid
     try:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=HOST) as client:
             assert (await client.get(route)).status_code == 403
+            assert (await client.get(route, params={"line_counts": "1"})).status_code == 403
             assert (await client.get(route, headers={**OWNER, "Origin": "https://outside.invalid"})).status_code == 403
             assert (await put(client, job_id=expired, token=expired_lease)).status_code == 403
             assert (await put(client, token="wrong")).status_code == 403
@@ -192,6 +193,21 @@ async def test_owner_reads_only_exact_accepted_snapshot(database, tmp_path, evid
             assert listing.headers["cache-control"] == "private, no-store"
             assert "after\\r\\n" not in listing.text and "before\\r\\n" not in listing.text
             (meta,) = listing.json()["snapshots"]
+            assert all("line_counts" not in entry for entry in meta["files"])
+            counted = await client.get(route, headers=OWNER, params={"line_counts": "1"})
+            assert counted.headers["cache-control"] == "private, no-store"
+            assert "gone next" not in counted.text
+            (count_meta,) = counted.json()["snapshots"]
+            counted_files = {entry["path"]: entry for entry in count_meta["files"]}
+            assert counted_files["added.txt"]["line_counts"] == {"added": 0, "deleted": 0}
+            assert counted_files["removed.txt"]["line_counts"] == {"added": 0, "deleted": 1}
+            assert "line_counts" not in counted_files["nested/modified.txt"]
+            assert all("before" not in entry and "after" not in entry for entry in count_meta["files"])
+            for other in (other_tid, foreign):
+                not_owner = await client.get(f"{API}/tasks/{other}/git-snapshots", headers=OWNER, params={"line_counts": "1"})
+                assert not_owner.status_code == (404 if other == foreign else 200)
+                if other != foreign:
+                    assert not_owner.json() == {"snapshots": []}
             assert (meta["id"], meta["sha256"], meta["task_id"], meta["job_id"]) == (done["event_id"], digest, tid, jid)
             assert (meta["iteration"], meta["revision"], meta["attempt"], meta["fence"]) == (3, 4, 2, 5)
             assert set(meta["omitted_paths"]) == {"non-text.txt", "large.txt", "symlink.txt", "hardlink.txt",
@@ -213,9 +229,15 @@ async def test_owner_reads_only_exact_accepted_snapshot(database, tmp_path, evid
             narrowed = replace(settings, coding_projects={KEY: CodingProject(base, (wid,), ("added.txt",))})
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_at(narrowed)), base_url=HOST) as limited:
                 assert (await limited.get(f"{API}/tasks/{tid}{relative}", headers=OWNER)).status_code == 404
+                assert (await limited.get(route, headers=OWNER, params={"line_counts": "1"})).json() == {"snapshots": []}
             with ledger._tx() as db:
+                db.get(S.Worker, wid).revoked = True
+            assert (await client.get(route, headers=OWNER, params={"line_counts": "1"})).json() == {"snapshots": []}
+            with ledger._tx() as db:
+                db.get(S.Worker, wid).revoked = False
                 db.get(S.Event, done["event_id"]).ingested_at -= timedelta(days=8)
             assert (await client.get(f"{API}/tasks/{tid}{relative}", headers=OWNER)).status_code == 404
+            assert (await client.get(route, headers=OWNER, params={"line_counts": "1"})).json() == {"snapshots": []}
     finally:
         ledger.dispose()
 
