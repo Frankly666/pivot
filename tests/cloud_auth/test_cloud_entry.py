@@ -1,5 +1,6 @@
 """Cloud policy, exercised against the real owner API and temporary PostgreSQL, not a provider."""
 import asyncio
+import base64
 import hashlib
 import re
 import shutil
@@ -12,10 +13,11 @@ import httpx
 import pytest
 from fastapi import Request
 
+from pivot_app.feedback.contracts import LIMIT as FEEDBACK_LIMIT
 from pivot_app.main import AppSettings, create_app
 from pivot_cloud.auth import COOKIE, authority, require_cloud_owner
-from pivot_cloud.gateway import Gateway
-from pivot_cloud.routes import cloud_routes, worker_route
+from pivot_cloud.gateway import Gateway, _allow_write
+from pivot_cloud.routes import browser_route, cloud_routes, worker_route
 from pivot_ledger.schedules import ScheduleStore
 from tests.test_schedules_clock import rule
 
@@ -26,6 +28,7 @@ PROBE = "/api/v1/user/cloud/status"
 UDS = "/run/synthetic-only/owner.sock"
 PASSWORD = "synthetic-test-only"
 DEVICE = {"origin": ORIGIN}
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 
 
 def derive(password, salt):
@@ -104,6 +107,79 @@ def test_worker_route_is_an_independent_subset(method, route):
     assert worker_route("POST", "/api/v1/worker/claim")
 
 
+def test_feedback_routes_are_exact_owner_browser_subset():
+    item = str(uuid4())
+    prefix = "/api/v1/user/feedback"
+    routes = [("GET", prefix), ("POST", prefix)] + [
+        ("GET", f"{prefix}/{item}/images/{index}") for index in range(6)
+    ]
+    for method, path in routes:
+        assert browser_route(method, path) and not worker_route(method, path)
+    for method, path in (("GET", prefix + "/"), ("POST", prefix + "/"), ("GET", f"{prefix}/{item}"),
+                         ("PUT", prefix), ("DELETE", prefix), ("POST", f"{prefix}/{item}/images/0"),
+                         ("GET", f"{prefix}/{item}/images/6"), ("GET", f"{prefix}/{item}/images/-1"),
+                         ("GET", f"{prefix}/{item}/images/00"), ("GET", f"{prefix}/{item}/images/0/extra")):
+        assert not browser_route(method, path)
+
+
+def write_request(path, length, *, content_type="application/json", transfer_encoding=None, headers=()):
+    raw = [(b"host", b"ui.pivot.test")]
+    if content_type is not None:
+        raw.append((b"content-type", content_type.encode()))
+    if length is not None:
+        raw.append((b"content-length", str(length).encode()))
+    if transfer_encoding is not None:
+        raw.append((b"transfer-encoding", transfer_encoding.encode()))
+    raw.extend((key.encode(), value.encode()) for key, value in headers)
+    return Request({
+        "type": "http", "method": "POST", "scheme": "https", "path": path,
+        "raw_path": path.encode(), "query_string": b"", "server": ("ui.pivot.test", 443),
+        "headers": raw,
+    })
+
+
+def test_write_body_limits_are_route_specific():
+    limit = FEEDBACK_LIMIT * 4 // 3 + 65536
+    feedback = "/pivot2/api/v1/user/feedback"
+    messages = API + "/messages"
+    assert _allow_write(write_request(feedback, limit), False)
+    assert not _allow_write(write_request(feedback, limit + 1), False)
+    assert _allow_write(write_request(feedback, 1 << 20 + 1), False)
+    assert not _allow_write(write_request(feedback + "/", limit), False)
+    assert not _allow_write(write_request(feedback, limit, content_type="text/plain"), False)
+    assert not _allow_write(write_request(feedback, limit, transfer_encoding="chunked"), False)
+    assert not _allow_write(write_request(feedback, None), False)
+    assert _allow_write(write_request(messages, 1 << 20), False)
+    assert not _allow_write(write_request(messages, (1 << 20) + 1), False)
+    business = "/pivot2" + PROBE
+    intent = [("x-pivot-intent", "cloud")]
+    assert _allow_write(write_request(business, 65536, headers=intent), True)
+    assert not _allow_write(write_request(business, 65536), True)
+    assert not _allow_write(write_request(business, 65537, headers=intent), True)
+
+
+def large_json(size):
+    prefix, suffix = b'{"command":"not-a-uuid","padding":"', b'"}'
+    return prefix + b"x" * (size - len(prefix) - len(suffix)) + suffix
+
+
+async def test_feedback_gateway_accepts_backend_limit_and_rejects_above(cloud):
+    limit = FEEDBACK_LIMIT * 4 // 3 + 65536
+    body = large_json(limit)
+    async with client(cloud) as ui:
+        ui.timeout = httpx.Timeout(30)
+        await login(ui)
+        headers = {**DEVICE, "content-type": "application/json",
+                   "x-feedback-device": str(uuid4())}
+        at_limit = await ui.post(API + "/feedback", headers=headers, content=body)
+        assert at_limit.status_code == 422
+        above = await ui.post(API + "/feedback", headers=headers, content=body + b" ")
+        assert above.status_code == 403
+        other = await ui.post(API + "/messages", headers={**DEVICE, "content-type": "application/json"},
+                              content=large_json((1 << 20) + 1))
+        assert other.status_code == 403
+
+
 def test_unreviewed_business_registration_rejected():
     for value in ("/api/v1/user/cloud/{path}", "/api/v1/admin", "/api/v1/user/workbench", "/magpie/"):
         with pytest.raises(ValueError):
@@ -146,9 +222,25 @@ async def test_layered_auth_and_tls_policy(cloud):
         assert (await ui.get("/pivot2/assets/main.js")).text == "void 0"
         assert (await ui.get("/pivot2/assets/main.js.map")).status_code == 404
         assert (await ui.get(API + "/snapshot")).status_code == 200
+        feedback = {**DEVICE, "X-Feedback-Device": str(uuid4())}
+        assert (await ui.get(API + "/feedback")).status_code == 403
+        assert (await ui.get(API + "/feedback/", headers=feedback)).status_code == 404
+        submitted = await ui.post(API + "/feedback", headers=feedback, json={
+            "command": str(uuid4()), "description": "云端反馈", "images": [PNG],
+        })
+        assert submitted.status_code == 200
+        feedback_id = submitted.json()["id"]
+        history = await ui.get(API + "/feedback", headers=feedback)
+        assert history.status_code == 200 and history.json()[0]["id"] == feedback_id
+        image = await ui.get(API + f"/feedback/{feedback_id}/images/0", headers=feedback)
+        assert image.status_code == 200 and image.content == base64.b64decode(PNG)
+        other = {**DEVICE, "X-Feedback-Device": str(uuid4())}
+        assert (await ui.get(API + "/feedback", headers=other)).json() == []
+        assert (await ui.get(API + f"/feedback/{feedback_id}/images/0", headers=other)).status_code == 404
+        assert (await ui.get(API + f"/feedback/{feedback_id}/images/6", headers=feedback)).status_code == 404
         for path in ("/api/v1/user/snapshot", "/api/v1/admin/channels", "/api/v1/worker/claim", "/magpie/",
                      API + "/channels/anything/page", API + "/workbench", API + "/executor-local-setup",
-                     API + "/gates/check/resolve", API + "/tasks/t/actions/retry", API + "/feedback",
+                     API + "/gates/check/resolve", API + "/tasks/t/actions/retry",
                      API + "/worker-package", API + "/terminals/t", API + "/tasks/t/walkers",
                      API + "/join-codes", API + "/worker-bootstrap.sh", API + "/cloud/not-reviewed",
                      API + "/release-status", API + "/capability-drafts/preview",

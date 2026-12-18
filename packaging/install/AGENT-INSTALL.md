@@ -39,6 +39,8 @@
 
 仅当入口负责人已明确批准本实例工作区直接嵌入同源官方工作台，并确认同一源的 `/magpie/` 只代理本实例 Magpie 时，安装命令才追加 `--native-magpie-path /magpie/`。该选项只允许 `intranet-http` 且只接受这一精确值，会写入 `installation.json`；启用后仅该实例的 Pivot 父页注入 `pivot-native-magpie` 并允许 `frame-src 'self'`，不改变 `/magpie/` 的官方认证与管理路由。未配置时父页保持 `frame-src 'none'`，点击 Magpie 仍显示 `CloudSetup`。
 
+仅当主人已单独确认私有 GitHub 反馈仓库时，首装命令才追加 `--feedback-repository OWNER/REPO`。该值必须是 GitHub owner/repo 语法，且仅在非空时启用；未提供时保持默认不发布。安装器将它写入受保护的 `installation.json`，正式服务读取后接入 `AppSettings.feedback_repository` 和 `feedback_publish`，普通网页热更新保留该配置，不改更新基础、数据库或恢复规则。固定 `gh` 已由安装器准备并优先使用；管理员只需确保 `pivot2` 使用该工具在受保护 `HOME`/状态环境中完成服务账号的 `gh` 登录态授权，不复用 root 配置、不传令牌，也不把令牌写入明文配置。
+
 -同一命令有两种互不替代的预检。首装前把上例最后的 `--check` 换成 `--check-host`：它只读取本机条件，不下载 Release、不创建安装根、不写入服务单元。输出 `[PASS]`、`[PLAN]` 或 `[BLOCKED]`。`PLAN` 表示正式安装会自动准备，包括固定 Python 3.12、锁定摘要的 pgserver PostgreSQL 16（安装在产品运行时之外）、官方 Magpie、专用的 `pivot2`、`pivot2-ingress`、`pivot2-updater` 账号、固定 GitHub CLI 与 Sigstore 根，以及 D-Bus/Polkit。`BLOCKED` 只保留安装器不能安全自动完成的条件：平台或 glibc 不满足、systemd 不是 PID 1、没有 apt/dnf/yum 且缺少必需系统软件、端口或同名 unit/目录已被占用、现有身份是 root、可登录 shell、UID 冲突或主组不一致，以及域名格式无效。域名项只验证语法与模式，不代替公司对域名归属和入口路由的批准。
 
 `--check-host` 不能证明 Release 签名、附件内容或依赖锁；随后仍须执行 `--check`。`--check` 只验证发行证据、首装 USTAR、前端和依赖锁，可以在受信校验机运行，不能代替主机计划。真实安装由 root 启动，先要求硬阻塞为零；可自动准备的项目不会因此被拒绝。安装器创建缺失的私有安装根和专用账号，安装固定 Python、锁定的 pgserver PostgreSQL 16 和锁定 Magpie，然后永久降权，由专用账号完成应用和数据库初始化。入口保持关闭。

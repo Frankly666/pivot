@@ -1,8 +1,11 @@
 import asyncio
 import logging
+from uuid import uuid4
 
+from sqlalchemy import text
 from pivot_ai import make_anthropic_stream_fn
 from pivot_ledger.feedback import FeedbackStore
+from pivot_ledger.feedback_schema import installed
 from .analysis import analyze, MODEL
 from .api import router
 from .github import sync
@@ -10,12 +13,32 @@ from .github import sync
 log = logging.getLogger(__name__)
 
 
+class _FeedbackStore(FeedbackStore):
+    def claim(self, repo):
+        with self.ledger._tx() as db:
+            if not self.ledger.accepts_new_work or not installed(db):
+                return None
+            return db.execute(text("""
+                UPDATE feedback_inbox SET lease=:lease, due=now()+interval '5 minutes',
+                    destination=CASE WHEN :enabled THEN coalesce(destination,:repo) ELSE destination END
+                WHERE id=(
+                    SELECT id FROM feedback_inbox WHERE due<=now() AND
+                        CASE WHEN :enabled THEN destination IS NULL OR destination=:repo
+                             ELSE analysis IS NULL END
+                    ORDER BY due, id FOR UPDATE SKIP LOCKED LIMIT 1
+                )
+                RETURNING id, lease, description, created_at, analysis, failures, issue,
+                    media, CASE WHEN analysis IS NULL THEN images END AS images, destination
+            """), dict(lease=uuid4(), enabled=bool(repo), repo=repo)).mappings().first()
+
+
 class Feedback:
     def __init__(self, ledger, settings, catalog):
-        self.store = FeedbackStore(ledger)
+        self.store = _FeedbackStore(ledger)
         self.settings = settings
         self.catalog = catalog
-        self.repo = settings.feedback_repository if settings.feedback_publish else None
+        repository = settings.feedback_repository if settings.feedback_publish else ""
+        self.repo = repository or None
         self.wake = asyncio.Event()
         self.router = router(self.store, self.wake)
         self.stream = None
@@ -40,7 +63,7 @@ class Feedback:
             return False
         try:
             async with asyncio.timeout(150):
-                if job["analysis"] is None:
+                if job["analysis"] is None and self.repo is None:
                     result = await self.summarize(job)
                 else:
                     issue, status = await publish(job)

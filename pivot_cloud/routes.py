@@ -15,11 +15,13 @@ _BROWSER = {
         f"daily/{_ID}", f"daily/{_ID}/stream", f"tasks/{_ID}", f"tasks/{_ID}/equipment",
         f"tasks/{_ID}/git-snapshots", f"tasks/{_ID}/git-snapshots/{_ID}/files/{_ID}",
         f"attachments/{_ID}", f"artifacts/{_SHA}", f"schedules/{_ID}/runs",
+        "feedback", f"feedback/{_ID}/images/[0-5]",
     ),
     "POST": (
         "messages", "turns/abort", "attachments", "schedules", "schedules/preview",
         f"tasks/{_ID}/(?:cancel|priority)",
         f"schedules/{_ID}/(?:pause|resume|run|skip|archive|read)",
+        "feedback",
     ),
     "PUT": ("navigation", "preferences", "settings", f"schedules/{_ID}"),
 }

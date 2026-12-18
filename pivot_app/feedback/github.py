@@ -6,7 +6,12 @@ from datetime import timedelta, timezone
 
 from pivot_ledger.redact import has_credential
 
-REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+")
+REPO = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-9_.-]{1,100}")
+
+
+def valid_repository(repo):
+    return (type(repo) is str and REPO.fullmatch(repo) is not None
+            and repo.split("/", 1)[1] not in {".", ".."})
 
 
 async def gh(path, payload=None):
@@ -34,15 +39,22 @@ def marker(job):
 
 
 def render(job):
-    data = job["analysis"]
+    data = job.get("analysis")
+    description = job["description"] or ""
+    if (has_credential(description) or
+            (data and any(isinstance(value, str) and has_credential(value) for value in data.values()))):
+        raise ValueError("unsafe feedback")
+    original = ["## 原始描述", literal(description or "（仅截图）"),
+                f"本地反馈编号 `{job['id']}` · 原图 {len(job['media'])} 张，保留在 Pivot2 本地。"]
+    if not data:
+        return {"title": "[Pivot2] 用户反馈", "body": "\n\n".join([marker(job), *original])}
     body = [marker(job), "## 混元整理（待核实）"]
     for field, label in (("category", "分类"), ("summary", "摘要"), ("actual", "实际表现"),
                          ("expected", "期望表现"), ("investigation", "建议排查方向")):
         body.append(f"### {label}\n\n" + literal(data[field]))
-    body.extend(["## 原始描述", literal(job["description"] or "（仅截图）"),
-                 f"本地反馈编号 `{job['id']}` · 原图 {len(job['media'])} 张，保留在 Pivot2 本地。"])
+    body.extend(original)
     title = " ".join(data["title"].split()).replace("@", "＠")
-    if not title or has_credential(job["description"]) or any(map(has_credential, data.values())):
+    if not title:
         raise ValueError("unsafe feedback")
     return {"title": f"[Pivot2] {title}", "body": "\n\n".join(body)}
 
@@ -53,7 +65,7 @@ def literal(value):
 
 
 async def private_repo(repo, request):
-    if not REPO.fullmatch(repo) or repo.split("/")[1] in {".", ".."}:
+    if not valid_repository(repo):
         raise ValueError("bad destination")
     info = await request("repos/" + repo)
     if (info.get("private") is not True or info.get("visibility") != "private"
