@@ -46,6 +46,105 @@ def archive(files, extra=None):
     return payload.getvalue()
 
 
+class GitHubTransport(unittest.TestCase):
+    def test_official_uses_verified_default_context_when_compiled_paths_are_unavailable(self):
+        contexts = []
+
+        class Reply:
+            class Headers:
+                def get_all(self, _name, default=None):
+                    return default or []
+
+            headers = Headers()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        class Connection:
+            def __init__(self, host, timeout, context):
+                contexts.append((host, timeout, context))
+
+            def request(self, *_args, **_kwargs):
+                pass
+
+            def getresponse(self):
+                return Reply()
+
+            def close(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            keylog, missing_file, missing_dir = (
+                root / "keylog", root / "missing.pem", root / "missing-certs")
+            with patch.dict(os.environ, {"SSLKEYLOGFILE": str(keylog)}), \
+                    patch.object(installer.ssl, "get_default_verify_paths", return_value=SimpleNamespace(
+                        openssl_cafile=str(missing_file), openssl_capath=str(missing_dir))), \
+                    patch.object(installer.http.client, "HTTPSConnection", Connection):
+                with installer._official("api.github.com", "/repos/example"):
+                    pass
+            _host, _timeout, context = contexts[0]
+            self.assertEqual(context.verify_mode, installer.ssl.CERT_REQUIRED)
+            self.assertTrue(context.check_hostname)
+            self.assertGreater(context.cert_store_stats()["x509_ca"], 0)
+            self.assertIsNone(context.keylog_filename)
+            self.assertFalse(keylog.exists())
+
+
+class UpdateReceipt(unittest.TestCase):
+    def test_manifest_sha256_binds_first_install_manifest_not_update_index(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            base = root / "base"
+            (base / "state").mkdir(parents=True)
+            manifest = b'{"signed":"first-install-manifest"}'
+            index = b'{"update":"pivot-release-index"}'
+            bundle = b'{"proof":"release-bundle"}'
+            installation = json.dumps({"manifest_sha256": digest(manifest)},
+                                      sort_keys=True, separators=(",", ":")).encode()
+            seal = b'{"bootstrap":"fixture"}'
+            instance = "89ab" * 8
+            files = {
+                "manifest.json": manifest,
+                installer.INDEX: index,
+                installer.BUNDLE: bundle,
+                "installation.json": installation,
+                "runtime.seal": seal,
+                "state/instance": instance.encode("ascii") + b"\n",
+            }
+            for name, content in files.items():
+                target = base / name
+                target.write_bytes(content)
+                target.chmod(0o600)
+            receipt = root / "receipt"
+            receipt.mkdir()
+            evidence = {name: files[name] for name in ("manifest.json", installer.INDEX, installer.BUNDLE)}
+            service = SimpleNamespace(pw_uid=os.getuid(), pw_gid=os.getgid())
+            updater = SimpleNamespace(pw_uid=os.getuid(), pw_gid=os.getgid() + 1)
+
+            def admin_bytes(target, content, expected, *, mode, gid=0):
+                self.assertEqual(digest(content), expected)
+                self.assertEqual((mode, gid), (0o640, updater.pw_gid))
+                target.write_bytes(content)
+
+            with patch.object(installer.os, "geteuid", return_value=0), \
+                    patch.object(installer, "UPDATE_RECEIPT", receipt), \
+                    patch.object(installer, "install_admin_bytes", side_effect=admin_bytes):
+                result = installer.write_update_receipt(
+                    base, service, updater, digest(seal), evidence, "e" * 64, 2)
+            approval_raw = (receipt / "approval.json").read_bytes()
+            approval = json.loads(approval_raw)
+            self.assertEqual(result, {"instance": instance, "approval_sha256": digest(approval_raw)})
+            self.assertEqual(approval["manifest_sha256"], digest(manifest))
+            self.assertNotEqual(approval["manifest_sha256"], digest(index))
+            for name in ("manifest.json", installer.INDEX, installer.BUNDLE,
+                         "installation.json", "runtime.seal"):
+                self.assertEqual((receipt / name).read_bytes(), files[name])
+
+
 class CandidateBatch(unittest.TestCase):
     @staticmethod
     def runs_path(page=1):

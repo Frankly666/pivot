@@ -26,6 +26,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from threading import Lock
 import time
 import zlib
 from urllib.parse import quote, urlsplit
@@ -497,6 +498,17 @@ STABLE_REQUIRED = SOURCE_REQUIRED | frozenset({
     "deploy/release_service.py", "deploy/prepare_github_update_profile.py", "deploy/initialize_github_update.py",
 })
 CDN = "release-assets.githubusercontent.com"
+_TLS_LOCK = Lock()
+
+
+def _default_tls_context():
+    with _TLS_LOCK:
+        keylog = os.environ.pop("SSLKEYLOGFILE", None)
+        try:
+            return ssl.create_default_context()
+        finally:
+            if keylog is not None:
+                os.environ["SSLKEYLOGFILE"] = keylog
 
 
 def _object(items):
@@ -511,9 +523,7 @@ def _object(items):
 def _official(host, path):
     require(host in ("api.github.com", "github.com", CDN) and path.startswith("/")
             and not path.startswith("//"), "不支持的 GitHub 来源。")
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    roots = ssl.get_default_verify_paths()
-    context.load_verify_locations(cafile=roots.openssl_cafile, capath=roots.openssl_capath)
+    context = _default_tls_context()
     conn = http.client.HTTPSConnection(host, timeout=20, context=context)
     try:
         headers = {"User-Agent": "Pivot-Linux-Installer", "Accept-Encoding": "identity"}
@@ -2644,7 +2654,7 @@ def write_update_receipt(base, service, updater, pin, evidence, profile_sha256, 
     except UnicodeError:
         raise Blocked("首次实例标识不是 ASCII。") from None
     require(matches(r"[0-9a-f]{32}", instance), "首次实例标识无效。")
-    manifest_sha256 = sha(evidence[INDEX])
+    manifest_sha256 = sha(evidence["manifest.json"])
     approval = {
         "v": 1,
         "instance": instance,
