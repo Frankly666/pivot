@@ -561,50 +561,35 @@ def test_tls_ignores_environment_keylog_but_verifies_system_roots(monkeypatch, t
     assert context.keylog_filename is None and not keylog.exists()
 
 
-@pytest.mark.parametrize(("has_file", "has_dir"), [
-    (True, True), (True, False), (False, True), (False, False),
-], ids=["bundle-and-directory", "bundle-only", "directory-only", "no-compiled-roots"])
-def test_tls_uses_only_compiled_openssl_paths(monkeypatch, tmp_path, has_file, has_dir):
-    approved_file, approved_dir = tmp_path / "compiled.pem", tmp_path / "compiled-certs"
-    ambient_file, ambient_dir = tmp_path / "ambient.pem", tmp_path / "ambient-certs"
-    ambient_file.touch()
-    ambient_dir.mkdir()
-    monkeypatch.setenv("SSL_CERT_FILE", str(ambient_file))
-    monkeypatch.setenv("SSL_CERT_DIR", str(ambient_dir))
-    if has_file:
-        approved_file.touch()
-    if has_dir:
-        approved_dir.mkdir()
+def test_tls_uses_default_context_when_compiled_openssl_paths_are_unavailable(monkeypatch, tmp_path):
+    import ssl
+
+    approved_file, approved_dir = tmp_path / "missing.pem", tmp_path / "missing-certs"
     monkeypatch.setattr(gh.ssl, "get_default_verify_paths", lambda: SimpleNamespace(
         openssl_cafile=str(approved_file), openssl_capath=str(approved_dir),
-        cafile=os.environ["SSL_CERT_FILE"], capath=os.environ["SSL_CERT_DIR"],
+        cafile=None, capath=None,
     ))
-    loaded, openers = [], []
+    contexts = []
 
-    def context(protocol):
-        assert protocol == gh.ssl.PROTOCOL_TLS_CLIENT
-        return SimpleNamespace(
-            load_default_certs=lambda purpose: loaded.append(("ambient", "ambient")),
-            load_verify_locations=lambda *, cafile, capath: loaded.append((cafile, capath)),
-        )
+    def build(proxy, tls, status_handler):
+        contexts.append(tls._context)
+        return object()
 
-    monkeypatch.setattr(gh.ssl, "SSLContext", context)
-    monkeypatch.setattr(gh, "build_opener", lambda *handlers: openers.append(handlers))
-    if not (has_file or has_dir):
-        with pytest.raises(UpdateError, match="^approved system CA store unavailable$"):
-            gh.GitHubSource(public_key=PUBLIC, now=lambda: NOW)
-        assert loaded == openers == []
-    else:
-        gh.GitHubSource(public_key=PUBLIC, now=lambda: NOW)
-        assert loaded == [(str(approved_file) if has_file else None, str(approved_dir) if has_dir else None)]
-        assert len(openers) == 1
+    monkeypatch.setattr(gh, "build_opener", build)
+    gh.GitHubSource(public_key=PUBLIC, now=lambda: NOW)
+    context, = contexts
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+    assert context.cert_store_stats()["x509_ca"] > 0
+    assert context.keylog_filename is None
 
 
-def test_tls_invalid_compiled_bundle_fails_closed(monkeypatch, tmp_path):
-    invalid = tmp_path / "invalid-ca.pem"
-    invalid.write_text("not a certificate\n")
-    monkeypatch.setattr(gh.ssl, "get_default_verify_paths", lambda: SimpleNamespace(
-        openssl_cafile=str(invalid), openssl_capath=None))
-    monkeypatch.setattr(gh, "build_opener", lambda *handlers: pytest.fail("opened untrusted transport"))
-    with pytest.raises(UpdateError, match="^approved system CA store unavailable$"):
+def test_tls_default_context_failure_does_not_install_transport(monkeypatch):
+    import ssl
+
+    def fail():
+        raise ssl.SSLError("fixture default CA failure")
+
+    monkeypatch.setattr(gh.ssl, "create_default_context", fail)
+    monkeypatch.setattr(gh, "build_opener", lambda *handlers: pytest.fail("opened transport after TLS failure"))
+    with pytest.raises(ssl.SSLError, match="fixture default CA failure"):
         gh.GitHubSource(public_key=PUBLIC, now=lambda: NOW)

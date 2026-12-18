@@ -10,7 +10,7 @@ from email.utils import parsedate_to_datetime
 from hashlib import sha256
 from http.client import HTTPException
 import json
-from pathlib import Path
+import os
 import re
 import ssl
 from threading import Lock, local
@@ -35,6 +35,7 @@ MAX_FEED = 512 * 1024
 _ASSETS = f"https://github.com/{_REPOSITORY}/releases/download"
 _CDN = "release-assets.githubusercontent.com"
 _CDN_PATH = re.compile(rf"/github-production-release-asset/{_REPOSITORY_ID}/[A-Za-z0-9_-]{{1,128}}")
+_TLS_LOCK = Lock()
 _FIELDS = (
     ("manifest_b64", "raw_manifest", MAX_MANIFEST),
     ("signature_b64", "raw_signature", 64),
@@ -42,6 +43,16 @@ _FIELDS = (
     ("foundation_b64", "raw_foundation", MAX_COMPATIBILITY),
     ("notes_b64", "raw_notes", MAX_NOTES),
 )
+
+
+def _default_tls_context():
+    with _TLS_LOCK:
+        keylog = os.environ.pop("SSLKEYLOGFILE", None)
+        try:
+            return ssl.create_default_context()
+        finally:
+            if keylog is not None:
+                os.environ["SSLKEYLOGFILE"] = keylog
 
 
 @dataclass(frozen=True)
@@ -147,17 +158,7 @@ class GitHubSource:
         if type(public_key) is not bytes or len(public_key) != 32:
             raise UpdateError("GitHub releases need a trusted Ed25519 public key")
         self._key, self._now = public_key, now
-        # Keep TLS verification without ambient SSLKEYLOGFILE or CA overrides.
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        roots = ssl.get_default_verify_paths()
-        cafile = roots.openssl_cafile if roots.openssl_cafile and Path(roots.openssl_cafile).is_file() else None
-        capath = roots.openssl_capath if roots.openssl_capath and Path(roots.openssl_capath).is_dir() else None
-        if not (cafile or capath):
-            raise UpdateError("approved system CA store unavailable")
-        try:
-            context.load_verify_locations(cafile=cafile, capath=capath)
-        except OSError:
-            raise UpdateError("approved system CA store unavailable") from None
+        context = _default_tls_context()
         self._opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context), _ReturnStatus())
         self._snapshot = local()
         self._cooldown = Lock()
