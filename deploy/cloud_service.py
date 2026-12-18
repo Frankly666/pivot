@@ -21,10 +21,16 @@ APP = Path(__file__).absolute().parents[1]
 BASE = APP.parent
 STATE = BASE / "state"
 SOCKET = Path("/run/pivot2-v1/owner.sock")
+FEEDBACK_REPOSITORY = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-9_.-]{1,100}")
 sys.path[:0] = [str(APP / "deploy"), str(APP)]
 import preview as local
 
 check = local.check
+
+
+def valid_feedback_repository(value):
+    return (type(value) is str and FEEDBACK_REPOSITORY.fullmatch(value) is not None
+            and value.split("/", 1)[1] not in {".", ".."})
 
 
 def read_config():
@@ -54,6 +60,10 @@ def read_config():
     if "native_magpie_path" in cfg:
         check(mode == "intranet-http" and cfg["native_magpie_path"] == "/magpie/",
               "原生 Magpie 入口只允许 intranet-http 的精确值 /magpie/。")
+    if "feedback_repository" in cfg:
+        repo = cfg["feedback_repository"]
+        check(type(repo) is str and (not repo or valid_feedback_repository(repo)),
+              "反馈仓库配置无效。")
     return cfg
 
 
@@ -227,7 +237,7 @@ def start(cfg, ports, instance, managed=None):
               "Magpie 校验失败。")
     os.chdir(APP)
     os.environ.clear()
-    os.environ["PATH"] = f"{BASE}/runtime/bin:/usr/bin:/bin"
+    os.environ["PATH"] = f"/usr/local/libexec/pivot2-v1:{BASE}/runtime/bin:/usr/bin:/bin"
     home = STATE / "home"
     env = local.child_env(home)
     os.environ.update(env)
@@ -271,6 +281,9 @@ def start(cfg, ports, instance, managed=None):
             first.unlink()
         if cloud:
             credentials.update(instance_id=instance, version=cfg["version"], worker_socket=web)
+            feedback_repository = cfg.get("feedback_repository", "")
+            credentials.update(feedback_repository=feedback_repository,
+                               feedback_publish=bool(feedback_repository))
             if intranet:
                 credentials.update(mode="intranet-http", ingress_uid=cfg["ingress_uid"])
                 if "native_magpie_path" in cfg:

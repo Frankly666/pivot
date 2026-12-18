@@ -222,6 +222,15 @@ class SignedSnapshot(unittest.TestCase):
             bootstrap.check_native_magpie_path(SimpleNamespace(
                 mode="intranet-http", native_magpie_path="/other/"))
 
+    def test_feedback_repository_option_is_explicit_and_validated(self):
+        result = self.cli(feedback_repository="Frankly666/pivot2-feedback")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.cli(feedback_repository="").returncode, 0)
+        for repo in ("team", "team/extra/path", "https://github.com/team/pivot", "team/..",
+                     "-team/pivot", "team-/pivot", "team--name/pivot", "team/./repo", "team/pivot "):
+            with self.subTest(repo=repo):
+                self.reject(feedback_repository=repo)
+
     def test_scheme_and_connector_uid_are_explicit_before_source_access(self):
         for opts in ({"origin": "https://pivot.example.test"}, {"origin": "http://pivot.example.test:80"},
                      {"origin": "http://127.0.0.1"}, {"ingress_uid": os.geteuid()}, {"ingress_uid": 0}):
@@ -245,6 +254,21 @@ class NativeMagpieOption(unittest.TestCase):
             with self.subTest(mode=mode, path=path), self.assertRaises(bootstrap.Blocked):
                 bootstrap.check_native_magpie_path(SimpleNamespace(
                     mode=mode, native_magpie_path=path))
+
+
+class FeedbackRepositoryOption(unittest.TestCase):
+    def test_empty_disables_and_owner_repo_syntax_is_enforced(self):
+        self.assertEqual(bootstrap.feedback_repository(""), "")
+        self.assertEqual(bootstrap.feedback_repository(None), "")
+        self.assertEqual(bootstrap.feedback_repository("Frankly666/pivot2-feedback"),
+                         "Frankly666/pivot2-feedback")
+        self.assertIn("启用私有 GitHub 反馈仓库",
+                      bootstrap.check_feedback_repository(
+                          SimpleNamespace(feedback_repository="team/pivot")))
+        for value in ("team", "team/extra/path", "https://github.com/team/pivot", "team/..",
+                      "team/.", "-team/pivot", "team-/pivot", "team--name/pivot", "team/pivot "):
+            with self.subTest(value=value), self.assertRaises(bootstrap.Blocked):
+                bootstrap.feedback_repository(value)
 
 
 class ServiceContract(unittest.TestCase):
@@ -311,6 +335,37 @@ class ServiceContract(unittest.TestCase):
                         with self.assertRaises(service.local.Blocked):
                             service.read_config()
 
+    def test_read_config_validates_feedback_repository(self):
+        record = self.base / "installation.json"
+        self.base.chmod(0o700)
+        current = {"mode": "cloud", "version": VERSION, "origin": "https://pivot.example.test",
+                   "port": 18771}
+        cases = (
+            ({}, True),
+            ({"feedback_repository": ""}, True),
+            ({"feedback_repository": "team/pivot"}, True),
+            ({"feedback_repository": "team"}, False),
+            ({"feedback_repository": "team/extra/path"}, False),
+            ({"feedback_repository": "https://github.com/team/pivot"}, False),
+            ({"feedback_repository": "team/.."}, False),
+            ({"feedback_repository": "-team/pivot"}, False),
+            ({"feedback_repository": "team-/pivot"}, False),
+            ({"feedback_repository": "team--name/pivot"}, False),
+            ({"feedback_repository": "team/pivot "}, False),
+        )
+        with patch.object(service, "BASE", self.base), \
+                patch.object(service.os, "getuid", return_value=os.getuid()), \
+                patch.object(service.os, "getgid", return_value=os.getgid()), \
+                patch.object(service, "sys", SimpleNamespace(version_info=(3, 12), platform="linux")):
+            for extra, accepted in cases:
+                cfg = dict(current, **extra)
+                record.write_text(json.dumps(cfg))
+                if accepted:
+                    self.assertEqual(service.read_config(), cfg)
+                else:
+                    with self.assertRaises(service.local.Blocked):
+                        service.read_config()
+
     def test_start_forwards_native_magpie_path_to_gateway_config(self):
         import cloud_web
 
@@ -328,7 +383,8 @@ class ServiceContract(unittest.TestCase):
         (state / "settings.json").write_text("{}")
         ports = service.local.Ports(18771)
         cfg = dict(self.cfg, origin=ORIGIN, native_magpie_path="/magpie/",
-                   pg_bin=str(self.base / "pg"))
+                   feedback_repository="team/pivot", pg_bin=str(self.base / "pg"))
+        environment = {"UNRELATED": "1"}
         serve = MagicMock()
         with patch.object(service, "APP", app), \
                 patch.object(service, "BASE", self.base), \
@@ -345,20 +401,22 @@ class ServiceContract(unittest.TestCase):
                 patch.object(service.local, "child_env", return_value={}), \
                 patch.object(service, "owner_socket", return_value=MagicMock()), \
                 patch.object(service.os, "chdir"), \
-                patch.object(service.os.environ, "clear", create=True) as clear_env, \
-                patch.object(service.os.environ, "update", create=True) as update_env, \
+                patch.object(service.os, "environ", environment), \
                 patch.object(service.signal, "signal"), \
                 patch.object(service.subprocess, "check_output",
                              side_effect=lambda command, **_kwargs:
                              f"{Path(command[0]).name} (PostgreSQL) 16.0".encode()), \
                 patch.object(cloud_web, "serve", serve):
             service.start(cfg, ports, "a" * 32)
-        clear_env.assert_called_once()
-        self.assertTrue(update_env.called)
+        self.assertEqual(environment, {
+            "PATH": f"/usr/local/libexec/pivot2-v1:{self.base}/runtime/bin:/usr/bin:/bin",
+        })
         forwarded = serve.call_args.args[7]
         self.assertEqual(forwarded["mode"], "intranet-http")
         self.assertEqual(forwarded["ingress_uid"], UID)
         self.assertEqual(forwarded["native_magpie_path"], "/magpie/")
+        self.assertEqual(forwarded["feedback_repository"], "team/pivot")
+        self.assertIs(forwarded["feedback_publish"], True)
 
     def test_pinned_runtime_maximum_connector_uid_matches_signed_precheck(self):
         record = self.base / "installation.json"
@@ -394,6 +452,46 @@ class ServiceContract(unittest.TestCase):
             responder.side_effect = [(200, None, wrong)]
             with self.assertRaises(service.local.Blocked):
                 service.probe(self.cfg, INSTANCE)
+
+
+class CloudWebFeedbackConfig(unittest.TestCase):
+    def test_serve_passes_service_feedback_config_to_app_settings(self):
+        cloud_web = module("pivot_snapshot_cloud_web", ROOT / "deploy/cloud_web.py")
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            state = base / "state"
+            state.mkdir(mode=0o700)
+            (state / "owner.key").write_text("o" * 40)
+            (state / "gateway.key").write_text("g" * 40)
+            captured = []
+
+            class Settings:
+                def __init__(self, **kwargs):
+                    captured.append(kwargs)
+
+            app = SimpleNamespace(state=SimpleNamespace(model_catalog=MagicMock()))
+            with patch.object(cloud_web, "_sockets", return_value=(MagicMock(), MagicMock())), \
+                    patch.object(cloud_web, "AppSettings", Settings), \
+                    patch.object(cloud_web, "create_app", return_value=app), \
+                    patch("pivot_app.cloud_business.register_cloud_business"), \
+                    patch.object(cloud_web, "Gateway", return_value=MagicMock()), \
+                    patch.object(cloud_web.uvicorn, "Config", return_value=MagicMock()), \
+                    patch.object(cloud_web.uvicorn, "Server", return_value=MagicMock()), \
+                    patch.object(cloud_web.asyncio, "run", lambda coro: coro.close()):
+                for repo, publish in (("team/pivot", True), ("", False)):
+                    captured.clear()
+                    cloud_web.serve(
+                        MagicMock(), ORIGIN, "postgresql+psycopg://unused", "http://gateway",
+                        "http://console", state, base,
+                        {"mode": "cloud", "port": 18771, "instance_id": INSTANCE, "version": VERSION,
+                         "feedback_repository": repo, "feedback_publish": publish},
+                        lambda *args: "unused", None, None)
+                    self.assertEqual(captured[-1]["feedback_repository"], repo)
+                    self.assertIs(captured[-1]["feedback_publish"], publish)
+        with self.assertRaises(ValueError):
+            cloud_web._feedback_config({"feedback_repository": "team/pivot", "feedback_publish": False})
+        with self.assertRaises(ValueError):
+            cloud_web._feedback_config({"feedback_repository": "team/.."})
 
 
 class OriginContract(unittest.TestCase):

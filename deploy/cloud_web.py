@@ -12,6 +12,7 @@ from pathlib import Path
 import uvicorn
 
 from pivot_app.main import AppSettings, create_app
+from pivot_app.feedback.github import valid_repository
 from pivot_cloud.gateway import Gateway
 from pivot_cloud.peer import owner_transport
 
@@ -28,6 +29,16 @@ def _sockets(unix_socket, config):
             or stat.S_IMODE(info.st_mode) not in {0o600, 0o660}):
         raise ValueError("云端入口文件属主或权限不正确")
     return uds, worker
+
+
+def _feedback_config(config):
+    repository = config.get("feedback_repository", "")
+    if type(repository) is not str or (repository and not valid_repository(repository)):
+        raise ValueError("反馈仓库配置无效")
+    publish = config.get("feedback_publish", bool(repository))
+    if type(publish) is not bool or publish != bool(repository):
+        raise ValueError("反馈发布开关与仓库配置不一致")
+    return repository, publish
 
 
 async def _run(server, sockets, children, app, release_fence=None, start_sibling=None):
@@ -75,6 +86,7 @@ def serve(unix_socket, public_origin, database, gateway, backend, state, root, c
     if (not re.fullmatch(r"[0-9a-f]{32}", config["instance_id"])
             or not re.fullmatch(r"[a-zA-Z0-9.+_-]{1,100}", config["version"])):
         raise ValueError("发布版本或实例标识无效")
+    feedback_repository, feedback_publish = _feedback_config(config)
     settings = AppSettings(
         # Signed Python modules already came from the selected slot. Original
         # prompts, plugins, capabilities and state keep their normal base.
@@ -86,6 +98,7 @@ def serve(unix_socket, public_origin, database, gateway, backend, state, root, c
         model_gateway_url=gateway, model_api_key=(state / "gateway.key").read_text().strip(),
         model_console_backend=backend, model_console_key_file=str(state / "console.key"),
         artifacts_dir=state / "blobs", attachments_dir=state / "attachments",
+        feedback_repository=feedback_repository, feedback_publish=feedback_publish,
     )
     app = create_app(settings, release_control=release_control, release_fence=release_fence)
     app.state.release_profile = release_profile

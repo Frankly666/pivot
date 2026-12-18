@@ -30,6 +30,9 @@ _INTRACONNECT_TTL = 60  # bound SSE lifetime; the owner entrance must check each
 _DRAFT_POSTS = frozenset(
     "/api/v1/user/capability-drafts/" + action for action in ("preview", "confirm", "list", "publish-skill")
 )
+# Gateway sees the public /pivot2 prefix around the exact /api/v1/user/feedback route.
+_FEEDBACK_WRITE = "/pivot2/api/v1/user/feedback"
+_FEEDBACK_BODY_LIMIT = 12 * 1024 * 1024 * 4 // 3 + 65536
 _HEADERS = {
     "cache-control": "private, no-store",
     "x-content-type-options": "nosniff",
@@ -82,8 +85,10 @@ def _allow_write(request, business):
         return (headers.getlist("content-type") == ["application/octet-stream"]
                 and len(headers.getlist("x-attachment-name")) == 1 and _bounded(headers, 8 << 20))
     types = headers.getlist("content-type")
+    limit = (_FEEDBACK_BODY_LIMIT if not business and request.method == "POST"
+             and path == _FEEDBACK_WRITE else 65536 if business else 1 << 20)
     return (len(types) == 1 and types[0].split(";")[0].strip().lower() == "application/json"
-            and _bounded(headers, 65536 if business else 1 << 20)
+            and _bounded(headers, limit)
             and (not business or headers.getlist("x-pivot-intent") == ["cloud"]))
 
 

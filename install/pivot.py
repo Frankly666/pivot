@@ -33,6 +33,7 @@ from urllib.parse import quote, urlsplit
 MIB = 1024 * 1024
 SHA = r"[0-9a-f]{64}"
 VERSION = r"(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}"
+FEEDBACK_REPOSITORY = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-9_.-]{1,100}"
 MAGPIE = "https://usemagpie.ai/files/v0.1.5565/magpie-cli-linux-amd64"
 MAGPIE_SHA = "a934c87fe4b876a6736f68bf1ef047a81391693b81e6965f1c9fae09c4bf504c"
 MAGPIE_SIZE = 98754722
@@ -144,6 +145,15 @@ def require(condition, message):
 
 def matches(pattern, value):
     return type(value) is str and bool(re.fullmatch(pattern, value, re.ASCII))
+
+
+def feedback_repository(value):
+    if value in (None, ""):
+        return ""
+    require(type(value) is str and matches(FEEDBACK_REPOSITORY, value)
+            and value.split("/", 1)[1] not in {".", ".."},
+            "--feedback-repository 须为 GitHub owner/repo，不能带协议、额外路径或空白。")
+    return value
 
 
 def number(value, limit, minimum=1):
@@ -2974,6 +2984,11 @@ def check_native_magpie_path(args):
     return "仅本实例允许在 /pivot2/ 中嵌入同源 /magpie/"
 
 
+def check_feedback_repository(args):
+    repo = feedback_repository(getattr(args, "feedback_repository", ""))
+    return f"启用私有 GitHub 反馈仓库 {repo}" if repo else "不启用 GitHub 反馈发布"
+
+
 def check_magpie_source(args, *, allow_download=False):
     path = getattr(args, "magpie", None)
     if not path:
@@ -3933,6 +3948,7 @@ def plan_host(args):
     report.run("更新控制器账号", lambda: check_updater_account_plan(args))
     report.run("专用入口 UID", lambda: check_ingress_uid(args, allow_create=True))
     report.run("原生 Magpie 嵌入", lambda: check_native_magpie_path(args))
+    report.run("反馈发布仓库", lambda: check_feedback_repository(args))
     report.run("官方 Magpie", lambda: check_magpie_source(args, allow_download=True))
     report.run("隔离验收主机", lambda: check_candidate_acceptance(args))
     report.run("正式版参数", lambda: check_stable_inputs(args) if native_mode(args)
@@ -3992,6 +4008,7 @@ def validate_install(args):
         authority(args.origin, "http" if intranet else "https")
     if args.source:
         authority(args.source)
+    feedback_repository(getattr(args, "feedback_repository", ""))
     require(args.root.is_absolute() and 10000 <= args.port <= 65532, "请提供绝对安装路径与有效端口。")
     if getattr(args, "python", None) is not None or getattr(args, "python_sha256", None) is not None:
         require(args.python is not None and matches(SHA, args.python_sha256),
@@ -4038,6 +4055,7 @@ def finish_service_install(args, tmp, metadata, python, service):
     check_ports(args)
     check_install_root(args)
     check_native_magpie_path(args)
+    check_feedback_repository(args)
     if args.mode == "intranet-http":
         check_ingress_uid(args)
     if getattr(args, "pg_bin", None) is not None:
@@ -4056,6 +4074,9 @@ def finish_service_install(args, tmp, metadata, python, service):
     record = {"mode": args.mode, "origin": args.origin, "version": args.version,
               "port": args.port, "pg_bin": str(pg_bin), "build": metadata["build_id"],
               "tree": metadata["build_tree"], "sequence": metadata["sequence"]}
+    feedback = feedback_repository(getattr(args, "feedback_repository", ""))
+    if feedback:
+        record["feedback_repository"] = feedback
     if args.mode == "intranet-http":
         record.update(ingress_uid=args.ingress_uid, manifest_sha256=sha((tmp / "manifest.json").read_bytes()))
         if getattr(args, "native_magpie_path", None) is not None:
@@ -4335,6 +4356,8 @@ def main():
     parser.add_argument("--ingress-uid", type=int)
     parser.add_argument("--native-magpie-path", choices=("/magpie/",),
                         help="仅 intranet-http：允许 Pivot 原生内嵌同源 /magpie/ 官方工作台。")
+    parser.add_argument("--feedback-repository", default="",
+                        help="可选 GitHub owner/repo；仅非空时启用私有 Issue 反馈发布，不接收令牌。")
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--python", type=Path)
     parser.add_argument("--python-sha256")
