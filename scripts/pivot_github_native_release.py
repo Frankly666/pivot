@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
-from hashlib import file_digest, sha256
+from hashlib import file_digest, sha1, sha256
 from io import BytesIO
 import json
 import os
@@ -157,7 +157,10 @@ INDEX_LIMIT = 512 * 1024
 BUNDLE_LIMIT = 1024 * 1024
 INDEX_KEYS = "v source repository repository_id tag commit tree version sequence source_name source_sha256 source_size manifest compat foundation notes"
 COLD = "github-foundation-only-v1"
+FOUNDATION_ONLY = "foundation-only"
+UPDATE_BASELINE = "update-baseline"
 DECLARATION = "packaging/release/foundation-only"
+UPDATE_DECLARATION = "packaging/release/update-baseline"
 COLD_KEYS = ("v source repository repository_id tag commit tree version sequence source_name source_sha256 "
              "source_size foundation schema worker_protocol previous_index_sha256 published_at run_id run_attempt")
 SCHEMA = "0003"
@@ -256,19 +259,41 @@ def index(raw, version, now):
                          digest(data["archive_sha256"]), tuple(files.items()), sha(canonical_json(data)), stamp(FOREVER))
 
 
-def cold_declared(repo, commit):
-    rows = git(repo, "ls-tree", "-z", commit, "--", DECLARATION)
+def committed_declaration(repo, commit, path, expected, label):
+    rows = git(repo, "ls-tree", "-z", commit, "--", path)
     if not rows:
         return False
-    require(re.fullmatch(rb"100644 blob [0-9a-f]{40}\t" + re.escape(DECLARATION.encode()) + rb"\x00", rows)
-            and git(repo, "cat-file", "-s", f"{commit}:{DECLARATION}").strip() == str(len(b"foundation-only\n")).encode()
-            and git(repo, "cat-file", "blob", f"{commit}:{DECLARATION}") == b"foundation-only\n",
-            "invalid committed foundation-only declaration")
+    require(re.fullmatch(rb"100644 blob [0-9a-f]{40}\t" + re.escape(path.encode()) + rb"\x00", rows)
+            and git(repo, "cat-file", "-s", f"{commit}:{path}").strip() == str(len(expected)).encode()
+            and git(repo, "cat-file", "blob", f"{commit}:{path}") == expected,
+            f"invalid committed {label} declaration")
     return True
 
 
+def declaration_kind(repo, commit):
+    cold = committed_declaration(
+        repo, commit, DECLARATION, b"foundation-only\n", FOUNDATION_ONLY)
+    baseline = committed_declaration(
+        repo, commit, UPDATE_DECLARATION, b"update-baseline\n", UPDATE_BASELINE)
+    require(not (cold and baseline),
+            "foundation-only and update-baseline declarations are mutually exclusive")
+    if cold:
+        return FOUNDATION_ONLY
+    return UPDATE_BASELINE if baseline else "normal"
+
+
+def cold_declared(repo, commit):
+    return declaration_kind(repo, commit) == FOUNDATION_ONLY
+
+
+def require_artifact_declaration(repo, doc, manifest):
+    declared = declaration_kind(repo, doc["commit"])
+    require((declared == FOUNDATION_ONLY) == (manifest is None),
+            "candidate kind differs from committed declaration")
+
+
 def preflight_kind(repo, commit, previous_path):
-    """Detect known foundation changes before a tag. The build still hashes the actual bytes."""
+    """Detect known foundation changes and declarations before a tag."""
     before = read_file(previous_path, INDEX_LIMIT)
     prev, manifest = index(before, obj(before, INDEX_KEYS)["version"], datetime.now(timezone.utc))
     paths = sorted(set(BASE_ROOTS) | {name for name in EXACT if not name.startswith("packaging/install/")} | {LOCK})
@@ -284,9 +309,10 @@ def preflight_kind(repo, commit, previous_path):
 
     changed = (projection(prev["commit"]) != projection(commit)
                or (manifest.release.schema, manifest.release.worker_protocol) != (SCHEMA, WORKER_PROTOCOL))
-    declared = cold_declared(repo, commit)
-    require(declared == changed, "foundation change requires committed declaration; unchanged foundation requires normal")
-    return "foundation-only" if declared else "normal"
+    declared = declaration_kind(repo, commit)
+    require((declared != "normal") == changed,
+            "foundation change requires exactly one committed declaration; unchanged foundation requires normal")
+    return declared
 
 
 def candidate_index(raw, version, now):
@@ -314,7 +340,7 @@ def candidate_index(raw, version, now):
     return doc, None
 
 
-def predecessor_bytes(before, doc, now):
+def predecessor_bytes(before, doc, now, *, allow_foundation_change=False):
     if before is None:
         require(doc["source"] == NATIVE and doc["sequence"] == 1, "later releases require the verified previous index")
         return
@@ -331,13 +357,17 @@ def predecessor_bytes(before, doc, now):
                 (prev["foundation"], old.release.schema, old.release.worker_protocol),
                 "unchanged foundation needs a normal candidate")
         return
-    require((doc["foundation"], current["schema"], current["worker_protocol"]) ==
-            (prev["foundation"], old.release.schema, old.release.worker_protocol),
-            "Web update cannot change running foundation, schema or Worker protocol")
+    unchanged = ((doc["foundation"], current["schema"], current["worker_protocol"]) ==
+                 (prev["foundation"], old.release.schema, old.release.worker_protocol))
+    if allow_foundation_change:
+        require(not unchanged, "unchanged foundation needs a normal candidate")
+    else:
+        require(unchanged, "Web update cannot change running foundation, schema or Worker protocol")
 
 
-def predecessor(path, doc, now):
-    predecessor_bytes(read_file(path, INDEX_LIMIT) if path is not None else None, doc, now)
+def predecessor(path, doc, now, *, allow_foundation_change=False):
+    predecessor_bytes(read_file(path, INDEX_LIMIT) if path is not None else None, doc, now,
+                      allow_foundation_change=allow_foundation_change)
 
 
 def build(repo, commit, version, dist, wheelhouse, output, sequence, prior, notes_path=None, *, run_id=None, run_attempt=None, verified_previous_sha256=None):
@@ -353,13 +383,17 @@ def build(repo, commit, version, dist, wheelhouse, output, sequence, prior, note
     now = datetime.now(timezone.utc)
     require(stamp(issued) <= now, "commit timestamp is in the future")
     require(dist.absolute() == repo.absolute() / "frontend/dist", "expected the protected build's frontend/dist")
+    declared = declaration_kind(repo, commit)
+    require(before is not None or declared == "normal",
+            "foundation declarations require a verified previous index")
     web = web_files(repo)
     check_web_slot(repo.absolute(), commit, file_table(web))
     product = source_files(repo, commit)
     wheel_pin = sha(git(repo, "cat-file", "blob", f"{commit}:{LOCK}"))
     boot, cold = project(git, read_file, repo, commit, product, web, wheelhouse, wheel_pin)
     base = foundation(file_table(cold))
-    cold_only = cold_declared(repo, commit)
+    cold_only = declared == FOUNDATION_ONLY
+    update_baseline = declared == UPDATE_BASELINE
     if cold_only:
         require(prior is not None and notes_path is None, "foundation-only requires the verified previous index and no Web notes")
         integer(run_id)
@@ -403,7 +437,7 @@ def build(repo, commit, version, dist, wheelhouse, output, sequence, prior, note
             }, compat=compat, notes=notes)
         raw = canonical_json(document)
         candidate_index(raw, version, now)
-        predecessor_bytes(before, document, now)
+        predecessor_bytes(before, document, now, allow_foundation_change=update_baseline)
         put(build_root / INDEX, raw)
         build_root.rename(output)
     return sha(raw)
@@ -485,6 +519,66 @@ def verify_candidate_tag(remote, doc):
             "GitHub tag does not pin the native payload tree")
 
 
+def git_blob_sha(raw):
+    return sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw,
+                usedforsecurity=False).hexdigest()
+
+
+def remote_tree(remote, tree):
+    doc = remote.api("/git/trees/" + oid(tree))
+    entries = doc.get("tree")
+    require(doc.get("sha") == tree and isinstance(entries, list) and doc.get("truncated") is False
+            and all(isinstance(entry, dict) and isinstance(entry.get("path"), str) for entry in entries),
+            "invalid GitHub tree while checking committed declaration")
+    return entries
+
+
+def remote_tree_entry(entries, name, kind=None):
+    matches = [entry for entry in entries if entry.get("path") == name]
+    require(len(matches) <= 1, "duplicate GitHub tree entry while checking committed declaration")
+    if not matches:
+        return None
+    entry = matches[0]
+    if kind is not None:
+        require(entry.get("type") == kind
+                and (kind != "tree" or entry.get("mode") == "040000")
+                and isinstance(entry.get("sha"), str),
+                f"invalid GitHub tree entry {name} while checking committed declaration")
+    return entry
+
+
+def remote_declaration_kind(remote, doc):
+    commit = remote.api("/git/commits/" + oid(doc["commit"]))
+    require(commit.get("sha") == doc["commit"] and isinstance(commit.get("tree"), dict)
+            and commit["tree"].get("sha") == doc["tree"],
+            "remote commit does not pin the declaration tree")
+    tree = doc["tree"]
+    for name in ("packaging", "release"):
+        entry = remote_tree_entry(remote_tree(remote, tree), name, "tree")
+        require(entry is not None, "remote commit lacks packaging/release while checking declaration")
+        tree = oid(entry["sha"])
+    entries = remote_tree(remote, tree)
+    declarations = {}
+    for label, filename, expected in (
+            (FOUNDATION_ONLY, DECLARATION.rsplit("/", 1)[1], b"foundation-only\n"),
+            (UPDATE_BASELINE, UPDATE_DECLARATION.rsplit("/", 1)[1], b"update-baseline\n")):
+        matches = [entry for entry in entries if entry.get("path") == filename]
+        require(len(matches) <= 1, "duplicate GitHub declaration entry")
+        if not matches:
+            declarations[label] = False
+            continue
+        entry = matches[0]
+        require(entry.get("mode") == "100644" and entry.get("type") == "blob"
+                and entry.get("sha") == git_blob_sha(expected),
+                f"invalid remote {label} declaration")
+        declarations[label] = True
+    require(not (declarations[FOUNDATION_ONLY] and declarations[UPDATE_BASELINE]),
+            "foundation-only and update-baseline declarations are mutually exclusive")
+    if declarations[FOUNDATION_ONLY]:
+        return FOUNDATION_ONLY
+    return UPDATE_BASELINE if declarations[UPDATE_BASELINE] else "normal"
+
+
 def verify_remote(remote, doc, measured, *, latest=False, cold_candidate=False):
     require((cold_candidate and not latest and doc["source"] == COLD and len(measured) == 3)
             or (not cold_candidate and doc["source"] == NATIVE and len(measured) == 4),
@@ -558,7 +652,7 @@ def verify(directory, version, gh, *, released, approved_run=None):
     # Only run trusted local consumers from this exact checkout; never import from an archive.
     repo = Path(__file__).resolve().parents[1]
     require(git_id(repo, doc["commit"]) == doc["tree"], "recheck on the exact native release checkout")
-    require(cold_declared(repo, doc["commit"]) == (manifest is None), "candidate kind differs from committed declaration")
+    require_artifact_declaration(repo, doc, manifest)
     from install import pivot as installer
     require(hasattr(installer, "unpack_native_content") and Path(installer.__file__).resolve() == repo / "install/pivot.py",
             "trusted native release bootstrap missing")
@@ -604,7 +698,10 @@ def verify_previous(directory, version, gh):
         doc["source_name"]: (doc["source_size"], doc["source_sha256"]),
         manifest.archive_sha256 + ".tar": (manifest.archive_size, manifest.archive_sha256),
     }
-    verify_remote(GitHubReads(os.environ.get("GH_TOKEN")), doc, measured, latest=True)
+    remote = GitHubReads(os.environ.get("GH_TOKEN"))
+    verify_remote(remote, doc, measured, latest=True)
+    require(remote_declaration_kind(remote, doc) in {"normal", UPDATE_BASELINE},
+            "previous release has a conflicting committed declaration")
     run_gh(gh, "release", "verify", doc["tag"], "--repo", REPOSITORY)
     for name in (INDEX, BUNDLE):
         run_gh(gh, "release", "verify-asset", doc["tag"], str(directory / name), "--repo", REPOSITORY)

@@ -555,15 +555,49 @@ def test_cold_request_and_upload_use_exactly_three_files_without_baseline(tmp_pa
                      "bundle/" + flow.BUNDLE, "bundle/" + source}
 
 
-def git_repo(tmp_path):
+def test_update_baseline_request_and_upload_use_four_files_without_baseline(tmp_path, monkeypatch):
+    source = "pivot-0.1.9-linux-amd64-source.tar"
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    bundle_names = (flow.INDEX, flow.BUNDLE, source, "d" * 64 + ".tar")
+    for name in bundle_names:
+        (bundle / name).write_bytes(b"fixture")
+    state = {"candidate": {
+        "commit": "a" * 40, "tree": "b" * 40, "version": "0.1.9", "tag": "v0.1.9",
+        "bootstrap_sha256": "c" * 64, "kind": flow.CANDIDATE_UPDATE_BASELINE,
+        "run": {"id": 10, "attempt": 1},
+    }}
+    request = flow.make_request(state, None, "fresh_install", "/acceptance/run-10")
+    assert request["kind"] == flow.CANDIDATE_UPDATE_BASELINE
+    assert request["task"] == "fresh"
+    assert request["baseline_bootstrap"] is None and "baseline_version" not in request
+    with pytest.raises(RuntimeError, match="only runs fresh install"):
+        flow.make_request(state, None, "same_origin_update", "/acceptance/run-10")
+    member = tarfile.TarInfo("install/pivot.py")
+    member.mode, member.size = 0o644, 5
+    raw = tar_bytes([(member, b"pivot")])
+    monkeypatch.setattr(flow, "run", lambda *_args, **_kwargs: raw)
+    archive = tmp_path / "update-baseline.tar"
+    flow.upload_tree(tmp_path / "repo", "a" * 40, bundle, None, request, archive)
+    with tarfile.open(archive, "r:") as output:
+        names = set(output.getnames())
+    assert names == {"install/pivot.py", "request.json",
+                     *(f"bundle/{name}" for name in bundle_names)}
+
+
+def git_repo(tmp_path, declaration=None):
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "install").mkdir()
     (repo / "install" / "pivot.py").write_bytes(b"bootstrap bytes\n")
+    if declaration:
+        path = repo / "packaging/release" / declaration
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(declaration.encode("ascii") + b"\n")
     subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
     subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.com"], check=True)
     subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True)
-    subprocess.run(["git", "-C", str(repo), "add", "install/pivot.py"], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(repo), "-c", "commit.gpgsign=false",
                     "commit", "-q", "-m", "fixture"], check=True)
     commit = subprocess.check_output(
@@ -595,7 +629,7 @@ def make_bundle(directory, version, commit, tree, kind):
     source = f"pivot-{version}-linux-amd64-source.tar"
     (directory / flow.BUNDLE).write_bytes(b'{"fixture":true}\n')
     (directory / source).write_bytes(b"source")
-    if kind == flow.CANDIDATE_NORMAL:
+    if kind in {flow.CANDIDATE_NORMAL, flow.CANDIDATE_UPDATE_BASELINE}:
         update = b"update"
         update_name = sha(update) + ".tar"
         (directory / update_name).write_bytes(update)
@@ -617,7 +651,8 @@ def passed_attempt(request_id, number=1, facts=None):
 
 
 def seeded_resume_state(tmp_path, *, kind=flow.CANDIDATE_NORMAL, passed=(), release_ready=False):
-    repo, commit, tree = git_repo(tmp_path)
+    declaration = kind if kind in {flow.CANDIDATE_COLD, flow.CANDIDATE_UPDATE_BASELINE} else None
+    repo, commit, tree = git_repo(tmp_path, declaration=declaration)
     state_dir = tmp_path / "state"
     state_dir.mkdir()
     state_path = state_dir / "state.json"
@@ -639,7 +674,7 @@ def seeded_resume_state(tmp_path, *, kind=flow.CANDIDATE_NORMAL, passed=(), rele
         "artifact_proof": {"status": "passed", "detail": "fixture"},
         **{name: {"status": "pending", "attempts": []} for name in flow.TASKS},
     }
-    if kind == flow.CANDIDATE_COLD:
+    if kind != flow.CANDIDATE_NORMAL:
         for name in flow.TASKS[1:]:
             checks[name] = {"status": "not_applicable", "attempts": []}
     for name in passed:
@@ -1105,6 +1140,90 @@ def test_cold_candidate_runs_only_fresh_and_is_never_publishable(tmp_path, monke
         final["candidate"]["commit"], final["candidate"]["run"]["id"], 1, "fresh_install")
     for task in flow.TASKS[1:]:
         assert final["candidate"]["checks"][task] == {"status": "not_applicable", "attempts": []}
+
+
+@pytest.mark.parametrize("kind", [
+    flow.CANDIDATE_NORMAL, flow.CANDIDATE_COLD, flow.CANDIDATE_UPDATE_BASELINE])
+def test_candidate_kind_uses_committed_declaration(tmp_path, kind):
+    args = seeded_resume_state(tmp_path, kind=kind)
+    candidate = flow.read_json(args.state)["candidate"]
+    assert flow.candidate_kind(candidate["bundle"], candidate["version"], candidate["commit"],
+                               candidate["tree"], args.repo) == kind
+
+
+def test_update_baseline_candidate_runs_only_fresh_without_claiming_updater_verified(tmp_path, monkeypatch):
+    args = seeded_resume_state(tmp_path, kind=flow.CANDIDATE_UPDATE_BASELINE)
+    allow_resume(monkeypatch)
+    ran = []
+
+    def execute(_args, state, baseline, task):
+        ran.append(task)
+        assert task == "fresh_install" and baseline is None
+        assert state["candidate"]["kind"] == flow.CANDIDATE_UPDATE_BASELINE
+        return {"status": "passed", "detail": "update-baseline fresh install",
+                "host_facts": dict(FACTS),
+                "request_id": flow.request_id_for(state["candidate"]["commit"],
+                                                  state["candidate"]["run"]["id"], 1, task)}
+
+    monkeypatch.setattr(flow, "execute_remote_task", execute)
+    assert flow.accept(args) == 0
+    final = flow.read_json(args.state)
+    assert ran == ["fresh_install"]
+    assert final["candidate"]["kind"] == flow.CANDIDATE_UPDATE_BASELINE
+    assert final["candidate"]["checks"]["fresh_install"]["status"] == "passed"
+    for task in flow.TASKS[1:]:
+        assert final["candidate"]["checks"][task] == {"status": "not_applicable", "attempts": []}
+    assert final["candidate"]["candidate_acceptance"] == "passed"
+    assert final["candidate"]["release_ready"] is True
+    assert final["candidate"]["formal_release"] is False
+    assert final["release_ready"] is True
+
+
+def test_receiver_normalizes_update_baseline_only_for_existing_runner(tmp_path):
+    sentinel = tmp_path / "runner-kind"
+    facts = {name: value for name, value in FACTS.items() if name != "instance"}
+    runner = (
+        "import json, pathlib, sys\n"
+        "arguments = sys.argv[1:]\n"
+        "request = json.loads(pathlib.Path(arguments[arguments.index('--request') + 1]).read_text())\n"
+        f"pathlib.Path({str(sentinel)!r}).write_text(request['kind'], encoding='ascii')\n"
+        f"print(json.dumps({{'status':'passed','host_facts':{facts!r}}}))\n"
+    )
+    request = {"schema": "pivot-isolated-acceptance-v1", "kind": "update-baseline",
+               "task": "fresh", "run_id": 555}
+    entries = [
+        ("request.json", json.dumps(request).encode("ascii")),
+        ("install/pivot.py", b"pivot"),
+        ("packaging/acceptance/isolated_runner.py", runner.encode("ascii")),
+    ]
+    raw = raw_tar(entries)
+    archive = tmp_path / "payload.tar"
+    archive.write_bytes(raw)
+    base = tmp_path / "base"
+    base.mkdir(mode=0o700)
+    final = base / "run-555-1-fresh"
+    config = {
+        "base_dir": str(base), "final_root": str(final), "payload_size": len(raw),
+        "payload_sha256": sha(raw), "member_limit": 100, "byte_limit": 10_000_000,
+        "runner_timeout": 10, "run_id": 555, "task": "fresh", "credential_length": 0,
+    }
+    wrapper = (
+        "import json, sys\n"
+        "ns = {'__name__': 'receiver_under_test'}\n"
+        f"exec({flow.REMOTE_RECEIVER_CODE!r}, ns)\n"
+        f"config = json.loads(sys.argv[1])\n"
+        f"identity = {FACTS!r}\n"
+        "print(json.dumps({'state':'ready','instance':identity['instance']}), flush=True)\n"
+        "response = ns['receive_and_execute'](config, sys.stdin.buffer, identity)\n"
+        "print(json.dumps(response), flush=True)\n"
+        "raise SystemExit(0 if response['state'] in {'completed','rejected'} else 1)\n"
+    )
+    response = flow.exchange_receiver(
+        [sys.executable, "-c", wrapper, json.dumps(config)], archive, INSTANCE)
+    assert response["state"] == "completed"
+    assert sentinel.read_text(encoding="ascii") == "normal"
+    assert json.loads((final / "request.json").read_text())["kind"] == "update-baseline"
+    assert not list(final.glob(".runner-request-*"))
 
 
 def test_local_acceptance_lock_blocks_same_host_from_another_state(tmp_path, monkeypatch):

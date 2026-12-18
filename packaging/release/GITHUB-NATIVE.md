@@ -38,7 +38,7 @@ python3 -B scripts/pivot_github_native_release.py verify-build \
   --version "$VERSION" --directory "$CANDIDATE" --gh /usr/local/bin/gh --run-id "$APPROVED_RUN_ID"
 ```
 
-普通与冷装候选都将证明中的 invocation 与明确批准的 run ID、attempt 1 核对，并从当前 run（不是历史 attempt）复核仓库、tag、commit、workflow、push 和成功状态。重跑后即使旧证明有效也不再接受；冷装 `verify-remote` 同样需传 `--run-id`。这只代表“构建证明通过，未发布”。以下晋级说明仅适用于普通四件制品。在独立隔离主机验首装、网页原址切换及失败保留旧版本。经批准的发布人在原仓正式 tag 建草稿，上传四件精确附件，确认开启 GitHub 不可变发行再授权发布。发布后再回读：
+普通与冷装候选都将证明中的 invocation 与明确批准的 run ID、attempt 1 核对，并从当前 run（不是历史 attempt）复核仓库、tag、commit、workflow、push 和成功状态。重跑后即使旧证明有效也不再接受；冷装 `verify-remote` 同样需传 `--run-id`。这只代表“构建证明通过，未发布”。以下晋级说明适用于普通四件制品及 `update-baseline` 四件制品；后者只在隔离主机验证空机首装，两个 Web 更新项为 `not_applicable`。`foundation-only` 三件制品不进入正式发布。在独立隔离主机验首装、网页原址切换及失败保留旧版本。经批准的发布人在原仓正式 tag 建草稿，上传四件精确附件，确认开启 GitHub 不可变发行再授权发布。发布后再回读：
 
 ```sh
 python3 -B scripts/pivot_github_native_release.py verify \
@@ -47,9 +47,12 @@ python3 -B scripts/pivot_github_native_release.py verify \
 
 发布端 `gh` 走组织的验证访问，不给用户服务器发放 GitHub token。任一权限、证明、资产、标签或平台核验不符，不宣布通过。不覆盖已发布不可变 Release；保留旧服务，按新版本修复。
 
-## 基础变更：仅冷装候选，禁止晋级
+## 基础变更：显式声明与一次性可更新基线
 
-- 模式取自受保护标签**所指的提交**。没有 `packaging/release/foundation-only` 就走普通四件格式；显式声明是普通非可执行 Git 文件，内容只有 `foundation-only` 和一个 LF。工作区文件、环境变量、标签命名和普通打包失败均不能切换模式。同基础须移除声明、走普通候选；变基础未声明则拒绝。预检对照前序提交投影及运行时锁，最终以实际冷装字节为准。
-- 新索引类型为 `github-foundation-only-v1`。三个 Actions artifacts 分别携带冷装 source tar、索引和证明，**总计三文件**，没有 Web tar、热更清单或独立更新槽。索引固定仓库、tag、commit/tree、版本、递增序号、时间、冷包大小与摘要、基础、schema、Worker 协议、已验不可变 Latest 的索引摘要以及原 run/attempt。工作流传入 `--previous-index`、`--verified-previous-sha256`、`--sequence`、`--run-id`、`--run-attempt`；这些参数不是模式开关。
-- `verify-build` 重验 Actions 证明、远端标签与树、不可变 Latest 前序及冷装投影。 `verify-remote` 对仅冷装候选核验同一链，对普通版本核验已发布的不可变 Release；`verify` 仍只接受正式四件。无法读取前序或其证明时停止，不以本地缓存替代。
-- **三件候选不是 Release，禁止建草稿、上传晋级或设为 Latest**；现有正式读者和旧安装器不会接受三件 Latest。原实例不接收此候选，不清空数据、不切换网址。跨基础升级、迁移与回退及新旧读者兼容必须另行设计、验收及人工批准。已占用标签不得移动、重用。
+- 模式取自受保护标签**所指的提交**。声明是普通非可执行 Git 文件，`packaging/release/foundation-only` 内容只能精确为 `foundation-only\n`，`packaging/release/update-baseline` 内容只能精确为 `update-baseline\n`，两者互斥。工作区文件、环境变量、标签命名和普通打包失败均不能切换模式。
+- 预检对照前序正式版的提交投影、运行时锁、schema 与 Worker 协议。基础、schema 或 Worker 协议改变时必须有且只能有一个明确声明；三项均未改变时两个声明都必须不存在并走普通候选。`preflight-kind` 分别返回 `normal`、`foundation-only` 或 `update-baseline`，最终仍以实际冷装字节为准。
+- `packaging/release/foundation-only` 继续产生 `github-foundation-only-v1` 三件仅冷装候选：三个 Actions artifacts 分别携带冷装 source tar、索引和证明，**总计三文件**，没有 Web tar、热更清单或独立更新槽。索引固定仓库、tag、commit/tree、版本、递增序号、时间、冷包大小与摘要、基础、schema、Worker 协议、已验不可变 Latest 的索引摘要以及原 run/attempt。现有三件 `v0.1.20` 不是四件正式版，不能通过本链路升级。
+- `packaging/release/update-baseline` 是一次性跨基础构建的标准四件 `github-immutable-v1` 正式候选，不新增 source 类型。仅该声明允许本次构建的基础、schema 或 Worker 协议相对前序正式版发生变化；普通候选仍要求三项完全相同，冷装行为不变。
+- 现有安装器和 updater 继续只验标准四件包，并在网页更新计划阶段按 foundation 摘要拒绝跨基础更新。旧实例不会因此获得跨基础网页热更能力；该声明生成的四件候选用于构建新的可更新基线。
+- 该四件候选正式发布后，新实例首次以 `--github-stable` 正式安装时建立绑定新基础的更新槽。后续同基础版本必须移除 `update-baseline` 声明、把该正式版写入 `native-previous.json` 作为前序 pin，并按普通候选完成三项隔离验收，才能继续网页热更。失败、续跑或再次变更基础都必须重新人工批准和构建，不自动恢复、不复用失败标签。
+- `verify-build`、`verify-remote`、`verify` 与 `verify-previous` 继续接受标准四件 NATIVE；`verify` 核对提交声明与制品形态一致，`verify-previous` 核对前序正式版提交声明，避免任意四件包在不声明的情况下改变基础。`foundation-only` 三件候选仍不是 Release，禁止建草稿、上传晋级或设为 Latest；现有正式读者和旧安装器不会接受三件 Latest。原实例不接收此候选，不清空数据、不切换网址。已占用标签不得移动、重用。
