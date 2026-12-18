@@ -256,6 +256,18 @@ def test_availability_refuses_an_existing_draft_release(monkeypatch):
         flow.check_remote_availability(ROOT, "0.1.9", "a" * 40, "gh", {})
 
 
+def test_availability_reads_paginated_workflow_run_objects(monkeypatch):
+    monkeypatch.setattr(flow, "run", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(flow, "github_releases", lambda *_args, **_kwargs: [])
+    pages = [
+        {"total_count": 2, "workflow_runs": [{"status": "completed"}]},
+        {"total_count": 2, "workflow_runs": [{"status": "queued"}]},
+    ]
+    monkeypatch.setattr(flow, "gh_api", lambda *_args, **_kwargs: pages)
+    with pytest.raises(RuntimeError, match="already active"):
+        flow.check_remote_availability(ROOT, "0.1.9", "a" * 40, "gh", {})
+
+
 @pytest.mark.parametrize("url", [
     "https://github.com/Frankly666/pivot-agent-console.git",
     "https://github.com/Frankly666/pivot-agent-console",

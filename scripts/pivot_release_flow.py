@@ -178,9 +178,13 @@ def check_remote_availability(repo, version, commit, gh, env):
             f"Release or draft {tag} already exists; never overwrite it")
     pages = gh_api(gh, f"repos/{REPOSITORY}/actions/workflows/tag-candidate.yml/runs?per_page=100",
                    env=env, paginate=True)
-    require(isinstance(pages, list) and pages and all(isinstance(page, list) for page in pages),
+    require(isinstance(pages, list) and pages and all(
+        isinstance(page, dict) and isinstance(page.get("workflow_runs"), list) for page in pages),
             "GitHub Actions run history is incomplete")
-    runs = {"workflow_runs": [item for page in pages for item in page]}
+    runs = {"workflow_runs": [
+        item for page in pages for item in page["workflow_runs"]
+        if isinstance(item, dict)
+    ]}
     active = [
         item for item in runs.get("workflow_runs", [])
         if item.get("status") in {"queued", "in_progress", "waiting", "requested", "pending"}
