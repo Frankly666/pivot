@@ -79,6 +79,7 @@ def _receipt(profile, args, now):
     ensure(app.st_uid == profile.app_uid and stat.S_IMODE(app.st_mode) == 0o700 and app.st_gid > 0
            and pivot.matches(r"/[a-zA-Z0-9_./-]+", str(profile.app_base)), "invalid private app home")
     unit = service_unit(profile.app_base, profile.app_uid, app.st_gid, pin,
+                        guard_python=seal["source"],
                         managed=(args.profile, args.profile_sha256))
     index = read(pivot.INDEX, pivot.MIB)
     bundle = read(pivot.BUNDLE, 2*pivot.MIB)

@@ -44,7 +44,8 @@ def installation(tmp_path, monkeypatch):
         installation = {"mode": "intranet-http", "origin": sample.ORIGIN, "version": sample.VERSION,
                         "ingress_uid": sample.UID, "manifest_sha256": sha((receipt / "manifest.json").read_bytes()),
                         "build": sample.COMMIT, "tree": sample.TREE, "sequence": 1}
-        runtime = encode({"bootstrap": first["bootstrap_sha256"], "installation_sha256": sha(encode(installation))})
+        runtime = encode({"bootstrap": first["bootstrap_sha256"], "installation_sha256": sha(encode(installation)),
+                          "source": "/opt/pivot-python-3.12.16/bin/python3.12"})
         proof = encode({"v": 1, "instance": sample.INSTANCE, "profile_sha256": "e"*64, "schema": "0003",
                         "worker_protocol": 2, "runtime_sha256": sha(runtime),
                         "manifest_sha256": installation["manifest_sha256"]})
@@ -148,6 +149,15 @@ def installation(tmp_path, monkeypatch):
 def opts(i):
     return SimpleNamespace(version=sample.VERSION, build_commit=sample.COMMIT, build_tree=sample.TREE,
                            bootstrap_sha256=i.first["bootstrap_sha256"], github_stable=True)
+
+
+def test_managed_unit_binds_sealed_base_interpreter(installation):
+    i = installation
+    source = json.loads((i.args.receipt / "runtime.seal").read_bytes())["source"]
+    unit = init._receipt(i.profile, i.args, datetime.now(timezone.utc))[2].decode("ascii")
+    assert source == "/opt/pivot-python-3.12.16/bin/python3.12"
+    assert unit.count(f"={source} -I -B -S /usr/local/libexec/pivot2-v1/bootstrap.py") == 2
+    assert "/usr/bin/python3" not in unit
 
 
 def test_acquire_and_unpack(installation, tmp_path):
