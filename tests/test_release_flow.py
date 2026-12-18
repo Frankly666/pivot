@@ -996,6 +996,27 @@ def test_execute_remote_task_checks_and_resets_in_one_connection(tmp_path, monke
         assert result.returncode != 0 and not sentinel.exists()
 
 
+def test_remote_python_selector_skips_the_old_system_default(tmp_path):
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    modern = binaries / "python3.12"
+    modern.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    modern.chmod(0o755)
+    old = binaries / "python3"
+    old.write_text("#!/bin/sh\nexit 1\n")
+    old.chmod(0o755)
+    boot = flow.PYTHON_BOOT.replace("/usr/bin", str(binaries))
+    selected = subprocess.run(
+        ["/bin/sh", "-c", boot, "pivot-test", "print('selected')"],
+        capture_output=True, text=True, timeout=30)
+    assert selected.returncode == 0 and selected.stdout.strip() == "selected"
+    modern.unlink()
+    missing = subprocess.run(
+        ["/bin/sh", "-c", boot, "pivot-test", "print('must not run')"],
+        capture_output=True, text=True, timeout=30)
+    assert missing.returncode != 0 and "no Python 3.11 or newer" in missing.stderr
+
+
 def test_execute_remote_task_rejects_misplaced_receipt(tmp_path, monkeypatch):
     args, state = remote_task_fixture(tmp_path)
     monkeypatch.setattr(flow, "upload_tree", lambda _r, _c, _b, _base, _req, archive: archive.write_bytes(b"tar"))

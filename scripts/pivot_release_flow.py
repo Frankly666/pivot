@@ -311,6 +311,10 @@ def remote(host, command, *, sudo, input_data=None, timeout=1800):
     return run(host + [remote_command], timeout=timeout, input_data=input_data)
 
 
+def python_command(script, *arguments):
+    return ["/bin/sh", "-c", PYTHON_BOOT, "pivot-acceptance-python", script, *arguments]
+
+
 HOST_IDENTITY_CODE = r"""
 import base64, hashlib, os, pathlib, platform, re, socket, stat, subprocess
 
@@ -420,6 +424,18 @@ def fresh_host_problems():
     return problems
 """
 
+PYTHON_BOOT = r"""
+script=$1
+shift
+for python in /usr/bin/python3.12 /usr/bin/python3.11 /usr/bin/python3; do
+    [ -x "$python" ] || continue
+    "$python" -I -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1 || continue
+    exec "$python" -I -B -c "$script" "$@"
+done
+printf '%s\n' 'isolated host has no Python 3.11 or newer interpreter' >&2
+exit 1
+"""
+
 HOST_PROBE = r"""
 import json, os, sys
 """ + HOST_IDENTITY_CODE + r"""
@@ -427,7 +443,7 @@ arguments = sys.argv[1:]
 mode = arguments[0] if arguments else "identity"
 expected = arguments[1] if len(arguments) > 1 else ""
 if sys.version_info < (3, 11):
-    raise SystemExit("system /usr/bin/python3 is older than 3.11")
+    raise SystemExit("acceptance Python is older than 3.11")
 identity = host_identity()
 problems = list(identity["problems"])
 marker = isolated_marker_problem()
@@ -520,7 +536,7 @@ def receive_and_execute(config, source, identity):
     try:
         numeric = ("payload_size", "member_limit", "byte_limit", "runner_timeout")
         if (any(type(config.get(key)) is not int or config[key] <= 0 for key in numeric)
-                or config["runner_timeout"] > 7200 or not isinstance(config.get("runner_python"), str)
+                or config["runner_timeout"] > 7200
                 or not re.fullmatch(r"[0-9a-f]{64}", str(config.get("payload_sha256", "")))
                 or config["payload_size"] > config["byte_limit"]):
             return {"state": "rejected", "error": "invalid acceptance receiver configuration"}
@@ -582,7 +598,7 @@ def receive_and_execute(config, source, identity):
         env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1",
                "PIVOT_ACCEPTANCE_RUN_ID": str(config["run_id"])}
         try:
-            result = subprocess.run([config["runner_python"], "-I", "-B", str(runner),
+            result = subprocess.run([sys.executable, "-I", "-B", str(runner),
                                      "--request", str(request)], stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     timeout=config["runner_timeout"], env=env)
@@ -661,7 +677,7 @@ def require_host_facts(facts, instance):
 
 def probe_host(host, sudo, *, expected_instance=None, require_fresh=False):
     arguments = ["fresh" if require_fresh else "identity"] + ([expected_instance] if expected_instance is not None else [])
-    output = remote(host, ["/usr/bin/python3", "-I", "-B", "-c", HOST_PROBE, *arguments],
+    output = remote(host, python_command(HOST_PROBE, *arguments),
                     sudo=sudo, timeout=60).strip()
     try:
         report = json.loads(output.splitlines()[-1])
@@ -682,7 +698,7 @@ def probe_host(host, sudo, *, expected_instance=None, require_fresh=False):
 def reset_host(host, sudo, expected_instance, reset_command):
     require(DIGEST.fullmatch(str(expected_instance)) and isinstance(reset_command, str) and reset_command.strip(),
             "isolated reset needs the approved host identity and an explicit command")
-    remote(host, ["/usr/bin/python3", "-I", "-B", "-c", HOST_PROBE, "reset", expected_instance, reset_command],
+    remote(host, python_command(HOST_PROBE, "reset", expected_instance, reset_command),
            sudo=sudo, timeout=900)
 
 
@@ -1238,7 +1254,7 @@ def receiver_command(host, sudo, config):
         json.dumps(config, sort_keys=True, separators=(",", ":")).encode("ascii")).decode("ascii")
     script = REMOTE_RECEIVER_CODE + REMOTE_RECEIVER_MAIN
     prefix = ["sudo", "-n"] if sudo else []
-    inner = shlex.join(prefix + ["/usr/bin/python3", "-I", "-B", "-c", script, encoded])
+    inner = shlex.join(prefix + python_command(script, encoded))
     return host + [inner]
 
 
@@ -1528,7 +1544,7 @@ def execute_remote_task(args, state, baseline, task):
             "payload_size": archive.stat().st_size, "payload_sha256": file_digest(archive),
             "member_limit": ACCEPTANCE_MEMBER_LIMIT, "byte_limit": ACCEPTANCE_UNPACK_LIMIT,
             "run_id": candidate["run"]["id"], "task": REMOTE_TASKS[task],
-            "runner_python": "/usr/bin/python3", "runner_timeout": 3600}
+            "runner_timeout": 3600}
         response = exchange_receiver(receiver_command(host, args.remote_sudo, config), archive, instance)
     state_name = response.get("state")
     if state_name in {"refused", "rejected"}:
