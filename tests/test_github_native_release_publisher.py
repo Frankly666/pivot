@@ -1,5 +1,6 @@
 """Synthetic release bytes; never a real tag, build proof, or release."""
 from datetime import datetime, timezone
+import hashlib
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -172,8 +173,13 @@ class NativeReleaseTests(unittest.TestCase):
         name = "pivot_worker/host.py" if change_base else "pivot_app/main.py"
         with (self.repo / name).open("ab") as changed:
             changed.write(b"# successor fixture\n")
-        if declare:
+        if declare == "both":
             (self.repo / native.DECLARATION).write_bytes(b"foundation-only\n")
+            (self.repo / native.UPDATE_DECLARATION).write_bytes(b"update-baseline\n")
+        elif declare in (True, "foundation-only"):
+            (self.repo / native.DECLARATION).write_bytes(b"foundation-only\n")
+        elif declare == "update-baseline":
+            (self.repo / native.UPDATE_DECLARATION).write_bytes(b"update-baseline\n")
         self.git("add", ".")
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                  "commit", "-m", "candidate fixture")
@@ -214,6 +220,45 @@ class NativeReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(native.UpdateError, "unchanged foundation"):
             self.build_next(prior, where)
         self.assertFalse(where.exists())
+
+    def test_update_baseline_declaration_refuses_unchanged_foundation(self):
+        _, prior, where = self.successor(change_base=False, declare="update-baseline")
+        with self.assertRaisesRegex(native.UpdateError, "unchanged foundation"):
+            native.preflight_kind(self.repo, self.commit, prior)
+        with self.assertRaisesRegex(native.UpdateError, "unchanged foundation"):
+            self.build_next(prior, where)
+        self.assertFalse(where.exists())
+
+    def test_mutually_exclusive_declarations_are_refused(self):
+        _, prior, where = self.successor(change_base=True, declare="both")
+        with self.assertRaisesRegex(native.UpdateError, "mutually exclusive"):
+            native.preflight_kind(self.repo, self.commit, prior)
+        with self.assertRaisesRegex(native.UpdateError, "mutually exclusive"):
+            self.build_next(prior, where)
+        self.assertFalse(where.exists())
+
+    def test_update_baseline_build_is_standard_four_asset_native_candidate(self):
+        previous, prior, where = self.successor(change_base=True, declare="update-baseline")
+        self.assertEqual(native.preflight_kind(self.repo, self.commit, prior), "update-baseline")
+        self.build_next(prior, where)
+        now = datetime.now(timezone.utc)
+        raw = (where / native.INDEX).read_bytes()
+        doc, manifest = native.candidate_index(raw, "0.1.1", now)
+        self.assertEqual(doc["source"], native.NATIVE)
+        self.assertIsNotNone(manifest)
+        self.assertNotEqual(doc["foundation"], previous["foundation"])
+        self.assertEqual({path.name for path in where.iterdir()},
+                         {native.INDEX, doc["source_name"], manifest.archive_sha256 + ".tar"})
+        native.predecessor_bytes(prior.read_bytes(), doc, now, allow_foundation_change=True)
+        with self.assertRaisesRegex(native.UpdateError, "Web update cannot change"):
+            native.predecessor_bytes(prior.read_bytes(), doc, now)
+        native.require_artifact_declaration(self.repo, doc, manifest)
+        (where / native.BUNDLE).write_bytes(b"synthetic evidence only\n")
+        verified_doc, verified_manifest, measured = native.local_assets(where, "0.1.1")
+        self.assertEqual((verified_doc, verified_manifest), (doc, manifest))
+        self.assertEqual(len(measured), 4)
+        with self.assertRaisesRegex(native.UpdateError, "differs from committed declaration"):
+            native.require_artifact_declaration(self.repo, doc, None)
 
     def test_cold_only_build_projection_predecessor_and_asset_set(self):
         previous, prior, where = self.successor(change_base=True, declare=True)
@@ -260,6 +305,46 @@ class NativeReleaseTests(unittest.TestCase):
         (where / doc["source_name"]).unlink()
         with self.assertRaises(native.UpdateError):
             native.local_assets(where, "0.1.1")
+
+    def test_verify_previous_accepts_update_baseline_and_refuses_conflicting_declaration(self):
+        _, prior, where = self.successor(change_base=True, declare="update-baseline")
+        self.build_next(prior, where)
+        raw = (where / native.INDEX).read_bytes()
+        doc, _ = native.index(raw, "0.1.1", datetime.now(timezone.utc))
+        readback = self.root / "previous-readback"
+        readback.mkdir()
+        (readback / native.INDEX).write_bytes(raw)
+        (readback / native.BUNDLE).write_bytes(b"synthetic proof only\n")
+        gh = self.root / "gh"
+        gh.write_bytes(b"#!/bin/sh\nexit 0\n")
+        gh.chmod(0o755)
+        package_tree, release_tree = "9" * 40, "8" * 40
+        def tree_replies(declarations):
+            entries = [{"path": name, "mode": "100644", "type": "blob",
+                        "sha": native.git_blob_sha(declarations[name])}
+                       for name in declarations]
+            return {
+                f"/git/commits/{doc['commit']}": {
+                    "sha": doc["commit"], "tree": {"sha": doc["tree"]}},
+                f"/git/trees/{doc['tree']}": {
+                    "sha": doc["tree"], "truncated": False,
+                    "tree": [{"path": "packaging", "mode": "040000", "type": "tree", "sha": package_tree}]},
+                f"/git/trees/{package_tree}": {
+                    "sha": package_tree, "truncated": False,
+                    "tree": [{"path": "release", "mode": "040000", "type": "tree", "sha": release_tree}]},
+                f"/git/trees/{release_tree}": {
+                    "sha": release_tree, "truncated": False, "tree": entries},
+            }
+        replies = tree_replies({"update-baseline": b"update-baseline\n"})
+        remote = SimpleNamespace(api=replies.__getitem__)
+        with patch.object(native, "verify_actions", return_value={}), patch.object(
+                native, "verify_remote"), patch.object(native, "GitHubReads", return_value=remote), patch.object(
+                native, "run_gh", return_value=b""):
+            self.assertEqual(native.verify_previous(readback, "0.1.1", gh),
+                             hashlib.sha256(raw).hexdigest())
+            replies.update(tree_replies({"foundation-only": b"foundation-only\n"}))
+            with self.assertRaisesRegex(native.UpdateError, "conflicting committed declaration"):
+                native.verify_previous(readback, "0.1.1", gh)
 
     def test_cold_install_requires_matching_live_predecessor_and_proof_attempt(self):
         previous, prior, where = self.successor(change_base=True, declare=True)

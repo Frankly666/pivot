@@ -67,10 +67,26 @@ jobs:
           test "$(git cat-file tag "$GITHUB_REF" | sed -n '1,3p')" = "$(printf 'object %s\ntype commit\ntag %s' "$GITHUB_SHA" "$GITHUB_REF_NAME")"
           test -z "$(git status --porcelain --untracked-files=no)"
           printf 'tree=%s\n' "$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+          cold=false
+          baseline=false
           if git ls-tree "$GITHUB_SHA" -- packaging/release/foundation-only | grep -q .; then
             test -f packaging/release/foundation-only && test ! -L packaging/release/foundation-only
             printf 'foundation-only\n' | cmp - packaging/release/foundation-only
+            cold=true
+          fi
+          if git ls-tree "$GITHUB_SHA" -- packaging/release/update-baseline | grep -q .; then
+            test -f packaging/release/update-baseline && test ! -L packaging/release/update-baseline
+            printf 'update-baseline\n' | cmp - packaging/release/update-baseline
+            baseline=true
+          fi
+          if [[ "$cold" == true && "$baseline" == true ]]; then
+            echo 'foundation-only and update-baseline declarations are mutually exclusive' >&2
+            exit 1
+          fi
+          if [[ "$cold" == true ]]; then
             echo 'kind=foundation-only' >> "$GITHUB_OUTPUT"
+          elif [[ "$baseline" == true ]]; then
+            echo 'kind=update-baseline' >> "$GITHUB_OUTPUT"
           else
             echo 'kind=normal' >> "$GITHUB_OUTPUT"
           fi
@@ -273,7 +289,7 @@ jobs:
           doc = json.loads(raw)
           tag = env["GITHUB_REF_NAME"]
           cold = env["KIND"] == "foundation-only"
-          if env["KIND"] not in {"normal", "foundation-only"}:
+          if env["KIND"] not in {"normal", "foundation-only", "update-baseline"}:
               raise SystemExit("Unknown candidate kind")
           expected = {"v": 1, "source": "github-foundation-only-v1" if cold else "github-immutable-v1", "repository": "Frankly666/pivot-agent-console",
                       "repository_id": 1487027785, "tag": tag, "version": tag[1:], "commit": env["GITHUB_SHA"],

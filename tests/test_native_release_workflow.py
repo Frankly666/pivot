@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -97,6 +98,11 @@ class NativeReleaseWorkflow(unittest.TestCase):
             target.parent.mkdir()
             target.write_bytes(canonical(INDEX))
             self.run_gate(2, root, True)
+            self.run_gate(2, root, True, KIND="update-baseline")
+            target.write_bytes(canonical(INDEX | {"source": "github-foundation-only-v1"}))
+            self.run_gate(2, root, False, KIND="update-baseline",
+                          INDEX_SHA=hashlib.sha256(target.read_bytes()).hexdigest())
+            target.write_bytes(canonical(INDEX))
             self.run_gate(2, root, False, INDEX_SHA="0" * 64)
             self.run_gate(2, root, False, TREE_SHA="0" * 40)
             for modified in ({"repository_id": 1}, {"tag": "v0.1.1"}, {"commit": "2" * 40},
@@ -107,6 +113,42 @@ class NativeReleaseWorkflow(unittest.TestCase):
             target.write_bytes(canonical(INDEX))
             (target.parent / "extra").touch()
             self.run_gate(2, root, False)
+
+    def test_tag_gate_classifies_declarations_and_rejects_mutual_exclusion(self):
+        step = SPEC["jobs"]["build"]["steps"][2]["run"]
+        snippet = step[step.index("cold=false"):step.index("for pin in")]
+        cases = [
+            ({}, True, "kind=normal\n"),
+            ({"foundation-only": b"foundation-only\n"}, True, "kind=foundation-only\n"),
+            ({"update-baseline": b"update-baseline\n"}, True, "kind=update-baseline\n"),
+            ({"foundation-only": b"foundation-only\n", "update-baseline": b"update-baseline\n"}, False, ""),
+            ({"update-baseline": b"wrong\n"}, False, ""),
+        ]
+        for files, ok, expected in cases:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                repo = root / "repo"
+                declarations = repo / "packaging/release"
+                declarations.mkdir(parents=True)
+                for name, raw in files.items():
+                    (declarations / name).write_bytes(raw)
+                subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+                subprocess.run(["git", "-C", str(repo), "config", "user.name", "Fixture"], check=True)
+                subprocess.run(["git", "-C", str(repo), "config", "user.email", "fixture@example.invalid"],
+                               check=True)
+                subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+                subprocess.run(["git", "-C", str(repo), "-c", "commit.gpgsign=false",
+                                "commit", "-q", "--allow-empty", "-m", "fixture"], check=True)
+                sha = subprocess.check_output(
+                    ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+                output = root / "github-output"
+                output.write_text("", encoding="utf-8")
+                proc = subprocess.run(
+                    ["bash", "-euo", "pipefail", "-c", snippet], cwd=repo,
+                    env=dict(os.environ, GITHUB_SHA=sha, GITHUB_OUTPUT=str(output)),
+                    capture_output=True, text=True)
+                self.assertEqual(proc.returncode == 0, ok, proc.stderr)
+                self.assertEqual(output.read_text(encoding="utf-8"), expected)
 
     def test_bundle_gate_binds_single_subject_and_rejects_duplicates(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -64,11 +64,20 @@ ACCEPTANCE_UNPACK_LIMIT = ACCEPTANCE_CODE_LIMIT + 2 * SOURCE_LIMIT + 16 * MIB
 ACCEPTANCE_BASE = "/var/lib/pivot2-acceptance"
 CANDIDATE_NORMAL = "normal"
 CANDIDATE_COLD = "foundation-only"
+CANDIDATE_UPDATE_BASELINE = "update-baseline"
+FOUNDATION_ONLY_DECLARATION = "packaging/release/foundation-only"
+UPDATE_BASELINE_DECLARATION = "packaging/release/update-baseline"
 
 
 def require(ok, message):
     if not ok:
         raise RuntimeError(message)
+
+
+def required_tasks(kind):
+    require(kind in {CANDIDATE_NORMAL, CANDIDATE_COLD, CANDIDATE_UPDATE_BASELINE},
+            "candidate kind is invalid")
+    return TASKS if kind == CANDIDATE_NORMAL else TASKS[:1]
 
 
 def now():
@@ -621,11 +630,24 @@ def receive_and_execute(config, source, identity):
                "PIVOT_ACCEPTANCE_RUN_ID": str(config["run_id"])}
         if credential:
             env["GH_TOKEN"] = credential.decode("ascii")
+        runner_request = request
         try:
-            result = subprocess.run([sys.executable, "-I", "-B", str(runner),
-                                     "--request", str(request)], stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    timeout=config["runner_timeout"], env=env)
+            request_document = json.loads(request.read_bytes())
+            if isinstance(request_document, dict) and request_document.get("kind") == "update-baseline":
+                normalized = dict(request_document, kind="normal")
+                fd, name = tempfile.mkstemp(prefix=".runner-request-", dir=final_root)
+                with os.fdopen(fd, "wb") as output:
+                    output.write(json.dumps(normalized, sort_keys=True, separators=(",", ":")).encode("ascii"))
+                os.chmod(name, 0o600)
+                runner_request = pathlib.Path(name)
+            try:
+                result = subprocess.run([sys.executable, "-I", "-B", str(runner),
+                                         "--request", str(runner_request)], stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        timeout=config["runner_timeout"], env=env)
+            finally:
+                if runner_request != request:
+                    runner_request.unlink(missing_ok=True)
         except Exception as error:
             return {"state": "unknown", "error": "isolated runner did not finish: " + str(error)[:300]}
         lines = [line for line in result.stdout.decode("utf-8", "replace").splitlines() if line.strip()]
@@ -948,7 +970,31 @@ def verify_candidate_bundle(repo, version, directory, gh, env, run_id):
     return output.strip().splitlines()[-1]
 
 
-def candidate_kind(bundle, version, commit, tree):
+def committed_declaration(repo, commit, path, expected):
+    rows = run(["git", "-C", repo, "ls-tree", "-z", commit, "--", path])
+    if not rows:
+        return False
+    label = Path(path).name
+    require(re.fullmatch(r"100644 blob [0-9a-f]{40}\t" + re.escape(path) + "\x00", rows),
+            f"invalid committed {label} declaration")
+    blob = run(["git", "-C", repo, "cat-file", "blob", f"{commit}:{path}"], binary=True)
+    require(blob == expected, f"invalid committed {label} declaration")
+    return True
+
+
+def candidate_declaration(repo, commit):
+    cold = committed_declaration(
+        repo, commit, FOUNDATION_ONLY_DECLARATION, b"foundation-only\n")
+    baseline = committed_declaration(
+        repo, commit, UPDATE_BASELINE_DECLARATION, b"update-baseline\n")
+    require(not (cold and baseline),
+            "foundation-only and update-baseline declarations are mutually exclusive")
+    if cold:
+        return CANDIDATE_COLD
+    return CANDIDATE_UPDATE_BASELINE if baseline else CANDIDATE_NORMAL
+
+
+def candidate_kind(bundle, version, commit, tree, repo=None):
     bundle = Path(bundle)
     document = read_json(bundle / INDEX)
     require(isinstance(document, dict) and document.get("version") == version
@@ -956,14 +1002,19 @@ def candidate_kind(bundle, version, commit, tree):
             and document.get("tree") == tree,
             "candidate index does not match the approved tag, commit and tree")
     source = document.get("source")
+    declared = candidate_declaration(ROOT if repo is None else Path(repo), commit)
     names = {INDEX, BUNDLE, f"pivot-{version}-linux-amd64-source.tar"}
     if source == installer.COLD:
+        require(declared == CANDIDATE_COLD,
+                "three-piece candidate requires a foundation-only declaration")
         kind = CANDIDATE_COLD
     elif source == installer.NATIVE and isinstance(document.get("manifest"), dict):
         update = str(document["manifest"].get("archive_sha256", "")) + ".tar"
         require(DIGEST.fullmatch(update[:-4]), "candidate update asset identity is invalid")
         names.add(update)
-        kind = CANDIDATE_NORMAL
+        require(declared in {CANDIDATE_NORMAL, CANDIDATE_UPDATE_BASELINE},
+                "four-piece candidate cannot use a foundation-only declaration")
+        kind = declared
     else:
         raise RuntimeError("candidate index has an unsupported source kind")
     require({path.name for path in bundle.iterdir()} == names,
@@ -1075,11 +1126,11 @@ def download_baseline(gh, env, repo, previous, directory):
 
 def bundle_summary(bundle, kind, version):
     bundle, names = Path(bundle), {INDEX, BUNDLE, f"pivot-{version}-linux-amd64-source.tar"}
-    if kind == CANDIDATE_NORMAL:
+    if kind in {CANDIDATE_NORMAL, CANDIDATE_UPDATE_BASELINE}:
         document = read_json(bundle / INDEX)
         manifest = document.get("manifest") if isinstance(document, dict) else None
         require(isinstance(manifest, dict) and DIGEST.fullmatch(str(manifest.get("archive_sha256", ""))),
-                "normal candidate index has no update archive identity")
+                "four-piece candidate index has no update archive identity")
         names.add(manifest["archive_sha256"] + ".tar")
     elif kind != CANDIDATE_COLD:
         raise RuntimeError("candidate kind is invalid")
@@ -1133,7 +1184,13 @@ def make_request(state, baseline, task, remote_root):
             "baseline_tree": baseline["tree"], "baseline_bootstrap_sha256": baseline["bootstrap_sha256"],
             "baseline_bootstrap": remote_root + "/baseline/bootstrap.py",
         })
-    elif kind != CANDIDATE_COLD:
+    elif kind == CANDIDATE_COLD:
+        require(task == "fresh_install" and baseline is None,
+                "cold candidate only runs fresh install without a Web baseline")
+    elif kind == CANDIDATE_UPDATE_BASELINE:
+        require(task == "fresh_install" and baseline is None,
+                "update-baseline candidate only runs fresh install without a Web baseline")
+    else:
         raise RuntimeError("candidate kind is invalid")
     return request
 
@@ -1209,10 +1266,14 @@ def upload_tree(repo, commit, bundle, baseline, request, archive):
         source = f"pivot-{request['version']}-linux-amd64-source.tar"
         updates = {name for name in names if name.endswith(".tar") and DIGEST.fullmatch(name[:-4])}
         kind = request.get("kind")
-        if kind == CANDIDATE_NORMAL:
+        if kind in {CANDIDATE_NORMAL, CANDIDATE_UPDATE_BASELINE}:
             require(len(bundle_files) == len(names) == 4 and INDEX in names and BUNDLE in names
-                    and source in names and len(updates) == 1 and isinstance(baseline, dict),
-                    "normal acceptance bundle must contain the verified four files and baseline")
+                    and source in names and len(updates) == 1,
+                    "four-piece acceptance bundle must contain the verified four files")
+            if kind == CANDIDATE_NORMAL:
+                require(isinstance(baseline, dict), "normal acceptance bundle requires the verified baseline")
+            else:
+                require(baseline is None, "update-baseline acceptance bundle must not carry a baseline")
         elif kind == CANDIDATE_COLD:
             require(len(bundle_files) == len(names) == 3 and names == {INDEX, BUNDLE, source}
                     and baseline is None, "cold acceptance bundle must contain the verified three files")
@@ -1422,7 +1483,7 @@ def validate_task_checks(candidate, instance, kind):
     proof = checks.get("artifact_proof")
     require(isinstance(proof, dict) and proof.get("status") == "passed",
             "candidate artifact proof is not recorded as passed")
-    mandatory = TASKS[:1] if kind == CANDIDATE_COLD else TASKS
+    mandatory = required_tasks(kind)
     for task in TASKS:
         record = checks.get(task)
         require(isinstance(record, dict), f"{task} evidence is missing")
@@ -1496,7 +1557,7 @@ def resume_candidate(state, args, repo, tree, run_dir, claim, live_run, live_tag
             and Path(recorded_bundle).resolve(strict=False) == bundle.resolve(strict=False),
             "candidate bundle path is not the recorded run directory")
     kind = candidate.get("kind")
-    require(candidate_kind(bundle, args.version, args.commit, tree) == kind,
+    require(candidate_kind(bundle, args.version, args.commit, tree, repo) == kind,
             "candidate kind differs from its verified index")
     artifacts = bundle_summary(bundle, kind, args.version)
     require(artifacts == candidate.get("artifacts") == recorded.get("artifacts")
@@ -1515,7 +1576,7 @@ def resume_candidate(state, args, repo, tree, run_dir, claim, live_run, live_tag
                 and file_digest(bootstrap) == baseline.get("bootstrap_sha256"),
                 "recorded baseline bootstrap no longer matches")
     else:
-        require(baseline is None, "cold candidate must not carry a Web baseline")
+        require(baseline is None, "non-normal candidate must not carry a Web baseline")
     validate_task_checks(candidate, approved_host_instance(state), kind)
     return candidate, baseline
 
@@ -1526,7 +1587,7 @@ def prepare_candidate(state, args, repo, tree, parent, run_dir, claim, gh, env):
     try:
         run = fetch_run_bundle(gh, env, args.version, args.commit, args.run_id, temporary / "bundle")
         verification = verify_candidate_bundle(repo, args.version, temporary / "bundle", gh, env, args.run_id)
-        kind = candidate_kind(temporary / "bundle", args.version, args.commit, tree)
+        kind = candidate_kind(temporary / "bundle", args.version, args.commit, tree, repo)
         tag_proof = verify_candidate_tag(gh, env, state["preflight"]["tag"], args.commit, tree)
         baseline = (download_baseline(gh, env, repo, state["preflight"]["previous"], temporary / "baseline")
                     if kind == CANDIDATE_NORMAL else None)
@@ -1548,7 +1609,7 @@ def prepare_candidate(state, args, repo, tree, parent, run_dir, claim, gh, env):
     })
     checks = {"artifact_proof": {"status": "passed", "detail": verification},
               **{task: {"status": "pending", "attempts": []} for task in TASKS}}
-    if kind == CANDIDATE_COLD:
+    if kind != CANDIDATE_NORMAL:
         for task in TASKS[1:]:
             checks[task]["status"] = "not_applicable"
     candidate = {
@@ -1603,11 +1664,12 @@ def execute_tasks(args, state, baseline, backend="real", verify_live=None):
     checks, kind = candidate["checks"], candidate.get("kind", CANDIDATE_NORMAL)
     real = backend == "real" and candidate.get("evidence_kind") != "simulation"
     if real:
-        require(kind in {CANDIDATE_NORMAL, CANDIDATE_COLD}, "candidate kind is missing")
+        require(kind in {CANDIDATE_NORMAL, CANDIDATE_COLD, CANDIDATE_UPDATE_BASELINE},
+                "candidate kind is missing")
         require(callable(verify_live), "real acceptance needs live GitHub verification")
         validate_task_checks(candidate, approved_host_instance(state), kind)
         require_no_unfinished_execution(state)
-    mandatory = TASKS[:1] if kind == CANDIDATE_COLD else TASKS
+    mandatory = required_tasks(kind)
     for task in TASKS:
         if task not in mandatory:
             continue
@@ -1735,7 +1797,7 @@ def accept(args):
             save_json(state_path, state)
             raise
         candidate = state["candidate"]
-        publishable = bool(ready and candidate.get("kind") == CANDIDATE_NORMAL)
+        publishable = bool(ready and candidate.get("kind") in {CANDIDATE_NORMAL, CANDIDATE_UPDATE_BASELINE})
         candidate["candidate_acceptance"] = "passed" if ready else "blocked"
         candidate["release_ready"], candidate["formal_release"], state["release_ready"] = publishable, False, publishable
         if ready:

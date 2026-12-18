@@ -1,6 +1,6 @@
 # 维护者：一次预检、一次构建、可续跑的隔离验收
 
-本流程复用现有受保护标签工作流 `.github/workflows/tag-candidate.yml`、固定依赖摘要、`scripts/pivot_github_native_release.py verify-build` 和 GitHub 原生证明。它只负责候选构建后的隔离验收，**不会合并 `main`、不会创建 Release、不会修改生产实例**。仅普通四件候选有后续正式发布路径，仍须人工明确批准，并严格按 [GitHub 原生发行流程](../release/GITHUB-NATIVE.md) 建草稿、上传同一次运行的四件制品、核验后发布不可变正式版。
+本流程复用现有受保护标签工作流 `.github/workflows/tag-candidate.yml`、固定依赖摘要、`scripts/pivot_github_native_release.py verify-build` 和 GitHub 原生证明。它只负责候选构建后的隔离验收，**不会合并 `main`、不会创建 Release、不会修改生产实例**。普通四件候选与 `update-baseline` 四件候选可进入后续人工正式发布路径，仍须人工明确批准，并严格按 [GitHub 原生发行流程](../release/GITHUB-NATIVE.md) 建草稿、上传同一次运行的四件制品、核验后发布不可变正式版；`update-baseline` 只在独立主机验证空机首装，两个 Web 更新项为 `not_applicable`。
 
 ## 维护者命令
 
@@ -39,7 +39,7 @@ python3 scripts/pivot_release_flow.py accept \
   --reset-command "$ADMIN_RESET_TO_CLEAN_SNAPSHOT"
 ```
 
-本轮只能从同一个 `run_id` 下载一次批次：三个 Actions artifacts 分别携带 payload、索引和证明；普通候选恰好四件文件，仅冷装候选恰好三件，然后用仓库原有 `verify-build` 核验 GitHub 原生构建证明，再复核远端附注标签、提交和树。任何校验失败都停在验收前，不启动测试机。
+本轮只能从同一个 `run_id` 下载一次批次：三个 Actions artifacts 分别携带 payload、索引和证明；普通候选与 `update-baseline` 候选恰好四件文件，仅 `foundation-only` 冷装候选恰好三件，然后用仓库原有 `verify-build` 核验 GitHub 原生构建证明，再复核远端附注标签、提交和树。任何校验失败都停在验收前，不启动测试机。
 
 只有“候选已完整登记，且已验制品仍一致”的明确续跑才接受 `--resume`。任何断链、非零退出、确认不明或清理失败都立即冻结为结果不明、不可发布，不自动 reset、清理、重试或换机；人工确认旧现场后再使用新批准和新状态文件。半下载、待转正、待登记、证据缺失或错机都不自动恢复，也不承诺丢失回执后仍能救回现场。续跑不重新构建、不重新下载批次，调度端只向 GitHub 复核当前运行元数据：
 
@@ -53,7 +53,7 @@ python3 scripts/pivot_release_flow.py accept \
   --reset-command "$ADMIN_RESET_TO_CLEAN_SNAPSHOT"
 ```
 
-`--resume` 开始前先把既有判定降为待核验、不可发布，再核对批准主机仍为原绑定实例，并以只读方式复核当前唯一 run、附注标签和不可变 Latest。只有候选完整登记、制品与批准记录一致且任务证据完整时才跳过已完成项：必测项必须有非空尝试、顶层与末次均为 passed，并带该项真实隔离主机回执。半下载、待转正、待登记、缺失或损坏证据、错机及字段损坏都停止；普通候选只重验未通过项，冷装只测首装且始终不可发布。查看证据：
+`--resume` 开始前先把既有判定降为待核验、不可发布，再核对批准主机仍为原绑定实例，并以只读方式复核当前唯一 run、附注标签和不可变 Latest。只有候选完整登记、制品与批准记录一致且任务证据完整时才跳过已完成项：必测项必须有非空尝试、顶层与末次均为 passed，并带该项真实隔离主机回执。半下载、待转正、待登记、缺失或损坏证据、错机及字段损坏都停止；普通候选三项均须真实回执，`foundation-only` 只测首装且始终不可发布，`update-baseline` 只测首装且两个 Web 项固定为 `not_applicable`。查看证据：
 
 ```sh
 python3 scripts/pivot_release_flow.py status --state /secure/release-flow/state.json
@@ -72,6 +72,14 @@ python3 scripts/pivot_release_flow.py status --state /secure/release-flow/state.
 ### 显式仅冷装候选
 
 `github-foundation-only-v1` 仅运行真实 `fresh_install`，同时检查没有登记正式更新槽。两个 Web 项显示 `not_applicable`，尝试次数为零，不是通过。从候选记录创建起及失败、续跑全过程均不可发布。冷装通过时，`candidate_acceptance` 可为 `passed`，但 `release_ready` 和 `formal_release` 仍是 `false`。没有可信隔离 marker，或无法核对当前不可变 Latest 的前序索引与证明，即停止。不要以旧安装器尝试三件 Latest，也不要在原实例试升级或回退。变更基础的人工迁移与回退方案不在此流程中。
+
+### 一次性可更新基线候选
+
+`packaging/release/update-baseline` 声明生成标准四件 `github-immutable-v1` 候选，用于一次跨基础构建新的可更新基线，不新增 source 类型。它只运行真实 `fresh_install`，`same_origin_update` 与 `bad_candidate_isolation` 固定为 `not_applicable`、尝试次数为零。两项 Web 更新没有执行，也不是通过，不能据此声称 updater 已验；本流程不要求从旧基础做跨基础 `same_origin_update`。
+
+旧实例的 updater 仍按 foundation 摘要拒绝跨基础网页更新。该四件候选正式发布后，由正式首装建立绑定新基础的更新槽；后续必须移除 `update-baseline` 声明，并以该版作为 `native-previous.json` pin，同基础普通候选才按三项真实隔离验收并继续网页热更。空机首装通过时，`candidate_acceptance` 可为 `passed`，`release_ready` 可为 `true`（仍须人工批准，`formal_release` 保持 `false`），两个 Web 项保持 `not_applicable`。失败、续跑或再次变更基础都必须重新人工批准和构建，不自动恢复。
+
+现有三件 `v0.1.20` 不在可升级路径内；不要把它当作四件正式版或已建立更新槽。变更基础的人工迁移与回退方案不在此流程中。
 
 ## 隔离主机契约
 
