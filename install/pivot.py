@@ -333,7 +333,10 @@ def inspect(raw, version, now, *, snapshot=None):
             "不是规范的首装清单。")
     purpose, channel = ("pivot-intranet-source-v1", "internal-candidate") if source else (
         "pivot-first-install", "private-rc")
-    stable = source and getattr(snapshot, "github_stable", False) is True
+    stable = source and (
+        getattr(snapshot, "github_stable", False) is True
+        or getattr(snapshot, "github_candidate", None) is not None
+    )
     if stable:
         channel = "stable"
     require(data["purpose"] == purpose and data["channel"] == channel
@@ -550,6 +553,8 @@ NATIVE = "github-immutable-v1"
 WORKFLOW = REPOSITORY + "/.github/workflows/tag-candidate.yml"
 INDEX, BUNDLE = "pivot-release.json", "pivot-release.jsonl"
 NATIVE_TIME = "9999-12-31T23:59:59Z"
+ACCEPTANCE_MARKER = Path("/etc/pivot2-acceptance/isolated")
+ACCEPTANCE_MARKER_DATA = b"pivot2-isolated-acceptance-v1\n"
 SLOT_ROOTS = frozenset("pivot_app pivot_ai pivot_ledger pivot_loop pivot_tools pivot_im".split())
 NATIVE_FIELDS = frozenset("""
 v source repository repository_id tag commit tree version sequence source_name source_sha256
@@ -559,6 +564,37 @@ source_size manifest compat foundation notes
 
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("ascii")
+
+
+def native_mode(args):
+    return bool(getattr(args, "github_stable", False)
+                or getattr(args, "github_candidate", None) is not None)
+
+
+def check_candidate_acceptance(args):
+    source = getattr(args, "github_candidate", None)
+    if source is None:
+        return "未使用隔离候选模式"
+    require(args.mode == "intranet-http" and os.geteuid() == 0,
+            "GitHub 候选只允许在隔离 systemd 主机上以 root 做验收；不会进入正式安装路径。")
+    marker = ACCEPTANCE_MARKER
+    try:
+        with regular(marker, admin=True, maximum=256) as (fd, _):
+            data = os.read(fd, 257)
+    except FileNotFoundError:
+        raise Blocked(f"缺少隔离验收标记 {marker}；拒绝在非验收主机使用未发布候选。") from None
+    except Blocked as exc:
+        raise Blocked(f"隔离验收标记不可信：{exc}") from None
+    require(data == ACCEPTANCE_MARKER_DATA,
+            "隔离验收标记内容不符；拒绝在非验收主机使用未发布候选。")
+    path = physical(Path(source))
+    try:
+        info = path.lstat()
+    except OSError:
+        raise Blocked(f"GitHub 候选目录不存在或不可读取：{path}") from None
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
+            "GitHub 候选目录必须由 root 管理、不可被其他账号改写，且不能是链接。")
+    return f"{path}（隔离验收专用；不会登记正式更新槽）"
 
 
 def verify_attestation(policy, raw, proof, commit, tag):
@@ -710,6 +746,23 @@ def native_release(policy, tmp, release, *, expected=None):
     return doc, raw, proof, snapshots[0], updates[0]
 
 
+def native_tag(doc):
+    tag, commit_id, tree_id = doc["tag"], doc["commit"], doc["tree"]
+    ref = _metadata("/git/ref/tags/" + tag)
+    obj = ref.get("object")
+    require(ref.get("ref") == "refs/tags/" + tag and type(obj) is dict and obj.get("type") == "tag"
+            and matches(r"[a-f0-9]{40}", obj.get("sha")), "需要精确的受保护附注标签。")
+    annotation = _metadata("/git/tags/" + obj["sha"])
+    target = annotation.get("object")
+    require(annotation.get("sha") == obj["sha"] and annotation.get("tag") == tag
+            and type(target) is dict and target.get("type") == "commit"
+            and target.get("sha") == commit_id, "附注标签没有指向批准提交。")
+    commit = _metadata("/git/commits/" + commit_id)
+    tree = commit.get("tree")
+    require(commit.get("sha") == commit_id and type(tree) is dict and tree.get("sha") == tree_id,
+            "批准提交与 GitHub 树不一致。")
+
+
 @contextmanager
 def _asset_stream(asset):
     def save(reply):
@@ -767,6 +820,50 @@ def acquire_stable(args, tmp):
             and latest.get("tag_name") == current["tag_name"] and latest.get("immutable") is True
             and latest.get("draft") is False and latest.get("prerelease") is False, "首装期间正式版发生变化。")
     return metadata
+
+
+def acquire_candidate(args, tmp):
+    """Acceptance-only transport for the exact four files from one successful tag build."""
+    check_candidate_acceptance(args)
+    source = physical(Path(args.github_candidate))
+    with regular(source / INDEX, maximum=MIB) as (fd, info):
+        with os.fdopen(os.dup(fd), "rb") as stream:
+            raw = stream.read(MIB + 1)
+        require(len(raw) == info["size"] and sha(raw) == info["sha256"],
+                "候选名录在读取期间发生变化。")
+    with regular(source / BUNDLE, maximum=2 * MIB) as (fd, info):
+        with os.fdopen(os.dup(fd), "rb") as stream:
+            proof = stream.read(2 * MIB + 1)
+        require(len(proof) == info["size"] and sha(proof) == info["sha256"],
+                "候选证明在读取期间发生变化。")
+    doc = verified_index(args, raw, proof, expected=(args.version, args.build_commit, args.build_tree))
+    manifest = doc["manifest"]
+    update = manifest["archive_sha256"] + ".tar"
+    expected_files = {INDEX, BUNDLE, doc["source_name"], update}
+    require({item.name for item in source.iterdir()} == expected_files,
+            "候选目录必须恰好包含首装包、更新包、名录和 Actions 证明四件制品。")
+    for name, size, checksum, limit in (
+        (doc["source_name"], doc["source_size"], doc["source_sha256"], SOURCE_LIMIT),
+        (update, manifest["archive_size"], manifest["archive_sha256"], 512 * MIB),
+    ):
+        with regular(source / name, maximum=limit) as (_, info):
+            require((info["size"], info["sha256"]) == (size, checksum),
+                    "候选制品字节与已验名录不符。")
+    native_tag(doc)
+    (tmp / INDEX).write_bytes(raw)
+    (tmp / BUNDLE).write_bytes(proof)
+    archive = tmp / "github-source.tar"
+    copied = hashlib.sha256()
+    size = 0
+    with regular(source / doc["source_name"], maximum=SOURCE_LIMIT) as (fd, _):
+        with os.fdopen(os.dup(fd), "rb") as incoming, archive.open("xb") as out:
+            while chunk := incoming.read(MIB):
+                size += len(chunk)
+                copied.update(chunk)
+                out.write(chunk)
+    require(size == doc["source_size"] and copied.hexdigest() == doc["source_sha256"],
+            "候选首装包在复制期间发生变化。")
+    return unpack_stable(args, tmp, doc, archive)
 
 
 def unpack_stable(args, tmp, doc, archive):
@@ -3028,7 +3125,7 @@ def check_private_file(path, expected, label, maximum, *, executable=False):
 
 
 def add_stable_checks(report, args):
-    if not getattr(args, "github_stable", False):
+    if not native_mode(args):
         return
     report.run("正式版参数", lambda: check_stable_inputs(args))
     verifier_check = check_private_file if getattr(args, "_managed_verifiers", False) else check_admin_file
@@ -3060,7 +3157,7 @@ def check_automatic_dependencies(args):
         missing.append("专用账号工具")
     if system_tool("systemctl") is None:
         missing.append("systemd 命令")
-    if not getattr(args, "github_stable", False) and system_tool("openssl") is None:
+    if not native_mode(args) and system_tool("openssl") is None:
         missing.append("OpenSSL")
     if missing:
         manager = package_manager()
@@ -3099,7 +3196,7 @@ def check_updater_account_plan(args):
 
 
 def check_verifiers_plan(args):
-    if not getattr(args, "github_stable", False):
+    if not native_mode(args):
         return "非 GitHub 原生模式"
     values = [getattr(args, k, None) for k in ("gh", "gh_sha256", "trusted_root", "trusted_root_sha256")]
     if not any(value is not None for value in values):
@@ -3229,7 +3326,8 @@ def plan_host(args):
     report.run("更新控制器账号", lambda: check_updater_account_plan(args))
     report.run("专用入口 UID", lambda: check_ingress_uid(args, allow_create=True))
     report.run("官方 Magpie", lambda: check_magpie_source(args, allow_download=True))
-    report.run("正式版参数", lambda: check_stable_inputs(args) if getattr(args, "github_stable", False)
+    report.run("隔离验收主机", lambda: check_candidate_acceptance(args))
+    report.run("正式版参数", lambda: check_stable_inputs(args) if native_mode(args)
                else "非 GitHub 原生模式")
     report.run("GitHub 验证器与 Sigstore 根", lambda: check_verifiers_plan(args))
     report.run("服务登记", check_service_registration)
@@ -3251,16 +3349,23 @@ def validate_install(args):
     require(matches(VERSION, args.version), "版本须为三段数字。")
     snapshot = getattr(args, "snapshot", None)
     stable = getattr(args, "github_stable", False)
+    candidate = getattr(args, "github_candidate", None)
+    native = native_mode(args)
     intranet = args.mode == "intranet-http"
     require((args.mode != "local") == bool(args.origin),
             "内网模式必须指定受审公司域名；本机模式不可使用域名。")
-    require(intranet == bool(snapshot or stable), "公司内网 HTTP 只允许经独立验签的固定源快照。")
+    selected = int(bool(snapshot)) + int(bool(stable)) + int(candidate is not None)
+    require(selected == (1 if intranet else 0),
+            "公司内网 HTTP 只能从正式发行、隔离候选或受审快照中选一个来源。")
     supplied = [getattr(args, k, None) for k in ("build_commit", "build_tree", "bootstrap_sha256", "ingress_uid")]
-    if stable:
+    if native:
         require(not args.key and not args.key_sha256, "原生正式版不接受本地 Ed25519 公钥模式。")
         verifier = [getattr(args, k, None) for k in ("gh", "gh_sha256", "trusted_root", "trusted_root_sha256")]
         require(not any(value is not None for value in verifier) or all(value is not None for value in verifier),
                 "外部 GitHub CLI/Sigstore 根参数必须成对提供；留空时由安装器固定版本自动取得。")
+        if candidate is not None:
+            check_candidate_acceptance(args)
+            require(not stable, "正式版与隔离候选模式不能混用。")
     else:
         require(args.key and matches(SHA, args.key_sha256)
                 and not any(getattr(args, field, None) is not None for field in (
@@ -3340,7 +3445,7 @@ def finish_service_install(args, tmp, metadata, python, service):
         (base / "installation.json").write_text(json.dumps(record))
     if getattr(args, "pg_bin", None) is None:
         verify_bundled_postgres(base)
-    records = (("manifest.json", INDEX, BUNDLE) if getattr(args, "github_stable", False)
+    records = (("manifest.json", INDEX, BUNDLE) if native_mode(args)
                else ("manifest.sig", "manifest.json", "key.der"))
     for name in records:
         (tmp / name).rename(base / name)
@@ -3463,10 +3568,12 @@ def _rollback_failed_install(args, base, *, base_created, update_slot):
 def install(args):
     validate_install(args)
     stable = getattr(args, "github_stable", False)
+    candidate = getattr(args, "github_candidate", None)
+    native = native_mode(args)
     intranet = args.mode == "intranet-http"
     if args.check:
         with install_workdir() as tmp:
-            if stable:
+            if native:
                 check_stable_inputs(args)
                 prepare_verifiers(args, tmp, persistent=False)
                 material = Preflight()
@@ -3475,6 +3582,8 @@ def install(args):
             print("正在校验首装签名、版本与安装文件…", flush=True)
             if stable:
                 acquire_stable(args, tmp)
+            elif candidate is not None:
+                acquire_candidate(args, tmp)
             else:
                 acquire_snapshot(args, tmp) if intranet else acquire(args, tmp)
             if intranet:
@@ -3495,10 +3604,12 @@ def install(args):
         check_postgres(args)
     with install_workdir() as tmp:
         ensure_ca_store(provisioning=True)
-        managed_verifiers = prepare_verifiers(args, tmp, persistent=False) if stable else False
+        managed_verifiers = prepare_verifiers(args, tmp, persistent=False) if native else False
         print("正在校验首装签名、版本与安装文件…", flush=True)
         if stable:
             metadata = acquire_stable(args, tmp)
+        elif candidate is not None:
+            metadata = acquire_candidate(args, tmp)
         else:
             metadata = acquire_snapshot(args, tmp) if intranet else acquire(args, tmp)
         check_wheels(tmp / "app")
@@ -3508,14 +3619,14 @@ def install(args):
         if update_slot:
             evidence = {name: (tmp / name).read_bytes() for name in ("manifest.json", INDEX, BUNDLE)}
             require(bool(evidence["manifest.json"]), "首装清单为空。")
-        ensure_support_packages(openssl_required=not stable, update_manager=update_slot)
+        ensure_support_packages(openssl_required=not native, update_manager=update_slot)
         python = ensure_python(args, provisioning=True)
         if getattr(args, "pg_bin", None) is None:
             args.pg_bin = provision_postgres(python)
         managed_python = None
         if update_slot:
             managed_python = installed_python() or provision_python()
-        if managed_verifiers:
+        if managed_verifiers and update_slot:
             persist_verifiers(args)
         service, _, updater = prepare_service_accounts(args)
         service_group = _group_or_none(SERVICE_ACCOUNT)
@@ -3586,6 +3697,8 @@ def main():
     source.add_argument("--offline", type=Path)
     source.add_argument("--snapshot", type=Path)
     source.add_argument("--github-stable", action="store_true", help="仅原仓已发布的不可变正式版签名首装快照。")
+    source.add_argument("--github-candidate", type=Path,
+                        help="仅隔离验收：核验原仓受保护标签构建的四件 GitHub 原生制品；不登记正式更新槽。")
     parser.add_argument("--build-commit")
     parser.add_argument("--build-tree")
     parser.add_argument("--bootstrap-sha256")
@@ -3616,7 +3729,8 @@ def main():
         else:
             print("主机条件均已就绪。未下载或核验发行证据，也未创建安装根；发行证明与依赖锁仍须用 --check 核验。")
         return 0
-    if not (args.source or args.offline or args.snapshot or args.github_stable):
+    if not (args.source or args.offline or args.snapshot or args.github_stable
+            or args.github_candidate is not None):
         parser.error("安装时须指定 --source、--offline、--snapshot 或 --github-stable。")
     try:
         install(args)

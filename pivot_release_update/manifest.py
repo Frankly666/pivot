@@ -160,4 +160,4 @@ def native_source(source, key):
     if key is not None or source is None:
         return False
     from .github_native import NativeSource
-    return type(source) is NativeSource
+    return isinstance(source, NativeSource)

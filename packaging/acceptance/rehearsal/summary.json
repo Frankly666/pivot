@@ -1,0 +1,38 @@
+{
+  "files": [
+    "success.json",
+    "resume.json",
+    "failure.json"
+  ],
+  "formal_build": false,
+  "formal_release": false,
+  "kind": "simulation-only",
+  "note": "No tag, Actions run, Release or host mutation occurred.",
+  "real_host_tests": false,
+  "scenarios": {
+    "failure": {
+      "attempts": {
+        "bad_candidate_isolation": 0,
+        "fresh_install": 1,
+        "same_origin_update": 1
+      },
+      "outcome": "blocked"
+    },
+    "resume": {
+      "attempts": {
+        "bad_candidate_isolation": 1,
+        "fresh_install": 1,
+        "same_origin_update": 2
+      },
+      "outcome": "passed-after-resume"
+    },
+    "success": {
+      "attempts": {
+        "bad_candidate_isolation": 1,
+        "fresh_install": 1,
+        "same_origin_update": 1
+      },
+      "outcome": "passed"
+    }
+  }
+}

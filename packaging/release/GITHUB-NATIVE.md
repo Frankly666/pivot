@@ -2,6 +2,10 @@
 
 已审核的 tag 工作流位于 `.github/workflows/tag-candidate.yml`，必须与 `workflows/tag-candidate.yml` 逐字节一致。它只在受保护的 annotated tag 上构建并出具 GitHub Actions 证明，不创建、不发布 Release。正式版以同一次运行的四件附件和不可变 Release 核验为准。只使用原仓库的 GitHub Actions 构建证明和 GitHub 不可变 Release，不配置 Pivot 私钥，不另设发布地址，不替换既有签章模式。部署目标为 Linux x86_64 上的 Web 服务。
 
+## 维护者统一入口
+
+候选提交的只读预检、单标签构建和可续跑隔离验收统一使用 `scripts/pivot_release_flow.py`，步骤和命令见 [隔离验收流程](../acceptance/README.md)。`preflight` 会先确认原仓身份、依赖锁、前序正式版、标签规则、占号和隔离主机；`tag` 只创建并推送符合全部条件的受保护附注标签；`accept` 只接收该次成功运行的四件制品并在失败时续跑。该入口不会创建或发布 Release，正式发行仍须按本文由人工批准完成。
+
 ## 固定四件附件
 
 - `pivot-X.Y.Z-linux-amd64-source.tar`：首次部署，含冷装基础、已锁定的离线 Python wheels、应用和编译后的新界面。

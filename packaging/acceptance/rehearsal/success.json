@@ -1,0 +1,97 @@
+{
+  "candidate": {
+    "artifacts": {
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.tar": {
+        "sha256": "65bf1bbc2f1ae44e719cc5dd2347497fca031120d418f079cc4fd8070deff79f",
+        "size": 123
+      },
+      "pivot-0.1.9-linux-amd64-source.tar": {
+        "sha256": "b1733de5c24b5a89e12b52073934de0b785ab2eb752fd782e5a402c5e65847b2",
+        "size": 123
+      },
+      "pivot-release.json": {
+        "sha256": "d398548852d894e64ebd6d8cc090172b2515857399e1aebdc30d044043aa23d3",
+        "size": 123
+      },
+      "pivot-release.jsonl": {
+        "sha256": "6b6f81ba6cda1ba9044747221b7550fcf88c8a2e96f4d21acdf1352e4ffdba0b",
+        "size": 123
+      }
+    },
+    "checks": {
+      "artifact_proof": {
+        "attempts": [],
+        "status": "simulation-only"
+      },
+      "bad_candidate_isolation": {
+        "attempts": [
+          {
+            "at": "2026-12-18T03:16:11Z",
+            "attempt": 1,
+            "detail": "simulated success",
+            "status": "passed"
+          }
+        ],
+        "detail": "simulated success",
+        "status": "passed"
+      },
+      "fresh_install": {
+        "attempts": [
+          {
+            "at": "2026-12-18T03:16:11Z",
+            "attempt": 1,
+            "detail": "simulated success",
+            "status": "passed"
+          }
+        ],
+        "detail": "simulated success",
+        "status": "passed"
+      },
+      "same_origin_update": {
+        "attempts": [
+          {
+            "at": "2026-12-18T03:16:11Z",
+            "attempt": 1,
+            "detail": "simulated success",
+            "status": "passed"
+          }
+        ],
+        "detail": "simulated success",
+        "status": "passed"
+      }
+    },
+    "commit": "10b782490b24c7ebee7448b9d17188b91f7afb8e5d7ad362940d25e233045089",
+    "evidence_kind": "simulation",
+    "formal_build": false,
+    "formal_release": false,
+    "recorded_at": "2026-12-18T03:16:11Z",
+    "run": {
+      "artifacts": {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.tar": 2,
+        "pivot-0.1.9-linux-amd64-source.tar": 1,
+        "pivot-release.json": 3,
+        "pivot-release.jsonl": 4
+      },
+      "attempt": 1,
+      "html_url": "simulation://not-a-github-run",
+      "id": 910001,
+      "number": 0
+    },
+    "simulated_outcome": "passed",
+    "simulation": "success",
+    "tag": "v0.1.9",
+    "tree": "11f06b6085e1c66b054077f17d2c80dca033be2e0f21e51e97085ed405bb01a4",
+    "version": "0.1.9"
+  },
+  "preflight": {
+    "checks": {
+      "simulation": "passed"
+    },
+    "commit": "10b782490b24c7ebee7448b9d17188b91f7afb8e5d7ad362940d25e233045089",
+    "tag": "v0.1.9",
+    "tree": "11f06b6085e1c66b054077f17d2c80dca033be2e0f21e51e97085ed405bb01a4",
+    "version": "0.1.9"
+  },
+  "release_ready": false,
+  "schema": "pivot-release-flow-v2"
+}
