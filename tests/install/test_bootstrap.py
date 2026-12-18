@@ -7,7 +7,9 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tarfile
@@ -163,6 +165,37 @@ class CandidateBatch(unittest.TestCase):
                 installer.verified_index(
                     SimpleNamespace(github_candidate="/unused"), raw, b"proof",
                     expected=(version, commit, tree), candidate=True, approved_run=run_id)
+
+
+class PythonExtraction(unittest.TestCase):
+    def test_extracted_directories_are_0755_under_private_umask(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            work = base / "work"
+            work.mkdir()
+            payload = io.BytesIO()
+            with tarfile.open(fileobj=payload, mode="w:gz") as package:
+                for name in ("python", "python/bin", "python/lib"):
+                    member = tarfile.TarInfo(name)
+                    member.type = tarfile.DIRTYPE
+                    package.addfile(member)
+                for name, content in (("python/bin/python3.12", b"python"),
+                                      ("python/lib/python3.12/site-packages/example.py", b"module")):
+                    member = tarfile.TarInfo(name)
+                    member.size = len(content)
+                    member.mode = 0o700
+                    package.addfile(member, io.BytesIO(content))
+            archive_path = base / "python.tar.gz"
+            archive_path.write_bytes(payload.getvalue())
+            previous_umask = os.umask(0o077)
+            try:
+                with patch.object(installer.os, "fchown"), patch.object(installer.os, "chown"):
+                    root = installer._extract_python(archive_path, work)
+            finally:
+                os.umask(previous_umask)
+            for directory in (root, root / "bin", root / "lib",
+                              root / "lib/python3.12", root / "lib/python3.12/site-packages"):
+                self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o755, str(directory))
 
 
 class FirstInstall(unittest.TestCase):
