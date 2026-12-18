@@ -30,6 +30,7 @@ MARKER_DATA = b"pivot2-isolated-acceptance-v1\n"
 UNIT = Path("/etc/systemd/system/pivot2-v1.service")
 PROFILE = Path("/etc/pivot2-v1/release-profile.json")
 UPDATE_ROOT = Path("/var/lib/pivot2-v1-updater")
+ACCEPTANCE_BAD_PACKAGE = UPDATE_ROOT / "acceptance-bad-package.json"
 UPDATER_PYTHON = Path("/opt/pivot2-v1-updater/runtime/bin/python")
 UPDATER_UNIT = "pivot2-v1-updater.service"
 ACCEPTANCE_UPDATER_UNIT = "pivot2-v1-acceptance-updater.service"
@@ -330,9 +331,13 @@ def release_post(port, origin, credentials, action, payload):
 def install_acceptance_updater(code, bundle, request):
     run_id = request.get("run_id")
     require(type(run_id) is int and 0 < run_id < 2**53, "invalid approved run id")
+    request_id = request.get("request_id")
+    require(isinstance(request_id, str) and re.fullmatch(r"[0-9a-f]{64}", request_id),
+            "invalid acceptance request id")
     updater = pwd.getpwnam("pivot2-updater")
     target = ACCEPTED_BUNDLE
     require(not target.exists(), "candidate receipt path already exists")
+    require(not ACCEPTANCE_BAD_PACKAGE.exists(), "bad candidate evidence path already exists")
     files = ["packaging/acceptance/release_service.py", "packaging/acceptance/candidate_source.py",
              "pivot_cloud/__init__.py", "pivot_cloud/auth.py", "install/pivot.py"]
     files += [f"pivot_release_update/{path.name}"
@@ -352,6 +357,8 @@ def install_acceptance_updater(code, bundle, request):
         "--property=PrivateTmp=yes", "--property=ReadWritePaths=" + str(UPDATE_ROOT),
         "--property=WorkingDirectory=" + str(UPDATER_CODE),
         f"--setenv=PIVOT_ACCEPTANCE_RUN_ID={run_id}",
+        f"--setenv=PIVOT_ACCEPTANCE_REQUEST_ID={request_id}",
+        f"--setenv=PIVOT_ACCEPTANCE_EVIDENCE={ACCEPTANCE_BAD_PACKAGE}",
         UPDATER_PYTHON, "-I", "-B", UPDATER_CODE / "packaging/acceptance/release_service.py",
         "--profile", PROFILE, "--profile-sha256", profile_sha,
         "--candidate", target, "--tag", request["tag"],
@@ -367,6 +374,37 @@ def restore_official_updater():
     wait(lambda: not socket.exists(), 45, "the candidate updater socket cleanup")
     command([SYSTEMCTL, "start", UPDATER_UNIT], timeout=90)
     wait(lambda: socket.exists(), 45, "the official updater RPC socket")
+
+
+def require_bad_package_evidence(request, update, expected_size, expected_sha, observed_size, observed_sha):
+    try:
+        descriptor = os.open(ACCEPTANCE_BAD_PACKAGE, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(descriptor, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                    and not info.st_mode & 0o022 and 0 < info.st_size <= 8192,
+                    "bad candidate evidence is not a protected regular file")
+            raw = stream.read(8193)
+    except OSError:
+        raise RuntimeError("bad candidate failed before the updater read the package") from None
+    try:
+        evidence = json.loads(raw)
+    except (UnicodeError, ValueError):
+        raise RuntimeError("bad candidate evidence is unreadable") from None
+    expected = {
+        "schema": "pivot-bad-candidate-v1",
+        "request_id": request["request_id"],
+        "run_id": request["run_id"],
+        "tag": request["tag"],
+        "commit": request["commit"],
+        "tree": request["tree"],
+        "artifact": update.name,
+        "expected_size": expected_size,
+        "observed_size": observed_size,
+        "expected_sha256": expected_sha,
+        "observed_sha256": observed_sha,
+    }
+    require(evidence == expected, "bad candidate evidence does not belong to this run, task and artifact")
 
 
 def install_task(request, code, bundle, bootstrap):
@@ -413,12 +451,17 @@ def update_task(request, code, bundle, baseline_bootstrap, *, corrupt=False):
         checked = release_post(request["ingress_port"], request["origin"], credentials, "check", {})
         confirmation = checked.get("confirmation")
         require(isinstance(confirmation, str) and len(confirmation) >= 16, "candidate did not return a one-use confirmation")
+        expected_size = expected_sha = observed_size = observed_sha = None
         if corrupt:
             update = next(path for path in accepted.iterdir() if path.suffix == ".tar"
                           and path.name != f"pivot-{request['version']}-linux-amd64-source.tar")
+            expected_size = update.stat().st_size
+            expected_sha = update.name[:-4]
             raw = bytearray(update.read_bytes())
             raw[0] ^= 0x01
             update.write_bytes(raw)
+            observed_size = len(raw)
+            observed_sha = hashlib.sha256(raw).hexdigest()
         release_post(request["ingress_port"], request["origin"], credentials, "confirm", {"confirmation": confirmation})
         def finished():
             value = release_get(request["ingress_port"], request["origin"], credentials)
@@ -433,6 +476,8 @@ def update_task(request, code, bundle, baseline_bootstrap, *, corrupt=False):
         if corrupt:
             require(phase in {"failed", "rolled_back"} and current == request["baseline_commit"],
                     "corrupt candidate was not rejected while preserving the previous build")
+            require_bad_package_evidence(
+                request, update, expected_size, expected_sha, observed_size, observed_sha)
             restore_official_updater()
             require(wait_page(request["ingress_port"], request["origin"], credentials, request["baseline_commit"]),
                     "the previous page was not usable after rejecting the candidate")

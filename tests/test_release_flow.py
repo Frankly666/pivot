@@ -1262,7 +1262,7 @@ def test_acceptance_updater_unit_explicitly_receives_validated_run_id(tmp_path, 
     bundle = tmp_path / "bundle"
     make_bundle(bundle, "0.1.9", "a" * 40, "b" * 40, flow.CANDIDATE_NORMAL)
     request = {"run_id": 555, "tag": "v0.1.9", "commit": "a" * 40, "tree": "b" * 40,
-               "version": "0.1.9", "kind": flow.CANDIDATE_NORMAL}
+               "version": "0.1.9", "kind": flow.CANDIDATE_NORMAL, "request_id": "9" * 64}
     commands = []
     monkeypatch.setattr(runner, "UPDATE_ROOT", update_root)
     monkeypatch.setattr(runner, "PROFILE", profile)
@@ -1276,12 +1276,18 @@ def test_acceptance_updater_unit_explicitly_receives_validated_run_id(tmp_path, 
     assert runner.install_acceptance_updater(ROOT, bundle, request) == accepted
     unit = next(argv for argv in commands if argv[0] == runner.SYSTEMD_RUN)
     assert "--setenv=PIVOT_ACCEPTANCE_RUN_ID=555" in unit
+    assert f"--setenv=PIVOT_ACCEPTANCE_REQUEST_ID={'9' * 64}" in unit
+    assert f"--setenv=PIVOT_ACCEPTANCE_EVIDENCE={runner.ACCEPTANCE_BAD_PACKAGE}" in unit
     assert unit[unit.index("--candidate") + 1] == str(accepted)
     assert unit[unit.index("--profile") + 1] == str(profile)
     assert unit[unit.index("--tag") + 1] == "v0.1.9"
     assert unit[unit.index("--commit") + 1] == "a" * 40 and unit[unit.index("--tree") + 1] == "b" * 40
     request["run_id"] = 0
     with pytest.raises(RuntimeError, match="invalid approved run id"):
+        runner.install_acceptance_updater(ROOT, bundle, request)
+    request["run_id"] = 555
+    request["request_id"] = "not-a-request"
+    with pytest.raises(RuntimeError, match="invalid acceptance request id"):
         runner.install_acceptance_updater(ROOT, bundle, request)
 
 
@@ -1303,12 +1309,24 @@ def test_bad_candidate_corrupts_accepted_copy_and_candidate_source_reads_it(tmp_
     (proven / (sha(update) + ".tar")).write_bytes(update)
     before = flow.bundle_summary(proven, flow.CANDIDATE_NORMAL, version)
     accepted = tmp_path / "accepted"
+    evidence = tmp_path / "acceptance-bad-package.json"
     baseline_commit = "d" * 40
     request = {"version": version, "tag": tag, "commit": commit, "tree": tree,
-               "kind": flow.CANDIDATE_NORMAL, "request_id": "9" * 64,
+               "kind": flow.CANDIDATE_NORMAL, "run_id": 555, "request_id": "9" * 64,
                "baseline_commit": baseline_commit, "ingress_port": 18771,
                "origin": "http://pivot-acceptance.test:18080"}
     seen = []
+    module = load_candidate_source()
+    monkeypatch.setenv("PIVOT_ACCEPTANCE_RUN_ID", "555")
+    monkeypatch.setenv("PIVOT_ACCEPTANCE_REQUEST_ID", "9" * 64)
+    monkeypatch.setenv("PIVOT_ACCEPTANCE_EVIDENCE", str(evidence))
+    monkeypatch.setattr(module.pivot, "regular", regular_from_disk)
+    monkeypatch.setattr(module.pivot, "verified_index", lambda *args, **kwargs: json.loads(canonical_json(document)))
+    monkeypatch.setattr(module.pivot, "native_tag", lambda doc: None)
+    monkeypatch.setattr(module.pivot, "current_candidate_run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(module, "OWNER_UID", os.geteuid())
+    policy = SimpleNamespace(gh=Path("/gh"), gh_sha256="f" * 64,
+                             trusted_root=Path("/roots"), trusted_root_sha256="e" * 64)
 
     def install(_code, source_bundle, req):
         assert Path(source_bundle) == proven
@@ -1325,10 +1343,16 @@ def test_bad_candidate_corrupts_accepted_copy_and_candidate_source_reads_it(tmp_
             return {"confirmation": "c" * 16}
         update_path = next(path for path in accepted.iterdir()
                            if path.suffix == ".tar" and path.name != source_name)
-        seen.append(sha(update_path.read_bytes()))
+        corrupted = update_path.read_bytes()
+        seen.append(sha(corrupted))
+        source = module.CandidateSource(policy, accepted, tag=tag, commit=commit, tree=tree, now=lambda: NOW)
+        with pytest.raises(UpdateError, match="does not match its proven index"):
+            source.read_manifest()
         return {}
 
     monkeypatch.setattr(runner.os, "chown", lambda *args: None)
+    monkeypatch.setattr(runner, "UPDATE_ROOT", tmp_path)
+    monkeypatch.setattr(runner, "ACCEPTANCE_BAD_PACKAGE", evidence)
     monkeypatch.setattr(runner, "baseline_and_marker", lambda *args: (b"owner:test", "marker", "checksum"))
     monkeypatch.setattr(runner, "install_acceptance_updater", install)
     monkeypatch.setattr(runner, "release_get", lambda *args: next(responses))
@@ -1343,18 +1367,50 @@ def test_bad_candidate_corrupts_accepted_copy_and_candidate_source_reads_it(tmp_
                        if path.suffix == ".tar" and path.name != source_name)
     corrupted = update_path.read_bytes()
     assert sha(corrupted) != sha(update) and seen == [sha(corrupted)]
-    module = load_candidate_source()
-    monkeypatch.setenv("PIVOT_ACCEPTANCE_RUN_ID", "555")
-    monkeypatch.setattr(module.pivot, "regular", regular_from_disk)
-    monkeypatch.setattr(module.pivot, "verified_index", lambda *args, **kwargs: json.loads(canonical_json(document)))
-    monkeypatch.setattr(module.pivot, "native_tag", lambda doc: None)
-    monkeypatch.setattr(module.pivot, "current_candidate_run", lambda *args, **kwargs: None)
-    monkeypatch.setattr(module, "OWNER_UID", os.geteuid())
-    policy = SimpleNamespace(gh=Path("/gh"), gh_sha256="f" * 64,
-                             trusted_root=Path("/roots"), trusted_root_sha256="e" * 64)
-    source = module.CandidateSource(policy, accepted, tag=tag, commit=commit, tree=tree, now=lambda: NOW)
-    with pytest.raises(UpdateError, match="does not match its proven index"):
-        source.read_manifest()
+    recorded = json.loads(evidence.read_text())
+    assert recorded["artifact"] == update_path.name
+    assert recorded["expected_sha256"] == sha(update)
+    assert recorded["observed_sha256"] == sha(corrupted)
+    assert (recorded["run_id"], recorded["request_id"]) == (555, "9" * 64)
+
+
+def test_bad_candidate_failure_without_package_read_does_not_pass(tmp_path, monkeypatch):
+    runner = load_isolated_runner()
+    version, tag, commit, tree = "0.1.9", "v0.1.9", "a" * 40, "b" * 40
+    source_name = f"pivot-{version}-linux-amd64-source.tar"
+    bundle = tmp_path / "bundle"
+    make_bundle(bundle, version, commit, tree, flow.CANDIDATE_NORMAL)
+    accepted = tmp_path / "accepted"
+    request = {
+        "version": version, "tag": tag, "commit": commit, "tree": tree,
+        "kind": flow.CANDIDATE_NORMAL, "run_id": 555, "request_id": "9" * 64,
+        "baseline_commit": "d" * 40, "ingress_port": 18771,
+        "origin": "http://pivot-acceptance.test:18080",
+    }
+
+    def install(_code, source_bundle, req):
+        return runner.copy_bundle(
+            source_bundle, accepted, runner.bundle_names(req, source_bundle),
+            group=os.getegid(), owner=os.geteuid())
+
+    responses = iter([
+        {"state": "available", "target": {"build_id": commit}},
+        {"operation": {"phase": "failed"}, "current": {"build_id": request["baseline_commit"]}},
+    ])
+    monkeypatch.setattr(runner.os, "chown", lambda *args: None)
+    monkeypatch.setattr(runner, "UPDATE_ROOT", tmp_path)
+    monkeypatch.setattr(runner, "ACCEPTANCE_BAD_PACKAGE", tmp_path / "acceptance-bad-package.json")
+    monkeypatch.setattr(runner, "baseline_and_marker", lambda *args: (b"owner:test", "marker", "checksum"))
+    monkeypatch.setattr(runner, "install_acceptance_updater", install)
+    monkeypatch.setattr(runner, "release_get", lambda *args: next(responses))
+    monkeypatch.setattr(runner, "release_post", lambda *_args: (
+        {"confirmation": "c" * 16} if _args[3] == "check" else {}))
+    monkeypatch.setattr(runner, "marker_present", lambda *args: True)
+    monkeypatch.setattr(runner, "restore_official_updater", lambda: None)
+    monkeypatch.setattr(runner, "wait_page", lambda *args: True)
+    monkeypatch.setattr(runner, "stop_unit", lambda *args: None)
+    with pytest.raises(RuntimeError, match="failed before the updater read the package"):
+        runner.update_task(request, ROOT, bundle, "unused", corrupt=True)
 
 
 def test_rehearsal_is_simulation_only_and_covers_success_failure_and_resume(tmp_path):
