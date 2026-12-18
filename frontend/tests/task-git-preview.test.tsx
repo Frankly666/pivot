@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
+import { parseDiffFromFile } from '@pierre/diffs'
 import type { GitFileBody, GitSnapshot } from '../src/contracts/gitEvidence'
-import TaskGitDiff from '../src/features/mission/TaskGitDiff'
+import TaskGitDiff, { projectGitHunk } from '../src/features/mission/TaskGitDiff'
 import { TaskGitFiles, TaskGitPreview } from '../src/features/mission/TaskGitEvidence'
 
 // SSR has no Web Worker global. Keep the real pinned parser and renderer in this test.
@@ -30,6 +31,18 @@ describe('read-only Git evidence presentation', () => {
     expect(omitted).not.toContain('missing.txt')
   })
 
+  it('uses the owner listing count without claiming unavailable change totals', () => {
+    const html = renderToStaticMarkup(<TaskGitFiles rows={[snapshot]} onOpen={noop} />)
+    expect(html).toContain('1 个文件有改动')
+    expect(html).toContain('examples/a-change.ts')
+    expect(html).not.toContain('data-count=')
+    const preview = { snapshot, file, close: noop, retry: noop, onOpenFile: noop }
+    expect(renderToStaticMarkup(<TaskGitPreview {...preview} />)).not.toContain('查看已核文件列表')
+    const other = { ...file, id: 'd'.repeat(64), path: 'examples/another.ts' }
+    expect(renderToStaticMarkup(<TaskGitPreview {...preview} snapshot={{ ...snapshot, files: [file, other] }} />))
+      .toContain('aria-label="查看已核文件列表" aria-expanded="false"')
+  })
+
   it('has a readable path, close, and distinct loading and retry controls', () => {
     const preview = { snapshot, file, close: noop, retry: noop }
     const loading = renderToStaticMarkup(<TaskGitPreview {...preview} />)
@@ -44,11 +57,30 @@ describe('read-only Git evidence presentation', () => {
 
   it('uses parsed change counts without context and distinguishes an absent side from an empty file', () => {
     expect(diffHtml({ ...file, before: 'same\nold\nend\n', after: 'same\nnext\nlast\nend\n' }))
-      .toContain('此文件 · 新增 2 行 · 删除 1 行')
+      .toContain('aria-label="新增 2 行，删除 1 行"')
     expect(diffHtml({ ...file, status: 'added', before: null, after: 'one\ntwo' }))
-      .toContain('此文件 · 新增 2 行 · 删除 0 行')
+      .toContain('aria-label="新增 2 行，删除 0 行"')
     expect(diffHtml({ ...file, status: 'deleted', before: 'one\n', after: null }))
-      .toContain('此文件 · 新增 0 行 · 删除 1 行')
+      .toContain('aria-label="新增 0 行，删除 1 行"')
     expect(diffHtml({ ...file, status: 'added', before: null, after: '' })).toContain('新增空文件')
+  })
+
+  it('slices a later parsed hunk without changing absolute old or new line numbers', () => {
+    const before = Array.from({ length: 70 }, (_, index) => `// fixture line ${index + 1}\n`)
+    const after = [...before]
+    after[2] = 'const earlier = 1;\n'
+    after.splice(50, 1)
+    const parsed = parseDiffFromFile({ name: file.path, contents: before.join('') },
+      { name: file.path, contents: after.join('') }, { preferredDiffLib: '@pierre/patches' })
+    expect(parsed.hunks).toHaveLength(2)
+    const hunk = parsed.hunks[1]!
+    const view = projectGitHunk(parsed, hunk)
+    expect(view.hunks[0]).toMatchObject({
+      additionStart: hunk.additionStart, deletionStart: hunk.deletionStart, additionLines: 0, deletionLines: 1,
+      additionLineIndex: 0, deletionLineIndex: 0, unifiedLineStart: 0, collapsedBefore: 0,
+    })
+    expect(view.deletionLines).toContain('// fixture line 51\n')
+    expect(view.additionLines).not.toContain('// fixture line 51\n')
+    expect(view.additionLines).not.toContain('const earlier = 1;\n')
   })
 })

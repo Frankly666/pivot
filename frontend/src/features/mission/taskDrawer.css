@@ -91,6 +91,16 @@
     font-size: 12px;
   }
 }
+/* A compact Git review replaces the conversation only while it is open.
+   Desktop keeps both panes; the flow and terminal layouts are unchanged. */
+[data-task-drawer-layout=stack]:has(.task-drawer-side[data-task-drawer-side=diff]) .task-drawer-main { display: none; }
+[data-task-drawer-layout=stack] .task-drawer-side[data-task-drawer-side=diff] {
+  flex: 1; min-height: 0; max-height: none; border: 0;
+}
+[data-task-drawer-layout=stack] .task-drawer-side[data-task-drawer-side=diff] > #panel-git:not([hidden]) {
+  display: flex; min-height: 0;
+}
+[data-task-drawer-layout=stack] .task-drawer-side[data-task-drawer-side=diff] .task-drawer-short-note { display: none; }
 @media (max-width: 767px) {
   .task-drawer-frame { box-shadow: none; }
 }
