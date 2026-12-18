@@ -22,7 +22,7 @@ function GitFileRow({ file, selected, open }: {
   return <button type="button" className="task-git-file" title={file.path} aria-current={selected || undefined}
     aria-label={`${file.path} · ${status[file.status]}`} onClick={event => open(event.currentTarget)}>
     <FileText size={15} aria-hidden />
-    <span className="task-git-file-name">{name}</span>
+    <span className="task-git-file-name"><bdi dir="ltr">{name}</bdi></span>
     <span className="task-git-file-path" aria-hidden>{parent}</span>
     <span className="task-git-file-status" data-status={file.status}>{status[file.status]}</span>
   </button>
@@ -63,6 +63,7 @@ export function TaskGitPreview({ snapshot, file, body, failed, onOpenFile, close
   const [filesOpen, setFilesOpen] = useState(false)
   const [lineCounts, setLineCounts] = useState<GitLineCounts | null>(null)
   const pathHeading = useRef<HTMLHeadingElement>(null)
+  const pickerButton = useRef<HTMLButtonElement>(null)
   useEffect(() => pathHeading.current?.focus({ preventScroll: true }), [])
   const scheme = useSyncExternalStore(subscribeAppearance, () => resolveAppearance(getAppearanceMode()), () => 'light' as const)
   const { name, parent } = pathParts(file.path)
@@ -78,13 +79,17 @@ export function TaskGitPreview({ snapshot, file, body, failed, onOpenFile, close
         {completeSingleFile && counts ? <TaskGitCounts counts={counts} /> : <small>只读 · 已核路径</small>}
       </div>
       {onOpenFile && snapshot.files.length > 1
-        ? <button className="task-git-file-picker" type="button" aria-label="查看已核文件列表"
+        ? <button ref={pickerButton} className="task-git-file-picker" type="button" aria-label="查看已核文件列表"
           aria-expanded={filesOpen} onClick={() => setFilesOpen(value => !value)}><List size={17} aria-hidden /></button>
         : <span aria-hidden />}
     </header>
     {filesOpen && onOpenFile && <div className="task-git-picker-panel task-git-file-list" role="group" aria-label="已核文件">
       {snapshot.files.map(entry => <GitFileRow key={entry.id} file={entry} selected={entry.id === file.id}
-        open={() => entry.id === file.id ? setFilesOpen(false) : onOpenFile(entry)} />)}
+        open={() => {
+          if (entry.id !== file.id) { onOpenFile(entry); return }
+          setFilesOpen(false)
+          pickerButton.current?.focus({ preventScroll: true })
+        }} />)}
     </div>}
     <div className="task-git-filehead">
       <div className="task-git-filehead-title">
@@ -95,6 +100,7 @@ export function TaskGitPreview({ snapshot, file, body, failed, onOpenFile, close
     </div>
     <p className="task-git-provenance" title={snapshot.sha256}>{status[file.status]} · 第 {snapshot.iteration} 轮 / 第 {snapshot.attempt} 次执行
       {snapshot.omitted_paths.length > 0 && ` · ${snapshot.omitted_paths.length} 个路径未收录`}
+      {completeSingleFile && counts && ' · 只读'}
       {selected === 'file' && body && (body.after === null ? ' · 删除前版本' : ' · 本次结果')}</p>
     {body ? <>
       <div className="task-git-controls">

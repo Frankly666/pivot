@@ -18,12 +18,14 @@
 .task-git-result:not([open]) > summary svg, .task-git-hunk:not([open]) > summary svg { transform: rotate(-90deg); }
 .task-git-file-list { padding: 0 12px; background: var(--task-git-inset); }
 .task-git-file {
-  display: grid; grid-template-columns: 15px minmax(0, 1.2fr) minmax(0, 1fr) max-content;
+  display: grid; grid-template-columns: 15px minmax(0, 1.45fr) minmax(0, .85fr) max-content;
   align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 36px;
   padding: 2px 4px; border: 0; border-block-start: 1px solid var(--ds-border);
   cursor: pointer; background: transparent; color: var(--text-primary); text-align: start; font-size: 12px;
 }
-.task-git-file-name { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-git-file-name {
+  font-weight: 550; direction: rtl; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .task-git-file-path {
   display: block; min-width: 0; color: var(--text-secondary); font-family: var(--font-mono); font-size: 11px;
   direction: rtl; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
