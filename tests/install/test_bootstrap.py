@@ -2,6 +2,7 @@
 import ast
 from contextlib import AbstractContextManager
 from datetime import datetime, timedelta, timezone
+import errno
 import hashlib
 import importlib.util
 import io
@@ -386,6 +387,31 @@ class FirstInstall(unittest.TestCase):
         self.assertFalse(self.home.exists())
         self.assertEqual(len(list(self.tmp.glob("new.incomplete-*"))), 1)
         self.assertEqual(keep.read_text(), "retained")
+
+    def test_staged_move_prefers_rename(self):
+        source, target = self.tmp / "staged", self.tmp / "installed"
+        source.write_text("payload")
+        with patch.object(installer.os, "rename", wraps=installer.os.rename) as rename, \
+                patch.object(installer.shutil, "move") as move:
+            installer.staged_move(source, target)
+        rename.assert_called_once_with(source, target)
+        move.assert_not_called()
+        self.assertEqual(target.read_text(), "payload")
+
+    def test_staged_move_falls_back_only_for_cross_device(self):
+        source, target = self.tmp / "staged", self.tmp / "installed"
+        with patch.object(installer.os, "rename", side_effect=OSError(errno.EXDEV, "cross-device")), \
+                patch.object(installer.shutil, "move") as move:
+            installer.staged_move(source, target)
+        move.assert_called_once_with(str(source), str(target))
+
+        denied = PermissionError(errno.EACCES, "denied")
+        with patch.object(installer.os, "rename", side_effect=denied), \
+                patch.object(installer.shutil, "move") as move, \
+                self.assertRaises(PermissionError) as raised:
+            installer.staged_move(source, target)
+        self.assertIs(raised.exception, denied)
+        move.assert_not_called()
 
     def test_local_offline_no_fallback_download(self):
         args = type("Args", (), {"magpie": None, "offline": self.tmp})
