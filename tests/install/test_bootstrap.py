@@ -1,5 +1,6 @@
 """Black-box tests for the actual private-rc bootstrap CLI, without a network or an installed app."""
 import ast
+from contextlib import AbstractContextManager
 from datetime import datetime, timedelta, timezone
 import hashlib
 import importlib.util
@@ -455,6 +456,9 @@ class FirstInstall(unittest.TestCase):
             stream.truncate(installer.MAGPIE_SIZE)
         with self.assertRaisesRegex(installer.Blocked, r"Magpie 摘要不符.*v0\.1\.5565"):
             installer.check_magpie_source(SimpleNamespace(magpie=asset, github_stable=True))
+
+    def test_fetch_locked_magpie_returns_context_manager(self):
+        self.assertIsInstance(installer.fetch_locked_magpie(), AbstractContextManager)
 
     def test_stable_preflight_requires_both_admin_verifier_files_before_network(self):
         args = SimpleNamespace(

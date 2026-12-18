@@ -234,6 +234,7 @@ def fetch(source, path):
         connection.close()
 
 
+@contextmanager
 def fetch_locked_magpie():
     """Follow only the fixed usemagpie.ai -> official GitHub release redirect, then verify pinned bytes."""
     parsed = urlsplit(MAGPIE)
