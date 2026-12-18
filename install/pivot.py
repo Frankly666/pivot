@@ -18,6 +18,7 @@ import posixpath
 import pwd
 import re
 import secrets
+import shutil
 import socket
 import ssl
 import stat
@@ -3994,6 +3995,15 @@ def stage_external_magpie(args, tmp):
     args.magpie = target
 
 
+def staged_move(source, target):
+    try:
+        os.rename(source, target)
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+        shutil.move(str(source), str(target))
+
+
 def finish_service_install(args, tmp, metadata, python, service):
     require(os.geteuid() == service.pw_uid and os.getegid() == service.pw_gid,
             "应用安装阶段没有运行在预定的专用服务账号下。")
@@ -4014,7 +4024,7 @@ def finish_service_install(args, tmp, metadata, python, service):
         require(sys.stdin.isatty(), "首次需本人在独立终端设置登录密码，不要发给 AI。")
     base = args.root
     pg_bin = physical(args.pg_bin) if getattr(args, "pg_bin", None) is not None else base / BUNDLED_PG_BIN
-    (tmp / "app").rename(base / "app")
+    staged_move(tmp / "app", base / "app")
     record = {"mode": args.mode, "origin": args.origin, "version": args.version,
               "port": args.port, "pg_bin": str(pg_bin), "build": metadata["build_id"],
               "tree": metadata["build_tree"], "sequence": metadata["sequence"]}
@@ -4032,7 +4042,7 @@ def finish_service_install(args, tmp, metadata, python, service):
     records = (("manifest.json", INDEX, BUNDLE) if native_mode(args)
                else ("manifest.sig", "manifest.json", "key.der"))
     for name in records:
-        (tmp / name).rename(base / name)
+        staged_move(tmp / name, base / name)
     activate(base, pin, "provision", provisioning=True)
     return pin
 
