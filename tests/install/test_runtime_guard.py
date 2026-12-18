@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -40,6 +41,69 @@ class FirstInterpreter(unittest.TestCase):
                 b.activate(root, "0" * 64, "start")
 
 
+class RuntimeTreePermissions(unittest.TestCase):
+    def test_normalizes_umask_modes_without_touching_symlinks(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            root = base / "runtime"
+            (root / "bin").mkdir(parents=True)
+            (root / "lib").mkdir()
+            python = root / "bin/python"
+            python.write_text("#!/bin/sh\n")
+            config = root / "pyvenv.cfg"
+            config.write_text("home = /usr/bin\n")
+            module = root / "lib/site.py"
+            module.write_text("pass\n")
+            inside = root / "lib64"
+            inside.symlink_to("lib", target_is_directory=True)
+            outside = base / "outside.cfg"
+            outside.write_text("unchanged\n")
+            escape = root / "escape"
+            escape.symlink_to(outside)
+            for path in (root, root / "bin", root / "lib"):
+                path.chmod(0o700)
+            python.chmod(0o700)
+            config.chmod(0o600)
+            module.chmod(0o600)
+            outside.chmod(0o600)
+            link_modes = {link: link.lstat().st_mode for link in (inside, escape)}
+
+            b._normalize_runtime_permissions(root)
+
+            for path in (root, root / "bin", root / "lib"):
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o755)
+            self.assertEqual(stat.S_IMODE(python.stat().st_mode), 0o755)
+            self.assertEqual(stat.S_IMODE(config.stat().st_mode), 0o644)
+            self.assertEqual(stat.S_IMODE(module.stat().st_mode), 0o644)
+            for link, mode in link_modes.items():
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(link.lstat().st_mode, mode)
+            self.assertEqual(stat.S_IMODE(outside.stat().st_mode), 0o600)
+            self.assertEqual(os.readlink(inside), "lib")
+
+    def test_removes_group_and_world_write_bits(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve() / "runtime"
+            (root / "pkg").mkdir(parents=True)
+            tool = root / "tool"
+            tool.write_text("#!/bin/sh\n")
+            data = root / "pkg/data.txt"
+            data.write_text("data\n")
+            root.chmod(0o777)
+            (root / "pkg").chmod(0o777)
+            tool.chmod(0o777)
+            data.chmod(0o666)
+
+            b._normalize_runtime_permissions(root)
+
+            self.assertEqual(stat.S_IMODE(root.stat().st_mode), 0o755)
+            self.assertEqual(stat.S_IMODE((root / "pkg").stat().st_mode), 0o755)
+            self.assertEqual(stat.S_IMODE(tool.stat().st_mode), 0o755)
+            self.assertEqual(stat.S_IMODE(data.stat().st_mode), 0o644)
+            for path in (root, root / "pkg", tool, data):
+                self.assertFalse(path.stat().st_mode & 0o022)
+
+
 @unittest.skipUnless(os.geteuid() == 0, "requires root to create root-owned fixture files")
 class RootTreeSymlinkGuard(unittest.TestCase):
     def test_venv_style_symlink_inside_root_passes(self):
@@ -68,6 +132,22 @@ class RootTreeSymlinkGuard(unittest.TestCase):
             (allowed / "target").chmod(0o775)
             with self.assertRaises(b.Blocked):
                 b.verify_root_tree(root, allowed_roots=(allowed,))
+
+    def test_normalized_runtime_tree_passes_root_guard(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve() / "runtime"
+            (root / "bin").mkdir(parents=True)
+            (root / "lib").mkdir()
+            (root / "bin/python").write_text("#!/bin/sh\n")
+            (root / "pyvenv.cfg").write_text("home = /usr/bin\n")
+            (root / "lib64").symlink_to("lib", target_is_directory=True)
+            root.chmod(0o777)
+            (root / "bin").chmod(0o700)
+            (root / "lib").chmod(0o777)
+            (root / "bin/python").chmod(0o700)
+            (root / "pyvenv.cfg").chmod(0o666)
+            b._normalize_runtime_permissions(root)
+            b.verify_root_tree(root)
 
 
 @unittest.skipUnless(SOURCE, "requires an explicitly approved Python 3.12 binary for an isolated venv")

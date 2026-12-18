@@ -2377,8 +2377,25 @@ def provision_updater_runtime(python, wheelhouse):
                  "-r", str(Path(wheelhouse) / "requirements.txt")],
                 env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=600)
         require(installed.returncode == 0, "受控更新控制器离线依赖安装失败。")
+    _normalize_runtime_permissions(UPDATER_RUNTIME)
     verify_root_tree(UPDATER_RUNTIME, allowed_roots=(Path(python["source"]).parent.parent,))
     return UPDATER_RUNTIME
+
+
+def _normalize_runtime_permissions(root):
+    """Normalize a root-owned runtime tree without following symlinks or changing owners."""
+    root = physical(Path(root))
+    require(stat.S_ISDIR(root.lstat().st_mode), f"待规范运行时不是真实目录：{root}")
+    pending = [root]
+    while pending:
+        current = pending.pop()
+        current.chmod(0o755)
+        for item in current.iterdir():
+            info = item.lstat()
+            if stat.S_ISDIR(info.st_mode):
+                pending.append(item)
+            elif stat.S_ISREG(info.st_mode):
+                item.chmod(0o755 if info.st_mode & stat.S_IXUSR else 0o644)
 
 
 def _polkit_daemon():
