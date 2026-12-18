@@ -976,7 +976,7 @@ def test_execute_remote_task_checks_and_resets_in_one_connection(tmp_path, monke
     monkeypatch.setattr(flow, "probe_host", lambda *_args, **_kwargs: (_ for _ in ()).throw(
         AssertionError("reset must not use a separate probe connection")))
     monkeypatch.setattr(flow, "run", lambda argv, **_kwargs: calls.append(argv) or "")
-    monkeypatch.setattr(flow, "exchange_receiver", lambda *_args: {"state": "completed", "result": {
+    monkeypatch.setattr(flow, "exchange_receiver", lambda *_args, **_kwargs: {"state": "completed", "result": {
         "status": "passed", "request_id": request_id, "host_facts": dict(FACTS)}})
     assert flow.execute_remote_task(args, state, None, "fresh_install")["status"] == "passed"
     assert len(calls) == 1
@@ -1021,10 +1021,63 @@ def test_execute_remote_task_rejects_misplaced_receipt(tmp_path, monkeypatch):
     args, state = remote_task_fixture(tmp_path)
     monkeypatch.setattr(flow, "upload_tree", lambda _r, _c, _b, _base, _req, archive: archive.write_bytes(b"tar"))
     monkeypatch.setattr(flow, "reset_host", lambda *_args: None)
-    monkeypatch.setattr(flow, "exchange_receiver", lambda *_args: {"state": "completed", "result": {
+    monkeypatch.setattr(flow, "exchange_receiver", lambda *_args, **_kwargs: {"state": "completed", "result": {
         "status": "passed", "request_id": "0" * 64, "host_facts": dict(FACTS)}})
     with pytest.raises(RuntimeError, match="receipt does not match"):
         flow.execute_remote_task(args, state, None, "fresh_install")
+
+
+def test_github_metadata_uses_optional_token_only_for_api(monkeypatch):
+    requests = []
+
+    class Reply:
+        class Headers(dict):
+            def get_all(self, _name, default=None):
+                return default or []
+
+        headers = Headers()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    class Connection:
+        def __init__(self, host, **_kwargs):
+            self.host = host
+
+        def request(self, _method, _path, headers=None):
+            requests.append((self.host, dict(headers or {})))
+
+        def getresponse(self):
+            return Reply()
+
+        def close(self):
+            pass
+
+    monkeypatch.setenv("GH_TOKEN", "t" * 40)
+    monkeypatch.setattr(installer.http.client, "HTTPSConnection", Connection)
+    with installer._official("api.github.com", "/repos/example"):
+        pass
+    with installer._official(installer.CDN, "/asset"):
+        pass
+    assert requests[0][1]["Authorization"] == "Bearer " + "t" * 40
+    assert "Authorization" not in requests[1][1]
+
+
+def test_isolated_installer_forwards_github_token_and_receiver_keeps_it_out_of_archive(monkeypatch):
+    runner = load_isolated_runner()
+    calls = []
+    request = {
+        "origin": "http://pivot-acceptance.test:18080", "root": "/srv/pivot-acceptance/app",
+        "port": 18771, "version": "0.1.10", "commit": "a" * 40, "tree": "b" * 40,
+        "bootstrap_sha256": "c" * 64, "run_id": 555, "tag": "v0.1.10",
+    }
+    monkeypatch.setenv("GH_TOKEN", "t" * 40)
+    monkeypatch.setattr(runner, "command", lambda _argv, **kwargs: calls.append(kwargs.get("environment")))
+    runner.installer(request, "/tmp/bootstrap.py", "/tmp/candidate")
+    assert calls == [{"GH_TOKEN": "t" * 40}, {"GH_TOKEN": "t" * 40}]
 
 
 def test_cold_candidate_runs_only_fresh_and_is_never_publishable(tmp_path, monkeypatch):
@@ -1125,13 +1178,20 @@ def raw_tar(entries):
     return payload.getvalue()
 
 
-@pytest.mark.parametrize("case", ["good", "digest", "unsafe", "cleanup"])
+@pytest.mark.parametrize("case", ["good", "token", "digest", "unsafe", "cleanup"])
 def test_local_receiver_promotes_valid_payload_and_fails_closed(tmp_path, case):
     sentinel = tmp_path / "runner-ran"
     facts = {name: value for name, value in FACTS.items() if name != "instance"}
     runner = ("import json, pathlib\n"
               f"pathlib.Path({str(sentinel)!r}).write_text('ran', encoding='ascii')\n"
               f"print(json.dumps({{'status':'passed','host_facts':{facts!r}}}))\n")
+    if case == "token":
+        runner = (
+            "import json, os, pathlib\n"
+            "assert os.environ.get('GH_TOKEN') == 't' * 40\n"
+            f"pathlib.Path({str(sentinel)!r}).write_text('ran', encoding='ascii')\n"
+            f"print(json.dumps({{'status':'passed','host_facts':{facts!r}}}))\n"
+        )
     entries = [
         ("request.json", b'{"schema":"pivot-isolated-acceptance-v1"}'),
         ("install/pivot.py", b"pivot"),
@@ -1150,6 +1210,7 @@ def test_local_receiver_promotes_valid_payload_and_fails_closed(tmp_path, case):
         "payload_sha256": ("0" * 64 if case in {"digest", "cleanup"} else sha(raw)),
         "member_limit": 100, "byte_limit": 10_000_000, "runner_python": sys.executable,
         "runner_timeout": 10, "run_id": 555, "task": "fresh",
+        "credential_length": 40 if case == "token" else 0,
     }
     cleanup = ("ns['remove_private'] = lambda paths: (_ for _ in ()).throw("
                "OSError('cleanup boom'))\n") if case == "cleanup" else ""
@@ -1166,8 +1227,9 @@ def test_local_receiver_promotes_valid_payload_and_fails_closed(tmp_path, case):
         + "raise SystemExit(0 if response['state'] in {'completed','rejected'} else 1)\n"
     )
     response = flow.exchange_receiver(
-        [sys.executable, "-c", wrapper, json.dumps(config)], archive, INSTANCE)
-    if case == "good":
+        [sys.executable, "-c", wrapper, json.dumps(config)], archive, INSTANCE,
+        credential=(b"t" * 40 if case == "token" else b""))
+    if case in {"good", "token"}:
         assert response["state"] == "completed"
         assert response["result"]["status"] == "passed"
         assert response["result"]["host_facts"]["instance"] == INSTANCE

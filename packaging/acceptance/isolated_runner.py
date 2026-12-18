@@ -50,9 +50,12 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def command(argv, *, timeout=1800, input_data=None):
+def command(argv, *, timeout=1800, input_data=None, environment=None):
+    env = dict(RUN_ENV)
+    if environment:
+        env.update(environment)
     result = subprocess.run(
-        [str(item) for item in argv], input=input_data, capture_output=True, timeout=timeout, env=RUN_ENV,
+        [str(item) for item in argv], input=input_data, capture_output=True, timeout=timeout, env=env,
         stdin=None if input_data is not None else subprocess.DEVNULL)
     if result.returncode:
         text = (result.stderr or result.stdout).decode("utf-8", "replace").strip()
@@ -191,8 +194,10 @@ def installer(request, bootstrap, candidate, baseline=False):
             "--github-candidate", candidate, "--candidate-run-id", str(request["run_id"]),
         ] + tail
     host_check = flags + ["--check-host"]
-    command(host_check)
-    command(flags, timeout=2400)
+    token = os.environ.get("GH_TOKEN")
+    environment = {"GH_TOKEN": token} if token is not None else None
+    command(host_check, environment=environment)
+    command(flags, timeout=2400, environment=environment)
 
 
 def ingress_start(code, request):

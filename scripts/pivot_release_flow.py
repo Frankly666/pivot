@@ -315,6 +315,16 @@ def python_command(script, *arguments):
     return ["/bin/sh", "-c", PYTHON_BOOT, "pivot-acceptance-python", script, *arguments]
 
 
+def github_credential():
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token is None:
+        return b""
+    token = token.strip()
+    require(20 <= len(token) <= 4096 and all(33 <= ord(char) <= 126 for char in token),
+            "GitHub credential format is invalid")
+    return token.encode("ascii")
+
+
 HOST_IDENTITY_CODE = r"""
 import base64, hashlib, os, pathlib, platform, re, socket, stat, subprocess
 
@@ -540,6 +550,18 @@ def receive_and_execute(config, source, identity):
                 or not re.fullmatch(r"[0-9a-f]{64}", str(config.get("payload_sha256", "")))
                 or config["payload_size"] > config["byte_limit"]):
             return {"state": "rejected", "error": "invalid acceptance receiver configuration"}
+        credential_length = config.get("credential_length", 0)
+        if type(credential_length) is not int or not 0 <= credential_length <= 4096:
+            return {"state": "rejected", "error": "invalid acceptance credential configuration"}
+        credential = bytearray()
+        while len(credential) < credential_length:
+            chunk = source.read(credential_length - len(credential))
+            if not chunk:
+                break
+            credential.extend(chunk)
+        if (len(credential) != credential_length
+                or any(byte < 33 or byte > 126 for byte in credential)):
+            return {"state": "rejected", "error": "invalid or incomplete acceptance credential"}
         if final_root.parent != base or not final_root.name.startswith("run-"):
             raise RuntimeError("invalid acceptance run directory")
         if not os.path.lexists(base):
@@ -597,6 +619,8 @@ def receive_and_execute(config, source, identity):
         runner, request = final_root / "packaging/acceptance/isolated_runner.py", final_root / "request.json"
         env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1",
                "PIVOT_ACCEPTANCE_RUN_ID": str(config["run_id"])}
+        if credential:
+            env["GH_TOKEN"] = credential.decode("ascii")
         try:
             result = subprocess.run([sys.executable, "-I", "-B", str(runner),
                                      "--request", str(request)], stdin=subprocess.DEVNULL,
@@ -1258,8 +1282,12 @@ def receiver_command(host, sudo, config):
     return host + [inner]
 
 
-def exchange_receiver(argv, archive, expected_instance, *, ready_timeout=120, completion_timeout=3700):
+def exchange_receiver(argv, archive, expected_instance, *, credential=b"",
+                      ready_timeout=120, completion_timeout=3700):
     archive = Path(archive)
+    credential = bytes(credential)
+    require(len(credential) <= 4096 and all(33 <= byte <= 126 for byte in credential),
+            "GitHub credential format is invalid")
     if not archive.is_file() or archive.is_symlink():
         return {"state": "unknown", "error": "local acceptance archive is unavailable"}
     stderr = tempfile.TemporaryFile()
@@ -1300,15 +1328,21 @@ def exchange_receiver(argv, archive, expected_instance, *, ready_timeout=120, co
         selector.unregister(out_fd)
         selector.register(in_fd, selectors.EVENT_WRITE)
         deadline = time.monotonic() + completion_timeout
+
+        def send_bytes(block):
+            sent = 0
+            while sent < len(block):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not selector.select(remaining):
+                    raise RuntimeError("acceptance payload upload timed out")
+                sent += os.write(in_fd, block[sent:])
+
+        if credential:
+            send_bytes(credential)
         with archive.open("rb") as stream:
             block = stream.read(MIB)
             while block:
-                sent = 0
-                while sent < len(block):
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0 or not selector.select(remaining):
-                        raise RuntimeError("acceptance payload upload timed out")
-                    sent += os.write(in_fd, block[sent:])
+                send_bytes(block)
                 block = stream.read(MIB)
         proc.stdin.close()
         selector.unregister(in_fd)
@@ -1535,6 +1569,7 @@ def execute_remote_task(args, state, baseline, task):
     remote_root = (
         f"{ACCEPTANCE_BASE}/run-{candidate['run']['id']}-{candidate['run']['attempt']}-{REMOTE_TASKS[task]}")
     request = make_request(state, baseline, task, remote_root)
+    credential = github_credential()
     with tempfile.TemporaryDirectory(prefix="pivot-acceptance-upload-") as temporary:
         archive = Path(temporary) / "payload.tar"
         upload_tree(args.repo, candidate["commit"], candidate["bundle"], baseline, request, archive)
@@ -1544,8 +1579,9 @@ def execute_remote_task(args, state, baseline, task):
             "payload_size": archive.stat().st_size, "payload_sha256": file_digest(archive),
             "member_limit": ACCEPTANCE_MEMBER_LIMIT, "byte_limit": ACCEPTANCE_UNPACK_LIMIT,
             "run_id": candidate["run"]["id"], "task": REMOTE_TASKS[task],
-            "runner_timeout": 3600}
-        response = exchange_receiver(receiver_command(host, args.remote_sudo, config), archive, instance)
+            "runner_timeout": 3600, "credential_length": len(credential)}
+        response = exchange_receiver(
+            receiver_command(host, args.remote_sudo, config), archive, instance, credential=credential)
     state_name = response.get("state")
     if state_name in {"refused", "rejected"}:
         raise RuntimeError(f"isolated receiver {state_name} the payload: {response.get('error') or state_name}")
