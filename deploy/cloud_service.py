@@ -73,11 +73,12 @@ def service_unit(base, uid, gid, pin, *, guard_python=None, managed=None):
     if guard_python is None:
         check(managed is None, "受控更新单元缺少受保护解释器路径。")
         guard_python = "/usr/bin/python3"
-    check(isinstance(guard_python, (str, Path)), "受保护解释器路径无效。")
-    guard_python = Path(guard_python)
-    check(guard_python.is_absolute() and guard_python.resolve() == guard_python
-          and re.fullmatch(r"/[A-Za-z0-9_./-]+", str(guard_python))
-          and ".." not in guard_python.parts, "受保护解释器路径不安全。")
+    else:
+        check(isinstance(guard_python, (str, Path)), "受保护解释器路径无效。")
+        guard_python = Path(guard_python)
+        check(guard_python.is_absolute() and guard_python.resolve() == guard_python
+              and re.fullmatch(r"/[A-Za-z0-9_./-]+", str(guard_python))
+              and ".." not in guard_python.parts, "受保护解释器路径不安全。")
     run = f"{guard_python} -I -B -S /usr/local/libexec/pivot2-v1/bootstrap.py --service {base} {pin}"
     extra = ""
     if managed is not None:
