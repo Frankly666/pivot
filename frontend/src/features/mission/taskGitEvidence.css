@@ -13,12 +13,12 @@
 }
 .task-git-result > summary { min-height: 42px; padding: 0 16px; font-size: 13px; font-weight: 550; }
 .task-git-result > summary::-webkit-details-marker, .task-git-hunk > summary::-webkit-details-marker { display: none; }
-.task-git-result > summary span, .task-git-hunk > summary > span:first-of-type { flex: 1; min-width: 0; }
+.task-git-result > summary > span:first-child, .task-git-hunk > summary > span:first-of-type { flex: 1; min-width: 0; }
 .task-git-result > summary svg, .task-git-hunk > summary svg { flex: none; color: var(--text-secondary); }
 .task-git-result:not([open]) > summary svg, .task-git-hunk:not([open]) > summary svg { transform: rotate(-90deg); }
 .task-git-file-list { padding: 0 12px; background: var(--task-git-inset); }
 .task-git-file {
-  display: grid; grid-template-columns: 15px minmax(0, 1.45fr) minmax(0, .85fr) max-content;
+  display: grid; grid-template-columns: 15px minmax(0, 1.45fr) minmax(0, .85fr) max-content 76px;
   align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 36px;
   padding: 2px 4px; border: 0; border-block-start: 1px solid var(--ds-border);
   cursor: pointer; background: transparent; color: var(--text-primary); text-align: start; font-size: 12px;
@@ -76,6 +76,8 @@
 }
 .task-git-counts [data-count=added] { color: light-dark(#167349, #79d9a2); }
 .task-git-counts [data-count=deleted] { color: light-dark(#b3474c, #ffa0a0); }
+.task-git-count-slot { display: block; color: var(--text-secondary); font-size: 11px; text-align: end; }
+.task-git-count-slot .task-git-counts { display: grid; grid-template-columns: 1fr 1fr; text-align: end; }
 .task-git-provenance { flex: none; margin: 0; padding: 5px 16px; color: var(--text-secondary); font-size: 11px; }
 .task-git-controls {
   flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
@@ -102,6 +104,14 @@
 .task-git-preview :is([data-task-git-empty-file], [role=status], [role=alert]) { padding: 10px 14px; color: var(--text-secondary); }
 @media (pointer: coarse) {
   .task-git-file, .task-git-result > summary, .task-git-controls button, .task-git-hunk > summary { min-height: 44px; }
+}
+@media (max-width: 480px) {
+  .task-git-file { grid-template-columns: 15px minmax(0, 1fr) 76px; column-gap: 8px; row-gap: 0; }
+  .task-git-file > svg { grid-area: 1 / 1 / span 2; }
+  .task-git-file-name { grid-area: 1 / 2; align-self: end; }
+  .task-git-file > .task-git-file-path { grid-area: 2 / 2; align-self: start; text-align: left; }
+  .task-git-file-status { display: none; }
+  .task-git-count-slot { grid-area: 1 / 3 / span 2; }
 }
 @media (prefers-reduced-motion: reduce) {
   .task-git-preview, .task-git-source { scroll-behavior: auto; }

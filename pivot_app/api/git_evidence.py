@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from pivot_app.api.coding_projects import private_web
+from pivot_app.api.git_line_counts import MAX_COUNT_INPUT, MAX_COUNT_PAIRS, MAX_LIST_CELLS, count_lines
 from pivot_ledger import LedgerError, schema as S
 from pivot_ledger.git_evidence import GitCapture, context
 from pivot_worker.git_contract import DIGEST, MAX_BODY
@@ -144,6 +145,25 @@ def _available(db, settings, task_id, snapshot_id=None):
                     "files": [f.entry() for f in cap.files]}
 
 
+def _listing(db, settings, task_id, with_counts):
+    snapshots, pending = [], []
+    remaining = MAX_COUNT_INPUT
+    for capture, meta in _available(db, settings, task_id):
+        snapshots.append(meta)
+        if not with_counts:
+            continue
+        for change, entry in zip(capture.files, meta["files"], strict=True):
+            if len(pending) >= MAX_COUNT_PAIRS:
+                break
+            # A stable upper bound on UTF-8 bytes. Do not retain the capture or
+            # spend work encoding/decoding it just to decide whether to keep it.
+            size = 4 * (len(change.before or "") + len(change.after or ""))
+            if size <= remaining:
+                remaining -= size
+                pending.append((entry, change.before, change.after))
+    return snapshots, pending
+
+
 def register_owner_git_evidence(router, ledger, settings):
     if not any(p.git_snapshot_paths for p in (settings.coding_projects or {}).values()):
         return
@@ -152,8 +172,15 @@ def register_owner_git_evidence(router, ledger, settings):
     def snapshots(task_id: str, request: Request):
         private_web(request, settings)
         with ledger.readonly() as db:
-            return JSONResponse({"snapshots": [meta for _, meta in _available(db, settings, task_id)]},
-                                headers=_PRIVATE)
+            rows, pending = _listing(db, settings, task_id, request.query_params.getlist("line_counts") == ["1"])
+        # Never keep a DB transaction open for optional CPU work.
+        budget = MAX_LIST_CELLS
+        for entry, before, after in pending:
+            counts, used = count_lines(before, after, budget)
+            budget -= used
+            if counts is not None:
+                entry["line_counts"] = counts
+        return JSONResponse({"snapshots": rows}, headers=_PRIVATE)
 
     @router.get("/tasks/{task_id}/git-snapshots/{snapshot_id}/files/{file_id}")
     def file(task_id: str, snapshot_id: str, file_id: str, request: Request):

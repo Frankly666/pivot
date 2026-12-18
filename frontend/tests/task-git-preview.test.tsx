@@ -36,11 +36,24 @@ describe('read-only Git evidence presentation', () => {
     expect(html).toContain('1 个文件有改动')
     expect(html).toContain('examples/a-change.ts')
     expect(html).not.toContain('data-count=')
+    expect(html).toContain('未统计')
     const preview = { snapshot, file, close: noop, retry: noop, onOpenFile: noop }
     expect(renderToStaticMarkup(<TaskGitPreview {...preview} />)).not.toContain('查看已核文件列表')
     const other = { ...file, id: 'd'.repeat(64), path: 'examples/another.ts' }
     expect(renderToStaticMarkup(<TaskGitPreview {...preview} snapshot={{ ...snapshot, files: [file, other] }} />))
       .toContain('aria-label="查看已核文件列表" aria-expanded="false"')
+  })
+
+  it('renders known rows and leaves out totals when any row or path is missing', () => {
+    const first = { ...file, line_counts: { added: 2, deleted: 1 } }
+    const second = { ...file, id: 'f'.repeat(64), path: 'examples/other.ts', line_counts: { added: 1, deleted: 3 } }
+    const list = (row: GitSnapshot) => renderToStaticMarkup(<TaskGitFiles rows={[row]} onOpen={noop} />)
+    const full = { ...snapshot, files: [first, second] }
+    const html = list(full)
+    expect(html).toContain('aria-label="新增 3 行，删除 4 行"')
+    expect(html).toContain('examples/a-change.ts · 修改 · 新增 2 行，删除 1 行')
+    expect(list({ ...full, omitted_paths: ['excluded.txt'] })).not.toContain('aria-label="新增 3 行，删除 4 行"')
+    expect(list({ ...full, files: [first, file] })).not.toContain('aria-label="新增 3 行，删除 4 行"')
   })
 
   it('has a readable path, close, and distinct loading and retry controls', () => {
