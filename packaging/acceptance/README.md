@@ -1,6 +1,6 @@
 # 维护者：一次预检、一次构建、可续跑的隔离验收
 
-本流程复用现有受保护标签工作流 `.github/workflows/tag-candidate.yml`、固定依赖摘要、`scripts/pivot_github_native_release.py verify-build` 和 GitHub 原生证明。它只负责候选构建后的隔离验收，**不会合并 `main`、不会创建 Release、不会修改生产实例**。正式发布仍须人工明确批准，并严格按 [GitHub 原生发行流程](../release/GITHUB-NATIVE.md) 建草稿、上传同一次运行的四件制品、核验后发布不可变正式版。
+本流程复用现有受保护标签工作流 `.github/workflows/tag-candidate.yml`、固定依赖摘要、`scripts/pivot_github_native_release.py verify-build` 和 GitHub 原生证明。它只负责候选构建后的隔离验收，**不会合并 `main`、不会创建 Release、不会修改生产实例**。仅普通四件候选有后续正式发布路径，仍须人工明确批准，并严格按 [GitHub 原生发行流程](../release/GITHUB-NATIVE.md) 建草稿、上传同一次运行的四件制品、核验后发布不可变正式版。
 
 ## 维护者命令
 
@@ -23,6 +23,7 @@ python3 scripts/pivot_release_flow.py tag \
   --repo /secure/clean-main-checkout \
   --version 0.1.9 --commit "$MAIN_SHA" \
   --state /secure/release-flow/state.json \
+  --test-host "ssh -o BatchMode=yes isolated@test-host" --remote-sudo \
   --execute --confirm-tag v0.1.9
 ```
 
@@ -38,9 +39,9 @@ python3 scripts/pivot_release_flow.py accept \
   --reset-command "$ADMIN_RESET_TO_CLEAN_SNAPSHOT"
 ```
 
-本轮只能从同一个 `run_id` 下载一次批次：三个 Actions artifacts 解出且仅能解出四件文件，然后用仓库原有 `verify-build` 核验 GitHub 原生构建证明，再复核远端附注标签、提交和树。任何校验失败都停在验收前，不启动测试机。
+本轮只能从同一个 `run_id` 下载一次批次：三个 Actions artifacts 分别携带 payload、索引和证明；普通候选恰好四件文件，仅冷装候选恰好三件，然后用仓库原有 `verify-build` 核验 GitHub 原生构建证明，再复核远端附注标签、提交和树。任何校验失败都停在验收前，不启动测试机。
 
-失败或网络中断后只续跑，不重新构建、不重新下载批次；调度端也不重新向 GitHub 取件：
+只有“候选已完整登记，且已验制品仍一致”的明确续跑才接受 `--resume`。任何断链、非零退出、确认不明或清理失败都立即冻结为结果不明、不可发布，不自动 reset、清理、重试或换机；人工确认旧现场后再使用新批准和新状态文件。半下载、待转正、待登记、证据缺失或错机都不自动恢复，也不承诺丢失回执后仍能救回现场。续跑不重新构建、不重新下载批次，调度端只向 GitHub 复核当前运行元数据：
 
 ```sh
 python3 scripts/pivot_release_flow.py accept \
@@ -52,7 +53,7 @@ python3 scripts/pivot_release_flow.py accept \
   --reset-command "$ADMIN_RESET_TO_CLEAN_SNAPSHOT"
 ```
 
-`--resume` 在调度端只读取已记录的本地批次，核对其四件摘要、单次运行声明和基线条目；跳过已通过项，只重跑失败项和此前尚未执行的项。隔离主机执行候选验收时仍须通过既有验证器读取原仓受保护标签状态；这条链路若受网络影响，也只重试尚未通过的项。查看证据：
+`--resume` 开始前先把既有判定降为待核验、不可发布，再核对批准主机仍为原绑定实例，并以只读方式复核当前唯一 run、附注标签和不可变 Latest。只有候选完整登记、制品与批准记录一致且任务证据完整时才跳过已完成项：必测项必须有非空尝试、顶层与末次均为 passed，并带该项真实隔离主机回执。半下载、待转正、待登记、缺失或损坏证据、错机及字段损坏都停止；普通候选只重验未通过项，冷装只测首装且始终不可发布。查看证据：
 
 ```sh
 python3 scripts/pivot_release_flow.py status --state /secure/release-flow/state.json
@@ -62,16 +63,22 @@ python3 scripts/pivot_release_flow.py status --state /secure/release-flow/state.
 
 每个项目都在重置后的独立隔离主机上运行，`--reset-command` 必须先恢复到干净的 systemd 快照：
 
-1. `fresh_install`：用候选提交同版本的安装器 `--github-candidate` 从四件已验制品完成空机首装，等待 systemd 服务启动，验证编译后的页面绑定候选提交，并验证无认证请求被拒。
+1. `fresh_install`：用候选提交同版本的安装器 `--github-candidate` 从对应类型的已验制品完成空机首装，等待 systemd 服务启动，验证编译后的页面绑定候选提交，并验证无认证请求被拒。
 2. `same_origin_update`：先用当前正式版 `--github-stable` 首装并建立同版本受控更新槽，写入一个主人私有标记；再把更新控制器临时换成只读取已验候选目录的进程，通过真实浏览器更新确认接口完成换版。原网址必须切换到候选构建，标记数据必须仍在。
 3. `bad_candidate_isolation`：同上建立正式版基线和标记，先让候选被发现并取得一次性确认，再在确认前故意改坏候选更新包，然后提交确认。控制器必须在写入前拒绝坏候选；原构建、原网址和标记数据都继续可用。
 
-候选来源在 `packaging/acceptance/candidate_source.py`，只由验收控制器注入，不在产品安装包和正式更新路径中。生产 `managed.release_source` 仍只构造 `NativeSource`，只认真实原仓 `/releases/latest` 的不可变正式 Release。安装器的 `--github-candidate` 也只在 root 执行且存在可信隔离标记时可用，并且不登记正式更新槽。
+候选来源在 `packaging/acceptance/candidate_source.py`，只由验收控制器注入，不在产品安装包和正式更新路径中。生产 `managed.release_source` 仍只构造 `NativeSource`，只认真实原仓 `/releases/latest` 的不可变正式 Release。安装器的 `--github-candidate` 也只在 root 执行、存在可信隔离标记且显式传入独立批准的 `--candidate-run-id` 时可用，并且不登记正式更新槽。
+
+### 显式仅冷装候选
+
+`github-foundation-only-v1` 仅运行真实 `fresh_install`，同时检查没有登记正式更新槽。两个 Web 项显示 `not_applicable`，尝试次数为零，不是通过。从候选记录创建起及失败、续跑全过程均不可发布。冷装通过时，`candidate_acceptance` 可为 `passed`，但 `release_ready` 和 `formal_release` 仍是 `false`。没有可信隔离 marker，或无法核对当前不可变 Latest 的前序索引与证明，即停止。不要以旧安装器尝试三件 Latest，也不要在原实例试升级或回退。变更基础的人工迁移与回退方案不在此流程中。
 
 ## 隔离主机契约
 
 - 仅限一次性、可丢弃的 Linux x86_64，PID 1 是真实 systemd，系统 `/usr/bin/python3` 为 3.11+；不得指向 83 生产、8441、共享 Nginx、任何现有数据库或用户数据。
 - root 独占保护 `/etc/pivot2-acceptance/isolated`，内容必须精确为 `pivot2-isolated-acceptance-v1\n`，且目录和文件不能被其他账号改写。
+- 预检绑定由 root 保护的非零 machine-id 与 OpenSSH Ed25519 主机公钥的组合摘要。快照必须保持这两个值；克隆须生成各自唯一的值；SSH 主机密钥须已受信。旧预检没有此绑定不能续跑。每次 reset 前先只读复核原批准主机身份与 marker（可有上项遗留 Pivot）；reset 后在同一个 SSH 连接内重新核对身份、marker、空机和目标不存在，明确 READY 后才发送归档字节。远端在 root 私有暂存目录收完整包，核对长度、摘要、归档安全和解包成功，再原子转正并执行。拒绝或结果不明时立即停止，不在该主机执行后续命令。
+- 每个进入实测项的回执记录目标 Linux 内核、架构、glibc、PID 1 和 systemd 版本。只覆盖实测主机，不能证明更低 glibc 版本也能运行。
 - `--reset-command` 由维护者提供并经管理员审核，每项测试和每次续跑前都恢复到干净快照；测试不得依赖上一次留下的状态。
 - 验收浏览器入口是仅监听回环地址、由专用 `pivot2-ingress` UID 转发到产品 UNIX 套接字的临时 Basic Auth 连接器，只用于本流程验证真实更新确认 RPC、SO_PEERCRED 和页面切换。它不是公司生产入口的同级替代，不修改共享 Nginx、DNS、证书或生产认证。
 
@@ -85,7 +92,7 @@ python3 scripts/pivot_release_flow.py rehearse --output packaging/acceptance/reh
 
 本轮固定结果见 [rehearsal/summary.json](rehearsal/summary.json)。
 
-`rehearse` 不访问 GitHub、不创建标签、不触发 Actions、不创建 Release、不连接任何主机。输出固定标记 `kind: simulation-only`、`formal_build: false`、`real_host_tests: false`，不能当成正式构建或真实发版。真实运行的 `accept` 状态标记 `evidence_kind: real`，并同时保留完整提交、运行编号、运行尝试、四件制品摘要、证明核验结果和每个项目每次尝试的记录；两种记录不得混写。
+`rehearse` 不访问 GitHub、不创建标签、不触发 Actions、不创建 Release、不连接任何主机。输出固定标记 `kind: simulation-only`、`formal_build: false`、`real_host_tests: false`，不能当成正式构建或真实发版。真实运行的 `accept` 状态标记 `evidence_kind: real`，并同时保留完整提交、运行编号、运行尝试、全部制品摘要、证明核验结果和每个项目每次尝试的记录；两种记录不得混写。
 
 ## 本轮未验证项
 

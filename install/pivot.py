@@ -571,6 +571,12 @@ source_size manifest compat foundation notes
 """.split())
 
 
+COLD = "github-foundation-only-v1"
+COLD_FIELDS = (NATIVE_FIELDS - {"manifest", "compat", "notes"}) | {
+    "previous_index_sha256", "schema", "worker_protocol", "published_at", "run_id", "run_attempt",
+}
+
+
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("ascii")
 
@@ -582,6 +588,9 @@ def native_mode(args):
 
 def check_candidate_acceptance(args):
     source = getattr(args, "github_candidate", None)
+    run_id = getattr(args, "candidate_run_id", None)
+    require((source is None and run_id is None) or (source is not None and number(run_id, 2**53 - 1)),
+            "仅隔离候选必须同时指定 --candidate-run-id。")
     if source is None:
         return "未使用隔离候选模式"
     require(args.mode == "intranet-http" and os.geteuid() == 0,
@@ -646,13 +655,82 @@ def verify_attestation(policy, raw, proof, commit, tag):
             and len(statement["subject"]) == 1 and statement["subject"][0]["name"] == INDEX
             and statement["subject"][0]["digest"]["sha256"] == sha(raw),
             "发行证明不属于原仓、批准工作流、本次标签或提交。")
+    return statement
 
 
-def verified_index(policy, raw, proof, *, expected=None):
+CANDIDATE_RUN_PAGE_SIZE = 50
+CANDIDATE_RUN_LIMIT = 10000
+
+
+def candidate_workflow_runs(metadata, tag):
+    """Enumerate every push run of the candidate workflow before selecting this tag."""
+    require(matches("v" + VERSION, tag), "候选标签格式无效。")
+    endpoint = (f"/actions/workflows/tag-candidate.yml/runs?event=push"
+                f"&per_page={CANDIDATE_RUN_PAGE_SIZE}")
+    def page(index):
+        reply = metadata(endpoint + f"&page={index}")
+        require(type(reply) is dict and number(reply.get("total_count"), CANDIDATE_RUN_LIMIT, 0)
+                and type(reply.get("workflow_runs")) is list,
+                "Actions 运行列表分页不完整。")
+        return reply
+    first = page(1)
+    total = first["total_count"]
+    require(0 < total, "同一标签没有可批准的 Actions 构建。")
+    pages = (total + CANDIDATE_RUN_PAGE_SIZE - 1) // CANDIDATE_RUN_PAGE_SIZE
+    runs = []
+    for index in range(1, pages + 1):
+        reply = first if index == 1 else page(index)
+        expected = (CANDIDATE_RUN_PAGE_SIZE if index < pages
+                    else total - CANDIDATE_RUN_PAGE_SIZE * (index - 1))
+        require(reply["total_count"] == total and len(reply["workflow_runs"]) == expected,
+                "Actions 运行列表分页缺页或长度不符。")
+        for item in reply["workflow_runs"]:
+            require(type(item) is dict and number(item.get("id"), 2**53 - 1)
+                    and item.get("event") == "push"
+                    and item.get("path") == ".github/workflows/tag-candidate.yml"
+                    and type(item.get("head_branch")) is str,
+                    "Actions 运行列表包含不匹配的构建记录。")
+            runs.append(item)
+    require(len(runs) == total and len({item["id"] for item in runs}) == total,
+            "Actions 运行列表分页重复或缺页。")
+    return [item for item in runs if item["head_branch"] == tag]
+
+
+def current_candidate_run(metadata, run_id, tag, commit, *, listing=None):
+    """Acceptance only: never use a historical /attempts/N success as current approval."""
+    require(number(run_id, 2**53 - 1), "缺少独立批准的 Actions run ID。")
+    # GitHubReads rejects query URLs; without an explicit paginated reader,
+    # use the bootstrap's pinned public API reader for the run listing.
+    runs = candidate_workflow_runs(_metadata if listing is None else listing, tag)
+    require(len(runs) == 1 and runs[0]["id"] == run_id,
+            "同一标签的 Actions 构建批次不唯一或不是独立批准的运行。")
+    run = metadata(f"/actions/runs/{run_id}")
+    require(type(run) is dict and type(run.get("id")) is int and run["id"] == run_id
+            and number(run.get("run_attempt"), 1)
+            and (run.get("head_branch"), run.get("head_sha"), run.get("path"), run.get("event"),
+                 run.get("status"), run.get("conclusion"), (run.get("repository") or {}).get("id")) ==
+                (tag, commit, ".github/workflows/tag-candidate.yml", "push", "completed", "success", REPOSITORY_ID),
+            "Actions 当前批次不是批准标签的首次成功构建，或已发生重跑。")
+    return run
+
+
+def bind_candidate_proof(statement, doc, run_id):
+    require(number(run_id, 2**53 - 1), "缺少独立批准的 Actions run ID。")
+    expected = f"https://github.com/{REPOSITORY}/actions/runs/{run_id}/attempts/1"
+    require(statement["predicate"]["runDetails"]["metadata"]["invocationId"] == expected
+            and (doc["source"] != COLD or
+                 (number(doc["run_id"], 2**53 - 1) and doc["run_id"] == run_id and number(doc["run_attempt"], 1))),
+            "候选证明不属于批准的首次 Actions 构建批次。")
+
+
+def verified_index(policy, raw, proof, *, expected=None, candidate=False, approved_run=None):
     """Recheck at every trust transition, including the independent initial slot."""
     doc = json.loads(raw, object_pairs_hook=_object)
-    require(type(doc) is dict and doc.keys() == NATIVE_FIELDS and canonical(doc) == raw
-            and number(doc["v"], 1) and doc["source"] == NATIVE and doc["repository"] == REPOSITORY
+    cold = type(doc) is dict and doc.get("source") == COLD
+    require(not cold or (candidate and getattr(policy, "github_candidate", None) is not None
+                         and not getattr(policy, "github_stable", False)), "仅冷装候选不能用作正式版或更新。")
+    require(type(doc) is dict and doc.keys() == (COLD_FIELDS if cold else NATIVE_FIELDS) and canonical(doc) == raw
+            and number(doc["v"], 1) and doc["source"] == (COLD if cold else NATIVE) and doc["repository"] == REPOSITORY
             and type(doc["repository_id"]) is int and doc["repository_id"] == REPOSITORY_ID
             and matches(VERSION, doc["version"]) and doc["tag"] == "v" + doc["version"]
             and number(doc["sequence"], 2**53 - 1) and matches(r"[a-f0-9]{40}", doc["commit"])
@@ -661,7 +739,20 @@ def verified_index(policy, raw, proof, *, expected=None):
             and matches(SHA, doc["source_sha256"]), "正式发布索引格式错误。")
     if expected is not None:
         require((doc["version"], doc["commit"], doc["tree"]) == expected, "版本、提交或源码树不匹配。")
-    verify_attestation(policy, raw, proof, doc["commit"], doc["tag"])
+    statement = verify_attestation(policy, raw, proof, doc["commit"], doc["tag"])
+    if candidate:
+        bind_candidate_proof(statement, doc, approved_run)
+        current_candidate_run(_metadata, approved_run, doc["tag"], doc["commit"])
+    if cold:
+        require(doc["sequence"] > 1 and matches(SHA, doc["previous_index_sha256"])
+                and doc["schema"] == "0003" and number(doc["worker_protocol"], 1)
+                and all(number(doc[k], 2**53 - 1) for k in ("run_id", "run_attempt"))
+                and type(doc["foundation"]) is dict and doc["foundation"].keys() == {"v", "base_sha256"}
+                and number(doc["foundation"]["v"], 1) and matches(SHA, doc["foundation"]["base_sha256"])
+                and matches(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", doc["published_at"])
+                and doc["published_at"] <= datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "仅冷装候选的前序、运行基础、协议或时间无效。")
+        return doc
     manifest = doc["manifest"]
     require(manifest["version"] == doc["version"] and manifest["build_id"] == doc["commit"]
             and number(manifest["sequence"], 2**53 - 1) and manifest["sequence"] == doc["sequence"]
@@ -683,6 +774,12 @@ def compare_projection(first, doc):
     overlay = {k: v for k, v in first["files"].items() if k.split("/", 1)[0] in SLOT_ROOTS
                or k.startswith("frontend/dist/")}
     meta = {"pivot_app/release_" + k + ".json" for k in ("base", "compat", "notes")}
+    if doc.get("source") == COLD:
+        require((first["build_id"], first["build_tree"], first["version"], first["sequence"], first["published_at"]) ==
+                (doc["commit"], doc["tree"], doc["version"], doc["sequence"], doc["published_at"])
+                and first["expires_at"] == NATIVE_TIME and doc["foundation"] == {"v": 1, "base_sha256": sha(canonical(basis))}
+                and overlay.keys().isdisjoint(meta), "冷装快照与已证明的基础索引不一致。")
+        return
     updates = doc["manifest"]["files"]
     require((first["build_id"], first["build_tree"], first["version"], first["sequence"]) ==
             (doc["commit"], doc["tree"], doc["version"], doc["sequence"])
@@ -831,8 +928,28 @@ def acquire_stable(args, tmp):
     return metadata
 
 
+def check_cold_predecessor(args, tmp, doc):
+    previous = tmp / "candidate-predecessor"
+    previous.mkdir(mode=0o700)
+    latest = _metadata("/releases/latest")
+    old, raw, _, _, _ = native_release(args, previous, latest)
+    manifest = old["manifest"]
+    require(sha(raw) == doc["previous_index_sha256"] and doc["sequence"] == old["sequence"] + 1
+            and doc["commit"] != old["commit"]
+            and tuple(map(int, doc["version"].split("."))) > tuple(map(int, old["version"].split(".")))
+            and doc["published_at"] >= manifest["published_at"]
+            and (doc["foundation"], doc["schema"], doc["worker_protocol"]) !=
+                (old["foundation"], manifest["schema"], manifest["worker_protocol"]),
+            "仅冷装候选与不可变 Latest 的摘要、顺序或基础不符。")
+    current = _metadata("/releases/latest")
+    require(current.get("id") == latest["id"] and current.get("immutable") is True
+            and current.get("draft") is False and current.get("prerelease") is False
+            and current.get("tag_name") == latest["tag_name"] and asset_ids(current) == asset_ids(latest),
+            "验收期间正式版发生变化。")
+
+
 def acquire_candidate(args, tmp):
-    """Acceptance-only transport for the exact four files from one successful tag build."""
+    """Acceptance-only transport for the declared asset set from one successful tag build."""
     check_candidate_acceptance(args)
     source = physical(Path(args.github_candidate))
     with regular(source / INDEX, maximum=MIB) as (fd, info):
@@ -845,20 +962,21 @@ def acquire_candidate(args, tmp):
             proof = stream.read(2 * MIB + 1)
         require(len(proof) == info["size"] and sha(proof) == info["sha256"],
                 "候选证明在读取期间发生变化。")
-    doc = verified_index(args, raw, proof, expected=(args.version, args.build_commit, args.build_tree))
-    manifest = doc["manifest"]
-    update = manifest["archive_sha256"] + ".tar"
-    expected_files = {INDEX, BUNDLE, doc["source_name"], update}
-    require({item.name for item in source.iterdir()} == expected_files,
-            "候选目录必须恰好包含首装包、更新包、名录和 Actions 证明四件制品。")
-    for name, size, checksum, limit in (
-        (doc["source_name"], doc["source_size"], doc["source_sha256"], SOURCE_LIMIT),
-        (update, manifest["archive_size"], manifest["archive_sha256"], 512 * MIB),
-    ):
+    doc = verified_index(args, raw, proof, expected=(args.version, args.build_commit, args.build_tree),
+                         candidate=True, approved_run=getattr(args, "candidate_run_id", None))
+    assets = [(doc["source_name"], doc["source_size"], doc["source_sha256"], SOURCE_LIMIT)]
+    if doc["source"] == NATIVE:
+        manifest = doc["manifest"]
+        assets.append((manifest["archive_sha256"] + ".tar", manifest["archive_size"], manifest["archive_sha256"], 512 * MIB))
+    expected_files = {INDEX, BUNDLE} | {entry[0] for entry in assets}
+    require({item.name for item in source.iterdir()} == expected_files, "候选目录缺少制品或含额外文件。")
+    for name, size, checksum, limit in assets:
         with regular(source / name, maximum=limit) as (_, info):
             require((info["size"], info["sha256"]) == (size, checksum),
                     "候选制品字节与已验名录不符。")
     native_tag(doc)
+    if doc["source"] == COLD:
+        check_cold_predecessor(args, tmp, doc)
     (tmp / INDEX).write_bytes(raw)
     (tmp / BUNDLE).write_bytes(proof)
     archive = tmp / "github-source.tar"
@@ -875,10 +993,17 @@ def acquire_candidate(args, tmp):
                 out.write(chunk)
     require(size == doc["source_size"] and copied.hexdigest() == doc["source_sha256"],
             "候选首装包在复制期间发生变化。")
-    return unpack_stable(args, tmp, doc, archive)
+    content = unpack_native_content(args, tmp, doc, archive)
+    current_candidate_run(_metadata, args.candidate_run_id, doc["tag"], doc["commit"])
+    return content
 
 
 def unpack_stable(args, tmp, doc, archive):
+    require(doc.get("source") == NATIVE, "正式首装只接受四件正式制品。")
+    return unpack_native_content(args, tmp, doc, archive)
+
+
+def unpack_native_content(args, tmp, doc, archive):
     """Content checks only. Caller must first verify the exact index and its provenance."""
     with local_file(archive) as src:
         require(os.fstat(src.fileno()).st_size == doc["source_size"] <= SOURCE_LIMIT
@@ -3802,6 +3927,8 @@ def validate_install(args):
     intranet = args.mode == "intranet-http"
     require((args.mode != "local") == bool(args.origin),
             "内网模式必须指定受审公司域名；本机模式不可使用域名。")
+    require(candidate is not None or getattr(args, "candidate_run_id", None) is None,
+            "--candidate-run-id 只用于隔离候选。")
     selected = int(bool(snapshot)) + int(bool(stable)) + int(candidate is not None)
     require(selected == (1 if intranet else 0),
             "公司内网 HTTP 只能从正式发行、隔离候选或受审快照中选一个来源。")
@@ -4149,7 +4276,8 @@ def main():
     source.add_argument("--snapshot", type=Path)
     source.add_argument("--github-stable", action="store_true", help="仅原仓已发布的不可变正式版签名首装快照。")
     source.add_argument("--github-candidate", type=Path,
-                        help="仅隔离验收：核验原仓受保护标签构建的四件 GitHub 原生制品；不登记正式更新槽。")
+                        help="仅隔离验收：核验原仓受保护标签构建的候选制品；不登记正式更新槽。")
+    parser.add_argument("--candidate-run-id", type=int, help="隔离候选独立批准的首次 Actions 运行编号。")
     parser.add_argument("--build-commit")
     parser.add_argument("--build-tree")
     parser.add_argument("--bootstrap-sha256")

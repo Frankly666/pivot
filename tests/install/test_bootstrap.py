@@ -42,6 +42,127 @@ def archive(files, extra=None):
     return payload.getvalue()
 
 
+class CandidateBatch(unittest.TestCase):
+    @staticmethod
+    def runs_path(page=1):
+        return (f"/actions/workflows/tag-candidate.yml/runs?event=push"
+                f"&per_page={installer.CANDIDATE_RUN_PAGE_SIZE}&page={page}")
+
+    def test_direct_candidate_requires_current_approved_first_attempt_in_both_formats(self):
+        tag, commit, run_id = "v1.0.0", "a" * 40, 918
+        current = dict(id=run_id, run_attempt=1, head_branch=tag, head_sha=commit,
+                       path=".github/workflows/tag-candidate.yml", event="push", status="completed",
+                       conclusion="success", repository={"id": installer.REPOSITORY_ID})
+        proof = {"predicate": {"runDetails": {"metadata": {"invocationId":
+            f"https://github.com/{installer.REPOSITORY}/actions/runs/{run_id}/attempts/1"}}}}
+        records = {
+            self.runs_path(): {"total_count": 1, "workflow_runs": [current]},
+            f"/actions/runs/{run_id}": current,
+            f"/actions/runs/{run_id}/attempts/1": current.copy(),
+        }
+        for kind in (installer.NATIVE, installer.COLD):
+            doc = {"source": kind, "run_id": run_id, "run_attempt": 1}
+            installer.bind_candidate_proof(proof, doc, run_id)
+            with self.assertRaises(installer.Blocked):
+                installer.bind_candidate_proof(proof, doc, run_id + 1)
+            for changes in ({"run_attempt": 2}, {"status": "in_progress"}, {"conclusion": "failure"},
+                            {"head_sha": "b" * 40}, {"head_branch": "v1.0.1"}):
+                records[f"/actions/runs/{run_id}"] = current | changes
+                with self.assertRaises(installer.Blocked):
+                    installer.current_candidate_run(
+                        records.__getitem__, run_id, tag, commit, listing=records.__getitem__)
+        with self.assertRaisesRegex(installer.Blocked, "candidate-run-id"):
+            installer.check_candidate_acceptance(SimpleNamespace(github_candidate="/unused"))
+
+    def test_same_tag_second_first_attempt_run_is_rejected(self):
+        tag, commit, run_id = "v1.0.0", "a" * 40, 918
+        first = dict(id=run_id, run_attempt=1, head_branch=tag, head_sha=commit,
+                     path=".github/workflows/tag-candidate.yml", event="push", status="completed",
+                     conclusion="success", repository={"id": installer.REPOSITORY_ID})
+        second = first | {"id": run_id + 1}
+        records = {
+            self.runs_path(): {"total_count": 2, "workflow_runs": [first, second]},
+            f"/actions/runs/{run_id}": first,
+        }
+        with self.assertRaisesRegex(installer.Blocked, "不唯一|批次"):
+            installer.current_candidate_run(
+                records.__getitem__, run_id, tag, commit, listing=records.__getitem__)
+
+    def test_workflow_run_enumeration_reads_every_page_before_selecting_the_tag(self):
+        size = installer.CANDIDATE_RUN_PAGE_SIZE
+        tag, commit, run_id = "v1.0.0", "a" * 40, 1001
+        unrelated = [
+            dict(id=2000 + offset, head_branch="v0.9.9", event="push",
+                 path=".github/workflows/tag-candidate.yml", status="completed")
+            for offset in range(size)
+        ]
+        current = dict(id=run_id, run_attempt=1, head_branch=tag, head_sha=commit,
+                       path=".github/workflows/tag-candidate.yml", event="push", status="completed",
+                       conclusion="success", repository={"id": installer.REPOSITORY_ID})
+        records = {
+            self.runs_path(1): {"total_count": size + 1, "workflow_runs": unrelated},
+            self.runs_path(2): {"total_count": size + 1, "workflow_runs": [current]},
+            f"/actions/runs/{run_id}": current,
+        }
+        result = installer.current_candidate_run(
+            records.__getitem__, run_id, tag, commit, listing=records.__getitem__)
+        self.assertEqual(result["id"], run_id)
+
+    def test_workflow_run_enumeration_fails_closed_on_missing_page_or_request_error(self):
+        tag, run_id = "v1.0.0", 1
+        size = installer.CANDIDATE_RUN_PAGE_SIZE
+        page_one = [
+            dict(id=run_id + offset, head_branch=tag, event="push",
+                 path=".github/workflows/tag-candidate.yml", status="completed")
+            for offset in range(size)
+        ]
+        records = {
+            self.runs_path(1): {"total_count": size + 1, "workflow_runs": page_one},
+            self.runs_path(2): {"total_count": size + 1, "workflow_runs": []},
+        }
+        with self.assertRaisesRegex(installer.Blocked, "分页"):
+            installer.current_candidate_run(
+                records.__getitem__, run_id, tag, "a" * 40, listing=records.__getitem__)
+
+        def failed_request(path):
+            if path == self.runs_path(2):
+                raise installer.Blocked("GitHub request failed")
+            return records[path]
+
+        with self.assertRaisesRegex(installer.Blocked, "request failed"):
+            installer.current_candidate_run(
+                failed_request, run_id, tag, "a" * 40, listing=failed_request)
+
+    def test_direct_verified_index_uses_the_same_unique_tag_run_gate(self):
+        version, tag, commit, tree, run_id = "1.0.0", "v1.0.0", "a" * 40, "b" * 40, 918
+        doc = {
+            "v": 1, "source": installer.COLD, "repository": installer.REPOSITORY,
+            "repository_id": installer.REPOSITORY_ID, "tag": tag, "commit": commit, "tree": tree,
+            "version": version, "sequence": 2,
+            "source_name": f"pivot-{version}-linux-amd64-source.tar",
+            "source_sha256": "c" * 64, "source_size": 1,
+            "foundation": {"v": 1, "base_sha256": "d" * 64},
+            "schema": "0003", "worker_protocol": 1, "previous_index_sha256": "e" * 64,
+            "published_at": "2026-01-01T00:00:00Z", "run_id": run_id, "run_attempt": 1,
+        }
+        raw = installer.canonical(doc)
+        statement = {"predicate": {"runDetails": {"metadata": {"invocationId":
+            f"https://github.com/{installer.REPOSITORY}/actions/runs/{run_id}/attempts/1"}}}}
+        first = dict(id=run_id, run_attempt=1, head_branch=tag, head_sha=commit,
+                     path=".github/workflows/tag-candidate.yml", event="push", status="completed",
+                     conclusion="success", repository={"id": installer.REPOSITORY_ID})
+        records = {
+            self.runs_path(1): {"total_count": 2, "workflow_runs": [first, first | {"id": run_id + 1}]},
+            f"/actions/runs/{run_id}": first,
+        }
+        with patch.object(installer, "verify_attestation", return_value=statement), \
+                patch.object(installer, "_metadata", side_effect=records.__getitem__):
+            with self.assertRaisesRegex(installer.Blocked, "不唯一|批次"):
+                installer.verified_index(
+                    SimpleNamespace(github_candidate="/unused"), raw, b"proof",
+                    expected=(version, commit, tree), candidate=True, approved_run=run_id)
+
+
 class FirstInstall(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

@@ -32,6 +32,8 @@ class CandidateSource(NativeSource):
         self._now = now
         self.directory = Path(directory)
         self._expected = (tag, commit, tree)
+        # Only the isolated runner starts this transient unit and supplies the approved ID.
+        self._run_id = int(os.environ.get("PIVOT_ACCEPTANCE_RUN_ID", "0"))
         self._tag_checked = None
         self._verified = None
         self._artifacts = {}
@@ -86,10 +88,13 @@ class CandidateSource(NativeSource):
             verified = (raw, proof, tag, commit, tree)
             if self._verified is None or self._verified[0] != verified:
                 doc = pivot.verified_index(self.policy, raw, proof,
-                                           expected=(tag[1:], commit, tree))
+                                           expected=(tag[1:], commit, tree), candidate=True,
+                                           approved_run=self._run_id)
                 self._verified = (verified, doc)
             else:
                 doc = self._verified[1]
+                # The signature is immutable; live run status can change even for unchanged bytes.
+                pivot.current_candidate_run(pivot._metadata, self._run_id, tag, commit)
             update = doc["manifest"]["archive_sha256"] + ".tar"
             expected = {pivot.INDEX, pivot.BUNDLE, doc["source_name"], update}
             if {item.name for item in directory.iterdir()} != expected:

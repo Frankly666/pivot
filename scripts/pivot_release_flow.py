@@ -5,7 +5,10 @@ Release. Real tasks use the exact four artifacts from one successful protected
 tag run; rehearsal output is always marked simulated.
 """
 import argparse
+import base64
+from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
+import fcntl
 import hashlib
 import io
 import json
@@ -13,6 +16,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import selectors
 import shlex
 import shutil
 import stat
@@ -20,8 +24,16 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from urllib.parse import urlsplit
 import zipfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from install import pivot as installer
 
 
 REPOSITORY = "Frankly666/pivot-agent-console"
@@ -32,6 +44,9 @@ INDEX = "pivot-release.json"
 BUNDLE = "pivot-release.jsonl"
 SCHEMA = "pivot-release-flow-v2"
 TASKS = ("fresh_install", "same_origin_update", "bad_candidate_isolation")
+PREFLIGHT_CHECKS = (
+    "repository_identity", "main_release_line", "previous_release_proof",
+    "tag_and_release_available", "workflow_and_lock_pins", "tag_protection", "isolated_host")
 REMOTE_TASKS = {
     "fresh_install": "fresh",
     "same_origin_update": "update",
@@ -45,6 +60,10 @@ ACCEPTANCE_ZIP_LIMIT = SOURCE_LIMIT + 512 * 1024 * 1024 + 32 * 1024 * 1024
 MIB = 1024 * 1024
 ACCEPTANCE_CODE_LIMIT = 512 * MIB
 ACCEPTANCE_MEMBER_LIMIT = 100_000
+ACCEPTANCE_UNPACK_LIMIT = ACCEPTANCE_CODE_LIMIT + 2 * SOURCE_LIMIT + 16 * MIB
+ACCEPTANCE_BASE = "/var/lib/pivot2-acceptance"
+CANDIDATE_NORMAL = "normal"
+CANDIDATE_COLD = "foundation-only"
 
 
 def require(ok, message):
@@ -143,14 +162,12 @@ def github_releases(gh, env):
 
 def approved_git_origin(url):
     url = url.strip()
-    scp = re.fullmatch(r"git@github\.com:Frankly666/pivot-agent-console(?:\.git)?", url)
-    if scp:
+    if re.fullmatch(r"git@github\.com:Frankly666/pivot-agent-console(?:\.git)?", url):
         return True
     parsed = urlsplit(url)
     path = parsed.path.rstrip("/")
-    if path not in {"/Frankly666/pivot-agent-console", "/Frankly666/pivot-agent-console.git"}:
-        return False
-    if parsed.hostname != "github.com" or parsed.query or parsed.fragment or parsed.password is not None:
+    if (path not in {"/Frankly666/pivot-agent-console", "/Frankly666/pivot-agent-console.git"}
+            or parsed.hostname != "github.com" or parsed.query or parsed.fragment or parsed.password is not None):
         return False
     if parsed.scheme == "https":
         return parsed.username is None and parsed.port in {None, 443}
@@ -181,14 +198,8 @@ def check_remote_availability(repo, version, commit, gh, env):
     require(isinstance(pages, list) and pages and all(
         isinstance(page, dict) and isinstance(page.get("workflow_runs"), list) for page in pages),
             "GitHub Actions run history is incomplete")
-    runs = {"workflow_runs": [
-        item for page in pages for item in page["workflow_runs"]
-        if isinstance(item, dict)
-    ]}
-    active = [
-        item for item in runs.get("workflow_runs", [])
-        if item.get("status") in {"queued", "in_progress", "waiting", "requested", "pending"}
-    ]
+    active = [item for page in pages for item in page["workflow_runs"] if isinstance(item, dict)
+              and item.get("status") in {"queued", "in_progress", "waiting", "requested", "pending"}]
     require(not active, "a tag candidate workflow run is already active; wait before reserving a tag")
     return tag
 
@@ -209,12 +220,10 @@ def check_tag_protection(gh, env, owner_id):
     require(isinstance(pages, list) and pages and all(isinstance(page, list) for page in pages),
             "GitHub tag ruleset history is incomplete")
     listed = [item for page in pages for item in page]
-    require(len(listed) < 100 or len(pages[-1]) < 100,
-            "GitHub tag ruleset history is incomplete")
+    require(len(listed) < 100 or len(pages[-1]) < 100, "GitHub tag ruleset history is incomplete")
     rules = []
     for item in listed:
-        if (not isinstance(item, dict) or item.get("target") != "tag"
-                or item.get("enforcement") != "active"):
+        if not isinstance(item, dict) or item.get("target") != "tag" or item.get("enforcement") != "active":
             continue
         rule_id = item.get("id")
         require(type(rule_id) is int and rule_id > 0, "GitHub tag ruleset identity is invalid")
@@ -224,9 +233,8 @@ def check_tag_protection(gh, env, owner_id):
         if not v_tag_ruleset(detail):
             continue
         rules.append(detail)
-    created = [item for item in rules
-               if any(rule.get("type") == "creation" for rule in item.get("rules", [])
-                      if isinstance(rule, dict))]
+    created = [item for item in rules if any(
+        rule.get("type") == "creation" for rule in item.get("rules", []) if isinstance(rule, dict))]
     require(created, "no active tag ruleset restricts creation of refs/tags/v*")
 
     def bypass(item):
@@ -238,41 +246,34 @@ def check_tag_protection(gh, env, owner_id):
 
     require(all(bypass(item) == [(owner_id, "User", "always")] for item in created),
             "v* tag creation must be restricted to the repository owner only")
-    immutable = [item for item in rules
-                 if {"update", "deletion"} & {
-                     rule.get("type") for rule in item.get("rules", []) if isinstance(rule, dict)}]
+    immutable = [item for item in rules if {"update", "deletion"} & {
+        rule.get("type") for rule in item.get("rules", []) if isinstance(rule, dict)}]
     kinds = {rule.get("type") for item in immutable for rule in item.get("rules", [])
              if isinstance(rule, dict) and rule.get("type") in {"update", "deletion"}}
     require(kinds == {"update", "deletion"}
             and all(bypass(item) == [] for item in immutable),
             "v* tags must reject updates and deletion without bypass actors")
-    return {
-        "creation": sorted(item["id"] for item in created),
-        "immutable": sorted(item["id"] for item in immutable),
-        "owner_id": owner_id,
-    }
+    return {"creation": sorted(item["id"] for item in created),
+            "immutable": sorted(item["id"] for item in immutable), "owner_id": owner_id}
 
 
 def check_repository_controls(repo, commit, gh, env, owner_id):
     workflow = Path(repo) / WORKFLOW
     template = Path(repo) / TEMPLATE
-    require(workflow.read_bytes() == template.read_bytes(),
-            "active tag workflow differs from its reviewed template")
+    require(workflow.read_bytes() == template.read_bytes(), "active tag workflow differs from its reviewed template")
     variables = {}
     for name in ("PIVOT_CI_PYTHON_LOCK_SHA256", "PIVOT_RUNTIME_PYTHON_LOCK_SHA256",
                  "PIVOT_FRONTEND_LOCK_SHA256"):
         variables[name] = run([gh, "variable", "get", name, "--repo", REPOSITORY],
                               env=env, timeout=30).strip()
         require(DIGEST.fullmatch(variables[name]), f"repository variable {name} is missing or invalid")
-    require(variables["PIVOT_CI_PYTHON_LOCK_SHA256"] == file_digest(
-        Path(repo) / "packaging/release/python-linux-amd64.lock"),
-        "CI Python lock differs from its protected variable")
-    require(variables["PIVOT_RUNTIME_PYTHON_LOCK_SHA256"] == file_digest(
-        Path(repo) / "packaging/release/python-runtime-linux-amd64.lock"),
-        "runtime Python lock differs from its protected variable")
-    require(variables["PIVOT_FRONTEND_LOCK_SHA256"] == file_digest(
-        Path(repo) / "frontend/package-lock.json"),
-        "frontend lock differs from its protected variable")
+    locks = (("PIVOT_CI_PYTHON_LOCK_SHA256", "packaging/release/python-linux-amd64.lock", "CI Python lock"),
+             ("PIVOT_RUNTIME_PYTHON_LOCK_SHA256", "packaging/release/python-runtime-linux-amd64.lock",
+              "runtime Python lock"),
+             ("PIVOT_FRONTEND_LOCK_SHA256", "frontend/package-lock.json", "frontend lock"))
+    for variable, path, label in locks:
+        require(variables[variable] == file_digest(Path(repo) / path),
+                label + " differs from its protected variable")
     run([sys.executable, "-I", "-B", Path(repo) / "packaging/release/check_main_acceptance.py",
          "--commit", commit], cwd=repo, env=env, timeout=120)
     tags = check_tag_protection(gh, env, owner_id)
@@ -281,14 +282,17 @@ def check_repository_controls(repo, commit, gh, env, owner_id):
 
 def verify_previous(repo, version, commit, gh, env, directory):
     directory = Path(directory)
-    directory.mkdir(mode=0o700, parents=True, exist_ok=False)
     run([sys.executable, "-I", "-B", Path(repo) / "packaging/release/check_previous_release.py",
          "verify", "--directory", directory, "--version", version, "--commit", commit],
         cwd=repo, env=env, timeout=600)
     document = read_json(directory / INDEX)
+    latest = gh_api(gh, f"repos/{REPOSITORY}/releases/latest", env=env)
+    require(isinstance(latest, dict) and type(latest.get("id")) is int and latest["id"] > 0
+            and latest.get("tag_name") == document["tag"] and latest.get("immutable") is True
+            and latest.get("draft") is False and latest.get("prerelease") is False,
+            "verified previous release is not the immutable Latest")
     return {
-        "tag": document["tag"],
-        "commit": document["commit"],
+        "id": latest["id"], "tag": document["tag"], "commit": document["commit"], "tree": document["tree"],
         "index_sha256": file_digest(directory / INDEX),
         "bundle_sha256": file_digest(directory / BUNDLE),
         "sequence": document["sequence"],
@@ -307,74 +311,379 @@ def remote(host, command, *, sudo, input_data=None, timeout=1800):
     return run(host + [remote_command], timeout=timeout, input_data=input_data)
 
 
-HOST_PROBE = r"""
-import json, os, platform, pathlib, socket, stat, sys
-marker = pathlib.Path("/etc/pivot2-acceptance/isolated")
-data = b"pivot2-isolated-acceptance-v1\n"
-problems = []
-if platform.system() != "Linux" or platform.machine() != "x86_64":
-    problems.append("not Linux x86_64")
-if sys.version_info < (3, 11):
-    problems.append("system /usr/bin/python3 is older than 3.11")
-try:
-    pid1 = pathlib.Path("/proc/1/comm").read_text().strip()
-except OSError:
-    pid1 = ""
-if pid1 != "systemd" or not pathlib.Path("/run/systemd/system").is_dir():
-    problems.append("PID 1 is not systemd")
-for port in (18080, 18771, 18772, 18773, 18774):
+HOST_IDENTITY_CODE = r"""
+import base64, hashlib, os, pathlib, platform, re, socket, stat, subprocess
+
+def _tool(argv):
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            sock.bind(("127.0.0.1", port))
+        return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, timeout=10, env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"})
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+def _root_read(path, maximum):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
+                or info.st_nlink != 1 or not 0 < info.st_size <= maximum):
+            raise OSError("untrusted root file")
+        raw = os.read(fd, maximum + 1)
+        if len(raw) != info.st_size:
+            raise OSError("incomplete root file")
+        return raw
+    finally:
+        os.close(fd)
+
+def host_identity():
+    problems = []
+    kernel, arch = platform.release(), platform.machine()
+    if platform.system() != "Linux" or arch != "x86_64" or not kernel:
+        problems.append("not Linux x86_64")
+    glibc = ""
+    result = _tool(["/usr/bin/getconf", "GNU_LIBC_VERSION"])
+    parts = result.stdout.decode("ascii", "replace").split() if result and result.returncode == 0 else []
+    if len(parts) == 2 and parts[0] == "glibc":
+        glibc = parts[1]
+    version = r"[0-9]+(?:\.[0-9]+)+"
+    if not re.fullmatch(version, glibc):
+        fallback = platform.libc_ver()[1]
+        glibc = fallback if re.fullmatch(version, fallback) else ""
+    if not glibc:
+        problems.append("glibc version is unavailable")
+    try:
+        pid1 = pathlib.Path("/proc/1/comm").read_text().strip()
     except OSError:
-        problems.append("occupied acceptance loopback port: " + str(port))
-try:
-    info = marker.lstat()
-    parent = marker.parent.lstat()
-    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
-            or info.st_nlink != 1 or marker.read_bytes() != data
-            or not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0
-            or parent.st_mode & 0o022):
-        problems.append("isolated acceptance marker is invalid")
-except OSError:
-    problems.append("isolated acceptance marker is absent")
-for path in ("/etc/systemd/system/pivot2-v1.service", "/etc/pivot2-v1",
-             "/var/lib/pivot2-v1-updater", "/usr/local/libexec/pivot2-v1"):
-    if os.path.lexists(path):
-        problems.append("existing Pivot path: " + path)
-print(json.dumps({"ok": not problems, "problems": problems, "pid1": pid1,
-                  "machine": platform.machine(), "uid": os.geteuid()}, sort_keys=True))
+        pid1 = ""
+    result = _tool(["/usr/bin/systemctl", "--version"])
+    lines = result.stdout.decode("ascii", "replace").splitlines() if result and result.returncode == 0 else []
+    match = re.match(r"systemd ([0-9]+(?:\.[0-9]+)?)", lines[0]) if lines else None
+    systemd = match.group(1) if match else ""
+    if pid1 != "systemd" or not pathlib.Path("/run/systemd/system").is_dir() or not systemd:
+        problems.append("PID 1 is not systemd")
+    instance = None
+    try:
+        machine = _root_read("/etc/machine-id", 256).strip()
+        key = _root_read("/etc/ssh/ssh_host_ed25519_key.pub", 16384).strip()
+        fields = key.split()
+        blob = (base64.b64decode(fields[1], validate=True)
+                if len(fields) in (2, 3) and fields[0] == b"ssh-ed25519" else b"")
+        if (not 16 <= len(machine) <= 128 or not re.fullmatch(rb"[0-9a-fA-F-]+", machine)
+                or not any(value not in b"0-" for value in machine)
+                or len(blob) < 51 or b"ssh-ed25519" not in blob):
+            raise OSError("invalid root host identity")
+        instance = hashlib.sha256(b"pivot2-acceptance-host-v1\n" + machine + b"\n" + key + b"\n").hexdigest()
+    except (OSError, ValueError, TypeError):
+        problems.append("root host identity is unavailable")
+    return {"problems": problems, "kernel": kernel, "arch": arch, "glibc": glibc,
+            "pid1": pid1, "systemd": systemd, "instance": instance}
+
+def identity_facts(identity):
+    return {"os": "Linux", **{k: identity[k] for k in ("arch", "kernel", "glibc", "pid1", "systemd")}}
+
+def isolated_marker_problem():
+    marker = pathlib.Path("/etc/pivot2-acceptance/isolated")
+    try:
+        info, parent = marker.lstat(), marker.parent.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
+                or info.st_nlink != 1 or marker.read_bytes() != b"pivot2-isolated-acceptance-v1\n"
+                or not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0 or parent.st_mode & 0o022):
+            return "isolated acceptance marker is invalid"
+    except OSError:
+        return "isolated acceptance marker is absent"
+    return None
+
+def fresh_host_problems():
+    problems = []
+    for port in (18080, 18771, 18772, 18773, 18774):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.bind(("127.0.0.1", port))
+        except OSError:
+            problems.append("occupied acceptance loopback port: " + str(port))
+    occupied = (
+        "/etc/systemd/system/pivot2-v1.service", "/etc/systemd/system/pivot2-v1-updater.service",
+        "/etc/pivot2-v1", "/var/lib/pivot2-v1-updater", "/var/lib/pivot2-v1-updater-private",
+        "/opt/pivot2-v1-updater", "/usr/local/libexec/pivot2-v1",
+        "/var/lib/pivot2-acceptance-ingress-code", "/var/lib/pivot2-acceptance-updater-code")
+    problems.extend("existing Pivot path: " + path for path in occupied if os.path.lexists(path))
+    base = pathlib.Path("/var/lib/pivot2-acceptance")
+    try:
+        if os.path.lexists(base):
+            info = base.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+                problems.append("existing acceptance work path is not trusted")
+            elif any(base.iterdir()):
+                problems.append("existing acceptance work directory is not empty")
+    except OSError:
+        problems.append("cannot inspect acceptance work directory")
+    return problems
 """
 
-REMOTE_PREPARE = r"""
-import os, pathlib, shutil, sys
-base = pathlib.Path("/var/lib/pivot2-acceptance")
-base.mkdir(mode=0o755, parents=True, exist_ok=True)
-os.chmod(base, 0o755)
-def clear(path):
-    if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path, ignore_errors=True)
-    elif path.exists() or path.is_symlink():
-        path.unlink()
-for name in ("proven-candidate", "candidate-copy", "pivot.py", "baseline-pivot.py"):
-    clear(base / name)
-for path in base.iterdir():
-    if path.name.startswith("run-"):
-        clear(path)
-target = pathlib.Path(sys.argv[1])
-if target.parent != base or not target.name.startswith("run-"):
-    raise SystemExit("invalid isolated acceptance work directory")
-target.mkdir(mode=0o755, parents=True)
+HOST_PROBE = r"""
+import json, os, sys
+""" + HOST_IDENTITY_CODE + r"""
+arguments = sys.argv[1:]
+mode = arguments[0] if arguments else "identity"
+expected = arguments[1] if len(arguments) > 1 else ""
+if sys.version_info < (3, 11):
+    raise SystemExit("system /usr/bin/python3 is older than 3.11")
+identity = host_identity()
+problems = list(identity["problems"])
+marker = isolated_marker_problem()
+problems.extend([marker] if marker else [])
+if os.geteuid() != 0:
+    problems.append("host probe must run as root")
+if expected and identity["instance"] != expected:
+    problems.append("host identity differs from the approved instance")
+if mode == "fresh":
+    problems.extend(fresh_host_problems())
+if mode == "reset":
+    if len(arguments) != 3 or not re.fullmatch(r"[0-9a-f]{64}", expected) or not arguments[2].strip():
+        problems.append("isolated reset needs an approved identity and command")
+    if problems:
+        print(json.dumps({"ok": False, "problems": problems}, sort_keys=True))
+        raise SystemExit(2)
+    raise SystemExit(subprocess.run(["/bin/sh", "-c", arguments[2]]).returncode)
+facts = dict(identity_facts(identity), instance=identity["instance"])
+print(json.dumps({"ok": not problems, "problems": problems, "uid": os.geteuid(),
+                  "pid1": identity["pid1"], "machine": identity["arch"],
+                  "instance": identity["instance"], "host_facts": facts}, sort_keys=True))
+"""
+
+REMOTE_RECEIVER_CODE = r"""
+import base64, hashlib, json, os, pathlib, re, shutil, stat, subprocess, sys, tarfile, tempfile
+""" + HOST_IDENTITY_CODE + r"""
+MIB = 1024 * 1024
+
+def remove_private(paths):
+    for path in paths:
+        if path is None:
+            continue
+        item = pathlib.Path(path)
+        if not os.path.lexists(item):
+            continue
+        try:
+            if item.is_dir() and not item.is_symlink():
+                shutil.rmtree(item)
+            else:
+                item.unlink()
+        except OSError as error:
+            raise RuntimeError("private cleanup failed: " + str(error)) from None
+        if os.path.lexists(item):
+            raise RuntimeError("private cleanup incomplete")
+
+def cleanup_rejection(paths, error):
+    try:
+        remove_private(paths)
+    except Exception as cleanup:
+        return {"state": "unknown", "error": "rejected payload cleanup failed: " + str(cleanup)[:300]}
+    return {"state": "rejected", "error": str(error)[:500]}
+
+def unpack_archive(archive, destination, member_limit, byte_limit):
+    seen, count, total = set(), 0, 0
+    with tarfile.open(archive, "r:") as package:
+        for member in package:
+            count += 1
+            if count > member_limit: raise RuntimeError("acceptance archive has too many members")
+            name = member.name[:-1] if member.isdir() and member.name.endswith("/") else member.name
+            parts = name.split("/")
+            if (not name or name.startswith("/") or "\\" in name or "\x00" in name
+                    or any(part in {"", ".", ".."} for part in parts) or name in seen):
+                raise RuntimeError("acceptance archive has an unsafe or duplicate path")
+            if member.linkname or not (member.isdir() or member.isfile()):
+                raise RuntimeError("acceptance archive contains an unsupported entry")
+            if member.size < 0 or member.size > byte_limit: raise RuntimeError("acceptance archive member is oversized")
+            total += member.size
+            if total > byte_limit: raise RuntimeError("acceptance archive is oversized")
+            target = destination.joinpath(*parts)
+            target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            if member.isdir():
+                target.mkdir(mode=0o755, exist_ok=True)
+            else:
+                with package.extractfile(member) as incoming, target.open("xb") as outgoing:
+                    copied = 0
+                    while chunk := incoming.read(MIB):
+                        copied += len(chunk)
+                        outgoing.write(chunk)
+                        if copied > member.size:
+                            break
+                if copied != member.size: raise RuntimeError("acceptance archive member was not complete")
+                target.chmod(0o755 if member.mode & 0o111 else 0o644)
+            seen.add(name)
+    if count == 0: raise RuntimeError("acceptance archive is empty")
+
+def receive_and_execute(config, source, identity):
+    base = pathlib.Path(config["base_dir"])
+    final_root = pathlib.Path(config["final_root"])
+    upload = staging = None
+    try:
+        numeric = ("payload_size", "member_limit", "byte_limit", "runner_timeout")
+        if (any(type(config.get(key)) is not int or config[key] <= 0 for key in numeric)
+                or config["runner_timeout"] > 7200 or not isinstance(config.get("runner_python"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", str(config.get("payload_sha256", "")))
+                or config["payload_size"] > config["byte_limit"]):
+            return {"state": "rejected", "error": "invalid acceptance receiver configuration"}
+        if final_root.parent != base or not final_root.name.startswith("run-"):
+            raise RuntimeError("invalid acceptance run directory")
+        if not os.path.lexists(base):
+            base.mkdir(mode=0o700, parents=True)
+        if (not base.is_dir() or base.is_symlink() or base.lstat().st_uid != os.geteuid()
+                or base.lstat().st_mode & 0o022 or any(base.iterdir())):
+            raise RuntimeError("acceptance work directory is not private or empty")
+        base.chmod(0o700)
+        fd, name = tempfile.mkstemp(prefix=".upload-", dir=base)
+        upload = pathlib.Path(name)
+        os.fchmod(fd, 0o600)
+        expected_size, expected_sha = config["payload_size"], config["payload_sha256"]
+        received, hasher = 0, hashlib.sha256()
+        with os.fdopen(fd, "wb") as output:
+            while received < expected_size and (chunk := source.read(min(MIB, expected_size - received))):
+                received += len(chunk)
+                hasher.update(chunk)
+                output.write(chunk)
+            output.flush()
+            os.fsync(output.fileno())
+        extra = source.read(1)
+        if received != expected_size or extra:
+            return cleanup_rejection([upload], "acceptance payload length mismatch")
+        if hasher.hexdigest() != expected_sha:
+            return cleanup_rejection([upload], "acceptance payload digest mismatch")
+        staging = pathlib.Path(tempfile.mkdtemp(prefix=".staging-", dir=base))
+        if os.geteuid() == 0:
+            os.chown(staging, 0, 0)
+        os.chmod(staging, 0o700)
+        try:
+            unpack_archive(upload, staging, config["member_limit"], config["byte_limit"])
+            for name in ("request.json", "install/pivot.py", "packaging/acceptance/isolated_runner.py"):
+                info = (staging / name).lstat()
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise RuntimeError("acceptance payload is missing a required regular file")
+        except Exception as error:
+            return cleanup_rejection([staging, upload], error)
+        try:
+            remove_private([upload])
+        except Exception as error:
+            detail = str(error)[:300]
+            try:
+                remove_private([staging])
+            except Exception as cleanup:
+                detail = (detail + "; staging cleanup failed: " + str(cleanup))[:300]
+            return {"state": "unknown", "error": "upload cleanup failed: " + detail}
+        upload = None
+        if os.path.lexists(final_root):
+            return cleanup_rejection([staging], "final acceptance directory already exists")
+        try:
+            os.rename(staging, final_root)
+        except OSError as error:
+            return cleanup_rejection([staging], "atomic promotion failed: " + str(error))
+        staging = None
+        runner, request = final_root / "packaging/acceptance/isolated_runner.py", final_root / "request.json"
+        env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1",
+               "PIVOT_ACCEPTANCE_RUN_ID": str(config["run_id"])}
+        try:
+            result = subprocess.run([config["runner_python"], "-I", "-B", str(runner),
+                                     "--request", str(request)], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    timeout=config["runner_timeout"], env=env)
+        except Exception as error:
+            return {"state": "unknown", "error": "isolated runner did not finish: " + str(error)[:300]}
+        lines = [line for line in result.stdout.decode("utf-8", "replace").splitlines() if line.strip()]
+        try:
+            payload = json.loads(lines[-1]) if lines else None
+        except ValueError:
+            payload = None
+        if (not isinstance(payload, dict) or payload.get("status") not in {"passed", "failed"}
+                or result.returncode not in (0, 1)
+                or (result.returncode == 0) != (payload.get("status") == "passed")):
+            return {"state": "unknown", "error": "isolated runner returned an unreadable result"}
+        facts = payload.get("host_facts")
+        if facts is not None:
+            expected = identity_facts(identity)
+            if not isinstance(facts, dict) or any(facts.get(k) != v for k, v in expected.items()):
+                return {"state": "unknown", "error": "isolated runner host facts differ from receiver host"}
+            payload["host_facts"] = dict(facts, instance=identity["instance"])
+        elif payload["status"] == "passed":
+            return {"state": "unknown", "error": "isolated runner passed without host facts"}
+        return {"state": "completed", "result": payload}
+    except Exception as error:
+        return {"state": "unknown", "error": str(error)[:500]}
+"""
+
+REMOTE_RECEIVER_MAIN = r"""
+def main():
+    config = json.loads(base64.b64decode(sys.argv[1], validate=True).decode("ascii"))
+    if not isinstance(config, dict): raise SystemExit("invalid acceptance receiver configuration")
+    base = pathlib.Path(config.get("base_dir", ""))
+    final_root = pathlib.Path(config.get("final_root", ""))
+    task, run_id = config.get("task"), config.get("run_id")
+    if (config.get("base_dir") != "/var/lib/pivot2-acceptance"
+            or task not in {"fresh", "update", "bad"} or type(run_id) is not int or run_id <= 0
+            or final_root != base / ("run-" + str(run_id) + "-1-" + task)):
+        raise SystemExit("invalid acceptance receiver destinations")
+    os.umask(0o077)
+    identity = host_identity()
+    problems = [] if os.geteuid() == 0 else ["acceptance receiver must run as root"]
+    problems.extend(identity["problems"])
+    marker = isolated_marker_problem()
+    problems += [marker] if marker else []
+    if not config.get("host_instance") or identity["instance"] != config["host_instance"]:
+        problems.append("host identity differs from the approved instance")
+    problems.extend(fresh_host_problems())
+    if os.path.lexists(final_root): problems.append("acceptance run directory already exists")
+    if problems:
+        print(json.dumps({"state": "refused", "error": "; ".join(problems[:8])}, sort_keys=True,
+                         separators=(",", ":")), flush=True)
+        raise SystemExit(2)
+    print(json.dumps({"state": "ready", "instance": identity["instance"]}, sort_keys=True,
+                     separators=(",", ":")), flush=True)
+    response = receive_and_execute(config, sys.stdin.buffer, identity)
+    print(json.dumps(response, sort_keys=True, separators=(",", ":")), flush=True)
+    raise SystemExit(0 if response["state"] in {"completed", "rejected"} else 1)
+
+if __name__ == "__main__":
+    main()
 """
 
 
-def probe_host(host, sudo):
-    output = remote(host, ["/usr/bin/python3", "-I", "-B", "-c", HOST_PROBE],
+def valid_host_facts(facts, instance):
+    return (isinstance(facts, dict) and facts.get("os") == "Linux" and facts.get("arch") == "x86_64"
+            and isinstance(facts.get("kernel"), str) and 0 < len(facts["kernel"]) <= 256
+            and isinstance(facts.get("glibc"), str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", facts["glibc"])
+            and facts.get("pid1") == "systemd" and isinstance(facts.get("systemd"), str)
+            and re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,3}", facts["systemd"]) and facts.get("instance") == instance)
+
+
+def require_host_facts(facts, instance):
+    require(valid_host_facts(facts, instance),
+            "host receipt does not prove Linux, glibc, systemd and the approved instance")
+
+
+def probe_host(host, sudo, *, expected_instance=None, require_fresh=False):
+    arguments = ["fresh" if require_fresh else "identity"] + ([expected_instance] if expected_instance is not None else [])
+    output = remote(host, ["/usr/bin/python3", "-I", "-B", "-c", HOST_PROBE, *arguments],
                     sudo=sudo, timeout=60).strip()
-    report = json.loads(output.splitlines()[-1])
-    require(report.get("ok") is True, "; ".join(report.get("problems") or ["test host preflight failed"]))
+    try:
+        report = json.loads(output.splitlines()[-1])
+    except (IndexError, ValueError):
+        raise RuntimeError("test host probe returned an invalid report") from None
+    require(isinstance(report, dict) and report.get("ok") is True,
+            "; ".join(report.get("problems") or ["test host preflight failed"]))
     require(report.get("uid") == 0, "test host probe must run as root; use --remote-sudo when needed")
+    require(DIGEST.fullmatch(str(report.get("instance", ""))),
+            "test host probe did not return a protected host identity")
+    require_host_facts(report.get("host_facts"), report["instance"])
+    if expected_instance is not None:
+        require(report["instance"] == expected_instance,
+                "test host identity differs from the approved preflight host")
     return report
+
+
+def reset_host(host, sudo, expected_instance, reset_command):
+    require(DIGEST.fullmatch(str(expected_instance)) and isinstance(reset_command, str) and reset_command.strip(),
+            "isolated reset needs the approved host identity and an explicit command")
+    remote(host, ["/usr/bin/python3", "-I", "-B", "-c", HOST_PROBE, "reset", expected_instance, reset_command],
+           sudo=sudo, timeout=900)
 
 
 def preflight(args):
@@ -390,17 +699,23 @@ def preflight(args):
     require(head == commit, "checkout HEAD must be the exact release commit")
     require(not run(["git", "-C", repo, "status", "--porcelain"]).strip(),
             "checkout must be clean before preflight")
-    state_path = Path(args.state)
+    state_path, bound, recorded_host = Path(args.state), None, None
     if state_path.exists():
         existing = read_json(state_path)
-        recorded = existing.get("preflight", {}) if isinstance(existing, dict) else {}
-        require(isinstance(existing, dict) and existing.get("candidate") is None
+        require(isinstance(existing, dict), "release flow state is invalid; use a new state file")
+        recorded = existing.get("preflight")
+        require(isinstance(recorded, dict) and existing.get("candidate") is None
                 and recorded.get("version") == args.version and recorded.get("commit") == commit,
                 "state already contains another release or candidate evidence; use a new state file")
+        recorded_host = recorded.get("host")
+        require(recorded_host is None or isinstance(recorded_host, dict),
+                "preflight host binding is invalid; use a new state file")
+        if isinstance(recorded_host, dict) and recorded_host.get("instance") is not None:
+            bound = approved_host_instance(existing)
+            require(args.test_host, "existing preflight is bound to an isolated host; pass the same --test-host")
     tree = run(["git", "-C", repo, "rev-parse", commit + "^{tree}"]).strip()
     require(SHA.fullmatch(tree), "cannot resolve the release tree")
-    gh = args.gh
-    env = github_env(gh)
+    gh, env = args.gh, github_env(args.gh)
     repository = github_profile(gh, env)
     owner = repository.get("owner")
     require(isinstance(owner, dict) and type(owner.get("id")) is int and owner["id"] > 0,
@@ -409,26 +724,21 @@ def preflight(args):
     tag = check_remote_availability(repo, args.version, commit, gh, env)
     with tempfile.TemporaryDirectory(prefix="pivot-previous-") as temporary:
         previous = verify_previous(repo, args.version, commit, gh, env, Path(temporary) / "previous")
-    host = probe_host(ssh_argv(args.test_host), args.remote_sudo) if args.test_host else None
+    host = None
+    if args.test_host:
+        probed = probe_host(ssh_argv(args.test_host), args.remote_sudo, expected_instance=bound, require_fresh=True)
+        if recorded_host is not None:
+            require(probed["instance"] == recorded_host["instance"],
+                    "test host identity differs from the approved preflight host")
+            host = recorded_host
+        else:
+            host = probed
+    checks = {name: "passed" for name in PREFLIGHT_CHECKS[:-1]}
+    checks["isolated_host"] = "passed" if host else "not_checked"
     record = {
-        "recorded_at": now(),
-        "commit": commit,
-        "tree": tree,
-        "version": args.version,
-        "tag": tag,
-        "previous": previous,
-        "lock_variables": controls,
-        "tag_rules": tag_rules,
-        "checks": {
-            "repository_identity": "passed",
-            "main_release_line": "passed",
-            "previous_release_proof": "passed",
-            "tag_and_release_available": "passed",
-            "workflow_and_lock_pins": "passed",
-            "tag_protection": "passed",
-            "isolated_host": "passed" if host else "not_checked",
-        },
-        "host": host,
+        "recorded_at": now(), "commit": commit, "tree": tree, "version": args.version,
+        "tag": tag, "previous": previous, "lock_variables": controls, "tag_rules": tag_rules,
+        "checks": checks, "host": host,
     }
     state = {"schema": SCHEMA, "preflight": record, "candidate": None}
     save_json(args.state, state)
@@ -436,17 +746,34 @@ def preflight(args):
     return state
 
 
-def require_preflight(state_path, version, commit):
-    state = read_json(state_path)
+def validate_preflight(state, version, commit):
+    require(isinstance(state, dict) and state.get("schema") == SCHEMA, "release flow state schema is invalid")
     record = state.get("preflight")
-    require(state.get("schema") == SCHEMA and isinstance(record, dict)
+    checks = record.get("checks") if isinstance(record, dict) else None
+    require(isinstance(record, dict) and isinstance(checks, dict)
             and record.get("version") == version and record.get("commit") == commit
-            and all(record.get("checks", {}).get(name) == "passed" for name in (
-                "repository_identity", "main_release_line", "previous_release_proof",
-                "tag_and_release_available", "workflow_and_lock_pins", "tag_protection",
-                "isolated_host")),
+            and record.get("tag") == "v" + version and SHA.fullmatch(str(record.get("tree", "")))
+            and all(checks.get(name) == "passed" for name in PREFLIGHT_CHECKS),
             "run a fresh successful preflight for this exact commit and version")
+    approved_host_instance(state)
+    require(valid_previous(record.get("previous")),
+            "preflight previous release identity is incomplete; use a new state file")
     return state
+
+
+def valid_previous(previous):
+    return (isinstance(previous, dict) and type(previous.get("id")) is int and previous["id"] > 0
+            and isinstance(previous.get("tag"), str) and SHA.fullmatch(str(previous.get("commit", "")))
+            and SHA.fullmatch(str(previous.get("tree", "")))
+            and DIGEST.fullmatch(str(previous.get("index_sha256", "")))
+            and DIGEST.fullmatch(str(previous.get("bundle_sha256", ""))))
+
+
+def approved_host_instance(state):
+    host = (state.get("preflight") or {}).get("host") if isinstance(state, dict) else None
+    require(isinstance(host, dict) and DIGEST.fullmatch(str(host.get("instance", ""))),
+            "preflight has no approved isolated host identity; use a new state file")
+    return host["instance"]
 
 
 def require_checkout(repo, commit):
@@ -460,14 +787,23 @@ def require_checkout(repo, commit):
 
 
 def tag_command(args):
+    if Path(args.state).exists():
+        existing = read_json(args.state)
+        recorded = existing.get("preflight") if isinstance(existing, dict) else None
+        host = recorded.get("host") if isinstance(recorded, dict) else None
+        require(host is None or isinstance(host, dict), "preflight host binding is invalid; use a new state file")
+        if isinstance(host, dict) and host.get("instance") is not None:
+            require(args.test_host, "tagging must recheck the approved isolated host")
+            probe_host(ssh_argv(args.test_host), args.remote_sudo,
+                       expected_instance=approved_host_instance(existing))
+    require(args.test_host, "tagging requires --test-host to verify the isolated host")
     state = preflight(args)
     require(state["preflight"]["checks"].get("isolated_host") == "passed",
             "tagging requires a successful read-only preflight of the isolated systemd host")
+    approved_host_instance(state)
     tag = state["preflight"]["tag"]
-    commands = [
-        ["git", "-C", args.repo, "tag", "-a", tag, args.commit, "-m", f"Pivot {tag}"],
-        ["git", "-C", args.repo, "push", "origin", f"refs/tags/{tag}"],
-    ]
+    commands = [["git", "-C", args.repo, "tag", "-a", tag, args.commit, "-m", f"Pivot {tag}"],
+                ["git", "-C", args.repo, "push", "origin", f"refs/tags/{tag}"]]
     if not args.execute:
         print(json.dumps({"dry_run": True, "commands": commands}, ensure_ascii=False))
         return
@@ -523,37 +859,32 @@ def extract_artifact(zip_path, target):
     return seen
 
 
+def candidate_run(gh, env, version, commit, run_id):
+    def metadata(path):
+        require(isinstance(path, str) and path.startswith("/"), "invalid candidate metadata route")
+        return gh_api(gh, f"repos/{REPOSITORY}{path}", env=env)
+    run_info = installer.current_candidate_run(metadata, run_id, "v" + version, commit, listing=metadata)
+    require(type(run_info.get("run_number")) is int and run_info["run_number"] > 0,
+            "the approved Actions run has no build number")
+    return run_info
+
+
 def fetch_run_bundle(gh, env, version, commit, run_id, directory):
-    run_info = gh_api(gh, f"repos/{REPOSITORY}/actions/runs/{run_id}", env=env)
-    require(run_info.get("repository", {}).get("id") == REPOSITORY_ID
-            and run_info.get("head_sha") == commit
-            and run_info.get("event") == "push"
-            and run_info.get("path") == WORKFLOW
-            and run_info.get("status") == "completed"
-            and run_info.get("conclusion") == "success",
-            "the selected Actions run is not one successful exact-commit tag build")
-    tag = "v" + version
-    require(run_info.get("head_branch") == tag, "the selected Actions run is not for the exact release tag")
-    attempt = run_info.get("run_attempt")
-    number = run_info.get("run_number")
-    require(type(attempt) is int and attempt == 1,
-            "the selected Actions run was retried; build the tag once and use its first attempt")
-    require(type(number) is int and number > 0, "the selected Actions run has no build number")
+    run_info = candidate_run(gh, env, version, commit, run_id)
+    attempt, run_number = run_info["run_attempt"], run_info["run_number"]
     artifacts = gh_api(gh, f"repos/{REPOSITORY}/actions/runs/{run_id}/artifacts?per_page=100", env=env)
     items = artifacts.get("artifacts")
-    expected_prefixes = ("pivot-payloads-", "pivot-index-", "pivot-proof-")
     require(isinstance(items, list) and artifacts.get("total_count") == len(items) == 3,
             "the selected run must expose exactly three artifacts")
     selected = []
-    for prefix in expected_prefixes:
+    for prefix in ("pivot-payloads-", "pivot-index-", "pivot-proof-"):
         match = [item for item in items if item.get("name", "").startswith(prefix)]
         require(len(match) == 1 and match[0].get("name") == prefix + f"{run_id}-{attempt}"
                 and match[0].get("expired") is False, "the selected run has a foreign or expired artifact")
         selected.append(match[0])
     require(len({item["id"] for item in selected}) == 3, "duplicate Actions artifact identity")
-    directory = Path(directory)
+    directory, files = Path(directory), set()
     directory.mkdir(mode=0o700, parents=True, exist_ok=False)
-    files = set()
     for item in selected:
         archive = directory / f".{item['id']}.zip"
         download_artifact(gh, env, item["id"], archive)
@@ -562,24 +893,42 @@ def fetch_run_bundle(gh, env, version, commit, run_id, directory):
     source = f"pivot-{version}-linux-amd64-source.tar"
     tar_files = {name for name in files if name.endswith(".tar")}
     require(INDEX in files and BUNDLE in files and source in tar_files
-            and len(tar_files) == 2
-            and any(DIGEST.fullmatch(name[:-4]) for name in tar_files - {source})
-            and len(files) == 4,
-            "the three run artifacts do not form exactly the four reviewed release files")
-    return {
-        "id": run_id,
-        "attempt": attempt,
-        "number": number,
-        "html_url": run_info.get("html_url"),
-        "artifacts": {item["name"]: item["id"] for item in selected},
-    }
+            and len(tar_files) in (1, 2) and len(files) == 2 + len(tar_files)
+            and all(DIGEST.fullmatch(name[:-4]) for name in tar_files - {source}),
+            "the three run artifacts do not form a reviewed candidate asset set")
+    return {"id": run_id, "attempt": attempt, "run_number": run_number, "html_url": run_info.get("html_url"),
+            "artifacts": {item["name"]: item["id"] for item in selected}}
 
 
-def verify_candidate_bundle(repo, version, directory, gh, env):
+def verify_candidate_bundle(repo, version, directory, gh, env, run_id):
     script = Path(repo) / "scripts/pivot_github_native_release.py"
     output = run([sys.executable, "-B", script, "verify-build", "--version", version,
-                  "--directory", directory, "--gh", gh], cwd=repo, env=env, timeout=600)
+                  "--directory", directory, "--gh", gh, "--run-id", str(run_id)],
+                 cwd=repo, env=env, timeout=600)
     return output.strip().splitlines()[-1]
+
+
+def candidate_kind(bundle, version, commit, tree):
+    bundle = Path(bundle)
+    document = read_json(bundle / INDEX)
+    require(isinstance(document, dict) and document.get("version") == version
+            and document.get("tag") == "v" + version and document.get("commit") == commit
+            and document.get("tree") == tree,
+            "candidate index does not match the approved tag, commit and tree")
+    source = document.get("source")
+    names = {INDEX, BUNDLE, f"pivot-{version}-linux-amd64-source.tar"}
+    if source == installer.COLD:
+        kind = CANDIDATE_COLD
+    elif source == installer.NATIVE and isinstance(document.get("manifest"), dict):
+        update = str(document["manifest"].get("archive_sha256", "")) + ".tar"
+        require(DIGEST.fullmatch(update[:-4]), "candidate update asset identity is invalid")
+        names.add(update)
+        kind = CANDIDATE_NORMAL
+    else:
+        raise RuntimeError("candidate index has an unsupported source kind")
+    require({path.name for path in bundle.iterdir()} == names,
+            "candidate bundle file set does not match its verified index")
+    return kind
 
 
 def verify_candidate_tag(gh, env, tag, commit, tree):
@@ -591,8 +940,7 @@ def verify_candidate_tag(gh, env, tag, commit, tree):
     annotation = gh_api(gh, f"repos/{REPOSITORY}/git/tags/{obj['sha']}", env=env)
     target = annotation.get("object")
     require(annotation.get("sha") == obj["sha"] and annotation.get("tag") == tag
-            and isinstance(target, dict) and target.get("type") == "commit"
-            and target.get("sha") == commit,
+            and isinstance(target, dict) and target.get("type") == "commit" and target.get("sha") == commit,
             "candidate annotated tag does not point to the approved commit")
     checked = gh_api(gh, f"repos/{REPOSITORY}/git/commits/{commit}", env=env)
     require(checked.get("sha") == commit and isinstance(checked.get("tree"), dict)
@@ -601,10 +949,34 @@ def verify_candidate_tag(gh, env, tag, commit, tree):
     return {"annotation": obj["sha"], "commit": commit, "tree": tree}
 
 
+def verify_latest_unchanged(gh, env, previous):
+    require(valid_previous(previous),
+            "preflight previous release identity is incomplete")
+    latest = gh_api(gh, f"repos/{REPOSITORY}/releases/latest", env=env)
+    require(isinstance(latest, dict) and type(latest.get("id")) is int and latest["id"] > 0
+            and latest.get("tag_name") == previous["tag"]
+            and latest.get("immutable") is True and latest.get("draft") is False
+            and latest.get("prerelease") is False, "immutable Latest changed since preflight")
+    require(latest["id"] == previous["id"], "immutable Latest identity changed since preflight")
+    assets = latest.get("assets")
+    require(isinstance(assets, list) and len(assets) == 4 and all(isinstance(a, dict) for a in assets)
+            and all(isinstance(a.get("name"), str) for a in assets) and len({a["name"] for a in assets}) == 4,
+            "immutable Latest asset set changed since preflight")
+    for asset in assets:
+        require(asset.get("state") == "uploaded" and type(asset.get("size")) is int and asset["size"] > 0
+                and isinstance(asset.get("digest"), str) and asset["digest"].startswith("sha256:")
+                and DIGEST.fullmatch(asset["digest"][7:]),
+                "immutable Latest asset metadata is incomplete")
+    by_name = {asset["name"]: asset for asset in assets}
+    for name, key in ((INDEX, "index_sha256"), (BUNDLE, "bundle_sha256")):
+        asset = by_name.get(name)
+        require(asset is not None and asset["digest"] == "sha256:" + previous[key],
+                "immutable Latest index or proof digest changed since preflight")
+    return latest
+
+
 def extract_bootstrap(source_tar):
-    manifest_raw = None
-    bootstrap = None
-    count = 0
+    manifest_raw, bootstrap, count = None, None, 0
     with tarfile.open(source_tar, "r:") as archive:
         for member in archive:
             count += 1
@@ -627,8 +999,7 @@ def extract_bootstrap(source_tar):
                 with archive.extractfile(member) as stream:
                     bootstrap = stream.read(MIB + 1)
                 require(len(bootstrap) == member.size, "previous bootstrap was truncated")
-    require(manifest_raw is not None and bootstrap is not None,
-            "previous source tar lacks its manifest or bootstrap")
+    require(manifest_raw is not None and bootstrap is not None, "previous source tar lacks its manifest or bootstrap")
     manifest = json.loads(manifest_raw)
     require(isinstance(manifest, dict)
             and manifest.get("bootstrap_sha256") == digest(bootstrap),
@@ -650,6 +1021,7 @@ def download_baseline(gh, env, repo, previous, directory):
             "previous release proof changed while preparing the isolated baseline")
     index = read_json(directory / INDEX)
     require(index.get("tag") == tag and index.get("commit") == previous["commit"]
+            and index.get("tree") == previous["tree"]
             and index.get("source_name") == source
             and file_digest(directory / source) == index.get("source_sha256"),
             "previous source artifact does not match its verified index")
@@ -657,21 +1029,24 @@ def download_baseline(gh, env, repo, previous, directory):
     target = directory / "bootstrap.py"
     target.write_bytes(bootstrap)
     target.chmod(0o600)
-    return {
-        "tag": tag,
-        "version": version,
-        "commit": index["commit"],
-        "tree": index["tree"],
-        "bootstrap": str(target),
-        "bootstrap_sha256": digest(bootstrap),
-    }
+    return {"tag": tag, "version": version, "commit": index["commit"], "tree": index["tree"],
+            "bootstrap": str(target), "bootstrap_sha256": digest(bootstrap)}
 
 
-def bundle_summary(bundle):
-    bundle = Path(bundle)
+def bundle_summary(bundle, kind, version):
+    bundle, names = Path(bundle), {INDEX, BUNDLE, f"pivot-{version}-linux-amd64-source.tar"}
+    if kind == CANDIDATE_NORMAL:
+        document = read_json(bundle / INDEX)
+        manifest = document.get("manifest") if isinstance(document, dict) else None
+        require(isinstance(manifest, dict) and DIGEST.fullmatch(str(manifest.get("archive_sha256", ""))),
+                "normal candidate index has no update archive identity")
+        names.add(manifest["archive_sha256"] + ".tar")
+    elif kind != CANDIDATE_COLD:
+        raise RuntimeError("candidate kind is invalid")
     files = sorted(bundle.iterdir())
-    require(len(files) == 4 and all(path.is_file() and not path.is_symlink() for path in files),
-            "candidate bundle must contain exactly four regular files")
+    require(len(files) == len(names) and {path.name for path in files} == names
+            and all(path.is_file() and not path.is_symlink() for path in files),
+            "candidate bundle file set does not match its verified kind")
     return {path.name: {"sha256": file_digest(path), "size": path.stat().st_size} for path in files}
 
 
@@ -694,31 +1069,33 @@ def save_claim(path, document):
         temporary.unlink(missing_ok=True)
 
 
+def request_id_for(commit, run_id, attempt, task):
+    return digest(f"{commit}:{run_id}:{attempt}:{task}".encode())
+
+
 def make_request(state, baseline, task, remote_root):
     candidate = state["candidate"]
-    return {
+    kind = candidate.get("kind", CANDIDATE_NORMAL)
+    request = {
         "schema": "pivot-isolated-acceptance-v1",
-        "request_id": hashlib.sha256(
-            f"{candidate['commit']}:{candidate['run']['id']}:{candidate['run']['attempt']}:{task}".encode()
-        ).hexdigest(),
-        "task": REMOTE_TASKS[task],
-        "tag": candidate["tag"],
-        "version": candidate["version"],
-        "commit": candidate["commit"],
-        "tree": candidate["tree"],
-        "bootstrap_sha256": candidate["bootstrap_sha256"],
-        "baseline_version": baseline["version"],
-        "baseline_commit": baseline["commit"],
-        "baseline_tree": baseline["tree"],
-        "baseline_bootstrap_sha256": baseline["bootstrap_sha256"],
-        "code": remote_root,
-        "bundle": remote_root + "/bundle",
-        "baseline_bootstrap": remote_root + "/baseline/bootstrap.py",
-        "origin": "http://pivot-acceptance.test:18080",
-        "ingress_port": 18080,
-        "port": 18771,
-        "root": "/srv/pivot-acceptance/app",
+        "request_id": request_id_for(candidate["commit"], candidate["run"]["id"], candidate["run"]["attempt"], task),
+        "task": REMOTE_TASKS[task], "kind": kind, "run_id": candidate["run"]["id"],
+        "tag": candidate["tag"], "version": candidate["version"], "commit": candidate["commit"],
+        "tree": candidate["tree"], "bootstrap_sha256": candidate["bootstrap_sha256"],
+        "code": remote_root, "bundle": remote_root + "/bundle", "baseline_bootstrap": None,
+        "origin": "http://pivot-acceptance.test:18080", "ingress_port": 18080,
+        "port": 18771, "root": "/srv/pivot-acceptance/app",
     }
+    if kind == CANDIDATE_NORMAL:
+        require(isinstance(baseline, dict), "normal candidate requires the verified baseline bootstrap")
+        request.update({
+            "baseline_version": baseline["version"], "baseline_commit": baseline["commit"],
+            "baseline_tree": baseline["tree"], "baseline_bootstrap_sha256": baseline["bootstrap_sha256"],
+            "baseline_bootstrap": remote_root + "/baseline/bootstrap.py",
+        })
+    elif kind != CANDIDATE_COLD:
+        raise RuntimeError("candidate kind is invalid")
+    return request
 
 
 def safe_tar_name(member):
@@ -737,8 +1114,7 @@ def payload_member(name, *, directory=False, executable=False, size=0):
     member.type = tarfile.DIRTYPE if directory else tarfile.REGTYPE
     member.mode = 0o755 if directory or executable else 0o644
     member.size = 0 if directory else size
-    member.mtime = 0
-    member.uid = member.gid = 0
+    member.mtime = member.uid = member.gid = 0
     member.uname = member.gname = ""
     return member
 
@@ -748,8 +1124,7 @@ def add_payload_file(output, path, name, *, maximum, mode=0o600):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     try:
         info = os.fstat(fd)
-        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-                and 0 < info.st_size <= maximum,
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= maximum,
                 "acceptance payload contains a non-regular or oversized file")
         member = payload_member(name, size=info.st_size)
         member.mode = mode
@@ -763,12 +1138,9 @@ def add_payload_file(output, path, name, *, maximum, mode=0o600):
 
 def upload_tree(repo, commit, bundle, baseline, request, archive):
     with tarfile.open(archive, "w", format=tarfile.PAX_FORMAT) as output:
-        source_archive = run(["git", "-C", repo, "archive", "--format=tar", commit], binary=True,
-                             timeout=120)
+        source_archive = run(["git", "-C", repo, "archive", "--format=tar", commit], binary=True, timeout=120)
         with tarfile.open(fileobj=io.BytesIO(source_archive), mode="r:") as incoming:
-            seen = set()
-            count = 0
-            total = 0
+            seen, count, total = set(), 0, 0
             for member in incoming:
                 count += 1
                 require(count <= ACCEPTANCE_MEMBER_LIMIT,
@@ -781,97 +1153,457 @@ def upload_tree(repo, commit, bundle, baseline, request, archive):
                         and not member.isdev() and not member.isfifo()
                         and not member.issparse() and not member.sparse,
                         "acceptance source archive contains an unsupported entry")
-                require(0 <= member.size <= ACCEPTANCE_CODE_LIMIT,
-                        "acceptance source archive member is oversized")
+                require(0 <= member.size <= ACCEPTANCE_CODE_LIMIT, "acceptance source archive member is oversized")
                 total += member.size
-                require(total <= ACCEPTANCE_CODE_LIMIT,
-                        "acceptance source archive is oversized")
+                require(total <= ACCEPTANCE_CODE_LIMIT, "acceptance source archive is oversized")
                 if member.isdir():
                     output.addfile(payload_member(name, directory=True))
                 else:
                     source = incoming.extractfile(member)
                     require(source is not None, "acceptance source archive member is unreadable")
-                    sanitized = payload_member(
-                        name, executable=bool(member.mode & 0o111), size=member.size)
+                    sanitized = payload_member(name, executable=bool(member.mode & 0o111), size=member.size)
                     with source:
                         output.addfile(sanitized, source)
         bundle_files = sorted(Path(bundle).iterdir())
         names = {path.name for path in bundle_files}
         source = f"pivot-{request['version']}-linux-amd64-source.tar"
         updates = {name for name in names if name.endswith(".tar") and DIGEST.fullmatch(name[:-4])}
-        require(len(bundle_files) == len(names) == 4 and INDEX in names and BUNDLE in names
-                and source in names and len(updates) == 1,
-                "acceptance bundle must contain exactly the expected four files")
+        kind = request.get("kind")
+        if kind == CANDIDATE_NORMAL:
+            require(len(bundle_files) == len(names) == 4 and INDEX in names and BUNDLE in names
+                    and source in names and len(updates) == 1 and isinstance(baseline, dict),
+                    "normal acceptance bundle must contain the verified four files and baseline")
+        elif kind == CANDIDATE_COLD:
+            require(len(bundle_files) == len(names) == 3 and names == {INDEX, BUNDLE, source}
+                    and baseline is None, "cold acceptance bundle must contain the verified three files")
+        else:
+            raise RuntimeError("candidate kind is invalid")
         for path in bundle_files:
-            maximum = MIB if path.name == INDEX else 2 * MIB if path.name == BUNDLE else SOURCE_LIMIT
+            maximum = (MIB if path.name == INDEX else 2 * MIB if path.name == BUNDLE
+                       else SOURCE_LIMIT if path.name == source else 512 * MIB)
             add_payload_file(output, path, "bundle/" + path.name, maximum=maximum)
-        add_payload_file(output, baseline["bootstrap"], "baseline/bootstrap.py", maximum=MIB)
+        if kind == CANDIDATE_NORMAL:
+            add_payload_file(output, baseline["bootstrap"], "baseline/bootstrap.py", maximum=MIB)
         raw = json.dumps(request, sort_keys=True, separators=(",", ":")).encode("ascii")
         member = payload_member("request.json", size=len(raw))
         member.mode = 0o600
         output.addfile(member, io.BytesIO(raw))
 
 
+@contextmanager
+def acceptance_lock(state_path, instance):
+    paths = [Path(str(Path(state_path).resolve()) + ".lock")]
+    if instance:
+        directory = Path(tempfile.gettempdir()) / f"pivot-release-flow-{os.geteuid()}"
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = directory.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
+                and info.st_mode & 0o077 == 0, "local acceptance lock directory is not private")
+        paths.append(directory / f"host-{instance}.lock")
+    fds = []
+    try:
+        for path in paths:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+            try:
+                info = os.fstat(fd)
+                require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                        and info.st_nlink == 1, "local acceptance lock is not private")
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BaseException as error:
+                os.close(fd)
+                if isinstance(error, BlockingIOError):
+                    raise RuntimeError("another acceptance process is already using this isolated host or state") from None
+                raise
+            fds.append(fd)
+        yield
+    finally:
+        for fd in reversed(fds):
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
+
+def remove_tree(path):
+    path = Path(path)
+    if not os.path.lexists(path):
+        return
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+    require(not os.path.lexists(path), "temporary acceptance path cleanup did not complete")
+
+
+def receiver_command(host, sudo, config):
+    encoded = base64.b64encode(
+        json.dumps(config, sort_keys=True, separators=(",", ":")).encode("ascii")).decode("ascii")
+    script = REMOTE_RECEIVER_CODE + REMOTE_RECEIVER_MAIN
+    prefix = ["sudo", "-n"] if sudo else []
+    inner = shlex.join(prefix + ["/usr/bin/python3", "-I", "-B", "-c", script, encoded])
+    return host + [inner]
+
+
+def exchange_receiver(argv, archive, expected_instance, *, ready_timeout=120, completion_timeout=3700):
+    archive = Path(archive)
+    if not archive.is_file() or archive.is_symlink():
+        return {"state": "unknown", "error": "local acceptance archive is unavailable"}
+    stderr = tempfile.TemporaryFile()
+    proc = selector = None
+    try:
+        proc = subprocess.Popen([str(item) for item in argv], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=stderr, close_fds=True)
+        selector = selectors.DefaultSelector()
+        out_fd, in_fd = proc.stdout.fileno(), proc.stdin.fileno()
+        os.set_blocking(out_fd, False)
+        os.set_blocking(in_fd, False)
+        selector.register(out_fd, selectors.EVENT_READ)
+        pending = bytearray()
+        deadline = time.monotonic() + ready_timeout
+        while b"\n" not in pending:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not selector.select(remaining):
+                raise RuntimeError("isolated receiver did not confirm READY")
+            chunk = os.read(out_fd, 65536)
+            if not chunk: raise RuntimeError("isolated receiver closed before READY")
+            pending.extend(chunk)
+            if len(pending) > 131072: raise RuntimeError("isolated receiver READY response is oversized")
+        raw_line, _, rest = bytes(pending).partition(b"\n")
+        pending = bytearray(rest)
+        try:
+            report = json.loads(raw_line.decode("utf-8"))
+        except (UnicodeError, ValueError):
+            raise RuntimeError("isolated receiver READY response is invalid") from None
+        if not isinstance(report, dict) or report.get("state") not in {"ready", "refused"}:
+            raise RuntimeError("isolated receiver returned an invalid READY confirmation")
+        if report["state"] == "refused":
+            proc.stdin.close()
+            if proc.wait(timeout=30) != 2:
+                return {"state": "unknown", "error": "isolated receiver refused with an unexpected exit code"}
+            return {"state": "refused", "error": safe_error(report.get("error", "receiver refused"))}
+        if report.get("instance") != expected_instance:
+            raise RuntimeError("isolated receiver identity differs from the approved instance")
+        selector.unregister(out_fd)
+        selector.register(in_fd, selectors.EVENT_WRITE)
+        deadline = time.monotonic() + completion_timeout
+        with archive.open("rb") as stream:
+            block = stream.read(MIB)
+            while block:
+                sent = 0
+                while sent < len(block):
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not selector.select(remaining):
+                        raise RuntimeError("acceptance payload upload timed out")
+                    sent += os.write(in_fd, block[sent:])
+                block = stream.read(MIB)
+        proc.stdin.close()
+        selector.unregister(in_fd)
+        selector.register(out_fd, selectors.EVENT_READ)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not selector.select(remaining):
+                raise RuntimeError("acceptance execution timed out")
+            chunk = os.read(out_fd, 65536)
+            if not chunk: break
+            pending.extend(chunk)
+            if len(pending) > 1048576: raise RuntimeError("isolated receiver result is oversized")
+        code = proc.wait(timeout=30)
+        lines = [line for line in bytes(pending).splitlines() if line.strip()]
+        try:
+            response = json.loads(lines[-1]) if lines else None
+        except ValueError:
+            response = None
+        if code == 0 and isinstance(response, dict) and response.get("state") in {"completed", "rejected"}:
+            return response
+        detail = response.get("error") if isinstance(response, dict) else None
+        return {"state": "unknown",
+                "error": safe_error(detail or f"isolated receiver exited {code} without a confirmed result")}
+    except Exception as error:
+        return {"state": "unknown", "error": safe_error(error)}
+    finally:
+        if selector is not None: selector.close()
+        if proc is not None:
+            for stream in (proc.stdin, proc.stdout):
+                if stream is not None and not stream.closed:
+                    with suppress(OSError):
+                        stream.close()
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
+        stderr.close()
+
+
+def require_fresh_batch_destination(parent, run_dir, claim, run_id):
+    require(not os.path.lexists(run_dir) and not os.path.lexists(claim),
+            "run directory or claim already exists for this state; inspect before retrying")
+    require(not list(parent.glob(f".run-{run_id}-*")),
+            "incomplete candidate staging exists; inspect before retrying")
+
+
+def require_no_unfinished_execution(state):
+    candidate = state.get("candidate")
+    if isinstance(candidate, dict):
+        require(candidate.get("execution") is None,
+                "previous acceptance execution is active or unknown; inspect the isolated host and use a new approval and state file")
+
+
+def attempt_valid(attempt, number, instance, request_id):
+    if (not isinstance(attempt, dict) or type(attempt.get("attempt")) is not int
+            or attempt["attempt"] != number or attempt.get("status") not in {"passed", "failed"}
+            or not isinstance(attempt.get("at"), str) or not attempt["at"]
+            or attempt.get("request_id") != request_id):
+        return False
+    facts = attempt.get("host_facts")
+    if attempt["status"] == "passed":
+        return valid_host_facts(facts, instance)
+    return facts is None or valid_host_facts(facts, instance)
+
+
+def validate_task_checks(candidate, instance, kind):
+    checks = candidate.get("checks")
+    run = candidate.get("run")
+    require(isinstance(checks, dict), "candidate test records are missing")
+    require(SHA.fullmatch(str(candidate.get("commit", ""))) and isinstance(run, dict)
+            and type(run.get("id")) is int and run["id"] > 0
+            and type(run.get("attempt")) is int and run["attempt"] > 0,
+            "candidate batch identity is incomplete")
+    proof = checks.get("artifact_proof")
+    require(isinstance(proof, dict) and proof.get("status") == "passed",
+            "candidate artifact proof is not recorded as passed")
+    mandatory = TASKS[:1] if kind == CANDIDATE_COLD else TASKS
+    for task in TASKS:
+        record = checks.get(task)
+        require(isinstance(record, dict), f"{task} evidence is missing")
+        attempts = record.get("attempts")
+        require(isinstance(attempts, list), f"{task} attempts are invalid")
+        status = record.get("status")
+        if task not in mandatory:
+            require(status == "not_applicable" and attempts == [],
+                    f"{task} must remain not applicable with zero attempts")
+            continue
+        request_id = request_id_for(candidate["commit"], run["id"], run["attempt"], task)
+        require(all(attempt_valid(item, index + 1, instance, request_id) for index, item in enumerate(attempts)),
+                f"{task} contains invalid or unproven attempts")
+        if status == "passed":
+            require(attempts and attempts[-1]["status"] == "passed" and not record.get("error"),
+                    f"{task} passed without a final verified host receipt")
+        elif status == "failed":
+            require(attempts and attempts[-1]["status"] == "failed",
+                    f"{task} failed without a matching attempt")
+        elif status == "pending":
+            require(not attempts, f"{task} is pending with existing attempts")
+        else:
+            raise RuntimeError(f"{task} has an unknown status")
+
+
+def verify_live_candidate(state, tree, gh, env):
+    candidate = state.get("candidate")
+    run = candidate.get("run") if isinstance(candidate, dict) else None
+    require(isinstance(run, dict) and type(run.get("id")) is int and run["id"] > 0
+            and run.get("attempt") == 1 and type(run.get("run_number")) is int and run["run_number"] > 0,
+            "candidate run identity is incomplete")
+    verify_latest_unchanged(gh, env, state["preflight"]["previous"])
+    live_run = candidate_run(gh, env, candidate["version"], candidate["commit"], run["id"])
+    require(live_run.get("id") == run["id"] and live_run.get("run_attempt") == 1
+            and live_run.get("run_number") == run["run_number"],
+            "approved Actions run changed during acceptance")
+    live_tag = verify_candidate_tag(gh, env, candidate["tag"], candidate["commit"], tree)
+    require(live_tag == candidate.get("tag_verification"),
+            "candidate tag verification changed during acceptance")
+
+
+def resume_candidate(state, args, repo, tree, run_dir, claim, live_run, live_tag):
+    candidate = state.get("candidate")
+    previous = state["preflight"]["previous"]
+    tag = state["preflight"]["tag"]
+    require(isinstance(candidate, dict) and candidate.get("evidence_kind") == "real"
+            and candidate.get("formal_release") is False
+            and (candidate.get("version"), candidate.get("tag"), candidate.get("commit"), candidate.get("tree"))
+            == (args.version, tag, args.commit, tree),
+            "resume requires a fully registered real candidate batch")
+    require(claim.is_file(), "resume requires a completed batch claim")
+    recorded = read_json(claim)
+    require(isinstance(recorded, dict)
+            and (recorded.get("run_id"), recorded.get("attempt"), recorded.get("version"),
+                 recorded.get("commit"), recorded.get("tree"), recorded.get("tag"))
+            == (args.run_id, 1, args.version, args.commit, tree, tag),
+            "resume claim does not match the approved batch")
+    run = candidate.get("run")
+    require(isinstance(live_run, dict) and live_run.get("id") == args.run_id
+            and live_run.get("run_attempt") == 1 and type(live_run.get("run_number")) is int,
+            "live approved run identity is invalid")
+    require(isinstance(run, dict) and run.get("id") == args.run_id and run.get("attempt") == 1
+            and run.get("run_number") == live_run["run_number"] and isinstance(run.get("artifacts"), dict),
+            "resume run identity does not match the live approved run")
+    require(live_tag == candidate.get("tag_verification"), "candidate tag verification changed")
+    require(not run_dir.is_symlink() and run_dir.is_dir() and not claim.is_symlink(),
+            "candidate run directory or claim is missing or unsafe")
+    bundle, recorded_bundle = run_dir / "bundle", candidate.get("bundle")
+    require(isinstance(recorded_bundle, str) and not bundle.is_symlink() and bundle.is_dir()
+            and Path(recorded_bundle).is_absolute()
+            and Path(recorded_bundle).resolve(strict=False) == bundle.resolve(strict=False),
+            "candidate bundle path is not the recorded run directory")
+    kind = candidate.get("kind")
+    require(candidate_kind(bundle, args.version, args.commit, tree) == kind,
+            "candidate kind differs from its verified index")
+    artifacts = bundle_summary(bundle, kind, args.version)
+    require(artifacts == candidate.get("artifacts") == recorded.get("artifacts")
+            and recorded.get("kind") == kind,
+            "candidate artifacts no longer match the recorded batch")
+    require(candidate.get("bootstrap_sha256") == digest((repo / "install/pivot.py").read_bytes()),
+            "candidate bootstrap no longer matches the approved checkout")
+    baseline = candidate.get("baseline")
+    if kind == CANDIDATE_NORMAL:
+        bootstrap = run_dir / "baseline/bootstrap.py"
+        require(isinstance(baseline, dict)
+                and (baseline.get("tag"), baseline.get("version"), baseline.get("commit"), baseline.get("tree"))
+                == (previous["tag"], previous["tag"][1:], previous["commit"], previous["tree"])
+                and isinstance(baseline.get("bootstrap"), str) and bootstrap.is_file() and not bootstrap.is_symlink()
+                and Path(baseline["bootstrap"]).resolve(strict=False) == bootstrap.resolve(strict=False)
+                and file_digest(bootstrap) == baseline.get("bootstrap_sha256"),
+                "recorded baseline bootstrap no longer matches")
+    else:
+        require(baseline is None, "cold candidate must not carry a Web baseline")
+    validate_task_checks(candidate, approved_host_instance(state), kind)
+    return candidate, baseline
+
+
+def prepare_candidate(state, args, repo, tree, parent, run_dir, claim, gh, env):
+    require_fresh_batch_destination(parent, run_dir, claim, args.run_id)
+    temporary = Path(tempfile.mkdtemp(prefix=f".run-{args.run_id}-", dir=parent))
+    try:
+        run = fetch_run_bundle(gh, env, args.version, args.commit, args.run_id, temporary / "bundle")
+        verification = verify_candidate_bundle(repo, args.version, temporary / "bundle", gh, env, args.run_id)
+        kind = candidate_kind(temporary / "bundle", args.version, args.commit, tree)
+        tag_proof = verify_candidate_tag(gh, env, state["preflight"]["tag"], args.commit, tree)
+        baseline = (download_baseline(gh, env, repo, state["preflight"]["previous"], temporary / "baseline")
+                    if kind == CANDIDATE_NORMAL else None)
+        artifacts = bundle_summary(temporary / "bundle", kind, args.version)
+        os.rename(temporary, run_dir)
+        temporary = None
+    except BaseException as error:
+        if temporary is not None:
+            try:
+                remove_tree(temporary)
+            except Exception as cleanup:
+                raise RuntimeError(f"{safe_error(error)}; staging cleanup failed: {safe_error(cleanup)}") from None
+        raise
+    if baseline is not None:
+        baseline["bootstrap"] = str(run_dir / "baseline/bootstrap.py")
+    save_claim(claim, {
+        "run_id": args.run_id, "attempt": 1, "version": args.version, "tag": state["preflight"]["tag"],
+        "commit": args.commit, "tree": tree, "kind": kind, "artifacts": artifacts,
+    })
+    checks = {"artifact_proof": {"status": "passed", "detail": verification},
+              **{task: {"status": "pending", "attempts": []} for task in TASKS}}
+    if kind == CANDIDATE_COLD:
+        for task in TASKS[1:]:
+            checks[task]["status"] = "not_applicable"
+    candidate = {
+        "evidence_kind": "real", "formal_release": False, "candidate_acceptance": "pending",
+        "release_ready": False, "recorded_at": now(), "commit": args.commit, "tree": tree,
+        "version": args.version, "tag": state["preflight"]["tag"], "kind": kind, "run": run,
+        "bundle": str(run_dir / "bundle"), "baseline": baseline,
+        "bootstrap_sha256": digest((repo / "install/pivot.py").read_bytes()), "artifacts": artifacts,
+        "artifact_verification": verification, "tag_verification": tag_proof, "checks": checks,
+    }
+    return candidate, baseline
+
+
 def execute_remote_task(args, state, baseline, task):
     candidate = state["candidate"]
+    instance = approved_host_instance(state)
     host = ssh_argv(args.test_host)
     remote_root = (
-        f"/var/lib/pivot2-acceptance/run-{candidate['run']['id']}-"
-        f"{candidate['run']['attempt']}-{REMOTE_TASKS[task]}"
-    )
-    if args.reset_command:
-        remote(host, ["/bin/sh", "-c", args.reset_command], sudo=args.remote_sudo, timeout=900)
-    remote(host, ["/usr/bin/python3", "-I", "-B", "-c", REMOTE_PREPARE, remote_root],
-           sudo=args.remote_sudo, timeout=120)
+        f"{ACCEPTANCE_BASE}/run-{candidate['run']['id']}-{candidate['run']['attempt']}-{REMOTE_TASKS[task]}")
     request = make_request(state, baseline, task, remote_root)
     with tempfile.TemporaryDirectory(prefix="pivot-acceptance-upload-") as temporary:
         archive = Path(temporary) / "payload.tar"
         upload_tree(args.repo, candidate["commit"], candidate["bundle"], baseline, request, archive)
-        with archive.open("rb") as stream:
-            remote(host, ["tar", "--no-same-owner", "--no-same-permissions",
-                          "-xf", "-", "-C", remote_root],
-                   sudo=args.remote_sudo, input_data=stream, timeout=900)
-    output = remote(host, ["/usr/bin/python3", "-I", "-B",
-                           remote_root + "/packaging/acceptance/isolated_runner.py",
-                           "--request", remote_root + "/request.json"],
-                    sudo=args.remote_sudo, timeout=3600)
-    lines = [line for line in output.splitlines() if line.strip()]
-    require(lines, "isolated runner returned no result")
-    result = json.loads(lines[-1])
-    require(isinstance(result, dict), "isolated runner result is invalid")
+        reset_host(host, args.remote_sudo, instance, args.reset_command)
+        config = {
+            "base_dir": ACCEPTANCE_BASE, "final_root": remote_root, "host_instance": instance,
+            "payload_size": archive.stat().st_size, "payload_sha256": file_digest(archive),
+            "member_limit": ACCEPTANCE_MEMBER_LIMIT, "byte_limit": ACCEPTANCE_UNPACK_LIMIT,
+            "run_id": candidate["run"]["id"], "task": REMOTE_TASKS[task],
+            "runner_python": "/usr/bin/python3", "runner_timeout": 3600}
+        response = exchange_receiver(receiver_command(host, args.remote_sudo, config), archive, instance)
+    state_name = response.get("state")
+    if state_name in {"refused", "rejected"}:
+        raise RuntimeError(f"isolated receiver {state_name} the payload: {response.get('error') or state_name}")
+    if state_name != "completed":
+        raise RuntimeError(f"isolated receiver outcome is unknown: {response.get('error') or 'no confirmation'}")
+    result = response.get("result")
+    require(isinstance(result, dict) and result.get("status") in {"passed", "failed"},
+            "isolated runner did not return a confirmed result")
+    require(result.get("request_id") == request["request_id"],
+            "isolated runner receipt does not match the current task")
+    facts = result.get("host_facts")
+    if result["status"] == "passed" or facts is not None:
+        require_host_facts(facts, instance)
     return result
 
 
-def execute_tasks(args, state, baseline, backend="real"):
+def execute_tasks(args, state, baseline, backend="real", verify_live=None):
     candidate = state["candidate"]
-    checks = candidate["checks"]
+    checks, kind = candidate["checks"], candidate.get("kind", CANDIDATE_NORMAL)
+    real = backend == "real" and candidate.get("evidence_kind") != "simulation"
+    if real:
+        require(kind in {CANDIDATE_NORMAL, CANDIDATE_COLD}, "candidate kind is missing")
+        require(callable(verify_live), "real acceptance needs live GitHub verification")
+        validate_task_checks(candidate, approved_host_instance(state), kind)
+        require_no_unfinished_execution(state)
+    mandatory = TASKS[:1] if kind == CANDIDATE_COLD else TASKS
     for task in TASKS:
+        if task not in mandatory:
+            continue
         record = checks[task]
         if record.get("status") == "passed":
             continue
         attempt = len(record.get("attempts", [])) + 1
-        if backend == "real":
-            require(args.test_host and args.reset_command,
-                    "real acceptance needs --test-host and an explicit isolated --reset-command")
+        request_id = None
+        if real:
+            require(args.test_host and args.reset_command, "real acceptance needs --test-host and an explicit isolated --reset-command")
+            verify_live()
+            request_id = request_id_for(candidate["commit"], candidate["run"]["id"], candidate["run"]["attempt"], task)
+            candidate["execution"] = {"task": task, "attempt": attempt, "state": "active", "started_at": now()}
+            candidate["release_ready"] = state["release_ready"] = False
+            candidate["candidate_acceptance"] = "pending"
+            save_json(args.state, state)
             try:
                 result = execute_remote_task(args, state, baseline, task)
+                if (not isinstance(result, dict) or result.get("status") not in {"passed", "failed"}
+                        or result.get("request_id") != request_id
+                        or (result["status"] == "passed" and not isinstance(result.get("host_facts"), dict))):
+                    raise RuntimeError("isolated task did not return a confirmed receipt for this task")
+                if result.get("host_facts") is not None:
+                    require_host_facts(result["host_facts"], approved_host_instance(state))
             except Exception as error:
-                result = {"status": "failed", "error": safe_error(error)}
+                candidate["execution"] = {"task": task, "attempt": attempt, "state": "unknown", "at": now(),
+                                          "error": safe_error(error)}
+                candidate["release_ready"], state["release_ready"] = False, False
+                candidate["candidate_acceptance"], candidate["stopped_at"] = "blocked", task
+                save_json(args.state, state)
+                return False
         else:
             result = backend(task, attempt, state)
-        record.setdefault("attempts", []).append({
-            "attempt": attempt,
-            "at": now(),
-            "status": result.get("status", "failed"),
-            "detail": result.get("detail") or result.get("error"),
-        })
-        record["status"] = result.get("status", "failed")
+        entry = {"attempt": attempt, "at": now(), "status": result.get("status", "failed"),
+                 "detail": result.get("detail") or result.get("error")}
+        if request_id is not None:
+            entry["request_id"] = request_id
+        if result.get("host_facts") is not None:
+            entry["host_facts"] = result["host_facts"]
+        record.setdefault("attempts", []).append(entry)
+        record["status"] = entry["status"]
         if result.get("detail"):
             record["detail"] = result["detail"]
         if result.get("error"):
             record["error"] = result["error"]
         else:
             record.pop("error", None)
+        candidate.pop("execution", None)
         candidate["recorded_at"] = now()
         if record["status"] != "passed":
             candidate["stopped_at"] = task
@@ -880,124 +1612,85 @@ def execute_tasks(args, state, baseline, backend="real"):
         save_json(args.state, state)
     candidate.pop("stopped_at", None)
     save_json(args.state, state)
-    return all(checks[task].get("status") == "passed" for task in TASKS)
+    return all(checks[task].get("status") == "passed" for task in mandatory)
+
+
+def state_host_hint(state):
+    record = state.get("preflight") if isinstance(state, dict) else None
+    host = record.get("host") if isinstance(record, dict) else None
+    instance = host.get("instance") if isinstance(host, dict) else None
+    return instance if isinstance(instance, str) and DIGEST.fullmatch(instance) else None
 
 
 def accept(args):
-    state = require_preflight(args.state, args.version, args.commit)
-    repo = Path(args.repo).resolve()
-    tree = require_checkout(repo, args.commit)
-    require(tree == state["preflight"]["tree"], "checkout tree differs from preflight")
-    require(args.test_host and args.reset_command,
-            "real acceptance needs --test-host and an explicit isolated --reset-command")
-    run_dir = args.state.resolve().parent / f"run-{args.run_id}-{args.version}"
-    claim = claim_path(args.state, args.run_id, args.version)
-    artifacts = None
-    verification = None
-    tag_proof = None
-    if args.resume:
-        require(claim.is_file(), "no recorded batch claim exists for this run; cannot resume offline")
-        recorded = read_json(claim)
-        candidate = state.get("candidate")
-        require(isinstance(candidate, dict) and candidate.get("evidence_kind") == "real"
-                and candidate.get("commit") == args.commit and candidate.get("tree") == tree
-                and candidate.get("version") == args.version
-                and candidate.get("tag") == state["preflight"]["tag"]
-                and candidate.get("run", {}).get("id") == args.run_id
-                and candidate.get("run", {}).get("attempt") == 1
-                and Path(candidate.get("bundle", "")).parent == run_dir,
-                "resume does not match the recorded run or batch")
-        actual = bundle_summary(run_dir / "bundle")
-        require(actual == candidate.get("artifacts") == recorded.get("artifacts"),
-                "resume batch no longer matches its recorded evidence")
-        require(recorded.get("commit") == args.commit and recorded.get("version") == args.version
-                and recorded.get("run_id") == args.run_id and recorded.get("attempt") == 1,
-                "resume claim differs from the recorded commit, version or run")
-        baseline = candidate["baseline"]
-        require(Path(baseline["bootstrap"]).is_file()
-                and file_digest(baseline["bootstrap"]) == baseline["bootstrap_sha256"]
-                and digest((repo / "install/pivot.py").read_bytes()) == candidate["bootstrap_sha256"],
-                "recorded bootstrap evidence no longer matches")
-    else:
-        require(state.get("candidate") is None,
-                "this state already has a candidate batch; use --resume or a new state file")
-        require(not run_dir.exists() and not claim.exists(),
-                "run directory or claim already exists for this state; inspect before retrying")
-        gh = args.gh
-        env = github_env(gh)
-        github_profile(gh, env)
-        parent = args.state.resolve().parent
+    state_path = Path(args.state)
+    require(state_path.is_file(), "release flow state is missing")
+    hint = state_host_hint(read_json(state_path))
+    with acceptance_lock(state_path, hint):
+        state = read_json(state_path)
+        require(isinstance(state, dict), "release flow state is invalid")
+        require(state_host_hint(state) == hint,
+                "release flow host binding changed while acquiring the acceptance lock")
+        if args.resume:
+            state["release_ready"] = False
+            candidate = state.get("candidate")
+            if isinstance(candidate, dict):
+                candidate["release_ready"], candidate["candidate_acceptance"] = False, "pending_verification"
+            save_json(state_path, state)
+        require_no_unfinished_execution(state)
+        validate_preflight(state, args.version, args.commit)
+        bound = approved_host_instance(state)
+        require(type(args.run_id) is int and 0 < args.run_id < 2**53, "approval run ID is invalid")
+        require(args.test_host and args.reset_command,
+                "real acceptance needs --test-host and an explicit isolated --reset-command")
+        repo = Path(args.repo).resolve()
+        tree = require_checkout(repo, args.commit)
+        require(tree == state["preflight"]["tree"], "checkout tree differs from preflight")
+        host, parent = ssh_argv(args.test_host), state_path.resolve().parent
         parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        temporary = Path(tempfile.mkdtemp(prefix=f".run-{args.run_id}-", dir=parent))
+        run_dir = parent / f"run-{args.run_id}-{args.version}"
+        claim = claim_path(state_path, args.run_id, args.version)
+        if args.resume:
+            require(not list(parent.glob(f".run-{args.run_id}-*")),
+                    "incomplete candidate staging exists; inspect before retrying")
+        else:
+            require(state.get("candidate") is None,
+                    "this state already has a candidate batch; use --resume or a new state file")
+            require_fresh_batch_destination(parent, run_dir, claim, args.run_id)
+        probe_host(host, args.remote_sudo, expected_instance=bound)
+        gh, env = args.gh, github_env(args.gh)
+        github_profile(gh, env)
+        verify_latest_unchanged(gh, env, state["preflight"]["previous"])
+        if args.resume:
+            live_run = candidate_run(gh, env, args.version, args.commit, args.run_id)
+            live_tag = verify_candidate_tag(gh, env, state["preflight"]["tag"], args.commit, tree)
+            candidate, baseline = resume_candidate(state, args, repo, tree, run_dir, claim, live_run, live_tag)
+        else:
+            candidate, baseline = prepare_candidate(
+                state, args, repo, tree, parent, run_dir, claim, gh, env)
+            state["candidate"] = candidate
+            save_json(state_path, state)
+        live = lambda: verify_live_candidate(state, tree, gh, env)
         try:
-            run = fetch_run_bundle(gh, env, args.version, args.commit, args.run_id,
-                                   temporary / "bundle")
-            verification = verify_candidate_bundle(repo, args.version, temporary / "bundle", gh, env)
-            index = read_json(temporary / "bundle" / INDEX)
-            require(index.get("tag") == state["preflight"]["tag"]
-                    and index.get("commit") == args.commit and index.get("tree") == tree,
-                    "verified candidate index does not match the preflight tag, commit and tree")
-            tag_proof = verify_candidate_tag(gh, env, index["tag"], args.commit, tree)
-            download_baseline(gh, env, repo, state["preflight"]["previous"], temporary / "baseline")
-            os.rename(temporary, run_dir)
-            temporary = None
-        except BaseException:
-            if temporary is not None:
-                shutil.rmtree(temporary, ignore_errors=True)
+            ready = execute_tasks(args, state, baseline, verify_live=live)
+            if ready:
+                live()
+        except Exception:
+            candidate = state.get("candidate")
+            if isinstance(candidate, dict):
+                candidate["candidate_acceptance"], candidate["release_ready"] = "blocked", False
+            state["release_ready"] = False
+            save_json(state_path, state)
             raise
-        baseline = {
-            "tag": state["preflight"]["previous"]["tag"],
-            "version": state["preflight"]["previous"]["tag"][1:],
-            "commit": state["preflight"]["previous"]["commit"],
-            "tree": read_json(run_dir / "baseline" / INDEX)["tree"],
-            "bootstrap": str(run_dir / "baseline" / "bootstrap.py"),
-            "bootstrap_sha256": file_digest(run_dir / "baseline" / "bootstrap.py"),
-        }
-        artifacts = bundle_summary(run_dir / "bundle")
-        save_claim(claim, {
-            "run_id": args.run_id,
-            "attempt": run["attempt"],
-            "version": args.version,
-            "commit": args.commit,
-            "artifacts": artifacts,
-        })
-        candidate = {
-            "evidence_kind": "real",
-            "formal_release": False,
-            "recorded_at": now(),
-            "commit": args.commit,
-            "tree": tree,
-            "version": args.version,
-            "tag": state["preflight"]["tag"],
-            "run": run,
-            "bundle": str(run_dir / "bundle"),
-            "baseline": baseline,
-            "bootstrap_sha256": digest((repo / "install/pivot.py").read_bytes()),
-            "artifacts": artifacts,
-            "artifact_verification": verification,
-            "tag_verification": tag_proof,
-            "checks": {
-                "artifact_proof": {"status": "passed", "detail": verification},
-                **{name: {"status": "pending", "attempts": []} for name in TASKS},
-            },
-        }
-        state["candidate"] = candidate
-        save_json(args.state, state)
-    if args.resume:
-        state = read_json(args.state)
         candidate = state["candidate"]
-        baseline = candidate["baseline"]
-    ready = execute_tasks(args, state, baseline)
-    candidate = state["candidate"]
-    candidate["candidate_acceptance"] = "passed" if ready else "blocked"
-    candidate["release_ready"] = ready
-    candidate["formal_release"] = False
-    if ready:
-        candidate.pop("stopped_at", None)
-    state["release_ready"] = ready
-    save_json(args.state, state)
-    print(json.dumps(state, sort_keys=True, indent=2, ensure_ascii=False))
-    return 0 if ready else 2
+        publishable = bool(ready and candidate.get("kind") == CANDIDATE_NORMAL)
+        candidate["candidate_acceptance"] = "passed" if ready else "blocked"
+        candidate["release_ready"], candidate["formal_release"], state["release_ready"] = publishable, False, publishable
+        if ready:
+            candidate.pop("stopped_at", None)
+        save_json(state_path, state)
+        print(json.dumps(state, sort_keys=True, indent=2, ensure_ascii=False))
+        return 0 if ready else 2
 
 
 def simulated_task(task, attempt, scenario):
@@ -1014,38 +1707,19 @@ def simulation_state(scenario, run_number):
     commit = digest(f"simulation-commit-{scenario}".encode())
     tree = digest(f"simulation-tree-{scenario}".encode())
     names = ("pivot-0.1.9-linux-amd64-source.tar", "a" * 64 + ".tar", INDEX, BUNDLE)
+    run = {"id": run_number, "attempt": 1, "run_number": 0, "html_url": "simulation://not-a-github-run",
+           "artifacts": {name: index + 1 for index, name in enumerate(names)}}
+    artifacts = {name: {"sha256": digest(f"{scenario}:{name}".encode()), "size": 123} for name in names}
+    checks = {"artifact_proof": {"status": "simulation-only", "attempts": []},
+              **{name: {"status": "pending", "attempts": []} for name in TASKS}}
     return {
         "schema": SCHEMA,
-        "preflight": {
-            "commit": commit,
-            "tree": tree,
-            "version": "0.1.9",
-            "tag": "v0.1.9",
-            "checks": {"simulation": "passed"},
-        },
+        "preflight": {"commit": commit, "tree": tree, "version": "0.1.9", "tag": "v0.1.9",
+                      "checks": {"simulation": "passed"}},
         "candidate": {
-            "evidence_kind": "simulation",
-            "formal_build": False,
-            "formal_release": False,
-            "recorded_at": now(),
-            "commit": commit,
-            "tree": tree,
-            "version": "0.1.9",
-            "tag": "v0.1.9",
-            "simulation": scenario,
-            "run": {
-                "id": run_number,
-                "attempt": 1,
-                "number": 0,
-                "html_url": "simulation://not-a-github-run",
-                "artifacts": {name: index + 1 for index, name in enumerate(names)},
-            },
-            "artifacts": {name: {"sha256": digest(f"{scenario}:{name}".encode()), "size": 123}
-                          for name in names},
-            "checks": {
-                "artifact_proof": {"status": "simulation-only", "attempts": []},
-                **{name: {"status": "pending", "attempts": []} for name in TASKS},
-            },
+            "evidence_kind": "simulation", "formal_build": False, "formal_release": False,
+            "recorded_at": now(), "commit": commit, "tree": tree, "version": "0.1.9", "tag": "v0.1.9",
+            "simulation": scenario, "run": run, "artifacts": artifacts, "checks": checks,
         },
         "release_ready": False,
     }
@@ -1054,34 +1728,25 @@ def simulation_state(scenario, run_number):
 def rehearse(args):
     output = Path(args.output).resolve()
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
-
-    class Arguments:
-        state = None
-        test_host = None
-        reset_command = None
-
+    arguments = argparse.Namespace(state=None, test_host=None, reset_command=None)
     records = {}
     success = simulation_state("success", 910001)
-    arguments = Arguments()
     arguments.state = output / "success.json"
-    execute_tasks(arguments, success, {}, backend=lambda task, attempt, state: simulated_task(
-        task, attempt, "success"))
+    execute_tasks(arguments, success, {}, backend=lambda t, a, s: simulated_task(t, a, "success"))
     success["candidate"]["simulated_outcome"] = "passed"
     save_json(arguments.state, success)
     records["success"] = success
-
     resume = simulation_state("resume", 910002)
     arguments.state = output / "resume.json"
-    first = execute_tasks(arguments, resume, {}, backend=lambda task, attempt, state: simulated_task(
-        task, attempt, "resume"))
+    first = execute_tasks(arguments, resume, {}, backend=lambda t, a, s: simulated_task(t, a, "resume"))
     require(not first and resume["candidate"]["checks"]["fresh_install"]["status"] == "passed"
             and resume["candidate"]["checks"]["same_origin_update"]["status"] == "failed"
             and resume["candidate"]["checks"]["bad_candidate_isolation"]["status"] == "pending",
             "resume rehearsal did not stop at the injected item failure")
     before = {name: len(resume["candidate"]["checks"][name]["attempts"]) for name in TASKS}
-    second = execute_tasks(arguments, resume, {}, backend=lambda task, attempt, state: (
+    second = execute_tasks(arguments, resume, {}, backend=lambda t, a, s: (
         require(False, "a completed item was rerun")
-        if task == "fresh_install" else {"status": "passed", "detail": "simulated resumed success"}))
+        if t == "fresh_install" else {"status": "passed", "detail": "simulated resumed success"}))
     require(second
             and len(resume["candidate"]["checks"]["fresh_install"]["attempts"]) == before["fresh_install"]
             and len(resume["candidate"]["checks"]["same_origin_update"]["attempts"])
@@ -1092,11 +1757,9 @@ def rehearse(args):
     resume["candidate"]["simulated_outcome"] = "passed-after-resume"
     save_json(arguments.state, resume)
     records["resume"] = resume
-
     failure = simulation_state("failure", 910003)
     arguments.state = output / "failure.json"
-    failed = execute_tasks(arguments, failure, {}, backend=lambda task, attempt, state: simulated_task(
-        task, attempt, "failure"))
+    failed = execute_tasks(arguments, failure, {}, backend=lambda t, a, s: simulated_task(t, a, "failure"))
     failure["candidate"]["simulated_outcome"] = "blocked"
     save_json(arguments.state, failure)
     records["failure"] = failure
@@ -1104,18 +1767,11 @@ def rehearse(args):
             and failure["candidate"]["checks"]["bad_candidate_isolation"]["status"] == "pending",
             "failure rehearsal did not stop before later items")
     summary = {
-        "kind": "simulation-only",
-        "formal_build": False,
-        "formal_release": False,
-        "real_host_tests": False,
+        "kind": "simulation-only", "formal_build": False, "formal_release": False, "real_host_tests": False,
         "note": "No tag, Actions run, Release or host mutation occurred.",
-        "scenarios": {
-            name: {
-                "outcome": value["candidate"].get("simulated_outcome"),
-                "attempts": {task: len(value["candidate"]["checks"][task]["attempts"]) for task in TASKS},
-            }
-            for name, value in records.items()
-        },
+        "scenarios": {name: {"outcome": value["candidate"].get("simulated_outcome"),
+                             "attempts": {task: len(value["candidate"]["checks"][task]["attempts"])
+                                          for task in TASKS}} for name, value in records.items()},
         "files": ["success.json", "resume.json", "failure.json"],
     }
     save_json(output / "summary.json", summary)
@@ -1125,33 +1781,29 @@ def rehearse(args):
 
 def status(args):
     state = read_json(args.state)
+    if not isinstance(state, dict):
+        print(json.dumps({"invalid": True, "release_ready": False}, sort_keys=True, indent=2))
+        return
     candidate = state.get("candidate")
+    record = state.get("preflight") if isinstance(state.get("preflight"), dict) else {}
     if candidate is None:
-        summary = {
-            "evidence_kind": "preflight",
-            "commit": state.get("preflight", {}).get("commit"),
-            "version": state.get("preflight", {}).get("version"),
-            "tag": state.get("preflight", {}).get("tag"),
-            "preflight_checks": state.get("preflight", {}).get("checks"),
-            "release_ready": False,
-        }
+        summary = {"evidence_kind": "preflight", "commit": record.get("commit"),
+                   "version": record.get("version"), "tag": record.get("tag"),
+                   "preflight_checks": record.get("checks"), "release_ready": False}
+    elif not isinstance(candidate, dict):
+        summary = {"invalid": True, "release_ready": False}
     else:
+        checks = candidate.get("checks") if isinstance(candidate.get("checks"), dict) else {}
         summary = {
-            "evidence_kind": candidate.get("evidence_kind"),
-            "formal_release": candidate.get("formal_release", False),
-            "commit": candidate.get("commit"),
-            "version": candidate.get("version"),
-            "tag": candidate.get("tag"),
-            "run": candidate.get("run"),
-            "checks": {
-                name: {
-                    "status": candidate.get("checks", {}).get(name, {}).get("status"),
-                    "attempts": len(candidate.get("checks", {}).get(name, {}).get("attempts", [])),
-                }
-                for name in ("artifact_proof",) + TASKS
-            },
-            "stopped_at": candidate.get("stopped_at"),
-            "release_ready": candidate.get("release_ready", False),
+            "evidence_kind": candidate.get("evidence_kind"), "formal_release": candidate.get("formal_release", False),
+            "commit": candidate.get("commit"), "version": candidate.get("version"),
+            "tag": candidate.get("tag"), "run": candidate.get("run"),
+            "checks": {name: {"status": checks.get(name, {}).get("status"),
+                              "attempts": len(checks.get(name, {}).get("attempts", []))}
+                       for name in ("artifact_proof",) + TASKS},
+            "stopped_at": candidate.get("stopped_at"), "candidate_acceptance": candidate.get("candidate_acceptance"),
+            "execution": candidate.get("execution"),
+            "release_ready": bool(candidate.get("release_ready") is True and state.get("release_ready") is True),
         }
     print(json.dumps(summary, sort_keys=True, indent=2, ensure_ascii=False))
 
@@ -1159,7 +1811,6 @@ def status(args):
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
-
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--repo", default=".")
     common.add_argument("--version", required=True)
@@ -1168,25 +1819,19 @@ def build_parser():
     common.add_argument("--state", type=Path, required=True)
     common.add_argument("--test-host", help="explicit SSH command for an isolated systemd test host")
     common.add_argument("--remote-sudo", action="store_true", help="prefix remote commands with sudo -n")
-
-    check = sub.add_parser("preflight", parents=[common])
-    check.set_defaults(function=preflight)
-
+    sub.add_parser("preflight", parents=[common]).set_defaults(function=preflight)
     tag = sub.add_parser("tag", parents=[common])
     tag.add_argument("--execute", action="store_true")
     tag.add_argument("--confirm-tag")
     tag.set_defaults(function=tag_command)
-
     accept_parser = sub.add_parser("accept", parents=[common])
     accept_parser.add_argument("--run-id", type=int, required=True)
     accept_parser.add_argument("--resume", action="store_true")
     accept_parser.add_argument("--reset-command", help="admin-provided reset to a fresh isolated snapshot")
     accept_parser.set_defaults(function=accept)
-
     rehearsal = sub.add_parser("rehearse")
     rehearsal.add_argument("--output", type=Path, required=True)
     rehearsal.set_defaults(function=rehearse)
-
     report = sub.add_parser("status")
     report.add_argument("--state", type=Path, required=True)
     report.set_defaults(function=status)
