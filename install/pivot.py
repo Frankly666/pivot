@@ -100,7 +100,7 @@ PYTHON_URL = (
 PYTHON_ARCHIVE_SIZE = 59846364
 PYTHON_ARCHIVE_SHA = "bcf13b51a5db1de95ae4e72498c0d46f14dd79a7fee55b58cb7f4166687b9093"
 PYTHON_HOME = Path(f"/opt/pivot-python-{PYTHON_VERSION}")
-PYTHON_BIN = PYTHON_HOME / "python/bin/python3.12"
+PYTHON_BIN = PYTHON_HOME / "bin/python3.12"
 FIELDS = frozenset("""
 v purpose channel version build_id build_tree os arch sequence published_at expires_at
 bootstrap_sha256 bootstrap_size archive_sha256 archive_size files file_sizes
