@@ -2535,15 +2535,15 @@ WantedBy=multi-user.target
 """
 
 
-def updater_polkit_rule(updater_uid):
-    require(type(updater_uid) is int and 0 < updater_uid < 2**31, "更新控制器 UID 无效。")
+def updater_polkit_rule():
+    # Polkit exposes the resolved Unix account as subject.user, not a numeric uid.
     return f"""polkit.addRule(function(action, subject) {{
     if (action.id !== "org.freedesktop.systemd1.manage-units") {{
         return polkit.Result.NOT_HANDLED;
     }}
     var unit = action.lookup("unit");
     var verb = action.lookup("verb");
-    if (subject.uid === {updater_uid} && unit === "pivot2-v1.service" &&
+    if (subject.user === "{UPDATER_ACCOUNT}" && unit === "pivot2-v1.service" &&
         (verb === "start" || verb === "stop")) {{
         return polkit.Result.YES;
     }}
@@ -2797,9 +2797,9 @@ def start_pivot_service(name, *, timeout=45):
     return _wait_system_service(name, active=True, timeout=timeout)
 
 
-def install_update_manager_files(args, updater, profile_sha256):
+def install_update_manager_files(args, profile_sha256):
     unit_raw = updater_unit(UPDATE_PROFILE, profile_sha256).encode("ascii")
-    rule_raw = updater_polkit_rule(updater.pw_uid).encode("ascii")
+    rule_raw = updater_polkit_rule().encode("ascii")
     args._polkit_rule = write_updater_polkit_rule(rule_raw, sha(rule_raw))
     install_admin_bytes(UPDATER_UNIT, unit_raw, sha(unit_raw), mode=0o644)
     args._updater_unit = unit_raw
@@ -2963,7 +2963,7 @@ def attach_update_slot(args, base, service, service_group, updater, pin, evidenc
     _run_update_initializer(args, service_group, updater, receipt["approval_sha256"])
     _verify_update_slot(base, service, service_group, updater, pin, profile_sha256, evidence,
                         instance)
-    unit_raw, rule_raw = install_update_manager_files(args, updater, profile_sha256)
+    unit_raw, rule_raw = install_update_manager_files(args, profile_sha256)
     replace_managed_service_unit(args, base, service, pin, profile_sha256)
 
     systemctl = system_tool("systemctl")
@@ -2971,10 +2971,13 @@ def attach_update_slot(args, base, service, service_group, updater, pin, evidenc
     _run_control([str(systemctl), "daemon-reload"], "重新加载 systemd 配置", timeout=45)
     _run_control([str(systemctl), "enable", "pivot2-v1-updater.service"],
                  "启用受控更新控制器", timeout=45)
-    start_pivot_service("pivot2-v1.service")
+    # Use the same authorization path as a Web update for the first managed start.
+    run_as_user([systemctl, "--no-ask-password", "start", "pivot2-v1.service"],
+                updater.pw_uid, updater.pw_gid, "通过更新账号启动 Pivot", timeout=190,
+                groups=(service_group.gr_gid,))
     start_pivot_service("pivot2-v1-updater.service")
     rpc = UPDATER_ROOT / "rpc/release.sock"
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         try:
             info = rpc.lstat()

@@ -859,9 +859,9 @@ class FirstInstall(unittest.TestCase):
                 self.assertEqual(sum(row.startswith("cryptography==") for row in rows), 1)
 
     def test_polkit_rule_allows_only_exact_unit_verbs(self):
-        rule = installer.updater_polkit_rule(1501)
-        self.assertIn("subject.uid === 1501", rule)
-        self.assertNotIn("subject.user", rule)
+        rule = installer.updater_polkit_rule()
+        self.assertIn('subject.user === "pivot2-updater"', rule)
+        self.assertNotIn("subject.uid", rule)
         self.assertIn('unit === "pivot2-v1.service"', rule)
         self.assertIn('verb === "start"', rule)
         self.assertIn('verb === "stop"', rule)

@@ -36,6 +36,25 @@
 - 首装后才添加凭据，可用 `sudo systemctl edit pivot2-v1-updater.service` 添加 `[Service]` 下的 `LoadCredential=pivot-github:/etc/pivot2-github.token`。旧控制器只识别环境变量时，改用 `EnvironmentFile=/etc/pivot2-updater.env`，由 root 在此 0600 文件中写入一行 `GH_TOKEN=主机专用只读令牌`。执行 `sudo systemctl daemon-reload` 和 `sudo systemctl restart pivot2-v1-updater.service`。不要在命令行、日志或应用配置中填写令牌。已安装的控制器不会随网页更新替换。
 - 命令环境中的 `GH_TOKEN` 或 `GITHUB_TOKEN` 只对当前进程有效，不会自动转交给更新账号。若 GitHub 限流，按提示的 UTC 时间重试，或配置该主机的只读凭据。
 
+### 已装实例的一次性权限修复
+
+旧版生成的 Polkit 规则引用 `subject.uid`。在 Ubuntu 24.04 上即使控制器运行正常，更新时也可能无法重启服务。在已运行且空闲的旧实例上，管理员可用以下命令检查权限。对已处于 active 状态的服务执行 start 不会重启进程。
+
+```sh
+systemctl is-active --quiet pivot2-v1.service &&
+  sudo -u pivot2-updater systemctl --no-ask-password start pivot2-v1.service
+```
+
+仅当返回需要交互认证，且文件是 Pivot 生成的原始规则时，执行一次修复。保留原有精确单元和启停限制，Polkit 会自动重新加载。再次执行上面的检查，成功后再点网页更新。
+
+```sh
+rule=/etc/polkit-1/rules.d/50-pivot2-v1-updater.rules
+uid=$(id -u pivot2-updater) &&
+  sudo sed -i "s/subject.uid === $uid /subject.user === \"pivot2-updater\" /" "$rule"
+```
+
+若之前已有更新进入切换阶段并回滚，控制器可能已记录该序号。此时等待序号更高的正式版，不要改写状态文件。新版首装已通过更新账号实际启动受控服务，无需重复修复。
+
 ### 可选配置和检查
 
 仅当入口负责人已明确批准本实例工作区直接嵌入同源官方工作台，并确认同一源的 `/magpie/` 只代理本实例 Magpie 时，安装命令才追加 `--native-magpie-path /magpie/`。该选项只允许 `intranet-http` 且只接受这一精确值，会写入 `installation.json`；启用后仅该实例的 Pivot 父页注入 `pivot-native-magpie` 并允许 `frame-src 'self'`，不改变 `/magpie/` 的官方认证与管理路由。未配置时父页保持 `frame-src 'none'`，点击 Magpie 仍显示 `CloudSetup`。
@@ -48,7 +67,7 @@
 
 应用、数据库、Magpie 和更新控制器只能以专用非零 UID/GID 运行。私网入口通过受保护的 UNIX 套接字核对连接对端 UID；如果应用本身是 root，它就可以变成任意 UID，主人边界失效。因此 root 只负责创建账号、目录、固定运行时和系统单元。应用初始化前，安装器 fork 并永久降权到 `pivot2`；更新控制器随后以独立的 `pivot2-updater` 运行。
 
-安装器自动登记 `pivot2-v1.service`，完成首次初始化后停止该服务，建立同版本受控更新槽、只读数据库角色、root 管理的 v3 profile 和最小 Polkit 规则，再重新启动应用与 `pivot2-v1-updater.service`。Polkit 只允许更新 UID 对精确的 `pivot2-v1.service` 执行 start/stop，不授予 sudo、shell 或任意 unit 权限。共享 Nginx、8441、DNS、证书和外部主人认证仍由入口负责人配置；安装器不代绑模型、Agent 或账号。
+安装器自动登记 `pivot2-v1.service`，完成首次初始化后停止该服务，建立同版本受控更新槽、只读数据库角色、root 管理的 v3 profile 和最小 Polkit 规则，再重新启动应用与 `pivot2-v1-updater.service`。Polkit 只允许更新账号对精确的 `pivot2-v1.service` 执行 start/stop，不授予 sudo、shell 或任意 unit 权限。共享 Nginx、8441、DNS、证书和外部主人认证仍由入口负责人配置；安装器不代绑模型、Agent 或账号。
 
 发行附件恰为四份：`pivot-release.json`、`pivot-release.jsonl`、`pivot-X.Y.Z-linux-amd64-source.tar` 和更新用的 `<SHA-256>.tar`。用本机 gh 和明确指定的根验证前两份的 Actions 证明；签发者是原仓同一提交的 `.github/workflows/tag-candidate.yml`，来自精确标签和 GitHub 托管运行器。证明绑定两份资源摘要和长度。首装仅下载前两份和首装 USTAR，校验清单、全部文件及更新投影。没有额外的 release-channel 配置。只使用本机已经获准并核实的 Magpie 二进制，不从目标制品执行任何引导脚本。新装仅使用该版本独立核准的依赖锁和离线 wheelhouse。兼容 glibc 2.28 的 wheel 摘要变更会改变安装基础摘要；已有实例不能靠网页更新更换这套基础，基础不匹配时停止，须另行审核迁移。PostgreSQL 16 仍由安装器按锁定摘要单独安装。
 
