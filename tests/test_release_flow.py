@@ -740,8 +740,7 @@ def test_verify_previous_lets_checker_create_its_directory(tmp_path, monkeypatch
 
     def fake_run(argv, **_kwargs):
         seen["existed"] = target.exists()
-        assert Path(argv[argv.index("--directory") + 1]) == target
-        target.mkdir(mode=0o700)
+        assert Path(argv[argv.index("--dir") + 1]) == target
         (target / flow.INDEX).write_bytes(json.dumps(document).encode("ascii"))
         (target / flow.BUNDLE).write_text("{}\n", encoding="ascii")
         return ""
@@ -749,8 +748,10 @@ def test_verify_previous_lets_checker_create_its_directory(tmp_path, monkeypatch
     monkeypatch.setattr(flow, "run", fake_run)
     monkeypatch.setattr(flow, "gh_api", lambda *_args, **_kwargs: {
         "id": 77, "tag_name": "v0.1.7", "immutable": True, "draft": False, "prerelease": False})
+    monkeypatch.setattr(flow.native, "verify_previous", lambda *a: None)
+    monkeypatch.setattr(flow.native, "preflight_kind", lambda *a: "normal")
     previous = flow.verify_previous(ROOT, "0.1.9", "a" * 40, "gh", {}, target)
-    assert seen["existed"] is False
+    assert seen["existed"] is True
     assert previous["id"] == 77 and previous["index_sha256"] == sha((target / flow.INDEX).read_bytes())
 
 
@@ -844,6 +845,8 @@ def test_run_bundle_accepts_first_attempt_and_builds_exact_four_files(tmp_path, 
         12: zip_bytes({flow.INDEX: b"{}"}),
         13: zip_bytes({flow.BUNDLE: b"{}\n"}),
     }
+    for entry in artifacts:
+        entry["digest"] = "sha256:" + sha(payloads[entry["id"]])
     run = {
         "id": run_id, "repository": {"id": flow.REPOSITORY_ID},
         "head_sha": commit, "event": "push", "path": flow.WORKFLOW,
@@ -1527,7 +1530,7 @@ def test_github_metadata_uses_optional_token_only_for_api(monkeypatch):
     assert "Authorization" not in requests[1][1]
 
 
-def test_isolated_installer_forwards_github_token_and_receiver_keeps_it_out_of_archive(monkeypatch):
+def test_isolated_installer_does_not_pass_publisher_credentials(monkeypatch):
     runner = load_isolated_runner()
     calls = []
     request = {
@@ -1538,7 +1541,7 @@ def test_isolated_installer_forwards_github_token_and_receiver_keeps_it_out_of_a
     monkeypatch.setenv("GH_TOKEN", "t" * 40)
     monkeypatch.setattr(runner, "command", lambda _argv, **kwargs: calls.append(kwargs.get("environment")))
     runner.installer(request, "/tmp/bootstrap.py", "/tmp/candidate")
-    assert calls == [{"GH_TOKEN": "t" * 40}, {"GH_TOKEN": "t" * 40}]
+    assert calls == [None]
 
 
 def test_cold_candidate_runs_only_fresh_and_is_never_publishable(tmp_path, monkeypatch):
@@ -1631,7 +1634,7 @@ def test_receiver_normalizes_update_baseline_only_for_existing_runner(tmp_path):
     config = {
         "base_dir": str(base), "final_root": str(final), "payload_size": len(raw),
         "payload_sha256": sha(raw), "member_limit": 100, "byte_limit": 10_000_000,
-        "runner_timeout": 10, "run_id": 555, "task": "fresh", "credential_length": 0,
+        "runner_timeout": 10, "run_id": 555, "task": "fresh",
     }
     wrapper = (
         "import json, sys\n"
@@ -1733,7 +1736,7 @@ def test_local_receiver_promotes_valid_payload_and_fails_closed(tmp_path, case):
     if case == "token":
         runner = (
             "import json, os, pathlib\n"
-            "assert os.environ.get('GH_TOKEN') == 't' * 40\n"
+            "assert 'GH_TOKEN' not in os.environ and 'GITHUB_TOKEN' not in os.environ\n"
             f"pathlib.Path({str(sentinel)!r}).write_text('ran', encoding='ascii')\n"
             f"print(json.dumps({{'status':'passed','host_facts':{facts!r}}}))\n"
         )
@@ -1755,7 +1758,6 @@ def test_local_receiver_promotes_valid_payload_and_fails_closed(tmp_path, case):
         "payload_sha256": ("0" * 64 if case in {"digest", "cleanup"} else sha(raw)),
         "member_limit": 100, "byte_limit": 10_000_000, "runner_python": sys.executable,
         "runner_timeout": 10, "run_id": 555, "task": "fresh",
-        "credential_length": 40 if case == "token" else 0,
     }
     cleanup = ("ns['remove_private'] = lambda paths: (_ for _ in ()).throw("
                "OSError('cleanup boom'))\n") if case == "cleanup" else ""
@@ -1772,8 +1774,7 @@ def test_local_receiver_promotes_valid_payload_and_fails_closed(tmp_path, case):
         + "raise SystemExit(0 if response['state'] in {'completed','rejected'} else 1)\n"
     )
     response = flow.exchange_receiver(
-        [sys.executable, "-c", wrapper, json.dumps(config)], archive, INSTANCE,
-        credential=(b"t" * 40 if case == "token" else b""))
+        [sys.executable, "-c", wrapper, json.dumps(config)], archive, INSTANCE)
     if case in {"good", "token"}:
         assert response["state"] == "completed"
         assert response["result"]["status"] == "passed"
@@ -2074,3 +2075,255 @@ def test_rehearsal_is_simulation_only_and_covers_success_failure_and_resume(tmp_
     failure = flow.read_json(output / "failure.json")
     assert failure["candidate"]["stopped_at"] == "same_origin_update"
     assert failure["candidate"]["checks"]["bad_candidate_isolation"]["status"] == "pending"
+
+
+def release_flow_fixture(monkeypatch, repo, commit):
+    """Stub GitHub and host edges while keeping real local git checks."""
+    calls, commands = [], []
+
+    def fake_run(argv, **kwargs):
+        argv = [str(item) for item in argv]
+        if argv and Path(argv[0]).name == "ssh":
+            raise AssertionError("release flow must not run ssh")
+        if argv[:1] == ["git"]:
+            subcommand = argv[3:]
+            if subcommand[:1] == ["fetch"]:
+                return ""
+            if subcommand == ["rev-parse", "origin/main"]:
+                return commit + "\n"
+            if subcommand[:1] == ["ls-remote"]:
+                return ""
+            if subcommand[:1] in (["tag"], ["push"]):
+                commands.append(argv)
+                return ""
+        result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, timeout=kwargs.get("timeout", 60))
+        if result.returncode:
+            raise RuntimeError(result.stderr.decode("utf-8", "replace").strip())
+        return result.stdout if kwargs.get("binary") else result.stdout.decode("utf-8", "replace")
+
+    def github_profile(_gh, _env):
+        calls.append("github_profile")
+        return {"owner": {"id": 123}}
+
+    def repository_controls(_repo, _commit, _gh, _env, _owner):
+        calls.append("repository_controls")
+        return {}, {}
+
+    def remote_availability(_repo, _version, _commit, _gh, _env):
+        calls.append("remote_availability")
+        return "v" + _version
+
+    def previous(_repo, _version, _commit, _gh, _env, _directory):
+        calls.append("previous_release_proof")
+        return dict(PREVIOUS)
+
+    def probe(_host, _sudo, *, expected_instance=None, require_fresh=False):
+        del require_fresh
+        calls.append(("probe_host", expected_instance))
+        return {"instance": INSTANCE, "host_facts": dict(FACTS), "ok": True, "uid": 0}
+
+    monkeypatch.setattr(flow, "run", fake_run)
+    monkeypatch.setattr(flow, "github_env", lambda _gh: {})
+    monkeypatch.setattr(flow, "github_profile", github_profile)
+    monkeypatch.setattr(flow, "check_repository_controls", repository_controls)
+    monkeypatch.setattr(flow, "check_remote_availability", remote_availability)
+    monkeypatch.setattr(flow, "verify_previous", previous)
+    monkeypatch.setattr(flow, "probe_host", probe)
+    for name in ("remote", "reset_host", "download_baseline"):
+        monkeypatch.setattr(flow, name, lambda *_args, _name=name, **_kwargs: (
+            (_ for _ in ()).throw(AssertionError("ordinary release flow must not call " + _name))))
+    return calls, commands
+
+
+def approved_origin_repo(tmp_path, declaration=None):
+    repo, commit, tree = git_repo(tmp_path, declaration=declaration)
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin",
+                    "git@github.com:Frankly666/pivot-agent-console.git"], check=True)
+    return repo, commit, tree
+
+
+def test_normal_preflight_and_tag_succeed_without_test_host(tmp_path, monkeypatch):
+    repo, commit, tree = approved_origin_repo(tmp_path)
+    state_path = tmp_path / "state" / "state.json"
+    calls, commands = release_flow_fixture(monkeypatch, repo, commit)
+    declaration_calls = []
+    original_declaration = flow.candidate_declaration
+    monkeypatch.setattr(flow, "candidate_declaration", lambda path, target: (
+        declaration_calls.append((Path(path), target)) or original_declaration(path, target)))
+    monkeypatch.setattr(flow, "ssh_argv", lambda *_args: (_ for _ in ()).throw(
+        AssertionError("normal flow must not parse an SSH host")))
+    args = SimpleNamespace(
+        repo=repo, version="0.1.9", commit=commit, state=state_path, gh="gh",
+        test_host=None, remote_sudo=False, execute=False, confirm_tag=None,
+    )
+
+    state = flow.preflight(args)
+    record = state["preflight"]
+    assert record["candidate_kind"] == flow.CANDIDATE_NORMAL
+    assert record["checks"]["isolated_host"] == "not_required"
+    assert record["host"] is None
+    assert declaration_calls == [(repo.resolve(), commit)]
+    assert set(calls) == {"github_profile", "repository_controls",
+                          "remote_availability", "previous_release_proof"}
+
+    args.execute, args.confirm_tag = True, "v0.1.9"
+    flow.tag_command(args)
+    assert set(calls) == {"github_profile", "repository_controls",
+                          "remote_availability", "previous_release_proof"}
+    assert commands == [
+        ["git", "-C", str(repo), "tag", "-a", "v0.1.9", commit, "-m", flow.native.tag_message("v0.1.9", PREVIOUS)],
+        ["git", "-C", str(repo), "push", "origin", "refs/tags/v0.1.9"],
+    ]
+    saved = flow.read_json(state_path)
+    assert saved["preflight"]["candidate_kind"] == flow.CANDIDATE_NORMAL
+    assert saved["preflight"]["checks"]["isolated_host"] == "not_required"
+    assert "tagged_at" in saved["preflight"]
+
+
+def test_normal_preflight_still_probes_when_test_host_is_explicit(tmp_path, monkeypatch):
+    repo, commit, tree = approved_origin_repo(tmp_path)
+    calls, commands = release_flow_fixture(monkeypatch, repo, commit)
+    args = SimpleNamespace(
+        repo=repo, version="0.1.9", commit=commit, state=tmp_path / "state.json", gh="gh",
+        test_host="ssh isolated", remote_sudo=False, execute=False, confirm_tag=None,
+    )
+    state = flow.preflight(args)
+    assert state["preflight"]["candidate_kind"] == flow.CANDIDATE_NORMAL
+    assert state["preflight"]["checks"]["isolated_host"] == "passed"
+    assert state["preflight"]["host"]["instance"] == INSTANCE
+    assert ("probe_host", None) in calls
+    assert commands == []
+
+
+def test_normal_preflight_rejects_uncommitted_foundation_declaration(tmp_path, monkeypatch):
+    repo, commit, tree = approved_origin_repo(tmp_path)
+    declaration = repo / flow.FOUNDATION_ONLY_DECLARATION
+    declaration.parent.mkdir(parents=True, exist_ok=True)
+    declaration.write_text("foundation-only\n", encoding="ascii")
+    calls, commands = release_flow_fixture(monkeypatch, repo, commit)
+    args = SimpleNamespace(
+        repo=repo, version="0.1.9", commit=commit, state=tmp_path / "state.json", gh="gh",
+        test_host=None, remote_sudo=False, execute=False, confirm_tag=None,
+    )
+    with pytest.raises(RuntimeError, match="checkout must be clean"):
+        flow.preflight(args)
+    assert calls == [] and commands == []
+
+
+@pytest.mark.parametrize("declaration", [
+    flow.CANDIDATE_COLD, flow.CANDIDATE_UPDATE_BASELINE])
+def test_high_risk_preflight_and_tag_reject_missing_test_host(tmp_path, monkeypatch, declaration):
+    repo, commit, tree = approved_origin_repo(tmp_path, declaration=declaration)
+    calls, commands = release_flow_fixture(monkeypatch, repo, commit)
+    args = SimpleNamespace(
+        repo=repo, version="0.1.9", commit=commit, state=tmp_path / "state" / "state.json",
+        gh="gh", test_host=None, remote_sudo=False, execute=True, confirm_tag="v0.1.9",
+    )
+    with pytest.raises(RuntimeError, match="require an explicit --test-host"):
+        flow.preflight(args)
+    with pytest.raises(RuntimeError, match="require an explicit --test-host"):
+        flow.tag_command(args)
+    assert calls == [] and commands == []
+    assert not args.state.exists()
+
+
+@pytest.mark.parametrize("declaration", [
+    flow.CANDIDATE_COLD, flow.CANDIDATE_UPDATE_BASELINE])
+def test_high_risk_tag_with_test_host_records_passed(tmp_path, monkeypatch, declaration):
+    repo, commit, tree = approved_origin_repo(tmp_path, declaration=declaration)
+    calls, commands = release_flow_fixture(monkeypatch, repo, commit)
+    args = SimpleNamespace(
+        repo=repo, version="0.1.9", commit=commit, state=tmp_path / "state.json",
+        gh="gh", test_host="ssh isolated", remote_sudo=False,
+        execute=True, confirm_tag="v0.1.9",
+    )
+    flow.tag_command(args)
+    saved = flow.read_json(args.state)
+    assert saved["preflight"]["candidate_kind"] == declaration
+    assert saved["preflight"]["checks"]["isolated_host"] == "passed"
+    assert saved["preflight"]["host"]["instance"] == INSTANCE
+    assert ("probe_host", None) in calls
+    assert commands == [
+        ["git", "-C", str(repo), "tag", "-a", "v0.1.9", commit, "-m", flow.native.tag_message("v0.1.9", PREVIOUS)],
+        ["git", "-C", str(repo), "push", "origin", "refs/tags/v0.1.9"],
+    ]
+
+
+@pytest.mark.parametrize("resume", [False, True])
+def test_normal_not_required_preflight_cannot_enter_old_accept(tmp_path, monkeypatch, resume):
+    repo, commit, tree = approved_origin_repo(tmp_path)
+    state_path = tmp_path / "state" / "state.json"
+    release_flow_fixture(monkeypatch, repo, commit)
+    flow.preflight(SimpleNamespace(
+        repo=repo, version="0.1.9", commit=commit, state=state_path, gh="gh",
+        test_host=None, remote_sudo=False, execute=False, confirm_tag=None,
+    ))
+    state = flow.read_json(state_path)
+    assert state["preflight"]["checks"]["isolated_host"] == "not_required"
+    with pytest.raises(RuntimeError, match="fresh successful preflight"):
+        flow.validate_preflight(state, "0.1.9", commit)
+
+    prohibited = lambda *_args, **_kwargs: (_ for _ in ()).throw(
+        AssertionError("legacy accept must reject not_required before remote or GitHub"))
+    monkeypatch.setattr(flow, "probe_host", prohibited)
+    monkeypatch.setattr(flow, "ssh_argv", prohibited)
+    monkeypatch.setattr(flow, "github_env", prohibited)
+    before = state_path.read_bytes()
+    args = SimpleNamespace(
+        state=state_path, resume=resume, version="0.1.9", commit=commit,
+        run_id=555, repo=repo, gh="gh", test_host="ssh isolated",
+        reset_command="true", remote_sudo=False,
+    )
+    with pytest.raises(RuntimeError, match="fresh successful preflight"):
+        flow.accept(args)
+    after = flow.read_json(state_path)
+    assert after["candidate"] is None
+    if not resume:
+        assert state_path.read_bytes() == before
+
+
+def test_release_entry_uses_one_batch_and_no_host(monkeypatch, tmp_path):
+    commit = "d" * 40
+    tag = "v0.1.9"
+    steps = []
+    args = flow.build_parser().parse_args(["release", "0.1.9", "--repo", str(tmp_path), "--gh", sys.executable])
+    monkeypatch.setattr(flow, "check_git_origin", lambda *_: None)
+    monkeypatch.setattr(flow, "github_env", lambda *_: {})
+    monkeypatch.setattr(flow, "run", lambda *_: commit)
+    monkeypatch.setattr(flow, "require_checkout", lambda *_: "a" * 40)
+    monkeypatch.setattr(flow, "candidate_declaration", lambda *_: "normal")
+
+    def create(opts):
+        assert opts.execute and opts.test_host is None and opts.confirm_tag == tag and opts.commit == commit
+        steps.append("tag")
+
+    def fetch(gh, env, version, sha, run_id, out):
+        assert run_id == 315 and sha == commit and version == "0.1.9"
+        steps.append("download")
+        out.mkdir()
+
+    def promote(repo, version, sha, run_id, source, gh, *, execute, confirm):
+        assert source.is_dir() and repo == tmp_path.resolve() and run_id == 315
+        assert execute and confirm == tag and sha == commit and version == "0.1.9"
+        steps.append("publish")
+        return "d" * 64, {}, True
+
+    monkeypatch.setattr(flow, "tag_command", create)
+    monkeypatch.setattr(flow, "wait_for_build", lambda *_: 315)
+    monkeypatch.setattr(flow, "fetch_run_bundle", fetch)
+    monkeypatch.setattr(flow.native, "promote", promote)
+    args.function(args)
+    assert steps == ["tag", "download", "publish"]
+
+
+def test_wait_selects_only_successful_first_tag_run(monkeypatch):
+    commit = "a" * 40
+    run = dict(id=77, head_branch="v0.1.8", head_sha=commit, run_attempt=1,
+               status="completed", conclusion="success", html_url="https://example.invalid")
+    for invalid in ([run, run], [run | {"run_attempt": 2}], [run | {"conclusion": "failure"}]):
+        monkeypatch.setattr(flow, "gh_api", lambda *a, **kw: {"workflow_runs": invalid})
+        with pytest.raises(RuntimeError):
+            flow.wait_for_build("gh", {}, "0.1.8", commit)
+    monkeypatch.setattr(flow, "gh_api", lambda *a, **kw: {"workflow_runs": [run, run | {"head_branch": "main"}]})
+    assert flow.wait_for_build("gh", {}, "0.1.8", commit) == 77

@@ -5,6 +5,7 @@ from collections import namedtuple
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import errno
+from functools import lru_cache
 import gzip
 import grp
 import hashlib
@@ -50,6 +51,7 @@ UPDATER_ACCOUNT = "pivot2-updater"
 INSTALLER_DIR = Path("/usr/local/libexec/pivot2-v1")
 INSTALLER_GUARD = INSTALLER_DIR / "bootstrap.py"
 MANAGED_GH = INSTALLER_DIR / "gh"
+GITHUB_READ_TOKEN = Path("/etc/pivot2-github.token")
 SIGSTORE_ROOT = INSTALLER_DIR / "trusted-root.jsonl"
 SYSTEM_UNIT = Path("/etc/systemd/system/pivot2-v1.service")
 UPDATER_UNIT_NAME = "pivot2-v1-updater.service"
@@ -208,7 +210,8 @@ def local_file(path):
 @contextmanager
 def install_workdir():
     """Use a protected temporary parent when possible; sticky /tmp remains supported."""
-    candidates = [Path("/run")] if os.geteuid() == 0 else []
+    # /run is commonly noexec and too small for the unpacked application and wheels.
+    candidates = [Path("/var/lib")] if os.geteuid() == 0 else []
     try:
         candidates.append(Path(pwd.getpwuid(os.getuid()).pw_dir))
     except (KeyError, RuntimeError):
@@ -341,7 +344,7 @@ def verify_signature(raw, signature, pem, trusted_sha, tmp):
             "首装清单验签失败。")
 
 
-def inspect(raw, version, now, *, snapshot=None):
+def inspect(raw, version, now, *, snapshot=None, bootstrap=None):
     data = json.loads(raw)
     source = snapshot is not None
     require(isinstance(data, dict) and set(data) == (SOURCE_FIELDS if source else FIELDS)
@@ -370,7 +373,8 @@ def inspect(raw, version, now, *, snapshot=None):
     start, end = [datetime.strptime(data[k], fmt).replace(tzinfo=timezone.utc)
                   for k in ("published_at", "expires_at")]
     require(start <= now < end and (data["expires_at"] == NATIVE_TIME if stable else end <= start + timedelta(days=30)), "清单已过期或本机时间不正确。")
-    bootstrap = Path(__file__).read_bytes()
+    if bootstrap is None:
+        bootstrap = Path(__file__).read_bytes()
     require(number(data["bootstrap_size"], MIB) and len(bootstrap) == data["bootstrap_size"]
             and sha(bootstrap) == data["bootstrap_sha256"], "引导器版本不匹配。")
     require(data["magpie_url"] == MAGPIE and data["magpie_sha256"] == MAGPIE_SHA
@@ -519,6 +523,26 @@ def _object(items):
     return obj
 
 
+def _host_read_token():
+    """Host-local credential only. Never infer a publisher credential from another account."""
+    directory = os.environ.get("CREDENTIALS_DIRECTORY")
+    if directory and (Path(directory) / "pivot-github").exists():
+        path = Path(directory) / "pivot-github"
+    elif os.geteuid() == 0:
+        directory = None
+        path = GITHUB_READ_TOKEN
+    else:
+        return None
+    try:
+        with regular(path, admin=not directory, maximum=4096) as (fd, _):
+            require(not os.fstat(fd).st_mode & 0o077, "GitHub 只读凭据需要私有权限。")
+            raw = os.read(fd, 4097).strip()
+    except FileNotFoundError:
+        return None
+    require(20 <= len(raw) <= 4096 and all(33 <= b <= 126 for b in raw), "GitHub 只读凭据格式无效。")
+    return raw.decode("ascii")
+
+
 @contextmanager
 def _official(host, path):
     require(host in ("api.github.com", "github.com", CDN) and path.startswith("/")
@@ -528,7 +552,7 @@ def _official(host, path):
     try:
         headers = {"User-Agent": "Pivot-Linux-Installer", "Accept-Encoding": "identity"}
         if host == "api.github.com":
-            token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+            token = _host_read_token() or os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
             if token is not None:
                 token = token.strip()
                 require(type(token) is str and 20 <= len(token) <= 4096
@@ -578,6 +602,9 @@ class Throttled(Blocked):
 
 def _metadata(path):
     with _official("api.github.com", f"/repos/{REPOSITORY}" + path) as reply:
+        if reply.status == 401 or (reply.status == 403 and reply.headers.get("x-ratelimit-remaining") not in ("0", None)
+                                   and not reply.headers.get("Retry-After")):
+            raise Blocked("GitHub 拒绝读取发行信息，请检查本机只读访问权限。")
         if reply.status in (403, 429):
             raise Throttled(reply)
         require(reply.status == 200, f"无法读取原仓正式发行记录（HTTP {reply.status}）；未切换来源。")
@@ -825,21 +852,14 @@ def asset_ids(release):
                         for a in release["assets"]))
 
 
-def native_release(policy, tmp, release, *, expected=None):
-    """Only latest non-prerelease, immutable, exactly four assets and offline verified provenance."""
-    tag = release["tag_name"]
-    require(matches("v" + VERSION, tag) and number(release["id"], 2**63-1), "无效的正式版标记。")
-    name = f"pivot-{tag[1:]}-linux-amd64-source.tar"
+@lru_cache(maxsize=1)
+def _release_target(tag, release_id):
+    """Only the immutable tag binding is reusable. Latest itself is always read live."""
     repo = _metadata("")
     require(type(repo.get("id")) is int and repo["id"] == REPOSITORY_ID
             and repo.get("full_name") == REPOSITORY and repo.get("visibility") == "public"
             and repo.get("private") is False and repo.get("archived") is False,
             "仓库身份不一致。")
-    require(release.get("tag_name") == tag and release.get("immutable") is True
-            and release.get("draft") is False and release.get("prerelease") is False
-            and release.get("html_url") == f"https://github.com/{REPOSITORY}/releases/tag/{tag}"
-            and matches(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", release.get("published_at")),
-            "只接受原仓已发布且不可变的正式稳定版。")
     ref = _metadata("/git/ref/tags/" + tag)
     obj = ref.get("object")
     require(ref.get("ref") == "refs/tags/" + tag and type(obj) is dict and obj.get("type") == "tag"
@@ -854,6 +874,45 @@ def native_release(policy, tmp, release, *, expected=None):
     tree = commit.get("tree")
     require(commit.get("sha") == commit_id and type(tree) is dict and matches(r"[0-9a-f]{40}", tree.get("sha")),
             "提交与批准的 Git tree 不一致。")
+    return commit_id, tree["sha"]
+
+
+@lru_cache(maxsize=2)
+def _proof_bytes(name, url, size, checksum):
+    """Cache bytes by immutable asset identity, never a verification result."""
+    with _asset_stream({"name": name, "browser_download_url": url, "size": size}) as stream:
+        raw = stream.read(size + 1)
+    require(len(raw) == size and sha(raw) == checksum, "发行索引或证明下载不完整。")
+    return raw
+
+
+def _release_evidence(policy, tmp, asset):
+    name, size, checksum = asset["name"], asset["size"], asset["digest"][7:]
+    if getattr(policy, "source", None) == NATIVE and (UPDATE_RECEIPT / name).exists():
+        # The independent updater can reuse first-boot bytes only for the identical public asset.
+        with regular(UPDATE_RECEIPT / name, admin=True, maximum=2*MIB) as (fd, info):
+            if info["sha256"] == checksum and info["size"] == size:
+                raw = os.read(fd, size + 1)
+                require(len(raw) == size and sha(raw) == checksum, "首装发行证据已改变。")
+                return raw
+    raw = _proof_bytes(name, asset["browser_download_url"], size, checksum)
+    if getattr(policy, "github_stable", False):
+        with (tmp / name).open("xb") as out:
+            out.write(raw)
+    return raw
+
+
+def native_release(policy, tmp, release, *, expected=None):
+    """Only latest non-prerelease, immutable, exactly four assets and offline verified provenance."""
+    tag = release["tag_name"]
+    require(matches("v" + VERSION, tag) and number(release["id"], 2**63-1), "无效的正式版标记。")
+    name = f"pivot-{tag[1:]}-linux-amd64-source.tar"
+    require(release.get("tag_name") == tag and release.get("immutable") is True
+            and release.get("draft") is False and release.get("prerelease") is False
+            and release.get("html_url") == f"https://github.com/{REPOSITORY}/releases/tag/{tag}"
+            and matches(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", release.get("published_at")),
+            "只接受原仓已发布且不可变的正式稳定版。")
+    commit_id, tree_id = _release_target(tag, release["id"])
     assets = release.get("assets")
     require(type(assets) is list and len(assets) == 4 and all(type(a) is dict for a in assets),
             "正式版需要唯一首装、更新制品、索引和证明。")
@@ -870,12 +929,10 @@ def native_release(policy, tmp, release, *, expected=None):
     by_name = {a["name"]: a for a in assets}
     require(INDEX in by_name and BUNDLE in by_name and by_name[INDEX]["size"] <= MIB
             and by_name[BUNDLE]["size"] <= 2*MIB, "发布索引或证明缺失或过大。")
-    for filename in (INDEX, BUNDLE):
-        _download_stable(by_name[filename], tmp / filename)
-    raw, proof = (tmp / INDEX).read_bytes(), (tmp / BUNDLE).read_bytes()
-    doc = verified_index(policy, raw, proof, expected=(tag[1:], commit_id, tree["sha"]))
+    raw, proof = (_release_evidence(policy, tmp, by_name[name]) for name in (INDEX, BUNDLE))
+    doc = verified_index(policy, raw, proof, expected=(tag[1:], commit_id, tree_id))
     if expected is not None:
-        require(expected == (tag[1:], commit_id, tree["sha"]), "并非批准的当前正式版。")
+        require(expected == (tag[1:], commit_id, tree_id), "并非批准的当前正式版。")
     for item, prefix, src in ((snapshots[0], "source_", doc), (updates[0], "archive_", doc["manifest"])):
         require((item["size"], item["digest"]) == (src[prefix + "size"], "sha256:" + src[prefix + "sha256"]),
                 "发行制品与已验索引不符。")
@@ -1033,7 +1090,7 @@ def unpack_stable(args, tmp, doc, archive):
     return unpack_native_content(args, tmp, doc, archive)
 
 
-def unpack_native_content(args, tmp, doc, archive):
+def unpack_native_content(args, tmp, doc, archive, *, bootstrap=None):
     """Content checks only. Caller must first verify the exact index and its provenance."""
     with local_file(archive) as src:
         require(os.fstat(src.fileno()).st_size == doc["source_size"] <= SOURCE_LIMIT
@@ -1044,7 +1101,7 @@ def unpack_native_content(args, tmp, doc, archive):
         raw = stream.read(_member(stream, "manifest.json", MIB))
         _padding(stream, len(raw))
         (tmp / "manifest.json").write_bytes(raw)
-        metadata = inspect(raw, args.version, datetime.now(timezone.utc), snapshot=args)
+        metadata = inspect(raw, args.version, datetime.now(timezone.utc), snapshot=args, bootstrap=bootstrap)
         compare_projection(metadata, doc)
         app.mkdir(mode=0o700)
         for name, digest in sorted(metadata["files"].items()):
@@ -2445,6 +2502,7 @@ def updater_unit(profile, profile_sha256):
         f"{UPDATER_CODE / 'deploy/release_service.py'} "
         f"--profile {profile} --profile-sha256 {profile_sha256}"
     )
+    credential = f"LoadCredential=pivot-github:{GITHUB_READ_TOKEN}\n" if GITHUB_READ_TOKEN.exists() else ""
     return f"""[Unit]
 Description=Pivot V1 controlled release updater
 After=network-online.target pivot2-v1.service
@@ -2460,7 +2518,7 @@ SupplementaryGroups={SERVICE_ACCOUNT}
 WorkingDirectory={UPDATER_CODE}
 UMask=0077
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart={command}
+{credential}ExecStart={command}
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=45
@@ -2778,18 +2836,20 @@ def replace_managed_service_unit(args, base, service, pin, profile_sha256):
     return new
 
 
-def _run_update_initializer(args, service_group, updater, approval_sha256, *, check):
+def _run_update_initializer(args, service_group, updater, approval_sha256):
     command = [
         UPDATER_PYTHON, "-I", "-B", UPDATER_CODE / "deploy/initialize_github_update.py",
         "--profile", UPDATE_PROFILE, "--profile-sha256", args._update_profile_sha256,
         "--receipt", UPDATE_RECEIPT, "--approval-sha256", approval_sha256,
     ]
-    if check:
-        command.append("--check")
+    env = _updater_environment(updater)
+    token = _host_read_token()
+    if token:
+        env["GH_TOKEN"] = token
     return run_as_user(
         command, updater.pw_uid, updater.pw_gid,
-        "预检同版本受控更新槽" if check else "初始化同版本受控更新槽",
-        cwd=UPDATER_CODE, env=_updater_environment(updater),
+        "初始化同版本受控更新槽",
+        cwd=UPDATER_CODE, env=env,
         timeout=900, groups=(service_group.gr_gid,))
 
 
@@ -2899,9 +2959,8 @@ def attach_update_slot(args, base, service, service_group, updater, pin, evidenc
     args._update_instance = receipt["instance"]
 
     stop_pivot_service()
-    _run_update_initializer(args, service_group, updater, receipt["approval_sha256"], check=True)
-    require(not any(UPDATER_ROOT.iterdir()), "受控更新槽 --check 后仍残留写入；拒绝继续。")
-    _run_update_initializer(args, service_group, updater, receipt["approval_sha256"], check=False)
+    # initialize() verifies, stages and rechecks before committing under its own lock.
+    _run_update_initializer(args, service_group, updater, receipt["approval_sha256"])
     _verify_update_slot(base, service, service_group, updater, pin, profile_sha256, evidence,
                         instance)
     unit_raw, rule_raw = install_update_manager_files(args, updater, profile_sha256)
@@ -3158,9 +3217,13 @@ def _check_polkit_rule_directory(info, path, root_uid):
         account = pwd.getpwnam("polkitd")
     except KeyError:
         account = None
-    require(account is not None and type(account.pw_uid) is int and account.pw_uid != 0
-            and info.st_uid == account.pw_uid and info.st_gid == gid and mode == 0o700,
-            f"Polkit 规则目录 {path} 的归属或权限不符合 root:root 0755 或 polkitd:root 0700。")
+    if account is not None and account.pw_uid != 0:
+        if mode == 0o700 and info.st_uid == account.pw_uid and info.st_gid == gid:
+            return
+        # Ubuntu 24.04 keeps the directory root-owned and grants polkitd read/search only.
+        if mode == 0o750 and info.st_uid == root_uid and info.st_gid == account.pw_gid:
+            return
+    raise Blocked(f"Polkit 规则目录 {path} 需要 root:root 0755、root:polkitd 0750 或 polkitd:root 0700。")
 
 
 def _open_polkit_root(root):
@@ -3491,8 +3554,8 @@ def remove_updater_polkit_rule(receipt, *, root_dir=Path("/"), root_uid=0):
         require(root.is_absolute(), "Polkit 规则根目录必须是绝对路径。")
         directory_fd, target, name, directory = _open_polkit_rule_directory(root, root_uid)
         gid = _polkit_root_gid(root_uid)
-        if not (directory.st_uid == root_uid and directory.st_gid == gid
-                and stat.S_IMODE(directory.st_mode) == 0o755):
+        # Both approved root-owned layouts prevent writes by polkitd.
+        if directory.st_uid != root_uid or stat.S_IMODE(directory.st_mode) == 0o700:
             raise Blocked("polkitd 所有的 0700 可变目录禁止按名删除；授权规则可能仍在。")
         require(receipt is not None and _matches_polkit_receipt(directory_fd, name, receipt, root_uid, gid),
                 "规则不是本次发布的原件或内容已改变，保留规则文件。")

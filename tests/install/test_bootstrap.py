@@ -895,5 +895,65 @@ class FirstInstall(unittest.TestCase):
         self.assertIn("10 分钟", str(retry_wins))
 
 
+class StableDelivery(unittest.TestCase):
+    def test_cached_bytes_are_bound_to_exact_digest_and_checked_before_reuse(self):
+        content = b"proof"
+        installer._proof_bytes.cache_clear()
+        self.addCleanup(installer._proof_bytes.cache_clear)
+
+        @contextmanager
+        def download(asset):
+            yield io.BytesIO(content)
+
+        with patch.object(installer, "_asset_stream", side_effect=download) as fetch:
+            args = (installer.BUNDLE, "https://github.com/release", len(content))
+            for _ in range(2):
+                self.assertEqual(installer._proof_bytes(*args, digest(content)), content)
+            self.assertEqual(fetch.call_count, 1)
+            with self.assertRaises(installer.Blocked):
+                installer._proof_bytes(*args, "0" * 64)
+            self.assertEqual(fetch.call_count, 2)
+
+    def test_auth_uses_only_explicit_host_secret_for_initializer(self):
+        args = SimpleNamespace(_update_profile_sha256="a"*64)
+        updater = SimpleNamespace(pw_uid=900, pw_gid=901)
+        group = SimpleNamespace(gr_gid=902)
+        with patch.dict(os.environ, {"GH_TOKEN": "publisher-not-for-service"}), \
+                patch.object(installer, "_host_read_token", side_effect=[None, "host-read-only"]), \
+                patch.object(installer, "run_as_user") as execute:
+            installer._run_update_initializer(args, group, updater, "b"*64)
+            self.assertNotIn("GH_TOKEN", execute.call_args.kwargs["env"])
+            installer._run_update_initializer(args, group, updater, "b"*64)
+            self.assertEqual(execute.call_args.kwargs["env"]["GH_TOKEN"], "host-read-only")
+            self.assertNotIn("--check", execute.call_args.args[0])
+            self.assertNotIn("host-read-only", str(execute.call_args.args))
+
+    def test_systemd_read_credential_permissions_and_service_isolation(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"CREDENTIALS_DIRECTORY": temp}):
+            path = Path(temp).resolve() / "pivot-github"
+            os.environ["CREDENTIALS_DIRECTORY"] = str(path.parent)
+            path.write_bytes(b"r"*40 + b"\n")
+            path.chmod(0o600)
+            self.assertEqual(installer._host_read_token(), "r"*40)
+            path.chmod(0o644)
+            with self.assertRaises(installer.Blocked):
+                installer._host_read_token()
+
+    def test_credentials_go_only_to_api_and_access_denied_does_not_retry_anonymously(self):
+        with patch.object(installer, "_host_read_token", return_value="h" * 32), \
+                patch.object(installer.http.client, "HTTPSConnection") as connection:
+            client = connection.return_value
+            reply = client.getresponse.return_value.__enter__.return_value
+            reply.headers.get_all.return_value = []
+            reply.status = 401
+            with self.assertRaisesRegex(installer.Blocked, "只读访问权限"):
+                installer._metadata("/releases/latest")
+            client.request.assert_called_once()
+            self.assertEqual(client.request.call_args.kwargs["headers"]["Authorization"], "Bearer " + "h"*32)
+            for host in ("github.com", installer.CDN):
+                with installer._official(host, "/asset"):
+                    self.assertNotIn("Authorization", client.request.call_args.kwargs["headers"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -49,12 +49,8 @@ jobs:
           test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REPOSITORY_ID" = 1487027785
-          # Any subsequent tag needs verify-previous against the real immutable latest; never reset sequence.
-          if [[ "$GITHUB_REF_NAME" == v0.1.0 ]]; then
-            test ! -e packaging/release/native-previous.json
-          else
-            test -f packaging/release/native-previous.json && test ! -L packaging/release/native-previous.json || exit 1
-          fi
+          # Successor pins travel with the protected tag, never in an application commit.
+          test ! -e packaging/release/native-previous.json
           test "$GITHUB_REF_PROTECTED" = true
           test "$GITHUB_REF" = "refs/tags/$GITHUB_REF_NAME"
           test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/tag-candidate.yml@$GITHUB_REF"

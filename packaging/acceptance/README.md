@@ -1,10 +1,19 @@
-# 维护者：一次预检、一次构建、可续跑的隔离验收
+# 隔离验收
 
-本流程复用现有受保护标签工作流 `.github/workflows/tag-candidate.yml`、固定依赖摘要、`scripts/pivot_github_native_release.py verify-build` 和 GitHub 原生证明。它只负责候选构建后的隔离验收，**不会合并 `main`、不会创建 Release、不会修改生产实例**。普通四件候选与 `update-baseline` 四件候选可进入后续人工正式发布路径，仍须人工明确批准，并严格按 [GitHub 原生发行流程](../release/GITHUB-NATIVE.md) 建草稿、上传同一次运行的四件制品、核验后发布不可变正式版；`update-baseline` 只在独立主机验证空机首装，两个 Web 更新项为 `not_applicable`。
+普通发布运行一次 [release 命令](../release/GITHUB-NATIVE.md)，无需隔离机。本页用于验证涉及部署、更新或数据安全的改动。验收与发布分离，验收不会合并 main、创建 Release 或修改生产。
+
+## 何时才触发三阶段隔离验收
+
+- **安装线**：bootstrap、安装或首启、服务身份或权限、systemd/polkit、运行时或 wheelhouse、支持的 OS/glibc/架构、首装入口或更新槽注册语义变化 → 对受影响主机类型执行 `fresh_install`；新增机型只验证新增支持，不把矩阵摊给以后每版。
+- **更新线**：生产更新发现/下载源、主人身份及同源确认、更新 RPC 或确认交互语义、进程排空、写围栏、切槽、就绪判断、故障恢复、私有数据路径/格式变化 → 对受影响路径执行 `same_origin_update`；改坏包检查或拒绝路径时执行 `bad_candidate_isolation`。只改按钮颜色、文案、布局不触发；改变谁能按、按下去批准什么则触发。
+- **信任线**：受保护工作流权限/来源、证明绑定、前序或摘要规则、制品投影/格式、生产验证器或晋级行为变化 → 独立审查并用真实受保护批次核验正反例；涉及生产安装/更新消费边界时，再选择对应首装、同址或坏包实测。
+- **基础、schema 或 Worker 协议变化**：走显式冷装/新基线声明，在目标环境验证首装；旧基础只验拒绝跨基础更新；若需迁移数据，另做隔离数据副本迁移与恢复验收。新基线首个同基础继任版本可按需补一次定向验证，此后不逐版重复。
+- **持久化迁移或数据格式变化**：改变迁移、删除、回填或启动迁移的业务变化不走普通发布，使用隔离数据副本验证迁移与恢复。
+- **无法分类**：列出具体未决项请审查，不自动降级，也不默认补齐全套。
 
 ## 维护者命令
 
-先在干净的独立 `main` checkout 上运行只读预检。`--commit` 必须是当前 `origin/main`，工作区必须干净：
+需要完整隔离验收时，在干净且与 origin/main 一致的检出中使用下列命令。`preflight` 可独立检查，`tag` 会自动重复核对。需要隔离验收时从打标签开始指定同一台 `--test-host`，普通发布的记录不代表隔离验收通过。发布机使用 gh 登录态，隔离主机需要认证时使用自己的[只读凭据](../install/AGENT-INSTALL.md)，不接收发布机令牌。
 
 ```sh
 python3 scripts/pivot_release_flow.py preflight \
@@ -14,9 +23,9 @@ python3 scripts/pivot_release_flow.py preflight \
   --test-host "ssh -o BatchMode=yes isolated@test-host" --remote-sudo
 ```
 
-预检会核对原仓身份、受保护工作流是否活跃且与模板逐字节一致、三个锁摘要变量、仅仓主可创建且不可更新/删除的 `v*` 标签规则、该提交自己的 Main release line 检查、最新正式版的原生证明与前序锁、`vX.Y.Z` 标签和 Release 未被占用、当前没有活动构建，并只读探测隔离主机。隔离主机预检通过是打标签的必要条件；任一项失败都在占号、打标签前停止。
+预检会核对原仓身份、受保护工作流是否活跃且与模板逐字节一致、三个锁摘要变量、仅仓主可创建且不可更新/删除的 `v*` 标签规则、该提交自己的 Main release line 检查、最新正式版的原生证明与前序锁、`vX.Y.Z` 标签和 Release 未被占用、当前没有活动构建，并只读探测隔离主机。在高风险隔离验收路径中，隔离主机预检通过是打标签的必要条件；任一项失败都在占号、打标签前停止。
 
-`tag` 默认只打印将执行的命令；只有维护者确认同一次预检通过后才显式执行。该命令是唯一会触发构建的入口，只创建并推送受保护附注标签，不改分支：
+`tag` 默认只打印将执行的命令；只有维护者确认同一次预检通过后才显式执行。下例只创建并推送受保护附注标签，不改分支：
 
 ```sh
 python3 scripts/pivot_release_flow.py tag \
@@ -77,7 +86,7 @@ python3 scripts/pivot_release_flow.py status --state /secure/release-flow/state.
 
 `packaging/release/update-baseline` 声明生成标准四件 `github-immutable-v1` 候选，用于一次跨基础构建新的可更新基线，不新增 source 类型。它只运行真实 `fresh_install`，`same_origin_update` 与 `bad_candidate_isolation` 固定为 `not_applicable`、尝试次数为零。两项 Web 更新没有执行，也不是通过，不能据此声称 updater 已验；本流程不要求从旧基础做跨基础 `same_origin_update`。
 
-旧实例的 updater 仍按 foundation 摘要拒绝跨基础网页更新。该四件候选正式发布后，由正式首装建立绑定新基础的更新槽；后续必须移除 `update-baseline` 声明，并以该版作为 `native-previous.json` pin，同基础普通候选才按三项真实隔离验收并继续网页热更。空机首装通过时，`candidate_acceptance` 可为 `passed`，`release_ready` 可为 `true`（仍须人工批准，`formal_release` 保持 `false`），两个 Web 项保持 `not_applicable`。失败、续跑或再次变更基础都必须重新人工批准和构建，不自动恢复。
+旧实例的 updater 仍按 foundation 摘要拒绝跨基础网页更新。该四件候选正式发布后，由正式首装建立绑定新基础的更新槽；后续必须移除 `update-baseline` 声明，由 `release` 自动将已发基线的摘要写入下一版附注标签，继续同基础网页更新。空机首装通过时，`candidate_acceptance` 可为 `passed`，`release_ready` 可为 `true`（仍须人工批准，`formal_release` 保持 `false`），两个 Web 项保持 `not_applicable`。失败、续跑或再次变更基础都必须重新人工批准和构建，不自动恢复。
 
 现有三件 `v0.1.20` 不在可升级路径内；不要把它当作四件正式版或已建立更新槽。变更基础的人工迁移与回退方案不在此流程中。
 
@@ -101,10 +110,3 @@ python3 scripts/pivot_release_flow.py rehearse --output packaging/acceptance/reh
 本轮固定结果见 [rehearsal/summary.json](rehearsal/summary.json)。
 
 `rehearse` 不访问 GitHub、不创建标签、不触发 Actions、不创建 Release、不连接任何主机。输出固定标记 `kind: simulation-only`、`formal_build: false`、`real_host_tests: false`，不能当成正式构建或真实发版。真实运行的 `accept` 状态标记 `evidence_kind: real`，并同时保留完整提交、运行编号、运行尝试、全部制品摘要、证明核验结果和每个项目每次尝试的记录；两种记录不得混写。
-
-## 本轮未验证项
-
-- 没有为演练创建标签、正式候选构建或 Release；演练不代表 GitHub Actions 已成功构建新版本。
-- 没有在真实隔离 systemd 主机上执行三项实测；Linux 构建、空机首装、原网址换版和坏候选隔离的真实结果仍为未验证。
-- 临时回环入口只覆盖页面、私有标记和更新确认/状态接口，没有覆盖生产公司入口、SSE、长连接或大附件。
-- 无 systemd 主机、Worker 底座升级和跨版本数据库迁移不在首期范围，未实现也未验证。

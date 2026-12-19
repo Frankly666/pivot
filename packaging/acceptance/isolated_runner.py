@@ -50,10 +50,8 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def command(argv, *, timeout=1800, input_data=None, environment=None):
+def command(argv, *, timeout=1800, input_data=None):
     env = dict(RUN_ENV)
-    if environment:
-        env.update(environment)
     result = subprocess.run(
         [str(item) for item in argv], input=input_data, capture_output=True, timeout=timeout, env=env,
         stdin=None if input_data is not None else subprocess.DEVNULL)
@@ -193,11 +191,7 @@ def installer(request, bootstrap, candidate, baseline=False):
             "--build-tree", request["tree"], "--bootstrap-sha256", request["bootstrap_sha256"],
             "--github-candidate", candidate, "--candidate-run-id", str(request["run_id"]),
         ] + tail
-    host_check = flags + ["--check-host"]
-    token = os.environ.get("GH_TOKEN")
-    environment = {"GH_TOKEN": token} if token is not None else None
-    command(host_check, environment=environment)
-    command(flags, timeout=2400, environment=environment)
+    command(flags, timeout=2400)
 
 
 def ingress_start(code, request):
@@ -361,6 +355,8 @@ def install_acceptance_updater(code, bundle, request):
         "--property=ProtectSystem=strict", "--property=ProtectHome=true",
         "--property=PrivateTmp=yes", "--property=ReadWritePaths=" + str(UPDATE_ROOT),
         "--property=WorkingDirectory=" + str(UPDATER_CODE),
+        *(["--property=LoadCredential=pivot-github:/etc/pivot2-github.token"]
+          if Path("/etc/pivot2-github.token").exists() else []),
         f"--setenv=PIVOT_ACCEPTANCE_RUN_ID={run_id}",
         f"--setenv=PIVOT_ACCEPTANCE_REQUEST_ID={request_id}",
         f"--setenv=PIVOT_ACCEPTANCE_EVIDENCE={ACCEPTANCE_BAD_PACKAGE}",
