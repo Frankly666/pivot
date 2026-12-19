@@ -719,6 +719,7 @@ class FirstInstall(unittest.TestCase):
                                python=None, python_sha256=None, pg_bin=self.tmp, magpie=None,
                                offline=None, snapshot=None)
         with patch.object(installer, "check_platform", return_value="Linux x86_64"), \
+                patch.object(installer, "check_service_registration", return_value="empty"), \
                 patch.object(installer, "check_accounts_plan", side_effect=installer.Blocked("账号阻塞")), \
                 patch.object(installer, "check_install_root", return_value=str(self.home)), \
                 patch.object(installer, "check_origin", return_value="domain"), \
@@ -934,6 +935,8 @@ class StableDelivery(unittest.TestCase):
             os.environ["CREDENTIALS_DIRECTORY"] = str(path.parent)
             path.write_bytes(b"r"*40 + b"\n")
             path.chmod(0o600)
+            self.assertEqual(installer._host_read_token(), "r"*40)
+            path.chmod(0o440)
             self.assertEqual(installer._host_read_token(), "r"*40)
             path.chmod(0o644)
             with self.assertRaises(installer.Blocked):

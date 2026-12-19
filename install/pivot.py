@@ -535,7 +535,10 @@ def _host_read_token():
         return None
     try:
         with regular(path, admin=not directory, maximum=4096) as (fd, _):
-            require(not os.fstat(fd).st_mode & 0o077, "GitHub 只读凭据需要私有权限。")
+            # systemd may expose a root-owned 0440 file with a read ACL for this unit.
+            mode = stat.S_IMODE(os.fstat(fd).st_mode)
+            require(mode in (0o400, 0o600) or (directory and mode == 0o440),
+                    "GitHub 只读凭据需要私有权限。")
             raw = os.read(fd, 4097).strip()
     except FileNotFoundError:
         return None

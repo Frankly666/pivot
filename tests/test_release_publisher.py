@@ -209,7 +209,7 @@ class PublisherTest(unittest.TestCase):
     def setUp(self):
         work = TemporaryDirectory(prefix="pivot-publisher-fixture-")
         self.addCleanup(work.cleanup)
-        self.path = Path(work.name)
+        self.path = Path(work.name).resolve()
         self.fixture = SyntheticRelease(self.path / "new")
         codec = unit_test_codec()
         switch = patch.object(publisher, "_codec", return_value=codec)
