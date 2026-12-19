@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, Check, Download, FileText, LockKeyhole, X } from 'lucide-react'
 import type { ToolboxDraft, ToolboxSource } from '../../contracts/toolbox'
+import { isCloud, isIntranetHttp } from '../../lib/cloud'
 import { TransportError, type KernelTransport } from '../../lib/transport'
 import { keepDialogFocus } from '../../ui/keepDialogFocus'
 import { checkedDraft, checkedLibrary, checkedPublication, checkText, readToolboxFile, requestError, researchTemplate, validateSource } from './toolboxInput'
@@ -54,8 +55,17 @@ function sourceOf(text: string, command: boolean): ToolboxSource {
   return { kind: !command && text.trimStart().startsWith('{') ? 'mcp' : 'skill', content: text }
 }
 
+function cloudRequestError(cause: unknown, writing: boolean) {
+  if (cause instanceof TransportError && [401, 403, 404].includes(cause.status)) {
+    return '仅受保护的内网主人工作台可以访问私有草稿。当前无权限或服务未开放。'
+  }
+  return requestError(cause, writing)
+}
+
 export default function ToolboxDialog({ api, start, steps: commandText = '', onClose, onPublished }: Props) {
   const command = start === 'command'
+  const cloud = isCloud()
+  const cloudReadOnly = cloud && !isIntranetHttp()
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const alert = useRef<HTMLParagraphElement>(null)
@@ -125,7 +135,8 @@ export default function ToolboxDialog({ api, start, steps: commandText = '', onC
       if (writing) approve(false)
       // Only offer identity overrides in the short flow when a conflict makes them useful.
       if (command && cause instanceof TransportError && [409, 412].includes(cause.status)) setNeedsIdentity(true)
-      setError(local && cause instanceof Error && cause.message ? cause.message : requestError(cause, writing))
+      setError(local && cause instanceof Error && cause.message ? cause.message
+        : cloud ? cloudRequestError(cause, writing) : requestError(cause, writing))
     } finally {
       clearTimeout(timeout)
       if (active.current === controller) { active.current = null; setBusy('') }
@@ -138,7 +149,20 @@ export default function ToolboxDialog({ api, start, steps: commandText = '', onC
       return () => setLibrary(drafts)
     })
   }
-  useEffect(() => { if (showList) load() }, [showList, api])
+  useEffect(() => { if (showList && !cloudReadOnly) load() }, [showList, api, cloudReadOnly])
+
+  if (cloudReadOnly) {
+    return createPortal(<dialog ref={dialog} className="tb-dialog" data-toolbox-dialog="" data-toolbox-readonly=""
+      aria-labelledby="tb-dialog-title" onCancel={e => { e.preventDefault(); onClose() }}>
+      <header>
+        <h2 ref={heading} id="tb-dialog-title" tabIndex={-1}>普通云端会话只读</h2>
+        <button type="button" className="tb-close" aria-label="关闭工具箱" onClick={onClose}><X size={18} aria-hidden /></button>
+      </header>
+      <div className="tb-body">
+        <p>普通云端会话只能查看「目录」与「工作区」，不能导入草稿、发布或管理工作区。请使用受保护的内网主人工作台。</p>
+      </div>
+    </dialog>, document.body)
+  }
 
   function validate() {
     try { return validateSource(source) }
@@ -149,7 +173,7 @@ export default function ToolboxDialog({ api, start, steps: commandText = '', onC
     const body = validate()
     if (!body) return
     void run('正在核对格式…', async signal => {
-      const next = checkedDraft(await api.previewDraft(body, signal), body)
+      const next = checkedDraft(await api.previewDraft(body, signal), cloud ? { kind: body.kind, content: body.content } : body)
       return () => { setEntry(next); go('preview') }
     })
   }
@@ -157,7 +181,8 @@ export default function ToolboxDialog({ api, start, steps: commandText = '', onC
   function save(row: ToolboxDraft) {
     if (!approved) return
     void run('正在保存私有草稿…', async signal => {
-      const saved = checkedDraft(await api.createDraft(source, row.sha256, signal), source)
+      const saved = checkedDraft(await api.createDraft(source, row.sha256, signal),
+        cloud ? { kind: source.kind, content: source.content } : source)
       if (JSON.stringify(saved) !== JSON.stringify(row)) throw new Error()
       return () => { setEntry(saved); go('saved') }
     })
@@ -176,12 +201,12 @@ export default function ToolboxDialog({ api, start, steps: commandText = '', onC
   const templates = command && !source.content.trim() && (
     <div className="tb-actions">
       <button type="button" disabled={!!busy} onClick={() => edit(sourceOf(recipe, true))}>套用核对模板</button>
-      <button type="button" disabled={!!busy} onClick={() => void run('正在核对当前内置配方…', async signal => {
+      {!cloud && <button type="button" disabled={!!busy} onClick={() => void run('正在核对当前内置配方…', async signal => {
         let content: string
         try { content = await researchTemplate(await api.capabilities(true, signal)) }
         catch { throw new Error('当前内置研究配方不可用或版本不匹配。可选用核对模板。') }
         return () => edit(sourceOf(content, true))
-      }, true)}>复用内置只读研究配方</button>
+      }, true)}>复用内置只读研究配方</button>}
     </div>
   )
 
@@ -267,13 +292,15 @@ export default function ToolboxDialog({ api, start, steps: commandText = '', onC
             : <p>服务标识取自 mcpServers 的键名。如需更名，请修改 JSON。</p>}
         </details>}
         {sheet ? <p>预览仅在本机校验，不含对话或附件。请先移除敏感信息。</p>
-          : <p>预览将把上方内容交给本机控制服务校验，不保存、不执行。请勿提交敏感内容。</p>}
+          : <p>{cloud ? '预览将把上方内容交给受保护的内网主人工作台校验，不保存、不执行。请勿提交敏感内容。'
+            : '预览将把上方内容交给本机控制服务校验，不保存、不执行。请勿提交敏感内容。'}</p>}
       </>}
       {stage !== 'edit' && stage !== 'library' && entry && <>
         {!sheet && <div className="tb-meta">
           <strong>{entry.name}</strong><small>{entry.kind === 'skill' ? '只读技能' : 'HTTPS MCP'} · {entry.slug}</small>
           {entry.summary && <p>{entry.summary}</p>}
         </div>}
+        {cloud && source.name && source.name !== entry.name && <p>云端以规范化标识「{entry.name}」作为能力名称；正文保持原样。</p>}
         {(!sheet || stage === 'preview') && <pre tabIndex={0} aria-label="完整定义">{entry.content}</pre>}
         {stage === 'preview' && <p>{sheet ? '仅自己可见，不会启用。'
           : '预览有效期为 10 分钟。仅保存到主人的私有草稿，不加入工作区，不会连接服务或启用技能。'}</p>}
@@ -282,7 +309,9 @@ export default function ToolboxDialog({ api, start, steps: commandText = '', onC
           ? '当前是私有草稿。另行确认后才会在工作区新增技能。'
           : '仅供主人审核的私有配置。未连接服务，不能启用或派给任务。'}</p>}
         {stage === 'publish' && <p>将新增一份整个工作区都能看到的只读技能。保持停用，不自动装配，不更改当前任务，也不覆盖同名技能。</p>}
-        {stage === 'published' && <p role="status">工作区技能已新增。要用于后续任务，请在「插件 → 技能与工具」中启用。自动装配仍关闭。</p>}
+        {stage === 'published' && <p role="status">{cloud
+          ? '工作区技能已新增。要用于后续任务，请在「工具与技能 → 工作区」中明确启用。自动装配仍关闭。'
+          : '工作区技能已新增。要用于后续任务，请在「插件 → 技能与工具」中启用。自动装配仍关闭。'}</p>}
         {writing && <label className="tb-check">
           <input type="checkbox" checked={approved} disabled={!!busy} onChange={e => approve(e.target.checked)} />
           {sheet ? '已核对来源和全文，确认无敏感信息' : stage === 'preview'

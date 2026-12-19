@@ -45,9 +45,8 @@ import type { MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import type { ConsoleState } from '../../lib/store'
 import { MulticaActivityFeed } from './MulticaActivityFeed'
 import { HudViews } from './HudViews'
-import { composerFocusFor } from '../../vendor/multica/product/composer-focus'
 import { buildFeed, messageTaskRef, messageToFeedEntry, type FeedEntry } from './activityFeedAdapter'
-import { requestGlobalDispatch, subscribeGlobalDispatch, subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
+import { requestGlobalDispatch, restoreGlobalDispatchFocus, subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
 import { uid } from '../../lib/ids'
 
 /** Multica DOCKED_PEEK_WIDTH (packages/core/issues/stores/issue-opening-store.ts).
@@ -301,29 +300,51 @@ function GlobalSuperAgentPanel({ state, onSend, onClose, docked, width, onDockDr
 }) {
   const feed = useMemo(() => globalFeed(state), [state.messages])
   const rootRef = useRef<HTMLElement>(null)
+  const restoreFrame = useRef<number | null>(null)
   /* SA-84 #2: the rail input's text lands in this drawer's donor composer. The vendored
    * ContentEditor is an uncontrolled textarea, so the value goes through the native value setter
    * plus an `input` event — the donor's own onUpdate → draft store path then owns it. */
   const applySeed = useCallback((text: string) => {
     const input = rootRef.current?.querySelector<HTMLTextAreaElement>('[data-mc="comment-composer-input"]')
     if (!input) return
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(input, text)
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-    input.focus()
+    const prototype = typeof HTMLTextAreaElement !== 'undefined' ? HTMLTextAreaElement.prototype : Object.getPrototypeOf(input)
+    Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(input, text)
+    if (typeof input.dispatchEvent === 'function') {
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    } else {
+      (input as unknown as { dispatch?: (type: string) => void }).dispatch?.('input')
+    }
   }, [])
   useEffect(() => subscribeGlobalSeed(applySeed), [applySeed])
   useEffect(() => { const seed = takeGlobalSeed(); if (seed) applySeed(seed) }, [applySeed])
-  // composer-focus.ts: the mounted composer for "global" owns the focus path;
-  // requestGlobalDispatch queues focus when the composer isn't mounted yet.
-  useEffect(() => subscribeGlobalDispatch(() => { const focus = composerFocusFor('global'); if (focus) focus() }), [])
+  const closePanel = useCallback(() => {
+    restoreGlobalDispatchFocus(rootRef.current)
+    onClose()
+  }, [onClose])
+  useEffect(() => {
+    if (restoreFrame.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(restoreFrame.current)
+      restoreFrame.current = null
+    }
+    return () => {
+      const drawer = rootRef.current
+      if (drawer && drawer.isConnected === false) { restoreGlobalDispatchFocus(drawer); return }
+      if (typeof requestAnimationFrame !== 'function') { restoreGlobalDispatchFocus(drawer); return }
+      restoreFrame.current = requestAnimationFrame(() => {
+        restoreFrame.current = null
+        if (typeof document !== 'undefined' && document.querySelector?.('[data-mc="global-super-agent-drawer"]')) return
+        restoreGlobalDispatchFocus(drawer)
+      })
+    }
+  }, [])
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) onClose()
+      if (event.key === 'Escape' && !event.defaultPrevented) closePanel()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [closePanel])
 
   /** W-A06: ONE kernel submit adapter — Multica's Leave-a-comment →
    * dispatch.sendMessage with `task_ref: null` (global Super Agent turn). */
@@ -345,7 +366,8 @@ function GlobalSuperAgentPanel({ state, onSend, onClose, docked, width, onDockDr
         // panel's width, so the same WIDTH system drives both sides. Only the
         // width changes; the shell's radius/ring/shadow/background stay donor.
         width: docked ? 'var(--issue-peek-dock-render-width)' : 'min(var(--issue-peek-width), calc(100% - 1rem))',
-      }} ref={rootRef} role="dialog" aria-modal="false" aria-label="Super Agent 全局对话">
+      }} ref={rootRef} role="dialog" aria-modal="false" aria-labelledby="global-super-agent-title">
+      <h2 id="global-super-agent-title" className="sr-only">Super Agent 全局对话</h2>
       {docked ? <DockDivider panelRef={rootRef} width={width} onDrag={onDockDrag} onWidthChange={onDockWidthChange} /> : null}
       {/* page-header.tsx:150-165 PageHeader / breadcrumb-header.tsx:46-71
           BreadcrumbHeader: `flex h-12 shrink-0 items-center gap-2 border-b
@@ -363,7 +385,7 @@ function GlobalSuperAgentPanel({ state, onSend, onClose, docked, width, onDockDr
           {/* HY4: the three dots keep their appearance but no longer open Magpie
               (no onConfigureModel / openWorkbench on this button). */}
           <button type="button" aria-label="更多操作" title="更多操作" className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><MoreHorizontal size={16} /></button>
-          <button type="button" aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><X size={16} /></button>
+          <button type="button" aria-label="关闭" title="关闭 (Esc)" onClick={closePanel} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><X size={16} /></button>
           {/* Step 2: the demo mock-kit HeaderButton tree-shake guard is replaced
               by the product icon-button port (packages/ui/components/common/
               icon-button.tsx → ui/multica-primitives.tsx McIconButton). */}

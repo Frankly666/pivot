@@ -12,6 +12,6 @@ export function flushPendingGlobalFocus(fn: () => void): void {
 
 export function registerGlobalComposerFocus(issueId: string, focus: () => void): () => void {
   const unregister = registerComposerFocus(issueId, focus)
-  flush?.()
+  if (issueId === 'global') flush?.()
   return unregister
 }

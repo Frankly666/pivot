@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Image as ImageIcon, Inbox } from 'lucide-react'
 import type { FeedbackItem } from '../../contracts/feedback'
+import { feedbackReasonLabel } from '../../contracts/feedback'
 import { api, device } from './input'
 
 type PreviewImage = (url: string, trigger: HTMLButtonElement) => void
@@ -60,11 +61,16 @@ export function FeedbackHistory({ preview }: { preview: PreviewImage }) {
     {failed && <button onClick={() => retry(attempt + 1)}>暂时无法读取，点击重试</button>}
     {!failed && !rows && <p>正在读取…</p>}
     {rows?.length === 0 && <div className="fb-empty"><Inbox size={28} />{page ? '已到最后一页' : '还没有提交过反馈'}</div>}
-    {rows?.map(item => <article key={item.id}>
+    {rows?.map(item => {
+      const notice = [
+        feedbackReasonLabel(item.reason_code),
+        item.post_uncertain && item.reason_code !== 'reconcile_pending' ? '发布结果待核对' : '',
+      ].filter(Boolean).join(' · ')
+      return <article key={item.id}>
       <button className="fb-row" aria-expanded={expanded === item.id} onClick={() => setExpanded(expanded === item.id ? '' : item.id)}>
         <span><strong>{item.title || item.description.trim() || '截图反馈'}</strong>
           <small>{new Date(item.created_at).toLocaleString('zh-CN')}{item.count > 0 && ` · ${item.count} 张截图`}
-            {item.issue && ` · #${item.issue}`}{item.retrying && ' · 将自动重试'}</small>
+            {item.issue && ` · #${item.issue}`}{notice && ` · ${notice}`}{!notice && item.retrying && ' · 将自动重试'}</small>
         </span>
         <span data-status={item.status}>{labels[item.status]}</span>
       </button>
@@ -73,7 +79,8 @@ export function FeedbackHistory({ preview }: { preview: PreviewImage }) {
         {Array.from({ length: item.count }, (_, index) =>
           <Original key={index} id={item.id} index={index} preview={preview} />)}
       </div>}
-    </article>)}
+    </article>
+    })}
     {page > 0 && <button onClick={() => move(-1)}>上一页</button>}
     {rows?.length === 20 && <button onClick={() => move(1)}>下一页</button>}
   </section>

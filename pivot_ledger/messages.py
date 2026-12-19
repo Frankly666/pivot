@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -57,19 +58,27 @@ def _idem(db: Session, key: str) -> dict[str, Any] | None:
     return dict(row.result) if row else None
 
 
-def _existing(db: Session, session_id: str, client_id: str, digest: str) -> AcceptedMessage | None:
+def _existing(db: Session, session_id: str, client_id: str, digest: str,
+              check_owner: Callable[[], None] | None = None) -> AcceptedMessage | None:
     row = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.client_message_id == client_id).with_for_update()).first()
     if row is None:
+        if check_owner is not None:
+            check_owner()
         return None
     saved = _idem(db, f"{session_id}:{client_id}") or {}
+    if check_owner is not None:
+        check_owner()
     if saved.get("request_hash") != digest:
         raise LedgerError("message_conflict", "同一 client_message_id 已用于不同内容；请保留原提交重试或新建消息。", status=409)
     return AcceptedMessage(msg_to_view(row), True)
 
 
 def accept_message(db: Session, session_id: str, client_id: str, text: str, *, channel: str, peer_id: str | None, task_ref: str | None, attachments: list[dict[str, Any]] | None, model: str | None = None, worker_model=None, priority: int | None = None,
-                   project_key: str | None = None, repo_pin=None) -> AcceptedMessage:
+                   project_key: str | None = None, repo_pin=None, check_owner: Callable[[], None] | None = None,
+                   allowed_media_types: Collection[str] | None = None) -> AcceptedMessage:
     lock_scope(db,session_id,task_ref)
+    if check_owner is not None:
+        check_owner()
     if priority is not None:
         validate_priority(priority)
         if session_id.startswith("daily:") or task_ref is not None:
@@ -84,7 +93,7 @@ def accept_message(db: Session, session_id: str, client_id: str, text: str, *, c
     if len(refs) > 4 or any(set(ref) != {"handle"} or not isinstance(ref.get("handle"), str) for ref in refs):
         raise LedgerError("invalid_attachments", "附件引用格式或数量无效。", status=422)
     digest = request_hash(clean, task_ref, refs, worker_model, priority, project_key)
-    found = _existing(db, session_id, client_id, digest)
+    found = _existing(db, session_id, client_id, digest, check_owner=check_owner)
     if found:
         return found
     if project_key is not None and (session_id != "user:primary" or channel != "web" or task_ref or
@@ -95,7 +104,7 @@ def accept_message(db: Session, session_id: str, client_id: str, text: str, *, c
         if target is None or target.session_id != session_id:
             raise LedgerError("invalid_task_ref", "任务不存在或无权引用。", status=404)
     from pivot_ledger.attachments import bind_attachments
-    bound = bind_attachments(db, session_id, client_id, refs)
+    bound = bind_attachments(db, session_id, client_id, refs, allowed_media_types=allowed_media_types)
     now = utcnow()
     session = db.get(S.Session, session_id)
     if session is None:
@@ -117,6 +126,9 @@ def accept_message(db: Session, session_id: str, client_id: str, text: str, *, c
     db.add(message)
     db.flush()
     db.add(S.Idempotency(scope="message_accept", key=f"{session_id}:{client_id}", result={"request_hash": digest, **_receipt(message, False)}, created_at=now))
+    db.flush()
+    if check_owner is not None:
+        check_owner()
     return AcceptedMessage(msg_to_view(message), False)
 
 

@@ -49,7 +49,7 @@ export function RailDownloadStatus({ ratio, upper, footer }: {
     if (!start || !end || !rail) return
     const measure = () => {
       const gap = end.getBoundingClientRect().top - start.getBoundingClientRect().bottom
-      setHasRoom(gap >= 36 && rail.clientWidth >= 54 && rail.scrollHeight <= rail.clientHeight + 1)
+      setHasRoom(gap >= 36 && rail.clientWidth >= 44 && rail.scrollHeight <= rail.clientHeight + 1)
     }
     const observer = new ResizeObserver(measure)
     observer.observe(start)

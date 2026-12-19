@@ -13,6 +13,11 @@ from pivot_ledger.redact import has_credential
 
 LIMIT = 12 * 1024 * 1024
 Status = Literal["pending", "processing", "verifying", "resolved"]
+ReasonCode = Literal[
+    "analysis_fallback", "github_auth", "github_repo", "github_rate_limit",
+    "github_timeout", "github_unknown", "reconcile_pending",
+]
+PublishStage = Literal["analysis", "local", "reconcile", "published"]
 
 
 class Submission(BaseModel):
@@ -70,3 +75,6 @@ class HistoryItem(Receipt):
     title: str | None
     retrying: bool
     issue: int | None
+    reason_code: ReasonCode | None = None
+    publish_stage: PublishStage = "analysis"
+    post_uncertain: bool = False

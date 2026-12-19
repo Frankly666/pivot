@@ -7,14 +7,14 @@ import uuid
 import asyncio
 from contextlib import contextmanager
 from datetime import datetime, timedelta
-from typing import Any, Callable, Iterator, Literal, Mapping
+from typing import Any, Callable, Collection, Iterator, Literal, Mapping
 
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from pivot_ledger import schema as S
 from pivot_ledger.guard import current_lease, ingest_event_in_tx, lock_job, register_artifact, release_or_fail_job, reuse_or_open_gate
-from pivot_ledger.messages import ClaimedTurn, accept_message as accept_message_in_tx, claim_turn as claim_turn_in_tx, lock_scope, next_pending_turn, owner_matches, recoverable_turns, renew_turn_lease, request_hash
+from pivot_ledger.messages import AcceptedMessage, ClaimedTurn, accept_message as accept_message_in_tx, claim_turn as claim_turn_in_tx, lock_scope, next_pending_turn, owner_matches, recoverable_turns, renew_turn_lease, request_hash
 from pivot_ledger.attachments import attachment_meta, authorize_worker_attachment, expire_attachments, register_attachment
 from pivot_ledger.placement import claim_job as claim_job_in_tx
 from pivot_ledger.placement import mark_lease_commands, supersede_job
@@ -99,30 +99,52 @@ class Ledger(WorkerDirectory):
     def _idem_put(self, db: Session, scope: str, key: str, result: dict[str, Any]) -> None:
         db.add(S.Idempotency(scope=scope, key=key, result=result, created_at=utcnow()))
 
-    def accept_message(self, session_id: str, client_message_id: str, text_body: str, *, channel: str, peer_id: str | None = None, task_ref: str | None = None, attachments: list[dict[str, Any]] | None = None, model: str | None = None, worker_model=None, priority: int | None = None,
-                       project_key: str | None = None, repo_pin=None) -> MessageView:
+    def accept_message_with_receipt(self, session_id: str, client_message_id: str, text_body: str, *, channel: str, peer_id: str | None = None, task_ref: str | None = None, attachments: list[dict[str, Any]] | None = None, model: str | None = None, worker_model=None, priority: int | None = None,
+                                    project_key: str | None = None, repo_pin=None, check_owner: Callable[[], None] | None = None,
+                                    allowed_media_types: Collection[str] | None = None) -> AcceptedMessage:
         from sqlalchemy.exc import IntegrityError
         try:
             with self._tx() as db:
-                return accept_message_in_tx(db, session_id, client_message_id, text_body, channel=channel, peer_id=peer_id, task_ref=task_ref, attachments=attachments, model=model, worker_model=worker_model, priority=priority, project_key=project_key, repo_pin=repo_pin).view
+                return accept_message_in_tx(db, session_id, client_message_id, text_body, channel=channel, peer_id=peer_id, task_ref=task_ref, attachments=attachments, model=model, worker_model=worker_model, priority=priority, project_key=project_key, repo_pin=repo_pin, check_owner=check_owner, allowed_media_types=allowed_media_types)
         except IntegrityError:
             with self._tx() as db:
+                lock_scope(db, session_id, task_ref)
+                if check_owner is not None:
+                    check_owner()
                 clean = redact_text(text_body, field="message.text").strip()
                 digest = request_hash(clean, task_ref, attachments or [], worker_model, priority, project_key)
                 found = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.client_message_id == client_message_id).with_for_update()).first()
                 saved = self._idem_get(db, "message_accept", f"{session_id}:{client_message_id}") or {}
+                if check_owner is not None:
+                    check_owner()
                 if found is None or saved.get("request_hash") != digest:
                     raise LedgerError("message_conflict", "消息标识冲突，请核对原提交。", status=409)
-                return msg_to_view(found)
+                return AcceptedMessage(msg_to_view(found), True)
+
+    def accept_message(self, session_id: str, client_message_id: str, text_body: str, *, channel: str, peer_id: str | None = None, task_ref: str | None = None, attachments: list[dict[str, Any]] | None = None, model: str | None = None, worker_model=None, priority: int | None = None,
+                       project_key: str | None = None, repo_pin=None, check_owner: Callable[[], None] | None = None,
+                       allowed_media_types: Collection[str] | None = None) -> MessageView:
+        return self.accept_message_with_receipt(
+            session_id, client_message_id, text_body, channel=channel, peer_id=peer_id,
+            task_ref=task_ref, attachments=attachments, model=model, worker_model=worker_model,
+            priority=priority, project_key=project_key, repo_pin=repo_pin, check_owner=check_owner,
+            allowed_media_types=allowed_media_types,
+        ).view
 
     def recoverable_turns(self, session_id: str | None = None) -> list[str]:
         """All recoverable turns, or only the ones that belong to `session_id`."""
         with self.readonly() as db:
             return recoverable_turns(db, session_id)
 
-    def register_attachment(self, session_id: str, handle: str, **meta: Any) -> None:
+    def register_attachment(self, session_id: str, handle: str, *, check_owner: Callable[[], None] | None = None,
+                            **meta: Any) -> None:
         with self._tx() as db:
-            register_attachment(db, session_id, handle, **meta)
+            if check_owner is not None:
+                check_owner()
+            register_attachment(db, session_id, handle, check_owner=check_owner, **meta)
+            db.flush()
+            if check_owner is not None:
+                check_owner()
 
     def attachment_meta(self, handle: str, *, session_id: str | None = None) -> dict[str, Any] | None:
         with self.readonly() as db:
@@ -157,16 +179,22 @@ class Ledger(WorkerDirectory):
     def request_turn_stop(self, turn_id: str, session_id: str) -> MessageView:
         return self.request_turn_stop_once(turn_id, session_id)[0]
 
-    def request_turn_stop_once(self, turn_id: str, session_id: str) -> tuple[MessageView, bool]:
+    def request_turn_stop_once(self, turn_id: str, session_id: str, *,
+                               check_owner: Callable[[], None] | None = None) -> tuple[MessageView, bool]:
         """Check and transition under the same lock. Only the winner publishes the stop."""
         with self._tx() as db:
             row = db.scalars(select(S.Message).where(S.Message.turn_id == turn_id, S.Message.session_id == session_id, S.Message.role == "user").with_for_update()).first()
+            if check_owner is not None:
+                check_owner()
             if row is None:
                 raise LedgerError("turn_not_found", "回合不存在或无权停止。", status=404)
             if row.status not in {"pending", "processing"}:
                 return msg_to_view(row), False
             row.status = "aborted"
             db.add(S.Event(id=f"evt_stop_{uuid.uuid4().hex[:12]}", kind="turn_stop_requested", notify=False, summary="停止指定回合", detail={"turn_id": turn_id}, actor="user", occurred_at=utcnow(), ingested_at=utcnow()))
+            db.flush()
+            if check_owner is not None:
+                check_owner()
             return msg_to_view(row), True
 
     def turn_stop_requested(self, turn_id: str, session_id: str) -> bool:

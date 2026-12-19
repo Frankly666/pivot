@@ -7,24 +7,32 @@ import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
+import json
 import os
 from threading import Event
 from time import monotonic, sleep
 from types import SimpleNamespace
+from uuid import uuid4
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
+import psycopg
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from pivot_app.main import _deferred_runtime
+import pivot_app.feedback.runtime as feedback_runtime
+from pivot_app.feedback.github import sync
+from pivot_app.feedback.runtime import Feedback
 from pivot_ledger.api import Ledger
+from pivot_ledger.feedback import FeedbackStore
 from pivot_ledger.types import LedgerError
+from pivot_release_update import host as release_host
 from pivot_release_update.control import Inventory, Journal, RELEASE_BASIS, ReleaseController, SLOT_ROOTS
 from pivot_release_update.discovery import COMPAT_PATH, PluginContract
-from pivot_release_update.fence import Admission, FENCE_ID, WriteFence
+from pivot_release_update.fence import Admission, FENCE_ID, WriteFence, fence_key
 from pivot_release_update.manifest import Release, UpdateError, canonical_json
 from pivot_release_update.notes import NOTES_PATH
 from pivot_release_update.supervisor import ReleaseSupervisor, State
@@ -277,6 +285,330 @@ def test_real_postgresql_write_fence_and_read_only_transaction(database, tmp_pat
         with pytest.raises(LedgerError):
             with ledger._tx():
                 pytest.fail("stale process must not be admitted")
+    finally:
+        ledger.dispose()
+
+
+def test_draining_blocks_claim_but_allows_proven_original_release_and_finish(database, tmp_path):
+    path = tmp_path / "admission.json"
+    expected = Admission("installation", NEW, "a" * 32, "active", "1.1.0", "pg-1")
+    protected(path, asdict(expected))
+    fence = WriteFence(path, os.geteuid(), expected)
+    ledger = Ledger(database, release_fence=fence)
+    try:
+        store = FeedbackStore(ledger)
+        first_id = store.accept("owner", uuid4(), "第一条", [], [])
+        second_id = store.accept("owner", uuid4(), "第二条", [], [])
+        analysis = dict(title="测试", category="其他", summary="摘要", actual="未说明",
+                        expected="未说明", investigation="待检查")
+        with ledger._tx() as db:
+            db.execute(text("""
+                UPDATE feedback_inbox
+                SET analysis=CAST(:analysis AS jsonb), destination='team/pivot',
+                    status='processing', failures=2, due=now()
+                WHERE id IN (:first, :second)
+            """), dict(first=first_id, second=second_id, analysis=json.dumps(analysis)))
+        first = store.claim("team/pivot")
+        second = store.claim("team/pivot")
+        assert {first["id"], second["id"]} == {first_id, second_id}
+        assert first["lease"] != second["lease"]
+        with ledger._tx() as db:
+            db.execute(text("UPDATE feedback_inbox SET due=now()-interval '1 hour'"))
+        protected(path, {**asdict(expected), "phase": "draining"})
+        assert not ledger.accepts_new_work
+        assert store.claim("team/pivot") is None
+        assert store.mark_uncertain(first) is False
+        assert store.release(first) == 1
+        with ledger.readonly() as db:
+            released = db.execute(text("""
+                SELECT lease, analysis, destination, post_uncertain, status, failures
+                FROM feedback_inbox WHERE id=:id
+            """), dict(id=first["id"])).mappings().one()
+        assert released["lease"] is None and released["post_uncertain"] is False
+        assert released["analysis"] == analysis and released["destination"] == "team/pivot"
+        assert released["status"] == "processing" and released["failures"] == 2
+        assert store.finish(second, issue=41, status="verifying", post_uncertain=False) == 1
+        with ledger.readonly() as db:
+            finished = db.execute(text("""
+                SELECT lease, issue, destination, post_uncertain, status, failures
+                FROM feedback_inbox WHERE id=:id
+            """), dict(id=second["id"])).mappings().one()
+        assert finished["lease"] is None and finished["issue"] == 41
+        assert finished["destination"] == "team/pivot" and finished["post_uncertain"] is False
+        assert finished["status"] == "verifying" and finished["failures"] == 0
+        protected(path, {**asdict(expected), "phase": "active"})
+        assert store.claim("team/other") is None
+    finally:
+        protected(path, {**asdict(expected), "phase": "active"})
+        ledger.dispose()
+
+
+def test_host_quiesce_refuses_freeze_with_expired_feedback_lease(database, tmp_path, monkeypatch):
+    gate = tmp_path / "admission.json"
+    expected = Admission("installation", OLD, "a" * 32, "active", "1.0.0", "pg-1")
+    protected(gate, asdict(expected))
+    raw_dsn = database.replace("postgresql+psycopg://", "postgresql://", 1)
+    with psycopg.connect(raw_dsn) as conn:
+        data_directory = conn.execute("SHOW data_directory").fetchone()[0]
+    ledger = Ledger(database)
+    try:
+        store = FeedbackStore(ledger)
+        row_id = store.accept("owner", uuid4(), "live old worker", [], [])
+        job = store.claim(None)
+        assert job["id"] == row_id
+        with ledger._tx() as db:
+            db.execute(text("""
+                UPDATE feedback_inbox SET due=now()-interval '1 hour' WHERE id=:id
+            """), dict(id=row_id))
+        host = object.__new__(release_host.SystemdHost)
+        host.profile = SimpleNamespace(
+            installation="installation", gate=gate, release_root=tmp_path / "slot",
+            controller_uid=os.geteuid(), sharing_gid=os.getgid(),
+        )
+        host.key = fence_key("installation")
+        host._dsn = raw_dsn
+        host._data = data_directory
+        host._report = lambda **_: {
+            "build_id": OLD, "boot_id": "a" * 32, "version": "1.0.0", "schema": "pg-1",
+            "assets_ok": True, "database_ok": True, "writes_enabled": True,
+        }
+        release = Release("1.0.0", OLD, 1, "pg-1", 2)
+        ticks = iter([0.0, 0.0, 100.0])
+        monkeypatch.setattr(release_host, "monotonic", lambda: next(ticks))
+        monkeypatch.setattr(release_host, "sleep", lambda _: None)
+        with pytest.raises(UpdateError, match="not drained"):
+            host.quiesce(release)
+        assert release_host.read_admission(gate, os.geteuid()).phase == "active"
+        with ledger.readonly() as db:
+            assert db.scalar(text("SELECT lease FROM feedback_inbox WHERE id=:id"),
+                             {"id": row_id}) == job["lease"]
+        assert store.release(job) == 1
+        ticks = iter([0.0, 0.0])
+        monkeypatch.setattr(release_host, "monotonic", lambda: next(ticks))
+        host.quiesce(release)
+        assert release_host.read_admission(gate, os.geteuid()).phase == "frozen"
+    finally:
+        ledger.dispose()
+
+
+async def test_host_quiesce_freezes_after_live_feedback_transport_finishes(
+    database, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(feedback_runtime, "PUBLISH_TIMEOUT", 0.03)
+    monkeypatch.setattr(feedback_runtime, "CLEANUP_TIMEOUT", 0.03)
+    gate = tmp_path / "admission.json"
+    expected = Admission("installation", OLD, "a" * 32, "active", "1.0.0", "pg-1")
+    protected(gate, asdict(expected))
+    fence = WriteFence(gate, os.geteuid(), expected)
+    ledger = Ledger(database, release_fence=fence)
+    raw_dsn = database.replace("postgresql+psycopg://", "postgresql://", 1)
+    with psycopg.connect(raw_dsn) as conn:
+        data_directory = conn.execute("SHOW data_directory").fetchone()[0]
+    host = object.__new__(release_host.SystemdHost)
+    host.profile = SimpleNamespace(
+        installation="installation", gate=gate, release_root=tmp_path / "slot",
+        controller_uid=os.geteuid(), sharing_gid=os.getgid(),
+    )
+    host.key = fence_key("installation")
+    host._dsn = raw_dsn
+    host._data = data_directory
+    host._report = lambda **_: {
+        "build_id": OLD, "boot_id": "a" * 32, "version": "1.0.0", "schema": "pg-1",
+        "assets_ok": True, "database_ok": True, "writes_enabled": True,
+    }
+    release = Release("1.0.0", OLD, 1, "pg-1", 2)
+    settings = SimpleNamespace(
+        feedback_repository="team/pivot", feedback_publish=True, use_fake_router=True
+    )
+    worker = Feedback(ledger, settings, SimpleNamespace(capability=lambda _: None))
+    analysis = dict(title="测试", category="其他", summary="摘要", actual="未说明",
+                    expected="未说明", investigation="待检查")
+    row_id = worker.store.accept("owner", uuid4(), "live transport", [], [])
+    with ledger._tx() as db:
+        db.execute(text("""
+            UPDATE feedback_inbox
+            SET analysis=CAST(:analysis AS jsonb), destination='team/pivot',
+                status='processing', due=now()
+            WHERE id=:id
+        """), dict(id=row_id, analysis=json.dumps(analysis)))
+    live = asyncio.Event()
+    finish_transport = asyncio.Event()
+    posts = []
+
+    async def request(path, payload=None):
+        if path == "repos/team/pivot":
+            return dict(
+                private=True, visibility="private", has_issues=True, full_name="team/pivot"
+            )
+        if payload is not None:
+            posts.append(payload)
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                live.set()
+                await finish_transport.wait()
+                return dict(number=9, labels=[], state="open", **payload)
+        return []
+
+    try:
+        assert await worker.step(lambda job: sync(job, request))
+        assert live.is_set() and len(posts) == 1
+        with ledger._tx() as db:
+            db.execute(text("""
+                UPDATE feedback_inbox SET due=now()-interval '1 hour' WHERE id=:id
+            """), dict(id=row_id))
+        with ledger.readonly() as db:
+            active = db.execute(text("""
+                SELECT lease, post_uncertain, issue, analysis, status, failures, destination
+                FROM feedback_inbox WHERE id=:id
+            """), dict(id=row_id)).mappings().one()
+        assert active["lease"] is not None
+        assert active["post_uncertain"] is True and active["issue"] is None
+        ticks = iter([0.0, 0.0, 100.0])
+        monkeypatch.setattr(release_host, "monotonic", lambda: next(ticks))
+        monkeypatch.setattr(release_host, "sleep", lambda _: None)
+        with pytest.raises(UpdateError, match="not drained"):
+            host.quiesce(release)
+        assert release_host.read_admission(gate, os.geteuid()).phase == "active"
+        with ledger.readonly() as db:
+            assert db.scalar(text("SELECT lease FROM feedback_inbox WHERE id=:id"),
+                             {"id": row_id}) == active["lease"]
+        protected(gate, {**asdict(expected), "phase": "draining"})
+        assert not ledger.accepts_new_work
+        assert worker.store.claim("team/pivot") is None
+        finish_transport.set()
+        deadline = asyncio.get_running_loop().time() + 2
+        while worker._pending_tasks and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(0.01)
+        assert not worker._pending_tasks
+        with ledger.readonly() as db:
+            after = db.execute(text("""
+                SELECT lease, post_uncertain, issue, analysis, status, failures, destination
+                FROM feedback_inbox WHERE id=:id
+            """), dict(id=row_id)).mappings().one()
+        assert after["lease"] is None
+        assert after["post_uncertain"] is True and after["issue"] is None
+        assert after["analysis"] == active["analysis"]
+        assert after["status"] == "processing" and after["failures"] == 0
+        assert after["destination"] == "team/pivot"
+        assert len(posts) == 1
+        ticks = iter([0.0, 0.0])
+        monkeypatch.setattr(release_host, "monotonic", lambda: next(ticks))
+        host.quiesce(release)
+        assert release_host.read_admission(gate, os.geteuid()).phase == "frozen"
+    finally:
+        finish_transport.set()
+        deadline = asyncio.get_running_loop().time() + 2
+        while worker._pending_tasks and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(0.01)
+        protected(gate, {**asdict(expected), "phase": "active"})
+        ledger.dispose()
+
+
+@pytest.mark.parametrize("stream_kind", ["close_error", "no_aclose"])
+async def test_host_quiesce_refuses_freeze_after_feedback_stream_end_unproven(
+    database, tmp_path, monkeypatch, stream_kind
+):
+    gate = tmp_path / "admission.json"
+    expected = Admission("installation", OLD, "a" * 32, "active", "1.0.0", "pg-1")
+    protected(gate, asdict(expected))
+    raw_dsn = database.replace("postgresql+psycopg://", "postgresql://", 1)
+    with psycopg.connect(raw_dsn) as conn:
+        data_directory = conn.execute("SHOW data_directory").fetchone()[0]
+    ledger = Ledger(database)
+    try:
+        settings = SimpleNamespace(
+            feedback_repository="team/pivot", feedback_publish=True, use_fake_router=True
+        )
+        worker = Feedback(ledger, settings, SimpleNamespace(capability=lambda _: None))
+        row_id = worker.store.accept("owner", uuid4(), "close failed keeps lease", [], [])
+        finishes, releases = [], []
+        original_finish = worker.store.finish
+        original_release = worker.store.release
+
+        def record_finish(job, **result):
+            finishes.append(dict(job))
+            return original_finish(job, **result)
+
+        def record_release(job):
+            releases.append(dict(job))
+            return original_release(job)
+
+        worker.store.finish = record_finish
+        worker.store.release = record_release
+        analysis = dict(title="测试", category="其他", summary="摘要", actual="未说明",
+                        expected="未说明", investigation="待检查")
+
+        class ScriptedStream:
+            def __init__(self):
+                self.events = [
+                    SimpleNamespace(kind="text_delta", text=json.dumps(analysis)),
+                    SimpleNamespace(kind="message_end", stop_reason="end_turn"),
+                ]
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if not self.events:
+                    raise StopAsyncIteration
+                return self.events.pop(0)
+
+        class CloseFailureStream(ScriptedStream):
+            async def aclose(self):
+                raise RuntimeError("private-test")
+
+        class NoCloseStream(ScriptedStream):
+            pass
+
+        stream_types = {
+            "close_error": CloseFailureStream,
+            "no_aclose": NoCloseStream,
+        }
+        worker.stream = lambda *args: stream_types[stream_kind]()
+        assert await worker.step()
+        await asyncio.sleep(0.05)
+        assert not worker._pending_tasks
+        with ledger._tx() as db:
+            db.execute(text("""
+                UPDATE feedback_inbox SET due=now()-interval '1 hour' WHERE id=:id
+            """), dict(id=row_id))
+        query = """
+            SELECT lease, analysis, destination, post_uncertain, issue, status,
+                failures, reason_code
+            FROM feedback_inbox WHERE id=:id
+        """
+        with ledger.readonly() as db:
+            active = db.execute(text(query), dict(id=row_id)).mappings().one()
+        assert active["lease"] is not None
+        assert active["analysis"] is None and active["destination"] is None
+        assert active["post_uncertain"] is False and active["issue"] is None
+        assert active["status"] == "pending" and active["failures"] == 0
+        assert active["reason_code"] is None
+        assert finishes == [] and releases == []
+        host = object.__new__(release_host.SystemdHost)
+        host.profile = SimpleNamespace(
+            installation="installation", gate=gate, release_root=tmp_path / "slot",
+            controller_uid=os.geteuid(), sharing_gid=os.getgid(),
+        )
+        host.key = fence_key("installation")
+        host._dsn = raw_dsn
+        host._data = data_directory
+        host._report = lambda **_: {
+            "build_id": OLD, "boot_id": "a" * 32, "version": "1.0.0", "schema": "pg-1",
+            "assets_ok": True, "database_ok": True, "writes_enabled": True,
+        }
+        release = Release("1.0.0", OLD, 1, "pg-1", 2)
+        ticks = iter([0.0, 0.0, 100.0])
+        monkeypatch.setattr(release_host, "monotonic", lambda: next(ticks))
+        monkeypatch.setattr(release_host, "sleep", lambda _: None)
+        with pytest.raises(UpdateError, match="not drained"):
+            host.quiesce(release)
+        assert release_host.read_admission(gate, os.geteuid()).phase == "active"
+        with ledger.readonly() as db:
+            after = db.execute(text(query), dict(id=row_id)).mappings().one()
+        assert dict(after) == dict(active)
+        assert finishes == [] and releases == []
     finally:
         ledger.dispose()
 

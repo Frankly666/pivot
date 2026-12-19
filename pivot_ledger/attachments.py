@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hmac
+from collections.abc import Callable, Collection
 from datetime import datetime
 from typing import Any
 
@@ -12,13 +13,19 @@ from pivot_ledger import schema as S
 from pivot_ledger.types import LedgerError, sha256_text, utcnow
 
 
-def register_attachment(db: Session, session_id: str, handle: str, *, media_type: str, size: int, digest: str, title: str, expires_at: datetime) -> None:
+def register_attachment(db: Session, session_id: str, handle: str, *, media_type: str, size: int, digest: str,
+                        title: str, expires_at: datetime, check_owner: Callable[[], None] | None = None) -> None:
+    if check_owner is not None:
+        check_owner()
     if db.get(S.Setting, ("attachment", handle)):
         raise LedgerError("attachment_conflict", "附件标识冲突，请重试。", status=409)
+    if check_owner is not None:
+        check_owner()
     db.add(S.Setting(namespace="attachment", key=handle, value={"session_id": session_id, "media_type": media_type, "size": size, "digest": digest, "title": title, "expires_at": expires_at.isoformat(), "bound_message_id": None}, updated_at=utcnow()))
 
 
-def bind_attachments(db: Session, session_id: str, client_id: str, refs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def bind_attachments(db: Session, session_id: str, client_id: str, refs: list[dict[str, Any]],
+                     *, allowed_media_types: Collection[str] | None = None) -> list[dict[str, Any]]:
     bound: list[dict[str, Any]] = []
     for ref in refs:
         handle = ref["handle"]
@@ -26,6 +33,8 @@ def bind_attachments(db: Session, session_id: str, client_id: str, refs: list[di
         meta = dict(row.value or {}) if row else {}
         if not row or meta.get("session_id") != session_id or datetime.fromisoformat(str(meta["expires_at"])) <= utcnow() or meta.get("bound_message_id"):
             raise LedgerError("invalid_attachment", "附件不存在、已过期或已绑定其他消息。", status=422)
+        if allowed_media_types is not None and meta.get("media_type") not in allowed_media_types:
+            raise LedgerError("invalid_attachment", "仅支持有效 PNG/JPEG 图片附件。", status=422)
         row.value = {**meta, "bound_message_id": client_id}
         row.updated_at = utcnow()
         bound.append({"handle": handle, "media_type": meta["media_type"], "size": meta["size"], "title": meta["title"]})

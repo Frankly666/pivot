@@ -22,6 +22,11 @@ const chrome = readFileSync(new URL('../src/features/shell/MulticaChrome.tsx', i
 const stage = readFileSync(new URL('../src/features/mission/MissionControlStage.tsx', import.meta.url), 'utf8')
 const appShell = readFileSync(new URL('../src/features/shell/AppShell.tsx', import.meta.url), 'utf8')
 const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
+const contributions = readFileSync(new URL('../src/registry/contributions.ts', import.meta.url), 'utf8')
+const pluginRegistry = readFileSync(new URL('../src/registry/plugins.ts', import.meta.url), 'utf8')
+const pluginLibrary = readFileSync(new URL('../src/plugins/library/PluginLibrary.tsx', import.meta.url), 'utf8')
+const resultAction = readFileSync(new URL('../src/features/mission/ResultAction.tsx', import.meta.url), 'utf8')
+const railActions = readFileSync(new URL('../src/registry/RailActions.tsx', import.meta.url), 'utf8')
 
 function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
   return {
@@ -142,6 +147,39 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
     expect(shellCss).toContain('width: min(640px, calc(100% - 32px))')
     expect(searchRows([item()], '任务').map((r) => r.id)).toEqual(['tsk_1'])
     expect(searchRows([item()], 'nomatch')).toEqual([])
+  })
+  it('removes only the duplicate task-panel research shortcut and keeps the real plugin entry points', () => {
+    const html = renderToStaticMarkup(createElement(WorkPanel, {
+      items: [item()], counts: countMissionBuckets([item()]), projection: buildMissionProjection([item()]),
+      activeView: 'all_issues', onSelectView: () => undefined, activeProjectId: null,
+      onSelectProject: () => undefined, onOpenDetail: () => undefined, peekedId: null,
+      mission: {
+        pluginShortcut: { label: '研究插件', plugin: 'research', open: () => undefined },
+      } as never,
+    }))
+    expect(html).not.toContain('data-plugin-shortcut')
+    expect(html).not.toContain('研究插件')
+    expect(chrome).not.toContain('pluginShortcut')
+    expect(chrome).not.toContain('data-plugin-shortcut')
+    expect(chrome).not.toContain('BookOpenText')
+    expect(appShell).not.toContain('researchShortcut')
+    expect(appShell).not.toContain('pluginShortcut')
+
+    expect(pluginRegistry).toContain("id: 'plugins', title: '插件'")
+    expect(pluginLibrary).toContain('data-plugin-library')
+    expect(pluginLibrary).toContain('aria-label="搜索插件"')
+    expect(pluginLibrary).toContain('WorkflowDetails')
+    expect(pluginLibrary).toContain('importedWorkflows')
+    expect(pluginLibrary).toContain('researchShortcut(runtime)')
+    expect(contributions).toContain("access === 'readonly'")
+    expect(contributions).toContain("outputs?.includes('report')")
+    expect(contributions).toContain("label: '据此再深挖'")
+    expect(resultAction).toContain('data-result-action="dialog.task.result"')
+    expect(resultAction).toContain('{action.label}')
+  })
+  it('keeps rail update and download progress desktop-only', () => {
+    expect(railActions).toContain('const download = mobile ? null : currentRailDownload(updateProgress)')
+    expect(railActions).toContain('!mobile && !download && <ReleaseUpdate')
   })
 })
 

@@ -22,7 +22,7 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import {
   Archive, CircleCheck, Bot, CircleUser, FolderKanban, ListTodo,
-  Ellipsis, StickyNote, BookOpenText,
+  Ellipsis, StickyNote,
   ChevronDown, PanelLeft, Search, X, SquareKanban, MessageCircle,
 } from 'lucide-react'
 import type { WorkItemDto } from '../../contracts/api'
@@ -199,12 +199,6 @@ export function WorkPanel({
             </ul>
           ) : null}
         </section>
-
-        {mission?.pluginShortcut && <button type="button" data-plugin-shortcut={mission.pluginShortcut.plugin}
-          className="mc-row" title="打开已注册的研究插件详情"
-          onClick={() => { if (mobileOpen) onCloseMobile?.(); mission.pluginShortcut?.open() }}>
-          <BookOpenText size={16} aria-hidden /><span className="mc-row__label">{mission.pluginShortcut.label}</span>
-        </button>}
 
         {/* work-tree.tsx ProjectsSection. SA-84 #9: an empty 项目 block is not rendered at all. */}
         {projects.length > 0 ? (

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { views } from '../src/registry/plugins'
 import { clipboardImages, randomId, validate } from '../src/plugins/feedback/input'
+import { feedbackReasonLabel, feedbackReasonLabels } from '../src/contracts/feedback'
 import { KernelTransport } from '../src/lib/transport'
 
 const png = new File(['image'], 'shot.png', { type: 'image/png' })
@@ -41,5 +42,22 @@ describe('feedback', () => {
       expect(options.headers['X-Feedback-Device']).toBe(device)
       expect(JSON.parse(options.body)).toEqual(body)
     } finally { vi.unstubAllGlobals() }
+  })
+
+  it('maps safe reason codes to fixed Chinese labels without echoing raw errors', () => {
+    expect(feedbackReasonLabels).toEqual({
+      analysis_fallback: '模型整理未完成，仅据原文与图数待核实',
+      github_auth: 'GitHub 未登录或授权失效，发布已暂停',
+      github_repo: 'GitHub 仓库不可用，发布已暂停',
+      github_rate_limit: 'GitHub 接口限流，稍后自动重试',
+      github_timeout: 'GitHub 请求超时，稍后自动重试',
+      github_unknown: 'GitHub 发布暂时失败，稍后自动重试',
+      reconcile_pending: '发布结果待核对，不会重复发布',
+    })
+    for (const [code, text] of Object.entries(feedbackReasonLabels)) {
+      expect(feedbackReasonLabel(code)).toBe(text)
+    }
+    expect(feedbackReasonLabel('stderr token=private-test')).toBe('')
+    expect(feedbackReasonLabel(null)).toBe('')
   })
 })

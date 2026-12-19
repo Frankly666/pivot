@@ -1,9 +1,12 @@
 import { isCloud, isIntranetHttp } from './cloud'
-import type { CapabilityView, CapabilityWrite, Kind } from '../contracts/capabilities'
+import { visit } from 'jsonc-parser'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
+import type { CapabilityView, CapabilityWrite, Kind, Tier } from '../contracts/capabilities'
 import type { PluginCatalogDto } from '../contracts/api'
-import type { ToolboxSource } from '../contracts/toolbox'
+import type { ToolboxDraft, ToolboxSource } from '../contracts/toolbox'
 import type { ImportedWorkflow } from '../contracts/workflow'
-import { uid } from './ids'
+import { requestUuid, uid } from './ids'
 import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, JoinCodeRevokeDto, JoinCodeViewDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../contracts/api'
 import { STREAM_STALE_MS } from './reconnect'
 import { TurnLookupActivityState } from './turnLookupActivity'
@@ -78,6 +81,266 @@ export interface NavigationOrder {
   order: string[]
 }
 
+export type CloudCapabilityAction = 'rename' | 'enable' | 'disable' | 'delete'
+
+export interface CloudCapability {
+  kind: Kind
+  slug: string
+  name: string
+  summary: string
+  status: string
+  enabled: boolean
+  auto_attach: boolean
+  installed?: boolean
+  access_tier: Tier
+  source: string
+  version: string
+  allowed_actions: CloudCapabilityAction[]
+  executable: boolean
+}
+
+export interface CloudCapabilities {
+  catalog: CloudCapability[]
+  workspace: CloudCapability[]
+  can_manage: boolean
+  can_draft: boolean
+}
+
+export interface CloudCapabilityReceipt {
+  state: 'managed' | 'deleted'
+  kind: Kind
+  slug: string
+  version: string
+  capability: CloudCapability | null
+}
+
+type UnknownRecord = Record<string, unknown>
+const CLOUD_DRAFT_NAME = /^[a-z][a-z0-9-]{1,39}$/
+const SHA256_HEX = /^[a-f0-9]{64}$/
+const PREVIEW_TICKET = /^[A-Za-z0-9_-]{32}$/
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const CLOUD_ACTIONS = new Set<CloudCapabilityAction>(['rename', 'enable', 'disable', 'delete'])
+const CLOUD_SOURCES = new Set(['builtin', 'user', 'intranet-http', 'unknown'])
+const CLOUD_MCP_URL = /^https:\/\/((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})(?:\/(?:[a-z0-9_-]{1,24}\/){0,4}[a-z0-9_-]{0,24})?$/
+const CLOUD_LOCAL_HOST = /\.(?:localhost|local|localdomain|internal|intranet|home|corp|lan|private|test|invalid|onion|arpa|nip\.io|sslip\.io)$/
+
+function asRecord(value: unknown): UnknownRecord | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as UnknownRecord : null
+}
+
+function cloudHeaders(commandId: string) {
+  return { 'X-Pivot-Intent': 'cloud', 'X-Command-Id': commandId }
+}
+
+function parseSkillMeta(content: string) {
+  const lines = content.trim().split(/\r?\n/)
+  const meta: { name?: string; description?: string; title?: string } = {}
+  let body = lines
+  if (lines[0]?.trim() === '---') {
+    const end = lines.indexOf('---', 1)
+    if (end > 0) {
+      for (const line of lines.slice(1, end)) {
+        const match = /^(name|description):[ \t]*([^!&*|>{}\[\]#\s].{0,199})$/.exec(line)
+        if (match && meta[match[1] as 'name' | 'description'] === undefined) {
+          meta[match[1] as 'name' | 'description'] = match[2]!.trim().replace(/^['"]+|['"]+$/g, '')
+        }
+      }
+      body = lines.slice(end + 1)
+    }
+  }
+  const title = body.find(line => line.trim())?.trim().replace(/^#+/, '').trim()
+  if (title) meta.title = title
+  return meta
+}
+
+function cloudSlug(value: string) {
+  const slug = value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+    .slice(0, 40).replace(/-+$/g, '')
+  return CLOUD_DRAFT_NAME.test(slug) ? slug : ''
+}
+
+function checkUniqueJson(text: string) {
+  const seen: Set<string>[] = []
+  visit(text, {
+    onObjectBegin() { seen.push(new Set()) },
+    onObjectEnd() { seen.pop() },
+    onObjectProperty(key) {
+      const keys = seen[seen.length - 1]
+      if (!keys || keys.has(key)) throw new Error('MCP JSON 无效。')
+      keys.add(key)
+    },
+  })
+}
+
+export function cloudSha256(text: string): string {
+  return bytesToHex(sha256(new TextEncoder().encode(text)))
+}
+
+function cloudSkillName(source: ToolboxSource) {
+  if (source.slug) {
+    if (!CLOUD_DRAFT_NAME.test(source.slug)) throw new Error('私有草稿标识需为 2–40 位小写字母、数字或短横线。')
+    return source.slug
+  }
+  const meta = parseSkillMeta(source.content)
+  for (const candidate of [source.name, meta.name, meta.title]) {
+    if (!candidate) continue
+    const slug = cloudSlug(candidate)
+    if (slug) return slug
+  }
+  return 'skill-' + cloudSha256(source.content).slice(0, 12)
+}
+
+function cloudMcp(source: ToolboxSource) {
+  let root: UnknownRecord | null
+  try {
+    checkUniqueJson(source.content)
+    root = asRecord(JSON.parse(source.content))
+  } catch { throw new Error('MCP JSON 无效。') }
+  const servers = asRecord(root?.mcpServers)
+  const entries = servers ? Object.entries(servers) : []
+  if (!root || Object.keys(root).length !== 1 || entries.length !== 1) throw new Error('仅支持一个 HTTPS MCP。')
+  const [slug, raw] = entries[0]!
+  const server = asRecord(raw)
+  if (!server || !CLOUD_DRAFT_NAME.test(slug) || Object.keys(server).some(key => key !== 'url' && key !== 'type')
+      || (server.type !== undefined && server.type !== 'http') || typeof server.url !== 'string') {
+    throw new Error('MCP JSON 无效。')
+  }
+  const match = CLOUD_MCP_URL.exec(server.url)
+  if (!match || match[1]!.length > 253 || CLOUD_LOCAL_HOST.test(match[1]!)) {
+    throw new Error('仅支持一个公开 HTTPS MCP。')
+  }
+  return { slug, url: server.url }
+}
+
+async function cloudSourcePayload(source: ToolboxSource) {
+  if (!source.content.trim()) throw new Error('请选择文件或填写内容。')
+  if (new TextEncoder().encode(source.content).length > 16 * 1024) throw new Error('每份草稿最多 16 KiB。')
+  if (source.kind === 'skill') {
+    const name = cloudSkillName(source)
+    return { name, payload: { kind: 'skill', name, spec: { content: source.content } } }
+  }
+  const mcp = cloudMcp(source)
+  return { name: mcp.slug, payload: { kind: 'mcp', name: mcp.slug, spec: { url: mcp.url } } }
+}
+
+function cloudRowForSource(source: ToolboxSource, name: string, sha256: string): ToolboxDraft {
+  if (source.kind === 'skill') {
+    const meta = parseSkillMeta(source.content)
+    return { kind: 'skill', content: source.content, name, slug: name,
+      summary: meta.description || '只读 Skill', sha256 }
+  }
+  return { kind: 'mcp', content: source.content, name, slug: name,
+    summary: 'HTTPS MCP · 仅保存声明，不连接', sha256 }
+}
+
+function cloudDraftFromWire(raw: unknown): ToolboxDraft | null {
+  const item = asRecord(raw)
+  if (!item || (item.kind !== 'skill' && item.kind !== 'mcp')) return null
+  const name = item.name
+  const sha256 = item.sha256
+  const spec = asRecord(item.spec)
+  if (typeof name !== 'string' || !name || typeof sha256 !== 'string' || !SHA256_HEX.test(sha256) || !spec) return null
+  if (item.kind === 'skill') {
+    if (typeof spec.content !== 'string') return null
+    const meta = parseSkillMeta(spec.content)
+    return { kind: 'skill', content: spec.content, name, slug: name,
+      summary: meta.description || '只读 Skill', sha256 }
+  }
+  if (typeof spec.url !== 'string') return null
+  const server: UnknownRecord = { url: spec.url }
+  if (spec.type === 'http') server.type = 'http'
+  return { kind: 'mcp', content: JSON.stringify({ mcpServers: { [name]: server } }), name, slug: name,
+    summary: 'HTTPS MCP · 仅保存声明，不连接', sha256 }
+}
+
+function parseCloudPreview(raw: unknown, source: ToolboxSource, serverName: string) {
+  const item = asRecord(raw)
+  const draft = asRecord(item?.draft)
+  const spec = asRecord(draft?.spec)
+  if (!item || item.state !== 'preview' || typeof item.id !== 'string' || !PREVIEW_TICKET.test(item.id)
+      || typeof item.sha256 !== 'string' || !SHA256_HEX.test(item.sha256)
+      || !draft || !spec || draft.kind !== source.kind || draft.name !== serverName
+      || draft.enabled !== false || draft.auto_attach !== false || draft.access_tier !== 'readonly') {
+    throw new Error('预览回执无效，未保存。')
+  }
+  if (source.kind === 'skill') {
+    if (typeof spec.content !== 'string' || spec.content !== source.content) throw new Error('预览回执无效，未保存。')
+  } else {
+    const mcp = cloudMcp(source)
+    if (typeof spec.url !== 'string' || spec.url !== mcp.url) throw new Error('预览回执无效，未保存。')
+  }
+  return { id: item.id, sha256: item.sha256, row: cloudRowForSource(source, serverName, item.sha256) }
+}
+
+function parseCloudCapability(raw: unknown, catalog: boolean): CloudCapability {
+  const item = asRecord(raw)
+  if (!item || !['skill', 'mcp', 'tool'].includes(String(item.kind))
+      || typeof item.slug !== 'string' || !item.slug || typeof item.name !== 'string' || !item.name
+      || typeof item.summary !== 'string'
+      || typeof item.status !== 'string' || typeof item.enabled !== 'boolean' || typeof item.auto_attach !== 'boolean'
+      || !['readonly', 'worktree', 'external'].includes(String(item.access_tier))
+      || typeof item.source !== 'string' || !CLOUD_SOURCES.has(item.source) || typeof item.version !== 'string'
+      || !Array.isArray(item.allowed_actions) || item.allowed_actions.some(value => typeof value !== 'string')
+      || typeof item.executable !== 'boolean'
+      || (catalog && typeof item.installed !== 'boolean')) {
+    throw new Error('能力目录响应无效。')
+  }
+  const allowed = item.allowed_actions.filter((value): value is CloudCapabilityAction =>
+    typeof value === 'string' && CLOUD_ACTIONS.has(value as CloudCapabilityAction))
+  return {
+    kind: item.kind as Kind, slug: item.slug, name: item.name, summary: item.summary, status: item.status,
+    enabled: item.enabled, auto_attach: item.auto_attach,
+    ...(catalog ? { installed: item.installed as boolean } : {}),
+    access_tier: item.access_tier as Tier, source: item.source, version: item.version,
+    allowed_actions: allowed, executable: item.executable,
+  }
+}
+
+function parseCloudCapabilities(raw: unknown): CloudCapabilities {
+  const data = asRecord(raw)
+  if (!data || !Array.isArray(data.catalog) || !Array.isArray(data.workspace)
+      || typeof data.can_manage !== 'boolean' || typeof data.can_draft !== 'boolean') {
+    throw new Error('能力目录响应无效。')
+  }
+  return {
+    catalog: data.catalog.map(item => parseCloudCapability(item, true)),
+    workspace: data.workspace.map(item => parseCloudCapability(item, false)),
+    can_manage: data.can_manage,
+    can_draft: data.can_draft,
+  }
+}
+
+function cloudView(item: CloudCapability): CapabilityView {
+  return {
+    kind: item.kind, slug: item.slug, name: item.name, summary: item.summary,
+    category: item.source === 'builtin' ? 'builtin' : '', access_tier: item.access_tier,
+    executors: [], requires: [], enabled: item.enabled, auto_attach: item.auto_attach,
+    worker_env: {}, missing_env_keys: [], env_keys: [], executable: item.executable,
+    ...(item.installed !== undefined ? { installed: item.installed } : {}),
+    sha256: item.version, source: item.source,
+  }
+}
+
+function parseManageReceipt(raw: unknown, action: CloudCapabilityAction,
+  item: Pick<CloudCapability, 'kind' | 'slug' | 'version'>): CloudCapabilityReceipt {
+  const data = asRecord(raw)
+  const expected = action === 'delete' ? 'deleted' : 'managed'
+  if (!data || data.state !== expected || data.kind !== item.kind || data.slug !== item.slug
+      || typeof data.version !== 'string' || !/^[1-9][0-9]{0,8}$/.test(data.version)) {
+    throw new Error('管理回执无效，请重新读取工作区。')
+  }
+  if (action === 'delete') {
+    return { state: 'deleted', kind: item.kind, slug: item.slug, version: data.version, capability: null }
+  }
+  const capability = parseCloudCapability(data.capability, false)
+  if (capability.kind !== item.kind || capability.slug !== item.slug || capability.version !== data.version
+      || capability.source !== 'intranet-http' || capability.access_tier !== 'readonly'
+      || capability.auto_attach !== false) {
+    throw new Error('管理回执无效，请重新读取工作区。')
+  }
+  return { state: 'managed', kind: item.kind, slug: item.slug, version: data.version, capability }
+}
+
 export class KernelTransport {
   readonly workLookupActivity = new TurnLookupActivityState()
 
@@ -123,10 +386,22 @@ export class KernelTransport {
   }
 
   ask(id: string, body: Question) {
+    if (isCloud()) {
+      return this.req<MessageDto>('/user/cloud/daily/send', {
+        method: 'POST', mode: 'same-origin', redirect: 'error', headers: { 'X-Pivot-Intent': 'cloud' },
+        body: JSON.stringify({ ...body, thread: id }),
+      })
+    }
     return this.req<MessageDto>('/user/daily/' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify(body) })
   }
 
   stopDaily(id: string, turn: string) {
+    if (isCloud()) {
+      return this.req('/user/cloud/daily/stop', {
+        method: 'POST', mode: 'same-origin', redirect: 'error', headers: { 'X-Pivot-Intent': 'cloud' },
+        body: JSON.stringify({ thread: id, turn_id: turn }),
+      })
+    }
     return this.req('/user/daily/' + encodeURIComponent(id) + '/stop?turn_id=' + encodeURIComponent(turn), { method: 'POST' })
   }
 
@@ -143,6 +418,14 @@ export class KernelTransport {
   }
 
   private epoch?: string
+  private cloudPreview?: {
+    source: ToolboxSource
+    serverName: string
+    commandId: string
+    ticket: string
+    sha256: string
+    row: ToolboxDraft
+  }
   readonly base: string
   constructor(base = resolveApiBase()) {
     this.base = base
@@ -248,6 +531,15 @@ export class KernelTransport {
   }
 
   uploadAttachment(file: Blob, name: string, signal?: AbortSignal, thread?: string): Promise<AttachmentDto> {
+    if (thread && isCloud()) {
+      return this.req<AttachmentDto>('/user/cloud/daily/attachments', {
+        method: 'POST', body: file, signal, mode: 'same-origin', redirect: 'error',
+        headers: {
+          'Content-Type': 'application/octet-stream', 'X-Attachment-Name': encodeURIComponent(name),
+          'X-Daily-Thread': thread, 'X-Pivot-Intent': 'cloud',
+        },
+      })
+    }
     return this.req(thread ? '/user/daily/' + encodeURIComponent(thread) + '/attachments' : '/user/attachments', { method: 'POST', body: file, signal, headers: { 'Content-Type': 'application/octet-stream', 'X-Attachment-Name': encodeURIComponent(name) } })
   }
 
@@ -388,27 +680,139 @@ export class KernelTransport {
       signal, mode: 'same-origin', redirect: 'error', cache: 'no-store',
     })
   }
-  privateDrafts(signal: AbortSignal) {
-    return this.toolbox('', undefined, signal)
+  private cloudDraft(action: 'preview' | 'confirm' | 'list' | 'publish-skill', body: unknown,
+    commandId: string, signal: AbortSignal) {
+    return this.req<unknown>('/user/capability-drafts/' + action, {
+      method: 'POST', body: JSON.stringify(body), signal, mode: 'same-origin', redirect: 'error', cache: 'no-store',
+      headers: cloudHeaders(commandId),
+    })
   }
-  previewDraft(source: ToolboxSource, signal: AbortSignal) {
-    return this.toolbox('/preview', source, signal)
+  async privateDrafts(signal: AbortSignal): Promise<unknown> {
+    if (!isCloud()) return this.toolbox('', undefined, signal)
+    if (!isIntranetHttp() || this.base !== '/pivot2/api/v1') throw new Error('私有草稿仅支持受保护的内网主人工作台。')
+    const data = asRecord(await this.cloudDraft('list', {}, requestUuid(), signal))
+    if (!data || !Array.isArray(data.drafts)) throw new Error('私有草稿响应无效。')
+    const rows: unknown[] = []
+    for (const raw of data.drafts) {
+      const item = asRecord(raw)
+      if (!item) { rows.push(null); continue }
+      if (item.kind !== 'skill' && item.kind !== 'mcp') continue
+      const converted = cloudDraftFromWire(item)
+      rows.push(converted ?? null)
+    }
+    return rows
   }
-  createDraft(source: ToolboxSource, sha256: string, signal: AbortSignal) {
-    return this.toolbox('', { ...source, sha256, confirm: true }, signal)
+  async previewDraft(source: ToolboxSource, signal: AbortSignal) {
+    if (!isCloud()) return this.toolbox('/preview', source, signal)
+    if (!isIntranetHttp() || this.base !== '/pivot2/api/v1') throw new Error('私有草稿仅支持受保护的内网主人工作台。')
+    const { name, payload } = await cloudSourcePayload(source)
+    const commandId = requestUuid()
+    const preview = parseCloudPreview(await this.cloudDraft('preview', payload, commandId, signal), source, name)
+    this.cloudPreview = { source, serverName: name, commandId, ticket: preview.id, sha256: preview.sha256,
+      row: preview.row }
+    return preview.row
   }
-  publishSkill(slug: string, sha256: string, signal: AbortSignal) {
-    return this.toolbox('/publish', { slug, sha256, confirm: true }, signal)
+  async createDraft(source: ToolboxSource, sha256: string, signal: AbortSignal) {
+    if (!isCloud()) return this.toolbox('', { ...source, sha256, confirm: true }, signal)
+    if (!isIntranetHttp() || this.base !== '/pivot2/api/v1') throw new Error('私有草稿仅支持受保护的内网主人工作台。')
+    const pending = this.cloudPreview
+    if (!pending || pending.source.kind !== source.kind || pending.source.content !== source.content
+        || pending.source.name !== source.name || pending.source.slug !== source.slug
+        || pending.sha256 !== sha256) {
+      throw new Error('预览已失效，请重新预览。')
+    }
+    this.cloudPreview = undefined
+    const result = asRecord(await this.cloudDraft('confirm',
+      { id: pending.ticket, sha256: pending.sha256 }, pending.commandId, signal))
+    if (!result || result.state !== 'private' || result.sha256 !== pending.sha256 || result.enabled !== false) {
+      throw new Error('保存回执无效，请重新核对私有草稿。')
+    }
+    return pending.row
+  }
+  async publishSkill(slug: string, sha256: string, signal: AbortSignal) {
+    if (!isCloud()) return this.toolbox('/publish', { slug, sha256, confirm: true }, signal)
+    if (!isIntranetHttp() || this.base !== '/pivot2/api/v1') throw new Error('私有草稿仅支持受保护的内网主人工作台。')
+    if (!CLOUD_DRAFT_NAME.test(slug) || !SHA256_HEX.test(sha256)) throw new Error('草稿标识或摘要无效。')
+    const commandId = requestUuid()
+    const listing = asRecord(await this.cloudDraft('list', {}, commandId, signal))
+    if (!listing || !Array.isArray(listing.drafts) || typeof listing.id !== 'string'
+        || !PREVIEW_TICKET.test(listing.id)) {
+      throw new Error('请重新核对私有草稿后再加入工作区。')
+    }
+    const matches = listing.drafts.filter(item => {
+      const row = asRecord(item)
+      return row?.kind === 'skill' && row.name === slug
+    })
+    const selected = matches.length === 1 ? asRecord(matches[0]) : null
+    if (!selected || selected.sha256 !== sha256) throw new Error('草稿已变化，请重新核对私有草稿。')
+    const raw = await this.cloudDraft('publish-skill',
+      { name: slug, sha256, confirm: true, id: listing.id }, commandId, signal)
+    const receipt = asRecord(raw)
+    if (!receipt || receipt.state !== 'workspace' || receipt.sha256 !== sha256
+        || typeof receipt.content_sha256 !== 'string' || !SHA256_HEX.test(receipt.content_sha256)
+        || receipt.kind !== 'skill' || receipt.slug !== slug || typeof receipt.name !== 'string'
+        || receipt.enabled !== false || receipt.auto_attach !== false
+        || receipt.access_tier !== 'readonly' || receipt.executable !== false
+        || receipt.source !== 'intranet-http') {
+      throw new Error('加入工作区回执无效，请重新核对。')
+    }
+    return {
+      state: 'workspace' as const, kind: 'skill' as const, slug: receipt.slug, name: receipt.name,
+      enabled: false, auto_attach: false, access_tier: 'readonly', executable: false,
+      sha256: receipt.content_sha256,
+    }
   }
 
-  capabilities(catalog = false, signal?: AbortSignal) {
+  async cloudCapabilities(signal?: AbortSignal): Promise<CloudCapabilities> {
+    if (!isCloud() || this.base !== '/pivot2/api/v1') throw new Error('仅云端同源工作台提供此视图。')
+    return parseCloudCapabilities(await this.req<unknown>('/user/cloud/capabilities', {
+      signal, mode: 'same-origin', redirect: 'error', cache: 'no-store',
+    }))
+  }
+
+  async capabilities(catalog = false, signal?: AbortSignal): Promise<CapabilityView[]> {
+    if (isCloud()) {
+      const snapshot = await this.cloudCapabilities(signal)
+      return (catalog ? snapshot.catalog : snapshot.workspace).map(cloudView)
+    }
     return this.req<CapabilityView[]>('/user/capabilities' + (catalog ? '?catalog_only=true' : ''), { signal })
   }
 
   writeCapability(kind: Kind, slug: string, change: CapabilityWrite) {
+    if (isCloud()) return Promise.reject(new Error('云端工作区只支持明确的改名、启停或删除。'))
     return this.req(`/user/capabilities/${kind}/${encodeURIComponent(slug)}`, {
       method: change.method, headers: { 'X-Command-Id': uid('cmd') }, body: JSON.stringify(change.body),
     })
+  }
+
+  async manageCapability(
+    item: Pick<CloudCapability, 'kind' | 'slug' | 'version'>,
+    action: CloudCapabilityAction,
+    name?: string,
+    signal?: AbortSignal,
+    commandId = requestUuid(),
+  ): Promise<CloudCapabilityReceipt> {
+    if (!isCloud() || !isIntranetHttp() || this.base !== '/pivot2/api/v1') {
+      throw new Error('仅受保护的内网主人工作台可以管理能力。')
+    }
+    if (!CLOUD_ACTIONS.has(action) || item.kind !== 'skill' || !CLOUD_DRAFT_NAME.test(item.slug)
+        || !/^[1-9][0-9]{0,8}$/.test(item.version) || !UUID_V4.test(commandId)) {
+      throw new Error('管理请求无效。')
+    }
+    const body: Record<string, unknown> = {
+      action, kind: item.kind, slug: item.slug, version: item.version,
+    }
+    if (action === 'rename') {
+      const value = typeof name === 'string' ? name.trim() : ''
+      if (!value || value.length > 60) throw new Error('请填写不超过 60 个字符的显示名称。')
+      body.name = value
+    }
+    if (action === 'delete') body.confirm = true
+    const raw = await this.req<unknown>('/user/cloud/capabilities/manage', {
+      method: 'POST', signal, mode: 'same-origin', redirect: 'error', cache: 'no-store',
+      headers: cloudHeaders(commandId), body: JSON.stringify(body),
+    })
+    return parseManageReceipt(raw, action, item)
   }
 
   savePreference(key: string, value: string | null): Promise<Record<string, string>> {

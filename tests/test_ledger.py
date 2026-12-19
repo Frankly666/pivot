@@ -2,16 +2,34 @@
 
 from __future__ import annotations
 
-import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, func, select, text
+from sqlalchemy.exc import IntegrityError
 
 from pivot_ledger import Ledger, LedgerError, RedactionError, TaskSpec, WorkerEventKind, WorkerEventV2
+import pivot_ledger.api as ledger_api
 from pivot_ledger import schema as S
 from pivot_ledger.types import utcnow
+
+
+@contextmanager
+def _after_sql(ledger: Ledger, predicate, callback):
+    fired = []
+
+    def after_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+        if not fired and predicate(statement):
+            fired.append(True)
+            callback()
+
+    event.listen(ledger._engine, "after_cursor_execute", after_cursor_execute)
+    try:
+        yield fired
+    finally:
+        event.remove(ledger._engine, "after_cursor_execute", after_cursor_execute)
 
 
 def _enroll(ledger: Ledger, name: str = "w1", labels: dict | None = None, cap: int = 2) -> str:
@@ -216,5 +234,100 @@ def test_progress_headline_reaches_wall_but_heartbeat_does_not(database: str):
         assert wall() == ("working", "已扫描 12 个文件，未见异常")
         assert ledger.ingest_event(wid, event("e_hb2", WorkerEventKind.HEARTBEAT, "心跳")).status == "accepted"
         assert wall() == ("working", "已扫描 12 个文件，未见异常")
+    finally:
+        ledger.dispose()
+
+
+def test_accept_message_rechecks_owner_after_locks_and_flushes(database: str):
+    ledger = Ledger(database)
+    try:
+        allowed = [True]
+
+        def check_owner():
+            if not allowed[0]:
+                raise LedgerError("owner_expired", "主人会话已失效。", status=403)
+
+        def expire():
+            allowed[0] = False
+
+        with _after_sql(ledger, lambda sql: "pg_advisory_xact_lock" in sql, expire) as fired:
+            with pytest.raises(LedgerError) as exc:
+                ledger.accept_message_with_receipt(
+                    "user:primary", "fresh-session-lock", "hello", channel="web", check_owner=check_owner)
+        assert exc.value.status == 403 and fired == [True]
+
+        allowed[0] = True
+        with _after_sql(ledger, lambda sql: "FROM messages" in sql and "FOR UPDATE" in sql, expire) as fired:
+            with pytest.raises(LedgerError) as exc:
+                ledger.accept_message_with_receipt(
+                    "user:primary", "fresh-message-lock", "hello", channel="web", check_owner=check_owner)
+        assert exc.value.status == 403 and fired == [True]
+
+        allowed[0] = True
+        with _after_sql(ledger, lambda sql: "INSERT INTO idempotency" in sql, expire) as fired:
+            with pytest.raises(LedgerError) as exc:
+                ledger.accept_message_with_receipt(
+                    "user:primary", "fresh-commit-boundary", "hello", channel="web", check_owner=check_owner)
+        assert exc.value.status == 403 and fired == [True]
+
+        with ledger.readonly() as db:
+            assert db.scalar(select(func.count()).select_from(S.Message)) == 0
+            assert db.scalar(select(func.count()).select_from(S.Idempotency)) == 0
+            assert db.scalar(select(func.count()).select_from(S.Session)) == 0
+
+        original = ledger.accept_message_with_receipt("user:primary", "replay-lock", "hello", channel="web")
+        assert original.duplicate is False
+        allowed[0] = True
+        with _after_sql(ledger, lambda sql: "FROM messages" in sql and "FOR UPDATE" in sql, expire) as fired:
+            with pytest.raises(LedgerError) as exc:
+                ledger.accept_message_with_receipt(
+                    "user:primary", "replay-lock", "hello", channel="web", check_owner=check_owner)
+        assert exc.value.status == 403 and fired == [True]
+
+        replay = ledger.accept_message_with_receipt("user:primary", "replay-lock", "hello", channel="web")
+        assert replay.duplicate is True
+        assert replay.view.id == original.view.id and replay.view.turn_id == original.view.turn_id
+        public = ledger.accept_message("user:primary", "replay-lock", "hello", channel="web")
+        assert public.id == original.view.id
+        with ledger.readonly() as db:
+            assert db.scalar(select(func.count()).select_from(S.Message).where(
+                S.Message.session_id == "user:primary")) == 1
+            assert db.scalar(select(func.count()).select_from(S.Idempotency)) == 1
+    finally:
+        ledger.dispose()
+
+
+def test_accept_message_conflict_recovery_rechecks_owner_after_message_lock(database: str, monkeypatch):
+    ledger = Ledger(database)
+    try:
+        original = ledger.accept_message_with_receipt("user:primary", "conflict-lock", "hello", channel="web")
+        assert original.duplicate is False
+
+        def raise_conflict(*args, **kwargs):
+            raise IntegrityError("INSERT INTO messages", {}, RuntimeError("duplicate"))
+
+        monkeypatch.setattr(ledger_api, "accept_message_in_tx", raise_conflict)
+        allowed = [True]
+
+        def check_owner():
+            if not allowed[0]:
+                raise LedgerError("owner_expired", "主人会话已失效。", status=403)
+
+        recovered = ledger.accept_message_with_receipt(
+            "user:primary", "conflict-lock", "hello", channel="web", check_owner=check_owner)
+        assert recovered.duplicate is True
+        assert recovered.view.id == original.view.id and recovered.view.turn_id == original.view.turn_id
+
+        allowed[0] = True
+        with _after_sql(ledger, lambda sql: "FROM messages" in sql and "FOR UPDATE" in sql,
+                        lambda: allowed.__setitem__(0, False)) as fired:
+            with pytest.raises(LedgerError) as exc:
+                ledger.accept_message_with_receipt(
+                    "user:primary", "conflict-lock", "hello", channel="web", check_owner=check_owner)
+        assert exc.value.status == 403 and fired == [True]
+        with ledger.readonly() as db:
+            assert db.scalar(select(func.count()).select_from(S.Message).where(
+                S.Message.session_id == "user:primary")) == 1
+            assert db.scalar(select(func.count()).select_from(S.Idempotency)) == 1
     finally:
         ledger.dispose()

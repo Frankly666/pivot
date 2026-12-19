@@ -1,5 +1,7 @@
 """Owner-scoped, answer-only conversations. No work session id is accepted here."""
 import asyncio
+import re
+from collections.abc import Callable
 from urllib.parse import unquote
 from uuid import UUID
 
@@ -9,11 +11,17 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from pivot_app.api.contracts import AttachmentDto, AttachmentRefReq
-from pivot_app.attachments import AttachmentStore, MAX_ATTACHMENT_BYTES
+from pivot_app.attachments import AttachmentStore, MAX_ATTACHMENT_BYTES, detect_content
 from pivot_app.model_catalog import selected_model
 from pivot_ledger import schema as S
-from pivot_ledger.types import MessageView, sha256_text
+from pivot_ledger.types import LedgerError, MessageView, sha256_text
 from pivot_ledger.views import msg_to_view
+
+CLOUD_THREAD_HEADER = "x-daily-thread"
+CLOUD_DAILY_OWNER_ATTR = "daily_owner_context"
+CLOUD_DAILY_MEDIA_TYPES = frozenset({"image/png", "image/jpeg"})
+_INSTANCE_ID = re.compile(r"[0-9a-f]{32}")
+_CLOUD_PREFIX = re.compile(r"daily:[0-9a-f]{64}:")
 
 
 class Question(BaseModel):
@@ -23,12 +31,114 @@ class Question(BaseModel):
     attachments: list[AttachmentRefReq] = Field(default_factory=list, max_length=4)
 
 
+class CloudQuestion(Question):
+    thread: UUID
+
+
+class CloudStop(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    thread: UUID
+    turn_id: str = Field(min_length=1, max_length=128)
+
+
+def _call(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except LedgerError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from None
+
+
+def cloud_owner_prefix(instance_id: str) -> str:
+    """Stable per-instance Daily prefix derived only from the trusted launch instance id."""
+    if not isinstance(instance_id, str) or _INSTANCE_ID.fullmatch(instance_id) is None:
+        raise ValueError("云端实例标识无效，必须是 32 位小写十六进制。")
+    return "daily:" + sha256_text("pivot/daily-owner/v2:" + instance_id) + ":"
+
+
+def bind_cloud_owner_context(app_state, instance_id: str) -> str:
+    prefix = cloud_owner_prefix(instance_id)
+    existing = getattr(app_state, CLOUD_DAILY_OWNER_ATTR, None)
+    if existing is not None and existing != prefix:
+        raise RuntimeError("云端日常对话归属上下文已绑定其他实例，拒绝覆盖。")
+    setattr(app_state, CLOUD_DAILY_OWNER_ATTR, prefix)
+    return prefix
+
+
+def cloud_owner_prefix_from_state(app_state) -> str:
+    prefix = getattr(app_state, CLOUD_DAILY_OWNER_ATTR, None)
+    if not isinstance(prefix, str) or _CLOUD_PREFIX.fullmatch(prefix) is None:
+        raise HTTPException(503, "云端日常对话尚未绑定实例归属。")
+    return prefix
+
+
+def cloud_thread_session(prefix: str, thread: UUID) -> str:
+    if not isinstance(prefix, str) or _CLOUD_PREFIX.fullmatch(prefix) is None:
+        raise ValueError("云端日常对话归属前缀无效。")
+    return prefix + str(thread)
+
+
+def owner_prefix(request: Request, settings, local_owner: str) -> str:
+    if (getattr(settings, "cloud_origin", "")
+            or getattr(request.app.state, CLOUD_DAILY_OWNER_ATTR, None) is not None):
+        from pivot_cloud.auth import require_cloud_owner
+        require_cloud_owner(request, settings)
+        return cloud_owner_prefix_from_state(request.app.state)
+    return "daily:" + sha256_text(local_owner) + ":"
+
+
+async def ask_daily(ledger, runner, bus, settings, sid: str, req: Question, *, call=None,
+                    check_owner: Callable[[], None] | None = None) -> MessageView:
+    call = call or _call
+    if req.text.lstrip().startswith(("/安装", "/确认安装")):
+        raise HTTPException(422, "请使用工作台的私有能力预览入口。")
+    allowed_media_types = CLOUD_DAILY_MEDIA_TYPES if getattr(settings, "cloud_origin", "") else None
+    accepted = await asyncio.to_thread(call, ledger.accept_message_with_receipt, sid, str(req.client_message_id),
+        req.text, channel='web', attachments=[a.model_dump() for a in req.attachments],
+        model=selected_model(ledger, settings), check_owner=check_owner,
+        allowed_media_types=allowed_media_types)
+    row = accepted.view
+    if not accepted.duplicate and row.status in ('pending', 'processing'):
+        bus.publish('message', {'message': row.model_dump(mode='json')}, session_id=sid)
+        runner.schedule(row.turn_id, session_id=sid, channel='web')
+    return row
+
+
+async def save_attachment(ledger, settings, sid: str, body: bytes, name: str, *, images_only: bool = False,
+                          call=None, check_owner: Callable[[], None] | None = None) -> dict:
+    call = call or _call
+    if len(body) > MAX_ATTACHMENT_BYTES:
+        raise HTTPException(413, '附件超过 8 MiB')
+    if images_only:
+        media_type, _ = call(detect_content, body)
+        if media_type not in ('image/png', 'image/jpeg'):
+            raise HTTPException(422, '仅支持有效 PNG/JPEG 图片附件。')
+    store = AttachmentStore(ledger, settings)
+    return await asyncio.to_thread(call, store.create, sid, body, name, check_owner=check_owner)
+
+
+async def stop_daily(ledger, runner, bus, sid: str, turn_id: str, *, call=None,
+                     check_owner: Callable[[], None] | None = None) -> dict:
+    call = call or _call
+    stopped, changed = await asyncio.to_thread(call, ledger.request_turn_stop_once, turn_id, sid,
+                                               check_owner=check_owner)
+    if changed:
+        runner.request_stop(turn_id)
+        bus.publish("message", {"message": stopped.model_dump(mode="json")}, session_id=sid, channel=stopped.channel)
+        bus.publish("turn", {"phase": "end", "turn_id": turn_id, "status": "aborted", "task_ids": []}, session_id=sid, channel=stopped.channel)
+        runner.claim_next(sid)
+    return {"aborted": stopped.status == "aborted", "status": stopped.status, "turn_id": turn_id, "session_id": sid}
+
+
 def register(router, ledger, runner, bus, settings, owner, call, abort):
-    def prefix(sid=Depends(owner)):
-        return 'daily:' + sha256_text(sid) + ':'
+    def prefix(request: Request, sid: str = Depends(owner)):
+        return owner_prefix(request, settings, sid)
 
     def scope(thread: UUID, base=Depends(prefix)):
         return base + str(thread)
+
+    def local_write_only():
+        if getattr(settings, "cloud_origin", ""):
+            raise HTTPException(403, "云端日常对话请使用受保护的专用入口。")
 
     @router.get('/daily')
     def history(base=Depends(prefix)):
@@ -47,26 +157,19 @@ def register(router, ledger, runner, bus, settings, owner, call, abort):
 
     @router.post('/daily/{thread}', response_model=MessageView)
     async def ask(req: Question, sid=Depends(scope)):
-        if req.text.lstrip().startswith(("/安装", "/确认安装")):
-            raise HTTPException(422, "请使用工作台的私有能力预览入口。")
-        row = await asyncio.to_thread(call, ledger.accept_message, sid, str(req.client_message_id),
-            req.text, channel='web', attachments=[a.model_dump() for a in req.attachments],
-            model=selected_model(ledger,settings))
-        if row.status in ('pending','processing'):
-            bus.publish('message', {'message':row.model_dump(mode='json')}, session_id=sid)
-            runner.schedule(row.turn_id, session_id=sid, channel='web')
-        return row
+        local_write_only()
+        return await ask_daily(ledger, runner, bus, settings, sid, req, call=call)
 
     @router.post('/daily/{thread}/attachments', response_model=AttachmentDto)
     async def upload(request: Request, x_attachment_name: str = Header(default=''), sid=Depends(scope)):
+        local_write_only()
         body = await request.body()
-        if len(body)>MAX_ATTACHMENT_BYTES:
-            raise HTTPException(413,'附件超过 8 MiB')
-        return call(AttachmentStore(ledger,settings).create,sid,body,unquote(x_attachment_name))
+        return await save_attachment(ledger, settings, sid, body, unquote(x_attachment_name), call=call)
 
     @router.post('/daily/{thread}/stop')
     async def stop(turn_id: str, sid=Depends(scope)):
-        return await abort(turn_id, sid)
+        local_write_only()
+        return await stop_daily(ledger, runner, bus, sid, turn_id, call=call)
 
     @router.get('/daily/{thread}/stream', response_class=StreamingResponse,
                 responses={200:{'content':{'text/event-stream':{}}}})

@@ -1,9 +1,11 @@
 /** Exercise the real mounted agent catalogue with an isolated transport. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act } from 'react'
 import { MantineProvider } from '@mantine/core'
 import type { ExecutorProfileDto, ExecutorProfilesDto, JoinCodeCreatedDto, LocalSetupResultDto } from '../src/contracts/api'
 import type { KernelTransport } from '../src/lib/transport'
 import ExecutorsPane from '../src/features/settings/ExecutorsPane'
+import { CloudSetup } from '../src/features/settings/CloudSetup'
 import { EXECUTOR_CATALOG, WORKER_CLASSES } from '../src/features/settings/executorCatalog'
 import { SETTINGS_PANES } from '../src/registry/settings'
 import { INITIAL_STATE } from '../src/lib/store'
@@ -270,5 +272,282 @@ describe('执行器目录和接入', () => {
     expect(second.getAttribute('data-expanded')).toBe(true)
     expect(second.textContent).toContain('pi --version')
     expect(second.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('Pi')
+  })
+})
+
+const CLOUD_MODEL_STATUS = {
+  catalog_state: 'empty',
+  models: [],
+  selected: null,
+  verified_at: null,
+  worker: 'unavailable',
+}
+const CLOUD_EXECUTOR_IDS = ['claude-code', 'codex', 'pi', 'cursor'] as const
+type CloudExecutorId = (typeof CLOUD_EXECUTOR_IDS)[number]
+type CloudExecutorState = 'unconfigured' | 'partial' | 'online'
+type CloudExecutorEntry = {
+  id: CloudExecutorId
+  state: CloudExecutorState
+  reason: 'no_registration' | 'pending_report' | 'stale' | 'paused' | 'missing_adapter' | 'revoked' | null
+  online_nodes: number
+  last_report_at: string | null
+}
+type CloudExecutorStatus = {
+  checked_at: string
+  valid_until: string
+  state: CloudExecutorState
+  last_report_at: string | null
+  nodes: {
+    total: number
+    online: number
+    pending_report: number
+    stale: number
+    paused: number
+    revoked: number
+    unclassified: number
+  }
+  executors: CloudExecutorEntry[]
+}
+type CloudFetchReply = CloudExecutorStatus | (() => Response | Promise<Response>)
+
+function emptyCloudExecutorStatus(): CloudExecutorStatus {
+  const now = Date.now()
+  return {
+    checked_at: new Date(now).toISOString(),
+    valid_until: new Date(now + 90_000).toISOString(),
+    state: 'unconfigured',
+    last_report_at: null,
+    nodes: { total: 0, online: 0, pending_report: 0, stale: 0, paused: 0, revoked: 0, unclassified: 0 },
+    executors: CLOUD_EXECUTOR_IDS.map((id): CloudExecutorEntry => ({
+      id, state: 'unconfigured', reason: 'no_registration', online_nodes: 0, last_report_at: null,
+    })),
+  }
+}
+
+function onlineCloudExecutorStatus(validForMs = 90_000): CloudExecutorStatus {
+  const now = Date.now()
+  const report = new Date(now - 5_000).toISOString()
+  return {
+    checked_at: new Date(now).toISOString(),
+    valid_until: new Date(now + validForMs).toISOString(),
+    state: 'online',
+    last_report_at: report,
+    nodes: { total: 1, online: 1, pending_report: 0, stale: 0, paused: 0, revoked: 0, unclassified: 0 },
+    executors: CLOUD_EXECUTOR_IDS.map((id): CloudExecutorEntry => id === 'claude-code'
+      ? { id, state: 'online', reason: null, online_nodes: 1, last_report_at: report }
+      : { id, state: 'partial', reason: 'missing_adapter', online_nodes: 0, last_report_at: null }),
+  }
+}
+
+function cloudFetch(replies: CloudFetchReply[]) {
+  let index = 0
+  return vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+    const url = String(input)
+    if (url.endsWith('/cloud/executor-status')) {
+      const reply = replies[Math.min(index++, replies.length - 1)]
+      if (typeof reply === 'function') return await reply()
+      return new Response(JSON.stringify(reply), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    if (url.endsWith('/cloud/status')) {
+      return new Response(JSON.stringify(CLOUD_MODEL_STATUS), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    throw new Error('unexpected fetch: ' + url)
+  })
+}
+
+const executorFetches = (fetcher: ReturnType<typeof cloudFetch>) =>
+  fetcher.mock.calls.filter(([input]) => String(input).endsWith('/cloud/executor-status'))
+
+async function waitExecutorState(host: Node, state: string) {
+  await vi.waitFor(() => {
+    expect(host.querySelector('[data-executor-state]')?.getAttribute('data-executor-state')).toBe(state)
+  })
+}
+
+async function settleCloud(ms = 0) {
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, ms)) })
+}
+
+async function waitExecutorReady(host: Node) {
+  await vi.waitFor(() => {
+    expect(String(host.querySelector('[data-executor-check]')!.getAttribute('aria-busy'))).toBe('false')
+  })
+}
+
+describe('CloudSetup 执行器引导', () => {
+  it('空实例仍展示四步真实引导且不提供假按钮', async () => {
+    const fetcher = cloudFetch([emptyCloudExecutorStatus()])
+    vi.stubGlobal('fetch', fetcher)
+    const dispatch = { refreshModels: vi.fn(async () => undefined) }
+    const { host, unmount } = await mount(el(CloudSetup, { dispatch }))
+    try {
+      await settleCloud()
+      await waitExecutorState(host, 'unconfigured')
+      await waitExecutorReady(host)
+      expect(host.querySelectorAll('[data-cloud-step]').map(node => node.getAttribute('data-cloud-step')))
+        .toEqual(['status', 'presets', 'terminal', 'recheck'])
+      expect(host.querySelector('[data-executor-state="unconfigured"]')).not.toBeNull()
+      expect(host.querySelectorAll('.is-online')).toHaveLength(0)
+      expect(host.textContent).toContain('未配置仅表示尚未看到节点登记记录，不代表服务器未安装 CLI')
+      const links: Record<CloudExecutorId, string> = {
+        'claude-code': 'https://code.claude.com/docs',
+        codex: 'https://github.com/openai/codex',
+        pi: 'https://pi.dev',
+        cursor: 'https://cursor.com/cli',
+      }
+      for (const id of CLOUD_EXECUTOR_IDS) {
+        const link = host.querySelector(`[data-preset="${id}"]`)!.querySelector('a')!
+        expect(link.getAttribute('href')).toBe(links[id])
+        expect(link.getAttribute('target')).toBe('_blank')
+        expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+      }
+      expect(host.querySelector('[data-preset="claude-code"]')!.textContent).toContain('唯一内置适配器')
+      for (const id of ['codex', 'pi', 'cursor'] as const) {
+        const preset = host.querySelector(`[data-preset="${id}"]`)!
+        expect(preset.textContent).not.toContain('唯一内置适配器')
+        expect(preset.textContent).toContain('待节点实报')
+      }
+      for (const id of ['gemini', 'opencode', 'goose']) {
+        expect(host.querySelector(`[data-future-preset="${id}"]`)!.textContent).toContain('尚未接入')
+      }
+      const terminal = host.querySelector('[data-cloud-step="terminal"]')!
+      expect(terminal.querySelectorAll('code').map(node => node.textContent))
+        .toEqual(['claude --version', 'codex --version', 'pi --version', 'cursor-agent --version'])
+      expect(host.textContent).not.toMatch(/Worker 未启用|一键安装|一键配置|生成并复制说明|接入码|加入/)
+      const buttons = host.querySelectorAll('button')
+      expect(host.querySelector('[data-executor-check]')!.getAttribute('aria-label')).toBe('重新检查')
+      expect(buttons.every(node => !/加入|安装|复制|配置本机|一键/.test(node.textContent))).toBe(true)
+      expect(host.querySelector('[data-guide-connect]')).toBeNull()
+      expect(host.querySelector('.agent-setup')).toBeNull()
+      expect(dispatch.refreshModels).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+    }
+  })
+
+  it('在线状态展示真实结果且额外敏感字段不进入页面', async () => {
+    const base = onlineCloudExecutorStatus()
+    const withExtras = {
+      ...base,
+      token: 'top-secret-token',
+      nodes: { ...base.nodes, raw_labels: { token: 'nested-secret' } },
+      executors: base.executors.map(entry => ({ ...entry, command: 'raw-command-secret', path: '/srv/secret' })),
+    }
+    const fetcher = cloudFetch([withExtras])
+    vi.stubGlobal('fetch', fetcher)
+    const dispatch = { refreshModels: vi.fn(async () => undefined) }
+    const { host, unmount } = await mount(el(CloudSetup, { dispatch }))
+    try {
+      await settleCloud()
+      await waitExecutorState(host, 'online')
+      const badge = host.querySelector('[data-executor-state="online"]')!
+      expect(badge.className).toContain('is-online')
+      expect(host.querySelector('[data-preset="claude-code"]')!.getAttribute('data-preset-state')).toBe('online')
+      expect(host.querySelector('[data-preset="codex"]')!.getAttribute('data-preset-state')).toBe('partial')
+      expect(host.textContent).not.toMatch(/top-secret-token|nested-secret|raw-command-secret|\/srv\/secret/)
+      const calls = executorFetches(fetcher)
+      expect(calls).toHaveLength(1)
+      expect(calls[0][1]).toMatchObject({
+        mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+      })
+      expect(calls[0][1]?.method ?? 'GET').toBe('GET')
+      expect(calls[0][1]?.body).toBeUndefined()
+    } finally {
+      unmount()
+    }
+  })
+
+  it('字段不兼容时显示状态未确认且不保留绿色', async () => {
+    const base = onlineCloudExecutorStatus()
+    const incompatible = { ...base, executors: base.executors.slice(0, 3) }
+    vi.stubGlobal('fetch', cloudFetch([incompatible]))
+    const dispatch = { refreshModels: vi.fn(async () => undefined) }
+    const { host, unmount } = await mount(el(CloudSetup, { dispatch }))
+    try {
+      await settleCloud()
+      await waitExecutorState(host, 'unknown')
+      expect(host.querySelectorAll('.is-online')).toHaveLength(0)
+      expect(host.querySelectorAll('[data-executor-state="online"]')).toHaveLength(0)
+      expect(host.querySelectorAll('[data-preset-state="online"]')).toHaveLength(0)
+    } finally {
+      unmount()
+    }
+  })
+
+  it('重新检查断线时清除在线状态且不保留绿色', async () => {
+    const fetcher = cloudFetch([
+      onlineCloudExecutorStatus(),
+      () => Promise.reject(new Error('offline')),
+    ])
+    vi.stubGlobal('fetch', fetcher)
+    const dispatch = { refreshModels: vi.fn(async () => undefined) }
+    const { host, unmount } = await mount(el(CloudSetup, { dispatch }))
+    try {
+      await settleCloud()
+      await waitExecutorState(host, 'online')
+      expect(host.querySelector('.is-online')).not.toBeNull()
+      await waitExecutorReady(host)
+      await fire(host.querySelector('[data-executor-check]')!, 'click')
+      await settleCloud()
+      await waitExecutorState(host, 'unknown')
+      expect(host.querySelectorAll('.is-online')).toHaveLength(0)
+      expect(host.querySelectorAll('[data-executor-state="online"]')).toHaveLength(0)
+      expect(host.querySelectorAll('[data-preset-state="online"]')).toHaveLength(0)
+      expect(executorFetches(fetcher)).toHaveLength(2)
+    } finally {
+      unmount()
+    }
+  })
+
+  it('手动重新检查只发同源只读 GET 并更新界面', async () => {
+    const fetcher = cloudFetch([emptyCloudExecutorStatus(), onlineCloudExecutorStatus()])
+    vi.stubGlobal('fetch', fetcher)
+    const dispatch = { refreshModels: vi.fn(async () => undefined) }
+    const { host, unmount } = await mount(el(CloudSetup, { dispatch }))
+    try {
+      await settleCloud()
+      await waitExecutorState(host, 'unconfigured')
+      await waitExecutorReady(host)
+      await fire(host.querySelector('[data-executor-check]')!, 'click')
+      await settleCloud()
+      await waitExecutorState(host, 'online')
+      const calls = executorFetches(fetcher)
+      expect(calls).toHaveLength(2)
+      for (const [, init] of calls) {
+        expect(init).toMatchObject({
+          mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+        })
+        expect(init?.method ?? 'GET').toBe('GET')
+        expect(init?.body).toBeUndefined()
+      }
+      expect(fetcher.mock.calls.filter(([input]) => String(input).endsWith('/cloud/status'))).toHaveLength(1)
+      expect(fetcher.mock.calls.some(([input]) => String(input).endsWith('/verify'))).toBe(false)
+      expect(dispatch.refreshModels).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+    }
+  })
+
+  it('节点状态过期后自动清除在线并重新读取', async () => {
+    const fetcher = cloudFetch([onlineCloudExecutorStatus(300), emptyCloudExecutorStatus()])
+    vi.stubGlobal('fetch', fetcher)
+    const dispatch = { refreshModels: vi.fn(async () => undefined) }
+    const { host, unmount } = await mount(el(CloudSetup, { dispatch }))
+    try {
+      await settleCloud()
+      await waitExecutorState(host, 'online')
+      expect(host.querySelector('.is-online')).not.toBeNull()
+      await settleCloud(600)
+      await waitExecutorState(host, 'unconfigured')
+      expect(host.querySelectorAll('.is-online')).toHaveLength(0)
+      expect(host.querySelectorAll('[data-preset-state="online"]')).toHaveLength(0)
+      expect(executorFetches(fetcher)).toHaveLength(2)
+    } finally {
+      unmount()
+    }
   })
 })

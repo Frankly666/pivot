@@ -55,19 +55,14 @@
   .pivot-release__details { min-height: 32px; }
 }
 
-.mc-rail__footer:has(.pivot-update-trigger) { position: relative; }
-.pivot-update-trigger { min-height: 25px; padding: 1px 7px; white-space: nowrap; color: #5148df;
+.mc-rail__footer:has(> .mc-rail-download) { position: relative; }
+.mc-rail__footer > .mc-rail-download { inline-size: 44px; }
+.pivot-update-trigger.is-settings { min-height: 25px; padding: 1px 7px; white-space: nowrap; color: #5148df;
   background: #f4f3ff; border: 1px solid #c6c8ff; border-radius: 99px; font: 600 11.5px/18px var(--p2-font, system-ui);
   cursor: pointer; }
-.mc-rail__footer > .pivot-update-trigger { position: absolute; top: -31px; left: 50%; translate: -50% 0; }
-/* Keep the full 下载中 label if the wave badge has no space. */
-.mc-rail__footer:has(> .mc-rail-download) > .pivot-update-trigger[data-download] { opacity: 0; }
-.mc-rail__footer:not(:has(> .mc-rail-download)) > .pivot-update-trigger[data-download] {
-  position: relative; inset: auto; translate: none; min-width: 0; max-width: 100%; padding-inline: 3px;
-}
-.mc-rail__footer > .pivot-update-trigger:focus-visible { opacity: 1; z-index: 1; outline: 2px solid var(--ds-ring); }
-.pivot-update-trigger:hover { background: #edeaff; }
-.dark .pivot-update-trigger { background: #262039; color: #d9d2ff; border-color: #6354a5; }
+.pivot-update-trigger.is-settings:focus-visible { outline: 2px solid var(--ds-ring); outline-offset: 2px; }
+.pivot-update-trigger.is-settings:hover { background: #edeaff; }
+.dark .pivot-update-trigger.is-settings { background: #262039; color: #d9d2ff; border-color: #6354a5; }
 .pivot-update-panel {
   --update-top: max(12px, env(safe-area-inset-top));
   --update-right: max(12px, env(safe-area-inset-right));

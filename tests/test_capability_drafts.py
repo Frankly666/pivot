@@ -9,6 +9,7 @@ from pivot_app.capabilities import CapabilityStore
 from pivot_app.plugin import PluginRegistry
 from pivot_ledger import schema as S
 from pivot_ledger.equipment import library_entries, resolve_task_equipment
+from pivot_ledger.types import utcnow
 from tests.test_workflow_imports import HOST, ROOT, Store, client
 
 API = "/api/v1/user/capabilities/drafts"
@@ -22,6 +23,15 @@ class PrivateStore(Store):
     def get(self, cls, key):
         assert cls is S.Setting
         return self.rows.get(key)
+
+    def add(self, row):
+        assert isinstance(row, S.Setting)
+        assert (row.namespace, row.key) not in self.rows
+        self.rows[row.namespace, row.key] = row
+        self.writes += 1
+
+    def flush(self):
+        pass
 
     def scalars(self, stmt):
         # Reuse the Settings simulator while ignoring its SQL limit parameter.
@@ -75,7 +85,11 @@ async def test_private_then_explicit_create_only_disabled_skill(monkeypatch):
         installed = next(r.json() for r in replies if r.status_code == 200)
         assert not installed["enabled"] and not installed["auto_attach"] and installed["access_tier"] == "readonly"
         assert installed.get("content") is None and blobs[installed["sha256"]] == BODY["content"].encode()
-        assert list(library_entries(store)) == ["skill:stock-check"] and store.writes == 2
+        saved = store.rows[("capability", "skill:stock-check")].value
+        assert saved["source"] == "user" and saved["version"] == 1
+        assert saved["enabled"] is False and saved["auto_attach"] is False and saved["access_tier"] == "readonly"
+        assert store.rows[("capability_version", "skill:stock-check")].value == {"last_version": 1}
+        assert list(library_entries(store)) == ["skill:stock-check"] and store.writes == 3
         assert not resolve_task_equipment(store, access="readonly", executor="claude-code",
                                           selected=["skill:stock-check"])
         assert (await web.post(PREVIEW, json=BODY)).status_code == 409
@@ -215,3 +229,51 @@ async def test_storage_error_is_not_reported_as_success_and_does_not_echo_privat
         monkeypatch.setattr(store, "scalars", broken)
         response = await web.get(API)
         assert response.status_code == 503 and "private-text" not in response.text
+
+
+def test_save_and_publish_flush_before_final_guard(monkeypatch):
+    from types import SimpleNamespace
+
+    from pivot_app.api.capability_drafts import _publish, _save
+    from pivot_app.api.draft_input import DraftRequest, PublishSkill, parse_draft
+
+    store, events, blobs = PrivateStore(), [], {}
+    plugins = PluginRegistry([])
+    draft = parse_draft(DraftRequest(kind="skill", slug="flush-order", name="flush-order",
+                                     content=BODY["content"]))
+
+    def put(self, content):
+        digest = hashlib.sha256(content.encode()).hexdigest()
+        blobs[digest] = content.encode()
+        return digest
+
+    monkeypatch.setattr(CapabilityStore, "put", put)
+    monkeypatch.setattr(CapabilityStore, "read", lambda self, key: blobs[key])
+    original_add, original_flush = store.add, store.flush
+
+    def add(row):
+        events.append("add")
+        original_add(row)
+
+    def flush():
+        events.append("flush")
+        original_flush()
+
+    monkeypatch.setattr(store, "add", add)
+    monkeypatch.setattr(store, "flush", flush)
+
+    def check():
+        events.append("check")
+
+    _save(store, "local-owner-a", plugins, draft, create_only=True, before_write=check)
+    assert events == ["check", "check", "add", "flush", "check"]
+
+    events.clear()
+    store.rows[("toolbox_versions", "skill:flush-order")] = S.Setting(
+        namespace="toolbox_versions", key="skill:flush-order",
+        value=draft.model_dump(mode="json"), updated_at=utcnow(),
+    )
+    settings = SimpleNamespace(root_dir=ROOT, artifacts_dir=None)
+    body = PublishSkill(slug="flush-order", sha256=draft.sha256, confirm=True)
+    _publish(store, settings, plugins, "toolbox_versions", body, before_write=check)
+    assert events == ["check", "check", "check", "add", "add", "flush", "check"]

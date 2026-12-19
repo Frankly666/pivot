@@ -24,6 +24,7 @@ const modalSrc = readFileSync(new URL('../src/features/settings/SettingsModal.ts
 const chromeSrc = readFileSync(new URL('../src/features/settings/settingsChrome.tsx', import.meta.url), 'utf8')
 const appShellSrc = readFileSync(new URL('../src/features/shell/AppShell.tsx', import.meta.url), 'utf8')
 const appearanceSrc = readFileSync(new URL('../src/features/settings/SchemaSettingsPane.tsx', import.meta.url), 'utf8')
+const releaseUpdateSrc = readFileSync(new URL('../src/features/settings/ReleaseUpdate.tsx', import.meta.url), 'utf8')
 
 const noopDispatch = {
   setTheme: () => undefined,
@@ -88,6 +89,16 @@ describe('SA-45 · Multica settings chrome shell', () => {
     expect(appShellSrc).toContain('sa41-card--settings')
     expect(appShellSrc).toContain('Multica full-page settings')
     expect(appShellSrc).not.toMatch(/settingsOpen \? \(\s*<Suspense[\s\S]*SettingsModalHost[\s\S]*\) : null/)
+  })
+
+  it('keeps version details and the single manual update entry in settings', () => {
+    expect(modalSrc).toContain('{(!isCloud() || isIntranetHttp()) && <ReleaseStatus />}')
+    expect(modalSrc.match(/<ReleaseStatus \/>/g)).toHaveLength(1)
+    expect(modalSrc.match(/<ReleaseUpdate settings \/>/g)).toHaveLength(1)
+    expect(releaseUpdateSrc).toContain('className="pivot-update-trigger is-settings"')
+    expect(releaseUpdateSrc).not.toContain('className="pivot-update-trigger"')
+    expect(releaseUpdateSrc).toContain('重新检查')
+    expect(releaseUpdateSrc).toContain('更新并重启')
   })
 
   it('ports settings-layout helpers; content pad 32/40; nav min-height 32; no mission 36px win', () => {

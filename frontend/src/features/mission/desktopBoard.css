@@ -2,12 +2,8 @@
    other workspaces keep their own sizing and interaction rules. */
 .pivot-workspace [data-desktop-board] {
   --mc-page-header-h: 64px;
-  --lane-fill: #f5f5f4;
-  --card-edge: #e3e4e3;
-}
-:root.dark .pivot-workspace [data-desktop-board] {
-  --lane-fill: var(--p2-bg);
-  --card-edge: var(--p2-border);
+  --lane-fill: var(--p2-lane, var(--p2-subtle));
+  --card-edge: var(--p2-border, #e3e4e3);
 }
 @media (min-width: 1151px) {
   .pivot-workspace [data-desktop-board] .mc-panel { width: 200px; }
@@ -40,7 +36,7 @@
   --pivot-board-gutter: 12px; --pivot-card-stack-gap: 10px; --card-pad: 14px 15px 13px;
   --lane-inset: 9px; background: var(--p2-surface); padding: var(--desktop-board-padding); gap: var(--pivot-board-gutter);
 }
-.pivot-workspace [data-desktop-board] .board[data-mission-filter=all] { justify-content: safe center; }
+.pivot-workspace [data-desktop-board] .board[data-mission-filter=all] { justify-content: flex-start; }
 .pivot-workspace [data-desktop-board] .board[data-mission-filter=all] > .col-wrap { flex: 1 1 0; min-width: 0; max-width: var(--desktop-board-lane-max); }
 
 /* The dock covers the workspace, not the board's horizontal scrollbar.

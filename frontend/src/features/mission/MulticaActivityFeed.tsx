@@ -68,7 +68,6 @@ import { useCommentBodyFoldStore } from '../../vendor/multica/stubs/core/issues/
 import { StatusIcon } from '../../vendor/multica/product/status-icon'
 import { CommitCard, PullRequestChip } from '../../vendor/multica/product/pull-request-card'
 import { registerGlobalComposerFocus } from './composerFocusBridge'
-import { registerComposerFocus } from '../../vendor/multica/product/composer-focus'
 import type { CardAction } from '../../contracts/api'
 import { KernelTransport } from '../../lib/transport'
 import {
@@ -269,25 +268,50 @@ export function MulticaCommentComposer({ onSubmit, issueId = 'global', placehold
   readonly onAttach?: (files: readonly File[]) => void
   readonly onAccepted?: (commentId: string) => void
 }) {
-  const focusRef = useRef<(() => void) | null>(null)
+  const hostRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const focus = () => focusRef.current?.()
+    const focus = () => {
+      const input = hostRef.current?.querySelector<HTMLTextAreaElement>('[data-mc="comment-composer-input"]')
+      if (typeof input?.focus === 'function') {
+        input.focus({ preventScroll: true })
+        return
+      }
+      // The donor registered the same editor; this fallback covers a mount
+      // whose child effect has not run yet.
+      const inputByTag = hostRef.current?.querySelector<HTMLTextAreaElement>('textarea')
+      inputByTag?.focus?.({ preventScroll: true })
+    }
     const unregister = registerGlobalComposerFocus(issueId, focus)
-    const unregisterDonor = registerComposerFocus(issueId, focus)
-    return () => { unregister(); unregisterDonor() }
+    return unregister
   }, [issueId])
+  useEffect(() => {
+    const input = hostRef.current?.querySelector<HTMLElement>('[data-mc="comment-composer-input"]')
+    if (!input) return
+    if (disabled) {
+      input.setAttribute('disabled', '')
+      input.setAttribute('aria-disabled', 'true')
+    } else {
+      input.removeAttribute('disabled')
+      input.removeAttribute('aria-disabled')
+    }
+  }, [disabled, issueId])
   // W-A04 donor data flow (comment-input.tsx:375 → shims/editor useLazyEditor
   // → composer-upload.ts): the donor FileUploadButton's own hidden input calls
   // onSelect(file) → lazy.uploadOrQueue([file]), which this host registers to
   // the SOLE KernelTransport upload path. No capture-phase click interception,
   // no second file input, no local button: the composer's DOM is donor JSX.
   useEffect(() => {
-    setComposerUploadHandler(onAttach ?? null)
+    setComposerUploadHandler(disabled ? null : (onAttach ?? null))
     return () => setComposerUploadHandler(null)
-  }, [onAttach])
+  }, [disabled, onAttach])
+  const submit = useCallback(async (text: string) => {
+    if (disabled) return false
+    return onSubmit(text)
+  }, [disabled, onSubmit])
   return (
-    <div data-mc="comment-composer-host" data-testid="comment-composer-shell">
-      <DonorCommentInput key={issueId} issueId={issueId} onSubmit={onSubmit} placeholder={placeholder} onAccepted={onAccepted} />
+    <div ref={hostRef} data-mc="comment-composer-host" data-testid="comment-composer-shell"
+      data-disabled={disabled ? 'true' : undefined} aria-disabled={disabled || undefined}>
+      <DonorCommentInput key={issueId} issueId={issueId} onSubmit={submit} placeholder={placeholder} onAccepted={onAccepted} />
       {disabled ? <span data-mc="composer-disabled" className="sr-only" /> : null}
     </div>
   )

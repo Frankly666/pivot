@@ -13,7 +13,6 @@ import { tabState } from '../../lib/prefs'
 import { Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { CardActionRequest, DecisionChoice, SettingsDto } from '../../contracts/api'
 import { executeCardAction, executeResultAction } from '../../lib/cardActionRunner'
-import { researchShortcut } from '../../registry/contributions'
 import { uid } from '../../lib/ids'
 import { countMissionBuckets } from '../../lib/missionCounts'
 import { applyTheme, loadTheme, paintTheme, type ThemeMode } from '../../lib/prefs'
@@ -333,13 +332,8 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
   }, [mainView])
 
   const [registeredDetail, showDetail] = useState<string>()
-  const pluginShortcut = useMemo(() => {
-    const entry = researchShortcut(state.plugins)
-    if (!entry) return
-    return { ...entry, open: () => { showDetail(entry.plugin); setMainView('screen:plugins') } }
-  }, [state.plugins])
   const mission: MissionViewControls = useMemo(() => ({
-    pluginShortcut, registeredDetail,
+    registeredDetail,
     workLookupActivity: transport.workLookupActivity.view,
     chatOpen, setChatOpen, boardRequest,
     searchQuery,
@@ -356,7 +350,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
     onSendNotesToComposer: sendNotesToComposer,
     onOpenWorkbench: openWorkbenchTrigger,
     onOpenSettingsPane: openSettingsPane,
-  }), [transport, pluginShortcut, registeredDetail, chatOpen, boardRequest, searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger, openSettingsPane])
+  }), [transport, registeredDetail, chatOpen, boardRequest, searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger, openSettingsPane])
 
   const shellChrome = useMemo(() => ({
     counts,

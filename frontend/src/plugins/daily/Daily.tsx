@@ -1,9 +1,8 @@
 import { requestUuid } from '../../lib/ids'
-import { isCloud } from '../../lib/cloud'
 import { tabState } from '../../lib/prefs'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { PanelLeft, SquarePen, X } from 'lucide-react'
-import { KernelTransport } from '../../lib/transport'
+import { KernelTransport, TransportError } from '../../lib/transport'
 import type { MessageDto } from '../../contracts/api'
 import type { Thread } from '../../contracts/daily'
 import { getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
@@ -12,13 +11,23 @@ import { OrcaMessageRow } from '../../features/mission/OrcaMessageRow'
 import { PromptBubble, type PromptPreview } from '../../features/mission/PromptBubble'
 import { attachmentTitles } from '../../features/mission/orcaChatMessages'
 import { createChatDrafts } from '../../features/mission/chatDrafts'
+import {
+  abandonDailyPending,
+  clearConfirmedPending,
+  dailyPendingThreadPrefix,
+  listDailyPending,
+  removeDailyPending,
+  verifyDailyPending,
+  writeDailyPending,
+  type DailyPendingRecord,
+} from './pendingSends'
 import './daily.css'
 
 const api = new KernelTransport()
 const drafts = createChatDrafts('pivot.daily.draft.')
 const threadKey = 'pivot.daily.current'
 const queues = new Map<string,Promise<unknown>>()
-const retries = new Map<string,{ signature: string; id: string }>()
+const retries = new Map<string,{ signature: string; id: string; reconcile: boolean }>()
 
 interface Pending {
   thread: string
@@ -28,35 +37,133 @@ interface Pending {
   accepted?: boolean
 }
 
-/** Keep pending sends across thread changes. Only a matching user echo in this
- * thread can retire a preview, even when it beats the HTTP response. */
+type ReconcileResult = 'found' | 'absent' | 'unavailable'
+
+function definiteClientError(error: unknown) {
+  return error instanceof TransportError && error.status >= 400 && error.status < 500 && error.status !== 408
+}
+
+function conflictError(error: unknown) {
+  return error instanceof TransportError && error.status === 409
+}
+
+function retryKey(thread: string, signature: string) {
+  return `${thread}\u0000${signature}`
+}
+
+function flightKey(thread: string, client: string) {
+  return `${thread}\u0000${client}`
+}
+
+/** Persist one marker per send before POST. Only an exact user echo in this
+ * thread retires it, even when it beats the HTTP response. */
 function useDailyOutbox(id: string) {
   const [pending, setPending] = useState<Pending[]>([])
+  const [markersByThread, setMarkersByThread] = useState<Record<string, DailyPendingRecord[]>>(
+    () => ({ [id]: listDailyPending(id) }),
+  )
   const inFlight = useRef(new Set<string>())
-  const confirm = useCallback((messages: MessageDto[]) => {
-    const users = new Set(messages.filter(row => row.role === 'user').map(row => row.client_message_id))
-    for (const user of users) inFlight.current.delete(user)
-    setPending(list => list.length ? list.filter(p => p.thread !== id || !users.has(p.client)) : list)
+  const refreshThreadMarkers = useCallback((thread: string) => {
+    setMarkersByThread(list => ({ ...list, [thread]: listDailyPending(thread) }))
+  }, [])
+  const refreshMarkers = useCallback(() => refreshThreadMarkers(id), [id, refreshThreadMarkers])
+  useEffect(() => { refreshMarkers() }, [id, refreshMarkers])
+  const markAccepted = useCallback((client: string) => {
+    setPending(list => list.map(p => p.thread === id && p.client === client ? { ...p, accepted: true } : p))
   }, [id])
+  const confirm = useCallback((messages: MessageDto[]) => {
+    const users = new Set(messages.filter(row => row.role === 'user' && row.client_message_id).map(row => row.client_message_id))
+    if (users.size) {
+      for (const user of users) inFlight.current.delete(flightKey(id, user))
+      clearConfirmedPending(id, messages)
+      setPending(list => list.length ? list.filter(p => p.thread !== id || !users.has(p.client)) : list)
+    }
+    refreshThreadMarkers(id)
+  }, [id, refreshThreadMarkers])
+  const reconcile = useCallback(async (client: string): Promise<ReconcileResult> => {
+    try {
+      const messages = await api.conversation(id)
+      return messages.some(row => row.role === 'user' && row.client_message_id === client) ? 'found' : 'absent'
+    } catch {
+      return 'unavailable'
+    }
+  }, [id])
+  const settle = useCallback((client: string) => {
+    removeDailyPending(id, client)
+    if (inFlight.current.has(flightKey(id, client))) markAccepted(client)
+    refreshThreadMarkers(id)
+  }, [id, markAccepted, refreshThreadMarkers])
+  const dropPending = useCallback((client: string) => {
+    setPending(list => list.filter(p => !(p.thread === id && p.client === client)))
+    refreshThreadMarkers(id)
+  }, [id, refreshThreadMarkers])
+
+  async function handleFailure(error: unknown, client: string, signature: string) {
+    const key = retryKey(id, signature)
+    const flight = flightKey(id, client)
+    if (conflictError(error)) {
+      const result = await reconcile(client)
+      if (result === 'found') {
+        removeDailyPending(id, client)
+        dropPending(client)
+        throw new Error('该消息标识已用于其他内容（409 冲突）；已核对原回执，未自动用新标识重发。')
+      }
+      if (result === 'absent') removeDailyPending(id, client)
+      dropPending(client)
+      throw error
+    }
+    if (definiteClientError(error)) {
+      removeDailyPending(id, client)
+      retries.set(key, { signature, id: client, reconcile: false })
+      dropPending(client)
+      throw error
+    }
+    const result = await reconcile(client)
+    if (result === 'found') {
+      settle(client)
+      return
+    }
+    if (!inFlight.current.has(flight)) return
+    retries.set(key, { signature, id: client, reconcile: true })
+    dropPending(client)
+    throw error
+  }
 
   function send(text: string, handles: readonly string[] = [], preview?: PromptPreview) {
     const signature = JSON.stringify([text, handles])
-    const retry = retries.get(id)
+    const key = retryKey(id, signature)
+    const retry = retries.get(key)
     const reuse = retry?.signature === signature
+    const reconcileFirst = reuse && !!retry?.reconcile
     const client = reuse ? retry.id : requestUuid()
-    retries.delete(id)
-    inFlight.current.add(client)
+    const at = Date.now()
+    const marker = writeDailyPending(id, client, at)
+    if (!marker.ok) return Promise.reject(new Error(marker.error))
+    retries.delete(key)
+    const flight = flightKey(id, client)
+    inFlight.current.add(flight)
     setPending(list => [...list, { thread: id, client, text, preview: reuse ? { titles: preview?.titles ?? [] } : preview }])
+    refreshThreadMarkers(id)
     const request = async () => {
       try {
-        await api.ask(id, { client_message_id: client, text, attachments: handles.map(handle => ({ handle })) })
-        setPending(list => list.map(p => p.client === client ? { ...p, accepted: true } : p))
-      } catch (error) {
-        if (!inFlight.current.has(client)) return
-        retries.set(id, { signature, id: client })
-        setPending(list => list.filter(p => p.client !== client))
-        throw error
-      } finally { inFlight.current.delete(client) }
+        if (reconcileFirst && await reconcile(client) === 'found') {
+          settle(client)
+          return
+        }
+        const verified = verifyDailyPending(id, client, at)
+        if (!verified.ok) {
+          if (retry && !retries.has(key)) retries.set(key, retry)
+          dropPending(client)
+          throw new Error(verified.error)
+        }
+        try {
+          await api.ask(id, { client_message_id: client, text, attachments: handles.map(handle => ({ handle })) })
+          if (inFlight.current.has(flight)) markAccepted(client)
+        } catch (error) {
+          if (!inFlight.current.has(flight)) return
+          await handleFailure(error, client, signature)
+        }
+      } finally { inFlight.current.delete(flight) }
     }
     const current = (queues.get(id) ?? Promise.resolve()).then(request,request)
     queues.set(id,current)
@@ -64,7 +171,11 @@ function useDailyOutbox(id: string) {
     current.then(clear,clear)
     return current
   }
-  return { pending: pending.filter(p => p.thread === id), send, confirm }
+  const visible = pending.filter(p => p.thread === id)
+  const activeClients = new Set(visible.map(p => p.client))
+  const markers = markersByThread[id] ?? []
+  const recovered = markers.filter(m => !activeClients.has(m.client))
+  return { pending: visible, recovered, send, confirm, refreshMarkers }
 }
 
 const compact = '(max-width: 767px)'
@@ -118,12 +229,12 @@ export default function Daily() {
   },[id,rev])
   const title = threads.find(t => t.id===id)?.title
   const threadList = <>
-    {!isCloud() && <button onClick={() => selectThread(requestUuid())}><SquarePen size={16}/>新建对话</button>}
+    <button onClick={() => selectThread(requestUuid())}><SquarePen size={16}/>新建对话</button>
     <h2>历史对话</h2>
     {error ? <button onClick={reload}>读取失败，重试</button> : threads.map(t =>
       <button key={t.id} title={t.title} aria-current={t.id===id ? 'page' : undefined}
         onClick={() => selectThread(t.id)}><span>{t.title}</span></button>)}
-    {!error && !threads.length && <p>{isCloud() ? '暂无历史对话。' : '开始提问后，对话会保存在这里。'}</p>}
+    {!error && !threads.length && <p>开始提问后，对话会保存在这里。</p>}
   </>
   return <div className="daily">
     {mobile ? <dialog className="daily-drawer" ref={history} aria-label="历史对话"
@@ -138,15 +249,15 @@ export default function Daily() {
       <header>
         <button aria-label="切换历史对话" ref={trigger} aria-expanded={mobile ? drawer : expanded}
           aria-haspopup={mobile ? 'dialog' : undefined} onClick={toggleHistory}><PanelLeft size={17}/></button>
-        <strong>{title || (isCloud() ? '历史对话' : '新对话')}</strong>
-        {!isCloud() && (mobile || !expanded) && <button aria-label="新建对话" onClick={() => choose(requestUuid())}><SquarePen size={17}/></button>}
+        <strong>{title || '新对话'}</strong>
+        {(mobile || !expanded) && <button aria-label="新建对话" onClick={() => choose(requestUuid())}><SquarePen size={17}/></button>}
       </header>
       <Conversation key={id} id={id} reload={reload} {...outbox}/>
     </section>
   </div>
 }
 
-function Conversation({ id, reload, pending, send, confirm }: { id: string; reload: () => void } & ReturnType<typeof useDailyOutbox>) {
+function Conversation({ id, reload, pending, recovered, send, confirm, refreshMarkers }: { id: string; reload: () => void } & ReturnType<typeof useDailyOutbox>) {
   const scheme = useSyncExternalStore(subscribeAppearance, () => resolveAppearance(getAppearanceMode()), () => 'light')
   const [rows,update] = useState<MessageDto[]>([])
   const [partial,delta] = useState({turn:'',text:''})
@@ -158,6 +269,7 @@ function Conversation({ id, reload, pending, send, confirm }: { id: string; relo
   const restored = useRef(false)
   const position = 'pivot.daily.scroll.' + id
   const [reading, setReading] = useState(() => !!tabState.getItem(position))
+  const [abandonKeys, setAbandonKeys] = useState<readonly string[] | null>(null)
   const waiting = pending.some(p => p.accepted)
   const active = rows.find(m => m.role==='user' && ['processing','pending'].includes(m.status))
   const stream = active?.turn_id === partial.turn ? partial.text : ''
@@ -180,25 +292,49 @@ function Conversation({ id, reload, pending, send, confirm }: { id: string; relo
     return () => { alive=false; abort.abort(); close() }
   }, [id, revision, reload, confirm])
   useEffect(() => {
-    if (!active && !waiting) return
+    if (!active && !waiting && !recovered.length) return
     const timer = window.setInterval(() => resync.current(), 5000)
     return () => window.clearInterval(timer)
-  }, [active?.turn_id, waiting])
+  }, [active?.turn_id, waiting, recovered.length])
+  useEffect(() => {
+    const prefix = dailyPendingThreadPrefix(id)
+    if (!prefix) return
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && !event.key.startsWith(prefix)) return
+      refreshMarkers()
+      resync.current()
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [id, refreshMarkers])
   useLayoutEffect(() => {
     const el = scroller.current
-    if (!el || !ready || (!rows.length && !pending.length)) return
+    if (!el || !ready || (!rows.length && !pending.length && !recovered.length)) return
     const saved = tabState.getItem(position)
     if (!saved) el.scrollTop = el.scrollHeight
     else if (!restored.current) el.scrollTop = Number(saved)
     restored.current = true
-  },[position,rows,stream,ready,pending.length])
-  const empty = ready && !rows.length && !pending.length
+  },[position,rows,stream,ready,pending.length,recovered.length])
+  const empty = ready && !rows.length && !pending.length && !recovered.length
   const retry = () => refresh(n => n+1)
+  const abandonTargets = abandonKeys === null
+    ? null
+    : abandonKeys.filter(key => recovered.some(record => record.key === key))
+  const abandonCount = abandonTargets?.length ?? 0
+  const confirmingAbandon = abandonKeys !== null && abandonCount > 0
+  useEffect(() => {
+    if (abandonKeys !== null && abandonCount === 0) setAbandonKeys(null)
+  }, [abandonKeys, abandonCount])
+  const confirmAbandon = () => {
+    if (abandonTargets?.length) abandonDailyPending(id, abandonTargets)
+    setAbandonKeys(null)
+    refreshMarkers()
+  }
   return <div className="daily-chat native-chat-appearance" data-orca-chat="" data-native-chat-root="true"
     data-native-chat-scheme={scheme} data-empty={empty}>
     {offline && <div role="alert">对话连接已断开 <button onClick={retry}>重新连接</button></div>}
     {!ready && !offline && <p role="status">读取对话中…</p>}
-    {empty ? <div className="daily-welcome"><h1>{isCloud() ? '暂无对话记录' : '想聊点什么？'}</h1></div> :
+    {empty ? <div className="daily-welcome"><h1>想聊点什么？</h1></div> :
       <div className="daily-scroll" ref={scroller} data-reading-history={reading || undefined} onScroll={({currentTarget: el}) => {
         const away = el.scrollHeight-el.scrollTop-el.clientHeight >= 60
         setReading(away)
@@ -206,10 +342,24 @@ function Conversation({ id, reload, pending, send, confirm }: { id: string; relo
         else tabState.setItem(position,String(el.scrollTop))
       }}>
         <div className="daily-column" data-native-chat-transcript-column="">
+          {recovered.length > 0 && <div className="daily-recovery flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground" role="status" data-pending-recovery={recovered.length}>
+            <span>有 {recovered.length} 条发送待核对</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className="min-h-11 underline" onClick={() => resync.current()}>重新核对</button>
+              {!confirmingAbandon && <button type="button" className="min-h-11 underline" data-abandon-pending onClick={() => setAbandonKeys(recovered.map(record => record.key))}>放弃本地跟踪</button>}
+            </div>
+            {confirmingAbandon
+              ? <div className="basis-full flex flex-wrap items-center gap-2 text-left" role="group" aria-label="确认放弃本地跟踪">
+                  <span data-abandon-confirm>确认放弃当前线程的 {abandonCount} 条本地待核对标记？只删除本机标记，不代表服务端未受理，也不会自动重发；其他线程、其他条目和损坏标记不受影响。</span>
+                  <button type="button" className="min-h-11 underline" data-confirm-abandon onClick={confirmAbandon}>确认放弃本地跟踪</button>
+                  <button type="button" className="min-h-11 underline" data-cancel-abandon onClick={() => setAbandonKeys(null)}>取消</button>
+                </div>
+              : <p className="basis-full text-left" data-abandon-warning>放弃本地跟踪只清理本机待核对标记，不代表服务端未受理，也不会自动重发。</p>}
+          </div>}
           {rows.map(m => <article key={m.id} data-role={m.role}>
             <OrcaMessageRow message={{ id:m.id, role:m.role, text:m.text, turnId:m.turn_id,
               delivery:m.status, timestamp:Date.parse(m.created_at), tools:[], attachmentTitles:attachmentTitles(m) }}/>
-            {!isCloud() && m.role === 'user' && m.status==='failed' && <button onClick={() => drafts.update(id,{text:m.text})}>重新编辑</button>}
+            {m.role === 'user' && m.status==='failed' && <button onClick={() => drafts.update(id,{text:m.text})}>重新编辑</button>}
           </article>)}
           {stream && <OrcaMessageRow message={{id:partial.turn,role:'assistant',turnId:partial.turn,
             text:stream,timestamp:0,tools:[]}}/>}
@@ -227,15 +377,12 @@ function Conversation({ id, reload, pending, send, confirm }: { id: string; relo
         if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
         setReading(false)
       }}>回到最新消息</button>}
-      {isCloud() ? <small>云端仅展示历史对话。提问请前往「工作」中的 Super Agent。</small> : <>
       <OrcaComposer composer={{drafts,connected:!offline && ready,transport:api,scope:id,daily:id,turnId:active?.turn_id}}
         working={!!active} onStop={async () => { if (active?.turn_id) await api.stopDaily(id,active.turn_id); resync.current() }}
         onSend={async (text,handles,preview) => {
-          await send(text,handles,preview)
-          resync.current()
+          try { await send(text,handles,preview) } finally { resync.current() }
         }}/>
       <small>仅用于问答，不会创建任务或读取工作内容</small>
-      </>}
     </div>
   </div>
 }
