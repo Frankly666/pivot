@@ -16,8 +16,6 @@
 # from caching a Set-Cookie response. The backend additionally refuses any workbench
 # request that is not a deliberate same-origin navigation and returns 403 without a
 # cookie; this Nginx gate is defence in depth, not a replacement for it.
-auth_basic off;
-
 location = /pivot2 { return 302 /pivot2/; }
 location = /pivot2/ {
     alias /data/workspace/TencentProject/pivot2/frontend/dist/;
@@ -33,7 +31,6 @@ location ^~ /pivot2/assets/ {
     add_header X-Content-Type-Options "nosniff" always;
 }
 location ^~ /pivot2/api/ {
-    auth_basic off;
     proxy_pass http://127.0.0.1:8441/api/;
     proxy_http_version 1.1;
     proxy_set_header Host $http_host;
@@ -43,7 +40,6 @@ location ^~ /pivot2/api/ {
     proxy_set_header Connection $connection_upgrade;
     proxy_buffering off;
     proxy_read_timeout 3600s;
-    proxy_hide_header WWW-Authenticate;
     add_header Cache-Control "no-store" always;
     add_header X-Accel-Buffering "no" always;
 }
