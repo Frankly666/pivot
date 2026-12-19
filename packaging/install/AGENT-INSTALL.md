@@ -21,7 +21,7 @@
 
 ## V1 内网 HTTP：固定源快照，不给浏览器打包
 
-只支持公司已批准、端到目标主机加密保护、仅实例主人可进入的接入；普通办公网、裸 HTTP、通过未验证代理头传身份均不符合条件。入口不接受 Pivot 密码或浏览器票据，公司已有的主人认证和连接隔离由入口负责人核验。应用只经私有 UNIX 套接字接收经操作系统核实的专用本机接入 UID；不是普通共用代理 UID、root 或应用 UID。不能仅靠网络地址、配置文件中一条标记或服务监听宣布可用。
+只支持公司已批准、端到目标主机加密保护、仅实例主人可进入的接入；普通办公网、裸 HTTP、通过未验证代理头传身份均不符合条件。入口负责人核验公司已有的主人认证和连接隔离。此分支使用 Pivot 应用层主人确认、访问密码与配对，接入端须双向透传 Cookie 和 Set-Cookie，不配置浏览器 Basic 挑战。应用只经私有 UNIX 套接字接收经操作系统核实的专用本机接入 UID；不是普通共用代理 UID、root 或应用 UID。不能仅靠网络地址、配置文件中一条标记或服务监听宣布可用。
 
 ### 正式同仓首装（Linux x86_64）
 
@@ -78,7 +78,7 @@ sudo systemctl restart pivot2-v1.service
 
 ### 可选配置和检查
 
-仅当入口负责人已明确批准本实例工作区直接嵌入同源官方工作台，并确认同一源的 `/magpie/` 只代理本实例 Magpie 时，安装命令才追加 `--native-magpie-path /magpie/`。该选项只允许 `intranet-http` 且只接受这一精确值，会写入 `installation.json`；启用后仅该实例的 Pivot 父页注入 `pivot-native-magpie` 并允许 `frame-src 'self'`，不改变 `/magpie/` 的官方认证与管理路由。未配置时父页保持 `frame-src 'none'`，点击 Magpie 仍显示 `CloudSetup`。
+仅当入口负责人批准同源嵌入本实例官方工作台时，追加 `--native-magpie-path /magpie/`。只允许 `intranet-http` 且只接受这一精确值。选项写入 `installation.json`，Pivot 注入 `pivot-native-magpie` 并允许 `frame-src 'self'`。必须将整个域名交给 Pivot 私有套接字，包括 `/magpie/`。应用先校验主人会话，再由服务器与本机官方管理端建立会话。禁止在代理层另开 Magpie 转发或直通登录。未配置时保持 `frame-src 'none'`，管理入口关闭。
 
 仅当主人已单独确认私有 GitHub 反馈仓库时，首装命令才追加 `--feedback-repository OWNER/REPO`。该值必须是 GitHub owner/repo 语法，且仅在非空时启用；未提供时保持默认不发布。安装器将它写入受保护的 `installation.json`，正式服务读取后接入 `AppSettings.feedback_repository` 和 `feedback_publish`，普通网页热更新保留该配置，不改更新基础、数据库或恢复规则。固定 `gh` 已由安装器准备并优先使用；管理员只需确保 `pivot2` 使用该工具在受保护 `HOME`/状态环境中完成服务账号的 `gh` 登录态授权，不复用 root 配置、不传令牌，也不把令牌写入明文配置。
 
@@ -113,8 +113,9 @@ sudo systemctl restart pivot2-v1.service
 ### 共用：仅在相应模式已获准后接入
 
 4. 系统管理员核对专用系统账号、父目录、源快照与 `installation.json` 中的域名和接入 UID，将已钉定的相同引导器副本置于管理员独占路径，再审核并登记本次单元。在此之前不触碰已有 systemd 单元、网关、DNS、证书或防火墙。保护脚本把该入站配置和运行时的摘要一同固定进单元绑定；修改批准来源和 UID 要重新审核，不允许直接编辑安装记录提权。
-5. 本机 `ExecStartPost` 必须在已核身份的私有套接字读到本次实例的 `pivot2-intranet-http-v1` 健康状态；用相同本机探针打开工作台与登录页应被拒，不得据此说公司地址可用。入口负责人核验每次请求均通过该实例主人身份验证，且由专用接入 UID 从受保护链路发往套接字。保留浏览器真实 Host/Origin，不带 Authorization、Proxy-Authorization、Cookie 或自报身份及 Forwarded/X-Forwarded-* 头，不代理 Magpie/Worker/PG。不要同一个域名混用已有 HTTPS 实例或旧浏览器会话。再分别从两台获准设备（电脑和手机）打开真实工作台；对未认证路径验证进入失败。只在全部通过时交付固定地址 `http://已确认域名/pivot2/`；不通过就说明停点，不自动开启别的入口。
-6. 供应商首次授权走本机官方 Magpie 管理流程，用户自己打开供应商授权链接。不是所有供应商都支持异机回调，按官方提示操作，不暴露 Magpie 管理链接、回环口、票据或账号。Worker 同样由本人单独接入和配置所选 Agent，首次服务启动不把模型和 Agent 未配置当错误。首装工具不运行产品升级；既有 Web 更新说明、风险确认、真实进度、重启验证和回滚需按原受审更新链单独验，不把源码快照当升级件。
+5. 本机 `ExecStartPost` 必须从专用套接字读到本次实例的 `pivot2-intranet-http-v1` 健康状态。同一服务账号不能读取工作台。确认只有主人专用加密通道能经批准的专用 UID 接入套接字。原样保留 Host、Origin、Cookie、Set-Cookie 和原始路径，清除 Authorization、Proxy-Authorization、自报身份、Forwarded 和 X-Forwarded-*。不公开 Worker、PG、Magpie 回环端口。单独使用该域名。先核对未配对浏览器能打开欢迎页，不能访问业务 API、事件流和 Magpie，无 Basic 挑战。
+6. 由主人在服务器终端运行安装结束时显示的命令获取确认码，自行完成密码或配对。操作方式、风险、旧实例迁移和恢复详见[部署 Pivot](README.md)。勿收集、打印或代填主人的密码、确认码、供应商密钥和设备票据。
+7. 分别用获准电脑和手机验证受保护的工作台。未设密码时新配对会取代旧设备。供应商首次授权由用户本人按官方提示操作，部分回调需要在服务器上完成。Worker 同样独立接入。缺少模型或 Worker 不影响服务启动。只在实际通过后交付 `http://已确认域名/pivot2/`。版本更新、重启和回滚仍需按原受审链验收。
 
 ## 附录：旧模式，仅 HTTPS 与本机
 

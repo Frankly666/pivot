@@ -5,7 +5,8 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-import { StrictMode } from 'react'
+import { enabled } from './features/onboarding/access'
+import { lazy, Suspense, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@mantine/core/styles.css'
 /* donor globals.css:634-636 declares the cascade layer order before any @layer
@@ -65,10 +66,12 @@ if (typeof builtRelease === 'string' && /^[0-9a-f]{40}$/.test(builtRelease)) {
   document.documentElement.dataset.pivotBuild = builtRelease
 }
 
+const Onboarding = lazy(() => import('./features/onboarding/Onboarding'))
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MantineProvider theme={pivotTheme}>
-      <AppShell />
+      {enabled() ? <Suspense><Onboarding /></Suspense> : <AppShell />}
     </MantineProvider>
   </StrictMode>,
 )

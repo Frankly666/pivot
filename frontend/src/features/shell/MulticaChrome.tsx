@@ -170,7 +170,7 @@ export function WorkPanel({
       role={mobileOpen ? 'dialog' : undefined} aria-modal={mobileOpen || undefined} data-mobile-open={mobileOpen || undefined}>
       <header className="mc-panel__header"><h2>工作</h2>
         {workOptions && <WorkOptions {...workOptions} />}
-        {mobileOpen && <button type="button" autoFocus className="mobile-board-control" aria-label="关闭工作面板" onClick={onCloseMobile}><X size={20} /></button>}
+        {mobileOpen && <button type="button" autoFocus className="mobile-board-control" data-guide="close-panel" aria-label="关闭工作面板" onClick={onCloseMobile}><X size={20} /></button>}
       </header>
       <div className="mc-panel__body" data-mc="panel-body">
         {onOpenSearch && <button type="button" className="mc-row mc-panel__search" data-work-search

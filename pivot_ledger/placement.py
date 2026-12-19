@@ -124,6 +124,8 @@ def _candidates(worker_id, now, compatible, labels, pinned_repos=None):
     for req in PLATFORM_REQUIREMENTS:
         if not platform_matches(req, labels):
             stmt = stmt.where(~S.Job.requires.contains([req]))
+    review = S.Job.envelope["text_review_v1"].as_boolean()
+    stmt = stmt.where(review.is_(True) if labels.get("text_review_v1") is True else review.is_not(True))
     repo = S.Job.envelope["repo"]
     matches = [and_(repo["key"].as_string() == key, repo["base_sha"].as_string() == sha)
                for key, sha in (pinned_repos or {}).items()]
@@ -160,6 +162,8 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None,
     if db.scalar(active) >= quota or db.scalar(active.where(S.Job.worker_id == worker_id)) >= worker.capacity:
         return ClaimResult()
     labels = dict(worker.labels or {})
+    if worker_id.startswith("wrk_text_") != (labels.get("text_review_v1") is True):
+        return ClaimResult()
     if reported_os is not None and reported_os != labels.get("os", ""):
         return ClaimResult()
     worker.last_seen_at = now
@@ -167,6 +171,8 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None,
     for job in db.scalars(_candidates(worker_id, now, compatible, labels, pinned_repos)).all():
         task = db.get(S.Task, job.task_id)
         if task is None or task.state not in ("queued", "waiting", "working"):
+            continue
+        if worker_id.startswith("wrk_text_") != (job.envelope.get("text_review_v1") is True):
             continue
         if task.dispatch_spec.get("input_only_v1") or job.envelope.get("input_only_v1"):
             if (not compatible or task.dispatch_spec.get("input_only_v1") is not True

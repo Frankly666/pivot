@@ -20,13 +20,13 @@ from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket
 
 from pivot_release_update.web import CONTROL_ROUTES
-from .auth import Device, Sessions, authority, grant, same_origin
+from .access import COOKIE, ENDPOINT, OwnerAccess
+from .auth import Sessions, authority, grant, same_origin
 from .peer import peer_uid
 from .routes import browser_route, cloud_routes, worker_route
 
 _STATIC = re.compile(r"/pivot2/(?:images|assets)/(?:[a-zA-Z0-9_-]+/)*[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _FORM_ROUTES = {"/login", "/devices/revoke", "/logout"}
-_INTRACONNECT_TTL = 60  # bound SSE lifetime; the owner entrance must check each reconnect
 _DRAFT_POSTS = frozenset(
     "/api/v1/user/capability-drafts/" + action for action in ("preview", "confirm", "list", "publish-skill")
 )
@@ -63,7 +63,7 @@ def _index(directory, *, intranet=False, native_magpie=False):
         marker += '<meta name="pivot-intranet-http" content="1">'
     if native_magpie:
         marker += '<meta name="pivot-native-magpie" content="/magpie/">'
-    return page.replace("<head>", marker), policy
+    return page.replace("<head>", marker), policy.rstrip()
 
 
 def _bounded(headers, maximum):
@@ -119,7 +119,7 @@ async def _stream(app, scope, receive, send, device):
 
 
 class Gateway:
-    def __init__(self, app, config, derive, uds_path, business_routes, *, web_root=None):
+    def __init__(self, app, config, derive, uds_path, business_routes, *, web_root=None, owner_state=None):
         self.app = app
         self.settings = app.state.settings
         self.origin = self.settings.cloud_origin
@@ -149,14 +149,23 @@ class Gateway:
                 or len({self.ingress_uid, self.release_profile.app_uid, self.release_profile.controller_uid}) != 3
                 or self.ingress_uid is None):
             raise ValueError("managed release needs a selected Web slot and three separate identities")
+        if (self.ingress_uid is not None) != (owner_state is not None):
+            raise ValueError("内网实例需要独立的持久化访问目录")
+        self.access = OwnerAccess(owner_state) if owner_state is not None else None
         self.web_root = self.settings.root_dir if web_root is None else web_root
         self.directory = self.web_root / "frontend" / "dist"
         self.static = StaticFiles(directory=self.directory)
         native_magpie = "native_magpie_path" in config
         if native_magpie and (self.ingress_uid is None or config["native_magpie_path"] != "/magpie/"):
             raise ValueError("原生 Magpie 入口只允许 intranet-http 的精确值 /magpie/")
+        self.magpie = None
+        if native_magpie:
+            from deploy.preview_web import LocalCatalog
+            self.magpie = LocalCatalog(self.settings)
         self.page, self.policy = _index(
             self.directory, intranet=self.ingress_uid is not None, native_magpie=native_magpie)
+        if self.access:
+            self.page = self.page.replace("<head>", '<head><meta name="pivot-owner-access" content="1">')
         self._checked = 0.0
 
     def _db_ready(self):
@@ -186,11 +195,15 @@ class Gateway:
                     and headers.getlist("host") == [f"127.0.0.1:{self.settings.port}"]
                     and not {"origin", "cookie", "forwarded", "sec-fetch-site", "x-real-ip"}.intersection(headers)
                     and not any(k.startswith("x-forwarded-") for k in headers) and _canonical(scope)
-                    and worker_route(method, path)):
+                    and (worker_route(method, path) or (
+                        self.access and method == "POST" and path == "/api/v1/worker/enroll"
+                        and headers.getlist("content-type") == ["application/json"] and _bounded(headers, 4096)))):
                 fence = self.release_fence
                 if fence is not None and (not self.app.state.release_runtime_ready or not fence.writes_enabled or
                         path == "/api/v1/worker/claim" and not fence.claims_enabled):
                     return await Response(status_code=503, headers={"Retry-After": "2"})(scope, receive, send)
+                if path == "/api/v1/worker/enroll":
+                    scope = {**scope, "pivot.text_enrollment": True}
                 return await self.app(scope, receive, send)  # existing Worker HMAC still required
             return await Response(status_code=404)(scope, receive, send)
 
@@ -233,10 +246,11 @@ class Gateway:
                                    scheme=self.scheme)):
             return await Response(status_code=403)(scope, receive, secure)
         if intranet:
-            # Owner authentication is the approved ingress's responsibility for EVERY request.
+            # The dedicated ingress and Pivot session are independent checks.
             # Only that connector can open private pages; the service user can probe local health.
             peer = peer_uid(scope)
-            if {"cookie", "authorization", "proxy-authorization"}.intersection(headers):
+            if ({"authorization", "proxy-authorization"}.intersection(headers)
+                    or "cookie" in headers and (not self.access or peer != self.ingress_uid)):
                 return await Response(status_code=403)(scope, receive, secure)
             if (self.release_profile is not None and self.release_fence is not None
                     and peer == self.release_profile.controller_uid and method == "GET"
@@ -257,8 +271,41 @@ class Gateway:
             if path in _FORM_ROUTES or path == "/devices":
                 return await Response(status_code=404)(scope, receive, secure)
         request = Request(scope, receive)
-        device = (Device("受保护的内网入口", "", monotonic() + _INTRACONNECT_TTL) if intranet
-                  else self.sessions.resolve(request))
+        device = self.access.resolve(request) if intranet else self.sessions.resolve(request)
+        if self.access:
+            if path == ENDPOINT and not scope.get("query_string"):
+                if method == "POST" and (not _bounded(headers, 4096)
+                        or headers.getlist("content-type") != ["application/json"]):
+                    return await Response(status_code=400)(scope, receive, secure)
+                response = await self.access.handle(request)
+                return await response(scope, receive, secure)
+            if path == ENDPOINT + "/check" and method == "GET":
+                return await Response(status_code=204 if device else 401)(scope, receive, secure)
+            # Only the generic boot document and packaged assets are public.
+            if not device and not (method == "GET" and (
+                    path in ("/", "/pivot2/", "/pivot2/index.html") or _STATIC.fullmatch(path))):
+                denied = 403 if request.cookies and COOKIE not in request.cookies else 401
+                return await Response(status_code=denied)(scope, receive, secure)
+        if self.magpie and device and path.startswith("/magpie/"):
+            # Only this explicitly approved console can sit beside Pivot.
+            # Its upstream login and cookies never enter the browser.
+            import httpx
+            from deploy.preview_web import console
+            if method != "GET" and (method not in ("POST", "PUT", "PATCH", "DELETE")
+                                    or not _bounded(headers, 2 << 20)):
+                return await Response(status_code=403)(scope, receive, secure)
+            if self.release_fence and (not self.release_fence.claims_enabled or not self.app.state.release_runtime_ready):
+                return await Response(status_code=503)(scope, receive, secure)
+            try:
+                await asyncio.to_thread(self.magpie._open_session)
+            except (httpx.HTTPError, ValueError, OSError):
+                return await Response("无法连接 Magpie，请检查服务后重新打开。", 502)(scope, receive, secure)
+            if not device.active:
+                return await Response(status_code=401)(scope, receive, secure)
+            response = await console(request, self.magpie)
+            if not device.active:
+                return await Response(status_code=401)(scope, receive, secure)
+            return await response(scope, receive, send)
         if method == "POST" and path in _FORM_ROUTES and not _bounded(headers, 4096):
             response = Response(status_code=413)
         elif path == "/api/health" and method == "GET":
@@ -267,7 +314,7 @@ class Gateway:
             response = RedirectResponse("/pivot2/", 303)
         elif path == "/login" and method in ("GET", "POST"):
             response = await self.sessions.login(request)
-        elif device is None:
+        elif device is None and not self.access:
             response = (RedirectResponse("/login", 303) if path in ("/pivot2/", "/devices") and method == "GET"
                         else Response(status_code=401))
         elif (method, path) in {("GET", "/devices"), ("POST", "/devices/revoke"), ("POST", "/logout")}:

@@ -4427,7 +4427,11 @@ def install(args):
               f"(UID {updater.pw_uid})，配置 SHA-256 {update_result['profile_sha256']}。")
         print("[PASS] 只读数据库描述、受保护控制器代码/运行时、更新服务与最小 Polkit 启停规则已就绪。")
     if intranet:
+        from shlex import quote
         print(f"[PASS] 内网入口目标：{args.origin.rstrip('/')}/pivot2/（外部 Nginx、DNS、认证隔离未改动，入口仍关闭）。")
+        print("请主人在服务器终端运行下列命令获取首次确认码，勿把结果写入交付记录。")
+        print(f"sudo -u {SERVICE_ACCOUNT} {quote(str(base / 'runtime/bin/python'))} -I -B "
+              f"{quote(str(base / 'app/pivot_cloud/access.py'))} code --state {quote(str(base / 'state'))}")
     else:
         print("[PASS] 服务已仅按所批模式启动；未修改外部入口。")
 

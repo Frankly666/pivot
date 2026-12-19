@@ -354,6 +354,15 @@ class TurnRunner:
                 return
 
     async def _execute_message(self, turn_id: str, message, stream_fn: StreamFn, owner: str, attempt: int) -> tuple[TurnCommit, dict[str, Any], dict[str, Any] | None]:
+        if (self._cloud and getattr(self._settings, "intranet_ingress_uid", None) is not None and message.channel == "web"
+                and (message.client_message_id or "").startswith("text_review_") and not handles_from_message(message)
+                and not any(b.get("kind") == "task_ref" for b in message.blocks)):
+            from pivot_app.first_run import EXAMPLE, PROMPT, review_plan
+            if message.text != EXAMPLE or message.session_id != "user:primary":
+                return TurnCommit(turn_id, owner, attempt, "首次体验仅支持内置的核对清单任务。",
+                                  failed=True, failure_kind="config"), {}, None
+            decision, usage, reasoning = await self._model_decision(PROMPT, message.text, turn_id, stream_fn)
+            return review_plan(self, decision, message, owner, attempt), usage, reasoning
         with self._ledger.readonly() as db:
             snap = ledger_snapshot(db, message.session_id)
             handles = handles_from_message(message)

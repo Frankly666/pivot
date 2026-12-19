@@ -379,6 +379,7 @@ export function OrcaChatView({
         <div className="orca-global-bar" inert={sheetShown}>
           <span className="orca-global-title"><Bot aria-hidden size={18} /><strong>Super Agent</strong><span>{title}</span></span>
           <button type="button" aria-label={translate('components.native-chat.subagents.close', 'Close')} onClick={onClose}
+            data-guide="close-dispatch"
             className="absolute right-2 top-2 z-10 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent">
             <X aria-hidden="true" className="size-4" />
           </button>
