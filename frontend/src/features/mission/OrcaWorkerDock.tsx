@@ -38,9 +38,9 @@ export function shortTimeAgo(at: number, now: number): string {
   if (hours < 24) return `${hours} 小时前`
   return `${Math.floor(hours / 24)} 天前`
 }
-function WorkerDockAge({ at, now }: { readonly at: number; readonly now: number }) {
-  if (!at || at > now) return null
-  return <span className="tabular-nums" title={new Date(at).toLocaleString('zh')}>{shortTimeAgo(at, now)}</span>
+function WorkerDockAge({ at, age }: { readonly at: number; readonly age: string }) {
+  if (!age) return null
+  return <span className="tabular-nums" title={new Date(at).toLocaleString('zh')}>{age}</span>
 }
 
 function WorkerDockChipDot({ glyph }: { readonly glyph: ReturnType<typeof workerDockGlyph> }) {
@@ -109,12 +109,15 @@ function OrcaWorkerRowView({ row, now, onOpen }: {
   const progressNote = row.state !== 'failed' && row.state !== 'unexpected' && row.state !== 'stopping'
     ? row.progressNote : null
   const detail = row.state !== 'running' ? state : progressNote
+  // Keep visible text in reading order, then announce any additional context.
+  const age = row.changedAt ? shortTimeAgo(row.changedAt, now) : ''
+  const context = row.state === 'running' ? state : progressNote
   const glyph = workerDockGlyph(row)
   return (
     <div data-worker-dock-row={row.id} data-worker-dock-state={row.state}
       className="group/worker relative isolate flex min-w-0 rounded-md text-foreground hover:bg-accent has-focus-visible:bg-accent">
       <button type="button" data-worker-dock-open={row.id}
-        aria-label={[row.name, row.title, state, progressNote].filter(Boolean).join(' · ')}
+        aria-label={[row.name, row.title, age, detail, context].filter(Boolean).join(' · ')}
         onClick={() => onOpen(row)}
         className={cn(detail ? 'py-2' : 'py-1.5',
           'flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring')}>
@@ -125,10 +128,10 @@ function OrcaWorkerRowView({ row, now, onOpen }: {
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-baseline gap-2">
-            <span className="orca-worker-name" aria-hidden>{row.name}</span>
+            <span className="orca-worker-name">{row.name}</span>
             <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{row.title}</span>
             <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">
-              <WorkerDockAge at={row.changedAt} now={now} />
+              <WorkerDockAge at={row.changedAt} age={age} />
             </span>
           </span>
           {detail ? <span data-worker-dock-detail="" className="block truncate text-2xs text-muted-foreground">{detail}</span> : null}

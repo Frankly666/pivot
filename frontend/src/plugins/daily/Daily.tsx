@@ -1,5 +1,6 @@
 import { requestUuid } from '../../lib/ids'
 import { tabState } from '../../lib/prefs'
+import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { PanelLeft, SquarePen, X } from 'lucide-react'
 import { KernelTransport, TransportError } from '../../lib/transport'
@@ -178,6 +179,7 @@ function useDailyOutbox(id: string) {
   return { pending: visible, recovered, send, confirm, refreshMarkers }
 }
 
+const THREAD_BATCH = 32
 const compact = '(max-width: 767px)'
 function watchWidth(notify: () => void) {
   const media = window.matchMedia(compact)
@@ -227,13 +229,20 @@ export default function Daily() {
       .catch(() => { if (!abort.signal.aborted) setError(true) })
     return () => abort.abort()
   },[id,rev])
-  const title = threads.find(t => t.id===id)?.title
+  const [threadCount, setThreadCount] = useState(THREAD_BATCH)
+  const selected = threads.find(t => t.id === id)
+  const title = selected?.title
+  const shownThreads = threads.slice(0, threadCount)
+  if (selected && !shownThreads.includes(selected)) shownThreads.push(selected)
+  const hiddenThreads = threads.length - shownThreads.length
   const threadList = <>
     <button onClick={() => selectThread(requestUuid())}><SquarePen size={16}/>新建对话</button>
     <h2>历史对话</h2>
-    {error ? <button onClick={reload}>读取失败，重试</button> : threads.map(t =>
+    {error ? <button onClick={reload}>读取失败，重试</button> : shownThreads.map(t =>
       <button key={t.id} title={t.title} aria-current={t.id===id ? 'page' : undefined}
         onClick={() => selectThread(t.id)}><span>{t.title}</span></button>)}
+    {!error && hiddenThreads > 0 && <button type="button" data-older-threads
+      onClick={() => setThreadCount(count => count + THREAD_BATCH)}>查看更多对话（还有 {hiddenThreads} 条）</button>}
     {!error && !threads.length && <p>开始提问后，对话会保存在这里。</p>}
   </>
   return <div className="daily">
@@ -268,7 +277,25 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
   const resync = useRef<() => void>(() => {})
   const restored = useRef(false)
   const position = 'pivot.daily.scroll.' + id
+  // Scroll offsets are relative to the mounted page. Keep its start index
+  // beside the existing tab-local offset, without persisting message bodies.
   const [reading, setReading] = useState(() => !!tabState.getItem(position))
+  const [restoreStart, clearStart] = useState(() => {
+    const start = Number(tabState.getItem(position + '.start') ?? -1)
+    return Number.isSafeInteger(start) && start >= 0 ? start : undefined
+  })
+  const history = useHistoryWindow(rows, { scope: id, id: message => message.id, follow: !reading, restoreStart })
+  const rememberPosition = (top: number, start: number) => {
+    setReading(true)
+    tabState.setItem(position, String(top))
+    tabState.setItem(position + '.start', String(start))
+  }
+  const forgetPosition = () => {
+    setReading(false)
+    clearStart(undefined)
+    tabState.removeItem(position)
+    tabState.removeItem(position + '.start')
+  }
   const [abandonKeys, setAbandonKeys] = useState<readonly string[] | null>(null)
   const waiting = pending.some(p => p.accepted)
   const active = rows.find(m => m.role==='user' && ['processing','pending'].includes(m.status))
@@ -311,10 +338,10 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
     const el = scroller.current
     if (!el || !ready || (!rows.length && !pending.length && !recovered.length)) return
     const saved = tabState.getItem(position)
-    if (!saved) el.scrollTop = el.scrollHeight
-    else if (!restored.current) el.scrollTop = Number(saved)
+    if (!reading) el.scrollTop = el.scrollHeight
+    else if (!restored.current && saved) el.scrollTop = Number(saved)
     restored.current = true
-  },[position,rows,stream,ready,pending.length,recovered.length])
+  },[position,rows,stream,ready,pending.length,recovered.length,reading])
   const empty = ready && !rows.length && !pending.length && !recovered.length
   const retry = () => refresh(n => n+1)
   const abandonTargets = abandonKeys === null
@@ -337,9 +364,8 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
     {empty ? <div className="daily-welcome"><h1>想聊点什么？</h1></div> :
       <div className="daily-scroll" ref={scroller} data-reading-history={reading || undefined} onScroll={({currentTarget: el}) => {
         const away = el.scrollHeight-el.scrollTop-el.clientHeight >= 60
-        setReading(away)
-        if (!away) tabState.removeItem(position)
-        else tabState.setItem(position,String(el.scrollTop))
+        if (away) rememberPosition(el.scrollTop, history.start)
+        else forgetPosition()
       }}>
         <div className="daily-column" data-native-chat-transcript-column="">
           {recovered.length > 0 && <div className="daily-recovery flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground" role="status" data-pending-recovery={recovered.length}>
@@ -356,7 +382,9 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
                 </div>
               : <p className="basis-full text-left" data-abandon-warning>放弃本地跟踪只清理本机待核对标记，不代表服务端未受理，也不会自动重发。</p>}
           </div>}
-          {rows.map(m => <article key={m.id} data-role={m.role}>
+          <EarlierRows history={history} noun="消息" onOlder={() =>
+            rememberPosition(scroller.current?.scrollTop ?? 0, history.start - history.count)} />
+          {history.shown.map(m => <article key={m.id} data-role={m.role}>
             <OrcaMessageRow message={{ id:m.id, role:m.role, text:m.text, turnId:m.turn_id,
               delivery:m.status, timestamp:Date.parse(m.created_at), tools:[], attachmentTitles:attachmentTitles(m) }}/>
             {m.role === 'user' && m.status==='failed' && <button onClick={() => drafts.update(id,{text:m.text})}>重新编辑</button>}
@@ -373,9 +401,9 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
       </div>}
     <div className="daily-dock">
       {reading && !empty && <button type="button" className="min-h-11 text-sm text-muted-foreground" onClick={() => {
-        tabState.removeItem(position)
+        forgetPosition()
+        history.reset()
         if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
-        setReading(false)
       }}>回到最新消息</button>}
       <OrcaComposer composer={{drafts,connected:!offline && ready,transport:api,scope:id,daily:id,turnId:active?.turn_id}}
         working={!!active} onStop={async () => { if (active?.turn_id) await api.stopDaily(id,active.turn_id); resync.current() }}

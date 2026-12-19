@@ -34,11 +34,11 @@ export function WorkerModel({ choice, offline }: { choice: WorkerChoice; offline
   const saveCurrent = !unavailable && current && current !== saved
   return <Menu.Root modal={false} open={open && !disabled} onOpenChange={setOpen}>
     <Menu.Trigger ref={setTrigger} type="button" className="task-model" data-worker-model-trigger="" disabled={disabled}
-      aria-label="任务执行模型" aria-describedby={hint} title={`Worker 模型 · ${scope}：${selected}，仅用于新建任务`}>
+      aria-label={`任务执行模型，${scope}${busy ? '保存中…' : selected}`} aria-describedby={hint} title={`Worker 模型 · ${scope}：${selected}，仅用于新建任务`}>
       <Cpu aria-hidden size={15} /><span className="worker-scope">{scope}</span>
       <span className="worker-selection">{busy ? '保存中…' : selected}</span><ChevronDown aria-hidden size={13} />
     </Menu.Trigger>
-    <span id={hint} className="sr-only">{scope}：{selected}，仅用于新建任务</span>
+    <span id={hint} className="sr-only">仅用于新建任务</span>
     <Menu.Portal>
       <Menu.Content data-worker-model-menu="" aria-label="Worker 模型" side="top" align="end"
         sideOffset={8} collisionBoundary={trigger?.closest('[data-orca-chat-panel]')} collisionPadding={10} onKeyDown={event => {

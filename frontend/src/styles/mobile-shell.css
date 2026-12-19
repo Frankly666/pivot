@@ -21,7 +21,6 @@
     outline: 2px solid var(--phone-accent);
     outline-offset: -2px;
   }
-  .sa41-shell .mc-rail__icon { width: 44px; height: 44px; }
   .sa41-shell .magpie-native__notice {
     overflow: auto;
     justify-content: safe center;
@@ -40,12 +39,21 @@
   .sa41-shell[data-main-view="board"]:has(.mc-panel[data-mobile-open], .mc-search__overlay) .mc-rail { visibility: hidden; }
 }
 
-/* Short landscape: keep all six destinations reachable at full touch size. */
+/* Keep the update / settings group anchored while the upper destinations scroll.
+   Don't clip drag previews between groups when there's room for the whole rail. */
+@media (min-width: 768px) and (max-height: 540px) {
+  .sa41-shell .mc-rail:not(:has([data-lifted])) .mc-rail__spaces {
+    flex: 0 1 auto;
+    min-height: 44px;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .sa41-shell .mc-rail .mc-rail__footer { gap: 2px; }
+}
 @media (min-width: 768px) and (max-height: 410px) {
   .sa41-shell[data-pivot-shell] .mc-rail { padding-block: 6px max(6px, env(safe-area-inset-bottom)); }
   .sa41-shell .mc-rail .mc-rail__brand { display: none; }
   .sa41-shell .mc-rail .mc-rail__spaces { margin-top: 0; gap: 2px; }
-  .sa41-shell .mc-rail .mc-rail__space { height: 48px; gap: 2px; }
 }
 
 @media (max-width: 767px) {
@@ -112,15 +120,10 @@
   }
   .mc-rail__more-link > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .mc-rail__more-link > svg { flex: none; stroke-width: var(--p2-stroke); }
-  .mc-rail__more-link[aria-current='page'] { color: var(--p2-accent); background: var(--p2-subtle); }
-  .mc-rail__more-link:is([data-highlighted], :active) { background: var(--p2-hover); }
-  .mc-rail__more-link:focus-visible { outline: 2px solid var(--p2-ring); outline-offset: -2px; }
-  .sa41-shell .mc-rail .mc-rail__space:not([aria-current]):not(:hover) > * { opacity: 1; }
-  .sa41-shell .mc-rail button:is([aria-current='page'], :active) {
-    background: var(--phone-tint);
-    color: var(--phone-accent);
-    font-weight: 500;
-  }
+  .mc-rail__more-link[data-highlighted] { background: var(--p2-rail-hover); }
+  .mc-rail__more-link:is([aria-current='page'], :active) { color: var(--p2-rail-ink); background: var(--p2-rail-selected); }
+  .mc-rail__more-link:focus-visible { outline: 2px solid var(--p2-rail-ring); outline-offset: -2px; }
+  .sa41-shell .mc-rail button > svg { width: 18px; height: 18px; margin-block: 0; }
   /* Activity keeps the board mounted while other pages are visible. */
   .sa41-shell[data-main-view="board"]:has(.pivot-workspace[data-peek-open], [data-mission-session-gate-peek]) { padding: 0; }
   .sa41-shell[data-main-view="board"]:has(.pivot-workspace[data-peek-open], [data-mission-session-gate-peek],
@@ -176,18 +179,12 @@
   .sa41-shell .mc-rail { background: var(--p2-surface); }
   .sa41-shell .mc-rail .mc-rail__brand { box-shadow: none; background: var(--p2-surface); border-color: var(--p2-border); }
   .sa41-shell .mc-rail button:is(.mc-rail__icon, .mc-rail__space) {
-    color: var(--p2-muted);
     border-radius: 10px;
     font-weight: 450;
     letter-spacing: 0;
   }
   .sa41-shell .mc-rail button:is(.mc-rail__icon, .mc-rail__space):is(:active, [aria-current='page']) {
-    background: var(--p2-subtle);
-    color: var(--p2-ink);
-    font-weight: 500;
+    font-weight: 550;
   }
-  .sa41-shell .mc-rail :is(.mc-rail__space, .mc-rail__icon) svg { width: 20px; height: 20px; }
-  /* Optical inset inside the same 20px slot, without resizing brand marks. */
-  .sa41-shell .mc-rail button > svg.lucide { width: 19px; height: 19px; margin-block: .5px; }
   .sa41-shell .mc-rail .mc-rail__space:not([aria-current]) > * { opacity: 1; }
 }

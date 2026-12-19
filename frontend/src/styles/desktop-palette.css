@@ -1,16 +1,6 @@
 /* Complement the existing touch styles. Keep all sizing, layout, responsive
    breakpoints and typography preferences in their owning components. */
 @media (min-width: 901px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
-  /* Retain the three built-in light choices. Dark mode is a separate axis. */
-  :root:not(.dark)[data-theme='light-paper'] {
-    --p2-bg: var(--theme-paper-canvas);
-    --p2-ink: var(--theme-paper-ink);
-  }
-  :root:not(.dark)[data-theme='light-pure'] {
-    --p2-bg: var(--theme-pure-canvas);
-    --p2-ink: var(--theme-pure-ink);
-  }
-
   /* Multica's --ds-* roles already reference --mc-*; legacy Pivot roles
      derive from --theme-*. Map both sources instead of repainting each row. */
   :root, :root[data-theme], :root.dark[data-theme] {
@@ -76,26 +66,10 @@
     --mc-priority-high: var(--p2-muted);
   }
 
-  /* The rail and sidebars share the same selected / hover hierarchy.
-     Keep the approved Pivot silhouette, removing the bevel and blue tint. */
-  .sa41-shell .mc-rail, .pivot-workspace .mc-panel, .mc-panel .mc-panel__footer,
-  .daily-history, [data-mc='settings'] .settings-page__nav {
-    background: var(--p2-surface);
-  }
-  .sa41-shell .mc-rail__brand {
-    --pivot-mark-pillar-start: var(--p2-ink);
-    --pivot-mark-pillar-end: var(--p2-ink);
-    --pivot-mark-wing-start: var(--p2-icon);
-    --pivot-mark-wing-end: var(--p2-icon);
-    --pivot-mark-core-start: var(--p2-muted);
-    --pivot-mark-core-end: var(--p2-muted);
-    background: var(--p2-surface);
-    border-color: var(--p2-border);
-    box-shadow: none;
-  }
-  .sa41-shell .mc-rail .mc-rail__space:not([aria-current]):not(:hover) > * { opacity: 1; }
+  .sa41-shell .mc-rail { background: var(--p2-surface); }
+  .pivot-workspace .mc-panel, .mc-panel .mc-panel__footer, .daily-history,
+  [data-mc='settings'] .settings-page__nav { background: var(--p2-sidebar); }
   .sa41-shell .mc-rail .mc-rail__space:not([aria-current]) { color: var(--p2-icon); }
-  .sa41-shell .mc-rail .mc-rail__space[aria-current] { background: var(--p2-hover) padding-box; }
   .sa41-shell :is(.mc-rail, .mc-page-header) .mc-wide-glyph { display: none; }
   .sa41-shell :is(.mc-rail, .mc-page-header) .mc-touch-glyph { display: block; }
   .mc-rail .mc-rail__icon .mc-touch-glyph { width: 18px; height: 18px; }
@@ -111,9 +85,8 @@
   }
   .pivot-workspace .board :is(.col__head, .col__title) { font-family: var(--font-sans); }
   .mc-panel .mc-row__count, .board :is(.col__count, .card__priority) { font-variant-numeric: tabular-nums; }
-  .mc-panel .quick-dispatch { background: var(--p2-bg); box-shadow: none; }
   .mc-panel .quick-dispatch:focus-within { border-color: var(--p2-ring); }
-  .mc-panel .quick-dispatch button { color: var(--p2-on-primary); }
+  .mc-panel .quick-dispatch .quick-dispatch__send { color: var(--p2-on-primary); background: var(--p2-primary); }
 
   /* Canvas, lanes and cards stay layered. Reserve status colour for small
      glyphs, not whole cards or lanes. Keep offline history legible under its banner. */
@@ -127,9 +100,8 @@
   .pivot-workspace .board .status-icon[data-status='failed'],
   .pivot-workspace .board .card__priority-icon[data-priority='0'] { color: var(--p2-danger); }
   .pivot-workspace .board .status-icon { background: transparent; }
-  .pivot-workspace .board .card__goal { color: var(--p2-ink); font-weight: 500; }
+  .pivot-workspace .board .card__goal { color: var(--p2-ink); }
   .pivot-workspace .board :is(.card__agent-name, .card__time, .card__line) { color: var(--p2-muted); }
-  .pivot-workspace .board .card .card__underlay { box-shadow: none; }
   .pivot-workspace .board .card:hover .card__underlay {
     border-color: color-mix(in srgb, var(--p2-icon) 45%, var(--p2-border));
   }
@@ -147,9 +119,6 @@
   [data-mc='settings'] .pivot-btn.is-warning { color: var(--p2-wait); background: var(--p2-subtle); }
   .agent-settings .agent-icon { border-color: transparent; background: transparent; }
   .agent-settings .worker-mark-20 { color: var(--p2-icon); }
-  .agent-settings .worker-mark-20 path[fill^='url('],
-  .agent-settings [data-agent='claude-code'] .worker-mark-20 path { fill: currentColor; }
-  .agent-settings [data-agent='codex'] .worker-mark-20 path:first-of-type { fill: transparent; }
   .agent-settings :is(.agent-row-badge, .agent-pill):is(.is-online, .is-saved) {
     color: var(--p2-ok); background: var(--p2-subtle);
   }

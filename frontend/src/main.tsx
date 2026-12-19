@@ -5,7 +5,9 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-import { StrictMode } from 'react'
+import './features/settings/installWindow'
+import { enabled } from './features/onboarding/access'
+import { lazy, Suspense, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@mantine/core/styles.css'
 /* donor globals.css:634-636 declares the cascade layer order before any @layer
@@ -35,16 +37,14 @@ import './styles/settings-multica.css'
 import './styles/worker-multica.css'
 /* Appearance mode · `.dark` mapping onto the existing Multica dark tokens (last, so it wins). */
 import './styles/appearance-mode.css'
-/* P0 dialog-orca · native-chat donor styles (HEAD 29a39828), last so donor
- * utilities win inside the chat host only. orca-native-chat.generated.css is
+/* P0 native-chat donor styles (HEAD 29a39828), last so donor
+ * utilities win inside the chat host only. native-chat.generated.css is
  * the donor's own Tailwind 4 output for the vendored native-chat tree, scoped
  * by tailwind.orca.config.js (`important` = chat host selector); checked in so
- * builds don't rescan 33k read-only donor files. Regenerate with
- * scripts/orca-tailwind-generate.mjs from tailwind.orca.entry.css.
- * orca-native-chat.css carries the donor's @theme tokens/base rules verbatim,
- * with top-level selectors re-anchored to [data-orca-chat]. */
-import './styles/orca-native-chat.generated.css'
-import './styles/orca-native-chat.css'
+ * builds don't rescan 33k read-only donor files. The utility tail and donor
+ * rules load with the composer, while the critical theme/base remains here.
+ * Regenerate with scripts/native-chat-tailwind-generate.mjs from tailwind.orca.entry.css. */
+import './styles/orca-native-chat.critical.css'
 import './styles/workspace.css'
 import './styles/settings-workspace.css'
 import { MantineProvider } from '@mantine/core'
@@ -65,10 +65,12 @@ if (typeof builtRelease === 'string' && /^[0-9a-f]{40}$/.test(builtRelease)) {
   document.documentElement.dataset.pivotBuild = builtRelease
 }
 
+const Onboarding = lazy(() => import('./features/onboarding/Onboarding'))
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MantineProvider theme={pivotTheme}>
-      <AppShell />
+      {enabled() ? <Suspense><Onboarding /></Suspense> : <AppShell />}
     </MantineProvider>
   </StrictMode>,
 )

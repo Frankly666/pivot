@@ -40,7 +40,7 @@
     max-height: calc(var(--pivot-viewport-height, 100dvh) - 138px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     overflow: auto; overscroll-behavior: contain; border-radius: 16px;
   }
-  .pivot-workspace .mc-page-header [data-mc='filter-popover'] { left: 8px; right: auto; }
+  .pivot-workspace .mc-page-header [data-mc='filter-popover'] { top: 100%; left: 8px; right: auto; width: min(65vw, 280px); }
   .pivot-workspace .mc-display__section { gap: 3px; }
   .pivot-workspace .mc-display__section + .mc-display__section { margin-top: 6px; border-top: 1px solid var(--pivot-hairline); padding-top: 6px; }
   .pivot-workspace :is(.mc-display__row, .mc-display__foot) { font-size: 13px; min-height: 28px; }
@@ -66,7 +66,7 @@
     min-height: 44px; height: auto; font-size: 14px; border-radius: 11px;
   }
   .mc-panel[data-mobile-open] .mc-section__toggle { flex: 1; }
-  .mc-panel[data-mobile-open] .mc-tree__caret { width: 44px; height: 44px; }
+  .mc-panel[data-mobile-open] .mc-tree__caret { margin: 0; width: 44px; height: 44px; }
   .mc-panel[data-mobile-open] .mc-tree__row { gap: 0; padding: 0 10px 0 0; }
   .mc-panel[data-mobile-open] .mc-row__label { font-size: 14px; }
   .mc-panel[data-mobile-open] .mc-row[data-active="true"] { color: var(--phone-accent); background: var(--phone-tint); }
@@ -258,7 +258,7 @@
     margin-left: -8px; font: 600 15px/21px var(--p2-font); white-space: nowrap;
   }
   .pivot-workspace .mission-page .board .col__count {
-    padding: 0; min-width: 0; color: var(--p2-muted); background: none;
+    padding: 0 5px; min-width: 20px; color: var(--p2-muted); background: var(--p2-surface);
     font: 400 13px/20px var(--p2-font); font-variant-numeric: tabular-nums;
   }
   .pivot-workspace .mission-page .board :is(.board-link, .board-archive-toggle) {
@@ -281,7 +281,7 @@
   }
   .pivot-workspace .mission-page .board .card .card__underlay,
   .pivot-workspace .mission-page .board :is(.board-todo, [data-todo-editor]) {
-    padding: 12px; background: var(--p2-surface); border: 1px solid var(--p2-border);
+    padding: 12px; background: var(--p2-surface); border: 1px solid var(--p2-card-edge);
     border-radius: 10px; box-shadow: none;
   }
   .pivot-workspace .mission-page .board .card:active .card__underlay { background: var(--p2-subtle); }
@@ -300,7 +300,7 @@
   .pivot-workspace .mission-page .board .card__activity { padding: 0; gap: 5px; background: none; }
   .pivot-workspace .mission-page .board .card__activity svg { width: 14px; height: 14px; color: inherit; background: none; }
   .pivot-workspace .mission-page .board [data-mission-state=working] .card__activity { color: var(--p2-accent); }
-  .pivot-workspace .mission-page .board :is([data-mission-state=approval], [data-mission-state=clarify], [data-mission-state=review]) .card__activity { color: var(--p2-wait); }
+  .pivot-workspace .mission-page .board :is([data-mission-state=waiting], [data-mission-state=approval], [data-mission-state=clarify], [data-mission-state=review]) .card__activity { color: var(--p2-wait); }
   .pivot-workspace .mission-page .board [data-mission-state=done] .card__activity { color: var(--p2-ok); }
   .pivot-workspace .mission-page .board :is([data-mission-state=failed], [data-mission-state=blocked]) .card__activity { color: var(--p2-danger); }
   .pivot-workspace .mission-page .board :is(.card__goal, .todo-copy) {
@@ -346,7 +346,6 @@
   .pivot-workspace .mission-page .board :is(.card__goal, .todo-copy) { font-size: 16px; line-height: 23px; }
 }
 @media (min-width: 901px) and (max-width: 1023px), (min-width: 901px) and (pointer: coarse), (min-width: 901px) and (pointer: none) {
-  .sa41-shell .mc-rail .mc-rail__icon { min-width: 44px; min-height: 44px; }
   .pivot-workspace .mission-page .board > .col-wrap { min-width: 214px; }
   .pivot-workspace .mission-stage .mc-panel :is(.mc-row, .mc-tree__link, .mc-tree__issue, .mc-tree__more button, .mc-section__toggle) {
     min-height: 44px;

@@ -1,15 +1,22 @@
-/* UX-TWO · 逐文件照抄出处（A 阶段 FILE-styles__shell.md）
- * 权威成品：.artifacts/ui-explore/js/app.js:164 (data-act="pick-close")；
- * 内核契约：.artifacts/ui-explore/js/kernel.js:178,205,345（6 态 / 3 门禁 / 5 回合态）；
- * 词表与动效：.artifacts/ui-explore/styles/app.css、styles/tokens.css；
- * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
- * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
- */
+/* Pivot shell, shared focus and interaction defaults. */
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; padding: 0; height: 100%; font-family: var(--font-sans); background: var(--canvas); color: var(--text-primary); -webkit-font-smoothing: antialiased; }
 button, input, textarea { font: inherit; }
 button { appearance: none; -webkit-appearance: none; }
-button, input, textarea { transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
+button, input, textarea {
+  transition-property: color, background-color, border-color;
+  transition-duration: var(--p2-response);
+  transition-timing-function: var(--p2-ease);
+}
+::selection { color: var(--p2-ink); background: color-mix(in srgb, var(--p2-accent) 24%, var(--p2-surface)); }
+:where(input, textarea, select, progress, meter) { accent-color: var(--p2-primary); }
+:where(input, textarea, [contenteditable=true]) { caret-color: var(--p2-accent); }
+:where(.daily-scroll, .sc-list, .plugin-library, .settings-page__content, .mc-search__list, .col__scroll) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--p2-scroll-thumb) transparent;
+}
+:where(.sa41-shell, dialog) svg.lucide { flex-shrink: 0; stroke-width: var(--p2-stroke); }
+:where(.sa41-shell, dialog) button:enabled:active { transition-duration: 60ms; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .model-settings__picker select:focus, .model-settings__picker select:focus-visible { border-color: var(--focus-ring); outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .mission-composer__textarea:focus, .mission-composer__textarea:focus-visible, .mission-composer__textarea:focus-within { outline: none; }

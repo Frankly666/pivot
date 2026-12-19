@@ -191,7 +191,7 @@ export function TakeoverPanel({
       <strong>{live ? live.worker.worker_name || live.worker.worker_id : '选择工作机'}</strong>
       <small role="status">{live && (mode === 'resume' ? 'Claude Code · ' : mode === 'pause' ? '工作区接管 · ' : '独立工作区 · ')}
         {!live && !connected ? '已离线' : !live && loading ? '刷新中…' : status}</small>
-      {path && <button type="button" className="terminal-copy" title={path} aria-label={copied ? '已复制工作区路径' : '复制工作区路径'} onClick={() => void copyPath(path)}>
+      {path && <button type="button" className="terminal-copy" title={path} aria-label={`${copied ? '已复制工作区路径' : '复制工作区路径'}，${path}`} onClick={() => void copyPath(path)}>
         <span>{path}</span>{copied ? <Check size={15} aria-hidden /> : <Copy size={13} aria-hidden />}</button>}
       {mode === 'pause' && <><input aria-label="交还说明" placeholder="说明（选填）" maxLength={200} value={note} onChange={e => edit(e.target.value)} />
         <button type="button" className="terminal-return" disabled={busy || status !== '已连接'} onClick={() => void handBack()}>交还继续</button></>}

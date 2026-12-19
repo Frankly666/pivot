@@ -23,6 +23,7 @@ KEY = "executor:" + NAME
 class Store(Ledger):
     """One fresh worker, one eligible job. No engine, processes or actual work."""
     def __init__(self):
+        self._release_fence = None
         self.info = {}
         self.node = S.Worker(id="w", name="synthetic", capacity=1, last_seen_at=utcnow(),
                              labels={"coordinator_v1": True}, paused=False, revoked=False)

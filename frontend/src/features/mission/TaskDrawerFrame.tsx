@@ -68,10 +68,11 @@ export function TaskDrawerFrame({ span, children }: { span: DrawerSpan; children
 
       // Keep the board mounted and scrolled to the same position. A covered
       // lane (or card in a filtered grid) must not remain in the tab order.
-      const content = next.extra > 0 ? normal ? lanes
-        : Array.from(board.querySelectorAll<HTMLElement>('.col__list > .card')) : []
+      const content = normal ? lanes : Array.from(board.querySelectorAll<HTMLElement>('.col__list > .card'))
       const edge = right - base - next.extra
-      const hidden = new Set(content.filter(el => next.span === 'workspace' || el.getBoundingClientRect().right > edge + .5))
+      // The scrollport itself can take focus when a workspace preview covers every lane.
+      const hidden = new Set(next.span === 'workspace' ? [board]
+        : next.extra > 0 ? content.filter(el => el.getBoundingClientRect().right > edge + .5) : [])
       covered.forEach((_, el) => { if (!hidden.has(el)) expose(el) })
       for (const el of hidden) {
         if (covered.has(el)) continue

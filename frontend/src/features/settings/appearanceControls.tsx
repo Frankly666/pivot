@@ -206,7 +206,7 @@ export function AppearanceSelect({
       <button ref={triggerRef} type="button" data-slot="select-trigger" data-size="sm"
         className={className ?? 'w-48'} aria-haspopup={actionMenu ? 'menu' : 'listbox'}
         aria-expanded={open} aria-controls={open ? id : undefined}
-        aria-label={ariaLabel} aria-describedby={describedBy}
+        aria-label={current?.label ? `${ariaLabel}，${current.label}` : ariaLabel} aria-describedby={describedBy}
         title={current?.label ?? placeholder}
         aria-disabled={busy || undefined} aria-busy={busy || undefined}
         disabled={disabled || !options.length}

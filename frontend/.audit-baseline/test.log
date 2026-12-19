@@ -1,0 +1,13 @@
+
+> pivot2-frontend@2.0.0 test
+> vitest run --run
+
+
+ RUN  v5.1.0 /Users/franklynxu/pivot2-codex/pivot-unified/frontend
+
+
+ Test Files  75 passed (75)
+      Tests  739 passed (739)
+   Start at  17:52:03
+   Duration  15.39s (tests 72%, import 17%, transform 12%)
+

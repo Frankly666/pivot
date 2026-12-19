@@ -17,7 +17,9 @@ import { CloseGlyph } from '../../ui/primitives'
 import { CardActionBar } from '../../ui/CardActionBar'
 import { actionContext, cardActions, entryAction, entryLabel } from './cardActions'
 import { CardSheet } from './CardSheet'
-import { TaskTimeline, processActivity } from './TaskTimeline'
+import { TaskTimeline } from './TaskTimeline'
+import { taskProgress, type TaskProgress } from './taskFlowModel'
+import { TaskProgressSummary } from './TaskProgressStrip'
 import { useTaskEvents } from './useTaskEvents'
 import { useStickToBottom } from './useStickToBottom'
 import { BackToBottomButton, RunningStrip, TimelineSkeleton } from './DialogueMotionParts'
@@ -69,8 +71,9 @@ function PriorityPill({ item, transport, connected }: {
  * does not add. Data comes from props already in hand: the open `item` plus
  * `tasks` whose parent_task_id is item.id (same scope as SubTaskList). */
 
-/** Same priority as SubTaskList's workerLabel (WorkItemDto has no worker_name / executor). */
+/** Only an actual lease identifies today's worker. Older cards had flat fields. */
 function workerLabel(item: WorkItemDto): string {
+  if (item.active_job?.job_state === 'leased') return item.active_job.worker_name || item.active_job.worker_id || '工作机'
   const extra = item as { worker_name?: string | null; executor?: string | null }
   return extra.worker_name || extra.executor || 'worker'
 }
@@ -79,15 +82,14 @@ export function PeekWorkingChip({ item, tasks }: {
   readonly item: WorkItemDto
   readonly tasks: readonly WorkItemDto[]
 }) {
-  const inScope = [item, ...tasks.filter((task) => task.parent_task_id === item.id)]
-  // stateTone already treats working + queued as the running bucket; `waiting`
-  // (待拍板), done, failed and cancelled are not in progress.
-  const running = inScope.filter((task) => task.state === 'working')
+  const inScope = [item, ...tasks.filter(task => task.parent_task_id === item.id && task.session_id === item.session_id)]
+  const running = inScope.filter(task => task.state === 'working' && (task.active_job === undefined ||
+    task.active_job?.job_state === 'leased' && task.active_job.worker_id && !task.active_job.completed_at))
   const queued = inScope.filter((task) => task.state === 'queued')
   if (running.length === 0 && queued.length === 0) return null
   const anyRunning = running.length > 0
   // One display name = one executor.
-  const names = [...new Set([...running, ...queued].map(workerLabel))]
+  const names = [...new Set((anyRunning ? running : queued).map(workerLabel))]
   const label = names.length === 1
     ? `${names[0]} ${anyRunning ? '在工作' : '排队中'}`
     : `${names.length} 个智能体${anyRunning ? '工作中' : '排队中'}`
@@ -197,17 +199,16 @@ export function IssuePeekNav({ item, tasks, onSelectTask }: {
  * Kernel handlers are reconnected, not invented: enterWalker / continueTask / cardActions. */
 
 /** 任务要求 / 最新结果 / 产物 / 进度 / 底部元信息。 */
-function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivity, onContinue, peek = false, feed, onDetail, feedStatus, gateAction, onGateAction, onUpload, feedSubmit, consoleState, kernelEvents, onSelectTask, connected }: {
+function TaskDetailBody({ item, progress, transport, revision, contentRef, onContinue, peek = false, feed, onDetail, feedStatus, gateAction, onGateAction, onUpload, feedSubmit, consoleState, kernelEvents, onSelectTask, connected }: {
   /** SA-33: side peek lays the same kernel data out as the vendor detail peek —
    * title (text-title-lg semibold) → wrapping property pills → description → 动态. */
   readonly peek?: boolean
   readonly item: WorkItemDto
   readonly connected: boolean
-  readonly gate?: GateDto
+  readonly progress: TaskProgress
   readonly transport: KernelTransport
   readonly revision: string
   readonly contentRef: (node: HTMLElement | null) => void
-  readonly onActivity: (activity: { readonly summary: string; readonly actor: string } | null) => void
   readonly onContinue: (submission: MessageSubmissionDto) => Promise<MessageReceiptDto>
   /** SA-62: kernel-only Multica activity feed entries (TaskDetailDto.events). */
   readonly feed: readonly import('./activityFeedAdapter').FeedEntry[]
@@ -230,12 +231,12 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
   readonly onSelectTask?: (child: WorkItemDto) => void
 }) {
   const { events, status, detail } = useTaskEvents(transport, item.id, revision)
-  useEffect(() => {
-    const activity = status === 'ready' ? processActivity(events) : null
-    onActivity(activity ? { summary: activity.summary, actor: activity.actor } : null)
-    onDetail(detail, status)
-  }, [events, status, detail, onActivity, onDetail])
-  const result = item.blocker || item.latest_result || item.next_action || '进行中'
+  useEffect(() => onDetail(detail, status), [status, detail, onDetail])
+  const result = item.state === 'done' ? item.latest_result : item.blocker || item.latest_result || item.next_action
+  // Keep the full Markdown section. Do not repeat the same text in the strip.
+  const unique = (value: string | null) => value === result?.trim() ? null : value
+  const summary = { ...progress, action: unique(progress.action), result: unique(progress.result), failure: unique(progress.failure) }
+  const label = item.state === 'failed' ? STATE_LABELS.failed : progress.label
   /* Step3 cut2: the kernel messages carry no "dispatched this task" marker, so the
    * run block hangs under the FIRST assistant comment in the timeline (the 小组长
    * row), per the cut's fallback rule. */
@@ -243,14 +244,13 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
   const resultLabel = item.state === 'failed' ? '失败原因' : item.state === 'cancelled' ? '取消原因' : item.blocker ? '受阻原因' : item.latest_result ? '最新结果' : item.next_action ? '下一步' : '任务状态'
   const updated = new Date(item.updated_at).toLocaleString('zh-CN', { hour12: false })
   if (peek) {
-    const description = item.blocker || item.latest_result || item.next_action || null
     return (
       <div className="mission-modal-body__page mission-peek__page" ref={contentRef} data-peek-detail>
         <h1 className="mission-peek__title" id="mission-peek-title" data-kernel-pill="goal">{item.goal}</h1>
         <div className="mission-peek__pills" data-peek-pills>
           {/* W-A08: pills all come from WorkItemDto, same labels as the board. */}
-          <span className={`mission-peek__pill mission-action-badge is-${stateTone(item.state)}`} data-kernel-pill="state"><span className="mission-action-badge__dot" aria-hidden="true" />{gateLabel(gate?.kind) ?? STATE_LABELS[item.state]}</span>
-          {item.blocker ? <span className="mission-peek__pill" data-kernel-pill="blocker" title={item.blocker}>受阻：{item.blocker}</span> : null}
+          <span className={`mission-peek__pill mission-action-badge is-${stateTone(item.state)}`} data-kernel-pill="state"><span className="mission-action-badge__dot" aria-hidden="true" />{label}</span>
+          {progress.label === '受阻' && item.blocker && <span className="mission-peek__pill" data-kernel-pill="blocker" title={item.blocker}>受阻</span>}
           <PriorityPill item={item} transport={transport} connected={connected} />
           <span className="mission-peek__pill">{item.plugin}</span>
           {item.repo ? <span className="mission-peek__pill">{item.repo}</span> : null}
@@ -261,11 +261,12 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
         {/* W-A08: goal is the peek title (data-kernel-pill="goal" on the h1)
             above; this description is the kernel's blocker / latest_result /
             next_action, using the same labels as the board. */}
-        {description ? (
+        {result && (
           <section className="mission-peek__description" aria-label={resultLabel}>
-            <Markdown className="focus-turn__prose" text={description} />
+            <Markdown className="focus-turn__prose" text={result} />
           </section>
-        ) : null}
+        )}
+        <TaskProgressSummary progress={summary} />
         {item.artifacts.length > 0 ? (
           <section className="mission-task-evidence" aria-labelledby="mission-task-artifacts-label">
             <h3 id="mission-task-artifacts-label" className="focus-prompt-card__label">任务产物</h3>
@@ -301,7 +302,7 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
           await onContinue({ client_message_id: `sa62-${uid('msg')}`, text, task_ref: item.id, attachments: [] })
         }} composer={false} />
       <div className="mission-task-meta">
-        <span className={`mission-action-badge is-${stateTone(item.state)}`}><span className="mission-action-badge__dot" aria-hidden="true" />{gateLabel(gate?.kind) ?? STATE_LABELS[item.state]}</span>
+        <span className={`mission-action-badge is-${stateTone(item.state)}`}><span className="mission-action-badge__dot" aria-hidden="true" />{label}</span>
         <time className="mission-task-meta__time" dateTime={item.updated_at}>{updated}</time>
       </div>
 
@@ -310,10 +311,10 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
         <p className="focus-prompt-card__body">{item.goal}</p>
       </section>
 
-      <section className="focus-turn" aria-labelledby="mission-task-result-label">
+      {result && <section className="focus-turn" aria-labelledby="mission-task-result-label">
         <h3 id="mission-task-result-label" className="focus-prompt-card__label">{resultLabel}</h3>
         <Markdown className="focus-turn__prose" text={result} />
-      </section>
+      </section>}
 
       {item.artifacts.length > 0 ? (
         <section className="mission-task-evidence" aria-labelledby="mission-task-artifacts-label">
@@ -330,7 +331,7 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
         <h3 id="mission-task-steps-label" className="focus-prompt-card__label">执行进度</h3>
         {status === 'loading' ? <TimelineSkeleton /> : null}
         {status === 'failed' ? <p className="timeline__empty is-error" role="alert">执行步骤读取失败，请稍后重试。</p> : null}
-        {status === 'ready' ? <TaskTimeline events={events} /> : null}
+        {status === 'ready' ? <TaskTimeline events={events} item={item} progress={summary} /> : null}
       </section>
 
       <dl className="mission-task-facts">
@@ -403,22 +404,19 @@ export function MissionTaskModal({
     readonly gates: readonly GateDto[]
   }
 }) {
-  void [preferences, settings, dispatch, dispatchedTurnId, lastTurnStatus, onConfigureModel]
+  void [preferences, dispatch, activeTurnId, activeTurnStatus, dispatchedTurnId, lastTurnStatus, onConfigureModel]
   const isPeek = variant === 'peek'
   const closeRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const reduce = useReduceMotion()
   const { scrollRef, contentRef, showButton, scrollToBottom } = useStickToBottom()
-  // M4: the current step is reported up from the timeline's event data; the strip is pinned
-  // above the compact composer and never enters the message flow.
-  const [activity, setActivity] = useState<{ readonly summary: string; readonly actor: string } | null>(null)
   // SA-38: the card's local confirmation sheet is now a peek-internal drawer.
   const [sheetAction, setSheetAction] = useState<CardAction | null>(null)
-  const onActivity = useCallback((next: { readonly summary: string; readonly actor: string } | null) => setActivity(next), [])
   // SA-62 W0 W-A01: the display feed is KERNEL ONLY. TaskDetailBody's
   // useTaskEvents reports the whole GET /user/tasks/{id} body (events + gates +
   // task); feedKernelActivity maps it and buildFeed's story prepend is OFF.
-  const [kernelDetail, setKernelDetail] = useState<TaskDetailDto | null>(null)
+  const [loaded, setKernelDetail] = useState<TaskDetailDto | null>(null)
+  const kernelDetail = loaded?.task.id === item.id && loaded.task.session_id === item.session_id ? loaded : null
   const [feedStatus, setFeedStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
   const onDetail = useCallback((detail: TaskDetailDto | null, status: 'loading' | 'ready' | 'failed') => {
     setKernelDetail(detail); setFeedStatus(status)
@@ -453,7 +451,10 @@ export function MissionTaskModal({
     setUploads([])
     return receipt
   }, [onContinue, item.id, uploads])
-  const running = !!(activeTurnId || activeTurnStatus)
+  const progress = useMemo(() => taskProgress(item, kernelDetail?.events ?? [], {
+    gates: kernelDetail?.gates ?? (gate ? [...gates, gate] : gates), connected, paused: settings?.paused,
+    detailState: !kernelDetail && feedStatus === 'ready' ? 'loading' : feedStatus,
+  }), [item, kernelDetail, gate, gates, connected, settings?.paused, feedStatus])
   // Kernel `item.actions` are the source for every surface below; their ids (`gate:<gate_id>:<decision>`,
   // `cancel`, `followup:<i>`) reach the kernel untouched. The CardActionBar is the decision row, so it shows the
   // open gate's actions only — a task-level `cancel` stays in the peek sheet (SA-62).
@@ -526,7 +527,7 @@ export function MissionTaskModal({
             </div>
           ) : null}
           {isPeek && onSelectTask ? <IssuePeekNav item={item} tasks={tasks} onSelectTask={onSelectTask} /> : null}
-          {isPeek ? <PeekWorkingChip item={item} tasks={tasks} /> : null}
+          {isPeek && (progress.state === 'running' || progress.state === 'waiting' && item.state === 'queued' && !gate) ? <PeekWorkingChip item={item} tasks={tasks} /> : null}
           {/* 「查看详情…」 inside the already-open detail peek is redundant: no confirm sheet for it. */}
           {isPeek && (onEnterWalker || (entry && capsuleAction && capsuleAction.id !== 'sheet:detail') || (sheetActions.length > 0 && onRunAction)) ? (
             <div className="mission-peek__actions" data-peek-kernel-actions>
@@ -553,7 +554,7 @@ export function MissionTaskModal({
         </header>
 
         <div className="mission-modal-body" ref={scrollRef}>
-          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} onContinue={onContinue} peek={isPeek} feed={feed} onDetail={onDetail} feedStatus={feedStatus} gateAction={gateAction} onGateAction={(action) => setSheetAction(action)} onUpload={onUpload} feedSubmit={feedSubmit} consoleState={consoleState ?? { messages, items: tasks, gates }} kernelEvents={kernelDetail?.events ?? []} onSelectTask={onSelectTask} connected={connected} />
+          <TaskDetailBody key={item.id} item={item} progress={progress} transport={transport} revision={revision} contentRef={contentRef} onContinue={onContinue} peek={isPeek} feed={feed} onDetail={onDetail} feedStatus={feedStatus} gateAction={gateAction} onGateAction={(action) => setSheetAction(action)} onUpload={onUpload} feedSubmit={feedSubmit} consoleState={consoleState ?? { messages, items: tasks, gates }} kernelEvents={kernelDetail?.events ?? []} onSelectTask={onSelectTask} connected={connected} />
           <AnimatePresence initial={false}>
             {showButton ? (
               <motion.div key="back-to-bottom" className="mission-modal-bottom-anchor" initial={reduce ? false : dialogueMotion.bottomButton.initial} animate={dialogueMotion.bottomButton.animate} exit={dialogueMotion.bottomButton.exit} transition={dialogueTransition('bottomButton', reduce)}>
@@ -592,7 +593,9 @@ export function MissionTaskModal({
           </div>
         ) : null}
 
-        <RunningStrip activity={activity} reduce={reduce} running={running} />
+        {/* Kept mounted as an inert compatibility seam. TaskProgressSummary is
+            the sole task status surface and avoids a duplicate running strip. */}
+        <RunningStrip activity={null} reduce={reduce} running={false} />
 
         {/* SA-44 REWORK · ONE sticky Multica CommentInput on the right surface.
          * issue-detail.tsx sticky bottom-0 bg-background pb-4; the Multica

@@ -85,7 +85,7 @@ def create_app(
     def release_owner(request):
         from pivot_cloud.auth import require_cloud_owner
         device = require_cloud_owner(request, cfg)
-        return "intranet-owner-connector" if cfg.intranet_ingress_uid is not None else device.binding
+        return device.binding
 
     register_release_status(
         app, authorize=lambda request: private_web(request, cfg), control=app.state.release_control,

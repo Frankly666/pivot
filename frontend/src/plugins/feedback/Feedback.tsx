@@ -129,7 +129,7 @@ export default function Feedback({ close }: { close: (message?: string) => void 
             <button className="fb-remove" disabled={busy} onClick={() => remove(url)} aria-label={`删除截图 ${i + 1}`}><X size={12} /></button>
           </div>)}
           {images.length < 6 && <button className={images.length ? 'fb-add' : 'fb-drop'} disabled={busy}
-            aria-label="添加截图" onClick={() => picker.current?.click()}>
+            aria-label={images.length ? '添加截图' : undefined} onClick={() => picker.current?.click()}>
             {images.length ? <><Plus size={19} />添加</> : <>
               <ImagePlus size={25} strokeWidth={1.55} />
               <span>{dragging ? '松开添加截图' : <>粘贴、拖入或<b>选择截图</b></>}</span>

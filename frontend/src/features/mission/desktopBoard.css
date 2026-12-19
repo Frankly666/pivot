@@ -57,14 +57,18 @@
 .pivot-workspace [data-desktop-board] .board .col__head {
   height: 48px; flex: 0 0 48px; margin: 0; padding: 0 6px;
 }
-.pivot-workspace [data-desktop-board] .board .col__count { font-size: 12.5px; }
+.pivot-workspace [data-desktop-board] .board .col__count {
+  min-width: 20px; padding-inline: 5px; text-align: center;
+  font-size: 12px; font-weight: 500; line-height: 19px;
+  border-radius: 6px; background: var(--p2-surface); color: var(--p2-muted);
+}
 .pivot-workspace [data-desktop-board] .board .col__grip[data-bucket] {
   width: 28px; height: 28px; margin-inline: -6px -4px; padding: 6px;
 }
 .pivot-workspace [data-desktop-board] .board .col__grip svg { flex: none; stroke-width: 1.8; }
 .pivot-workspace [data-desktop-board] .board .col__grip[data-bucket=running],
 .pivot-workspace [data-desktop-board] .board [data-mission-state=working] .card__activity { color: var(--p2-accent); }
-.pivot-workspace [data-desktop-board] .board [data-gate-kind=clarify] .card__activity { color: var(--p2-wait); }
+.pivot-workspace [data-desktop-board] .board :is([data-mission-state=waiting], [data-mission-state=approval], [data-mission-state=review], [data-gate-kind=clarify]) .card__activity { color: var(--p2-wait); }
 .pivot-workspace [data-desktop-board] .board .board-subgroup[data-board-group=other] { border: 0; margin: 0; }
 .pivot-workspace [data-desktop-board] .board .board-subgroup[data-board-group=archived] { margin-top: 0; }
 .pivot-workspace [data-desktop-board] .board .board-subgroup:first-child { border: 0; }
@@ -77,11 +81,12 @@
 .pivot-workspace [data-desktop-board] .board .card__host { overflow: visible; }
 .pivot-workspace [data-desktop-board] .board :is(.card .card__underlay, .board-todo, [data-todo-editor]) {
   padding: var(--card-pad); border: 1px solid var(--card-edge); border-radius: 10px;
-  box-shadow: 0 1px 2px rgb(36 39 37 / 3%); background: var(--p2-surface);
+  background: var(--p2-surface);
+  transition: border-color var(--p2-response) var(--p2-ease), box-shadow var(--p2-response) var(--p2-ease);
 }
 .pivot-workspace [data-desktop-board] .board .card:is(:hover, :focus-within) .card__underlay,
 .pivot-workspace [data-desktop-board] .board .local-draft:hover {
-  border-color: color-mix(in srgb, var(--p2-icon) 38%, var(--card-edge));
+  border-color: color-mix(in srgb, var(--p2-icon) 30%, var(--card-edge));
 }
 .pivot-workspace [data-desktop-board] .board .card[data-peeked=true] .card__underlay {
   border-color: var(--p2-ring); box-shadow: inset 0 0 0 1px var(--p2-ring);
@@ -90,19 +95,19 @@
 .pivot-workspace [data-desktop-board] .board .card__activity .status-icon { color: inherit; width: 14px; height: 14px; }
 .pivot-workspace [data-desktop-board] .board :is(.card__activity, .card__priority, .priority-field b) { font-size: 12.5px; }
 .pivot-workspace [data-desktop-board] .board :is(.card__goal, .local-draft .todo-copy) {
-  margin: 12px 0 0; color: var(--p2-ink); font-size: 15px; font-weight: 600;
+  margin: 10px 0 0; color: var(--p2-ink); font-size: 15px; font-weight: 560;
   line-height: 1.5; -webkit-line-clamp: 2; text-align: left;
 }
-.pivot-workspace [data-desktop-board] .board :is(.card__body, .draft-body) { margin: 5px 0 0; min-height: 0; }
+.pivot-workspace [data-desktop-board] .board :is(.card__body, .draft-body) { margin: 6px 0 0; min-height: 0; }
 .pivot-workspace [data-desktop-board] .board :is(.card__line, .draft-body) {
   color: var(--p2-muted); font-size: 13.5px; line-height: 1.58;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
 .pivot-workspace [data-desktop-board] .board .card__meta {
-  min-height: 18px; margin-top: 17px; line-height: 18px; color: var(--p2-muted); gap: 6px;
+  min-height: 18px; margin-top: 18px; line-height: 18px; color: var(--p2-muted); gap: 6px;
 }
 .pivot-workspace [data-desktop-board] .board .card__meta :is(time, .card__assignee, .card__agent-name, .board-detail-hint, button) {
-  color: inherit; font-size: 12.5px;
+  color: inherit; font-size: 12px;
 }
 .pivot-workspace [data-desktop-board] .board .card__meta .board-detail-hint {
   display: inline-flex; align-items: center; gap: 3px; color: var(--p2-ink); font-weight: 500;

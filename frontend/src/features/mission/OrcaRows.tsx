@@ -74,7 +74,7 @@ export function OrcaWorkingStatus({ startedAt, workedSeconds, expanded, onToggle
   return workedSeconds != null && onToggle ? (
     <button type="button" data-native-chat-turn-status="settled"
       className={cn(className, 'w-full text-left hover:text-chat-foreground-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring')}
-      aria-label={translate('components.native-chat.status.toggleDetails', 'Toggle turn details')}
+      aria-label={`${label}，${translate('components.native-chat.status.toggleDetails', 'Toggle turn details')}`}
       aria-expanded={expanded} onClick={onToggle}>{content}</button>
   ) : (
     <div className={className} data-native-chat-turn-status={workedSeconds == null ? 'active' : 'settled'}

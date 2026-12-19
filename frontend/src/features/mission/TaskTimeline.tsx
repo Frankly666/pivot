@@ -18,6 +18,10 @@ import { actorLabel, eventLabel, formatClock, isHeartbeatEvent, sortEvents } fro
 import { InlineMarkdown } from '../../lib/markdown'
 import { formatDiffCount, hasDiffCounts, readDiffHint, workGroupFailure, type DiffHint } from './timelineDiff'
 import { AnimatePresence, dialogueMotion, dialogueTransition, motion, useReduceMotion } from './boardMotion'
+import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
+import type { TaskProgress } from './taskFlowModel'
+import { TaskProgressStrip, TaskProgressSummary } from './TaskProgressStrip'
+import type { GateDto, WorkItemDto } from '../../contracts/api'
 
 export const TIMELINE_COLLAPSED = 8
 
@@ -35,13 +39,6 @@ export function isToolEventRunning(_event: TaskEventDto): boolean {
 
 export function visibleEvents(events: readonly TaskEventDto[]): TaskEventDto[] {
   return sortEvents(events).filter((event) => !isHeartbeatEvent(event.kind))
-}
-
-/** The last worker/tool ledger line summarised: "正在做什么" for the strip. */
-export function processActivity(events: readonly TaskEventDto[]): { readonly kind: string; readonly summary: string; readonly actor: string } | null {
-  const steps = visibleEvents(events)
-  const last = [...steps].reverse().find((event) => isToolEvent(event.kind))
-  return last ? { kind: last.kind, summary: last.summary, actor: last.actor } : null
 }
 
 /** M2 · one human-readable line, at most 60 Han characters (counted as characters elsewhere too). */
@@ -141,28 +138,39 @@ function ToolActivityCard({ event }: { readonly event: TaskEventDto }) {
   )
 }
 
-export function TaskTimeline({ events }: { readonly events: readonly TaskEventDto[] }) {
+export function TaskTimeline({ events, item, progress, gates = [], connected = true, paused = false, detailState = 'ready' }: {
+  readonly events: readonly TaskEventDto[]
+  readonly item?: WorkItemDto
+  readonly progress?: TaskProgress
+  readonly gates?: readonly GateDto[]
+  readonly connected?: boolean
+  readonly paused?: boolean
+  readonly detailState?: 'loading' | 'ready' | 'refreshing' | 'failed' | 'stale'
+}) {
   const steps = useMemo(() => visibleEvents(events), [events])
-  const [expanded, setExpanded] = useState(false)
-  const hidden = Math.max(0, steps.length - TIMELINE_COLLAPSED)
-  // Expanded shows the whole list; collapsed shows the most recent steps, still in time order.
-  const shown = expanded ? steps : steps.slice(hidden)
-  const activity = useMemo(() => processActivity(events), [events])
-  const worker = activity?.actor.startsWith('wrk_') ? activity.actor : null
+  const history = useHistoryWindow(steps, {
+    scope: item?.id ?? '', id: step => step.id, initial: TIMELINE_COLLAPSED, follow: true,
+  })
+  const summary = progress ? <TaskProgressSummary progress={progress} />
+    : item && <TaskProgressStrip item={item} events={events} gates={gates} connected={connected} paused={paused} detailState={detailState} />
+  const activity = !summary && steps.findLast(event => isToolEvent(event.kind))
   if (steps.length === 0) {
-    return <p className="timeline__empty" data-task-timeline="empty">还没有执行步骤。</p>
+    return <>{summary}<p className="timeline__empty" data-task-timeline="empty">还没有执行步骤。</p></>
   }
   return (
-    <div className="timeline" data-task-timeline={expanded ? 'expanded' : 'collapsed'}>
-      {activity ? (
+    <div className="timeline" data-task-timeline={history.expanded ? 'expanded' : 'collapsed'}>
+      {summary}
+      {activity && (
         <div className="worker-strip" data-task-worker-strip>
           <Wrench size={14} aria-hidden="true" />
-          <span>工作机 {worker ? <strong>{worker}</strong> : null} · 执行中</span>
-          <span className="worker-strip__live"><i aria-hidden="true" />实时</span>
+          <span>工作机 {activity.actor.startsWith('wrk_') && <strong>{activity.actor}</strong>} 已领取任务</span>
         </div>
-      ) : null}
-      <ol className="timeline__list">
-        {shown.map((event) => {
+      )}
+      <EarlierRows history={history} noun="步骤">
+        {!history.expanded && history.count === history.start ? `展开全部 ${steps.length} 条` : undefined}
+      </EarlierRows>
+      <ol className="timeline__list" start={history.start + 1}>
+        {history.shown.map((event) => {
           if (isToolEvent(event.kind)) {
             return <li key={event.id} className="timeline__step is-tool" data-event-kind={event.kind}><span className="timeline__kind">{eventLabel(event.kind)}</span><span className="timeline__summary"><ToolActivityCard event={event} /></span></li>
           }
@@ -178,11 +186,9 @@ export function TaskTimeline({ events }: { readonly events: readonly TaskEventDt
           )
         })}
       </ol>
-      {hidden > 0 ? (
-        <button type="button" className="pivot-btn timeline__toggle" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-          {expanded ? '收起' : `展开全部 ${steps.length} 条`}
-        </button>
-      ) : null}
+      {history.expanded && (
+        <button type="button" className="pivot-btn timeline__toggle" aria-expanded onClick={history.reset}>收起</button>
+      )}
     </div>
   )
 }

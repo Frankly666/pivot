@@ -90,7 +90,7 @@ export function probeFailureMessage(detail: unknown): string {
   return typeof detail === 'string' ? probeMessages.get(detail) ?? probeFallback : probeFallback
 }
 
-async function readProbeFailure(response: Response): Promise<string> {
+export async function readProbeFailure(response: Response): Promise<string> {
   try {
     const payload: unknown = await response.json()
     if (payload !== null && typeof payload === 'object' && 'detail' in payload) {
@@ -114,7 +114,7 @@ function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
-function parseExecutorStatus(value: unknown): ExecutorStatus | undefined {
+export function parseExecutorStatus(value: unknown): ExecutorStatus | undefined {
   if (!isRecord(value) || !isDateString(value.checked_at) || !isDateString(value.valid_until)) return undefined
   if (typeof value.state !== 'string' || !EXECUTOR_STATES.includes(value.state as ExecutorState)) return undefined
   const overallState = value.state as ExecutorState
@@ -198,19 +198,19 @@ function formatTime(value: string) {
     : value
 }
 
-async function readStatus(signal?: AbortSignal): Promise<CloudStatus> {
+export async function readStatus(signal?: AbortSignal): Promise<CloudStatus> {
   const result = await fetch(path + 'status', { ...request, signal })
   if (!result.ok) throw new Error()
   return result.json()
 }
 
-async function readExecutorStatus(signal?: AbortSignal): Promise<unknown> {
+export async function readExecutorStatus(signal?: AbortSignal): Promise<unknown> {
   const result = await fetch(executorStatusPath, { ...request, signal })
   if (!result.ok) throw new Error()
   return result.json()
 }
 
-function directoryLabel(value: CloudStatus) {
+export function directoryLabel(value: CloudStatus) {
   switch (value.catalog_state) {
     case 'unverified': return '尚未读取模型目录'
     case 'empty': return '目录为空，请先配置 Magpie'

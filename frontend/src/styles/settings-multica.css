@@ -259,7 +259,7 @@
   box-shadow: none; font-size: var(--ds-text-body); line-height: var(--ds-text-body-lh);
 }
 .mc-settings-card__content { display: flex; flex-direction: column; padding: 0; }
-.mc-settings-card__content > * + * { border-top: 1px solid var(--ds-surface-border); }
+.mc-settings-card__content > * + * { border-top: 1px solid var(--p2-divider); }
 
 .mc-settings-row {
   display: flex; min-height: 64px; align-items: center; justify-content: space-between;
@@ -271,7 +271,7 @@
   font-size: var(--ds-text-body); line-height: var(--ds-text-body-lh); font-weight: 500; color: var(--ds-foreground);
 }
 .mc-settings-row__desc {
-  margin-top: 2px; font-size: var(--ds-text-caption); line-height: 1.25rem; color: var(--ds-muted-foreground);
+  margin-top: 3px; font-size: max(12.5px, var(--ds-text-caption)); line-height: 1.25rem; color: var(--ds-muted-foreground);
 }
 .mc-settings-row__control { flex: none; max-width: 56%; }
 .mc-settings-row__label-with-badge { display: inline-flex; align-items: center; gap: 8px; }
@@ -415,7 +415,8 @@ html:has([data-mc='settings']) body {
 .mc-theme-swatch__line { display: block; height: 2px; border-radius: 999px; }
 
 .mc-theme-row { display: flex; align-items: center; gap: 8px; }
-.mc-theme-picker { position: relative; }
+.mc-theme-picker { position: relative; min-width: 0; }
+.mc-theme-row .mc-btn { flex: none; white-space: nowrap; }
 .mc-theme-picker__trigger {
   display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
   width: 12rem; height: 32px; padding: 0 10px;
@@ -480,6 +481,13 @@ html:has([data-mc='settings']) body {
   font-size: var(--ds-text-caption); line-height: 1.25rem; color: var(--ds-muted-foreground);
 }
 [data-mc='settings'] .settings-exec-layout { color: var(--ds-foreground); }
+
+/* Let the longer system label claim its share of a narrow settings row. */
+@media (min-width: 768px) and (max-width: 900px) {
+  .mc-settings-row__desc { margin-top: 2px; font-size: var(--ds-text-caption); }
+  .mc-segmented:has(.mc-segmented__btn--mode) { grid-auto-columns: auto; }
+  .mc-segmented__btn--mode { justify-content: center; padding-inline: 5px; }
+}
 
 @media (max-width: 860px) {
   [data-mc='settings'] .settings-page__content-inner { padding: 24px 24px; }

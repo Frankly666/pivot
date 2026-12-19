@@ -124,3 +124,37 @@
   .pivot-workspace .board-todos .todo-note { font-size: 12px; }
   .pivot-workspace :is(.board-link, .board-next) { font-size: 13px; }
 }
+
+/* The notice sits above the scrollports, so the action remains reachable on phones. */
+.pivot-workspace .wall .board-notice {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 14px;
+  border-block: 1px solid var(--p2-border);
+  background: var(--p2-subtle);
+  color: var(--p2-ink);
+  font: 13px/1.5 var(--p2-font);
+}
+.pivot-workspace .wall :is(.board-notice, .offline-bar) .pivot-btn {
+  margin-inline-start: auto;
+  flex: none;
+  min-height: var(--board-hit);
+  white-space: nowrap;
+}
+.pivot-workspace .wall [data-mission-loading] {
+  background: var(--p2-subtle);
+  border-color: var(--p2-border);
+  color: var(--p2-ink);
+}
+.pivot-workspace .mission-page .wall .board [data-mission-card-connected=false] .card__activity {
+  color: var(--board-quiet);
+}
+@media (max-width: 767px) {
+  .pivot-workspace .wall :is(.board-notice, .offline-bar) {
+    gap: 8px;
+    padding: 4px 10px;
+    line-height: 1.5;
+  }
+}

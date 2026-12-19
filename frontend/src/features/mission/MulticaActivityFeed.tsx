@@ -20,8 +20,10 @@
  * The donor's `my-8 border-t` divider (:4402) belongs AFTER the issue title,
  * properties and description; a global conversation has none of those, so the
  * `mt-8 border-t pt-6` wrapper that used to open the 动态 section is gone. */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Bot } from 'lucide-react'
+import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
+import { TRAILING_PROCESS_VISIBLE_LIMIT } from '../../vendor/multica/product/shims/utils/process-timeline'
 import { cn } from '../../vendor/multica/components/cn'
 import { UI_MOTION_DURATION } from '../../vendor/multica/stubs/ui/lib/motion'
 import { revealElement } from '../../vendor/multica/product/shims/use-run-comment-motion'
@@ -238,10 +240,19 @@ export function ActivityFilterTabs({ value, onChange, discussionCount, processEv
   ]
   return (
     <div role="tablist" aria-label={t(($: any) => $.timeline.filter_label)} data-timeline-filter className="inline-flex items-center gap-0.5 rounded-md bg-muted p-0.5">
-      {tabs.map((tab) => {
+      {tabs.map((tab, index) => {
         const active = value === tab.value
         return (
-          <button key={tab.value} type="button" role="tab" aria-selected={active} onClick={() => onChange(tab.value)}
+          <button key={tab.value} type="button" role="tab" aria-selected={active} tabIndex={active ? 0 : -1}
+            onClick={() => onChange(tab.value)}
+            onKeyDown={event => {
+              if (!['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
+              event.preventDefault()
+              const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+                : (index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length
+              event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus()
+              onChange(tabs[next]!.value)
+            }}
             className={cn(
               'inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-2 py-0.5 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               active ? 'bg-surface text-foreground shadow-[var(--surface-shadow)]' : 'text-muted-foreground hover:text-foreground',
@@ -375,7 +386,7 @@ export function MulticaUnusedBlocksGallery({ blocks, issueId = 'global' }: { rea
   )
 }
 
-export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', placeholder, disabled, composer = true, kernel = false, status = 'ready', gateAction, onGateAction, onUpload, afterComment, timelineFooter }: {
+interface ActivityFeedProps {
   readonly entries: readonly FeedEntry[]
   readonly onSubmit: (text: string) => Promise<unknown> | void
   readonly issueId?: string
@@ -398,7 +409,13 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
   readonly afterComment?: (entry: FeedEntry) => ReactNode
   /** Step3 cut2: task-dialog-only slot at the bottom of the timeline (sub-tasks). */
   readonly timelineFooter?: ReactNode
-}) {
+}
+
+export function MulticaActivityFeed(props: ActivityFeedProps) {
+  return <ActivityFeed key={props.issueId ?? 'global'} {...props} />
+}
+
+function ActivityFeed({ entries, onSubmit, issueId = 'global', placeholder, disabled, composer = true, kernel = false, status = 'ready', gateAction, onGateAction, onUpload, afterComment, timelineFooter }: ActivityFeedProps) {
   const { t } = useT('issues')
   const [filter, setFilter] = useState<'all' | 'comments' | 'activity'>('all')
   // Step3 dialog: the process block's fold state lives with the feed, keyed by
@@ -411,7 +428,7 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
   // newest row (more than one screen below, back within half a screen).
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null)
   // packages/views/issues/hooks/use-jump-to-latest.ts — desktop has no
-  // nearTopOnly, and this feed renders every row (no Virtuoso tailPending).
+  // nearTopOnly, and the newest rows are always mounted.
   // `jump` re-pins the bottom for JUMP_FOLLOW_MS=2000ms until the reader takes
   // over (wheel/touch/pointer/key); the old single scrollTop write lost late
   // content, and the inline measure had no nearTopOnly / tailPending contract.
@@ -420,36 +437,41 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
    * `visible`. Donor useNewCommentsWhileAway takes `timeline`; this feed's
    * `entries` are its own TimelineEntry-shaped rows. */
   const newComments = useNewCommentsWhileAway(entries, {
-    ready: true, away: jumpToLatestState.away, userId: 'user:primary', resetKey: issueId,
+    ready: status === 'ready', away: jumpToLatestState.away, userId: 'user:primary', resetKey: issueId,
   })
   // issue-detail.tsx:1411-1418 scrollToTimelineBottom + :2166-2181 flashJumpTarget
   // (2000ms), :2116-2165 pendingPostedCommentId scroll effect.
   const [pendingPostedCommentId, setPendingPostedCommentId] = useState<string | null>(null)
-  /* issue-detail.tsx does not pass this through the composer: its submitComment
-   * hook resolves the created comment's id from the mutation itself. Pivot's
-   * kernel send adapter only knows the MessageReceiptDto, so the feed owns the
-   * same ergonomics: flash/scroll whichever row is newest at acceptance time
-   * (the kernel's SSE message can arrive before the receipt settles). */
-  const lastEntryIdRef = useRef<string | null>(null)
-  lastEntryIdRef.current = entries.length ? entries[entries.length - 1].id : null
+  // A receipt may arrive before its SSE echo. Keep the exact id until
+  // mounted or cancelled, never target an unrelated activity row.
+  const commentRef = useRef<HTMLDivElement>(null)
   const [highlightedId, setHighlightedId] = useState<string | null>(null)
   const flashTimerRef = useRef<number | null>(null)
   useEffect(() => () => { if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current) }, [])
   const scrollToTimelineBottom = useCallback((commentId: string) => {
-    const landedId = entries.some((row) => row.id === commentId) ? commentId : (lastEntryIdRef.current ?? commentId)
     setFilter((prev) => (prev === 'activity' ? 'all' : prev))
-    useCommentBodyFoldStore.getState().expand(landedId)
-    setPendingPostedCommentId(landedId)
-    setHighlightedId(landedId)
+    useCommentBodyFoldStore.getState().expand(commentId)
+    setPendingPostedCommentId(commentId)
+    setHighlightedId(commentId)
     if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current)
     flashTimerRef.current = window.setTimeout(() => setHighlightedId(null), 2000)
+  }, [])
+  const { comments, activities } = useMemo(() => {
+    const comments: FeedEntry[] = [], activities: FeedEntry[] = []
+    for (const entry of entries) (entry.type === 'comment' ? comments : activities).push(entry)
+    return { comments, activities }
   }, [entries])
-  const discussionCount = entries.filter((entry) => entry.type === 'comment').length
-  const processEventCount = entries.length - discussionCount
-  const shown = filter === 'comments' ? entries.filter((entry) => entry.type === 'comment')
-    : filter === 'activity' ? entries.filter((entry) => entry.type === 'activity') : entries
-  const processShown = shown.filter((e) => e.type === 'activity')
-  const commentShown = shown.filter((e) => e.type === 'comment')
+  const discussionCount = comments.length
+  const processEventCount = activities.length
+  const showTabs = discussionCount > 0 && processEventCount > 0
+  const activeFilter = showTabs ? filter : 'all'
+  const history = useHistoryWindow(comments, { scope: issueId, id: entry => entry.id, target: pendingPostedCommentId })
+  const process = useHistoryWindow(activities, {
+    scope: issueId, id: entry => entry.id, initial: TRAILING_PROCESS_VISIBLE_LIMIT, follow: true,
+  })
+  const commentShown = activeFilter === 'activity' ? [] : history.shown
+  const processShown = activeFilter === 'comments' ? [] : process.shown
+  const pendingVisible = !!pendingPostedCommentId && commentShown.some(row => row.id === pendingPostedCommentId)
   /* issue-detail.tsx:2315-2330 onJumpToLatest / jumpToLatestLabel: with
    * comments that arrived while away, jump to the first of them; otherwise
    * use the donor jump hook's rAF re-pin. */
@@ -482,14 +504,13 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
   const composerRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     if (!pendingPostedCommentId) return
-    const index = shown.findIndex((row) => row.id === pendingPostedCommentId)
-    if (index < 0) return
+
     let timer: number | undefined
     let cancelled = false
     const scrollEnd = () => {
       if (cancelled) return
       const container = scrollElRef.current
-      const row = container?.querySelector<HTMLElement>(`[id="comment-${pendingPostedCommentId}"]`)
+      const row = commentRef.current
       const composerHeight = composerRef.current?.getBoundingClientRect().height ?? 0
       // issue-detail.tsx:2138-2141: COMPOSER_DOCK_GAP is composer-dock.tsx:13's 12px.
       const group = composerRef.current?.parentElement?.querySelector('[data-inbox-bar]')
@@ -506,9 +527,11 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
       if (timer !== undefined) window.clearTimeout(timer)
       setPendingPostedCommentId(null)
     }
-    const userEvents = ['wheel', 'touchstart', 'pointerdown'] as const
+    const userEvents = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
     for (const type of userEvents) container?.addEventListener(type, stopOnUserInput, { passive: true })
-    const frame = requestAnimationFrame(() => {
+    // Bound the wait for a missing echo. User input always takes priority.
+    if (!pendingVisible) timer = window.setTimeout(() => setPendingPostedCommentId(null), 2000)
+    const frame = !pendingVisible ? 0 : requestAnimationFrame(() => {
       scrollEnd()
       timer = window.setTimeout(() => {
         scrollEnd()
@@ -521,7 +544,7 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
       if (timer !== undefined) window.clearTimeout(timer)
       for (const type of userEvents) container?.removeEventListener(type, stopOnUserInput)
     }
-  }, [pendingPostedCommentId, shown])
+  }, [pendingPostedCommentId, pendingVisible])
 
   /* W-A10: DiffStat-only downgrade cards for the activity rows. The kernel
    * adapter hangs a `kind: 'commit'` block on the `type: 'activity'` row, but
@@ -535,24 +558,20 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
    *   - a folded / truncated block cannot leak the cards of the rows it hides;
    *   - a row without additions / deletions renders no card and no empty box;
    *   - no checks, no PR URL. */
+  const processById = useMemo(() => new Map(processShown.map(entry => [entry.id, entry])), [processShown])
   const renderActivityRowAttachment = useCallback((entryId: string): ReactNode => {
-    const entry = processShown.find((row) => row.id === entryId)
+    const entry = processById.get(entryId)
     const commits = (entry?.attachments ?? []).filter((block) => block.kind === 'commit')
     if (commits.length === 0) return null
     return <AttachmentList attachments={commits} />
-  }, [processShown])
-  /* Step3 cut3: under the 动态 (activity) tab the comment rows are filtered out,
-   * so the afterComment slot has no row to hang under and the task-dialog run
-   * block disappeared with it. Render the slot once here, after the process
-   * block, for the first comment it claims (the caller only claims the
-   * dispatch comment). `commentShown` is empty in this tab, so nothing is
-   * rendered twice; 全部 / 评论 keep using the map below. The global drawer
-   * passes no afterComment, so it is unaffected. */
+  }, [processById])
+  // Keep the task run summary available when its dispatch comment is
+  // outside the page or filtered out. Never duplicate a visible row's slot.
   const activitySlotNode = (() => {
-    if (filter !== 'activity' || !afterComment) return null
-    for (const entry of entries) {
-      if (entry.type !== 'comment') continue
-      const node = afterComment(entry)
+    if (!afterComment) return null
+    const hidden = activeFilter === 'activity' ? comments.length : history.start
+    for (let i = 0; i < hidden; i++) {
+      const node = afterComment(comments[i]!)
       if (node != null) return node
     }
     return null
@@ -586,14 +605,16 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h2 className="text-title-sm font-semibold">{t(($: any) => $.detail.activity_section)}</h2>
-                {discussionCount > 0 && processEventCount > 0 ? (
+                {showTabs ? (
                   <ActivityFilterTabs value={filter} onChange={setFilter} discussionCount={discussionCount} processEventCount={processEventCount} />
                 ) : null}
               </div>
             </div>
             {/* issue-detail.tsx:4614 `mt-4` + TimelineSkeleton's `flex flex-col gap-3` (:536). */}
             <div className="mt-4 flex flex-col gap-3" data-mc="activity-timeline">
-              {filter !== 'comments' && processShown.length > 0 ? (
+              {processShown.length > 0 && !fold.collapsedActivityIds.has(issueId) &&
+                <EarlierRows history={process} noun="动态" onOlder={() => fold.showOlderActivities(issueId)} />}
+              {processShown.length > 0 ? (
                 <DonorProcessBlock
                   events={processShown}
                   groupId={issueId}
@@ -601,8 +622,9 @@ export function MulticaActivityFeed({ entries, onSubmit, issueId = 'global', pla
                   renderRowAttachment={renderActivityRowAttachment}
                 />
               ) : null}
+              {commentShown.length > 0 && <EarlierRows history={history} noun="评论" />}
               {commentShown.map((entry) => (
-                <div key={entry.id}>
+                <div key={entry.id} ref={entry.id === pendingPostedCommentId ? commentRef : undefined}>
                   <CommentCardFromEntry entry={entry} issueId={issueId} highlightedCommentId={highlightedId} />
                   {afterComment?.(entry) ?? null}
                 </div>

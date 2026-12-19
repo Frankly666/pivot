@@ -10,7 +10,7 @@
   font-weight: 450;
   line-height: 18px;
   color: var(--p2-ink);
-  border-radius: 9px;
+  border-radius: var(--p2-radius);
   background: var(--p2-subtle);
   cursor: pointer;
 }

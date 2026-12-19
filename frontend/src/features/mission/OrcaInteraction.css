@@ -201,7 +201,7 @@
     height: 36px;
     border-radius: 50%;
   }
-  [data-orca-chat-panel] [data-composer-toolbar] .composer-actions button:last-child {
+  [data-orca-chat-panel] [data-composer-toolbar] .composer-actions button:last-child:enabled {
     background: var(--p2-primary, var(--dialog-ink));
     color: var(--p2-on-primary, var(--chat-canvas));
   }
@@ -228,7 +228,7 @@
   [data-orca-chat-panel] [data-composer-field] :is(button, .native-chat-composer-card) {
     transition: transform 150ms ease, border-color 150ms ease, background 150ms ease;
   }
-  [data-orca-chat-panel] [data-composer-toolbar] button:enabled:active { transform: scale(.96); }
+  [data-orca-chat-panel] [data-composer-toolbar] button:enabled:active { opacity: .8; }
   @keyframes orca-pulse { to { opacity: .38; } }
   @keyframes orca-arrive { from { opacity: .4; transform: translateY(2px); } }
 }

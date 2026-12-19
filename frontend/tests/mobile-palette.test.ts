@@ -58,10 +58,13 @@ describe('Shared desktop and touch palette and toolbar', () => {
       expect(glyphs[0]).toContain('width="18"')
       expect(glyphs[0]).toContain('aria-hidden="true"')
     }
-    // The same circled exclamation mark is visible at all widths, not a chat bubble.
+    // The registry must preserve distinct destinations when labels collapse.
+    for (const name of ['board', 'conversation', 'extensions', 'schedule', 'preferences']) {
+      expect(rail.split('lucide-pivot-' + name)).toHaveLength(2)
+    }
     const feedback = rail.split('data-action-id="feedback"')[1]?.split('</button>')[0]
     expect(feedback?.match(/<svg/g)).toHaveLength(1)
-    expect(feedback).toContain('circle-alert')
+    expect(feedback).toContain('lucide-pivot-feedback')
     expect(feedback).not.toContain('mc-wide-glyph')
     expect(header.match(/lucide-ellipsis/g)).toHaveLength(1)
     expect(header).not.toContain('mc-touch-glyph')

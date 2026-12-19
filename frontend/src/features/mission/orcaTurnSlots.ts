@@ -81,14 +81,17 @@ export function orcaTurnKeys(rows: readonly OrcaTranscriptRow[]): (string | unde
  * so the prompt's presence, not the id equality, decides where its bar draws. */
 function turnBarRows(rows: readonly OrcaTranscriptRow[], keys: readonly (string | undefined)[]): Map<string, { index: number; above: boolean }> {
   const bars = new Map<string, { index: number; above: boolean }>()
+  const prompted = new Set<string>()
+  rows.forEach((row, index) => {
+    const key = keys[index]
+    if (key !== undefined && row.kind === 'message' && row.message.role === 'user') prompted.add(key)
+  })
   keys.forEach((key, index) => {
     if (key !== undefined && !bars.has(key)) {
       // A user row in the same turn is that turn's prompt; Orca's clock runs
       // beneath it (`NativeChatWorkingStatus.tsx:47`). Only a turn whose first
       // rows have no prompt of their own gets an above-row bar.
-      const prompted = rows.some((row, other) =>
-        keys[other] === key && row.kind === 'message' && row.message.role === 'user')
-      bars.set(key, { index, above: !prompted })
+      bars.set(key, { index, above: !prompted.has(key) })
     }
   })
   return bars

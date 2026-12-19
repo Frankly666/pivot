@@ -2,7 +2,7 @@ import { hasNativeMagpie, isCloud, NATIVE_MAGPIE_PATH } from '../../lib/cloud'
 import { CloudSetup } from '../settings/CloudSetup'
 /** One page fills the workspace next to the app rail. Activity keeps drafts and
  * selection while suspending the board's subscriptions and keyboard handlers. */
-import { Activity, Suspense, useEffect, useState, type ComponentType, type LazyExoticComponent } from 'react'
+import { Activity, Suspense, useEffect, useState, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react'
 import type { CardActionRequest, ConsoleDto } from '../../contracts/api'
 import type { ThemeMode } from '../../lib/prefs'
 import type { ConsoleState } from '../../lib/store'
@@ -33,12 +33,13 @@ interface MainSurfaceProps {
   readonly runCardAction: (request: CardActionRequest) => Promise<void>
   readonly mission: MissionViewControls
   readonly shellChrome: ShellChrome
+  readonly statusBar?: ReactNode
 }
 
 export default function MainSurface({
   mainView, onVerifyWorkbench, view, dispatch, theme, screen: ScreenComponent,
   settingsPane, onSettingsPaneChange, onClose,
-  openWorkbench, runCardAction, mission, shellChrome,
+  openWorkbench, runCardAction, mission, shellChrome, statusBar,
 }: MainSurfaceProps) {
   const workspace = SCREENS.find(entry => entry.workspaceIcon && mainView === `screen:${entry.id}` && entry.visible(view))
   const Workspace = workspace?.mount
@@ -86,6 +87,7 @@ export default function MainSurface({
           </Suspense>
         </main>
       )}
+      {statusBar}
     </div>
   )
 }

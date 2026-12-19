@@ -35,6 +35,7 @@ export interface MissionBoardColumnProps {
   readonly onPriority?: MissionCardProps['onPriority']
   readonly section: ColumnSection | BucketSection
   readonly draftList?: ReactNode
+  readonly draftsReady?: boolean
   readonly archiveCollapsed?: boolean
   readonly toggleArchive?: () => void
   readonly single?: boolean
@@ -96,7 +97,7 @@ function asColumnSection(section: ColumnSection | BucketSection): ColumnSection 
 }
 
 export function MissionBoardColumn({
-  desktop, section: rawSection, gates, connected, draftList, archiveCollapsed, toggleArchive, single,
+  desktop, section: rawSection, gates, connected, draftList, draftsReady = true, archiveCollapsed, toggleArchive, single,
   focused = false, dragging = false, dropTarget = false,
   onGripPointerDown, onGripPointerMove, onGripPointerUp, onGripKeyDown, onGripFocus,
   collapsed = false, onToggleCollapsed,
@@ -108,7 +109,8 @@ export function MissionBoardColumn({
   const other = section.other && [...section.other].sort(byActivePriority)
   const archived = section.includeArchive ? [...section.archived.items].sort(byUpdatedDesc) : []
   const failed = archived.filter(item => item.state === 'failed').length
-  const empty = !section.count && !other?.length && !archived.length
+  const known = section.id === 'todo' ? draftsReady : connected
+  const empty = known && !section.count && !other?.length && !archived.length
   const stack = { desktop, gates, connected, onOpenDetail, onPriority, peekedId }
   const title = section.title
   const count = boardTrackCount(section)
@@ -193,7 +195,7 @@ export function MissionBoardColumn({
             </button>
             <span className="col__title">{title}</span>
           </span>
-          <span className="col__count" data-mission-column-count={section.id}>{count}</span>
+          {(section.id !== 'todo' || draftsReady) && <span className="col__count" data-mission-column-count={section.id}>{count}</span>}
         </div>
         <div className="col__affordances">
           {showArchive && <button type="button" className="board-link" data-archive-jump=""

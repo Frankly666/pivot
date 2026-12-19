@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react'
+import { Download } from 'lucide-react'
 
 type UpdatePhase = 'submitting' | 'download' | 'verify' | 'drain' | 'restart' | 'validate'
   | 'installed' | 'rolled_back' | 'failed' | 'uncertain'
@@ -36,38 +36,14 @@ export function currentRailDownload(projection?: CurrentUpdateRailProjection | n
   return { operationId: projection.operationId, ratio }
 }
 
-export function RailDownloadStatus({ ratio, upper, footer }: {
-  ratio: number | null
-  upper: RefObject<HTMLUListElement | null>
-  footer: RefObject<HTMLDivElement | null>
-}) {
-  const [hasRoom, setHasRoom] = useState(false)
-  useEffect(() => {
-    const start = upper.current
-    const end = footer.current
-    const rail = end?.closest('.mc-rail')
-    if (!start || !end || !rail) return
-    const measure = () => {
-      const gap = end.getBoundingClientRect().top - start.getBoundingClientRect().bottom
-      setHasRoom(gap >= 36 && rail.clientWidth >= 44 && rail.scrollHeight <= rail.clientHeight + 1)
-    }
-    const observer = new ResizeObserver(measure)
-    observer.observe(start)
-    observer.observe(end)
-    observer.observe(rail)
-    measure()
-    return () => observer.disconnect()
-  }, [upper, footer])
-  if (!hasRoom) return null
+/** Occupy the update button's slot without changing the order of the other tools. */
+export function RailDownloadStatus({ ratio }: { ratio: number | null }) {
   const percent = ratio === null ? undefined : ratio === 1 ? 100 : Math.min(99, Math.floor(ratio * 100 + 1e-12))
   return <span className="mc-rail-download" role="progressbar" aria-label="下载中"
-    aria-valuenow={percent}>
-    {ratio !== null && ratio > 0 && <span aria-hidden="true" className="mc-rail-download__fill"
-      data-complete={ratio === 1 || undefined} style={{ width: (ratio * 100) + '%' }}>
-      <svg viewBox="0 0 2 23" preserveAspectRatio="none" focusable="false">
-        <path d="M0 -2H1.25C.6 3.5 2 9 2 13C2 18 .8 20 1.3 25H0Z" />
-      </svg>
-    </span>}
-    <span className="mc-rail-download__caption">下载中</span>
+    title={percent === undefined ? '下载中' : '下载中 · ' + percent + '%'} aria-valuenow={percent}>
+    {percent === undefined ? <Download aria-hidden size={15} strokeWidth={1.75} /> : <>
+      <span>{percent}%</span>
+      <span className="mc-rail-download__track" aria-hidden><span style={{ width: percent + '%' }} /></span>
+    </>}
   </span>
 }

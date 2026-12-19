@@ -234,6 +234,8 @@ def request_http(port, origin, path, credentials=None, *, method="GET", body=Non
                  timeout=30, maximum=4 * 1024 * 1024):
     authority = origin.split("://", 1)[1]
     outgoing = {"Host": authority, "Accept-Encoding": "identity", "Connection": "close"}
+    if isinstance(credentials, tuple):
+        credentials, outgoing["Cookie"] = credentials
     if credentials is not None:
         outgoing["Authorization"] = "Basic " + base64.b64encode(credentials).decode("ascii")
     if method not in ("GET", "HEAD"):
@@ -408,6 +410,35 @@ def require_bad_package_evidence(request, update, expected_size, expected_sha, o
     require(evidence == expected, "bad candidate evidence does not belong to this run, task and artifact")
 
 
+def pair_owner(request, credentials):
+    """Only on the disposable host. Old foundations have no Pivot owner session."""
+    port, origin = request["ingress_port"], request["origin"]
+    status, _, page = request_http(port, origin, "/pivot2/", credentials)
+    require(status == 200, "missing startup page")
+    if b'name="pivot-owner-access" content="1"' not in page:
+        return credentials
+    status, _, _ = request_http(port, origin, "/pivot2/api/v1/user/snapshot", credentials)
+    require(status == 401, "owner data was accessible before pairing")
+    base = Path(request["root"])
+    service = pwd.getpwnam("pivot2")
+    result = subprocess.run(
+        [base / "runtime/bin/python", "-I", "-B", base / "app/pivot_cloud/access.py",
+         "code", "--state", base / "state"], user=service.pw_uid, group=service.pw_gid, extra_groups=[],
+        cwd="/", env=RUN_ENV, capture_output=True, stdin=subprocess.DEVNULL, timeout=10)
+    require(result.returncode == 0, "could not obtain the local test owner code")
+    code = result.stdout.strip().split()[-1].decode("ascii")
+    body = json.dumps({"action": "skip", "risk": "understood", "code": code}).encode()
+    status, headers, _ = request_http(port, origin, "/pivot2/access", credentials, method="POST",
+                                      headers={"X-Pivot-Intent": "access"}, body=body)
+    cookie = next((value for key, value in headers.items() if key.lower() == "set-cookie"), "").split(";")[0]
+    require(status == 200 and re.fullmatch(r"pivot_owner=[a-zA-Z0-9_-]{43}", cookie),
+            "the disposable owner was not paired")
+    paired = credentials, cookie
+    status, _, _ = request_http(port, origin, "/pivot2/access/check", paired)
+    require(status == 204, "the test ingress lost the owner cookie")
+    return paired
+
+
 def install_task(request, code, bundle, bootstrap):
     isolated_fresh_host()
     installer(request, bootstrap, bundle)
@@ -419,6 +450,7 @@ def install_task(request, code, bundle, bootstrap):
         credentials = ingress_start(code, request)
         require(wait_page(request["ingress_port"], request["origin"], credentials, request["commit"]),
                 "fresh candidate did not load its compiled Web build")
+        pair_owner(request, credentials)
         unauth, _, _ = request_http(request["ingress_port"], request["origin"], "/pivot2/")
         require(unauth == 401, "the isolated owner ingress did not reject an unauthenticated browser")
         return {"status": "passed", "detail": "fresh install, systemd start and compiled page passed"}
@@ -432,6 +464,7 @@ def baseline_and_marker(request, code, baseline_bootstrap):
     credentials = ingress_start(code, request)
     require(wait_page(request["ingress_port"], request["origin"], credentials, request["baseline_commit"]),
             "current stable did not load its compiled page")
+    credentials = pair_owner(request, credentials)
     name = "acceptance-marker-" + request["request_id"][:16]
     checksum = store_marker(request["ingress_port"], request["origin"], credentials, name)
     state = release_get(request["ingress_port"], request["origin"], credentials)

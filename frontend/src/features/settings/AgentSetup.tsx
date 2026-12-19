@@ -3,7 +3,8 @@ import { Button, ScrollArea } from '@mantine/core'
 import type { KernelTransport } from '../../lib/transport'
 import type { ExecutorProfileDto } from '../../contracts/api'
 import { uid } from '../../lib/ids'
-import { BUNDLED_TOOL, nodeIssue, reportsAdapter } from './workerReadiness'
+import { BUNDLED_TOOL } from './workerReadiness'
+import type { Recheck } from './AgentDetection'
 import { CATALOG_LABELS } from './executorCatalog'
 import { friendlyModelLabel } from './ExecutorAgentIcon'
 
@@ -24,6 +25,7 @@ const setupErrors: Record<string, string> = {
 interface Status {
   readonly text: string
   readonly error: boolean
+  readonly tracked?: boolean
 }
 
 interface RemoteCopy {
@@ -64,12 +66,13 @@ async function copyText(text: string): Promise<void> {
 
 export type SetupRoute = 'local' | 'remote'
 
-export function AgentSetup({ activeClass, transport, profile, localReady, modelReady, onRecheck, setup, visible }: {
+export function AgentSetup({ activeClass, transport, profile, localReady, managedOnline, modelReady, onRecheck, setup, visible }: {
   setup?: { route: SetupRoute }
   visible: boolean
   localReady: boolean
   modelReady: boolean
-  onRecheck?: () => void
+  managedOnline?: boolean
+  onRecheck?: Recheck
   activeClass: string
   transport: KernelTransport
   profile: ExecutorProfileDto
@@ -77,7 +80,6 @@ export function AgentSetup({ activeClass, transport, profile, localReady, modelR
   const inFlight = useRef(false)
   const [mode, setMode] = useState<SetupRoute | null>(null)
   const panel = useRef<HTMLDivElement>(null)
-  const [awaiting, setAwaiting] = useState<{ id: string; since: number } | null>(null)
   const [status, setStatus] = useState<Status | null>(null)
   const [busy, setBusy] = useState<'local' | 'remote' | null>(null)
   const [showPrompt, setShowPrompt] = useState(false)
@@ -92,7 +94,6 @@ export function AgentSetup({ activeClass, transport, profile, localReady, modelR
   useLayoutEffect(() => {
     setShowPrompt(false)
     if (!visible) {
-      setAwaiting(null)
       setMode(null)
       return
     }
@@ -126,35 +127,6 @@ export function AgentSetup({ activeClass, transport, profile, localReady, modelR
     return () => clearTimeout(timer)
   }, [remote])
 
-  useEffect(() => {
-    if (!awaiting || !localReady) return
-    const abort = new AbortController()
-    let next: ReturnType<typeof setTimeout> | undefined
-    let tries = 0
-    const deadline = setTimeout(() => abort.abort(), 12_000)
-    const check = async () => {
-      try {
-        const node = (await transport.fetchWorkers(abort.signal)).find(item => item.id === awaiting.id)
-        if (abort.signal.aborted) return
-        if (node?.labels.readonly_only === true && Date.parse(node.last_seen_at ?? '') > awaiting.since
-            && !nodeIssue(node, Date.now()) && reportsAdapter(node, 'claude-code')) {
-          setStatus({ text: '只读工作机已上线。还未验证接单和模型调用，可在工作页发送一条只读测试。', error: false })
-          setAwaiting(null)
-          return
-        }
-      } catch {
-        // Keep the last confirmed waiting status.
-      }
-      if (!abort.signal.aborted && ++tries < 5) next = setTimeout(() => void check(), 1_500)
-    }
-    next = setTimeout(() => void check(), 750)
-    return () => {
-      abort.abort()
-      clearTimeout(deadline)
-      if (next) clearTimeout(next)
-    }
-  }, [awaiting, localReady, transport])
-
   const markCopied = (flashKey: string) => {
     setFlash(flashKey)
     if (flashTimer.current) clearTimeout(flashTimer.current)
@@ -165,7 +137,6 @@ export function AgentSetup({ activeClass, transport, profile, localReady, modelR
     if (inFlight.current || !localReady || !modelReady || activeClass !== BUNDLED_TOOL) return
     inFlight.current = true
     setBusy('local')
-    setAwaiting(null)
     setStatus({ text: '正在配置本机…', error: false })
     try {
       const result = await transport.localExecutorSetup([activeClass], uid('cmd'), true)
@@ -173,13 +144,11 @@ export function AgentSetup({ activeClass, transport, profile, localReady, modelR
       const label = CATALOG_LABELS[activeClass] ?? activeClass
       const modelId = result.models?.[activeClass] || profile.model
       const modelLabel = friendlyModelLabel(modelId)
-      if (result.ok && result.stage === 'online_unverified') {
-        setStatus({ text: `「${label}」已上线（${modelLabel}），还未验证接单和模型调用。`, error: false })
-      } else if (result.ok && result.stage === 'waiting_for_worker') {
-        if (result.worker_id && result.observation_since) {
-          setAwaiting({ id: result.worker_id, since: Date.parse(result.observation_since) })
-        }
-        setStatus({ text: `「${label}」已配置（${modelLabel}），等待这台工作机上报。尚未验证模型调用。`, error: false })
+      if (result.ok && (result.stage === 'online_unverified' || result.stage === 'waiting_for_worker')) {
+        const since = Date.parse(result.observation_since ?? '')
+        const worker = result.worker_id && Number.isFinite(since) ? { id: result.worker_id, since } : undefined
+        setStatus({ text: `「${label}」已配置（${modelLabel}），等待这台工作机上报。尚未验证模型调用。`, error: false, tracked: !!worker })
+        onRecheck?.(worker)
       } else if (result.stage === 'configuring') {
         setStatus({ text: '这台工作机正在配置，未重复发起。请稍后复查。', error: false })
       } else {
@@ -245,10 +214,11 @@ export function AgentSetup({ activeClass, transport, profile, localReady, modelR
     <div className="agent-setup" tabIndex={-1} ref={panel} aria-label="确认接入方式" role="group">
       <div className="agent-line">
         <strong>接入执行节点</strong>
-        {onRecheck && status && <button type="button" disabled={pending} onClick={onRecheck}>复查节点</button>}
+        {onRecheck && status && <button type="button" aria-label="复查工作机节点状态" disabled={pending} onClick={() => onRecheck()}>复查节点</button>}
         {(['local', 'remote'] as const).map((key) => <button type="button" key={key}
+          aria-label={key === 'local' ? '选择本机配置方式' : '选择远程接入方式'}
           disabled={pending} aria-expanded={mode === key}
-          onClick={() => { setShowPrompt(false); setStatus(null); setAwaiting(null); setMode(mode === key ? null : key) }}>
+          onClick={() => { setShowPrompt(false); setStatus(null); setMode(mode === key ? null : key) }}>
           {key === 'local' ? '本机配置' : '远程接入'}
         </button>)}
       </div>
@@ -256,18 +226,20 @@ export function AgentSetup({ activeClass, transport, profile, localReady, modelR
         <span>{!localReady ? '仅能在控制服务所在机器的主人工作台配置已安装的 Claude Code。' :
           !modelReady ? '请先刷新模型目录，选择已验证的执行模型。' :
           `将复用控制服务所在机器的 ${CATALOG_LABELS[activeClass]} 和 Magpie 已选模型，启动只读工作机。不会改动全局配置，也不会自动调用模型。`}</span>
-        <button type="button" data-setup-confirm="local" disabled={pending || !localReady || !modelReady} onClick={() => void applyLocal()}>一键配置本机</button>
+        <button type="button" aria-label="一键配置并接入本机工作机" data-setup-confirm="local" disabled={pending || !localReady || !modelReady} onClick={() => void applyLocal()}>一键配置本机</button>
       </div>}
       {mode === 'remote' && !remote && <div className="agent-line agent-confirm">
         <span>{modelReady ? `将为 ${CATALOG_LABELS[activeClass]} 生成并复制含一次性接入码的说明，只发给受信任的 macOS 或 Linux 节点。执行说明可能同步文件。macOS 仅限首次接入，Linux 可能重启已有工作机，请先核对。` : '请先刷新模型目录，选择已验证的执行模型。'}</span>
-        <button type="button" data-setup-confirm="remote" disabled={pending || !modelReady} onClick={() => void copyRemote()}>生成并复制说明</button>
+        <button type="button" aria-label="生成并复制远程工作机接入说明" data-setup-confirm="remote" disabled={pending || !modelReady} onClick={() => void copyRemote()}>生成并复制说明</button>
       </div>}
-      {status && <p role={status.error ? 'alert' : 'status'}>{status.text}</p>}
+      {status && <p role={status.error ? 'alert' : 'status'} aria-live={status.error ? 'assertive' : 'polite'} aria-atomic="true">
+        {status.tracked && managedOnline ? '只读工作机已上线，已接入 Pivot。还未验证接单和模型调用，可在工作页发送一条只读测试。' : status.text}
+      </p>}
       {mode === 'remote' && remote ? (
         <div className="worker-preview-block settings-exec-remote" aria-label="远程配置说明预览">
           <div className="worker-preview-block__head settings-exec-remote__head">
             <span>远程配置说明</span>
-            <Button variant="default" size="xs" disabled={pending} data-copied={flash === 'preview' ? 'true' : undefined} onClick={() => void recopyRemote()}>
+            <Button variant="default" size="xs" aria-label="再次复制远程接入说明" disabled={pending} data-copied={flash === 'preview' ? 'true' : undefined} onClick={() => void recopyRemote()}>
               {flash === 'preview' ? '已复制' : '再次复制'}
             </Button>
           </div>
@@ -275,7 +247,7 @@ export function AgentSetup({ activeClass, transport, profile, localReady, modelR
             执行器 {classNames(remote.classes)}
             {expiry ? ` · 接入码有效期至 ${expiry}（北京时间），仅一次` : ''}
           </p>
-          <button type="button" aria-expanded={showPrompt} onClick={() => setShowPrompt(show => !show)}>
+          <button type="button" aria-label={showPrompt ? '隐藏远程接入说明' : '查看远程接入说明'} aria-expanded={showPrompt} onClick={() => setShowPrompt(show => !show)}>
             {showPrompt ? '隐藏说明' : '查看说明（含接入码）'}
           </button>
           {showPrompt && <ScrollArea.Autosize mah={280} type="auto">

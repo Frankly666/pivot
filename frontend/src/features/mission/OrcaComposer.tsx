@@ -1,5 +1,8 @@
 import { previewPrompt, type PromptPreview } from './PromptBubble'
 import './OrcaComposerMobile.css'
+// Chat-only styles stay out of the board entry and are loaded with the composer.
+import '../../styles/orca-native-chat.chat.css'
+import '../../styles/orca-native-chat.css'
 import type { WorkerChoice } from './WorkerModel'
 import { lazy, Suspense, useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { PriorityPicker, type PrioritySelection } from './PriorityPicker'
@@ -10,8 +13,10 @@ import { isCloud } from '../../lib/cloud'
 import { registerGlobalComposerFocus, restoreGlobalDispatchFocus } from './globalDispatch'
 import { scheduleCommand } from '../schedules/scheduleText'
 import { skillCommand } from '../../plugins/capabilities/skillCommand'
-import { ArrowUp, BookOpen, Clock3, Ellipsis, Paperclip, Square, WifiOff, X } from 'lucide-react'
+import { ArrowUp, BookOpen, Clock3, Ellipsis, Paperclip, Square, WifiOff, X, Wrench } from 'lucide-react'
 import { translate } from '@/i18n/orca-i18n-pivot'
+import { MachineOperationPanel } from './MachineOperationPanel'
+import type { MachineOperationContext } from '../../contracts/machineOperations'
 
 /* ── Composer: NativeChatComposerField + NativeChatComposerToolbar ──────────── */
 
@@ -163,6 +168,7 @@ export interface ComposerContext {
   choice?: WorkerChoice
   transport: KernelTransport
   scope: string
+  machineOperation?: MachineOperationContext
 }
 
 export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
@@ -213,6 +219,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
   const scheduleBlocked = !canSchedule || uploading || !!files.length
   const [schedule, openSchedule] = useState<{ text: string; seed: string }>()
   const [workshop, openWorkshop] = useState<{ scope: string; steps: string }>()
+  const [machineOpen, setMachineOpen] = useState(false)
   const restoreFrame = useRef<number | null>(null)
   useEffect(() => { if (todo) textarea.current?.focus({ preventScroll: true }) }, [todo?.source.id])
   const sendDisabled = disabled || composer?.choice?.unavailable || priority?.busy || !hasContent || !filesAllowed
@@ -330,6 +337,9 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
         <WorkerModel choice={composer.choice} offline={offline} />
       </Suspense> },
   ] : []
+  const machineControl: ComposerControl | null = composer && !composer.daily && !todo ? {
+    id: 'machine', content: <button type="button" aria-label="机器操作" title="受控机器操作" className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground" onClick={() => setMachineOpen(value => !value)} aria-expanded={machineOpen}><Wrench size={15} aria-hidden /></button>, priority: 2,
+  } : null
   return (
     <div data-composer-field="" data-composer-state={state} className="@container/composer-field shrink-0 bg-chat-pane">
       <div className="native-chat-composer-gutter pt-2 pb-4">
@@ -380,6 +390,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
             {command !== null && <p className="tb-command-note" role="status">
               {canPackage ? '沉淀为技能 · 不发消息，不带附件' : '此命令仅用于全局或任务对话，当前草稿不会发送。'}
             </p>}
+            {machineOpen && composer?.machineOperation && <MachineOperationPanel context={composer.machineOperation} onClose={() => setMachineOpen(false)} />}
             {composer && canPackage && workshop?.scope === scope && <Suspense fallback={<span role="status">正在打开工具箱…</span>}>
               <ToolboxDialog api={composer.transport} start="command" steps={workshop.steps} onClose={() => {
                 openWorkshop(undefined)
@@ -411,7 +422,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
                   className="w-full bg-transparent px-2 py-1 text-sm outline-none min-h-12 max-h-[calc(8lh+0.5rem)] text-chat-foreground-strong placeholder:text-chat-foreground-faint overflow-y-auto scrollbar-sleek resize-none" />
               </div>
               <div className="orca-controls flex flex-wrap items-center gap-2 pt-0.5">
-                <OrcaComposerToolbar left={left} right={right}
+                <OrcaComposerToolbar left={machineControl ? [...left, machineControl] : left} right={right}
                   primary={
                     <div className="composer-actions">
                       {working && onStop && <button type="button" data-native-chat-critical-action="stop"

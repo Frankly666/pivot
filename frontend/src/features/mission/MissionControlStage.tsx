@@ -86,7 +86,8 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
   const closeSearch = mission?.onCloseSearch
   const forgetSearchOpener = useCallback(() => { searchOpener.current = null }, [])
   const boardRef = useRef<HTMLDivElement>(null)
-  const reduce = useReduceMotion()
+  const boardCurrent = view.connected && !view.activityResyncing
+  const reduce = useReduceMotion() || !boardCurrent
   const searchQuery = mission?.searchQuery ?? ''
   const onSearchChange = mission?.onSearchChange ?? (() => undefined)
 
@@ -215,9 +216,11 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
   })
   const taskIds = useMemo(() => new Set(view.items.map(item => item.id)), [view.items])
   const initialSnapshot = view.connected ? undefined : view.initialSnapshot
+  const filtered = !!project || activeView !== 'all_issues' || !!searchQuery.trim()
+  const emptyTasks = viewProj.sections.every(section => !section.items.length)
   const visibleSections = useMemo(() => {
     const tracks = boardTracks(viewProj, view.gates, todos.rows.length, filter)
-    // Local drafts are known immediately. Never mistake unknown server buckets for a successful empty snapshot.
+    // Keep the local section separate while the first snapshot establishes its session.
     return initialSnapshot ? tracks.filter(section => section.id === 'todo') : tracks
   }, [viewProj, view.gates, todos.rows.length, filter, initialSnapshot])
   const lanes = useMemo(() => laneMap(visibleSections, archivedCollapsed), [visibleSections, archivedCollapsed])
@@ -292,8 +295,29 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
             ) : !view.connected ? (
               <div className="offline-bar" role="status" data-mission-offline>
                 <span className="dot" data-state="archived" aria-hidden="true" />
-                <span><strong>控制面未连接</strong> — 暂不可发送或派发任务</span>
+                <span><strong>控制面未连接</strong> — 暂不可发送或派发任务。
+                  {initialSnapshot === 'failed' ? '未能读取任务。' : '看板保留上次同步的记录。'}
+                </span>
                 <Button onClick={dispatch.retryConnect}>重新连接</Button>
+              </div>
+            ) : view.activityResyncing ? (
+              <div className="board-notice" role="status" data-mission-resync>正在重新同步任务，当前显示上次同步的记录。</div>
+            ) : emptyTasks ? (
+              <div className="board-notice" data-mission-empty={filtered ? 'filtered' : 'all'}>
+                {filtered ? <>
+                  <span role="status">没有符合筛选条件的任务。</span>
+                  <Button onClick={() => {
+                    setActiveProjectId(null)
+                    setActiveView('all_issues')
+                    setArchivedCollapsed(false)
+                    onSearchChange('')
+                  }}>查看全部任务</Button>
+                </> : <>
+                  <span role="status">{view.paused ? '暂无任务。恢复接收新任务后，可在对话中提出需求。'
+                    : view.activeTurnId ? '正在处理消息，创建的任务会显示在这里。'
+                    : '暂无任务。向 Super Agent 提出需求，创建的任务会显示在这里。'}</span>
+                  <Button onClick={event => openFullDispatch(event.currentTarget)}>打开对话</Button>
+                </>}
               </div>
             ) : null}
 
@@ -306,11 +330,11 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
                   column?.scrollIntoView({ block: 'start', inline: 'nearest' })
                 }}>
                 {section.id === 'attention' ? '待处理' : section.title}
-                <span>{boardTrackCount(section)}</span>
+                {(section.id !== 'todo' || todos.ready) && <span>{boardTrackCount(section)}</span>}
                 {section.id === 'completed' && failures > 0 && <span className="board-danger">失败 {failures}</span>}
               </button>)}
             </nav>}
-            <BoardTransitions board={boardRef} lanes={lanes} connected={view.connected} dragging={!!drag} reduce={reduce}
+            <BoardTransitions board={boardRef} lanes={lanes} connected={boardCurrent} dragging={!!drag} reduce={reduce}
               scope={JSON.stringify([view.sessionId, view.snapshotRevision, activeView, activeProjectId, searchQuery, columnOrder, isCompact])}>
             <LayoutGroup id="mission-board">
               <div className="board" ref={boardRef} onFocusCapture={event => {
@@ -349,7 +373,8 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
                         desktop={desktop}
                         section={section}
                         gates={view.gates}
-                        connected={view.connected}
+                        connected={boardCurrent}
+                        draftsReady={todos.ready}
                         focused={keyboardColumn === section.id}
                         dragging={dragging}
                         dropTarget={dropSlot && !dragging}

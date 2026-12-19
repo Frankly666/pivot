@@ -23,8 +23,9 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import {
   Archive, CircleCheck, Bot, CircleUser, FolderKanban, ListTodo,
   Ellipsis, StickyNote,
-  ChevronDown, PanelLeft, Search, X, SquareKanban, MessageCircle,
+  ChevronDown, PanelLeft, Search, X,
 } from 'lucide-react'
+import { Conversation, WorkBoard } from '../../ui/RailIcons'
 import type { WorkItemDto } from '../../contracts/api'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import type { MissionFilter } from '../../lib/missionCounts'
@@ -54,8 +55,8 @@ export const WORK_VIEW_META: Readonly<Record<WorkViewKey, { label: string; Icon:
 // One decorative glyph per destination. Emphasize the current page with
 // the button background and ink, not a second path or heavier stroke.
 const RAIL_SPACES = [
-  { id: 'work', label: '工作', Icon: SquareKanban },
-  { id: 'chat', label: '对话', Icon: MessageCircle },
+  { id: 'work', label: '工作', Icon: WorkBoard },
+  { id: 'chat', label: '对话', Icon: Conversation },
 ] as const
 
 const mobileRail = typeof window === 'undefined' ? null : window.matchMedia?.('(max-width: 767px)')
@@ -89,8 +90,8 @@ export function AppRail({ updateProgress, workspaceScreens, onSelectScreen, onOp
   }))
   return (
     <nav className="mc-rail" data-mc="app-rail" aria-label="应用导航" data-order-list="">
-      <div className="mc-rail__brand" data-rail-brand aria-label="Pivot" title="Pivot">
-        <svg className="mc-rail__brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <div className="mc-rail__brand" data-rail-brand role="img" aria-label="Pivot" title="Pivot">
+        <svg className="mc-rail__brand-mark" viewBox="2.5 2.5 27 27" fill="none" aria-hidden="true">
           <defs>
             <linearGradient id="pivot-brand-pillar" x1="7.5" y1="6.4" x2="12.5" y2="25.6" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="var(--pivot-mark-pillar-start)" />
@@ -153,7 +154,7 @@ export interface WorkPanelProps {
   readonly now?: number
 }
 
-/** work-panel.tsx + space-panel.tsx: 280px panel, h-12 header, Inbox / 视图 / 项目, bottom dispatch. */
+/** Work views and projects share the panel above quick dispatch. */
 export function WorkPanel({
   items, counts, activeView, onSelectView, activeProjectId, onSelectProject, viewsOpen = true, onViewsOpenChange,
   onOpenDetail, peekedId, mission, connected, initialLoading, onSendMessage, now = Date.now(), mobileOpen, onCloseMobile,
@@ -169,7 +170,7 @@ export function WorkPanel({
       role={mobileOpen ? 'dialog' : undefined} aria-modal={mobileOpen || undefined} data-mobile-open={mobileOpen || undefined}>
       <header className="mc-panel__header"><h2>工作</h2>
         {workOptions && <WorkOptions {...workOptions} />}
-        {mobileOpen && <button type="button" autoFocus className="mobile-board-control" aria-label="关闭工作面板" onClick={onCloseMobile}><X size={20} /></button>}
+        {mobileOpen && <button type="button" autoFocus className="mobile-board-control" data-guide="close-panel" aria-label="关闭工作面板" onClick={onCloseMobile}><X size={20} /></button>}
       </header>
       <div className="mc-panel__body" data-mc="panel-body">
         {onOpenSearch && <button type="button" className="mc-row mc-panel__search" data-work-search

@@ -1,3 +1,5 @@
+import { useContext } from 'react'
+import { AccessContext } from '../onboarding/access'
 import { isCloud, isIntranetHttp } from '../../lib/cloud'
 import { CloudSetup } from './CloudSetup'
 /** Full workspace navigation follows Orca SettingsSidebar and SettingsHeader. */
@@ -73,7 +75,7 @@ function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispa
         <button type="button" aria-label="刷新模型目录" aria-disabled={busy}
           className="agent-header-btn" onClick={() => void update()}>
           <RefreshCw size={14} aria-hidden="true" className={request?.phase === 'refreshing' ? 'animate-spin' : undefined} />
-          {request?.phase === 'refreshing' ? '刷新中…' : '刷新目录'}
+          {request?.phase === 'refreshing' ? '刷新中…' : '刷新模型目录'}
         </button>
       </div>
       <p>负责对话和任务分派，不改变工作机的执行模型。</p>
@@ -105,6 +107,7 @@ export default function SettingsPage({
   readonly initialPane?: string
   readonly onPaneChange?: (pane: string) => void
 }) {
+  const onboarding = useContext(AccessContext)
   const ordered = SETTINGS_PANES
   const [activeId, setActiveId] = useState(() => ordered.find((p) => p.id === initialPane)?.id ?? ordered[0]?.id ?? '')
   const [query, setQuery] = useState('')
@@ -319,7 +322,7 @@ export default function SettingsPage({
       </aside>
 
       <div className="settings-page__main">
-        <header className="settings-page__head" data-scrolled={scrolled}>
+        <header data-guide="version" className="settings-page__head" data-scrolled={scrolled}>
           <nav aria-label="设置路径" className="prefs-path">
             <span>设置</span><span aria-hidden="true">/</span>
             <span>{groups.find((g) => g.entries.some((e) => e.id === activeId))?.label}</span>
@@ -331,6 +334,8 @@ export default function SettingsPage({
         <div key={activeId} className="settings-page__content" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 1)}>
           <div className="settings-page__content-inner">
             <h1 tabIndex={-1} ref={heading}>{current?.title}</h1>
+            {onboarding?.paused && current?.id === 'appearance' &&
+              <button className="pv-reminder" onClick={onboarding.guide}>继续首次使用引导 →</button>}
             {current?.id === 'executors' && !isCloud() && (
               <p className="settings-page__subtitle">配置主脑模型、后台执行器档案与执行节点接入。</p>
             )}

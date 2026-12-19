@@ -1,7 +1,7 @@
 """Loopback-only owner connector used by isolated browser acceptance tests.
 
 This stands in for the separately administered company ingress. It authenticates
-one test owner, removes browser credentials, and forwards over the product's
+one test owner, removes connector credentials, and forwards over the product's
 protected UNIX socket so SO_PEERCRED still proves the dedicated ingress UID.
 """
 import argparse
@@ -17,7 +17,7 @@ HOP = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
     "te", "trailer", "transfer-encoding", "upgrade",
 }
-DROP = {"authorization", "proxy-authorization", "cookie", "forwarded", "x-real-ip"}
+DROP = {"authorization", "proxy-authorization", "forwarded", "x-real-ip"}
 
 
 class UnixConnection(http.client.HTTPConnection):
@@ -74,6 +74,9 @@ def serve(args):
             else:
                 self.send_error(411)
                 return
+            if len(self.headers.get_all("Cookie", [])) > 1:
+                self.send_error(403)
+                return
             headers = {}
             for name, value in self.headers.items():
                 lowered = name.lower()
@@ -91,7 +94,7 @@ def serve(args):
                 self.send_response(response.status, response.reason)
                 for name, value in response.getheaders():
                     lowered = name.lower()
-                    if lowered in HOP or lowered in {"content-length", "set-cookie"}:
+                    if lowered in HOP or lowered == "content-length":
                         continue
                     self.send_header(name, value)
                 self.send_header("Content-Length", str(len(payload)))

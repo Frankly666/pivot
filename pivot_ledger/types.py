@@ -117,6 +117,7 @@ class TaskSpec:
     references: tuple[tuple[str, str], ...] = ()
     attachments: tuple[dict[str, Any], ...] = ()
     repo_pin: dict[str, str] | None = None
+    text_review: bool = False
 
 
 class ArtifactItem(BaseModel):

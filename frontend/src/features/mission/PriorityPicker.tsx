@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronDown, Loader2 } from 'lucide-react'
 import type { TaskPriority, WorkItemDto } from '../../contracts/api'
 import { uid } from '../../lib/ids'
@@ -12,8 +13,8 @@ const names = ['紧急', '高', '普通', '低'] as const
 export function PriorityIcon({ priority }: { readonly priority: number }) {
   return <svg className="card__priority-icon" data-mc="priority-icon" data-priority={priority}
     viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
-    {[6, 9, 12].map((height, index) => <rect key={index} x={2 + index * 4.25} y={14 - height}
-      width="3.5" height={height} rx="1" opacity={index < 3 - priority ? 1 : 0.3} />)}
+    {[5, 8.5, 12].map((height, index) => <rect key={index} x={1.5 + index * 5} y={14 - height}
+      width="3" height={height} rx=".85" opacity={index < 3 - priority ? 1 : 0.3} />)}
   </svg>
 }
 
@@ -32,14 +33,116 @@ export function PriorityPicker({ label, value, automatic, onChange, disabled, bu
   className?: string
   'data-kernel-pill'?: string
 }) {
+  const id = useId()
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState<number | null>(null)
+  const [placement, setPlacement] = useState<{ left: number; top: number; width: number; maxHeight: number; flip: boolean } | null>(null)
+  const typed = useRef({ at: 0, text: '' })
+  const options = automatic ? [undefined, ...levels] as const : levels
+  const selected = options.findIndex(level => level === value)
+  const current = selected >= 0 ? selected : automatic ? 0 : 0
+  const canOpen = !disabled && !busy
   const title = value === undefined ? '自动（由系统判断）' : 'P' + value + ' ' + names[value]
   const classes = ['priority-field', pill ? 'priority-field--pill mission-peek__pill' : '', className ?? ''].filter(Boolean).join(' ')
-  return <label className={classes} title={label + ' · ' + title} data-priority={value ?? 'auto'}
+  const close = (restore = true) => {
+    setOpen(false)
+    setActive(null)
+    setPlacement(null)
+    if (restore) triggerRef.current?.focus({ preventScroll: true })
+  }
+  const choose = (index: number) => {
+    const level = options[index]
+    close()
+    if (level !== value) onChange(level)
+  }
+  const show = (last = false) => {
+    if (!canOpen) return
+    typed.current.text = ''
+    setActive(selected >= 0 ? selected : last ? options.length - 1 : 0)
+    setOpen(true)
+  }
+  useLayoutEffect(() => {
+    if (!open) return
+    const measure = () => {
+      const rect = triggerRef.current?.getBoundingClientRect()
+      if (!rect) return
+      const viewport = window.visualViewport
+      const leftEdge = (viewport?.offsetLeft ?? 0) + 8
+      const topEdge = (viewport?.offsetTop ?? 0) + 8
+      const rightEdge = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth) - 8
+      const bottomEdge = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - 8
+      const width = Math.min(Math.max(rect.width, 148), 236, rightEdge - leftEdge)
+      const left = Math.max(leftEdge, Math.min(rect.right - width, rightEdge - width))
+      const below = Math.max(0, bottomEdge - rect.bottom - 4)
+      const above = Math.max(0, rect.top - topEdge - 4)
+      const flip = below < 188 && above > below
+      setPlacement({ left, top: flip ? rect.top - 4 : rect.bottom + 4, width, maxHeight: Math.max(120, Math.min(300, flip ? above : below)), flip })
+    }
+    const outside = (event: Event) => {
+      const target = event.target as Node
+      if (!rootRef.current?.contains(target) && !menuRef.current?.contains(target)) close(false)
+    }
+    measure()
+    document.addEventListener('pointerdown', outside, true)
+    window.addEventListener('resize', measure)
+    window.addEventListener('scroll', measure, true)
+    window.visualViewport?.addEventListener('resize', measure)
+    window.visualViewport?.addEventListener('scroll', measure)
+    return () => {
+      document.removeEventListener('pointerdown', outside, true)
+      window.removeEventListener('resize', measure)
+      window.removeEventListener('scroll', measure, true)
+      window.visualViewport?.removeEventListener('resize', measure)
+      window.visualViewport?.removeEventListener('scroll', measure)
+    }
+  }, [open, selected, canOpen, options.length])
+  useEffect(() => {
+    if (!open || active === null) return
+    const option = menuRef.current?.querySelector<HTMLButtonElement>('[role="option"][data-index="' + active + '"]')
+    option?.focus({ preventScroll: true })
+    option?.scrollIntoView?.({ block: 'nearest' })
+  }, [open, active])
+  const onMenuKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing) return
+    const index = active ?? current
+    if (event.key === 'Escape') { event.preventDefault(); close(); return }
+    if (event.key === 'Tab') { close(); return }
+    if (event.key === 'ArrowDown') { event.preventDefault(); setActive((index + 1) % options.length); return }
+    if (event.key === 'ArrowUp') { event.preventDefault(); setActive((index + options.length - 1) % options.length); return }
+    if (event.key === 'Home') { event.preventDefault(); setActive(0); return }
+    if (event.key === 'End') { event.preventDefault(); setActive(options.length - 1); return }
+    if (event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      const now = Date.now()
+      const text = (now - typed.current.at < 700 ? typed.current.text : '') + event.key.toLowerCase()
+      typed.current = { at: now, text }
+      const found = options.findIndex(level => (level === undefined ? '自动' : `p${level} ${names[level]}`).startsWith(text))
+      if (found >= 0) setActive(found)
+      event.preventDefault()
+    }
+  }
+  const menu = open && placement ? <div ref={menuRef} id={id} className="priority-menu" role="listbox" aria-label={label}
+    onKeyDown={onMenuKey} style={{ position: 'fixed', left: placement.left, top: placement.top, width: placement.width, maxHeight: placement.maxHeight, transform: placement.flip ? 'translateY(-100%)' : undefined }}>
+    {options.map((level, index) => <button key={level ?? 'auto'} type="button" role="option" data-index={index} tabIndex={-1}
+      aria-selected={index === current} onClick={() => choose(index)}>
+      <PriorityIcon priority={level ?? 3} /><span>{level === undefined ? '自动（由系统判断）' : `P${level} ${names[level]}`}</span>
+    </button>)}
+  </div> : null
+  return <div ref={rootRef} className={classes} title={label + ' · ' + title} data-priority={value ?? 'auto'}
     data-busy={busy ? 'true' : undefined} data-disabled={disabled ? 'true' : undefined} data-kernel-pill={kernelPill}>
     <PriorityIcon priority={value ?? 3} />
     <b aria-hidden="true">{value === undefined ? '自动' : 'P' + value}</b>
     {busy ? <Loader2 className="priority-field__spinner" size={12} aria-hidden="true" /> : <ChevronDown className="priority-field__chevron" size={12} aria-hidden="true" />}
-    <select aria-label={label} disabled={disabled || busy} aria-busy={busy} value={value ?? ''}
+    <button ref={triggerRef} type="button" className="priority-field__trigger" aria-label={label} aria-haspopup="listbox" aria-expanded={open}
+      aria-controls={open ? id : undefined} disabled={disabled || busy} aria-busy={busy} onClick={() => open ? close() : show()}
+      onKeyDown={event => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault(); show(event.key === 'ArrowUp')
+        } else if (event.key === 'Escape' && open) { event.preventDefault(); close() }
+      }} />
+    <select aria-label={label} tabIndex={-1} aria-hidden="true" disabled={disabled || busy} aria-busy={busy} value={value ?? ''}
       onChange={event => {
         const selected = event.currentTarget.value
         const level = levels.find(p => String(p) === selected)
@@ -48,7 +151,8 @@ export function PriorityPicker({ label, value, automatic, onChange, disabled, bu
       {automatic && <option value="">自动（由系统判断）</option>}
       {levels.map(p => <option key={p} value={p}>P{p} {names[p]}</option>)}
     </select>
-  </label>
+    {menu && typeof document !== 'undefined' && document.body && import.meta.env.MODE !== 'test' ? createPortal(menu, document.body) : menu}
+  </div>
 }
 
 export function TaskPriorityEditor({ desktop, item, connected, save }: {

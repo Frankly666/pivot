@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfilesDto } from '../../contracts/api'
 import { WorkerGuide } from './WorkerGuide'
-import { nodeIssue, reportsAdapter, workerSystem } from './workerReadiness'
+import { reportsAdapter, workerSystem } from './workerReadiness'
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
 import { composerModelView } from '../mission/composerModels'
@@ -70,17 +70,11 @@ function LocalExecutors({
   const models = composerModelView(consoleView?.settings).models.map((m) => m.id)
   const classes = WORKER_CLASSES.filter(id => profiles?.known_classes.includes(id))
   const enabledCount = classes.filter((id) => profiles?.profiles[id]?.enabled).length
-  const detection = useAgentDetection(transport, refresh, consoleView.connected, consoleView.workers ?? [])
+  const detection = useAgentDetection(transport, refresh, consoleView.connected, consoleView.workers ?? [], dispatch.observeWorkers)
   const { available: workers, detect, now } = detection
-  const recent = workers.filter(worker => consoleView.connected && !nodeIssue(worker, now))
+  const recent = workers.filter(worker => consoleView.connected && !detection.issue(worker))
   const online = recent.length
   const onlineByClass = (id: string) => recent.filter(worker => reportsAdapter(worker, id)).length
-  function recheck() {
-    detection.check()
-    const guide = document.querySelector<HTMLElement>('[data-worker-guide]')
-    guide?.focus({ preventScroll: true })
-    guide?.scrollIntoView({ block: 'start' })
-  }
   function configure(id: string, route?: SetupRoute) {
     setSelected(id)
     setSetup(route ? { id, route } : undefined)
@@ -89,17 +83,17 @@ function LocalExecutors({
       const row = document.querySelector<HTMLElement>(`.agent-row[data-agent="${id}"]`)
       const first = row?.querySelector<HTMLAnchorElement>('.agent-guide a')
       const probe = detect(id)
-      const destination = (!probe.remote && probe.installed === false ? first : row?.querySelector<HTMLButtonElement>('[aria-label=执行模型]'))
+      const destination = (!probe.remote && probe.installed === false ? first : row?.querySelector<HTMLButtonElement>('[aria-label^=执行模型]'))
         ?? row?.querySelector<HTMLButtonElement>('.agent-expand')
       destination?.focus({ preventScroll: true })
-      destination?.scrollIntoView({ block: 'center' })
+      destination?.scrollIntoView?.({ block: 'center' })
     })
   }
   return (
     <div className="agent-settings" data-mc="worker-page">
       {fullPage && <button type="button" className="agent-header-btn" onClick={onClose}>返回工作区</button>}
       <WorkerGuide detection={detection} profiles={profiles} modelIds={models} paused={consoleView.paused}
-        loading={loading || (!profiles && !failure)} failure={!consoleView.connected || Boolean(failure)}
+        loading={loading || (!profiles && !failure)} failure={!consoleView.connected || Boolean(failure)} connected={consoleView.connected}
         onConfigure={configure} />
       <SettingsSection
         title={
@@ -140,7 +134,7 @@ function LocalExecutors({
                     transport={transport}
                     connected={consoleView.connected}
                     onlineNodes={onlineByClass(id)}
-                    onRecheck={recheck}
+                    onRecheck={detection.check}
                     setup={setup?.id === id ? setup : undefined}
                     open={selected === id}
                     onToggle={() => { setSetup(undefined); setSelected(selected === id ? null : id) }}
@@ -179,7 +173,7 @@ function LocalExecutors({
                 <summary>节点详情（共 {workers.length} 台）</summary>
                 <ul>
                   {workers.map((worker) => {
-                    const isOnline = consoleView.connected && !nodeIssue(worker, now)
+                    const isOnline = consoleView.connected && !detection.issue(worker)
                     const status = worker.revoked ? '已撤销' : worker.paused ? '已暂停'
                       : !consoleView.connected ? '状态未知' : isOnline ? '近期上报' : '待上报'
                     const tone = worker.revoked ? 'muted' : worker.paused ? 'warn' : isOnline ? 'online' : 'muted'

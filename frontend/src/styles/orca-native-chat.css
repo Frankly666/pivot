@@ -5621,6 +5621,23 @@
   );
 }
 
+/* Pivot's chat keeps Orca's layout while using a restrained surface grammar. */
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-composer-card {
+  border-color: var(--p2-edge-subtle, var(--chat-composer-border));
+  box-shadow: none;
+}
+:is([data-orca-chat], [data-orca-chat-portal]) .native-chat-composer-card:focus-within {
+  border-color: var(--p2-ring, var(--chat-focus-ring));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--p2-ring, var(--chat-focus-ring)) 26%, transparent);
+}
+:is([data-orca-chat], [data-orca-chat-portal]) [data-native-chat-message-author='agent'] {
+  color: var(--p2-text-primary, var(--chat-foreground));
+}
+:is([data-orca-chat], [data-orca-chat-portal]) [data-chat-bubble] {
+  border-color: var(--p2-edge-subtle, var(--chat-user-border));
+  box-shadow: none;
+}
+
 @media (width >= 40rem) {
   :is([data-orca-chat], [data-orca-chat-portal]) .native-chat-composer-gutter{
     --composer-gutter: calc(var(--spacing) * 4);
