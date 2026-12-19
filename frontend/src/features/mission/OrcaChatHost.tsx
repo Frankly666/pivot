@@ -34,6 +34,7 @@ import { TurnLookupActivity } from './TurnLookupActivity'
 import { workActivityFacts } from './workActivityFacts'
 import { orcaDispatchedTasks, orcaDispatchedTurnKeys } from './orcaChatAdapter'
 import { subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
+import type { MachineOperationContext } from '../../contracts/machineOperations'
 
 // Keep the transcript, Markdown parser and translation catalog off the board's first paint.
 const OrcaChatView = lazy(async () => ({ default: (await import('./OrcaChatTranscript')).OrcaChatView }))
@@ -279,6 +280,12 @@ export function OrcaChatHost({
     setPeek({ scope: peekScope, side: next })
   }, [closeGit, peekScope])
   const outbox = useChatOutbox(dialogMessages, transport, onSend, mergeHistory, state.connected, taskId ?? null)
+  const machineOperation = useMemo<MachineOperationContext>(() => ({
+    workers: state.workers,
+    // The current kernel has no advertised machine-operation capability. Keep
+    // the plan/confirmation UI available, but do not imply that a POST is safe
+    // to execute until a capability-backed executor is supplied.
+  }), [state.workers])
   const priority = todo ? {
     value: todo.priority,
     onChange: (value?: typeof todo.priority) => todo.change({ priority: value }),
@@ -335,7 +342,7 @@ export function OrcaChatHost({
       <OrcaChatView key={`chat:${scope}`}
         onOpenTask={selectedItem ? undefined : onOpenTask}
         composer={{ drafts: todo?.drafts ?? drafts, todo, connected: state.connected, choice, transport, scope, onReconnect, turnId: active?.turn_id,
-          priority: selectedItem ? undefined : priority }}
+          priority: selectedItem ? undefined : priority, machineOperation: selectedItem ? undefined : machineOperation }}
         title={title}
         memoryKey={selectedItem ? `task:${selectedItem.id}` : 'global'}
         messages={messages}

@@ -56,17 +56,33 @@
   .pivot-release__details { min-height: 32px; }
 }
 
-.mc-rail__footer:has(> .mc-rail-download) { position: relative; }
-.mc-rail__footer > .mc-rail-download { inline-size: 44px; }
+.sa41-shell .mc-rail__footer > button[data-rail-update] {
+  color: var(--p2-rail-ink);
+}
+.mc-rail__footer > button[data-rail-update]::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 8px);
+  left: calc(50% + 4px);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
 .pivot-update-trigger.is-settings {
   display: inline-flex; align-items: center; gap: 4px;
   min-height: 28px; padding: 2px 8px; white-space: nowrap;
-  color: var(--p2-selection-ink); background: var(--p2-selected);
-  border: 1px solid transparent; border-radius: var(--p2-radius);
+  color: var(--p2-muted); background: transparent;
+  border: 1px solid var(--p2-border); border-radius: var(--p2-radius);
   font: 550 12px/18px var(--p2-font); cursor: pointer;
 }
-.pivot-update-trigger.is-settings:focus-visible { outline: 2px solid var(--p2-ring); outline-offset: 2px; }
-.pivot-update-trigger.is-settings:hover { border-color: currentColor; }
+.settings-page__head .pivot-update-trigger.is-settings:focus-visible { outline: 2px solid var(--p2-rail-ring); outline-offset: -2px; }
+.pivot-update-trigger.is-settings:enabled:hover { background: var(--p2-rail-hover); color: var(--p2-rail-ink); }
+.pivot-update-trigger.is-settings:enabled:active { background: var(--p2-rail-selected); color: var(--p2-rail-ink); }
+.pivot-update-trigger.is-settings:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 767px), (any-pointer: coarse) {
+  .pivot-update-trigger.is-settings { min-height: 44px; }
+}
 .pivot-update-panel {
   --update-top: max(12px, env(safe-area-inset-top));
   --update-right: max(12px, env(safe-area-inset-right));

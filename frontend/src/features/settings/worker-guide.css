@@ -2,11 +2,17 @@
   color: var(--pick-ink);
   background: var(--pick-surface);
   border: 1px solid var(--pick-border);
-  border-radius: 12px;
+  border-radius: var(--p2-card-radius, 10px);
   font-size: 13px;
   line-height: 1.55;
-  padding: 14px 18px 8px;
+  padding: 18px 20px 12px;
   overflow-wrap: anywhere;
+}
+.worker-guide__fields output,
+.worker-guide__fields [data-slot='select-trigger'] {
+  min-height: 36px;
+  border: 1px solid var(--pick-border);
+  background: var(--pick-surface);
 }
 .worker-guide header, .worker-guide__actions, .worker-guide ul li {
   display: flex;
@@ -20,7 +26,7 @@
 .worker-guide button:not([data-slot]) {
   min-height: var(--pick-control);
   padding: 0 12px;
-  border-radius: 8px;
+  border-radius: var(--p2-radius, 7px);
   font-size: 13px;
   cursor: pointer;
   background: var(--pick-surface);
@@ -44,12 +50,13 @@
   align-items: center;
   min-height: var(--pick-control);
   padding-inline: 10px;
-  border-radius: 8px;
+  border-radius: var(--p2-radius, 7px);
   background: var(--pick-subtle);
   color: var(--pick-ink);
   font-size: 13px;
 }
 .worker-guide__result { padding: 12px 14px; border-radius: 9px; background: var(--pick-subtle); }
+.worker-guide__result { border: 1px solid var(--p2-edge-subtle, var(--pick-border)); }
 .worker-guide[data-guide-state=failed] strong { color: var(--p2-danger, var(--ds-destructive)); }
 .worker-guide[data-guide-state=ready] strong { color: var(--p2-ok, var(--pick-ink)); }
 .worker-guide ol, .worker-guide ul { padding: 0; list-style: none; display: grid; gap: 7px; margin: 8px 0 0; }
@@ -98,7 +105,7 @@
   overflow-wrap: anywhere;
   border: 1px solid var(--pick-border);
   padding: 12px;
-  border-radius: 8px;
+  border-radius: var(--p2-radius, 7px);
   background: var(--pick-surface);
 }
 .agent-settings .agent-confirm button { min-height: var(--pick-control); }

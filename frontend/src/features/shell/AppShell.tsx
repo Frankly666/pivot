@@ -23,8 +23,8 @@ import { KernelTransport, TransportError } from '../../lib/transport'
 import { SCREENS } from '../../registry/screens'
 import { WorkbenchModalHost } from '../../registry/workbench'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
-import { activeWorkerCount } from '../../ui/ConsoleTopbar'
 import { ScheduleTasks } from '../../ui/ScheduleTasks'
+import { DesktopStatusBar, onlineWorkerCount } from './DesktopStatusBar'
 import { AppRail } from './MulticaChrome'
 import MainSurface, { type MainView } from './MainSurface'
 import { requestGlobalDispatch } from '../mission/globalDispatch'
@@ -41,6 +41,12 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
   useMobileViewport()
   const transport = useMemo(() => injectedTransport ?? new KernelTransport(), [injectedTransport])
   const [state, act] = useReducer(reduceConsoleState, INITIAL_STATE)
+  // Failed reads leave the last good data in the store for the rest of the UI.
+  // The status bar must not present that cache as a fresh observation.
+  // Ignore periodic requests started before an explicit recheck or a new snapshot.
+  const workersRevision = useRef(0)
+  const [workersUnavailable, setWorkersUnavailable] = useState(false)
+  const [settingsUnavailable, setSettingsUnavailable] = useState(false)
   const [theme, setThemeState] = useState<ThemeMode>(() => loadTheme())
   const [activeScreenId, setActiveScreenId] = useState<string>(() => SCREENS[0]?.id ?? 'console')
   /* Main content is exactly one mutually exclusive page (board / SA-45 settings full
@@ -103,6 +109,9 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
       ])
       if (!aliveRef.current || generation !== connection.current) return
       sessionRef.current = snap.session_id
+      workersRevision.current++
+      setWorkersUnavailable(false)
+      setSettingsUnavailable(!settings)
       act({
         type: 'snapshot',
         snapshot: {
@@ -190,10 +199,16 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
     const refresh = async () => {
       if (busy || document.hidden) return
       busy = true
+      const revision = workersRevision.current
       try {
         const workers = await transport.fetchWorkers(controller.signal)
-        if (!controller.signal.aborted) act({ type: 'workers', workers })
-      } catch { /* Retain last known state during a transient request failure. */ }
+        if (!controller.signal.aborted && revision === workersRevision.current) {
+          setWorkersUnavailable(false)
+          act({ type: 'workers', workers })
+        }
+      } catch {
+        if (!controller.signal.aborted && revision === workersRevision.current) setWorkersUnavailable(true)
+      }
       finally { busy = false }
     }
     if (running) void refresh()
@@ -211,6 +226,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
       const updateConfiguration = async (request: () => Promise<SettingsDto>) => {
         try {
           act({ type: 'configuration', configuration: await request() })
+          setSettingsUnavailable(false)
         } catch (cause) {
           act({ type: 'notice', error: cause instanceof Error ? cause.message : '设置请求失败' })
           throw cause
@@ -248,10 +264,19 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
         saveModel: (model) => updateConfiguration(() => transport.saveModel(model)),
         saveUiSetting: async (key, value) => { await transport.saveUiSetting(key, value) },
         savePreference: async (key, value) => { act({ type: 'preferences', preferences: await transport.savePreference(key, value) }) },
+        observeWorkers: (workers) => {
+          if (!aliveRef.current) return
+          workersRevision.current++
+          setWorkersUnavailable(false)
+          act({ type: 'workers', workers })
+        },
         toggleWorker: async (id, paused) => {
           await transport.toggleWorker(id, paused)
           const workers = await transport.fetchWorkers().catch(() => null)
-          if (workers && aliveRef.current) act({ type: 'workers', workers })
+          if (!aliveRef.current) return
+          workersRevision.current++
+          setWorkersUnavailable(!workers)
+          if (workers) act({ type: 'workers', workers })
         },
         setTheme: (next) => { applyTheme(next); setThemeState(next) },
         retryConnect: () => { void connect() },
@@ -282,7 +307,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
   const ScreenComponent = currentScreen?.mount
   const scheduleTasks = useMemo(() => state.items.map(({ id, goal, repo }) => ({ id, goal, repo })), [state.items])
   const counts = useMemo(() => countMissionBuckets(state.items), [state.items])
-  const onlineWorkers = useMemo(() => activeWorkerCount(state.workers, Date.now()), [state.workers])
+  const onlineWorkers = onlineWorkerCount(state.workers, Date.now(), isCloud())
   const sendNotesToComposer = useCallback((text: string) => {
     setNotesText('')
     setNotesOpen(false)
@@ -404,6 +429,10 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
           runCardAction={runCardAction}
           mission={mission}
           shellChrome={shellChrome}
+          statusBar={<DesktopStatusBar view={state}
+            onlineWorkers={workersUnavailable ? undefined : onlineWorkers}
+            model={settingsUnavailable ? undefined : state.settings?.model}
+            onOpenSettingsPane={mainView === 'settings' ? undefined : openSettingsPane} />}
         />
       </ScheduleTasks>
       {workbenchOpen ? <Suspense fallback={null}><WorkbenchModalHost view={state} dispatch={dispatch} theme={theme} onVerify={verifyWorkbench} onClose={closeWorkbench} onOpenModelSettings={openModelSettings} /></Suspense> : null}

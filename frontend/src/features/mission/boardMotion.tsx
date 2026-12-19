@@ -2,9 +2,9 @@
  * --dur-fast: 120ms, --dur-med: 180ms, --dur-slow: 240ms; --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1).
  * Motion runs JS transforms, so it cannot read CSS vars; mirror them as seconds here and nowhere else.
  */
-import { useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { getMotionPreference, subscribeAppearance } from '../../lib/appearance'
-import { AnimatePresence, motion, useReducedMotion, type Transition } from 'motion/react'
+import { AnimatePresence, motion, type Transition } from 'motion/react'
 
 /** Seconds mirror of tokens.css --dur-*; keep the two tables in sync. */
 export const MOTION_DUR = { fast: 0.12, med: 0.18, slow: 0.24 } as const
@@ -61,11 +61,24 @@ export const sheetMotion = {
 /** Reduced motion: instant (no JS transform), while still keeping AnimatePresence's exit callback. */
 export const instantTransition: Transition = { duration: 0 }
 
-/** Motion runs JS transforms, so CSS `animation: none` cannot reach it — read the OS setting here. */
+// The Motion hook snapshots the OS preference at mount. Keep mounted boards
+// in sync when the OS changes, independently of the local appearance switch.
+function motionPreference() {
+  const query = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : undefined
+  return {
+    read: () => !!query?.matches,
+    subscribe(refresh: () => void) {
+      query?.addEventListener('change', refresh)
+      return () => query?.removeEventListener('change', refresh)
+    },
+  }
+}
+
 export function useReduceMotion(): boolean {
   const local = useSyncExternalStore(subscribeAppearance, getMotionPreference, getMotionPreference)
-  const system = useReducedMotion()
-  return local || !!system
+  const media = useMemo(motionPreference, [])
+  const system = useSyncExternalStore(media.subscribe, media.read, () => false)
+  return local || system
 }
 
 /** Sheet presence props: CSS `sheet-in` still handles enter; Motion only keeps the exit alive. */

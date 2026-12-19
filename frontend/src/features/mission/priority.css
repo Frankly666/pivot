@@ -43,6 +43,24 @@
 .priority-field select:focus,
 .priority-field select:focus-visible { outline: none; }
 .priority-field select:disabled { cursor: not-allowed; }
+.priority-field__trigger {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  padding: 0;
+  background: transparent;
+  color: transparent;
+  cursor: pointer;
+}
+.priority-field__trigger:focus-visible { outline: none; }
+.priority-field__trigger:disabled { cursor: not-allowed; }
+.priority-field:has(.priority-field__trigger:focus-visible) {
+  box-shadow: inset 0 0 0 2px var(--p2-ring, var(--accent));
+}
 .priority-field[data-disabled="true"],
 .priority-field:has(select:disabled) { color: var(--p2-muted, var(--ds-muted-foreground)); cursor: not-allowed; }
 .priority-field[data-disabled="true"]:hover { background: transparent; }
@@ -66,10 +84,9 @@
 .priority-field.mission-peek__pill:hover { background: var(--p2-hover, var(--ds-surface-hover)); }
 .priority-field.mission-peek__pill b { overflow-wrap: anywhere; }
 
-/* Fine pointers with customizable <select> keep the real native control (no
-   portal or duplicate listbox) and style its top-layer picker with the same
-   material tokens. Coarse pointers / older engines keep the system picker and
-   the existing light/dark color-scheme. */
+/* Legacy base-select rules remain for compatibility with older snapshots. The
+   visible picker is now the anchored priority-menu below, while the select is
+   retained as a hidden value mirror for existing form integrations. */
 @media (pointer: fine) and (hover: hover) {
   @supports (appearance: base-select) {
     .priority-field select {
@@ -153,6 +170,52 @@
   .mc-panel[data-mobile-open] form.quick-dispatch { grid-template-columns: minmax(0, 1fr) 108px; }
 }
 .priority-failure { font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.priority-menu {
+  z-index: 1000;
+  display: grid;
+  gap: 2px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  border: 1px solid var(--p2-border, var(--ds-surface-border));
+  border-radius: var(--p2-radius, var(--ds-radius));
+  background: var(--p2-floating, var(--p2-surface, var(--ds-surface)));
+  color: var(--p2-ink, var(--ds-foreground));
+  box-shadow: var(--p2-popup-shadow, var(--ds-floating-shadow));
+  -webkit-backdrop-filter: var(--p2-blur, none);
+  backdrop-filter: var(--p2-blur, none);
+}
+.priority-menu [role='option'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: max(4px, calc(var(--p2-radius, var(--ds-radius)) - 3px));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.priority-menu [role='option']:hover,
+.priority-menu [role='option']:focus-visible { background: var(--p2-hover, var(--ds-surface-hover)); outline: none; }
+.priority-menu [role='option'][aria-selected='true'] { background: var(--p2-selected, var(--ds-surface-selected)); font-weight: 500; }
+.priority-menu [role='option'] span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.priority-field select {
+  /* Keep a native value mirror for form integrations and coarse-pointer callers.
+     The visible control is the anchored button/menu above. */
+  z-index: 0;
+  opacity: 0 !important;
+  pointer-events: none;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+}
 .card__head .priority-field { margin: -5px 0 -5px -4px; }
 .card button.card__goal {
   font-family: inherit;

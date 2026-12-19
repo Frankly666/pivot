@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
+import { RailDownloadStatus } from '../src/registry/RailDownloadStatus'
 import { expect, it } from 'vitest'
 // @ts-ignore -- Node builtin types are not in the app tsconfig; Vitest runs this file in Node.
 import { readFileSync } from 'node:fs'
@@ -331,7 +332,6 @@ it('keeps the rail icon conditional while an open update dialog stays mounted', 
   const source = readFileSync(new URL('../src/features/settings/ReleaseUpdate.tsx', import.meta.url), 'utf8')
   const css = readFileSync(new URL('../src/features/settings/release-status.css', import.meta.url), 'utf8')
   const scheduler = readFileSync(new URL('../src/features/settings/releasePage.ts', import.meta.url), 'utf8')
-  const railDownload = readFileSync(new URL('../src/registry/RailDownloadStatus.tsx', import.meta.url), 'utf8')
   expect(source).toContain('const releaseScheduler = createReleaseScheduler(releasePage)')
   expect(source).not.toContain('window.setTimeout(tick')
   expect(source).not.toContain('window.setInterval')
@@ -355,10 +355,7 @@ it('keeps the rail icon conditional while an open update dialog stays mounted', 
   expect(css).not.toContain('.mc-rail__footer > .pivot-update-trigger')
   expect(css).not.toContain('top: -31px')
   expect(css).not.toContain('data-download')
-  expect(css).toContain('.mc-rail__footer:has(> .mc-rail-download) { position: relative; }')
-  expect(css).toContain('.mc-rail__footer > .mc-rail-download { inline-size: 44px; }')
-  expect(railDownload).toContain('rail.clientWidth >= 44')
-  expect(railDownload).not.toContain('rail.clientWidth >= 54')
+  expect(css).toContain('.mc-rail__footer > button[data-rail-update]')
   expect(scheduler).toContain('RELEASE_ACTIVE_MS = 1_400')
   expect(scheduler).toContain('RELEASE_IDLE_MS = 7_000')
   expect(scheduler).toContain('RELEASE_MAX_BACKOFF_MS = 60_000')
@@ -366,4 +363,19 @@ it('keeps the rail icon conditional while an open update dialog stays mounted', 
   expect(scheduler).toContain('page.read()')
   expect(scheduler).not.toContain('page.action')
   expect(scheduler).not.toContain('/user/cloud/release/')
+})
+
+
+it('keeps the download in the update slot and shows only a verified percentage', () => {
+  const indeterminate = renderToStaticMarkup(<RailDownloadStatus ratio={null} />)
+  expect(indeterminate).toContain('role="progressbar"')
+  expect(indeterminate).toContain('aria-label="下载中"')
+  expect(indeterminate).not.toContain('aria-valuenow')
+  expect(indeterminate).not.toContain('%')
+  for (const [ratio, percent] of [[0, 0], [.54, 54], [.999, 99], [1, 100]] as const) {
+    const result = renderToStaticMarkup(<RailDownloadStatus ratio={ratio} />)
+    expect(result).toContain(`aria-valuenow="${percent}"`)
+    expect(result).toContain(`>${percent}%<`)
+    expect(result).not.toContain('<button')
+  }
 })

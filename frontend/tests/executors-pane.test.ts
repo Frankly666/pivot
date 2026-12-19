@@ -44,7 +44,8 @@ function fakeTransport(overrides: Record<string, unknown> = {}) {
   } as unknown as KernelTransport & Record<string, ReturnType<typeof vi.fn>>
 }
 
-const noopDispatch = { setTheme: () => undefined } as unknown as ConsoleDispatch
+const observeWorkers = vi.fn()
+const noopDispatch = { setTheme: () => undefined, observeWorkers } as unknown as ConsoleDispatch
 const settings = {
   paused: false, model: 'workbuddy/hy4std', channels: [], ui_schema: [],
   model_catalog: {
@@ -53,8 +54,8 @@ const settings = {
   },
   model_console: { state: 'blocked' as const, embed_url: null, open_url: null, message: '' },
 }
-const pane = (transport: KernelTransport) => el(MantineProvider, { theme: pivotTheme, env: 'test' },
-  el(ExecutorsPane, { view: { ...INITIAL_STATE, connected: true, settings }, dispatch: noopDispatch, theme: 'light', transport }))
+const pane = (transport: KernelTransport, connected = true, workers = INITIAL_STATE.workers) => el(MantineProvider, { theme: pivotTheme, env: 'test' },
+  el(ExecutorsPane, { view: { ...INITIAL_STATE, connected, workers, settings }, dispatch: noopDispatch, theme: 'light', transport }))
 type Node = import('./fakeDom').FakeNode
 const row = (host: Node, id: string) => host.querySelector('[data-agent="' + id + '"]')!
 async function open(host: Node, id = 'claude-code') {
@@ -204,6 +205,23 @@ describe('执行器目录和接入', () => {
     expect(transport.localExecutorSetup).not.toHaveBeenCalled()
     await unmount()
   })
+  it('同时缺少命令和已验证模型时仍能打开官方安装指引', async () => {
+    const transport = fakeTransport({
+      probeAgents: async () => ({ 'claude-code': { installed: false, adapter: true } }),
+      fetchExecutorProfiles: async () => ({
+        ...profiles, profiles: { ...profiles.profiles, 'claude-code': { ...profile(true), model: 'unverified/model' } },
+      }),
+    })
+    const { host, unmount } = await mount(pane(transport))
+    const guide = host.querySelector('[data-worker-guide]')!
+    expect(guide.textContent).toContain('前往模型目录')
+    expect(guide.querySelector('[data-guide-connect]')).toBeNull()
+    await click(guide, '查看安装指引')
+    expect(row(host, 'claude-code').querySelector('.agent-guide')?.textContent).toContain('官方安装指南')
+    expect(transport.localExecutorSetup).not.toHaveBeenCalled()
+    expect(transport.createJoinCode).not.toHaveBeenCalled()
+    await unmount()
+  })
   it('本机错误只给可操作提示，不回显命令或敏感输出', async () => {
     const {target,write} = await setup(fakeTransport({ localExecutorSetup:vi.fn(async () => ({
       ...applied,ok:false,stage:'failed',error:'raw-command-output',
@@ -220,6 +238,97 @@ describe('执行器目录和接入', () => {
     const { host, unmount } = await mount(pane(transport))
     expect(host.querySelector('[data-guide-connect="local"]')).toBeNull()
     expect(transport.localExecutorSetup).not.toHaveBeenCalled()
+    await unmount()
+  })
+  it('状态标题区分控制面断线和缺少已验证模型', async () => {
+    const offlineTransport = fakeTransport()
+    const offline = el(MantineProvider, { theme: pivotTheme, env: 'test' }, el(ExecutorsPane, {
+      view: { ...INITIAL_STATE, connected: false, settings }, dispatch: noopDispatch, theme: 'light', transport: offlineTransport,
+    }))
+    const { host: offlineHost, unmount: unmountOffline } = await mount(offline)
+    await vi.waitFor(() => expect(offlineHost.querySelector('[data-worker-guide]')?.querySelector('.worker-guide__result')?.querySelector('strong')?.textContent).toBe('控制面连接中断'))
+    await unmountOffline()
+
+    const missingModel = fakeTransport({ fetchExecutorProfiles: vi.fn(async () => ({
+      ...profiles, profiles: { ...profiles.profiles, 'claude-code': { ...profile(true), model: 'unverified/model' } },
+    })) })
+    const { host, unmount } = await mount(pane(missingModel))
+    await vi.waitFor(() => expect(host.querySelector('[data-worker-guide]')?.querySelector('.worker-guide__result')?.querySelector('strong')?.textContent).toBe('缺少已验证模型'))
+    expect(host.querySelector('[aria-label="前往模型目录配置执行模型"]')).not.toBeNull()
+    await unmount()
+  })
+  it('本机配置成功后自动复查节点状态', async () => {
+    const transport = fakeTransport()
+    await setup(transport)
+    expect(transport.fetchWorkers).toHaveBeenCalled()
+  })
+  it('复用节点只接受本次配置后的只读心跳，断线后清除接入状态', async () => {
+    const since = new Date(Date.now() - 1_000).toISOString()
+    const online = {
+      id: 'configured-worker', name: 'Configured worker', capacity: 1, revoked: false, paused: false,
+      last_seen_at: new Date().toISOString(),
+      labels: { coordinator_v1: true, readonly_only: true, 'executor:claude-code': '2.0' },
+    }
+    let worker = { ...online, last_seen_at: new Date(Date.now() - 2_000).toISOString() }
+    const transport = fakeTransport({
+      localExecutorSetup: async () => ({ ...applied, worker_id: online.id, observation_since: since }),
+      fetchWorkers: vi.fn(async () => [worker]),
+    })
+    const { host, rerender, unmount } = await mount(pane(transport))
+    const guide = host.querySelector('[data-worker-guide]')!
+    const target = await open(host)
+    await click(target, '本机配置')
+    await click(target, '一键配置本机')
+    expect(guide.textContent).toContain('等待本次配置后的新心跳')
+    expect(host.textContent).not.toContain('已接入 Pivot')
+    for (worker of [
+      { ...online, last_seen_at: since },
+      { ...online, labels: { ...online.labels, readonly_only: false } },
+      { ...online, labels: { ...online.labels, 'executor:claude-code': 'missing' } },
+      { ...online, paused: true }, { ...online, revoked: true },
+    ]) {
+      await click(target, '复查节点')
+      expect(guide.getAttribute('data-guide-state')).toBe('missing')
+      expect(host.textContent).not.toContain('已接入 Pivot')
+      expect(target.querySelector('.agent-row-badge')?.textContent).toContain('待接入节点')
+    }
+    worker = { ...online, last_seen_at: since }
+    await click(target, '复查节点')
+    observeWorkers.mockClear()
+    // The shell can publish its own, still stale snapshot between polls.
+    await rerender(pane(transport, true, [worker]))
+    expect(host.textContent).not.toContain('已接入 Pivot')
+    worker = online
+    await vi.waitFor(() => expect(guide.getAttribute('data-guide-state')).toBe('ready'), { timeout: 4_000 })
+    expect(guide.textContent).toContain('已接入 Pivot')
+    expect(target.textContent).toContain('已接入 Pivot')
+    expect(observeWorkers).toHaveBeenCalledExactlyOnceWith([online])
+    await rerender(pane(transport, false))
+    expect(guide.textContent).toContain('控制面连接中断')
+    expect(host.textContent).not.toContain('已接入 Pivot')
+    await unmount()
+  })
+  it('online_unverified 也绑定返回节点并以新心跳确认最终状态', async () => {
+    const since = new Date(Date.now() - 1_000).toISOString()
+    const online = {
+      id: 'already-online-worker', name: 'Already online', capacity: 1, revoked: false, paused: false,
+      last_seen_at: new Date().toISOString(),
+      labels: { coordinator_v1: true, readonly_only: true, 'executor:claude-code': '2.0' },
+    }
+    let configured = false
+    const transport = fakeTransport({
+      localExecutorSetup: vi.fn(async () => {
+        configured = true
+        return { ...applied, stage: 'online_unverified', worker_id: online.id, observation_since: since }
+      }),
+      fetchWorkers: vi.fn(async () => configured ? [online] : []),
+    })
+    const { host, unmount } = await mount(pane(transport))
+    const target = await open(host)
+    await click(target, '本机配置')
+    await click(target, '一键配置本机')
+    await vi.waitFor(() => expect(host.querySelector('[data-worker-guide]')?.getAttribute('data-guide-state')).toBe('ready'), { timeout: 4_000 })
+    expect(host.querySelector('[data-worker-guide]')?.textContent).toContain('已接入 Pivot')
     await unmount()
   })
   it('远程接入只复制说明，不执行本机写入', async () => {

@@ -4,8 +4,7 @@
  * Ban Pivot six-theme card grid. Theme packages = Pivot built-in light themes.
  * Surface material, colour scheme and light/dark mode are independent preferences.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { FileArchive, FolderInput } from 'lucide-react'
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Monitor, Moon, Sun } from './multicaModeIcons'
 import type { ScreenProps } from '../../registry/types'
 import type { ThemeMode } from '../../lib/prefs'
@@ -20,6 +19,7 @@ import {
   subscribeAppearance,
 } from '../../lib/appearance'
 import { SettingsCard, SettingsRow, SettingsSection, SettingsTab } from './settingsChrome'
+import { InstallWindowRow } from './InstallWindowRow'
 import { SegmentedToggle } from './SegmentedToggle'
 import { McSwitch } from '../../ui/multica-primitives'
 import { AppearanceSelect, AppearanceSlider, type AppearanceOption } from './appearanceControls'
@@ -172,74 +172,6 @@ function ThemePicker({
   )
 }
 
-/** Multica OwnThemeRow install affordance (zip/folder pickers; package apply residual). */
-function ThemeImportRow() {
-  const zipRef = useRef<HTMLInputElement>(null)
-  const folderRef = useRef<HTMLInputElement>(null)
-  const [status, setStatus] = useState<string | null>(null)
-
-  useEffect(() => {
-    folderRef.current?.setAttribute('webkitdirectory', '')
-  }, [])
-
-  const onPick = (files: FileList | null, kind: 'zip' | 'folder') => {
-    if (!files || files.length === 0) return
-    setStatus(
-      kind === 'zip'
-        ? `已选择 ${files[0]?.name ?? '主题.zip'}（尚未安装）`
-        : `已选择文件夹（${files.length} 个文件；尚未安装）`,
-    )
-  }
-
-  return (
-    <SettingsRow
-      label={
-        <span className="mc-settings-row__label-with-badge">
-          制作自己的主题
-          <span className="mc-settings-badge">Beta</span>
-        </span>
-      }
-      description="可选择 .zip 或文件夹。暂不支持安装或应用自定义主题。"
-      anchor="theme-import"
-    >
-      <div className="mc-theme-import">
-        <AppearanceSelect actionMenu value="" ariaLabel="导入主题" minMenuWidth={206}
-          options={[
-            { value: 'zip', label: '主题文件（.zip）', icon: <FileArchive size={16} aria-hidden="true" /> },
-            { value: 'folder', label: '主题文件夹', icon: <FolderInput size={16} aria-hidden="true" /> },
-          ]}
-          onChange={(value) => (value === 'zip' ? zipRef : folderRef).current?.click()}
-        />
-        <input
-          ref={zipRef}
-          type="file"
-          tabIndex={-1}
-          accept=".zip,application/zip"
-          className="sr-only"
-          aria-label="主题文件（.zip）"
-          onChange={(event) => {
-            onPick(event.target.files, 'zip')
-            event.target.value = ''
-          }}
-        />
-        <input
-          ref={folderRef}
-          type="file"
-          tabIndex={-1}
-          multiple
-          className="sr-only"
-          aria-label="主题文件夹"
-          onChange={(event) => {
-            onPick(event.target.files, 'folder')
-            event.target.value = ''
-          }}
-        />
-        {status ? <p className="mc-theme-import__status" role="status">{status}</p> : null}
-      </div>
-    </SettingsRow>
-  )
-}
-
 /* donor appearance-tab.tsx:218-220：<Sun className="size-3.5" /> / <Moon …/> / <Monitor …/>，来自 @multica/ui/icons。 */
 function modeIcon(choice: ModeChoice): ReactNode {
   if (choice === 'light') return <><Sun className="size-3.5" />浅色</>
@@ -331,21 +263,19 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
               />
             </div>
           </SettingsRow>
-          <SettingsRow label="主题" description="选择浅色模式下的底色与文字配色。" anchor="theme">
+          <SettingsRow label="主题" description="可选择内置浅色配色。暂不支持导入主题或管理自定义主题。" anchor="theme">
             <div className="mc-theme-row">
               <ThemePicker
                 selected={selected}
                 mode={appliedMode}
                 onChange={(id) => dispatch.setTheme(id)}
               />
-              <button type="button" className="mc-btn mc-btn--outline mc-btn--sm" disabled title="主题商店未接入">
-                管理
-              </button>
             </div>
           </SettingsRow>
-          <ThemeImportRow />
         </SettingsCard>
       </SettingsSection>
+
+      <InstallWindowRow />
 
       {/* Multica InterfaceTextSection (appearance-tab.tsx:809-849). */}
       <SettingsSection title="界面文字" description="菜单、按钮、列表、侧边栏和标题。" anchor="ui-text">

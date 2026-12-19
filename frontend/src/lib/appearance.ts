@@ -60,6 +60,7 @@ export function applyAppearance(mode: AppearanceMode): ResolvedAppearance {
   const resolved = resolveAppearance(mode)
   document.documentElement.classList.toggle('dark', resolved === 'dark')
   document.documentElement.style.colorScheme = resolved
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', resolved === 'dark' ? '#111111' : '#fafafa')
   return resolved
 }
 

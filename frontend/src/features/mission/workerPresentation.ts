@@ -74,12 +74,13 @@ export function taskPresentation(item: WorkItemDto, {
   }
   if (paused) return statusFact('paused')
   const job = item.active_job
+  if (item.phase === 'dependency') return statusFact('dependency')
   if (job?.job_state === 'blocked' || item.state === 'waiting' && item.blocker) return statusFact('blocked')
   if (item.state === 'waiting') return statusFact('waiting')
-  if (item.phase === 'dependency') return statusFact('dependency')
   if (job?.job_state === 'pending') return statusFact(job.attempts > 0 ? 'retry' : 'pending')
   if (job?.job_state === 'leased') {
-    if (!job.worker_id) return statusFact('sync')
+    if (item.state === 'queued') return statusFact('queue')
+    if (!job.worker_id || !job.job_id || job.completed_at != null) return statusFact('sync')
     return statusFact(hasProgress(job, events) ? 'progress' : 'claimed')
   }
   if (item.blocker) return statusFact('blocked')

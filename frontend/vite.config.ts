@@ -7,6 +7,20 @@ const env = loadEnv('PIVOT_', process.cwd(), '')
 const API_BASE = process.env.PIVOT_API_BASE || env.PIVOT_API_BASE || 'http://127.0.0.1:8441'
 const MAGPIE_WEB = process.env.PIVOT_MAGPIE_WEB || env.PIVOT_MAGPIE_WEB || 'http://127.0.0.1:3430'
 
+/** The checked-in Orca and Multica CSS is already precompiled. Remove only the
+ * Tailwind build directives that browsers ignore, leaving all runtime at-rules
+ * and the generated declarations intact. */
+export const PRECOMPILED_CSS_DIRECTIVES = ['source', 'config', 'theme', 'custom-variant', 'utility', 'apply'] as const
+export function stripPrecompiledCssDirectives(root: { walkAtRules: (visit: (rule: { name: string; remove: () => void }) => void) => void }) {
+  root.walkAtRules((rule) => {
+    if ((PRECOMPILED_CSS_DIRECTIVES as readonly string[]).includes(rule.name)) rule.remove()
+  })
+}
+const precompiledCssDirectivesPlugin = {
+  postcssPlugin: 'pivot-strip-precompiled-css-directives',
+  Once: stripPrecompiledCssDirectives,
+}
+
 /**
  * Dev / preview proxy. Two shapes are proxied to the kernel, so the page can reach the real API:
  *   - `/pivot2/api/*` — the production path, which is what the page requests by default (base `/pivot2/`);
@@ -113,6 +127,7 @@ export default defineConfig({
   // Tailwind 4 utilities are checked in as generated CSS (see main.tsx /
   // scripts/orca-tailwind-generate.mjs); no build-time donor-tree scan.
   plugins: [react()],
+  css: { postcss: { plugins: [precompiledCssDirectivesPlugin] } },
   define: {
     __PIVOT_API_BASE__: JSON.stringify('/pivot2/api/v1'),
   },

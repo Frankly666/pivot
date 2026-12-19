@@ -95,7 +95,7 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
     : status === 'clarify' ? '待答复' : status === 'review' ? '待验收'
     : status === 'running' && item.state === 'queued' ? '排队中'
     : status === 'running' && item.state === 'waiting' ? '等待中' : status === 'running' ? '执行中' : statusWord(status)
-  const detailHint = desktop && (isApproval(item, gate) ? '查看请求' : status === 'clarify' ? '答复' : '')
+  const detailHint = connected && desktop && (isApproval(item, gate) ? '查看请求' : status === 'clarify' ? '答复' : '')
   const question = typeof gate?.payload.question === 'string' ? gate.payload.question : ''
   const result = item.progress_summary || item.latest_result
   const context = status === 'approval' ? question || item.blocker || '请核对执行范围和操作权限'
@@ -104,20 +104,21 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
     : status === 'failed' || status === 'cancelled' ? item.blocker || item.latest_result
     : status === 'done' ? item.latest_result || item.progress_summary
     : item.blocker || result
-  const fallback = item.state === 'queued' ? '等待执行节点领取'
+  const fallback = !connected ? '重新连接后可查看最新进度'
+    : item.state === 'queued' ? '等待执行节点领取'
     : item.state === 'working' ? '正在执行任务，等待最新进度'
     : item.state === 'waiting' ? '等待下一步处理'
     : '查看任务记录'
   const summary = displaySummary(context || item.next_action || fallback)
   const summaryId = useId()
-  const next = pendingApproval ? '刷新任务详情，核对审批状态'
+  const next = !connected ? '' : pendingApproval ? '刷新任务详情，核对审批状态'
     : item.next_action && item.next_action !== context && context ? displaySummary(item.next_action) : ''
   const { label, kind, icon: SourceIcon } = cardSource(item, gate)
   const source = kind ? `${kind}：${label} · 插件：${item.plugin}` : `${label} · ${item.plugin}`
   const age = relativeTime(item.updated_at, Date.now())
   const updated = age ? `更新于 ${updateFormat.format(new Date(item.updated_at))}` : undefined
   return (
-    <article className="card" data-mission-state={status === 'running' ? item.state : status} data-gate-kind={gate?.kind} data-mission-card-id={item.id} data-mission-card-state={item.state} data-peeked={peeked ? 'true' : undefined} data-mission-card-connected={connected ? 'true' : undefined} tabIndex={-1} onClick={(event) => {
+    <article className="card" data-mission-state={status === 'running' ? item.state : status} data-gate-kind={gate?.kind} data-mission-card-id={item.id} data-mission-card-state={item.state} data-peeked={peeked ? 'true' : undefined} data-mission-card-connected={connected} tabIndex={-1} onClick={(event) => {
       if ((event.target as Element).closest('.priority-field, .priority-failure')) return
       if (event.detail) event.currentTarget.focus({ preventScroll: true })
       onOpenDetail(item)
@@ -133,8 +134,9 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
            * must not stand in for it. */}
           <div className="card__head">
             <TaskPriorityEditor desktop={desktop} item={item} connected={connected} save={onPriority} />
-            <span className="card__activity" aria-label={statusText}>
-              {status === 'running' && item.state === 'queued' ? <Clock3 className="status-icon" data-status="queued" size={14} aria-hidden />
+            <span className="card__activity" aria-label={connected ? statusText : `上次同步：${statusText}`}>
+              {!connected ? <Clock3 className="status-icon" data-status="stale" size={14} aria-hidden />
+                : status === 'running' && item.state === 'queued' ? <Clock3 className="status-icon" data-status="queued" size={14} aria-hidden />
                 : status === 'running' && item.state === 'waiting' ? <Hourglass className="status-icon" data-status="waiting" size={14} aria-hidden />
                 : status === 'done' ? <CircleCheck className="status-icon" data-status="done" size={14} aria-hidden /> : <StatusIcon kind={status} />}
               <span className="card__activity-word">{statusText}</span>

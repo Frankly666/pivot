@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useSyncExternalStore } from 'react'
 import { Upgrade } from '../../ui/RailIcons'
 import { resolveApiBase } from '../../lib/transport'
 import { RailDownloadStatus, type CurrentUpdateRailProjection, currentRailDownload } from '../../registry/RailDownloadStatus'
-import type { RefObject } from 'react'
 import { isIntranetHttp } from '../../lib/cloud'
 import './release-status.css'
 
@@ -33,12 +32,10 @@ const releasePage = createReleasePage(signal => rpc(undefined, undefined, signal
 const releaseScheduler = createReleaseScheduler(releasePage)
 
 interface Props {
-  readonly upper?: RefObject<HTMLUListElement | null>
-  readonly footer?: RefObject<HTMLDivElement | null>
   readonly settings?: boolean
 }
 
-export function ReleaseUpdate({ upper, footer, settings = false }: Props) {
+export function ReleaseUpdate({ settings = false }: Props) {
   const snapshot = useSyncExternalStore(releasePage.subscribe, releasePage.snapshot, releasePage.initial)
   const { view, available, checking, notice } = snapshot
   const dialog = useRef<HTMLDialogElement>(null)
@@ -64,7 +61,7 @@ export function ReleaseUpdate({ upper, footer, settings = false }: Props) {
   }, [host, headline])
 
   const railEntry = settings ? null : railUpdateEntry(snapshot)
-  const railReady = !settings && !!upper && !!footer
+  const railReady = !settings
   const projection: CurrentUpdateRailProjection | null = available && operation && operation.phase === 'download'
     ? { operationId: operation.operation_id, revision: operation.revision, snapshot: {
         operation_id: operation.operation_id, revision: operation.revision, phase: 'download',
@@ -139,16 +136,15 @@ export function ReleaseUpdate({ upper, footer, settings = false }: Props) {
     : phase && updating(operation?.phase) ? phase
     : view.state === 'available' ? '更新' : view.state === 'blocked' ? '暂不可更新' : '检查更新'
   return <>
-    {showDownload && down && upper && footer &&
-      <RailDownloadStatus ratio={down.ratio} upper={upper} footer={footer} />}
+    {showDownload && down &&
+      <RailDownloadStatus ratio={down.ratio} />}
     {showRailIcon && railEntry &&
-      <button type="button" ref={trigger} className="mc-rail__icon mc-rail__action" data-rail-update
+      <button type="button" ref={trigger} className="mc-rail__icon" data-rail-update
         title={railEntry.label} aria-label={railEntry.label}
         onFocus={() => { triggerFocused.current = true }}
         onBlur={() => { triggerFocused.current = false }}
         onClick={open}>
         <Upgrade aria-hidden size={18} />
-        <span aria-hidden>{railEntry.label}</span>
       </button>}
     {settings &&
       <button type="button" ref={trigger} className="pivot-update-trigger is-settings"

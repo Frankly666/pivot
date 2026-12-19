@@ -151,11 +151,11 @@ export function TodoColumnBody({ desktop, todos, project, searching, onOpenTask,
         <button type="submit" data-todo-action="save" disabled={!todos.ready || !edit.text.trim()}>保存待办</button>
       </div>
     </form>}
-    {!edit && !todos.error && !searching && !todos.rows.length && !todos.handedOff.length &&
+    {todos.ready && !edit && !todos.error && !searching && !todos.rows.length && !todos.handedOff.length &&
       <p className="col__hint" data-mission-empty-column="todo">暂无待办</p>}
     <p className="todo-note">{project && <span>{project} · </span>}仅存此浏览器，交给 Super Agent 后仍需手动发送。</p>
     {todos.error ? <p role="alert">{todos.error}</p> : <p role="status" className="todo-note">
-      {notice || (!todos.ready ? '正在读取待办…' : searching && !todos.rows.length ? '未找到匹配的待办。' : '')}
+      {notice || (!todos.ready ? '确认会话后可查看和新建本机待办。' : searching && !todos.rows.length ? '未找到匹配的待办。' : '')}
     </p>}
     {todos.rows.map(row)}
     {todos.handedOff.length > 0 && <details data-todo-linked="">

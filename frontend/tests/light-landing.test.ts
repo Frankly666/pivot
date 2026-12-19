@@ -178,7 +178,7 @@ describe('four vertical kanban columns / fluid board', () => {
     expect(wrapped).toContain('class="col__list"')
   })
   it('uses one quiet line for empty columns and no dashed empty-state box', () => {
-    const html = stage({ connected: true, items: [] })
+    const html = stage({ connected: true, sessionId: 'user:primary', initialSnapshot: undefined, items: [] })
     expect(html).not.toContain('data-mission-column-count="archived"')
     expect((html.match(/class="col__hint"/g) ?? []).length).toBe(4)
     expect((html.match(/暂无待处理事项|暂无进行中的任务|完成的任务将显示在这里|暂无待办/g) ?? []).length).toBe(4)

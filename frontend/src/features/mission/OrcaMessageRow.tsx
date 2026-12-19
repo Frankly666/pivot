@@ -1,6 +1,7 @@
 import { isSafeLink } from '../../lib/markdown'
 import { displaySummary, cleanMarkdownSnippet } from './summaryText'
-import ReactMarkdown from 'react-markdown'
+import { memo } from 'react'
+import Markdown from 'react-markdown'
 import { eventLabel, formatClock } from '../../lib/labels'
 import { type PluggableList } from 'unified'
 import { commentMarkdownRemarkPlugins, doubleTildeStrikethrough } from '../../vendor/orca/src/shared/markdown/comment-markdown-remark-plugins'
@@ -11,6 +12,9 @@ export function chatEventLabel(kind: string) {
   if (kind === 'leased' || kind === 'job_leased') return '领取任务'
   return eventLabel(kind === 'created' ? 'task_created' : kind)
 }
+
+// Stable renderer props let unchanged messages skip parsing on stream updates.
+const ReactMarkdown = memo(Markdown)
 
 /** Orca's markdown stack, used unchanged: `commentMarkdownRemarkPlugins`
  * (shared/markdown/comment-markdown-remark-plugins.ts:8-12) spreads

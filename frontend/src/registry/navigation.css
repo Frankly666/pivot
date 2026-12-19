@@ -7,34 +7,51 @@
   padding: 0;
   letter-spacing: 0;
 }
-/* Keep the 44px hit area. A 4px transparent perimeter gives all glyphs
-   the same 36px selection surface, including the lower rail. */
+/* Navigation and update controls stay neutral even with a tinted material. */
+:root {
+  --p2-rail-hover: #eee;
+  --p2-rail-selected: #e5e5e5;
+  --p2-rail-ink: #171717;
+  --p2-rail-ring: #525252;
+}
+:root.dark {
+  --p2-rail-hover: #1c1c1c;
+  --p2-rail-selected: #262626;
+  --p2-rail-ink: #eee;
+  --p2-rail-ring: #d4d4d4;
+}
+.sa41-shell .mc-rail button:is(.mc-rail__space, .mc-rail__icon) {
+  -webkit-tap-highlight-color: transparent;
+  color: var(--p2-icon);
+}
+.sa41-shell .mc-rail button:enabled:not([data-lifted]):hover {
+  background: var(--p2-rail-hover) padding-box;
+  color: var(--p2-rail-ink);
+}
+.sa41-shell .mc-rail button:enabled:not([data-lifted]):is(:active, [aria-current="page"], [data-popup-open], [data-rail-more][data-state="open"]) {
+  background: var(--p2-rail-selected) padding-box;
+  color: var(--p2-rail-ink);
+}
+.sa41-shell .mc-rail button:is(.mc-rail__space, .mc-rail__icon):focus-visible {
+  outline: 2px solid var(--p2-rail-ring);
+  outline-offset: -2px;
+}
 @media (min-width: 768px) {
-  :root[data-material] .mc-rail button:is(.mc-rail__space, .mc-rail__icon) {
-    background-clip: padding-box;
+  /* 28px tile, with a larger hit area. Stroke weight uses the 24-unit icon grid. */
+  .sa41-shell .mc-rail { --p2-stroke: 1.75; }
+  .sa41-shell .mc-rail button:is(.mc-rail__space, .mc-rail__icon) {
     border: 4px solid transparent;
-    border-radius: calc(var(--p2-radius) + 5px);
-    color: var(--p2-icon);
+    border-radius: 10px;
+    background-clip: padding-box;
   }
-  :root[data-material] .mc-rail button[aria-current] {
-    background-color: var(--p2-ink);
-    color: var(--p2-surface);
+  .sa41-shell .mc-rail button > svg { width: 15px; height: 15px; }
+  .sa41-shell .mc-rail button:not([aria-current], [data-rail-update], :hover, :focus-visible, :active) > svg { opacity: .8; }
+  @media (any-pointer: coarse) {
+    .sa41-shell .mc-rail button > svg { width: 18px; height: 18px; }
   }
-  :root[data-material] .mc-rail button:not([aria-current], [data-lifted]):hover {
-    background-color: var(--p2-hover);
-    color: var(--p2-ink);
-  }
-  :root[data-material] .mc-rail button:not([data-lifted]):active {
-    background-color: var(--p2-pressed);
-    color: var(--p2-ink);
-  }
-  .sa41-shell .mc-rail button > svg { width: 21px; height: 21px; }
-  .sa41-shell .mc-rail [data-rail-magpie] > svg { width: 22px; height: 22px; }
-  .sa41-shell .mc-rail [data-rail-update] > svg { color: var(--p2-accent); }
   .mc-rail button[data-schedules-unread]::after { top: 5px; left: calc(50% + 6px); }
-
   .sa41-shell .mc-rail button[data-rail-id] { touch-action: none; -webkit-touch-callout: none; }
-  .sa41-shell .mc-rail__spaces .mc-rail__space-label { display: none; }
+  .sa41-shell .mc-rail .mc-rail__space-label { display: none; }
 }
 /* The rail scrolls and clips horizontal overflow. Portal the hint beside it;
  * neither the hint nor its positioned wrapper should swallow pointer events. */
@@ -49,8 +66,8 @@
   z-index: 2;
   transition: none;
   background: var(--p2-surface);
-  color: var(--p2-accent);
-  box-shadow: inset 0 0 0 1px var(--p2-ring), var(--p2-popup-shadow);
+  color: var(--p2-rail-ink);
+  box-shadow: inset 0 0 0 1px var(--p2-rail-ring), var(--p2-popup-shadow);
   cursor: grabbing;
 }
 .mc-rail__more-link[data-schedules-unread] { position: relative; }
@@ -122,58 +139,28 @@
   .mc-rail [data-rail-id], .nav-order-row { transition: none; }
 }
 
-/* Place the read-only status in the existing spare gap, not a new order slot. */
-.mc-rail__footer[data-rail-download-slot] { position: relative; }
+/* Fixed footer slot shared by update and its read-only progress. */
 .mc-rail-download {
-  --rail-download-base: var(--p2-surface);
-  --rail-download-edge: var(--p2-field-edge);
-  --rail-download-liquid: var(--p2-selected);
-  --rail-download-ink: var(--p2-selection-ink);
-  position: absolute;
-  inset-block-start: -32px;
-  left: 50%;
-  translate: -50% 0;
   display: flex;
+  flex: none;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  inline-size: 52px;
-  block-size: 25px;
-  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  gap: 3px;
+  color: var(--p2-rail-ink);
+  font: 550 11px/14px var(--p2-font, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+@media (any-pointer: coarse) {
+  .mc-rail-download { width: 44px; height: 44px; }
+}
+.mc-rail-download__track {
+  width: 26px;
+  height: 2px;
+  border-radius: 2px;
   overflow: hidden;
-  border: 1px solid var(--rail-download-edge);
-  border-radius: var(--p2-radius);
-  color: var(--rail-download-ink);
-  background: var(--rail-download-base);
-  font: 600 11.5px/16px var(--p2-font, system-ui, sans-serif);
-  white-space: nowrap;
-  pointer-events: none;
+  background: var(--p2-rail-selected);
 }
-.mc-rail-download__fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  overflow: hidden;
-}
-.mc-rail-download__fill::before {
-  content: "";
-  position: absolute;
-  inset: 0 1.8px 0 0;
-  background: var(--rail-download-liquid);
-}
-.mc-rail-download__fill > svg {
-  position: absolute;
-  inset: 0 0 0 auto;
-  inline-size: 1.8px;
-  block-size: 100%;
-  fill: var(--rail-download-liquid);
-  animation: rail-download-ripple 1.65s ease-in-out infinite alternate;
-}
-.mc-rail-download__fill[data-complete]::before { inset-inline-end: 0; }
-.mc-rail-download__fill[data-complete] > svg { display: none; }
-.mc-rail-download__caption { position: relative; translate: 0 1px; }
-@keyframes rail-download-ripple { from { transform: translateY(-.75px); } to { transform: translateY(.75px); } }
-:root[data-reduced-motion='true'] .mc-rail-download__fill::before { inset-inline-end: 0; }
-:root[data-reduced-motion='true'] .mc-rail-download__fill > svg { display: none; animation: none; }
-@media (prefers-reduced-motion: reduce) {
-  .mc-rail-download__fill::before { inset-inline-end: 0; }
-  .mc-rail-download__fill > svg { display: none; animation: none; }
-}
+.mc-rail-download__track > span { display: block; height: 100%; background: currentColor; }

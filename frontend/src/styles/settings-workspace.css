@@ -10,7 +10,7 @@
   --prefs-wash: color-mix(in srgb, var(--ds-foreground) 4%, transparent);
   --prefs-wash-strong: color-mix(in srgb, var(--ds-foreground) 7%, transparent);
   --prefs-line: color-mix(in srgb, var(--ds-foreground) 10%, transparent);
-  --mc-settings-column: 784px;
+  --mc-settings-column: min(980px, calc(100vw - 48px));
 }
 [data-mc='settings'] .settings-page__nav { background: var(--prefs-wash); }
 [data-mc='settings'] .settings-page__nav-head { padding-inline: 12px; }
@@ -28,7 +28,7 @@
 .prefs-path { display: flex; gap: 9px; align-items: center; font-size: 13px; color: var(--prefs-muted); }
 .prefs-path strong { color: var(--ds-foreground); font-weight: 500; }
 [data-mc='settings'] .settings-page__content { scrollbar-gutter: stable; }
-[data-mc='settings'] .settings-page__content-inner { padding: 24px 32px 96px; }
+[data-mc='settings'] .settings-page__content-inner { padding: 28px 36px 96px; }
 [data-mc='settings'] .settings-page__content-inner > h1 { font-size: 22px; line-height: 1.35; margin: 0 0 6px; font-weight: 600; letter-spacing: -.02em; }
 [data-mc='settings'] .settings-page__subtitle { margin: 0 0 28px; font-size: 13px; color: var(--prefs-muted); }
 [data-mc='settings'] .settings-page__loading { font-size: 13px; color: var(--prefs-muted); }
@@ -129,3 +129,61 @@
 .agent-row .agent-identity { gap:4px }
 .agent-row .agent-identity small:last-child { font-size:11px }
 .agent-row-head { padding-block:4px }
+
+/* Orca-style catalog rows use a quiet baseline and reserve colour for state. */
+.agent-row-head {
+  border: 1px solid transparent;
+  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease),
+    border-color var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.agent-row-head:hover,
+.agent-row-head:has(:focus-visible) {
+  background: color-mix(in srgb, var(--p2-ink, var(--ds-foreground)) 4%, transparent);
+  border-color: var(--p2-edge-subtle, var(--prefs-line));
+}
+.agent-row-head > button:first-child:focus-visible { outline: none; }
+.agent-row[data-enabled=false] .agent-identity strong { color: var(--p2-text-secondary, var(--prefs-muted)); }
+.agent-row-badge {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--p2-text-secondary, var(--prefs-muted));
+}
+.agent-row-badge.is-dirty,
+.agent-row-badge.is-saved,
+.agent-row-badge.is-online {
+  background: var(--p2-subtle, var(--prefs-wash));
+  border-color: var(--p2-edge-subtle, var(--prefs-line));
+}
+.agent-switch {
+  border: 1px solid color-mix(in srgb, var(--p2-ink, var(--ds-foreground)) 18%, transparent);
+  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease), border-color var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.agent-switch[aria-checked=true] {
+  background: var(--p2-primary, var(--ds-foreground));
+  border-color: var(--p2-primary, var(--ds-foreground));
+}
+.agent-switch:focus-visible,
+.agent-expand:focus-visible { outline: 2px solid var(--p2-ring, var(--ds-ring)); outline-offset: 2px; }
+.agent-expand { transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease), color var(--p2-response, 145ms) var(--p2-ease, ease); }
+.agent-expand svg { transition: transform var(--p2-response, 145ms) var(--p2-ease, ease); }
+.agent-options {
+  border-color: var(--p2-edge-subtle, var(--prefs-line));
+  background: color-mix(in srgb, var(--p2-subtle, var(--prefs-wash)) 72%, transparent);
+}
+.agent-fields :is(input, select):focus-visible {
+  border-color: var(--p2-ring, var(--ds-ring));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--p2-ring, var(--ds-ring)) 20%, transparent);
+}
+
+/* Use the available desktop workspace while preserving the existing
+   section/card hierarchy. Keep controls at one quiet height with fine edges. */
+@media (min-width: 901px) {
+  [data-mc='settings'] .settings-page__content-inner { max-width: 1040px; }
+  .agent-settings { gap: 24px; }
+  .agent-settings .mc-settings-card { border-radius: 8px; }
+  .agent-options { padding: 18px 20px; }
+  .agent-fields { gap: 12px; }
+  .agent-fields :is(input, select) { height: 36px; border-radius: 6px; }
+  .agent-line button, .agent-header-btn { height: 32px; border-radius: 6px; }
+  .agent-settings .pivot-nodes li { grid-template-columns: minmax(0, 1.5fr) 78px 106px minmax(150px, 1fr) auto; }
+}

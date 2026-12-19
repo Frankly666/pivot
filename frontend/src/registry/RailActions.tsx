@@ -40,8 +40,6 @@ export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainV
   const [notice, setNotice] = useState('')
   const [draft, setDraft] = useState<string[] | null>(null)
   const opener = useRef<string | null>(null)
-  const upper = useRef<HTMLUListElement>(null)
-  const footer = useRef<HTMLDivElement>(null)
   const download = mobile ? null : currentRailDownload(updateProgress)
   const entries: Destination[] = [
     ...spaces,
@@ -154,14 +152,14 @@ export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainV
   }
   return <>
     <Tooltip.Provider delayDuration={280} disableHoverableContent>
-      <ul className="mc-rail__spaces" ref={upper}>
+      <ul className="mc-rail__spaces">
         {items.slice(0, split).map((item, index) => <li key={item.id}>{button(item, index)}</li>)}
       </ul>
     </Tooltip.Provider>
     <nav className="topbar__nav" aria-label="总控台入口" hidden />
-    <div className="mc-rail__footer" ref={footer} data-rail-download-slot={download ? '' : undefined}>
-      {download && <RailDownloadStatus key={download.operationId} ratio={download.ratio} upper={upper} footer={footer} />}
-      {!mobile && !download && <ReleaseUpdate upper={upper} footer={footer} />}
+    <div className="mc-rail__footer">
+      {download && <RailDownloadStatus key={download.operationId} ratio={download.ratio} />}
+      {!mobile && !download && <ReleaseUpdate />}
       {!mobile ? overflow.map((item, index) => button(item, index + split)) :
         <Menu.Root modal={false} open={open} onOpenChange={setOpen}>
           <Menu.Trigger className="mc-rail__icon" data-rail-more aria-label="更多" {...badge(overflow.some(isTimer))}

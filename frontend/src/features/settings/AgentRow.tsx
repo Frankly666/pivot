@@ -1,5 +1,5 @@
 import { AppearanceSelect } from './appearanceControls'
-import { AgentGuide, type Detection } from './AgentDetection'
+import { AgentGuide, type Detection, type Recheck } from './AgentDetection'
 import { GUIDES } from './executorCatalog'
 import { BUNDLED_TOOL } from './workerReadiness'
 import { useId, useRef, useState } from 'react'
@@ -39,7 +39,7 @@ type Props = {
   detection?: Detection
   onlineNodes?: number
   setup?: { route: SetupRoute }
-  onRecheck?: () => void
+  onRecheck?: Recheck
   onToggle: () => void
   onSaved?: (profile: ExecutorProfileDto) => void
 }
@@ -147,7 +147,7 @@ export function AgentRow({ id, initial, models, transport, connected, open, dete
           {id === BUNDLED_TOOL && (
             <AgentSetup activeClass={id} profile={saved} transport={transport} setup={setup} visible={open}
               localReady={!detection.remote && detection.adapter && detection.installed === true && detection.managedSetup === true}
-              modelReady={models.includes(saved.model)} onRecheck={onRecheck} />
+              managedOnline={detection.managedOnline} modelReady={models.includes(saved.model)} onRecheck={onRecheck} />
           )}
           {id === BUNDLED_TOOL && (!saved.enabled || dirty) && (
             <p className="agent-setup-hint">

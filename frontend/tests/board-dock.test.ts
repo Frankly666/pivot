@@ -125,9 +125,15 @@ describe('D29 desktop board alignment, lane layers and rail width', () => {
     }
   })
 
-  it('narrows only the desktop rail to 48px with 44px hotspots', () => {
+  it('uses the compact desktop rail and keeps 44px targets for touch', () => {
     expect(workspaceCss).not.toContain('--mc-rail-w:64px')
-    expect(workspaceCss).toMatch(/@media \(min-width: 768px\)\s*\{[^}]*\.sa41-shell\s*\{[^}]*--mc-rail-w:\s*48px/)
+    expect(workspaceCss).toMatch(/@media \(min-width: 768px\)\s*\{[^}]*\.sa41-shell\s*\{[^}]*--mc-rail-w:\s*40px/)
+    expect(workspaceCss).toContain('width:36px; height:36px')
+    expect(workspaceCss).toMatch(/@media [^{]*any-pointer: coarse[^{]*\{[^}]*--mc-rail-w:\s*48px/)
+    const navigation = readFileSync(new URL('../src/registry/navigation.css', import.meta.url), 'utf8')
+    expect(navigation).toContain('button > svg { width: 15px; height: 15px; }')
+    expect(navigation).toContain('border: 4px solid transparent')
+    expect(navigation).toContain('background: var(--p2-rail-selected) padding-box')
     expect(workspaceCss).toContain(
       '.sa41-shell .mc-rail :is(.mc-rail__space, .mc-rail__icon) { width:44px; height:44px }',
     )

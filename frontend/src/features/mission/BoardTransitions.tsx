@@ -8,8 +8,7 @@ type Frame = {
   dragging: boolean
 }
 type Props = Frame & { reduce: boolean; board: RefObject<HTMLDivElement | null>; children: ReactNode }
-type Change = { id: string; from: DOMRect; focus?: 'select' | 'goal' }
-type Before = Change[] | null
+type Before = { count: number; id?: string; from?: DOMRect; focus?: 'select' | 'goal' } | null
 
 /** A task and its gate can arrive separately. Refining the label in place
  * should restore a remounted button, but never cause a second flight. */
@@ -42,84 +41,92 @@ function visible(box: DOMRect, viewport: DOMRect) {
  * one interactive card remains at the destination. */
 export class BoardTransitions extends Component<Props, object, Before> {
   private live = createRef<HTMLSpanElement>()
-  private flights = new Map<string, () => void>()
+  private flight?: { id: string; cancel: () => void }
 
   getSnapshotBeforeUpdate(prev: Props): Before {
     const board = this.props.board.current
     const ids = transitions(prev, this.props)
     if (!ids.length || !board) return null
-    const changes: Change[] = []
-    for (const id of ids) {
-      const node = boardCard(board, id)
-      if (!node) continue
-      const focus = node.contains(document.activeElement)
-        ? document.activeElement?.matches('select') ? 'select' : 'goal' : undefined
-      changes.push({ id, from: node.getBoundingClientRect(), focus })
+
+    // Never measure every card in a batch. Only a focused control needs
+    // to survive the remount when its destination column changes.
+    const active = document.activeElement
+    const focused = active && board.contains(active)
+      ? active.closest('[data-mission-card-id]')?.getAttribute('data-mission-card-id') : null
+    if (focused && ids.includes(focused)) {
+      return { count: ids.length, id: focused, focus: active?.matches('select') ? 'select' : 'goal' }
     }
-    return changes
+    if (ids.length > 1) return { count: ids.length }
+    const id = ids[0]
+    const animate = !this.flight && !this.props.reduce && !document.hidden &&
+      !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches &&
+      track(prev.lanes.get(id)!) !== track(this.props.lanes.get(id)!)
+    return { count: 1, id, from: animate ? boardCard(board, id)?.getBoundingClientRect() : undefined }
   }
 
   componentDidUpdate(prev: Props, _state: object, before?: Before) {
-    if (prev.scope !== this.props.scope || this.props.dragging || this.props.reduce || !this.props.connected) this.stop()
+    const { scope, dragging, reduce, connected, lanes } = this.props
+    if (this.flight && (before || prev.scope !== scope || dragging || reduce || !connected || !lanes.has(this.flight.id))) {
+      this.flight.cancel()
+    }
     const board = this.props.board.current
     if (!before || !board) return
-    const animate = !this.props.reduce && !document.hidden && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const viewport = board.getBoundingClientRect()
-    const moves = before.flatMap(change => {
-      const node = boardCard(board, change.id)
-      if (!node) return []
-      const lane = this.props.lanes.get(change.id)!
-      const fly = animate && track(prev.lanes.get(change.id)!) !== track(lane)
-      return [{ ...change, node, to: node.getBoundingClientRect(), fly }]
-    })
-    const scrollX = board.scrollLeft
-    const scrollY = board.scrollTop
-    for (const { id, node, focus, from, to, fly } of moves) {
-      this.flights.get(id)?.()
-      if (focus && (document.activeElement === document.body || !document.activeElement)) {
-        const target = (focus === 'select' && node.querySelector<HTMLElement>('select:enabled')) || node.querySelector<HTMLElement>('.card__goal')
-        target?.focus({ preventScroll: true })
-      }
-      if (this.live.current) {
+    const { count, id, from, focus } = before
+    const node = id && boardCard(board, id)
+    if (this.live.current) {
+      if (count > 1) this.live.current.textContent = `${count} 项任务状态已更新`
+      else if (node) {
         const title = node.querySelector('.card__goal')?.textContent ?? ''
-        this.live.current.textContent = `${title.slice(0, 32)}，${node.querySelector('.card__activity-word')?.textContent}`
+        this.live.current.textContent = `${title.slice(0, 32)}，${node.querySelector('.card__activity-word')?.textContent ?? ''}`
       }
-      if (!fly || !node.animate || (!visible(to, viewport) && !visible(from, viewport))) continue
-      const dest = visible(to, viewport) ? to : from
-      const both = visible(to, viewport) && visible(from, viewport)
-      const ghost = node.cloneNode(true) as HTMLElement
-      ghost.removeAttribute('data-mission-card-id')
-      ghost.setAttribute('aria-hidden', 'true')
-      ghost.inert = true
-      ghost.dataset.boardFlight = id
-      Object.assign(ghost.style, {
-        position: 'absolute', pointerEvents: 'none', zIndex: '8', margin: '0',
-        left: `${dest.left - viewport.left + scrollX}px`, top: `${dest.top - viewport.top + scrollY}px`,
-        width: `${dest.width}px`,
-      })
-      board.append(ghost)
-      node.style.opacity = '0'
-      const entering = dest === to
-      const animation = ghost.animate([
-        { transform: both ? `translate(${from.left - to.left}px, ${from.top - to.top}px)` : entering ? 'translateY(8px)' : 'none', opacity: entering ? .7 : .96 },
-        { transform: entering ? 'translate(0, 0)' : 'translateY(-8px)', opacity: entering ? 1 : 0 },
-      ], { duration: UI_MOTION_DURATION.standard * 1000, easing: UI_EASE_OUT_CSS })
-      const cleanup = () => {
-        ghost.remove()
-        node.style.removeProperty('opacity')
-        this.flights.delete(id)
-        board.removeEventListener('scroll', cleanup, true)
-        animation.onfinish = animation.oncancel = null
-        animation.cancel()
-      }
-      this.flights.set(id, cleanup)
-      board.addEventListener('scroll', cleanup, true)
-      animation.onfinish = animation.oncancel = cleanup
     }
+    if (!node || !id) return
+    if (focus && (document.activeElement === document.body || !document.activeElement)) {
+      const target = (focus === 'select' && node.querySelector<HTMLElement>('select:enabled')) || node.querySelector<HTMLElement>('.card__goal')
+      target?.focus({ preventScroll: true })
+    }
+    if (!from || !node.animate) return
+    const viewport = board.getBoundingClientRect()
+    const to = node.getBoundingClientRect()
+    const entering = visible(to, viewport)
+    const leaving = visible(from, viewport)
+    if (!entering && !leaving) return
+    const dest = entering ? to : from
+    const ghost = node.cloneNode(true) as HTMLElement
+    ghost.removeAttribute('data-mission-card-id')
+    ghost.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'))
+    ghost.setAttribute('aria-hidden', 'true')
+    ghost.inert = true
+    ghost.dataset.boardFlight = id
+    Object.assign(ghost.style, {
+      position: 'absolute', pointerEvents: 'none', zIndex: '8', margin: '0',
+      left: `${dest.left - viewport.left + board.scrollLeft}px`, top: `${dest.top - viewport.top + board.scrollTop}px`,
+      width: `${dest.width}px`,
+    })
+    const animation = ghost.animate([
+      { transform: entering && leaving ? `translate(${from.left - to.left}px, ${from.top - to.top}px)` : entering ? 'translateY(8px)' : 'none', opacity: entering ? .7 : .96 },
+      { transform: entering ? 'translate(0, 0)' : 'translateY(-8px)', opacity: entering ? 1 : 0 },
+    ], { duration: UI_MOTION_DURATION.standard * 1000, easing: UI_EASE_OUT_CSS })
+    board.append(ghost)
+    node.style.opacity = '0'
+    const cleanup = () => {
+      ghost.remove()
+      node.style.removeProperty('opacity')
+      this.flight = undefined
+      board.removeEventListener('scroll', cleanup, true)
+      node.removeEventListener('focusin', cleanup)
+      document.removeEventListener('visibilitychange', cleanup)
+      animation.onfinish = animation.oncancel = null
+      animation.cancel()
+    }
+    this.flight = { id, cancel: cleanup }
+    board.addEventListener('scroll', cleanup, true)
+    node.addEventListener('focusin', cleanup)
+    document.addEventListener('visibilitychange', cleanup)
+    animation.onfinish = animation.oncancel = cleanup
   }
 
-  private stop() { this.flights.forEach(cancel => cancel()) }
-  componentWillUnmount() { this.stop() }
+  componentWillUnmount() { this.flight?.cancel() }
 
   render() {
     return <>

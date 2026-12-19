@@ -9,7 +9,8 @@ import { components } from '@/i18n/locales/zh.json'
 import { type OrcaChatMessage, type OrcaToolCall, type OrcaTurnTiming, type OrcaWorkerGroup, compareWorkerDockCardRows, orcaWorkerCounts, workerDockChipLabel, workerDockGlyph, workerDockSummary } from './orcaChatAdapter'
 import { activityRows } from './chatLifecycle'
 import { orcaWorkerRosterMeasuredVars } from './orcaWorkerDockMeasure'
-import { buildOrcaTurnSlots } from './orcaTurnSlots'
+import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
+import { buildOrcaTurnSlots, type OrcaTurnSlot } from './orcaTurnSlots'
 import { NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS, useOrcaDisclosures, OrcaWorkingStatus, OrcaReasoningRow, OrcaToolRun, OrcaDispatchedRoster, groupRunsWithDispatches } from './OrcaRows'
 import { chatEventLabel, OrcaMessageRow } from './OrcaMessageRow'
 import { OrcaWorkerChip, OrcaWorkerRoster } from './OrcaWorkerDock'
@@ -71,6 +72,48 @@ export interface OrcaChatViewProps {
   readonly memoryKey: string
 }
 
+type TranscriptItem =
+  | { id: string; kind: 'row'; slot: OrcaTurnSlot }
+  | { id: string; kind: 'activity'; group: OrcaChatMessage[] }
+  | { id: string; kind: 'notes'; count: number }
+
+/** Count the rows the user can see. Folded work still belongs to its prompt,
+ * and a run of routine events remains a single disclosure across page edges. */
+function transcriptItems(slots: readonly OrcaTurnSlot[], messages: readonly OrcaChatMessage[], foldNotes: boolean, notesOpen: boolean) {
+  const routine = activityRows(messages)
+  const notes = foldNotes ? messages.filter(m => m.role === 'reasoning' && !m.turnId) : []
+  const items: TranscriptItem[] = []
+  let group: OrcaChatMessage[] | undefined
+  for (const slot of slots) {
+    const { row } = slot
+    if (slot.drawsRow && row.kind === 'message' && !slot.status && routine.has(row.id)) {
+      if (!group) {
+        group = []
+        items.push({ id: 'execution:' + row.id, kind: 'activity', group })
+      }
+      group.push(row.message)
+      continue
+    }
+    group = undefined
+    if (notes.length && row.kind === 'message' && !row.message.turnId) {
+      if (row.id === notes[0]?.id) items.push({ id: 'notes', kind: 'notes', count: notes.length })
+      if (!notesOpen && (row.message.role === 'reasoning' || row.message.event?.thinking)) continue
+    }
+    if (slot.drawsRow || slot.status) items.push({ id: row.id, kind: 'row', slot })
+  }
+  return items
+}
+
+function ActivityDetails({ group }: { group: readonly OrcaChatMessage[] }) {
+  const history = useHistoryWindow(group, { scope: group[0]!.id, id: message => message.id })
+  return <div>
+    <EarlierRows history={history} noun="执行记录" />
+    {history.shown.map(message => <OrcaMessageRow key={message.id} message={message} />)}
+  </div>
+}
+
+const noDispatches = () => [] as readonly OrcaToolCall[]
+
 export function OrcaChatView({
   title, messages, outbox, resultAction, workActivity, foldWorker, timings = [], working = false, workerGroups = [],
   dispatchedTasks = null, dispatchedTurnKeys, onSend, onStop, onClose, seed, memoryKey, composer, onOpenTask,
@@ -96,12 +139,16 @@ export function OrcaChatView({
     setOpen: (next: boolean) => disclosures.write(key, next),
   }), [disclosures])
 
-  const dispatchRuns = dispatchedTasks ?? (() => [] as readonly OrcaToolCall[])
+  const dispatchRuns = dispatchedTasks ?? noDispatches
   const rows = useMemo(
     () => groupRunsWithDispatches(messages, dispatchRuns, dispatchedTurnKeys),
     [messages, dispatchRuns, dispatchedTurnKeys],
   )
   const slots = useMemo(() => buildOrcaTurnSlots({ rows, timings, expandedTurnKeys: expandedTurns }), [rows, timings, expandedTurns])
+  const notesOpen = disclosures.read('notes') ?? false
+  const items = useMemo(() => transcriptItems(slots, messages, !!foldWorker, notesOpen),
+    [slots, messages, foldWorker, notesOpen])
+  const history = useHistoryWindow(items, { scope: memoryKey, id: item => item.id, follow: !showJump })
   const summary = useMemo(() => workerDockSummary(translate, workerGroups), [workerGroups])
   const chipLabel = useMemo(() => workerDockChipLabel(translate, summary), [summary])
   const sortedRows = useMemo(() => workerGroups.flatMap((group) => [...group.rows]).sort(compareWorkerDockCardRows), [workerGroups])
@@ -215,43 +262,33 @@ export function OrcaChatView({
   // for `continuesTurn` when `endsBlock`, the response's actions in a settled
   // turn and the "New" line do not keep the whole gap.
   const content: React.ReactNode[] = []
-  const routine = useMemo(() => activityRows(messages), [messages])
-  let group: OrcaChatMessage[] = []
-  function displayActivity() {
-    if (!group.length) return
-    const key = 'execution:' + group[0]!.id
-    const open = disclosures.read(key) ?? false
-    const latest = group.at(-1)!.event!
-    content.push(
-      <div data-chat-activity="" key={key}>
-        <button type="button" aria-expanded={open} onClick={() => disclosures.write(key, !open)}>
-          <ListChecks size={16} aria-hidden />
-          执行记录 · {group.length}
-          <span>{latest.kind === 'progress' && latest.summary.trim() ? latest.summary : chatEventLabel(latest.kind)}</span>
-          <ChevronRight size={15} aria-hidden />
-        </button>
-        {open && <div>{group.map(message => <OrcaMessageRow key={message.id} message={message} />)}</div>}
-      </div>,
-    )
-    group = []
-  }
-  const workerNotes = foldWorker ? messages.filter(m => m.role === 'reasoning' && !m.turnId) : []
-  const notesOpen = disclosures.read('notes') ?? false
-  for (const slot of slots) {
-    const { row, status, turnKey } = slot
-    if (slot.drawsRow && row.kind === 'message' && !status && routine.has(row.id)) {
-      group.push(row.message)
+  for (const item of history.shown) {
+    if (item.kind === 'activity') {
+      const { id, group } = item
+      const open = disclosures.read(id) ?? false
+      const latest = group.at(-1)!.event!
+      content.push(
+        <div data-chat-activity="" key={id}>
+          <button type="button" aria-expanded={open} onClick={() => disclosures.write(id, !open)}>
+            <ListChecks size={16} aria-hidden />
+            执行记录 · {group.length}
+            <span>{latest.kind === 'progress' && latest.summary.trim() ? latest.summary : chatEventLabel(latest.kind)}</span>
+            <ChevronRight size={15} aria-hidden />
+          </button>
+          {open && <ActivityDetails group={group} />}
+        </div>,
+      )
       continue
     }
-    displayActivity()
-    if (workerNotes.length && row.kind === 'message' && !row.message.turnId) {
-      if (row.id === workerNotes[0]?.id) content.push(
+    if (item.kind === 'notes') {
+      content.push(
         <button key="notes" className="worker-notes" aria-expanded={notesOpen} onClick={() => disclosures.write('notes', !notesOpen)}>
-          {notesOpen ? '收起' : '展开'}执行思考 · {workerNotes.length} 条
+          {notesOpen ? '收起' : '展开'}执行思考 · {item.count} 条
         </button>)
-      if (!notesOpen && (row.message.role === 'reasoning' || row.message.event?.thinking)) continue
+      continue
     }
-    if (!slot.drawsRow && !status) continue
+    const { slot } = item
+    const { row, status, turnKey } = slot
     const failed = row.kind === 'message' && ['aborted', 'failed'].includes(row.message.delivery ?? '')
     const statusRow = status && (!failed || slot.turnFolds) ? (
       <OrcaWorkingStatus disconnected={composer?.connected === false} startedAt={status.startedAt} workedSeconds={status.workedSeconds}
@@ -279,8 +316,6 @@ export function OrcaChatView({
       </div>,
     )
   }
-
-  displayActivity()
 
   const sheetRow = sortedRows.find(row => row.id === sheetId)
   const sheetShown = !!sheetRow
@@ -313,6 +348,11 @@ export function OrcaChatView({
                   {!content.length && !outbox?.length && composer?.scope === 'global' &&
                     <div className="pivot-welcome"><Bot size={25} /><h2>想完成什么？</h2>
                       <p>直接提问，或交代一项任务。需要后台执行时，可以在看板跟进进度和结果。</p></div>}
+                  <EarlierRows history={history} noun="记录" onOlder={() => {
+                    jumpingRef.current = false
+                    followRef.current = false
+                    setShowJump(true)
+                  }} />
                   {content}
                   {workActivity}
                   {resultAction}

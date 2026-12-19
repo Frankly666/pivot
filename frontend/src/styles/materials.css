@@ -1,20 +1,20 @@
 /* Material is separate from the light palette and the current colour mode.
    Use the existing --p2-* roles so portals and lazy pages inherit the same surface. */
 :root[data-material] {
-  --p2-bg: #fbfbfc;
+  --p2-bg: #fafafa;
   --p2-surface: #fff;
-  --p2-subtle: #f2f4f7;
-  --p2-hover: #e9edf3;
-  --p2-selected: #e5edf9;
-  --p2-lane: #f0f2f5;
-  --p2-border: #dfe3e9;
-  --p2-ink: #202632;
-  --p2-muted: #576274;
-  --p2-icon: color-mix(in srgb, var(--p2-muted) 74%, var(--p2-ink));
-  --p2-primary: #285eb6;
+  --p2-subtle: #f5f5f5;
+  --p2-hover: #eeeeee;
+  --p2-selected: #e5e5e5;
+  --p2-lane: #f7f7f7;
+  --p2-border: #e5e5e5;
+  --p2-ink: #171717;
+  --p2-muted: #666666;
+  --p2-icon: #4a4a4a;
+  --p2-primary: #111111;
   --p2-on-primary: #fff;
-  --p2-accent: #2156a4;
-  --p2-ring: var(--p2-accent);
+  --p2-accent: #4a4a4a;
+  --p2-ring: #525252;
   --p2-ok: #176b59;
   --p2-wait: #895114;
   --p2-danger: #b52d3c;
@@ -24,8 +24,8 @@
   --p2-panel-radius: 16px;
   --p2-bubble: color-mix(in srgb, var(--p2-accent) 7%, var(--p2-surface));
   --p2-ease: cubic-bezier(.2, .7, .2, 1);
-  --p2-composer-shadow: 0 2px 6px -2px #17243b0e, 0 6px 20px -10px #17243b1c;
-  --p2-scrim: rgb(22 30 43 / 26%);
+  --p2-composer-shadow: 0 2px 6px -2px #0000000e, 0 6px 20px -10px #0000001c;
+  --p2-scrim: rgb(0 0 0 / 26%);
   --p2-divider: color-mix(in srgb, var(--p2-border) 72%, var(--p2-surface));
   --p2-field-edge: color-mix(in srgb, var(--p2-ink) 10%, var(--p2-border));
   --p2-card-edge: color-mix(in srgb, var(--p2-border) 78%, var(--p2-surface));
@@ -33,12 +33,16 @@
   --p2-pressed: color-mix(in srgb, var(--p2-ink) 8%, var(--p2-hover));
   --p2-scroll-thumb: color-mix(in srgb, var(--p2-muted) 40%, transparent);
   --p2-bubble-radius: 14px;
-  --p2-card-shadow: 0 1px 2px #17243b0a, 0 3px 8px -5px #17243b14;
-  --p2-popup-shadow: 0 16px 42px -10px #15243e30, 0 2px 6px #15243e0c, inset 0 1px 0 #ffffff80;
+  --p2-card-shadow: none;
+  --p2-popup-shadow: 0 16px 42px -10px #00000030, 0 2px 6px #0000000c, inset 0 1px 0 #ffffff80;
   --p2-floating: var(--p2-surface);
   --p2-blur: none;
   --p2-response: 145ms;
   --p2-selection-ink: var(--p2-accent);
+  /* Shared text and edge roles keep portals and lazy settings views aligned. */
+  --p2-text-primary: var(--p2-ink);
+  --p2-text-secondary: var(--p2-muted);
+  --p2-edge-subtle: color-mix(in srgb, var(--p2-border) 78%, transparent);
 }
 :root[data-material="B"] {
   --p2-bg: #fff;
@@ -52,7 +56,8 @@
   --p2-primary: #232524;
   --p2-bubble: var(--p2-subtle);
   --p2-card-edge: var(--p2-border);
-  --p2-accent: #284f8d;
+  --p2-accent: #50545b;
+  --p2-ring: var(--p2-accent);
   --p2-ok: #246a53;
   --p2-wait: #89531e;
   --p2-danger: #aa3137;
@@ -76,8 +81,9 @@
   --p2-ink: #1f2d29;
   --p2-muted: #5d6b65;
   --p2-border: #e1e4dd;
-  --p2-primary: #1e6657;
-  --p2-accent: #196857;
+  --p2-primary: #2f5f53;
+  --p2-accent: #35695c;
+  --p2-ring: var(--p2-accent);
   --p2-ok: #20705a;
   --p2-wait: #8b5615;
   --p2-danger: #b23836;
@@ -87,27 +93,29 @@
   --p2-bubble-radius: 18px 18px 6px 18px;
   --p2-bubble: color-mix(in srgb, var(--p2-accent) 9%, var(--p2-surface));
   --p2-stroke: 1.9;
-  --p2-card-shadow: 0 2px 5px #37342506, 0 1px 1px #3734250a;
+  --p2-card-shadow: none;
   --p2-popup-shadow: 0 12px 40px #32291b1a, 0 2px 8px #37281309;
   --p2-response: 175ms;
 }
 :root.dark[data-material] {
-  --p2-bg: #15171b;
+  --p2-bg: #0a0a0a;
   --p2-composer-shadow: 0 2px 10px #0002;
-  --p2-scrim: rgb(3 6 12 / 55%);
+  --p2-scrim: rgb(0 0 0 / 55%);
   --p2-card-edge: var(--p2-border);
   --p2-card-shadow: inset 0 1px 0 #ffffff04, 0 2px 4px #0001;
-  --p2-surface: #24272e;
-  --p2-subtle: #1d2026;
-  --p2-hover: #343a44;
-  --p2-selected: #293e5b;
-  --p2-lane: #1c1f25;
-  --p2-ink: #ecf0f6;
-  --p2-muted: #b0bac9;
-  --p2-border: #383d47;
-  --p2-primary: #a4c9ff;
-  --p2-on-primary: #101c30;
-  --p2-accent: #a8ccff;
+  --p2-surface: #111111;
+  --p2-subtle: #171717;
+  --p2-hover: #1c1c1c;
+  --p2-selected: #262626;
+  --p2-lane: #0f0f0f;
+  --p2-ink: #eeeeee;
+  --p2-muted: #a3a3a3;
+  --p2-icon: #c4c4c4;
+  --p2-border: #262626;
+  --p2-primary: #ffffff;
+  --p2-on-primary: #0a0a0a;
+  --p2-accent: #d4d4d4;
+  --p2-ring: #d4d4d4;
   --p2-ok: #83dcb5;
   --p2-wait: #ffca83;
   --p2-danger: #ff9c9b;
@@ -127,6 +135,7 @@
   --p2-border: #3b3e3a;
   --p2-primary: #f5f5f1;
   --p2-on-primary: #1d211e;
+  --p2-selection-ink: var(--p2-ink);
   --p2-popup-shadow: 0 6px 18px #0003;
 }
 :root.dark[data-material="C"] {
@@ -140,8 +149,9 @@
   --p2-ink: #f5f5ef;
   --p2-muted: #bfc8c4;
   --p2-border: #414c48;
-  --p2-accent: #8cdbbf;
-  --p2-primary: #94dec4;
+  --p2-accent: #a9c5b9;
+  --p2-ring: var(--p2-accent);
+  --p2-primary: #b4d0c4;
   --p2-on-primary: #10251e;
 }
 :root:not(.dark)[data-theme="light-paper"] {
@@ -158,12 +168,12 @@
 /* The reading and typing surfaces stay opaque, including when a popup overlaps them. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   :root[data-material="A"] {
-    --p2-floating: color-mix(in srgb, var(--p2-surface) 93%, transparent);
-    --p2-blur: saturate(115%) blur(18px);
+    --p2-floating: color-mix(in srgb, var(--p2-surface) 96%, transparent);
+    --p2-blur: saturate(108%) blur(10px);
   }
 }
 :root[data-material] :is(.mc-panel .mc-row, .daily-history button, .settings-nav-item,
-  .mc-rail__space, .mc-rail__icon, .mc-rail__more-link, .mc-display__action) {
+  .mc-rail__more-link, .mc-display__action) {
   border-radius: var(--p2-radius);
 }
 :root[data-material] :is(.mc-panel .mc-row[data-active="true"], .daily-history button[aria-current],
@@ -206,7 +216,7 @@
 :root[data-material] :is([data-orca-chat-panel] [data-composer-field], .daily) .native-chat-composer-card,
 :root[data-material] .mc-panel .quick-dispatch {
   background: var(--p2-surface);
-  box-shadow: var(--p2-composer-shadow);
+  box-shadow: none;
   transition: box-shadow var(--p2-response) var(--p2-ease), border-color var(--p2-response) var(--p2-ease);
   border-color: var(--p2-field-edge);
   border-radius: var(--p2-card-radius);
@@ -215,8 +225,19 @@
   background: var(--p2-subtle);
 }
 :root[data-material] .mc-panel .quick-dispatch:has(textarea:focus) {
-  border-color: var(--p2-ring);
-  box-shadow: 0 0 0 2px var(--p2-ring, var(--focus-ring));
+  border-color: var(--p2-ring, var(--focus-ring));
+  box-shadow: none !important;
+}
+
+:root[data-material] :is(.mc-btn, .pivot-btn, .agent-header-btn, .agent-expand,
+  .settings-page__close, [data-orca-chat] button):disabled {
+  color: var(--p2-text-secondary);
+  opacity: .48;
+}
+:root[data-material] :is(.mc-btn, .pivot-btn, .agent-header-btn, .agent-expand,
+  .settings-page__close, [data-orca-chat] button):focus-visible {
+  outline: 2px solid var(--p2-ring);
+  outline-offset: 2px;
 }
 
 /* Settings, worker, plugins, tools and body-mounted feedback use the same edges. */

@@ -25,6 +25,8 @@ export interface ConsoleDispatch {
   readonly saveModel: (model: string) => Promise<void>
   readonly saveUiSetting: (key: string, value: unknown) => Promise<void>
   readonly savePreference: (key: string, value: string | null) => Promise<void>
+  /** An executor recheck has already read a current worker snapshot. */
+  readonly observeWorkers?: (workers: ConsoleState['workers']) => void
   readonly toggleWorker: (id: string, paused: boolean) => Promise<void>
   readonly setTheme: (mode: ThemeMode) => void
   readonly retryConnect: () => void

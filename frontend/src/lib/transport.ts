@@ -11,6 +11,7 @@ import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, Ex
 import { STREAM_STALE_MS } from './reconnect'
 import { TurnLookupActivityState } from './turnLookupActivity'
 import type { ScheduleAction, ScheduleDraft, SchedulePlan, ScheduleRun } from '../contracts/schedules'
+import type { MachineOperationRequest, MachineOperationResult } from '../contracts/machineOperations'
 
 declare const __PIVOT_API_BASE__: string | undefined
 
@@ -615,6 +616,17 @@ export class KernelTransport {
       method: 'POST',
       ...(actionId.startsWith('followup:dig-deeper:') ? { mode: 'same-origin', redirect: 'error' } as const : {}),
       body: JSON.stringify({ command_id: commandId, ...(text ? { text } : {}) }),
+    })
+  }
+
+  /** Controlled machine-operation contract. The server decides capability,
+   * authorization and execution details. There is deliberately no shell
+   * fallback when this endpoint is unavailable. */
+  runMachineOperation(request: MachineOperationRequest): Promise<MachineOperationResult> {
+    return this.req<MachineOperationResult>('/user/operations', {
+      method: 'POST',
+      headers: { 'X-Command-Id': request.request_id },
+      body: JSON.stringify(request),
     })
   }
 

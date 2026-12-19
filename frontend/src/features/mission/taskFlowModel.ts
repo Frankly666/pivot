@@ -1,6 +1,8 @@
-import type { PluginCatalogDto, TaskEventDto, WorkerNodeDto, WorkItemDto } from '../../contracts/api'
-import { isHeartbeatEvent } from '../../lib/labels'
+import type { GateDto, PluginCatalogDto, TaskEventDto, WorkerNodeDto, WorkItemDto } from '../../contracts/api'
+import { eventLabel, isHeartbeatEvent, sortEvents } from '../../lib/labels'
 import { activeWorkerCount } from '../../ui/ConsoleTopbar'
+import { taskPresentation, type TaskPhase } from './workerPresentation'
+import type { DetailState } from './EventEvidence'
 
 export function nodeHint(plugin: PluginCatalogDto, workers: readonly WorkerNodeDto[], now: number) {
   const online = workers.filter(worker => activeWorkerCount([worker], now))
@@ -39,6 +41,122 @@ export function formatOffset(ms: number) {
   return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}m`
 }
 
+export type ProgressState = 'loading' | 'disconnected' | 'unavailable' | 'waiting' | 'running' | 'paused' | 'complete' | 'failed' | 'cancelled'
+
+export interface TaskProgress {
+  readonly state: ProgressState
+  readonly label: string
+  readonly stage: string | null
+  readonly action: string | null
+  readonly duration: string | null
+  readonly liveStart?: number
+  readonly liveLease?: string
+  readonly node: string | null
+  readonly tool: string | null
+  readonly result: string | null
+  readonly failure: string | null
+}
+
+export interface ProgressOptions {
+  readonly gates?: readonly GateDto[]
+  readonly connected?: boolean
+  readonly paused?: boolean
+  readonly detailState?: DetailState
+  readonly now?: number
+}
+
+function progressState(phase: TaskPhase, connected: boolean, detail: DetailState): ProgressState {
+  // A read error is not a task verdict. Known verdicts survive a lost connection.
+  if (phase === 'done') return 'complete'
+  if (phase === 'failed' || phase === 'cancelled') return phase
+  if (!connected || detail === 'stale') return 'disconnected'
+  if (detail === 'failed') return 'unavailable'
+  if (detail === 'loading') return 'loading'
+  if (phase === 'paused') return 'paused'
+  if (phase === 'claimed' || phase === 'progress') return detail === 'ready' ? 'running' : 'loading'
+  return 'waiting'
+}
+
+function orderedEvents(events: readonly TaskEventDto[]) {
+  return sortEvents(events.filter(event => !isHeartbeatEvent(event.kind) && Number.isFinite(Date.parse(event.occurred_at))))
+}
+
+export function taskProgress(item: WorkItemDto, events: readonly TaskEventDto[], options: ProgressOptions = {}) {
+  return progressFromOrderedEvents(item, orderedEvents(events), options)
+}
+
+/** The flow and its summary share one ordered ledger. A job may be a historical
+ * projection, and retries can reuse both its id and the previous worker id. */
+export function progressFromOrderedEvents(item: WorkItemDto, ordered: readonly TaskEventDto[], {
+  gates = [], connected = true, paused = false, detailState = 'ready', now,
+}: ProgressOptions): TaskProgress {
+  const presentation = taskPresentation(item, { gates, events: ordered, connected, paused })
+  const phase = presentation.phase
+  const state = progressState(phase, connected, detailState)
+  const progress: TaskProgress = {
+    state, label: presentation.label, stage: null, action: null, node: null,
+    duration: null, tool: null, result: null, failure: null,
+  }
+  if (state === 'loading') return { ...progress, label: detailState === 'refreshing' ? '正在更新' : '正在读取' }
+  if (state === 'unavailable') return { ...progress, label: '记录读取失败' }
+  if (state === 'disconnected') return { ...progress, label: connected ? '记录待同步' : '已断线' }
+  if (state === 'paused') return progress
+  if (state === 'waiting') {
+    const gate = gates.find(g => g.kind === phase && g.state === 'open' && g.task_id === item.id && g.session_id === item.session_id)
+    const prompt = gate?.payload.question ?? gate?.payload.headline
+    const fallback: Partial<Record<TaskPhase, string>> = {
+      approval: '等待审批决定', clarify: '等待你的回答', review: '等待验收决定',
+      blocked: '等待解除阻塞', dependency: '等待前序任务完成', planning: '等待规划',
+      queue: '等待节点领取', pending: '等待节点领取', retry: '等待重试',
+      waiting: '等待处理', coordinating: '等待协调',
+    }
+    const phaseFallback = fallback[phase] || null
+    const nextAction = item.next_action?.trim() || null
+    // Queue, pending and retry describe scheduler ownership. Keep that
+    // contract visible even when a stale next_action still says to read output.
+    const action = (typeof prompt === 'string' && prompt.trim()) || item.blocker?.trim() ||
+      (phase === 'queue' || phase === 'pending' || phase === 'retry' ? phaseFallback : nextAction || phaseFallback)
+    return { ...progress, action: action && (action !== progress.label || ['queue', 'pending', 'retry'].includes(phase)) ? action : null,
+      stage: gate && item.phase === 'dependency' ? '等待前序' : null }
+  }
+  const job = item.active_job
+  const node = job?.worker_name || job?.worker_id || null
+  const firstStart = job?.started_at ? Date.parse(job.started_at) : NaN
+  if (state !== 'running' || !job) {
+    const finished = job?.completed_at ? Date.parse(job.completed_at) : NaN
+    return {
+      ...progress,
+      duration: finished >= firstStart ? formatOffset(finished - firstStart) : null,
+      node: job && ['done', 'failed', 'dead'].includes(job.job_state) ? node : null,
+      result: state === 'complete' ? item.latest_result?.trim() || item.progress_summary?.trim() || null : null,
+      failure: state === 'failed' ? item.blocker?.trim() || item.latest_result?.trim() || null : null,
+      action: state === 'cancelled' ? item.blocker?.trim() || null : null,
+    }
+  }
+
+  const lease = ordered.findLast(event => event.job_id === job.job_id && event.kind === 'job_leased')
+  const current = job.attempts <= 1 || ordered.filter(e => e.job_id === job.job_id && e.kind === 'job_leased').length >= job.attempts
+  const start = lease && current ? Date.parse(lease.occurred_at) : job.attempts <= 1 ? firstStart : NaN
+  const receipt = current && ordered.findLast(e => e.job_id === job.job_id && (releases.has(e.kind) || e.kind === 'job_leased'))
+  if (receipt && (receipt !== lease || receipt.actor !== job.worker_id)) {
+    return { ...progress, state: 'waiting', label: '等待同步' }
+  }
+  // Legacy windows may omit job ids. Never borrow a different branch's tool
+  // or reasoning text, or report an earlier attempt as the current action.
+  const legacy = job.attempts <= 1 && !ordered.some(e => e.job_id)
+  const latest = current && ordered.findLast(e => e.kind === 'progress' && !e.thinking && e.actor === job.worker_id &&
+    (e.job_id === job.job_id || legacy) && Date.parse(e.occurred_at) >= start)
+  const tool = latest && (latest.equipment?.find(ref => ref.kind === 'tool')?.slug || (latest.tool_args ? '工具调用' : null))
+  const end = now ?? Date.now()
+  return {
+    ...progress, node, tool: tool || null, stage: latest ? eventLabel(latest.kind) : null,
+    action: (latest && !legacy && latest.summary.trim()) || item.progress_summary?.trim() || item.next_action?.trim() || (latest && latest.summary.trim()) || null,
+    duration: end >= start ? formatOffset(end - start) : null,
+    liveStart: now == null && end >= start ? start : undefined,
+    liveLease: current ? lease?.id : undefined,
+  }
+}
+
 const releases = new Set(['probe_blocked', 'probe_corrected', 'completed', 'terminal_failure', 'task_cancelled', 'transient_error', 'lease_expired', 'blocked'])
 export const alerts = new Set(['watchdog_alert', 'watchdog_blocked', 'probe_blocked'])
 export function abnormal(kind: string) {
@@ -58,8 +176,7 @@ export interface FlowLease {
 
 /** Only explicit leases create branches. Ambiguous unkeyed events stay on the trunk. */
 export function taskFlow(item: WorkItemDto, events: readonly TaskEventDto[], now: number) {
-  const sorted = events.filter(e => !isHeartbeatEvent(e.kind) && Number.isFinite(Date.parse(e.occurred_at)))
-    .sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at))
+  const sorted = orderedEvents(events)
   const entries = sorted.filter((e, i) => {
     const next = sorted[i + 1]
     return e.kind !== 'progress' || e.thinking?.trim() || e.path?.trim() || e.tool_args || e.equipment?.length ||
@@ -94,5 +211,5 @@ export function taskFlow(item: WorkItemDto, events: readonly TaskEventDto[], now
   })
   const last = entries.at(-1)
   const end = Math.max(Date.parse(item.updated_at) || 0, last ? Date.parse(last.occurred_at) : 0, live ? now : 0)
-  return { entries, rows, leases, end, live: live && active.size > 0 }
+  return { ordered: sorted, entries, rows, leases, end, live: live && active.size > 0 }
 }

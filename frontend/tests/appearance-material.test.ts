@@ -20,13 +20,17 @@ async function boot(values: Record<string, string> = {}, blocked = false) {
     localStorage: storage,
     matchMedia: () => Object.assign(media, { matches: dark }),
   }))
-  vi.stubGlobal('document', { documentElement: html })
+  const themeColor = { setAttribute: vi.fn() }
+  vi.stubGlobal('document', {
+    documentElement: html,
+    querySelector: (selector: string) => selector === 'meta[name=theme-color]' ? themeColor : null,
+  })
   const app = await import('../src/lib/appearance')
   const prefs = await import('../src/lib/prefs')
   app.watchAppearance()
   prefs.paintTheme(prefs.loadTheme())
   return {
-    app, prefs, data, html,
+    app, prefs, data, html, themeColor,
     sync(key: string | null) {
       target.dispatchEvent(Object.assign(new Event('storage'), { key, storageArea: storage }))
     },
@@ -40,13 +44,15 @@ afterEach(() => { vi.unstubAllGlobals(); vi.resetModules() })
 
 describe('material preferences', () => {
   it.each(['light-paper', 'light-pure', 'light-frost', 'light'])('keeps %s independent of material and mode', async theme => {
-    const { app, html, data, system } = await boot({ 'pivot2.theme': theme })
+    const { app, html, data, system, themeColor } = await boot({ 'pivot2.theme': theme })
     expect(html.dataset).toMatchObject({ material: 'A', theme })
     expect(data.size).toBe(1)
     app.setDisplayOption('material', 'C')
     system(false)
     expect(html.style.colorScheme).toBe('light')
+    expect(themeColor.setAttribute).toHaveBeenLastCalledWith('content', '#fafafa')
     app.setAppearanceMode('dark')
+    expect(themeColor.setAttribute).toHaveBeenLastCalledWith('content', '#111111')
     system(false)
     expect(html.style.colorScheme).toBe('dark')
     expect(Object.fromEntries(data)).toEqual({ 'pivot2.theme': theme, 'pivot2.material': 'C', 'pivot2.appearanceMode': 'dark' })

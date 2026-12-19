@@ -346,7 +346,6 @@
   .pivot-workspace .mission-page .board :is(.card__goal, .todo-copy) { font-size: 16px; line-height: 23px; }
 }
 @media (min-width: 901px) and (max-width: 1023px), (min-width: 901px) and (pointer: coarse), (min-width: 901px) and (pointer: none) {
-  .sa41-shell .mc-rail .mc-rail__icon { min-width: 44px; min-height: 44px; }
   .pivot-workspace .mission-page .board > .col-wrap { min-width: 214px; }
   .pivot-workspace .mission-stage .mc-panel :is(.mc-row, .mc-tree__link, .mc-tree__issue, .mc-tree__more button, .mc-section__toggle) {
     min-height: 44px;
