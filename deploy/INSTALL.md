@@ -7,6 +7,12 @@ cd /data/workspace/TencentProject/pivot2
 ./install.sh
 ```
 
+### 访问保护模式
+
+安装完成后由主人选择应用访问方式。`intranet-http` 首次状态是待确认，主人用终端短期确认码在工作台设置独立密码，或明确阅读风险后跳过并获得当前浏览器的限时配对。安装器不代填密码，也不把密码写入 Nginx。入口必须关闭 `auth_basic`，并透传应用 Cookie。官方 Magpie 的 `WWW-Authenticate` 响应头应由入口隐藏，避免出现浏览器原生 Basic Auth 弹窗。隐藏挑战头不会放行任何请求，Pivot 仍按待确认、配对或密码状态拒绝业务路由。
+
+`cloud` 仍使用 HTTPS 应用登录页，不能跳过认证。`local` 仍在本人终端首次启动时交互设置密码。三种模式都不能通过公开 HTTP 或移除应用鉴权来解决登录问题。
+
 默认复用本机 `127.0.0.1:3425` 推理与 `127.0.0.1:3430` 官方 Web。没有实例时，按 `deploy/magpie-release.lock` 下载官方固定版本，校验 SHA-256 与二进制版本后安装；版本不兼容、端口冲突或两个端口不属于同一进程时阻塞，不杀进程、不升级、不另起实例冒充成功。
 
 已有实例复用时优先验证匿名模型目录；目录需要鉴权则自动用官方 `gateway-key add` 创建 Pivot2 专用 Key，保存在私有运行目录。已有专用凭据则验证后复用；验证不通过的专用凭据不会沿用，也不会被读取后冒充成功。也可用 `--model-token-file /secure/path/pivot2-gateway-token` 显式提供，优先级最高，该文件必须是 `0600` 的普通文件。安装器不读取或改写已有 Magpie 供应商、账号、订阅和同步。单用户同源模式复用权限 0600 的本机 Web Key 文件，在打开工作台时调用官方 `/_magpie/sign-in` 建立 HttpOnly/Secure/SameSite=Lax、Path=/magpie/ 会话，Key 不进入 URL、DTO、前端或日志；没有可确认的安全文件时保留官方手动登录。
@@ -53,7 +59,3 @@ cd /data/workspace/TencentProject/pivot2
 ## 共享 HTTPS 入口（未启用）
 
 `deploy/pivot2-shared-ingress.example.conf` 提供 `/pivot2/` 的待审查片段，和现有 `/magpie/` 共同使用已受信 HTTPS 虚拟主机。不得覆盖旧 `/pivot/`。需另行授权后检查、include、reload；本任务未改共享 Nginx，也未把开发机变成其他人的共享 Magpie。
-
-### 访问保护模式说明
-
-当前 `intranet-http` 部署仍由已批准的入口层负责访问保护，不能直接关闭入口认证。应用内的可选密码流程只适用于切换到 `cloud` 模式后的公开 HTTPS 应用入口。不要通过删除 `auth_basic` 或隐藏挑战头来模拟切换，否则会绕过入口保护。
