@@ -2285,7 +2285,10 @@ def run_as_user(argv, uid, gid, label, *, cwd=None, env=None, data=b"", timeout=
     return stdout
 
 
-def service_unit(base, uid, gid, pin, *, guard_python=PYTHON_BIN, managed=None):
+BUN_CACHE = "state/home/.config/magpie/runtimes/bun/install-cache"
+
+
+def service_unit(base, uid, gid, pin, *, guard_python=PYTHON_BIN, managed=None, isolate_cache=False):
     base = physical(base)
     require(matches(SHA, pin),
             "服务运行时绑定无效。")
@@ -2303,6 +2306,9 @@ def service_unit(base, uid, gid, pin, *, guard_python=PYTHON_BIN, managed=None):
         require(re.fullmatch(r"/[A-Za-z0-9_./-]+", str(profile)) and ".." not in Path(profile).parts
                 and matches(SHA, expected), "更新控制配置路径或摘要无效。")
         extra = f" --web-update {profile} {expected}"
+    # Bun hardlinks plugin files to its cache when both live on the same filesystem.
+    cache = (f"TemporaryFileSystem={base}/{BUN_CACHE}:rw,nosuid,nodev,mode=0700,uid={uid},gid={gid}\n"
+             if isolate_cache else "")
     return f"""[Unit]
 Description=Pivot V1 private workspace
 After=network.target
@@ -2328,7 +2334,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ReadWritePaths={base}/state
-
+{cache}
 [Install]
 WantedBy=multi-user.target
 """
@@ -2815,8 +2821,11 @@ def replace_managed_service_unit(args, base, service, pin, profile_sha256):
                        guard_python=PYTHON_BIN).encode("ascii")
     current = read_owned_bytes(SYSTEM_UNIT, 0, 0, MIB, {0o644})
     require(current == old, "原服务单元已被其他操作修改，拒绝替换为受控更新单元。")
+    # The controller draft binds the portable unit. Apply host mount policy only to systemd.
+    run_as_user(["/usr/bin/mkdir", "-p", base / BUN_CACHE], service.pw_uid, service.pw_gid,
+                "准备 Magpie 下载缓存目录")
     new = service_unit(base, service.pw_uid, service.pw_gid, pin, guard_python=PYTHON_BIN,
-                       managed=(UPDATE_PROFILE, profile_sha256)).encode("ascii")
+                       managed=(UPDATE_PROFILE, profile_sha256), isolate_cache=True).encode("ascii")
     temporary = SYSTEM_UNIT.with_name(f".{SYSTEM_UNIT.name}.{secrets.token_hex(6)}")
     try:
         install_owned_bytes(temporary, new, 0, 0, 0o644)

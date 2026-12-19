@@ -800,7 +800,7 @@ def install_notes(repo, doc):
     checksum = sha(git(repo, "cat-file", "blob", commit + ":install/pivot.py"))
     return f"""Pivot {doc['tag']} · Linux x86_64 + systemd
 
-已有兼容实例在工作台点击「更新并重启」。旧版首次更新前请[检查重启权限](https://github.com/{REPOSITORY}/blob/{commit}/packaging/install/AGENT-INSTALL.md#已装实例的一次性权限修复)。
+已有兼容实例在工作台点击「更新并重启」。从 v0.1.35 及更早版本升级前请[检查重启权限和插件缓存](https://github.com/{REPOSITORY}/blob/{commit}/packaging/install/AGENT-INSTALL.md#已装实例的一次性权限修复)。
 
 新装请将最后一行的地址换成已批准的主人专用内网入口，在空主机执行。入口需单独接入。
 

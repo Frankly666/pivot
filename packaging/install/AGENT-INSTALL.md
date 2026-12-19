@@ -55,6 +55,27 @@ uid=$(id -u pivot2-updater) &&
 
 若之前已有更新进入切换阶段并回滚，控制器可能已记录该序号。此时等待序号更高的正式版，不要改写状态文件。新版首装已通过更新账号实际启动受控服务，无需重复修复。
 
+#### Magpie 插件缓存
+
+v0.1.36 起，新装的受控服务把 Bun 下载缓存放在独立临时文件系统中，插件、账号和数据继续持久化。此前 Bun 会把缓存与插件文件硬链接，重启时触发数据目录的链接检查。网页升级不替换主机服务单元。
+
+旧实例先备份。若已有插件缓存，在空闲维护窗口停止应用，检查 `state/home/.config/magpie` 下的链接。仅当链接来自 Bun 下载缓存时，将 `runtimes/bun/install-cache` 单独归档到实例外，移除原缓存并检查插件文件的硬链接数已回到 1。仅移动目录到同一文件系统不会断开硬链接。不要删除 `plugins`、登录信息或数据库。其他来源的链接需先人工核对。
+
+旧实例可按下列方式隔离缓存。将根目录改为实际安装路径。若已设置同一挂载则无需重复。完成后启动服务并检查就绪，再从网页更新。
+
+```sh
+set -eu
+base=/srv/pivot
+cache="$base/state/home/.config/magpie/runtimes/bun/install-cache"
+sudo -u pivot2 mkdir -p "$cache"
+dir=/etc/systemd/system/pivot2-v1.service.d
+sudo mkdir -p "$dir"
+printf '[Service]\nTemporaryFileSystem=%s:rw,nosuid,nodev,mode=0700,uid=%s,gid=%s\n' \
+  "$cache" "$(id -u pivot2)" "$(id -g pivot2)" | sudo tee "$dir/bun-cache.conf" >/dev/null
+sudo systemctl daemon-reload
+sudo systemctl restart pivot2-v1.service
+```
+
 ### 可选配置和检查
 
 仅当入口负责人已明确批准本实例工作区直接嵌入同源官方工作台，并确认同一源的 `/magpie/` 只代理本实例 Magpie 时，安装命令才追加 `--native-magpie-path /magpie/`。该选项只允许 `intranet-http` 且只接受这一精确值，会写入 `installation.json`；启用后仅该实例的 Pivot 父页注入 `pivot-native-magpie` 并允许 `frame-src 'self'`，不改变 `/magpie/` 的官方认证与管理路由。未配置时父页保持 `frame-src 'none'`，点击 Magpie 仍显示 `CloudSetup`。

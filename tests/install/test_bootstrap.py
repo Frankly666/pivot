@@ -897,6 +897,18 @@ class FirstInstall(unittest.TestCase):
 
 
 class StableDelivery(unittest.TestCase):
+    def test_only_the_bun_download_cache_uses_a_private_filesystem(self):
+        base = Path("/srv/pivot")
+        args = (base, 994, 990, "f"*64)
+        managed = (installer.UPDATE_PROFILE, "a"*64)
+        draft = installer.service_unit(*args, managed=managed)
+        unit = installer.service_unit(*args, managed=managed, isolate_cache=True)
+        mount = ("TemporaryFileSystem=/srv/pivot/state/home/.config/magpie/runtimes/bun/install-cache"
+                 ":rw,nosuid,nodev,mode=0700,uid=994,gid=990\n")
+        self.assertIn(mount, unit.split("[Install]")[0])
+        self.assertEqual(unit.replace(mount, ""), draft)
+        self.assertNotIn("TemporaryFileSystem", installer.service_unit(*args))
+
     def test_cached_bytes_are_bound_to_exact_digest_and_checked_before_reuse(self):
         content = b"proof"
         installer._proof_bytes.cache_clear()
