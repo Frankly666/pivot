@@ -42,7 +42,7 @@ export function createChatDrafts(prefix?: string) {
   }
   async function send(key: string, submit: (text: string, handles: string[]) => Promise<unknown>) {
     const draft = read(key)
-    if (draft.uploading || !draft.text.trim()) return
+    if (draft.uploading || (!draft.text.trim() && !draft.files.length)) return
     update(key, { files: [], text: '', error: '' })
     try { await submit(draft.text.trim(), draft.files.map(file => file.handle)) }
     catch (cause) {

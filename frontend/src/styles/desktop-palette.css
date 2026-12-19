@@ -115,11 +115,10 @@
   .mc-panel .quick-dispatch:focus-within { border-color: var(--p2-ring); }
   .mc-panel .quick-dispatch button { color: var(--p2-on-primary); }
 
-  /* A single canvas under the board. Reserve status colour for small glyphs,
-     not whole cards or lanes. Keep offline history legible under its banner. */
+  /* Canvas, lanes and cards stay layered. Reserve status colour for small
+     glyphs, not whole cards or lanes. Keep offline history legible under its banner. */
   .pivot-workspace .wall.is-stale .board { opacity: 1; }
   .pivot-workspace .offline-bar { border-color: var(--p2-wait); }
-  .pivot-workspace .board .col-wrap:not(.is-dragging, .is-drop-slot) > .col { background: transparent; }
   .pivot-workspace .board .col__grip[data-bucket] { color: var(--p2-icon); }
   .pivot-workspace .board .col__grip[data-bucket='completed'],
   .pivot-workspace .board .status-icon[data-status='done'] { color: var(--p2-ok); }

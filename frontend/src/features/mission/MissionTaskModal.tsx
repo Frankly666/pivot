@@ -6,7 +6,7 @@
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import type { CardAction, GateDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, TaskDetailDto, TaskEventDto, WorkItemDto } from '../../contracts/api'
+import type { CardAction, GateDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, TaskDetailDto, TaskEventDto, TaskPriority, WorkItemDto } from '../../contracts/api'
 import type { KernelTransport } from '../../lib/transport'
 import type { ConsoleDispatch } from '../../registry/types'
 import { accessLabel, gateLabel, STATE_LABELS } from '../../lib/labels'
@@ -32,6 +32,7 @@ import { attachmentKey, validateFile, type ComposerAttachment } from './composer
 import { uid } from '../../lib/ids'
 import { TaskRunBlock } from './SubTaskList'
 import { useT } from '../../vendor/multica/product/shims/i18n'
+import { PriorityPicker } from './PriorityPicker'
 
 function stateTone(state: WorkItemDto['state']): string {
   if (state === 'working' || state === 'queued') return 'running'
@@ -40,37 +41,25 @@ function stateTone(state: WorkItemDto['state']): string {
   return 'done'
 }
 
-/** 内核优先级整数 0..3，0 为最高；文案与卡面一致。 */
-const PRIORITY_OPTIONS = [0, 1, 2, 3] as const
-
-/** Step4 W1 · peek 里的可写优先级 pill。点开后在 pill 旁列出 P0..P3，选中一项走
- * transport.setTaskPriority(item.id, priority, uid('cmd'))；成功后卡片由内核已有的
- * SSE task upsert 更新，这里不写任何本地 store。 */
-function PriorityPill({ item, transport }: {
+/** Step4 W1 · peek 里的可写优先级 pill。复用同一个原生选择器主题，
+ * 选中一项仍走 transport.setTaskPriority(item.id, priority, uid('cmd'))；
+ * 成功后卡片由内核已有的 SSE task upsert 更新，这里不写任何本地 store。 */
+function PriorityPill({ item, transport, connected }: {
   readonly item: WorkItemDto
   readonly transport: KernelTransport
+  readonly connected: boolean
 }) {
-  const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
-  const choose = (priority: number) => {
-    setOpen(false)
+  const priority = ([0, 1, 2, 3] as const).find(level => level === item.priority)
+  const choose = (priority?: TaskPriority) => {
+    if (priority === undefined || priority === item.priority || pending || !connected) return
     setPending(true)
     void transport.setTaskPriority(item.id, priority, uid('cmd'))
       .catch(() => { /* 失败时卡片保持内核原值，由下一次 SSE 推送纠正 */ })
       .finally(() => setPending(false))
   }
-  return (
-    <>
-      <button type="button" className="mission-peek__pill" data-kernel-pill="priority" aria-haspopup="listbox" aria-expanded={open} disabled={pending} onClick={() => setOpen((value) => !value)}>P{item.priority}</button>
-      {open ? (
-        <span role="listbox" aria-label="优先级">
-          {PRIORITY_OPTIONS.map((priority) => (
-            <button key={priority} type="button" role="option" aria-selected={priority === item.priority} className="mission-peek__pill" data-kernel-priority-option={priority} onClick={() => choose(priority)}>P{priority}</button>
-          ))}
-        </span>
-      ) : null}
-    </>
-  )
+  return <PriorityPicker pill data-kernel-pill="priority" label={`调整优先级：${item.goal}`}
+    value={priority} onChange={choose} disabled={!connected} busy={pending} />
 }
 
 /* Step3 cut4 · status-driven header chip for the task dialog peek.
@@ -208,11 +197,12 @@ export function IssuePeekNav({ item, tasks, onSelectTask }: {
  * Kernel handlers are reconnected, not invented: enterWalker / continueTask / cardActions. */
 
 /** 任务要求 / 最新结果 / 产物 / 进度 / 底部元信息。 */
-function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivity, onContinue, peek = false, feed, onDetail, feedStatus, gateAction, onGateAction, onUpload, feedSubmit, consoleState, kernelEvents, onSelectTask }: {
+function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivity, onContinue, peek = false, feed, onDetail, feedStatus, gateAction, onGateAction, onUpload, feedSubmit, consoleState, kernelEvents, onSelectTask, connected }: {
   /** SA-33: side peek lays the same kernel data out as the vendor detail peek —
    * title (text-title-lg semibold) → wrapping property pills → description → 动态. */
   readonly peek?: boolean
   readonly item: WorkItemDto
+  readonly connected: boolean
   readonly gate?: GateDto
   readonly transport: KernelTransport
   readonly revision: string
@@ -261,7 +251,7 @@ function TaskDetailBody({ item, gate, transport, revision, contentRef, onActivit
           {/* W-A08: pills all come from WorkItemDto, same labels as the board. */}
           <span className={`mission-peek__pill mission-action-badge is-${stateTone(item.state)}`} data-kernel-pill="state"><span className="mission-action-badge__dot" aria-hidden="true" />{gateLabel(gate?.kind) ?? STATE_LABELS[item.state]}</span>
           {item.blocker ? <span className="mission-peek__pill" data-kernel-pill="blocker" title={item.blocker}>受阻：{item.blocker}</span> : null}
-          <PriorityPill item={item} transport={transport} />
+          <PriorityPill item={item} transport={transport} connected={connected} />
           <span className="mission-peek__pill">{item.plugin}</span>
           {item.repo ? <span className="mission-peek__pill">{item.repo}</span> : null}
           <span className="mission-peek__pill" data-kernel-pill="access">{accessLabel(item.access)}</span>
@@ -415,7 +405,6 @@ export function MissionTaskModal({
 }) {
   void [preferences, settings, dispatch, dispatchedTurnId, lastTurnStatus, onConfigureModel]
   const isPeek = variant === 'peek'
-  const { t } = useT('issues')
   const closeRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const reduce = useReduceMotion()
@@ -492,7 +481,7 @@ export function MissionTaskModal({
   void handleComposerKeyDown
 
   useEffect(() => {
-    closeRef.current?.focus()
+    if (!isPeek) closeRef.current?.focus({ preventScroll: true })
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
         if (event.defaultPrevented || event.target instanceof Element && event.target.closest('[role="menu"], .mission-composer__preview')) return
@@ -507,10 +496,10 @@ export function MissionTaskModal({
       const last = focusable[focusable.length - 1]
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault()
-        last.focus()
+        last.focus({ preventScroll: true })
       } else if (!event.shiftKey && document.activeElement === last) {
         event.preventDefault()
-        first.focus()
+        first.focus({ preventScroll: true })
       }
     }
     document.addEventListener('keydown', onKeyDown)
@@ -564,7 +553,7 @@ export function MissionTaskModal({
         </header>
 
         <div className="mission-modal-body" ref={scrollRef}>
-          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} onContinue={onContinue} peek={isPeek} feed={feed} onDetail={onDetail} feedStatus={feedStatus} gateAction={gateAction} onGateAction={(action) => setSheetAction(action)} onUpload={onUpload} feedSubmit={feedSubmit} consoleState={consoleState ?? { messages, items: tasks, gates }} kernelEvents={kernelDetail?.events ?? []} onSelectTask={onSelectTask} />
+          <TaskDetailBody item={item} gate={gate} transport={transport} revision={revision} contentRef={contentRef} onActivity={onActivity} onContinue={onContinue} peek={isPeek} feed={feed} onDetail={onDetail} feedStatus={feedStatus} gateAction={gateAction} onGateAction={(action) => setSheetAction(action)} onUpload={onUpload} feedSubmit={feedSubmit} consoleState={consoleState ?? { messages, items: tasks, gates }} kernelEvents={kernelDetail?.events ?? []} onSelectTask={onSelectTask} connected={connected} />
           <AnimatePresence initial={false}>
             {showButton ? (
               <motion.div key="back-to-bottom" className="mission-modal-bottom-anchor" initial={reduce ? false : dialogueMotion.bottomButton.initial} animate={dialogueMotion.bottomButton.animate} exit={dialogueMotion.bottomButton.exit} transition={dialogueTransition('bottomButton', reduce)}>
@@ -626,7 +615,7 @@ export function MissionTaskModal({
         data-mission-task-modal="peek"
         role="dialog"
         aria-modal="false"
-        aria-label={t(($: any) => $.peek.panel_label)}
+        aria-labelledby="mission-peek-title"
         style={isPresent ? undefined : { pointerEvents: 'none' }}
         initial={pm.initial}
         animate={pm.animate}

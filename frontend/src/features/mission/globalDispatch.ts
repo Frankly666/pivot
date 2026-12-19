@@ -18,6 +18,54 @@ const seeders = new Set<SeedFn>()
 let pendingOpen = false
 let pendingFocus = false
 let pendingSeed: string | null = null
+let dispatchOpener: HTMLElement | null = null
+
+const DRAWER_SELECTOR = '[data-mc="global-super-agent-drawer"], [data-orca-chat-panel][data-right-drawer="global"]'
+
+function insideGlobalDrawer(node: Element | null): boolean {
+  if (!node || typeof node.closest !== 'function') return false
+  return node.closest(DRAWER_SELECTOR) !== null
+}
+
+function focusableOpener(node: HTMLElement | null): node is HTMLElement {
+  if (!node || node === document.body || typeof node.focus !== 'function') return false
+  if (node.isConnected === false) return false
+  if (typeof node.closest === 'function' && node.closest('[inert]')) return false
+  if (typeof node.getClientRects === 'function') {
+    try {
+      if (!node.getClientRects().length) return false
+    } catch {
+      // Minimal DOM doubles do not implement layout; keep the element eligible.
+    }
+  }
+  return true
+}
+
+/** Remember the trigger before the drawer opens or steals focus. */
+function captureDispatchOpener(): void {
+  if (typeof document === 'undefined') return
+  const active = document.activeElement
+  if (!active || active === document.body || insideGlobalDrawer(active)) return
+  dispatchOpener = active as HTMLElement
+}
+
+/**
+ * Restore focus to the element that opened the global drawer, but only while
+ * the drawer still owns focus (or focus fell back to body after unmount).
+ * Never yank focus away from a control the user moved to explicitly.
+ */
+export function restoreGlobalDispatchFocus(container?: Element | null): void {
+  if (typeof document === 'undefined') return
+  const opener = dispatchOpener
+  dispatchOpener = null
+  if (!focusableOpener(opener)) return
+  const active = document.activeElement as HTMLElement | null
+  const drawer = container ?? document.querySelector?.(DRAWER_SELECTOR) ?? null
+  const inside = !!drawer && !!active && (active === drawer || (typeof drawer.contains === 'function' && drawer.contains(active)))
+  const fellBack = !active || active === document.body || active.isConnected === false
+  if (!inside && !fellBack) return
+  opener.focus({ preventScroll: true })
+}
 
 /** Mounted by MissionControlStage: opens the global right drawer. */
 export function subscribeGlobalDispatch(open: OpenFn): () => void {
@@ -45,6 +93,7 @@ export function takeGlobalSeed(): string | null {
 /** SA-44 focus path (AppShell.focusDispatch, PageHeader New, column +, rail New).
  *  SA-84 #2: an optional text is handed to the drawer's composer (rail input submit). */
 export function requestGlobalDispatch(seed?: string): void {
+  captureDispatchOpener()
   // The rail is interactive before the lazy board has mounted.
   pendingOpen = !openers.size
   openers.forEach((open) => open())
@@ -60,6 +109,7 @@ export function requestGlobalDispatch(seed?: string): void {
 
 /** Focus the right drawer's composer without toggling the drawer (notes → composer). */
 export function focusGlobalComposer(): void {
+  captureDispatchOpener()
   const focus = composerFocusFor('global')
   if (focus) focus()
   else pendingFocus = true

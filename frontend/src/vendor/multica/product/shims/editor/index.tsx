@@ -18,10 +18,10 @@
  *   packages/views/issues/components/comment-input.tsx:330-352 (readonly-first shell)
  *   packages/views/editor/styles/prose.css:139-157 (p spacing / line-height)
  */
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { uploadOrQueue } from '../../composer-upload'
 export type ContentEditorRef = {
-  focus: () => void
+  focus: (options?: FocusOptions) => void
   blur?: () => void
   getMarkdown?: () => string
   clearContent?: () => void
@@ -59,7 +59,11 @@ export function FileDropOverlay() { return null }
  *  The port's single textarea is always ready, so `activate` is the focus path
  *  registered by comment-input.tsx:122 (composer-focus.ts). */
 export function useLazyEditor(_opts?: any) {
-  return { active: true, ready: true, activate: () => undefined, onReady: () => undefined, uploadOrQueue }
+  const activate = () => {
+    const editor = _opts?.editorRef?.current
+    if (typeof editor?.focus === 'function') editor.focus({ preventScroll: true })
+  }
+  return { active: true, ready: true, activate, onReady: () => undefined, uploadOrQueue }
 }
 export function useUploadGate(_ref?: any) {
   return { uploading: false, onUploadingChange: () => undefined, isBlocked: () => false, bind: {} as any }
@@ -72,30 +76,56 @@ export function useUploadGate(_ref?: any) {
  *  composing / IME / key repeat never sends (submit-shortcut.ts:12-25). */
 export const ContentEditor = forwardRef(function ContentEditor(props: any, ref) {
   const r = useRef<HTMLTextAreaElement>(null)
-  const autogrow = useCallback((el: HTMLTextAreaElement | null) => {
+  const composing = useRef(false)
+  const measured = useRef<string | null>(null)
+  const measure = useCallback((el: HTMLTextAreaElement | null, value: string) => {
     if (!el) return
+    if (measured.current === value) return
+    measured.current = value
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight}px`
   }, [])
   useImperativeHandle(ref, () => ({
-    focus: () => { if (typeof r.current?.focus === 'function') r.current.focus() },
+    focus: (options?: FocusOptions) => {
+      if (typeof r.current?.focus === 'function') r.current.focus({ preventScroll: true, ...options })
+    },
     blur: () => { if (typeof r.current?.blur === 'function') r.current.blur() },
     getMarkdown: () => r.current?.value ?? '',
-    clearContent: () => { if (r.current) { r.current.value = ''; autogrow(r.current); props.onUpdate?.('') } },
+    clearContent: () => { if (r.current) { r.current.value = ''; measure(r.current, ''); props.onUpdate?.('') } },
     flushPendingUpdate: () => null,
-    insertText: (text: string) => { if (!r.current) return false; r.current.value += text; props.onUpdate?.(r.current.value); return true },
+    insertText: (text: string) => {
+      if (!r.current || props.disabled) return false
+      r.current.value += text
+      measure(r.current, r.current.value)
+      props.onUpdate?.(r.current.value)
+      return true
+    },
     uploadFile: () => undefined,
   }))
-  useEffect(() => autogrow(r.current), [props.value, autogrow])
+  // Measure only before paint, and only when the value actually changed. The
+  // previous onChange + post-paint useEffect pair measured the same draft twice.
+  useLayoutEffect(() => {
+    measure(r.current, r.current?.value ?? '')
+  }, [props.value, measure])
   return (
     <div className="rich-text-editor text-body">
       <textarea ref={r} rows={1} aria-label={props.placeholder} placeholder={props.placeholder}
         data-mc="comment-composer-input"
         defaultValue={typeof props.value === 'string' ? props.value : ''}
+        disabled={!!props.disabled}
+        readOnly={!!props.readOnly}
         className="block w-full resize-none border-0 bg-transparent p-0 text-body leading-relaxed text-foreground outline-none placeholder:text-muted-foreground"
-        onChange={(e) => { autogrow(e.currentTarget); props.onUpdate?.(e.target.value) }}
+        onCompositionStart={() => { composing.current = true }}
+        onCompositionEnd={() => { composing.current = false }}
+        onBlur={() => { composing.current = false }}
+        onChange={(e) => {
+          if (props.disabled) return
+          measure(e.currentTarget, e.target.value)
+          props.onUpdate?.(e.target.value)
+        }}
         onKeyDown={(e) => {
-          if (e.key !== 'Enter' || e.repeat || (e.nativeEvent as any).isComposing || (e.nativeEvent as any).keyCode === 229) return
+          if (props.disabled || e.key !== 'Enter' || e.repeat || composing.current ||
+            (e.nativeEvent as any).isComposing || (e.nativeEvent as any).keyCode === 229 || e.keyCode === 229) return
           // shouldReplayNativeEnter: Shift+Enter stays native when plain Enter is Send.
           if (e.shiftKey) return
           e.preventDefault(); props.onSubmit?.()
@@ -139,7 +169,7 @@ export function useComposerSubmit(opts: any = {}) {
       const active = typeof document === 'undefined' ? null : document.activeElement
       const ownsFocus = !container || !active || active === document.body || container.contains(active)
       if (!ownsFocus) return
-      optsRef.current.editorRef.current?.focus()
+      optsRef.current.editorRef.current?.focus?.({ preventScroll: true })
     })
   }, [])
   const submit = useCallback(async () => {

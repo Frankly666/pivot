@@ -24,16 +24,21 @@ export interface PrioritySelection {
 }
 
 /** A native picker keeps desktop keyboard navigation and the phone's system sheet. */
-export function PriorityPicker({ label, value, automatic, onChange, disabled, busy }: PrioritySelection & {
+export function PriorityPicker({ label, value, automatic, onChange, disabled, busy, pill, className, 'data-kernel-pill': kernelPill }: PrioritySelection & {
   label: string
   automatic?: boolean
   disabled?: boolean
+  pill?: boolean
+  className?: string
+  'data-kernel-pill'?: string
 }) {
   const title = value === undefined ? '自动（由系统判断）' : 'P' + value + ' ' + names[value]
-  return <label className="priority-field" title={label + ' · ' + title} data-priority={value ?? 'auto'}>
+  const classes = ['priority-field', pill ? 'priority-field--pill mission-peek__pill' : '', className ?? ''].filter(Boolean).join(' ')
+  return <label className={classes} title={label + ' · ' + title} data-priority={value ?? 'auto'}
+    data-busy={busy ? 'true' : undefined} data-disabled={disabled ? 'true' : undefined} data-kernel-pill={kernelPill}>
     <PriorityIcon priority={value ?? 3} />
     <b aria-hidden="true">{value === undefined ? '自动' : 'P' + value}</b>
-    {busy ? <Loader2 size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
+    {busy ? <Loader2 className="priority-field__spinner" size={12} aria-hidden="true" /> : <ChevronDown className="priority-field__chevron" size={12} aria-hidden="true" />}
     <select aria-label={label} disabled={disabled || busy} aria-busy={busy} value={value ?? ''}
       onChange={event => {
         const selected = event.currentTarget.value

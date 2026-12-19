@@ -1,7 +1,7 @@
 import { visit } from 'jsonc-parser'
 import { publishedSkill, toolboxDraft, toolboxSlug, type ToolboxDraft, type ToolboxSource } from '../../contracts/toolbox'
 import type { CapabilityView } from '../../contracts/capabilities'
-import { TransportError } from '../../lib/transport'
+import { TransportError, cloudSha256 } from '../../lib/transport'
 
 export const MAX_SOURCE = 16 * 1024
 const researchDigest = 'c1ad81048af3b19568775f5337a35ea9e391f87155e502c4449181393f135614'
@@ -9,9 +9,8 @@ const invalid = '内容无效或无法核对，已停止。请重新选择或检
 const onlyMcp = '仅支持 mcpServers 中的一个公开 HTTPS 服务，只能含 url 和可选的 type: "http"。不能含密钥、请求头、参数或本地命令。'
 const size = (text: string) => new TextEncoder().encode(text).length
 
-async function contentHash(text: string) {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+function contentHash(text: string) {
+  return cloudSha256(text)
 }
 
 /** Copy the vetted, current built-in recipe only after an explicit click.
@@ -21,7 +20,7 @@ export async function researchTemplate(rows: readonly CapabilityView[]) {
   const matches = rows.filter(row => row.kind === 'skill' && row.slug === 'research--research')
   const row = matches[0]
   if (matches.length !== 1 || row?.source !== 'builtin' || row.access_tier !== 'readonly' ||
-      !row.content || row.sha256 !== researchDigest || await contentHash(row.content) !== researchDigest) {
+      !row.content || row.sha256 !== researchDigest || contentHash(row.content) !== researchDigest) {
     throw new Error('未找到可核对的只读研究配方。请选择通用步骤或自行填写。')
   }
   return row.content
@@ -140,7 +139,7 @@ export function checkedLibrary(raw: unknown) {
 export async function checkedPublication(raw: unknown, row: ToolboxDraft) {
   const p = publishedSkill.safeParse(raw)
   return row.kind === 'skill' && p.success && row.slug === p.data.slug && row.name === p.data.name &&
-    p.data.sha256 === await contentHash(row.content)
+    p.data.sha256 === contentHash(row.content)
 }
 
 export function requestError(err: unknown, writing: boolean) {

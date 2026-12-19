@@ -147,11 +147,15 @@
 /* Shared desktop scale. Preserve the hit area while insetting the selection. */
 :root { --danger: var(--state-danger); --pivot-hairline:color-mix(in srgb,var(--ds-foreground) 10%,transparent); --pivot-wash:color-mix(in srgb,var(--ds-foreground) 5%,transparent) }
 :root.dark { --danger:oklch(76% .155 23) }
-.sa41-shell { background:var(--ds-page-canvas); --mc-rail-w:64px }
+.sa41-shell { background:var(--ds-page-canvas) }
+@media (min-width: 768px) {
+  .sa41-shell { --mc-rail-w:48px }
+  .sa41-shell .mc-rail :is(.mc-rail__space, .mc-rail__icon) { width:44px; height:44px }
+}
 .sa41-shell .sa41-card { margin:0; border-radius:0; box-shadow:none }
 .sa41-shell .mc-rail { padding-top:12px; background:var(--ds-page-canvas); border-right:1px solid var(--pivot-hairline) }
 .sa41-shell .mc-rail__spaces { gap:6px; margin-top:10px }
-.sa41-shell .mc-rail__space { width:52px; height:54px; border-radius:12px; gap:5px; border:4px solid transparent; background-clip:padding-box; color:var(--ds-foreground) }
+.sa41-shell .mc-rail__space { border-radius:12px; gap:5px; border:4px solid transparent; background-clip:padding-box; color:var(--ds-foreground) }
 .sa41-shell .mc-rail__space:not([aria-current]):not(:hover) > * { opacity:.67 }
 .sa41-shell .mc-rail__space:hover { background:var(--pivot-wash) padding-box }
 .sa41-shell .mc-rail__space[aria-current] { background:color-mix(in srgb,var(--ds-foreground) 9%,transparent) padding-box; color:var(--ds-foreground) }

@@ -6,6 +6,7 @@ import hashlib
 import os
 import secrets
 import struct
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -87,8 +88,11 @@ class AttachmentStore:
     def _path(self, handle: str, media_type: str) -> Path:
         return self.root / f"{handle}{MEDIA_EXTENSIONS[media_type]}"
 
-    def create(self, session_id: str, data: bytes, name: str) -> dict[str, Any]:
+    def create(self, session_id: str, data: bytes, name: str, *,
+               check_owner: Callable[[], None] | None = None) -> dict[str, Any]:
         media_type, _ = detect_content(data)
+        if check_owner is not None:
+            check_owner()
         title = safe_title(name, media_type)
         if media_type == "text/plain" and title.lower().endswith((".md", ".markdown")):
             media_type = "text/markdown"
@@ -97,14 +101,20 @@ class AttachmentStore:
         path = self._path(handle, media_type)
         temp = self.root / f".{handle}.tmp"
         try:
+            if check_owner is not None:
+                check_owner()
             fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "wb") as stream:
                 stream.write(data)
                 stream.flush()
                 os.fsync(stream.fileno())
+            if check_owner is not None:
+                check_owner()
             os.replace(temp, path)
             path.chmod(0o600)
-            self.ledger.register_attachment(session_id, handle, media_type=media_type, size=len(data), digest=hashlib.sha256(data).hexdigest(), title=title, expires_at=utcnow() + timedelta(seconds=self.settings.attachment_ttl_s))
+            if check_owner is not None:
+                check_owner()
+            self.ledger.register_attachment(session_id, handle, media_type=media_type, size=len(data), digest=hashlib.sha256(data).hexdigest(), title=title, expires_at=utcnow() + timedelta(seconds=self.settings.attachment_ttl_s), check_owner=check_owner)
         except Exception:
             temp.unlink(missing_ok=True)
             path.unlink(missing_ok=True)

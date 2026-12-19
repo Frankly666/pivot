@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useSyncExternalStore } from 'react'
+import { ArrowUpCircle } from 'lucide-react'
 import { resolveApiBase } from '../../lib/transport'
 import { RailDownloadStatus, type CurrentUpdateRailProjection, currentRailDownload } from '../../registry/RailDownloadStatus'
 import type { RefObject } from 'react'
@@ -6,9 +7,10 @@ import { isIntranetHttp } from '../../lib/cloud'
 import './release-status.css'
 
 import {
-  createReleasePage, FINDING, parseReleaseView, reserveReleaseReload, updateFeedback, updateToken, updating,
+  createReleasePage, FINDING, parseReleaseView, railUpdateEntry, reserveReleaseReload, updateFeedback, updateToken, updating,
   type Confirmation, type View,
 } from './releaseUpdateFeedback'
+import { createReleaseScheduler } from './releasePage'
 
 const GROUPS = [['features', '新功能'], ['improvements', '改进'], ['fixes', '修复']] as const
 const uiBuild: unknown = import.meta.env?.VITE_PIVOT_BUILD_ID
@@ -28,6 +30,7 @@ async function rpc(action?: 'check' | 'confirm' | 'cancel', args?: object, signa
 }
 
 const releasePage = createReleasePage(signal => rpc(undefined, undefined, signal))
+const releaseScheduler = createReleaseScheduler(releasePage)
 
 interface Props {
   readonly upper?: RefObject<HTMLUListElement | null>
@@ -40,6 +43,7 @@ export function ReleaseUpdate({ upper, footer, settings = false }: Props) {
   const { view, available, checking, notice } = snapshot
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
+  const triggerFocused = useRef(false)
   const headline = useId()
   const visible = useRef(false)
   const dialogGeneration = useRef(0)
@@ -49,27 +53,33 @@ export function ReleaseUpdate({ upper, footer, settings = false }: Props) {
 
   useEffect(() => {
     if (!host) return
-    let stopped = false
-    let timer = 0
-    async function tick() {
-      await releasePage.read()
-      if (!stopped) timer = window.setTimeout(tick, visible.current ? 1400 : 7000)
-    }
-    const resume = () => {
-      releasePage.expireProof()
-      if (document.visibilityState === 'visible') void releasePage.read()
-    }
-    document.addEventListener('visibilitychange', resume)
-    void tick()
+    const stop = releaseScheduler.start()
     return () => {
-      stopped = true
+      releaseScheduler.setDialog(headline, false)
+      stop()
       visible.current = false
       ++dialogGeneration.current
       releasePage.close(headline)
-      document.removeEventListener('visibilitychange', resume)
-      window.clearTimeout(timer)
     }
   }, [host, headline])
+
+  const railEntry = settings ? null : railUpdateEntry(snapshot)
+  const railReady = !settings && !!upper && !!footer
+  const projection: CurrentUpdateRailProjection | null = available && operation && operation.phase === 'download'
+    ? { operationId: operation.operation_id, revision: operation.revision, snapshot: {
+        operation_id: operation.operation_id, revision: operation.revision, phase: 'download',
+        downloaded_bytes: operation.received_bytes, signed_total_bytes: operation.signed_total_bytes,
+      } } : null
+  const down = currentRailDownload(projection)
+  const showDownload = railReady && !!down
+  const showRailIcon = railReady && !!railEntry && !down
+
+  useEffect(() => {
+    const focused = triggerFocused.current
+    triggerFocused.current = false
+    if (settings || showRailIcon || !focused) return
+    document.querySelector<HTMLElement>('.mc-rail [data-rail-settings]')?.focus({ preventScroll: true })
+  }, [settings, showRailIcon])
 
   const feedback = updateFeedback(operation, available, view?.current?.build_id, uiBuild,
     typeof document === 'undefined' ? undefined : document.documentElement.dataset.pivotBuild)
@@ -114,37 +124,45 @@ export function ReleaseUpdate({ upper, footer, settings = false }: Props) {
     return action('cancel', { operation_id: op.operation_id }, '暂不能确认已取消，正在读取当前更新状态。')
   }
 
+  function open() {
+    visible.current = true
+    ++dialogGeneration.current
+    releaseScheduler.setDialog(headline, true)
+    dialog.current?.showModal()
+    triggerFocused.current = false
+    if (!updating(operation?.phase) && operation?.phase !== 'uncertain') void check()
+  }
+
   if (!host || !view?.managed) return null
   const phase = feedback.text
-  const projection: CurrentUpdateRailProjection | null = available && operation && operation.phase === 'download'
-    ? { operationId: operation.operation_id, revision: operation.revision, snapshot: {
-        operation_id: operation.operation_id, revision: operation.revision, phase: 'download',
-        downloaded_bytes: operation.received_bytes, signed_total_bytes: operation.signed_total_bytes,
-      } } : null
-  const down = currentRailDownload(projection)
-  if (!settings && view.state !== 'available' && view.state !== 'blocked' && !operation) return null
   const label = !available ? (checking ? '正在核对状态' : '正在重新连接')
     : phase && updating(operation?.phase) ? phase
     : view.state === 'available' ? '更新' : view.state === 'blocked' ? '暂不可更新' : '检查更新'
   return <>
-    {!settings && down && upper && footer &&
+    {showDownload && down && upper && footer &&
       <RailDownloadStatus ratio={down.ratio} upper={upper} footer={footer} />}
-    <button type="button" ref={trigger} className={'pivot-update-trigger' + (settings ? ' is-settings' : '')}
-      data-download={down ? '' : undefined} title={label} aria-label={label}
-      onClick={() => {
-        visible.current = true
-        ++dialogGeneration.current
-        dialog.current?.showModal()
-        if (!updating(operation?.phase) && operation?.phase !== 'uncertain') void check()
-      }}>
-      {!down && <span aria-hidden="true">↑ </span>}{label}
-    </button>
+    {showRailIcon && railEntry &&
+      <button type="button" ref={trigger} className="mc-rail__icon mc-rail__action" data-rail-update
+        title={railEntry.label} aria-label={railEntry.label}
+        onFocus={() => { triggerFocused.current = true }}
+        onBlur={() => { triggerFocused.current = false }}
+        onClick={open}>
+        <ArrowUpCircle aria-hidden size={18} />
+        <span aria-hidden>{railEntry.label}</span>
+      </button>}
+    {settings &&
+      <button type="button" ref={trigger} className="pivot-update-trigger is-settings"
+        title={label} aria-label={label} onClick={open}>
+        {!down && <span aria-hidden="true">↑ </span>}{label}
+      </button>}
     <dialog ref={dialog} aria-labelledby={headline} className="pivot-release__panel pivot-update-panel"
       onClose={() => {
         visible.current = false
         ++dialogGeneration.current
+        releaseScheduler.setDialog(headline, false)
         releasePage.close(headline)
-        trigger.current?.focus()
+        const fallback = document.querySelector<HTMLElement>('.mc-rail [data-rail-settings]')
+        ;(trigger.current ?? fallback)?.focus({ preventScroll: true })
       }}>
       <h2 id={headline}>{view.target ? '更新到 ' + view.target.version : '服务器更新'}</h2>
       <div className="pivot-update-panel__content">

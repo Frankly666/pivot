@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
+// @ts-ignore -- Node builtin types are not in the app tsconfig; Vitest runs this file in Node.
+import { readFileSync } from 'node:fs'
 import { dockTiming, mix, reflowRows, taskDrawerWidth, type Slot } from '../src/features/mission/dockGeometry'
+
+const boardCss = readFileSync(new URL('../src/features/mission/desktopBoard.css', import.meta.url), 'utf8')
+const paletteCss = readFileSync(new URL('../src/styles/desktop-palette.css', import.meta.url), 'utf8')
+const materialsCss = readFileSync(new URL('../src/styles/materials.css', import.meta.url), 'utf8')
+const workspaceCss = readFileSync(new URL('../src/styles/workspace.css', import.meta.url), 'utf8')
+const mobileShellCss = readFileSync(new URL('../src/styles/mobile-shell.css', import.meta.url), 'utf8')
+const mobileBoardCss = readFileSync(new URL('../src/styles/mobile-board.css', import.meta.url), 'utf8')
 
 function grid(count: number, columns: number): Slot[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -68,5 +77,62 @@ describe('left expansion of the same task drawer', () => {
     expect(taskDrawerWidth({ ...at1440, span: 'column', base: 478, available: 856, track: 202, gap: 8 }))
       .toEqual({ span: 'workspace', extra: 378 })
     expect(taskDrawerWidth({ ...at1440, span: 'workspace', available: 200 })).toEqual({ span: 'none', extra: 0 })
+  })
+})
+
+describe('D29 desktop board alignment, lane layers and rail width', () => {
+  it('left-aligns only the all-tasks board while preserving margins, flex tracks, dock sizing and scroll', () => {
+    expect(boardCss).toMatch(/\.board\[data-mission-filter=all\]\s*\{[^}]*justify-content:\s*flex-start;/)
+    expect(boardCss).not.toContain('safe center')
+    expect(boardCss).toContain('--desktop-board-padding: 18px;')
+    expect(boardCss).toContain('--desktop-board-padding: 12px;')
+    expect(boardCss).toContain('--desktop-board-lane-max: 320px;')
+    expect(boardCss).toContain('flex: 1 1 0; min-width: 0; max-width: var(--desktop-board-lane-max);')
+    expect(boardCss).toContain('width: calc(100% - var(--task-board-dock-width, 0px) - 8px);')
+    expect(boardCss).toContain('scroll-padding-inline: var(--desktop-board-padding);')
+    expect(workspaceCss).toContain('.pivot-workspace .board { overflow-x: auto; overscroll-behavior-x: contain; }')
+  })
+
+  it('keeps ordinary lanes on the material lane token without a dark canvas override', () => {
+    expect(boardCss).toContain('--lane-fill: var(--p2-lane, var(--p2-subtle));')
+    expect(boardCss).not.toMatch(/--lane-fill:\s*var\(--p2-bg\)/)
+    expect(boardCss).not.toContain(':root.dark')
+    expect(boardCss).not.toContain('!important')
+    expect(boardCss).toContain(
+      '.board .col-wrap:not(.is-dragging, .is-drop-slot) > .col { background: var(--lane-fill); }',
+    )
+    expect(paletteCss).not.toMatch(/\.board \.col-wrap:not\([^)]*\)\s*>\s*\.col\s*\{\s*background:\s*transparent/)
+    expect(mobileBoardCss).toContain('--lane-fill: color-mix(in srgb, var(--p2-subtle) 72%, var(--p2-surface));')
+    expect(mobileBoardCss).toContain('background: var(--lane-fill);')
+  })
+
+  it('keeps dark and light canvas, lane and card tokens visibly distinct', () => {
+    const token = (block: string, name: string) => {
+      const hex = block.match(new RegExp(name + ':\\s*#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})'))?.[1]?.toLowerCase()
+      return hex?.length === 3 ? [...hex].map(char => char + char).join('') : hex
+    }
+    const lightA = materialsCss.slice(
+      materialsCss.indexOf(':root[data-material] {'), materialsCss.indexOf(':root[data-material="B"]'),
+    )
+    const darkA = materialsCss.slice(
+      materialsCss.indexOf(':root.dark[data-material] {'), materialsCss.indexOf(':root.dark[data-material="B"]'),
+    )
+    for (const block of [lightA, darkA]) {
+      const bg = token(block, '--p2-bg')
+      const lane = token(block, '--p2-lane')
+      const surface = token(block, '--p2-surface')
+      expect(new Set([bg, lane, surface]).size).toBe(3)
+    }
+  })
+
+  it('narrows only the desktop rail to 48px with 44px hotspots', () => {
+    expect(workspaceCss).not.toContain('--mc-rail-w:64px')
+    expect(workspaceCss).toMatch(/@media \(min-width: 768px\)\s*\{[^}]*\.sa41-shell\s*\{[^}]*--mc-rail-w:\s*48px/)
+    expect(workspaceCss).toContain(
+      '.sa41-shell .mc-rail :is(.mc-rail__space, .mc-rail__icon) { width:44px; height:44px }',
+    )
+    expect(workspaceCss).not.toMatch(/\.sa41-shell \.mc-rail__space\s*\{[^}]*width:\s*52px/)
+    expect(mobileShellCss).toContain('width: 100%;')
+    expect(mobileShellCss).toContain('height: calc(64px + env(safe-area-inset-bottom));')
   })
 })

@@ -105,6 +105,23 @@ export function parseReleaseView(data: unknown): View | null {
 export const updating = (phase?: Phase) => phase !== undefined
   && ['submitting', 'download', 'verify', 'drain', 'restart', 'validate'].includes(phase)
 
+export interface RailUpdateEntry {
+  readonly version: string
+  readonly label: string
+}
+
+/** Rail placement is reserved only for a fresh, unexpired update offer. */
+export function railUpdateEntry(snapshot: { available: boolean; view: View | null },
+                                wallNow = Date.now()): RailUpdateEntry | null {
+  const view = snapshot.view
+  if (!snapshot.available || !view || !view.managed || view.state !== 'available') return null
+  const target = view.target
+  if (!target || !view.valid_until || !(Date.parse(view.valid_until) > wallNow)) return null
+  const phase = view.operation?.phase
+  if (phase && (updating(phase) || phase === 'uncertain')) return null
+  return { version: target.version, label: '可更新至 v' + target.version }
+}
+
 export const offlineRelease = (previous: ReleaseUi): ReleaseUi =>
   previous.available || previous.confirmation ? { ...previous, available: false, confirmation: null } : previous
 
@@ -201,17 +218,20 @@ export function releaseRequestFence() {
 
 // This store belongs to one loaded Web page, not to a particular dialog. Rail
 // and Settings observe the same latest proof and share a single action/read fence.
-type Timer = ReturnType<typeof setTimeout>
-type Timers = { set: (fire: () => void, delay: number) => Timer; clear: (timer: Timer) => void }
-const systemTimers: Timers = { set: (fire, delay) => setTimeout(fire, delay), clear: timer => clearTimeout(timer) }
+export type ReleaseTimer = ReturnType<typeof setTimeout>
+export type ReleaseTimers = {
+  set: (fire: () => void, delay: number) => ReleaseTimer
+  clear: (timer: ReleaseTimer) => void
+}
+const systemTimers: ReleaseTimers = { set: (fire, delay) => setTimeout(fire, delay), clear: timer => clearTimeout(timer) }
 const READ_TIMEOUT = 4_000
 const ACTION_TIMEOUT = 7_000
 const PROOF_TTL = 12_000
 
 export async function boundedReleaseRequest<T>(request: (signal: AbortSignal) => Promise<T>,
-                                               limit: number, timers = systemTimers): Promise<T> {
+                                               limit: number, timers: ReleaseTimers = systemTimers): Promise<T> {
   const controller = new AbortController()
-  let timer: Timer | undefined
+  let timer: ReleaseTimer | undefined
   const expired = new Promise<never>((_, reject) => {
     timer = timers.set(() => {
       controller.abort()
@@ -231,12 +251,12 @@ const initialPage: PageSnapshot = {
 }
 
 export function createReleasePage(readStatus: (signal: AbortSignal) => Promise<View>,
-                                  timers = systemTimers, now = () => performance.now(), wallNow = Date.now) {
+                                  timers: ReleaseTimers = systemTimers, now = () => performance.now(), wallNow = Date.now) {
   const fence = releaseRequestFence()
   const listeners = new Set<() => void>()
   let state = initialPage
   let proofUntil = 0
-  let expiry: Timer | undefined
+  let expiry: ReleaseTimer | undefined
 
   function publish(value: PageSnapshot) {
     state = value
@@ -266,15 +286,19 @@ export function createReleasePage(readStatus: (signal: AbortSignal) => Promise<V
       confirmationOwner: result.confirmation ? (nonce ? owner ?? null : state.confirmationOwner) : null })
   }
 
-  async function read() {
+  async function read(): Promise<boolean | null> {
     expireProof()
     const ticket = fence.read()
-    if (ticket === null) return
+    if (ticket === null) return null
     try {
       const next = await boundedReleaseRequest(readStatus, READ_TIMEOUT, timers)
-      if (fence.finishRead(ticket)) adopt(next)
+      if (!fence.finishRead(ticket)) return null
+      adopt(next)
+      return true
     } catch {
-      if (fence.finishRead(ticket)) loseProof()
+      if (!fence.finishRead(ticket)) return null
+      loseProof()
+      return false
     }
   }
 

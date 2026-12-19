@@ -4,15 +4,18 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
-import { el, fire, mount, setCoarsePointer, type } from './interactionHarness'
+import { document, el, fire, mount, setCoarsePointer, type } from './interactionHarness'
 import type { CardAction, GateDto, MessageReceiptDto, WorkItemDto } from '../src/contracts/api'
 import type { ComposerAttachment } from '../src/features/mission/composerAttachments'
+import type { KernelTransport as Transport } from '../src/lib/transport'
 
 const { MissionComposer } = await import('../src/features/mission/MissionComposer')
 const { MissionTaskModal } = await import('../src/features/mission/MissionTaskModal')
 const { KernelTransport } = await import('../src/lib/transport')
 const { CardSheet } = await import('../src/features/mission/CardSheet')
 const { ComposerContext } = await import('../src/features/mission/ComposerContext')
+const { OrcaComposer } = await import('../src/features/mission/OrcaComposer')
+const { createChatDrafts } = await import('../src/features/mission/chatDrafts')
 
 function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
   return {
@@ -237,5 +240,128 @@ describe('SA-38 · confirmation sheet is a peek-internal drawer', () => {
     const gated = await mount(peek('waiting', [gate('approval')]))
     await fire(gated.host.querySelector('[data-peek-entry]')!, 'click')
     expect(gated.host.querySelector('[data-peek-card-sheet]')).not.toBeNull()
+  })
+})
+
+const CLOUD_META = 'meta[name="pivot-cloud"][content="1"]'
+
+function composerDom() {
+  const base = document.createElement.bind(document)
+  vi.spyOn(document, 'createElement').mockImplementation(tag =>
+    Object.assign(base(tag), { clientWidth: 0, closest: () => null }))
+}
+
+describe('Daily image-only sending', () => {
+  it('allows cloud Daily image-only click and Enter while keeping empty sends disabled', async () => {
+    composerDom()
+    const meta = vi.spyOn(document, 'querySelector').mockImplementation((selector: string) =>
+      selector === CLOUD_META ? document.createElement('meta') : null)
+    try {
+      const handle = 'att_' + 'b'.repeat(32)
+      const upload = vi.fn(async (_file: Blob, name: string) => ({
+        handle, title: name, media_type: 'image/png' as const, size: 4,
+      }))
+      const transport = { uploadAttachment: upload } as unknown as Transport
+      const drafts = createChatDrafts()
+      const onSend = vi.fn(async (_text: string, _handles?: readonly string[], _preview?: unknown) => undefined)
+      const { host, unmount } = await mount(el(OrcaComposer, {
+        composer: { drafts, connected: true, transport, scope: 'cloud-thread', daily: 'cloud-thread' },
+        working: false, onSend,
+      }))
+      try {
+        const input = host.querySelector('input[type="file"]')!
+        const accept = input.getAttribute('accept') ?? ''
+        expect(accept).toContain('image/png')
+        expect(accept).toContain('image/jpeg')
+        expect(accept).not.toMatch(/txt|md/)
+        expect(host.querySelector('[aria-label="上传附件"]')!.getAttribute('title')).toContain('PNG/JPEG')
+        expect(host.querySelector('[aria-label="发送"]')!.disabled).toBe(true)
+        await fire(host.querySelector('[data-native-chat-composer-input]')!, 'keydown', { key: 'Enter' })
+        expect(onSend).not.toHaveBeenCalled()
+        const png = Object.assign(new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }), { name: 'shot.png' })
+        Object.defineProperty(input, 'files', { value: [png], configurable: true })
+        await fire(input, 'change')
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+        expect(upload).toHaveBeenCalledOnce()
+        expect(host.querySelector('[aria-label="发送"]')!.disabled).toBe(false)
+        await fire(host.querySelector('[aria-label="发送"]')!, 'click')
+        expect(onSend).toHaveBeenCalledTimes(1)
+        expect(onSend.mock.calls[0]![0]).toBe('')
+        expect(onSend.mock.calls[0]![1]).toEqual([handle])
+        expect(drafts.read('cloud-thread')).toMatchObject({ text: '', files: [] })
+        Object.defineProperty(host.querySelector('input[type="file"]')!, 'files', { value: [png], configurable: true })
+        await fire(host.querySelector('input[type="file"]')!, 'change')
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+        await fire(host.querySelector('[data-native-chat-composer-input]')!, 'keydown', { key: 'Enter' })
+        expect(onSend).toHaveBeenCalledTimes(2)
+        expect(onSend.mock.calls[1]![0]).toBe('')
+        expect(onSend.mock.calls[1]![1]).toEqual([handle])
+      } finally { await unmount() }
+    } finally { meta.mockRestore() }
+  })
+
+  it('keeps txt and md attachments available in local Daily', async () => {
+    composerDom()
+    const handle = 'att_' + 'c'.repeat(32)
+    const upload = vi.fn(async (_file: Blob, name: string) => ({
+      handle, title: name, media_type: 'text/plain' as const, size: 5,
+    }))
+    const transport = { uploadAttachment: upload } as unknown as Transport
+    const drafts = createChatDrafts()
+    const onSend = vi.fn(async (_text: string, _handles?: readonly string[], _preview?: unknown) => undefined)
+    const { host, unmount } = await mount(el(OrcaComposer, {
+      composer: { drafts, connected: true, transport, scope: 'local-thread', daily: 'local-thread' },
+      working: false, onSend,
+    }))
+    try {
+      const input = host.querySelector('input[type="file"]')!
+      const accept = input.getAttribute('accept') ?? ''
+      expect(accept).toContain('.txt')
+      expect(accept).toContain('.md')
+      const note = Object.assign(new Blob(['hello'], { type: 'text/plain' }), { name: 'note.txt' })
+      Object.defineProperty(input, 'files', { value: [note], configurable: true })
+      await fire(input, 'change')
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+      expect(upload).toHaveBeenCalledOnce()
+      expect(host.querySelector('[aria-label="发送"]')!.disabled).toBe(false)
+      await fire(host.querySelector('[aria-label="发送"]')!, 'click')
+      expect(onSend).toHaveBeenCalledOnce()
+      expect(onSend.mock.calls[0]![0]).toBe('')
+      expect(onSend.mock.calls[0]![1]).toEqual([handle])
+    } finally { await unmount() }
+  })
+
+  it('rejects non-image uploads and preloaded non-image handles in cloud Daily', async () => {
+    composerDom()
+    const meta = vi.spyOn(document, 'querySelector').mockImplementation((selector: string) =>
+      selector === CLOUD_META ? document.createElement('meta') : null)
+    try {
+      const upload = vi.fn(async () => ({
+        handle: 'att_' + 'e'.repeat(32), title: 'note.txt', media_type: 'text/plain' as const, size: 5,
+      }))
+      const transport = { uploadAttachment: upload } as unknown as Transport
+      const drafts = createChatDrafts()
+      drafts.update('cloud-thread', {
+        text: '带旧附件',
+        files: [{ handle: 'att_old', title: 'old.txt', media_type: 'text/plain', size: 2 }],
+      })
+      const onSend = vi.fn(async (_text: string) => undefined)
+      const { host, unmount } = await mount(el(OrcaComposer, {
+        composer: { drafts, connected: true, transport, scope: 'cloud-thread', daily: 'cloud-thread' },
+        working: false, onSend,
+      }))
+      try {
+        expect(host.querySelector('[aria-label="发送"]')!.disabled).toBe(true)
+        expect(host.textContent).toContain('仅支持 PNG/JPEG')
+        await fire(host.querySelector('[data-native-chat-composer-input]')!, 'keydown', { key: 'Enter' })
+        expect(onSend).not.toHaveBeenCalled()
+        const input = host.querySelector('input[type="file"]')!
+        const note = Object.assign(new Blob(['hello'], { type: 'text/plain' }), { name: 'note.txt' })
+        Object.defineProperty(input, 'files', { value: [note], configurable: true })
+        await fire(input, 'change')
+        expect(upload).not.toHaveBeenCalled()
+        expect(host.textContent).toContain('仅支持 PNG/JPEG')
+      } finally { await unmount() }
+    } finally { meta.mockRestore() }
   })
 })

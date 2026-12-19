@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
+import weakref
 from collections import OrderedDict
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -18,6 +20,85 @@ from pivot_ledger.equipment import CAPABILITY_NS, capability_key
 from pivot_ledger.types import utcnow
 
 _PATH = "/capabilities/drafts"
+CAPABILITY_VERSION_NS = "capability_version"
+MAX_CAPABILITY_VERSION = 999_999_999
+_VERSION = re.compile(r"[1-9][0-9]{0,8}")
+_WORKSPACE_MANAGE_SCOPES: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def _set_workspace_manage_scope(ledger, scope: str) -> None:
+    """Remember which cloud-manage scope belongs to this registered workspace."""
+    if isinstance(scope, str) and scope:
+        _WORKSPACE_MANAGE_SCOPES[ledger] = scope
+
+
+def _workspace_manage_scope(ledger) -> str:
+    return _WORKSPACE_MANAGE_SCOPES.get(ledger, "")
+
+
+def _capability_version_row(db, key: str):
+    row = db.get(S.Setting, (CAPABILITY_VERSION_NS, key))
+    if row is None:
+        return None, 0
+    value = row.value if isinstance(row.value, dict) else {}
+    stored = value.get("last_version")
+    return row, stored if type(stored) is int and stored >= 1 else 0
+
+
+def _save_capability_version(db, row, key: str, version: int, now) -> None:
+    if row is None:
+        db.add(S.Setting(namespace=CAPABILITY_VERSION_NS, key=key,
+                         value={"last_version": version}, updated_at=now))
+    else:
+        row.value = {"last_version": version}
+        row.updated_at = now
+
+
+def _legacy_capability_versions(db, scope: str, slug: str) -> tuple[int, int]:
+    """Highest receipt version and highest delete-receipt version for one skill in this workspace."""
+    if not scope:
+        return 0, 0
+    highest = deleted = 0
+    rows = db.scalars(select(S.Idempotency).where(S.Idempotency.scope == scope)).all()
+    for row in rows:
+        result = row.result if isinstance(row.result, dict) else {}
+        response = result.get("response")
+        if not isinstance(response, dict):
+            continue
+        action, state = result.get("action"), response.get("state")
+        if response.get("kind") != "skill" or response.get("slug") != slug:
+            continue
+        raw = response.get("version")
+        if not ((action == "delete" and state == "deleted")
+                or (action in ("rename", "enable", "disable") and state == "managed")):
+            continue
+        if type(raw) is int and 1 <= raw <= MAX_CAPABILITY_VERSION:
+            version = raw
+        elif isinstance(raw, str) and _VERSION.fullmatch(raw):
+            version = int(raw)
+        else:
+            continue
+        highest = max(highest, version)
+        if action == "delete":
+            deleted = max(deleted, version)
+    return highest, deleted
+
+
+def _capability_version_ceiling(db, scope: str, key: str, slug: str,
+                                current: int | None) -> tuple[object, int, bool]:
+    """Return (high-water row, highest known version, reused)."""
+    row, stored = _capability_version_row(db, key)
+    receipt_max, deleted_max = _legacy_capability_versions(db, scope, slug)
+    highest = max(stored, receipt_max, current or 0)
+    reused = current is not None and deleted_max >= current
+    return row, highest, reused
+
+
+def _next_capability_version(highest: int) -> int:
+    next_version = 1 if highest < 1 else highest + 1
+    if next_version > MAX_CAPABILITY_VERSION:
+        raise HTTPException(409, "能力版本已耗尽，无法继续操作。")
+    return next_version
 
 
 def _check_name(db, namespace, plugins, draft):
@@ -39,6 +120,8 @@ def _check_name(db, namespace, plugins, draft):
 def _save(ledger, namespace, plugins, draft, *, create_only=False, before_write=None):
     with ledger._tx() as db:
         db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"), {"scope": namespace})
+        if before_write:
+            before_write()
         old = _check_name(db, namespace, plugins, draft)
         if old and create_only:
             raise HTTPException(409, "已有同名私有草稿，不会覆盖。")
@@ -50,14 +133,23 @@ def _save(ledger, namespace, plugins, draft, *, create_only=False, before_write=
                 before_write()
             db.add(S.Setting(namespace=namespace, key=capability_key(draft.kind, draft.slug),
                              value=draft.model_dump(mode="json"), updated_at=utcnow()))
+            db.flush()
+            if before_write:
+                before_write()
+        elif before_write:
+            before_write()
     return draft
 
 
-def _publish(ledger, settings, plugins, namespace, body, *, before_write=None):
+def _publish(ledger, settings, plugins, namespace, body, *, before_write=None, source="user"):
+    if source not in ("user", "intranet-http"):
+        raise ValueError("invalid capability source")
     key = capability_key("skill", body.slug)
     with ledger._tx() as db:
         # Serialize content-addressed writes too; use INSERT, never the legacy upsert.
         db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"), {"scope": CAPABILITY_NS})
+        if before_write:
+            before_write()
         row = db.get(S.Setting, (namespace, key))
         if not row:
             raise HTTPException(404, "未找到对应的私有 Skill。")
@@ -70,6 +162,9 @@ def _publish(ledger, settings, plugins, namespace, body, *, before_write=None):
                            "access_tier": "readonly", "auto_attach": False, "enabled": False},
                           kind="skill", slug=body.slug)
         record = record_of(parsed)
+        version_row, highest, _reused = _capability_version_ceiling(
+            db, _workspace_manage_scope(ledger), key, body.slug, None)
+        next_version = _next_capability_version(highest)
         store = CapabilityStore(ledger, settings)
         if before_write:
             before_write()
@@ -77,10 +172,15 @@ def _publish(ledger, settings, plugins, namespace, body, *, before_write=None):
         if store.read(digest) != draft.content.encode():
             raise HTTPException(409, "正文校验失败，请重新确认。")
         now = utcnow()
-        record.update(sha256=digest, source="user", updated_at=now.isoformat())
+        record.update(sha256=digest, source=source, version=next_version, updated_at=now.isoformat(),
+                      access_tier="readonly", auto_attach=False, enabled=False)
         if before_write:
             before_write()
         db.add(S.Setting(namespace=CAPABILITY_NS, key=key, value=record, updated_at=now))
+        _save_capability_version(db, version_row, key, next_version, now)
+        db.flush()
+        if before_write:
+            before_write()
         return _view(record)
 
 
