@@ -84,7 +84,7 @@ export function TodoColumnBody({ desktop, todos, project, searching, onOpenTask,
         {body.length > 0 && <p className="draft-body" title={item.text}>{body.join(' ')}</p>}
         <div className="card__meta">
           <button type="button" data-todo-action="compose" disabled={!!edit}
-            aria-label="交给 Super Agent，仍需手动发送" title="仅存此浏览器 · 交给 Super Agent，仍需手动发送"
+            aria-label="本机待办，交给 Super Agent，仍需手动发送" title="仅存此浏览器 · 交给 Super Agent，仍需手动发送"
             onClick={() => { setNotice(''); todos.handoff(item.id) }}>
             <Laptop size={15} aria-hidden />本机待办<ArrowUpRight size={13} aria-hidden />
           </button>

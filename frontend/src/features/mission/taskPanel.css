@@ -5,10 +5,14 @@
 .task-model select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .task-model span { max-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer-actions { display: flex; gap: 6px; }
-.composer-actions button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; background: var(--text-primary); color: var(--surface); }
-.composer-actions button:disabled { opacity: .35; cursor: default; }
-.composer-actions button[data-native-chat-critical-action] { background: var(--surface-inset); color: var(--text-primary); }
-.composer-actions button:enabled:hover { opacity: .8; }
+.composer-actions button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; background: var(--p2-primary); color: var(--p2-on-primary); transition: background-color var(--p2-response) var(--p2-ease); }
+.composer-actions button:disabled { background: var(--p2-subtle); color: var(--p2-muted); cursor: default; }
+.composer-actions button[data-native-chat-critical-action] { background: var(--p2-hover); color: var(--p2-ink); }
+.composer-actions button:enabled:hover { background: color-mix(in srgb, var(--p2-primary) 88%, var(--p2-ink)); }
+.composer-actions button[data-native-chat-critical-action]:enabled:hover { color: var(--p2-danger); background: var(--p2-subtle); }
+.composer-actions button:enabled:active { opacity: .85; }
+.composer-actions button > .lucide-arrow-up { width: 18px; height: 18px; stroke-width: 2.1; }
+.composer-actions button:focus-visible { outline: 2px solid var(--p2-ring); outline-offset: 2px; }
 .outbox { align-self: flex-end; max-width: 80%; overflow-wrap: anywhere; }
 .outbox p { white-space: pre-wrap; border-radius: 12px; padding: 10px 14px; background: var(--surface-inset); font-size: 13px; }
 .outbox small, .delivery { display: block; font-size: 11px; color: var(--text-secondary); text-align: right; margin-top: 3px; }

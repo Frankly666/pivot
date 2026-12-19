@@ -34,10 +34,10 @@ function GitFileRow({ file, selected, open }: {
   const counts = file.line_counts
   const summary = counts ? `新增 ${counts.added} 行，删除 ${counts.deleted} 行` : '未统计'
   return <button type="button" className="task-git-file" title={file.path} aria-current={selected || undefined}
-    aria-label={`${file.path} · ${status[file.status]} · ${summary}`} onClick={event => open(event.currentTarget)}>
+    aria-description={`${file.path} · ${status[file.status]} · ${summary}`} onClick={event => open(event.currentTarget)}>
     <FileText size={15} aria-hidden />
     <span className="task-git-file-name"><bdi dir="ltr">{name}</bdi></span>
-    <span className="task-git-file-path" aria-hidden>{parent}</span>
+    <span className="task-git-file-path">{parent}</span>
     <span className="task-git-file-status" data-status={file.status}>{status[file.status]}</span>
     <span className="task-git-count-slot">{counts ? <TaskGitCounts counts={counts} /> : '未统计'}</span>
   </button>

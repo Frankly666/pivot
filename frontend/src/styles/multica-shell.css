@@ -64,12 +64,12 @@
  * border-surface-border bg-surface-raised ... shadow-[var(--surface-shadow)])
  * and the local .mc-rail__workspace token; no click handler, no Magpie. */
 .mc-rail__brand {
-  --pivot-mark-pillar-start: #0f172a;
-  --pivot-mark-pillar-end: #263143;
-  --pivot-mark-wing-start: #1e293b;
-  --pivot-mark-wing-end: #3c485e;
-  --pivot-mark-core-start: #5b6b85;
-  --pivot-mark-core-end: #8999b2;
+  --pivot-mark-pillar-start: var(--p2-ink);
+  --pivot-mark-pillar-end: var(--p2-ink);
+  --pivot-mark-wing-start: var(--p2-accent);
+  --pivot-mark-wing-end: color-mix(in srgb, var(--p2-accent) 64%, var(--p2-ink));
+  --pivot-mark-core-start: var(--p2-muted);
+  --pivot-mark-core-end: var(--p2-icon);
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -78,21 +78,10 @@
   height: 34px;
   margin-bottom: 12px;
   border-radius: 10px;
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  background: linear-gradient(180deg, #ffffff 0%, #f1f3f7 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 10px -4px rgba(15, 23, 42, 0.1);
+  background: var(--p2-surface);
+  border: 1px solid var(--p2-border);
+  box-shadow: var(--p2-card-shadow);
   overflow: hidden;
-}
-.dark .mc-rail__brand {
-  --pivot-mark-pillar-start: #ffffff;
-  --pivot-mark-pillar-end: #dbe3ef;
-  --pivot-mark-wing-start: #d7e0ed;
-  --pivot-mark-wing-end: #9aa8be;
-  --pivot-mark-core-start: #8091aa;
-  --pivot-mark-core-end: #56647a;
-  border-color: rgba(255, 255, 255, 0.14);
-  background: linear-gradient(180deg, #272b34 0%, #16181e 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 3px rgba(0, 0, 0, 0.48), 0 6px 14px -6px rgba(0, 0, 0, 0.6);
 }
 .mc-rail__brand-mark { display: block; width: 26px; height: 26px; }
 .mc-rail__actions { display: flex; flex: none; flex-direction: column; align-items: center; gap: 4px; margin: 8px 0; }
@@ -134,7 +123,7 @@
 .mc-section:first-child { margin-top: 0; }
 .mc-section__head { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px 0 12px; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); font-weight: 500; }
 .mc-section__head h3 { margin: 0; min-width: 0; font-size: var(--ds-text-caption); font-weight: 500; }
-.mc-section__toggle { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 4px 0 0; border: 0; border-radius: var(--ds-radius-sm); background: transparent; color: inherit; cursor: pointer; }
+.mc-section__toggle { display: flex; align-items: center; min-height: 24px; gap: 6px; min-width: 0; padding: 0 4px 0 0; border: 0; border-radius: var(--ds-radius-sm); background: transparent; color: inherit; cursor: pointer; }
 .mc-section__toggle:hover, .mc-section__add:hover { color: var(--ds-foreground); }
 .mc-section__toggle svg { color: var(--ds-faint-foreground); transition: transform 150ms var(--ds-ease-out); transform: rotate(-90deg); }
 .mc-section__toggle svg.is-open { transform: none; }
@@ -159,7 +148,7 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
 .mc-inbox__empty { margin: 10px 0 0; padding: 0 12px; color: var(--ds-faint-foreground); font-size: var(--ds-text-caption); }
 /* sidebar-tree.tsx TREE_CHILD_ROW_CLASS + nested issue list (mb-2 ml-5 border-l pl-[9px]) */
 .mc-tree__row { gap: 8px; padding-right: 4px; }
-.mc-tree__caret { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 0; background: transparent; color: var(--ds-faint-foreground); cursor: pointer; }
+.mc-tree__caret { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; margin: -4px; padding: 0; border: 0; background: transparent; color: var(--ds-faint-foreground); cursor: pointer; }
 .mc-tree__caret svg { transition: transform 150ms var(--ds-ease-out); transform: rotate(-90deg); }
 .mc-tree__caret svg.is-open { transform: none; }
 .mc-tree__link { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; min-height: 26px; padding: 3px 0; border: 0; background: transparent; color: inherit; font-size: var(--ds-text-label); text-align: left; cursor: pointer; }
@@ -219,11 +208,11 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
  * overflow-hidden rounded-xl! p-0 sm:max-w-[640px]! + CommandPrimitive frame
  * (flex size-full flex-col rounded-xl), input row flex gap-2 border-b px-4 py-3,
  * list max-h-[min(440px,55vh)] overflow-y-auto py-1. */
-.mc-panel__search { margin-bottom: 4px; color: var(--ds-muted-foreground); }
+.mc-panel__search { margin-bottom: 4px; color: var(--p2-muted); background: var(--p2-surface); box-shadow: inset 0 0 0 1px var(--p2-border); }
 .mc-panel__header .mc-work-options { margin-inline-start: auto; }
 /* Align with the 28px trigger and keep both edges inside the actual Work panel. */
 .mc-panel__header .mc-work-options .mc-display {
-  top: calc(50% + 20px); right: 10px; width: min(224px, calc(100% - 20px));
+  top: calc(50% + 20px); right: 8px; width: min(224px, calc(100% - 16px)); padding-block: 8px;
 }
 .mc-panel .quick-dispatch[data-has-expand] { position: relative; }
 .mc-panel .quick-dispatch[data-has-expand] textarea { padding-inline-end: 30px; }
@@ -233,10 +222,12 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
 }
 .mc-panel .quick-dispatch button.quick-dispatch__expand:hover { color: var(--ds-foreground); background: var(--ds-surface-hover); }
 
-.mc-search__overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-start; justify-content: center; background: rgb(15 23 42 / 0.28); }
+.mc-search__overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-start; justify-content: center; background: var(--p2-scrim); }
 .mc-search { width: min(640px, calc(100% - 32px)); margin-top: 20vh; overflow: hidden; border-radius: var(--ds-radius-xl); background: var(--ds-surface); color: var(--ds-foreground); box-shadow: var(--ds-floating-shadow), 0 0 0 1px var(--ds-floating-border); }
 .mc-search__frame { display: flex; flex-direction: column; width: 100%; overflow: hidden; border-radius: var(--ds-radius-xl); }
 .mc-search__input-row { display: flex; flex: none; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--ds-border); }
+.mc-search__input-row:focus-within { box-shadow: inset 0 -2px var(--p2-ring); }
+.mc-search .mc-search__input-row .mc-search__input:focus-visible { outline: none; }
 .mc-search__input-icon { flex: none; color: var(--ds-muted-foreground); }
 .mc-search__input { flex: 1 1 auto; min-width: 0; border: 0; outline: none; background: transparent; color: var(--ds-foreground); font-size: var(--ds-text-body); }
 .mc-search__input::placeholder { color: var(--ds-muted-foreground); }

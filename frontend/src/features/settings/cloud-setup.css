@@ -24,23 +24,25 @@
 .cloud-setup p { margin: 5px 0 0; color: var(--setup-muted); text-wrap: pretty; font-size: 13px; }
 .cloud-setup :is(a, button) { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; font-size: 13px; }
 .cloud-setup a { color: var(--setup-muted); text-decoration: none; }
-.cloud-setup__group { margin-top: 22px; border: 1px solid var(--setup-border); background: var(--p2-surface, var(--ds-surface)); border-radius: 14px; }
+.cloud-setup__group { margin-top: 22px; border: 1px solid var(--setup-border); background: var(--p2-surface, var(--ds-surface)); border-radius: var(--p2-card-radius); box-shadow: var(--p2-card-shadow); }
 .cloud-setup__group > * { padding: 18px 20px; }
-.cloud-setup__group > * + * { border-top: 1px solid var(--setup-border); }
+.cloud-setup__group > * + * { border-top: 1px solid var(--p2-divider); }
 .cloud-setup :is(summary, button, select) { cursor: pointer; }
 .cloud-setup summary::marker { color: var(--setup-muted); }
 .cloud-setup summary { list-style-position: inside; }
 .cloud-setup details p { margin-top: 10px; }
 .cloud-setup label { display: block; margin-top: 14px; font-size: 13px; }
-.cloud-setup :is(button, select) { border: 1px solid var(--setup-border); background: transparent; padding-inline: 12px; border-radius: 8px; color: inherit; }
+.cloud-setup :is(button, select) { border: 1px solid var(--setup-border); background: transparent; padding-inline: 12px; border-radius: var(--p2-radius); color: inherit; }
+.cloud-setup button:enabled:hover { border-color: var(--p2-muted); }
+.cloud-setup :is(summary, a):hover { color: var(--p2-accent); }
 .cloud-setup :disabled { opacity: .52; cursor: default; }
-.cloud-setup select { display: block; margin-top: 6px; width: 100%; min-height: 38px; outline-offset: 1px; text-overflow: ellipsis; }
+.cloud-setup select { display: block; margin-top: 6px; width: 100%; min-height: 38px; outline-offset: 1px; text-overflow: ellipsis; border-color: var(--p2-field-edge); background: var(--p2-surface); }
 .cloud-setup__saved { display: flex; gap: 6px; align-items: center; margin-top: 12px; }
 .cloud-setup__saved svg { flex: none; }
 .cloud-setup bdi { font-weight: 500; overflow-wrap: anywhere; color: var(--setup-ink); }
-.cloud-setup .cloud-setup__confirm { margin-top: 14px; color: var(--p2-surface, var(--ds-surface)); background: var(--setup-ink); }
+.cloud-setup .cloud-setup__confirm { margin-top: 14px; color: var(--p2-on-primary); background: var(--p2-primary); }
 .cloud-setup :is(button, select, summary, a):focus-visible { outline: 2px solid var(--setup-accent); outline-offset: 3px; }
-.cloud-setup p[role="alert"] { color: var(--setup-ink); margin-top: 12px; }
+.cloud-setup p[role="alert"] { color: var(--p2-danger); margin-top: 12px; }
 .cloud-setup__step { min-width: 0; }
 .cloud-setup__step-head { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
 .cloud-setup__step-index {

@@ -23,7 +23,7 @@
   font: 14px/1.55 var(--p2-font); overflow-wrap: anywhere; box-shadow: var(--p2-popup-shadow);
 }
 .tb-dialog[open] { display: flex; flex-direction: column; }
-.tb-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.tb-dialog::backdrop { background: var(--p2-scrim); }
 .tb-dialog header, .tb-dialog footer, .tb-dialog .tb-actions {
   display: flex; align-items: center; gap: 8px;
 }

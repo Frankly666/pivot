@@ -93,9 +93,9 @@
   }
   [data-orca-chat] [data-composer-toolbar] .pivot-attach { color: var(--chat-foreground); }
   [data-orca-chat] [data-composer-toolbar] .composer-actions { gap: 5px; }
-  [data-orca-chat] [data-composer-toolbar] .composer-actions button {
-    color: var(--chat-canvas);
-    background: var(--chat-foreground-strong);
+  [data-orca-chat] [data-composer-toolbar] .composer-actions button:disabled {
+    color: var(--p2-muted);
+    background: var(--p2-subtle);
   }
   [data-orca-chat] [data-composer-toolbar] button[data-native-chat-critical-action] {
     color: var(--destructive);
@@ -158,7 +158,7 @@
   [data-orca-chat] [data-composer-toolbar] .pivot-attach { color: var(--p2-icon, var(--chat-foreground)); }
   [data-orca-chat] [data-composer-trailing] .task-model,
   [data-orca-chat] .orca-files .pivot-attachment { border-radius: 9px; }
-  [data-orca-chat] [data-composer-toolbar] .composer-actions button:last-child {
+  [data-orca-chat] [data-composer-toolbar] .composer-actions button:last-child:enabled {
     background: var(--p2-primary, var(--chat-foreground));
     color: var(--p2-on-primary, var(--chat-canvas));
   }

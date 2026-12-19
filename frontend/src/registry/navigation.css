@@ -1,20 +1,50 @@
 .mc-rail [data-rail-id], .nav-order-row {
   user-select: none;
-  transition: transform var(--p2-response, 150ms) cubic-bezier(.2,.7,.2,1), background-color 120ms;
+  transition: transform var(--p2-response) var(--p2-ease), background-color var(--p2-response) var(--p2-ease), color var(--p2-response) var(--p2-ease);
 }
 .sa41-shell .mc-rail [data-rail-id="magpie"] .mc-rail__space-label {
   font-size: 10.5px;
   padding: 0;
   letter-spacing: 0;
 }
+/* Keep the 44px hit area. A 4px transparent perimeter gives all glyphs
+   the same 36px selection surface, including the lower rail. */
 @media (min-width: 768px) {
+  :root[data-material] .mc-rail button:is(.mc-rail__space, .mc-rail__icon) {
+    background-clip: padding-box;
+    border: 4px solid transparent;
+    border-radius: calc(var(--p2-radius) + 5px);
+    color: var(--p2-icon);
+  }
+  :root[data-material] .mc-rail button[aria-current] {
+    background-color: var(--p2-ink);
+    color: var(--p2-surface);
+  }
+  :root[data-material] .mc-rail button:not([aria-current], [data-lifted]):hover {
+    background-color: var(--p2-hover);
+    color: var(--p2-ink);
+  }
+  :root[data-material] .mc-rail button:not([data-lifted]):active {
+    background-color: var(--p2-pressed);
+    color: var(--p2-ink);
+  }
+  .sa41-shell .mc-rail button > svg { width: 21px; height: 21px; }
+  .sa41-shell .mc-rail [data-rail-magpie] > svg { width: 22px; height: 22px; }
+  .sa41-shell .mc-rail [data-rail-update] > svg { color: var(--p2-accent); }
+  .mc-rail button[data-schedules-unread]::after { top: 5px; left: calc(50% + 6px); }
+
   .sa41-shell .mc-rail button[data-rail-id] { touch-action: none; -webkit-touch-callout: none; }
   .sa41-shell .mc-rail__spaces .mc-rail__space-label { display: none; }
 }
 /* The rail scrolls and clips horizontal overflow. Portal the hint beside it;
  * neither the hint nor its positioned wrapper should swallow pointer events. */
 [data-radix-popper-content-wrapper]:has(> .mc-rail__tooltip), .mc-rail__tooltip { pointer-events: none; }
-.mc-rail__tooltip { font-family: var(--p2-font); color: white; }
+.mc-rail__tooltip {
+  font: 500 12px/1.5 var(--p2-font);
+  background: var(--p2-ink);
+  color: var(--p2-surface);
+  border-radius: max(5px, var(--p2-radius) - 2px);
+}
 .sa41-shell .mc-rail button[data-lifted], .nav-order-list [data-lifted] {
   z-index: 2;
   transition: none;
@@ -32,7 +62,7 @@
 }
 .mc-rail__more-link[data-schedules-unread]::after { left: 25px; top: calc(50% - 12px); }
 .nav-order-separator { height: 1px; margin: 4px 8px; background: var(--p2-border); }
-.nav-order-backdrop { position: fixed; inset: 0; z-index: 111; background: rgb(0 0 0 / 22%); }
+.nav-order-backdrop { position: fixed; inset: 0; z-index: 111; background: var(--p2-scrim); }
 .nav-order {
   position: fixed;
   z-index: 112;
@@ -95,10 +125,10 @@
 /* Place the read-only status in the existing spare gap, not a new order slot. */
 .mc-rail__footer[data-rail-download-slot] { position: relative; }
 .mc-rail-download {
-  --rail-download-base: #f4f3ff;
-  --rail-download-edge: #c6c8ff;
-  --rail-download-liquid: #e2dfff;
-  --rail-download-ink: #5548e4;
+  --rail-download-base: var(--p2-surface);
+  --rail-download-edge: var(--p2-field-edge);
+  --rail-download-liquid: var(--p2-selected);
+  --rail-download-ink: var(--p2-selection-ink);
   position: absolute;
   inset-block-start: -32px;
   left: 50%;
@@ -111,18 +141,12 @@
   box-sizing: border-box;
   overflow: hidden;
   border: 1px solid var(--rail-download-edge);
-  border-radius: 999px;
+  border-radius: var(--p2-radius);
   color: var(--rail-download-ink);
   background: var(--rail-download-base);
   font: 600 11.5px/16px var(--p2-font, system-ui, sans-serif);
   white-space: nowrap;
   pointer-events: none;
-}
-.dark .mc-rail-download, :root[data-theme^='dark'] .mc-rail-download {
-  --rail-download-base: #262039;
-  --rail-download-edge: #6354a5;
-  --rail-download-liquid: #3b2e61;
-  --rail-download-ink: #d9d2ff;
 }
 .mc-rail-download__fill {
   position: absolute;

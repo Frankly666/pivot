@@ -182,12 +182,12 @@
     letter-spacing: 0;
   }
   .sa41-shell .mc-rail button:is(.mc-rail__icon, .mc-rail__space):is(:active, [aria-current='page']) {
-    background: var(--p2-subtle);
-    color: var(--p2-ink);
-    font-weight: 500;
+    background: var(--p2-selected);
+    color: var(--p2-selection-ink);
+    font-weight: 550;
   }
   .sa41-shell .mc-rail :is(.mc-rail__space, .mc-rail__icon) svg { width: 20px; height: 20px; }
-  /* Optical inset inside the same 20px slot, without resizing brand marks. */
-  .sa41-shell .mc-rail button > svg.lucide { width: 19px; height: 19px; margin-block: .5px; }
+  /* Keep the tab label baseline stable across glyphs. */
+  .sa41-shell .mc-rail button > svg.lucide { width: 21px; height: 21px; margin-block: 0; }
   .sa41-shell .mc-rail .mc-rail__space:not([aria-current]) > * { opacity: 1; }
 }

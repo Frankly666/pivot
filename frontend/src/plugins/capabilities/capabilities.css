@@ -5,7 +5,7 @@
 .caps header { margin-bottom: 12px; flex-wrap: wrap; }
 .caps h2 { flex: 1; font-size: 15px; font-weight: 600; }
 .caps h2 small { font-weight: 400; padding-left: 4px; }
-.caps button { border: 1px solid var(--ds-border); border-radius: 8px; cursor: pointer; padding: 6px 10px; font-size: 13px; font-weight: 500; line-height: 16px; gap: 5px; background: var(--surface); }
+.caps button { border: 1px solid var(--ds-border); border-radius: var(--p2-radius); cursor: pointer; padding: 6px 10px; font-size: 13px; font-weight: 500; line-height: 16px; gap: 5px; background: var(--surface); }
 .caps :is(button, .cap-icon) > svg.lucide { stroke-width: var(--p2-stroke, 1.65); }
 .caps :is(button, input, textarea, select):focus-visible { outline: 2px solid var(--p2-ring, var(--ds-ring)); outline-offset: -2px; }
 .caps button:is(.strong, [role=switch]):focus-visible { outline-offset: 2px; }
@@ -13,17 +13,19 @@
 .caps button:not(:disabled):hover, .caps button[aria-expanded=true] { background: var(--surface-inset); color: var(--text-primary); }
 .caps button:disabled { opacity: .5; cursor: default; }
 .cap-list { border-radius: 12px; background: var(--surface); border: 1px solid var(--ds-border); overflow: hidden; }
-.cap-list > * + *, .cap-catalog article + article, .cap-form, .cap-list article footer { border-top: 1px solid var(--ds-border); }
+.cap-list > * + *, .cap-catalog article + article, .cap-form, .cap-list article footer { border-top: 1px solid var(--p2-divider); }
 .cap-row { padding: 16px; gap: 12px; }
 .cap-icon { width: 32px; height: 32px; flex: none; display: grid; place-items: center; color: var(--p2-icon, var(--text-secondary)); }
 .cap-meta { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cap-meta strong { font-weight: 550; font-size: 14px; }
-.cap-meta code { font: 11px var(--font-mono); color: var(--text-secondary); background: var(--surface-inset); padding: 2px 5px; border-radius: 5px; }
+.cap-meta code { font: 12px/1.5 var(--font-mono); color: var(--text-secondary); background: var(--surface-inset); padding: 2px 5px; border-radius: 5px; }
 .cap-meta p { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; margin-top: 3px; font-size: 12px; }
 .cap-row label { display: grid; justify-items: center; gap: 4px; font-size: 11px; }
 .caps button[role=switch] { width: 30px; height: 18px; border-radius: 10px; border: none; padding: 2px; background: var(--text-secondary); }
 .caps button[role=switch]::before { content: ''; height: 14px; width: 14px; border-radius: 50%; background: var(--surface); }
 .caps button[role=switch][aria-checked=true], .caps button.strong { background: var(--text-primary); color: var(--surface); }
+.caps button[role=tab][aria-selected=true] { color: var(--p2-selection-ink); background: var(--p2-selected); border-color: transparent; }
+.caps button[role=switch]::before { transition: transform var(--p2-response) var(--p2-ease); }
 .caps button[role=switch][aria-checked=true]::before { transform: translateX(12px); }
 .caps button[role=switch]:not(:disabled):hover { background: var(--accent); }
 .cap-form { padding: 18px; background: color-mix(in srgb, var(--surface-inset) 50%, var(--surface)); }
@@ -69,7 +71,9 @@
     justify-content: flex-start;
   }
   .caps button[role=switch]::before { width: 18px; height: 18px; background: var(--p2-on-primary, var(--surface)); }
-  .caps button[role=switch][aria-checked=true]::before { transform: translateX(16px); }
+  .caps button[role=tab][aria-selected=true] { color: var(--p2-selection-ink); background: var(--p2-selected); border-color: transparent; }
+.caps button[role=switch]::before { transition: transform var(--p2-response) var(--p2-ease); }
+.caps button[role=switch][aria-checked=true]::before { transform: translateX(16px); }
   .caps button[role=switch]:not(:disabled):hover { background-clip: padding-box; }
   .caps button[role=switch][aria-checked=false]:not(:disabled):hover { background-color: var(--text-secondary); }
   .caps button.strong:enabled:hover { background: var(--accent-hover); color: var(--accent-contrast); }

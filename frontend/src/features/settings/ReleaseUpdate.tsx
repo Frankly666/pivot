@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useSyncExternalStore } from 'react'
-import { ArrowUpCircle } from 'lucide-react'
+import { Upgrade } from '../../ui/RailIcons'
 import { resolveApiBase } from '../../lib/transport'
 import { RailDownloadStatus, type CurrentUpdateRailProjection, currentRailDownload } from '../../registry/RailDownloadStatus'
 import type { RefObject } from 'react'
@@ -147,13 +147,13 @@ export function ReleaseUpdate({ upper, footer, settings = false }: Props) {
         onFocus={() => { triggerFocused.current = true }}
         onBlur={() => { triggerFocused.current = false }}
         onClick={open}>
-        <ArrowUpCircle aria-hidden size={18} />
+        <Upgrade aria-hidden size={18} />
         <span aria-hidden>{railEntry.label}</span>
       </button>}
     {settings &&
       <button type="button" ref={trigger} className="pivot-update-trigger is-settings"
         title={label} aria-label={label} onClick={open}>
-        {!down && <span aria-hidden="true">↑ </span>}{label}
+        {!down && <Upgrade size={14} aria-hidden />}{label}
       </button>}
     <dialog ref={dialog} aria-labelledby={headline} className="pivot-release__panel pivot-update-panel"
       onClose={() => {

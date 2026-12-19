@@ -89,7 +89,7 @@ function LocalExecutors({
       const row = document.querySelector<HTMLElement>(`.agent-row[data-agent="${id}"]`)
       const first = row?.querySelector<HTMLAnchorElement>('.agent-guide a')
       const probe = detect(id)
-      const destination = (!probe.remote && probe.installed === false ? first : row?.querySelector<HTMLButtonElement>('[aria-label=执行模型]'))
+      const destination = (!probe.remote && probe.installed === false ? first : row?.querySelector<HTMLButtonElement>('[aria-label^=执行模型]'))
         ?? row?.querySelector<HTMLButtonElement>('.agent-expand')
       destination?.focus({ preventScroll: true })
       destination?.scrollIntoView({ block: 'center' })

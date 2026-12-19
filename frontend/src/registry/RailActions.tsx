@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown, ChevronUp, Ellipsis, GripVertical, ListOrdered, Settings } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, Ellipsis, GripVertical, ListOrdered } from 'lucide-react'
+import { Preferences } from '../ui/RailIcons'
 import { Dialog, DropdownMenu as Menu, Tooltip } from 'radix-ui'
 import { views, type RailEntry, type ScreenEntry } from './plugins'
 import type { MainView } from '../features/shell/MainSurface'
@@ -61,7 +62,7 @@ export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainV
       },
     })),
     { id: 'settings', title: '设置', label: '设置', attrs: { 'data-rail-settings': 'true' },
-      glyph: <Settings aria-hidden size={18} />, open: () => onOpenSettings?.() },
+      glyph: <Preferences aria-hidden size={18} />, open: () => onOpenSettings?.() },
   ]
   const active = panel ? 'action:' + panel.id : mainView === 'daily' ? 'chat' : mainView === 'board' ? 'work' : mainView
   const drag = useRailDrag(reorder)

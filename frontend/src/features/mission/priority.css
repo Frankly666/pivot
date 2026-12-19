@@ -1,7 +1,7 @@
 .priority-fixed, .priority-field {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   flex: none;
   color: var(--p2-muted, var(--ds-muted-foreground));
 }
@@ -10,10 +10,10 @@
   justify-content: center;
   width: 60px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: var(--p2-radius);
   white-space: nowrap;
 }
-.priority-field b { font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1.3; }
+.priority-field b { font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1.3; font-variant-numeric: tabular-nums; }
 .priority-field .card__priority-icon, .priority-fixed .card__priority-icon { color: inherit; }
 .priority-field[data-priority="0"], .priority-failure { color: var(--p2-danger, var(--danger)); }
 .priority-field:hover { background: var(--p2-hover, var(--ds-surface-hover)); }

@@ -138,10 +138,10 @@
 .quick-dispatch textarea { display: block; width: 100%; background: transparent; border: 0; padding: 0; outline: none; color: var(--ds-foreground, var(--text-primary)); font-size: 13px; line-height: 20px; min-height: 38px; max-height: 140px; resize: none; }
 .quick-dispatch textarea::placeholder, .quick-dispatch__bar { color: var(--ds-muted-foreground, var(--text-secondary)); }
 .quick-dispatch__bar { display: flex; align-items: center; justify-content: space-between; font-size: 11px; margin-top: 6px; }
-.quick-dispatch button { display: grid; place-items: center; color: var(--ds-page-canvas, var(--surface)); background: var(--ds-foreground, var(--text-primary)); width: 26px; height: 26px; border-radius: 50%; cursor: pointer; transition: opacity 150ms ease, transform 120ms ease; }
+.quick-dispatch button { display: grid; place-items: center; color: var(--ds-page-canvas, var(--surface)); background: var(--ds-foreground, var(--text-primary)); width: 26px; height: 26px; border-radius: 50%; cursor: pointer; transition: opacity var(--p2-response) var(--p2-ease); }
 .quick-dispatch button:enabled:hover { opacity: .88; }
-.quick-dispatch button:enabled:active { transform: scale(.94); }
-.quick-dispatch button:disabled { opacity: .28; cursor: default; }
+.quick-dispatch button:enabled:active { opacity: .72; }
+.quick-dispatch button:disabled { opacity: .42; cursor: default; }
 .quick-dispatch p { margin-top: 6px; font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
 
 /* Shared desktop scale. Preserve the hit area while insetting the selection. */
@@ -155,11 +155,10 @@
 .sa41-shell .sa41-card { margin:0; border-radius:0; box-shadow:none }
 .sa41-shell .mc-rail { padding-top:12px; background:var(--ds-page-canvas); border-right:1px solid var(--pivot-hairline) }
 .sa41-shell .mc-rail__spaces { gap:6px; margin-top:10px }
-.sa41-shell .mc-rail__space { border-radius:12px; gap:5px; border:4px solid transparent; background-clip:padding-box; color:var(--ds-foreground) }
-.sa41-shell .mc-rail__space:not([aria-current]):not(:hover) > * { opacity:.67 }
+.sa41-shell .mc-rail__space { border-radius:var(--p2-card-radius); gap:5px; border:4px solid transparent; background-clip:padding-box; color:var(--ds-foreground) }
 .sa41-shell .mc-rail__space:hover { background:var(--pivot-wash) padding-box }
 .sa41-shell .mc-rail__space[aria-current] { background:color-mix(in srgb,var(--ds-foreground) 9%,transparent) padding-box; color:var(--ds-foreground) }
-.sa41-shell .mc-rail__space-label { font-size:11px; line-height:14px; letter-spacing:.04em }
+.sa41-shell .mc-rail__space-label { font-size:12px; line-height:14px; letter-spacing:.04em; font-weight:500 }
 .sa41-shell .mc-rail__space:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
 .pivot-workspace .col__title { font-size:13px }
 .pivot-workspace .col__hint { padding:24px 6px; font-size:12px; color:var(--ds-muted-foreground) }
@@ -196,13 +195,40 @@
     min-width: 0;
   }
 }
-/* Preserve the 20px slot, caption baseline and full button dimensions.
-   Only the line art is inset; the Pivot and Magpie marks are not rail glyphs. */
+/* Keep the glyph inset independent of the rail hit area and brand marks. */
 .sa41-shell .mc-rail__space > .mc-rail__glyph { display:block; flex:none; margin-block:1px; stroke-width:var(--p2-stroke, 1.65) }
-.sa41-shell .mc-rail__space-label { font-size:12px; font-weight:500 }
 .sa41-shell :is(button,a,select,summary):focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+/* Use Pivot's reading colours as inputs to Orca's own appearance formulas.
+   The transcript, composer and portalled menus need the same sources. */
+:is([data-orca-chat], [data-orca-chat-portal]) {
+  --background: var(--p2-surface);
+  --foreground: var(--p2-ink);
+  --muted-foreground: var(--p2-muted);
+  --chat-muted-foreground: var(--p2-muted);
+  --chat-focus-ring: var(--p2-ring);
+}
+.sa41-shell [data-orca-chat] .native-chat-markdown p { text-wrap: pretty; }
+.sa41-shell [data-orca-chat] .native-chat-markdown blockquote {
+  color: var(--p2-muted);
+  border-inline-start: 2px solid var(--p2-field-edge);
+  padding-inline-start: .9em;
+}
+.sa41-shell [data-orca-chat] .native-chat-markdown :is(th, td) {
+  border-color: var(--p2-divider);
+  font-variant-numeric: tabular-nums;
+  vertical-align: top;
+}
+.sa41-shell [data-orca-chat] .native-chat-markdown th { background: var(--p2-subtle); font-weight: 550; }
+.sa41-shell [data-orca-chat] .native-chat-markdown li::marker { color: var(--p2-muted); }
+.sa41-shell [data-orca-chat] .native-chat-markdown :not(pre) > code {
+  background: var(--p2-subtle);
+  border-color: var(--p2-divider);
+  border-radius: 5px;
+}
+.sa41-shell [data-orca-chat] .native-chat-markdown a { text-underline-offset: .18em; }
+.sa41-shell [data-orca-chat] .native-chat-markdown img { max-width: 100%; height: auto; }
 .sa41-shell :is(.pivot-result,.native-chat-markdown,.pivot-report) { min-width:0; overflow-wrap:anywhere }
-.sa41-shell :is(.native-chat-markdown,.pivot-result,.pivot-report) pre { overflow-x:auto; white-space:pre; max-width:100%; padding:12px; background:var(--surface-inset); border-radius:8px; line-height:1.65 }
+.sa41-shell :is(.native-chat-markdown,.pivot-result,.pivot-report) pre { overflow-x:auto; white-space:pre; max-width:100%; padding:12px 14px; background:var(--p2-sidebar); border-radius:var(--p2-radius); line-height:1.65; tab-size:4; font-variant-ligatures:none }
 .sa41-shell .native-chat-markdown pre code { padding:0; background:transparent }
 .sa41-shell .trace-detail pre { white-space:pre-wrap; overflow-wrap:anywhere }
 .sa41-shell :is(.trace,.daily-scroll,.agent-settings,.col__scroll) { scrollbar-width:thin; scrollbar-color:var(--ds-scrollbar-thumb) transparent }

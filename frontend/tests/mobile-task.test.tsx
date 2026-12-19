@@ -53,7 +53,7 @@ describe('单卡窄屏入口', () => {
     const readonly: WalkerDto = { ...worker, job_id: 'job-2', readonly_only: true, access: 'readonly' }
     const html = view(worker, readonly)
     expect(html).toContain('aria-label="选择执行节点"')
-    expect(html).toContain('aria-label="复制工作区路径"')
+    expect(html).toContain(`aria-label="复制工作区路径，${worker.workspace_path}"`)
     expect(html).toContain(worker.workspace_path)
     expect(html).not.toContain('尝试恢复原会话')
     expect(view({ ...worker, executor: 'claude-code' })).toContain('尝试恢复原会话')

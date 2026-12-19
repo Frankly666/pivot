@@ -12,8 +12,8 @@ const names = ['紧急', '高', '普通', '低'] as const
 export function PriorityIcon({ priority }: { readonly priority: number }) {
   return <svg className="card__priority-icon" data-mc="priority-icon" data-priority={priority}
     viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
-    {[6, 9, 12].map((height, index) => <rect key={index} x={2 + index * 4.25} y={14 - height}
-      width="3.5" height={height} rx="1" opacity={index < 3 - priority ? 1 : 0.3} />)}
+    {[5, 8.5, 12].map((height, index) => <rect key={index} x={1.5 + index * 5} y={14 - height}
+      width="3" height={height} rx=".85" opacity={index < 3 - priority ? 1 : 0.3} />)}
   </svg>
 }
 

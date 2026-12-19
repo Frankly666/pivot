@@ -40,7 +40,7 @@ const NATIVE_CHAT_APPEARANCE_STYLE: CSSProperties = {
   '--chat-estimated-chars-per-line': 96,
   '--chat-estimated-spacing-scale': 1,
   '--chat-code-font-family': 'var(--font-mono)',
-  '--chat-font-family': '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
+  '--chat-font-family': 'var(--font-sans)',
   '--chat-foreground-mix': '88%',
   '--chat-strong-mix': '98%',
 } as CSSProperties
@@ -305,7 +305,7 @@ export function OrcaChatView({
               shares this scope, whose parent carries the measured vars. */}
           <div className="relative flex min-h-0 flex-1 flex-col bg-chat-pane">
           <div className="relative min-h-[var(--native-chat-worker-chip-room,0px)] flex-1">
-            <div ref={scrollRef} onScroll={onScroll} data-native-chat-scroll data-reading-history={showJump || undefined}
+            <div ref={scrollRef} onScroll={onScroll} role="region" data-native-chat-scroll data-reading-history={showJump || undefined}
               aria-label={translate('components.native-chat.transcriptLabel', 'Conversation')}
               className="scrollbar-sleek relative h-full overflow-x-hidden overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges] focus-visible:outline-none">
               <div className="native-chat-transcript-inset overflow-x-clip pt-10 pb-[calc(var(--spacing)*8+var(--native-chat-worker-chip-room,0px))] px-3 sm:px-4">

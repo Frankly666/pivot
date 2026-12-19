@@ -73,7 +73,7 @@ function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispa
         <button type="button" aria-label="刷新模型目录" aria-disabled={busy}
           className="agent-header-btn" onClick={() => void update()}>
           <RefreshCw size={14} aria-hidden="true" className={request?.phase === 'refreshing' ? 'animate-spin' : undefined} />
-          {request?.phase === 'refreshing' ? '刷新中…' : '刷新目录'}
+          {request?.phase === 'refreshing' ? '刷新中…' : '刷新模型目录'}
         </button>
       </div>
       <p>负责对话和任务分派，不改变工作机的执行模型。</p>

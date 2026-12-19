@@ -11,7 +11,7 @@
   min-height:34px; justify-content:center; padding:5px 11px; font-weight:500;
   border:1px solid var(--p2-border); border-radius:var(--p2-radius);
   background:var(--p2-surface); font-size:13px; cursor:pointer;
-  transition:background-color var(--p2-response),border-color var(--p2-response);
+  transition:background-color var(--p2-response) var(--p2-ease),border-color var(--p2-response) var(--p2-ease);
 }
 .sc-ui button:disabled { opacity:.6; cursor:default }
 .sc-ui button.sc-icon { padding:0; width:34px; border-color:transparent; background:none }
@@ -21,7 +21,7 @@
   .sc-ui button:enabled:hover { background:var(--p2-hover) }
   .sc-ui button.sc-primary:enabled:hover { background:color-mix(in srgb,var(--p2-primary) 91%,var(--p2-ink)) }
 }
-.sc-ui button:enabled:active { filter:brightness(.93) }
+.sc-ui button:enabled:active { box-shadow:inset 0 0 0 1px currentColor }
 .sc-ui :is(button,input,textarea,select):focus-visible { outline:2px solid var(--p2-ring); outline-offset:1px }
 .sc-ui :is(input,textarea,select) {
   padding:8px 10px; border:1px solid var(--p2-border); border-radius:var(--p2-radius);
@@ -37,7 +37,8 @@
 .sc-list { width:100%; flex:1; overflow:auto; min-height:0; padding:24px max(24px,(100% - 1040px)/2) 48px }
 .sc-tools { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:21px }
 .sc-filters { display:flex; flex-wrap:wrap; gap:3px }
-.sc-filters button { background:none; border:0 }
+.sc-filters button { background:none; border:0; font-weight:500 }
+.sc-filters button[aria-pressed=true] { font-weight:600 }
 .sc-search { position:relative }
 .sc-search svg { position:absolute; left:11px; color:var(--p2-muted); pointer-events:none }
 .sc-search input { padding-left:36px; min-height:34px; font-size:13px; padding-block:6px }
@@ -46,7 +47,7 @@
 .sc-blank h2 { font-size:16px; margin-bottom:4px }
 .sc-ui .sc-note { color:var(--p2-accent); margin-bottom:14px }
 .sc-ui h2.sc-section { color:var(--p2-muted); font-size:13px; letter-spacing:0; margin:22px 3px 8px }
-.sc-card { background:var(--p2-surface); border:1px solid var(--p2-border); border-top:0 }
+.sc-card { background:var(--p2-surface); border:1px solid var(--p2-card-edge); border-top:0 }
 .sc-card[data-first] { border-top:1px solid var(--p2-border); border-radius:var(--p2-card-radius) var(--p2-card-radius) 0 0 }
 .sc-card[data-last] { border-bottom-right-radius:var(--p2-card-radius); border-bottom-left-radius:var(--p2-card-radius) }
 .sc-ui button.sc-row {
@@ -89,7 +90,7 @@
   background:var(--p2-surface); box-shadow:var(--p2-popup-shadow); border:1px solid var(--p2-border);
   border-radius:var(--p2-panel-radius); max-height:calc(100dvh - 24px); overflow:hidden;
 }
-.sc-modal::backdrop { background:rgb(12 19 32 / .26) }
+.sc-modal::backdrop { background:var(--p2-scrim) }
 .sc-modal > form { display:flex; flex-direction:column; max-height:calc(100dvh - 26px); min-height:0 }
 .sc-modal :is(.sc-head,footer) { padding:12px 20px; flex:none }
 .sc-modal footer { display:flex; gap:8px; justify-content:flex-end; border-top:1px solid var(--p2-border) }

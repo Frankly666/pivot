@@ -13,7 +13,7 @@ import { displaySummary } from './summaryText'
  *   summary = kernel blocker / latest_result / next_action; updated_at → relative time.
  *   The priority picker is independent of the title/detail action.
  */
-import { ArrowUpRight, CircleCheck, Clock3, Eye, Folder, MessageCircle, Monitor } from 'lucide-react'
+import { ArrowUpRight, CircleCheck, Clock3, Hourglass, Eye, Folder, MessageCircle, Monitor } from 'lucide-react'
 import type { GateDto, WorkItemDto } from '../../contracts/api'
 import { statusOf, statusWord, StatusIcon } from '../../ui/StatusIcon'
 import { SummaryMarkdown } from '../../lib/markdown'
@@ -135,6 +135,7 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
             <TaskPriorityEditor desktop={desktop} item={item} connected={connected} save={onPriority} />
             <span className="card__activity" aria-label={statusText}>
               {status === 'running' && item.state === 'queued' ? <Clock3 className="status-icon" data-status="queued" size={14} aria-hidden />
+                : status === 'running' && item.state === 'waiting' ? <Hourglass className="status-icon" data-status="waiting" size={14} aria-hidden />
                 : status === 'done' ? <CircleCheck className="status-icon" data-status="done" size={14} aria-hidden /> : <StatusIcon kind={status} />}
               <span className="card__activity-word">{statusText}</span>
             </span>
