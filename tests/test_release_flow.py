@@ -51,32 +51,94 @@ def load_isolated_runner():
     return load_module("packaging/acceptance/isolated_runner.py", "pivot_isolated_runner_under_test")
 
 
-def write_ustar(path, entries):
-    with tarfile.open(path, "w", format=tarfile.USTAR_FORMAT) as archive:
-        for name, data in entries:
-            member = tarfile.TarInfo(name)
-            member.mode, member.size = 0o644, len(data)
-            archive.addfile(member, io.BytesIO(data))
-
-
-def write_tar_member(path, entries, *, kind, linkname=""):
-    with tarfile.open(path, "w", format=tarfile.USTAR_FORMAT) as archive:
-        for name, data in entries:
-            member = tarfile.TarInfo(name)
-            member.mode, member.size = 0o644, len(data)
-            if kind == "link" and name == "files/install/pivot.py":
-                member.type, member.linkname, member.size = tarfile.SYMTYPE, linkname, 0
-                archive.addfile(member)
-            else:
-                archive.addfile(member, io.BytesIO(data))
-
-
 def tar_bytes(entries):
     payload = io.BytesIO()
     with tarfile.open(fileobj=payload, mode="w", format=tarfile.USTAR_FORMAT) as archive:
         for member, data in entries:
             archive.addfile(member, io.BytesIO(data) if data is not None else None)
     return payload.getvalue()
+
+
+def regular_tar_entry(name, data):
+    member = tarfile.TarInfo(name)
+    member.mode, member.size = 0o644, len(data)
+    return member, data
+
+
+def special_tar_entry(name, kind, *, linkname=""):
+    member = tarfile.TarInfo(name)
+    member.mode, member.type, member.linkname, member.size = 0o644, kind, linkname, 0
+    return member, None
+
+
+def write_tar(path, entries):
+    Path(path).write_bytes(tar_bytes(entries))
+
+
+def init_git_repo(path):
+    path.mkdir()
+    subprocess.run(["git", "-C", str(path), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(path), "config", "user.email", "test@example.com"], check=True)
+    subprocess.run(["git", "-C", str(path), "config", "user.name", "Test"], check=True)
+    return path
+
+
+def commit_all(repo, message):
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "commit.gpgsign=false",
+                    "commit", "-q", "-m", message], check=True)
+    return subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+
+
+def repo_with_previous_bootstrap(tmp_path, previous_bootstrap, current_bootstrap=b"current bootstrap\n"):
+    repo = init_git_repo(tmp_path / "repo")
+    (repo / "install").mkdir()
+    (repo / "install" / "pivot.py").write_bytes(previous_bootstrap)
+    (repo / "README.md").write_text("previous\n", encoding="ascii")
+    previous_commit = commit_all(repo, "previous")
+    (repo / "install" / "pivot.py").write_bytes(current_bootstrap)
+    (repo / "README.md").write_text("current\n", encoding="ascii")
+    current_commit = commit_all(repo, "current")
+    return repo, previous_commit, current_commit
+
+
+_DEFAULT = object()
+
+
+def bootstrap_manifest(bootstrap, *, digest=_DEFAULT, size=_DEFAULT, drop=(), **overrides):
+    document = {
+        "v": 1, "purpose": "pivot-intranet-source-v1", "channel": "stable",
+        "mode": "intranet-http", "version": "0.1.7", "sequence": 1,
+        "bootstrap_sha256": sha(bootstrap) if digest is _DEFAULT else digest,
+        "bootstrap_size": len(bootstrap) if size is _DEFAULT else size,
+        "files": {"frontend/dist/index.html": sha(b"page")},
+    }
+    document.update(overrides)
+    for key in drop:
+        document.pop(key, None)
+    return canonical_json(document)
+
+
+def canonical_source_entries(manifest, extra=()):
+    return [
+        regular_tar_entry("manifest.json", manifest),
+        regular_tar_entry("files/frontend/dist/index.html", b"page"),
+        regular_tar_entry("files/frontend/dist/assets/main.js", b"script"),
+        regular_tar_entry("files/wheelhouse/example.whl", b"wheel"),
+        *extra,
+    ]
+
+
+def write_bootstrap_tar(path, manifest, extra=()):
+    write_tar(path, canonical_source_entries(manifest, extra))
+
+
+def forbid_run(monkeypatch):
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("git must not run before validation succeeds")
+
+    monkeypatch.setattr(flow, "run", forbidden)
 
 
 @contextmanager
@@ -91,35 +153,399 @@ def regular_from_disk(path, *, admin=False, maximum=128 * 1024 * 1024):
         os.close(fd)
 
 
-def test_extract_bootstrap_scans_the_complete_previous_source_tar(tmp_path):
-    bootstrap = b"#!/usr/bin/env python3\nprint('bootstrap')\n"
-    manifest = canonical_json({"v": 1, "bootstrap_sha256": sha(bootstrap)})
-    source = tmp_path / "source.tar"
-    write_ustar(source, [
-        ("manifest.json", manifest),
-        ("files/frontend/dist/index.html", b"page"),
-        ("files/frontend/dist/assets/main.js", b"script"),
-        ("files/install/pivot.py", bootstrap),
-        ("files/wheelhouse/example.whl", b"wheel"),
-    ])
-    assert flow.extract_bootstrap(source) == bootstrap
+def test_extract_bootstrap_reads_previous_commit_not_current_head(tmp_path):
+    previous_bootstrap = b"#!/usr/bin/env python3\nprint('previous')\n"
+    current_bootstrap = b"#!/usr/bin/env python3\nprint('current')\n"
+    repo, previous, current = repo_with_previous_bootstrap(
+        tmp_path, previous_bootstrap, current_bootstrap)
+    assert previous != current
+    assert (repo / "install" / "pivot.py").read_bytes() == current_bootstrap
 
-    symlink = tmp_path / "symlink.tar"
-    write_tar_member(symlink, [
-        ("manifest.json", manifest),
-        ("files/install/pivot.py", bootstrap),
-    ], kind="link", linkname="/etc/passwd")
-    with pytest.raises(RuntimeError, match="non-regular"):
-        flow.extract_bootstrap(symlink)
+    manifest = bootstrap_manifest(
+        previous_bootstrap,
+        files={"frontend/dist/index.html": sha(b"page")})
+    source = tmp_path / "pivot-0.1.7-linux-amd64-source.tar"
+    write_bootstrap_tar(source, manifest)
+    with tarfile.open(source, "r:") as archive:
+        assert "files/install/pivot.py" not in archive.getnames()
+    assert flow.extract_bootstrap(source, repo, previous) == previous_bootstrap
+
+
+def test_extract_bootstrap_rejects_missing_duplicate_and_malformed_manifests(tmp_path, monkeypatch):
+    forbid_run(monkeypatch)
+    repo, previous = tmp_path / "unused", "a" * 40
+    bootstrap = b"bootstrap bytes\n"
+    valid = bootstrap_manifest(bootstrap)
+
+    missing = tmp_path / "missing.tar"
+    write_tar(missing, [regular_tar_entry("files/frontend/dist/index.html", b"page")])
+    with pytest.raises(RuntimeError, match="missing its manifest"):
+        flow.extract_bootstrap(missing, repo, previous)
 
     duplicate = tmp_path / "duplicate.tar"
-    write_ustar(duplicate, [
-        ("manifest.json", manifest),
-        ("files/install/pivot.py", bootstrap),
-        ("files/install/pivot.py", bootstrap),
+    write_tar(duplicate, [
+        regular_tar_entry("manifest.json", valid),
+        regular_tar_entry("manifest.json", valid),
     ])
     with pytest.raises(RuntimeError, match="duplicated"):
-        flow.extract_bootstrap(duplicate)
+        flow.extract_bootstrap(duplicate, repo, previous)
+
+    oversized = tmp_path / "oversized-manifest.tar"
+    write_tar(oversized, [regular_tar_entry("manifest.json", b" " * (flow.MIB + 1))])
+    with pytest.raises(RuntimeError, match="manifest is too large"):
+        flow.extract_bootstrap(oversized, repo, previous)
+
+    truncated = tmp_path / "truncated-manifest.tar"
+    member = tarfile.TarInfo("manifest.json")
+    member.mode, member.size = 0o644, len(valid)
+    truncated.write_bytes(member.tobuf(tarfile.USTAR_FORMAT) + valid[:10])
+    with pytest.raises(RuntimeError, match="truncat"):
+        flow.extract_bootstrap(truncated, repo, previous)
+
+    invalid_json = tmp_path / "invalid-json.tar"
+    write_tar(invalid_json, [regular_tar_entry("manifest.json", b"{not json")])
+    with pytest.raises(RuntimeError, match="valid JSON"):
+        flow.extract_bootstrap(invalid_json, repo, previous)
+
+    for index, raw in enumerate((b"[]", b'"manifest"', b"null", b"123")):
+        non_object = tmp_path / f"non-object-{index}.tar"
+        write_tar(non_object, [regular_tar_entry("manifest.json", raw)])
+        with pytest.raises(RuntimeError, match="JSON object"):
+            flow.extract_bootstrap(non_object, repo, previous)
+
+
+@pytest.mark.parametrize("manifest", [
+    bootstrap_manifest(b"bootstrap", drop=("bootstrap_sha256",)),
+    bootstrap_manifest(b"bootstrap", drop=("bootstrap_size",)),
+    bootstrap_manifest(b"bootstrap", digest="A" * 64),
+    bootstrap_manifest(b"bootstrap", digest="a" * 63),
+    bootstrap_manifest(b"bootstrap", digest="a" * 65),
+    bootstrap_manifest(b"bootstrap", digest="g" * 64),
+    bootstrap_manifest(b"bootstrap", digest=123),
+    bootstrap_manifest(b"bootstrap", digest=None),
+    bootstrap_manifest(b"bootstrap", size=True),
+    bootstrap_manifest(b"bootstrap", size=False),
+    bootstrap_manifest(b"bootstrap", size="9"),
+    bootstrap_manifest(b"bootstrap", size=0),
+    bootstrap_manifest(b"bootstrap", size=-1),
+    bootstrap_manifest(b"bootstrap", size=flow.MIB + 1),
+    bootstrap_manifest(b"bootstrap", size=float(len(b"bootstrap"))),
+    bootstrap_manifest(b"bootstrap", size=None),
+])
+def test_extract_bootstrap_rejects_invalid_manifest_fields(tmp_path, monkeypatch, manifest):
+    forbid_run(monkeypatch)
+    source = tmp_path / "source.tar"
+    write_bootstrap_tar(source, manifest)
+    with pytest.raises(RuntimeError, match="bootstrap_sha256|bootstrap_size"):
+        flow.extract_bootstrap(source, tmp_path / "unused", "a" * 40)
+
+
+@pytest.mark.parametrize("commit", ["A" * 40, "a" * 39, "a" * 41, "HEAD", "v0.1.7", "", None, 123])
+def test_extract_bootstrap_requires_full_lowercase_previous_commit(tmp_path, monkeypatch, commit):
+    forbid_run(monkeypatch)
+    bootstrap = b"bootstrap\n"
+    source = tmp_path / "source.tar"
+    write_bootstrap_tar(source, bootstrap_manifest(bootstrap))
+    with pytest.raises(RuntimeError, match="40-character SHA"):
+        flow.extract_bootstrap(source, tmp_path / "unused", commit)
+
+
+def test_extract_bootstrap_verifies_git_size_and_digest(tmp_path):
+    bootstrap = b"#!/usr/bin/env python3\nprint('previous')\n"
+    repo, previous, _ = repo_with_previous_bootstrap(tmp_path, bootstrap)
+    wrong_size = tmp_path / "wrong-size.tar"
+    write_bootstrap_tar(wrong_size, bootstrap_manifest(bootstrap, size=len(bootstrap) + 1))
+    with pytest.raises(RuntimeError, match="size does not match"):
+        flow.extract_bootstrap(wrong_size, repo, previous)
+    wrong_digest = tmp_path / "wrong-digest.tar"
+    write_bootstrap_tar(wrong_digest, bootstrap_manifest(bootstrap, digest=sha(b"other")))
+    with pytest.raises(RuntimeError, match="digest does not match"):
+        flow.extract_bootstrap(wrong_digest, repo, previous)
+
+
+def test_extract_bootstrap_rechecks_blob_length_and_digest_after_read(tmp_path, monkeypatch):
+    bootstrap = b"#!/usr/bin/env python3\nprint('previous')\n"
+    repo, previous, _ = repo_with_previous_bootstrap(tmp_path, bootstrap)
+    source = tmp_path / "source.tar"
+    write_bootstrap_tar(source, bootstrap_manifest(bootstrap))
+    seen = []
+
+    def fake_run(argv, **kwargs):
+        seen.append(([str(item) for item in argv], kwargs))
+        if argv[3:5] == ["cat-file", "-s"]:
+            return str(len(bootstrap))
+        if argv[3:5] == ["cat-file", "blob"]:
+            assert kwargs.get("binary") is True
+            return fake_run.blob
+        raise AssertionError(argv)
+
+    monkeypatch.setattr(flow, "run", fake_run)
+    fake_run.blob = bootstrap[:-1]
+    with pytest.raises(RuntimeError, match="size does not match"):
+        flow.extract_bootstrap(source, repo, previous)
+    fake_run.blob = b"x" * len(bootstrap)
+    with pytest.raises(RuntimeError, match="digest does not match"):
+        flow.extract_bootstrap(source, repo, previous)
+    assert [call[0][3:5] for call in seen] == [
+        ["cat-file", "-s"], ["cat-file", "blob"], ["cat-file", "-s"], ["cat-file", "blob"]]
+
+
+def test_extract_bootstrap_rejects_unsafe_entries_after_a_valid_manifest(tmp_path, monkeypatch):
+    forbid_run(monkeypatch)
+    bootstrap = b"bootstrap bytes\n"
+    manifest = bootstrap_manifest(bootstrap)
+    cases = (
+        ("parent-path", [regular_tar_entry("files/../escape", b"x")], "unsafe path"),
+        ("absolute-path", [regular_tar_entry("/manifest.json", b"x")], "unsafe path"),
+        ("backslash-path", [regular_tar_entry("files\\escape", b"x")], "unsafe path"),
+        ("symlink", [special_tar_entry("files/link", tarfile.SYMTYPE, linkname="/etc/passwd")],
+         "non-regular"),
+        ("hardlink", [special_tar_entry("files/hard", tarfile.LNKTYPE, linkname="manifest.json")],
+         "non-regular"),
+        ("directory", [special_tar_entry("files/dir", tarfile.DIRTYPE)], "non-regular"),
+        ("fifo", [special_tar_entry("files/fifo", tarfile.FIFOTYPE)], "non-regular"),
+    )
+    for label, tail, pattern in cases:
+        source = tmp_path / f"{label}.tar"
+        write_bootstrap_tar(source, manifest, tail)
+        with pytest.raises(RuntimeError, match=pattern):
+            flow.extract_bootstrap(source, tmp_path / "unused", "a" * 40)
+
+
+def test_extract_bootstrap_rejects_embedded_bootstrap_and_tar_bounds(tmp_path, monkeypatch):
+    forbid_run(monkeypatch)
+    bootstrap = b"bootstrap bytes\n"
+    manifest = bootstrap_manifest(bootstrap)
+
+    embedded = tmp_path / "embedded.tar"
+    write_bootstrap_tar(
+        embedded, manifest, [regular_tar_entry("files/install/pivot.py", bootstrap)])
+    with pytest.raises(RuntimeError, match="embedded bootstrap"):
+        flow.extract_bootstrap(embedded, tmp_path / "unused", "a" * 40)
+
+    too_many = tmp_path / "too-many.tar"
+    write_bootstrap_tar(too_many, manifest, [
+        regular_tar_entry(f"files/empty-{index}.txt", b"") for index in range(8000)
+    ])
+    with pytest.raises(RuntimeError, match="too many members"):
+        flow.extract_bootstrap(too_many, tmp_path / "unused", "a" * 40)
+
+    oversized = tmp_path / "oversized-member.tar"
+    member = tarfile.TarInfo("files/huge.bin")
+    member.mode, member.size = 0o644, flow.SOURCE_LIMIT + 1
+    oversized.write_bytes(member.tobuf(tarfile.USTAR_FORMAT))
+    with pytest.raises(RuntimeError, match="member is too large"):
+        flow.extract_bootstrap(oversized, tmp_path / "unused", "a" * 40)
+
+
+def test_extract_bootstrap_missing_object_or_path_never_falls_back(tmp_path):
+    head_bootstrap = b"current head bootstrap\n"
+    repo, previous, _ = repo_with_previous_bootstrap(
+        tmp_path, b"previous bootstrap\n", head_bootstrap)
+    source = tmp_path / "source.tar"
+    write_bootstrap_tar(source, bootstrap_manifest(head_bootstrap))
+    with pytest.raises(RuntimeError, match="missing|unreadable"):
+        flow.extract_bootstrap(source, repo, "f" * 40)
+
+    missing_path = init_git_repo(tmp_path / "missing-path")
+    (missing_path / "README.md").write_text("no bootstrap\n", encoding="ascii")
+    commit_without_path = commit_all(missing_path, "without bootstrap")
+    (missing_path / "install").mkdir()
+    (missing_path / "install" / "pivot.py").write_bytes(head_bootstrap)
+    commit_all(missing_path, "add bootstrap")
+    with pytest.raises(RuntimeError, match="missing|unreadable"):
+        flow.extract_bootstrap(source, missing_path, commit_without_path)
+
+
+def test_extract_bootstrap_rejects_non_blob_previous_path(tmp_path):
+    repo = init_git_repo(tmp_path / "tree-path")
+    (repo / "install" / "pivot.py").mkdir(parents=True)
+    (repo / "install" / "pivot.py" / "child.txt").write_text("not a blob\n", encoding="ascii")
+    tree_commit = commit_all(repo, "tree at bootstrap path")
+    tree_size = int(subprocess.check_output(
+        ["git", "-C", str(repo), "cat-file", "-s", f"{tree_commit}:install/pivot.py"],
+        text=True).strip())
+    (repo / "install" / "pivot.py" / "child.txt").unlink()
+    (repo / "install" / "pivot.py").rmdir()
+    (repo / "install" / "pivot.py").write_bytes(b"head bootstrap\n")
+    commit_all(repo, "file at bootstrap path")
+    source = tmp_path / "source.tar"
+    write_bootstrap_tar(source, bootstrap_manifest(b"tree", size=tree_size))
+    with pytest.raises(RuntimeError, match="not a blob"):
+        flow.extract_bootstrap(source, repo, tree_commit)
+
+
+def test_extract_bootstrap_hardens_git_and_ignores_replace_refs(tmp_path, monkeypatch):
+    previous_bootstrap = b"previous bootstrap\n"
+    current_bootstrap = b"current bootstrap\n"
+    repo, previous, current = repo_with_previous_bootstrap(
+        tmp_path, previous_bootstrap, current_bootstrap)
+    subprocess.run(["git", "-C", str(repo), "replace", previous, current], check=True)
+    assert subprocess.check_output(
+        ["git", "-C", str(repo), "cat-file", "blob", f"{previous}:install/pivot.py"]
+    ) == current_bootstrap
+    source = tmp_path / "source.tar"
+    write_bootstrap_tar(source, bootstrap_manifest(previous_bootstrap))
+    monkeypatch.setenv("GH_TOKEN", "gh-secret")
+    monkeypatch.setenv("GITHUB_TOKEN", "github-secret")
+    real_run = flow.run
+    calls = []
+
+    def spy(argv, **kwargs):
+        calls.append(([str(item) for item in argv], dict(kwargs)))
+        return real_run(argv, **kwargs)
+
+    monkeypatch.setattr(flow, "run", spy)
+    assert flow.extract_bootstrap(source, repo, previous) == previous_bootstrap
+    assert [command[3:5] for command, _ in calls] == [["cat-file", "-s"], ["cat-file", "blob"]]
+    for command, kwargs in calls:
+        assert command[:3] == ["git", "-C", str(repo)]
+        assert command[5] == f"{previous}:install/pivot.py"
+        env = kwargs["env"]
+        assert env["GIT_NO_REPLACE_OBJECTS"] == "1"
+        assert env["GIT_NO_LAZY_FETCH"] == "1"
+        assert env["GIT_ALLOW_PROTOCOL"] == "empty"
+        assert "GH_TOKEN" not in env and "GITHUB_TOKEN" not in env
+
+
+def previous_release_fixture(tmp_path, *, bootstrap=b"previous bootstrap\n",
+                             current=b"current bootstrap\n"):
+    repo, previous_commit, current_commit = repo_with_previous_bootstrap(
+        tmp_path, bootstrap, current)
+    tree = subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", f"{previous_commit}^{{tree}}"],
+        text=True).strip()
+    tag, version = "v0.1.7", "0.1.7"
+    source_name = f"pivot-{version}-linux-amd64-source.tar"
+    source = tmp_path / "artifacts" / source_name
+    source.parent.mkdir(parents=True)
+    write_bootstrap_tar(source, bootstrap_manifest(bootstrap))
+    source_raw = source.read_bytes()
+    index_raw = canonical_json({
+        "v": 1, "source": installer.NATIVE, "version": version, "tag": tag,
+        "commit": previous_commit, "tree": tree, "sequence": 1,
+        "source_name": source_name, "source_sha256": sha(source_raw),
+        "source_size": len(source_raw), "manifest": {"archive_sha256": "b" * 64},
+    })
+    proof_raw = b'{"fixture":true}\n'
+    artifacts = {flow.INDEX: index_raw, flow.BUNDLE: proof_raw, source_name: source_raw}
+    previous = {
+        "id": 77, "tag": tag, "commit": previous_commit, "tree": tree, "sequence": 1,
+        "index_sha256": sha(index_raw), "bundle_sha256": sha(proof_raw),
+    }
+    return repo, previous, artifacts, source_name, bootstrap, current_commit
+
+
+def fake_release_download(artifacts, calls, git_calls, *, real_run=None):
+    def fake_run(argv, **kwargs):
+        command = [str(item) for item in argv]
+        calls.append((command, dict(kwargs)))
+        if command[0] == "gh":
+            pattern = command[command.index("--pattern") + 1]
+            directory = Path(command[command.index("--dir") + 1])
+            (directory / pattern).write_bytes(artifacts[pattern])
+            return ""
+        git_calls.append((command, dict(kwargs)))
+        if real_run is None:
+            raise AssertionError("git must not run before artifact verification")
+        return real_run(argv, **kwargs)
+
+    return fake_run
+
+
+def test_download_baseline_wires_previous_commit_and_writes_private_bootstrap(tmp_path, monkeypatch):
+    repo, previous, artifacts, source_name, bootstrap, _ = previous_release_fixture(tmp_path)
+    calls, git_calls = [], []
+    monkeypatch.setattr(flow, "run", fake_release_download(artifacts, calls, git_calls))
+    extracted = []
+
+    def fake_extract(source_tar, repo_arg, commit):
+        extracted.append((source_tar, repo_arg, commit))
+        return bootstrap
+
+    monkeypatch.setattr(flow, "extract_bootstrap", fake_extract)
+    out = tmp_path / "baseline"
+    result = flow.download_baseline("gh", {"GH_TOKEN": "token"}, repo, previous, out)
+    assert extracted == [(out / source_name, repo, previous["commit"])]
+    target = out / "bootstrap.py"
+    assert target.read_bytes() == bootstrap
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert result == {
+        "tag": "v0.1.7", "version": "0.1.7", "commit": previous["commit"],
+        "tree": previous["tree"], "bootstrap": str(target), "bootstrap_sha256": sha(bootstrap),
+    }
+    assert git_calls == []
+    assert [command[1:3] for command, _ in calls] == [["release", "download"]] * 3
+
+
+def test_download_baseline_reads_exact_previous_commit_with_hardened_git(tmp_path, monkeypatch):
+    repo, previous, artifacts, source_name, bootstrap, current = previous_release_fixture(tmp_path)
+    calls, git_calls = [], []
+    real_run = flow.run
+    monkeypatch.setattr(flow, "run", fake_release_download(
+        artifacts, calls, git_calls, real_run=real_run))
+    monkeypatch.setenv("GH_TOKEN", "ambient-gh-token")
+    monkeypatch.setenv("GITHUB_TOKEN", "ambient-github-token")
+    out = tmp_path / "baseline"
+    result = flow.download_baseline("gh", {"GH_TOKEN": "release-token"}, repo, previous, out)
+    assert result["bootstrap_sha256"] == sha(bootstrap)
+    target = out / "bootstrap.py"
+    assert target.read_bytes() == bootstrap
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert (repo / "install" / "pivot.py").read_bytes() != bootstrap
+    assert current != previous["commit"]
+    assert [command[3:5] for command, _ in git_calls] == [["cat-file", "-s"], ["cat-file", "blob"]]
+    for command, kwargs in git_calls:
+        assert command[:3] == ["git", "-C", str(repo)]
+        assert command[5] == f"{previous['commit']}:install/pivot.py"
+        env = kwargs["env"]
+        assert env["GIT_NO_REPLACE_OBJECTS"] == "1"
+        assert env["GIT_NO_LAZY_FETCH"] == "1"
+        assert env["GIT_ALLOW_PROTOCOL"] == "empty"
+        assert "GH_TOKEN" not in env and "GITHUB_TOKEN" not in env
+        assert "release-token" not in env.values()
+
+
+@pytest.mark.parametrize("corruption", ["index_proof", "bundle_proof", "source_tar", "index_identity"])
+def test_download_baseline_rejects_artifact_mismatches_before_git(tmp_path, monkeypatch, corruption):
+    repo, previous, artifacts, source_name, _, _ = previous_release_fixture(tmp_path)
+    previous, artifacts = dict(previous), dict(artifacts)
+    if corruption == "index_proof":
+        previous["index_sha256"] = "0" * 64
+    elif corruption == "bundle_proof":
+        previous["bundle_sha256"] = "0" * 64
+    elif corruption == "source_tar":
+        artifacts[source_name] += b"tampered"
+    elif corruption == "index_identity":
+        index = json.loads(artifacts[flow.INDEX])
+        index["commit"] = "0" * 40
+        artifacts[flow.INDEX] = canonical_json(index)
+        previous["index_sha256"] = sha(artifacts[flow.INDEX])
+    calls, git_calls = [], []
+    monkeypatch.setattr(flow, "run", fake_release_download(artifacts, calls, git_calls))
+    out = tmp_path / "baseline"
+    with pytest.raises(RuntimeError, match="proof changed|verified index"):
+        flow.download_baseline("gh", {"GH_TOKEN": "token"}, repo, previous, out)
+    assert git_calls == []
+    assert not (out / "bootstrap.py").exists()
+
+
+def test_download_baseline_leaves_no_bootstrap_when_extraction_fails(tmp_path, monkeypatch):
+    repo, previous, artifacts, source_name, _, _ = previous_release_fixture(tmp_path)
+    calls, git_calls = [], []
+    monkeypatch.setattr(flow, "run", fake_release_download(artifacts, calls, git_calls))
+    out = tmp_path / "baseline"
+    seen = []
+
+    def failing_extract(source_tar, repo_arg, commit):
+        seen.append((source_tar, repo_arg, commit, (out / "bootstrap.py").exists()))
+        raise RuntimeError("previous bootstrap digest does not match")
+
+    monkeypatch.setattr(flow, "extract_bootstrap", failing_extract)
+    with pytest.raises(RuntimeError, match="digest"):
+        flow.download_baseline("gh", {"GH_TOKEN": "token"}, repo, previous, out)
+    assert seen == [(out / source_name, repo, previous["commit"], False)]
+    assert not (out / "bootstrap.py").exists()
 
 
 def test_candidate_marker_is_required_and_candidate_never_uses_update_slot(tmp_path, monkeypatch):

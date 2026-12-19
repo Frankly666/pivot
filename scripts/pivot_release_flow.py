@@ -1066,35 +1066,79 @@ def verify_latest_unchanged(gh, env, previous):
     return latest
 
 
-def extract_bootstrap(source_tar):
-    manifest_raw, bootstrap, count = None, None, 0
-    with tarfile.open(source_tar, "r:") as archive:
-        for member in archive:
-            count += 1
-            require(count <= 8000, "previous source tar has too many members")
-            name = member.name
-            parts = name.split("/")
-            require(name and not name.startswith("/") and "\\" not in name
-                    and all(part not in {"", ".", ".."} for part in parts),
-                    "previous source tar has an unsafe path")
-            require(member.isfile() and not member.issym() and not member.islnk()
-                    and not member.linkname, "previous source tar contains a non-regular entry")
-            require(0 <= member.size <= SOURCE_LIMIT, "previous source tar member is too large")
-            if name == "manifest.json":
-                require(manifest_raw is None and member.size <= MIB, "previous manifest is missing or duplicated")
-                with archive.extractfile(member) as stream:
-                    manifest_raw = stream.read(MIB + 1)
-                require(len(manifest_raw) == member.size, "previous manifest was truncated")
-            elif name == "files/install/pivot.py":
-                require(bootstrap is None and member.size <= MIB, "previous bootstrap is missing or duplicated")
-                with archive.extractfile(member) as stream:
-                    bootstrap = stream.read(MIB + 1)
-                require(len(bootstrap) == member.size, "previous bootstrap was truncated")
-    require(manifest_raw is not None and bootstrap is not None, "previous source tar lacks its manifest or bootstrap")
-    manifest = json.loads(manifest_raw)
-    require(isinstance(manifest, dict)
-            and manifest.get("bootstrap_sha256") == digest(bootstrap),
-            "previous bootstrap does not match its independent snapshot manifest")
+def baseline_git_environment():
+    return {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LANG": "C.UTF-8",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_NO_REPLACE_OBJECTS": "1",
+        "GIT_NO_LAZY_FETCH": "1",
+        "GIT_ALLOW_PROTOCOL": "empty",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_OPTIONAL_LOCKS": "0",
+    }
+
+
+def extract_bootstrap(source_tar, repo, previous_commit):
+    require(isinstance(previous_commit, str) and SHA.fullmatch(previous_commit),
+            "previous commit must be a full lowercase 40-character SHA")
+    manifest_raw, count = None, 0
+    try:
+        with tarfile.open(source_tar, "r:") as archive:
+            for member in archive:
+                count += 1
+                require(count <= 8000, "previous source tar has too many members")
+                name = member.name
+                parts = name.split("/")
+                require(name and not name.startswith("/") and "\\" not in name
+                        and all(part not in {"", ".", ".."} for part in parts),
+                        "previous source tar has an unsafe path")
+                require(member.isfile() and not member.issym() and not member.islnk()
+                        and not member.linkname, "previous source tar contains a non-regular entry")
+                require(0 <= member.size <= SOURCE_LIMIT, "previous source tar member is too large")
+                require(name != "files/install/pivot.py",
+                        "previous source tar contains a noncanonical embedded bootstrap")
+                if name == "manifest.json":
+                    require(manifest_raw is None, "previous manifest is duplicated")
+                    require(member.size <= MIB, "previous manifest is too large")
+                    with archive.extractfile(member) as stream:
+                        manifest_raw = stream.read(MIB + 1)
+                    require(len(manifest_raw) == member.size,
+                            "previous manifest was truncated or its declared size changed")
+    except (tarfile.TarError, EOFError) as error:
+        raise RuntimeError("previous source tar is truncated or unreadable") from error
+    require(manifest_raw is not None, "previous source tar is missing its manifest")
+    try:
+        manifest = json.loads(manifest_raw)
+    except (ValueError, RecursionError) as error:
+        raise RuntimeError("previous manifest is not valid JSON") from error
+    require(isinstance(manifest, dict), "previous manifest must be a JSON object")
+    bootstrap_sha256 = manifest.get("bootstrap_sha256")
+    require(isinstance(bootstrap_sha256, str) and DIGEST.fullmatch(bootstrap_sha256),
+            "previous manifest bootstrap_sha256 must be a lowercase 64-character digest")
+    bootstrap_size = manifest.get("bootstrap_size")
+    require(type(bootstrap_size) is int and 0 < bootstrap_size <= MIB,
+            "previous manifest bootstrap_size must be an integer between 1 and 1 MiB")
+    git_env = baseline_git_environment()
+    ref = f"{previous_commit}:install/pivot.py"
+    try:
+        reported = run(["git", "-C", repo, "cat-file", "-s", ref], env=git_env, timeout=60)
+    except RuntimeError as error:
+        raise RuntimeError(f"previous install/pivot.py is missing or unreadable: {error}") from None
+    require(isinstance(reported, str) and re.fullmatch(r"[0-9]+", reported.strip()),
+            "previous bootstrap object size from git is invalid")
+    require(int(reported) == bootstrap_size,
+            "previous bootstrap size does not match the previous source manifest")
+    try:
+        bootstrap = run(["git", "-C", repo, "cat-file", "blob", ref],
+                        env=git_env, timeout=60, binary=True)
+    except RuntimeError as error:
+        raise RuntimeError(f"previous install/pivot.py is missing or not a blob: {error}") from None
+    require(isinstance(bootstrap, bytes) and len(bootstrap) == bootstrap_size,
+            "previous bootstrap size does not match the previous source manifest")
+    require(digest(bootstrap) == bootstrap_sha256,
+            "previous bootstrap digest does not match the previous source manifest")
     return bootstrap
 
 
@@ -1116,7 +1160,7 @@ def download_baseline(gh, env, repo, previous, directory):
             and index.get("source_name") == source
             and file_digest(directory / source) == index.get("source_sha256"),
             "previous source artifact does not match its verified index")
-    bootstrap = extract_bootstrap(directory / source)
+    bootstrap = extract_bootstrap(directory / source, repo, previous["commit"])
     target = directory / "bootstrap.py"
     target.write_bytes(bootstrap)
     target.chmod(0o600)
