@@ -1,4 +1,4 @@
-"""Build and read back the GitHub-native release artifacts. Never publishes."""
+"""Build, verify and promote one protected GitHub Actions batch."""
 from __future__ import annotations
 
 import argparse
@@ -30,7 +30,7 @@ from pivot_release_update.manifest import (
 )
 from pivot_release_update.notes import MAX_NOTES, NOTES_PATH, read_notes
 from scripts.pivot_release import (
-    GitHubReads, REPOSITORY, REPOSITORY_ID, WORKFLOW, file_table, git, git_id,
+    REPOSITORY, REPOSITORY_ID, WORKFLOW, file_table, git, git_id,
     instant, obj, oid, put, read_file, source_files, web_files, _regular_open,
 )
 
@@ -165,6 +165,7 @@ COLD_KEYS = ("v source repository repository_id tag commit tree version sequence
              "source_size foundation schema worker_protocol previous_index_sha256 published_at run_id run_attempt")
 SCHEMA = "0003"
 WORKER_PROTOCOL = 1
+PIN = "packaging/release/native-previous.json"
 
 
 def foundation(files):
@@ -460,8 +461,18 @@ def local_assets(directory, version):
     return doc, manifest, measured
 
 
-def run_gh(binary, *args):
-    result = subprocess.run([str(binary), *args], capture_output=True, check=False, timeout=60,
+class GitHubReads:
+    """Use the selected gh identity for every API call, including paginated run discovery."""
+
+    def __init__(self, gh):
+        self.gh = gh
+
+    def api(self, path=""):
+        return gh_api(self.gh, path)
+
+
+def run_gh(binary, *args, timeout=60):
+    result = subprocess.run([str(binary), *args], capture_output=True, check=False, timeout=timeout,
                             stdin=subprocess.DEVNULL, env=dict(os.environ, GH_HOST="github.com", GH_PROMPT_DISABLED="1"))
     # Do not echo token-bearing diagnostics or short-lived URL queries.
     require(result.returncode == 0, "GitHub CLI did not verify " + " ".join(args[:2]))
@@ -496,7 +507,7 @@ def verify_actions(gh, directory, doc):
 def verify_candidate_batch(remote, doc, statement, run_id):
     try:
         bootstrap.bind_candidate_proof(statement, doc, run_id)
-        bootstrap.current_candidate_run(remote.api, run_id, doc["tag"], doc["commit"])
+        bootstrap.current_candidate_run(remote.api, run_id, doc["tag"], doc["commit"], listing=remote.api)
     except bootstrap.Blocked as error:
         raise UpdateError(str(error)) from error
 
@@ -638,33 +649,37 @@ def verify_cold_previous(remote, gh, directory, doc):
     predecessor(directory / INDEX, doc, datetime.now(timezone.utc))
 
 
-def verify(directory, version, gh, *, released, approved_run=None):
+def verify(directory, version, gh, *, released, approved_run=None, repo=None):
     gh = gh.resolve(strict=True)
     require(gh.is_file() and os.access(gh, os.X_OK), "use a trusted system GitHub CLI binary")
     doc, manifest, measured = local_assets(directory, version)
     require(not released or manifest is not None, "foundation-only is not a formal Release")
     statement = verify_actions(gh, directory, doc)
     if not released:
-        remote = GitHubReads(os.environ.get("GH_TOKEN"))
+        remote = GitHubReads(gh)
         verify_candidate_batch(remote, doc, statement, approved_run)
         if manifest is not None:
             verify_candidate_tag(remote, doc)
-    # Only run trusted local consumers from this exact checkout; never import from an archive.
-    repo = Path(__file__).resolve().parents[1]
-    require(git_id(repo, doc["commit"]) == doc["tree"], "recheck on the exact native release checkout")
+    # Run the trusted tool's consumers, but bind all source bytes to the candidate checkout.
+    # In particular, never import Python from an untrusted candidate or from its tar.
+    tools = Path(__file__).resolve().parents[1]
+    repo = tools if repo is None else repo.resolve(strict=True)
+    require(git_id(repo, doc["commit"]) == doc["tree"] and not git(repo, "status", "--porcelain"),
+            "recheck on the exact clean native release checkout")
     require_artifact_declaration(repo, doc, manifest)
-    from install import pivot as installer
-    require(hasattr(installer, "unpack_native_content") and Path(installer.__file__).resolve() == repo / "install/pivot.py",
-            "trusted native release bootstrap missing")
+    installer = bootstrap
+    require(Path(installer.__file__).resolve() == tools / "install/pivot.py", "trusted native bootstrap missing")
+    candidate_bootstrap = git(repo, "cat-file", "blob", doc["commit"] + ":install/pivot.py")
     args = SimpleNamespace(github_stable=manifest is not None, github_candidate=directory if manifest is None else None,
                            version=version, build_commit=doc["commit"], build_tree=doc["tree"],
-                           bootstrap_sha256=sha(git(repo, "cat-file", "blob", doc["commit"] + ":install/pivot.py")))
+                           bootstrap_sha256=sha(candidate_bootstrap))
     with TemporaryDirectory(prefix="pivot-native-stage-") as temp:
         root = Path(temp).resolve(strict=True)
         cold = root / "cold"
         cold.mkdir(mode=0o700)
         try:
-            installer.unpack_native_content(args, cold, doc, directory / doc["source_name"])
+            installer.unpack_native_content(args, cold, doc, directory / doc["source_name"],
+                                            bootstrap=candidate_bootstrap)
         except installer.Blocked as error:
             raise UpdateError("first-install snapshot rejected by the actual bootstrap") from error
         if manifest is None:
@@ -679,7 +694,7 @@ def verify(directory, version, gh, *, released, approved_run=None):
     if not released:
         verify_candidate_batch(remote, doc, statement, approved_run)
     else:
-        verify_remote(GitHubReads(), doc, measured)
+        verify_remote(GitHubReads(gh), doc, measured)
         run_gh(gh, "release", "verify", doc["tag"], "--repo", REPOSITORY)
         for name in sorted(measured):
             run_gh(gh, "release", "verify-asset", doc["tag"], str(directory / name), "--repo", REPOSITORY)
@@ -698,7 +713,7 @@ def verify_previous(directory, version, gh):
         doc["source_name"]: (doc["source_size"], doc["source_sha256"]),
         manifest.archive_sha256 + ".tar": (manifest.archive_size, manifest.archive_sha256),
     }
-    remote = GitHubReads(os.environ.get("GH_TOKEN"))
+    remote = GitHubReads(gh)
     verify_remote(remote, doc, measured, latest=True)
     require(remote_declaration_kind(remote, doc) in {"normal", UPDATE_BASELINE},
             "previous release has a conflicting committed declaration")
@@ -706,6 +721,190 @@ def verify_previous(directory, version, gh):
     for name in (INDEX, BUNDLE):
         run_gh(gh, "release", "verify-asset", doc["tag"], str(directory / name), "--repo", REPOSITORY)
     return measured[INDEX][1]
+
+
+def gh_api(gh, path, *, paginate=False):
+    args = ["api", f"repos/{REPOSITORY}{path}"]
+    if paginate:
+        args += ["--paginate", "--slurp"]
+    raw = run_gh(gh, *args)
+    require(0 < len(raw) <= 8 * MIB, "invalid GitHub API response size")
+    try:
+        return json.loads(raw)
+    except (ValueError, UnicodeError, RecursionError) as error:
+        raise UpdateError("invalid GitHub API response") from error
+
+
+def gh_releases(gh):
+    pages = gh_api(gh, "/releases?state=all&per_page=100", paginate=True)
+    require(isinstance(pages, list) and pages and all(isinstance(page, list) for page in pages),
+            "GitHub release history is incomplete")
+    releases = [item for page in pages for item in page]
+    require(all(isinstance(item, dict) for item in releases), "GitHub release metadata is invalid")
+    return releases
+
+
+def gh_release_for_tag(gh, tag):
+    matches = [item for item in gh_releases(gh) if item.get("tag_name") == tag]
+    require(len(matches) <= 1, "duplicate GitHub releases for " + tag)
+    return matches[0] if matches else None
+
+
+def tag_message(tag, previous):
+    pin = {key: previous[key] for key in ("tag", "commit", "index_sha256", "bundle_sha256")}
+    return f"Pivot {tag}\n\n" + canonical_json(pin).decode("ascii")
+
+
+def tag_pin(message, version, commit):
+    """Lock the previous release at tag creation, without a per-release source commit."""
+    heading, _, data = message.rstrip("\n").partition("\n\n")
+    require(heading == "Pivot v" + version and 0 < len(data) <= 1024, "missing protected predecessor pin")
+    pin = obj(data.encode("ascii"), "tag commit index_sha256 bundle_sha256")
+    require(pin["tag"].startswith("v") and version_order(pin["tag"][1:]) < version_order(version)
+            and oid(pin["commit"]) != oid(commit), "previous release pin must advance stable tag and commit")
+    digest(pin["index_sha256"])
+    digest(pin["bundle_sha256"])
+    return pin
+
+
+def previous_pin(repo, commit, version, gh):
+    # Existing protected builds predate tag pins. Only the committed file can select this format.
+    if git(repo, "ls-tree", commit, "--", PIN):
+        raw = git(repo, "cat-file", "blob", f"{commit}:{PIN}").decode("ascii")
+        return tag_pin(f"Pivot v{version}\n\n{raw}", version, commit)
+    ref = gh_api(gh, f"/git/ref/tags/v{version}")
+    target = ref["object"]
+    require(target["type"] == "tag", "candidate requires an annotated tag")
+    annotation = gh_api(gh, "/git/tags/" + oid(target["sha"]))
+    require(annotation["tag"] == "v" + version and annotation["object"]["sha"] == commit
+            and annotation["object"]["type"] == "commit", "candidate tag changed")
+    return tag_pin(annotation["message"], version, commit)
+
+
+def verify_previous_latest(gh, pin):
+    latest = gh_api(gh, "/releases/latest")
+    require(latest["tag_name"] == pin["tag"] and latest["draft"] is False
+            and latest["prerelease"] is False and latest["immutable"] is True,
+            "current Latest is not the pinned immutable stable release")
+    assets = {a["name"]: a for a in latest["assets"]}
+    require(len(assets) == len(latest["assets"]) == 4, "previous asset set changed")
+    for name, key in ((INDEX, "index_sha256"), (BUNDLE, "bundle_sha256")):
+        require(assets[name]["state"] == "uploaded" and assets[name]["digest"] == "sha256:" + pin[key],
+                "pinned previous release proof metadata changed")
+    return integer(latest["id"])
+
+
+def install_notes(repo, doc):
+    """The release page is the independent source of the pinned bootstrap command."""
+    commit = doc["commit"]
+    checksum = sha(git(repo, "cat-file", "blob", commit + ":install/pivot.py"))
+    return f"""Pivot {doc['tag']} · Linux x86_64 + systemd
+
+已有兼容实例在工作台点击「更新并重启」。旧版首次更新前请[检查重启权限](https://github.com/{REPOSITORY}/blob/{commit}/packaging/install/AGENT-INSTALL.md#已装实例的一次性权限修复)。
+
+新装请将最后一行的地址换成已批准的主人专用内网入口，在空主机执行。入口需单独接入。
+
+```sh
+(
+  set -eu
+  dir=$(mktemp -d)
+  trap 'rm -f "$dir/pivot.py" && rmdir "$dir"' EXIT
+  curl -fsSL https://raw.githubusercontent.com/{REPOSITORY}/{commit}/install/pivot.py -o "$dir/pivot.py"
+  echo '{checksum}  '"$dir/pivot.py" | sha256sum -c -
+  sudo /usr/bin/python3 -I -B "$dir/pivot.py" --github-stable --version {doc['version']} --build-commit {commit} --build-tree {doc['tree']} --bootstrap-sha256 {checksum} --root /srv/pivot --mode intranet-http --origin http://pivot.example.com
+)
+```"""
+
+
+def verify_draft(release, measured, tag):
+    require(isinstance(release, dict) and release.get("draft") is True
+            and release.get("prerelease") is False and release.get("tag_name") == tag
+            and release.get("name") == tag, "GitHub draft Release identity does not match")
+    release_id = integer(release.get("id"))
+    assets = release.get("assets")
+    require(isinstance(assets, list) and len(assets) == len(measured)
+            and all(isinstance(asset, dict) for asset in assets),
+            "draft Release asset set is incomplete")
+    names = [asset.get("name") for asset in assets]
+    require(all(isinstance(name, str) for name in names) and len(set(names)) == len(names)
+            and set(names) == set(measured), "draft Release assets do not match the verified candidate")
+    for asset in assets:
+        name = asset["name"]
+        size, checksum = measured[name]
+        require(asset.get("state") == "uploaded" and asset.get("size") == size,
+                "draft Release asset metadata does not match local evidence")
+        digest_value = asset.get("digest")
+        require(digest_value == "sha256:" + checksum,
+                "draft Release asset digest does not match local evidence")
+    return release_id
+
+
+def promote(repo, version, commit, run_id, directory, gh, *, execute=False, confirm=None):
+    version_order(version)
+    oid(commit)
+    integer(run_id)
+    tag = "v" + version
+    require(confirm is None or confirm == tag, "--confirm must exactly match the target tag")
+    if execute:
+        require(confirm == tag, "--execute requires --confirm " + tag)
+    run_gh(gh, "auth", "status", "--hostname", "github.com")
+    gh = gh.resolve(strict=True)
+    require(gh.is_file() and os.access(gh, os.X_OK), "use a trusted system GitHub CLI binary")
+    repo = repo.resolve(strict=True)
+    require(repo.is_dir(), "candidate checkout is missing")
+    doc, manifest, measured = local_assets(directory, version)
+    require(doc["commit"] == commit and doc["tag"] == tag,
+            "candidate index does not match the approved commit and tag")
+    require(doc["source"] == NATIVE and manifest is not None and len(measured) == 4,
+            "foundation-only candidates are never publishable")
+    require(declaration_kind(repo, commit) == "normal",
+            "promote publishes only normal candidates; foundation or update-baseline changes require isolated acceptance")
+    require(git(repo, "rev-parse", "HEAD").decode().strip() == commit,
+            "checkout is not the exact candidate commit")
+    require(not git(repo, "status", "--porcelain"),
+            "checkout must be clean before promotion")
+    index_sha = verify(directory, version, gh, released=False, approved_run=run_id, repo=repo)
+    require(index_sha == measured[INDEX][1], "verified candidate index changed during promotion")
+    pin = previous_pin(repo, commit, version, gh)
+    require(gh_release_for_tag(gh, tag) is None,
+            f"Release or draft {tag} already exists; refusing to overwrite or reuse it")
+    previous_id = verify_previous_latest(gh, pin)
+    require(local_assets(directory, version)[2] == measured, "candidate bytes changed after verification")
+    plan = {
+        "tag": tag, "version": version, "commit": commit, "tree": doc["tree"], "run_id": run_id,
+        "previous": pin["tag"] if pin else None,
+        "assets": {name: {"size": size, "sha256": value}
+                   for name, (size, value) in sorted(measured.items())},
+    }
+    if not execute:
+        return index_sha, plan, False
+    run_gh(gh, "release", "create", tag, "--repo", REPOSITORY, "--draft", "--verify-tag",
+           "--latest=false", "--title", tag, "--notes", install_notes(repo, doc))
+    draft = gh_release_for_tag(gh, tag)
+    require(draft and draft["draft"] is True and not draft["assets"], "expected a new empty draft")
+    release_id = integer(draft["id"])
+    run_gh(gh, "release", "upload", tag, *(str(directory / name) for name in sorted(measured)),
+           "--repo", REPOSITORY, timeout=1800)
+    # Recheck live approval after the potentially long upload. Address the mutation by ID.
+    bootstrap.current_candidate_run(GitHubReads(gh).api, run_id, tag, commit, listing=GitHubReads(gh).api)
+    require(verify_previous_latest(gh, pin) == previous_id, "previous release changed during upload")
+    require(verify_draft(gh_release_for_tag(gh, tag), measured, tag) == release_id, "draft ID changed")
+    try:
+        run_gh(gh, "api", f"repos/{REPOSITORY}/releases/{release_id}", "--method", "PATCH",
+               "-F", "draft=false", "-F", "prerelease=false", "-f", "make_latest=true")
+    except (UpdateError, subprocess.TimeoutExpired):
+        # A lost response may follow a successful mutation. Only read, never send a second PATCH.
+        observed = gh_release_for_tag(gh, tag)
+        require(observed and observed["id"] == release_id and observed["draft"] is False,
+                f"publication of {tag} unconfirmed; inspect release {release_id} before further action")
+    published_sha = verify(directory, version, gh, released=True, repo=repo)
+    require(published_sha == index_sha, "published index changed during verification")
+    latest = gh_api(gh, "/releases/latest")
+    require(isinstance(latest, dict) and integer(latest.get("id")) == release_id
+            and latest.get("tag_name") == tag and latest.get("immutable") is True
+            and latest.get("draft") is False and latest.get("prerelease") is False,
+            "published Release is not the immutable stable Latest")
+    return index_sha, plan, True
 
 
 def main():
@@ -729,12 +928,22 @@ def main():
     kind.add_argument("--previous-index", type=Path, required=True)
     for name in ("verify-build", "verify-remote", "verify", "verify-previous"):
         proof = sub.add_parser(name)
+        proof.add_argument("--repo", type=Path)
         proof.add_argument("--directory", required=True, type=Path)
         proof.add_argument("--version", required=True)
         proof.add_argument("--gh", required=True, type=Path)
         if name in ("verify-build", "verify-remote"):
             proof.add_argument("--run-id", type=int, required=name == "verify-build",
                                help="independently approved Actions run (mandatory for unpublished candidates)")
+    pub = sub.add_parser("promote", help="verify and publish a normal candidate GitHub Release")
+    pub.add_argument("--repo", required=True, type=Path)
+    pub.add_argument("--version", required=True)
+    pub.add_argument("--commit", required=True)
+    pub.add_argument("--run-id", type=int, required=True)
+    pub.add_argument("--directory", required=True, type=Path)
+    pub.add_argument("--gh", required=True, type=Path)
+    pub.add_argument("--execute", action="store_true")
+    pub.add_argument("--confirm")
     args = parser.parse_args()
     try:
         if args.command == "preflight-kind":
@@ -745,6 +954,18 @@ def main():
                              args.sequence, args.previous_index, args.notes, run_id=args.run_id, run_attempt=args.run_attempt,
                              verified_previous_sha256=args.verified_previous_sha256)
             label = "UNPROVEN CANDIDATE"
+        elif args.command == "promote":
+            checksum, plan, executed = promote(
+                args.repo, args.version, args.commit, args.run_id, args.directory, args.gh,
+                execute=args.execute, confirm=args.confirm)
+            if not executed:
+                print(f"PROMOTION PLAN ONLY (no GitHub mutations): {plan['tag']} {plan['commit']} run {plan['run_id']}")
+                if plan["previous"]:
+                    print(f"previous immutable Latest: {plan['previous']}")
+                for name, evidence in plan["assets"].items():
+                    print(f"asset {name} size={evidence['size']} sha256={evidence['sha256']}")
+            label = ("IMMUTABLE GITHUB RELEASE PROMOTED AND VERIFIED" if executed
+                     else "NOT EXECUTED; VERIFIED PLAN ONLY")
         elif args.command == "verify-previous":
             checksum = verify_previous(args.directory, args.version, args.gh)
             label = "PREDECESSOR VERIFIED"
@@ -755,7 +976,7 @@ def main():
                        candidate_index(read_file(args.directory / INDEX, INDEX_LIMIT), args.version,
                                        datetime.now(timezone.utc))[1] is not None)
             checksum = verify(args.directory, args.version, args.gh, released=released,
-                              approved_run=getattr(args, "run_id", None))
+                              approved_run=getattr(args, "run_id", None), repo=args.repo)
             label = "IMMUTABLE GITHUB RELEASE VERIFIED" if released else "ACTIONS BUILD VERIFIED; NOT RELEASED"
         print(f"{label}: {INDEX} sha256:{checksum}")
     except (UpdateError, OSError, ValueError, KeyError, AttributeError, TypeError, RecursionError,

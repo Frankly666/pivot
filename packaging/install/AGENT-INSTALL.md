@@ -1,6 +1,6 @@
 # Pivot V1 首装 · 安装代理技术契约
 
-本页供执行安装的 AI 和维护者使用。用户入口只有 [AI 安装提示词](README.md)。不要把下方技术命令作为另一套面向用户的安装方式。
+本页供执行安装的 AI 和维护者使用。用户入口见[首次部署](README.md)。
 
 ## 执行原则
 
@@ -21,43 +21,55 @@
 
 ## V1 内网 HTTP：固定源快照，不给浏览器打包
 
-这是上面 AI 提示词的实际落地步骤。只支持公司已批准、端到目标主机加密保护、仅实例主人可进入的接入；普通办公网、裸 HTTP、通过未验证代理头传身份均不符合条件。入口不接受 Pivot 密码或浏览器票据，公司已有的主人认证和连接隔离由入口负责人核验。应用只经私有 UNIX 套接字接收经操作系统核实的专用本机接入 UID；不是普通共用代理 UID、root 或应用 UID。不能仅靠网络地址、配置文件中一条标记或服务监听宣布可用。
+只支持公司已批准、端到目标主机加密保护、仅实例主人可进入的接入；普通办公网、裸 HTTP、通过未验证代理头传身份均不符合条件。入口不接受 Pivot 密码或浏览器票据，公司已有的主人认证和连接隔离由入口负责人核验。应用只经私有 UNIX 套接字接收经操作系统核实的专用本机接入 UID；不是普通共用代理 UID、root 或应用 UID。不能仅靠网络地址、配置文件中一条标记或服务监听宣布可用。
 
 ### 正式同仓首装（Linux x86_64）
 
-正式版用 `--github-stable`，**不是**指向某个开发分支。部署代理只读原仓 `Frankly666/pivot-agent-console`（ID `1487027785`）已发布且不可变的最新正式版，解析附注标签 `vX.Y.Z` 对应的 40 位 commit、Git tree 和不带 v 的版本。独立核准这些输入及该提交的 `install/pivot.py` SHA-256，先核实引导器字节再执行。不得把同一份下载的声明当作独立批准。没有正式版本、访问失败或缺少可信材料就停止，不改走旧候选、开发分支或个人签名。
+从原仓不可变正式版复制整段命令，替换最后一行的入口地址。安装命令会先核对该提交的引导器 SHA-256，再通过 `--github-stable` 校验 Latest、标签、提交、树、四件附件和 Actions 证明。需要自定义目录时修改 `--root /srv/pivot`。只在空机执行。
 
-部署机不登录 GitHub，也不配置 Pivot 发行私钥。未显式提供验证器时，安装器下载固定 GitHub CLI，并运行其官方 TUF 命令取得 Sigstore 根。若管理员另行提供 `gh` 与信任根，则必须同时给出两份 SHA-256；核对的是解压后的 `bin/gh`，不是压缩包。提供的文件须为 root 管理、无链接，父目录和文件不准组或其他人写。
+通常无需准备验证器。安装器自动下载固定 GitHub CLI 和 Sigstore 信任根。离线准备的管理员可同时指定 `--gh`、`--gh-sha256`、`--trusted-root` 和 `--trusted-root-sha256`，摘要针对解压后的可执行文件和根文件。文件须由 root 管理，不允许链接或组和其他用户有写权限。
+
+### GitHub 读取权限
+
+- 维护者使用当前 github.com 的 gh 登录态。CI 使用工作流授权。部署和更新仅需读取原仓公开内容，可选用主机专用的只读身份。禁止把发布凭据或个人 gh 配置复制到实例。
+- 共享出口建议在首装前用主机的凭据管理工具将只读令牌写入 `/etc/pivot2-github.token`，单行、root:root、0600。安装器和初始化进程使用该身份，systemd 通过 `LoadCredential` 仅交给 `pivot2-v1-updater.service`。轮换后重启该服务。应用、浏览器和下载 CDN 不接收该令牌。未配置时公开读取，认证错误会停止，不自动改用匿名额度。
+- 首装后才添加凭据，可用 `sudo systemctl edit pivot2-v1-updater.service` 添加 `[Service]` 下的 `LoadCredential=pivot-github:/etc/pivot2-github.token`。旧控制器只识别环境变量时，改用 `EnvironmentFile=/etc/pivot2-updater.env`，由 root 在此 0600 文件中写入一行 `GH_TOKEN=主机专用只读令牌`。执行 `sudo systemctl daemon-reload` 和 `sudo systemctl restart pivot2-v1-updater.service`。不要在命令行、日志或应用配置中填写令牌。已安装的控制器不会随网页更新替换。
+- 命令环境中的 `GH_TOKEN` 或 `GITHUB_TOKEN` 只对当前进程有效，不会自动转交给更新账号。若 GitHub 限流，按提示的 UTC 时间重试，或配置该主机的只读凭据。
+
+### 已装实例的一次性权限修复
+
+旧版生成的 Polkit 规则引用 `subject.uid`。在 Ubuntu 24.04 上即使控制器运行正常，更新时也可能无法重启服务。在已运行且空闲的旧实例上，管理员可用以下命令检查权限。对已处于 active 状态的服务执行 start 不会重启进程。
 
 ```sh
-/usr/bin/python3 -I -B "$VERIFIED_BOOTSTRAP" --mode intranet-http --origin "$APPROVED_HTTP_ORIGIN" \
-  --version "$VERSION" --build-commit "$BUILD_COMMIT" --build-tree "$BUILD_TREE" \
-  --bootstrap-sha256 "$BOOTSTRAP_PIN" --gh "$TRUSTED_GH" --gh-sha256 "$GH_PIN" \
-  --trusted-root "$SIGSTORE_ROOT" --trusted-root-sha256 "$ROOT_PIN" \
-  --github-stable --root "$NEW_PRIVATE_ROOT" --check
+systemctl is-active --quiet pivot2-v1.service &&
+  sudo -u pivot2-updater systemctl --no-ask-password start pivot2-v1.service
 ```
+
+仅当返回需要交互认证，且文件是 Pivot 生成的原始规则时，执行一次修复。保留原有精确单元和启停限制，Polkit 会自动重新加载。再次执行上面的检查，成功后再点网页更新。
+
+```sh
+rule=/etc/polkit-1/rules.d/50-pivot2-v1-updater.rules
+uid=$(id -u pivot2-updater) &&
+  sudo sed -i "s/subject.uid === $uid /subject.user === \"pivot2-updater\" /" "$rule"
+```
+
+若之前已有更新进入切换阶段并回滚，控制器可能已记录该序号。此时等待序号更高的正式版，不要改写状态文件。新版首装已通过更新账号实际启动受控服务，无需重复修复。
+
+### 可选配置和检查
 
 仅当入口负责人已明确批准本实例工作区直接嵌入同源官方工作台，并确认同一源的 `/magpie/` 只代理本实例 Magpie 时，安装命令才追加 `--native-magpie-path /magpie/`。该选项只允许 `intranet-http` 且只接受这一精确值，会写入 `installation.json`；启用后仅该实例的 Pivot 父页注入 `pivot-native-magpie` 并允许 `frame-src 'self'`，不改变 `/magpie/` 的官方认证与管理路由。未配置时父页保持 `frame-src 'none'`，点击 Magpie 仍显示 `CloudSetup`。
 
 仅当主人已单独确认私有 GitHub 反馈仓库时，首装命令才追加 `--feedback-repository OWNER/REPO`。该值必须是 GitHub owner/repo 语法，且仅在非空时启用；未提供时保持默认不发布。安装器将它写入受保护的 `installation.json`，正式服务读取后接入 `AppSettings.feedback_repository` 和 `feedback_publish`，普通网页热更新保留该配置，不改更新基础、数据库或恢复规则。固定 `gh` 已由安装器准备并优先使用；管理员只需确保 `pivot2` 使用该工具在受保护 `HOME`/状态环境中完成服务账号的 `gh` 登录态授权，不复用 root 配置、不传令牌，也不把令牌写入明文配置。
 
--同一命令有两种互不替代的预检。首装前把上例最后的 `--check` 换成 `--check-host`：它只读取本机条件，不下载 Release、不创建安装根、不写入服务单元。输出 `[PASS]`、`[PLAN]` 或 `[BLOCKED]`。`PLAN` 表示正式安装会自动准备，包括固定 Python 3.12、锁定摘要的 pgserver PostgreSQL 16（安装在产品运行时之外）、官方 Magpie、专用的 `pivot2`、`pivot2-ingress`、`pivot2-updater` 账号、固定 GitHub CLI 与 Sigstore 根，以及 D-Bus/Polkit。`BLOCKED` 只保留安装器不能安全自动完成的条件：平台或 glibc 不满足、systemd 不是 PID 1、没有 apt/dnf/yum 且缺少必需系统软件、端口或同名 unit/目录已被占用、现有身份是 root、可登录 shell、UID 冲突或主组不一致，以及域名格式无效。域名项只验证语法与模式，不代替公司对域名归属和入口路由的批准。
-
-`--check-host` 不能证明 Release 签名、附件内容或依赖锁；随后仍须执行 `--check`。`--check` 只验证发行证据、首装 USTAR、前端和依赖锁，可以在受信校验机运行，不能代替主机计划。真实安装由 root 启动，先要求硬阻塞为零；可自动准备的项目不会因此被拒绝。安装器创建缺失的私有安装根和专用账号，安装固定 Python、锁定的 pgserver PostgreSQL 16 和锁定 Magpie，然后永久降权，由专用账号完成应用和数据库初始化。入口保持关闭。
-
-要开始真实首装，在 `--check-host` 没有 `BLOCKED`、`--check` 通过且现有指令已经授权在这台目标主机执行安装时，由 root 执行同一正式命令并去掉 `--check`。安装器不会改用开发分支、旧预览或 `--snapshot`，也不接管已有同名服务、数据库、共享 Nginx 或 8441。
+正式安装已包含检查。只想提前看主机条件时追加 `--check-host`，只验证发行证明、快照及依赖锁时追加 `--check`。主机检查不会下载 Release 或修改主机，PLAN 表示正式安装可自动补齐，BLOCKED 表示需要先解决的冲突。检查结果不代表已经部署。
 
 ### 为什么 root 可以启动安装，但不能运行应用
 
 应用、数据库、Magpie 和更新控制器只能以专用非零 UID/GID 运行。私网入口通过受保护的 UNIX 套接字核对连接对端 UID；如果应用本身是 root，它就可以变成任意 UID，主人边界失效。因此 root 只负责创建账号、目录、固定运行时和系统单元。应用初始化前，安装器 fork 并永久降权到 `pivot2`；更新控制器随后以独立的 `pivot2-updater` 运行。
 
-安装器自动登记 `pivot2-v1.service`，完成首次初始化后停止该服务，建立同版本受控更新槽、只读数据库角色、root 管理的 v3 profile 和最小 Polkit 规则，再重新启动应用与 `pivot2-v1-updater.service`。Polkit 只允许更新 UID 对精确的 `pivot2-v1.service` 执行 start/stop，不授予 sudo、shell 或任意 unit 权限。共享 Nginx、8441、DNS、证书和外部主人认证仍由入口负责人配置；安装器不代绑模型、Agent 或账号。
+安装器自动登记 `pivot2-v1.service`，完成首次初始化后停止该服务，建立同版本受控更新槽、只读数据库角色、root 管理的 v3 profile 和最小 Polkit 规则，再重新启动应用与 `pivot2-v1-updater.service`。Polkit 只允许更新账号对精确的 `pivot2-v1.service` 执行 start/stop，不授予 sudo、shell 或任意 unit 权限。共享 Nginx、8441、DNS、证书和外部主人认证仍由入口负责人配置；安装器不代绑模型、Agent 或账号。
 
 发行附件恰为四份：`pivot-release.json`、`pivot-release.jsonl`、`pivot-X.Y.Z-linux-amd64-source.tar` 和更新用的 `<SHA-256>.tar`。用本机 gh 和明确指定的根验证前两份的 Actions 证明；签发者是原仓同一提交的 `.github/workflows/tag-candidate.yml`，来自精确标签和 GitHub 托管运行器。证明绑定两份资源摘要和长度。首装仅下载前两份和首装 USTAR，校验清单、全部文件及更新投影。没有额外的 release-channel 配置。只使用本机已经获准并核实的 Magpie 二进制，不从目标制品执行任何引导脚本。新装仅使用该版本独立核准的依赖锁和离线 wheelhouse。兼容 glibc 2.28 的 wheel 摘要变更会改变安装基础摘要；已有实例不能靠网页更新更换这套基础，基础不匹配时停止，须另行审核迁移。PostgreSQL 16 仍由安装器按锁定摘要单独安装。
-
-发行件预检通过仅表示首装证明、文件清单、前端和 wheel 锁匹配，不等于已部署。获准后由 root 去掉预检选项。安装器先关闭对外入口完成首次初始化，再自动绑定同版本受控更新槽。验收通过后才按第 5、6 步交付入口。未在目标 systemd 主机实测的服务启动、网页更新和浏览器入口不得报通。
-
-若 GitHub 匿名公开接口限流，安装器会读取 `Retry-After` 或 `x-ratelimit-reset` 并报告 UTC 重试时间。此时先完成 `--check-host` 和主机准备；不要登录 GitHub、改用其他来源或绕过证明重试。
 
 ### 仅限已批准的内网候选
 

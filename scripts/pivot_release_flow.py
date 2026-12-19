@@ -1,9 +1,4 @@
-"""Maintainer entry for preflight, one tag build and resumable isolated acceptance.
-
-The command never re-runs a tag build for failed tests and never publishes a
-Release. Real tasks use the exact four artifacts from one successful protected
-tag run; rehearsal output is always marked simulated.
-"""
+"""One-command stable release. Isolated host acceptance remains an independent opt-in tool."""
 import argparse
 import base64
 from contextlib import contextmanager, suppress
@@ -34,6 +29,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from install import pivot as installer
+from scripts import pivot_github_native_release as native
 
 
 REPOSITORY = "Frankly666/pivot-agent-console"
@@ -128,7 +124,7 @@ def github_token(gh):
     existing = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if existing:
         return existing
-    token = run([gh, "auth", "token"], timeout=30).strip()
+    token = run([gh, "auth", "token", "--hostname", "github.com"], timeout=30).strip()
     require(token and "\n" not in token, "trusted GitHub CLI is not authenticated")
     return token
 
@@ -165,7 +161,6 @@ def github_releases(gh, env):
     require(isinstance(pages, list) and pages and all(isinstance(page, list) for page in pages),
             "GitHub release history is incomplete")
     releases = [item for page in pages for item in page]
-    require(len(releases) < 100 or len(pages[-1]) < 100, "GitHub release history exceeds the bounded page")
     return releases
 
 
@@ -229,7 +224,6 @@ def check_tag_protection(gh, env, owner_id):
     require(isinstance(pages, list) and pages and all(isinstance(page, list) for page in pages),
             "GitHub tag ruleset history is incomplete")
     listed = [item for page in pages for item in page]
-    require(len(listed) < 100 or len(pages[-1]) < 100, "GitHub tag ruleset history is incomplete")
     rules = []
     for item in listed:
         if not isinstance(item, dict) or item.get("target") != "tag" or item.get("enforcement") != "active":
@@ -291,13 +285,20 @@ def check_repository_controls(repo, commit, gh, env, owner_id):
 
 def verify_previous(repo, version, commit, gh, env, directory):
     directory = Path(directory)
-    run([sys.executable, "-I", "-B", Path(repo) / "packaging/release/check_previous_release.py",
-         "verify", "--directory", directory, "--version", version, "--commit", commit],
-        cwd=repo, env=env, timeout=600)
+    latest = gh_api(gh, f"repos/{REPOSITORY}/releases/latest", env=env)
+    tag = latest["tag_name"]
+    require(tag.startswith("v") and native.version_order(tag[1:]) < native.version_order(version)
+            and latest["immutable"] is True and latest["draft"] is False and latest["prerelease"] is False,
+            "release version must advance the current immutable Latest")
+    directory.mkdir(mode=0o700)
+    run([gh, "release", "download", tag, "--repo", REPOSITORY, "--dir", directory,
+         "--pattern", INDEX, "--pattern", BUNDLE], env=env)
+    native.verify_previous(directory, tag[1:], Path(gh))
+    native.preflight_kind(repo, commit, directory / INDEX)
     document = read_json(directory / INDEX)
     latest = gh_api(gh, f"repos/{REPOSITORY}/releases/latest", env=env)
     require(isinstance(latest, dict) and type(latest.get("id")) is int and latest["id"] > 0
-            and latest.get("tag_name") == document["tag"] and latest.get("immutable") is True
+            and document["commit"] != commit and latest.get("tag_name") == document["tag"] and latest.get("immutable") is True
             and latest.get("draft") is False and latest.get("prerelease") is False,
             "verified previous release is not the immutable Latest")
     return {
@@ -322,16 +323,6 @@ def remote(host, command, *, sudo, input_data=None, timeout=1800):
 
 def python_command(script, *arguments):
     return ["/bin/sh", "-c", PYTHON_BOOT, "pivot-acceptance-python", script, *arguments]
-
-
-def github_credential():
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-    if token is None:
-        return b""
-    token = token.strip()
-    require(20 <= len(token) <= 4096 and all(33 <= ord(char) <= 126 for char in token),
-            "GitHub credential format is invalid")
-    return token.encode("ascii")
 
 
 HOST_IDENTITY_CODE = r"""
@@ -559,18 +550,6 @@ def receive_and_execute(config, source, identity):
                 or not re.fullmatch(r"[0-9a-f]{64}", str(config.get("payload_sha256", "")))
                 or config["payload_size"] > config["byte_limit"]):
             return {"state": "rejected", "error": "invalid acceptance receiver configuration"}
-        credential_length = config.get("credential_length", 0)
-        if type(credential_length) is not int or not 0 <= credential_length <= 4096:
-            return {"state": "rejected", "error": "invalid acceptance credential configuration"}
-        credential = bytearray()
-        while len(credential) < credential_length:
-            chunk = source.read(credential_length - len(credential))
-            if not chunk:
-                break
-            credential.extend(chunk)
-        if (len(credential) != credential_length
-                or any(byte < 33 or byte > 126 for byte in credential)):
-            return {"state": "rejected", "error": "invalid or incomplete acceptance credential"}
         if final_root.parent != base or not final_root.name.startswith("run-"):
             raise RuntimeError("invalid acceptance run directory")
         if not os.path.lexists(base):
@@ -628,8 +607,6 @@ def receive_and_execute(config, source, identity):
         runner, request = final_root / "packaging/acceptance/isolated_runner.py", final_root / "request.json"
         env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1",
                "PIVOT_ACCEPTANCE_RUN_ID": str(config["run_id"])}
-        if credential:
-            env["GH_TOKEN"] = credential.decode("ascii")
         runner_request = request
         try:
             request_document = json.loads(request.read_bytes())
@@ -753,7 +730,7 @@ def preflight(args):
     repo = Path(args.repo).resolve()
     require(repo.is_dir(), "checkout is missing")
     check_git_origin(repo)
-    run(["git", "-C", repo, "fetch", "origin", "--tags", "--prune"], timeout=120)
+    run(["git", "-C", repo, "fetch", "origin", "main"], timeout=120)
     head = run(["git", "-C", repo, "rev-parse", "HEAD"]).strip()
     remote_main = run(["git", "-C", repo, "rev-parse", "origin/main"]).strip()
     commit = args.commit or remote_main
@@ -761,6 +738,9 @@ def preflight(args):
     require(head == commit, "checkout HEAD must be the exact release commit")
     require(not run(["git", "-C", repo, "status", "--porcelain"]).strip(),
             "checkout must be clean before preflight")
+    kind = candidate_declaration(repo, commit)
+    require(kind == CANDIDATE_NORMAL or args.test_host,
+            "foundation-only and update-baseline candidates require an explicit --test-host")
     state_path, bound, recorded_host = Path(args.state), None, None
     if state_path.exists():
         existing = read_json(state_path)
@@ -785,7 +765,7 @@ def preflight(args):
     controls, tag_rules = check_repository_controls(repo, commit, gh, env, owner["id"])
     tag = check_remote_availability(repo, args.version, commit, gh, env)
     with tempfile.TemporaryDirectory(prefix="pivot-previous-") as temporary:
-        previous = verify_previous(repo, args.version, commit, gh, env, Path(temporary) / "previous")
+        previous = verify_previous(repo, args.version, commit, gh, env, Path(temporary).resolve() / "previous")
     host = None
     if args.test_host:
         probed = probe_host(ssh_argv(args.test_host), args.remote_sudo, expected_instance=bound, require_fresh=True)
@@ -796,15 +776,22 @@ def preflight(args):
         else:
             host = probed
     checks = {name: "passed" for name in PREFLIGHT_CHECKS[:-1]}
-    checks["isolated_host"] = "passed" if host else "not_checked"
+    if host is not None:
+        checks["isolated_host"] = "passed"
+    elif kind == CANDIDATE_NORMAL:
+        checks["isolated_host"] = "not_required"
+    else:
+        raise RuntimeError("high-risk candidate requires a probed isolated host")
     record = {
         "recorded_at": now(), "commit": commit, "tree": tree, "version": args.version,
+        "candidate_kind": kind,
         "tag": tag, "previous": previous, "lock_variables": controls, "tag_rules": tag_rules,
         "checks": checks, "host": host,
     }
     state = {"schema": SCHEMA, "preflight": record, "candidate": None}
     save_json(args.state, state)
-    print(json.dumps(state, sort_keys=True, indent=2, ensure_ascii=False))
+    if getattr(args, "command", None) != "release":
+        print(json.dumps(state, sort_keys=True, indent=2, ensure_ascii=False))
     return state
 
 
@@ -858,13 +845,21 @@ def tag_command(args):
             require(args.test_host, "tagging must recheck the approved isolated host")
             probe_host(ssh_argv(args.test_host), args.remote_sudo,
                        expected_instance=approved_host_instance(existing))
-    require(args.test_host, "tagging requires --test-host to verify the isolated host")
     state = preflight(args)
-    require(state["preflight"]["checks"].get("isolated_host") == "passed",
-            "tagging requires a successful read-only preflight of the isolated systemd host")
-    approved_host_instance(state)
-    tag = state["preflight"]["tag"]
-    commands = [["git", "-C", args.repo, "tag", "-a", tag, args.commit, "-m", f"Pivot {tag}"],
+    record = state["preflight"]
+    kind = record.get("candidate_kind")
+    require(kind in {CANDIDATE_NORMAL, CANDIDATE_COLD, CANDIDATE_UPDATE_BASELINE},
+            "preflight did not record a valid candidate kind; use a new state file")
+    isolated = record["checks"].get("isolated_host")
+    if kind == CANDIDATE_NORMAL and isolated == "not_required":
+        require(record.get("host") is None,
+                "normal preflight without an isolated host must not retain a host binding")
+    else:
+        require(isolated == "passed",
+                "tagging requires a successful read-only preflight of the isolated systemd host")
+        approved_host_instance(state)
+    tag = record["tag"]
+    commands = [["git", "-C", args.repo, "tag", "-a", tag, args.commit, "-m", native.tag_message(tag, record["previous"])],
                 ["git", "-C", args.repo, "push", "origin", f"refs/tags/{tag}"]]
     if not args.execute:
         print(json.dumps({"dry_run": True, "commands": commands}, ensure_ascii=False))
@@ -878,19 +873,37 @@ def tag_command(args):
     state = read_json(args.state)
     state["preflight"]["tagged_at"] = now()
     save_json(args.state, state)
-    print(f"Pushed annotated tag {tag}; wait for the protected workflow build.")
+    print(f"Pushed {tag} at {args.commit}. Waiting for the protected workflow.", flush=True)
 
 
 def download_artifact(gh, env, artifact_id, target):
     target = Path(target)
     argv = [gh, "api", f"repos/{REPOSITORY}/actions/artifacts/{artifact_id}/zip"]
-    with target.open("xb") as output:
-        result = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, stdout=output,
-                                stderr=subprocess.PIPE, timeout=600)
-    if result.returncode:
+    # Large batches can progress for longer than the former whole-file deadline.
+    # Abort stalled transfers and cap the saved bytes, without printing signed CDN URLs.
+    try:
+        with target.open("xb") as output, subprocess.Popen(
+                argv, env=env, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL) as transfer:
+            previous = 0
+            try:
+                while True:
+                    try:
+                        code = transfer.wait(timeout=90)
+                        require(code == 0, f"GitHub artifact {artifact_id} download failed")
+                        break
+                    except subprocess.TimeoutExpired:
+                        size = output.tell()
+                        require(previous < size <= ACCEPTANCE_ZIP_LIMIT,
+                                f"GitHub artifact {artifact_id} stalled or exceeded size limit")
+                        previous = size
+            finally:
+                if transfer.poll() is None:
+                    transfer.kill()
+    except FileExistsError:
+        raise
+    except BaseException:
         target.unlink(missing_ok=True)
-        diagnostic = result.stderr.decode("utf-8", "replace").strip()
-        raise RuntimeError(diagnostic[-600:] if diagnostic else "GitHub artifact download failed")
+        raise
     require(0 < target.stat().st_size <= ACCEPTANCE_ZIP_LIMIT,
             "artifact zip exceeds the bounded acceptance size")
 
@@ -950,6 +963,8 @@ def fetch_run_bundle(gh, env, version, commit, run_id, directory):
     for item in selected:
         archive = directory / f".{item['id']}.zip"
         download_artifact(gh, env, item["id"], archive)
+        require(item.get("digest") == "sha256:" + file_digest(archive),
+                "downloaded artifact differs from the selected Actions run")
         files |= extract_artifact(archive, directory)
         archive.unlink()
     source = f"pivot-{version}-linux-amd64-source.tar"
@@ -1387,12 +1402,9 @@ def receiver_command(host, sudo, config):
     return host + [inner]
 
 
-def exchange_receiver(argv, archive, expected_instance, *, credential=b"",
+def exchange_receiver(argv, archive, expected_instance, *,
                       ready_timeout=120, completion_timeout=3700):
     archive = Path(archive)
-    credential = bytes(credential)
-    require(len(credential) <= 4096 and all(33 <= byte <= 126 for byte in credential),
-            "GitHub credential format is invalid")
     if not archive.is_file() or archive.is_symlink():
         return {"state": "unknown", "error": "local acceptance archive is unavailable"}
     stderr = tempfile.TemporaryFile()
@@ -1442,8 +1454,6 @@ def exchange_receiver(argv, archive, expected_instance, *, credential=b"",
                     raise RuntimeError("acceptance payload upload timed out")
                 sent += os.write(in_fd, block[sent:])
 
-        if credential:
-            send_bytes(credential)
         with archive.open("rb") as stream:
             block = stream.read(MIB)
             while block:
@@ -1674,7 +1684,6 @@ def execute_remote_task(args, state, baseline, task):
     remote_root = (
         f"{ACCEPTANCE_BASE}/run-{candidate['run']['id']}-{candidate['run']['attempt']}-{REMOTE_TASKS[task]}")
     request = make_request(state, baseline, task, remote_root)
-    credential = github_credential()
     with tempfile.TemporaryDirectory(prefix="pivot-acceptance-upload-") as temporary:
         archive = Path(temporary) / "payload.tar"
         upload_tree(args.repo, candidate["commit"], candidate["bundle"], baseline, request, archive)
@@ -1684,9 +1693,9 @@ def execute_remote_task(args, state, baseline, task):
             "payload_size": archive.stat().st_size, "payload_sha256": file_digest(archive),
             "member_limit": ACCEPTANCE_MEMBER_LIMIT, "byte_limit": ACCEPTANCE_UNPACK_LIMIT,
             "run_id": candidate["run"]["id"], "task": REMOTE_TASKS[task],
-            "runner_timeout": 3600, "credential_length": len(credential)}
+            "runner_timeout": 3600}
         response = exchange_receiver(
-            receiver_command(host, args.remote_sudo, config), archive, instance, credential=credential)
+            receiver_command(host, args.remote_sudo, config), archive, instance)
     state_name = response.get("state")
     if state_name in {"refused", "rejected"}:
         raise RuntimeError(f"isolated receiver {state_name} the payload: {response.get('error') or state_name}")
@@ -1966,9 +1975,67 @@ def status(args):
     print(json.dumps(summary, sort_keys=True, indent=2, ensure_ascii=False))
 
 
+def wait_for_build(gh, env, version, commit):
+    tag = "v" + version
+    deadline = time.monotonic() + 45 * 60
+    while time.monotonic() < deadline:
+        page = gh_api(gh, f"repos/{REPOSITORY}/actions/workflows/tag-candidate.yml/runs"
+                      f"?event=push&head_sha={commit}&per_page=100", env=env)
+        runs = [r for r in page["workflow_runs"] if r["head_branch"] == tag]
+        require(len(runs) <= 1, f"multiple runs for {tag}")
+        if runs:
+            run_info, = runs
+            require(run_info["head_sha"] == commit and run_info["run_attempt"] == 1, "unexpected run or rerun")
+            if run_info["status"] == "completed":
+                require(run_info["conclusion"] == "success", f"build failed: {run_info['html_url']}")
+                return run_info["id"]
+        time.sleep(15)
+    raise RuntimeError(f"build status unknown for {tag}. Check Actions before using --resume")
+
+
+def release(args):
+    """No SSH, previous source package, test VM or persistent release state."""
+    repo = Path(args.repo).resolve(strict=True)
+    check_git_origin(repo)
+    gh = str(Path(args.gh).resolve(strict=True))
+    env = github_env(gh)
+    tag = "v" + args.version
+    native.version_order(args.version)
+    commit = run(["git", "-C", repo, "rev-parse", "HEAD"]).strip()
+    require_checkout(repo, commit)
+    require(candidate_declaration(repo, commit) == CANDIDATE_NORMAL, "only normal releases use this command")
+    with tempfile.TemporaryDirectory(prefix="pivot-release-") as temporary:
+        work = Path(temporary).resolve()
+        if not (args.resume or args.dry_run):
+            require(not (repo / native.PIN).exists(), "use the tag-pin workflow from the updated main branch")
+            args.commit, args.state, args.gh = commit, work / "preflight.json", gh
+            args.test_host, args.execute, args.confirm_tag = None, True, tag
+            tag_command(args)
+        else:
+            verify_candidate_tag(gh, env, tag, commit, require_checkout(repo, commit))
+            require(native.gh_release_for_tag(gh, tag) is None, "release or draft exists; inspect before proceeding")
+        run_id = wait_for_build(gh, env, args.version, commit)
+        bundle = work / "bundle"
+        print(f"Verifying {tag}, Actions run {run_id}", flush=True)
+        fetch_run_bundle(gh, env, args.version, commit, run_id, bundle)
+        checksum, _, published = native.promote(repo, args.version, commit, run_id, bundle, Path(gh),
+                                                execute=not args.dry_run, confirm=tag)
+        if published:
+            print(f"Verified immutable Latest https://github.com/{REPOSITORY}/releases/tag/{tag} · {checksum}")
+        else:
+            print(f"Verified build only {tag} · {checksum}. No release created.")
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
+    stable = sub.add_parser("release", help="build and publish one normal release from clean main")
+    stable.add_argument("version", help="X.Y.Z")
+    stable.add_argument("--repo", default=".")
+    stable.add_argument("--gh", default=shutil.which("gh") or "gh")
+    stable.add_argument("--resume", action="store_true", help="use an existing protected build without tagging")
+    stable.add_argument("--dry-run", action="store_true", help="verify an existing protected build without writes")
+    stable.set_defaults(function=release)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--repo", default=".")
     common.add_argument("--version", required=True)

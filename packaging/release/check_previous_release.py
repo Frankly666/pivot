@@ -1,7 +1,6 @@
 """Protected-tag gate for a successor. No tag, settings or release writes.
 
-The release coordinator generates the small pin from an already verified stable
-release with 'pin'; never ask an installed instance to configure or track it.
+The protected annotated tag carries the verified predecessor pin.
 """
 import argparse
 import hashlib
@@ -18,10 +17,9 @@ ROOT = Path(__file__).resolve().parents[2]
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
 
-from scripts.pivot_release import REPOSITORY, GitHubReads, canonical_json, git, obj, oid, read_file, require
-from pivot_release_update.manifest import digest, integer, version_order
+from scripts.pivot_release import REPOSITORY, GitHubReads, git, obj, oid, read_file, require
+from pivot_release_update.manifest import integer, version_order
 
-PIN = "packaging/release/native-previous.json"
 INDEX, BUNDLE = "pivot-release.json", "pivot-release.jsonl"
 LIMITS = {INDEX: 524288, BUNDLE: 1048576}
 GH_ARCHIVE = "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e"
@@ -71,15 +69,6 @@ def pin_for(directory):
             "bundle_sha256": sha(read_file(directory / BUNDLE, LIMITS[BUNDLE]))}
 
 
-def parse_pin(raw, version, commit):
-    pin = obj(raw, "tag commit index_sha256 bundle_sha256")
-    require(pin["tag"].startswith("v") and (0, 1, 0) <= version_order(pin["tag"][1:]) < version_order(version)
-            and oid(pin["commit"]) != oid(commit), "must advance stable tag and commit")
-    digest(pin["index_sha256"])
-    digest(pin["bundle_sha256"])
-    return pin
-
-
 def fetch(pin, directory, github, download):
     top = github.api("/releases/latest")
     tag = pin["tag"]
@@ -110,40 +99,35 @@ def main():
     os.environ.update(PATH="/usr/bin:/bin", HOME=home, GH_HOST="github.com", GH_NO_UPDATE_NOTIFIER="1",
                       GH_NO_EXTENSION_UPDATE_NOTIFIER="1", GH_PROMPT_DISABLED="1")
     from install import pivot
-    from scripts.pivot_github_native_release import verify_previous
+    from scripts.pivot_github_native_release import verify_previous, tag_pin
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("pin", "verify", "sequence"))
+    parser.add_argument("mode", choices=("verify", "sequence"))
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--commit", required=True)
     args = parser.parse_args()
     directory = args.directory.absolute()
-    if args.mode == "pin":
-        # The coordinator prepares this input for review; the next protected tag verifies it afresh.
-        raw = canonical_json(pin_for(directory))
-    else:
-        ref = f"{oid(args.commit)}:{PIN}"
-        require(0 < int(git(ROOT, "cat-file", "-s", ref)) <= 1024, "invalid predecessor pin size")
-        raw = git(ROOT, "cat-file", "blob", ref)
-    pin = parse_pin(raw, args.version, args.commit)
+    version_order(args.version)
+    ref = f"refs/tags/v{args.version}"
+    tag = git(ROOT, "cat-file", "tag", ref)
+    require(tag.startswith(f"object {oid(args.commit)}\ntype commit\ntag v{args.version}\n".encode()),
+            "wrong release tag or commit")
+    pin = tag_pin(tag.split(b"\n\n", 1)[1].decode("ascii"), args.version, args.commit)
     if args.mode == "sequence":
         print(bound_sequence(directory, pin))
         return
-    if args.mode == "verify":
-        directory.mkdir(mode=0o700)
-        fetch(pin, directory, GitHubReads(token), pivot._download_stable)
+    require(token, "expected a release-coordinator read token")
+    directory.mkdir(mode=0o700)
+    fetch(pin, directory, GitHubReads(token), pivot._download_stable)
     with TemporaryDirectory(prefix="pivot-verifier-") as temp:
         binary = verifier(pivot, Path(temp))
-        require(token, 'expected a release-coordinator read token')
         os.environ['GH_TOKEN'] = token
         try:
             actual = verify_previous(directory, pin["tag"][1:], binary)
         finally:
             del os.environ['GH_TOKEN']
         require(actual == pin["index_sha256"] and pin_for(directory) == pin, "previous index or proof changed")
-    if args.mode == "pin":
-        sys.stdout.buffer.write(raw)
 
 
 if __name__ == "__main__":

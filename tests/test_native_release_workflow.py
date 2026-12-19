@@ -220,10 +220,15 @@ class NativeReleaseWorkflow(unittest.TestCase):
             for name, raw in files.items():
                 (directory / name).write_bytes(raw)
             pin = previous.pin_for(directory)
-            self.assertEqual(previous.parse_pin(canonical(pin), "0.1.1", TREE), pin)
+            from scripts.pivot_github_native_release import tag_message, tag_pin
+            message = tag_message("v0.1.1", pin)
+            self.assertEqual(tag_pin(message + "\n", "0.1.1", TREE), pin)
+            for bad in (message.splitlines()[0], message + "x", message.replace("v0.1.1", "v0.1.2")):
+                with self.assertRaises(UpdateError):
+                    tag_pin(bad, "0.1.1", TREE)
             for version, commit in (("0.1.0", TREE), ("0.0.9", TREE), ("0.1.1", SHA)):
                 with self.assertRaises(UpdateError):
-                    previous.parse_pin(canonical(pin), version, commit)
+                    tag_pin(tag_message("v" + version, pin), version, commit)
             self.assertEqual(previous.bound_sequence(directory, pin), 2)
             for name, raw in files.items():
                 (directory / name).write_bytes(raw + b" ")

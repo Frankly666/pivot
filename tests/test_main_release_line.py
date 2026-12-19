@@ -1,14 +1,17 @@
 """Main is the only release line. These tests do not create a tag or contact GitHub."""
+import importlib.util
 from pathlib import Path
 import subprocess
 import unittest
 
 import yaml
 
-from packaging.release.check_main_acceptance import CHECK, Refusal, accepted
-
 
 ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("main_gate", ROOT / "packaging/release/check_main_acceptance.py")
+gate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gate)
+CHECK, Refusal, accepted = gate.CHECK, gate.Refusal, gate.accepted
 SHA = "a" * 40
 OTHER = "b" * 40
 

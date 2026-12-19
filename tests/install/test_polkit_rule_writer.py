@@ -149,6 +149,26 @@ class PolkitRuleWriter(unittest.TestCase):
         self.assertEqual((directory.st_uid, directory.st_gid), (self.uid, self.gid))
         self.assertEqual(sorted(entry.name for entry in self.rules.iterdir()), [RULE_NAME])
 
+    def test_root_owned_polkit_group_readable_directory(self):
+        self.rules.chmod(0o750)
+        account = SimpleNamespace(pw_uid=self.uid + 1, pw_gid=self.gid)
+        with patch.object(installer.pwd, "getpwnam", return_value=account):
+            self.write_rule()
+        self.assertEqual(self.target.read_bytes(), DATA)
+        self.assertEqual(stat.S_IMODE(self.rules.stat().st_mode), 0o750)
+        with patch.object(installer.pwd, "getpwnam", return_value=account):
+            self.assertTrue(self.remove_rule())
+        self.assertFalse(self.target.exists())
+
+    def test_rejects_wrong_or_writable_polkit_group(self):
+        for mode, gid in [(0o750, self.gid + 1), (0o770, self.gid)]:
+            self.rules.chmod(mode)
+            account = SimpleNamespace(pw_uid=self.uid + 1, pw_gid=gid)
+            with patch.object(installer.pwd, "getpwnam", return_value=account):
+                with self.assertRaises(installer.Blocked):
+                    self.write_rule()
+        self.assertFalse(self.target.exists())
+
     def test_0700_injected_polkitd_directory_accepts_rule(self):
         account = self.make_polkitd_directory(self.rules)
         with patch.object(installer.pwd, "getpwnam", return_value=account):
