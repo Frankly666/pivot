@@ -3,14 +3,15 @@ import { GitBranch, SquareTerminal, X } from 'lucide-react'
 import type { GateDto, TaskEventDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../../contracts/api'
 import type { KernelTransport } from '../../lib/transport'
 import { TransportError } from '../../lib/transport'
+import { isCloud } from '../../lib/cloud'
 import { canOpenWorkspace, workerKey } from './terminalTarget'
 import type { DetailState } from './EventEvidence'
 import { TaskFlow } from './TaskFlow'
 import './taskPanel.css'
 
 const Terminal = lazy(async () => ({ default: (await import('./TakeoverPanel')).TakeoverPanel }))
-const tabs = [ ['flow', '流程线', GitBranch], ['terminal', '终端', SquareTerminal] ] as const
-type Tab = 'chat' | typeof tabs[number][0]
+const allTabs = [ ['flow', '流程线', GitBranch], ['terminal', '终端', SquareTerminal] ] as const
+type Tab = 'chat' | typeof allTabs[number][0]
 export type TaskSidePane = Exclude<Tab, 'chat'> | 'diff' | null
 
 interface Props {
@@ -33,6 +34,7 @@ interface Props {
 
 /** Keyed by task at the host. Switching views preserves the draft, approval and terminal session. */
 export function TaskPanel({ gates = [], item, detailState, paused, events, workers, transport, connected, onClose, brief, notice, gitPreview, sidePane = null, onSidePane, children }: Props) {
+  const tabs = isCloud() ? allTabs.slice(0, 1) : allTabs
   const tab = sidePane ?? 'chat'
   const header = useRef<HTMLDivElement>(null)
   const tabBar = useRef<HTMLDivElement>(null)
@@ -44,7 +46,7 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
   const [attempt, retry] = useState(0)
   const version = `${item.updated_at}:${item.iteration}:${item.state}:${item.active_job?.job_id}:${item.active_job?.worker_id}`
   useEffect(() => {
-    if (!connected) return
+    if (!connected || isCloud()) return
     const controller = new AbortController()
     let latest = 0
     const refresh = () => {

@@ -85,6 +85,13 @@ def create_task_in_tx(db: Session, key: str, spec: TaskSpec, clean_title: str, c
     allowed = set((pol.value or {}).get("allowed_access", ["readonly", "worktree", "external"])) if pol else {"readonly", "worktree", "external"}
     if spec.access not in allowed:
         raise LedgerError("policy_denied", f"策略不允许权限档 {spec.access}", status=403)
+    if spec.text_review and (
+            spec.access != "readonly" or spec.plugin != "research" or spec.executor != "claude-code"
+            or spec.repo or spec.attachments or spec.after_task or spec.continue_task or spec.coordinated
+            or spec.after_tasks or spec.references or spec.repo_pin or spec.task_ref
+            or spec.model not in ("workbuddy/hy4std", "workbuddy/hy4flash")
+            or "text_review_v1=True" not in spec.requires):
+        raise ValueError("invalid text-only review")
     now = utcnow()
     task_row, iteration = _upsert_or_continue_task(db, spec, clean_title, clean_goal, now)
     if spec.coordinated:
@@ -106,8 +113,10 @@ def create_task_in_tx(db: Session, key: str, spec: TaskSpec, clean_title: str, c
         "goal": goal, "rework_note": rework_note, "upstream": [], "model": spec.model, "effort": spec.effort, "timeout_s": spec.timeout_s,
         "attachments": list(spec.attachments),
         # Frozen references: a continuation inherits the previous round's, a new task assembles from the library.
-        "equipment": _job_equipment(db, access=spec.access, executor=spec.executor, previous=previous_env.get("equipment") if spec.continue_task else None, task_id=task_row.id),
+        "equipment": [] if spec.text_review else _job_equipment(db, access=spec.access, executor=spec.executor, previous=previous_env.get("equipment") if spec.continue_task else None, task_id=task_row.id),
     }
+    if spec.text_review:
+        env["text_review_v1"] = True
     env["envelope_hash"] = "sha256:" + sha256_text(canonical_json(env))
     db.add(S.Job(id=job_id, task_id=task_row.id, iteration=iteration, state="pending", envelope=env, requires=[*spec.requires, f"executor:{spec.executor}", *_equipment_requires(db, env["equipment"]), *(("attachment_input",) if spec.attachments else ())], fencing_token=1, idempotency_key=f"{key}:{iteration}", attempts=0, available_at=now, created_at=now, updated_at=now))
     if spec.access == "external":

@@ -104,7 +104,13 @@ def serve(unix_socket, public_origin, database, gateway, backend, state, root, c
     app.state.release_profile = release_profile
     register_cloud_business(app, settings=settings, state=state, config=config,
                             catalog=app.state.model_catalog)
-    edge = Gateway(app, config, derive, uds, CLOUD_ROUTES, web_root=root)
+    routes = CLOUD_ROUTES
+    if ingress is not None:
+        from pivot_app.first_run import ROUTES, register
+        register(app, settings, config["instance_id"])
+        routes = (*routes, *ROUTES)
+    edge = Gateway(app, config, derive, uds, routes, web_root=root,
+                   owner_state=state if ingress is not None else None)
     server = uvicorn.Server(uvicorn.Config(
         edge, interface="asgi3", proxy_headers=False, access_log=False, server_header=False, log_level="warning",
         timeout_graceful_shutdown=10, lifespan="on", ws="none",

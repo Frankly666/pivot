@@ -60,7 +60,24 @@ class SyntheticSocket:
         return struct.pack("3i", 31, self.uid, 31)
 
 
+def _edge(app, config, *args):
+    if app.state.settings.intranet_ingress_uid is None:
+        return Gateway(app, config, *args)
+    return Gateway(app, config, *args, owner_state=app.state.settings.root_dir)
+
+
+def _owner_headers(edge, headers):
+    from time import monotonic
+    from pivot_cloud.auth import Device
+    if edge.access:
+        token = "s" * 43
+        edge.access.sessions[hashlib.sha256(token.encode()).hexdigest()] = Device("test", "", monotonic() + 30)
+        headers.setdefault("Cookie", "pivot_owner=" + token)
+
+
 def client(edge, sock=None, *, origin=ORIGIN, **headers):
+    if sock and sock.uid == UID and sock.family == socket.AF_UNIX:
+        _owner_headers(edge, headers)
     config = uvicorn.Config(edge, http=owner_transport(UDS), interface="asgi3",
                             proxy_headers=False, lifespan="off", ws="none", log_config=None)
     protocol = owner_transport(UDS)(config, ServerState(), {})
@@ -82,7 +99,11 @@ def intranet(database, tmp_path, gateway):
     (dist / "assets").mkdir(parents=True)
     (dist / "index.html").write_text("<html><head></head><body>HTTP fixture</body></html>")
     (dist / "assets/app.js").write_text("void 0")
+    (tmp_path / "owner.key").write_text("a" * 48)
+    (tmp_path / "owner.key").chmod(0o600)
     settings = AppSettings(root_dir=tmp_path, database_url=database, admin_token="synthetic-admin",
+                           model_console_backend="http://127.0.0.1:19009",
+                           model_console_key_file=str(tmp_path / "owner.key"),
                            model_gateway_url=gateway.url, model_api_key=SECRET, router_model="",
                            use_fake_router=False, coding_projects={}, terminal_cookie="a" * 48,
                            cloud_origin=ORIGIN, port=PORT, intranet_ingress_uid=UID,
@@ -95,7 +116,7 @@ def intranet(database, tmp_path, gateway):
         pytest.fail("HTTP must not create or resolve a Pivot password")
 
     try:
-        yield Gateway(app, cfg, no_password, UDS, CLOUD_ROUTES)
+        yield _edge(app, cfg, no_password, UDS, CLOUD_ROUTES)
     finally:
         app.state.ledger.dispose()
 
@@ -163,7 +184,7 @@ async def test_readiness_uid_and_worker_listener_never_owner(intranet):
         assert (await worker.post("/api/v1/worker/claim", json={})).status_code == 401
 
 
-async def test_authorized_http_owner_has_no_cookies_owner_routes_stay_closed(intranet):
+async def test_authorized_http_owner_does_not_leak_cookies_or_open_legacy_routes(intranet):
     async with client(intranet, SyntheticSocket()) as owner, client(intranet, SyntheticSocket()) as second:
         assert (await owner.get("/")).headers["location"] == "/pivot2/"
         page = await owner.get("/pivot2/")
@@ -180,7 +201,8 @@ async def test_authorized_http_owner_has_no_cookies_owner_routes_stay_closed(int
                           ("POST", "/api/v1/worker/claim"), ("GET", API + "/executor-local-setup"),
                           ("GET", API + "/channels/foo/bar"), ("GET", API + "/tasks/t/terminals")):
             assert (await owner.request(method, p, headers={"Origin": ORIGIN}, json={})).status_code == 404
-        for header in ({"Cookie": "legacy=1"}, {"Authorization": "Bearer ignored"},
+        assert (await owner.get(API + "/snapshot", headers={"Cookie": "legacy=1"})).status_code == 403
+        for header in ({"Authorization": "Bearer ignored"},
                        {"Forwarded": "host=private.pivot.test"}, {"X-Forwarded-Proto": "https"},
                        {"Host": "private.pivot.test:80"}):
             assert (await owner.get(API + "/snapshot", headers=header)).status_code == 403
@@ -200,7 +222,7 @@ async def test_authorized_http_owner_has_no_cookies_owner_routes_stay_closed(int
 def test_native_magpie_marker_and_frame_policy_are_explicit_opt_in(intranet):
     assert "pivot-native-magpie" not in intranet.page
     assert "frame-src 'none'" in intranet.policy
-    enabled = Gateway(intranet.app, {
+    enabled = _edge(intranet.app, {
         "version": "test", "instance_id": "fa" * 16, "native_magpie_path": "/magpie/",
     }, None, UDS, CLOUD_ROUTES)
     assert '<meta name="pivot-native-magpie" content="/magpie/">' in enabled.page
@@ -208,14 +230,14 @@ def test_native_magpie_marker_and_frame_policy_are_explicit_opt_in(intranet):
     assert "frame-ancestors 'none'" in enabled.policy
     for bad in ("/other/", "", None, 1):
         with pytest.raises(ValueError):
-            Gateway(intranet.app, {
+            _edge(intranet.app, {
                 "version": "test", "instance_id": "fa" * 16, "native_magpie_path": bad,
             }, None, UDS, CLOUD_ROUTES)
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="requires Linux SO_PEERCRED transport")
 async def test_native_magpie_http_headers_keep_frame_ancestors_closed(intranet):
-    enabled = Gateway(intranet.app, {
+    enabled = _edge(intranet.app, {
         "version": "test", "instance_id": "fa" * 16, "native_magpie_path": "/magpie/",
     }, None, UDS, CLOUD_ROUTES)
     async with client(intranet, SyntheticSocket()) as owner:
@@ -383,7 +405,7 @@ async def test_intranet_drafts_private_create_only_and_separate_workspace_review
 async def test_intranet_drafts_expires_and_does_not_leak_to_another_instance(intranet, monkeypatch):
     from pivot_app.api import conversation_drafts as drafts
 
-    alt = Gateway(intranet.app, {"version": "test", "instance_id": "fa" * 16}, None, UDS, CLOUD_ROUTES)
+    alt = _edge(intranet.app, {"version": "test", "instance_id": "fa" * 16}, None, UDS, CLOUD_ROUTES)
     headers = _review()
     async with client(intranet, SyntheticSocket()) as owner, client(alt, SyntheticSocket()) as other:
         preview = (await owner.post(_DRAFT + "preview", headers=headers, json=_SKILL)).json()
@@ -404,7 +426,7 @@ async def test_real_linux_unix_socket_rejects_unapproved_service_peer(intranet, 
     path = str(tmp_path / "owner.sock")
     settings = intranet.app.state.settings
     assert os.geteuid() != settings.intranet_ingress_uid
-    edge = Gateway(intranet.app, {"version": "test", "instance_id": "fa" * 16}, None, path, CLOUD_ROUTES)
+    edge = _edge(intranet.app, {"version": "test", "instance_id": "fa" * 16}, None, path, CLOUD_ROUTES)
     config = uvicorn.Config(edge, interface="asgi3", http=owner_transport(path), proxy_headers=False,
                             log_config=None, access_log=False, lifespan="off", ws="none")
     server = uvicorn.Server(config)
@@ -450,6 +472,8 @@ def _cloud_config():
 def _direct_gateway_client(edge, *, uid=UID, origin=ORIGIN, **headers):
     """Simulate an accepted ingress peer without requiring Linux SO_PEERCRED locally."""
     from pivot_cloud.peer import _MARK
+    if uid == UID:
+        _owner_headers(edge, headers)
 
     async def asgi(scope, receive, send):
         scheme = "http" if getattr(edge, "ingress_uid", None) is not None else "https"
@@ -569,7 +593,7 @@ async def test_intranet_drafts_roundtrip_frontmatter_and_boundaries(intranet):
         with intranet.app.state.ledger.readonly() as db:
             assert db.get(S.Setting, ("capability", "mcp:docs")) is None
 
-    alt = Gateway(intranet.app, {"version": "test", "instance_id": "fa" * 16}, None, UDS, CLOUD_ROUTES)
+    alt = _edge(intranet.app, {"version": "test", "instance_id": "fa" * 16}, None, UDS, CLOUD_ROUTES)
     async with _direct_gateway_client(alt) as other:
         fresh_pair = _review()
         preview = await other.post(_DRAFT + "preview", headers=fresh_pair,
@@ -687,7 +711,7 @@ async def test_ordinary_cloud_capabilities_are_read_only_and_owner_scoped(intran
     app = create_app(settings)
     cfg = _cloud_config()
     register_cloud_business(app, settings=settings, state=settings.root_dir, config=cfg, catalog=app.state.model_catalog)
-    gateway = Gateway(app, cfg, _cloud_derive, UDS, CLOUD_ROUTES)
+    gateway = _edge(app, cfg, _cloud_derive, UDS, CLOUD_ROUTES)
     try:
         async with _direct_gateway_client(gateway, uid=None, origin=_CLOUD_ORIGIN) as browser:
             assert (await browser.get(_CAPABILITIES)).status_code == 401
@@ -937,7 +961,7 @@ async def test_cloud_manage_persists_across_restart_and_is_instance_scoped(intra
     register_cloud_business(restart_app, settings=intranet.app.state.settings,
                             state=intranet.app.state.settings.root_dir, config=restart_cfg,
                             catalog=restart_app.state.model_catalog)
-    restart_gateway = Gateway(restart_app, restart_cfg, None, UDS, CLOUD_ROUTES)
+    restart_gateway = _edge(restart_app, restart_cfg, None, UDS, CLOUD_ROUTES)
     try:
         async with _direct_gateway_client(restart_gateway) as fresh:
             replay = await fresh.post(_MANAGE, headers={**_review(), "X-Command-Id": command}, json=rename_body)
@@ -963,7 +987,7 @@ async def test_cloud_manage_persists_across_restart_and_is_instance_scoped(intra
     register_cloud_business(other_app, settings=intranet.app.state.settings,
                             state=intranet.app.state.settings.root_dir, config=other_cfg,
                             catalog=other_app.state.model_catalog)
-    other_gateway = Gateway(other_app, other_cfg, None, UDS, CLOUD_ROUTES)
+    other_gateway = _edge(other_app, other_cfg, None, UDS, CLOUD_ROUTES)
     try:
         async with _direct_gateway_client(other_gateway) as other:
             old = await other.post(_MANAGE, headers={**_review(), "X-Command-Id": command}, json=rename_body)

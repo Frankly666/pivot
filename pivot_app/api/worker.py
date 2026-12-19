@@ -46,7 +46,7 @@ class ClaimReq(BaseModel):
     @classmethod
     def strict_capabilities(cls, value):
         if isinstance(value, dict):
-            return {key: (entry is True) if key in {"input_only_v1", "pinned_repo_v1"} else entry
+            return {key: (entry is True) if key in {"input_only_v1", "pinned_repo_v1", "text_review_v1"} else entry
                     for key, entry in value.items()}
         return value
 
@@ -67,6 +67,11 @@ def _claim_labels(req: ClaimReq) -> dict[str, Any]:
     if req.capabilities.get("readonly_only"):
         merged["readonly_only"] = True
     # Neither a copied static label nor a compatible version alone enables a restricted mode.
+    merged.pop("text_review_v1", None)
+    if (req.capabilities.get("text_review_v1") is True and req.capabilities.get("readonly_only")
+            and merged.get("os") in ("linux", "darwin")
+            and executor_available(reports.get("claude-code", {}).get("version"))):
+        merged["text_review_v1"] = True
     merged.pop("terminal", None)
     merged.pop("input_only_v1", None)
     merged.pop("pinned_repo_v1", None)
@@ -116,6 +121,8 @@ async def _auth_worker(request: Request, ledger: Ledger, *, max_bytes: int | Non
         timestamp=request.headers.get("X-Pivot-Timestamp", ""), signature=request.headers.get("X-Pivot-Signature", ""),
         method=request.method.upper(), path=request.url.path, body=body,
     )
+    if wid.startswith("wrk_text_") and request.method == "GET":
+        raise HTTPException(403, "文本助手不能下载文件")
     return wid, body
 
 
@@ -128,8 +135,10 @@ def _allowed_repos(req, worker_id, projects):
 
 def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus, projector: ActionProjector, terminals: Any | None = None, *, projects=None) -> None:
     @router.post("/enroll")
-    def enroll(req: EnrollReq) -> dict[str, Any]:
+    def enroll(req: EnrollReq, request: Request) -> dict[str, Any]:
         try:
+            if request.scope.get("pivot.text_enrollment"):
+                return ledger.enroll(req.join_code, "Pivot · 文本助手", {}, 1, require_text=True).model_dump(mode="json")
             return ledger.enroll(req.join_code, req.name, req.labels, req.capacity).model_dump(mode="json")
         except LedgerError as exc:
             raise HTTPException(status_code=exc.status, detail=exc.message)
@@ -139,6 +148,15 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus,
         wid, body = await _auth_worker(request, ledger)
         req = ClaimReq.model_validate_json(body or b"{}")
         labels = _claim_labels(req)
+        if wid.startswith("wrk_text_"):
+            if labels.get("text_review_v1") is not True:
+                ledger.update_worker_presence(wid, labels={})
+                return Response(status_code=204)
+            labels = {k: labels[k] for k in ("os", "executor:claude-code", "text_review_v1", "readonly_only",
+                                            "coordinator_v1", "review:workbuddy/hy4std",
+                                            "review:workbuddy/hy4flash") if k in labels}
+        else:
+            labels.pop("text_review_v1", None)
         ledger.update_worker_presence(wid, labels=labels)
         input_only = labels.get("input_only_v1") is True
         reported_os = str(labels.get("os") or "")

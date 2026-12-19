@@ -723,7 +723,9 @@ def test_managed_gateway_serves_selected_web_root_and_refuses_uid_collision(tmp_
         release_profile=profile,
     ))
     config = {"version": "1.1.0", "instance_id": "test"}
-    edge = Gateway(app, config, None, "/selected/owner.sock", set(), web_root=selected)
+    (tmp_path / "owner.key").write_text("a" * 48)
+    (tmp_path / "owner.key").chmod(0o600)
+    edge = Gateway(app, config, None, "/selected/owner.sock", set(), web_root=selected, owner_state=tmp_path)
     assert edge.directory == selected / "frontend" / "dist"
     assert "actual signed trial" in edge.page and "immutable app foundation" not in edge.page
     assert app.state.settings.root_dir == original

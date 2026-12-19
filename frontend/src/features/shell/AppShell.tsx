@@ -37,7 +37,7 @@ const CONTROL_PLANE_DOWN = '控制面未连接'
 const ACTION_EXPIRED = '按钮已过期，请刷新'
 const ACTION_FAILED = '动作执行失败'
 
-export function AppShell({ transport: injectedTransport }: { readonly transport?: KernelTransport }) {
+export function AppShell({ transport: injectedTransport, initialGuideView }: { readonly initialGuideView?: 'board' | 'settings', readonly transport?: KernelTransport }) {
   useMobileViewport()
   const transport = useMemo(() => injectedTransport ?? new KernelTransport(), [injectedTransport])
   const [state, act] = useReducer(reduceConsoleState, INITIAL_STATE)
@@ -48,7 +48,7 @@ export function AppShell({ transport: injectedTransport }: { readonly transport?
    * A single value makes the illegal "both open" combination unrepresentable instead of
    * relying on every setter pairing its own clears. MainSurface renders the one page
    * `mainView` names; this file keeps the state machine. */
-  const [mainView, setMainView] = useState<MainView>(() => tabState.getItem('pivot.space') === 'daily' ? 'daily' : 'board')
+  const [mainView, setMainView] = useState<MainView>(() => initialGuideView ?? (tabState.getItem('pivot.space') === 'daily' ? 'daily' : 'board'))
   useEffect(() => {
     if (mainView === 'daily' || mainView === 'board') tabState.setItem('pivot.space', mainView)
   }, [mainView])
