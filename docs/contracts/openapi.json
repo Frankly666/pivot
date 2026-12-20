@@ -1020,6 +1020,42 @@
             ],
             "title": "Issue"
           },
+          "post_uncertain": {
+            "default": false,
+            "title": "Post Uncertain",
+            "type": "boolean"
+          },
+          "publish_stage": {
+            "default": "analysis",
+            "enum": [
+              "analysis",
+              "local",
+              "reconcile",
+              "published"
+            ],
+            "title": "Publish Stage",
+            "type": "string"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "analysis_fallback",
+                  "github_auth",
+                  "github_repo",
+                  "github_rate_limit",
+                  "github_timeout",
+                  "github_unknown",
+                  "reconcile_pending"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
           "retrying": {
             "title": "Retrying",
             "type": "boolean"
@@ -6068,6 +6104,16 @@
             "schema": {
               "default": false,
               "title": "Once",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "work_activity",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Work Activity",
               "type": "boolean"
             }
           },
