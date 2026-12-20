@@ -32,7 +32,7 @@ from install import pivot as installer
 from scripts import pivot_github_native_release as native
 
 
-REPOSITORY = "Frankly666/pivot-agent-console"
+REPOSITORY = "Frankly666/pivot"
 REPOSITORY_ID = 1487027785
 WORKFLOW = ".github/workflows/tag-candidate.yml"
 TEMPLATE = "packaging/release/workflows/tag-candidate.yml"
@@ -166,11 +166,11 @@ def github_releases(gh, env):
 
 def approved_git_origin(url):
     url = url.strip()
-    if re.fullmatch(r"git@github\.com:Frankly666/pivot-agent-console(?:\.git)?", url):
+    if re.fullmatch(r"git@github\.com:Frankly666/pivot(?:\.git)?", url):
         return True
     parsed = urlsplit(url)
     path = parsed.path.rstrip("/")
-    if (path not in {"/Frankly666/pivot-agent-console", "/Frankly666/pivot-agent-console.git"}
+    if (path not in {"/Frankly666/pivot", "/Frankly666/pivot.git"}
             or parsed.hostname != "github.com" or parsed.query or parsed.fragment or parsed.password is not None):
         return False
     if parsed.scheme == "https":
@@ -184,7 +184,7 @@ def check_git_origin(repo):
     for mode in ([], ["--push"]):
         origin = run(["git", "-C", repo, "remote", "get-url", *mode, "origin"]).strip()
         require(approved_git_origin(origin),
-                "origin fetch and push URLs must be the original Frankly666/pivot-agent-console repository")
+                "origin fetch and push URLs must be the original Frankly666/pivot repository")
 
 
 def check_remote_availability(repo, version, commit, gh, env):

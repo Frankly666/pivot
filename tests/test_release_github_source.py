@@ -27,7 +27,7 @@ OLD = Release("1.0.0", "a" * 40, 1, "pg-1", 1)
 SIGNER = Ed25519PrivateKey.from_private_bytes(bytes(range(1, 33)))  # Disposable fixture only.
 PUBLIC = SIGNER.public_key().public_bytes_raw()
 FOUNDATION = "d" * 64
-ASSET_BASE = "https://github.com/Frankly666/pivot-agent-console/releases/download"
+ASSET_BASE = "https://github.com/Frankly666/pivot/releases/download"
 CDN_BASE = "https://release-assets.githubusercontent.com/github-production-release-asset/1487027785"
 CDN_URL = CDN_BASE + "/11111111-2222-3333-4444-555555555555?sig=not-a-real-cdn-secret"
 
@@ -140,7 +140,7 @@ def new_controller(fixture, *, installed=OLD, host=None):
 def test_feed_codec_keeps_exact_bytes_and_fixed_ref():
     item = signed()
     assert gh.FEED_URL == (
-        "https://raw.githubusercontent.com/Frankly666/pivot-agent-console/"
+        "https://raw.githubusercontent.com/Frankly666/pivot/"
         "refs/heads/release-channel/stable/feed.json")
     assert gh.decode_feed(item.feed) == gh.FeedEnvelope(
         item.raw, item.sig, item.compat, item.foundation, item.notes)

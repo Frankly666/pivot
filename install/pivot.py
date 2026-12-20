@@ -495,7 +495,7 @@ class FrontendEntries(HTMLParser):
 
 
 # Independent bootstrap: stdlib only, no checkout imports or user-supplied download hosts.
-REPOSITORY = "Frankly666/pivot-agent-console"
+REPOSITORY = "Frankly666/pivot"
 REPOSITORY_ID = 1487027785
 SOURCE_LIMIT = 1040 * MIB
 STABLE_REQUIRED = SOURCE_REQUIRED | frozenset({

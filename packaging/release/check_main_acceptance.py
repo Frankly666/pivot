@@ -11,7 +11,7 @@ import re
 import sys
 from urllib.parse import quote
 
-REPO = "Frankly666/pivot-agent-console"
+REPO = "Frankly666/pivot"
 CHECK = "Main release line"
 SHA = re.compile(r"[0-9a-f]{40}")
 

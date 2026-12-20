@@ -2,7 +2,7 @@
 
 本目录是发布维护手册，不是首装教程。Pivot 用户不填发布 URL、GitHub Token 或域名，
 也不去 GitHub 下载。受审 U1 发布控制器访问固定的公开主仓
-[Frankly666/pivot-agent-console](https://github.com/Frankly666/pivot-agent-console)，
+[Frankly666/pivot](https://github.com/Frankly666/pivot)，
 用户仍在原内网工作台查看和确认更新。只有六个产品 Python 根和同构建 Web 前端能网页更新；
 启动器、控制器、运行时、数据库迁移、Worker、Magpie、插件和用户数据不由此包更新。
 旧安装如何首次接入 U1 见 [网页更新契约](../../docs/WEB_SERVER_UPDATE.md)。
@@ -118,8 +118,8 @@
 
    ```sh
    gh release create "$TAG" "$BUNDLE/$ARCHIVE_SHA.tar" \
-     --repo Frankly666/pivot-agent-console --verify-tag --draft --latest=false --title "$TAG"
-   gh release edit "$TAG" --repo Frankly666/pivot-agent-console --draft=false --latest=false
+     --repo Frankly666/pivot --verify-tag --draft --latest=false --title "$TAG"
+   gh release edit "$TAG" --repo Frankly666/pivot --draft=false --latest=false
    ```
 
 5. **先远端重验，后原子晋升。** 工具核唯一仓和同一 run/attempt 的成功记录、tag 到 commit/tree、

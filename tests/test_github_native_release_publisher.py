@@ -43,7 +43,7 @@ if args[:2] == ["auth", "status"]:
     sys.exit(0 if os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or state.get("logged_in") else 1)
 if args[:1] == ["api"] and "PATCH" not in args:
     endpoint = args[1]
-    prefix = "repos/Frankly666/pivot-agent-console"
+    prefix = "repos/Frankly666/pivot"
     if not endpoint.startswith(prefix):
         sys.exit("unexpected repository")
     endpoint = endpoint[len(prefix):]
@@ -104,7 +104,7 @@ elif args[:2] == ["release", "upload"]:
         release["assets"].append({{
             "name": path.name, "state": "uploaded", "size": len(data),
             "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
-            "browser_download_url": "https://github.com/Frankly666/pivot-agent-console/releases/download/"
+            "browser_download_url": "https://github.com/Frankly666/pivot/releases/download/"
                                     + tag + "/" + path.name,
         }})
     save()

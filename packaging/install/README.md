@@ -1,7 +1,7 @@
 # 部署 Pivot
 
 1. 准备 Linux x86_64、systemd 空主机、Python 3.11+、curl、sudo 和批准的主人专用内网域名。
-2. 从[不可变正式版](https://github.com/Frankly666/pivot-agent-console/releases/latest)复制对应安装命令，填入批准的地址。安装器核实提交、源码树、引导器摘要，准备 Python 3.12、PostgreSQL 16、Magpie、应用账号和更新服务。本文的新入口只适用于已包含主人确认功能的版本。
+2. 从[不可变正式版](https://github.com/Frankly666/pivot/releases/latest)复制对应安装命令，填入批准的地址。安装器核实提交、源码树、引导器摘要，准备 Python 3.12、PostgreSQL 16、Magpie、应用账号和更新服务。本文的新入口只适用于已包含主人确认功能的版本。
 3. 由专用账号 `pivot2-ingress` 连接 `/run/pivot2-v1/owner.sock`。仅允许本人的加密通道访问，浏览器打开批准域名的 `/pivot2/`。入口不会索要 HTTP Basic 用户名密码。完整约束见[安装技术说明](AGENT-INSTALL.md)。
 
 ### 访问密码由主人在安装后选择

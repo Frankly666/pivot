@@ -16,7 +16,7 @@
 
 ## 首次部署
 
-在 Linux x86_64、systemd 空主机上，从[最新正式版](https://github.com/Frankly666/pivot-agent-console/releases/latest)复制安装命令，填入已批准的主人专用内网地址。安装器核验版本、准备依赖、启动服务并接入网页更新，默认安装到 `/srv/pivot`。
+在 Linux x86_64、systemd 空主机上，从[最新正式版](https://github.com/Frankly666/pivot/releases/latest)复制安装命令，填入已批准的主人专用内网地址。安装器核验版本、准备依赖、启动服务并接入网页更新，默认安装到 `/srv/pivot`。
 
 此分支的内网版通过主人专用的加密通道和本机专用账号接入 Unix 套接字。打开 `/pivot2/` 后按引导确认主人身份，自行设定访问密码或仅信任当前浏览器。安装不会改 DNS、共享网关或既有数据库。详见[部署和入口](packaging/install/README.md)。仓库中的 `install.sh` 只用于开发。
 

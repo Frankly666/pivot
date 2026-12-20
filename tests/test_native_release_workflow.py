@@ -19,7 +19,7 @@ ATTEST = SPEC["jobs"]["attest"]
 SHA = "1" * 40
 TREE = "2" * 40
 INDEX = {
-    "v": 1, "source": "github-immutable-v1", "repository": "Frankly666/pivot-agent-console",
+    "v": 1, "source": "github-immutable-v1", "repository": "Frankly666/pivot",
     "repository_id": 1487027785, "tag": "v0.1.0", "version": "0.1.0", "commit": SHA,
     "tree": TREE, "source_name": "pivot-0.1.0-linux-amd64-source.tar",
     "source_sha256": "3" * 64,
@@ -184,7 +184,7 @@ class NativeReleaseWorkflow(unittest.TestCase):
         # Exercise the template's Python offline with no credentials or HTTP connection.
         from unittest.mock import patch
         code = gates[3]["run"].split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
-        repo = {"id": 1487027785, "full_name": "Frankly666/pivot-agent-console",
+        repo = {"id": 1487027785, "full_name": "Frankly666/pivot",
                 "visibility": "public", "archived": False}
         item = {"tag_name": "v0.0.6", "prerelease": True, "draft": False}
         for status, pages, releases, ok in (

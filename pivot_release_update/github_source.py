@@ -28,7 +28,7 @@ from .manifest import (
 )
 from .notes import MAX_NOTES, NOTES_PATH
 
-_REPOSITORY = "Frankly666/pivot-agent-console"
+_REPOSITORY = "Frankly666/pivot"
 _REPOSITORY_ID = "1487027785"
 FEED_URL = f"https://raw.githubusercontent.com/{_REPOSITORY}/refs/heads/release-channel/stable/feed.json"
 MAX_FEED = 512 * 1024

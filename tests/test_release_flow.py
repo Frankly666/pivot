@@ -756,20 +756,20 @@ def test_verify_previous_lets_checker_create_its_directory(tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize("url", [
-    "https://github.com/Frankly666/pivot-agent-console.git",
-    "https://github.com/Frankly666/pivot-agent-console",
-    "git@github.com:Frankly666/pivot-agent-console.git",
-    "ssh://git@github.com/Frankly666/pivot-agent-console.git",
+    "https://github.com/Frankly666/pivot.git",
+    "https://github.com/Frankly666/pivot",
+    "git@github.com:Frankly666/pivot.git",
+    "ssh://git@github.com/Frankly666/pivot.git",
 ])
 def test_git_origin_accepts_only_the_original_repository(url):
     assert flow.approved_git_origin(url)
 
 
 @pytest.mark.parametrize("url", [
-    "https://github.com/someone/pivot-agent-console.git",
-    "https://token@github.com/Frankly666/pivot-agent-console.git",
-    "https://github.com/Frankly666/pivot-agent-console.git?mirror=1",
-    "file:///tmp/pivot-agent-console",
+    "https://github.com/someone/pivot.git",
+    "https://token@github.com/Frankly666/pivot.git",
+    "https://github.com/Frankly666/pivot.git?mirror=1",
+    "file:///tmp/pivot",
 ])
 def test_git_origin_rejects_forks_credentials_and_other_transports(url):
     assert not flow.approved_git_origin(url)
@@ -777,8 +777,8 @@ def test_git_origin_rejects_forks_credentials_and_other_transports(url):
 
 def test_git_origin_checks_the_push_url(monkeypatch):
     def run(argv, **_kwargs):
-        return ("git@github.com:Frankly666/pivot-agent-console.git\n"
-                if "--push" not in argv else "git@github.com:fork/pivot-agent-console.git\n")
+        return ("git@github.com:Frankly666/pivot.git\n"
+                if "--push" not in argv else "git@github.com:fork/pivot.git\n")
 
     monkeypatch.setattr(flow, "run", run)
     with pytest.raises(RuntimeError, match="fetch and push URLs"):
@@ -2139,7 +2139,7 @@ def release_flow_fixture(monkeypatch, repo, commit):
 def approved_origin_repo(tmp_path, declaration=None):
     repo, commit, tree = git_repo(tmp_path, declaration=declaration)
     subprocess.run(["git", "-C", str(repo), "remote", "add", "origin",
-                    "git@github.com:Frankly666/pivot-agent-console.git"], check=True)
+                    "git@github.com:Frankly666/pivot.git"], check=True)
     return repo, commit, tree
 
 

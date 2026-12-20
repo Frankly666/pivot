@@ -38,7 +38,7 @@ from pivot_release_update.manifest import (
 )
 from pivot_release_update.notes import MAX_NOTES, NOTES_PATH, read_notes
 
-REPOSITORY = "Frankly666/pivot-agent-console"
+REPOSITORY = "Frankly666/pivot"
 REPOSITORY_ID = 1487027785
 CHANNEL = "release-channel"
 FEED_PATH = "stable/feed.json"
