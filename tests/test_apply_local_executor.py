@@ -250,7 +250,7 @@ def test_explicit_profile_is_not_replaced_by_default(cli):
     ledger = client.app.state.ledger
     profile = {**onboarding.default_profile(), "model": "another/provider"}
     ledger.upsert_setting("executor", "claude-code", profile)
-    assert client.post(SETUP, json=REQUEST).json()["error"] == "PROFILE_NOT_READY"
+    assert client.post(SETUP, json=REQUEST).json()["error"] == "MODEL_NOT_AVAILABLE"
     assert not state.exists() and not client.launches
 
 

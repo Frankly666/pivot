@@ -1,5 +1,6 @@
 import { isCloud } from '../../lib/cloud'
 import { CloudSetup } from './CloudSetup'
+import '../../styles/worker-multica.css'
 import './phone-executors.css'
 import './executors-ui.css'
 import { useAgentDetection } from './AgentDetection'

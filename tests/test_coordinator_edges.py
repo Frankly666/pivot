@@ -58,3 +58,50 @@ def test_verified_skill_hint(tmp_path):
     doc.write_text('按百分比核对')
     ref = {'kind':'skill','slug':'brief-check','source':'selected','sha256':sha256(doc.read_bytes()).hexdigest()}
     assert doc.read_text() in describe(tmp_path,[ref])
+
+
+def test_decision_strict_plan_and_commitment_models():
+    import pytest
+    from pydantic import ValidationError
+    from pivot_app.coordinator import Decision
+
+    for bad_commitment in (
+        "not-a-dict",
+        {"id": "c1", "text": "交付报告", "done": False, "evidence": "invalid"},
+        {"id": "c1", "text": "交付报告"},
+        {"id": "c1", "text": "交付报告", "done": False, "unexpected": 1},
+    ):
+        with pytest.raises(ValidationError):
+            Decision(action="done", reply="ok", commitments=[bad_commitment])
+
+    with pytest.raises(ValidationError):
+        Decision(action="done", reply="ok", plan=[{"step_id": "s1", "title": "步骤", "status": "pending", "extra": True}])
+
+    minimal = Decision(
+        action="done",
+        reply="ok",
+        plan=[{"step_id": "s1", "title": "核对", "status": "done"}],
+        commitments=[{"id": "c1", "text": "提交报告", "done": False}],
+    )
+    dumped = minimal.model_dump()
+    assert dumped["commitments"] == [{"id": "c1", "text": "提交报告", "done": False}]
+    assert dumped["plan"] == [{"step_id": "s1", "title": "核对", "status": "done"}]
+    assert dumped["facts"] is None
+    assert dumped["open_questions"] is None
+
+    explicit_none = Decision(
+        action="done",
+        reply="ok",
+        commitments=[{"id": "c1", "text": "提交报告", "done": False, "step_id": None, "job_id": None, "evidence": None}],
+    )
+    assert explicit_none.model_dump()["commitments"] == [{"id": "c1", "text": "提交报告", "done": False}]
+    assert explicit_none.model_dump()["plan"] is None
+
+    with_evidence = Decision(
+        action="done",
+        reply="ok",
+        commitments=[{"id": "c1", "text": "核对结论", "done": True, "step_id": "s1", "job_id": "job_1", "evidence": "receipt"}],
+    )
+    assert with_evidence.model_dump()["commitments"] == [
+        {"id": "c1", "text": "核对结论", "done": True, "step_id": "s1", "job_id": "job_1", "evidence": "receipt"}
+    ]

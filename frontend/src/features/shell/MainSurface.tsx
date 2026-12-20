@@ -2,9 +2,10 @@ import { hasNativeMagpie, isCloud, NATIVE_MAGPIE_PATH } from '../../lib/cloud'
 import { CloudSetup } from '../settings/CloudSetup'
 /** One page fills the workspace next to the app rail. Activity keeps drafts and
  * selection while suspending the board's subscriptions and keyboard handlers. */
-import { Activity, Suspense, useEffect, useState, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react'
+import { Activity, Suspense, useEffect, useState, useSyncExternalStore, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react'
 import type { CardActionRequest, ConsoleDto } from '../../contracts/api'
 import type { ThemeMode } from '../../lib/prefs'
+import { getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
 import type { ConsoleState } from '../../lib/store'
 import { SettingsPageHost, WorkerSurfaceHost } from '../../registry/settings'
 import type { ConsoleDispatch, MissionViewControls, ScreenProps, ShellChrome } from '../../registry/types'
@@ -129,6 +130,11 @@ function MagpieIntranetPage() {
 function MagpieNativePage({ onVerifyWorkbench }: { readonly onVerifyWorkbench: () => Promise<ConsoleDto> }) {
   const [consoleView, setConsoleView] = useState<ConsoleDto | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const embedTheme = useSyncExternalStore(
+    subscribeAppearance,
+    () => resolveAppearance(getAppearanceMode()),
+    () => 'light' as const,
+  )
   useEffect(() => {
     let active = true
     void onVerifyWorkbench().then((value) => { if (active) setConsoleView(value) }).catch((cause: unknown) => {
@@ -137,9 +143,9 @@ function MagpieNativePage({ onVerifyWorkbench }: { readonly onVerifyWorkbench: (
     })
     return () => { active = false }
   }, [onVerifyWorkbench, attempt])
-  // WorkbenchModal.tsx: Magpie only recognizes light|dark; all product light themes map to light.
+  // WorkbenchModal.tsx: Magpie only recognizes light|dark; follow the resolved appearance mode.
   const embedUrl = consoleView?.embed_url
-    ? `${consoleView.embed_url}${consoleView.embed_url.includes('?') ? '&' : '?'}theme=light`
+    ? `${consoleView.embed_url}${consoleView.embed_url.includes('?') ? '&' : '?'}theme=${embedTheme}`
     : null
   const blocked = consoleView !== null && !embedUrl
   return (

@@ -18,6 +18,8 @@ import { SETTINGS_PANES } from '../src/registry/settings'
 import { INITIAL_STATE } from '../src/lib/store'
 
 const settingsCss = readFileSync(new URL('../src/styles/settings-multica.css', import.meta.url), 'utf8')
+const settingsBaseSrc = readFileSync(new URL('../src/features/settings/settingsBaseStyles.ts', import.meta.url), 'utf8')
+const settingsRegistrySrc = readFileSync(new URL('../src/registry/settings.ts', import.meta.url), 'utf8')
 const missionCss = readFileSync(new URL('../src/styles/mission.css', import.meta.url), 'utf8')
 const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
 const modalSrc = readFileSync(new URL('../src/features/settings/SettingsModal.tsx', import.meta.url), 'utf8')
@@ -103,7 +105,9 @@ describe('SA-45 · Multica settings chrome shell', () => {
 
   it('ports settings-layout helpers; content pad 32/40; nav min-height 32; no mission 36px win', () => {
     expect(chromeSrc).toContain('settings-layout.tsx')
-    expect(main).toContain("import './styles/settings-multica.css'")
+    expect(main).not.toContain("import './styles/settings-multica.css'")
+    expect(settingsBaseSrc).toContain("import '../../styles/settings-multica.css'")
+    expect(settingsRegistrySrc).toContain('loadSettingsBase()')
     expect(settingsCss).toContain('--mc-settings-nav-column-w: clamp(216px, 18vw, 274px)')
     expect(settingsCss).toContain('padding: 32px 40px')
     expect(settingsCss).toContain('min-height: 32px')

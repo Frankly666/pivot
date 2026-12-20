@@ -2,7 +2,7 @@
 import asyncio
 import logging
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 from sqlalchemy import select
 from pivot_loop import run_turn
 from pivot_ledger import schema as S
@@ -28,6 +28,27 @@ class Work(BaseModel):
     executor: str | None = None
 
 
+class PlanStep(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    step_id: str
+    title: str
+    status: str
+
+
+class CommitmentPatch(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    id: str = Field(min_length=1)
+    text: str = Field(min_length=1)
+    done: bool
+    step_id: str | None = None
+    job_id: str | None = None
+    evidence: Literal['artifact', 'receipt'] | None = None
+
+    @model_serializer(mode='wrap')
+    def _omit_none(self, handler):
+        return {k: v for k, v in handler(self).items() if v is not None}
+
+
 class Decision(BaseModel):
     model_config = ConfigDict(extra='forbid')
     action: Literal['run','wait','done','fail','ask','lookup']
@@ -37,8 +58,8 @@ class Decision(BaseModel):
     keep_jobs: list[str] = Field(default_factory=list, max_length=8)
     withdraw: list[str] = Field(default_factory=list, max_length=16)
     instruction: str = Field(default='', max_length=500)
-    plan: list[dict] | None = None
-    commitments: list[dict] | None = None
+    plan: list[PlanStep] | None = None
+    commitments: list[CommitmentPatch] | None = None
     facts: list[str] | None = None
     open_questions: list[str] | None = None
     jobs: list[Work] = Field(default_factory=list,max_length=4)
@@ -47,8 +68,6 @@ class Decision(BaseModel):
     def validate_jobs(self):
         if (self.action=='run') != bool(self.jobs):
             raise ValueError('run requires jobs')
-        if any('evidence' in c and c['evidence'] not in ('artifact', 'receipt') for c in (self.commitments or ())):
-            raise ValueError('commitment evidence must be "artifact" or "receipt"')
         if len(canonical_json(self.model_dump(exclude={'reply','jobs'},exclude_none=True)))>1550:
             raise ValueError('memory budget')
         return self

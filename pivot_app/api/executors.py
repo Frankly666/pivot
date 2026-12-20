@@ -206,13 +206,13 @@ def _register_profile_routes(router: APIRouter, ledger: Ledger, settings=None, c
             row = db.get(S.Setting, ("executor", "claude-code"))
             profile = dict(row.value or {}) if row is not None else {}
         model = profile.get("model")
-        from pivot_app.coordinator import MODELS
+        from pivot_app.model_catalog import is_gateway_model_id
         if (not profile.get("enabled") or "readonly" not in profile.get("allowed_access", [])
-                or model not in MODELS):
+                or not is_gateway_model_id(model)):
             return local_worker.result("failed", error="PROFILE_NOT_READY")
         from pivot_app.turns import resolve_worker_model
         effective_model = resolve_worker_model(ledger, "claude-code", model)
-        if effective_model not in MODELS:
+        if not is_gateway_model_id(effective_model):
             return local_worker.result("failed", error="PROFILE_NOT_READY")
         return local_worker.apply(ledger, settings, catalog, effective_model, _mint_local_enrollment)
 

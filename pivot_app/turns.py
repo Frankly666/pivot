@@ -14,6 +14,7 @@ from pivot_app.decision import Answer, Calculation, Clarify, Decision, Dispatch,
 from pivot_app.handoff import requested_handoff, task_heading
 from pivot_app.plugin import PluginRegistry
 from pivot_app.message_input import handles_from_message
+from pivot_app.model_catalog import is_gateway_model_id
 from pivot_ledger.attachments import attachment_meta
 from pivot_ledger import TaskSpec
 from pivot_ledger.turn_commit import TurnCommit, TurnEffect
@@ -62,11 +63,7 @@ def _immediate_reply(request: Calculation | TaskStatus | None, message, ledger) 
 
 def _full_model_id(raw: Any) -> str | None:
     """Only a full/gateway id (`provider/name`) may be written into the job envelope."""
-    val = str(raw or "").strip()
-    if not val or "/" not in val or any(ch.isspace() for ch in val):
-        return None
-    provider, name = val.split("/", 1)
-    return val if provider and name else None
+    return is_gateway_model_id(raw)
 
 
 def resolve_worker_model(ledger, executor: str, plugin_model: str | None) -> str | None:
@@ -189,7 +186,7 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
             if original['coordinated']:
                 raise ValueError('请通过本卡协调代理继续任务')
             spec = _dispatch_spec(d,plugins,target,attachments,original,ledger=ledger)
-            effects.append(TurnEffect(kind='dispatch',task=replace(spec,model=spec.model if spec.model in MODELS else MODELS[0])))
+            effects.append(TurnEffect(kind='dispatch',task=replace(spec,model=is_gateway_model_id(spec.model) or MODELS[0])))
             continue
         if d.continue_task or target:
             raise ValueError('请通过只读产物引用关联已有结果')
@@ -202,8 +199,7 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
             with ledger.readonly() as db:
                 profile = db.get(S.Setting, ('executor',spec.executor))
                 model = (profile.value.get('model') if profile else None) or plugins.get(d.plugin).manifest.runner.model
-        if model not in MODELS:
-            model = MODELS[0]
+        model = is_gateway_model_id(model) or MODELS[0]
         effects.append(TurnEffect(kind='dispatch',task=replace(spec,coordinated=True,model=model,references=tuple(d.references),after_tasks=tuple(d.after_tasks))))
     if isinstance(decision, Clarify):
         effects = [TurnEffect(kind="clarify", question=decision.question)]

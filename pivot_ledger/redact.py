@@ -21,7 +21,7 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("sk_key", re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b")),
     ("gh_token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")),
     ("aws_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("env_block", re.compile(r"^\s*(?:[A-Z_]+\s*=\s*\S+\s*){3,}", re.M)),
+    ("env_block", re.compile(r"^[ \t]*(?:export[ \t]+)?[A-Z][A-Z0-9_]+[ \t]*=[ \t]*\S[^\r\n]*(?:\r?\n[ \t]*(?:export[ \t]+)?[A-Z][A-Z0-9_]+[ \t]*=[ \t]*\S[^\r\n]*){2,}", re.M)),
     ("source_file", re.compile(r"<\?php|^\s*(?:import|from)\s+[A-Za-z_][\w.]*\s+import\b|^\s*def\s+\w+\s*\(", re.M)),
 )
 

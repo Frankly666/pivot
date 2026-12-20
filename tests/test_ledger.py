@@ -53,6 +53,31 @@ def test_redaction_fail_closed(database: str):
         ledger.dispose()
 
 
+@pytest.mark.parametrize("sample", [
+    "FOO=1\nBAR=2\nBAZ=3",
+    "API_HOST=x\nDB_USER=y\nDB_PASS=z",
+    "export KEY_ONE=val1\nexport KEY_TWO=val2\nexport KEY_THREE=val3",
+    "FOO = 1\nBAR = 2\nBAZ = 3",
+])
+def test_redaction_blocks_multiline_env_blocks(sample: str):
+    from pivot_ledger.redact import redact_text
+
+    with pytest.raises(RedactionError, match="env_block"):
+        redact_text(sample)
+
+
+@pytest.mark.parametrize("sample", [
+    "A=14，B=21，C=10",
+    "A=14 B=21 C=10",
+    "X=1\nY=2\nZ=3",
+    "FOO=a BAR=b BAZ=c",
+])
+def test_redaction_allows_short_assignments(sample: str):
+    from pivot_ledger.redact import redact_text
+
+    assert redact_text(sample) == sample
+
+
 def test_guard_every_rejection_and_fencing_before_terminal(database: str):
     ledger = Ledger(database)
     try:

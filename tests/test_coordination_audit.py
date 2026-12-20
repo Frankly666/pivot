@@ -37,7 +37,7 @@ async def test_failure_source_is_bounded_before_retry_or_gate(kind):
         if kind == "other":
             raise ValueError("PRIVATE-body")
         # A valid lookup with side effects is rejected only at the ledger boundary.
-        text = ('{"action":"lookup","reply":"PRIVATE-body","commitments":[{}]}' if kind == "ledger"
+        text = ('{"action":"lookup","reply":"PRIVATE-body","commitments":[{"id":"c1","text":"x","done":false}]}' if kind == "ledger"
                 else '{"action":"PRIVATE-body"}')
         yield StreamEvent(kind="text_delta", text=text)
         yield StreamEvent(kind="message_end")

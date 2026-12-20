@@ -130,15 +130,14 @@ class TurnRunner:
         self._cloud = bool(getattr(settings, "cloud_origin", ""))
 
     def _live_stream_for_model(self, model: str) -> StreamFn:
-        from pivot_app.coordinator import MODELS
         if self._cloud:
             selected, proof = self._catalog.cloud_selection(self._ledger)
             if model != selected or not proof or self._settings.use_fake_router:
                 raise ValueError("unverified cloud model")
             return make_anthropic_stream_fn(base_url=self._settings.model_gateway_url,
                                             api_key=self._settings.model_api_key, model=model, pinned=True)
-        if model not in MODELS:
-            raise ValueError('预览仅允许混元 4')
+        if not self._catalog.allows_local_model(model):
+            raise ValueError("unverified local model")
         return make_anthropic_stream_fn(base_url=self._settings.model_gateway_url, api_key=self._settings.model_api_key, model=model)
 
     def _turn_stream(self, model: str | None) -> tuple[StreamFn | None, str | None]:
@@ -159,7 +158,7 @@ class TurnRunner:
         try:
             return self._stream_for_model(model), None
         except ValueError:
-            return None, "当前预览仅允许混元 4"
+            return None, "当前所选主脑模型不在已验证的 Magpie 目录中，请在「Magpie」刷新并重新选择。"
 
     def request_stop(self, turn_id: str) -> None:
         activity = self._lookup_activity.get(turn_id)

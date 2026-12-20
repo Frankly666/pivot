@@ -292,6 +292,21 @@ class ModelCatalog:
     def console(self) -> ConsoleDto:
         return self._console
 
+    def is_verified_model(self, model: str | None) -> bool:
+        return (
+            isinstance(model, str)
+            and self.current.state == "verified"
+            and model in {m.id for m in self.current.models}
+        )
+
+    def allows_local_model(self, model: str | None) -> bool:
+        normalized = is_gateway_model_id(model)
+        if normalized is None:
+            return False
+        if self.current.state == "verified":
+            return normalized in {m.id for m in self.current.models}
+        return True
+
     def console_dto(self, origin: str | None = None) -> ConsoleDto:
         if self._settings.model_console_mode:
             return self._same_origin_console()
@@ -373,3 +388,12 @@ def selected_model(ledger: Ledger, settings: AppSettings) -> str | None:
     if getattr(settings, "cloud_origin", ""):
         return read_model_selection(ledger)
     return read_model_selection(ledger) or (settings.router_model or None)
+
+
+def is_gateway_model_id(raw: Any) -> str | None:
+    """Return normalized `provider/name` model id, or None if missing/malformed."""
+    val = raw.strip() if isinstance(raw, str) else ""
+    if not val or "/" not in val or any(ch.isspace() for ch in val):
+        return None
+    provider, name = val.split("/", 1)
+    return val if provider and name else None

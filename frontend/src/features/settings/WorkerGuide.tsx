@@ -43,13 +43,21 @@ export function WorkerGuide({
     ? { ...result, state: 'missing', node: detection.waiting } : result
   const pending = report.state === 'checking'
   const failed = report.state === 'failed'
+  const onlineCount = connected && !failed
+    ? detection.available.filter(worker => !detection.issue(worker)).length
+    : 0
+  const unselectedOnline = !target && onlineCount > 0 && !paused
+    && (!profile || profile.allowed_access.includes('readonly'))
+  const nodeIssueText = unselectedOnline
+    ? `已有 ${onlineCount} 个节点在线，请在「目标机器」中选择节点复查。`
+    : report.node
   const system = target && !pending && !failed && !detection.waiting ? workerSystem(node, now) : null
   const steps = [
     { key: 'tool', name: '工具', issue: report.tool, ok: target
       ? String(node?.labels[`executor:${id}`]).startsWith('toml-') ? '上报了自定义适配器，未核实命令' : '目标节点已上报适配器'
       : '检测到命令与内置适配器' },
     { key: 'model', name: 'Magpie', issue: report.model, ok: '模型已在目录中，尚未验证真实调用' },
-    { key: 'node', name: '调度', issue: report.node, ok: node?.labels.readonly_only ? '最近 90 秒有上报 · 仅只读' : '最近 90 秒有调度上报' },
+    { key: 'node', name: '调度', issue: nodeIssueText, ok: node?.labels.readonly_only ? '最近 90 秒有上报 · 仅只读' : '最近 90 秒有调度上报' },
   ]
   const needsInstall = !target && local?.[id]?.installed === false
   const needsModel = !modelIds.length || Boolean(report.model)
@@ -59,10 +67,11 @@ export function WorkerGuide({
   const headline = report.state === 'failed' ? (connected ? '控制面检查失败' : '控制面连接中断')
     : report.state === 'checking' ? labels.checking
       : report.state === 'ready' ? '已接入 Pivot'
-        : detection.waiting ? '工作机未启动或未上报'
-          : report.tool ? '缺少执行工具'
-            : report.model ? '缺少已验证模型'
-              : report.node ? '工作机未启动或未上报' : labels.missing
+        : unselectedOnline && !report.tool && !report.model ? '未选定目标节点'
+          : detection.waiting ? '工作机未启动或未上报'
+            : report.tool ? '缺少执行工具'
+              : report.model ? '缺少已验证模型'
+                : report.node ? '工作机未启动或未上报' : labels.missing
   const tone = failed ? 'danger' : pending ? 'wait' : report.state === 'ready' ? 'ok' : 'wait'
   return (
     <section className="worker-guide p2-worker-guide" tabIndex={-1} data-worker-guide="" data-guide-state={report.state} aria-label="接入工作机">
@@ -91,7 +100,10 @@ export function WorkerGuide({
           <strong>{report.state === 'ready' && !system ? '已接入 Pivot · 系统未核验' : headline}</strong>
         </div>
         {!failed && !pending && <p data-worker-system="">
-          {!target ? '工作机启动后会自动识别 macOS 或 Linux。完成配置后请重新检查。'
+          {!target
+            ? unselectedOnline
+              ? `已有 ${onlineCount} 个节点在线，请在上方「目标机器」中选择节点查看接入状态。`
+              : '工作机启动后会自动识别 macOS 或 Linux。完成配置后请重新检查。'
             : report.state === 'ready'
               ? system ? `节点已接入 Pivot，上报系统为 ${system}。能否接单取决于任务要求。` : '节点已接入 Pivot，但暂无有效的系统上报。'
               : report.node ?? report.tool ?? report.model ?? '尚未完成接入检查。'}

@@ -70,7 +70,7 @@ async def test_uncommitted_followup_exhausts_retries_without_retracting_delivery
         if len(calls) <= 3:
             if failure_kind == "timeout":
                 raise TimeoutError("private detail")
-            yield StreamEvent(kind="text_delta", text='{"action":"lookup","reply":"private detail","commitments":[{}]}')
+            yield StreamEvent(kind="text_delta", text='{"action":"lookup","reply":"private detail","commitments":[{"id":"c1","text":"x","done":false}]}')
             yield StreamEvent(kind="message_end", stop_reason="end_turn")
             return
         yield StreamEvent(kind="text_delta", text='{"action":"run","reply":"重新核对甲批。",'

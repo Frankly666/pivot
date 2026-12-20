@@ -257,6 +257,21 @@ describe('执行器目录和接入', () => {
     expect(host.querySelector('[aria-label="前往模型目录配置执行模型"]')).not.toBeNull()
     await unmount()
   })
+  it('未选定目标机器但已有在线节点时提示选定节点而非未上报', async () => {
+    const online = {
+      id: 'ready-worker', name: 'Ready worker', capacity: 1, revoked: false, paused: false,
+      last_seen_at: new Date().toISOString(),
+      labels: { coordinator_v1: true, readonly_only: true, 'executor:claude-code': '2.0', os: 'darwin' },
+    }
+    const transport = fakeTransport({ fetchWorkers: vi.fn(async () => [online]) })
+    const { host, unmount } = await mount(pane(transport, true, [online]))
+    const guide = host.querySelector('[data-worker-guide]')!
+    const result = guide.querySelector('.worker-guide__result')!
+    await vi.waitFor(() => expect(result.querySelector('strong')?.textContent).toBe('未选定目标节点'))
+    expect(result.textContent).not.toContain('工作机未启动或未上报')
+    expect(result.textContent).toContain('已有 1 个节点在线')
+    await unmount()
+  })
   it('本机配置成功后自动复查节点状态', async () => {
     const transport = fakeTransport()
     await setup(transport)

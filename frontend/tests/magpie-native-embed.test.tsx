@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
+import type { ConsoleDto } from '../src/contracts/api'
 import MainSurface from '../src/features/shell/MainSurface'
 import { hasNativeMagpie } from '../src/lib/cloud'
 import { INITIAL_STATE } from '../src/lib/store'
@@ -18,7 +19,7 @@ function stubMeta(...selectors: string[]) {
   })
 }
 
-function props(onVerifyWorkbench = vi.fn(async () => {
+function props(onVerifyWorkbench: () => Promise<ConsoleDto> = vi.fn(async () => {
   throw new Error('native intranet embed must not read the workbench API')
 })) {
   return {
@@ -105,4 +106,53 @@ it('surfaces authentication failures instead of masking them as embed errors', a
   expect(host.textContent).toContain('当前浏览器尚未登录本机工作台')
   expect(host.textContent).not.toContain('无法读取工作台配置')
   unmount()
+})
+
+it('follows the resolved appearance mode reactively for MagpieNativePage and WorkbenchModal', async () => {
+  const { mount, document } = await import('./interactionHarness')
+  const { getAppearanceMode, setAppearanceMode } = await import('../src/lib/appearance')
+  const { WorkbenchModal } = await import('../src/features/workbench/WorkbenchModal')
+  const { act } = await import('react')
+  const html = document.documentElement as unknown as { classList?: { toggle: (name: string, force?: boolean) => void } }
+  const previousClassList = html.classList
+  html.classList = { toggle: vi.fn() }
+  const previousMode = getAppearanceMode()
+  try {
+    setAppearanceMode('dark')
+    const verifyWithQuery = vi.fn(async () => ({
+      state: 'ready' as const,
+      embed_url: 'http://127.0.0.1:4321/magpie?embed=1',
+      open_url: null,
+      message: '',
+    }))
+    const native = await mount(createElement(MainSurface, props(verifyWithQuery)))
+    expect(native.host.querySelector('iframe')?.getAttribute('src')).toBe('http://127.0.0.1:4321/magpie?embed=1&theme=dark')
+    await act(async () => { setAppearanceMode('light') })
+    expect(native.host.querySelector('iframe')?.getAttribute('src')).toBe('http://127.0.0.1:4321/magpie?embed=1&theme=light')
+    native.unmount()
+
+    setAppearanceMode('dark')
+    const verifyPlain = vi.fn(async () => ({
+      state: 'ready' as const,
+      embed_url: 'http://127.0.0.1:4321/magpie',
+      open_url: null,
+      message: '',
+    }))
+    const modal = await mount(createElement(WorkbenchModal, {
+      view: INITIAL_STATE,
+      dispatch: {} as never,
+      theme: 'light-frost' as const,
+      onVerify: verifyPlain,
+      onClose: () => undefined,
+      onOpenModelSettings: () => undefined,
+    }))
+    expect(modal.host.querySelector('iframe')?.getAttribute('src')).toBe('http://127.0.0.1:4321/magpie?theme=dark')
+    await act(async () => { setAppearanceMode('light') })
+    expect(modal.host.querySelector('iframe')?.getAttribute('src')).toBe('http://127.0.0.1:4321/magpie?theme=light')
+    modal.unmount()
+  } finally {
+    setAppearanceMode(previousMode)
+    if (previousClassList) html.classList = previousClassList
+    else delete html.classList
+  }
 })

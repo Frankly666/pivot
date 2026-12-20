@@ -22,7 +22,6 @@ import './styles/layout-tokens.css'
 import './styles/mission.css'
 import './styles/board-motion.css'
 import './styles/dialogue-motion.css'
-import './styles/model-settings.css'
 import './styles/design-system.css'
 /* SA-47 · Multica ui tokens + shared primitives + shell token deepening (additive). */
 import './styles/multica-tokens.css'
@@ -31,10 +30,6 @@ import './styles/multica-shell.css'
 import './styles/multica-shell-deepen.css'
 /* SA-44 · vendor Multica port (right drawer / activity). */
 import './vendor/multica/multica-port.css'
-/* SA-45 · Multica full-page settings. */
-import './styles/settings-multica.css'
-/* SA-46 · Multica in-shell worker CollectionPage. */
-import './styles/worker-multica.css'
 /* Appearance mode · `.dark` mapping onto the existing Multica dark tokens (last, so it wins). */
 import './styles/appearance-mode.css'
 /* P0 native-chat donor styles (HEAD 29a39828), last so donor
@@ -46,7 +41,6 @@ import './styles/appearance-mode.css'
  * Regenerate with scripts/native-chat-tailwind-generate.mjs from tailwind.orca.entry.css. */
 import './styles/orca-native-chat.critical.css'
 import './styles/workspace.css'
-import './styles/settings-workspace.css'
 import { MantineProvider } from '@mantine/core'
 import { AppShell } from './features/shell/AppShell'
 import { pivotTheme } from './theme/pivotTheme'

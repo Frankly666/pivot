@@ -297,7 +297,7 @@ def _settings_payload(ledger: Ledger, settings: AppSettings, catalog: ModelCatal
 def _update_settings(ledger: Ledger, bus: EventBus, settings: AppSettings, catalog: ModelCatalog, body: SettingsReq, command_id: str) -> dict[str, Any]:
     given = body.model_fields_set
     if "model" in given:
-        if not isinstance(body.model, str) or catalog.current.state != "verified" or body.model not in {m.id for m in catalog.current.models}:
+        if not catalog.is_verified_model(body.model):
             raise HTTPException(status_code=422, detail="请刷新模型目录并选择已验证的模型；原选择未变。")
         ledger.upsert_setting("model", "router", {"id": body.model})
     if "paused" in given:
