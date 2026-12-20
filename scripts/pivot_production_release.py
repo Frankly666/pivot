@@ -1,311 +1,196 @@
 #!/usr/bin/env python3
-"""Publish the checked-out Pivot2 tree to the single live production slot.
-
-This is the local production entry point used by the CVM. It builds once, stages
-an immutable slot, switches one symlink, restarts the existing service and
-performs real HTTP and Worker checks. Any failed check switches the symlink back
-and restarts the previous slot before returning a failure.
-"""
-
-from __future__ import annotations
+"""Build the committed application and update one existing production installation."""
 
 import argparse
-import fcntl
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
+import re
 import shlex
-import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
-from urllib.request import Request, urlopen
-from urllib.error import HTTPError
+from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RUN = ROOT / ".artifacts" / "production"
-SLOTS = RUN / "releases"
-CURRENT = RUN / "current"
-LOCK = RUN / "release.lock"
-SERVER_PID = ROOT / ".artifacts" / "local-stack" / "8441.pid"
-WORKER_PID = ROOT / ".artifacts" / "local-stack" / "worker.pid"
-PORT = int(os.environ.get("PIVOT_PORT", "8441"))
-BASE = f"http://127.0.0.1:{PORT}"
+OUTPUT = ROOT / ".artifacts/release"
+SERVICE = "deploy/production.py"
+RUNTIME = ("agent", "plugins", "skills", "pivot_ai", "pivot_app", "pivot_cloud", "pivot_im",
+           "pivot_ledger", "pivot_loop", "pivot_release_update", "pivot_tools", "pivot_worker",
+           "migrations", "alembic.ini", "pyproject.toml", SERVICE)
+INPUTS = (*RUNTIME, "frontend", "scripts", "tests", "deploy", "packaging", ".github", "install")
+ENV = {k: os.environ[k] for k in ("HOME", "PATH", "LANG", "TMPDIR", "LC_ALL", "SYSTEMROOT") if k in os.environ}
 
 
-def run(command: list[str], *, cwd: Path = ROOT, env: dict[str, str] | None = None,
-        timeout: int = 1800) -> str:
-    result = subprocess.run(command, cwd=cwd, env=env, text=True,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            timeout=timeout, check=False)
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def run(cmd, *, cwd=ROOT, env=ENV, data=None, timeout=1800):
+    result = subprocess.run(cmd, cwd=cwd, env=env, input=data, capture_output=True, timeout=timeout)
     if result.returncode:
-        raise RuntimeError(f"command failed ({result.returncode}): {' '.join(command)}\n{result.stdout[-4000:]}")
+        # Never replay command lines, remote diagnostics or unsanitized test output.
+        raise RuntimeError(f"{Path(cmd[0]).name} failed ({result.returncode})")
     return result.stdout
 
 
-def read_pid(path: Path) -> int | None:
-    try:
-        pid = int(path.read_text().strip())
-    except (FileNotFoundError, ValueError):
-        return None
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return None
-    return pid
+def git(*args):
+    return run(["git", "--no-replace-objects", *args])
 
 
-def stop_group(path: Path) -> None:
-    pid = read_pid(path)
-    if pid is None:
-        path.unlink(missing_ok=True)
-        return
-    try:
-        os.killpg(pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        if read_pid(path) is None:
-            path.unlink(missing_ok=True)
-            return
-        time.sleep(.2)
-    try:
-        os.killpg(pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    path.unlink(missing_ok=True)
+def checkout():
+    require(not git("status", "--porcelain", "-uno"), "tracked changes must be reviewed before release")
+    require(not git("ls-files", "--others", "--exclude-standard", "--", *INPUTS),
+            "untracked build, deployment or test inputs")
+    return git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
 
 
-def capture_environment(pid_path: Path) -> dict[str, str]:
-    pid = read_pid(pid_path)
-    env = os.environ.copy()
-    if pid is not None:
-        try:
-            raw = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
-        except OSError as exc:
-            raise RuntimeError("cannot read the current service environment") from exc
-        for item in raw:
-            if b"=" not in item:
-                continue
-            key, value = item.split(b"=", 1)
-            key = key.decode("utf-8", "ignore")
-            if key.startswith("PIVOT_") or key in {"PATH", "HOME", "XDG_RUNTIME_DIR"}:
-                env[key] = value.decode("utf-8", "surrogateescape")
-    # The resident stack keeps the approved model credentials in a 0600 env
-    # file. Read it as assignments instead of sourcing arbitrary shell code.
-    candidates = []
-    configured = os.environ.get("PIVOT_PRODUCTION_ENV_FILE")
-    if configured:
-        candidates.append(Path(configured).expanduser())
-    candidates.extend((Path.home() / ".config/pivot2/local-stack.env",
-                       ROOT / ".artifacts/production/environment"))
-    configured_values: dict[str, str] = {}
-    for path in candidates:
-        try:
-            if not path.is_file() or path.stat().st_mode & 0o077:
-                continue
-            for line in path.read_text(encoding="utf-8").splitlines():
-                line = line.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                key, raw = line.split("=", 1)
-                if key.startswith("PIVOT_"):
-                    try:
-                        value = shlex.split(raw, comments=False)[0] if raw else ""
-                        configured_values[key] = value
-                        if key not in env:
-                            env[key] = value
-                    except ValueError:
-                        continue
-        except OSError:
-            continue
-
-    # The production CVM's approved database is the local pgdata_dev socket.
-    # Never fall back to a developer TCP default when that socket exists.
-    pgdata = ROOT / ".artifacts/pgdata_dev"
-    if pgdata.joinpath("postmaster.pid").is_file() and not os.environ.get("PIVOT_PRODUCTION_DATABASE_URL"):
-        env["PIVOT_DATABASE_URL"] = (
-            "postgresql+psycopg://postgres:@/pivot2_dev?host=" + str(pgdata)
-        )
-    elif os.environ.get("PIVOT_PRODUCTION_DATABASE_URL"):
-        env["PIVOT_DATABASE_URL"] = os.environ["PIVOT_PRODUCTION_DATABASE_URL"]
-    # The production profile may intentionally select the already-running
-    # official Magpie pair while the previous process still points at a test
-    # pair. These are endpoints, not credentials, and are kept in the
-    # administrator-owned 0600 env file.
-    for key in ("PIVOT_MAGPIE_URL", "PIVOT_MODEL_CONSOLE_BACKEND",
-                "PIVOT_MODEL_CONSOLE_MODE", "PIVOT_MODEL_CONSOLE_URL"):
-        if configured_values.get(key):
-            env[key] = configured_values[key]
-    return env
+def package(tree, archive):
+    """Fixed ordering, owners, modes and timestamps. Only tracked runtime and fresh Vite output."""
+    files = []
+    for item in (*RUNTIME, "frontend/dist"):
+        path = tree / item
+        if path.is_dir():
+            files.extend(p for p in path.rglob("*") if not p.is_dir())
+        else:
+            files.append(path)
+    with tarfile.open(archive, "x:", format=tarfile.PAX_FORMAT) as output:
+        for path in sorted(files):
+            name = path.relative_to(tree).as_posix()
+            require(path.resolve(strict=True) == path and path.is_file() and
+                    not name.endswith((".map", ".pyc")), "unexpected production file")
+            entry = tarfile.TarInfo(name)
+            entry.mode = 0o755 if path.stat().st_mode & 0o111 else 0o644
+            entry.size = path.stat().st_size
+            with path.open("rb") as stream:
+                output.addfile(entry, stream)
+    with archive.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def wait_http(path: str, expected: int = 200, timeout: int = 45) -> bytes:
-    deadline = time.monotonic() + timeout
-    last = "unreachable"
-    while time.monotonic() < deadline:
-        try:
-            with urlopen(Request(BASE + path, headers={"Accept": "application/json"}), timeout=3) as response:
-                body = response.read(2 * 1024 * 1024)
-                if response.status == expected:
-                    return body
-                last = f"HTTP {response.status}"
-        except Exception as exc:  # network transitions during restart are expected
-            last = type(exc).__name__
-        time.sleep(.4)
-    raise RuntimeError(f"{path} did not return {expected}: {last}")
+def build(commit, *, release=False):
+    OUTPUT.mkdir(exist_ok=True, parents=True, mode=0o700)
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(dir=OUTPUT) as tmp:
+        tree = Path(tmp)
+        print("Exporting committed runtime and frontend", file=sys.stderr)
+        with tempfile.TemporaryFile() as snapshot:
+            subprocess.run(["git", "--no-replace-objects", "archive", commit, "--", *RUNTIME, "frontend"],
+                           cwd=ROOT, env=ENV, stdout=snapshot, stderr=subprocess.PIPE, check=True)
+            snapshot.seek(0)
+            subprocess.run(["tar", "-xf", "-"], cwd=tree, env=ENV, stdin=snapshot,
+                           stderr=subprocess.PIPE, check=True)
+        web = tree / "frontend"
+        env = {**ENV, "VITE_PIVOT_BUILD_ID": commit}
+        print("Installing locked frontend dependencies", file=sys.stderr)
+        run(["npm", "ci", "--no-audit", "--no-fund", "--prefer-offline"], cwd=web, env=env)
+        if release:
+            print("Running frontend tests", file=sys.stderr)
+            run(["npm", "test"], cwd=web)
+            print("Running backend tests", file=sys.stderr)
+            run([sys.executable, "-m", "pytest"])
+        print("Typechecking and compiling production frontend", file=sys.stderr)
+        run(["npm", "run", "build"], cwd=web, env=env)
+        archive = tree / "production.tar"
+        digest = package(tree, archive)
+        now = datetime.now(timezone.utc)
+        meta = {"channel": "production", "version": "2.0." + now.strftime("%Y%m%d%H%M%S%f"),
+                "build_id": commit, "commit_sha": commit, "artifact_sha256": digest,
+                "created_at": now.isoformat()}
+        dest = OUTPUT / meta["version"]
+        dest.mkdir(mode=0o700)
+        archive.rename(dest / archive.name)
+        (dest / "production-release.json").write_text(json.dumps(meta, sort_keys=True) + "\n")
+        (dest / "timing.json").write_text(json.dumps({"build_seconds": time.monotonic() - started,
+                                                      "bytes": (dest / archive.name).stat().st_size}) + "\n")
+        return dest, meta
 
 
-def real_checks() -> dict[str, object]:
-    health = json.loads(wait_http("/api/health"))
-    if health.get("ok") is not True or health.get("contract") != "pivot2":
-        raise RuntimeError(f"health contract failed: {health}")
-    identity = json.loads((CURRENT.resolve() / "production-release.json").read_text())
-    for field in ("version", "build_id", "commit_sha"):
-        if health.get(field) != identity.get(field):
-            raise RuntimeError(f"health release identity mismatch for {field}")
-    snapshot = json.loads(wait_http("/api/v1/user/snapshot"))
-    workers = json.loads(wait_http("/api/v1/user/workers"))
-    now = time.time()
-    online = [row for row in workers if not row.get("revoked") and not row.get("paused")
-              and row.get("last_seen_at") and now - _timestamp(row["last_seen_at"]) <= 120]
-    if not online:
-        raise RuntimeError("no real Worker heartbeat is visible after restart")
-    routes = {}
-    for name in ("navigation", "schedules", "capabilities", "daily"):
-        try:
-            with urlopen(BASE + "/api/v1/user/" + name, timeout=5) as response:
-                routes[name] = response.status
-        except HTTPError as exc:
-            routes[name] = exc.code
-        except Exception as exc:
-            routes[name] = type(exc).__name__
-    # navigation and schedules are owner-protected by design. Their direct
-    # unauthenticated response proves the route exists and the auth boundary
-    # is active. capabilities and daily are readable public projections.
-    expected = {"navigation": {200, 403}, "schedules": {200, 403},
-                "capabilities": {200}, "daily": {200}}
-    if any(routes[name] not in expected[name] for name in routes):
-        raise RuntimeError(f"real UI route check failed: {routes}")
-    return {"health": health, "snapshot_session": snapshot.get("session_id"),
-            "workers": len(workers), "online_workers": len(online), "routes": routes}
+def target(env=os.environ):
+    def setting(name):
+        key = "PIVOT_PRODUCTION_" + name
+        require(env.get(key), f"missing {key}")
+        return env[key]
+
+    host, root, url = setting("SSH"), setting("ROOT"), setting("URL")
+    parsed = urlsplit(url)
+    require(re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.@-]*", host), "invalid SSH target")
+    require(Path(root).is_absolute() and ".." not in Path(root).parts and root != "/", "invalid production root")
+    require(parsed.scheme == "https" and parsed.hostname and parsed.username is None and
+            parsed.path == "/pivot2/" and not parsed.query and not parsed.fragment, "invalid production URL")
+    ssh = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=12"]
+    if port := env.get("PIVOT_PRODUCTION_SSH_PORT"):
+        require(port.isdigit() and 0 < int(port) < 65536, "invalid SSH port")
+        ssh += ["-p", port]
+    if socket := env.get("PIVOT_PRODUCTION_SSH_SOCKET"):
+        require(Path(socket).is_socket(), "approved SSH connection unavailable")
+        ssh += ["-S", socket, "-o", "ProxyCommand=false"]
+    return [*ssh, host], root, url
 
 
-def _timestamp(value: str) -> float:
-    from datetime import datetime
-    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+# Bootstrap only the committed controller over authenticated SSH, never execute code from the tar.
+BOOTSTRAP = """import hashlib,sys
+n,checksum = int(sys.argv[1]),sys.argv[2]
+code = sys.stdin.buffer.read(n)
+if hashlib.sha256(code).hexdigest() != checksum:
+    raise SystemExit(2)
+ns = {'__name__':'bootstrap'}
+exec(compile(code, 'production.py', 'exec'), ns)
+ns['receive'](code)
+"""
 
 
-def stage(source: Path, destination: Path) -> None:
-    destination.mkdir(parents=True)
-    run(["rsync", "-a", "--delete", "--exclude=.git", "--exclude=.venv",
-         "--exclude=node_modules", "--exclude=.artifacts", f"{source}/", f"{destination}/"], timeout=600)
+def remote(connection, commit, action, meta=None, archive=None):
+    ssh, root, url = connection
+    code = git("show", f"{commit}:{SERVICE}")
+    request = json.dumps({"url": url, "action": action, "meta": meta}, separators=(",", ":"))
+    command = shlex.join([".venv/bin/python", "-I", "-c", BOOTSTRAP, str(len(code)),
+                          hashlib.sha256(code).hexdigest(), request])
+    raw = run([*ssh, "cd " + shlex.quote(root) + " && " + command],
+              data=code + (archive.read_bytes() if archive else b""), env=None, timeout=600)
+    result = json.loads(raw)
+    require(result["ok"] is True, "remote " + action + " failed at " + result.get("stage", "unknown"))
+    return result
 
 
-def _make_web_readable(slot: Path) -> None:
-    """Grant the shared Nginx reader traversal without making source writable."""
-    for directory in (slot, slot / "frontend", slot / "frontend/dist", slot / "frontend/dist/assets"):
-        if directory.exists():
-            directory.chmod(0o755)
-    dist = slot / "frontend/dist"
-    if dist.is_dir():
-        for path in dist.rglob("*"):
-            if path.is_dir():
-                path.chmod(0o755)
-            elif path.is_file():
-                path.chmod(0o644)
-
-
-def atomic_link(target: Path) -> None:
-    temporary = RUN / f".current-{os.getpid()}"
-    temporary.unlink(missing_ok=True)
-    temporary.symlink_to(target)
-    os.replace(temporary, CURRENT)
-
-
-def start(slot: Path, env: dict[str, str]) -> None:
-    RUN.mkdir(mode=0o700, parents=True, exist_ok=True)
-    log = RUN / "production.log"
-    with log.open("ab") as stream:
-        server = subprocess.Popen(
-            [str(ROOT / ".venv/bin/python"), "-u", "-m", "pivot_app.main"],
-            cwd=slot, env={**env, "PYTHONPATH": str(slot)}, stdout=stream, stderr=subprocess.STDOUT,
-            start_new_session=True)
-    SERVER_PID.parent.mkdir(parents=True, exist_ok=True)
-    SERVER_PID.write_text(str(server.pid) + "\n")
-    wait_http("/api/health")
-    worker_cfg = ROOT / ".artifacts/m1/worker-8441/pivot2.toml"
-    with log.open("ab") as stream:
-        worker = subprocess.Popen(
-            [str(ROOT / ".venv/bin/python"), "-u", "-m", "pivot_worker", "run", "--config", str(worker_cfg)],
-            cwd=slot, env={**env, "PYTHONPATH": str(slot)}, stdout=stream, stderr=subprocess.STDOUT,
-            start_new_session=True)
-    WORKER_PID.write_text(str(worker.pid) + "\n")
-
-
-def main() -> int:
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--skip-tests", action="store_true", help="only for a previously recorded gate")
-    args = parser.parse_args()
-    RUN.mkdir(mode=0o700, parents=True, exist_ok=True)
-    SLOTS.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with LOCK.open("a+") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        if run(["git", "status", "--porcelain", "--untracked-files=no"]).strip():
-            raise RuntimeError("worktree is dirty")
-        commit = run(["git", "rev-parse", "HEAD"]).strip()
-        env = capture_environment(SERVER_PID)
-        previous = CURRENT.resolve() if CURRENT.is_symlink() else None
-        if previous is None:
-            previous = SLOTS / ("baseline-" + commit[:12])
-            if not previous.exists():
-                stage(ROOT, previous)
-            atomic_link(previous)
-        if not args.skip_tests:
-            run(["npm", "--prefix", "frontend", "run", "typecheck"], timeout=600)
-            run(["npm", "--prefix", "frontend", "test", "--", "--run"], timeout=1800)
-            run(["npm", "--prefix", "frontend", "run", "build"], timeout=900)
-        version = "2.0." + time.strftime("%Y%m%d%H%M", time.gmtime())
-        with tempfile.TemporaryDirectory(prefix="pivot-release-", dir=str(SLOTS)) as temporary:
-            candidate = Path(temporary) / commit
-            stage(ROOT, candidate)
-            digest = hashlib.sha256((candidate / "frontend/dist/index.html").read_bytes()).hexdigest()
-            metadata = {"version": version, "build_id": commit, "commit_sha": commit,
-                        "artifact_sha256": digest,
-                        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                        "channel": "production"}
-            (candidate / "production-release.json").write_text(json.dumps(metadata, sort_keys=True) + "\n")
-            _make_web_readable(candidate)
-            final = SLOTS / commit
-            if final.exists():
-                raise RuntimeError(f"immutable build already exists: {commit}")
-            os.replace(candidate, final)
-        stop_group(WORKER_PID)
-        stop_group(SERVER_PID)
-        try:
-            atomic_link(final)
-            start(final, env)
-            evidence = real_checks()
-        except Exception:
-            stop_group(WORKER_PID)
-            stop_group(SERVER_PID)
-            if previous is not None:
-                atomic_link(previous)
-                start(previous, env)
-            raise
-        (RUN / "status.json").write_text(json.dumps({**metadata, **evidence}, sort_keys=True) + "\n")
-        print(json.dumps({**metadata, **evidence}, ensure_ascii=False, indent=2))
-    return 0
+    parser.add_argument("action", choices=("build", "release"))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="read-only production preflight")
+    mode.add_argument("--drill", action="store_true", help="rehearse rollback and verify the old slot before installing the same build")
+    options = parser.parse_args()
+    if options.action == "build":
+        require(not (options.check or options.drill), "release options require release")
+        commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+        dest, meta = build(commit)
+        return {**meta, "archive": str((dest / "production.tar").relative_to(ROOT))}
+    connection = target()
+    commit = checkout()
+    previous = remote(connection, commit, "check")
+    if options.check:
+        return previous
+    dest, meta = build(commit, release=True)
+    require(commit == checkout(), "HEAD changed during release")
+    started = time.monotonic()
+    result = remote(connection, commit, "drill" if options.drill else "install",
+                    {"release": meta, "previous": previous["current"]}, dest / "production.tar")
+    result["publish_seconds"] = time.monotonic() - started
+    (dest / "receipt.json").write_text(json.dumps(result, sort_keys=True) + "\n")
+    require(result["current"] == meta, "wrong live identity")
+    return result
 
 
 if __name__ == "__main__":
     try:
-        raise SystemExit(main())
-    except Exception as exc:
-        print(f"production release stopped: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        print(json.dumps(main(), indent=2))
+    except Exception as error:
+        message = str(error) if type(error) is RuntimeError else type(error).__name__
+        print(f"Production command stopped: {message}", file=sys.stderr)
+        sys.exit(2)
