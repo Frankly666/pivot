@@ -1,0 +1,94 @@
+[
+  {
+    "url": "/pivot2/assets/pivot-v1.webmanifest",
+    "result": "200 393 application/octet-stream"
+  },
+  {
+    "url": "/pivot2/assets/pivot-v1-180.png",
+    "result": "200 10039 image/png"
+  },
+  {
+    "url": "/pivot2/assets/index-CDBnIgV_.js",
+    "result": "200 423103 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/rolldown-runtime-XKyaHtl9.js",
+    "result": "200 726 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/react-DlmbjZJV.js",
+    "result": "200 7876 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/react-dom-1flDk5uq.js",
+    "result": "200 3897 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/jsx-runtime-LKYXHABd.js",
+    "result": "200 435 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/transport-DIMHXkt3.js",
+    "result": "200 39916 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/appearance-sDC_WmcO.js",
+    "result": "200 2114 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/prefs-Dl77Jagc.js",
+    "result": "200 813 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/contributions-BnMBDKiz.js",
+    "result": "200 1019 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/createLucideIcon-CGSCXUn7.js",
+    "result": "200 3121 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/chevron-down-B8d9uUVi.js",
+    "result": "200 168 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/loader-circle-DWcVtIt-.js",
+    "result": "200 205 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/globalDispatch-Brmde9d1.js",
+    "result": "200 15520 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/bot-8nVKxFfU.js",
+    "result": "200 368 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/blocks-CftzKRow.js",
+    "result": "200 306 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/circle-check-yZ4L8PFt.js",
+    "result": "200 250 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/dist-sDqY1t7q.js",
+    "result": "200 105433 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/download-Ci9TzdQ7.js",
+    "result": "200 272 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/circle-exclamation-point-C_asLStX.js",
+    "result": "200 342 application/javascript"
+  },
+  {
+    "url": "/pivot2/assets/globalDispatch-B3IgBh9Z.css",
+    "result": "200 6551 text/css"
+  },
+  {
+    "url": "/pivot2/assets/index-BJXRJxJD.css",
+    "result": "200 739391 text/css"
+  }
+]
