@@ -46,7 +46,10 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
   const [loading, setLoading] = useState(true)
   const loadedRef = useRef(false)
   const [attempt, retry] = useState(0)
-  const version = `${item.iteration}:${item.state}:${item.active_job?.job_id}:${item.active_job?.worker_id}`
+  const lastJobEvent = [...events].reverse().find(event =>
+    event.kind === 'completed' || event.kind === 'terminal_failure' || event.kind === 'transient_error',
+  )?.id ?? ''
+  const version = `${item.iteration}:${item.state}:${item.active_job?.job_id}:${item.active_job?.worker_id}:${item.active_job?.job_state}:${lastJobEvent}`
   useEffect(() => {
     if (!connected || isCloud()) return
     const controller = new AbortController()

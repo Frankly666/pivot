@@ -43,6 +43,8 @@ export interface WalkerDto {
   readonly readonly_only: boolean
   readonly takeover_ready: boolean
   readonly reason?: string | null
+  readonly resume_ready?: boolean
+  readonly shell_ready?: boolean
   readonly role_label?: string | null
   readonly step_id?: string | null
   readonly parent_job_ids?: readonly string[]

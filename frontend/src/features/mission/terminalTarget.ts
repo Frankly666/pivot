@@ -17,6 +17,7 @@ export function workerKey(row: WalkerDto) {
 export function canOpenWorkspace(row: WalkerDto) {
   return row.takeover_ready && !!row.worker_id && !!row.job_id &&
     (!row.readonly_only || row.access === 'readonly') &&
+    (row.shell_ready !== false || row.resume_ready === true) &&
     ['leased', 'blocked', 'done', 'failed', 'cancelled'].includes(row.state)
 }
 
@@ -24,8 +25,13 @@ export function canOpenWorkspace(row: WalkerDto) {
 // Selecting a node, including a running CLI, never starts a terminal.
 export function terminalTarget(item: WorkItemDto, row: WalkerDto, mode: TerminalMode): TerminalTarget | null {
   if (!canOpenWorkspace(row) || !row.worker_id) return null
-  if (mode === 'resume' && (item.state === 'cancelled' || item.access !== 'worktree' || item.iteration !== row.iteration ||
-    row.executor !== 'claude-code' || row.readonly_only || row.access !== 'worktree' || row.state !== 'done')) return null
+  if (mode === 'resume') {
+    if (row.resume_ready === true) return { mode, job_id: row.job_id, worker_id: row.worker_id }
+    if (row.resume_ready === false) return null
+    if (item.state === 'cancelled' || item.access !== 'worktree' || item.iteration !== row.iteration ||
+      row.executor !== 'claude-code' || row.readonly_only || row.access !== 'worktree' || row.state !== 'done') return null
+  }
+  if (mode !== 'resume' && row.shell_ready === false) return null
   if (mode === 'pause' && !['leased', 'blocked'].includes(row.state)) return null
   return { mode, job_id: row.job_id, worker_id: row.worker_id }
 }

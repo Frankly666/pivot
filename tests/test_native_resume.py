@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi import APIRouter, FastAPI
 
-from pivot_app.api.takeover import _close_dead_sessions, register_takeover_routes
+from pivot_app.api.takeover import _close_dead_sessions, register_takeover_routes, walker_view
 from pivot_app.terminals import TerminalRegistry
 from pivot_ledger import schema as S
 from pivot_ledger.types import utcnow
@@ -110,6 +110,38 @@ async def test_reconnect_uses_same_terminal_and_mode_and_never_discloses_native_
     assert not db.registry.pop_commands("w")
     db.job.fencing_token += 1
     assert (await db.submit(reconnect)).status_code == 404
+
+
+async def test_darwin_readonly_claude_resume_allowed_and_shell_rejected():
+    db = Store()
+    db.task.access = "readonly"
+    db.job.envelope = {"executor": "claude-code", "access": "readonly", "model": "workbuddy/hy4flash"}
+    db.worker.labels = {"os": "darwin", "readonly_only": True, "terminal": True, "executor:claude-code": "2.1.353"}
+    opened = await db.submit()
+    assert opened.status_code == 200
+    cmd, = db.registry.pop_commands("w")
+    assert cmd["payload"]["mode"] == "resume" and cmd["payload"]["model"] == "workbuddy/hy4flash"
+    shell_res = await db.submit({**REQUEST, "mode": "view"})
+    assert shell_res.status_code == 403
+
+
+def test_running_darwin_readonly_job_explains_lifecycle_instead_of_permission_error():
+    db = Store()
+    db.task.access = "readonly"
+    db.task.state = "working"
+    db.job.state = "leased"
+    db.job.envelope = {"executor": "claude-code", "access": "readonly"}
+    db.job.role_label = "定位遇见入口"
+    db.job.step_id = "locate_entry"
+    db.job.parent_job_id = None
+    db.worker.labels = {"os": "darwin", "readonly_only": True, "terminal": True, "executor:claude-code": "2.1.353"}
+    view = walker_view(db, db.job, db.task)
+    assert view["takeover_ready"] is True
+    assert view["shell_ready"] is False and view["resume_ready"] is False
+    assert view["reason"] and "作业正在执行" in view["reason"] and "Claude Code" in view["reason"]
+    db.job.state = "failed"
+    failed_view = walker_view(db, db.job, db.task)
+    assert failed_view["reason"] and "已完成" in failed_view["reason"]
 
 
 @pytest.mark.parametrize("change", [

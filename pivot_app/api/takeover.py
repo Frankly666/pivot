@@ -51,6 +51,8 @@ class WalkerDto(BaseModel):
     readonly_only: bool
     takeover_ready: bool
     reason: str | None = None
+    resume_ready: bool = False
+    shell_ready: bool = True
     role_label: str | None = None
     step_id: str | None = None
     parent_job_ids: list[str] = Field(default_factory=list)
@@ -134,12 +136,31 @@ def walker_view(db: Session, job: S.Job, task: S.Task) -> dict[str, Any]:
     elif not job.workspace_path or not (worker.labels or {}).get("terminal"):
         # Same rule as pick_job: without terminal capability the walker is not ready.
         ready, reason = False, "该执行机尚未启用交互接管"
+    resume_ready = bool(worker and _can_resume(db, task, job, worker))
+    shell_ready = bool(worker and (worker.labels or {}).get("os") != "darwin")
+    if ready and not shell_ready and not resume_ready:
+        if job.state in _ACTIVE_STATES:
+            reason = (
+                "作业正在执行，暂不支持接入实时命令行；完成后可恢复 Claude Code 原会话。"
+                if env.get("executor") == "claude-code" and job.iteration == task.iteration
+                else "作业正在执行，当前节点暂不支持接入实时命令行。"
+            )
+        elif job.state != "done":
+            reason = "当前节点不支持独立终端，仅已完成且保留原会话的作业可恢复。"
+        elif env.get("executor") != "claude-code":
+            reason = "当前节点不支持独立终端，仅 Claude Code 已完成作业可恢复原会话。"
+        elif job.iteration != task.iteration:
+            reason = "当前节点不支持独立终端，仅当前轮次已完成的作业可恢复原会话。"
+        else:
+            reason = "当前作业暂不支持交互接入。"
     return {
         "workspace_path":job.workspace_path, "job_id": job.id, "worker_id": job.worker_id, "worker_name": worker.name if worker else None,
         "executor": str(env.get("executor") or ""), "state": job.state, "iteration": job.iteration,
         "access": str(env.get("access") or task.access),
         "readonly_only": bool((worker.labels or {}).get("readonly_only", False)) if worker else False,
         "takeover_ready": ready, "reason": reason,
+        "resume_ready": resume_ready,
+        "shell_ready": shell_ready,
         "role_label": (job.role_label or "").strip() or None,
         "step_id": (job.step_id or "").strip() or None,
         "parent_job_ids": list(dict.fromkeys(str(x) for x in (env.get("parent_job_ids") or ([job.parent_job_id] if job.parent_job_id else [])) if x)),
@@ -186,16 +207,31 @@ def _can_resume(db: Session, task: S.Task, job: S.Job, worker: S.Worker) -> bool
     env, labels = job.envelope or {}, worker.labels or {}
     paused = db.get(S.Setting, ("runtime", "paused"))
     policy = db.get(S.Setting, ("runtime", "policy"))
+    worktree_ok = task.access == env.get("access") == "worktree" and not labels.get("readonly_only")
+    darwin_readonly_ok = task.access == env.get("access") == "readonly" and labels.get("os") == "darwin"
     return bool(
         job.task_id == task.id and job.worker_id == worker.id and job.iteration == task.iteration
         and job.state == "done" and task.state != "cancelled" and job.workspace_path
-        and task.access == env.get("access") == "worktree" and env.get("executor") == "claude-code"
-        and not worker.paused and not worker.revoked and not labels.get("readonly_only")
+        and (worktree_ok or darwin_readonly_ok) and env.get("executor") == "claude-code"
+        and not worker.paused and not worker.revoked
         and labels.get("terminal") is True and executor_available(labels.get("executor:claude-code"))
         and worker.last_seen_at and 0 <= time.time() - worker.last_seen_at.timestamp() <= 100
         and not (paused and (paused.value or {}).get("paused"))
-        and (not policy or "worktree" in (policy.value or {}).get("allowed_access", ["worktree"]))
+        and (not policy or task.access in (policy.value or {}).get("allowed_access", [task.access]))
     )
+
+
+def _validate_terminal_mode(db: Session, task: S.Task, job: S.Job, worker: S.Worker, req: TerminalReq, access: str, readonly_only: bool) -> None:
+    if readonly_only and access != "readonly":
+        raise HTTPException(status_code=403, detail="该执行机只接只读任务")
+    if not worker.last_seen_at or time.time() - worker.last_seen_at.timestamp() > 100:
+        raise HTTPException(409, '执行节点离线')
+    if req.mode == 'pause' and job.state not in ('blocked', 'leased'):
+        raise HTTPException(409, '作业已结束')
+    if req.mode != "resume" and (worker.labels or {}).get("os") == "darwin":
+        raise HTTPException(403, "macOS 本机节点目前仅支持打开 Claude Code 会话，暂不支持独立 shell")
+    if req.mode == "resume" and (not req.job_id or not req.worker_id or not _can_resume(db, task, job, worker)):
+        raise HTTPException(403, "此作业当前不能恢复 Claude Code 原会话")
 
 
 def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSettings, terminals: TerminalRegistry) -> None:
@@ -217,14 +253,7 @@ def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSet
             env = dict(job.envelope or {})
             access = str(env.get("access") or task.access)
             readonly_only = bool((worker.labels or {}).get("readonly_only", False))
-            if readonly_only and access != "readonly":
-                raise HTTPException(status_code=403, detail="该执行机只接只读任务")
-            if not worker.last_seen_at or time.time()-worker.last_seen_at.timestamp()>100:
-                raise HTTPException(409,'执行节点离线')
-            if req.mode=='pause' and job.state not in ('blocked','leased'):
-                raise HTTPException(409,'作业已结束')
-            if req.mode == "resume" and (not req.job_id or not req.worker_id or not _can_resume(db, task, job, worker)):
-                raise HTTPException(403, "此作业当前不能恢复 Claude Code 原会话")
+            _validate_terminal_mode(db, task, job, worker, req, access, readonly_only)
             fencing_token = int(job.fencing_token or 0)
             lease_until = job.lease_until.timestamp() if job.lease_until else None
         opened = terminals.create(
@@ -232,6 +261,7 @@ def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSet
             access=access, readonly_only=readonly_only, claude_session_id=str(env.get("session_id") or "") or None,
             mode=req.mode,workspace_path=job.workspace_path,
             fencing_token=fencing_token, lease_until=lease_until, reissue=req.reissue or "",
+            model=str(env.get("model") or "") or None,
         )
         if opened is None:
             if req.reissue:

@@ -6,7 +6,8 @@
 .worker-shell strong { font-weight: 550; color: var(--text-primary); }
 .worker-shell button { cursor: pointer; border-radius: 7px; padding: 5px 8px; }
 .worker-shell header button:hover { background: var(--surface-inset); }
-.worker-shell header button:last-child { margin-left: auto; flex: none; }
+.terminal-header-actions { display: flex; gap: 4px; align-items: center; margin-left: auto; flex: none; }
+.terminal-header-actions button { flex: none; }
 .worker-shell small { color: var(--text-secondary); font-size: 12px; flex: none; }
 .terminal-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); flex: none; }
 .terminal-dot[data-live=true] { background: var(--status-running); box-shadow: 0 0 0 3px color-mix(in srgb,var(--status-running) 12%,transparent); }
@@ -37,7 +38,7 @@
   .worker-shell > header > .terminal-dot { grid-area: 1 / 1 / 3 / 2; }
   .worker-shell > header > strong { grid-area: 1 / 2; font-size: 14px; }
   .worker-shell > header > small { grid-area: 2 / 2; overflow-wrap: anywhere; }
-  .worker-shell > header > .terminal-leave { grid-area: 1 / 3 / 3 / 4; }
+  .worker-shell > header > .terminal-header-actions { grid-area: 1 / 3 / 3 / 4; }
   .task-view .worker-shell > header > .terminal-copy {
     grid-column: 1 / -1;
     justify-content: space-between;

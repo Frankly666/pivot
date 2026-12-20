@@ -76,7 +76,7 @@ def _claim_labels(req: ClaimReq) -> dict[str, Any]:
     merged.pop("input_only_v1", None)
     merged.pop("pinned_repo_v1", None)
     linux = merged.get("os") == "linux"
-    if linux and req.capabilities.get("terminal"):
+    if merged.get("os") in ("linux", "darwin") and req.capabilities.get("terminal"):
         merged["terminal"] = True
     if (linux and req.capabilities.get("input_only_v1") is True
             and reports.get("claude-code", {}).get("version") in ("2.1.332", "2.1.332 (Claude Code)")):

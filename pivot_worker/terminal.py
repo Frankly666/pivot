@@ -29,6 +29,7 @@ from pivot_worker.workspace import prepare_workspace
 
 _FRAME_LIMIT = 4096
 _LOCAL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
+_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}")
 
 
 def read_session_id(config_dir: Path) -> str | None:
@@ -44,8 +45,11 @@ def read_session_id(config_dir: Path) -> str | None:
 
 
 def terminal_env(config_dir: Path, state_dir: Path, access: str, readonly_only: bool) -> dict[str, str]:
-    env = dict(os.environ)
-    strip_control_plane_secrets(env)
+    if readonly_only and (config_dir / "settings.json").is_file():
+        env = {"HOME": str(state_dir / "home"), "PATH": os.defpath, "LANG": "C.UTF-8"}
+    else:
+        env = dict(os.environ)
+        strip_control_plane_secrets(env)
     guard_bin = ensure_boundary_guard_shims(state_dir / "guard_bin")
     env["PATH"] = f"{guard_bin}:{env.get('PATH', '')}"
     env["CLAUDE_CONFIG_DIR"] = str(config_dir)
@@ -56,7 +60,8 @@ def terminal_env(config_dir: Path, state_dir: Path, access: str, readonly_only: 
 
 def build_interactive_cmd(access: str, readonly_only: bool, session_id: str | None, binary: str = "") -> list[str]:
     """Interaction `claude` with `--resume` when we have a real parsed session id."""
-    claude = binary or shutil.which("claude") or "claude"
+    fallback = Path.home() / ".local" / "bin" / "claude"
+    claude = binary or shutil.which("claude") or (str(fallback) if fallback.is_file() else "claude")
     cmd = [claude]
     if session_id:
         cmd.extend(["--resume", session_id])
@@ -86,12 +91,20 @@ class TerminalPTY:
         if command.get('mode')=='resume':
             self.session_id = read_session_id(self.config_dir)
             recorded = command.get("claude_session_id")
-            if (command.get("readonly_only") or command.get("access") != "worktree" or not self.session_id
+            access = str(command.get("access") or "")
+            readonly_only = bool(command.get("readonly_only"))
+            allowed = (access == "worktree" and not readonly_only) or access == "readonly"
+            if (not allowed or not self.session_id
                     or (recorded is not None and recorded != self.session_id)):
                 raise PermissionError('resume unavailable')
-            env = terminal_env(self.config_dir,state_dir,'worktree',False)
-            command_line = [*build_interactive_cmd('worktree',False,self.session_id),'--model','workbuddy/hy4std']
+            env = terminal_env(self.config_dir, state_dir, access, readonly_only)
+            model = str(command.get("model") or "")
+            command_line = build_interactive_cmd(access, readonly_only, self.session_id)
+            if model and _MODEL_ID.fullmatch(model):
+                command_line.extend(["--model", model])
         else:
+            if cmd is None and sys.platform == "darwin":
+                raise PermissionError("darwin shell disabled")
             command_line = cmd or [sys.executable,'-I','-B',str(Path(__file__).with_name('shell.py')),'write' if writable else 'read']
         self.master_fd, self.proc, self.child = self._open(command_line, env)
         self.outbox: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=256)
@@ -200,7 +213,10 @@ class TerminalManager:
                 term = self._runner(payload, self.state_dir)
             except Exception as exc:  # noqa: BLE001 - honest error, never a fake terminal
                 reason = ("无法确认或恢复此作业的 Claude Code 原会话，请查看执行记录。"
-                          if payload.get("mode") == "resume" else f"终端无法启动：{type(exc).__name__}")
+                          if payload.get("mode") == "resume"
+                          else "macOS 本机节点目前仅支持打开 Claude Code 会话，暂不支持独立 shell。"
+                          if str(exc) == "darwin shell disabled"
+                          else f"终端无法启动：{type(exc).__name__}")
                 self.terminals[tid] = _FailedTerminal(tid, reason)
                 return
             term.register(self.children, self.records)

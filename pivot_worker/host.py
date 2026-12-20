@@ -217,9 +217,10 @@ class WorkerHost:
         if labels["os"] == "unsupported":
             return None
         linux = labels["os"] == "linux" and not self.cfg.managed_gateway_url
-        caps = {"terminal": linux, "readonly_only": self.cfg.readonly_only,
-                "input_only_v1": linux and type(self.executors.get("claude-code")) is ClaudeCodeExecutor}
         inventory = self.executor_inventory()
+        darwin_resume = labels["os"] == "darwin" and any(x["name"] == "claude-code" and x["version"] != "unavailable" for x in inventory)
+        caps = {"terminal": linux or darwin_resume, "readonly_only": self.cfg.readonly_only,
+                "input_only_v1": linux and type(self.executors.get("claude-code")) is ClaudeCodeExecutor}
         supports_coding = (linux and not self.cfg.readonly_only and labels.get("git")
                            and any(x["name"] == "claude-code" and x["version"] != "unavailable" for x in inventory))
         repos = repo_inventory(self.cfg.project_root, self.cfg.projects) if supports_coding else {}
@@ -232,7 +233,8 @@ class WorkerHost:
             return self.client.claim(free_slots=1, labels=labels, executors=self.executor_inventory(), wait_s=wait_s)
 
     def handle_command(self, command: dict[str, Any]) -> None:
-        if not self.cfg.managed_gateway_url:
+        if (not self.cfg.managed_gateway_url or command.get("kind") == "close_terminal"
+                or (command.get("kind") == "open_terminal" and (command.get("payload") or {}).get("mode") == "resume")):
             self.terminals.handle(command)
 
     def _prepare_job(self, job: dict[str, Any]) -> tuple[dict[str, Any], ExecutorAdapter, tuple[Path, ...]]:
@@ -358,7 +360,8 @@ class WorkerHost:
                 return None, self._send(job, lease, "progress", f"解析器异常: {parsed[1]}", detail)
             if not parsed.summary and parsed.session_id:
                 self._store_session(self.cfg.state_dir / "configs" / str(job["job_id"]), parsed.session_id)
-                continue  # a metadata-only frame is not a progress receipt
+                self._send(job, lease, "heartbeat", "心跳", {"session_id": parsed.session_id})
+                continue  # persist session_id in job envelope without adding a noisy progress row
             warn = (watchdog.record_output(parsed.summary, parsed.detail, tool_name=parsed.tool_name, step_key=parsed.step_key)
                     if parsed.summary and parsed.kind not in FINAL_KINDS else None)
             if warn:

@@ -168,7 +168,57 @@ describe('task-bound terminal actions', () => {
     )
     try {
       expect(hKeep.textContent).not.toContain('刷新中…')
-      expect(hKeep.textContent).toContain('该任务暂无可接管的工作机')
+      expect(hKeep.textContent).not.toContain('该任务暂无可接管的工作机')
+      expect(hKeep.textContent).toContain('运行中 · 仅查看记录')
+      expect(hKeep.textContent).not.toContain('不具备工作区交互权限')
     } finally { uKeep() }
+  })
+
+  it('refreshes walkers on job completion events without refetching on progress ticks', async () => {
+    const fetchWalkers = vi.fn().mockResolvedValue([worker])
+    const transport = { fetchWalkers } as unknown as KernelTransport
+    const renderPanel = (events: TaskEventDto[]) => (
+      <TaskPanel item={task} events={events} workers={[]} connected sidePane="terminal"
+        onSidePane={vi.fn()} transport={transport} onClose={vi.fn()}><p>对话</p></TaskPanel>
+    )
+    const { rerender, unmount } = await mount(renderPanel([]))
+    try {
+      expect(fetchWalkers).toHaveBeenCalledTimes(1)
+      await rerender(renderPanel([{ id: 'e1', kind: 'progress', actor: 'wrk_1', summary: '读取', occurred_at: '' }]))
+      expect(fetchWalkers).toHaveBeenCalledTimes(1)
+      await rerender(renderPanel([
+        { id: 'e1', kind: 'progress', actor: 'wrk_1', summary: '读取', occurred_at: '' },
+        { id: 'e2', kind: 'completed', actor: 'wrk_1', summary: '完成', occurred_at: '' },
+      ]))
+      expect(fetchWalkers).toHaveBeenCalledTimes(2)
+    } finally { unmount() }
+  })
+
+  it('lets users return to the session list or explicitly close an open terminal', async () => {
+    const closeTerminal = vi.fn(async () => undefined)
+    const onClose = vi.fn()
+    const onRefresh = vi.fn()
+    const api = {
+      fetchWalkers: async () => [worker],
+      openTerminal: async () => ({ terminal_id: 'trm_1', ws_url: '', expires_at: '' }),
+      closeTerminal,
+      terminalSocket: () => null,
+    } as unknown as KernelTransport
+    const { host, unmount } = await mount(
+      <TakeoverPanel item={task} walkers={[worker]} visible transport={api} onRefresh={onRefresh} onClose={onClose} />,
+    )
+    try {
+      await act(async () => { host.querySelector('[data-terminal-action="resume"]')!.dispatch('click') })
+      expect(host.textContent).toContain('返回列表')
+      expect(host.textContent).toContain('关闭终端')
+      expect(host.textContent).not.toContain('断开')
+      await act(async () => { host.querySelector('.terminal-back')!.dispatch('click') })
+      expect(closeTerminal).toHaveBeenCalledExactlyOnceWith('trm_1')
+      expect(onRefresh).toHaveBeenCalledTimes(1)
+      expect(onClose).not.toHaveBeenCalled()
+      expect(host.querySelector('.terminal-chooser')).not.toBeNull()
+      await act(async () => { host.querySelector('.terminal-leave')!.dispatch('click') })
+      expect(onClose).toHaveBeenCalledTimes(1)
+    } finally { unmount() }
   })
 })
