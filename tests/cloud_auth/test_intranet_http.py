@@ -54,6 +54,11 @@ class SyntheticSocket:
         return "" if self.family == socket.AF_UNIX else ("127.0.0.1", 62000)
 
     def getsockopt(self, level, opt, limit):
+        if sys.platform == "darwin":
+            assert (level, opt, limit) == (0, socket.LOCAL_PEERCRED, 128)
+            if self.failure:
+                raise self.failure
+            return struct.pack("=II", 0, self.uid & 0xffffffff)
         assert (level, opt, limit) == (socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
         if self.failure:
             raise self.failure
@@ -236,7 +241,6 @@ def test_native_magpie_marker_and_frame_policy_are_explicit_opt_in(intranet):
             }, None, UDS, CLOUD_ROUTES)
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="requires Linux SO_PEERCRED transport")
 async def test_native_magpie_http_headers_keep_frame_ancestors_closed(intranet):
     enabled = _edge(intranet.app, {
         "version": "test", "instance_id": "fa" * 16, "native_magpie_path": "/magpie/",
@@ -422,9 +426,14 @@ async def test_intranet_drafts_expires_and_does_not_leak_to_another_instance(int
         assert len((await owner.post(_DRAFT + "list", headers=headers, json={})).json()["drafts"]) == 1
 
 
-async def test_real_linux_unix_socket_rejects_unapproved_service_peer(intranet, tmp_path):
-    # This checks actual SO_PEERCRED, not a second identity or a company login.
-    path = str(tmp_path / "owner.sock")
+async def test_real_unix_socket_rejects_unapproved_service_peer(intranet):
+    # Keep the path short enough for sockaddr_un on both Darwin and Linux.
+    import tempfile
+    with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+        await _assert_real_peer_rejected(intranet, str(Path(folder) / "owner.sock"))
+
+
+async def _assert_real_peer_rejected(intranet, path):
     settings = intranet.app.state.settings
     assert os.geteuid() != settings.intranet_ingress_uid
     edge = _edge(intranet.app, {"version": "test", "instance_id": "fa" * 16}, None, path, CLOUD_ROUTES)
