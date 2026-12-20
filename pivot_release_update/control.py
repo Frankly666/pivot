@@ -111,9 +111,6 @@ class ReleaseController:
         self.confirmations = {}
         self.active = self.cancelled = self.admitted = False
         self._next = 0.0
-        # Publishing a stable release can wake the controller over its local
-        # control socket. The timed poll remains a recovery fallback.
-        self._wake = Event()
 
     def _assess(self, state, signed):
         manifest = (self.source.authenticate(*signed, now=self.now()) if native_source(self.source, self.key)
@@ -187,7 +184,7 @@ class ReleaseController:
 
     def wake(self):
         """Request an immediate metadata check without waiting for the timer."""
-        self._wake.set()
+        self.refresh(force=True)
 
     def refresh_now(self):
         self.refresh(force=True)
@@ -198,8 +195,9 @@ class ReleaseController:
             raise UpdateError("overfrequent release polling")
         while not stop.is_set():
             self.refresh()
-            self._wake.wait(interval)
-            self._wake.clear()
+            # The IPC refresh action calls refresh_now directly. Waiting on
+            # the shutdown signal also interrupts a five-minute idle period.
+            stop.wait(interval)
 
     def read(self):
         with self._gate:
