@@ -26,6 +26,10 @@
 
 ## 联调
 
-开发服务默认忽略数据库、模型和生产环境变量。未连接的能力会保持不可用。仅在明确获准联调时使用 `./pivot dev --models` 传入已有环境中的本机回环 `PIVOT_MAGPIE_URL`、`PIVOT_MAGPIE_TOKEN` 和可选 `PIVOT_ROUTER_MODEL`。密钥不传给前端。需要联调已在此开发库登记的只读 Worker 时追加 `--worker /path/to/pivot2.toml`，其服务地址必须为 `http://127.0.0.1:8441`。进程存在并不能证明心跳或模型推理成功。相关限制见 [工作机说明](worker-local-setup.md)。
+开发服务默认忽略外部数据库和生产环境变量。启动 `./pivot dev` 时，如果检测到本机 `127.0.0.1:3425` 运行着官方 Magpie（通过 `magpie status --json` 核验），会自动创建或复用 `.artifacts/dev/magpie-gateway.key`（`0600` 专用网关 Key，不传给前端/Vite）直连本机网关，并在发现 `workbuddy/hy4std` 时默认作为主脑模型。如本机未运行 Magpie 或显式传 `--offline`，才以离线模式启动。
 
-旧命令 `scripts/local-stack.sh up|status|down` 对应 `dev|doctor|stop`，不会读取旧进程配置或自动启动旧 Worker。`scripts/dev_server.py --pgdata ...` 仍供隔离测试脚本使用，缺少开发会话保护，不应用作日常页面入口。
+首次接入本机只读 Worker 时，打开「设置 → 执行器与模型」，启用 `claude-code`（只读、`workbuddy/hy4std`）并点击本机一键接入；已登记到 `~/.config/pivot2/managed-worker/pivot2.toml` 且指向 `http://127.0.0.1:4174` 的托管 Worker 会在下次 `./pivot dev` 时自动恢复。如需改用自定义网关环境，可显式传 `./pivot dev --models`（传入回环 `PIVOT_MAGPIE_URL`、`PIVOT_MAGPIE_TOKEN` 和可选 `PIVOT_ROUTER_MODEL`）；手动调试其他只读 Worker 时追加 `--worker /path/to/pivot2.toml`。
+
+检测到本机 Magpie 后，`./pivot dev` 会自动拉起受管的 `magpie web`（`127.0.0.1:3430`，同源反代在 `/magpie/`），点击左侧栏 Magpie 图标即可在同源工作台内管理供应商、账号与路由；推理网关与模型目录继续经 `127.0.0.1:3425` 实时打通。
+
+`scripts/dev_server.py --pgdata ...` 仍供隔离测试脚本使用，缺少开发会话保护，不应用作日常页面入口。

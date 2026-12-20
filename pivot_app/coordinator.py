@@ -47,6 +47,8 @@ class Decision(BaseModel):
     def validate_jobs(self):
         if (self.action=='run') != bool(self.jobs):
             raise ValueError('run requires jobs')
+        if any('evidence' in c and c['evidence'] not in ('artifact', 'receipt') for c in (self.commitments or ())):
+            raise ValueError('commitment evidence must be "artifact" or "receipt"')
         if len(canonical_json(self.model_dump(exclude={'reply','jobs'},exclude_none=True)))>1550:
             raise ValueError('memory budget')
         return self
@@ -94,7 +96,7 @@ SYSTEM = '''你是单卡协调代理。只管本卡，不创建卡片，不发�
 只读执行器的最终回答由系统自动登记为报告，可以直接交付，不要求写入磁盘。attachments 是用户上传的附件，执行器会收到对应文件清单，派工按序号说明要读取和核对什么，不猜文件路径，不复制正文。只有 references 的历史报告由系统内联为“以下只读原文”，勿将两者混同。同卡接力用 parent_job_id，多项并行结果汇总用 parent_job_ids 交齐前序。每项用唯一且稳定的 step_id。若承诺的汇总步骤尚无作业，须用原 step_id 和全部相关 parent_job_ids 派发汇总，禁止把聊天中的汇总当成文件。若 trigger 提示未交齐，请对照尚缺凭据，只补缺项。
 只读任务要区分报告交付与被审事项是否通过。若只要求据材料汇报，材料中的未执行、待复核是应保留的事实，不是新增待办；本轮凭据覆盖全部要求和承诺时可 done，如有缺口应列明，不得把未核实项说成已通过。若受命实际执行或核验而未完成，不能用这份说明代替执行凭据。
 有在途作业可 wait。根据真实回执决定下一步或汇总 done，遇到失败需判断是否 fail，确需用户输入才用 ask。
-可更新 plan 数组(对象含 step_id,title,status)、commitments 数组(对象含 id,text,done,step_id,evidence，交付文件用 artifact，纯核对用 receipt，完成时加 job_id)、facts 字符串数组，总长不超过1200字。承诺按唯一字符串 id 增量合并，text 不改，done 仅用布尔值。取得对应结果才能标记完成，未完成不得收尾。'''
+可更新 plan 数组(对象含 step_id,title,status)、commitments 数组(对象含 id,text,done,step_id,evidence，evidence 仅可填字符串 "artifact" 或 "receipt"，交付文件用 "artifact"，纯核对用 "receipt"，完成时加 job_id)、facts 字符串数组，总长不超过1200字。承诺按唯一字符串 id 增量合并，text 不改，done 仅用布尔值。取得对应结果才能标记完成，未完成不得收尾。'''
 
 
 async def decide(runner, message, stream, owner, attempt):

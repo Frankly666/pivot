@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import platform
+import secrets
 import shutil
 import socket
 import subprocess
@@ -13,6 +14,7 @@ import sys
 import webbrowser
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "frontend"
@@ -23,7 +25,134 @@ MODULES = WEB / "node_modules"
 HOST = "127.0.0.1"
 API = f"http://{HOST}:8441"
 ORIGIN = f"http://{HOST}:4174"
+MAGPIE_PORT = 3425
+MAGPIE_WEB_PORT = 3430
+DEFAULT_LOCAL_MODEL = "workbuddy/hy4std"
 LOG = RUN / "stack.log"
+
+
+def _magpie_probe(port: int = MAGPIE_PORT, token: str = "") -> tuple[int, list[str]]:
+    conn = HTTPConnection(HOST, port, timeout=1.5)
+    try:
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        conn.request("GET", "/v1/models", headers=headers)
+        response = conn.getresponse()
+        body = response.read()
+        if response.status != 200:
+            return response.status, []
+        payload = json.loads(body)
+        items = payload.get("data", []) if isinstance(payload, dict) else []
+        ids = [item["id"] for item in items if isinstance(item, dict) and isinstance(item.get("id"), str)]
+        return 200, ids
+    except (OSError, ValueError, HTTPException):
+        return 0, []
+    finally:
+        conn.close()
+
+
+def _magpie_status(magpie_bin: str, port: int = MAGPIE_PORT) -> dict | None:
+    try:
+        result = subprocess.run([magpie_bin, "status", "--json", "--addr", f"{HOST}:{port}"],
+                                capture_output=True, text=True, timeout=3, check=False)
+        if result.returncode != 0:
+            return None
+        data = json.loads(result.stdout)
+        return data if isinstance(data, dict) and data.get("running") is True else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def _read_private_key(path: Path) -> str:
+    if path.is_symlink() or not path.is_file():
+        return ""
+    meta = path.stat()
+    if meta.st_uid != os.getuid() or meta.st_mode & 0o077:
+        raise RuntimeError(f"Refusing insecure key file permissions: {path}")
+    return path.read_text(encoding="utf-8").strip()
+
+
+def _write_private_key(path: Path, token: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_suffix(".tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(tmp, flags, 0o600)
+    try:
+        os.write(fd, (token + "\n").encode("utf-8"))
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+
+
+def _register_magpie_key(magpie_bin: str, token: str) -> bool:
+    for name in ("pivot-local", f"pivot-local-{secrets.token_hex(4)}"):
+        result = subprocess.run([magpie_bin, "gateway-key", "add", name, "--key", "-"],
+                                input=token + "\n", text=True, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, timeout=5, check=False)
+        if result.returncode == 0:
+            return True
+        if "exist" not in (result.stderr or "").lower():
+            return False
+    return False
+
+
+def local_magpie_env(run_dir: Path = RUN, *, port: int = MAGPIE_PORT) -> dict[str, str]:
+    status_code, _ = _magpie_probe(port)
+    if status_code == 0:
+        return {}
+    magpie_bin = shutil.which("magpie")
+    if not magpie_bin or not _magpie_status(magpie_bin, port):
+        return {}
+    key_path = run_dir / "magpie-gateway.key"
+    token = _read_private_key(key_path)
+    if token:
+        code, model_ids = _magpie_probe(port, token)
+        if code != 200:
+            token = ""
+    if not token:
+        candidate = secrets.token_urlsafe(32)
+        if not _register_magpie_key(magpie_bin, candidate):
+            raise RuntimeError("Failed to register dedicated Magpie gateway key via `magpie gateway-key add`")
+        code, model_ids = _magpie_probe(port, candidate)
+        if code != 200:
+            raise RuntimeError(f"Registered Magpie gateway key rejected by {HOST}:{port} (HTTP {code})")
+        _write_private_key(key_path, candidate)
+        token = candidate
+    env = {"PIVOT_MAGPIE_URL": f"http://{HOST}:{port}", "PIVOT_MAGPIE_TOKEN": token}
+    web_key_path = run_dir / "magpie-web.key"
+    web_key = _read_private_key(web_key_path)
+    if len(web_key) < 32:
+        web_key = secrets.token_urlsafe(32)
+        _write_private_key(web_key_path, web_key)
+    env.update(
+        PIVOT_MAGPIE_WEB=f"http://{HOST}:{MAGPIE_WEB_PORT}",
+        PIVOT_MODEL_CONSOLE_MODE="same-origin",
+        PIVOT_MODEL_CONSOLE_BACKEND=f"http://{HOST}:{MAGPIE_WEB_PORT}",
+        PIVOT_MODEL_CONSOLE_KEY_FILE=str(web_key_path),
+    )
+    if DEFAULT_LOCAL_MODEL in model_ids:
+        env["PIVOT_ROUTER_MODEL"] = DEFAULT_LOCAL_MODEL
+    return env
+
+
+def _magpie_doctor() -> None:
+    code, model_ids = _magpie_probe(MAGPIE_PORT)
+    magpie_bin = shutil.which("magpie")
+    status = _magpie_status(magpie_bin, MAGPIE_PORT) if magpie_bin and code else None
+    key_path = RUN / "magpie-gateway.key"
+    key_state = "ready" if key_path.is_file() and not key_path.is_symlink() else "created on ./pivot dev"
+    if status:
+        role = status.get("role", "unknown")
+        version = status.get("version", "unknown")
+        print(f"Magpie: http://{HOST}:{MAGPIE_PORT} (running, {role} {version}, models={len(model_ids)}, key={key_state})")
+    elif code:
+        print(f"Magpie: port {MAGPIE_PORT} answered HTTP {code} (CLI status unavailable)")
+    else:
+        print(f"Magpie: not reachable on http://{HOST}:{MAGPIE_PORT} (./pivot dev will run offline)")
+    web_state = "free (started by ./pivot dev)" if available(MAGPIE_WEB_PORT) else "listening"
+    print(f"Magpie Web: http://{HOST}:{MAGPIE_WEB_PORT} ({web_state})")
+    claude_bin = shutil.which("claude")
+    managed = Path.home() / ".config/pivot2/managed-worker/pivot2.toml"
+    print(f"Local Worker CLI: {claude_bin or 'missing'}  Managed config: {'present' if managed.is_file() else 'not enrolled yet'}")
 
 
 def isolated_env(*, dev=True, models=False):
@@ -161,7 +290,8 @@ def doctor():
           "in .artifacts/dev/pg (Unix socket only)")
     for port in (8441, 4174):
         print(f"{HOST}:{port}", "free" if available(port) else "occupied")
-    print("Configuration: worktree only, no inherited database, model or Worker settings")
+    _magpie_doctor()
+    print("Configuration: worktree database; auto-connects verified local Magpie unless --offline")
     if PY.is_file():
         ready &= subprocess.run([PY, "-m", "scripts.dev_stack", "status"], env=isolated_env()).returncode == 0
     return int(not ready)
@@ -244,9 +374,21 @@ def main():
     RUN.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (RUN / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        env = isolated_env(models="--models" in args)
         if action == "dev":
             prepare()
-        return subprocess.call([PY, "-m", "scripts.dev_stack", action, *args], env=isolated_env(models="--models" in args))
+            if "--models" not in args and "--offline" not in args:
+                try:
+                    magpie_env = local_magpie_env()
+                except RuntimeError as exc:
+                    raise SystemExit(f"Magpie setup failed: {exc}") from None
+                if magpie_env:
+                    env.update(magpie_env)
+                    host = urlsplit(magpie_env["PIVOT_MAGPIE_URL"]).netloc
+                    print(f"Magpie: connected to http://{host}", flush=True)
+                else:
+                    print(f"Magpie: not detected on http://{HOST}:{MAGPIE_PORT}; running without model gateway", flush=True)
+        return subprocess.call([PY, "-m", "scripts.dev_stack", action, *args], env=env)
 
 
 if __name__ == "__main__":

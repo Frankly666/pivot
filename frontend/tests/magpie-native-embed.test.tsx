@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import MainSurface from '../src/features/shell/MainSurface'
 import { hasNativeMagpie } from '../src/lib/cloud'
 import { INITIAL_STATE } from '../src/lib/store'
+import { TransportError } from '../src/lib/transport'
 
 const CLOUD = 'meta[name="pivot-cloud"][content="1"]'
 const INTRANET = 'meta[name="pivot-intranet-http"][content="1"]'
@@ -91,4 +92,17 @@ it('mounts the fixed native iframe without calling the workbench API', async () 
   } finally {
     document.querySelector = original
   }
+})
+
+it('surfaces authentication failures instead of masking them as embed errors', async () => {
+  stubMeta()
+  const { mount } = await import('./interactionHarness')
+  const onVerifyWorkbench = vi.fn(async () => {
+    throw new TransportError('当前浏览器尚未登录本机工作台，请运行 ./pivot login 完成登录。', 403)
+  })
+  const { host, unmount } = await mount(createElement(MainSurface, props(onVerifyWorkbench)))
+  expect(host.textContent).toContain('未登录')
+  expect(host.textContent).toContain('当前浏览器尚未登录本机工作台')
+  expect(host.textContent).not.toContain('无法读取工作台配置')
+  unmount()
 })

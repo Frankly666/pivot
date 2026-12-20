@@ -55,6 +55,7 @@ _SIDE_EFFECT = re.compile(
     r'(?:写入|写操作|修改|变更|更改|创建|删除|发布|提交|部署|外部操作)'
     r'|(?:未|没有)(?:执行|进行)(?:任何)?外部操作'
     r'|(?:未|没有)(?:查看|读取)(?:其他|额外|无关)(?:附件|文件|资料)'
+    r'|无法核实(?:各日|各期|各批次|原始)?名单(?:内部构成|真实性)'
     r'|(?:did not|never) (?:write|modify|publish|deploy|delete)\b', re.I)
 # Keep scope as scope, without counting a waived check or its target as evidence.
 # Do not swallow a second assertion after the target.

@@ -151,12 +151,12 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
           retryTimerRef.current = setTimeout(() => { void connect() }, reconnectDelay(attempt))
         },
       }, cursorRef.current)
-    } catch {
+    } catch (cause) {
       if (!aliveRef.current || generation !== connection.current) return
-      act({ type: 'disconnect', error: CONTROL_PLANE_DOWN })
-      const attempt = retryAttemptRef.current
-      retryAttemptRef.current = attempt + 1
-      retryTimerRef.current = setTimeout(() => { void connect() }, reconnectDelay(attempt))
+      const auth = cause instanceof TransportError && (cause.status === 401 || cause.status === 403)
+      act({ type: 'disconnect', error: auth ? (!/^HTTP \d+$/.test(cause.message) ? cause.message : isCloud() ? '登录已失效，请重新登录。' : '当前浏览器尚未登录本机工作台，请运行 ./pivot login 完成登录。') : CONTROL_PLANE_DOWN })
+      if (auth) return
+      retryTimerRef.current = setTimeout(() => { void connect() }, reconnectDelay(retryAttemptRef.current++))
     }
   }, [transport, clearRetry])
 
