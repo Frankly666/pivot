@@ -16,6 +16,24 @@ from scripts import dev, dev_stack
 from scripts.dev_server import Login, _load_or_create_dev_secrets, owner_app
 
 
+def test_local_magpie_env_reuses_and_registers_private_key(monkeypatch, tmp_path):
+    calls, registered = [], set()
+    monkeypatch.setattr(dev.shutil, "which", lambda name: "/usr/local/bin/magpie" if name == "magpie" else None)
+    monkeypatch.setattr(dev, "_magpie_status", lambda *_a, **_kw: {"running": True, "version": "0.1.6897"})
+    monkeypatch.setattr(dev, "_magpie_probe", lambda _p=3425, tok="": (200, ["workbuddy/hy4std"]) if (not tok or tok in registered) else (401, []))
+    monkeypatch.setattr(dev, "_register_magpie_key", lambda _b, tok: (calls.append(tok), registered.add(tok), True)[2])
+    first = dev.local_magpie_env(tmp_path)
+    assert (first["PIVOT_MAGPIE_URL"], first["PIVOT_ROUTER_MODEL"]) == ("http://127.0.0.1:3425", "workbuddy/hy4std")
+    key_file = tmp_path / "magpie-gateway.key"
+    assert (key_file.stat().st_mode & 0o777) == 0o600 and len(calls) == 1
+    assert dev.local_magpie_env(tmp_path)["PIVOT_MAGPIE_TOKEN"] == first["PIVOT_MAGPIE_TOKEN"] and len(calls) == 1
+    sym = tmp_path / "sym.key"
+    sym.symlink_to(key_file)
+    assert dev._read_private_key(sym) == ""
+    monkeypatch.setattr(dev, "_magpie_probe", lambda *_a, **_kw: (0, []))
+    assert dev.local_magpie_env(tmp_path) == {}
+
+
 def test_isolation(monkeypatch):
     for key in ("BASE_URL", "PIVOT_DATABASE_URL", "PGHOST", "PIVOT_MAGPIE_TOKEN", "PIVOT_MAGPIE_WEB",
                 "PIVOT_ADMIN_TOKEN", "HTTP_PROXY", "VITE_PIVOT_API_BASE", "ANTHROPIC_API_KEY"):

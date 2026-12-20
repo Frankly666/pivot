@@ -295,6 +295,7 @@ class TurnRunner:
                     plan.failed = True
                 except (ValueError, LedgerError, RuntimeError) as exc:
                     # Coordinator streams signal model errors as RuntimeError.
+                    logger.warning("turn %s failed (%s): %s", turn_id, type(exc).__name__, str(exc)[:200])
                     category = str(exc).partition(":")[0].strip()
                     if isinstance(exc, InvalidDecision):
                         plan.failure_kind = "schema"
@@ -340,6 +341,7 @@ class TurnRunner:
         except (ValueError,LedgerError) as exc:
             if isinstance(exc,LedgerError) and exc.code=='stale_turn_owner':
                 raise
+            logger.warning("turn %s commit rejected (%s): %s", turn_id, type(exc).__name__, str(exc)[:200])
             reason = ('回答未能保存，请分段提问或缩短要求后重试。' if message.session_id.startswith('daily:')
                       else '决策未通过账本校验，请补充指令。')
             failure = TurnCommit(turn_id,owner,attempt,reason,

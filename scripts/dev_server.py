@@ -17,7 +17,7 @@ import uvicorn
 from alembic import command
 from alembic.config import Config
 from fastapi import HTTPException, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.requests import HTTPConnection
 from starlette.websockets import WebSocket
 
@@ -120,6 +120,8 @@ def owner_app(cfg: AppSettings, login: Login | None = None):
     if len(cfg.terminal_cookie) < 32 or cfg.public_origin or cfg.cloud_origin:
         raise ValueError("expected a private loopback owner")
     app = create_app(cfg)
+    if cfg.model_gateway_url.rstrip("/") not in {"", "http://127.0.0.1:1"} and login is not None:
+        threading.Thread(target=app.state.model_catalog.refresh, daemon=True).start()
     host = f"127.0.0.1:{cfg.port}"
 
     async def entry(scope, receive, send):
@@ -147,13 +149,17 @@ def owner_app(cfg: AppSettings, login: Login | None = None):
                         and login.redeem(await Request(scope, receive).body())):
                     response = Response(status_code=204)
                     response.set_cookie("pivot_owner", cfg.terminal_cookie, path="/pivot2/api",
-                                        httponly=True, samesite="strict")
+                                        max_age=30 * 86400, httponly=True, samesite="strict")
                     return await response(scope, receive, send)
                 return await Response(status_code=403)(scope, receive, send)
             try:
                 private_web(conn, cfg)
-            except HTTPException:
-                pass
+            except HTTPException as exc:
+                if not ws and exc.status_code == 403 and exc.detail == "请从本机工作台重新进入":
+                    return await JSONResponse(
+                        {"detail": "当前浏览器尚未登录本机工作台，请运行 ./pivot login 完成登录。"},
+                        status_code=403,
+                    )(scope, receive, send)
             else:
                 return await app(scope, receive, send)
         if ws:

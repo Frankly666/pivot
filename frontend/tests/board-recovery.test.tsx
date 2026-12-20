@@ -32,6 +32,9 @@ describe('board snapshots and local drafts', () => {
     }
     expect(board(failed)).toContain('未能读取任务')
     expect(board(failed)).toContain('重新连接')
+    const signedOut = reduceConsoleState(INITIAL_STATE, { type: 'disconnect', error: '当前浏览器尚未登录本机工作台，请运行 ./pivot login 完成登录。' })
+    expect(board(signedOut)).toContain('<strong>未登录</strong> — 当前浏览器尚未登录本机工作台')
+    expect(board(signedOut)).not.toContain('控制面未连接')
     expect(board(ready)).toContain('data-mission-empty="all"')
     expect(board(ready)).toContain('打开对话')
     expect(board({ ...ready, items: [task] }, '不存在')).toContain('查看全部任务')

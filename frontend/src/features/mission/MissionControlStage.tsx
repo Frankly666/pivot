@@ -315,8 +315,8 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
             ) : !view.connected ? (
               <div className="offline-bar" role="status" data-mission-offline>
                 <WifiOff className="offline-bar__icon" size={16} aria-hidden="true" />
-                <span><strong>控制面未连接</strong> — 暂不可发送或派发任务。
-                  {initialSnapshot === 'failed' ? '未能读取任务。' : '看板保留上次同步的记录。'}
+                <span>{view.error?.includes('登录') ? <><strong>未登录</strong> — {view.error}</> : <><strong>控制面未连接</strong> — 暂不可发送或派发任务。
+                  {initialSnapshot === 'failed' ? '未能读取任务。' : '看板保留上次同步的记录。'}</>}
                 </span>
                 <Button onClick={dispatch.retryConnect}>重新连接</Button>
               </div>

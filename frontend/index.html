@@ -6,10 +6,10 @@
     <meta name="theme-color" content="#fafafa" />
     <style>
       .pivot-boot { min-height: 100svh; display: grid; place-items: center; gap: 12px; color: #17243b; background: #f8f9fc; font: 500 15px/1.5 system-ui, sans-serif; }
-      .pivot-boot__mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: #fff; background: #2563eb; font-weight: 800; }
+      .pivot-boot__mark { width: 34px; height: 34px; display: block; }
       @media (prefers-color-scheme: dark) { .pivot-boot { color: #e8edf5; background: #111820; } }
     </style>
-    <link rel="icon" type="image/svg+xml" href="/assets/pivot-icon.svg" />
+    <link rel="icon" type="image/svg+xml" href="/assets/pivot-icon.svg?v=2" />
     <link rel="manifest" crossorigin="use-credentials" href="/assets/pivot-v1.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/pivot-v1-180.png" />
     <meta name="apple-mobile-web-app-title" content="Pivot" />
@@ -18,7 +18,7 @@
   <body>
     <div id="root">
       <div class="pivot-boot" role="status" aria-live="polite">
-        <span class="pivot-boot__mark" aria-hidden="true">P</span>
+        <img class="pivot-boot__mark" src="/assets/pivot-icon.svg?v=2" alt="" width="34" height="34" />
         <span>正在加载 Pivot…</span>
       </div>
     </div>

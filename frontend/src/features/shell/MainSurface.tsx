@@ -10,6 +10,7 @@ import { SettingsPageHost, WorkerSurfaceHost } from '../../registry/settings'
 import type { ConsoleDispatch, MissionViewControls, ScreenProps, ShellChrome } from '../../registry/types'
 import { getConnectionState, getShellViewMeta } from './shellModel'
 import { LazySurface } from '../../ui/LazySurface'
+import { TransportError } from '../../lib/transport'
 
 /** Main content area: board (default) / settings page / SA-46 in-shell worker page /
  * User 20:18 Magpie native page (the whole area right of the rail becomes the official iframe). */
@@ -130,11 +131,10 @@ function MagpieNativePage({ onVerifyWorkbench }: { readonly onVerifyWorkbench: (
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let active = true
-    void onVerifyWorkbench()
-      .then((value) => { if (active) setConsoleView(value) })
-      .catch(() => {
-        if (active) setConsoleView({ state: 'blocked', embed_url: null, open_url: null, message: '无法读取工作台配置。你仍可使用看板和模型目录。' })
-      })
+    void onVerifyWorkbench().then((value) => { if (active) setConsoleView(value) }).catch((cause: unknown) => {
+      const auth = cause instanceof TransportError && (cause.status === 401 || cause.status === 403) && !/^HTTP \d+$/.test(cause.message)
+      if (active) setConsoleView({ state: 'blocked', embed_url: null, open_url: null, message: auth ? cause.message : '无法读取工作台配置。你仍可使用看板和模型目录。' })
+    })
     return () => { active = false }
   }, [onVerifyWorkbench, attempt])
   // WorkbenchModal.tsx: Magpie only recognizes light|dark; all product light themes map to light.
@@ -154,7 +154,7 @@ function MagpieNativePage({ onVerifyWorkbench }: { readonly onVerifyWorkbench: (
         />
         {blocked || !consoleView ? (
           <div className="magpie-native__notice" role="status" aria-live="polite">
-            <strong>{consoleView ? (consoleView.state === 'unconfigured' ? '工作台未配置' : '安全嵌入暂不可用') : '正在读取'}</strong>
+            <strong>{consoleView ? (consoleView.state === 'unconfigured' ? '工作台未配置' : consoleView.message.includes('登录') ? '未登录' : '安全嵌入暂不可用') : '正在读取'}</strong>
             <p>{consoleView?.message ?? '正在读取受信工作台配置…'}</p>
             <div className="magpie-native__actions">
               <button type="button" className="pivot-btn" aria-disabled={!consoleView}
