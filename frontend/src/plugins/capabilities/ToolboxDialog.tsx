@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, Check, Download, FileText, LockKeyhole, X } from 'lucide-react'
+import { ArrowLeft, Check, Download, FileText, LoaderCircle, LockKeyhole, X } from 'lucide-react'
 import type { ToolboxDraft, ToolboxSource } from '../../contracts/toolbox'
 import { isCloud, isIntranetHttp } from '../../lib/cloud'
 import { TransportError, type KernelTransport } from '../../lib/transport'
 import { keepDialogFocus } from '../../ui/keepDialogFocus'
+import { PageNotice, PluginState } from '../shared/PluginPage'
 import { checkedDraft, checkedLibrary, checkedPublication, checkText, readToolboxFile, requestError, researchTemplate, validateSource } from './toolboxInput'
 import './toolbox.css'
 import './mobileSkillSheet.css'
@@ -152,14 +153,18 @@ export default function ToolboxDialog({ api, start, steps: commandText = '', onC
   useEffect(() => { if (showList && !cloudReadOnly) load() }, [showList, api, cloudReadOnly])
 
   if (cloudReadOnly) {
-    return createPortal(<dialog ref={dialog} className="tb-dialog" data-toolbox-dialog="" data-toolbox-readonly=""
+    return createPortal(<dialog ref={dialog} className="tb-dialog p2p-dialog" data-toolbox-dialog="" data-toolbox-readonly=""
       aria-labelledby="tb-dialog-title" onCancel={e => { e.preventDefault(); onClose() }}>
       <header>
         <h2 ref={heading} id="tb-dialog-title" tabIndex={-1}>普通云端会话只读</h2>
-        <button type="button" className="tb-close" aria-label="关闭工具箱" onClick={onClose}><X size={18} aria-hidden /></button>
+        <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon tb-close" aria-label="关闭工具箱"
+          onClick={onClose}><X size={16} aria-hidden /></button>
       </header>
       <div className="tb-body">
-        <p>普通云端会话只能查看「目录」与「工作区」，不能导入草稿、发布或管理工作区。请使用受保护的内网主人工作台。</p>
+        <div className="tb-readonly">
+          <strong>普通云端会话只读</strong>
+          <p>普通云端会话只能查看「目录」与「工作区」，不能导入草稿、发布或管理工作区。请使用受保护的内网主人工作台。</p>
+        </div>
       </div>
     </dialog>, document.body)
   }
@@ -200,8 +205,8 @@ export default function ToolboxDialog({ api, start, steps: commandText = '', onC
 
   const templates = command && !source.content.trim() && (
     <div className="tb-actions">
-      <button type="button" disabled={!!busy} onClick={() => edit(sourceOf(recipe, true))}>套用核对模板</button>
-      {!cloud && <button type="button" disabled={!!busy} onClick={() => void run('正在核对当前内置配方…', async signal => {
+      <button type="button" className="p2p-btn" disabled={!!busy} onClick={() => edit(sourceOf(recipe, true))}>套用核对模板</button>
+      {!cloud && <button type="button" className="p2p-btn" disabled={!!busy} onClick={() => void run('正在核对当前内置配方…', async signal => {
         let content: string
         try { content = await researchTemplate(await api.capabilities(true, signal)) }
         catch { throw new Error('当前内置研究配方不可用或版本不匹配。可选用核对模板。') }
@@ -210,7 +215,10 @@ export default function ToolboxDialog({ api, start, steps: commandText = '', onC
     </div>
   )
 
-  return createPortal(<dialog ref={dialog} className="tb-dialog" data-toolbox-dialog="" data-toolbox-stage={stage}
+  const libraryLoading = stage === 'library' && !!busy && !library
+  const libraryError = stage === 'library' && !!error && !library
+
+  return createPortal(<dialog ref={dialog} className="tb-dialog p2p-dialog" data-toolbox-dialog="" data-toolbox-stage={stage}
     data-skill-sheet={sheet ? '' : undefined}
     aria-labelledby="tb-dialog-title" aria-busy={!!busy} onCancel={e => { e.preventDefault(); close() }}
     onKeyDown={e => {
@@ -222,19 +230,27 @@ export default function ToolboxDialog({ api, start, steps: commandText = '', onC
     }}>
     <header>
       <h2 ref={heading} id="tb-dialog-title" tabIndex={-1}>{title}</h2>
-      <button type="button" className="tb-close" aria-label={sheet ? '关闭草稿' : '关闭工具箱'} disabled={!!busy && writing} onClick={close}><X size={18} aria-hidden /></button>
+      <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon tb-close"
+        aria-label={sheet ? '关闭草稿' : '关闭工具箱'} disabled={!!busy && writing} onClick={close}><X size={16} aria-hidden /></button>
     </header>
     <div className="tb-body" key={stage}>
       {stage === 'library' && <>
         <p>仅主人可见。草稿不会启用、连接服务或自动加载到任务中。</p>
-        {library && library.rejected > 0 && <p role="status">有 {library.rejected} 份草稿无法核对，未显示。</p>}
-        {library && !library.rejected && !library.rows.length && <p role="status">还没有私有草稿。可导入文件，或在任务对话中输入 /skill。</p>}
-        {library?.rows.map(row => <button type="button" className="tb-row" key={row.kind + '/' + row.slug}
+        {library && library.rejected > 0 && <PageNotice tone="wait" role="status">有 {library.rejected} 份草稿无法核对，未显示。</PageNotice>}
+        {libraryLoading && <PluginState compact variant="loading" title={busy} />}
+        {libraryError && <PluginState compact variant="error" title="私有草稿读取失败" description={error}
+          onRetry={load} retryLabel="重新读取" />}
+        {library && !library.rejected && !library.rows.length && <PluginState compact variant="empty"
+          title="还没有私有草稿" description="可导入文件，或在任务对话中输入 /skill。" />}
+        {library?.rows.map(row => <button type="button" className="p2p-btn tb-row" key={row.kind + '/' + row.slug}
           onClick={() => { setEntry(row); go('saved') }}>
-          <span>{row.name}<small>{row.kind === 'skill' ? '技能' : 'HTTPS MCP'} · {row.slug}</small></span>
-          <span>查看</span>
+          <span className="tb-row__main">{row.name}<small>{row.kind === 'skill' ? '技能' : 'HTTPS MCP'} · {row.slug}</small></span>
+          <span className="tb-row__action">查看</span>
         </button>)}
-        {error && <button type="button" onClick={load}>重新读取</button>}
+        {error && library && <PageNotice tone="danger" role="alert"
+          action={<button type="button" className="p2p-btn" disabled={!!busy} onClick={load}>重新读取</button>}>
+          {error}
+        </PageNotice>}
       </>}
       {stage === 'edit' && <>
         {command ? !sheet && <>
@@ -253,7 +269,7 @@ export default function ToolboxDialog({ api, start, steps: commandText = '', onC
             }, true)
           }} />
           <div className="tb-actions">
-            <button type="button" disabled={!!busy} onClick={() => file.current?.click()}><FileText aria-hidden size={16} />选择文件</button>
+            <button type="button" className="p2p-btn" disabled={!!busy} onClick={() => file.current?.click()}><FileText aria-hidden size={16} />选择文件</button>
             <details><summary>支持的格式</summary>
               <p>SKILL.md：纯 Markdown，可含简单 name、description 头部。不支持代码块、HTML、附件或目录包。</p>
               <p>MCP JSON：mcpServers 内仅一个公开 HTTPS 服务，仅 url 和可选的 type: "http"。不支持命令、环境变量、请求头或查询参数。</p>
@@ -279,7 +295,7 @@ export default function ToolboxDialog({ api, start, steps: commandText = '', onC
           {templates}
         </details>}
         {command && !sheet && <div className="tb-actions" aria-label="加入通用步骤">
-          {steps.map((step, i) => <button type="button" key={step} disabled={!!busy || source.content.includes(step)}
+          {steps.map((step, i) => <button type="button" className="p2p-btn" key={step} disabled={!!busy || source.content.includes(step)}
             onClick={() => edit({ ...source, content: [source.content.trimEnd(), '- ' + step].filter(Boolean).join('\n') })}>
             + {['列依据', '标缺项', '分段交付'][i]}</button>)}
         </div>}
@@ -318,37 +334,38 @@ export default function ToolboxDialog({ api, start, steps: commandText = '', onC
             ? '已核对来源和完整内容，确认不含敏感信息。' : '同意将此技能共享给整个工作区。'}
         </label>}
       </>}
-      {busy && <p role="status">{busy}</p>}
-      {error && <p role="alert" tabIndex={-1} ref={alert}>{error}</p>}
+      {busy && !libraryLoading && <p role="status" className="tb-busy"><LoaderCircle size={16} className="p2p-spin" aria-hidden />{busy}</p>}
+      {error && !libraryError && <p role="alert" tabIndex={-1} ref={alert} className="tb-error p2p-notice p2p-notice--danger">{error}</p>}
     </div>
     <footer>
       {stage === 'edit' && <>
-        {skill && !sheet && <button type="button" disabled={!!busy || !source.content.trim()} onClick={() => {
+        {skill && !sheet && <button type="button" className="p2p-btn" disabled={!!busy || !source.content.trim()} onClick={() => {
           const checked = validate()
           if (checked) download(checked.content)
-        }}><Download size={15} aria-hidden />下载 SKILL.md</button>}
-        <button type="button" className="tb-primary" data-toolbox-action="preview" disabled={!!busy || !source.content.trim()} onClick={preview}>预览草稿</button>
+        }}><Download size={16} aria-hidden />下载 SKILL.md</button>}
+        <button type="button" className="p2p-btn p2p-btn--primary tb-primary" data-toolbox-action="preview"
+          disabled={!!busy || !source.content.trim()} onClick={preview}>预览草稿</button>
       </>}
       {stage === 'preview' && entry && <>
-        <button type="button" disabled={!!busy} onClick={() => go('edit')}>{!sheet && <ArrowLeft size={15} aria-hidden />}修改</button>
-        <button type="button" className="tb-primary" data-toolbox-action="save" disabled={!!busy || !approved}
+        <button type="button" className="p2p-btn" disabled={!!busy} onClick={() => go('edit')}>{!sheet && <ArrowLeft size={16} aria-hidden />}修改</button>
+        <button type="button" className="p2p-btn p2p-btn--primary tb-primary" data-toolbox-action="save" disabled={!!busy || !approved}
           onClick={() => save(entry)}>{sheet ? '保存为 Skill 草稿'
-            : <><LockKeyhole size={15} aria-hidden />保存私有草稿</>}</button>
+            : <><LockKeyhole size={16} aria-hidden />保存私有草稿</>}</button>
       </>}
-      {stage === 'saved' && sheet && <button type="button" className="tb-primary" onClick={close}>完成</button>}
+      {stage === 'saved' && sheet && <button type="button" className="p2p-btn p2p-btn--primary tb-primary" onClick={close}>完成</button>}
       {stage === 'saved' && entry && !sheet && <>
-        {showList && <button type="button" onClick={() => go('library')}>返回列表</button>}
+        {showList && <button type="button" className="p2p-btn" onClick={() => go('library')}>返回列表</button>}
         {entry.kind === 'skill' && <>
-          <button type="button" onClick={() => download(entry.content)}>下载 SKILL.md</button>
-          <button type="button" data-toolbox-action="publish" onClick={() => go('publish')}>加入工作区…</button>
+          <button type="button" className="p2p-btn" onClick={() => download(entry.content)}>下载 SKILL.md</button>
+          <button type="button" className="p2p-btn" data-toolbox-action="publish" onClick={() => go('publish')}>加入工作区…</button>
         </>}
       </>}
       {stage === 'publish' && entry && <>
-        <button type="button" disabled={!!busy} onClick={() => go('saved')}>返回</button>
-        <button type="button" className="tb-primary" data-toolbox-action="confirm-publish" disabled={!!busy || !approved}
-          onClick={() => publish(entry)}>确认加入 · 保持停用</button>
+        <button type="button" className="p2p-btn" disabled={!!busy} onClick={() => go('saved')}>返回</button>
+        <button type="button" className="p2p-btn p2p-btn--primary tb-primary" data-toolbox-action="confirm-publish"
+          disabled={!!busy || !approved} onClick={() => publish(entry)}>确认加入 · 保持停用</button>
       </>}
-      {stage === 'published' && <button type="button" className="tb-primary" onClick={close}><Check size={16} aria-hidden />完成</button>}
+      {stage === 'published' && <button type="button" className="p2p-btn p2p-btn--primary tb-primary" onClick={close}><Check size={16} aria-hidden />完成</button>}
     </footer>
   </dialog>, document.body)
 }

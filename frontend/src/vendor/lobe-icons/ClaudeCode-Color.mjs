@@ -1,5 +1,5 @@
 "use client";
-import { TITLE } from "../../../node_modules/@lobehub/icons/es/ClaudeCode/style.mjs";
+import { TITLE } from "./ClaudeCode-style.mjs";
 import { memo } from "react";
 import { jsx, jsxs } from "react/jsx-runtime";
 //#region src/ClaudeCode/components/Color.tsx
@@ -25,4 +25,3 @@ const Icon = memo(({ size = "1em", style, ...rest }) => {
 });
 //#endregion
 export { Icon as default };
-

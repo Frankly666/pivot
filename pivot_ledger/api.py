@@ -59,6 +59,7 @@ class Ledger(WorkerDirectory):
         self._Session = sessionmaker(bind=self._engine, info={"verify_blob": verify_blob}, autoflush=False, expire_on_commit=False)
         self._plugin_exists = plugin_exists or (lambda _name: True)
         self._turn_scheduler: Callable[[str, str, str], None] | None = None
+        self._worker_wakeup: Callable[[], None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
 
     @property
@@ -76,6 +77,8 @@ class Ledger(WorkerDirectory):
                 self._release_fence.guard(db)
             yield db
             db.commit()
+            if not db.info.get("skip_worker_wake"):
+                self._notify_workers()
         except Exception:
             db.rollback()
             raise
@@ -142,7 +145,14 @@ class Ledger(WorkerDirectory):
             if check_owner is not None:
                 check_owner()
             register_attachment(db, session_id, handle, check_owner=check_owner, **meta)
-            db.flush()
+            # The production transaction is a SQLAlchemy Session.  A small
+            # in-memory ledger used by the abort route tests intentionally
+            # implements only the row-locking surface, so flushing is
+            # optional there.  The surrounding transaction still commits the
+            # event atomically in production.
+            flush = getattr(db, "flush", None)
+            if flush is not None:
+                flush()
             if check_owner is not None:
                 check_owner()
 
@@ -192,7 +202,9 @@ class Ledger(WorkerDirectory):
                 return msg_to_view(row), False
             row.status = "aborted"
             db.add(S.Event(id=f"evt_stop_{uuid.uuid4().hex[:12]}", kind="turn_stop_requested", notify=False, summary="停止指定回合", detail={"turn_id": turn_id}, actor="user", occurred_at=utcnow(), ingested_at=utcnow()))
-            db.flush()
+            flush = getattr(db, "flush", None)
+            if flush is not None:
+                flush()
             if check_owner is not None:
                 check_owner()
             return msg_to_view(row), True
@@ -296,6 +308,19 @@ class Ledger(WorkerDirectory):
     def bind_turn_scheduler(self, callback: Callable[[str, str, str], None], loop: asyncio.AbstractEventLoop) -> None:
         """The composition root attaches the runner here; the 15s recover loop remains the safety net."""
         self._turn_scheduler, self._loop = callback, loop
+
+    def bind_worker_wakeup(self, callback: Callable[[], None], loop: asyncio.AbstractEventLoop) -> None:
+        """Wake long-polling workers immediately after ledger writes commit."""
+        self._worker_wakeup, self._loop = callback, loop
+
+    def _notify_workers(self) -> None:
+        callback, loop = self._worker_wakeup, self._loop
+        if callback is None or loop is None or loop.is_closed():
+            return
+        try:
+            loop.call_soon_threadsafe(callback)
+        except RuntimeError:
+            return
 
     def clarify_answer_message(self, gate_id: str, session_id: str) -> dict[str, Any] | None:
         """The message a session clarify answer became, for publishing its receipt."""
@@ -426,17 +451,23 @@ class Ledger(WorkerDirectory):
             from pivot_ledger.jobs import recover_unplaced
             recover_unplaced(db)
             db.execute(text("DELETE FROM idempotency WHERE scope='worker_nonce' AND created_at < now() - interval '10 minutes'"))
-            for job in db.scalars(select(S.Job).where(S.Job.state == "leased", S.Job.lease_until < cur).join(S.Task).with_for_update(skip_locked=True)).all():
-                task = db.get(S.Task, job.task_id)
+            expired_rows = db.execute(
+                select(S.Job, S.Task)
+                .join(S.Task, S.Job.task_id == S.Task.id)
+                .where(S.Job.state == "leased", S.Job.lease_until < cur)
+                .with_for_update(skip_locked=True)
+            ).all()
+            for job, task in expired_rows:
                 exp_leases += 1
                 if task is None:
                     job.state, job.fencing_token, job.lease_token_hash, job.lease_until, job.updated_at = "failed", job.fencing_token + 1, None, None, cur
                     continue
                 st, bl, na, requeued = release_or_fail_job(db, task, job, cur, headline="执行租约超时", reason="lease_expired")
-                if requeued:
-                    db.execute(text("UPDATE tasks SET state = :st, blocker = :bl, next_action = :na, updated_at = :now WHERE id = :tid"), {"st": st, "bl": bl, "na": na, "now": cur, "tid": task.id})
-                else:
-                    db.execute(text("UPDATE tasks SET state = :st, blocker = :bl, next_action = :na, updated_at = :now WHERE id = :tid"), {"st": st, "na": na, "bl": bl, "now": cur, "tid": task.id})
+                db.execute(
+                    text("UPDATE tasks SET state = :st, blocker = :bl, next_action = :na, updated_at = :now WHERE id = :tid"),
+                    {"st": st, "bl": bl, "na": na, "now": cur, "tid": task.id},
+                )
+                if not requeued:
                     db.execute(
                         text(
                             "INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) "
@@ -444,18 +475,21 @@ class Ledger(WorkerDirectory):
                         ),
                         {"id": f"evt_{uuid.uuid4().hex[:16]}", "tid": task.id, "jid": job.id, "sum": f"租约超时且不再重试: {bl}", "det": canonical_json({"job_id": job.id, "attempts": job.attempts}), "occ": cur, "ing": cur},
                     )
-            for g in db.scalars(select(S.Gate).where(S.Gate.state == "open", S.Gate.expires_at < cur).with_for_update()).all():
+            for g in db.scalars(select(S.Gate).where(S.Gate.state == "open", S.Gate.expires_at < cur).with_for_update(skip_locked=True)).all():
                 exp_gates += 1
                 g.state, g.resolved_at = "cancelled", cur
                 if g.job_id and g.task_id:
                     from pivot_ledger.wakes import finish_job
                     task = db.get(S.Task, g.task_id, with_for_update=True)
                     job = db.get(S.Job, g.job_id, with_for_update=True)
-                    job.state, job.fencing_token = 'dead', job.fencing_token + 1
-                    task.state, task.blocker, task.next_action = finish_job(db, task, job, '门禁过期', [])
+                    if job is not None and task is not None:
+                        job.state, job.fencing_token = 'dead', job.fencing_token + 1
+                        task.state, task.blocker, task.next_action = finish_job(db, task, job, '门禁过期', [])
                 elif g.task_id:
                     supersede_job(db, g.task_id, "gate_expired")
                     db.execute(text("UPDATE tasks SET state = :st, blocker = :bl, next_action = NULL, updated_at = :now WHERE id = :tid"), {"st": "failed" if g.kind == "clarify" else "cancelled", "bl": "等待回答超时，请重发" if g.kind == "clarify" else "审批超时已取消", "now": cur, "tid": g.task_id})
+            if exp_leases == 0 and exp_gates == 0:
+                db.info["skip_worker_wake"] = True
         return ExpireReport(expired_leases=exp_leases, expired_gates=exp_gates)
 
     def project(self, session_id: str, budget: int = 8000, current_text: str = "", *, current_message_id: str | None = None, current_created_at: datetime | None = None) -> Projection:

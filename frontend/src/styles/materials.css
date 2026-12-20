@@ -1,20 +1,26 @@
 /* Material is separate from the light palette and the current colour mode.
    Use the existing --p2-* roles so portals and lazy pages inherit the same surface. */
+:root {
+  --p2-switch-shadow: 0 1px 2px rgb(0 0 0 / 20%);
+  --p2-card-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+  --p2-scrim: rgb(0 0 0 / 26%);
+}
+
 :root[data-material] {
-  --p2-bg: #fafafa;
+  --p2-bg: #f8f9fc;
   --p2-surface: #fff;
-  --p2-subtle: #f5f5f5;
-  --p2-hover: #eeeeee;
-  --p2-selected: #e5e5e5;
-  --p2-lane: #f7f7f7;
-  --p2-border: #e5e5e5;
-  --p2-ink: #171717;
-  --p2-muted: #666666;
-  --p2-icon: #4a4a4a;
-  --p2-primary: #111111;
+  --p2-subtle: #f1f4f9;
+  --p2-hover: #e9eef6;
+  --p2-selected: #e1ebff;
+  --p2-lane: #edf1f7;
+  --p2-border: #d7dfeb;
+  --p2-ink: #17243b;
+  --p2-muted: #51627c;
+  --p2-icon: #42546d;
+  --p2-primary: #265bcc;
   --p2-on-primary: #fff;
-  --p2-accent: #4a4a4a;
-  --p2-ring: #525252;
+  --p2-accent: #174fb8;
+  --p2-ring: #2965d8;
   --p2-ok: #176b59;
   --p2-wait: #895114;
   --p2-danger: #b52d3c;
@@ -25,7 +31,6 @@
   --p2-bubble: color-mix(in srgb, var(--p2-accent) 7%, var(--p2-surface));
   --p2-ease: cubic-bezier(.2, .7, .2, 1);
   --p2-composer-shadow: 0 2px 6px -2px #0000000e, 0 6px 20px -10px #0000001c;
-  --p2-scrim: rgb(0 0 0 / 26%);
   --p2-divider: color-mix(in srgb, var(--p2-border) 72%, var(--p2-surface));
   --p2-field-edge: color-mix(in srgb, var(--p2-ink) 10%, var(--p2-border));
   --p2-card-edge: color-mix(in srgb, var(--p2-border) 78%, var(--p2-surface));
@@ -33,7 +38,7 @@
   --p2-pressed: color-mix(in srgb, var(--p2-ink) 8%, var(--p2-hover));
   --p2-scroll-thumb: color-mix(in srgb, var(--p2-muted) 40%, transparent);
   --p2-bubble-radius: 14px;
-  --p2-card-shadow: none;
+  --p2-card-shadow: 0 1px 2px #1429450a, 0 4px 12px -6px #14294514;
   --p2-popup-shadow: 0 16px 42px -10px #00000030, 0 2px 6px #0000000c, inset 0 1px 0 #ffffff80;
   --p2-floating: var(--p2-surface);
   --p2-blur: none;
@@ -98,24 +103,24 @@
   --p2-response: 175ms;
 }
 :root.dark[data-material] {
-  --p2-bg: #0a0a0a;
+  --p2-bg: #10151e;
   --p2-composer-shadow: 0 2px 10px #0002;
   --p2-scrim: rgb(0 0 0 / 55%);
   --p2-card-edge: var(--p2-border);
   --p2-card-shadow: inset 0 1px 0 #ffffff04, 0 2px 4px #0001;
-  --p2-surface: #111111;
-  --p2-subtle: #171717;
-  --p2-hover: #1c1c1c;
-  --p2-selected: #262626;
-  --p2-lane: #0f0f0f;
-  --p2-ink: #eeeeee;
-  --p2-muted: #a3a3a3;
-  --p2-icon: #c4c4c4;
-  --p2-border: #262626;
-  --p2-primary: #ffffff;
-  --p2-on-primary: #0a0a0a;
-  --p2-accent: #d4d4d4;
-  --p2-ring: #d4d4d4;
+  --p2-surface: #1d2635;
+  --p2-subtle: #18202d;
+  --p2-hover: #273346;
+  --p2-selected: #223c62;
+  --p2-lane: #151d29;
+  --p2-ink: #edf3ff;
+  --p2-muted: #b2c0d7;
+  --p2-icon: #c4d0e4;
+  --p2-border: #334157;
+  --p2-primary: #92baff;
+  --p2-on-primary: #0d2246;
+  --p2-accent: #9dc3ff;
+  --p2-ring: #8db7ff;
   --p2-ok: #83dcb5;
   --p2-wait: #ffca83;
   --p2-danger: #ff9c9b;
@@ -135,6 +140,8 @@
   --p2-border: #3b3e3a;
   --p2-primary: #f5f5f1;
   --p2-on-primary: #1d211e;
+  --p2-accent: #d4d4d4;
+  --p2-ring: var(--p2-accent);
   --p2-selection-ink: var(--p2-ink);
   --p2-popup-shadow: 0 6px 18px #0003;
 }
@@ -229,13 +236,11 @@
   box-shadow: none !important;
 }
 
-:root[data-material] :is(.mc-btn, .pivot-btn, .agent-header-btn, .agent-expand,
-  .settings-page__close, [data-orca-chat] button):disabled {
+:root[data-material] :is(.mc-btn, .pivot-btn, .agent-header-btn, .agent-expand, [data-orca-chat] button):disabled {
   color: var(--p2-text-secondary);
   opacity: .48;
 }
-:root[data-material] :is(.mc-btn, .pivot-btn, .agent-header-btn, .agent-expand,
-  .settings-page__close, [data-orca-chat] button):focus-visible {
+:root[data-material] :is(.mc-btn, .pivot-btn, .agent-header-btn, .agent-expand, [data-orca-chat] button):focus-visible {
   outline: 2px solid var(--p2-ring);
   outline-offset: 2px;
 }
@@ -347,8 +352,7 @@
 
 /* Reading and typing surfaces stay opaque; floating lists/menus use the
    material floating surface, blur and popup shadow. */
-:root[data-material] :is(.mission-modal-dialog, .mission-peek, .fb-panel, .workbench-dialog,
-  .settings-dialog, .tb-dialog, .sc-modal, .daily-drawer) {
+:root[data-material] :is(.mission-peek, .fb-panel, .workbench-dialog, .tb-dialog, .sc-modal, .daily-drawer) {
   background: var(--p2-surface);
   border-color: var(--p2-border);
   color: var(--p2-ink);
@@ -459,29 +463,21 @@
   cursor: not-allowed;
   opacity: 0.72;
 }
-:root[data-material] :is(.fb-panel, .mc-panel, .mc-search, [data-mc="settings"], .settings-dialog, .mission-modal-dialog,
-  .mission-peek, .tb-dialog, .sc-modal) :is(input, textarea, select)::placeholder {
+:root[data-material] :is(.fb-panel, .mc-panel, .mc-search, [data-mc="settings"], .mission-peek, .tb-dialog, .sc-modal) :is(input, textarea, select)::placeholder {
   color: var(--p2-muted);
   opacity: 1;
 }
-:root[data-material] :is(.fb-panel, .settings-dialog, .settings-page, [data-mc="settings"], .mission-modal-dialog,
-  .mission-peek, .tb-dialog, .sc-modal) :is([role="alert"], .is-error, .sc-error, .priority-failure) {
+:root[data-material] :is(.fb-panel, .settings-page, [data-mc="settings"], .mission-peek, .tb-dialog, .sc-modal) :is([role="alert"], .is-error, .sc-error, .priority-failure) {
   color: var(--p2-danger);
 }
-:root[data-material] :is(.cap-form, .fb-panel, .settings-page, [data-mc="settings"], .tb-dialog, .sc-modal,
-  .mission-modal-dialog, .mission-peek) :is(input, textarea, select)[aria-invalid="true"] {
+:root[data-material] :is(.cap-form, .fb-panel, .settings-page, [data-mc="settings"], .tb-dialog, .sc-modal, .mission-peek) :is(input, textarea, select)[aria-invalid="true"] {
   border-color: var(--p2-danger);
   box-shadow: 0 0 0 1px var(--p2-danger);
-}
-
-@media (min-width: 768px) {
-  :root[data-material] :is(.mission-modal-dialog, .settings-dialog) { border-radius: var(--p2-panel-radius); }
 }
 @media (min-width: 721px) {
   :root[data-material] .workbench-dialog { border-radius: var(--p2-panel-radius); }
 }
 @media (max-width: 767px), (pointer: coarse) {
-  :root[data-material] .mission-modal-dialog { border-radius: var(--p2-panel-radius) var(--p2-panel-radius) 0 0; }
   :root[data-material] :is(.mission-modal-body, .settings-dialog__content) {
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -491,12 +487,7 @@
   :root[data-material] .settings-dialog__foot { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-material] :is(.mission-modal-backdrop, .mission-modal-dialog, .mission-peek, .mission-peek__sheet,
-    .card-sheet, .fb-panel, .workbench-dialog, .settings-dialog, .mc-search, .mc-display, .appearance-options,
-    .native-chat-composer-card, [data-mc="comment-composer"], .mission-modal-bar__btn, .mission-peek__action,
-    .card-sheet__cta, .card-sheet__alternate, .priority-field),
-  :root[data-material] :is(.mission-modal-dialog, .mission-peek, .mission-peek__sheet, .fb-panel, .workbench-dialog,
-    .settings-dialog, .mc-search, .mc-display, .appearance-options, .native-chat-composer-card, [data-mc="comment-composer"])
+  :root[data-material] :is(.mission-modal-backdrop, .mission-peek, .mission-peek__sheet, .card-sheet, .fb-panel, .workbench-dialog, .mc-search, .mc-display, .appearance-options, .native-chat-composer-card, [data-mc="comment-composer"], .mission-modal-bar__btn, .mission-peek__action, .card-sheet__cta, .card-sheet__alternate, .priority-field), :root[data-material] :is(.mission-peek, .mission-peek__sheet, .fb-panel, .workbench-dialog, .mc-search, .mc-display, .appearance-options, .native-chat-composer-card, [data-mc="comment-composer"])
     :is(button, a, input, textarea, select) {
     animation: none !important;
     transition: none !important;

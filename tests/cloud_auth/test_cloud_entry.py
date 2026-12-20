@@ -122,6 +122,31 @@ def test_feedback_routes_are_exact_owner_browser_subset():
         assert not browser_route(method, path)
 
 
+def test_production_ui_routes_are_explicitly_whitelisted():
+    allowed = {
+        ("GET", "/api/v1/user/navigation"),
+        ("GET", "/api/v1/user/schedules"),
+        ("GET", "/api/v1/user/capabilities"),
+        ("GET", "/api/v1/user/daily"),
+        ("GET", "/api/v1/user/workbench"),
+        ("GET", "/api/v1/user/tasks/tsk_live/walkers"),
+        ("POST", "/api/v1/user/capabilities/drafts"),
+        ("POST", "/api/v1/user/capabilities/drafts/preview"),
+        ("PUT", "/api/v1/user/capabilities/skill/weekly-note"),
+        ("PATCH", "/api/v1/user/capabilities/skill/weekly-note"),
+        ("DELETE", "/api/v1/user/capabilities/skill/weekly-note"),
+    }
+    for method, path in allowed:
+        assert browser_route(method, path), (method, path)
+    for method, path in (
+        ("GET", "/api/v1/user/tasks/tsk_live/walkers/extra"),
+        ("POST", "/api/v1/user/capabilities/skill/weekly-note"),
+        ("GET", "/api/v1/user/capabilities/skill/weekly-note"),
+        ("GET", "/api/v1/user/workbench/extra"),
+    ):
+        assert not browser_route(method, path), (method, path)
+
+
 def write_request(path, length, *, content_type="application/json", transfer_encoding=None, headers=()):
     raw = [(b"host", b"ui.pivot.test")]
     if content_type is not None:
@@ -239,9 +264,9 @@ async def test_layered_auth_and_tls_policy(cloud):
         assert (await ui.get(API + f"/feedback/{feedback_id}/images/0", headers=other)).status_code == 404
         assert (await ui.get(API + f"/feedback/{feedback_id}/images/6", headers=feedback)).status_code == 404
         for path in ("/api/v1/user/snapshot", "/api/v1/admin/channels", "/api/v1/worker/claim", "/magpie/",
-                     API + "/channels/anything/page", API + "/workbench", API + "/executor-local-setup",
+                     API + "/channels/anything/page", API + "/executor-local-setup",
                      API + "/gates/check/resolve", API + "/tasks/t/actions/retry",
-                     API + "/worker-package", API + "/terminals/t", API + "/tasks/t/walkers",
+                     API + "/worker-package", API + "/terminals/t",
                      API + "/join-codes", API + "/worker-bootstrap.sh", API + "/cloud/not-reviewed",
                      API + "/release-status", API + "/capability-drafts/preview",
                      API + "/capability-drafts/confirm", API + "/capability-drafts/list",
@@ -249,6 +274,8 @@ async def test_layered_auth_and_tls_policy(cloud):
                      "/pivot2/api/v1/admin/channels", "/pivot2/api/v1/worker/claim", "/docs", "/openapi.json"):
             for method in ("GET", "POST"):
                 assert (await ui.request(method, path, headers=DEVICE, json={})).status_code == 404
+        assert (await ui.get(API + "/workbench", headers=DEVICE)).status_code in {200, 403}
+        assert (await ui.get(API + "/tasks/t/walkers", headers=DEVICE)).status_code == 404
         for path in ("/messages?channel=probe", "/snapshot?peer_id=not-owner", "/tasks?channel=web&channel=im"):
             assert (await ui.get(API + path)).status_code == 403
         data = {"client_message_id": "cross-channel", "text": "ignored", "channel": "probe", "peer_id": "other"}

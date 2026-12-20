@@ -1,0 +1,252 @@
+/* Conversation surface: global header, reading rhythm, activity groups and
+ * jump control. Layout utilities stay in the transcript markup. */
+.orca-transcript[data-native-chat-root] {
+  --chat-ink: var(--p2-ink, var(--text-primary));
+  --chat-muted: var(--p2-muted, var(--text-secondary));
+  --chat-line: var(--p2-border, var(--ds-border));
+  --chat-surface: var(--p2-surface, var(--surface));
+  --chat-subtle: var(--p2-subtle, var(--surface-inset));
+  --chat-hover: var(--p2-hover, var(--surface-hover));
+  --chat-accent: var(--p2-accent, var(--accent));
+  --chat-radius: var(--p2-radius, 8px);
+  --chat-card-radius: var(--p2-card-radius, 12px);
+  color: var(--chat-ink);
+  font-family: var(--p2-font, var(--font-sans));
+}
+
+/* Global Super Agent header */
+.orca-global-bar {
+  display: flex;
+  order: -1;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 52px;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid var(--p2-border, var(--ds-border));
+  background: var(--p2-surface, var(--surface));
+  color: var(--p2-ink, var(--text-primary));
+}
+.orca-global-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--p2-ink, var(--text-primary));
+  font-size: 14px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.orca-global-title svg { flex: none; color: var(--p2-accent, var(--accent)); }
+.orca-global-title strong { font-size: 15px; font-weight: 620; letter-spacing: -.01em; }
+.orca-global-title > span { overflow: hidden; color: var(--p2-muted, var(--text-secondary)); font-size: 13px; text-overflow: ellipsis; }
+.orca-global-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--p2-radius, 8px);
+  background: transparent;
+  color: var(--p2-muted, var(--text-secondary));
+  cursor: pointer;
+  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease), color var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.orca-global-close:hover { background: var(--p2-hover, var(--surface-hover)); color: var(--p2-ink, var(--text-primary)); }
+.orca-global-close:focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: 2px; }
+
+.orca-transcript[data-native-chat-root] [data-native-chat-transcript-column] { gap: 16px; }
+.orca-transcript[data-native-chat-root] .orca-chat-row { min-width: 0; overflow-wrap: anywhere; }
+.orca-transcript[data-native-chat-root] [data-chat-transcript] .native-chat-transcript-inset { padding-top: 20px; }
+
+/* Activity group */
+.orca-transcript[data-native-chat-root] [data-chat-activity] > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--chat-radius);
+  background: var(--chat-subtle);
+  color: var(--chat-muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease), color var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.orca-transcript[data-native-chat-root] [data-chat-activity] > button:hover {
+  background: var(--chat-hover);
+  color: var(--chat-ink);
+}
+.orca-transcript[data-native-chat-root] [data-chat-activity] > button[aria-expanded='true'] {
+  border-color: var(--p2-card-edge, var(--chat-line));
+  background: var(--chat-surface);
+  color: var(--chat-ink);
+}
+.orca-transcript[data-native-chat-root] [data-chat-activity] > button:focus-visible {
+  outline: 2px solid var(--p2-ring, var(--focus-ring));
+  outline-offset: 2px;
+}
+.orca-transcript[data-native-chat-root] [data-chat-activity] > button > svg { flex: none; }
+.orca-transcript[data-native-chat-root] [data-chat-activity] > button > svg:first-child { color: var(--chat-accent); }
+.orca-transcript[data-native-chat-root] [data-chat-activity] > button > svg:last-child {
+  margin-left: auto;
+  color: var(--chat-muted);
+  transition: transform var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.orca-transcript[data-native-chat-root] [data-chat-activity] > button[aria-expanded='true'] > svg:last-child { transform: rotate(90deg); }
+.orca-transcript[data-native-chat-root] .chat-activity__label { flex: none; color: var(--chat-ink); font-size: 13px; font-weight: 600; }
+.orca-transcript[data-native-chat-root] .chat-activity__latest {
+  min-width: 0;
+  overflow: hidden;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--chat-line);
+  color: var(--chat-muted);
+  font-size: 12px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.orca-transcript[data-native-chat-root] .chat-activity__details {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0 0 12px;
+  padding: 4px 0 4px 12px;
+  border-inline-start: 1px solid var(--p2-divider, var(--chat-line));
+}
+.orca-transcript[data-native-chat-root] .chat-activity__list { display: grid; gap: 12px; min-width: 0; }
+
+.orca-transcript[data-native-chat-root] .worker-notes {
+  width: fit-content;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--chat-radius);
+  background: var(--chat-subtle);
+  color: var(--chat-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease), color var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.orca-transcript[data-native-chat-root] .worker-notes:hover { background: var(--chat-hover); color: var(--chat-ink); }
+.orca-transcript[data-native-chat-root] .worker-notes:focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: 2px; }
+
+/* Welcome / empty conversation */
+.orca-transcript[data-native-chat-root] .pivot-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 360px;
+  margin: clamp(24px, 12vh, 96px) auto 0;
+  padding: 24px 16px;
+  color: var(--chat-muted);
+  font-size: 14px;
+  line-height: 1.65;
+  text-align: center;
+}
+.orca-transcript[data-native-chat-root] .pivot-welcome__icon {
+  width: 40px;
+  height: 40px;
+  padding: 12px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--chat-card-radius);
+  background: var(--chat-subtle);
+  color: var(--chat-accent);
+  box-sizing: border-box;
+}
+.orca-transcript[data-native-chat-root] .pivot-welcome h2 {
+  margin: 12px 0 8px;
+  color: var(--chat-ink);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  line-height: 1.3;
+}
+.orca-transcript[data-native-chat-root] .pivot-welcome p { margin: 0; text-wrap: pretty; }
+
+/* Jump to latest */
+.orca-transcript[data-native-chat-root] [data-native-chat-jump-latest] {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--chat-line);
+  background: var(--chat-surface);
+  color: var(--chat-ink);
+  box-shadow: var(--p2-popup-shadow, 0 4px 12px rgb(0 0 0 / 12%));
+  backdrop-filter: none;
+  cursor: pointer;
+}
+.orca-transcript[data-native-chat-root] [data-native-chat-jump-latest]:hover { background: var(--chat-hover); }
+.orca-transcript[data-native-chat-root] [data-native-chat-jump-latest]:focus-visible {
+  outline: 2px solid var(--p2-ring, var(--focus-ring));
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* Outbox and delivery feedback */
+.orca-transcript[data-native-chat-root] .outbox { align-self: flex-end; max-width: 88%; overflow-wrap: anywhere; }
+.orca-transcript[data-native-chat-root] .outbox p {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--p2-bubble-radius, 12px);
+  background: var(--p2-bubble, var(--chat-subtle));
+  color: var(--chat-ink);
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.orca-transcript[data-native-chat-root] :is(.outbox small, .delivery) {
+  display: block;
+  margin-top: 4px;
+  color: var(--chat-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: end;
+}
+.orca-transcript[data-native-chat-root] .outbox button {
+  min-height: 32px;
+  margin-inline-start: 4px;
+  padding: 0 8px;
+  border-radius: var(--p2-radius, 6px);
+  color: var(--p2-accent, var(--accent));
+  cursor: pointer;
+}
+.orca-transcript[data-native-chat-root] .outbox button:disabled { opacity: .48; cursor: not-allowed; }
+.orca-transcript[data-native-chat-root] .outbox button:focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: 2px; }
+
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse), (min-width: 901px) and (max-height: 480px) and (pointer: coarse) {
+  .orca-global-bar { min-height: 56px; padding: 6px 8px 6px 14px; }
+  .orca-global-close { width: 44px; height: 44px; }
+  .orca-transcript[data-native-chat-root] [data-chat-activity] > button,
+  .orca-transcript[data-native-chat-root] .worker-notes { min-height: 44px; }
+  .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest] { width: 44px; height: 44px; }
+  .orca-transcript[data-native-chat-root] .outbox button { min-height: 44px; min-width: 44px; }
+}
+
+@media (max-width: 320px) {
+  .orca-global-title { gap: 6px; }
+  .orca-global-title > span { display: none; }
+  .orca-transcript[data-native-chat-root] .chat-activity__latest { display: none; }
+  .orca-transcript[data-native-chat-root] .chat-activity__details { margin-inline-start: 8px; padding-inline-start: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orca-global-close,
+  .orca-transcript[data-native-chat-root] [data-chat-activity] > button,
+  .orca-transcript[data-native-chat-root] [data-chat-activity] > button > svg:last-child,
+  .orca-transcript[data-native-chat-root] .worker-notes { transition: none; }
+}
+:root[data-reduced-motion='true'] .orca-global-close,
+:root[data-reduced-motion='true'] .orca-transcript[data-native-chat-root] [data-chat-activity] > button,
+:root[data-reduced-motion='true'] .orca-transcript[data-native-chat-root] [data-chat-activity] > button > svg:last-child,
+:root[data-reduced-motion='true'] .orca-transcript[data-native-chat-root] .worker-notes { transition: none; }

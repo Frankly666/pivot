@@ -1,7 +1,7 @@
 import { exposeFocusedColumn, followColumn, revealColumn } from './columnScrollTarget'
 import { Button } from '../../ui/primitives'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { X } from 'lucide-react'
+import { Inbox, LoaderCircle, Plus, RefreshCw, WifiOff, X } from 'lucide-react'
 import { LayoutGroup } from 'motion/react'
 import type { CardAction, CardActionRequest, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import { KernelTransport } from '../../lib/transport'
@@ -28,6 +28,7 @@ import { useMobilePanel } from './useMobilePanel'
 import '../../styles/mobile-board.css'
 import './boardWorkflow.css'
 import './desktopBoard.css'
+import './boardSurface.css'
 
 const desktopBoard = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
   ? window.matchMedia('(min-width: 1024px) and (pointer: fine)') : null
@@ -225,6 +226,12 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
   }, [viewProj, view.gates, todos.rows.length, filter, initialSnapshot])
   const lanes = useMemo(() => laneMap(visibleSections, archivedCollapsed), [visibleSections, archivedCollapsed])
   const failures = viewProj.archived.items.filter(item => item.state === 'failed').length
+  const boardStatus = initialSnapshot === 'loading' ? 'loading'
+    : !view.connected ? 'offline'
+      : view.activityResyncing ? 'resyncing'
+        : view.paused ? 'paused' : 'online'
+  const dispatchLabel = boardStatus === 'loading' ? '正在读取'
+    : boardStatus === 'offline' || boardStatus === 'paused' ? '打开对话' : '新建任务'
   useEffect(() => {
     if (isCompact) boardRef.current?.scrollTo({ top: 0 })
   }, [activeView, activeProjectId, searchQuery, isCompact])
@@ -237,6 +244,8 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
     paused: shellChrome?.paused ?? false,
     onlineWorkers: shellChrome?.onlineWorkers ?? 0,
     workerTotal: shellChrome?.workerTotal ?? 0,
+    workerHeartbeat: shellChrome?.workerHeartbeat,
+    onOpenExecutors: () => mission?.onOpenSettingsPane('executors'),
     notesOpen: mission?.notesOpen,
     notesText: mission?.notesText,
     onToggleNotes: mission?.onToggleNotes,
@@ -245,7 +254,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
     onTogglePause: shellChrome?.onTogglePause,
   }
   const stage = (
-    <div className="mission-stage" data-mission-control-stage ref={stageRef} data-desktop-board={desktop || undefined} data-right-drawer={globalDrawerOpen && !selectedItem ? 'global' : undefined}>
+    <div className="mission-stage" data-mission-control-stage ref={stageRef} data-desktop-board={desktop || undefined} data-board-state={boardStatus} data-right-drawer={globalDrawerOpen && !selectedItem ? 'global' : undefined}>
       {/* space-panel.tsx / work-panel.tsx: real 视图 + 项目 tree, dispatch at the bottom. */}
       {panel.open && <div className="mobile-panel-backdrop" aria-hidden onClick={panel.dismiss} />}
       <WorkPanel
@@ -274,6 +283,15 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
       <div className="mission-page" inert={panel.open || !!mission?.searchOpen || (!!isCompact && isSessionPeek)}>
         {/* Desktop uses the visible Work sidebar; compact widths retain access here. */}
         <PageHeader
+          primaryAction={
+            <button type="button" className="board-dispatch" data-board-dispatch disabled={initialSnapshot === 'loading'}
+              aria-label={dispatchLabel} title={dispatchLabel}
+              onClick={event => openFullDispatch(event.currentTarget)}>
+              {boardStatus === 'loading' ? <LoaderCircle className="board-spinner" size={16} aria-hidden="true" />
+                : <Plus size={17} aria-hidden="true" />}
+              <span>{dispatchLabel}</span>
+            </button>
+          }
           viewPickerAvailable={!sidebarVisible || !viewsOpen || !!activeProjectId}
           onOpenPanel={panel.show}
           panelOpen={panel.open}
@@ -281,29 +299,35 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
           onOpenSearch={launchSearch}
           title={activeProjectId?.replace(/^project:/, '') ?? (activeView === 'all_issues' ? '全部任务' : WORK_VIEW_META[activeView].label)}
           counts={boardCounts}
-          onOpenExecutors={() => mission?.onOpenSettingsPane('executors')}
           onFilter={(key) => { setActiveProjectId(null); setActiveView(key); setArchivedCollapsed(false) }}
           {...workOptions}
         />
-        {searchQuery.trim() && <button type="button" className="mobile-board-query" aria-label="清除任务筛选" onClick={() => onSearchChange('')}>
-          <span>搜索：{searchQuery.trim()}</span><X size={16} />
+        {searchQuery.trim() && <button type="button" className="mobile-board-query" aria-label={`搜索「${searchQuery.trim()}」，清除任务筛选`} onClick={() => onSearchChange('')}>
+          <span>搜索「{searchQuery.trim()}」</span><X size={16} aria-hidden="true" />
         </button>}
         <div className="scroll">
           <div className={`wall ${view.connected || initialSnapshot === 'loading' ? '' : 'is-stale'}`}>
             {initialSnapshot === 'loading' ? (
-              <div className="offline-bar" role="status" data-mission-loading>正在读取任务…</div>
+              <div className="offline-bar" role="status" data-mission-loading>
+                <LoaderCircle className="offline-bar__icon board-spinner" size={16} aria-hidden="true" />
+                <span>正在读取任务…</span>
+              </div>
             ) : !view.connected ? (
               <div className="offline-bar" role="status" data-mission-offline>
-                <span className="dot" data-state="archived" aria-hidden="true" />
+                <WifiOff className="offline-bar__icon" size={16} aria-hidden="true" />
                 <span><strong>控制面未连接</strong> — 暂不可发送或派发任务。
                   {initialSnapshot === 'failed' ? '未能读取任务。' : '看板保留上次同步的记录。'}
                 </span>
                 <Button onClick={dispatch.retryConnect}>重新连接</Button>
               </div>
             ) : view.activityResyncing ? (
-              <div className="board-notice" role="status" data-mission-resync>正在重新同步任务，当前显示上次同步的记录。</div>
+              <div className="board-notice" role="status" data-mission-resync>
+                <RefreshCw className="board-notice__icon" size={16} aria-hidden="true" />
+                <span>正在重新同步任务，当前显示上次同步的记录。</span>
+              </div>
             ) : emptyTasks ? (
               <div className="board-notice" data-mission-empty={filtered ? 'filtered' : 'all'}>
+                <Inbox className="board-notice__icon" size={16} aria-hidden="true" />
                 {filtered ? <>
                   <span role="status">没有符合筛选条件的任务。</span>
                   <Button onClick={() => {

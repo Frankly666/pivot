@@ -105,8 +105,20 @@ function OrcaComposerToolbar({ left, right, primary }: {
   useLayoutEffect(() => {
     const bar = root.current
     if (!bar) return
-    const resize = new ResizeObserver(() => measureRef.current())
-    const observe = () => {
+    let raf = 0
+    let needObserve = false
+    const scheduleMeasure = () => {
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        if (needObserve) {
+          needObserve = false
+          reobserve()
+        }
+        measureRef.current()
+      })
+    }
+    const reobserve = () => {
       resize.disconnect()
       resize.observe(bar)
       const host = bar.closest('[data-composer-field]')
@@ -114,13 +126,21 @@ function OrcaComposerToolbar({ left, right, primary }: {
       for (const node of bar.querySelectorAll<HTMLElement>('[data-composer-control]')) resize.observe(node)
       if (primaryRef.current) resize.observe(primaryRef.current)
       if (moreRef.current) resize.observe(moreRef.current)
-      measureRef.current()
     }
-    const mutations = new MutationObserver(observe)
+    const resize = new ResizeObserver(scheduleMeasure)
+    const observe = () => {
+      needObserve = true
+      scheduleMeasure()
+    }
+    const mutations = new MutationObserver((records) => {
+      if (records.some((record) => record.type === 'childList')) needObserve = true
+      scheduleMeasure()
+    })
     mutations.observe(bar, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['aria-expanded'] })
     document.fonts?.addEventListener('loadingdone', observe)
-    observe()
-    return () => { resize.disconnect(); mutations.disconnect(); document.fonts?.removeEventListener('loadingdone', observe) }
+    reobserve()
+    measureRef.current()
+    return () => { if (raf) cancelAnimationFrame(raf); resize.disconnect(); mutations.disconnect(); document.fonts?.removeEventListener('loadingdone', observe) }
   }, [])
   const renderControl = (item: ComposerControl): React.ReactNode => {
     const hidden = layout.hidden.includes(item.id)
@@ -337,8 +357,8 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
         <WorkerModel choice={composer.choice} offline={offline} />
       </Suspense> },
   ] : []
-  const machineControl: ComposerControl | null = composer && !composer.daily && !todo ? {
-    id: 'machine', content: <button type="button" aria-label="机器操作" title="受控机器操作" className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground" onClick={() => setMachineOpen(value => !value)} aria-expanded={machineOpen}><Wrench size={15} aria-hidden /></button>, priority: 2,
+  const machineControl: ComposerControl | null = composer?.machineOperation && !composer.daily && !todo ? {
+    id: 'machine', content: <button type="button" data-machine-trigger="" aria-label="机器操作" title="受控机器操作" className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground" onClick={() => setMachineOpen(value => !value)} aria-expanded={machineOpen}><Wrench size={15} aria-hidden /></button>, priority: 2,
   } : null
   return (
     <div data-composer-field="" data-composer-state={state} className="@container/composer-field shrink-0 bg-chat-pane">

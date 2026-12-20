@@ -18,6 +18,8 @@ import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
 
+from tests.install import offline_cli
+
 ROOT = Path(__file__).resolve().parents[2]
 BOOT = ROOT / "install/pivot.py"
 SPEC = importlib.util.spec_from_file_location("pivot_first_install", BOOT)
@@ -245,7 +247,7 @@ class CandidateBatch(unittest.TestCase):
             "source_name": f"pivot-{version}-linux-amd64-source.tar",
             "source_sha256": "c" * 64, "source_size": 1,
             "foundation": {"v": 1, "base_sha256": "d" * 64},
-            "schema": "0003", "worker_protocol": 1, "previous_index_sha256": "e" * 64,
+            "schema": "0004", "worker_protocol": 1, "previous_index_sha256": "e" * 64,
             "published_at": "2026-01-01T00:00:00Z", "run_id": run_id, "run_attempt": 1,
         }
         raw = installer.canonical(doc)
@@ -499,7 +501,8 @@ class FirstInstall(unittest.TestCase):
                 "-in", self.raw, "-out", self.signature)
 
     def cli(self, ok=False, args=None, check=True):
-        argv = [sys.executable, "-I", "-B", BOOT, *(self.args if args is None else args)]
+        argv = (offline_cli.command() if check else [sys.executable, "-I", "-B", BOOT])
+        argv.extend(self.args if args is None else args)
         if check:
             argv.append("--check")
         result = subprocess.run(argv, capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
@@ -538,7 +541,7 @@ class FirstInstall(unittest.TestCase):
 
     def test_missing_or_wrong_dependencies_stops_before_user_setup(self):
         args = self.args + ["--python", "/usr/bin/python3", "--pg-bin", str(self.tmp / "missing")]
-        result = self.cli(args=args, check=False)
+        result = self.cli(args=args, check=not offline_cli.NATIVE)
         self.assertRegex(result.stderr, "Python 3.12|PostgreSQL 16|SHA-256")
         self.assertFalse(self.home.exists())
 
@@ -719,6 +722,8 @@ class FirstInstall(unittest.TestCase):
                                python=None, python_sha256=None, pg_bin=self.tmp, magpie=None,
                                offline=None, snapshot=None)
         with patch.object(installer, "check_platform", return_value="Linux x86_64"), \
+                patch.object(installer, "check_runtime_compatibility", return_value="glibc"), \
+                patch.object(installer, "check_automatic_dependencies", return_value="ready"), \
                 patch.object(installer, "check_service_registration", return_value="empty"), \
                 patch.object(installer, "check_accounts_plan", side_effect=installer.Blocked("账号阻塞")), \
                 patch.object(installer, "check_install_root", return_value=str(self.home)), \
@@ -747,6 +752,8 @@ class FirstInstall(unittest.TestCase):
              "--root", str(target), "--check-host"],
             capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        if not offline_cli.NATIVE:
+            self.assertIn("[BLOCKED] 平台", result.stdout)
         # Invalid version is a controlled blocker regardless of host services.
         self.assertIn("[BLOCKED] 版本格式", result.stdout)
         self.assertRegex(result.stdout, r"\[(?:PASS|BLOCKED)\] systemd")

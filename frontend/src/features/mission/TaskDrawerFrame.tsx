@@ -24,28 +24,47 @@ export function TaskDrawerFrame({ span, children }: { span: DrawerSpan; children
       el.removeAttribute('data-task-drawer-covered')
       covered.delete(el)
     }
+    function applyCovered(hidden: Iterable<HTMLElement>) {
+      const next = new Set(hidden)
+      covered.forEach((_, el) => { if (!next.has(el)) expose(el) })
+      for (const el of next) {
+        if (covered.has(el)) continue
+        covered.set(el, el.inert)
+        el.inert = true
+        el.setAttribute('data-task-drawer-covered', '')
+      }
+    }
     const update = () => {
       const base = dock.getBoundingClientRect().width
-      if (!base) return
+      if (!base) {
+        applyCovered([])
+        return
+      }
       const narrow = media.matches || root.getAttribute('data-peek-layout') === 'float'
       // Shrink only the scrollport, not the columns or the surrounding Work layout.
       if (span === 'none' && !narrow && board.dataset.missionFilter === 'all' && board.closest('[data-desktop-board]')) {
         root.style.setProperty('--task-board-dock-width', base + 'px')
       } else root.style.removeProperty('--task-board-dock-width')
+      // The original aside stays the same width. Measure the board, not the
+      // growing frame, so changing the preview never feeds back into this read.
+      const right = root.getBoundingClientRect().right - (parseFloat(getComputedStyle(dock).right) || 0)
+      const left = page.getBoundingClientRect().left
+      const coveredHeader = (edge: number) => {
+        return Array.from(page.querySelectorAll<HTMLElement>(':scope > .mc-page-header button')).filter(el => {
+          const rect = el.getBoundingClientRect()
+          return rect.width > 0 && rect.height > 0 && rect.right > edge + .5 && rect.left < right - .5
+        })
+      }
       function flat(layout: Measure['layout']) {
-        covered.forEach((_, el) => expose(el))
         const next: Measure = { base, extra: 0, span: span === 'none' ? 'none' : 'stack', layout }
         setSize(prior => prior?.span === next.span && prior.base === base && prior.layout === layout ? prior : next)
+        applyCovered(coveredHeader(right - base))
       }
       if (span === 'none' || narrow) {
         flat(narrow ? 'stack' : 'split')
         return
       }
 
-      // The original aside stays the same width. Measure the board, not the
-      // growing frame, so changing the preview never feeds back into this read.
-      const right = root.getBoundingClientRect().right - (parseFloat(getComputedStyle(dock).right) || 0)
-      const left = page.getBoundingClientRect().left
       const boardStyle = getComputedStyle(board)
       const gap = parseFloat(boardStyle.columnGap) || 0
       const leftPad = parseFloat(boardStyle.paddingInlineStart) || 0
@@ -71,32 +90,38 @@ export function TaskDrawerFrame({ span, children }: { span: DrawerSpan; children
       const content = normal ? lanes : Array.from(board.querySelectorAll<HTMLElement>('.col__list > .card'))
       const edge = right - base - next.extra
       // The scrollport itself can take focus when a workspace preview covers every lane.
-      const hidden = new Set(next.span === 'workspace' ? [board]
-        : next.extra > 0 ? content.filter(el => el.getBoundingClientRect().right > edge + .5) : [])
-      covered.forEach((_, el) => { if (!hidden.has(el)) expose(el) })
-      for (const el of hidden) {
-        if (covered.has(el)) continue
-        covered.set(el, el.inert)
-        el.inert = true
-        el.setAttribute('data-task-drawer-covered', '')
-      }
+      const hidden = new Set<HTMLElement>([
+        ...(next.span === 'workspace' ? [board]
+          : next.extra > 0 ? content.filter(el => el.getBoundingClientRect().right > edge + .5) : []),
+        ...coveredHeader(edge),
+      ])
+      applyCovered(hidden)
+    }
+    let raf = 0
+    const scheduleUpdate = () => {
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        update()
+      })
     }
     update()
-    const ro = new ResizeObserver(update)
+    const ro = new ResizeObserver(scheduleUpdate)
     ro.observe(root)
     ro.observe(dock)
     // Scroll changes which cards are uncovered. Stream chunks don't affect the
     // width; DOM replacements only keep the coverage of the current board true.
-    const mo = new MutationObserver(update)
+    const mo = new MutationObserver(scheduleUpdate)
     mo.observe(board, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-mission-filter'] })
-    board.addEventListener('scroll', update, { passive: true, capture: true })
-    media.addEventListener('change', update)
+    board.addEventListener('scroll', scheduleUpdate, { passive: true, capture: true })
+    media.addEventListener('change', scheduleUpdate)
     return () => {
+      if (raf) cancelAnimationFrame(raf)
       root.style.removeProperty('--task-board-dock-width')
       ro.disconnect()
       mo.disconnect()
-      board.removeEventListener('scroll', update, true)
-      media.removeEventListener('change', update)
+      board.removeEventListener('scroll', scheduleUpdate, true)
+      media.removeEventListener('change', scheduleUpdate)
       covered.forEach((_, el) => expose(el))
     }
   }, [span])

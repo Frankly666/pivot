@@ -54,6 +54,7 @@ import { applyAppearance, getAppearanceMode, watchAppearance } from './lib/appea
 import './styles/desktop-palette.css'
 import './styles/mobile-toolbox-controls.css'
 import './styles/materials.css'
+import './styles/product-system.css'
 
 /* Appearance mode: repaint now, then follow the OS colour scheme and other tabs. */
 applyAppearance(getAppearanceMode())

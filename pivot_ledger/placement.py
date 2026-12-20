@@ -168,8 +168,18 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None,
         return ClaimResult()
     worker.last_seen_at = now
     compatible = input_only is True and labels.get("input_only_v1") is True
-    for job in db.scalars(_candidates(worker_id, now, compatible, labels, pinned_repos)).all():
-        task = db.get(S.Task, job.task_id)
+    candidates = db.scalars(_candidates(worker_id, now, compatible, labels, pinned_repos)).all()
+    task_ids = {job.task_id for job in candidates}
+    if len(task_ids) == 1:
+        only_id = next(iter(task_ids))
+        only_task = db.get(S.Task, only_id)
+        tasks_by_id = {only_id: only_task} if only_task is not None else {}
+    elif task_ids:
+        tasks_by_id = {t.id: t for t in db.scalars(select(S.Task).where(S.Task.id.in_(task_ids)))}
+    else:
+        tasks_by_id = {}
+    for job in candidates:
+        task = tasks_by_id.get(job.task_id)
         if task is None or task.state not in ("queued", "waiting", "working"):
             continue
         if worker_id.startswith("wrk_text_") != (job.envelope.get("text_review_v1") is True):
@@ -200,6 +210,7 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None,
             continue
         if up_ok and _external_approved(db, task, job):
             return _lease_matched_job(db, worker, job, task, upstream, now)
+    db.info["skip_worker_wake"] = True
     return ClaimResult()
 
 

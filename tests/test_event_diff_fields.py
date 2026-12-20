@@ -1,3 +1,4 @@
+from pivot_ledger.event_fields import event_status_fields
 from pivot_ledger.views import event_diff_fields
 from pivot_app.api.user import EventView
 
@@ -13,3 +14,10 @@ def test_event_view_optional_diff():
     assert v.model_dump()["additions"] == 5
     bare = EventView(id="e", kind="k", summary="s", actor="a", occurred_at="t")
     assert bare.path is None
+
+
+def test_preserved_coordination_retry_is_marked_historical():
+    detail = {"stage": "汇总", "retry": True, "preserved": True}
+    assert event_status_fields(detail, "done") == {"superseded": True}
+    assert event_status_fields(detail, "working") == {"superseded": False}
+    assert event_status_fields({**detail, "preserved": False}, "done") == {"superseded": False}

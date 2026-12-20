@@ -1,5 +1,5 @@
 "use client";
-import { TITLE } from "../../../node_modules/@lobehub/icons/es/OpenCode/style.mjs";
+import { TITLE } from "./OpenCode-style.mjs";
 import { memo } from "react";
 import { jsx, jsxs } from "react/jsx-runtime";
 //#region src/OpenCode/components/Mono.tsx
@@ -22,4 +22,3 @@ const Icon = memo(({ size = "1em", style, ...rest }) => {
 });
 //#endregion
 export { Icon as default };
-

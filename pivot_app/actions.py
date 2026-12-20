@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from pivot_app.plugin import PluginRegistry
 from pivot_app.sse import EventBus
 from pivot_ledger import Ledger, TaskSpec, schema as S
+from pivot_ledger.repo_pin import valid_pin
 from pivot_ledger.types import TERMINAL_TASK_STATES, ArtifactItem, GateResolution, TaskView
 from pivot_ledger.views import event_reasoning_fields, gate_to_view, task_to_view
 
@@ -24,6 +25,15 @@ _GATE_ACTIONS: dict[str, tuple[tuple[str, str, str], ...]] = {
 }
 _TEXT_INPUT = {"rework": "说明要改什么", "answer": "填写你的回答"}
 _TEMPLATE = re.compile(r"\{(goal|result)\}")
+
+
+def _task_repo_pin(ledger: Ledger, task: S.Task) -> dict[str, str] | None:
+    if task.repo is None:
+        return None
+    with ledger.readonly() as db:
+        job = db.scalars(select(S.Job).where(S.Job.task_id == task.id).order_by(S.Job.created_at.desc())).first()
+    pin = (job.envelope or {}).get("repo") if job is not None else None
+    return pin if valid_pin(pin) and pin["key"] == task.repo else None
 
 
 class ActionInput(BaseModel):
@@ -242,10 +252,19 @@ def _execute(projector: ActionProjector, bus: EventBus, ledger: Ledger, plugins:
     target = plugins.get(spec.plugin) if spec is not None else None
     if target is None:
         raise HTTPException(status_code=409, detail="按钮已过期，请刷新")
-    created = ledger.create_task(req.command_id, TaskSpec(title=spec.label, goal=render_goal(spec.goal or spec.label, card), plugin=target.manifest.name, after_task=card.id,  # type: ignore[arg-type]
-                                                         session_id=session_id, access=target.manifest.access, requires=tuple(target.manifest.requires),
-                                                         plugin_sha256=target.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{target.manifest.name}/{target.sha256}.tar"),
-                                require_repo_pin=True)
+    spec_kwargs = dict(
+        title=spec.label, goal=render_goal(spec.goal or spec.label, card), plugin=target.manifest.name,
+        after_task=card.id, session_id=session_id, access=target.manifest.access,
+        requires=tuple(target.manifest.requires), plugin_sha256=target.sha256,
+        plugin_bundle_uri=f"/api/v1/worker/plugins/{target.manifest.name}/{target.sha256}.tar",
+    )
+    if target.manifest.access == "worktree":
+        with ledger.readonly() as db:
+            parent = db.get(S.Task, card.id)
+        inherited_pin = _task_repo_pin(ledger, parent) if parent is not None else None
+        if isinstance(inherited_pin, dict) and parent.repo is not None:
+            spec_kwargs.update(repo=parent.repo, repo_pin=inherited_pin)
+    created = ledger.create_task(req.command_id, TaskSpec(**spec_kwargs), require_repo_pin=True)  # type: ignore[arg-type]
     projector.publish(bus, created.id, gates=True)
     return created.id
 

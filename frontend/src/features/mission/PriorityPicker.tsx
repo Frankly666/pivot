@@ -108,7 +108,7 @@ export function PriorityPicker({ label, value, automatic, onChange, disabled, bu
   const onMenuKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return
     const index = active ?? current
-    if (event.key === 'Escape') { event.preventDefault(); close(); return }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return }
     if (event.key === 'Tab') { close(); return }
     if (event.key === 'ArrowDown') { event.preventDefault(); setActive((index + 1) % options.length); return }
     if (event.key === 'ArrowUp') { event.preventDefault(); setActive((index + options.length - 1) % options.length); return }
@@ -138,9 +138,10 @@ export function PriorityPicker({ label, value, automatic, onChange, disabled, bu
     <button ref={triggerRef} type="button" className="priority-field__trigger" aria-label={label} aria-haspopup="listbox" aria-expanded={open}
       aria-controls={open ? id : undefined} disabled={disabled || busy} aria-busy={busy} onClick={() => open ? close() : show()}
       onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
           event.preventDefault(); show(event.key === 'ArrowUp')
-        } else if (event.key === 'Escape' && open) { event.preventDefault(); close() }
+        } else if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); close() }
       }} />
     <select aria-label={label} tabIndex={-1} aria-hidden="true" disabled={disabled || busy} aria-busy={busy} value={value ?? ''}
       onChange={event => {

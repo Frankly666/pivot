@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import io
+import json
 import tarfile
 from dataclasses import replace
 from pathlib import Path
@@ -176,4 +177,12 @@ def test_case09_openapi_contract_covers_new_routes(cli: TestClient):
         for method, op in paths[path].items():
             if method in {"get", "put", "post", "delete"}:
                 assert "content" in op["responses"]["200"]
-    assert len(paths) <= 54
+    published = set(json.loads((ROOT / "docs/contracts/openapi.json").read_text(encoding="utf-8"))["paths"])
+    assert published <= set(paths)
+    assert set(paths) - published == {
+        "/api/health", "/api/v1/admin/channels", "/api/v1/admin/join-codes",
+        "/api/v1/admin/plugins/reload", "/api/v1/admin/workers/{worker_id}/revoke",
+        "/api/v1/worker/artifacts/{sha256}", "/api/v1/worker/attachments/{handle}",
+        "/api/v1/worker/claim", "/api/v1/worker/enroll", "/api/v1/worker/events",
+        "/api/v1/worker/plugins/{name}/{sha256}.tar", "/api/v1/worker/terminals/sync",
+    }

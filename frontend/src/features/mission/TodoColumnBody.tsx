@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { ArrowUpRight, CircleDashed, Ellipsis, Laptop, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowUpRight, CircleDashed, Ellipsis, Inbox, Laptop, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { BoardTodo, BoardTodos } from './useBoardTodos'
 
 function localDate(stamp: number) {
@@ -19,6 +19,8 @@ export function TodoColumnBody({ desktop, todos, project, searching, onOpenTask,
   onOpenTask: (taskId: string) => void
 }) {
   const editorId = useId()
+  const inputId = `${editorId}-input`
+  const hintId = `${editorId}-hint`
   const add = useRef<HTMLButtonElement>(null)
   const trigger = useRef<HTMLElement | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -133,26 +135,31 @@ export function TodoColumnBody({ desktop, todos, project, searching, onOpenTask,
 
   return <div className="board-todos">
     <button type="button" ref={add} data-board-action="create-todo" aria-label="新建待办"
-      title="新建待办 · 仅存此浏览器，仍需手动发送" aria-expanded={!!edit && !edit.original}
+      title={!todos.ready ? '确认会话后可新建待办' : edit ? '请先保存或取消当前编辑' : '新建待办 · 仅存此浏览器，仍需手动发送'}
+      aria-expanded={!!edit && !edit.original}
       aria-controls={edit ? editorId : undefined} disabled={!todos.ready || !!edit} onClick={e => begin(e.currentTarget)}>
       <Plus size={16} aria-hidden /><span>新建待办</span>
     </button>
-    {edit && <form id={editorId} data-todo-editor="" onSubmit={e => { e.preventDefault(); save() }}>
-      <label>{edit.original ? '编辑待办' : '待办内容'}
-        <textarea ref={input} maxLength={4000} rows={3} value={edit.text} placeholder="记下要做的事…" onChange={event => setEdit({ ...edit, text: event.target.value })}
-          onKeyDown={e => {
-            if (e.nativeEvent.isComposing) return
-            if (e.key === 'Escape') { e.preventDefault(); close() }
-            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); save() }
-          }} />
-      </label>
+    {edit && <form id={editorId} data-todo-editor="" aria-label={edit.original ? '编辑待办' : '新建待办'} onSubmit={e => { e.preventDefault(); save() }}>
+      <div className="todo-editor__head">
+        <label htmlFor={inputId}>{edit.original ? '编辑待办' : '待办内容'}</label>
+        <span className="todo-editor__count" aria-hidden="true">{edit.text.length}/4000</span>
+      </div>
+      <textarea ref={input} id={inputId} aria-describedby={hintId} maxLength={4000} rows={3} value={edit.text} placeholder="记下要做的事…"
+        onChange={event => setEdit({ ...edit, text: event.target.value })}
+        onKeyDown={e => {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Escape') { e.preventDefault(); close() }
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); save() }
+        }} />
+      <p id={hintId} className="sr-only">按 Ctrl 或 Command 加 Enter 保存，按 Esc 取消。</p>
       <div className="todo-tools">
         <button type="button" data-todo-action="cancel" onClick={close}>取消</button>
         <button type="submit" data-todo-action="save" disabled={!todos.ready || !edit.text.trim()}>保存待办</button>
       </div>
     </form>}
     {todos.ready && !edit && !todos.error && !searching && !todos.rows.length && !todos.handedOff.length &&
-      <p className="col__hint" data-mission-empty-column="todo">暂无待办</p>}
+      <p className="col__hint" data-mission-empty-column="todo"><Inbox size={16} aria-hidden="true" /><span>暂无待办</span></p>}
     <p className="todo-note">{project && <span>{project} · </span>}仅存此浏览器，交给 Super Agent 后仍需手动发送。</p>
     {todos.error ? <p role="alert">{todos.error}</p> : <p role="status" className="todo-note">
       {notice || (!todos.ready ? '确认会话后可查看和新建本机待办。' : searching && !todos.rows.length ? '未找到匹配的待办。' : '')}

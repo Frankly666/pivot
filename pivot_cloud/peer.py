@@ -1,4 +1,4 @@
-"""Linux peer identity from the accepted owner socket, never from request headers."""
+"""Kernel peer identity from the accepted owner socket, never from request headers."""
 from __future__ import annotations
 
 import socket
@@ -24,6 +24,11 @@ def _accepted_uid(sock, path):
     try:
         if sock.getsockname() != path:
             return None
+        if sys.platform == "darwin":
+            # Darwin xucred starts with the version and the peer's effective UID.
+            raw = sock.getsockopt(0, socket.LOCAL_PEERCRED, 128)
+            version, uid = struct.unpack_from("=II", raw)
+            return uid if version == 0 and uid < 2**31 else None
         raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, _CREDENTIALS.size)
         pid, uid, gid = _CREDENTIALS.unpack(raw)
         if pid > 0 and uid >= 0 and gid >= 0:
@@ -35,8 +40,10 @@ def _accepted_uid(sock, path):
 
 def owner_transport(path):
     """Mark only requests on the exact socket accepted by this listener."""
-    if sys.platform != "linux" or not hasattr(socket, "SO_PEERCRED") or not path.startswith("/"):
-        raise ValueError("内网入口需要支持已连接端身份的 Linux Unix 套接字。")
+    supported = (sys.platform == "linux" and hasattr(socket, "SO_PEERCRED")
+                 or sys.platform == "darwin" and hasattr(socket, "LOCAL_PEERCRED"))
+    if not supported or not path.startswith("/"):
+        raise ValueError("内网入口需要支持已连接端身份的 Unix 套接字。")
 
     class OwnerPeerHTTP(H11Protocol):
         def connection_made(self, transport):

@@ -24,8 +24,14 @@ def schedule_wakes(ledger):
                                  source.state.not_in(TERMINAL_TASK_STATES))
         query = select(S.Task).where(~waiting, S.Task.wake_version > S.Task.handled_version, ~busy, ~gates,
             S.Task.state.not_in(TERMINAL_TASK_STATES)).order_by(S.Task.updated_at).limit(8).with_for_update(skip_locked=True)
-        for task in db.scalars(query):
-            session = db.get(S.Session, task.session_id)
+        tasks = db.scalars(query).all()
+        session_ids = {task.session_id for task in tasks}
+        sessions_by_id = (
+            {s.session_id: s for s in db.scalars(select(S.Session).where(S.Session.session_id.in_(session_ids)))}
+            if session_ids else {}
+        )
+        for task in tasks:
+            session = sessions_by_id.get(task.session_id)
             channel = session.channel if session else 'web'
             if not ready(db, task):
                 gate = db.scalar(select(S.Gate).where(S.Gate.task_id == task.id, S.Gate.state == 'open'))
@@ -51,8 +57,10 @@ def take_batch(db, row, view):
     # Followers remain pending under the leader's scope fence until the atomic commit.
     # Retry can reassemble the batch after a crash, stop never consumes followers.
     from pivot_ledger.presentation import eligible, request_mode
+    task = db.get(S.Task, row.task_id) if row.task_id else None
+    task_eligible = eligible(task)
     if (row.session_id.startswith('daily:') or row.role != 'user'
-            or (request_mode(row) and eligible(db.get(S.Task, row.task_id)))
+            or (request_mode(row) and task_eligible)
             or any(b.get('kind') in {'attachments', 'repo_pin'} for b in row.blocks)):
         return view, []
     rest = db.scalars(select(S.Message).where(S.Message.session_id==row.session_id,
@@ -61,7 +69,7 @@ def take_batch(db, row, view):
     ids, lines = [], [row.text]
     for other in rest:
         if (other.channel != row.channel or other.blocks != row.blocks or other.role != 'user'
-                or (request_mode(other) and eligible(db.get(S.Task, other.task_id)))):
+                or (request_mode(other) and task_eligible)):
             break
         if sum(map(len, lines)) + len(other.text) + len(lines) > 4000:
             break

@@ -34,11 +34,12 @@ function GitFileRow({ file, selected, open }: {
   const counts = file.line_counts
   const summary = counts ? `新增 ${counts.added} 行，删除 ${counts.deleted} 行` : '未统计'
   return <button type="button" className="task-git-file" title={file.path} aria-current={selected || undefined}
+    data-git-status={file.status}
     aria-description={`${file.path} · ${status[file.status]} · ${summary}`} onClick={event => open(event.currentTarget)}>
-    <FileText size={15} aria-hidden />
+    <FileText size={16} aria-hidden className="task-git-file-icon" />
     <span className="task-git-file-name"><bdi dir="ltr">{name}</bdi></span>
     <span className="task-git-file-path">{parent}</span>
-    <span className="task-git-file-status" data-status={file.status}>{status[file.status]}</span>
+    <span className="task-git-file-status" data-status={file.status}><i aria-hidden="true" />{status[file.status]}</span>
     <span className="task-git-count-slot">{counts ? <TaskGitCounts counts={counts} /> : '未统计'}</span>
   </button>
 }
@@ -53,9 +54,10 @@ export function TaskGitFiles({ rows, onOpen }: {
       const totals = snapshotTotals(row)
       return row.files.length ? <details key={row.id} className="task-git-result">
       <summary title={`第 ${row.iteration} 轮 · 第 ${row.attempt} 次执行 · 仅已核路径`}>
+        <FileText size={16} aria-hidden className="task-git-result__icon" />
         <span>{row.files.length} 个文件有改动</span>
         {totals && <TaskGitCounts counts={totals} />}
-        <ChevronDown size={15} aria-hidden />
+        <ChevronDown size={16} aria-hidden />
       </summary>
       <div className="task-git-file-list">
         {row.files.map(file => <GitFileRow file={file} key={file.id} open={target => onOpen(row, file, target)} />)}
@@ -88,7 +90,14 @@ export function TaskGitPreview({ snapshot, file, body, failed, onOpenFile, close
   const counts = body ? lineCounts : null
   const completeSingleFile = snapshot.files.length === 1 && snapshot.omitted_paths.length === 0
   const totals = snapshotTotals(snapshot) ?? (completeSingleFile ? counts : null)
-  return <div className="task-git-preview" data-task-git-preview="" data-orca-chat="" data-native-chat-scheme={scheme}>
+  return <div className="task-git-preview" data-task-git-preview="" data-orca-chat="" data-native-chat-scheme={scheme}
+    onKeyDown={event => {
+      if (event.key !== 'Escape' || !filesOpen) return
+      event.preventDefault()
+      event.stopPropagation()
+      setFilesOpen(false)
+      pickerButton.current?.focus({ preventScroll: true })
+    }}>
     <header className="task-git-banner">
       <button className="task-git-close" type="button" onClick={close} aria-label="关闭改动预览" title="关闭改动预览"><X size={16} aria-hidden /></button>
       <div className="task-git-banner-title">
@@ -97,10 +106,10 @@ export function TaskGitPreview({ snapshot, file, body, failed, onOpenFile, close
       </div>
       {onOpenFile && snapshot.files.length > 1
         ? <button ref={pickerButton} className="task-git-file-picker" type="button" aria-label="查看已核文件列表"
-          aria-expanded={filesOpen} onClick={() => setFilesOpen(value => !value)}><List size={17} aria-hidden /></button>
+          aria-expanded={filesOpen} aria-controls="task-git-picker" onClick={() => setFilesOpen(value => !value)}><List size={16} aria-hidden /></button>
         : <span aria-hidden />}
     </header>
-    {filesOpen && onOpenFile && <div className="task-git-picker-panel task-git-file-list" role="group" aria-label="已核文件">
+    {filesOpen && onOpenFile && <div id="task-git-picker" className="task-git-picker-panel task-git-file-list" role="group" aria-label="已核文件">
       {snapshot.files.map(entry => <GitFileRow key={entry.id} file={entry} selected={entry.id === file.id}
         open={() => {
           if (entry.id !== file.id) { onOpenFile(entry); return }
@@ -125,7 +134,7 @@ export function TaskGitPreview({ snapshot, file, body, failed, onOpenFile, close
           <button type="button" aria-pressed={selected === 'diff'} onClick={() => select('diff')}>改动</button>
           <button type="button" aria-pressed={selected === 'file'} onClick={() => select('file')}>查看文件</button>
         </div>
-        <button type="button" aria-pressed={wrap} onClick={() => setWrap(value => !value)}>代码折行</button>
+        <button type="button" className="task-git-wrap" aria-pressed={wrap} onClick={() => setWrap(value => !value)}>代码折行</button>
       </div>
       <div className="task-git-source" data-code-overflow={wrap ? 'wrap' : 'scroll'} role="region" tabIndex={0}
         aria-label={selected === 'diff' ? '代码改动' : '文件内容'}>
@@ -133,7 +142,7 @@ export function TaskGitPreview({ snapshot, file, body, failed, onOpenFile, close
           <Diff file={body} selected={selected} wrap={wrap} onCounts={setLineCounts} />
         </Suspense>
       </div>
-    </> : failed ? <p className="pivot-warning" role="alert">读取文件失败。<button type="button" onClick={retry}>重试</button></p>
-      : <p className="pivot-warning" role="status">正在读取本次改动…</p>}
+    </> : failed ? <p className="pivot-warning task-git-status is-error" role="alert">读取文件失败。<button type="button" onClick={retry}>重试</button></p>
+      : <p className="pivot-warning task-git-status" role="status">正在读取本次改动…</p>}
   </div>
 }

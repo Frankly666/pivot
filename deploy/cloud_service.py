@@ -22,8 +22,11 @@ BASE = APP.parent
 STATE = BASE / "state"
 SOCKET = Path("/run/pivot2-v1/owner.sock")
 FEEDBACK_REPOSITORY = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-9_.-]{1,100}")
-sys.path[:0] = [str(APP / "deploy"), str(APP)]
-import preview as local
+# The isolated installer launches this file by path. Library imports must
+# not make deploy/install.py shadow the top-level install package.
+if __name__ == "__main__":
+    sys.path.insert(0, str(APP))
+from deploy import preview as local
 
 check = local.check
 
@@ -165,7 +168,13 @@ class UnixConnection(http.client.HTTPConnection):
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(self.timeout)
         self.sock.connect(str(self.uds))
-        _, uid, _ = struct.unpack("3i", self.sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+        if sys.platform == "darwin":
+            # Darwin's LOCAL_PEERCRED returns xucred (version and effective UID first).
+            raw = self.sock.getsockopt(0, socket.LOCAL_PEERCRED, 128)
+            version, uid = struct.unpack_from("=II", raw)
+            check(version == 0, "服务身份格式不受支持。")
+        else:
+            _, uid, _ = struct.unpack("3i", self.sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
         check(uid == os.getuid(), "服务身份不一致。")
 
 
@@ -264,10 +273,10 @@ def start(cfg, ports, instance, managed=None):
                 pass
         cloud = cfg["mode"] == "cloud" or intranet
         if cloud:
-            import cloud_web
+            from deploy import cloud_web
             owner = stack.enter_context(owner_socket(SOCKET))
         else:
-            import preview_web
+            from deploy import preview_web
         for directory in (home, home / ".run", STATE / "logs"):
             directory.mkdir(mode=0o700, exist_ok=True)
         if managed is not None:

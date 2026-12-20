@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useSyncExternalStore } from 'react'
+import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react'
 import { Upgrade } from '../../ui/RailIcons'
-import { resolveApiBase } from '../../lib/transport'
+import { requestRelease } from '../../lib/transport'
+import { tabState } from '../../lib/prefs'
 import { RailDownloadStatus, type CurrentUpdateRailProjection, currentRailDownload } from '../../registry/RailDownloadStatus'
 import { isIntranetHttp } from '../../lib/cloud'
 import './release-status.css'
@@ -15,13 +17,9 @@ const GROUPS = [['features', '新功能'], ['improvements', '改进'], ['fixes',
 const uiBuild: unknown = import.meta.env?.VITE_PIVOT_BUILD_ID
 
 async function rpc(action?: 'check' | 'confirm' | 'cancel', args?: object, signal?: AbortSignal) {
-  const path = action ? '/user/cloud/release/' + action : '/user/release-status'
-  const url = new URL(resolveApiBase() + path, window.location.href)
-  if (url.origin !== window.location.origin) throw new Error('origin')
-  const response = await fetch(url, { method: action ? 'POST' : 'GET', signal, cache: 'no-store',
-    mode: 'same-origin', credentials: 'same-origin',
-    headers: action ? { 'Content-Type': 'application/json', 'X-Pivot-Intent': 'cloud' } : undefined,
-    body: action ? JSON.stringify(args ?? {}) : undefined })
+  const request = requestRelease(signal, action, args)
+  if (!request) throw new Error('origin')
+  const response = await request
   if (!response.ok) throw new Error('release status unavailable')
   const view = parseReleaseView(await response.json())
   if (!view) throw new Error('release status invalid or unmanaged')
@@ -83,7 +81,7 @@ export function ReleaseUpdate({ settings = false }: Props) {
   useEffect(() => {
     if (!feedback.reload || !operationId) return
     try {
-      if (reserveReleaseReload(window.sessionStorage, operationId)) window.location.reload()
+      if (reserveReleaseReload(tabState, operationId)) window.location.reload()
     } catch {
       // Storage was unavailable. The status already recommends a manual same-page refresh.
     }
@@ -135,6 +133,9 @@ export function ReleaseUpdate({ settings = false }: Props) {
   const label = !available ? (checking ? '正在核对状态' : '正在重新连接')
     : phase && updating(operation?.phase) ? phase
     : view.state === 'available' ? '更新' : view.state === 'blocked' ? '暂不可更新' : '检查更新'
+  const busy = checking || updating(operation?.phase)
+  const ratio = down?.ratio ?? null
+  const percent = ratio === null ? null : Math.floor(ratio * 100)
   return <>
     {showDownload && down &&
       <RailDownloadStatus ratio={down.ratio} />}
@@ -148,10 +149,13 @@ export function ReleaseUpdate({ settings = false }: Props) {
       </button>}
     {settings &&
       <button type="button" ref={trigger} className="pivot-update-trigger is-settings"
-        title={label} aria-label={label} onClick={open}>
-        {!down && <Upgrade size={14} aria-hidden />}{label}
+        title={label} aria-label={label} aria-busy={busy || undefined} onClick={open}>
+        {!down && (busy
+          ? <Loader2 size={16} aria-hidden className="animate-spin" />
+          : <Upgrade size={16} aria-hidden />)}{label}
       </button>}
-    <dialog ref={dialog} aria-labelledby={headline} className="pivot-release__panel pivot-update-panel"
+    <dialog ref={dialog} aria-labelledby={headline} className="pivot-release__panel pivot-update-panel p2-update-panel"
+      aria-busy={busy || undefined}
       onClose={() => {
         visible.current = false
         ++dialogGeneration.current
@@ -160,14 +164,34 @@ export function ReleaseUpdate({ settings = false }: Props) {
         const fallback = document.querySelector<HTMLElement>('.mc-rail [data-rail-settings]')
         ;(trigger.current ?? fallback)?.focus({ preventScroll: true })
       }}>
-      <h2 id={headline}>{view.target ? '更新到 ' + view.target.version : '服务器更新'}</h2>
-      <div className="pivot-update-panel__content">
-        {view.current && <p>{available ? '当前服务版本' : '上次核实版本'} {view.current.version}</p>}
-        {!available && <p role="status">{checking ? '正在核对更新状态。'
-          : '正在重新连接同一工作台。此时不判断更新是否完成。'}</p>}
-        {phase && <p role="status">{phase}{down?.ratio != null ? ' · ' + Math.floor(down.ratio * 100) + '%' : ''}</p>}
-        {notice && <p role="status">{notice}</p>}
-        {view.state === 'blocked' && <section className="pivot-update-warning" role="status">
+      <header className="p2-update-panel__head">
+        <span className="p2-update-panel__mark" aria-hidden="true"><Upgrade size={18} /></span>
+        <div className="p2-update-panel__titles">
+          <h2 id={headline}>{view.target ? '更新到 ' + view.target.version : '服务器更新'}</h2>
+          {view.current && <p>{available ? '当前服务版本' : '上次核实版本'} {view.current.version}</p>}
+        </div>
+      </header>
+      <div className="pivot-update-panel__content p2-update-panel__content">
+        {!available && <p className="p2-update-panel__status" role="status">
+          {checking ? <Loader2 size={16} aria-hidden className="animate-spin" /> : <AlertCircle size={16} aria-hidden />}
+          <span>{checking ? '正在核对更新状态。' : '正在重新连接同一工作台。此时不判断更新是否完成。'}</span>
+        </p>}
+        {phase && <p className="p2-update-panel__status" role="status">
+          {updating(operation?.phase)
+            ? <Loader2 size={16} aria-hidden className="animate-spin" />
+            : operation?.phase === 'installed' ? <CheckCircle2 size={16} aria-hidden /> : <AlertCircle size={16} aria-hidden />}
+          <span>{phase}{percent !== null ? ' · ' + percent + '%' : ''}</span>
+        </p>}
+        {ratio !== null && (
+          <div className="p2-update-panel__progress" role="progressbar" aria-label="更新下载进度"
+            aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>
+            <span style={{ width: `${Math.max(0, Math.min(100, percent ?? 0))}%` }} />
+          </div>
+        )}
+        {notice && <p className="p2-update-panel__notice" role="alert">
+          <AlertCircle size={16} aria-hidden="true" /><span>{notice}</span>
+        </p>}
+        {view.state === 'blocked' && <section className="pivot-update-warning p2-update-panel__warning" role="status">
           <strong>此版本不能直接更新</strong>
           <ul>{(Array.isArray(view.findings) ? view.findings : []).slice(0, 20).map((item, i) =>
             <li key={i}>{item.plugin ? item.plugin + '：' : ''}{FINDING[item.code] ?? '有尚未验证的兼容项。'}</li>)}</ul>
@@ -175,19 +199,20 @@ export function ReleaseUpdate({ settings = false }: Props) {
         {view.notes && GROUPS.map(([key, title]) => {
           const rows = view.notes?.[key]
           if (!Array.isArray(rows) || !rows.length) return null
-          return <section key={key}><h3>{title}</h3><ul>{rows.slice(0, 12).map((line, i) =>
+          return <section className="p2-update-panel__notes" key={key}><h3>{title}</h3><ul>{rows.slice(0, 12).map((line, i) =>
             typeof line === 'string' && <li key={i}>{line.slice(0, 320)}</li>)}</ul></section>
         })}
       </div>
-      <footer>
+      <footer className="p2-update-panel__foot">
         <button type="button" onClick={() => dialog.current?.close()}>稍后</button>
         {!updating(operation?.phase) && operation?.phase !== 'uncertain' && !canConfirm && view.state !== 'blocked' &&
-          <button type="button" disabled={checking} onClick={() => void check()}>重新检查</button>}
+          <button type="button" disabled={checking} aria-busy={checking} onClick={() => void check()}>重新检查</button>}
         {operation && ['submitting', 'download', 'verify'].includes(operation.phase) &&
           <button type="button" disabled={!available || checking} onClick={() => void onCancel()}>取消更新</button>}
         {(canConfirm || view.state === 'blocked') && <button type="button"
           className={view.state === 'blocked' ? 'pivot-update-blocked' : 'pivot-update-primary'}
-          disabled={!canConfirm} onClick={() => void onConfirm()}>
+          disabled={!canConfirm} title={!canConfirm ? '请等待核对完成并确认版本' : undefined}
+          onClick={() => void onConfirm()}>
           {view.state === 'blocked' ? '不能更新' : '更新并重启'}
         </button>}
       </footer>

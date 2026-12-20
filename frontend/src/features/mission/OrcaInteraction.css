@@ -8,25 +8,40 @@
   --dialog-line: var(--p2-border, var(--ds-border));
 }
 [data-orca-chat-panel] > .task-header { order: -1; }
-[data-orca-chat-panel] > .pivot-warning {
+[data-orca-chat-panel] > .pivot-warning,
+.task-drawer-main > .task-load-error {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 14px;
-  color: var(--dialog-danger);
+  padding: 8px 12px;
+  color: var(--p2-danger, var(--dialog-danger));
   border-bottom: 1px solid var(--dialog-line);
+  font-family: var(--p2-font, var(--font-sans));
+  font-size: 13px;
+  line-height: 1.45;
 }
+.task-drawer-main > .task-load-error {
+  background: color-mix(in srgb, var(--p2-danger, var(--danger)) 7%, var(--p2-surface, var(--surface)));
+  border-bottom-color: color-mix(in srgb, var(--p2-danger, var(--danger)) 26%, var(--dialog-line));
+}
+.task-drawer-main > .task-load-error > svg { flex: none; }
+.task-drawer-main > .task-load-error > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 [data-orca-chat-panel] > .pivot-warning button,
 [data-orca-chat-panel] .orca-offline button,
-[data-orca-chat-panel] .outbox button {
+[data-orca-chat-panel] .outbox button,
+.task-load-error button {
   flex: none;
-  min-height: 32px;
-  padding-inline: 5px;
+  min-height: 36px;
+  padding-inline: 10px;
+  border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-radius: var(--p2-radius, 8px);
   font-weight: 500;
   color: var(--p2-accent, var(--dialog-ink));
 }
+.task-load-error button { color: var(--p2-danger, var(--danger)); background: var(--p2-surface, var(--surface)); font-weight: 600; }
+.task-load-error button:hover { background: var(--p2-hover, var(--surface-hover)); }
 [data-orca-chat-panel] [data-native-chat-root] [data-chat-transcript] .native-chat-transcript-inset {
   padding-bottom: calc(12px + var(--native-chat-worker-chip-room, 0px));
 }
@@ -100,21 +115,7 @@
   [data-step=coordination_failed], [data-step=event_rejected], [data-step=upstream_failed]) strong {
   color: var(--dialog-danger);
 }
-/* A unique completed result is an answer, not another timestamped log line. */
-[data-orca-chat-panel] [data-chat-row] .pivot-step[data-step=completed] {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 3px 9px;
-}
-[data-orca-chat-panel] [data-chat-row] .pivot-step[data-step=completed] > div { display: contents; }
-[data-orca-chat-panel] [data-chat-row] .pivot-step[data-step=completed] strong { grid-area: 1 / 1; }
-[data-orca-chat-panel] [data-chat-row] .pivot-step[data-step=completed] time { grid-area: 1 / 2; }
-[data-orca-chat-panel] [data-chat-row] .pivot-step[data-step=completed] :is(.pivot-step-md, div > code) {
-  grid-column: 1 / -1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-[data-orca-chat-panel] [data-chat-row] .pivot-step[data-step=completed] > div::before { display: none; }
+/* A unique completed result reads as an answer row; the event dot stays semantic. */
 [data-orca-chat-panel] [data-chat-row] .pivot-step[data-step=completed] :is(time, strong) { color: var(--dialog-meta); }
 [data-orca-chat-panel] [data-chat-row] .pivot-step-md { font-size: 14px; line-height: 1.65; }
 [data-orca-chat-panel] [data-worker-dock-chip] {
@@ -161,14 +162,30 @@
 [data-right-drawer=task] .native-chat-composer-card:not(:has(.orca-files)):has([data-native-chat-critical-action]) .orca-text {
   margin-inline-end: 95px;
 }
+[data-composer-toolbar] button[data-machine-trigger] {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--p2-radius, 8px);
+}
 [data-orca-chat-panel] :is([data-chat-activity] button, .pivot-warning button, .outbox button):focus-visible {
   outline: 2px solid var(--p2-ring, var(--focus-ring));
   outline-offset: -2px;
 }
 @media (max-width: 767px), (pointer: coarse) {
-  [data-orca-chat-panel] :is([data-chat-activity] > button, .orca-offline button, .outbox button) {
+  [data-orca-chat-panel] :is([data-chat-activity] > button, .orca-offline button, .outbox button),
+  .task-load-error button {
     min-height: 44px;
     min-width: 44px;
+  }
+  [data-composer-toolbar] button[data-machine-trigger] {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 @media (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none), (min-width: 901px) and (min-height: 481px) {

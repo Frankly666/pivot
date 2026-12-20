@@ -134,8 +134,11 @@ export function useAgentDetection(api: KernelTransport, refresh: number, connect
 export function AgentGuide({ id, detection }: { id: string; detection: Detection }) {
   const guide = GUIDES[id]
   if (!guide) return null
-  return <section className="agent-guide">
-    <a href={guide.url} target="_blank" rel="noopener noreferrer">官方安装指南 <ExternalLink size={13}/></a>
+  return <section className="agent-guide p2-agent-guide" aria-label="安装与接入说明">
+    <a href={guide.url} target="_blank" rel="noopener noreferrer">
+      <ExternalLink size={16} aria-hidden="true" />
+      官方安装指南
+    </a>
     <ol>
       <li>在{detection.remote ? '目标节点' : '本机'}安装后，运行 <code>{guide.command} --version</code>。找不到命令时检查服务的 PATH，再重新检测。</li>
       <li>在目标机完成 Magpie 授权并检查模型可用性。请勿在此粘贴密钥。</li>

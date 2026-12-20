@@ -4,14 +4,12 @@ import os
 from pathlib import Path
 import secrets
 import socket
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "deploy"), str(ROOT)]
-import cloud_service as service
+from deploy import cloud_service as service
 
 local = service.local
 PG_BIN = os.environ.get("PIVOT_INSTALL_TEST_PG_BIN")

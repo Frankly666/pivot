@@ -29,9 +29,9 @@ def _args(value):
     if not isinstance(value, dict) or set(value) != {"action", "binding", "token"}:
         raise UpdateError("unexpected release-control request")
     action, binding, token = (value[k] for k in ("action", "binding", "token"))
-    if (not isinstance(action, str) or action not in ("read", "check", "confirm", "cancel")
+    if (not isinstance(action, str) or action not in ("read", "check", "refresh", "confirm", "cancel")
             or not isinstance(binding, str) or not isinstance(token, str)
-            or (not IDENTIFIER.fullmatch(binding) if action != "read" else binding != "")
+            or (not IDENTIFIER.fullmatch(binding) if action in ("check", "confirm", "cancel") else binding != "")
             or (not IDENTIFIER.fullmatch(token) if action in ("confirm", "cancel") else token != "")):
         raise UpdateError("invalid release-control action")
     return action, binding, token
@@ -203,6 +203,10 @@ class UnixReleaseClient:
     def check(self, binding):
         return self._send("check", binding)
 
+    def refresh(self):
+        """Wake the official updater and force one signed feed check."""
+        return self._send("refresh")
+
     def confirm(self, token, binding):
         return self._send("confirm", binding, token)
 
@@ -278,6 +282,8 @@ class _Handle(StreamRequestHandler):
             controller = self.server.controller
             if action == "read":
                 status = controller.read()
+            elif action == "refresh":
+                status = controller.refresh_now()
             elif action == "check":
                 status = controller.check(binding)
             elif action == "confirm":

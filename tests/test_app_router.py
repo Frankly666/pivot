@@ -72,8 +72,16 @@ def test_user_api_turns_retry_fallback_and_sse(database: str):
     settings = replace(AppSettings.from_env(root_dir=root, database_url=database), use_fake_router=True)
     app = create_app(settings, stream_fn=scripted_invalid_then_ok)
     with TestClient(app) as cli:
-        # Check OpenAPI route count budget <= 40
-        assert len(app.openapi()["paths"]) <= 54
+        # Every extra route must be accounted for, including the worker and
+        # admin surfaces that are deliberately absent from the UI contract.
+        published = json.loads((root / "docs/contracts/openapi.json").read_text())["paths"]
+        assert set(app.openapi()["paths"]) == set(published) | {
+            "/api/health", "/api/v1/worker/enroll", "/api/v1/worker/claim", "/api/v1/worker/events",
+            "/api/v1/worker/attachments/{handle}", "/api/v1/worker/artifacts/{sha256}",
+            "/api/v1/worker/plugins/{name}/{sha256}.tar", "/api/v1/worker/terminals/sync",
+            "/api/v1/admin/channels", "/api/v1/admin/plugins/reload", "/api/v1/admin/join-codes",
+            "/api/v1/admin/workers/{worker_id}/revoke",
+        }
         r = cli.post("/api/v1/user/messages", json={"client_message_id": "m_bad", "text": "模糊提问"})
         assert r.status_code == 200
         # Duplicate client_message_id returns same message id

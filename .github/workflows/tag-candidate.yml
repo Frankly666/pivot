@@ -10,7 +10,7 @@ permissions:
 jobs:
   build:
     if: >-
-      github.repository == 'Frankly666/pivot-agent-console' &&
+      github.repository == 'Frankly666/pivot' &&
       github.repository_id == '1487027785' &&
       github.run_attempt == 1 && github.event_name == 'push' && github.event.created &&
       !github.event.deleted && !github.event.forced &&
@@ -57,7 +57,7 @@ jobs:
           test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
           [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git fetch --no-tags --depth=1 https://github.com/Frankly666/pivot-agent-console.git "$GITHUB_REF:$GITHUB_REF"
+          git fetch --no-tags --depth=1 https://github.com/Frankly666/pivot.git "$GITHUB_REF:$GITHUB_REF"
           test "$(git cat-file -t "$GITHUB_REF")" = tag
           test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$GITHUB_SHA"
           test "$(git cat-file tag "$GITHUB_REF" | sed -n '1,3p')" = "$(printf 'object %s\ntype commit\ntag %s' "$GITHUB_SHA" "$GITHUB_REF_NAME")"
@@ -101,7 +101,7 @@ jobs:
           set -euo pipefail
           python3 -I -B - <<'PY'
           import http.client, json, os
-          base = "/repos/Frankly666/pivot-agent-console"
+          base = "/repos/Frankly666/pivot"
           headers = {"User-Agent": "pivot-release-preflight", "Accept": "application/vnd.github+json",
                      "Authorization": "Bearer " + os.environ["READ_TOKEN"]}
           def read(path):
@@ -118,7 +118,7 @@ jobs:
               finally:
                   conn.close()
           repo = read("")
-          if (repo["id"] != 1487027785 or repo["full_name"] != "Frankly666/pivot-agent-console"
+          if (repo["id"] != 1487027785 or repo["full_name"] != "Frankly666/pivot"
                   or repo["visibility"] != "public" or repo["archived"] is not False):
               raise SystemExit("Wrong repository or visibility")
           releases = read("/releases?per_page=100")
@@ -237,7 +237,7 @@ jobs:
     needs: build
     if: >-
       github.run_attempt == 1 && needs.build.result == 'success' && needs.build.outputs.attempt == github.run_attempt &&
-      github.repository == 'Frankly666/pivot-agent-console' &&
+      github.repository == 'Frankly666/pivot' &&
       github.repository_id == '1487027785' &&
       github.ref_type == 'tag' && github.ref_protected
     runs-on: ubuntu-24.04
@@ -287,7 +287,7 @@ jobs:
           cold = env["KIND"] == "foundation-only"
           if env["KIND"] not in {"normal", "foundation-only", "update-baseline"}:
               raise SystemExit("Unknown candidate kind")
-          expected = {"v": 1, "source": "github-foundation-only-v1" if cold else "github-immutable-v1", "repository": "Frankly666/pivot-agent-console",
+          expected = {"v": 1, "source": "github-foundation-only-v1" if cold else "github-immutable-v1", "repository": "Frankly666/pivot",
                       "repository_id": 1487027785, "tag": tag, "version": tag[1:], "commit": env["GITHUB_SHA"],
                       "tree": env["TREE_SHA"], "source_name": f"pivot-{tag[1:]}-linux-amd64-source.tar"}
           if (hashlib.sha256(raw).hexdigest() != env["INDEX_SHA"]
@@ -305,7 +305,7 @@ jobs:
                       or type(doc["run_attempt"]) != int or doc["run_attempt"] != int(env["GITHUB_RUN_ATTEMPT"])
                       or type(doc["sequence"]) != int or doc["sequence"] < 2
                       or type(doc["source_size"]) != int or not 0 < doc["source_size"] <= 1040*1024**2
-                      or doc["schema"] != "0003" or type(doc["worker_protocol"]) != int or doc["worker_protocol"] != 1
+                      or doc["schema"] != "0004" or type(doc["worker_protocol"]) != int or doc["worker_protocol"] != 1
                       or set(doc["foundation"]) != {"v", "base_sha256"} or type(doc["foundation"]["v"]) != int
                       or doc["foundation"]["v"] != 1 or not re.fullmatch("[0-9a-f]{64}", doc["foundation"]["base_sha256"])
                       or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", doc["published_at"])):
@@ -340,7 +340,7 @@ jobs:
                   or statement["subject"] != [{"name": "pivot-release.json", "digest": {"sha256": os.environ["INDEX_SHA"]}}]):
               raise SystemExit("Unexpected provenance subject")
           if os.environ["KIND"] == "foundation-only":
-              invocation = ("https://github.com/Frankly666/pivot-agent-console/actions/runs/"
+              invocation = ("https://github.com/Frankly666/pivot/actions/runs/"
                             + os.environ["GITHUB_RUN_ID"] + "/attempts/" + os.environ["GITHUB_RUN_ATTEMPT"])
               if statement["predicate"]["runDetails"]["metadata"]["invocationId"] != invocation:
                   raise SystemExit("Unbound Actions attempt")

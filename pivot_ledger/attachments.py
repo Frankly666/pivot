@@ -80,6 +80,6 @@ def authorize_worker_attachment(db: Session, worker_id: str, job_id: str, handle
         raise LedgerError("attachment_forbidden", "附件不属于该 Job。", status=403)
     meta = attachment_meta(db, handle, session_id=task.session_id)
     source = db.scalars(select(S.Message).where(S.Message.turn_id == task.created_by_turn, S.Message.role == "user")).first()
-    if not meta or not meta.get("bound_message_id") or source is None or not _bound_message(db, handle, source.client_message_id) or meta.get("bound_message_id") != source.client_message_id:
+    if not meta or not meta.get("bound_message_id") or source is None or meta.get("bound_message_id") != source.client_message_id:
         raise LedgerError("attachment_forbidden", "附件未绑定该 Job 的源消息。", status=403)
     return meta

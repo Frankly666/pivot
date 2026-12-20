@@ -4,6 +4,7 @@ import { ChevronUp } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import { translate } from '@/i18n/orca-i18n-pivot'
 import { type OrcaWorkerGroup, type OrcaWorkerRow, compareWorkerDockCardRows, orcaWorkerCounts, workerDockGlyph } from './orcaChatAdapter'
+import './OrcaWorkerDock.css'
 
 const WORKER_DOCK_SURFACE_CLASS =
   'pointer-events-auto border border-border bg-chat-canvas bg-[linear-gradient(var(--color-chat-composer-surface),var(--color-chat-composer-surface))] text-foreground'
@@ -120,7 +121,7 @@ function OrcaWorkerRowView({ row, now, onOpen }: {
         aria-label={[row.name, row.title, age, detail, context].filter(Boolean).join(' · ')}
         onClick={() => onOpen(row)}
         className={cn(detail ? 'py-2' : 'py-1.5',
-          'flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring')}>
+          'orca-worker-dock__row-open flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 text-left')}>
         <span className="flex h-5 w-4 shrink-0 items-center justify-center">
           <span className="pointer-events-none relative z-20 flex h-5 w-3 items-center justify-center">
             <WorkerDockChipDot glyph={glyph} />

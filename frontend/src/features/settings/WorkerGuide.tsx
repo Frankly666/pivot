@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, RefreshCw } from 'lucide-react'
+import { Check, RefreshCw, ShieldAlert } from 'lucide-react'
 import type { ExecutorProfilesDto } from '../../contracts/api'
 import type { SetupRoute } from './AgentSetup'
 import type { useAgentDetection } from './AgentDetection'
@@ -63,16 +63,20 @@ export function WorkerGuide({
           : report.tool ? '缺少执行工具'
             : report.model ? '缺少已验证模型'
               : report.node ? '工作机未启动或未上报' : labels.missing
+  const tone = failed ? 'danger' : pending ? 'wait' : report.state === 'ready' ? 'ok' : 'wait'
   return (
-    <section className="worker-guide" tabIndex={-1} data-worker-guide="" data-guide-state={report.state} aria-label="接入工作机">
-      <header>
-        <h2>接入工作机</h2>
-        <button type="button" data-worker-check="" aria-label="重新检查工作机接入状态" onClick={() => check()} disabled={pending || loading || failure}>
-          <RefreshCw size={14} aria-hidden="true" />
+    <section className="worker-guide p2-worker-guide" tabIndex={-1} data-worker-guide="" data-guide-state={report.state} aria-label="接入工作机">
+      <header className="worker-guide__head">
+        <div className="worker-guide__heading">
+          <h2>接入工作机</h2>
+          <p>只检查配置和节点上报，不安装软件、不派发任务。</p>
+        </div>
+        <button type="button" className="worker-guide__check" data-worker-check="" aria-label="重新检查工作机接入状态"
+          aria-busy={pending || loading} onClick={() => check()} disabled={pending || loading || failure}>
+          <RefreshCw size={16} aria-hidden="true" className={pending ? 'animate-spin' : undefined} />
           {pending ? '检查中…' : failed ? '重新检查' : '一键检查'}
         </button>
       </header>
-      <p>只检查配置和节点上报，不安装软件、不派发任务。</p>
       <div className="worker-guide__fields">
         <label>目标机器{picker}</label>
         <label>执行工具
@@ -81,38 +85,42 @@ export function WorkerGuide({
             : <output aria-label="执行工具">{tool?.label ?? (loading ? '正在读取…' : '暂无可用工具')}</output>}
         </label>
       </div>
-      <div role="status" aria-live="polite" aria-busy={pending} className="worker-guide__result" aria-atomic="true">
-        <strong>{report.state === 'ready' && !system ? '已接入 Pivot · 系统未核验' : headline}</strong>
+      <div role="status" aria-live="polite" aria-busy={pending} className="worker-guide__result" data-tone={tone} aria-atomic="true">
+        <div className="worker-guide__result-head">
+          <span className="worker-guide__result-dot" aria-hidden="true" />
+          <strong>{report.state === 'ready' && !system ? '已接入 Pivot · 系统未核验' : headline}</strong>
+        </div>
         {!failed && !pending && <p data-worker-system="">
           {!target ? '工作机启动后会自动识别 macOS 或 Linux。完成配置后请重新检查。'
             : report.state === 'ready'
               ? system ? `节点已接入 Pivot，上报系统为 ${system}。能否接单取决于任务要求。` : '节点已接入 Pivot，但暂无有效的系统上报。'
               : report.node ?? report.tool ?? report.model ?? '尚未完成接入检查。'}
         </p>}
-        {failed ? <p>{!connected ? '控制面已断线，请恢复连接后重新检查。' : failure ? '控制面检查失败，请恢复连接后重新读取档案。' : '无法获取检测结果，请检查连接后重试。'}</p>
-          : !pending && <ol>
+        {failed ? <p className="worker-guide__error"><ShieldAlert size={16} aria-hidden="true" />{!connected ? '控制面已断线，请恢复连接后重新检查。' : failure ? '控制面检查失败，请恢复连接后重新读取档案。' : '无法获取检测结果，请检查连接后重试。'}</p>
+          : !pending && <ol className="worker-guide__steps">
             {steps.map(({ key, name, issue, ok }, i) => (
-              <li key={key} data-guide-step={key}>
-                <span aria-hidden="true">{issue ? i + 1 : <Check size={14} />}</span>
-                <b>{name}</b><span>{issue ?? ok}</span>
+              <li key={key} data-guide-step={key} data-ok={issue ? 'false' : 'true'}>
+                <span className="worker-guide__step-mark" aria-hidden="true">{issue ? i + 1 : <Check size={16} />}</span>
+                <b>{name}</b>
+                <span>{issue ?? ok}</span>
               </li>
             ))}
           </ol>}
       </div>
       {!pending && !failed && <div className="worker-guide__actions">
-        {needsModel && <button type="button" aria-label="前往模型目录配置执行模型" onClick={() => {
+        {needsModel && <button type="button" className="worker-guide__btn" aria-label="前往模型目录配置执行模型" onClick={() => {
           document.querySelector<HTMLButtonElement>('.brain-card [aria-label="刷新模型目录"]')?.focus()
         }}>前往模型目录</button>}
-        {canLocal && <button type="button" aria-label="连接控制服务所在的本机工作机" data-guide-connect="local"
+        {canLocal && <button type="button" className="worker-guide__btn worker-guide__btn--primary" aria-label="连接控制服务所在的本机工作机" data-guide-connect="local"
           onClick={() => onConfigure(id, 'local')}>连接本机</button>}
-        {tool && !canLocal && (needsInstall || !needsModel) && <button type="button" aria-label={needsInstall ? `查看 ${tool.label} 安装指引` : `打开 ${tool.label} 配置`} onClick={() => onConfigure(id)}>
+        {tool && !canLocal && (needsInstall || !needsModel) && <button type="button" className="worker-guide__btn" aria-label={needsInstall ? `查看 ${tool.label} 安装指引` : `打开 ${tool.label} 配置`} onClick={() => onConfigure(id)}>
           {needsInstall ? '查看安装指引' : '查看配置'}
         </button>}
-        {canConnect && <button type="button" aria-label="生成远程工作机接入说明" data-guide-connect="remote"
+        {canConnect && <button type="button" className="worker-guide__btn" aria-label="生成远程工作机接入说明" data-guide-connect="remote"
           onClick={() => onConfigure(id, 'remote')}>接入远程节点</button>}
         <small>{target ? '只核对上报与控制面目录，未验证授权、推理或接单。' : '控制服务所在机器可能不是当前设备；一键配置仅在受信本机主人工作台可用。'}</small>
       </div>}
-      {more.length > 0 && <details>
+      {more.length > 0 && <details className="worker-guide__more">
         <summary>其他工具与支持情况</summary>
         <p>当前只有 {CATALOG_LABELS[BUNDLED_TOOL]} 内置执行适配器。已登记节点可按实际上报的能力检查。</p>
         <ul>{more.map(({ id, label, group }) => <li key={id}>

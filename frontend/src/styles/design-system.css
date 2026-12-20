@@ -233,29 +233,19 @@
 
 /* ═════════════ Scrollbars (base.css: 6px, thumb 10% / hover 18%, transparent track) ═════════════ */
 .col__scroll,
-.mission-peek .mission-modal-body,
-.work-rail .stream,
-.settings-dialog__content {
+.mission-peek .mission-modal-body {
   scrollbar-gutter: auto;
   scrollbar-width: auto;
   scrollbar-color: auto;
 }
 .col__scroll::-webkit-scrollbar,
-.mission-peek .mission-modal-body::-webkit-scrollbar,
-.work-rail .stream::-webkit-scrollbar,
-.settings-dialog__content::-webkit-scrollbar { width: 6px; height: 6px; }
+.mission-peek .mission-modal-body::-webkit-scrollbar { width: 6px; height: 6px; }
 .col__scroll::-webkit-scrollbar-track,
-.mission-peek .mission-modal-body::-webkit-scrollbar-track,
-.work-rail .stream::-webkit-scrollbar-track,
-.settings-dialog__content::-webkit-scrollbar-track { background: var(--ds-scrollbar-track); }
+.mission-peek .mission-modal-body::-webkit-scrollbar-track { background: var(--ds-scrollbar-track); }
 .col__scroll::-webkit-scrollbar-thumb,
-.mission-peek .mission-modal-body::-webkit-scrollbar-thumb,
-.work-rail .stream::-webkit-scrollbar-thumb,
-.settings-dialog__content::-webkit-scrollbar-thumb { background: var(--ds-scrollbar-thumb); border-radius: 3px; }
+.mission-peek .mission-modal-body::-webkit-scrollbar-thumb { background: var(--ds-scrollbar-thumb); border-radius: 3px; }
 .col__scroll::-webkit-scrollbar-thumb:hover,
-.mission-peek .mission-modal-body::-webkit-scrollbar-thumb:hover,
-.work-rail .stream::-webkit-scrollbar-thumb:hover,
-.settings-dialog__content::-webkit-scrollbar-thumb:hover { background: var(--ds-scrollbar-thumb-hover); }
+.mission-peek .mission-modal-body::-webkit-scrollbar-thumb:hover { background: var(--ds-scrollbar-thumb-hover); }
 
 @media (prefers-reduced-motion: reduce) {
   .card__underlay { transition: none; }
@@ -274,38 +264,6 @@
 
 /* ═════════════ Work panel bottom = global Super Agent dispatch (dual-input rule) ═════════════
  * Left panel dispatch = global Super Agent; right peek footer = current-task chat only. */
-.work-rail__dispatch {
-  width: 100%;
-  border-radius: var(--ds-radius-xl);
-  background: var(--ds-surface);
-  box-shadow: 0 0 0 1px var(--ds-border), var(--ds-surface-shadow);
-}
-.mission-composer.is-dispatch-rail .mission-composer__textarea { min-height: 64px; padding: 14px 14px 6px; }
-.mission-composer.is-dispatch-rail .mission-composer__toolbar { height: auto; padding: 4px 10px 10px; align-items: flex-end; }
-.mission-composer.is-dispatch-rail .mission-composer__model {
-  height: 36px;
-  min-width: 56px;
-  padding: 0 10px;
-  border-radius: var(--ds-radius-lg);
-  background: var(--ds-muted);
-  color: var(--ds-muted-foreground);
-  font-size: var(--ds-text-caption);
-  line-height: 1.15;
-  text-align: left;
-}
-.mission-composer.is-dispatch-rail .mission-composer__model svg { display: none; }
-.mission-composer__dispatch-label { display: inline-block; }
-.mission-composer__submit.is-dispatch {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--ds-radius-lg);
-  background: var(--ds-foreground);
-  color: var(--ds-surface);
-  font-size: var(--ds-text-label);
-  font-weight: 600;
-  line-height: 1.15;
-}
-.mission-composer__submit.is-dispatch:disabled { opacity: 1; }
 
 /* ═════════════ Board archive fold (below the two active columns; collapsed by default) ═════════════ */
 .board-archive {
@@ -437,9 +395,6 @@
     color: var(--foreground);
   }
 }
-.mission-peek__crumb { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--ds-muted-foreground); font-size: var(--ds-text-label); line-height: var(--ds-text-label-lh); }
-.mission-peek__crumb-sep { opacity: 0.6; }
-.mission-peek__crumb-id { color: var(--ds-foreground); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mission-peek .mission-modal-body__page.mission-peek__page { display: flex; flex-direction: column; gap: 0; max-width: 100%; padding: 20px 24px; }
 .mission-peek__title { margin: 0; color: var(--ds-foreground); font-size: var(--ds-text-title-lg); line-height: 1.375; font-weight: 600; overflow-wrap: anywhere; }
 .mission-peek__pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
@@ -458,8 +413,6 @@
   white-space: nowrap;
 }
 .mission-peek__description { margin-top: 16px; color: var(--ds-foreground); font-size: var(--ds-text-body); line-height: var(--ds-text-body-lh); }
-.mission-peek__activity { margin-top: 24px; }
-.mission-peek__section-title { margin: 0 0 12px; color: var(--ds-foreground); font-size: var(--ds-text-title-sm); line-height: var(--ds-text-title-sm-lh); font-weight: 600; }
 .mission-peek .mission-peek__facts { border-top: 0; padding-top: 16px; }
 
 /* ═════════════ Board card content = vendor board-card.tsx BoardCardContent ═════════════
@@ -470,7 +423,6 @@
  * SA-38: kernel action rows / quick input are GONE from the card; they live in the peek. */
 .card__underlay { gap: 0; padding: 12px 10px; }
 .card__head { gap: 6px; justify-content: space-between; height: auto; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); line-height: var(--ds-text-caption-lh); font-weight: 400; }
-.card__head > .card__identifier { margin-right: auto; }
 .card__goal {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -486,7 +438,6 @@
 .card__body { margin-top: 4px; min-height: 0; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); line-height: var(--ds-text-caption-lh); }
 /* board-card.tsx Row 1: identifier `text-caption text-muted-foreground truncate`,
  * priority chip next to it. Status icon + word are Pivot's status/identifier row. */
-.card__identifier { min-width: 0; overflow: hidden; color: var(--ds-muted-foreground); font-family: var(--font-mono); font-size: var(--ds-text-caption); line-height: var(--ds-text-caption-lh); text-overflow: ellipsis; white-space: nowrap; }
 .card__priority { flex: none; margin-left: auto; color: var(--ds-muted-foreground); font-size: var(--ds-text-micro); line-height: var(--ds-text-micro-lh); }
 
 /* ═════════════ SA-38 · peek kernel actions in the ONE vendor h-12 header ═════════════
@@ -507,31 +458,6 @@
   gap: 4px;
   min-width: 0;
 }
-
-.mission-peek__action {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: var(--ds-button-gap-xs);
-  height: var(--ds-button-height-sm);
-  padding: 0 var(--ds-button-padding-sm);
-  border: 1px solid var(--ds-border);
-  border-radius: var(--ds-radius-button-sm);
-  background: var(--ds-surface);
-  color: var(--ds-foreground);
-  font-size: var(--ds-text-caption);
-  line-height: var(--ds-text-caption-lh);
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color var(--ds-dur-fast) var(--ds-ease-out), color var(--ds-dur-fast) var(--ds-ease-out);
-}
-.mission-peek__action:hover { background: var(--ds-surface-hover); }
-.mission-peek__action:disabled { opacity: 0.4; cursor: default; }
-.mission-peek__action.is-danger { color: var(--ds-destructive); }
-.mission-peek__action.is-quiet { border-color: transparent; background: transparent; color: var(--ds-muted-foreground); }
-.mission-peek__action.is-quiet:hover { background: var(--ds-muted); }
 /* BreadcrumbHeader actions group: gap-0.5 + `after:ml-1 after:h-4 after:w-px after:bg-border`. */
 .mission-peek__action-alt { display: flex; flex: none; align-items: center; gap: 2px; margin-left: 4px; }
 .mission-peek__action-alt::after { content: ''; height: 16px; width: 1px; background: var(--ds-border); }
@@ -637,53 +563,5 @@
   backdrop-filter: none;
   box-shadow: 0 0 0 1px var(--ds-input, var(--ds-border)), var(--ds-surface-shadow);
 }
-.mission-peek .mission-composer.is-peek-comment {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-}
-.mission-peek .mission-composer.is-peek-comment > .mission-composer__context { grid-column: 1 / -1; }
-.mission-peek .mission-composer.is-peek-comment .mission-composer__textarea {
-  grid-column: 1;
-  height: 40px;
-  min-height: 40px;
-  padding: 9px 8px 9px 14px;
-  font-size: var(--ds-text-body);
-  line-height: var(--ds-text-body-lh);
-}
-.mission-peek .mission-composer.is-peek-comment .mission-composer__toolbar {
-  grid-column: 2;
-  height: 40px;
-  padding: 0 8px 0 0;
-  gap: 2px;
-}
-.mission-peek .mission-composer.is-peek-comment .mission-composer__controls { gap: 2px; }
-.mission-peek .mission-composer.is-peek-comment .mission-composer__model {
-  height: 24px;
-  padding: 0 6px;
-  background: transparent;
-  color: var(--ds-muted-foreground);
-  font-size: var(--ds-text-micro);
-}
-.mission-peek .mission-composer.is-peek-comment .mission-composer__add-btn {
-  width: 28px;
-  height: 28px;
-  background: transparent;
-  color: var(--ds-muted-foreground);
-}
-.mission-peek .mission-composer.is-peek-comment .mission-composer__submit {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--ds-radius-md, 6px);
-}
 /* Peek comment footer: model pickers are not part of the vendor comment input; kept in DOM
  * (keyboard/screen-reader reachable) but not painted, so the row reads as placeholder + attach + send. */
-.mission-peek .mission-composer.is-peek-comment .mission-composer__model {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-.mission-peek .mission-composer.is-peek-comment .mission-composer__textarea { white-space: pre; overflow-x: hidden; }

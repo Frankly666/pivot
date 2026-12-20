@@ -108,13 +108,19 @@ export function Tour({ index, move, pause }: { index: number, move: (to: number)
   return <div className="pv-guide">
     <div className="pv-focus" ref={focus} />
     <aside className="pv-tour" ref={bubble} tabIndex={-1} aria-label="认识工作台" data-tour-stop={index}>
-      <header><small>认识工作台　{index + 1} / {stops.length}</small><button aria-label="暂停引导" onClick={pause}><X size={16} /></button></header>
-      <section key={index} aria-live="polite"><h2>{heading}</h2>
+      <header>
+        <small>认识工作台　{index + 1} / {stops.length}</small>
+        <button type="button" className="pv-tour__close" aria-label="暂停引导" onClick={pause}><X size={16} aria-hidden="true" /></button>
+      </header>
+      <section key={index} aria-live="polite">
+        <h2>{heading}</h2>
         <p>{more && '先打开「更多」。'}{drawerOpen ? '在这里描述目标。现在不用发送，点右上角关闭就能继续。' : panelClosed ? '打开「项目与快捷派活」，再点输入框右上角的箭头，就能和主脑对话。' : text}</p>
       </section>
-      <footer><button onClick={() => advance(index - 1)}><ArrowLeft size={14} />上一步</button>
-        <button onClick={() => advance(stops.length)}>跳过</button>
-        <button className="pv-primary" onClick={() => advance(index + 1)}>{index === lastStop ? '试一试' : '下一步'}<ArrowRight size={14} /></button></footer>
+      <footer>
+        <button type="button" className="pv-tour__quiet" onClick={() => advance(index - 1)}><ArrowLeft size={16} aria-hidden="true" />上一步</button>
+        <button type="button" className="pv-tour__quiet" onClick={() => advance(stops.length)}>跳过</button>
+        <button type="button" className="pv-primary" onClick={() => advance(index + 1)}>{index === lastStop ? '试一试' : '下一步'}<ArrowRight size={16} aria-hidden="true" /></button>
+      </footer>
     </aside>
   </div>
 }

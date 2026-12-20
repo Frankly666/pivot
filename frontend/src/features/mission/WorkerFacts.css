@@ -1,17 +1,31 @@
-/* Dispatch status belongs to its existing card, never another floating bar. */
+/* Dispatch status belongs to its existing card, never another floating bar.
+ * Also owns working status, reasoning and tool-run rows inside the transcript. */
 [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]) {
+  --roster-ink: var(--dialog-ink, var(--p2-ink, var(--text-primary)));
+  --roster-muted: var(--dialog-meta, var(--p2-muted, var(--text-secondary)));
+  --roster-line: var(--dialog-line, var(--p2-border, var(--ds-border)));
+  --roster-surface: var(--p2-surface, var(--surface));
+  --roster-subtle: var(--dialog-layer, var(--p2-subtle, var(--surface-inset)));
+  --roster-hover: var(--p2-hover, var(--surface-hover));
+  --roster-accent: var(--p2-accent, var(--accent));
+  --roster-ok: var(--p2-ok, var(--status-running));
+  --roster-wait: var(--p2-wait, var(--status-approval));
+  --roster-danger: var(--dialog-danger, var(--p2-danger, var(--danger)));
   display: flex;
-  min-width: 0;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--dialog-line);
-  border-radius: 10px;
-  padding: 9px 11px;
-  min-height: 40px;
-  color: var(--dialog-ink);
-  background: var(--p2-surface, var(--chat-sheet));
-  text-align: left;
+  min-width: 0;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid var(--roster-line);
+  border-radius: var(--p2-card-radius, 12px);
+  background: var(--roster-surface);
+  color: var(--roster-ink);
+  font-family: var(--p2-font, var(--font-sans));
   font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease), border-color var(--p2-response, 145ms) var(--p2-ease, ease);
 }
 [data-orca-chat-panel] [data-native-chat-subagent-run] .pivot-roster > span {
   display: -webkit-box;
@@ -22,87 +36,173 @@
 }
 [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]) svg {
   flex: none;
-  stroke-width: var(--p2-stroke, 1.65);
-  color: var(--dialog-meta);
+  color: var(--roster-muted);
+  stroke-width: var(--p2-stroke, 1.7);
 }
-[data-orca-chat-panel] [data-dispatch-group] strong { flex: none; font-weight: 550; }
+[data-orca-chat-panel] [data-dispatch-group] strong { flex: none; color: var(--roster-ink); font-weight: 600; }
 [data-orca-chat-panel] [data-dispatch-group] svg:last-child { margin-inline-start: auto; }
-[data-orca-chat-panel] [data-dispatch-group][aria-expanded=true] svg:last-child { transform: rotate(90deg); }
+[data-orca-chat-panel] [data-dispatch-group][aria-expanded='true'] svg:last-child { transform: rotate(90deg); }
+[data-orca-chat-panel] [data-dispatch-group] svg:last-child,
+[data-orca-chat-panel] .pivot-roster__chevron { transition: transform var(--p2-response, 145ms) var(--p2-ease, ease); }
 [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]) small {
-  color: var(--dialog-meta);
+  color: var(--roster-muted);
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 [data-orca-chat-panel] .pivot-roster small[data-dispatch-status] { flex: none; }
-[data-orca-chat-panel] .pivot-roster small[data-fact-tone=error] { color: var(--dialog-danger); }
-[data-orca-chat-panel] .pivot-roster small[data-fact-tone=waiting] { color: var(--p2-wait, var(--dialog-ink)); }
-[data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]):enabled:hover,
-[data-orca-chat-panel] [data-chat-worker-select] [aria-checked=true] { background: var(--dialog-layer); }
+[data-orca-chat-panel] .pivot-roster small[data-fact-tone='error'] { color: var(--roster-danger); }
+[data-orca-chat-panel] .pivot-roster small[data-fact-tone='waiting'] { color: var(--roster-wait); }
+[data-orca-chat-panel] .pivot-roster small[data-fact-tone='done'] { color: var(--roster-ok); }
+[data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]):enabled:hover {
+  background: var(--roster-hover);
+  border-color: var(--p2-card-edge, var(--roster-line));
+}
+[data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]):disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+[data-orca-chat-panel] [data-chat-worker-select] [aria-checked='true'] { background: var(--dialog-layer, var(--roster-subtle)); }
 [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group], [data-native-chat-subagent-sheet] button):focus-visible {
   outline: 2px solid var(--p2-ring, var(--focus-ring));
   outline-offset: -2px;
 }
+[data-orca-chat-panel] .orca-roster { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+[data-orca-chat-panel] .orca-roster__list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+/* Working status, reasoning and tool runs */
+[data-orca-chat-panel] .orca-working-status {
+  color: var(--p2-muted, var(--chat-foreground-faint));
+  font-family: var(--p2-font, var(--font-sans));
+  font-size: 12px;
+  line-height: 1.5;
+}
+[data-orca-chat-panel] .orca-working-status[data-native-chat-turn-status='settled'] {
+  min-height: 36px;
+  padding: 0 8px;
+  margin-left: -8px;
+  border-radius: var(--p2-radius, 8px);
+  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease), color var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+[data-orca-chat-panel] .orca-working-status[data-native-chat-turn-status='settled']:hover {
+  background: var(--p2-hover, var(--surface-hover));
+  color: var(--p2-ink, var(--chat-foreground-strong));
+}
+[data-orca-chat-panel] .orca-working-status[data-native-chat-turn-status='settled']:focus-visible {
+  outline: 2px solid var(--p2-ring, var(--focus-ring));
+  outline-offset: -2px;
+  box-shadow: none;
+}
+[data-orca-chat-panel] .orca-reasoning {
+  color: var(--p2-muted, var(--chat-foreground-faint));
+  font-family: var(--p2-font, var(--font-sans));
+}
+[data-orca-chat-panel] .orca-reasoning [data-slot='collapsible-trigger'] {
+  min-height: 36px;
+  border-radius: var(--p2-radius, 8px);
+  color: var(--p2-muted, var(--chat-foreground-faint));
+}
+[data-orca-chat-panel] .orca-reasoning [data-slot='collapsible-trigger']:hover { color: var(--p2-ink, var(--chat-foreground)); }
+[data-orca-chat-panel] .orca-reasoning [data-slot='collapsible-trigger']:focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: -2px; box-shadow: none; }
+[data-orca-chat-panel] .orca-reasoning__body { color: var(--p2-muted, var(--chat-foreground-faint)); }
+[data-orca-chat-panel] .orca-tool-run { font-family: var(--p2-font, var(--font-sans)); }
+[data-orca-chat-panel] .orca-tool-run button {
+  min-height: 36px;
+  border-radius: var(--p2-radius, 8px);
+  color: var(--p2-muted, var(--chat-foreground-faint));
+}
+[data-orca-chat-panel] .orca-tool-run button:hover { color: var(--p2-ink, var(--chat-foreground)); }
+[data-orca-chat-panel] .orca-tool-run button:focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: -2px; box-shadow: none; }
+[data-orca-chat-panel] .orca-tool-run__calls {
+  margin-top: 4px;
+  padding: 4px 0;
+  border-left: 1px solid var(--p2-divider, var(--p2-border, var(--ds-border)));
+}
+[data-orca-chat-panel] .orca-tool-run__call {
+  min-height: 28px;
+  padding: 4px 8px 4px 10px;
+  color: var(--p2-muted, var(--chat-foreground-faint));
+  font-size: 12px;
+  line-height: 1.5;
+}
+[data-orca-chat-panel] .orca-tool-run__call[data-state='failed'] { color: var(--p2-danger, var(--danger)); }
+[data-orca-chat-panel] .orca-tool-run__failed { color: var(--p2-danger, var(--danger)); }
+
 [data-orca-chat-panel] [data-worker-dock-chip] { border-radius: 20px; }
 [data-orca-chat-panel] [data-worker-dock-glyph] > span { background: var(--dialog-meta); }
-[data-orca-chat-panel] [data-worker-dock-glyph=ask] > span { background: var(--p2-wait, var(--dialog-meta)); }
-[data-orca-chat-panel] [data-worker-dock-glyph=failed] > span { background: var(--dialog-danger); }
-[data-orca-chat-panel] [data-worker-dock-glyph=done] > span { background: var(--p2-ok, var(--dialog-meta)); }
-[data-orca-chat-panel] [data-worker-dock-glyph=running] > span { background: var(--p2-accent, var(--dialog-ink)); }
+[data-orca-chat-panel] [data-worker-dock-glyph='ask'] > span { background: var(--p2-wait, var(--dialog-meta)); }
+[data-orca-chat-panel] [data-worker-dock-glyph='failed'] > span { background: var(--p2-danger, var(--dialog-danger)); }
+[data-orca-chat-panel] [data-worker-dock-glyph='done'] > span { background: var(--p2-ok, var(--dialog-meta)); }
+[data-orca-chat-panel] [data-worker-dock-glyph='running'] > span { background: var(--p2-accent, var(--dialog-ink)); }
 [data-orca-chat-panel] [data-worker-dock-open] .orca-worker-name {
   display: block;
   max-width: 42%;
-  text-overflow: ellipsis;
   overflow: hidden;
-  white-space: nowrap;
+  color: var(--dialog-ink);
   font-size: 13px;
   font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-[data-orca-chat-panel] [data-chat-worker-select] [role=menuitemradio] {
+[data-orca-chat-panel] [data-chat-worker-select] [role='menuitemradio'] {
   display: flex;
-  min-height: 34px;
+  min-height: 36px;
   align-items: center;
   gap: 8px;
   overflow-wrap: anywhere;
 }
-[data-orca-chat-panel] [data-chat-worker-select] [aria-haspopup=menu] { max-width: 100%; }
-[data-orca-chat-panel] [data-chat-worker-select] [role=menu] { max-width: calc(100cqw - 24px); overflow-y: auto; }
+[data-orca-chat-panel] [data-chat-worker-select] [aria-haspopup='menu'] { max-width: 100%; }
+[data-orca-chat-panel] [data-chat-worker-select] [role='menu'] { max-width: calc(100cqw - 24px); overflow-y: auto; }
 [data-orca-chat-panel] [data-native-chat-subagent-sheet] { container-type: size; }
 [data-orca-chat-panel] .worker-receipts {
+  padding: 16px;
   overflow: auto;
   overscroll-behavior: contain;
   color: var(--dialog-meta);
-  font: 13px/1.6 var(--p2-font, sans-serif);
-  padding: 16px;
+  font-family: var(--p2-font, sans-serif);
+  font-size: 13px;
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
-[data-orca-chat-panel] .worker-receipts h3 { color: var(--dialog-ink); font-weight: 550; font-size: 14px; }
+[data-orca-chat-panel] .worker-receipts h3 { color: var(--dialog-ink); font-size: 14px; font-weight: 550; }
 [data-orca-chat-panel] .worker-receipts ol { margin: 14px 0; padding: 0; list-style: none; }
 [data-orca-chat-panel] [data-worker-receipt] {
   display: grid;
   grid-template-columns: 8ch 1fr;
   gap: 14px;
   align-items: center;
-  font-variant-numeric: tabular-nums;
-  min-height: 33px;
+  min-height: 36px;
   border-bottom: 1px solid var(--dialog-line);
+  font-variant-numeric: tabular-nums;
 }
 [data-orca-chat-panel] [data-worker-receipt] span { color: var(--dialog-ink); }
-[data-orca-chat-panel] .worker-receipts small { font-size: 12px; display: block; margin-top: 10px; }
+[data-orca-chat-panel] .worker-receipts small { display: block; margin-top: 10px; font-size: 12px; }
+
 @media (min-width: 901px), (min-width: 768px) and (pointer: fine) {
   [data-orca-chat-panel] [data-chat-sheet-header] { position: relative; z-index: 1; }
   [data-orca-chat-panel] [data-chat-sheet-title] { height: auto; }
   [data-orca-chat-panel] [data-chat-sheet-header] button { min-height: 32px; min-width: 32px; }
   [data-orca-chat-panel] [data-chat-worker-select] { position: static; }
-  [data-orca-chat-panel] [data-chat-worker-select] [role=menu] {
+  [data-orca-chat-panel] [data-chat-worker-select] [role='menu'] {
     inset: 100% auto auto 12px;
     max-height: calc(100cqh - 86px);
   }
 }
 @media (pointer: coarse), (max-width: 767px) {
   [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group], [data-worker-dock-pill],
-      [data-worker-dock-open], [data-chat-sheet-header] button, [data-chat-worker-select] [role=menuitemradio]) {
+      [data-worker-dock-open], [data-chat-sheet-header] button, [data-chat-worker-select] [role='menuitemradio'],
+      .orca-working-status[data-native-chat-turn-status='settled'], .orca-reasoning [data-slot='collapsible-trigger'],
+      .orca-tool-run button) {
     min-width: 44px;
     min-height: 44px;
   }
+  [data-orca-chat-panel] .orca-tool-run__call { min-height: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group], .orca-working-status, [data-dispatch-group] svg:last-child, .pivot-roster__chevron) {
+    transition: none;
+  }
+}
+:root[data-reduced-motion='true'] [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group], .orca-working-status, [data-dispatch-group] svg:last-child, .pivot-roster__chevron) {
+  transition: none;
 }

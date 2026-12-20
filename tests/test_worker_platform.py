@@ -273,7 +273,7 @@ async def test_older_signed_poll_cannot_borrow_another_hosts_linux_report(tmp_pa
             assert (await claim("linux", 0)).status_code == 204
             db.job.state = "pending"
 
-        with patch.object(worker, "time", clock), patch.object(worker, "asyncio", sleep=on_retry):
+        with patch.object(worker, "time", clock), patch.object(worker.asyncio, "sleep", on_retry):
             # Signature checks and the signed timestamp still use the real clock.
             import time
 

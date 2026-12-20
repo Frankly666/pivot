@@ -66,6 +66,7 @@ export interface ShellChrome {
   readonly paused: boolean
   readonly onlineWorkers: number
   readonly workerTotal: number
+  readonly workerHeartbeat?: number
   readonly plugins: readonly PluginCatalogDto[]
   readonly theme: ThemeMode
   readonly onTogglePause: () => void

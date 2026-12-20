@@ -17,7 +17,8 @@ from pivot_app.api.worker import make_worker_router
 from pivot_app.settings import CodingProject
 from pivot_app.sse import EventBus
 from pivot_ledger import Ledger, schema as S
-from pivot_ledger.git_evidence import GitCapture, STAGED_KIND
+from pivot_app.api.git_evidence import GitCapture
+from pivot_ledger.git_evidence import STAGED_KIND
 from pivot_worker.git_contract import MAX_BODY, MAX_TEXT_BYTES, valid_path
 from pivot_ledger.types import sha256_text, utcnow
 from pivot_worker.config import WorkerConfig
@@ -350,7 +351,8 @@ def test_git_snapshot_store_rejects_symlink_unsafe_directory_and_file(tmp_path):
         _store(protected / "digest", b"synthetic")
     assert not list(outside.iterdir())
     protected.unlink()
-    protected.mkdir(mode=0o755)
+    protected.mkdir()
+    protected.chmod(0o755)  # Independent of a private test-runner umask.
     with pytest.raises(PermissionError):
         _store(protected / "digest", b"synthetic")
     protected.chmod(0o700)

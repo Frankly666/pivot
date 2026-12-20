@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { resolveApiBase } from '../../lib/transport'
+import { AlertCircle, RefreshCw } from 'lucide-react'
+import { requestRelease } from '../../lib/transport'
 import './release-status.css'
 
 interface Identity {
@@ -65,9 +66,12 @@ function readPreview(value: unknown): ReleasePreview {
   return { state, current, target, checked_at, valid_until, findings }
 }
 
-export function ReleaseStatusPanel({ preview, webBuild }: {
+export function ReleaseStatusPanel({ preview, webBuild, failed = false, loading = false, onRetry }: {
   readonly preview: ReleasePreview
   readonly webBuild?: string
+  readonly failed?: boolean
+  readonly loading?: boolean
+  readonly onRetry?: () => void
 }) {
   const heading = useId()
   const panel = useRef<HTMLDialogElement>(null)
@@ -76,32 +80,52 @@ export function ReleaseStatusPanel({ preview, webBuild }: {
     ? new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(preview.checked_at))
     : undefined
   const showDetails = (preview.state === 'available' || preview.state === 'blocked') && !!preview.target
-  const note = preview.state === 'current' ? '已是当前版本'
-    : preview.state === 'available' ? '有新版本'
-    : preview.state === 'blocked' ? '暂不可更新'
-    : preview.state === 'unconfigured' ? '未配置检查' : '尚未检查'
+  const note = loading ? '正在检查版本'
+    : failed ? '版本状态未确认'
+    : preview.state === 'current' ? '已是当前版本'
+      : preview.state === 'available' ? '有新版本'
+        : preview.state === 'blocked' ? '暂不可更新'
+          : preview.state === 'unconfigured' ? '未配置检查' : '尚未检查'
+  const tone = preview.state === 'current' ? 'ok'
+    : preview.state === 'available' ? 'wait'
+      : preview.state === 'blocked' || failed ? 'danger' : 'neutral'
   return (
-    <div className="pivot-release" aria-label="Pivot 版本">
-      <span className="pivot-release__identity" title={preview.current?.build_id}>
-        {preview.current ? `Pivot ${preview.current.version} · ${preview.current.build_id.slice(0, 8)}` : 'Pivot · 构建未标记'}
+    <div className="pivot-release p2-release" data-state={failed ? 'failed' : preview.state} aria-label="Pivot 版本">
+      <span className="p2-release__identity-line">
+        <span className="pivot-release__identity" title={preview.current?.build_id}>
+          {preview.current ? `Pivot ${preview.current.version} · ${preview.current.build_id.slice(0, 8)}` : 'Pivot · 构建未标记'}
+        </span>
+        {webBuild && webBuild !== preview.current?.build_id && TOKEN.test(webBuild) &&
+          <span className="pivot-release__shell" title={webBuild}>界面 {webBuild.slice(0, 8)}</span>}
       </span>
-      {webBuild && webBuild !== preview.current?.build_id && TOKEN.test(webBuild) &&
-        <span className="pivot-release__shell" title={webBuild}>界面 {webBuild.slice(0, 8)}</span>}
-      <span className="pivot-release__note" title={checkedLabel}>{note}</span>
+      <span className="pivot-release__note" data-tone={tone} title={checkedLabel}>
+        <i className="p2-release__dot" aria-hidden="true" />
+        {note}
+      </span>
+      {failed && onRetry && (
+        <button type="button" className="p2-release__retry" onClick={onRetry}>
+          <RefreshCw size={16} aria-hidden="true" />重试
+        </button>
+      )}
       {showDetails && (
         <>
           <button type="button" ref={trigger} className="pivot-release__details"
             onClick={() => panel.current?.showModal()}>查看详情</button>
-          <dialog ref={panel} className="pivot-release__panel" aria-labelledby={heading}
+          <dialog ref={panel} className="pivot-release__panel p2-release__panel" aria-labelledby={heading}
             onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation() }}
             onClose={() => trigger.current?.focus()}>
-            <h2 id={heading}>版本兼容预检</h2>
+            <div className="p2-release__panel-head">
+              <span className={`p2-release__panel-icon${preview.state === 'blocked' ? ' is-blocked' : ''}`} aria-hidden="true">
+                <AlertCircle size={16} />
+              </span>
+              <h2 id={heading}>版本兼容预检</h2>
+            </div>
             <p>当前 {preview.current?.version}，候选 {preview.target?.version}。</p>
-            {checkedLabel && <p>检查于 <time dateTime={preview.checked_at ?? undefined}>{checkedLabel}</time></p>}
+            {checkedLabel && <p className="p2-release__time">检查于 <time dateTime={preview.checked_at ?? undefined}>{checkedLabel}</time></p>}
             {preview.state === 'blocked' ? (
               <>
                 <p>此版本暂不能升级。以下项目需要先确认：</p>
-                {!!preview.findings.length && <ul>
+                {!!preview.findings.length && <ul className="p2-release__findings">
                   {preview.findings.map(({ code, plugin }, index) =>
                     <li key={`${code}:${plugin ?? ''}:${index}`}>
                       {plugin && <strong>{plugin}：</strong>}
@@ -120,17 +144,33 @@ export function ReleaseStatusPanel({ preview, webBuild }: {
 
 export function ReleaseStatus() {
   const [preview, setPreview] = useState<ReleasePreview>(EMPTY)
+  const [failed, setFailed] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const abort = new AbortController()
-    const url = new URL(`${resolveApiBase()}/user/release-status`, window.location.href)
-    if (url.origin !== window.location.origin) return
-    void fetch(url, { credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', signal: abort.signal })
+    const request = requestRelease(abort.signal)
+    if (!request) {
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    setFailed(false)
+    void request
       .then(async response => {
-        if (response.ok && !abort.signal.aborted) setPreview(readPreview(await response.json()))
+        if (!response.ok) throw new Error('status unavailable')
+        if (response.ok && !abort.signal.aborted) {
+          setPreview(readPreview(await response.json()))
+          setFailed(false)
+        }
       })
-      .catch(() => { /* The app can run without a managed update lane. */ })
+      .catch(() => {
+        // The app can run without a managed update lane; keep the last preview visible.
+        if (!abort.signal.aborted) setFailed(true)
+      })
+      .finally(() => { if (!abort.signal.aborted) setLoading(false) })
     return () => abort.abort()
-  }, [])
+  }, [attempt])
   useEffect(() => {
     if (!preview.valid_until) return
     const timer = window.setTimeout(
@@ -140,5 +180,6 @@ export function ReleaseStatus() {
     return () => window.clearTimeout(timer)
   }, [preview.current, preview.valid_until])
   const webBuild: unknown = import.meta.env?.VITE_PIVOT_BUILD_ID
-  return <ReleaseStatusPanel preview={preview} webBuild={typeof webBuild === 'string' ? webBuild : undefined} />
+  return <ReleaseStatusPanel preview={preview} webBuild={typeof webBuild === 'string' ? webBuild : undefined}
+    failed={failed} loading={loading} onRetry={failed ? () => setAttempt(value => value + 1) : undefined} />
 }

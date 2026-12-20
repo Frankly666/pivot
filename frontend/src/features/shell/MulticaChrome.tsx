@@ -23,7 +23,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import {
   Archive, CircleCheck, Bot, CircleUser, FolderKanban, ListTodo,
   Ellipsis, StickyNote,
-  ChevronDown, PanelLeft, Search, X,
+  Check, ChevronDown, PanelLeft, Search, X,
 } from 'lucide-react'
 import { Conversation, WorkBoard } from '../../ui/RailIcons'
 import type { WorkItemDto } from '../../contracts/api'
@@ -40,6 +40,11 @@ import { workProjects } from './workProjects'
 export { workProjects, type WorkProject } from './workProjects'
 import { QuickDispatch } from '../mission/QuickDispatch'
 import { requestGlobalDispatch } from '../mission/globalDispatch'
+import { searchShortcutLabel } from './shellModel'
+import {
+  summarizeWorkers, workerReadinessDetail, workerReadinessLabel, workerReadinessTone,
+} from './DesktopStatusBar'
+import './multica-chrome.css'
 
 export type WorkViewKey = 'my_issues' | 'my_agents' | 'all_issues' | 'completed' | 'archived'
 export const WORK_VIEW_KEYS: readonly WorkViewKey[] = ['all_issues', 'my_issues', 'my_agents', 'completed', 'archived']
@@ -164,35 +169,44 @@ export function WorkPanel({
   const [expandedProject, setExpandedProject] = useState<string | null>(null)
   const projects = workProjects(items)
   const toggleProject = useCallback((id: string) => setExpandedProject((current) => current === id ? null : id), [])
+  const shortcut = searchShortcutLabel()
   return (
     <aside className="mc-panel" data-mc="sidebar" data-state="expanded" aria-label="工作" id="work-panel"
       onKeyDown={mobileOpen ? keepDialogFocus : undefined}
       role={mobileOpen ? 'dialog' : undefined} aria-modal={mobileOpen || undefined} data-mobile-open={mobileOpen || undefined}>
-      <header className="mc-panel__header"><h2>工作</h2>
-        {workOptions && <WorkOptions {...workOptions} />}
-        {mobileOpen && <button type="button" autoFocus className="mobile-board-control" data-guide="close-panel" aria-label="关闭工作面板" onClick={onCloseMobile}><X size={20} /></button>}
+      <header className="mc-panel__header">
+        <h2>工作</h2>
+        {workOptions && <WorkOptions {...workOptions} onOpenExecutors={() => mission?.onOpenSettingsPane?.('executors')} />}
+        {mobileOpen && <button type="button" autoFocus className="mobile-board-control mc-panel__close" data-guide="close-panel" aria-label="关闭工作面板" onClick={onCloseMobile}><X size={20} /></button>}
       </header>
       <div className="mc-panel__body" data-mc="panel-body">
         {onOpenSearch && <button type="button" className="mc-row mc-panel__search" data-work-search
+          aria-keyshortcuts="Meta+K Control+K" title={`搜索任务 ${shortcut}`}
           onClick={event => onOpenSearch(event.currentTarget)}>
-          <Search size={15} aria-hidden="true" /><span className="mc-row__label">搜索任务</span>
+          <Search size={16} aria-hidden="true" /><span className="mc-row__label">搜索任务</span>
+          <kbd className="mc-panel__kbd" aria-hidden="true">{shortcut}</kbd>
         </button>}
 
         {/* views-section.tsx: PanelSection Views + the three built-in rows. SA-84 #9: no 全部视图 footer. */}
         <section className="mc-section" aria-labelledby="mc-views-heading">
           <div className="mc-section__head">
-            <button type="button" className="mc-section__toggle" aria-expanded={viewsOpen} aria-controls="mc-views-list" onClick={() => onViewsOpenChange?.(!viewsOpen)}><ChevronDown size={14} className={viewsOpen ? 'is-open' : ''} aria-hidden="true" /><h3 id="mc-views-heading">视图</h3></button>
+            <button type="button" className="mc-section__toggle" aria-expanded={viewsOpen} aria-controls="mc-views-list" onClick={() => onViewsOpenChange?.(!viewsOpen)}>
+              <ChevronDown size={14} className={viewsOpen ? 'is-open' : ''} aria-hidden="true" /><h3 id="mc-views-heading">视图</h3>
+            </button>
           </div>
           {viewsOpen ? (
             <ul className="mc-panel__list" id="mc-views-list" aria-label="视图">
               {WORK_VIEW_KEYS.map((key) => {
                 const meta = WORK_VIEW_META[key]
+                const active = !activeProjectId && activeView === key
+                const count = counts[meta.filter ?? 'all']
                 return (
                   <li key={key}>
-                    <button type="button" className="mc-row" data-mc="nav-item" data-active={!activeProjectId && activeView === key ? 'true' : 'false'} data-work-view={key} aria-current={!activeProjectId && activeView === key ? 'page' : undefined} onClick={() => onSelectView(key)}>
+                    <button type="button" className="mc-row" data-mc="nav-item" data-active={active ? 'true' : 'false'} data-work-view={key}
+                      aria-current={active ? 'page' : undefined} aria-label={`${meta.label}，${count} 项`} onClick={() => onSelectView(key)}>
                       <meta.Icon size={16} aria-hidden="true" />
                       <span className="mc-row__label">{meta.label}</span>
-                      <span className="mc-row__count">{counts[meta.filter ?? 'all']}</span>
+                      <span className="mc-row__count" aria-hidden="true">{count}</span>
                     </button>
                   </li>
                 )
@@ -205,7 +219,9 @@ export function WorkPanel({
         {projects.length > 0 ? (
         <section className="mc-section" aria-labelledby="mc-projects-heading">
           <div className="mc-section__head">
-            <button type="button" className="mc-section__toggle" aria-expanded={projectsOpen} aria-controls="mc-projects-list" onClick={() => setProjectsOpen((v) => !v)}><ChevronDown size={14} className={projectsOpen ? 'is-open' : ''} aria-hidden="true" /><h3 id="mc-projects-heading">项目</h3></button>
+            <button type="button" className="mc-section__toggle" aria-expanded={projectsOpen} aria-controls="mc-projects-list" onClick={() => setProjectsOpen((v) => !v)}>
+              <ChevronDown size={14} className={projectsOpen ? 'is-open' : ''} aria-hidden="true" /><h3 id="mc-projects-heading">项目</h3>
+            </button>
           </div>
           {projectsOpen ? (
             <ul className="mc-panel__list" id="mc-projects-list" aria-label="项目">
@@ -257,23 +273,32 @@ interface WorkOptionsProps {
   readonly paused: boolean
   readonly onlineWorkers: number
   readonly workerTotal: number
+  readonly workerHeartbeat?: number
   readonly notesOpen?: boolean
   readonly notesText?: string
   readonly onToggleNotes?: () => void
   readonly onNotesTextChange?: (text: string) => void
   readonly onSendNotesToComposer?: (text: string) => void
   readonly onTogglePause?: () => void
+  readonly onOpenExecutors?: () => void
 }
 
 /** Shared between the visible Work heading and the compact board header. */
 function WorkOptions({
-  connected, initialLoading, paused, onlineWorkers, workerTotal, notesOpen, notesText = '',
-  onToggleNotes, onNotesTextChange, onSendNotesToComposer, onTogglePause,
+  connected, initialLoading, paused, onlineWorkers, workerTotal, workerHeartbeat, notesOpen, notesText = '',
+  onToggleNotes, onNotesTextChange, onSendNotesToComposer, onTogglePause, onOpenExecutors,
 }: WorkOptionsProps) {
   const [open, setOpen] = useState(false)
   const hostRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
+  const summary = summarizeWorkers(onlineWorkers, workerTotal, workerHeartbeat)
+  const workerLabel = workerReadinessLabel(summary)
+  const workerTone = workerReadinessTone(summary)
+  const workerDetail = workerReadinessDetail(summary)
+  const workerNote = summary.heartbeat === undefined
+    ? '有节点尚未就绪'
+    : summary.heartbeat > 0 ? '有节点上报但未就绪' : '节点未上报心跳'
   useEffect(() => {
     if (!open) return
     const outside = (event: PointerEvent) => {
@@ -296,19 +321,30 @@ function WorkOptions({
   return (
     <div className="mc-work-options" ref={hostRef}>
       <button type="button" className="mc-page-header__icon" data-work-options
-        ref={triggerRef} aria-label="工作选项" title="工作选项"
+        ref={triggerRef} aria-label="工作选项" title="工作选项" aria-haspopup="dialog"
         aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => setOpen(!open)}>
         <Ellipsis size={17} aria-hidden="true" />
       </button>
-      {open && <div className="mc-display" data-mc="work-options" id={menuId} role="group" aria-label="工作选项">
+      {open && <div className="mc-display" data-mc="work-options" id={menuId} role="dialog" aria-label="工作选项">
         <div className="mc-display__section">
-          <div className="mc-display__foot"><span>活跃节点</span><span>{initialLoading ? '读取中' : connected ? `${onlineWorkers} / ${workerTotal} 在线` : '未连接'}</span></div>
+          <div className="mc-display__foot">
+            <span>活跃节点</span>
+            <span className="mc-display__status" data-tone={workerTone} title={workerDetail}>
+              {initialLoading ? '读取中' : connected ? workerLabel : '未连接'}
+            </span>
+          </div>
+          {connected && !initialLoading && summary.known && summary.ready < summary.total ? (
+            <div className="mc-display__note" data-tone={workerTone} title={workerDetail}>
+              <span>{workerNote}</span>
+              {onOpenExecutors && <button type="button" className="mc-display__link" onClick={() => { setOpen(false); onOpenExecutors() }}>查看</button>}
+            </div>
+          ) : null}
           <div className="mc-display__foot"><span>接收新任务</span>
             <button type="button" className="mc-display__btn" disabled={!connected || !onTogglePause}
-              aria-label={paused ? '恢复接收新任务' : '暂停接收新任务'} onClick={onTogglePause}>{paused ? '恢复' : '暂停'}</button>
+              aria-pressed={paused} aria-label={paused ? '恢复接收新任务' : '暂停接收新任务'} onClick={onTogglePause}>{paused ? '恢复' : '暂停'}</button>
           </div>
           <button type="button" className="mc-display__action" aria-expanded={!!notesOpen} onClick={onToggleNotes}>
-            <StickyNote size={14} aria-hidden="true" /><span>便签</span>
+            <StickyNote size={15} aria-hidden="true" /><span>便签</span>
           </button>
           {notesOpen && <div className="mc-display__notes">
             <textarea className="mc-display__pad" aria-label="便签内容" value={notesText} placeholder="记下临时想法或任务要点…"
@@ -323,6 +359,7 @@ function WorkOptions({
 }
 
 export interface PageHeaderProps extends WorkOptionsProps {
+  readonly primaryAction?: React.ReactNode
   readonly viewPickerAvailable?: boolean
   readonly sidebarVisible?: boolean
   readonly onOpenPanel?: () => void
@@ -337,12 +374,22 @@ export interface PageHeaderProps extends WorkOptionsProps {
 /** The compact header keeps the actions which aren't reachable in a persistent sidebar. */
 export function PageHeader({
   viewPickerAvailable = true, sidebarVisible = false, onFilter, onOpenExecutors, onOpenPanel, panelOpen,
-  onOpenSearch, title, counts, ...workOptions
+  onOpenSearch, title, counts, primaryAction, ...workOptions
 }: PageHeaderProps) {
-  const { connected, initialLoading, paused, onlineWorkers } = workOptions
+  const { connected, initialLoading, paused, onlineWorkers, workerTotal, workerHeartbeat } = workOptions
   const [filterOpen, setFilterOpen] = useState(false)
   const filterRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const shortcut = searchShortcutLabel()
+  const summary = summarizeWorkers(onlineWorkers, workerTotal, workerHeartbeat)
+  const workerLabel = workerReadinessLabel(summary)
+  const activeKey = WORK_VIEW_KEYS.find(key => WORK_VIEW_META[key].label === title)
+  const showWorkerAttention = connected && !initialLoading && !paused && summary.known && summary.ready === 0
+  const workerAttentionLabel = summary.total === 0 ? '暂无执行节点 · 去设置' : workerLabel
+  const workerTone = summary.total === 0 ? 'muted' : workerReadinessTone(summary)
+  const workerDetail = workerReadinessDetail(summary, onOpenExecutors ? ' · 查看执行节点' : '')
+
   useEffect(() => { if (!viewPickerAvailable) setFilterOpen(false) }, [viewPickerAvailable])
   useEffect(() => {
     if (!filterOpen) return
@@ -362,35 +409,73 @@ export function PageHeader({
       document.removeEventListener('keydown', onKey)
     }
   }, [filterOpen])
+  useEffect(() => {
+    if (!filterOpen) return
+    const index = Math.max(0, WORK_VIEW_KEYS.findIndex(key => key === (activeKey ?? 'all_issues')))
+    optionRefs.current[index]?.focus({ preventScroll: true })
+  }, [filterOpen, activeKey])
+
+  function moveFilterFocus(from: number, step: number) {
+    const next = (from + step + WORK_VIEW_KEYS.length) % WORK_VIEW_KEYS.length
+    optionRefs.current[next]?.focus({ preventScroll: true })
+  }
+
   return (
     <header className="mc-page-header" data-mc="page-header">
       {onOpenPanel && <button type="button" className="mobile-board-control" aria-controls="work-panel"
         aria-label="项目与快捷派活" aria-expanded={!!panelOpen} onClick={() => { setFilterOpen(false); onOpenPanel() }}><PanelLeft size={19} /></button>}
       {viewPickerAvailable ? <button type="button" className="mc-page-header__title" ref={filterRef} aria-expanded={filterOpen} title="筛选任务"
-        onClick={() => setFilterOpen(!filterOpen)}>
+        aria-haspopup="menu" onClick={() => setFilterOpen(!filterOpen)}>
         <ListTodo size={16} aria-hidden="true" /><span>{title}</span><ChevronDown size={12} aria-hidden="true" />
       </button> : <div className="mc-page-header__title"><span>{title}</span></div>}
-      {initialLoading ? <span className="pivot-capacity">读取中</span>
-        : !connected || paused ? <span className="pivot-capacity">{paused ? '已暂停' : '离线'}</span>
-        : !onlineWorkers && <button className="pivot-capacity" type="button" onClick={onOpenExecutors}
-            title="查看执行节点设置">暂无在线节点 · 去设置</button>}
+      {initialLoading ? <span className="pivot-capacity" data-tone="muted"><span className="pivot-capacity__dot" aria-hidden="true" />读取中</span>
+        : !connected ? <span className="pivot-capacity" data-tone="danger"><span className="pivot-capacity__dot" aria-hidden="true" />离线</span>
+        : paused ? <span className="pivot-capacity" data-tone="wait"><span className="pivot-capacity__dot" aria-hidden="true" />已暂停</span>
+        : showWorkerAttention ? (onOpenExecutors
+          ? <button type="button" className="pivot-capacity pivot-capacity--action" data-tone={workerTone} onClick={onOpenExecutors}
+              aria-label={`${workerAttentionLabel}，查看执行节点`} title={workerDetail}>
+              <span className="pivot-capacity__dot" aria-hidden="true" />{workerAttentionLabel}
+            </button>
+          : <span className="pivot-capacity" data-tone={workerTone} title={workerDetail}>
+              <span className="pivot-capacity__dot" aria-hidden="true" />{workerAttentionLabel}
+            </span>)
+        : null}
       <div className="mc-page-header__spacer" />
+      {primaryAction}
       {!sidebarVisible && <>
         {onOpenSearch && <button type="button" className="mobile-board-control" data-work-search data-mobile-search aria-label="搜索任务"
+          aria-keyshortcuts="Meta+K Control+K" title={`搜索任务 ${shortcut}`}
           onClick={event => { setFilterOpen(false); onOpenSearch(event.currentTarget) }}><Search size={19} aria-hidden="true" /></button>}
         <div className="mc-page-header__tools">
-          <WorkOptions {...workOptions} />
+          <WorkOptions {...workOptions} onOpenExecutors={onOpenExecutors} />
         </div>
       </>}
       {viewPickerAvailable && filterOpen ? (
         /* Count info may only live in a header-triggered menu, never as a permanent row. */
-        <div className="mc-display" data-mc="filter-popover" ref={menuRef} role="dialog" aria-label="筛选与计数">
+        <div className="mc-display" data-mc="filter-popover" ref={menuRef} role="menu" aria-label="筛选与计数"
+          onKeyDown={event => {
+            const index = optionRefs.current.findIndex(node => node === document.activeElement)
+            if (index < 0) return
+            if (event.key === 'ArrowDown') { event.preventDefault(); moveFilterFocus(index, 1) }
+            else if (event.key === 'ArrowUp') { event.preventDefault(); moveFilterFocus(index, -1) }
+            else if (event.key === 'Home') { event.preventDefault(); optionRefs.current[0]?.focus({ preventScroll: true }) }
+            else if (event.key === 'End') { event.preventDefault(); optionRefs.current[WORK_VIEW_KEYS.length - 1]?.focus({ preventScroll: true }) }
+          }}>
           <div className="mc-display__section">
-            {WORK_VIEW_KEYS.map((key) => <button type="button" key={key} className="mc-display__action"
-              onClick={() => { onFilter?.(key); setFilterOpen(false) }}>
-              {WORK_VIEW_META[key].label} <span>{counts[WORK_VIEW_META[key].filter ?? 'all']}</span>
-            </button>)}
+            {WORK_VIEW_KEYS.map((key, index) => {
+              const meta = WORK_VIEW_META[key]
+              const selected = activeKey === key
+              return <button type="button" key={key} ref={node => { optionRefs.current[index] = node }}
+                role="menuitemradio" aria-checked={selected} className="mc-display__action" data-work-filter={key}
+                onClick={() => { onFilter?.(key); setFilterOpen(false); filterRef.current?.focus({ preventScroll: true }) }}>
+                <meta.Icon size={16} aria-hidden="true" />
+                <span className="mc-display__action-label">{meta.label}</span>
+                <span className="mc-display__count">{counts[meta.filter ?? 'all']}</span>
+                {selected && <Check size={14} aria-hidden="true" className="mc-display__check" />}
+              </button>
+            })}
           </div>
+          <div className="mc-display__hint"><span>全局搜索</span><kbd>{shortcut}</kbd></div>
         </div>
       ) : null}
     </header>

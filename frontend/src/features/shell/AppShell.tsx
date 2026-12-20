@@ -24,10 +24,11 @@ import { SCREENS } from '../../registry/screens'
 import { WorkbenchModalHost } from '../../registry/workbench'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import { ScheduleTasks } from '../../ui/ScheduleTasks'
-import { DesktopStatusBar, onlineWorkerCount } from './DesktopStatusBar'
+import { DesktopStatusBar, onlineWorkerCount, workerHeartbeatCount } from './DesktopStatusBar'
 import { AppRail } from './MulticaChrome'
 import MainSurface, { type MainView } from './MainSurface'
 import { requestGlobalDispatch } from '../mission/globalDispatch'
+import { getConnectionLabel, getConnectionState, getShellViewMeta } from './shellModel'
 
 import { useMobileViewport } from './useMobileViewport'
 import '../../styles/mobile-shell.css'
@@ -307,7 +308,11 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
   const ScreenComponent = currentScreen?.mount
   const scheduleTasks = useMemo(() => state.items.map(({ id, goal, repo }) => ({ id, goal, repo })), [state.items])
   const counts = useMemo(() => countMissionBuckets(state.items), [state.items])
-  const onlineWorkers = onlineWorkerCount(state.workers, Date.now(), isCloud())
+  const workerNow = Date.now()
+  const onlineWorkers = onlineWorkerCount(state.workers, workerNow, isCloud())
+  const workerHeartbeat = workerHeartbeatCount(state.workers, workerNow)
+  const connectionState = getConnectionState(state.connected, state.initialSnapshot === 'loading', !!state.activityResyncing)
+  const viewMeta = getShellViewMeta(mainView)
   const sendNotesToComposer = useCallback((text: string) => {
     setNotesText('')
     setNotesOpen(false)
@@ -343,13 +348,14 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
   // which owns the one search input bound to the projection's query.
   const openSearch = useCallback(() => { setMainView('board'); setSearchOpen(true) }, [])
   const closeSearch = useCallback(() => setSearchOpen(false), [])
+  // The shortcut opens global task search from any shell surface, not only the board.
   useEffect(() => {
-    if (mainView !== 'board') return
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         if (event.isComposing || document.querySelector('[data-mobile-open], [data-peek-content][inert], [data-mission-session-gate-peek][aria-modal="true"]')) return
         event.preventDefault()
-        setSearchOpen((open) => !open)
+        setMainView('board')
+        setSearchOpen((open) => (mainView === 'board' ? !open : true))
       }
     }
     document.addEventListener('keydown', onKey)
@@ -382,6 +388,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
     connected: state.connected,
     paused: state.paused,
     onlineWorkers,
+    workerHeartbeat,
     workerTotal: state.workers.length,
     plugins: state.plugins,
     theme,
@@ -393,10 +400,15 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
     onFocusDispatch: focusDispatch,
     onOpenSearch: openSearch,
     onBrandClick: () => { setMainView('board'); setActiveScreenId('console') },
-  }), [counts, state.connected, state.paused, state.plugins.length, onlineWorkers, state.workers.length, theme, dispatch, openWorkbenchTrigger, openAppearance, openSettings, openSettingsPane, focusDispatch, openSearch])
+  }), [counts, state.connected, state.paused, state.plugins, onlineWorkers, workerHeartbeat, state.workers.length, theme, dispatch, openWorkbenchTrigger, openAppearance, openSettings, openSettingsPane, focusDispatch, openSearch])
 
   return (
-    <div className="pivot-shell super-shell sa41-shell" data-pivot-shell data-sa41-shell data-main-view={mainView}>
+    <div className="pivot-shell super-shell sa41-shell" data-pivot-shell data-sa41-shell data-main-view={mainView}
+      data-pivot-view={mainView} data-connection-state={connectionState} aria-label="Pivot 工作台">
+      <a className="p2-skip-link" href="#pivot-main-content">跳到主要内容</a>
+      <p className="p2-sr-only" id="pivot-shell-status" aria-live="polite">
+        {viewMeta.label}。{getConnectionLabel(connectionState)}。
+      </p>
       {/* Multica dashboard-layout.tsx: AppRail + AppShellCard (space panel + page). */}
       {/* SA-84 #11: AppRailProps no longer has onOpenAppearance. User 19:44: the rail has
        * 工作 / 聊天 / registry workspaces plus Magpie, feedback and 设置 — no search button,
@@ -431,6 +443,8 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
           shellChrome={shellChrome}
           statusBar={<DesktopStatusBar view={state}
             onlineWorkers={workersUnavailable ? undefined : onlineWorkers}
+            workerTotal={workersUnavailable ? undefined : state.workers.length}
+            workerHeartbeat={workersUnavailable ? undefined : workerHeartbeat}
             model={settingsUnavailable ? undefined : state.settings?.model}
             onOpenSettingsPane={mainView === 'settings' ? undefined : openSettingsPane} />}
         />

@@ -1,0 +1,497 @@
+/* Task brief: summary header, decision panels, evidence and deliverables.
+ * Scoped to the brief itself; palette comes from the shared --p2-* roles. */
+.pivot-brief[data-task-brief] {
+  --brief-ink: var(--p2-ink, var(--text-primary));
+  --brief-muted: var(--p2-muted, var(--text-secondary));
+  --brief-line: var(--p2-divider, var(--p2-border, var(--ds-border)));
+  --brief-surface: var(--p2-surface, var(--surface));
+  --brief-subtle: var(--p2-subtle, var(--surface-inset));
+  --brief-hover: var(--p2-hover, var(--brief-subtle));
+  --brief-radius: var(--p2-radius, 8px);
+  --brief-card: var(--p2-card-radius, 12px);
+  --brief-ok: var(--p2-ok, var(--status-running));
+  --brief-wait: var(--p2-wait, var(--status-approval));
+  --brief-danger: var(--p2-danger, var(--danger));
+  --brief-accent: var(--p2-accent, var(--accent));
+  flex: none;
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--brief-line);
+  background: transparent;
+  color: var(--brief-ink);
+  font-family: var(--p2-font, var(--font-sans));
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.pivot-brief[data-task-brief] > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 8px 8px 8px 16px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.pivot-brief[data-task-brief] > summary::-webkit-details-marker { display: none; }
+.pivot-brief[data-task-brief] > summary:hover .task-brief__chevron { color: var(--brief-ink); }
+
+.pivot-brief[data-task-brief] > summary:focus-visible {
+  outline: 2px solid var(--p2-ring, var(--focus-ring));
+  outline-offset: -2px;
+}
+
+.pivot-brief[data-task-brief] > summary > .task-brief__chevron {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--brief-muted);
+  transition: transform var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.pivot-brief[data-task-brief] > summary svg:not(.task-brief__chevron) { transform: none; }
+
+.pivot-brief[data-task-brief][open] > summary > .task-brief__chevron { transform: rotate(180deg); }
+
+.pivot-brief[data-task-brief] .task-heading {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+}
+
+.pivot-brief[data-task-brief] .task-heading > strong {
+  overflow: hidden;
+  color: var(--brief-ink);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pivot-brief[data-task-brief] .task-heading-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.pivot-brief[data-task-brief] .task-heading-meta > small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--brief-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.pivot-brief[data-task-brief] .pivot-state-pill {
+  gap: 6px;
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--brief-muted);
+  font-weight: 500;
+}
+
+.pivot-brief[data-task-brief] .pivot-state-pill::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.pivot-brief[data-task-brief] .pivot-state-pill.is-working { color: var(--brief-accent); }
+.pivot-brief[data-task-brief] .pivot-state-pill.is-done { color: var(--brief-ok); }
+.pivot-brief[data-task-brief] .pivot-state-pill.is-waiting,
+.pivot-brief[data-task-brief] .pivot-state-pill.is-queued { color: var(--brief-wait); }
+.pivot-brief[data-task-brief] .pivot-state-pill.is-failed { color: var(--brief-danger); }
+.pivot-brief[data-task-brief] .pivot-state-pill.is-cancelled { color: var(--brief-muted); }
+
+.pivot-brief[data-task-brief] .task-heading-meta svg {
+  flex: none;
+  color: var(--brief-muted);
+  stroke-width: var(--p2-stroke, 1.7);
+}
+
+.pivot-brief[data-task-brief] .pivot-brief-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  max-height: clamp(96px, calc(var(--pivot-viewport-height, 100dvh) * .32), 320px);
+  padding: 4px 16px 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 8px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.pivot-brief[data-task-brief] .pivot-brief-body > p { margin: 0; }
+.pivot-brief[data-task-brief] .task-full-goal,
+.pivot-brief[data-task-brief] .task-next-action {
+  margin: 0;
+  color: var(--brief-ink);
+  overflow-wrap: anywhere;
+}
+.pivot-brief[data-task-brief] .task-next-action { color: var(--brief-muted); font-size: 13px; }
+
+.pivot-brief[data-task-brief] .task-context {
+  display: block;
+  margin-top: 4px;
+  color: var(--brief-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pivot-brief[data-task-brief] .task-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--brief-line);
+  border-radius: var(--brief-radius);
+  background: var(--brief-subtle);
+  color: var(--brief-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.pivot-brief[data-task-brief] .task-notice svg { flex: none; }
+.pivot-brief[data-task-brief] .task-notice.is-ok { color: var(--brief-ok); border-color: color-mix(in srgb, var(--brief-ok) 28%, var(--brief-line)); }
+.pivot-brief[data-task-brief] .task-notice.is-error { color: var(--brief-danger); border-color: color-mix(in srgb, var(--brief-danger) 32%, var(--brief-line)); }
+
+.pivot-brief[data-task-brief] .pivot-requirements {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--brief-line);
+  border-radius: var(--brief-card);
+  background: var(--brief-subtle);
+}
+.pivot-brief[data-task-brief] .pivot-requirements__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--brief-radius);
+  background: var(--brief-surface);
+  color: var(--brief-muted);
+}
+.pivot-brief[data-task-brief] .pivot-requirements__body { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.pivot-brief[data-task-brief] .pivot-requirements__body p { margin: 0; color: var(--brief-ink); font-size: 13px; }
+.pivot-brief[data-task-brief] .pivot-requirements__body span { color: var(--brief-muted); font-size: 12px; }
+.pivot-brief[data-task-brief] .pivot-requirements button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--brief-line);
+  border-radius: var(--brief-radius);
+  background: var(--brief-surface);
+  color: var(--brief-accent);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+}
+.pivot-brief[data-task-brief] .pivot-requirements button:hover {
+  background: var(--brief-hover);
+  color: var(--brief-ink);
+}
+
+.pivot-brief[data-task-brief] .task-attention {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--brief-line);
+  border-inline-start: 3px solid var(--brief-muted);
+  border-radius: var(--brief-radius);
+  background: var(--brief-subtle);
+}
+.pivot-brief[data-task-brief] .task-attention[data-tone='wait'] {
+  border-color: color-mix(in srgb, var(--brief-wait) 30%, var(--brief-line));
+  border-inline-start-color: var(--brief-wait);
+  background: color-mix(in srgb, var(--brief-wait) 7%, var(--brief-surface));
+}
+.pivot-brief[data-task-brief] .task-attention p { margin: 0; font-size: 14px; }
+.pivot-brief[data-task-brief] .task-attention .pivot-access { color: var(--brief-muted); font-size: 12px; }
+
+.pivot-brief[data-task-brief] .task-action-entry { display: grid; gap: 8px; }
+.pivot-brief[data-task-brief] .task-action-confirm { margin: 0; color: var(--brief-ink); font-size: 14px; }
+.pivot-brief[data-task-brief] .task-action-input {
+  display: block;
+  width: 100%;
+  min-height: 76px;
+  padding: 8px 10px;
+  border: 1px solid var(--p2-field-edge, var(--brief-line));
+  border-radius: var(--brief-radius);
+  background: var(--brief-surface);
+  color: var(--brief-ink);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+.pivot-brief[data-task-brief] .task-action-input::placeholder { color: var(--brief-muted); }
+.pivot-brief[data-task-brief] .task-action-input:focus {
+  outline: none;
+  border-color: var(--p2-ring, var(--focus-ring));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--p2-ring, var(--focus-ring)) 18%, transparent);
+}
+.pivot-brief[data-task-brief] .task-action-input:disabled { opacity: .6; cursor: not-allowed; }
+
+.pivot-brief[data-task-brief] .pivot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pivot-brief[data-task-brief] .pivot-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--p2-field-edge, var(--brief-line));
+  border-radius: var(--brief-radius);
+  background: var(--brief-surface);
+  color: var(--brief-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease),
+    border-color var(--p2-response, 145ms) var(--p2-ease, ease),
+    color var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.pivot-brief[data-task-brief] .pivot-actions button:not(:disabled):hover {
+  background: var(--brief-hover);
+  border-color: var(--p2-card-edge, var(--brief-line));
+}
+.pivot-brief[data-task-brief] .pivot-actions button[data-tone='primary'] {
+  border-color: transparent;
+  background: var(--p2-primary, var(--brief-ink));
+  color: var(--p2-on-primary, var(--brief-surface));
+}
+.pivot-brief[data-task-brief] .pivot-actions button[data-tone='danger'] { color: var(--brief-danger); }
+.pivot-brief[data-task-brief] .pivot-actions button:disabled {
+  opacity: .48;
+  background: var(--brief-subtle);
+  color: var(--brief-muted);
+  border-color: var(--brief-line);
+  cursor: not-allowed;
+}
+.pivot-brief[data-task-brief] .pivot-actions button:focus-visible {
+  outline: 2px solid var(--p2-ring, var(--focus-ring));
+  outline-offset: 2px;
+}
+
+.pivot-brief[data-task-brief] .task-reports { display: grid; gap: 8px; }
+
+.pivot-brief[data-task-brief] .task-report { min-width: 0; }
+.pivot-brief[data-task-brief] .task-report .pivot-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--brief-line);
+  border-radius: var(--brief-card);
+  background: var(--brief-surface);
+}
+.pivot-brief[data-task-brief] .pivot-file__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--brief-muted);
+}
+.pivot-brief[data-task-brief] .task-report .pivot-file-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--brief-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: start;
+  cursor: pointer;
+}
+.pivot-brief[data-task-brief] .pivot-file-name:not(button) { cursor: default; }
+.pivot-brief[data-task-brief] .pivot-file__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+.pivot-brief[data-task-brief] .pivot-file__chevron {
+  flex: none;
+  color: var(--brief-muted);
+  transition: transform var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.pivot-brief[data-task-brief] .pivot-file-name[aria-expanded='true'] .pivot-file__chevron { transform: rotate(180deg); }
+.pivot-brief[data-task-brief] .pivot-file-dl {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--brief-radius);
+  background: transparent;
+  color: var(--brief-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+}
+.pivot-brief[data-task-brief] .pivot-file-dl:hover { color: var(--brief-ink); background: var(--brief-hover); }
+.pivot-brief[data-task-brief] .pivot-file-dl svg { flex: none; }
+.pivot-brief[data-task-brief] .task-report__preview { min-width: 0; }
+.pivot-brief[data-task-brief] .task-report__preview[hidden] { display: none; }
+.pivot-brief[data-task-brief] .pivot-report {
+  max-height: 280px;
+  margin-top: 8px;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--brief-line);
+  border-radius: var(--brief-card);
+  background: var(--brief-surface);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.pivot-brief[data-task-brief] .pivot-report > p[role='status'] { margin: 0; color: var(--brief-muted); }
+
+.pivot-brief[data-task-brief] .pivot-result {
+  padding: 12px;
+  border: 1px solid var(--brief-line);
+  border-radius: var(--brief-card);
+  background: var(--brief-subtle);
+  color: var(--brief-ink);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.pivot-brief[data-task-brief] :is(button, a, textarea, summary):focus-visible {
+  outline: 2px solid var(--p2-ring, var(--focus-ring));
+  outline-offset: 2px;
+}
+
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse), (min-width: 901px) and (max-height: 480px) and (pointer: coarse) {
+  .pivot-brief[data-task-brief] > summary { padding-inline: 12px 8px; }
+  .pivot-brief[data-task-brief] .pivot-brief-body { gap: 10px; padding: 4px 12px 14px; }
+  .pivot-brief[data-task-brief] .task-action-input { min-height: 88px; font-size: 16px; }
+  .pivot-brief[data-task-brief] .pivot-actions button { flex: 1 0 auto; min-height: 44px; padding-inline: 16px; font-size: 14px; }
+  .pivot-brief[data-task-brief] .pivot-requirements { flex-wrap: wrap; }
+  .pivot-brief[data-task-brief] .pivot-requirements button { min-height: 44px; padding-inline: 14px; }
+  .pivot-brief[data-task-brief] .pivot-file-name,
+  .pivot-brief[data-task-brief] .pivot-file-dl { min-height: 44px; }
+  .pivot-brief[data-task-brief] .task-report .pivot-file-name { white-space: normal; }
+  .pivot-brief[data-task-brief] .pivot-result,
+  .pivot-brief[data-task-brief] .pivot-report { min-width: 0; max-width: 100%; overflow: auto; }
+  .pivot-brief[data-task-brief] .task-notice { font-size: 14px; }
+}
+
+@media (max-width: 360px) {
+  .pivot-brief[data-task-brief] .task-heading-meta { gap: 8px; }
+  .pivot-brief[data-task-brief] .task-files-count svg { display: none; }
+  .pivot-brief[data-task-brief] > summary { padding-inline-start: 10px; }
+  .pivot-brief[data-task-brief] .pivot-file-name,
+  .pivot-brief[data-task-brief] .pivot-file-dl { font-size: 12px; }
+  .pivot-brief[data-task-brief] .pivot-file-dl span { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pivot-brief[data-task-brief] :is(.task-brief__chevron, .pivot-file__chevron, .pivot-actions button) { transition: none; }
+}
+:root[data-reduced-motion='true'] .pivot-brief[data-task-brief] :is(.task-brief__chevron, .pivot-file__chevron, .pivot-actions button) { transition: none; }
+
+/* Reports rendered inside flow details reuse the same deliverable row. */
+.trace-detail .task-report .pivot-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--p2-border, var(--ds-border));
+  border-radius: var(--p2-card-radius, 12px);
+  background: var(--p2-surface, var(--surface));
+}
+.trace-detail .pivot-file__icon { display: inline-flex; flex: none; align-items: center; color: var(--p2-muted, var(--text-secondary)); }
+.trace-detail .pivot-file-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--p2-ink, var(--text-primary));
+  font-size: 13px;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
+.trace-detail .pivot-file__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trace-detail .pivot-file__chevron { flex: none; color: var(--p2-muted, var(--text-secondary)); }
+.trace-detail .pivot-file-name[aria-expanded='true'] .pivot-file__chevron { transform: rotate(180deg); }
+.trace-detail .pivot-file-dl {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--p2-radius, 8px);
+  color: var(--p2-muted, var(--text-secondary));
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.trace-detail .pivot-file-dl:hover { color: var(--p2-ink, var(--text-primary)); background: var(--p2-hover, var(--surface-hover)); }
+.trace-detail .pivot-report {
+  margin-top: 8px;
+  padding: 10px;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--p2-border, var(--ds-border));
+  border-radius: var(--p2-card-radius, 12px);
+  background: var(--p2-surface, var(--surface));
+  font-size: 13px;
+  line-height: 1.6;
+}
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse), (min-width: 901px) and (max-height: 480px) and (pointer: coarse) {
+  .trace-detail .pivot-file-name,
+  .trace-detail .pivot-file-dl { min-height: 44px; }
+  .trace-detail .pivot-file__title { white-space: normal; overflow-wrap: anywhere; }
+  .trace-detail .pivot-report { padding: 8px; }
+}

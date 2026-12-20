@@ -1,9 +1,10 @@
 import { isCloud } from '../../lib/cloud'
 import { CloudSetup } from './CloudSetup'
 import './phone-executors.css'
+import './executors-ui.css'
 import { useAgentDetection } from './AgentDetection'
 import { useEffect, useMemo, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Loader2, RefreshCw } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfilesDto } from '../../contracts/api'
 import { WorkerGuide } from './WorkerGuide'
 import { reportsAdapter, workerSystem } from './workerReadiness'
@@ -13,7 +14,7 @@ import { composerModelView } from '../mission/composerModels'
 import { AgentRow } from './AgentRow'
 import { formatExpiry, type SetupRoute } from './AgentSetup'
 import { WORKER_CLASSES } from './executorCatalog'
-import { SettingsCard, SettingsSection } from './settingsChrome'
+import { SettingsCard, SettingsSection, SettingsStatus } from './settingsChrome'
 
 export { classNames, formatExpiry } from './AgentSetup'
 
@@ -30,6 +31,8 @@ export default function ExecutorsPane(props: ExecutorsPaneProps) {
   return isCloud() ? <CloudSetup dispatch={props.dispatch} page={props.fullPage} /> : <LocalExecutors {...props} />
 }
 
+type NodeTone = 'online' | 'warn' | 'muted'
+
 function LocalExecutors({
   view: consoleView, dispatch, transport: injected, fullPage = false, onClose,
 }: ExecutorsPaneProps) {
@@ -42,6 +45,7 @@ function LocalExecutors({
   const [selected, setSelected] = useState<string | null>(null)
   const [failure, setFailure] = useState('')
   const [togglingWorker, setTogglingWorker] = useState<string | null>(null)
+  const [nodeError, setNodeError] = useState('')
   useEffect(() => {
     let active = true
     setFailure('')
@@ -63,7 +67,9 @@ function LocalExecutors({
   const toggleWorker = async (workerId: string, nextPaused: boolean) => {
     if (!dispatch || togglingWorker) return
     setTogglingWorker(workerId)
+    setNodeError('')
     try { await dispatch.toggleWorker(workerId, nextPaused) }
+    catch (error) { setNodeError(error instanceof Error ? error.message : '操作未完成，请稍后重试。') }
     finally { setTogglingWorker(null); detection.check() }
   }
 
@@ -90,8 +96,15 @@ function LocalExecutors({
     })
   }
   return (
-    <div className="agent-settings" data-mc="worker-page">
-      {fullPage && <button type="button" className="agent-header-btn" onClick={onClose}>返回工作区</button>}
+    <div className="agent-settings p2-executors" data-mc="worker-page">
+      {fullPage && (
+        <div className="p2-executors__topbar">
+          <button type="button" className="agent-header-btn p2-executors__back" onClick={onClose}>
+            <ArrowLeft size={16} aria-hidden="true" />
+            返回工作区
+          </button>
+        </div>
+      )}
       <WorkerGuide detection={detection} profiles={profiles} modelIds={models} paused={consoleView.paused}
         loading={loading || (!profiles && !failure)} failure={!consoleView.connected || Boolean(failure)} connected={consoleView.connected}
         onConfigure={configure} />
@@ -104,22 +117,36 @@ function LocalExecutors({
         }
         description="展开可调整模型、思考强度与并发。启用档案不代表工作机已接入。"
         action={
-          <button type="button" className="agent-header-btn" disabled={loading} onClick={() => setRefresh((n) => n + 1)}>
-            <RefreshCw size={13} className={loading ? 'animate-spin' : undefined} />
+          <button type="button" className="agent-header-btn p2-executors__refresh" disabled={loading} aria-busy={loading}
+            onClick={() => setRefresh((n) => n + 1)}>
+            {loading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
             <span>{loading ? '刷新中…' : '刷新档案'}</span>
           </button>
         }
       >
         <SettingsCard>
           {failure ? (
-            <div className="agent-state" role="alert">
-              <span>{failure}</span>
-              <button type="button" className="agent-header-btn" onClick={() => setRefresh((n) => n + 1)}>重试</button>
+            <div className="agent-state p2-executors__state" data-tone="danger" role="alert">
+              <span className="p2-executors__state-text">
+                <AlertCircle size={16} aria-hidden="true" />
+                <span>{failure}</span>
+              </span>
+              <button type="button" className="agent-header-btn" onClick={() => setRefresh((n) => n + 1)}>
+                <RefreshCw size={16} aria-hidden="true" />
+                重试
+              </button>
             </div>
           ) : !profiles ? (
-            <div className="agent-state" role="status">正在读取执行器档案…</div>
+            <div className="agent-state p2-executors__state" role="status" aria-busy="true">
+              <span className="p2-executors__state-text">
+                <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                <span>正在读取执行器档案…</span>
+              </span>
+            </div>
           ) : !classes.length ? (
-            <div className="agent-state">当前没有可配置的执行器。</div>
+            <div className="agent-state p2-executors__state">
+              <span className="p2-executors__state-text">当前没有可配置的执行器。</span>
+            </div>
           ) : (
             <div className="agent-list">
               {classes.map((id) => {
@@ -165,7 +192,13 @@ function LocalExecutors({
         }
       >
         <SettingsCard>
-          <div className="pivot-nodes">
+          <div className="pivot-nodes p2-executors__nodes">
+            {nodeError && (
+              <p className="p2-executors__node-error" role="alert">
+                <AlertCircle size={16} aria-hidden="true" />
+                {nodeError}
+              </p>
+            )}
             {workers.length === 0 ? (
               <p className="agent-state">暂未登记任何执行节点。</p>
             ) : (
@@ -176,7 +209,7 @@ function LocalExecutors({
                     const isOnline = consoleView.connected && !detection.issue(worker)
                     const status = worker.revoked ? '已撤销' : worker.paused ? '已暂停'
                       : !consoleView.connected ? '状态未知' : isOnline ? '近期上报' : '待上报'
-                    const tone = worker.revoked ? 'muted' : worker.paused ? 'warn' : isOnline ? 'online' : 'muted'
+                    const tone: NodeTone = worker.revoked ? 'muted' : worker.paused ? 'warn' : isOnline ? 'online' : 'muted'
                     const osLabel = (isOnline && workerSystem(worker, now)) || '系统未核验'
                     const tags = [osLabel, worker.labels?.readonly_only ? '只读' : null].filter(Boolean) as string[]
                     return (
@@ -186,7 +219,9 @@ function LocalExecutors({
                           <span>{worker.name || worker.id}</span>
                           {tags.length > 0 && <small className="pivot-node-tags">{tags.join(' · ')}</small>}
                         </span>
-                        <span className="pivot-node-status">{status}</span>
+                        <span className="pivot-node-status">
+                          <SettingsStatus tone={tone === 'online' ? 'ok' : tone === 'warn' ? 'wait' : 'neutral'}>{status}</SettingsStatus>
+                        </span>
                         <span className="pivot-node-meta">并发上限 {worker.capacity}</span>
                         <span className="pivot-node-meta">{worker.last_seen_at ? '上次记录 ' + formatExpiry(worker.last_seen_at) : '暂无记录'}</span>
                         {!worker.revoked && dispatch && (
@@ -194,9 +229,11 @@ function LocalExecutors({
                             type="button"
                             className="pivot-node-action"
                             disabled={!consoleView.connected || togglingWorker === worker.id}
+                            aria-busy={togglingWorker === worker.id}
+                            title={!consoleView.connected ? '连接中断时无法修改节点状态' : undefined}
                             onClick={() => void toggleWorker(worker.id, !worker.paused)}
                           >
-                            {worker.paused ? '恢复' : '暂停'}
+                            {togglingWorker === worker.id ? '处理中…' : worker.paused ? '恢复' : '暂停'}
                           </button>
                         )}
                       </li>

@@ -56,7 +56,6 @@
 /* ═══════════ app-rail.tsx / rail-styles.ts ═══════════ */
 .mc-rail { display: flex; flex: none; flex-direction: column; align-items: center; width: var(--mc-rail-w); height: 100%; padding: 15px 0 10px; overflow-x: hidden; overflow-y: auto; background: var(--ds-app-shell); scrollbar-width: none; }
 .mc-rail::-webkit-scrollbar { display: none; }
-.mc-rail__workspace { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--ds-surface-border); border-radius: var(--ds-radius-lg); background: var(--ds-surface); box-shadow: var(--ds-surface-shadow); color: var(--ds-foreground); font-size: var(--ds-text-body); font-weight: 500; cursor: default; }
 /* ui-logo-1458: the user's approved P icon (/images/user-pivot-icon.png, whose
  * own light rounded-square base is part of the PNG) at the top of the narrow
  * rail, above 工作 / 聊天 / 自动化. 34px tile geometry comes from Multica's
@@ -84,7 +83,6 @@
   overflow: hidden;
 }
 .mc-rail__brand-mark { display: block; width: 26px; height: 26px; }
-.mc-rail__actions { display: flex; flex: none; flex-direction: column; align-items: center; gap: 4px; margin: 8px 0; }
 .mc-rail__icon { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--ds-radius-lg); background: transparent; color: var(--ds-muted-foreground); cursor: pointer; transition: background-color var(--ds-dur-fast) var(--ds-ease-out), color var(--ds-dur-fast) var(--ds-ease-out); }
 /* The donor's `aria-[current=page]:bg-sidebar-accent` utility is emitted AFTER
  * `hover:bg-sidebar-accent/70` in @layer utilities and has higher specificity,
@@ -107,9 +105,7 @@
 .mc-rail__space[aria-current='page'] { background: var(--ds-sidebar-accent); color: var(--ds-sidebar-accent-foreground); font-weight: 500; }
 .mc-rail__space[aria-disabled='true'] { cursor: default; }
 .mc-rail__space-label { max-width: 100%; padding: 0 2px; overflow: hidden; font-size: var(--ds-text-micro); line-height: 14px; text-overflow: ellipsis; white-space: nowrap; }
-.mc-rail__badge { position: absolute; top: 0; right: 1px; display: flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--ds-brand); color: var(--ds-brand-foreground); font-size: 10px; font-weight: 500; line-height: 1; box-shadow: 0 0 0 2px var(--ds-app-shell); font-variant-numeric: tabular-nums; }
 .mc-rail__footer { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: auto; padding-top: 8px; }
-.mc-rail__avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 999px; background: #26262b; color: #fff; font-size: var(--ds-text-caption); font-weight: 500; cursor: pointer; }
 
 /* ═══════════ space-panel.tsx / work-panel.tsx / panel-nav.tsx ═══════════ */
 .mc-panel { display: flex; flex: none; flex-direction: column; width: var(--mc-space-panel-w); min-height: 0; border-right: 1px solid var(--ds-border); background: var(--ds-page-canvas); color: var(--ds-foreground); }
@@ -124,12 +120,9 @@
 .mc-section__head { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px 0 12px; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); font-weight: 500; }
 .mc-section__head h3 { margin: 0; min-width: 0; font-size: var(--ds-text-caption); font-weight: 500; }
 .mc-section__toggle { display: flex; align-items: center; min-height: 24px; gap: 6px; min-width: 0; padding: 0 4px 0 0; border: 0; border-radius: var(--ds-radius-sm); background: transparent; color: inherit; cursor: pointer; }
-.mc-section__toggle:hover, .mc-section__add:hover { color: var(--ds-foreground); }
+.mc-section__toggle:hover { color: var(--ds-foreground); }
 .mc-section__toggle svg { color: var(--ds-faint-foreground); transition: transform 150ms var(--ds-ease-out); transform: rotate(-90deg); }
 .mc-section__toggle svg.is-open { transform: none; }
-.mc-section__head-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--ds-faint-foreground); }
-.mc-section__add { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-left: auto; padding: 0; border: 0; border-radius: var(--ds-radius-sm); background: transparent; color: var(--ds-muted-foreground); cursor: pointer; }
-.mc-section__add:disabled { opacity: 0.5; cursor: default; }
 .mc-panel__list { margin: 0; padding: 0; list-style: none; }
 .mc-panel__list > li + li { margin-top: 1px; }
 /* PANEL_ROW_CLASS / panelRowStateClass(active). */
@@ -142,10 +135,6 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
 .mc-row__icon-spacer { flex: none; width: 16px; }
 .mc-row--foot { color: var(--ds-faint-foreground); font-size: var(--ds-text-caption); cursor: default; }
 /* inbox-section.tsx tabs + empty state */
-.mc-inbox__tabs { display: flex; align-items: center; gap: 10px; padding: 2px 12px; color: var(--ds-faint-foreground); font-size: var(--ds-text-caption); }
-.mc-inbox__tab { white-space: nowrap; }
-.mc-inbox__tab.is-active { color: var(--ds-foreground); }
-.mc-inbox__empty { margin: 10px 0 0; padding: 0 12px; color: var(--ds-faint-foreground); font-size: var(--ds-text-caption); }
 /* sidebar-tree.tsx TREE_CHILD_ROW_CLASS + nested issue list (mb-2 ml-5 border-l pl-[9px]) */
 .mc-tree__row { gap: 8px; padding-right: 4px; }
 .mc-tree__caret { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; margin: -4px; padding: 0; border: 0; background: transparent; color: var(--ds-faint-foreground); cursor: pointer; }
@@ -189,11 +178,6 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
 .mc-display[data-mc='filter-popover'] { left: var(--mc-page-gutter); right: auto; width: 280px; }
 .mc-display__section { display: flex; flex-direction: column; gap: 12px; }
 .mc-display__section + .mc-display__section { margin-top: 12px; }
-.mc-display__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 24px; padding: 0 4px; font-size: var(--ds-text-caption); line-height: var(--ds-text-caption-lh); }
-.mc-display__row > span:first-child { display: inline-flex; align-items: center; gap: 8px; }
-.mc-display__num { color: var(--ds-muted-foreground); font-variant-numeric: tabular-nums; }
-.mc-display__status-dot { flex: none; width: 6px; height: 6px; border-radius: 999px; background: var(--ds-info); }
-.mc-display__status-dot[data-state='archived'] { background: var(--ds-faint-foreground); }
 .mc-display__foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); }
 .mc-display__btn { flex: none; min-height: 24px; padding: 0 8px; border: 0; border-radius: var(--ds-radius-button-sm); background: var(--ds-muted); color: var(--ds-foreground); font-size: var(--ds-text-caption); cursor: pointer; }
 .mc-display__btn:disabled { opacity: 0.45; cursor: default; }
@@ -237,7 +221,6 @@ button.mc-row:hover { background: var(--ds-surface-hover); color: var(--ds-foreg
 .mc-search__empty { margin: 0; padding: 12px 16px; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); }
 .mc-search__row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 6px 16px; border: 0; border-radius: 0; background: transparent; color: var(--ds-foreground); font-size: var(--ds-text-caption); text-align: left; cursor: pointer; }
 .mc-search__row:hover { background: var(--ds-surface-hover); }
-.mc-search__row-id { flex: none; color: var(--ds-muted-foreground); font-family: var(--font-mono); font-size: var(--ds-text-caption); }
 .mc-search__row-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mc-search__row-meta { flex: none; color: var(--ds-faint-foreground); }
 .mc-search__footer { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--ds-border); color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); }

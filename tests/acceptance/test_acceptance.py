@@ -1,4 +1,4 @@
-"""A1–A10 验收基线测试套件（只通过 HTTP 驱动，用 BASE_URL 切换旧系统或新系统 8441）。
+"""A1–A10 验收基线测试套件（只通过 HTTP 驱动，默认使用临时 PostgreSQL 和隔离的本机端口）。
 
 注意：
 - 对旧系统（8421）时，旧路由为 `/api/v1/user/turns`、`/api/v1/user/tickets/{id}/approve|accept|rework|cancel` 等；
@@ -8,20 +8,88 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
 import hmac
 import json
 import os
 import time
+import socket
+import threading
+import secrets
+from pathlib import Path
+from urllib.parse import urlparse
 import uuid
 from typing import Any
 
 import httpx
 import pytest
+import uvicorn
 
-BASE_URL = os.environ.get("BASE_URL", "http://127.0.0.1:8441").rstrip("/")
+from pivot_app import AppSettings, create_app
+from pivot_app.settings import CodingProject
+from pivot_ledger import Ledger
+
+PROJECT = {"regression": "a" * 40}
+BASE_URL = os.environ.get("BASE_URL", "").rstrip("/")
 ADMIN_TOKEN = os.environ.get("PIVOT_ADMIN_TOKEN", "test-admin-token")
-WORKER_JOIN_CODE = os.environ.get("PIVOT_JOIN_CODE", "")
+
+
+@pytest.fixture(autouse=True)
+def isolated_http(request, monkeypatch):
+    """Never pause, drain or enrol workers on a developer's running service by default."""
+    if BASE_URL:
+        url = urlparse(BASE_URL)
+        if (url.scheme not in ("http", "https") or url.hostname not in ("127.0.0.1", "localhost")
+                or url.username or url.path or url.query or url.fragment):
+            pytest.fail("BASE_URL must be an isolated loopback origin")
+        yield
+        return
+
+    tmp = request.getfixturevalue("tmp_path")
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        cfg = AppSettings(root_dir=Path(__file__).resolve().parents[2],
+                          database_url=request.getfixturevalue("database"), port=port,
+                          admin_token=secrets.token_urlsafe(32), use_fake_router=True,
+                          model_gateway_url="http://127.0.0.1:1", model_api_key="", router_model="",
+                          artifacts_dir=tmp / "blobs", attachments_dir=tmp / "attachments")
+        worker = None
+        if "coding" in request.fixturenames:
+            # A worktree is claimable only by a pre-enrolled, explicitly pinned
+            # worker. Register it before freezing the configuration at startup.
+            ledger = Ledger(cfg.database_url)
+            code = secrets.token_urlsafe(32)
+            try:
+                ledger.issue_join_code(code_id="coding", digest=hashlib.sha256(code.encode()).hexdigest(),
+                                       ttl_s=120, uses=1, classes=["claude-code"])
+                worker = ledger.enroll(code, "coding", {"os": "linux", "git": "1"}, 2)
+            finally:
+                ledger.dispose()
+            cfg = replace(cfg, coding_projects={k: CodingProject(v, (worker.worker_id,)) for k, v in PROJECT.items()},
+                          terminal_cookie=secrets.token_urlsafe(32))
+        monkeypatch.setitem(globals(), "BASE_URL", f"http://127.0.0.1:{port}")
+        monkeypatch.setitem(globals(), "ADMIN_TOKEN", cfg.admin_token)
+        server = uvicorn.Server(uvicorn.Config(create_app(cfg), access_log=False, log_level="warning",
+                                               proxy_headers=False, timeout_graceful_shutdown=3))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 10
+            while not server.started:
+                assert thread.is_alive() and time.monotonic() < deadline, "isolated HTTP startup failed"
+                time.sleep(.01)
+            yield worker, cfg.terminal_cookie
+        finally:
+            server.should_exit = True
+            thread.join(6)
+            assert not thread.is_alive(), "isolated HTTP shutdown timed out"
+
+
+@pytest.fixture
+def coding(isolated_http):
+    return isolated_http
 
 
 def _uid(prefix: str = "acc") -> str:
@@ -29,7 +97,7 @@ def _uid(prefix: str = "acc") -> str:
 
 
 def _client() -> httpx.Client:
-    return httpx.Client(base_url=BASE_URL, timeout=15.0)
+    return httpx.Client(base_url=BASE_URL, timeout=15.0, trust_env=False)
 
 
 def _detect_mode(cli: httpx.Client) -> str:
@@ -81,9 +149,10 @@ def _enroll_worker(cli: httpx.Client, name: str, labels: dict[str, str], capacit
     return d["worker_id"], d["secret"]
 
 
-def _claim_until_task(cli: httpx.Client, wid: str, secret: str, labels: dict[str, str], target_task_id: str | None = None) -> dict[str, Any] | None:
+def _claim_until_task(cli: httpx.Client, wid: str, secret: str, labels: dict[str, str], target_task_id: str | None = None, *, pinned=False) -> dict[str, Any] | None:
+    inventory = {"capabilities": {"pinned_repo_v1": True}, "pinned_repos": PROJECT} if pinned else {}
     while True:
-        c = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {"free_slots": 1, "labels": labels, "executors": [{"name": "claude-code", "version": "acceptance-fake"}]})
+        c = _worker_post(cli, wid, secret, "/api/v1/worker/claim", {**inventory, "free_slots": 1, "labels": labels, "executors": [{"name": "claude-code", "version": "acceptance-fake"}]})
         if c.status_code == 204:
             return None
         c.raise_for_status()
@@ -258,17 +327,25 @@ def test_a4_readonly_auto_done_no_review_gate():
         assert not [g for g in td.get("gates", []) if g["state"] == "open"]
 
 
-def test_a5_worktree_review_rework_accept():
+def test_a5_worktree_review_rework_accept(coding):
     with _client() as cli:
         if _detect_mode(cli) != "v2":
             pytest.skip("v1 baseline checked separately")
-        wid, secret = _enroll_worker(cli, _uid("w_a5"), {"os": "linux", "git": "1"}, capacity=2)
+        project = {}
+        if coding:
+            worker, cookie = coding
+            wid, secret = worker.worker_id, worker.secret
+            cli.cookies.set("pivot_owner", cookie)
+            cli.headers["origin"] = BASE_URL
+            project = {"project_key": "regression"}
+        else:
+            wid, secret = _enroll_worker(cli, _uid("w_a5"), {"os": "linux", "git": "1"}, capacity=2)
         before_ids = {t["id"] for t in cli.get("/api/v1/user/tasks").json()}
         cid = _uid("msg")
-        cli.post("/api/v1/user/messages", json={"client_message_id": cid, "text": "修改代码修复空指针"})
+        cli.post("/api/v1/user/messages", json={"client_message_id": cid, "text": "修改代码修复空指针", **project})
         _wait_turn_done(cli, cid)
         tid = _wait_new_task(cli, before_ids)
-        job = _claim_until_task(cli, wid, secret, {"os": "linux", "git": "1"}, target_task_id=tid)
+        job = _claim_until_task(cli, wid, secret, {"os": "linux", "git": "1"}, target_task_id=tid, pinned=bool(coding))
         assert job is not None
         ev_raw = json.dumps({
             "schema": "pivot.worker-event/v2",
@@ -291,7 +368,7 @@ def test_a5_worktree_review_rework_accept():
         # Rework -> iteration 2
         rw = cli.post(f"/api/v1/user/gates/{gate['id']}/resolve", json={"decision_id": _uid("dec"), "decision": "rework", "text": "补单测"})
         assert rw.status_code == 200
-        job2 = _claim_until_task(cli, wid, secret, {"os": "linux", "git": "1"}, target_task_id=tid)
+        job2 = _claim_until_task(cli, wid, secret, {"os": "linux", "git": "1"}, target_task_id=tid, pinned=bool(coding))
         assert job2 is not None
         assert job2["iteration"] == 2 and job2["rework_note"] == "补单测"
         ev2 = json.dumps({

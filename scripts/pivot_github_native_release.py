@@ -48,7 +48,7 @@ deploy/preview.py deploy/preview_web.py deploy/cloud_service.py deploy/cloud_web
 deploy/magpie-release.lock deploy/release_service.py deploy/prepare_github_update_profile.py
 deploy/initialize_github_update.py
 migrations/env.py migrations/script.py.mako migrations/versions/0001_initial_9_tables.py
-migrations/versions/0002_jobs_available_at.py migrations/versions/0003_scopes.py
+migrations/versions/0002_jobs_available_at.py migrations/versions/0003_scopes.py migrations/versions/0004_perf_indexes.py
 skills/pivot-super-agent/SKILL.md plugins/input-only.json plugins/portable-readonly.json
 plugins/ide-review-sync/plugin.yaml plugins/ide-review-sync/run.sh
 packaging/install/README.md packaging/install/AGENT-INSTALL.md packaging/install/knot-devcloud-domain.json
@@ -163,7 +163,7 @@ DECLARATION = "packaging/release/foundation-only"
 UPDATE_DECLARATION = "packaging/release/update-baseline"
 COLD_KEYS = ("v source repository repository_id tag commit tree version sequence source_name source_sha256 "
              "source_size foundation schema worker_protocol previous_index_sha256 published_at run_id run_attempt")
-SCHEMA = "0003"
+SCHEMA = "0004"
 WORKER_PROTOCOL = 1
 PIN = "packaging/release/native-previous.json"
 
@@ -935,7 +935,7 @@ def main():
         if name in ("verify-build", "verify-remote"):
             proof.add_argument("--run-id", type=int, required=name == "verify-build",
                                help="independently approved Actions run (mandatory for unpublished candidates)")
-    pub = sub.add_parser("promote", help="verify and publish a normal candidate GitHub Release")
+    pub = sub.add_parser("promote", help="inspect a legacy GitHub Release plan")
     pub.add_argument("--repo", required=True, type=Path)
     pub.add_argument("--version", required=True)
     pub.add_argument("--commit", required=True)
@@ -945,6 +945,8 @@ def main():
     pub.add_argument("--execute", action="store_true")
     pub.add_argument("--confirm")
     args = parser.parse_args()
+    if args.command == "promote" and args.execute:
+        parser.error("legacy publishing retired. Use ./pivot release")
     try:
         if args.command == "preflight-kind":
             print(preflight_kind(args.repo, args.commit, args.previous_index))

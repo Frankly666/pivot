@@ -121,7 +121,7 @@ SOURCE_PACKAGES = ("pivot_ai", "pivot_app", "pivot_cloud", "pivot_im", "pivot_le
 SOURCE_REQUIRED = REQUIRED | frozenset(f"{name}/__init__.py" for name in SOURCE_PACKAGES) | frozenset("""
 pivot_app/cloud_business.py pivot_cloud/auth.py pivot_cloud/gateway.py pivot_cloud/peer.py pivot_cloud/routes.py
 pivot_worker/host.py migrations/env.py migrations/script.py.mako migrations/versions/0001_initial_9_tables.py
-migrations/versions/0002_jobs_available_at.py migrations/versions/0003_scopes.py
+migrations/versions/0002_jobs_available_at.py migrations/versions/0003_scopes.py migrations/versions/0004_perf_indexes.py
 agent/SYSTEM.md agent/rules/routing.md agent/rules/safety.md skills/pivot-super-agent/SKILL.md
 plugins/input-only.json plugins/portable-readonly.json plugins/ide-review-sync/plugin.yaml plugins/ide-review-sync/run.sh
 wheelhouse/requirements.txt packaging/install/README.md packaging/install/AGENT-INSTALL.md
@@ -495,7 +495,7 @@ class FrontendEntries(HTMLParser):
 
 
 # Independent bootstrap: stdlib only, no checkout imports or user-supplied download hosts.
-REPOSITORY = "Frankly666/pivot-agent-console"
+REPOSITORY = "Frankly666/pivot"
 REPOSITORY_ID = 1487027785
 SOURCE_LIMIT = 1040 * MIB
 STABLE_REQUIRED = SOURCE_REQUIRED | frozenset({
@@ -683,11 +683,14 @@ def verify_attestation(policy, raw, proof, commit, tag):
         home = Path(d)
         (home / INDEX).write_bytes(raw)
         (home / BUNDLE).write_bytes(proof)
-        with regular(policy.trusted_root, maximum=2*MIB) as (fd, info):
+        # Only this installer's transient downloads may live under a private
+        # user directory. Externally supplied and installed paths stay admin-only.
+        admin = getattr(policy, "_managed_verifiers", False) is not True
+        with regular(policy.trusted_root, admin=admin, maximum=2*MIB) as (fd, info):
             data = os.read(fd, 2*MIB + 1)
             require(sha(data) == info["sha256"] == policy.trusted_root_sha256, "受信根摘要不符。")
             (home / "roots.jsonl").write_bytes(data)
-        with regular(policy.gh, maximum=256*MIB) as (fd, info):
+        with regular(policy.gh, admin=admin, maximum=256*MIB) as (fd, info):
             require(info["sha256"] == policy.gh_sha256, "GitHub 验证器摘要不符。")
             argv = [str(policy.gh), "attestation", "verify", INDEX, "--repo", REPOSITORY,
                     "--bundle", BUNDLE, "--custom-trusted-root", "roots.jsonl",
@@ -805,7 +808,7 @@ def verified_index(policy, raw, proof, *, expected=None, candidate=False, approv
         current_candidate_run(_metadata, approved_run, doc["tag"], doc["commit"])
     if cold:
         require(doc["sequence"] > 1 and matches(SHA, doc["previous_index_sha256"])
-                and doc["schema"] == "0003" and number(doc["worker_protocol"], 1)
+                and doc["schema"] == "0004" and number(doc["worker_protocol"], 1)
                 and all(number(doc[k], 2**53 - 1) for k in ("run_id", "run_attempt"))
                 and type(doc["foundation"]) is dict and doc["foundation"].keys() == {"v", "base_sha256"}
                 and number(doc["foundation"]["v"], 1) and matches(SHA, doc["foundation"]["base_sha256"])
@@ -2594,7 +2597,7 @@ try:
         db.execute("SET LOCAL statement_timeout = '5000ms'")
         data_directory = db.execute("SHOW data_directory").fetchone()[0]
         schema = db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-        if Path(data_directory) != base / "state" / "postgres" or schema != "0003":
+        if Path(data_directory) != base / "state" / "postgres" or schema != "0004":
             raise SystemExit("instance database identity or schema mismatch")
         if action == "inspect":
             result = {"schema": schema, "data_directory": data_directory}
@@ -2645,7 +2648,7 @@ def provision_instance_database(args, base, service, *, create_reader=False):
         result = json.loads(output)
     except (UnicodeError, ValueError):
         raise Blocked("数据库核对结果无效；未建立受控更新槽。") from None
-    require(type(result) is dict and result.get("schema") == "0003"
+    require(type(result) is dict and result.get("schema") == "0004"
             and result.get("data_directory") == str(physical(base) / "state/postgres")
             and (not create_reader or result.get("role") == UPDATER_DB_ROLE),
             "首次数据库版本或数据目录不符合受控更新要求。")
@@ -2725,7 +2728,7 @@ def write_update_receipt(base, service, updater, pin, evidence, profile_sha256, 
     approval = {
         "v": 1,
         "instance": instance,
-        "schema": "0003",
+        "schema": "0004",
         "worker_protocol": worker_protocol,
         "profile_sha256": profile_sha256,
         "manifest_sha256": manifest_sha256,
@@ -2914,7 +2917,7 @@ def _verify_update_slot(base, service, service_group, updater, pin, profile_sha2
         object_pairs_hook=_object)
     require(admission.get("install_id") == instance
             and admission.get("build_id") == build_id and admission.get("phase") == "active"
-            and admission.get("schema") == "0003",
+            and admission.get("schema") == "0004",
             "受控更新槽的初始准入记录与本次实例不一致。")
     return doc
 
@@ -2925,7 +2928,7 @@ def attach_update_slot(args, base, service, service_group, updater, pin, evidenc
     base = physical(base)
     doc = json.loads(evidence[INDEX], object_pairs_hook=_object)
     worker_protocol = doc["manifest"]["worker_protocol"]
-    require(number(worker_protocol, 2**31 - 1) and doc["manifest"]["schema"] == "0003",
+    require(number(worker_protocol, 2**31 - 1) and doc["manifest"]["schema"] == "0004",
             "正式版更新协议或数据库版本不受本首装支持。")
     prepare_update_directories(service_group, updater)
 
@@ -2933,7 +2936,7 @@ def attach_update_slot(args, base, service, service_group, updater, pin, evidenc
     verification_password, verified = provision_instance_database(
         args, base, service, create_reader=True)
     require(inspection_password is None and verification_password not in (None, "")
-            and inspected["schema"] == verified["schema"] == "0003",
+            and inspected["schema"] == verified["schema"] == "0004",
             "更新控制器只读数据库准备失败。")
     dsn = (f"postgresql://{UPDATER_DB_ROLE}:{quote(verification_password, safe='')}"
            f"@127.0.0.1:{args.port + 1}/postgres")
@@ -3825,7 +3828,7 @@ def prepare_verifiers(args, work, *, persistent=False):
     args.gh_sha256 = GH_SHA
     args.trusted_root = roots
     args.trusted_root_sha256 = path_sha256(roots)
-    args._managed_verifiers = True
+    args._managed_verifiers = not persistent
     return True
 
 
@@ -4110,7 +4113,8 @@ def validate_install(args):
     if intranet:
         require(all(matches(r"[0-9a-f]{40}", item) for item in supplied[:2])
                 and matches(SHA, supplied[2]) and supplied[2] == sha(Path(__file__).read_bytes())
-                and (supplied[3] is None or number(supplied[3], 2**31 - 1) and supplied[3] > 0),
+                and (supplied[3] is None or (number(supplied[3], 2**31 - 1)
+                                             and supplied[3] > 0 and supplied[3] != os.geteuid())),
                 "缺少独立批准的构建/引导器摘要，或接入 UID 无效。")
     else:
         require(not any(v is not None for v in supplied), "当前模式不可混用内网快照参数。")
@@ -4136,6 +4140,7 @@ def persist_verifiers(args):
         root_sha, mode=0o644)
     args.gh, args.gh_sha256 = gh, GH_SHA
     args.trusted_root, args.trusted_root_sha256 = roots, root_sha
+    args._managed_verifiers = False
 
 
 def stage_external_magpie(args, tmp):

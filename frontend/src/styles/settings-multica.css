@@ -274,12 +274,6 @@
   margin-top: 3px; font-size: max(12.5px, var(--ds-text-caption)); line-height: 1.25rem; color: var(--ds-muted-foreground);
 }
 .mc-settings-row__control { flex: none; max-width: 56%; }
-.mc-settings-row__label-with-badge { display: inline-flex; align-items: center; gap: 8px; }
-.mc-settings-badge {
-  display: inline-flex; align-items: center; height: 20px; padding: 0 8px;
-  border-radius: 999px; background: var(--ds-muted);
-  font-size: var(--ds-text-caption); font-weight: 500; color: var(--ds-muted-foreground);
-}
 
 .mc-settings-scope {
   display: inline-flex; height: 20px; min-width: 0; flex: none; align-items: center; gap: 4px;
@@ -423,25 +417,6 @@ html:has([data-mc='settings']) body {
   border: 1px solid var(--ds-border); border-radius: var(--ds-radius-lg);
   background: var(--ds-page-canvas); color: var(--ds-foreground); cursor: pointer;
 }
-.mc-theme-picker__value { display: inline-flex; min-width: 0; align-items: center; gap: 8px; }
-.mc-theme-picker__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ds-text-body); }
-.mc-theme-picker__chevron { flex: none; color: var(--ds-muted-foreground); }
-.mc-theme-picker__menu {
-  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20;
-  min-width: 16rem; margin: 0; padding: 4px; list-style: none;
-  border: 1px solid var(--ds-border); border-radius: var(--ds-radius-lg);
-  background: var(--ds-surface); box-shadow: var(--ds-floating-shadow, 0 8px 24px rgb(0 0 0 / 10%));
-}
-.mc-theme-picker__group-label {
-  padding: 6px 10px; font-size: var(--ds-text-caption); font-weight: 500; color: var(--ds-muted-foreground);
-}
-.mc-theme-picker__option {
-  display: flex; width: 100%; align-items: center; gap: 10px;
-  padding: 8px 10px; border: 0; border-radius: 6px; background: transparent;
-  color: var(--ds-foreground); font-size: var(--ds-text-body); text-align: left; cursor: pointer;
-}
-.mc-theme-picker__option:hover,
-.mc-theme-picker__option.is-active { background: var(--ds-surface-selected); }
 
 .mc-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -452,24 +427,6 @@ html:has([data-mc='settings']) body {
 .mc-btn--sm { height: 32px; padding: 0 12px; }
 .mc-btn--outline { border-color: var(--ds-border); background: var(--ds-page-canvas); }
 .mc-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-
-.mc-theme-import { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.mc-theme-import__menu {
-  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20;
-  min-width: 14rem; margin: 0; padding: 4px; list-style: none;
-  border: 1px solid var(--ds-border); border-radius: var(--ds-radius-lg);
-  background: var(--ds-surface); box-shadow: var(--ds-floating-shadow, 0 8px 24px rgb(0 0 0 / 10%));
-}
-.mc-theme-import__item {
-  display: flex; width: 100%; align-items: center; gap: 10px;
-  padding: 8px 10px; border: 0; border-radius: 6px; background: transparent;
-  color: var(--ds-foreground); font-size: var(--ds-text-body); text-align: left; cursor: pointer;
-}
-.mc-theme-import__item:hover { background: var(--ds-surface-hover); }
-.mc-theme-import__status {
-  margin: 0; max-width: 16rem; text-align: right;
-  font-size: var(--ds-text-caption); color: var(--ds-muted-foreground);
-}
 
 [data-mc='settings'] .mc-settings-card .settings-row {
   min-height: 64px; padding: 14px 16px; border-bottom: 0; gap: 16px;
@@ -641,19 +598,7 @@ html:has([data-mc='settings']) body {
  * (select.tsx:68 ChevronDownIcon className="pointer-events-none size-4 text-muted-foreground")
  * laid over it — the same two declarations the old page-header select used
  * (multica-shell.css SA-84 #5), so no new appearance is invented. */
-.mc-settings-model { position: relative; display: inline-flex; flex: none; align-items: center; }
-.mc-settings-model > [data-slot='select-trigger'] {
-  appearance: none; -webkit-appearance: none;
-  max-width: 100%; padding-right: 28px;
-  overflow: hidden; text-overflow: ellipsis;
-}
 /* donor select.tsx:56-62 `disabled:cursor-not-allowed disabled:opacity-50
  * disabled:hover:border-input disabled:hover:bg-transparent`. */
-.mc-settings-model > [data-slot='select-trigger']:disabled { cursor: not-allowed; opacity: 0.5; }
-.mc-settings-model > [data-slot='select-trigger']:disabled:hover { border-color: var(--mc-input); background: transparent; }
-.mc-settings-model__chevron {
-  position: absolute; top: 50%; right: 8px; translate: 0 -50%;
-  pointer-events: none; color: var(--mc-muted-foreground);
-}
 
 .mc-appearance-content-sample p { margin: 0; }

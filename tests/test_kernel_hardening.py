@@ -25,6 +25,7 @@ from sqlalchemy import text
 
 from pivot_ai import StreamEvent
 from pivot_app import AppSettings, create_app
+from pivot_app.settings import CodingProject
 from pivot_app.decision import Dispatch
 from pivot_app.plugin import PluginRegistry
 from pivot_app.turns import make_plan
@@ -288,9 +289,10 @@ def test_h2_readonly_done_and_change_review_gate(database: str):
     try:
         wid = _ledger_worker(ledger)
         ro = ledger.create_task("kh_ro", TaskSpec(title="只读", goal="g", plugin="research", access="readonly"))
-        wt = ledger.create_task("kh_wt", TaskSpec(title="变更", goal="g", plugin="code-change", access="worktree"))
-        c1 = ledger.claim_job(wid, 1)
-        c2 = ledger.claim_job(wid, 1)
+        pin = {"key": "fixture", "base_sha": "a" * 40}
+        wt = ledger.create_task("kh_wt", TaskSpec(title="变更", goal="g", plugin="code-change", access="worktree", repo="fixture", repo_pin=pin))
+        c1 = ledger.claim_job(wid, 1, pinned_repos={"fixture": pin["base_sha"]})
+        c2 = ledger.claim_job(wid, 1, pinned_repos={"fixture": pin["base_sha"]})
         assert {c1.task_id, c2.task_id} == {ro.id, wt.id}
         for c in (c1, c2):
             assert ledger.ingest_event(wid, _ev(c, WorkerEventKind.COMPLETED, f"e_done_{c.job_id}", summary="已检查 2 个文件并修复空指针", headline="修复完成")).status == "accepted"
@@ -382,8 +384,9 @@ def test_h3_side_effect_retries_are_not_auto_redispatched(database: str):
     ledger = Ledger(database)
     try:
         wid = _ledger_worker(ledger)
-        ledger.create_task("kh_wt", TaskSpec(title="变更", goal="g", plugin="code-change", access="worktree"))
-        c1 = ledger.claim_job(wid, 1)
+        pin = {"key": "fixture", "base_sha": "a" * 40}
+        ledger.create_task("kh_wt", TaskSpec(title="变更", goal="g", plugin="code-change", access="worktree", repo="fixture", repo_pin=pin))
+        c1 = ledger.claim_job(wid, 1, pinned_repos={"fixture": pin["base_sha"]})
         assert ledger.ingest_event(wid, _ev(c1, WorkerEventKind.TRANSIENT_ERROR, "e_wt", summary="写入中断")).status == "accepted"
         row = _job_row(ledger, c1.job_id)
         assert row["state"] == "failed"
@@ -391,13 +394,13 @@ def test_h3_side_effect_retries_are_not_auto_redispatched(database: str):
             state, blocker, na = db.execute(text("SELECT state, blocker, next_action FROM tasks")).one()
             assert state == "failed" and "核对" in (blocker or "")
             assert db.execute(text("SELECT count(*) FROM events WHERE notify AND kind = 'transient_error'")).scalar_one() == 1
-        assert ledger.claim_job(wid, 1).job_id is None
+        assert ledger.claim_job(wid, 1, pinned_repos={"fixture": pin["base_sha"]}).job_id is None
         # expired approval is never inherited: a new external task must wait for a fresh gate
         ext = ledger.create_task("kh_ext", TaskSpec(title="外部", goal="g", plugin="external-publish", access="external"))
         with ledger.readonly() as db:
             gid = db.execute(text("SELECT id FROM gates WHERE task_id = :t"), {"t": ext.id}).scalar_one()
         assert ledger.resolve_gate("kh_dec", gid, "user", "approve").task.state == "queued"
-        assert ledger.claim_job(wid, 1).job_id is not None
+        assert ledger.claim_job(wid, 1, pinned_repos={"fixture": pin["base_sha"]}).job_id is not None
     finally:
         ledger.dispose()
 
@@ -417,16 +420,28 @@ def test_h3_missing_executor_capability_keeps_job_queued(database: str):
 
 
 def test_h3_gate_dedup_and_single_final_notice(database: str, tmp_path: Path):
-    settings = replace(AppSettings.from_env(root_dir=ROOT, database_url=database), use_fake_router=True, artifacts_dir=tmp_path / "arts", attachments_dir=tmp_path / "priv")
+    join_code = "kh-dedup-worker-code"
+    bootstrap = Ledger(database)
+    try:
+        bootstrap.issue_join_code(code_id="kh_dedup", digest=hashlib.sha256(join_code.encode()).hexdigest(), ttl_s=300, uses=1, classes=["claude-code"])
+        credential = bootstrap.enroll(join_code, "dedup", {"os": "linux", "git": "1", "executor:claude-code": "1"}, 2)
+    finally:
+        bootstrap.dispose()
+    cookie = "d" * 40
+    settings = replace(AppSettings.from_env(root_dir=ROOT, database_url=database), use_fake_router=True,
+                       terminal_cookie=cookie, coding_projects={"fixture": CodingProject("a" * 40, (credential.worker_id,))},
+                       artifacts_dir=tmp_path / "arts", attachments_dir=tmp_path / "priv")
     app = create_app(settings)
-    with TestClient(app) as cli:
-        jc = cli.post("/api/v1/admin/join-codes", json={"ttl_s": 300, "uses": 3}, headers=ADMIN).json()["join_code"]
+    with TestClient(app, base_url="http://127.0.0.1") as cli:
+        cli.cookies.set("pivot_owner", cookie)
         wc = _SignedClient(cli)
-        wid, secret = wc.enroll(jc, "dedup", {"os": "linux", "git": "1", "executor:claude-code": "1"}, 2)
-        cli.post("/api/v1/user/messages", json={"client_message_id": "kh_dedup", "text": "修改代码修复空指针"}).raise_for_status()
+        wc.worker_id, wc.secret = credential.worker_id, credential.secret
+        owner_headers = {"Cookie": "pivot_owner=" + cookie, "Origin": "http://127.0.0.1"}
+        cli.post("/api/v1/user/messages", json={"client_message_id": "kh_dedup", "text": "修改代码修复空指针", "project_key": "fixture"}, headers=owner_headers).raise_for_status()
         _await_terminal(cli, "kh_dedup")
         wait_jobs(cli)
-        job = wc.claim({"os": "linux", "git": "1", "executor:claude-code": "1"})
+        job = wc.claim({"os": "linux", "git": "1", "executor:claude-code": "1"},
+                       pinned_repos={"fixture": "a" * 40})
         assert job is not None
         body = {"schema": "pivot.worker-event/v2", "event_id": "kh_dup_1", "job_id": job["job_id"], "fencing_token": job["fencing_token"],
                 "kind": "completed", "occurred_at": utcnow().isoformat(), "summary": "已修改 1 个文件", "detail": {"headline": "修复空指针", "points": ["p"], "risks": []}, "artifacts": []}
@@ -479,9 +494,13 @@ class _SignedClient:
         self.worker_id, self.secret = r.json()["worker_id"], r.json()["secret"]
         return self.worker_id, self.secret
 
-    def claim(self, labels: dict[str, str], *, executors: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+    def claim(self, labels: dict[str, str], *, executors: list[dict[str, Any]] | None = None,
+              pinned_repos: dict[str, str] | None = None) -> dict[str, Any] | None:
         path = "/api/v1/worker/claim"
-        body = json.dumps({"free_slots": 1, "labels": {**labels, "coordinator_v1": True}, "executors": executors or [{"name": "claude-code", "version": "1"}]}, separators=(",", ":")).encode()
+        body = json.dumps({"free_slots": 1, "labels": {**labels, "coordinator_v1": True},
+                           "executors": executors or [{"name": "claude-code", "version": "1"}],
+                           "capabilities": {"pinned_repo_v1": bool(pinned_repos)},
+                           "pinned_repos": pinned_repos or {}}, separators=(",", ":")).encode()
         r = self.cli.post(path, content=body, headers=self._headers("POST", path, body))
         return None if r.status_code == 204 else r.json()
 
@@ -819,7 +838,9 @@ def test_h1_sse_reconnect_calibrates_from_snapshot(database: str, tmp_path: Path
         task = next(t for t in snap["tasks"] if t["goal"] == "崩溃恢复")
         assert task["state"] == "queued" and task["id"] in replay
         assert snap["active_turn"] is None
-        assert any(m["role"] == "assistant" and "崩溃恢复" in m["text"] for m in snap["messages"])
+        assistant = next(m for m in snap["messages"] if m["role"] == "assistant")
+        assert "已提交后台任务" in assistant["text"]
+        assert any(block.get("kind") == "task_ref" and block.get("task_id") == task["id"] for block in assistant["blocks"])
         assert [m for m in snap["messages"] if m["client_message_id"] == "kh_h1_sse"][0]["turn_id"] == receipt["turn_id"]
         assert len([t for t in snap["tasks"] if t["goal"] == "崩溃恢复"]) == 1
     # a restarted process has an empty SSE buffer: only the ledger snapshot can calibrate

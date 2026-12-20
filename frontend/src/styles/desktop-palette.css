@@ -24,7 +24,7 @@
     --danger: var(--p2-danger);
     --pivot-hairline: var(--p2-border);
     --pivot-wash: var(--p2-subtle);
-    --shadow-card: var(--p2-popup-shadow);
+    --shadow-card: var(--p2-card-shadow, var(--p2-popup-shadow));
     --shadow-modal: var(--p2-popup-shadow);
     --shadow-pop: var(--p2-popup-shadow);
 
@@ -70,8 +70,6 @@
   .pivot-workspace .mc-panel, .mc-panel .mc-panel__footer, .daily-history,
   [data-mc='settings'] .settings-page__nav { background: var(--p2-sidebar); }
   .sa41-shell .mc-rail .mc-rail__space:not([aria-current]) { color: var(--p2-icon); }
-  .sa41-shell :is(.mc-rail, .mc-page-header) .mc-wide-glyph { display: none; }
-  .sa41-shell :is(.mc-rail, .mc-page-header) .mc-touch-glyph { display: block; }
   .mc-rail .mc-rail__icon .mc-touch-glyph { width: 18px; height: 18px; }
   .mc-page-header .mc-page-header__icon .mc-touch-glyph { width: 16px; height: 16px; }
   .sa41-shell :is(.mc-rail, .mc-panel, .mc-page-header, .daily-history, .daily-main > header,

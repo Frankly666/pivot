@@ -1,21 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { CardAction, GateDto, MessageReceiptDto, WorkItemDto } from '../src/contracts/api'
+import type { CardAction, GateDto, WorkItemDto } from '../src/contracts/api'
 import { actionContext, cardActions, entryLabel } from '../src/features/mission/cardActions'
 import { MissionCard, twoLines } from '../src/features/mission/MissionCard'
 import { CardSheet, sheetTitle } from '../src/features/mission/CardSheet'
 import { BoardArchiveFold } from '../src/features/mission/MissionBoardColumn'
 import MissionControlStage from '../src/features/mission/MissionControlStage'
-import { MissionComposer } from '../src/features/mission/MissionComposer'
-import { ComposerContext } from '../src/features/mission/ComposerContext'
-import type { ComposerAttachment } from '../src/features/mission/composerAttachments'
-import { composerStatusLine, type ComposerStatusArgs } from '../src/features/mission/composerStatus'
 import { composerEnterIntent, sheetKeyIntent } from '../src/features/mission/keyboardIntent'
 import { classifyBucket } from '../src/lib/missionCounts'
 import { buildMissionProjection } from '../src/features/mission/missionProjection'
 import { activeWorkerCount, ConsoleTopbar } from '../src/ui/ConsoleTopbar'
-import { CardActionBar } from '../src/ui/CardActionBar'
 import { INITIAL_STATE } from '../src/lib/store'
 
 function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
@@ -35,12 +30,6 @@ const ids = (actions: readonly CardAction[]) => actions.map((a) => a.id)
 const card = (it: WorkItemDto, gates: readonly GateDto[] = []) => renderToStaticMarkup(createElement(MissionCard, {
   item: it, gates, connected: true, onOpenDetail: () => undefined,
 }))
-const noopComposer: Parameters<typeof MissionComposer>[0] = {
-  connected: true, activeTurnId: null, seedText: '', tasks: [], preferences: {},
-  transport: { attachmentPreview: () => '' }, onUpload: async () => ({ handle: 'h', title: 't', media_type: 'text/plain' as const, size: 1 }),
-  onSend: async () => ({ message_id: 'm', session_id: 's', client_message_id: 'c', turn_id: 't', status: 'pending' as const, duplicate: false }),
-  onConfigureModel: () => undefined,
-}
 
 describe('cardActions projection', () => {
   // SA-62 W-A07: `task:cancel` is a peek-internal sheet command (card face
@@ -93,25 +82,6 @@ describe('cardActions projection', () => {
     expect(blocked).toContain('受阻')
     expect(card(item({ state: 'waiting', priority: 0 }), [gate('approval')])).toContain('P0')
     expect(card(item({ state: 'done', priority: 2 }), [])).not.toContain('P2')
-  })
-})
-
-describe('CardActionBar renders by kind only', () => {
-  const render = (actions: readonly CardAction[]) => renderToStaticMarkup(createElement(CardActionBar, { actions, context: { taskId: 'tsk_1', gateId: null }, onRun: () => undefined }))
-  it('shows immediate commands and confirmed ones behind a second step', () => {
-    const html = render([{ id: 'a', kind: 'command', label: '甲', tone: 'primary' }, { id: 'b', kind: 'command', label: '乙', tone: 'danger', confirm: '确认吗？' }])
-    expect(html).toContain('card-action--primary')
-    expect(html).toContain('>乙</button>')
-    expect(html).not.toContain('确认吗？')
-  })
-  it('renders inline and labelled inputs and real anchors', () => {
-    const field: CardAction = { id: 'f', kind: 'followup', label: '补充说明', tone: 'default', input: { placeholder: '追加…', required: true } }
-    expect(render([field])).not.toContain('placeholder="追加…"')
-    expect(renderToStaticMarkup(createElement(CardActionBar, { actions: [field], context: { taskId: 'tsk_1', gateId: null }, inline: true, onRun: () => undefined }))).toContain('card__quick-send')
-    const link: CardAction = { id: 'artifact:a', kind: 'link', label: '报告', tone: 'default', href: '/api/v1/user/artifacts/a' }
-    const anchor = renderToStaticMarkup(createElement(CardActionBar, { actions: [link], context: { taskId: 'tsk_1', gateId: null }, onRun: () => undefined, resolveHref: (href: string) => `/pivot2${href}` }))
-    expect(anchor).toContain('href="/pivot2/api/v1/user/artifacts/a"')
-    expect(anchor).toContain('target="_blank"')
   })
 })
 
@@ -182,89 +152,6 @@ describe('official confirmation sheet', () => {
   })
 })
 
-describe('official bottom composer', () => {
-  const render = (props: Partial<typeof noopComposer> = {}) => renderToStaticMarkup(createElement(MissionComposer, { ...noopComposer, ...props }))
-  it('is one capsule with the [+][主脑][工作机] toolbar and a round send button', () => {
-    const html = render()
-    expect(html).toContain('mission-composer__toolbar')
-    expect(html).toContain('主脑')
-    expect(html).toContain('工作机')
-    expect(html).toContain('mission-composer__submit')
-    expect(html).not.toContain('停止')
-    expect(html).not.toContain('mission-composer__stop')
-    expect(html).toContain('mission-composer__status')
-    expect(html).toContain('下发指令，@ 引用任务，/ 快捷操作…')
-  })
-  it('has no product-word labels and lets both model pickers select', () => {
-    const html = render({ preferences: { 'model.available.a': '模型甲', 'model.main': '模型甲' } })
-    for (const word of ['Cursor', 'Codex', 'OpenAI', 'Multica']) expect(html).not.toContain(word)
-    const picker = renderToStaticMarkup(createElement(MissionComposer, {
-      ...noopComposer, preferences: { 'model.available.a': '模型甲' },
-    }))
-    expect(picker).toContain('aria-expanded="false"')
-  })
-  it('silently disables send and changes the placeholder when offline', () => {
-    const html = render({ connected: false })
-    expect(html).toContain('控制面未连接，暂不可发送')
-    expect(html).toContain('disabled=""')
-    expect(html).toContain('mission-composer__submit" aria-label="发送" disabled=""')
-    // Offline drafting stays allowed: the textarea keeps its normal placeholder attribute.
-    expect(html).not.toContain('textarea disabled=""')
-  })
-  it('still queues a send while another turn is active and never adds a stop button', () => {
-    const html = render({ activeTurnId: 't1', activeTurnStatus: 'processing', seedText: '继续' })
-    expect(html).toContain('运行中·下一条指令将排队')
-    expect(html).not.toContain('mission-composer__submit" aria-label="发送" disabled=""')
-    expect(html).not.toContain('>停止</button>')
-  })
-})
-
-describe('composer status line priority', () => {
-  const receipt = (status: MessageReceiptDto['status'], turnId = 't1'): MessageReceiptDto => ({ message_id: 'm', session_id: 's', client_message_id: 'c', turn_id: turnId, status, duplicate: false })
-  const base: ComposerStatusArgs = {
-    connected: true, sending: false, error: null, hint: null, hasFailedAttachment: false,
-    activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: null, receipt: null,
-  }
-  const line = (overrides: Partial<ComposerStatusArgs>) => composerStatusLine({ ...base, ...overrides })
-
-  it('follows the strict priority order of the official wording', () => {
-    expect(line({ sending: true, activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('done') })).toBe('发送中…')
-    expect(line({ error: '发送失败，原提交已保留，可用同一身份重试。', hint: '↑↓ 翻历史指令 · Esc 还原草稿', connected: false })).toBe('发送失败，原提交已保留，可用同一身份重试。')
-    expect(line({ hint: '↑↓ 翻历史指令 · Esc 还原草稿', connected: false })).toBe('↑↓ 翻历史指令 · Esc 还原草稿')
-    expect(line({ connected: false, activeTurnId: 't1', receipt: receipt('done') })).toBe('控制面未连接，暂不可发送')
-    expect(line({ hasFailedAttachment: true, activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('done', 't1') })).toBe('有附件上传失败，可点重试')
-    expect(line({ activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('done', 't1') })).toBe('运行中·下一条指令将排队')
-    expect(line({ activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('done', 'other') })).toBe('已直答')
-    expect(line({ activeTurnId: 't2', activeTurnStatus: 'processing', receipt: receipt('done', 't1') })).toBe('已直答')
-    expect(line({ activeTurnId: 't2', receipt: receipt('done', 't1') })).toBe('已直答')
-    for (const [status, expected] of [['aborted', '已中止'], ['failed', '处理失败'], ['done', '已直答']] as const) {
-      expect(line({ activeTurnId: 't2', activeTurnStatus: 'pending', receipt: receipt(status, 't1') })).toBe(expected)
-    }
-    expect(line({ activeTurnId: 't1' })).toBe('运行中·下一条指令将排队')
-    expect(line({})).toBe('')
-  })
-
-  it('keeps receipt-specific wording ahead of the generic queued line and dispatched wording scoped to the receipt', () => {
-    expect(line({ activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('pending', 't1') })).toBe('运行中·下一条指令将排队')
-    expect(line({ activeTurnId: 't2', activeTurnStatus: 'pending', receipt: receipt('processing', 't1'), dispatchedTurnId: 't1' })).toBe('已派单')
-    // The dispatched-turn wording only applies to the receipt for this turn, never on its own.
-    expect(line({ activeTurnId: 't2', dispatchedTurnId: 't3' })).toBe('运行中·下一条指令将排队')
-    expect(line({ dispatchedTurnId: 't2' })).toBe('')
-    expect(line({ dispatchedTurnId: 't2', receipt: receipt('processing', 't2') })).toBe('已派单')
-    expect(line({ dispatchedTurnId: 't3', receipt: receipt('pending', 't2') })).toBe('已排队·将在当前任务内发送')
-  })
-
-  it('parenthesizes the pending semantics: a pending receipt OR a matching pending active turn', () => {
-    expect(line({ activeTurnId: 't1', activeTurnStatus: 'pending', receipt: receipt('processing', 't1') })).toBe('已排队·将在当前任务内发送')
-    expect(line({ activeTurnId: 't2', activeTurnStatus: 'processing', receipt: receipt('pending', 't1') })).toBe('已排队·将在当前任务内发送')
-    expect(line({ activeTurnId: 't2', activeTurnStatus: 'pending', receipt: receipt('done', 't1') })).toBe('已直答')
-  })
-
-  it('disconnected wins over an active turn and running-specific wording', () => {
-    expect(line({ connected: false, activeTurnId: 't1', activeTurnStatus: 'processing', receipt: receipt('done', 't1'), dispatchedTurnId: 't1' })).toBe('控制面未连接，暂不可发送')
-  })
-})
-
 describe('keyboard intents', () => {
   const key = (overrides: Partial<Parameters<typeof composerEnterIntent>[0]> = {}) => ({ key: 'Enter', shiftKey: false, ctrlKey: false, metaKey: false, repeat: false, ...overrides })
   it('sends on plain desktop Enter and on Ctrl/Cmd+Enter for coarse pointers', () => {
@@ -291,28 +178,6 @@ describe('keyboard intents', () => {
     expect(intent({}, false)).toEqual({ prevent: true, submit: false, close: false })
     expect(intent({ key: 'Escape' })).toEqual({ prevent: true, submit: false, close: true })
     expect(intent({ key: 'a' })).toEqual({ prevent: false, submit: false, close: false })
-  })
-})
-
-describe('attachment interaction wording', () => {
-  const attachment = (state: ComposerAttachment['state']): ComposerAttachment => ({ key: 'a', state, file: { name: 'a.txt', size: 12 } as File })
-  const html = (state: ComposerAttachment['state']) => renderToStaticMarkup(createElement(ComposerContext, {
-    target: null, attachments: [attachment(state)], onRemoveTarget: () => undefined, onRemove: () => undefined,
-    onRetry: () => undefined, onPreview: () => undefined, previewUrl: () => '',
-  }))
-  it('offers a retry button for failed uploads and keeps filename click semantics aligned', () => {
-    const failed = html('failed')
-    expect(failed).toContain('重试</button>')
-    expect(failed).toContain('上传失败')
-    expect(failed).toContain('mission-composer__file')
-    expect((failed.match(/disabled=""/g) ?? [])).toHaveLength(0)
-    expect(html('uploading')).toContain('disabled=""')
-  })
-  it('announces the retry wording rather than a click on the filename', () => {
-    expect(composerStatusLine({
-      connected: true, sending: false, error: null, hint: null, hasFailedAttachment: true,
-      activeTurnId: 't1', activeTurnStatus: 'processing', dispatchedTurnId: null, receipt: null,
-    })).toBe('有附件上传失败，可点重试')
   })
 })
 

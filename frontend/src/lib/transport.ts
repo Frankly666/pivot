@@ -7,7 +7,7 @@ import type { PluginCatalogDto } from '../contracts/api'
 import type { ToolboxDraft, ToolboxSource } from '../contracts/toolbox'
 import type { ImportedWorkflow } from '../contracts/workflow'
 import { requestUuid, uid } from './ids'
-import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, JoinCodeRevokeDto, JoinCodeViewDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../contracts/api'
+import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../contracts/api'
 import { STREAM_STALE_MS } from './reconnect'
 import { TurnLookupActivityState } from './turnLookupActivity'
 import type { ScheduleAction, ScheduleDraft, SchedulePlan, ScheduleRun } from '../contracts/schedules'
@@ -131,6 +131,42 @@ function asRecord(value: unknown): UnknownRecord | null {
 
 function cloudHeaders(commandId: string) {
   return { 'X-Pivot-Intent': 'cloud', 'X-Command-Id': commandId }
+}
+
+const sameOrigin = { mode: 'same-origin', cache: 'no-store', redirect: 'error' } as const
+export const CLOUD_SETUP_BASE = '/pivot2/api/v1/user/cloud/'
+
+export function requestOwnerAccess(fields?: Record<string, string>) {
+  return fetch('/pivot2/access', {
+    ...sameOrigin, method: fields ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', 'X-Pivot-Intent': 'access' },
+    body: fields && JSON.stringify(fields),
+  })
+}
+
+export function requestCloudSetup(path: 'setup' | 'pair-worker' | 'verify', data?: object) {
+  return fetch(CLOUD_SETUP_BASE + path, {
+    ...sameOrigin, credentials: 'same-origin', method: data ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', ...cloudHeaders(requestUuid()) },
+    body: data && JSON.stringify(data),
+  })
+}
+
+export async function cloudStatus<T>(resource: 'status' | 'executor-status', signal?: AbortSignal): Promise<T> {
+  const result = await fetch(CLOUD_SETUP_BASE + resource, { ...sameOrigin, credentials: 'same-origin', signal })
+  if (!result.ok) throw new Error()
+  return result.json()
+}
+
+export function requestRelease(signal?: AbortSignal, action?: 'check' | 'confirm' | 'cancel', args?: object) {
+  const path = action ? '/user/cloud/release/' + action : '/user/release-status'
+  const url = new URL(resolveApiBase() + path, window.location.href)
+  if (url.origin !== window.location.origin) return
+  return fetch(url, {
+    method: action ? 'POST' : 'GET', signal, cache: 'no-store', mode: 'same-origin', credentials: 'same-origin',
+    headers: action ? { 'Content-Type': 'application/json', 'X-Pivot-Intent': 'cloud' } : undefined,
+    body: action ? JSON.stringify(args ?? {}) : undefined,
+  })
 }
 
 function parseSkillMeta(content: string) {
@@ -862,14 +898,6 @@ export class KernelTransport {
       method: 'POST',
       body: JSON.stringify({ classes: [...classes], note }),
     })
-  }
-
-  listJoinCodes(): Promise<readonly JoinCodeViewDto[]> {
-    return this.req<JoinCodeViewDto[]>('/user/join-codes')
-  }
-
-  revokeJoinCode(codeId: string): Promise<JoinCodeRevokeDto> {
-    return this.req<JoinCodeRevokeDto>(`/user/join-codes/${encodeURIComponent(codeId)}`, { method: 'DELETE' })
   }
 
   /**

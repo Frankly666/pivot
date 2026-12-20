@@ -4,8 +4,8 @@
  * Ban Pivot six-theme card grid. Theme packages = Pivot built-in light themes.
  * Surface material, colour scheme and light/dark mode are independent preferences.
  */
-import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Monitor, Moon, Sun } from './multicaModeIcons'
+import { useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { Monitor, Moon, Sun } from 'lucide-react'
 import type { ScreenProps } from '../../registry/types'
 import type { ThemeMode } from '../../lib/prefs'
 import {
@@ -75,7 +75,6 @@ const CODE_FONT_FAMILY: Record<CodeFont, string | undefined> = {
   jetbrains: 'var(--mc-font-mono)',
   system: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
 }
-
 
 interface BuiltInTheme {
   readonly id: ThemeMode
@@ -157,7 +156,7 @@ function ThemePicker({
 }) {
   return (
     <div className="mc-theme-picker">
-      <AppearanceSelect ariaLabel="主题" listLabel="内置主题" className="mc-theme-picker__trigger"
+      <AppearanceSelect ariaLabel="主题" listLabel="内置主题" className="mc-theme-picker__trigger p2-select-trigger"
         value={selected.id} minMenuWidth={216}
         options={BUILT_IN_THEMES.map((theme) => ({
           value: theme.id, label: theme.label, group: '内置',
@@ -172,11 +171,10 @@ function ThemePicker({
   )
 }
 
-/* donor appearance-tab.tsx:218-220：<Sun className="size-3.5" /> / <Moon …/> / <Monitor …/>，来自 @multica/ui/icons。 */
 function modeIcon(choice: ModeChoice): ReactNode {
-  if (choice === 'light') return <><Sun className="size-3.5" />浅色</>
-  if (choice === 'dark') return <><Moon className="size-3.5" />深色</>
-  return <><Monitor className="size-3.5" />跟随系统</>
+  if (choice === 'light') return <><Sun size={16} aria-hidden="true" />浅色</>
+  if (choice === 'dark') return <><Moon size={16} aria-hidden="true" />深色</>
+  return <><Monitor size={16} aria-hidden="true" />跟随系统</>
 }
 
 export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProps) {
@@ -230,222 +228,232 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
   }))
   const followUi = contentSize === FOLLOW_UI
   const contentSizeValue = followUi ? fontSize : contentSize
+  const sampleFont = contentFont === FOLLOW_UI ? uiFont : contentFont
+  const sampleCjk = contentCjkFont === FOLLOW_UI ? uiCjkFont : contentCjkFont
+  const sampleStyle: CSSProperties = {
+    fontFamily: [UI_FONT_FAMILY[sampleFont], CJK_FONT_FAMILY[sampleCjk]].filter(Boolean).join(', ') || undefined,
+    fontSize: `${contentSizeValue}px`,
+    lineHeight: contentLeading === 'compact' ? 1.5 : contentLeading === 'relaxed' ? 1.85 : 1.68,
+  }
 
   return (
     <SettingsTab title="外观" description="颜色、主题与界面参数。" scope="device">
-      <SettingsSection title="颜色" anchor="color">
-        <SettingsCard>
-          <SettingsRow label="模式" anchor="mode">
-            <div>
-              <SegmentedToggle<ModeChoice>
-                ariaLabel="模式"
-                value={mode}
-                onChange={setAppearanceMode}
-                buttonClassName="mc-segmented__btn--mode"
-                options={[
-                  ['light', modeIcon('light')],
-                  ['dark', modeIcon('dark')],
-                  ['system', modeIcon('system')],
-                ]}
-              />
-            </div>
-          </SettingsRow>
-          <SettingsRow label="界面材质" anchor="material"
-            description={{ A: '轻透的浮层，清晰的正文。', B: '利落的细边框，紧凑的圆角。', C: '温润的底色，柔和的轮廓。' }[material]}
-          >
-            <div>
-              <SegmentedToggle<Material>
-                ariaLabel="界面材质"
-                value={material}
-                onChange={(next) => setDisplayOption('material', next)}
-                buttonClassName="mc-material-choice"
-                options={[['A', '轻透'], ['B', '精密'], ['C', '柔瓷']]}
-              />
-            </div>
-          </SettingsRow>
-          <SettingsRow label="主题" description="可选择内置浅色配色。暂不支持导入主题或管理自定义主题。" anchor="theme">
-            <div className="mc-theme-row">
-              <ThemePicker
-                selected={selected}
-                mode={appliedMode}
-                onChange={(id) => dispatch.setTheme(id)}
-              />
-            </div>
-          </SettingsRow>
-        </SettingsCard>
-      </SettingsSection>
-
-      <InstallWindowRow />
-
-      {/* Multica InterfaceTextSection (appearance-tab.tsx:809-849). */}
-      <SettingsSection title="界面文字" description="菜单、按钮、列表、侧边栏和标题。" anchor="ui-text">
-        <SettingsCard>
-          <SettingsRow label="西文字体" anchor="ui-latin-font">
-            <AppearanceSelect
-              ariaLabel="西文字体"
-              value={uiFont}
-              options={latinOptions(false)}
-              onChange={(next) => setUiFont(next as UiFont)}
-            />
-          </SettingsRow>
-          <SettingsRow label="中文字体" description="汉字字形；日文、韩文跟着这里走。" anchor="ui-cjk-font">
-            <AppearanceSelect
-              ariaLabel="中文字体"
-              value={uiCjkFont}
-              options={cjkOptions(false)}
-              minMenuWidth={320}
-              onChange={(next) => setUiCjkFont(next as CjkFont)}
-            />
-          </SettingsRow>
-          <SettingsRow label="字号" description="只调整文字大小，间距和布局不变。" anchor="font-size">
-            <AppearanceSlider
-              label="字号"
-              sizes={FONT_SIZES}
-              value={fontSize}
-              isDefault={fontSize === DEFAULT_FONT_SIZE}
-              onChange={setFontSize}
-            />
-          </SettingsRow>
-        </SettingsCard>
-      </SettingsSection>
-
-      {/* Multica ContentTextSection (appearance-tab.tsx:897-1011). */}
-      <SettingsSection title="内容文字" description="任务描述、评论、对话和文档里的正文。" anchor="content-text">
-        <SettingsCard>
-          <div
-            className="mc-appearance-content-sample rich-text-editor bg-page-canvas px-4 py-3.5 text-body"
-            data-appearance-content-sample=""
-          >
-            <p>描述和评论需要整段阅读，可以换成更适合阅读的字体；列表和按钮仍然保持紧凑。</p>
-          </div>
-          <SettingsRow label="西文字体" anchor="content-latin-font">
-            <AppearanceSelect
-              ariaLabel="西文字体"
-              value={contentFont}
-              options={latinOptions(true)}
-              onChange={(next) => setContentFont(next as UiFont | typeof FOLLOW_UI)}
-            />
-          </SettingsRow>
-          <SettingsRow label="中文字体" description="汉字字形；日文、韩文跟着这里走。" anchor="content-cjk-font">
-            <AppearanceSelect
-              ariaLabel="中文字体"
-              value={contentCjkFont}
-              options={cjkOptions(true)}
-              minMenuWidth={320}
-              onChange={(next) => setContentCjkFont(next as CjkFont | typeof FOLLOW_UI)}
-            />
-          </SettingsRow>
-          <SettingsRow label="代码字体" description="代码块、行内代码和日志。" anchor="code-font">
-            <AppearanceSelect
-              ariaLabel="代码字体"
-              value={codeFont}
-              options={codeOptions}
-              onChange={(next) => setCodeFont(next as CodeFont)}
-            />
-          </SettingsRow>
-          <SettingsRow label="字号" description="只改内容文字，默认跟随界面。" anchor="content-size">
-            <AppearanceSlider
-              label="字号"
-              sizes={CONTENT_SIZES}
-              value={contentSizeValue}
-              isDefault={followUi}
-              onChange={setContentSize}
-            />
-          </SettingsRow>
-          <SettingsRow label="跟随界面字号" anchor="content-size-follow">
-            <McSwitch
-              aria-label="跟随界面字号"
-              checked={followUi}
-              onClick={() => setContentSize(followUi ? fontSize : FOLLOW_UI)}
-            />
-          </SettingsRow>
-          <SettingsRow label="行高" anchor="content-leading">
-            <div>
-              <SegmentedToggle<LeadingChoice>
-                ariaLabel="行高"
-                value={contentLeading}
-                onChange={setContentLeading}
-                buttonClassName="px-3 py-1 text-label"
-                options={[
-                  ['compact', '紧凑'],
-                  ['default', '标准'],
-                  ['relaxed', '宽松'],
-                ]}
-              />
-            </div>
-          </SettingsRow>
-        </SettingsCard>
-      </SettingsSection>
-
-
-      <SettingsSection title="布局与辅助功能" anchor="layout">
-        <SettingsCard>
-          <SettingsRow
-            label="信息密度"
-            description="调整桌面侧边栏、对话历史和搜索结果的行间距。"
-            anchor="density"
-          >
-            <div>
-              <SegmentedToggle<Density>
-                ariaLabel="信息密度"
-                value={density}
-                onChange={(next) => setDisplayOption('density', next)}
-                buttonClassName="px-3 py-1 text-label"
-                options={[
-                  ['compact', '紧凑'],
-                  ['default', '标准'],
-                  ['comfortable', '宽松'],
-                ]}
-              />
-            </div>
-          </SettingsRow>
-          <SettingsRow
-            label="减少动态效果"
-            description="关闭动画和过渡效果。未开启此选项时，仍遵循系统设置。"
-            anchor="reduce-motion"
-          >
-            <McSwitch
-              aria-label="减少动态效果"
-              checked={reduceMotion}
-              onClick={() => setDisplayOption('reduceMotion', !reduceMotion)}
-            />
-          </SettingsRow>
-          <SettingsRow
-            label="提高对比度"
-            description="次要文字更深，边框更明显。"
-            anchor="high-contrast"
-          >
-            <McSwitch
-              aria-label="提高对比度"
-              checked={highContrast}
-              onClick={() => setDisplayOption('highContrast', !highContrast)}
-            />
-          </SettingsRow>
-        </SettingsCard>
-      </SettingsSection>
-
-      {schemaItems.length > 0 ? (
-        <SettingsSection title="界面参数" description="由服务端下发的界面参数。" anchor="schema">
+      <div className="p2-appearance" data-appearance-pane="">
+        <SettingsSection title="颜色" description="选择浅深模式、界面材质和内置主题。" anchor="color" className="p2-appearance__section">
           <SettingsCard>
-            {schemaItems.map((it) => (
-              <SettingsRow
-                key={it.key}
-                label={it.schema.title || it.key}
-                description="由服务端下发的界面参数。"
-                anchor={it.key}
-              >
-                <input
-                  className="settings-row__input"
-                  aria-label={it.schema.title || it.key}
-                  defaultValue={String(it.schema.description || '')}
-                  onBlur={(e) => void dispatch.saveUiSetting(it.key, { ...it.schema, value: e.target.value })}
+            <SettingsRow label="模式" description="跟随系统时会随设备的浅深色偏好切换。" anchor="mode">
+              <div className="p2-appearance__segmented">
+                <SegmentedToggle<ModeChoice>
+                  ariaLabel="模式"
+                  value={mode}
+                  onChange={setAppearanceMode}
+                  buttonClassName="mc-segmented__btn--mode"
+                  options={[
+                    ['light', modeIcon('light')],
+                    ['dark', modeIcon('dark')],
+                    ['system', modeIcon('system')],
+                  ]}
                 />
-              </SettingsRow>
-            ))}
+              </div>
+            </SettingsRow>
+            <SettingsRow label="界面材质" anchor="material"
+              description={{ A: '轻透的浮层，清晰的正文。', B: '利落的细边框，紧凑的圆角。', C: '温润的底色，柔和的轮廓。' }[material]}
+            >
+              <div className="p2-appearance__segmented">
+                <SegmentedToggle<Material>
+                  ariaLabel="界面材质"
+                  value={material}
+                  onChange={(next) => setDisplayOption('material', next)}
+                  buttonClassName="mc-material-choice"
+                  options={[['A', '轻透'], ['B', '精密'], ['C', '柔瓷']]}
+                />
+              </div>
+            </SettingsRow>
+            <SettingsRow label="主题" description="可选择内置浅色配色。暂不支持导入主题或管理自定义主题。" anchor="theme">
+              <div className="mc-theme-row p2-appearance__theme-row">
+                <ThemePicker
+                  selected={selected}
+                  mode={appliedMode}
+                  onChange={(id) => dispatch.setTheme(id)}
+                />
+              </div>
+            </SettingsRow>
           </SettingsCard>
         </SettingsSection>
-      ) : null}
+
+        <SettingsSection title="独立窗口" description="将 Pivot 作为独立窗口使用，或安装到桌面与主屏幕。" anchor="install-window" className="p2-appearance__section">
+          <InstallWindowRow />
+        </SettingsSection>
+
+        {/* Multica InterfaceTextSection (appearance-tab.tsx:809-849). */}
+        <SettingsSection title="界面文字" description="菜单、按钮、列表、侧边栏和标题。" anchor="ui-text" className="p2-appearance__section">
+          <SettingsCard>
+            <SettingsRow label="西文字体" anchor="ui-latin-font">
+              <AppearanceSelect
+                ariaLabel="西文字体"
+                value={uiFont}
+                options={latinOptions(false)}
+                onChange={(next) => setUiFont(next as UiFont)}
+              />
+            </SettingsRow>
+            <SettingsRow label="中文字体" description="汉字字形；日文、韩文跟着这里走。" anchor="ui-cjk-font">
+              <AppearanceSelect
+                ariaLabel="中文字体"
+                value={uiCjkFont}
+                options={cjkOptions(false)}
+                minMenuWidth={320}
+                onChange={(next) => setUiCjkFont(next as CjkFont)}
+              />
+            </SettingsRow>
+            <SettingsRow label="字号" description="只调整文字大小，间距和布局不变。" anchor="font-size">
+              <AppearanceSlider
+                label="字号"
+                sizes={FONT_SIZES}
+                value={fontSize}
+                isDefault={fontSize === DEFAULT_FONT_SIZE}
+                onChange={setFontSize}
+              />
+            </SettingsRow>
+          </SettingsCard>
+        </SettingsSection>
+
+        {/* Multica ContentTextSection (appearance-tab.tsx:897-1011). */}
+        <SettingsSection title="内容文字" description="任务描述、评论、对话和文档里的正文。" anchor="content-text" className="p2-appearance__section">
+          <SettingsCard>
+            <div
+              className="mc-appearance-content-sample rich-text-editor p2-appearance__sample"
+              data-appearance-content-sample=""
+              style={sampleStyle}
+            >
+              <p>描述和评论需要整段阅读，可以换成更适合阅读的字体；列表和按钮仍然保持紧凑。</p>
+            </div>
+            <SettingsRow label="西文字体" anchor="content-latin-font">
+              <AppearanceSelect
+                ariaLabel="西文字体"
+                value={contentFont}
+                options={latinOptions(true)}
+                onChange={(next) => setContentFont(next as UiFont | typeof FOLLOW_UI)}
+              />
+            </SettingsRow>
+            <SettingsRow label="中文字体" description="汉字字形；日文、韩文跟着这里走。" anchor="content-cjk-font">
+              <AppearanceSelect
+                ariaLabel="中文字体"
+                value={contentCjkFont}
+                options={cjkOptions(true)}
+                minMenuWidth={320}
+                onChange={(next) => setContentCjkFont(next as CjkFont | typeof FOLLOW_UI)}
+              />
+            </SettingsRow>
+            <SettingsRow label="代码字体" description="代码块、行内代码和日志。" anchor="code-font">
+              <AppearanceSelect
+                ariaLabel="代码字体"
+                value={codeFont}
+                options={codeOptions}
+                onChange={(next) => setCodeFont(next as CodeFont)}
+              />
+            </SettingsRow>
+            <SettingsRow label="字号" description="只改内容文字，默认跟随界面。" anchor="content-size">
+              <AppearanceSlider
+                label="字号"
+                sizes={CONTENT_SIZES}
+                value={contentSizeValue}
+                isDefault={followUi}
+                onChange={setContentSize}
+              />
+            </SettingsRow>
+            <SettingsRow label="跟随界面字号" description="关闭后可为正文单独设置字号。" anchor="content-size-follow">
+              <McSwitch
+                aria-label="跟随界面字号"
+                checked={followUi}
+                onClick={() => setContentSize(followUi ? fontSize : FOLLOW_UI)}
+              />
+            </SettingsRow>
+            <SettingsRow label="行高" description="正文段落的行间距离。" anchor="content-leading">
+              <div className="p2-appearance__segmented">
+                <SegmentedToggle<LeadingChoice>
+                  ariaLabel="行高"
+                  value={contentLeading}
+                  onChange={setContentLeading}
+                  buttonClassName="px-3 py-1 text-label"
+                  options={[
+                    ['compact', '紧凑'],
+                    ['default', '标准'],
+                    ['relaxed', '宽松'],
+                  ]}
+                />
+              </div>
+            </SettingsRow>
+          </SettingsCard>
+        </SettingsSection>
+
+        <SettingsSection title="布局与辅助功能" description="调整信息密度、动效和对比度。" anchor="layout" className="p2-appearance__section">
+          <SettingsCard>
+            <SettingsRow
+              label="信息密度"
+              description="调整桌面侧边栏、对话历史和搜索结果的行间距。"
+              anchor="density"
+            >
+              <div className="p2-appearance__segmented">
+                <SegmentedToggle<Density>
+                  ariaLabel="信息密度"
+                  value={density}
+                  onChange={(next) => setDisplayOption('density', next)}
+                  buttonClassName="px-3 py-1 text-label"
+                  options={[
+                    ['compact', '紧凑'],
+                    ['default', '标准'],
+                    ['comfortable', '宽松'],
+                  ]}
+                />
+              </div>
+            </SettingsRow>
+            <SettingsRow
+              label="减少动态效果"
+              description="关闭动画和过渡效果。未开启此选项时，仍遵循系统设置。"
+              anchor="reduce-motion"
+            >
+              <McSwitch
+                aria-label="减少动态效果"
+                checked={reduceMotion}
+                onClick={() => setDisplayOption('reduceMotion', !reduceMotion)}
+              />
+            </SettingsRow>
+            <SettingsRow
+              label="提高对比度"
+              description="次要文字更深，边框更明显。"
+              anchor="high-contrast"
+            >
+              <McSwitch
+                aria-label="提高对比度"
+                checked={highContrast}
+                onClick={() => setDisplayOption('highContrast', !highContrast)}
+              />
+            </SettingsRow>
+          </SettingsCard>
+        </SettingsSection>
+
+        {schemaItems.length > 0 ? (
+          <SettingsSection title="界面参数" description="由服务端下发的界面参数。" anchor="schema" className="p2-appearance__section">
+            <SettingsCard>
+              {schemaItems.map((it) => (
+                <SettingsRow
+                  key={it.key}
+                  label={it.schema.title || it.key}
+                  description="由服务端下发的界面参数。"
+                  anchor={it.key}
+                >
+                  <input
+                    className="settings-row__input p2-input"
+                    aria-label={it.schema.title || it.key}
+                    defaultValue={String(it.schema.description || '')}
+                    onBlur={(e) => void dispatch.saveUiSetting(it.key, { ...it.schema, value: e.target.value })}
+                  />
+                </SettingsRow>
+              ))}
+            </SettingsCard>
+          </SettingsSection>
+        ) : null}
+      </div>
     </SettingsTab>
   )
 }
-

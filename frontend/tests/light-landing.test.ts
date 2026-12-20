@@ -7,11 +7,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { WorkItemDto } from '../src/contracts/api'
 import MissionControlStage from '../src/features/mission/MissionControlStage'
 import { MissionBoardColumn } from '../src/features/mission/MissionBoardColumn'
-import { MissionComposer } from '../src/features/mission/MissionComposer'
 import { MissionCard } from '../src/features/mission/MissionCard'
 import { CardSheet } from '../src/features/mission/CardSheet'
 import { cardActions } from '../src/features/mission/cardActions'
-import { composerStatusLine } from '../src/features/mission/composerStatus'
 import { buildMissionProjection } from '../src/features/mission/missionProjection'
 import { classifyBucket, isBlocked, MISSION_FILTERS, countMissionBuckets, endedColumnCount } from '../src/lib/missionCounts'
 import { statusOf } from '../src/ui/StatusIcon'
@@ -29,12 +27,6 @@ function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
     goal: '任务目标', latest_result: '结论', blocker: null, next_action: null, artifacts: [], iteration: 1,
     parent_task_id: null, after_task_id: null, created_at: '', updated_at: '', ...overrides,
   }
-}
-const noopComposer: Parameters<typeof MissionComposer>[0] = {
-  connected: true, activeTurnId: null, seedText: '', tasks: [], preferences: {},
-  transport: { attachmentPreview: () => '' }, onUpload: async () => ({ handle: 'h', title: 't', media_type: 'text/plain' as const, size: 1 }),
-  onSend: async () => ({ message_id: 'm', session_id: 's', client_message_id: 'c', turn_id: 't', status: 'pending' as const, duplicate: false }),
-  onConfigureModel: () => undefined,
 }
 const stage = (overrides: Record<string, unknown> = {}, mission?: Record<string, unknown>) => renderToStaticMarkup(createElement(MissionControlStage, {
   view: { ...INITIAL_STATE, ...overrides }, dispatch: {} as never, theme: 'light-frost', mission: mission as never,
@@ -254,26 +246,8 @@ describe('E5 silent card and 320×240 confirmation host', () => {
 })
 
 describe('cabin / disconnect copy', () => {
-  const render = (props: Partial<typeof noopComposer> = {}) => renderToStaticMarkup(createElement(MissionComposer, { ...noopComposer, ...props }))
-  it('locks the two placeholders and truly disables Send offline', () => {
-    expect(render()).toContain('placeholder="下发指令，@ 引用任务，/ 快捷操作…"')
-    expect(render({ connected: false })).toContain('placeholder="控制面未连接，暂不可发送"')
-    expect(render({ connected: false })).toContain('mission-composer__submit" aria-label="发送" disabled=""')
-    expect(render({ connected: false })).not.toContain('textarea disabled=""')
-  })
-  it('uses official running / queued StatusRow sentences and keeps sending while running', () => {
-    expect(render({ activeTurnId: 't1', activeTurnStatus: 'processing', seedText: '继续' })).toContain('运行中·下一条指令将排队')
-    expect(render({ activeTurnId: 't1', activeTurnStatus: 'processing', seedText: '继续' })).not.toContain('mission-composer__submit" aria-label="发送" disabled=""')
-    const line = composerStatusLine({
-      connected: true, sending: false, error: null, hint: null, hasFailedAttachment: false,
-      activeTurnId: 't1', activeTurnStatus: 'pending', dispatchedTurnId: null,
-      receipt: { message_id: 'm', session_id: 's', client_message_id: 'c', turn_id: 't1', status: 'processing', duplicate: false },
-    })
-    expect(line).toBe('已排队·将在当前任务内发送')
-    expect(render()).not.toContain('主脑处理中')
-  })
   it('has no Stop / 停止 / 中断 and uses ink for Send/CTA', () => {
-    for (const html of [render(), render({ connected: false }), stage({ connected: true, items: [item({ state: 'working' })] })]) {
+    for (const html of [stage({ connected: true, items: [item({ state: 'working' })] })]) {
       for (const word of ['>停止</button>', '>中断</button>', 'Stop']) expect(html).not.toContain(word)
     }
     expect(css).toMatch(/\.mission-composer__submit \{[^}]*background: var\(--cta\)/)
@@ -359,15 +333,8 @@ describe('§A / §B structural assertions', () => {
     // SA-33 tighten: the left 「工作」rail is dispatch-only; the global turn log is gone from the stage.
     expect(stage).not.toContain('data-left-dispatch')
     expect(stage).not.toContain('className="chat-content-lane"')
-    const composer = readFileSync(new URL('../src/features/mission/MissionComposer.tsx', import.meta.url), 'utf8')
-    expect(composer).not.toContain('打开主脑模型工作台')
-    expect(composer).toContain("document.addEventListener('pointerdown', onPointerDown, true)")
-    expect(composer).toContain("document.addEventListener('keydown', onEscape, true)")
-    expect(composer).toContain('data-slot="composer-shell"')
-    expect(composer).toContain('is-picker-open')
     for (const word of ['T3', 'Orca', 'Stop', 'WorkBuddy', 'Atom']) {
       expect(stage).not.toContain('>' + word + '<')
-      expect(composer).not.toContain(word)
       expect(css).not.toContain(word)
     }
   })

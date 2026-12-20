@@ -18,7 +18,7 @@ export function useMobilePanel() {
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing) { event.preventDefault(); dismiss() }
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) { event.preventDefault(); dismiss() }
     }
     const media = window.matchMedia('(max-width: 900px)')
     const sync = () => { if (!media.matches) dismiss() }

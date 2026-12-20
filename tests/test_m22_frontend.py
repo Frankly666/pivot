@@ -24,11 +24,6 @@ def test_timeline_reads_the_existing_detail_endpoint_through_transport() -> None
     assert "/user/tasks/${encodeURIComponent(taskId)}" in transport
     assert "fetchTaskDetail" in transport
     assert "/user/artifacts/${encodeURIComponent(sha256)}" in transport
-    hook = read("features/mission/useTaskEvents.ts")
-    assert "transport.fetchTaskDetail" in hook
-    timeline = read("features/mission/TaskTimeline.tsx")
-    assert "TIMELINE_COLLAPSED = 8" in timeline
-    assert "isHeartbeatEvent" in timeline and "sortEvents" in timeline
     # The wall re-reads the open detail from the live row, so an SSE task push refreshes the steps.
     host = read("features/mission/OrcaChatHost.tsx")
     assert "detailKey = selectedItem" in host and "taskId, detailKey, retry" in host
@@ -69,7 +64,6 @@ def test_markdown_is_react_elements_and_links_only_http() -> None:
     # Card summaries stay inline; the detail body and the report use block rendering.
     card = read("features/mission/MissionCard.tsx")
     assert "card__line" in card and "<Markdown" not in card
-    assert "<Markdown" in read("features/mission/MissionTaskModal.tsx")
     chat = read("features/mission/OrcaMessageRow.tsx")
     assert "ReactMarkdown" in chat and "isSafeLink(href)" in chat
     assert "img:" in chat and "<img" not in chat
@@ -81,16 +75,8 @@ def test_wording_is_shared_and_chinese() -> None:
     for word in ("只读", "改代码", "对外发布", "已失败", "已取消", "事件"):
         assert word in labels, word
     card = read("features/mission/MissionCard.tsx")
-    modal = read("features/mission/MissionTaskModal.tsx")
-    # One source of truth for the state word on both surfaces: neither declares its own table.
-    assert "from '../../lib/labels'" in modal
-    assert "const STATE_LABELS" not in card and "const STATE_LABELS" not in modal
-    assert "const ACCESS_LABELS" not in modal
-    # Official E5 head is icon + short state word + P0/P1 + title; plugin id only in the facts row.
-    assert "mission-task-meta__plugin" not in modal
+    assert "const STATE_LABELS" not in card
     assert "card__head" in card and "card__goal" in card and "card__meta-text" not in card
-    assert "accessLabel(item.access)" in modal
-    assert "<dt>插件</dt>" in modal
 
 
 def test_quick_input_id_is_not_followup() -> None:

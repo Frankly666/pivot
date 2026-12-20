@@ -82,8 +82,9 @@ def test_producer_ingest_round_trip_get_task(database: str):
     ledger = Ledger(database)
     try:
         wid = _enroll(ledger)
-        task = ledger.create_task("k_diff", TaskSpec(title="改文件", goal="编辑源码", plugin="research", access="worktree"))
-        claim = ledger.claim_job(wid, 1)
+        pin = {"key": "fixture", "base_sha": "a" * 40}
+        task = ledger.create_task("k_diff", TaskSpec(title="改文件", goal="编辑源码", plugin="research", access="worktree", repo="fixture", repo_pin=pin))
+        claim = ledger.claim_job(wid, 1, pinned_repos={"fixture": pin["base_sha"]})
         assert claim.job_id and claim.lease_token
         fencing = claim.envelope["fencing_token"]
         detail = {

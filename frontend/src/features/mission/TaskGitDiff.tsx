@@ -5,6 +5,7 @@ import type { GitFileBody } from '../../contracts/gitEvidence'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { NATIVE_CHAT_DIFF_RENDER_OPTIONS, warmNativeChatDiffHighlighter } from '../../vendor/orca/src/renderer/src/components/native-chat/tools/diffs/native-chat-diff-worker-pool'
 import { TaskGitCounts, type GitLineCounts } from './TaskGitCounts'
+import './taskGitEvidence.css'
 
 // Orca v1.4.310 NativeChatDiffCardBody: same stacked classic diff,
 // no inner file heading and matching chat tokens. No EditProvider or actions.
@@ -75,8 +76,8 @@ function HunkSection({ diff, hunk, initial, options }: {
   const start = hunk.additionCount ? hunk.additionStart : hunk.deletionStart
   const size = hunk.additionCount || hunk.deletionCount
   const range = size > 1 ? `${start}–${start + size - 1}` : String(start)
-  return <details className="task-git-hunk" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><ChevronDown size={14} aria-hidden /><span>第 {range} 行</span>
+  return <details className="task-git-hunk" open={open} data-hunk-range={range} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary><ChevronDown size={16} aria-hidden /><span>第 {range} 行</span>
       {!diff.isPartial && <TaskGitCounts counts={{ added: hunk.additionLines, deleted: hunk.deletionLines }} />}
     </summary>
     {open && <HunkBody diff={diff} hunk={hunk} options={options} />}
@@ -109,11 +110,11 @@ export default function TaskGitDiff({ file, selected, wrap, onCounts }: {
   useEffect(() => onCounts?.(counts), [counts, onCounts])
   if (selected === 'file') {
     const which = side(path, after ?? before)
-    if (!which || which.contents === '') return <p data-task-git-empty-file="">空文件</p>
+    if (!which || which.contents === '') return <p className="task-git-status" data-task-git-empty-file="">空文件</p>
     return <File file={which} options={fileOptions} style={style} />
   }
   if (emptyChange) {
-    return <p data-task-git-empty-file="">{file.status === 'added' ? '新增空文件' : '删除空文件'}</p>
+    return <p className="task-git-status" data-task-git-empty-file="">{file.status === 'added' ? '新增空文件' : '删除空文件'}</p>
   }
   if (!diff) return <p className="task-git-note" role="status">无法显示逐行改动。可以切换到「查看文件」。</p>
   if (!diff.hunks.length) return <p className="task-git-note" role="status">没有可显示的逐行差异。</p>

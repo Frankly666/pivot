@@ -4,17 +4,6 @@
  * re-anchored to [data-orca-chat] / [data-orca-chat-portal] so Orca's light/dark tokens and
  * base rules cannot reach Pivot2's left rail, board, settings, HUD or Multica overlays.
  * Tailwind's generated utilities are scoped by tailwind.orca.config.js (`important` selector). */
-@source "../vendor/orca/src/renderer/src/components/native-chat";
-@source "../vendor/orca/src/renderer/src/components/ui/collapsible.tsx";
-@source "../vendor/orca/src/shared/native-chat";
-@source "../vendor/orca/src/shared/orchestration/dock";
-@source "../features/mission/OrcaChatTranscript.tsx";
-@source not "../**/*.test.{ts,tsx}";
-@source not "../vendor/orca/**/*.test.{ts,tsx}";
-@source not "../vendor/orca/**/*.spec.{ts,tsx}";
-
-
-
 /* A matching chat can use a different scheme from the document; portaled menus stay outside it. */
 @custom-variant dark (&:is(.dark *:not(:where([data-native-chat-scheme='light'], [data-native-chat-scheme='light'] *)), [data-native-chat-scheme='dark'], [data-native-chat-scheme='dark'] *));
 

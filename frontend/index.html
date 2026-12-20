@@ -4,36 +4,24 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#fafafa" />
-    <script>
-      /* Keep these first-paint defaults aligned with lib/appearance.ts and lib/prefs.ts. */
-      (function () {
-        function read(key) {
-          try { return window.localStorage.getItem('pivot2.' + key) } catch (e) { return null }
-        }
-        var root = document.documentElement
-        var theme = read('theme')
-        var material = read('material')
-        var mode = read('appearanceMode')
-        var density = read('density')
-        if (theme === 'light' || theme === 'light-paper' || theme === 'light-pure') root.dataset.theme = theme
-        if (material === 'B' || material === 'C') root.dataset.material = material
-        if (density === 'compact' || density === 'comfortable') root.dataset.density = density
-        if (read('reduceMotion') === 'true') root.dataset.reducedMotion = 'true'
-        if (read('highContrast') === 'true') root.dataset.contrast = 'high'
-        var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-        root.classList.toggle('dark', dark)
-        root.style.colorScheme = dark ? 'dark' : 'light'
-        document.querySelector('meta[name=theme-color]').content = dark ? '#111111' : '#fafafa'
-      })()
-    </script>
-    <link rel="icon" type="image/svg+xml" href="./images/pivot-icon.svg" />
+    <style>
+      .pivot-boot { min-height: 100svh; display: grid; place-items: center; gap: 12px; color: #17243b; background: #f8f9fc; font: 500 15px/1.5 system-ui, sans-serif; }
+      .pivot-boot__mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: #fff; background: #2563eb; font-weight: 800; }
+      @media (prefers-color-scheme: dark) { .pivot-boot { color: #e8edf5; background: #111820; } }
+    </style>
+    <link rel="icon" type="image/svg+xml" href="/assets/pivot-icon.svg" />
     <link rel="manifest" crossorigin="use-credentials" href="/assets/pivot-v1.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/pivot-v1-180.png" />
     <meta name="apple-mobile-web-app-title" content="Pivot" />
     <title>Pivot · 总控台</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="pivot-boot" role="status" aria-live="polite">
+        <span class="pivot-boot__mark" aria-hidden="true">P</span>
+        <span>正在加载 Pivot…</span>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

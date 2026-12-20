@@ -12,9 +12,14 @@ from deploy import preview
 
 
 class PrivatePreviewTest(unittest.TestCase):
+    def setUp(self):
+        # Exercise the Linux installer contract on developer Macs as a unit.
+        self.enterContext(patch.object(preview.sys, "platform", "linux"))
+        self.enterContext(patch.object(preview.platform, "machine", return_value="x86_64"))
+
     def test_links_stop_before_first_child_or_external_change(self):
         with tempfile.TemporaryDirectory() as parent:
-            folder = Path(parent)
+            folder = Path(parent).resolve()
             state = folder / "private-data"
             outside = folder / "external"
             outside.mkdir(mode=0o700)
@@ -45,7 +50,7 @@ class PrivatePreviewTest(unittest.TestCase):
 
     def test_regular_private_tree(self):
         with tempfile.TemporaryDirectory() as parent:
-            state = Path(parent)
+            state = Path(parent).resolve()
             (state / "postgres").mkdir()
             (state / "postgres/PG_VERSION").write_text("16")
             preview.preflight(state)
@@ -56,7 +61,7 @@ class PrivatePreviewTest(unittest.TestCase):
 
     def test_missing_database_never_recreates_cluster(self):
         with tempfile.TemporaryDirectory() as parent:
-            state = Path(parent)
+            state = Path(parent).resolve()
             (state / "settings.json").write_text('{"port": 18771}')
             for key in ("console", "postgres", "gateway", "owner"):
                 preview.private_write(state / (key + ".key"), "x" * 43)
@@ -68,7 +73,7 @@ class PrivatePreviewTest(unittest.TestCase):
 
     def test_wrong_postgres_version_does_not_consume_first_install(self):
         with tempfile.TemporaryDirectory() as parent:
-            root = Path(parent)
+            root = Path(parent).resolve()
             lock = root / "deploy/magpie-release.lock"
             binary = root / "bin/magpie"
             dist = root / "frontend/dist/index.html"
@@ -92,13 +97,13 @@ class PrivatePreviewTest(unittest.TestCase):
                 self.assertEqual({item.name for item in state.iterdir()}, {".lock"})
 
     def test_magpie_output_never_opens_a_log(self):
-        with tempfile.TemporaryDirectory() as parent, patch.object(preview, "STATE", Path(parent)), \
+        with tempfile.TemporaryDirectory() as parent, patch.object(preview, "STATE", Path(parent).resolve()), \
                 patch.object(preview.subprocess, "Popen") as child:
             child.return_value.poll.return_value = 1
             with self.assertRaisesRegex(preview.Blocked, "请检查体验包及本机端口"):
                 with preview.service("magpie", ["fixture"], {}, [], wait=0):
                     self.fail("did not start")
-            self.assertFalse(list(Path(parent).iterdir()))
+            self.assertFalse(list(Path(parent).resolve().iterdir()))
             self.assertEqual(child.call_args.kwargs["stdout"], preview.subprocess.DEVNULL)
             self.assertEqual(child.call_args.kwargs["stderr"], preview.subprocess.DEVNULL)
 
@@ -152,7 +157,7 @@ class PrivatePreviewTest(unittest.TestCase):
             return httpx.Response(200, json={"ok":True}, headers={"set-cookie": expected})
 
         with tempfile.TemporaryDirectory() as parent:
-            key_file = Path(parent) / "console.key"
+            key_file = Path(parent).resolve() / "console.key"
             key_file.write_text(console_key)
             key_file.chmod(0o600)
             settings = replace(AppSettings.from_env(), model_console_backend="http://127.0.0.1:18774",

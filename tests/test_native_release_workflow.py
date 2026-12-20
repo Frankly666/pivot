@@ -19,7 +19,7 @@ ATTEST = SPEC["jobs"]["attest"]
 SHA = "1" * 40
 TREE = "2" * 40
 INDEX = {
-    "v": 1, "source": "github-immutable-v1", "repository": "Frankly666/pivot-agent-console",
+    "v": 1, "source": "github-immutable-v1", "repository": "Frankly666/pivot",
     "repository_id": 1487027785, "tag": "v0.1.0", "version": "0.1.0", "commit": SHA,
     "tree": TREE, "source_name": "pivot-0.1.0-linux-amd64-source.tar",
     "source_sha256": "3" * 64,
@@ -184,7 +184,7 @@ class NativeReleaseWorkflow(unittest.TestCase):
         # Exercise the template's Python offline with no credentials or HTTP connection.
         from unittest.mock import patch
         code = gates[3]["run"].split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
-        repo = {"id": 1487027785, "full_name": "Frankly666/pivot-agent-console",
+        repo = {"id": 1487027785, "full_name": "Frankly666/pivot",
                 "visibility": "public", "archived": False}
         item = {"tag_name": "v0.0.6", "prerelease": True, "draft": False}
         for status, pages, releases, ok in (
@@ -260,12 +260,12 @@ class NativeReleaseWorkflow(unittest.TestCase):
             target.parent.mkdir()
             cold = {k: v for k, v in INDEX.items() if k != "manifest"}
             cold.update(source="github-foundation-only-v1", run_id=7, run_attempt=1, sequence=2,
-                        source_size=42, previous_index_sha256="5"*64, schema="0003", worker_protocol=1,
+                        source_size=42, previous_index_sha256="5"*64, schema="0004", worker_protocol=1,
                         published_at="2026-01-01T00:00:00Z", foundation={"v": 1, "base_sha256": "6"*64})
             env = dict(GITHUB_RUN_ID="7", GITHUB_RUN_ATTEMPT="1", PREVIOUS_SHA="5"*64, KIND="foundation-only")
             for overrides, good in (({}, True), ({"run_id": 8}, False), ({"run_attempt": 2}, False),
                                     ({"previous_index_sha256": "4"*64}, False),
-                                    ({"schema": "0004"}, False), ({"manifest": INDEX["manifest"]}, False)):
+                                    ({"schema": "0005"}, False), ({"manifest": INDEX["manifest"]}, False)):
                 raw = canonical(cold | overrides)
                 target.write_bytes(raw)
                 self.run_gate(2, root, good, INDEX_SHA=hashlib.sha256(raw).hexdigest(), **env)

@@ -2,11 +2,12 @@ import { requestUuid } from '../../lib/ids'
 import { tabState } from '../../lib/prefs'
 import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { PanelLeft, SquarePen, X } from 'lucide-react'
+import { MessageCircle, PanelLeft, SquarePen, X } from 'lucide-react'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import type { MessageDto } from '../../contracts/api'
 import type { Thread } from '../../contracts/daily'
 import { getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
+import { PluginPage, PluginState, StatusDot } from '../shared/PluginPage'
 import { OrcaComposer } from '../../features/mission/OrcaComposer'
 import { OrcaMessageRow } from '../../features/mission/OrcaMessageRow'
 import { PromptBubble, type PromptPreview } from '../../features/mission/PromptBubble'
@@ -196,6 +197,7 @@ export default function Daily() {
   const outbox = useDailyOutbox(id)
   const [expanded,toggle] = useState(() => tabState.getItem('pivot.daily.fold') !== '1')
   const [threads,list] = useState<Thread[]>([])
+  const [threadsReady,setThreadsReady] = useState(false)
   const [error,setError] = useState(false)
   const [rev,change] = useState(0)
   const reload = useCallback(() => change(v => v+1),[])
@@ -225,9 +227,16 @@ export default function Daily() {
   useEffect(() => {
     tabState.setItem(threadKey,id)
     const abort = new AbortController()
-    void api.threads(abort.signal).then(rows => { list(rows); setError(false) })
-      .catch(() => { if (!abort.signal.aborted) setError(true) })
-    return () => abort.abort()
+    let timedOut = false
+    const timeout = window.setTimeout(() => {
+      timedOut = true
+      abort.abort('timeout')
+    }, 15_000)
+    void api.threads(abort.signal).then(rows => {
+      list(rows); setError(false); setThreadsReady(true)
+    }).catch(() => { if (!abort.signal.aborted || timedOut) setError(true) })
+      .finally(() => window.clearTimeout(timeout))
+    return () => { window.clearTimeout(timeout); abort.abort() }
   },[id,rev])
   const [threadCount, setThreadCount] = useState(THREAD_BATCH)
   const selected = threads.find(t => t.id === id)
@@ -236,34 +245,38 @@ export default function Daily() {
   if (selected && !shownThreads.includes(selected)) shownThreads.push(selected)
   const hiddenThreads = threads.length - shownThreads.length
   const threadList = <>
-    <button onClick={() => selectThread(requestUuid())}><SquarePen size={16}/>新建对话</button>
+    <button type="button" className="p2p-btn daily-new" onClick={() => selectThread(requestUuid())}><SquarePen size={16} aria-hidden />新建对话</button>
     <h2>历史对话</h2>
-    {error ? <button onClick={reload}>读取失败，重试</button> : shownThreads.map(t =>
-      <button key={t.id} title={t.title} aria-current={t.id===id ? 'page' : undefined}
+    {error && <PluginState variant="error" compact title="历史对话读取失败"
+      description="请检查连接后重试。" onRetry={reload} retryLabel="重试" />}
+    {!error && !threadsReady && <PluginState variant="loading" compact title="正在读取历史对话…" />}
+    {!error && threadsReady && !threads.length && <PluginState variant="empty" compact title="还没有历史对话"
+      description="开始提问后，对话会保存在这里。" />}
+    {!error && threadsReady && shownThreads.map(t =>
+      <button type="button" className="daily-thread" key={t.id} title={t.title} aria-current={t.id===id ? 'page' : undefined}
         onClick={() => selectThread(t.id)}><span>{t.title}</span></button>)}
-    {!error && hiddenThreads > 0 && <button type="button" data-older-threads
+    {!error && threadsReady && hiddenThreads > 0 && <button type="button" className="p2p-btn p2p-btn--ghost daily-more" data-older-threads
       onClick={() => setThreadCount(count => count + THREAD_BATCH)}>查看更多对话（还有 {hiddenThreads} 条）</button>}
-    {!error && !threads.length && <p>开始提问后，对话会保存在这里。</p>}
   </>
-  return <div className="daily">
+  return <PluginPage split className="daily" aria-label="对话">
     {mobile ? <dialog className="daily-drawer" ref={history} aria-label="历史对话"
       onCancel={event => { event.preventDefault(); closeHistory() }}
       onClick={event => { if (event.target === event.currentTarget) closeHistory() }}>
       <aside className="daily-history">
-        <button className="daily-dismiss" aria-label="关闭历史对话" onClick={closeHistory}><X size={18}/></button>
+        <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon daily-dismiss" aria-label="关闭历史对话" onClick={closeHistory}><X size={16} aria-hidden /></button>
         <div>{threadList}</div>
       </aside>
-    </dialog> : expanded && <aside className="daily-history">{threadList}</aside>}
-    <section className="daily-main">
+    </dialog> : expanded && <aside className="daily-history" aria-label="历史对话">{threadList}</aside>}
+    <section className="daily-main" aria-label="当前对话">
       <header>
-        <button aria-label="切换历史对话" ref={trigger} aria-expanded={mobile ? drawer : expanded}
-          aria-haspopup={mobile ? 'dialog' : undefined} onClick={toggleHistory}><PanelLeft size={17}/></button>
-        <strong>{title || '新对话'}</strong>
-        {(mobile || !expanded) && <button aria-label="新建对话" onClick={() => choose(requestUuid())}><SquarePen size={17}/></button>}
+        <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon daily-toggle" aria-label="切换历史对话" ref={trigger} aria-expanded={mobile ? drawer : expanded}
+          aria-haspopup={mobile ? 'dialog' : undefined} onClick={toggleHistory}><PanelLeft size={16} aria-hidden /></button>
+        <strong title={title || '新对话'}>{title || '新对话'}</strong>
+        {(mobile || !expanded) && <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon daily-toggle" aria-label="新建对话" onClick={() => choose(requestUuid())}><SquarePen size={16} aria-hidden /></button>}
       </header>
       <Conversation key={id} id={id} reload={reload} {...outbox}/>
     </section>
-  </div>
+  </PluginPage>
 }
 
 function Conversation({ id, reload, pending, recovered, send, confirm, refreshMarkers }: { id: string; reload: () => void } & ReturnType<typeof useDailyOutbox>) {
@@ -304,6 +317,11 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
     let alive = true
     let sequence = 0
     const abort = new AbortController()
+    let timedOut = false
+    const timeout = window.setTimeout(() => {
+      timedOut = true
+      abort.abort('timeout')
+    }, 15_000)
     const sync = async () => {
       const seq = ++sequence
       try {
@@ -311,12 +329,12 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
         if (!alive || seq !== sequence) return
         confirm(messages); update(messages); setReady(true); disconnect(false)
         if (messages.length) reload()
-      } catch { if (alive && seq === sequence) disconnect(true) }
+      } catch { if (alive && seq === sequence && (!abort.signal.aborted || timedOut)) disconnect(true) }
     }
     resync.current = sync
     void sync()
     const close = api.followDaily(id, sync, (turn,text) => delta({turn,text}), () => disconnect(true))
-    return () => { alive=false; abort.abort(); close() }
+    return () => { alive=false; window.clearTimeout(timeout); abort.abort(); close() }
   }, [id, revision, reload, confirm])
   useEffect(() => {
     if (!active && !waiting && !recovered.length) return
@@ -342,7 +360,8 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
     else if (!restored.current && saved) el.scrollTop = Number(saved)
     restored.current = true
   },[position,rows,stream,ready,pending.length,recovered.length,reading])
-  const empty = ready && !rows.length && !pending.length && !recovered.length
+  const hasTranscript = rows.length > 0 || pending.length > 0 || recovered.length > 0
+  const empty = ready && !offline && !hasTranscript
   const retry = () => refresh(n => n+1)
   const abandonTargets = abandonKeys === null
     ? null
@@ -358,49 +377,57 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
     refreshMarkers()
   }
   return <div className="daily-chat native-chat-appearance" data-orca-chat="" data-native-chat-root="true"
-    data-native-chat-scheme={scheme} data-empty={empty}>
-    {offline && <div role="alert">对话连接已断开 <button onClick={retry}>重新连接</button></div>}
-    {!ready && !offline && <p role="status">读取对话中…</p>}
-    {empty ? <div className="daily-welcome"><h1>想聊点什么？</h1></div> :
-      <div className="daily-scroll" ref={scroller} data-reading-history={reading || undefined} onScroll={({currentTarget: el}) => {
+    data-native-chat-scheme={scheme} data-empty={empty} data-offline={offline || undefined}>
+    {offline && <PluginState variant="offline" compact={hasTranscript} className="daily-offline"
+      title="对话连接已断开"
+      description={hasTranscript ? '消息可能尚未同步，请重新连接后核对。' : '消息可能尚未同步，请检查连接后重新连接。'}
+      onRetry={retry} retryLabel="重新连接" />}
+    {!ready && !offline && <PluginState variant="loading" compact title="读取对话中…" />}
+    {empty ? <PluginState variant="empty" className="daily-welcome" icon={MessageCircle} title="想聊点什么？"
+      description="提问后会保存在历史对话中。仅用于问答，不会创建任务或读取工作内容。" /> :
+      hasTranscript && <div className="daily-scroll" ref={scroller} data-reading-history={reading || undefined} onScroll={({currentTarget: el}) => {
         const away = el.scrollHeight-el.scrollTop-el.clientHeight >= 60
         if (away) rememberPosition(el.scrollTop, history.start)
         else forgetPosition()
       }}>
         <div className="daily-column" data-native-chat-transcript-column="">
-          {recovered.length > 0 && <div className="daily-recovery flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground" role="status" data-pending-recovery={recovered.length}>
-            <span>有 {recovered.length} 条发送待核对</span>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="min-h-11 underline" onClick={() => resync.current()}>重新核对</button>
-              {!confirmingAbandon && <button type="button" className="min-h-11 underline" data-abandon-pending onClick={() => setAbandonKeys(recovered.map(record => record.key))}>放弃本地跟踪</button>}
+          {recovered.length > 0 && <div className="daily-recovery p2p-notice p2p-notice--wait" role="group" aria-label="待核对发送" data-pending-recovery={recovered.length}>
+            <div className="daily-recovery__main">
+              <StatusDot tone="wait" role="status">有 {recovered.length} 条发送待核对</StatusDot>
+              <div className="daily-recovery__actions">
+                <button type="button" className="p2p-btn p2p-btn--ghost" onClick={() => resync.current()}>重新核对</button>
+                {!confirmingAbandon && <button type="button" className="p2p-btn p2p-btn--ghost" data-abandon-pending onClick={() => setAbandonKeys(recovered.map(record => record.key))}>放弃本地跟踪</button>}
+              </div>
             </div>
             {confirmingAbandon
-              ? <div className="basis-full flex flex-wrap items-center gap-2 text-left" role="group" aria-label="确认放弃本地跟踪">
+              ? <div className="daily-recovery__confirm" role="group" aria-label="确认放弃本地跟踪">
                   <span data-abandon-confirm>确认放弃当前线程的 {abandonCount} 条本地待核对标记？只删除本机标记，不代表服务端未受理，也不会自动重发；其他线程、其他条目和损坏标记不受影响。</span>
-                  <button type="button" className="min-h-11 underline" data-confirm-abandon onClick={confirmAbandon}>确认放弃本地跟踪</button>
-                  <button type="button" className="min-h-11 underline" data-cancel-abandon onClick={() => setAbandonKeys(null)}>取消</button>
+                  <div className="daily-recovery__actions">
+                    <button type="button" className="p2p-btn p2p-btn--ghost" data-confirm-abandon onClick={confirmAbandon}>确认放弃本地跟踪</button>
+                    <button type="button" className="p2p-btn p2p-btn--ghost" data-cancel-abandon onClick={() => setAbandonKeys(null)}>取消</button>
+                  </div>
                 </div>
-              : <p className="basis-full text-left" data-abandon-warning>放弃本地跟踪只清理本机待核对标记，不代表服务端未受理，也不会自动重发。</p>}
+              : <p className="daily-recovery__warning" data-abandon-warning>放弃本地跟踪只清理本机待核对标记，不代表服务端未受理，也不会自动重发。</p>}
           </div>}
           <EarlierRows history={history} noun="消息" onOlder={() =>
             rememberPosition(scroller.current?.scrollTop ?? 0, history.start - history.count)} />
           {history.shown.map(m => <article key={m.id} data-role={m.role}>
             <OrcaMessageRow message={{ id:m.id, role:m.role, text:m.text, turnId:m.turn_id,
               delivery:m.status, timestamp:Date.parse(m.created_at), tools:[], attachmentTitles:attachmentTitles(m) }}/>
-            {m.role === 'user' && m.status==='failed' && <button onClick={() => drafts.update(id,{text:m.text})}>重新编辑</button>}
+            {m.role === 'user' && m.status==='failed' && <button type="button" className="p2p-btn p2p-btn--ghost daily-reedit" onClick={() => drafts.update(id,{text:m.text})}>重新编辑</button>}
           </article>)}
           {stream && <OrcaMessageRow message={{id:partial.turn,role:'assistant',turnId:partial.turn,
             text:stream,timestamp:0,tools:[]}}/>}
-          {!stream && !offline && active?.status === 'processing' && <small role="status" className="text-muted-foreground">正在回答…</small>}
+          {!stream && !offline && active?.status === 'processing' && <StatusDot role="status" tone="accent" className="daily-answering">正在回答…</StatusDot>}
           {pending.map(p => <article key={p.client} data-role="user" data-outbox-state={p.accepted ? 'accepted' : 'sending'}>
             <PromptBubble {...p.preview} body={p.text}>
-              <small role="status" className="delivery">{p.accepted ? '已接收，等待同步' : '发送中'}</small>
+              <StatusDot role="status" tone={p.accepted ? 'wait' : 'accent'} className="delivery">{p.accepted ? '已接收，等待同步' : '发送中'}</StatusDot>
             </PromptBubble>
           </article>)}
         </div>
       </div>}
     <div className="daily-dock">
-      {reading && !empty && <button type="button" className="min-h-11 text-sm text-muted-foreground" onClick={() => {
+      {reading && !empty && <button type="button" className="p2p-btn p2p-btn--ghost daily-latest" onClick={() => {
         forgetPosition()
         history.reset()
         if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight

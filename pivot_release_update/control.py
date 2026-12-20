@@ -155,17 +155,19 @@ class ReleaseController:
             return block("notes_unverified")
         return view, Candidate(view, manifest, current, notes)
 
-    def refresh(self):
+    def refresh(self, *, force: bool = False):
         with self._gate:
-            if self.active or monotonic() < self._next or not self._check.acquire(blocking=False):
+            if self.active or (not force and monotonic() < self._next) or not self._check.acquire(blocking=False):
                 return
-            self._next = monotonic() + 10
+            self._next = monotonic() + (0 if force else 10)
         backoff = 0
         try:
             try:
                 state = self.supervisor.status()
                 if self.ready():
-                    view, candidate = self._assess(state, self.source.read_manifest())
+                    view, candidate = self._assess(
+                        state, self.source.read_manifest(force=force)
+                        if native_source(self.source, self.key) else self.source.read_manifest())
                 else:
                     view, candidate = ReleasePreview(state.current, "unconfigured"), None
             except (OSError, ValueError, UpdateError):
@@ -180,11 +182,21 @@ class ReleaseController:
         finally:
             self._check.release()
 
+    def wake(self):
+        """Request an immediate metadata check without waiting for the timer."""
+        self.refresh(force=True)
+
+    def refresh_now(self):
+        self.refresh(force=True)
+        return self.read()
+
     def poll(self, stop: Event, interval=300):
         if interval < 60:
             raise UpdateError("overfrequent release polling")
         while not stop.is_set():
             self.refresh()
+            # The IPC refresh action calls refresh_now directly. Waiting on
+            # the shutdown signal also interrupts a five-minute idle period.
             stop.wait(interval)
 
     def read(self):

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 // @ts-ignore -- Node builtin types are not in the app tsconfig; Vitest runs this file in Node.
 import { readFileSync } from 'node:fs'
 import { dockTiming, mix, reflowRows, taskDrawerWidth, type Slot } from '../src/features/mission/dockGeometry'
+import { revealAnchorIndex, revealScrollLeft } from '../src/features/mission/columnScrollTarget'
 
 const boardCss = readFileSync(new URL('../src/features/mission/desktopBoard.css', import.meta.url), 'utf8')
 const paletteCss = readFileSync(new URL('../src/styles/desktop-palette.css', import.meta.url), 'utf8')
@@ -20,6 +21,23 @@ function grid(count: number, columns: number): Slot[] {
 }
 
 describe('filtered board drawer', () => {
+  it('skips an empty leading lane when aligning a selected middle task', () => {
+    expect(revealAnchorIndex([false, false, true, true])).toBe(2)
+    expect(revealAnchorIndex([false, true, true, true])).toBe(1)
+    expect(revealAnchorIndex([true, false, true])).toBe(0)
+    expect(revealAnchorIndex([false, false, false])).toBe(0)
+  })
+
+  it('scrolls a selected fourth lane into the visible board slot after docking', () => {
+    const columns = [0, 1, 2, 3].map(index => ({ offsetLeft: index * 294, offsetWidth: 282 }))
+    // The first two lanes are empty. The completed lane is the first populated
+    // lane, so it should be placed at the board's leading edge when selected.
+    expect(revealScrollLeft(columns, [false, false, false, true], 3, 594)).toBe(882)
+    // With attention populated, completed follows it in the second slot. The
+    // empty local lane must not remain the anchor for this calculation.
+    expect(revealScrollLeft(columns, [false, false, true, true], 3, 594)).toBe(588)
+  })
+
   it('keeps the four-lane board and a single visible row on the simple timing', () => {
     expect(reflowRows([], [], 10).wrap).toBe(false)
     expect(reflowRows(grid(2, 2), grid(2, 2), 10).wrap).toBe(false)
@@ -90,6 +108,7 @@ describe('D29 desktop board alignment, lane layers and rail width', () => {
     expect(boardCss).toContain('flex: 1 1 0; min-width: 0; max-width: var(--desktop-board-lane-max);')
     expect(boardCss).toContain('width: calc(100% - var(--task-board-dock-width, 0px) - 8px);')
     expect(boardCss).toContain('scroll-padding-inline: var(--desktop-board-padding);')
+    expect(boardCss).toContain("content: ''; flex: none; width: var(--peek-follow-gap, 16px);")
     expect(workspaceCss).toContain('.pivot-workspace .board { overflow-x: auto; overscroll-behavior-x: contain; }')
   })
 

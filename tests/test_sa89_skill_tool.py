@@ -174,8 +174,8 @@ def test_case07_every_capability_route_declares_its_response(database: str, tmp_
                 assert "content" in operation["responses"]["200"], f"{method} {path}"
     additions = {'/api/v1/user/tasks/{tid}/equipment','/api/v1/user/terminals/{terminal_id}/return'}
     additions.update('/api/v1/user/'+route for route in ('executor-detection','daily','daily/{thread}','daily/{thread}/attachments','daily/{thread}/stop','daily/{thread}/stream'))
-    # Keep the original budget for all other paths. Enumerate each reviewed
-    # extension and its exact operations, not an entire route prefix.
+    # The public contract is maintained as a generated route set.  Internal
+    # health, Worker and admin endpoints are intentionally outside that file.
     reviewed = {
         "/api/v1/user/navigation": {"get", "put"},
         "/api/v1/user/schedules": {"get", "post"},
@@ -197,7 +197,15 @@ def test_case07_every_capability_route_declares_its_response(database: str, tmp_
         assert set(spec["paths"].get(path, {})) == methods, path
     additions.update(reviewed)
     assert additions <= set(spec["paths"])
-    assert len(set(spec["paths"]) - additions) <= 46
+    published = set(json.loads((ROOT / "docs/contracts/openapi.json").read_text()) ["paths"])
+    assert published <= set(spec["paths"])
+    assert set(spec["paths"]) - published == {
+        "/api/health", "/api/v1/admin/channels", "/api/v1/admin/join-codes",
+        "/api/v1/admin/plugins/reload", "/api/v1/admin/workers/{worker_id}/revoke",
+        "/api/v1/worker/artifacts/{sha256}", "/api/v1/worker/attachments/{handle}",
+        "/api/v1/worker/claim", "/api/v1/worker/enroll", "/api/v1/worker/events",
+        "/api/v1/worker/plugins/{name}/{sha256}.tar", "/api/v1/worker/terminals/sync",
+    }
 
 
 # ---------- S2: one assembly point ----------
@@ -386,7 +394,11 @@ def test_case14_router_dispatch_and_card_followup_go_through_the_same_assembly(d
     _seed(ledger)
     ledger.dispose()
     cli = _client(database, tmp_path)
-    parent = _ledger(database).create_task("seed", TaskSpec(title="t", goal="g", plugin="research", access="worktree", plugin_sha256="a" * 64))  # type: ignore[arg-type]
+    parent = _ledger(database).create_task(
+        "seed", TaskSpec(title="t", goal="g", plugin="research", access="worktree",
+                          repo="fixture", repo_pin={"key": "fixture", "base_sha": "a" * 40},
+                          plugin_sha256="a" * 64),
+    )  # type: ignore[arg-type]
     # A followup is a new task assembled for its own plugin's access tier: the readonly plugin carries only
     # readonly capabilities even though its parent is a worktree task, and inherits none of its equipment.
     created = cli.post(f"/api/v1/user/tasks/{parent.id}/followup", json={"plugin": "research", "goal": "more", "title": "more"}).json()

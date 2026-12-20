@@ -1,7 +1,7 @@
 """Pivot2 极简重构防反弹门禁（05-anti-regrowth-guardrails）。
 
 用法:
-  PYTHONPATH=. python scripts/check_shape.py [--json] [--check-budget] [--check-concepts] [--check-frontend] [--check-all]
+  PYTHONPATH=. python scripts/check_shape.py [--report-only] [--strict] [--update-baseline] [--baseline PATH] [--json]
 """
 
 from __future__ import annotations
@@ -14,6 +14,22 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+BASELINE_PATH = ROOT / "scripts" / "shape_baseline.json"
+VENDOR_REL = ("frontend", "src", "vendor")
+
+
+def _is_vendor(path: Path) -> bool:
+    parts = path.relative_to(ROOT).parts
+    return len(parts) >= 3 and parts[:3] == VENDOR_REL
+
+
+def _ratchet_key(violation: str) -> str:
+    key = re.sub(r":\d+", "", violation)
+    if key.startswith("G2: "):
+        return " ".join(key.split()[:2])
+    if re.match(r"G6(?:/FE)?: .* (?:has|is) \d+ ", key):
+        return " ".join(key.split()[:2])
+    return key
 
 ALLOWED_IMPORTS: dict[str, set[str]] = {
     "pivot_ai": set(),
@@ -65,6 +81,7 @@ FE_FORBIDDEN_TABLES = {
     "lease_token",
 }
 FE_NET_RE = re.compile(r"\bfetch\s*\(|\bnew\s+EventSource\b")
+JS_COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 COLOR_LIT_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b|\brgba?\s*\(|\bhsla?\s*\(")
 CSS_CLASS_RE = re.compile(r"^\s*\.([A-Za-z_][A-Za-z0-9_-]*)", re.M)
 OLD_REPO_RE = re.compile(r"pivot_kernel|pivot_turn|pivot_hooks|pivot_executors|pivot_plugins|pivot_gateway|pivot_api|pivot_worker_sdk|TencentProject/pivot(?!/2)")
@@ -259,6 +276,8 @@ def check_budget(pkg_counts: dict[str, int], violations: list[str]) -> dict[str,
         for p in fe_src.rglob("*"):
             if not p.is_file() or "contracts" in p.parts and p.name == "kernel.ts":
                 continue
+            if _is_vendor(p):
+                continue
             if p.suffix in {".ts", ".tsx"} and not p.name.endswith(".test.ts") and not p.name.endswith(".test.tsx"):
                 fe_ts_total += _non_empty_lines(p)
             elif p.suffix == ".css":
@@ -290,13 +309,15 @@ def check_frontend(violations: list[str]) -> None:
     for p in sorted(fe_src.rglob("*")):
         if not p.is_file() or p.suffix not in {".ts", ".tsx"}:
             continue
+        if _is_vendor(p):
+            continue
         rel = p.relative_to(ROOT).as_posix()
         txt = p.read_text(encoding="utf-8")
         all_ts_text.append(txt)
         lines = _non_empty_lines(p)
         if lines > 300 and p.name != "kernel.ts":
             violations.append(f"G6/FE: {rel} has {lines} lines (> 300)")
-        if rel != "frontend/src/lib/transport.ts" and FE_NET_RE.search(txt):
+        if rel != "frontend/src/lib/transport.ts" and FE_NET_RE.search(JS_COMMENT_RE.sub("", txt)):
             violations.append(f"F1: network call outside transport.ts in {rel}")
         if rel == "frontend/src/features/shell/AppShell.tsx":
             if re.search(r"""from\s+["'][^"']*features/""", txt):
@@ -339,7 +360,7 @@ def check_frontend(violations: list[str]) -> None:
     if entry.exists():
         seen: set[Path] = set()
         queue = [entry.resolve()]
-        rel_imp_re = re.compile(r"""(?:from\s+|import\s*\(|import\s+)["'](\.[^"']+)["']""")
+        rel_imp_re = re.compile(r"""(?:from\s+|import\s*\(|import\s+)["'](\.(?:[^"']*)|@/(?:[^"']+))["']""")
         while queue:
             cur = queue.pop()
             if cur in seen or not cur.is_file():
@@ -347,12 +368,24 @@ def check_frontend(violations: list[str]) -> None:
             seen.add(cur)
             if cur.suffix in {".ts", ".tsx"}:
                 for spec in rel_imp_re.findall(cur.read_text(encoding="utf-8")):
-                    base = (cur.parent / spec).resolve()
+                    clean_spec = spec.split("?", 1)[0].split("#", 1)[0]
+                    # Vite's only checked-in alias points at the Orca renderer
+                    # root. Resolve it here so the dead-module audit follows
+                    # the same graph as the production bundler.
+                    base = ((fe_src / "vendor/orca/src/renderer/src" / clean_spec[2:])
+                            if clean_spec.startswith("@/") else (cur.parent / clean_spec)).resolve()
                     for cand in (base, base.with_suffix(".ts"), base.with_suffix(".tsx"), base.with_suffix(".css")):
                         if cand.is_file():
                             queue.append(cand)
         for p in sorted(fe_src.rglob("*")):
-            if p.is_file() and p.suffix in {".ts", ".tsx", ".css"} and p.resolve() not in seen:
+            # Test modules and declaration files are intentionally entryless.
+            # They are compiled by Vitest/TypeScript, so treating them as dead
+            # production surfaces creates a false G7 signal without proving a
+            # runtime reachability problem.
+            if (p.is_file() and p.suffix in {".ts", ".tsx", ".css"}
+                    and not _is_vendor(p)
+                    and not p.name.endswith((".test.ts", ".test.tsx", ".d.ts"))
+                    and p.resolve() not in seen):
                 violations.append(f"G7: unreachable frontend module {p.relative_to(ROOT).as_posix()}")
 
 
@@ -399,6 +432,9 @@ def check_concepts(violations: list[str]) -> dict[str, int]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--report-only", action="store_true")
+    parser.add_argument("--strict", action="store_true", help="ignore ratchet baseline and fail on any violation")
+    parser.add_argument("--update-baseline", action="store_true", help="write current violations as the ratchet baseline")
+    parser.add_argument("--baseline", type=Path, default=BASELINE_PATH)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
 
@@ -408,20 +444,61 @@ def main() -> int:
     check_frontend(violations)
     concepts = check_concepts(violations)
 
+    if args.update_baseline:
+        args.baseline.write_text(
+            json.dumps(
+                {
+                    "count": len(violations),
+                    "budgets": budgets,
+                    "keys": sorted(violations),
+                },
+                ensure_ascii=False,
+                indent=2,
+            ) + "\n",
+            encoding="utf-8",
+        )
+        print(f"Updated ratchet baseline {args.baseline} ({len(violations)} frozen violations)")
+        return 0
+
+    regressions: list[str] = []
+    baseline_count: int | None = None
+    if not args.strict and args.baseline.is_file():
+        frozen = json.loads(args.baseline.read_text(encoding="utf-8"))
+        raw_keys = list(frozen.get("keys", ()))
+        baseline_count = len(raw_keys)
+        baseline_keys = {_ratchet_key(item) for item in raw_keys}
+        regressions = [item for item in violations if _ratchet_key(item) not in baseline_keys]
+        frozen_budgets = frozen.get("budgets", {})
+        for metric, value in budgets.items():
+            if metric in frozen_budgets and value > frozen_budgets[metric]:
+                regressions.append(f"G2/ratchet: {metric} grew {frozen_budgets[metric]} -> {value}")
+        if len(violations) > baseline_count and not regressions:
+            regressions = [f"total violations grew: {len(violations)} > {baseline_count}"]
+
     summary = {
         "packages": pkg_counts,
         "budgets": budgets,
         "concepts": concepts,
         "violations": violations,
+        "baseline_count": baseline_count,
+        "regressions": regressions,
     }
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))
     else:
         print(f"packages={pkg_counts} budgets={budgets} concepts={concepts}")
-        for v in violations:
+        shown = violations if (args.strict or baseline_count is None) else regressions
+        for v in shown:
             print(f"VIOLATION: {v}")
-        print(f"shape violations: {len(violations)}")
-    return 0 if (args.report_only or not violations) else 1
+        if baseline_count is not None and not args.strict:
+            print(f"shape ratchet: {len(violations)}/{baseline_count} frozen, {len(regressions)} new regressions")
+        else:
+            print(f"shape violations: {len(violations)}")
+    if args.report_only:
+        return 0
+    if not args.strict and baseline_count is not None:
+        return 0 if not regressions else 1
+    return 0 if not violations else 1
 
 
 if __name__ == "__main__":

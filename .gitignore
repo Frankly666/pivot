@@ -14,7 +14,8 @@ pivot2_dev*
 *.sqlite3
 .env
 *.tsbuildinfo
-node_modules
+/visual-audit/
+/evidence/
 
 /private-data/
 /bin/magpie

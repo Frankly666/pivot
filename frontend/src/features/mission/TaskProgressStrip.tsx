@@ -40,7 +40,7 @@ export function TaskProgressSummary({ progress, active = true }: { readonly prog
   const Icon = progressIcon[progress.state]
   const live = active && progress.state === 'running'
   return (
-    <div className="task-progress-strip" data-progress-state={progress.state} data-live={live || undefined}>
+    <div className="task-progress-strip" role="group" aria-label="任务进度" data-progress-state={progress.state} data-live={live || undefined}>
       <div className="task-progress-strip__headline">
         <span className="task-progress-strip__icon" aria-hidden="true"><Icon size={16} /></span>
         <strong role="status">{progress.label}</strong>
@@ -50,12 +50,12 @@ export function TaskProgressSummary({ progress, active = true }: { readonly prog
       </div>
       {progress.action && <p className="task-progress-strip__action">{progress.action}</p>}
       {(progress.node || progress.tool || live) && <div className="task-progress-strip__meta" aria-label="执行上下文">
-        {progress.node && <span><Monitor size={13} aria-hidden="true" />{live ? '节点' : '上次节点'} · {progress.node}</span>}
-        {progress.tool && <span><Wrench size={13} aria-hidden="true" />工具 · {progress.tool}</span>}
-        {live && <span className="task-progress-strip__live" aria-hidden="true"><i /></span>}
+        {progress.node && <span><Monitor size={16} aria-hidden="true" />{live ? '节点' : '上次节点'} · {progress.node}</span>}
+        {progress.tool && <span><Wrench size={16} aria-hidden="true" />工具 · {progress.tool}</span>}
+        {live && <span className="task-progress-strip__live" aria-label="正在执行"><i aria-hidden="true" /></span>}
       </div>}
-      {progress.result && <p className="task-progress-strip__outcome is-result"><Check size={13} aria-hidden="true" />{progress.result}</p>}
-      {progress.failure && <p className="task-progress-strip__outcome is-failure"><AlertTriangle size={13} aria-hidden="true" />{progress.failure}</p>}
+      {progress.result && <p className="task-progress-strip__outcome is-result"><Check size={16} aria-hidden="true" />{progress.result}</p>}
+      {progress.failure && <p className="task-progress-strip__outcome is-failure"><AlertTriangle size={16} aria-hidden="true" />{progress.failure}</p>}
     </div>
   )
 }

@@ -2,7 +2,7 @@ from __future__ import annotations
 from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 from pivot_app.actions import ActionView, TaskCard
-from pivot_app.model_catalog import SettingsView, ConsoleDto
+from pivot_app.model_catalog import SettingsView
 from pivot_app.plugin.loader import PluginManifest
 from pivot_ledger.repo_pin import KEY_PATTERN
 from pivot_ledger.types import GateView, MessageView
@@ -93,6 +93,9 @@ class EventView(BaseModel):
     # `thinking_duration_ms` is null when the provider did not report a span; no placeholder.
     thinking: str | None = None
     thinking_duration_ms: int | None = None
+    # A retry may be recorded after a read-only delivery completed. This is an
+    # audit fact, not a second task verdict.
+    superseded: bool = False
 
 
 class TaskDetail(BaseModel):

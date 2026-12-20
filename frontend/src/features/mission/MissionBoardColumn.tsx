@@ -7,7 +7,7 @@
  */
 /** One vertical 280 column (进行中 / 待你处理 / 已归档). 已完成 lives in BoardArchiveFold below the board. */
 import { useRef, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { ChevronDown, Archive, CircleDashed, CircleDot, CircleCheck, LoaderCircle } from 'lucide-react'
+import { ChevronDown, Archive, Inbox, CircleDashed, CircleDot, CircleCheck, LoaderCircle } from 'lucide-react'
 import type { GateDto, WorkItemDto } from '../../contracts/api'
 import { MissionCard, type MissionCardProps } from './MissionCard'
 import type { BoardArchive, BucketSection, ColumnSection, MissionBoardColumnId } from './missionProjection'
@@ -205,13 +205,14 @@ export function MissionBoardColumn({
               archiveHead.current?.focus()
               archiveHead.current?.scrollIntoView({ block: 'start', inline: 'nearest' })
             }}>
-            {failed ? <span className="board-danger">失败 {failed}</span> : <Archive size={15} aria-hidden />}
+            {failed ? <span className="board-danger">失败 {failed}</span> : <Archive size={16} aria-hidden />}
           </button>}
         </div>
       </header>
       {!collapsed && <div className="col__scroll">
         {draftList ?? (ordered.length ? <CardStack items={ordered} {...stack} /> : !empty ? null : <p className="col__hint" data-mission-empty-column={section.id}>
-          {{ todo: '暂无待办', attention: '暂无待处理事项', running: '暂无进行中的任务', completed: '完成的任务将显示在这里', archived: '暂无归档' }[section.id]}
+          <Inbox size={16} aria-hidden="true" />
+          <span>{{ todo: '暂无待办', attention: '暂无待处理事项', running: '暂无进行中的任务', completed: '完成的任务将显示在这里', archived: '暂无归档' }[section.id]}</span>
         </p>)}
         {other && other.length > 0 && <section className="board-subgroup" data-board-group="other" aria-label="其他待处理">
           <CardStack items={other} {...stack} />
@@ -220,7 +221,8 @@ export function MissionBoardColumn({
           data-mission-section="archived" aria-label="已归档">
           <button type="button" ref={archiveHead} className="board-archive-toggle" aria-expanded={!archiveCollapsed}
             onClick={toggleArchive}>
-            <ChevronDown size={15} aria-hidden /><span className="col__title">已归档</span>
+            <ChevronDown size={16} aria-hidden /><span className="col__title">已归档</span>
+            <span className="board-archive-toggle__count" aria-hidden="true">{archived.length}</span>
             <span className="sr-only" data-mission-column-count="archived">{archived.length}</span>
           </button>
           {!archiveCollapsed && (archived.length

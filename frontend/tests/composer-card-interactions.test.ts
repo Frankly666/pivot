@@ -5,15 +5,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { document, el, fire, mount, setCoarsePointer, type } from './interactionHarness'
-import type { CardAction, GateDto, MessageReceiptDto, WorkItemDto } from '../src/contracts/api'
-import type { ComposerAttachment } from '../src/features/mission/composerAttachments'
+import type { CardAction, WorkItemDto } from '../src/contracts/api'
 import type { KernelTransport as Transport } from '../src/lib/transport'
 
-const { MissionComposer } = await import('../src/features/mission/MissionComposer')
-const { MissionTaskModal } = await import('../src/features/mission/MissionTaskModal')
-const { KernelTransport } = await import('../src/lib/transport')
 const { CardSheet } = await import('../src/features/mission/CardSheet')
-const { ComposerContext } = await import('../src/features/mission/ComposerContext')
 const { OrcaComposer } = await import('../src/features/mission/OrcaComposer')
 const { createChatDrafts } = await import('../src/features/mission/chatDrafts')
 
@@ -24,151 +19,12 @@ function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
     parent_task_id: null, after_task_id: null, created_at: '', updated_at: '', ...overrides,
   }
 }
-function gate(kind: GateDto['kind'], state: GateDto['state'] = 'open'): GateDto {
-  return { id: `gat_${kind}`, session_id: 'user:primary', task_id: 'tsk_1', kind, payload: { question: '要回答什么？' }, state, expires_at: null, resolved_by: null, created_at: '' }
-}
-function attachment(state: ComposerAttachment['state'], name = 'a.txt'): ComposerAttachment {
-  return { key: 'k', state, file: { name, size: 12 } as File, error: state === 'failed' ? '上传失败' : undefined }
-}
 const action: CardAction = { id: 'x', kind: 'command', label: '确认', tone: 'primary' }
 const actionWithInput: CardAction = { id: 'gate:answer', kind: 'command', label: '回答', tone: 'primary', input: { placeholder: '回答这个问题…', required: true } }
-const receipt = (status: MessageReceiptDto['status'], turnId = 't1'): MessageReceiptDto => ({ message_id: 'm', session_id: 's', client_message_id: 'c', turn_id: turnId, status, duplicate: false })
-const composerProps = () => ({
-  connected: true, activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: null, lastTurnStatus: null,
-  seedText: '', seedRevision: 0, tasks: [], preferences: {}, dispatch: undefined,
-  transport: { attachmentPreview: () => '' },
-  onUpload: async () => ({ handle: 'h', title: 't', media_type: 'text/plain' as const, size: 1 }),
-  onSend: vi.fn(async () => receipt('pending')), onConfigureModel: () => undefined,
-})
-const statusText = (host: { querySelector: (selector: string) => unknown }): string => {
-  const node = host.querySelector('.mission-composer__status') as { textContent: string } | null
-  return node?.textContent ?? ''
-}
 const keydown = (node: unknown, init: Record<string, unknown> = {}) => fire(node as never, 'keydown', { key: 'Enter', ...init })
 
 beforeEach(() => setCoarsePointer(false))
 afterEach(() => { setCoarsePointer(false); vi.restoreAllMocks() })
-
-describe('composer Enter behaviour', () => {
-  it('sends on plain desktop Enter, ignores repeats and Shift+Enter, and leaves IME alone', async () => {
-    const props = composerProps()
-    const { host } = await mount(el(MissionComposer, props))
-    const area = host.querySelector('textarea')!
-    await type(area, '继续')
-    await keydown(area, { isComposing: true })
-    expect(props.onSend).not.toHaveBeenCalled()
-    await keydown(area, { keyCode: 229 })
-    expect(props.onSend).not.toHaveBeenCalled()
-    await keydown(area, { shiftKey: true })
-    expect(props.onSend).not.toHaveBeenCalled()
-    await keydown(area, { repeat: true })
-    expect(props.onSend).not.toHaveBeenCalled()
-    const event = await keydown(area)
-    expect(event.defaultPrevented).toBe(true)
-    expect(props.onSend).toHaveBeenCalledTimes(1)
-    expect((props.onSend.mock.calls[0] as unknown as [{ text: string }])[0].text).toBe('继续')
-  })
-
-  it('sends on Ctrl/Cmd+Enter for coarse pointers and never on plain Enter', async () => {
-    setCoarsePointer(true)
-    const props = composerProps()
-    const { host } = await mount(el(MissionComposer, props))
-    const area = host.querySelector('textarea')!
-    await type(area, '触屏指令')
-    const plain = await keydown(area)
-    expect(plain.defaultPrevented).toBe(false)
-    expect(props.onSend).not.toHaveBeenCalled()
-    await keydown(area, { ctrlKey: true, repeat: true })
-    expect(props.onSend).not.toHaveBeenCalled()
-    await keydown(area, { ctrlKey: true })
-    expect(props.onSend).toHaveBeenCalledTimes(1)
-    await type(area, '第二条')
-    await keydown(area, { metaKey: true })
-    expect(props.onSend).toHaveBeenCalledTimes(2)
-  })
-
-  it('keeps sending allowed while another turn is active, but stays silent offline', async () => {
-    const props = composerProps()
-    const { host } = await mount(el(MissionComposer, { ...props, activeTurnId: 't1', activeTurnStatus: 'processing' }))
-    expect(statusText(host)).toBe('运行中·下一条指令将排队')
-    const area = host.querySelector('textarea')!
-    await type(area, '排个队')
-    await keydown(area)
-    expect(props.onSend).toHaveBeenCalledTimes(1)
-    const offline = await mount(el(MissionComposer, { ...props, connected: false, activeTurnId: 't1' }))
-    expect(statusText(offline.host)).toBe('控制面未连接，暂不可发送')
-    await type(offline.host.querySelector('textarea')!, '离线草稿')
-    await keydown(offline.host.querySelector('textarea')!)
-    expect(offline.host.querySelector('textarea')!.value).toBe('离线草稿')
-    expect(props.onSend).toHaveBeenCalledTimes(1)
-  })
-
-  it('uses the official running sentence after a processing receipt', async () => {
-    const props = composerProps()
-    const { host, unmount } = await mount(el(MissionComposer, { ...props, activeTurnId: 't1', activeTurnStatus: 'processing', onSend: async () => receipt('pending') }))
-    await type(host.querySelector('textarea')!, '开跑')
-    await keydown(host.querySelector('textarea')!)
-    expect(statusText(host)).toBe('运行中·下一条指令将排队')
-    unmount()
-  })
-})
-
-describe('composer attachment failures', () => {
-  it('keeps the retry button, enables the filename as an equivalent retry, and previews ready files', async () => {
-    const retries: ComposerAttachment[] = []
-    const previews: ComposerAttachment[] = []
-    const { host, unmount } = await mount(el(ComposerContext, {
-      target: null, attachments: [attachment('failed')], onRemoveTarget: () => undefined, onRemove: () => undefined,
-      onRetry: (a) => retries.push(a), onPreview: (a) => previews.push(a), previewUrl: () => '',
-    }))
-    const file = host.querySelector('.mission-composer__file')!
-    expect(file.disabled).toBe(false)
-    await fire(file, 'click')
-    expect(retries).toHaveLength(1)
-    const retry = host.querySelectorAll('button').find((node) => node.textContent === '重试')!
-    await fire(retry, 'click')
-    expect(retries).toHaveLength(2)
-    expect(previews).toHaveLength(0)
-    unmount()
-    const ready = await mount(el(ComposerContext, {
-      target: null, attachments: [attachment('ready')], onRemoveTarget: () => undefined, onRemove: () => undefined,
-      onRetry: (a) => retries.push(a), onPreview: (a) => previews.push(a), previewUrl: () => '',
-    }))
-    await fire(ready.host.querySelector('.mission-composer__file')!, 'click')
-    expect(previews).toHaveLength(1)
-    expect(retries).toHaveLength(2)
-  })
-
-  it('reports the retry wording in the status line for an uploaded failed draft', async () => {
-    const props = composerProps()
-    const file = { name: 'a.txt', size: 12, type: 'text/plain', lastModified: 0 } as File
-    const { host } = await mount(el(MissionComposer, { ...props, activeTurnId: 't1', onUpload: async () => { throw new Error('断了') } }))
-    const key = Object.keys(host.querySelector('input[type="file"]')!).find((k) => k.startsWith('__reactProps'))!
-    const propsOnFile = (host.querySelector('input[type="file"]') as never as Record<string, Record<string, unknown>>)[key]
-    await act(async () => { (propsOnFile.onChange as (event: unknown) => void)({ target: { files: [file], value: '' } }) })
-    expect(statusText(host)).toBe('有附件上传失败，可点重试')
-    expect(host.querySelector('.mission-composer__submit')!.disabled).toBe(true)
-  })
-})
-
-describe('SA-38 · quick followup folded into the peek footer task composer', () => {
-  it('keeps one composer per peeked item and no second input on the card face', async () => {
-    const render = (id: string) => el(MissionTaskModal, {
-      variant: 'peek', item: item({ id }), gates: [], connected: true, onClose: () => undefined,
-      onContinue: async () => receipt('pending'),
-      transport: new KernelTransport('/api/v1'), tasks: [], preferences: {}, activeTurnId: null, activeTurnStatus: null,
-      dispatchedTurnId: null, onConfigureModel: () => undefined, onRunAction: () => undefined,
-    })
-    const { host, rerender } = await mount(render('tsk_1'))
-    const area = host.querySelector('[data-mc="comment-composer-input"]')!
-    expect(host.querySelectorAll('textarea')).toHaveLength(1)
-    expect(host.querySelector('.card__quick-input')).toBeNull()
-    expect(host.querySelector('.card__input-capsule')).toBeNull()
-    await type(area, '追加指令草稿')
-    await rerender(render('tsk_2'))
-    expect(host.querySelector('[data-mc="comment-composer-input"]')!.value).toBe('')
-  })
-})
 
 describe('confirmation sheet', () => {
   it('guards Enter with the composition ref, keyCode 229, repeat and offline state, but closes on Escape', async () => {
@@ -219,27 +75,6 @@ describe('confirmation sheet', () => {
     expect(host.querySelector('.card-sheet__cta')!.disabled).toBe(false)
     await keydown(host.querySelector('input')!)
     expect(runs).toEqual([[action, undefined]])
-  })
-})
-
-describe('SA-38 · confirmation sheet is a peek-internal drawer', () => {
-  const peek = (state: WorkItemDto['state'], gates: readonly GateDto[]) => el(MissionTaskModal, {
-    variant: 'peek', item: item({ state }), gates, connected: true, onClose: () => undefined,
-    onContinue: async () => receipt('pending'), transport: new KernelTransport('/api/v1'), tasks: [], preferences: {},
-    activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: null, onConfigureModel: () => undefined,
-    onRunAction: () => undefined,
-  })
-  it('opens via the peek entry action and closes when the gate invalidates it', async () => {
-    const { host, rerender } = await mount(peek('working', []))
-    await fire(host.querySelector('[data-peek-entry]')!, 'click')
-    expect(host.querySelector('.card-sheet')).not.toBeNull()
-    expect(host.querySelector('[data-peek-card-sheet]')).not.toBeNull()
-    await rerender(peek('done', []))
-    expect(host.querySelector('.card-sheet')).toBeNull()
-
-    const gated = await mount(peek('waiting', [gate('approval')]))
-    await fire(gated.host.querySelector('[data-peek-entry]')!, 'click')
-    expect(gated.host.querySelector('[data-peek-card-sheet]')).not.toBeNull()
   })
 })
 

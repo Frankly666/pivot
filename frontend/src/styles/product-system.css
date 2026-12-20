@@ -1,0 +1,149 @@
+/* materials.css owns the three palettes. The shell shares spacing, motion and focus roles. */
+:root {
+  --p2-content-max: 1120px;
+  --p2-content-gutter: clamp(16px, 3vw, 40px);
+  --p2-shell-gap: clamp(8px, 1.2vw, 18px);
+  --p2-control-height: 36px;
+  --p2-touch-target: 44px;
+  --p2-focus-width: 2px;
+  --p2-focus-offset: 2px;
+  --p2-motion-fast: 120ms;
+  --p2-motion-standard: 180ms;
+  --p2-motion-emphasis: 260ms;
+  --p2-ease-standard: cubic-bezier(.2, .8, .2, 1);
+  --p2-row-height: 36px;
+  --p2-row-y: 6px;
+}
+
+/* Density follows the shared row tokens instead of per-component heights. */
+:root[data-density="compact"] { --p2-row-height: 32px; --p2-row-y: 4px; }
+:root[data-density="comfortable"] { --p2-row-height: 42px; --p2-row-y: 9px; }
+
+/* High contrast stays authoritative after the palette layer. */
+:root[data-material][data-contrast="high"] {
+  --p2-card-edge: var(--p2-border);
+  --p2-muted: color-mix(in srgb, var(--p2-ink) 82%, var(--p2-surface));
+  --p2-border: color-mix(in srgb, var(--p2-ink) 58%, var(--p2-surface));
+  --p2-field-edge: color-mix(in srgb, var(--p2-ink) 62%, var(--p2-surface));
+  --p2-divider: var(--p2-border);
+  --p2-floating: var(--p2-surface);
+  --p2-blur: none;
+}
+
+.sa41-shell[data-pivot-shell] {
+  position: relative;
+  isolation: isolate;
+  color: var(--p2-ink);
+  background: var(--p2-bg);
+  font-family: var(--p2-font);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.sa41-shell[data-pivot-shell]::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  content: '';
+  background: radial-gradient(820px 420px at 78% -14%, color-mix(in srgb, var(--p2-accent) 5%, transparent), transparent 72%);
+  opacity: .7;
+}
+
+.sa41-shell__content {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* No shell-wide content animation: fixed layers and drawer geometry stay exact. */
+
+.p2-skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 200;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--p2-control-height);
+  padding: 0 12px;
+  border: 1px solid var(--p2-border);
+  border-radius: var(--p2-radius);
+  background: var(--p2-surface);
+  color: var(--p2-ink);
+  font: 500 13px/1 var(--p2-font);
+  box-shadow: var(--p2-popup-shadow);
+  transform: translateY(calc(-100% - 20px));
+  transition: transform var(--p2-motion-fast) var(--p2-ease-standard);
+}
+
+.p2-skip-link:focus,
+.p2-skip-link:focus-visible { transform: none; }
+
+.p2-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* One focus ring: same width and colour everywhere; clipped surfaces draw it inset. */
+.sa41-shell[data-pivot-shell] :where(button, a, input, textarea, select, summary, [role='button'], [role='tab'], [tabindex]):focus-visible {
+  outline: var(--p2-focus-width) solid var(--p2-ring);
+  outline-offset: var(--p2-focus-offset);
+  box-shadow: none;
+}
+
+.sa41-shell[data-pivot-shell] :is(.mc-rail, .mc-panel, .mc-page-header, .desktop-status, .mc-display) :is(button, a, input, textarea, select, summary, [role='button'], [tabindex]):focus-visible {
+  outline: var(--p2-focus-width) solid var(--p2-ring);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+:is(.nav-order, .mc-rail__more-menu, .mc-search, [data-radix-popper-content-wrapper]) :is(button, input, textarea, [role='menuitem'], [role='menuitemradio'], [tabindex]):focus-visible {
+  outline: var(--p2-focus-width) solid var(--p2-ring);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+.sa41-shell[data-pivot-shell] :where(button, a, [role='button']) {
+  -webkit-tap-highlight-color: transparent;
+  transition: color var(--p2-response) var(--p2-ease),
+    background-color var(--p2-response) var(--p2-ease),
+    border-color var(--p2-response) var(--p2-ease),
+    box-shadow var(--p2-response) var(--p2-ease);
+}
+
+.sa41-shell[data-pivot-shell] :where(button, [role='button']):disabled { cursor: not-allowed; }
+
+.p2-surface-announcer {
+  display: grid;
+  flex: 1 1 auto;
+  min-height: 200px;
+  place-items: center;
+  padding: 24px;
+  color: var(--p2-muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+@media (max-width: 900px) {
+  .sa41-shell[data-pivot-shell]::before { background: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sa41-shell[data-pivot-shell] :where(button, a, [role='button']),
+  .p2-skip-link { transition: none; }
+  .sa41-shell[data-pivot-shell] *,
+  .sa41-shell[data-pivot-shell] *::before,
+  .sa41-shell[data-pivot-shell] *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

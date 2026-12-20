@@ -34,9 +34,6 @@
     "tests"
   ],
   "exclude": [
-    "src/vendor/multica/demo/hero-demo.tsx",
-    "src/vendor/multica/demo/hero-board.tsx",
-    "src/vendor/multica/product/shims/**",
     "src/vendor/orca/**"
   ]
 }

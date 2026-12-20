@@ -106,6 +106,10 @@ class Task(Base):
 
 class Event(Base):
     __tablename__ = "events"
+    __table_args__ = (
+        Index("ix_events_job_id", "job_id"),
+        Index("ix_events_ingested_at", "ingested_at"),
+    )
 
     step_id: Mapped[str | None] = mapped_column(String(64))
     branch_id: Mapped[str | None] = mapped_column(String(64))
@@ -135,6 +139,12 @@ class Job(Base):
             "state",
             "available_at",
             postgresql_where=text("state = 'pending'"),
+        ),
+        Index(
+            "ix_jobs_leased_until",
+            "state",
+            "lease_until",
+            postgresql_where=text("state = 'leased'"),
         ),
     )
 
@@ -169,6 +179,8 @@ class Gate(Base):
               postgresql_where=text("state='open' AND job_id IS NOT NULL")),
         Index("uq_gates_open_card", "task_id", "kind", unique=True,
               postgresql_where=text("state='open' AND job_id IS NULL")),
+        Index("ix_gates_open_expires", "state", "expires_at",
+              postgresql_where=text("state = 'open'")),
     )
 
     job_id: Mapped[str | None] = mapped_column(String(64))
@@ -211,7 +223,10 @@ class Setting(Base):
 
 class Idempotency(Base):
     __tablename__ = "idempotency"
-    __table_args__ = (PrimaryKeyConstraint("scope", "key"),)
+    __table_args__ = (
+        PrimaryKeyConstraint("scope", "key"),
+        Index("ix_idempotency_scope_created", "scope", "created_at"),
+    )
 
     scope: Mapped[str] = mapped_column(String(64), nullable=False)
     key: Mapped[str] = mapped_column(String(192), nullable=False)

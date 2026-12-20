@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, Wrench } from 'lucide-react'
+import { ChevronRight, RotateCcw, Wrench } from 'lucide-react'
 import type { KernelTransport } from '../../lib/transport'
 
 export function TaskEquipment({ id, transport }: { id: string; transport: KernelTransport }) {
@@ -9,6 +9,7 @@ export function TaskEquipment({ id, transport }: { id: string; transport: Kernel
   const [busy, wait] = useState(false)
   const saving = useRef(false)
   const [error, failed] = useState(false)
+  const [attempt, retry] = useState(0)
   useEffect(() => {
     if (!open || saving.current) return
     const abort = new AbortController()
@@ -19,21 +20,28 @@ export function TaskEquipment({ id, transport }: { id: string; transport: Kernel
       .catch(() => { if (!abort.signal.aborted) failed(true) })
       .finally(() => { if (!abort.signal.aborted) setLoading(false) })
     return () => abort.abort()
-  }, [open, transport, id])
-  return <details className="task-equipment" onToggle={e => toggle(e.currentTarget.open)}>
-    <summary><Wrench size={15} aria-hidden />本卡工具与技能<ChevronRight size={16} aria-hidden /></summary>
-    <small>下次派工生效</small>
-    {error && <p role="alert">配置同步失败，请重新展开</p>}
-    {loading && <p role="status">读取配置中…</p>}
-    {!loading && !error && !rows.length && <p role="status">暂无可配置的工具或技能</p>}
-    {!loading && rows.map(row => <label key={row.key}><span>{row.name}</span>
-      <select value={row.op} disabled={busy} onChange={async e => {
-        saving.current = true
-        wait(true)
-        failed(false)
-        try { update(await transport.taskEquipment(id, { key: row.key, op: e.target.value })) }
-        catch { failed(true) } finally { saving.current = false; wait(false) }
-      }}><option value="default">自动</option><option value="add">追加</option><option value="remove">移除</option></select>
-    </label>)}
+  }, [open, transport, id, attempt])
+  return <details className="task-equipment" data-equipment-state={error ? 'error' : loading ? 'loading' : 'ready'} onToggle={e => toggle(e.currentTarget.open)}>
+    <summary><Wrench size={16} aria-hidden /><span className="task-equipment__title">本卡工具与技能</span><ChevronRight size={16} aria-hidden /></summary>
+    <div className="task-equipment__body">
+      <small>下次派工生效</small>
+      {error && <p className="task-equipment__state is-error" role="alert">
+        <span>配置同步失败，请重新展开</span>
+        <button type="button" disabled={busy} onClick={() => { failed(false); retry(n => n + 1) }}>
+          <RotateCcw size={16} aria-hidden />重试
+        </button>
+      </p>}
+      {loading && <p className="task-equipment__state" role="status">读取配置中…</p>}
+      {!loading && !error && !rows.length && <p className="task-equipment__state" role="status">暂无可配置的工具或技能</p>}
+      {!loading && rows.map(row => <label key={row.key} className="task-equipment__row"><span>{row.name}</span>
+        <select value={row.op} disabled={busy} aria-busy={busy || undefined} onChange={async e => {
+          saving.current = true
+          wait(true)
+          failed(false)
+          try { update(await transport.taskEquipment(id, { key: row.key, op: e.target.value })) }
+          catch { failed(true) } finally { saving.current = false; wait(false) }
+        }}><option value="default">自动</option><option value="add">追加</option><option value="remove">移除</option></select>
+      </label>)}
+    </div>
   </details>
 }

@@ -135,7 +135,7 @@ def list_tasks(db: Session, *, state: str | None = None, limit: int = 50, sessio
 
 
 
-from pivot_ledger.event_fields import event_diff_fields, event_reasoning_fields, is_reasoning_detail
+from pivot_ledger.event_fields import event_diff_fields, event_payload, event_reasoning_fields, event_status_fields
 from pivot_ledger.git_evidence import STAGED_KIND
 
 
@@ -149,15 +149,17 @@ def get_task(db: Session, task_id: str, session_id: str | None = None) -> dict[s
         j = jobs.get(e.job_id)
         if not j:
             return {}
+        payload = event_payload(e)
         equipment = [{'kind':r['kind'],'slug':r['slug']} for r in j.envelope.get('equipment',[])]
-        return {'gate_id':e.detail.get('gate_id') if e.detail.get('gate_id') in opened else None,'job_id':j.id,'step_id':e.step_id or j.step_id,'branch_id':e.branch_id or j.id,
+        return {'gate_id':payload.get('gate_id') if payload.get('gate_id') in opened else None,'job_id':j.id,'step_id':e.step_id or j.step_id,'branch_id':e.branch_id or j.id,
                 'equipment':equipment if e.kind=='job_leased' else [],'role_label':j.role_label,
-                'artifact_sha256':e.detail.get('sha256')}
+                'artifact_sha256':payload.get('sha256')}
     evs = list(db.scalars(select(S.Event).where(S.Event.task_id == task_id, S.Event.kind != STAGED_KIND).order_by(S.Event.occurred_at)).all())
     gates = list(db.scalars(select(S.Gate).where(S.Gate.task_id == task_id).order_by(desc(S.Gate.created_at))).all())
+    payloads = {e.id: event_payload(e) for e in evs}
     return {
         "task": task_to_view(row).model_dump(mode="json"),
-        "events": [{**{"id": e.id, "kind": e.kind, "summary": e.summary, "actor": e.actor, "occurred_at": e.occurred_at.isoformat()}, **branch(e), **event_diff_fields(e.detail), **event_reasoning_fields(e.detail)} for e in evs],
+        "events": [{**{"id": e.id, "kind": e.kind, "summary": e.summary, "actor": e.actor, "occurred_at": e.occurred_at.isoformat()}, **branch(e), **event_diff_fields(payloads[e.id]), **event_reasoning_fields(payloads[e.id]), **event_status_fields(payloads[e.id], row.state)} for e in evs],
         "gates": [gate_to_view(g).model_dump(mode="json") for g in gates],
     }
 

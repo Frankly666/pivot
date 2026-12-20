@@ -117,8 +117,9 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
   const source = kind ? `${kind}：${label} · 插件：${item.plugin}` : `${label} · ${item.plugin}`
   const age = relativeTime(item.updated_at, Date.now())
   const updated = age ? `更新于 ${updateFormat.format(new Date(item.updated_at))}` : undefined
+  const activityLabel = connected ? statusText : `上次同步：${statusText}`
   return (
-    <article className="card" data-mission-state={status === 'running' ? item.state : status} data-gate-kind={gate?.kind} data-mission-card-id={item.id} data-mission-card-state={item.state} data-peeked={peeked ? 'true' : undefined} data-mission-card-connected={connected} tabIndex={-1} onClick={(event) => {
+    <article className="card" data-mission-state={status === 'running' ? item.state : status} data-gate-kind={gate?.kind} data-mission-card-id={item.id} data-mission-card-state={item.state} data-peeked={peeked ? 'true' : undefined} data-mission-card-connected={connected} tabIndex={-1} title={!connected ? '显示上次同步的任务记录' : undefined} onClick={(event) => {
       if ((event.target as Element).closest('.priority-field, .priority-failure')) return
       if (event.detail) event.currentTarget.focus({ preventScroll: true })
       onOpenDetail(item)
@@ -134,7 +135,7 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
            * must not stand in for it. */}
           <div className="card__head">
             <TaskPriorityEditor desktop={desktop} item={item} connected={connected} save={onPriority} />
-            <span className="card__activity" aria-label={connected ? statusText : `上次同步：${statusText}`}>
+            <span className="card__activity" aria-label={activityLabel} title={activityLabel}>
               {!connected ? <Clock3 className="status-icon" data-status="stale" size={14} aria-hidden />
                 : status === 'running' && item.state === 'queued' ? <Clock3 className="status-icon" data-status="queued" size={14} aria-hidden />
                 : status === 'running' && item.state === 'waiting' ? <Hourglass className="status-icon" data-status="waiting" size={14} aria-hidden />
@@ -149,13 +150,15 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
           {next && <p className="board-next" title={next}>下一步 · {next}</p>}
           {/* Meta row: job source or scope left, last card update right. */}
           <div className="card__meta">
-            {detailHint ? <span className="board-detail-hint" title={source}>{detailHint}<ArrowUpRight size={13} aria-hidden /></span> :
-            <span className="card__assignee" title={source}>
-              <span className="card__avatar" aria-hidden="true"><SourceIcon size={14} /></span>
-              {kind && <span className="sr-only">{kind}：</span>}
-              <span className="card__agent-name">{label}</span>
-            </span>}
-            <time className="card__time" dateTime={item.updated_at} title={updated} aria-label={updated}>{age}</time>
+            <span className="card__meta-source">
+              {detailHint ? <span className="board-detail-hint" title={source}>{detailHint}<ArrowUpRight size={13} aria-hidden /></span> :
+              <span className="card__assignee" title={source}>
+                <span className="card__avatar" aria-hidden="true"><SourceIcon size={14} /></span>
+                {kind && <span className="sr-only">{kind}：</span>}
+                <span className="card__agent-name">{label}</span>
+              </span>}
+            </span>
+            <time className="card__time" dateTime={item.updated_at} title={updated} aria-label={updated}>{age ? <Clock3 size={13} aria-hidden="true" /> : null}{age}</time>
           </div>
         </div>
       </div>

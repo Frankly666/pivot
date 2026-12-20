@@ -38,7 +38,7 @@ from pivot_release_update.manifest import (
 )
 from pivot_release_update.notes import MAX_NOTES, NOTES_PATH, read_notes
 
-REPOSITORY = "Frankly666/pivot-agent-console"
+REPOSITORY = "Frankly666/pivot"
 REPOSITORY_ID = 1487027785
 CHANNEL = "release-channel"
 FEED_PATH = "stable/feed.json"
@@ -424,7 +424,7 @@ def prepared(bundle, approval, approval_sig, manifest_sig, trust, now, *, review
     check_metadata(manifest, metadata)
     archive = bundle / f"{manifest.archive_sha256}.tar"
     with TemporaryDirectory(prefix="pivot-release-validate-") as name, open(archive, "rb", opener=_regular_open) as stream:
-        temp = Path(name)
+        temp = Path(name).resolve(strict=True)
         stage_archive(stream, manifest, temp / "asset.tar", temp / "payload")
         check_web_slot(temp / "payload", target.build_id, declared)
     return Prepared(manifest, raw, subject, archive, metadata, review)

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, ChevronRight, ExternalLink, RefreshCw } from 'lucide-react'
 import type { ScreenProps } from '../../registry/types'
 import { isIntranetHttp } from '../../lib/cloud'
-import { requestUuid } from '../../lib/ids'
+import { cloudStatus, requestCloudSetup } from '../../lib/transport'
 import ExecutorAgentIcon from './ExecutorAgentIcon'
 import { EXECUTOR_CATALOG, GUIDES, WORKER_CLASSES } from './executorCatalog'
 import './cloud-setup.css'
@@ -42,9 +42,6 @@ type ExecutorStatus = {
   readonly executors: readonly ExecutorStatusEntry[]
 }
 
-const request = { mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error' } as const
-const path = '/pivot2/api/v1/user/cloud/'
-const executorStatusPath = path + 'executor-status'
 const EXECUTOR_STATES: readonly ExecutorState[] = ['unconfigured', 'partial', 'online']
 const EXECUTOR_REASONS: readonly ExecutorReason[] = [
   'no_registration', 'pending_report', 'stale', 'paused', 'missing_adapter', 'revoked',
@@ -198,16 +195,12 @@ function formatTime(value: string) {
     : value
 }
 
-export async function readStatus(signal?: AbortSignal): Promise<CloudStatus> {
-  const result = await fetch(path + 'status', { ...request, signal })
-  if (!result.ok) throw new Error()
-  return result.json()
+export function readStatus(signal?: AbortSignal) {
+  return cloudStatus<CloudStatus>('status', signal)
 }
 
-export async function readExecutorStatus(signal?: AbortSignal): Promise<unknown> {
-  const result = await fetch(executorStatusPath, { ...request, signal })
-  if (!result.ok) throw new Error()
-  return result.json()
+export function readExecutorStatus(signal?: AbortSignal) {
+  return cloudStatus('executor-status', signal)
 }
 
 export function directoryLabel(value: CloudStatus) {
@@ -344,11 +337,7 @@ export function CloudSetup({ dispatch, page = false }: {
     setPending('verify')
     warn('')
     try {
-      const result = await fetch(path + 'verify', {
-        ...request, method: 'POST', headers: { 'Content-Type': 'application/json',
-          'X-Pivot-Intent': 'cloud', 'X-Command-Id': requestUuid() },
-        body: JSON.stringify({ model: candidate, confirm: 'test-and-select' }),
-      })
+      const result = await requestCloudSetup('verify', { model: candidate, confirm: 'test-and-select' })
       if (!result.ok) {
         // Never put an upstream response, credentials or a raw transport error into the UI.
         if (result.status === 403) warn('登录已失效，请重新登录。')
@@ -372,46 +361,50 @@ export function CloudSetup({ dispatch, page = false }: {
     } finally { choose(''); inFlight.current = false; setPending(null) }
   }
 
-  return <section className="cloud-setup" data-page={page} aria-label="Magpie 云端连接">
+  return <section className="cloud-setup p2-cloud-setup" data-page={page} aria-label="Magpie 云端连接">
     <div className="cloud-setup__body">
-      <header>
-        {page ? <h1>Magpie</h1> : <h2>主脑模型</h2>}
-        {isIntranetHttp() ? <span>设备由内网入口管理</span> :
-          <a href="/devices">管理登录设备<ChevronRight size={14} aria-hidden="true"/></a>}
+      <header className="p2-cloud__header">
+        <div className="p2-cloud__heading">
+          {page ? <h1>Magpie</h1> : <h2>主脑模型</h2>}
+          <p>Pivot 已安装，未配置模型也能使用工作台。供应商和账号由你在 Magpie 中管理。</p>
+        </div>
+        {isIntranetHttp() ? <span className="p2-cloud__device-note">设备由内网入口管理</span> :
+          <a className="p2-cloud__device-link" href="/devices">管理登录设备<ChevronRight size={16} aria-hidden="true"/></a>}
       </header>
-      <p>Pivot 已安装，未配置模型也能使用工作台。供应商和账号由你在 Magpie 中管理。</p>
-      <div className="cloud-setup__group">
+      <div className="cloud-setup__group p2-cloud__card">
         <details open={status?.catalog_state === 'empty'}>
           <summary>如何配置供应商？</summary>
           <p>请服务器管理员在电脑上进入服务器的私有 Magpie 官方管理页，自行登录或添加供应商。完成后回到这里刷新目录。</p>
           <p>此云端页面未接入管理登录。请勿公开管理端口，也不要在对话里发送密钥或验证码。</p>
         </details>
-        <div className="cloud-setup__route">
-          <div className="cloud-setup__line"><h3>模型目录</h3>
-            <button type="button" disabled={busy} onClick={() => void refresh()}>
-              <RefreshCw size={14} aria-hidden="true"/>{pending === 'read' ? '读取中' : '刷新目录'}
+        <div className="cloud-setup__route p2-cloud__route">
+          <div className="cloud-setup__line p2-cloud__line">
+            <div className="p2-cloud__title-block">
+              <h3>模型目录</h3>
+              <p role="status">{status ? directoryLabel(status) : pending === 'read' ? '正在读取设置…' : '状态未确认'}</p>
+            </div>
+            <button type="button" className="p2-cloud__btn" disabled={busy} aria-busy={pending === 'read'} onClick={() => void refresh()}>
+              <RefreshCw size={16} aria-hidden="true" className={pending === 'read' ? 'animate-spin' : undefined}/>{pending === 'read' ? '读取中' : '刷新目录'}
             </button>
           </div>
-          <p role="status">{status ? directoryLabel(status) : pending === 'read' ? '正在读取设置…' : '状态未确认'}</p>
           {selected && <div className="cloud-setup__saved">
             {verified && <CheckCircle2 aria-hidden="true" size={16}/>}
             <span>{verified ? '已验证文本对话' : '已保存，需重新验证'} · <bdi>{selected}</bdi></span>
           </div>}
-          {!!status?.models.length && <>
-            <label>选择供应商和模型
-              <select value={candidate} disabled={busy} onChange={e => { choose(e.currentTarget.value); warn('') }}>
-                <option value="">请选择模型</option>
-                {status.models.map(id => <option value={id} key={id}>{id}</option>)}
-              </select>
-            </label>
-            {candidate && <p>将验证 <bdi>{candidate}</bdi>。只发送一次测试文本，可能消耗额度。成功后用于后续对话及对话摘要。</p>}
-            <button type="button" className="cloud-setup__confirm" disabled={!candidate || busy}
-              onClick={() => void verify()}>{pending === 'verify' ? '正在验证…' : '验证并使用'}</button>
-          </>}
-          {notice && <p role="alert">{notice}</p>}
+          {!!status?.models.length && <div className="p2-cloud__form">
+            <label htmlFor="cloud-model-select">选择供应商和模型</label>
+            <select id="cloud-model-select" value={candidate} disabled={busy} onChange={e => { choose(e.currentTarget.value); warn('') }}>
+              <option value="">请选择模型</option>
+              {status.models.map(id => <option value={id} key={id}>{id}</option>)}
+            </select>
+            {candidate && <p className="p2-cloud__hint">将验证 <bdi>{candidate}</bdi>。只发送一次测试文本，可能消耗额度。成功后用于后续对话及对话摘要。</p>}
+            <button type="button" className="cloud-setup__confirm p2-cloud__btn p2-cloud__btn--primary" disabled={!candidate || busy}
+              aria-busy={pending === 'verify'} onClick={() => void verify()}>{pending === 'verify' ? '正在验证…' : '验证并使用'}</button>
+          </div>}
+          {notice && <p className="p2-cloud__alert" role="alert">{notice}</p>}
         </div>
       </div>
-      <div className="cloud-setup__group cloud-setup__agent-guide" data-executor-guide="" aria-label="执行节点与 Agent">
+      <div className="cloud-setup__group cloud-setup__agent-guide p2-cloud__card p2-cloud__steps" data-executor-guide="" aria-label="执行节点与 Agent">
         <section className="cloud-setup__step" data-cloud-step="status" aria-labelledby="cloud-executor-status">
           <div className="cloud-setup__step-head">
             <span className="cloud-setup__step-index" aria-hidden="true">1</span>
@@ -422,6 +415,7 @@ export function CloudSetup({ dispatch, page = false }: {
             </div>
             <span className={`cloud-setup__state${confirmedExecutors?.state === 'online' ? ' is-online' : ''}`}
               data-executor-state={executorStateKey} role="status" aria-live="polite">
+              <i className="p2-cloud__state-dot" aria-hidden="true" />
               {executorStateLabel}
             </span>
           </div>
@@ -475,7 +469,7 @@ export function CloudSetup({ dispatch, page = false }: {
                 {item?.last_report_at &&
                   <p className="cloud-setup__preset-detail">最近有效上报：<time dateTime={item.last_report_at}>{formatTime(item.last_report_at)}</time></p>}
                 {guide && <div className="cloud-setup__preset-links">
-                  <a href={guide.url} target="_blank" rel="noopener noreferrer">官方安装指南 <ExternalLink size={13} aria-hidden="true"/></a>
+                  <a href={guide.url} target="_blank" rel="noopener noreferrer">官方安装指南 <ExternalLink size={16} aria-hidden="true"/></a>
                   <code>{guide.command} --version</code>
                 </div>}
               </article>
@@ -520,9 +514,9 @@ export function CloudSetup({ dispatch, page = false }: {
             </div>
             {confirmedExecutors && <p className="cloud-setup__meta">上次检查：<time dateTime={confirmedExecutors.checked_at}>{formatTime(confirmedExecutors.checked_at)}</time></p>}
           </div>
-          <button type="button" data-executor-check="" aria-label="重新检查" aria-busy={executorPending}
+          <button type="button" className="p2-cloud__btn" data-executor-check="" aria-label="重新检查" aria-busy={executorPending}
             disabled={executorPending} onClick={recheckExecutors}>
-            <RefreshCw size={14} aria-hidden="true"/>
+            <RefreshCw size={16} aria-hidden="true" className={executorPending ? 'animate-spin' : undefined}/>
             {executorPending ? '检查中…' : '重新检查'}
           </button>
         </section>

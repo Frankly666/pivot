@@ -205,6 +205,8 @@ export function TakeoverPanel({
         <div className="terminal-section-heading"><h3>当前任务 · 第 {item.iteration} 轮</h3>
           {onRefresh && <button type="button" disabled={!canConnect} aria-label="刷新工作机" onClick={onRefresh}><RefreshCw size={15} aria-hidden />刷新</button>}
         </div>
+        {failed && <p role="alert">工作机状态读取失败，请点击“刷新”重试。</p>}
+        {!failed && loading && walkers.length === 0 && <p role="status">正在读取工作机状态…</p>}
         {!connected && <p>连接中断，恢复后可重新核对工作机。</p>}
         {connected && !failed && !loading && !walkers.some(canOpenWorkspace) && <p>该任务暂无可接管的工作机</p>}
         {walkers.length > 0 && <div className="terminal-options" role="radiogroup" aria-label="选择执行节点">

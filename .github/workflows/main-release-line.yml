@@ -10,7 +10,7 @@ permissions:
 jobs:
   release-line:
     name: Main release line
-    if: github.repository == 'Frankly666/pivot-agent-console' && github.repository_id == '1487027785'
+    if: github.repository == 'Frankly666/pivot' && github.repository_id == '1487027785'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

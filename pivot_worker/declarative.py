@@ -2,7 +2,7 @@ from pathlib import Path
 import tomllib, subprocess, json
 from typing import Any, Iterator
 from pivot_worker.executors import (ExecutorAdapter, ExecutorCapabilities, ExecutorMeta, ParsedOutput,
-    FINAL_KINDS, _as_object, _progress, _terminal, _terminate_proc)
+    FINAL_KINDS, _progress, _terminal, _terminate_proc)
 
 def _toml_receipt(line: str) -> dict[str, Any] | None:
     if not line.startswith("{"):
