@@ -61,8 +61,8 @@
 .orca-transcript[data-native-chat-root] [data-native-chat-transcript-column] { gap: 16px; }
 .orca-transcript[data-native-chat-root] .orca-chat-row { min-width: 0; overflow-wrap: anywhere; }
 .orca-transcript[data-native-chat-root] [data-chat-transcript] .native-chat-transcript-inset {
-  padding-top: 20px;
-  padding-bottom: calc(20px + var(--native-chat-worker-chip-room, 0px));
+  padding-top: 16px;
+  padding-bottom: calc(18px + var(--native-chat-worker-chip-room, 0px));
 }
 
 /* Activity group */

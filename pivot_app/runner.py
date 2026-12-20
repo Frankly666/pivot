@@ -14,6 +14,7 @@ from pivot_tools.lookup import make_lookup_tool
 from pivot_ai import StreamEvent, StreamFn, make_anthropic_stream_fn
 from pivot_app.coordinator import InvalidDecision
 from pivot_app.decision import Answer, Decision, find_unknown_plugins, fallback_clarify, safe_parse_decision
+from pivot_app.live_status import TurnStatusEmitter
 from pivot_app.lookup_activity import LookupActivity
 from pivot_app.model_catalog import ModelCatalog, selected_model
 from pivot_app.model_text import MODEL_ERRORS, TIMEOUT_ERRORS, TextStreamError
@@ -173,7 +174,7 @@ class TurnRunner:
         if current is not None and not current.done():
             current.cancel()
 
-    async def _model_decision(self, sys_prompt: str, user_prompt: str, turn_id: str, stream_fn: StreamFn, content: list[dict[str, Any]] | None = None, *, session_id=None, audit=None, lookup_activity: LookupActivity | None = None) -> tuple[Decision, dict[str, Any], dict[str, Any] | None]:
+    async def _model_decision(self, sys_prompt: str, user_prompt: str, turn_id: str, stream_fn: StreamFn, content: list[dict[str, Any]] | None = None, *, session_id=None, audit=None, lookup_activity: LookupActivity | None = None, status: TurnStatusEmitter | None = None) -> tuple[Decision, dict[str, Any], dict[str, Any] | None]:
         """Return (decision, message_end usage of the final model round, reasoning block).
 
         The reasoning block is None unless the upstream stream really emitted thinking
@@ -193,12 +194,19 @@ class TurnRunner:
             if session_id and not self._cloud:
                 lookup = make_lookup_tool(self._ledger, session_id)
                 tools.append(lookup_activity.instrument(lookup) if lookup_activity else lookup)
-            async for event in run_turn(sys_prompt, messages, tools, stream_fn, cancel_event=cancel, max_rounds=4):
+            if status is not None:
+                status.publish("connecting", "正在连接模型并分析需求…" if not attempt else "正在重新分析并整理方案…", force=True)
+            async for event in run_turn(sys_prompt, messages, tools, stream_fn, cancel_event=cancel, max_rounds=4, on_live=status.on_live if status is not None else None):
                 if event.kind == "turn_end":
                     chunks = [event.text]
                     usage = event.usage
-                elif event.kind == "tool_start" and audit is not None:
-                    audit.append({"name": event.tool_name})
+                elif event.kind == "tool_start":
+                    if audit is not None:
+                        audit.append({"name": event.tool_name})
+                    if status is not None:
+                        status.tool_start(event)
+                elif event.kind == "tool_end" and status is not None:
+                    status.tool_end(event)
                 elif event.kind == "thinking_delta":
                     thinking.append(event.text)
                 elif event.kind == "thinking_duration" and event.thinking_duration_ms is not None:
@@ -211,6 +219,8 @@ class TurnRunner:
                     if self._settings.use_fake_router:
                         return fallback_clarify(event.error), usage, _reasoning_block(thinking, thinking_duration_ms)
                     if not attempt and event.error in ('APIStatusError', 'APIConnectionError', 'APITimeoutError'):
+                        if status is not None:
+                            status.publish("retrying", "模型响应波动，正在自动重试…", force=True)
                         await asyncio.sleep(1.5)
                         break
                     raise ModelCallError(event.error)
@@ -235,6 +245,8 @@ class TurnRunner:
             if attempt == 1 and self._settings.use_fake_router:
                 return fallback_clarify(error or "invalid_output"), usage, _reasoning_block(thinking, thinking_duration_ms)
             if attempt == 0:
+                if status is not None:
+                    status.publish("retrying", "正在按格式重新整理答复…", force=True)
                 messages.extend([{"role": "assistant", "content": "".join(chunks)}, {"role": "user", "content": f"格式错误({error})，请仅输出合法 JSON，可选插件: {self._plugins.catalog_lines()}"}])
         raise ModelCallError("InvalidModelOutput")
 
@@ -379,6 +391,7 @@ class TurnRunner:
             sys_prompt += "\n云端仅提供问答，没有可用的 Worker 或工具。不得声称已派单或已执行。需要实际执行时明确说明尚未启用 Worker。"
         content = load_message_content(self._ledger, self._settings, message, sys_prompt + user_prompt, self._catalog)
         lookup_activity = None
+        status = TurnStatusEmitter(self._bus, message.session_id, getattr(message, "channel", "web"), turn_id, responding_label="正在生成回复与调度方案…")
         if (not self._cloud and not getattr(self._settings, "use_fake_router", False)
                 and message.session_id == "user:primary" and getattr(message, "channel", None) == "web"
                 and message.role == "user" and message.task_id is None
@@ -386,10 +399,10 @@ class TurnRunner:
             lookup_activity = LookupActivity(self._ledger, self._bus, turn_id, message.id, owner, attempt)
             self._lookup_activity[turn_id] = lookup_activity
         try:
-            decision, usage, reasoning = await self._model_decision(sys_prompt, user_prompt, turn_id, stream_fn, content.blocks, session_id=message.session_id, audit=audit, lookup_activity=lookup_activity)
+            decision, usage, reasoning = await self._model_decision(sys_prompt, user_prompt, turn_id, stream_fn, content.blocks, session_id=message.session_id, audit=audit, lookup_activity=lookup_activity, status=status)
             if not self._cloud and handles and _needs_dispatch_correction(decision, message.text):
                 try:
-                    decision, usage, retry_reasoning = await self._model_decision(sys_prompt, user_prompt + _CORRECTION_HINT, turn_id, stream_fn, None, session_id=message.session_id, audit=audit, lookup_activity=lookup_activity)
+                    decision, usage, retry_reasoning = await self._model_decision(sys_prompt, user_prompt + _CORRECTION_HINT, turn_id, stream_fn, None, session_id=message.session_id, audit=audit, lookup_activity=lookup_activity, status=status)
                     if reasoning is None:
                         reasoning = retry_reasoning
                 except ModelCallError as exc:

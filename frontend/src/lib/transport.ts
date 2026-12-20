@@ -10,6 +10,7 @@ import { requestUuid, uid } from './ids'
 import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../contracts/api'
 import { STREAM_STALE_MS } from './reconnect'
 import { TurnLookupActivityState } from './turnLookupActivity'
+import { TurnStatusState } from './turnStatus'
 import type { ScheduleAction, ScheduleDraft, SchedulePlan, ScheduleRun } from '../contracts/schedules'
 import type { MachineOperationRequest, MachineOperationResult } from '../contracts/machineOperations'
 
@@ -380,6 +381,7 @@ function parseManageReceipt(raw: unknown, action: CloudCapabilityAction,
 
 export class KernelTransport {
   readonly workLookupActivity = new TurnLookupActivityState()
+  readonly turnStatus = new TurnStatusState()
 
   navigation(signal?: AbortSignal) {
     return this.req<NavigationOrder>('/user/navigation', { signal, cache: 'no-store' })
@@ -933,6 +935,7 @@ export class KernelTransport {
    */
   openStream(handlers: StreamHandlers, after = 0, staleMs: number = STREAM_STALE_MS): () => void {
     this.workLookupActivity.clear()
+    this.turnStatus.clear()
     const start = Math.max(0, after)
     const es = new EventSource(`${this.base}/user/stream?after=${start}${this.epoch ? `&epoch=${encodeURIComponent(this.epoch)}` : ''}&work_activity=true`)
     let last = start
@@ -950,6 +953,7 @@ export class KernelTransport {
       if (watchdog !== null) clearTimeout(watchdog)
       es.close()
       this.workLookupActivity.clear()
+      this.turnStatus.clear()
       handlers.onDisconnect({ reason, status: null, cursor: last })
     }
     const arm = () => {
@@ -972,6 +976,12 @@ export class KernelTransport {
         if (this.workLookupActivity.receive(JSON.parse((event as MessageEvent).data))) arm()
       } catch { /* An invalid transient frame does not affect normal replay. */ }
     })
+    es.addEventListener('turn_status', (event) => {
+      if (settled) return
+      try {
+        if (this.turnStatus.receive(JSON.parse((event as MessageEvent).data))) arm()
+      } catch { /* An invalid transient frame does not affect normal replay. */ }
+    })
     on('message', (e) => handlers.onMessage({ ...JSON.parse(e.data), cursor: cursor(e) }))
     on('task', (e) => {
       const payload = JSON.parse(e.data)
@@ -984,6 +994,7 @@ export class KernelTransport {
         if (frame.phase === 'start') this.workLookupActivity.dismiss(frame.turn_id)
         if (frame.phase === 'end') this.workLookupActivity.finish(frame.turn_id)
       }
+      if (frame.phase === 'end') this.turnStatus.finish(frame.turn_id)
       handlers.onTurn({ ...frame, cursor: cursor(e) })
     })
     on('runtime', (e) => handlers.onRuntime({ ...JSON.parse(e.data), cursor: cursor(e) }))
@@ -997,6 +1008,7 @@ export class KernelTransport {
       if (watchdog !== null) clearTimeout(watchdog)
       es.close()
       this.workLookupActivity.clear()
+      this.turnStatus.clear()
     }
   }
 }

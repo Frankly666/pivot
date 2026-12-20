@@ -12,6 +12,7 @@ import type { MissionFilter } from '../lib/missionCounts'
 import type { ConsoleState } from '../lib/store'
 import type { ThemeMode } from '../lib/prefs'
 import type { WorkLookupActivityView } from '../lib/turnLookupActivity'
+import type { TurnStatusView } from '../lib/turnStatus'
 
 export interface ConsoleDispatch {
   readonly runResultAction?: (parent: WorkItemDto, detail: TaskDetailDto, id: string, commandId: string) => Promise<WorkItemDto>
@@ -34,6 +35,7 @@ export interface ConsoleDispatch {
 
 export interface MissionViewControls {
   readonly workLookupActivity?: WorkLookupActivityView
+  readonly turnStatus?: TurnStatusView
   readonly pluginShortcut?: { label: string; plugin: string; open: () => void }
   readonly registeredDetail?: string
   readonly chatOpen?: boolean

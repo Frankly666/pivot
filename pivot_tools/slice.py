@@ -6,7 +6,7 @@ from pivot_loop import Tool, ToolResult
 class Slice(BaseModel):
     sha256: str = Field(pattern='^[0-9a-f]{64}$')
     offset: int = Field(default=0,ge=0,le=20971520)
-    length: int = Field(default=1200,ge=1,le=2048)
+    length: int = Field(default=4096,ge=1,le=8192)
 
 
 def artifact_tool(ledger, settings, session, tid):

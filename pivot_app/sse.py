@@ -36,7 +36,7 @@ class EventBus:
         self.epoch = uuid.uuid4().hex
         self._cursor = 0
         self._history: deque[SseEvent] = deque(maxlen=maxlen)
-        self._waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event, deque[SseEvent] | None]] = []
+        self._waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event, deque[SseEvent] | None, deque[SseEvent] | None, str | None, str | None]] = []
 
     @property
     def cursor(self):
@@ -54,7 +54,7 @@ class EventBus:
 
     @staticmethod
     def _wake(waiters) -> None:
-        for loop, flag, _ in waiters:
+        for loop, flag, *_ in waiters:
             try:
                 loop.call_soon_threadsafe(flag.set)
             except RuntimeError:
@@ -69,8 +69,22 @@ class EventBus:
                 "turn_id": turn_id, "activity_id": activity_id,
             })
             waiters = [item for item in self._waiters if item[2] is not None]
-            for _, _, queue in waiters:
+            for _, _, queue, *_ in waiters:
                 queue.append(ev)
+        self._wake(waiters)
+
+    def publish_turn_status(self, session_id: str, channel: str, payload: dict[str, Any]) -> None:
+        """Fan out ephemeral turn progress to matching web subscribers without bumping cursor."""
+        if channel != "web":
+            return
+        with self._lock:
+            ev = SseEvent(self._cursor, "turn_status", channel, session_id, {"epoch": self.epoch, **payload})
+            waiters = [
+                item for item in self._waiters
+                if item[3] is not None and item[4] in (None, session_id) and item[5] in (None, channel)
+            ]
+            for item in waiters:
+                item[3].append(ev)
         self._wake(waiters)
 
     def after(self, cursor: int, *, channel: str | None = None, session_id: str | None = None) -> list[SseEvent]:
@@ -87,8 +101,9 @@ class EventBus:
         # A subscriber's registration under the publish lock is its explicit
         # activity cutoff. There is no queue for other scopes or snapshot reads.
         activity = deque(maxlen=128) if work_activity and channel == "web" and session_id == "user:primary" and not once else None
+        status_q = deque(maxlen=128) if not once and channel in (None, "web") else None
         with self._lock:
-            self._waiters.append((loop, flag, activity))
+            self._waiters.append((loop, flag, activity, status_q, session_id, channel))
         try:
             while True:
                 flag.clear()
@@ -102,6 +117,10 @@ class EventBus:
                     if activity:
                         pending.extend(activity)
                         activity.clear()
+                    if status_q:
+                        pending.extend(status_q)
+                        status_q.clear()
+                    if len(pending) > 1:
                         # At the same durable cursor, the durable event was first.
                         pending.sort(key=lambda event: event.cursor)
                 cur = end
@@ -110,7 +129,7 @@ class EventBus:
                                    {"epoch": self.epoch}).format_sse()
                     return
                 for ev in pending:
-                    yield ev.format_sse(include_id=ev.event != "turn_activity")
+                    yield ev.format_sse(include_id=ev.event not in {"turn_activity", "turn_status"})
                 if once:
                     yield SseEvent(cur, "heartbeat", channel or "web", session_id or "user:primary",
                                    {"epoch": self.epoch, "ok": True}).format_sse()

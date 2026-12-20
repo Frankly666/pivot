@@ -67,7 +67,7 @@
 .pivot-brief[data-task-brief] .task-heading > strong {
   overflow: hidden;
   color: var(--brief-ink);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: -.01em;
   line-height: 1.25;

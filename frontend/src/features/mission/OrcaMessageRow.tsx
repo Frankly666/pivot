@@ -1,3 +1,4 @@
+import { CheckCircle2, FileText } from 'lucide-react'
 import { isSafeLink } from '../../lib/markdown'
 import { displaySummary, cleanMarkdownSnippet, isRedundantGateSummary } from './summaryText'
 import { memo } from 'react'
@@ -5,6 +6,7 @@ import Markdown from 'react-markdown'
 import { eventLabel, formatClock } from '../../lib/labels'
 import { type PluggableList } from 'unified'
 import { commentMarkdownRemarkPlugins, doubleTildeStrikethrough } from '../../vendor/orca/src/shared/markdown/comment-markdown-remark-plugins'
+import { CopyButton } from './CopyButton'
 import { PromptBubble } from './PromptBubble'
 import { type OrcaChatMessage } from './orcaChatAdapter'
 import { isProbeMarkerPath } from './EventEvidence'
@@ -81,7 +83,14 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
  * `NativeChatUserMessageFold`'s `-mx-3.5 px-3.5` wrapper. Pivot2 has no
  * image/text attachments or long-prompt fold state, so those wrappers draw
  * their `children` as Orca does when nothing folds. */
-export function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage }) {
+export function OrcaMessageRow({
+  message, conclusion, artifactCount = 0, onOpenDeliverables,
+}: {
+  readonly message: OrcaChatMessage
+  readonly conclusion?: 'delivered' | 'reply'
+  readonly artifactCount?: number
+  readonly onOpenDeliverables?: () => void
+}) {
   const event = message.event
   if (event) {
     const label = chatEventLabel(event.kind)
@@ -93,6 +102,32 @@ export function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage 
     if (!showLabel && (!bodySummary.trim() || bodySummary.trim() === label) && !visiblePath) return null
     const cleanSummary = cleanMarkdownSnippet(bodySummary)
     const richSummary = event.kind === 'completed' && cleanSummary.length > 0
+    if (conclusion && richSummary) {
+      const clock = formatClock(event.occurred_at)
+      return <article className="pivot-conclusion" data-chat-conclusion={conclusion} data-tone={conclusion === 'delivered' ? 'ok' : 'neutral'}>
+        <header className="pivot-conclusion__head">
+          <span className="pivot-conclusion__eyebrow">
+            <CheckCircle2 size={14} aria-hidden />
+            <strong>{conclusion === 'delivered' ? '交付结论' : '执行结果'}</strong>
+          </span>
+          <span className="pivot-conclusion__meta">
+            {clock && <time dateTime={event.occurred_at} title={event.occurred_at}>{clock}</time>}
+            <CopyButton text={bodySummary} />
+          </span>
+        </header>
+        <div className="pivot-conclusion__body native-chat-markdown">
+          <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{cleanSummary}</ReactMarkdown>
+        </div>
+        {artifactCount > 0 && onOpenDeliverables && (
+          <footer className="pivot-conclusion__foot">
+            <button type="button" className="pivot-conclusion__files" onClick={onOpenDeliverables}>
+              <FileText size={13} aria-hidden />
+              <span>原始报告 · {artifactCount}</span>
+            </button>
+          </footer>
+        )}
+      </article>
+    }
     return <div className="pivot-step" data-step={event.kind} data-tone={eventTone(event.kind, event.superseded)}>
       <div className="pivot-step__body">
         <div className="pivot-step__head">
@@ -119,6 +154,34 @@ export function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage 
         {message.delivery === 'failed' && <small className="delivery" role="status" data-delivery="failed">处理失败</small>}
         {message.delivery === 'aborted' && <small className="delivery" role="status" data-delivery="aborted">已停止</small>}
       </PromptBubble>
+    )
+  }
+  if (conclusion) {
+    const clock = message.timestamp ? formatClock(new Date(message.timestamp).toISOString()) : ''
+    return (
+      <article className="pivot-conclusion" data-chat-conclusion={conclusion} data-tone={conclusion === 'delivered' ? 'ok' : 'neutral'} data-chat-message="assistant">
+        <header className="pivot-conclusion__head">
+          <span className="pivot-conclusion__eyebrow">
+            {conclusion === 'delivered' && <CheckCircle2 size={14} aria-hidden />}
+            <strong>{conclusion === 'delivered' ? '交付结论' : '协调答复'}</strong>
+          </span>
+          <span className="pivot-conclusion__meta">
+            {clock && <time dateTime={new Date(message.timestamp).toISOString()}>{clock}</time>}
+            <CopyButton text={message.text} />
+          </span>
+        </header>
+        <div className="pivot-conclusion__body native-chat-markdown text-sm break-words">
+          <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
+        </div>
+        {conclusion === 'delivered' && artifactCount > 0 && onOpenDeliverables && (
+          <footer className="pivot-conclusion__foot">
+            <button type="button" className="pivot-conclusion__files" onClick={onOpenDeliverables}>
+              <FileText size={13} aria-hidden />
+              <span>原始报告 · {artifactCount}</span>
+            </button>
+          </footer>
+        )}
+      </article>
     )
   }
   return (

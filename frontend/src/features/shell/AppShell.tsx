@@ -373,6 +373,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
   const mission: MissionViewControls = useMemo(() => ({
     registeredDetail,
     workLookupActivity: transport.workLookupActivity.view,
+    turnStatus: transport.turnStatus.view,
     chatOpen, setChatOpen, boardRequest,
     searchQuery,
     seedText: notesSeedText,

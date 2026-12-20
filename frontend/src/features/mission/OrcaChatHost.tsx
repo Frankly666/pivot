@@ -24,6 +24,7 @@ import type { CardActionRequest, MessageDto, MessageReceiptDto, MessageSubmissio
 import type { ConsoleState } from '../../lib/store'
 import type { KernelTransport } from '../../lib/transport'
 import type { WorkLookupActivityView } from '../../lib/turnLookupActivity'
+import type { TurnStatusView } from '../../lib/turnStatus'
 import { useChatOutbox } from './useChatOutbox'
 import type { BoardTodos } from './useBoardTodos'
 import {
@@ -55,6 +56,7 @@ export interface OrcaChatHostProps {
   readonly state: ConsoleState
   readonly transport: KernelTransport
   readonly workLookupActivity?: WorkLookupActivityView
+  readonly turnStatus?: TurnStatusView
   readonly onSend: (submission: MessageSubmissionDto) => Promise<MessageReceiptDto>
   readonly onClose: () => void
   readonly onStop?: (turnId: string) => Promise<void>
@@ -68,7 +70,7 @@ export interface OrcaChatHostProps {
 
 export function OrcaChatHost({
   runResultAction,
-  state, transport, workLookupActivity, onSend, onAction, onOpenExecutors, onClose, onStop, onReconnect, selectedItem, onClearSelection, children,
+  state, transport, workLookupActivity, turnStatus, onSend, onAction, onOpenExecutors, onClose, onStop, onReconnect, selectedItem, onClearSelection, children,
   layout = 'dock', globalOpen = false, onOpenTask, savePreference, todos,
 }: OrcaChatHostProps) {
   const [drafts] = useState(createChatDrafts)
@@ -223,23 +225,23 @@ export function OrcaChatHost({
 
   const taskEvents = useMemo(() => {
     const raw = detail?.events ?? []
-    const isWorking = selectedItem?.state === 'working'
     const progressIndexes: number[] = []
     raw.forEach((event, index) => {
-      if (event.kind === 'progress' && !event.thinking?.trim() && event.summary.trim()) {
+      const summary = event.summary.trim()
+      if (event.kind === 'progress' && !event.thinking?.trim() && summary && !/^watchdog:/.test(summary)) {
         progressIndexes.push(index)
       }
     })
-    const liveTail = new Set(isWorking ? progressIndexes.slice(-4) : [])
+    const keptProgress = new Set(progressIndexes.slice(-40))
     return raw.filter((event, index) => {
       if (event.kind !== 'progress') return true
       if (event.thinking?.trim()) return true
-      if (!liveTail.has(index)) return false
+      if (!keptProgress.has(index)) return false
       const next = raw[index + 1]
       if (next && next.kind === 'completed' && next.summary.trim() === event.summary.trim()) return false
       return true
     })
-  }, [detail, selectedItem?.state])
+  }, [detail])
 
   const taskMessages = useMemo(() => selectedItem ? orcaTaskMessages({
     item: selectedItem,
@@ -350,6 +352,17 @@ export function OrcaChatHost({
   const timings = useMemo(() => orcaTurnTimings(dialogState, messages), [dialogState, messages])
   const working = timings.some((timing) => timing.workedSeconds === null)
   const open = !!selectedItem || globalOpen
+  const openDeliverables = useCallback(() => {
+    const drawer = rootRef.current?.querySelector<HTMLElement>('[data-right-drawer="task"]')
+    const brief = drawer?.querySelector<HTMLDetailsElement>('details.pivot-brief')
+    if (!brief) return
+    brief.open = true
+    const fold = brief.querySelector<HTMLDetailsElement>('details.task-reports-fold')
+    if (fold) fold.open = true
+    requestAnimationFrame(() => {
+      brief.querySelector('.task-reports')?.scrollIntoView({ block: 'nearest' })
+    })
+  }, [])
 
   const action = selectedItem && !state.paused && current ? resultAction(selectedItem, current) : null
   const chat = (
@@ -360,9 +373,14 @@ export function OrcaChatHost({
           priority: selectedItem ? undefined : priority, machineOperation: selectedItem ? undefined : machineOperation }}
         title={title}
         memoryKey={selectedItem ? `task:${selectedItem.id}` : 'global'}
+        taskId={selectedItem?.id}
+        taskState={selectedItem?.state}
+        artifactCount={selectedItem?.artifacts.length ?? 0}
+        turnStatus={turnStatus ?? transport.turnStatus.view}
+        onOpenDeliverables={selectedItem?.artifacts.length ? openDeliverables : undefined}
         messages={messages}
         timings={timings}
-        workActivity={selectedItem ? <WorkActivity facts={
+        workActivity={selectedItem && selectedItem.state !== 'done' ? <WorkActivity facts={
           workActivityFacts(state.sessionId, selectedItem, current,
             state.connected && !state.paused && !state.activityResyncing)
         } /> : lookupTurnId && workLookupActivity && <TurnLookupActivity activity={workLookupActivity} turnId={lookupTurnId} />}
