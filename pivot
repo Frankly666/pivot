@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+for python in python3.12 python3.11 python3; do
+    if command -v "$python" >/dev/null; then
+        exec "$python" -E -s -m scripts.dev "$@"
+    fi
+done
+echo 'Pivot requires Python 3.11 or 3.12' >&2
+exit 1
