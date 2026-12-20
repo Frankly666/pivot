@@ -187,7 +187,7 @@ def _compute_next(db: Session, task: S.Task, job: S.Job, ev: WorkerEventV2, head
         notify = not requeued
     else:
         job.state, job.updated_at = "failed", now
-        st, bl, na = finish_job(db, task, job, clean_sum, [])
+        st, bl, na = finish_job(db, task, job, clean_sum, artifacts)
         notify = True
     return st, lr, bl, na, notify
 

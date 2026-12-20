@@ -143,4 +143,32 @@ describe('task-bound terminal actions', () => {
       expect(h500.textContent).toContain('重试')
     } finally { u500() }
   })
+
+  it('does not refetch walkers on updated_at ticks or flash loading chrome once loaded', async () => {
+    const readonlyWorker: WalkerDto = { ...worker, state: 'leased', access: 'readonly', readonly_only: true, shell_ready: false, resume_ready: false }
+    const fetchWalkers = vi.fn().mockResolvedValue([readonlyWorker])
+    const transport = { fetchWalkers } as unknown as KernelTransport
+    const renderPanel = (updatedAt: string, state: WorkItemDto['state'] = 'working') => (
+      <TaskPanel item={{ ...task, state, updated_at: updatedAt }} events={[]} workers={[]} connected sidePane="terminal"
+        onSidePane={vi.fn()} transport={transport} onClose={vi.fn()}><p>对话</p></TaskPanel>
+    )
+    const { host, rerender, unmount } = await mount(renderPanel('2026-12-21T00:00:01Z'))
+    try {
+      expect(fetchWalkers).toHaveBeenCalledTimes(1)
+      await rerender(renderPanel('2026-12-21T00:00:05Z'))
+      expect(fetchWalkers).toHaveBeenCalledTimes(1)
+      await rerender(renderPanel('2026-12-21T00:00:10Z', 'done'))
+      expect(fetchWalkers).toHaveBeenCalledTimes(2)
+      expect(host.textContent).not.toContain('刷新中…')
+    } finally { unmount() }
+
+    const { host: hKeep, unmount: uKeep } = await mount(
+      <TakeoverPanel item={{ ...task, state: 'working' }} walkers={[readonlyWorker]} loading
+        transport={{ fetchWalkers } as unknown as KernelTransport} onClose={vi.fn()} />,
+    )
+    try {
+      expect(hKeep.textContent).not.toContain('刷新中…')
+      expect(hKeep.textContent).toContain('该任务暂无可接管的工作机')
+    } finally { uKeep() }
+  })
 })

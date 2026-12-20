@@ -137,3 +137,26 @@ def test_refusal_classification_keeps_the_repairable_receipt_lease():
     assert _is_refused(_ack("rejected_stale_fencing", reason="expected=3,got=2"))
     assert _is_refused(_ack("rejected_terminal", reason="task=done,job=done"))
     assert _is_refused(_ack(cancel=True))
+
+
+def test_repair_skips_prompt_blockquotes_and_records_final_rejection_reason(tmp_path: Path):
+    report = (
+        "report",
+        "排查.md",
+        "# 报告\n---\n> 只读交付方式：无需写文件。\n主组件 CollectCardFlipContainer.kt 已核对源码，结果一致。\n".encode("utf-8"),
+    )
+    client = _Client([
+        _ack("rejected_receipt", reason="empty_or_placeholder_conclusion"),
+        _ack("rejected_receipt", reason=REASON),
+    ])
+    ex = _CountingExecutor(SCRIPT)
+    cfg = WorkerConfig("http://worker.invalid", "w", "s", "probe", {"os": "linux"}, state_dir=tmp_path / "state")
+    host = WorkerHost(cfg, client=client, executors={"probe": ex})
+    host.heartbeat_interval_s = 30.0
+    host.execute_job(_job(), extra_artifacts=[report])
+    second = _completed(client)[1]
+    assert all(not p.startswith(">") and p != "---" for p in second["detail"]["points"])
+    assert any("CollectCardFlipContainer.kt" in p for p in second["detail"]["points"])
+    final = client.events[-1]
+    assert final["kind"] == "terminal_failure"
+    assert final["detail"]["risks"] == [f"receipt_rejected:{REASON}"]

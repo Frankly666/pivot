@@ -25,11 +25,15 @@ def submit_completion(send, refuse, job, lease, final, refs, artifacts):
         except UnicodeDecodeError:
             continue
         # Prefer substantive lines from the uploaded report over Markdown headings.
-        points.extend(s.strip()[:240] for s in lines if s.strip() and not s.lstrip().startswith("#"))
+        points.extend(
+            s.strip()[:240] for s in lines
+            if s.strip() and not s.lstrip().startswith(("#", ">")) and set(s.strip()) not in ({"-"}, {"*"}, {"_"})
+        )
         break
     detail["points"] = points[:12]
     repaired = complete(detail)
     if not correctable(repaired):
         return repaired
+    repaired_risk = f"receipt_rejected:{repaired['reason']}"
     return refuse(job, lease, "回执补正未通过", f"回执补正仍被拒绝（{repaired['reason']}），未重复执行",
-                  risk, artifacts=refs)
+                  repaired_risk, artifacts=refs)

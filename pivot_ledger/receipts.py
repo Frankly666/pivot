@@ -57,6 +57,11 @@ _SIDE_EFFECT = re.compile(
     r'|(?:未|没有)(?:查看|读取)(?:其他|额外|无关)(?:附件|文件|资料)'
     r'|无法核实(?:各日|各期|各批次|原始)?名单(?:内部构成|真实性)'
     r'|(?:did not|never) (?:write|modify|publish|deploy|delete)\b', re.I)
+_QUOTED_STATUS = re.compile(
+    r"(?:标注为|标记为|写为|写着)[ \t]*[「『\"“]"
+    r"(?:待(?:验证|核查|核对|核实|检查|复核|确认|处理|办)|未(?:完成|验证|核查|核对|核实|检查|复核|确认))"
+    r"[」』\"”]"
+)
 # Keep scope as scope, without counting a waived check or its target as evidence.
 # Do not swallow a second assertion after the target.
 _WAIVED_CHECK = re.compile(
@@ -105,8 +110,8 @@ class Finding:
 
 def problem(summary, detail):
     fields = [summary, *(detail.get("points") or [])]
-    text = _SIDE_EFFECT.sub(" ", "\n".join(str(x) for x in fields))
-    headline = _SIDE_EFFECT.sub(" ", detail.get("headline") or "")
+    text = _QUOTED_STATUS.sub(" ", _SIDE_EFFECT.sub(" ", "\n".join(str(x) for x in fields)))
+    headline = _QUOTED_STATUS.sub(" ", _SIDE_EFFECT.sub(" ", detail.get("headline") or ""))
     # A headline may contradict the receipt but cannot prove it. Check before
     # the placeholder result, which can otherwise be rescued by an attachment.
     if any(_DENIAL.search(field) for field in (text, headline)):

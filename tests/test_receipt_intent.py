@@ -130,3 +130,9 @@ def test_registered_report_cannot_override_pending_headline(monkeypatch):
     assert guard._receipt_problem(db, job, "done", {"headline": "预计核对 12 件样品。"}, [report]) == MISSING
     assert guard._receipt_problem(db, job, "核对了 7 条，还有 5 条未完成。", {}, [report]) == MISSING
     assert guard._receipt_problem(db, job, "done", {"headline": "Review complete."}, [report]) is None
+
+
+def test_quoted_historical_status_label_does_not_reject_supported_report():
+    assert problem("已核对文档 12 处，复盘中「低版本验证」一项亦标注为「待验证」。", {}) is None
+    assert problem("已核对 8 份记录，原表写着「待核查」，当前已确认一致。", {}) is None
+    assert problem("标注为「未核查」", {}) == "empty_or_placeholder_conclusion"

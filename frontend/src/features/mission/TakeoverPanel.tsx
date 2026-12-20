@@ -191,7 +191,7 @@ export function TakeoverPanel({
       <span className="terminal-dot" data-live={status === '已连接'} />
       <strong>{live ? live.worker.worker_name || live.worker.worker_id : '选择工作机'}</strong>
       <small role="status">{live && (mode === 'resume' ? 'Claude Code · ' : mode === 'pause' ? '工作区接管 · ' : '独立工作区 · ')}
-        {!live && !connected ? '已离线' : !live && loading ? '刷新中…' : status}</small>
+        {!live && !connected ? '已离线' : !live && loading && walkers.length === 0 ? '刷新中…' : status}</small>
       {path && <button type="button" className="terminal-copy" title={path} aria-label={`${copied ? '已复制工作区路径' : '复制工作区路径'}，${path}`} onClick={() => void copyPath(path)}>
         <span>{path}</span>{copied ? <Check size={15} aria-hidden /> : <Copy size={13} aria-hidden />}</button>}
       {mode === 'pause' && <><input aria-label="交还说明" placeholder="说明（选填）" maxLength={200} value={note} onChange={e => edit(e.target.value)} />
@@ -210,7 +210,7 @@ export function TakeoverPanel({
         {!unavailable && failed && <p role="alert">工作机状态读取失败，请点击“刷新”重试。</p>}
         {!unavailable && !failed && loading && walkers.length === 0 && <p role="status">正在读取工作机状态…</p>}
         {!connected && <p>连接中断，恢复后可重新核对工作机。</p>}
-        {connected && !unavailable && !failed && !loading && !walkers.some(canOpenWorkspace) && <p>该任务暂无可接管的工作机</p>}
+        {connected && !unavailable && !failed && !(loading && walkers.length === 0) && !walkers.some(canOpenWorkspace) && <p>该任务暂无可接管的工作机</p>}
         {walkers.length > 0 && <div className="terminal-options" role="radiogroup" aria-label="选择执行节点">
           {walkers.map(row => {
             const key = workerKey(row)

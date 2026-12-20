@@ -99,7 +99,8 @@ export function TaskFlow({ gates = [], item, events, detailState = 'ready', paus
       const alert = !historical && abnormal(e.kind)
       const name = workers.find(w => w.id === lane?.actor)?.name || (start && /^Worker (.+) 已领取任务$/.exec(e.summary)?.[1]) || lane?.actor
       const Icon = alert ? AlertTriangle : start ? Monitor : e.thinking ? Brain : e.kind === 'completed' ? Check : e.kind === 'artifact_registered' ? FileText : GitBranch
-      const title = historical ? '协调记录' : alerts.has(e.kind) ? '探针拦截' : start ? name : e.thinking ? '思考' : eventLabel(e.kind)
+      const receiptRejected = e.kind === 'terminal_failure' && e.summary.includes('回执补正仍被拒绝')
+      const title = historical ? '协调记录' : alerts.has(e.kind) ? '探针拦截' : receiptRejected ? '回执校验未通过' : start ? name : e.thinking ? '思考' : eventLabel(e.kind)
       const rawSummary = displaySummary(e.summary)
       const summary = isRedundantGateSummary(e.kind, rawSummary) ? '' : rawSummary
       const candidates = lane ? walkers.filter(w => lane.job ? w.job_id === lane.job : w.worker_id === lane.actor) : []
