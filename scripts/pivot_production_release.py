@@ -16,12 +16,14 @@ import json
 import os
 from pathlib import Path
 import shutil
+import shlex
 import signal
 import subprocess
 import sys
 import tempfile
 import time
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,20 +83,53 @@ def stop_group(path: Path) -> None:
 
 def capture_environment(pid_path: Path) -> dict[str, str]:
     pid = read_pid(pid_path)
-    if pid is None:
-        raise RuntimeError(f"missing managed service process: {pid_path}")
-    try:
-        raw = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
-    except OSError as exc:
-        raise RuntimeError("cannot read the current service environment") from exc
     env = os.environ.copy()
-    for item in raw:
-        if b"=" not in item:
+    if pid is not None:
+        try:
+            raw = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        except OSError as exc:
+            raise RuntimeError("cannot read the current service environment") from exc
+        for item in raw:
+            if b"=" not in item:
+                continue
+            key, value = item.split(b"=", 1)
+            key = key.decode("utf-8", "ignore")
+            if key.startswith("PIVOT_") or key in {"PATH", "HOME", "XDG_RUNTIME_DIR"}:
+                env[key] = value.decode("utf-8", "surrogateescape")
+    # The resident stack keeps the approved model credentials in a 0600 env
+    # file. Read it as assignments instead of sourcing arbitrary shell code.
+    candidates = []
+    configured = os.environ.get("PIVOT_PRODUCTION_ENV_FILE")
+    if configured:
+        candidates.append(Path(configured).expanduser())
+    candidates.extend((Path.home() / ".config/pivot2/local-stack.env",
+                       ROOT / ".artifacts/production/environment"))
+    for path in candidates:
+        try:
+            if not path.is_file() or path.stat().st_mode & 0o077:
+                continue
+            for line in path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, raw = line.split("=", 1)
+                if key.startswith("PIVOT_") and key not in env:
+                    try:
+                        env[key] = shlex.split(raw, comments=False)[0] if raw else ""
+                    except ValueError:
+                        continue
+        except OSError:
             continue
-        key, value = item.split(b"=", 1)
-        key = key.decode("utf-8", "ignore")
-        if key.startswith("PIVOT_") or key in {"PATH", "HOME", "XDG_RUNTIME_DIR"}:
-            env[key] = value.decode("utf-8", "surrogateescape")
+
+    # The production CVM's approved database is the local pgdata_dev socket.
+    # Never fall back to a developer TCP default when that socket exists.
+    pgdata = ROOT / ".artifacts/pgdata_dev"
+    if pgdata.joinpath("postmaster.pid").is_file() and not os.environ.get("PIVOT_PRODUCTION_DATABASE_URL"):
+        env["PIVOT_DATABASE_URL"] = (
+            "postgresql+psycopg://postgres:@/pivot2_dev?host=" + str(pgdata)
+        )
+    elif os.environ.get("PIVOT_PRODUCTION_DATABASE_URL"):
+        env["PIVOT_DATABASE_URL"] = os.environ["PIVOT_PRODUCTION_DATABASE_URL"]
     return env
 
 
@@ -118,6 +153,10 @@ def real_checks() -> dict[str, object]:
     health = json.loads(wait_http("/api/health"))
     if health.get("ok") is not True or health.get("contract") != "pivot2":
         raise RuntimeError(f"health contract failed: {health}")
+    identity = json.loads((CURRENT.resolve() / "production-release.json").read_text())
+    for field in ("version", "build_id", "commit_sha"):
+        if health.get(field) != identity.get(field):
+            raise RuntimeError(f"health release identity mismatch for {field}")
     snapshot = json.loads(wait_http("/api/v1/user/snapshot"))
     workers = json.loads(wait_http("/api/v1/user/workers"))
     now = time.time()
@@ -130,9 +169,16 @@ def real_checks() -> dict[str, object]:
         try:
             with urlopen(BASE + "/api/v1/user/" + name, timeout=5) as response:
                 routes[name] = response.status
+        except HTTPError as exc:
+            routes[name] = exc.code
         except Exception as exc:
             routes[name] = type(exc).__name__
-    if any(routes[name] != 200 for name in routes):
+    # navigation and schedules are owner-protected by design. Their direct
+    # unauthenticated response proves the route exists and the auth boundary
+    # is active. capabilities and daily are readable public projections.
+    expected = {"navigation": {200, 403}, "schedules": {200, 403},
+                "capabilities": {200}, "daily": {200}}
+    if any(routes[name] not in expected[name] for name in routes):
         raise RuntimeError(f"real UI route check failed: {routes}")
     return {"health": health, "snapshot_session": snapshot.get("session_id"),
             "workers": len(workers), "online_workers": len(online), "routes": routes}
@@ -147,6 +193,20 @@ def stage(source: Path, destination: Path) -> None:
     destination.mkdir(parents=True)
     run(["rsync", "-a", "--delete", "--exclude=.git", "--exclude=.venv",
          "--exclude=node_modules", "--exclude=.artifacts", f"{source}/", f"{destination}/"], timeout=600)
+
+
+def _make_web_readable(slot: Path) -> None:
+    """Grant the shared Nginx reader traversal without making source writable."""
+    for directory in (slot, slot / "frontend", slot / "frontend/dist", slot / "frontend/dist/assets"):
+        if directory.exists():
+            directory.chmod(0o755)
+    dist = slot / "frontend/dist"
+    if dist.is_dir():
+        for path in dist.rglob("*"):
+            if path.is_dir():
+                path.chmod(0o755)
+            elif path.is_file():
+                path.chmod(0o644)
 
 
 def atomic_link(target: Path) -> None:
@@ -203,10 +263,12 @@ def main() -> int:
             candidate = Path(temporary) / commit
             stage(ROOT, candidate)
             digest = hashlib.sha256((candidate / "frontend/dist/index.html").read_bytes()).hexdigest()
-            metadata = {"version": version, "build_id": commit, "artifact_sha256": digest,
+            metadata = {"version": version, "build_id": commit, "commit_sha": commit,
+                        "artifact_sha256": digest,
                         "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                         "channel": "production"}
             (candidate / "production-release.json").write_text(json.dumps(metadata, sort_keys=True) + "\n")
+            _make_web_readable(candidate)
             final = SLOTS / commit
             if final.exists():
                 raise RuntimeError(f"immutable build already exists: {commit}")

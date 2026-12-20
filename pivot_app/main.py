@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -71,9 +72,34 @@ def create_app(
     app.state.release_runtime_ready = release_fence is None
     app.state.release_sibling_ready = release_fence is None
 
+    def _release_identity() -> dict[str, str]:
+        """Expose the immutable build identity when this slot was published.
+
+        Development and pre-production trees do not have this file, so the
+        health contract stays backwards compatible for those callers. A
+        malformed identity is deliberately omitted instead of being reported
+        as a successful release.
+        """
+        try:
+            path = cfg.root_dir / "production-release.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                return {}
+            values = {
+                key: data.get(key)
+                for key in ("version", "build_id", "commit_sha", "artifact_sha256")
+            }
+            return {key: value for key, value in values.items()
+                    if isinstance(value, str) and value}
+        except (OSError, UnicodeError, ValueError, TypeError):
+            return {}
+
+    app.state.release_identity = _release_identity
+
     @app.get("/api/health")
     def health() -> dict[str, Any]:
-        return {"ok": True, "contract": "pivot2", "plugins": len(plugins.list_views())}
+        return {"ok": True, "contract": "pivot2", "plugins": len(plugins.list_views()),
+                **_release_identity()}
 
     app.include_router(make_user_router(ledger, plugins, runner, bus, cfg, catalog, terminals, local_worker))
     app.include_router(feedback.router)
