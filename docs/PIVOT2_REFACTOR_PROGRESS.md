@@ -34,3 +34,4 @@
 - `./pivot build` 生成版本 `2.0.20261220082720550591`，build/commit `dec243416b0ad7dbd7c246f4ea5138fe73d69460`，制品摘要 `38593eb321ee303f4e79d707fd0706f244b45da4685bf9ec68fa7ecf043afacd`，制品保存在本地 `.artifacts/release/`。
 - 在发现历史 artifact 缺口前，`./pivot release --check` 曾通过 Worker 心跳和受保护路由检查。当前重复检查会按设计拒绝 `artifact_gap`，不会把缺口写成通过。
 - 随后尝试 `./pivot release --drill`，发布前置检查因正式历史 artifact 缺口安全拒绝，未发生正式写入、切槽或重启。正式槽当前仍是旧版本，独立浏览器复验仍待 artifact 问题处理并授权发布后进行。
+- 按用户继续执行要求，只恢复了旧集成持久目录中摘要完全匹配的 `c43c…f18c` 报告到正式 `PIVOT_ARTIFACTS_DIR`，并复核为 17/18 个引用可验证。另一个 `7305…d389`（81 字节）在整台主机上没有同摘要备份，发布仍被 `artifact_gap` 正确阻断。期间曾短暂写入错误的 `production/blobs` 路径，已校验后删除，正式目录仅保留正确副本。
