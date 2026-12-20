@@ -31,6 +31,6 @@
 
 ## 2026-12-20 08:19 UTC 验证快照
 
-- `./pivot build` 生成版本 `2.0.20261220081836163190`，build/commit `bb3e2a04cf2cea7dc3a6e5a7389d6fac7ac12061`，制品摘要保存在本地 `.artifacts/release/`。
-- `./pivot release --check` 通过当前正式槽只读检查，Worker 心跳新鲜，受保护路由仍按预期返回 403，历史 artifact 引用校验通过。
-- 该新制品尚未发布到正式槽，也未执行真实回滚 drill。正式槽当前仍是旧版本，独立浏览器复验仍待授权发布后进行。
+- `./pivot build` 生成版本 `2.0.20261220082720550591`，build/commit `dec243416b0ad7dbd7c246f4ea5138fe73d69460`，制品摘要 `38593eb321ee303f4e79d707fd0706f244b45da4685bf9ec68fa7ecf043afacd`，制品保存在本地 `.artifacts/release/`。
+- 在发现历史 artifact 缺口前，`./pivot release --check` 曾通过 Worker 心跳和受保护路由检查。当前重复检查会按设计拒绝 `artifact_gap`，不会把缺口写成通过。
+- 随后尝试 `./pivot release --drill`，发布前置检查因正式历史 artifact 缺口安全拒绝，未发生正式写入、切槽或重启。正式槽当前仍是旧版本，独立浏览器复验仍待 artifact 问题处理并授权发布后进行。

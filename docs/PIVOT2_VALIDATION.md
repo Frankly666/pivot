@@ -19,7 +19,7 @@
 
 - `./pivot build` 已生成不可变 `production.tar`，版本和摘要写在 `.artifacts/release/<version>/production-release.json`。
 - `./pivot release --check` 的历史只读结果、Worker 心跳和路由状态保存在 `.artifacts/release/`。正式发布前必须再次运行，因为正式槽可能已经变化。
-- 本轮构建版本为 `2.0.20261220081836163190`，build/commit `bb3e2a04cf2cea7dc3a6e5a7389d6fac7ac12061`。该制品尚未部署到正式槽，也未执行真实回滚 drill。
+- 本轮最终构建版本为 `2.0.20261220082720550591`，build/commit `dec243416b0ad7dbd7c246f4ea5138fe73d69460`，制品摘要为 `38593eb321ee303f4e79d707fd0706f244b45da4685bf9ec68fa7ecf043afacd`。发布演练在前置 artifact 完整性检查处安全停止，未部署到正式槽，也未执行真实回滚 drill。
 - 真实浏览器审计证据位于 `visual-audit/full-interaction-2026-12-20/`。其中的失败项必须在新槽独立复测后才能关闭。
 - 不把 ticket、Cookie、密钥、正式业务原文和未脱敏网络响应复制到交付材料。
 
