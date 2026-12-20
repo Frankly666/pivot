@@ -168,7 +168,13 @@ class UnixConnection(http.client.HTTPConnection):
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(self.timeout)
         self.sock.connect(str(self.uds))
-        _, uid, _ = struct.unpack("3i", self.sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+        if sys.platform == "darwin":
+            # Darwin's LOCAL_PEERCRED returns xucred (version and effective UID first).
+            raw = self.sock.getsockopt(0, socket.LOCAL_PEERCRED, 128)
+            version, uid = struct.unpack_from("=II", raw)
+            check(version == 0, "服务身份格式不受支持。")
+        else:
+            _, uid, _ = struct.unpack("3i", self.sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
         check(uid == os.getuid(), "服务身份不一致。")
 
 

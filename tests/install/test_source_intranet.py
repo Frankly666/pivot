@@ -12,6 +12,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from tests.install import offline_cli
+
 ROOT = Path(__file__).resolve().parents[2]
 BOOT = ROOT / "install/pivot.py"
 
@@ -76,7 +78,7 @@ class SignedSnapshot(unittest.TestCase):
         self.sign()
 
     def run_openssl(self, *args):
-        subprocess.run(["/usr/bin/openssl", *args], check=True, capture_output=True, timeout=15)
+        subprocess.run(["openssl", *args], check=True, capture_output=True, timeout=15)
 
     def put(self, name, content):
         path = self.app / name
@@ -114,7 +116,7 @@ class SignedSnapshot(unittest.TestCase):
             "--ingress-uid": UID,
         }
         options.update({f"--{name.replace('_', '-')}": value for name, value in flags.items()})
-        cmd = [sys.executable, "-I", "-B", str(BOOT)]
+        cmd = offline_cli.command()
         for name, value in options.items():
             if value is not None:
                 cmd += [name, str(value)]
@@ -276,6 +278,14 @@ class ServiceContract(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
+        self.base.chmod(0o700)
+        uid, gid = os.getuid(), os.getgid()
+        if not uid or not gid:
+            uid = gid = 1000
+            os.chown(self.base, uid, gid)
+        self.enterContext(patch.object(service, "sys", SimpleNamespace(version_info=(3, 12), platform="linux", stdin=sys.stdin)))
+        self.enterContext(patch.object(service.os, "getuid", return_value=uid))
+        self.enterContext(patch.object(service.os, "getgid", return_value=gid))
         self.cfg = {"mode": "intranet-http", "version": VERSION, "origin": ORIGIN,
                     "port": 18771, "ingress_uid": UID}
 
@@ -294,11 +304,7 @@ class ServiceContract(unittest.TestCase):
         record = self.base / "installation.json"
         raw = json.dumps(self.cfg).encode()
         record.write_bytes(raw)
-        os.chown(self.base, 1000, 1000)
-        self.base.chmod(0o700)
-        with patch.object(service, "BASE", self.base), patch.object(service.os, "getuid", return_value=1000), \
-                patch.object(service.os, "getgid", return_value=1000), \
-                patch.dict(service.os.environ, {}, clear=True):
+        with patch.object(service, "BASE", self.base), patch.dict(service.os.environ, {}, clear=True):
             with self.assertRaises(service.local.Blocked):
                 service.read_config()
             with patch.dict(service.os.environ, {"PIVOT_REVIEWED_INSTALLATION_SHA256": digest(raw)}):
@@ -309,21 +315,13 @@ class ServiceContract(unittest.TestCase):
 
     def test_native_magpie_path_is_exact_and_intranet_only(self):
         record = self.base / "installation.json"
-        uid, gid = service.os.getuid(), service.os.getgid()
-        if uid == 0:
-            uid, gid = 1000, 1000
-            os.chown(self.base, uid, gid)
-        self.base.chmod(0o700)
         cases = (
             (dict(self.cfg, native_magpie_path="/magpie/"), True),
             (dict(self.cfg, native_magpie_path="/other/"), False),
             ({"mode": "cloud", "origin": "https://pivot.example.test", "version": VERSION,
               "port": 18771, "native_magpie_path": "/magpie/"}, False),
         )
-        with patch.object(service, "BASE", self.base), \
-                patch.object(service.os, "getuid", return_value=uid), \
-                patch.object(service.os, "getgid", return_value=gid), \
-                patch.object(service.sys, "platform", "linux"):
+        with patch.object(service, "BASE", self.base):
             for cfg, accepted in cases:
                 raw = json.dumps(cfg).encode()
                 record.write_bytes(raw)
@@ -353,10 +351,7 @@ class ServiceContract(unittest.TestCase):
             ({"feedback_repository": "team--name/pivot"}, False),
             ({"feedback_repository": "team/pivot "}, False),
         )
-        with patch.object(service, "BASE", self.base), \
-                patch.object(service.os, "getuid", return_value=os.getuid()), \
-                patch.object(service.os, "getgid", return_value=os.getgid()), \
-                patch.object(service, "sys", SimpleNamespace(version_info=(3, 12), platform="linux")):
+        with patch.object(service, "BASE", self.base):
             for extra, accepted in cases:
                 cfg = dict(current, **extra)
                 record.write_text(json.dumps(cfg))
@@ -420,15 +415,11 @@ class ServiceContract(unittest.TestCase):
 
     def test_pinned_runtime_maximum_connector_uid_matches_signed_precheck(self):
         record = self.base / "installation.json"
-        os.chown(self.base, 1000, 1000)
-        self.base.chmod(0o700)
         for uid, correct in ((2**31 - 1, True), (2**31, False), (True, False), (0, False), (os.geteuid(), False)):
             with self.subTest(uid=uid):
                 raw = json.dumps(dict(self.cfg, ingress_uid=uid)).encode()
                 record.write_bytes(raw)
                 with patch.object(service, "BASE", self.base), \
-                        patch.object(service.os, "getuid", return_value=1000), \
-                        patch.object(service.os, "getgid", return_value=1000), \
                         patch.dict(service.os.environ, {"PIVOT_REVIEWED_INSTALLATION_SHA256": digest(raw)}):
                     if correct:
                         self.assertEqual(service.read_config()["ingress_uid"], uid)

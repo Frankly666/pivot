@@ -4110,7 +4110,8 @@ def validate_install(args):
     if intranet:
         require(all(matches(r"[0-9a-f]{40}", item) for item in supplied[:2])
                 and matches(SHA, supplied[2]) and supplied[2] == sha(Path(__file__).read_bytes())
-                and (supplied[3] is None or number(supplied[3], 2**31 - 1) and supplied[3] > 0),
+                and (supplied[3] is None or (number(supplied[3], 2**31 - 1)
+                                             and supplied[3] > 0 and supplied[3] != os.geteuid())),
                 "缺少独立批准的构建/引导器摘要，或接入 UID 无效。")
     else:
         require(not any(v is not None for v in supplied), "当前模式不可混用内网快照参数。")
