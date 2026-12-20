@@ -10,7 +10,8 @@
     "typecheck": "tsc -b --pretty false",
     "icons:refresh": "node scripts/generateLobeIcons.mjs",
     "test": "vitest run",
-    "orca:css": "node scripts/orca-tailwind-generate.mjs"
+    "orca:css": "node scripts/orca-tailwind-generate.mjs",
+    "vendor:graph": "node scripts/vendor-graph.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

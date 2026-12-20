@@ -75,11 +75,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 export default defineConfig({
   envDir: localDev ? false : undefined,
   resolve: {
-    // Vendored components and donor packages (radix-ui, react-i18next)
-    // live under different node_modules copies. Rollup would otherwise bundle a
-    // SECOND react with its own null dispatcher into the lazy stage chunk; a hook
-    // from that copy throws "Cannot read properties of null (reading 'useState')".
-    // Vite's dedupe forces every `react` import to the app's one copy.
+    // Keep a single React dispatcher across lazy chunks and donor modules.
     dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client'],
     alias: {
       // Orca imports the pre-v2 subpath. The installed v2 exports sha256 from sha2.js.

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Extract Multica's built utility rules needed by the vendored TSX port.
 
-Donor: /workspace/multica/apps/web/.next/dev/static/chunks/
+Donor: apps/web/.next/dev/static/chunks/
        apps_web_app_globals_css_1igg3k2-ikub5._.single.css
-Output: frontend/src/vendor/multica/multica-utilities.css
+Output: multica-utilities.css in the requested review directory
 Also emits the verbatim @layer theme / @layer properties / @layer base blocks
 into multica-layers.css, and the donor's post-layer custom rules into
 multica-components.css (only the ones whose selectors the port uses).
@@ -15,15 +15,12 @@ from the Pivot right-drawer TSX that uses those classes. Blocks are then
 emitted verbatim. `multica-port.css` imports these + the verbatim
 `packages/ui/styles/{tokens,theme-variables}.css` (vendored copies).
 """
+import argparse
 import re
 from pathlib import Path
 
-DONOR = Path('/workspace/multica/apps/web/.next/dev/static/chunks/apps_web_app_globals_css_1igg3k2-ikub5._.single.css')
-ROOT = Path('/workspace/pivot-sa44-work')
+ROOT = Path(__file__).resolve().parents[2]
 VENDOR = ROOT / 'frontend/src/vendor/multica'
-UTIL_OUT = VENDOR / 'multica-utilities.css'
-LAYERS_OUT = VENDOR / 'multica-layers.css'
-COMP_OUT = VENDOR / 'multica-components.css'
 
 # Extra className tokens used by the port but written as string constants /
 # cn() arguments rather than literal className="..." in vendored files.
@@ -81,36 +78,29 @@ pointer-events-none cursor-default cursor-pointer p-0.5 p-2 p-3 pt-1.5 py-0.5
 grid-cols-[128px_1fr_24px] grid-cols-[repeat(auto-fill,minmax(min(15rem,100%),1fr))]
 max-md:px-3 max-md:above-chat-launcher
 ring-border ring-foreground/25 bg-brand/5
-""".split()
+"""
+
 
 def class_tokens():
-    # EXTRA_TOKENS carries `#` comment lines alongside the whitespace-separated
-    # class tokens; keep only real tokens (a donor utility selector always
-    # starts with a letter, `[`, `-` or `!`).
-    tokens = set(t for t in EXTRA_TOKENS
-                 if not t.startswith('#') and re.fullmatch(r'[!A-Za-z\[\-][^\s]*', t))
-    roots = [VENDOR, ROOT / 'frontend/src/features/mission']
-    for root in roots:
-        for f in root.rglob('*.tsx'):
-            text = f.read_text()
-            # all literal strings (className="", className={`...`}, cn("..."))
-            for m in re.finditer(r'(["\'`])((?:(?!\1).)*)\1', text, re.S):
-                s = m.group(2)
-                if not re.fullmatch(r'(?:[A-Za-z0-9_:.\\[\\]/@()&#!,+\\-%=~$^>*\\-]+(?:\\s+|$))*', s):
-                    continue
-                for t in s.split():
-                    if re.fullmatch(r'[A-Za-z0-9_:.\[\]/@()&#!,+\-%\'\"=~$^>*]+', t) and len(t) < 90:
-                        tokens.add(t)
+    tokens = {token for line in EXTRA_TOKENS.splitlines() if not line.startswith("#")
+              for token in line.split()}
+    literal = re.compile(r"""(["'`])([^"'
+`]+)\1""")
+    candidate = re.compile(r"[A-Za-z0-9_:.\[\]/@()&#!,+%=$^>*~-]{1,89}")
+    for root in (VENDOR, ROOT / 'frontend/src/features/mission'):
+        for file in root.rglob('*.tsx'):
+            for _, value in literal.findall(file.read_text()):
+                parts = value.split()
+                if all(candidate.fullmatch(t) for t in parts):
+                    tokens.update(parts)
     return tokens
+
 
 def escaped_selector(token):
     return '.' + ''.join(c if c.isalnum() or c in '-_' else '\\' + c for c in token)
 
 def layer_bounds(lines, name):
     start = next(i for i,l in enumerate(lines) if l.strip() == f'@layer {name} {{')
-    if lines[start+1].strip() == '' or lines[start+1].strip().endswith(';'):
-        # @layer components; is a declaration
-        pass
     end = next(i for i in range(start+1, len(lines)) if lines[i].rstrip() == '}')
     return start, end
 
@@ -125,7 +115,15 @@ def split_blocks(text):
     return blocks
 
 def main():
-    lines = DONOR.read_text().splitlines(keepends=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('donor', type=Path, help='Multica built CSS file')
+    parser.add_argument('output', type=Path, help='New directory for reviewing generated rules')
+    args = parser.parse_args()
+    lines = args.donor.read_text().splitlines(keepends=True)
+    args.output.mkdir(parents=True, exist_ok=False)
+    utilities = args.output / 'multica-utilities.css'
+    layers = args.output / 'multica-layers.css'
+    components = args.output / 'multica-components.css'
     utils_start, utils_end = layer_bounds(lines, 'utilities')
     util = ''.join(lines[utils_start+1:utils_end])
     toks = class_tokens()
@@ -138,13 +136,13 @@ def main():
  * Import after multica-layers.css / tokens.css so @layer order matches the donor. */
 @layer utilities {
 """
-    UTIL_OUT.write_text(header + ''.join(keep) + '}\n')
+    utilities.write_text(header + ''.join(keep) + '}\n')
 
     # layer blocks needed to define the vars the utilities read
     theme_s, theme_e = layer_bounds(lines, 'theme')
     props_s, props_e = layer_bounds(lines, 'properties')
     base_s, base_e = layer_bounds(lines, 'base')
-    LAYERS_OUT.write_text(
+    layers.write_text(
         '/* Verbatim @layer theme / properties / base blocks from the donor CSS above. */\n'
         + ''.join(lines[theme_s:theme_e+1]) + '\n'
         + ''.join(lines[props_s:props_e+1]) + '\n'
@@ -157,12 +155,12 @@ def main():
     wanted = ['.rich-text-editor', '@keyframes enter', '@keyframes site-grow-x',
               '@keyframes site-grow-y', '@keyframes site-draw', '@property --tw-']
     comp = [b for b in tail_blocks if any(w in b for w in wanted)]
-    COMP_OUT.write_text('/* Verbatim post-layer rules + @property/keyframes from the donor CSS above. */\n' + ''.join(comp))
+    components.write_text('/* Verbatim post-layer rules + @property/keyframes from the donor CSS above. */\n' + ''.join(comp))
     # Donor's .rich-text-editor is an unlayered custom rule; append it verbatim
     # to the utilities extract so one import carries the full port CSS.
     rich = next((b for b in comp if '.rich-text-editor {' in b), '')
-    if rich and '.rich-text-editor {' not in UTIL_OUT.read_text():
-        UTIL_OUT.write_text(UTIL_OUT.read_text() + '\n/* Verbatim unlayered donor rule */\n' + rich)
+    if rich and '.rich-text-editor {' not in utilities.read_text():
+        utilities.write_text(utilities.read_text() + '\n/* Verbatim unlayered donor rule */\n' + rich)
 
     missing = sorted(t for t in toks if escaped_selector(t) not in ''.join(keep))
     print(f'className tokens={len(toks)}; utility blocks kept={len(keep)}/{len(blocks)}; layers; components={len(comp)}')
