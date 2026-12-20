@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from pathlib import Path
 from urllib.parse import unquote
 from typing import Any, Literal
 
@@ -13,11 +12,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, 
 from fastapi.responses import FileResponse, Response as RawResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from fastapi.requests import HTTPConnection
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from pivot_app.actions import ActionProjector, ActionReq, ActionResult, GateResolutionCard, TaskCard, bind, resolve_gate_action, run_action
 from pivot_app.attachments import AttachmentStore, MAX_ATTACHMENT_BYTES
+from pivot_app.blobs import DIGEST, verified_blob
 from pivot_app.api.coding_projects import choose_project, private_web
 from pivot_app.model_catalog import ConsoleDto, ModelCatalog, SettingsView, same_origin_request, selected_model
 from pivot_app.plugin import PluginRegistry
@@ -249,12 +249,19 @@ def _register_task_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
 
     @router.get("/artifacts/{sha256}", response_class=FileResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
     def get_artifact(sha256: str, sid: str = Depends(derive_session_id)) -> FileResponse:
-        with ledger.readonly() as db:
-            task = db.scalars(select(S.Task).where(S.Task.session_id == sid, S.Task.artifacts.contains([{"sha256": sha256}]))).first()
-        path = (settings.artifacts_dir or settings.root_dir / ".artifacts" / "blobs") / Path(sha256).name
-        if task is None or not path.is_file():
+        if not DIGEST.fullmatch(sha256):
             raise HTTPException(status_code=404, detail="artifact not found")
-        return FileResponse(path)
+        # The session and digest must match the same task. PostgreSQL's JSONB
+        # containment checks the reference without loading task bodies.
+        reference = exists().where(S.Task.session_id == sid,
+                                   S.Task.artifacts.contains([{"sha256": sha256}]))
+        with ledger.readonly() as db:
+            authorized = db.scalar(select(reference))
+        root = settings.artifacts_dir or settings.root_dir / ".artifacts" / "blobs"
+        if not authorized or verified_blob(root, sha256) is False:
+            raise HTTPException(status_code=404, detail="artifact not found")
+        return FileResponse(root / sha256, media_type="application/octet-stream",
+                            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 def _settings_payload(ledger: Ledger, settings: AppSettings, catalog: ModelCatalog) -> dict[str, Any]:
