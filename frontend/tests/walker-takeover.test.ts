@@ -57,6 +57,28 @@ describe('takeover panel is a main-area surface with a walker chooser', () => {
     expect(html).toContain('当前命令行不支持实时接入')
     expect(html).not.toContain('data-takeover-terminal')
   })
+  it('distinguishes sessions by role_label, parent collaboration link, and folds dead retries', () => {
+    const first: WalkerDto = {
+      ...walker(1), job_id: 'job_abc12345', role_label: '定位翻卡组件', state: 'done',
+      goal_hint: '定位收集卡翻转组件源码',
+    }
+    const second: WalkerDto = {
+      ...walker(2), job_id: 'job_def67890', role_label: '核查版本限制', state: 'done',
+      parent_job_ids: ['job_abc12345'],
+    }
+    const stale: WalkerDto = {
+      ...walker(3), job_id: 'job_old99999', role_label: '旧版排查', state: 'dead',
+    }
+    const html = renderToStaticMarkup(createElement(TakeoverPanel, {
+      item: item(), walkers: [first, second, stale], transport, onClose: () => undefined,
+    }))
+    expect(html).toContain('定位翻卡组件')
+    expect(html).toContain('核查版本限制')
+    expect(html).toContain('接力自：定位翻卡组件')
+    expect(html).toContain('定位收集卡翻转组件源码')
+    expect(html).toContain('已替代的历史重试（1）')
+    expect(html).toContain('已替代')
+  })
   it('fills the tab with the terminal and keeps a padded fit surface', () => {
     expect(css).toContain('.terminal-view')
     expect(css).toContain('min-height: 0; flex: 1')

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from functools import partial
 from typing import Any, Literal
@@ -11,7 +12,7 @@ from pivot_app.api.handback import ReturnRequest, owner, record, request_return
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -27,6 +28,15 @@ from pivot_ledger.placement import executor_available
 _TERMINAL_STATES = frozenset({"done", "failed", "cancelled", "dead"})
 _ACTIVE_STATES = frozenset({"leased", "blocked"})
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+_STATE_ORDER = {"leased": 0, "blocked": 0, "done": 1, "failed": 2, "cancelled": 3, "dead": 4}
+_GOAL_PREAMBLE = re.compile(
+    r"^\s*(?:【[^】]{0,40}只读[^】]{0,40}】|只读任务[^。\n]*[。]?\s*|严禁修改[^。\n]*[。]?\s*|禁止修改[^。\n]*[。]?\s*|项目根\s*[:：]\s*[^\s。；]+[。；\s]*)+"
+)
+
+
+def _goal_hint(goal: str) -> str | None:
+    cleaned = " ".join(_GOAL_PREAMBLE.sub("", goal).split())
+    return (cleaned[:47] + "…" if len(cleaned) > 48 else cleaned) if cleaned else None
 
 
 class WalkerDto(BaseModel):
@@ -41,6 +51,10 @@ class WalkerDto(BaseModel):
     readonly_only: bool
     takeover_ready: bool
     reason: str | None = None
+    role_label: str | None = None
+    step_id: str | None = None
+    parent_job_ids: list[str] = Field(default_factory=list)
+    goal_hint: str | None = None
 
 
 class TerminalReq(BaseModel):
@@ -126,6 +140,10 @@ def walker_view(db: Session, job: S.Job, task: S.Task) -> dict[str, Any]:
         "access": str(env.get("access") or task.access),
         "readonly_only": bool((worker.labels or {}).get("readonly_only", False)) if worker else False,
         "takeover_ready": ready, "reason": reason,
+        "role_label": (job.role_label or "").strip() or None,
+        "step_id": (job.step_id or "").strip() or None,
+        "parent_job_ids": list(dict.fromkeys(str(x) for x in (env.get("parent_job_ids") or ([job.parent_job_id] if job.parent_job_id else [])) if x)),
+        "goal_hint": _goal_hint(str(env.get("goal") or "")),
     }
 
 
@@ -136,6 +154,7 @@ def walker_list(db: Session, task_id: str) -> list[dict[str, Any]]:
     rows = job_rows(db, task_id)
     latest_terminal = max((r.iteration for r in rows if r.state in _TERMINAL_STATES and r.worker_id), default=-1)
     selected = [r for r in rows if r.state in _ACTIVE_STATES or r.iteration >= latest_terminal and r.worker_id]
+    selected.sort(key=lambda r: _STATE_ORDER.get(r.state, 9))
     return [walker_view(db, job, task) for job in selected]
 
 

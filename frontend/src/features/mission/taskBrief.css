@@ -304,6 +304,8 @@
 }
 
 .pivot-brief[data-task-brief] .task-reports { display: grid; gap: 8px; }
+.pivot-brief[data-task-brief] .task-reports-fold > summary { cursor: pointer; font-size: 12px; color: var(--brief-muted); padding: 2px 0; }
+.pivot-brief[data-task-brief] .task-reports-fold[open] > .task-reports { margin-top: 6px; }
 
 .pivot-brief[data-task-brief] .task-report { min-width: 0; }
 .pivot-brief[data-task-brief] .task-report .pivot-file {

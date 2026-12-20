@@ -44,7 +44,26 @@ export function executorName(row: WalkerDto) {
 
 export function workerState(row: WalkerDto) {
   const labels: Record<string, string> = {
-    leased: '执行中', blocked: '已阻塞', done: '已结束', failed: '已失败', cancelled: '已取消', dead: '已结束',
+    leased: '执行中', blocked: '已阻塞', done: '已结束', failed: '已失败', cancelled: '已取消', dead: '已替代',
   }
   return labels[row.state] ?? '暂不可用'
+}
+
+export function shortJobId(jobId: string) {
+  return jobId.replace(/^job_/, '').slice(0, 6)
+}
+
+export function walkerTitle(row: WalkerDto) {
+  const role = row.role_label?.trim()
+  if (role && role !== '执行' && role !== row.worker_name) return role
+  const step = row.step_id?.trim()
+  if (step && step !== 'step' && step !== 'initial') return step
+  return row.worker_name || row.worker_id || '未分配工作机'
+}
+
+export function walkerParentLabel(row: WalkerDto, rows: readonly WalkerDto[]) {
+  const parents = row.parent_job_ids ?? []
+  if (!parents.length) return ''
+  const byId = new Map(rows.map(entry => [entry.job_id, walkerTitle(entry)]))
+  return parents.map(id => byId.get(id) ?? `#${shortJobId(id)}`).join('、')
 }

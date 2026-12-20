@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import queue
+import re
 import subprocess
 import threading
 import uuid
@@ -37,6 +38,24 @@ from pivot_worker.workspace import materialize_claude_config, prepare_workspace,
 _END = object()
 _POLL_S = 0.2
 _MAX_SEND_FAILURES = 3
+_GOAL_BOILERPLATE = re.compile(
+    r"^\s*(?:【[^】]{0,40}只读[^】]{0,40}】|只读任务[^。\n]*[。]?\s*|严禁修改[^。\n]*[。]?\s*|禁止修改[^。\n]*[。]?\s*|项目根\s*[:：]\s*[^\s。；]+[。；\s]*)+"
+)
+
+
+def _report_title(report: str, goal: str) -> str:
+    for line in report.splitlines()[:20]:
+        raw = line.strip()
+        if not raw.startswith("#"):
+            continue
+        heading = re.sub(r"^#+\s*", "", raw)
+        heading = re.sub(r"^(?:只读)?(?:排查|核查|分析|检查)?报告\s*[:：]\s*", "", heading).strip()
+        heading = re.sub(r"[\\/:*?\"<>|]+", "-", heading).strip(" -.")
+        if len(heading) >= 4:
+            return f"{heading[:36]}.md"
+    cleaned = _GOAL_BOILERPLATE.sub("", goal).strip()
+    cleaned = re.sub(r"[\\/:*?\"<>|]+", "-", fold_line(cleaned, 36)).strip(" -.")
+    return f"{cleaned or 'report'}.md"
 
 
 def _iso_now() -> str:
@@ -380,7 +399,7 @@ class WorkerHost:
             if job.get("access") == "worktree":
                 roots = (worktree_for(self.cfg.state_dir, job["job_id"]), self.cfg.project_root, self.cfg.state_dir)
                 goal, report = without_local_roots(goal, *roots), without_local_roots(report, *roots)
-            title = f"{fold_line(goal, 40) or 'report'}.md"
+            title = _report_title(report, goal)
             artifacts.append(("report", title, report.encode("utf-8")))
         refs = [self.client.upload_artifact(data, job_id=job["job_id"], lease_token=lease, kind=kind, title=title) for kind, title, data in artifacts]
         if final_workspace is not None and job.get("git_snapshot_paths"):

@@ -193,9 +193,12 @@ export function TaskBrief({ item, taskStatus, events = [], detailState = 'ready'
         {current && <button type="button" className="is-quiet" disabled={busy} onClick={() => select(null)}>返回</button>}
       </div>}
       <TaskEvidence rows={records} state={state} />
-      {item.artifacts.length > 0 && <div className="task-reports" role="group" aria-label="交付文件">
-        {item.artifacts.map((file) => <Report key={file.sha256} file={file} transport={transport} />)}
-      </div>}
+      {item.artifacts.length > 0 && <details className="task-reports-fold">
+        <summary>{item.artifacts.every(f => f.kind === 'report') ? '过程报告' : '报告与附件'} · {item.artifacts.length}</summary>
+        <div className="task-reports" role="group" aria-label="交付文件">
+          {item.artifacts.map((file) => <Report key={file.sha256} file={file} transport={transport} />)}
+        </div>
+      </details>}
       {clipped && <p className="task-full-goal">{item.goal}</p>}
       {!resultInChat && item.latest_result && item.latest_result !== item.blocker && <div className="pivot-result"><Markdown text={cleanMarkdownSnippet(displaySummary(item.latest_result))} /></div>}
       {item.next_action && item.next_action !== item.blocker && item.next_action !== item.latest_result && <p className="task-next-action">下一步 · {displaySummary(item.next_action)}</p>}

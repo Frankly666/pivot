@@ -5,7 +5,7 @@ import { eventLabel, formatClock } from '../../lib/labels'
 import { TransportError, type KernelTransport } from '../../lib/transport'
 import { XtermHost } from './XtermHost'
 import {
-  canOpenWorkspace, executorName, terminalTarget, workerActivity, workerKey, workerState,
+  canOpenWorkspace, executorName, shortJobId, terminalTarget, walkerParentLabel, walkerTitle, workerActivity, workerKey, workerState,
   type TerminalMode, type TerminalTarget,
 } from './terminalTarget'
 import './terminal.css'
@@ -186,10 +186,28 @@ export function TakeoverPanel({
 
   const restore = walker && terminalTarget(item, walker, 'resume')
   const pause = walker && terminalTarget(item, walker, 'pause')
+  const liveRows = walkers.filter(row => row.state !== 'dead')
+  const deadRows = walkers.filter(row => row.state === 'dead')
+  const primaryRows = liveRows.length ? liveRows : walkers
+  const renderOption = (row: WalkerDto) => {
+    const key = workerKey(row)
+    const title = walkerTitle(row)
+    const node = row.worker_name || row.worker_id || '未分配工作机'
+    const parent = walkerParentLabel(row, walkers)
+    return <label key={key} data-terminal-worker="" data-selectable={canOpenWorkspace(row)}>
+      <Monitor size={17} aria-hidden />
+      <span><strong>{title}</strong>
+        <small>{title !== node ? `${node} · ` : ''}{executorName(row)} · 第 {row.iteration} 轮 · {workerState(row)} · #{shortJobId(row.job_id)}</small>
+        {parent && <small className="terminal-meta-line">接力自：{parent}</small>}
+        {row.goal_hint && <small className="terminal-meta-line">{row.goal_hint}</small>}</span>
+      <input type="radio" name={'terminal-worker-' + item.id} checked={!!walker && workerKey(walker) === key}
+        disabled={busy} onChange={() => { choose(key); setError(''); setConfirm(null) }} />
+    </label>
+  }
   return <section className="worker-shell" data-takeover-panel="" aria-label="工作机接管">
     <header>
       <span className="terminal-dot" data-live={status === '已连接'} />
-      <strong>{live ? live.worker.worker_name || live.worker.worker_id : '选择工作机'}</strong>
+      <strong>{live ? walkerTitle(live.worker) : '选择会话'}</strong>
       <small role="status">{live && (mode === 'resume' ? 'Claude Code · ' : mode === 'pause' ? '工作区接管 · ' : '独立工作区 · ')}
         {!live && !connected ? '已离线' : !live && loading && walkers.length === 0 ? '刷新中…' : status}</small>
       {path && <button type="button" className="terminal-copy" title={path} aria-label={`${copied ? '已复制工作区路径' : '复制工作区路径'}，${path}`} onClick={() => void copyPath(path)}>
@@ -212,16 +230,11 @@ export function TakeoverPanel({
         {!connected && <p>连接中断，恢复后可重新核对工作机。</p>}
         {connected && !unavailable && !failed && !(loading && walkers.length === 0) && !walkers.some(canOpenWorkspace) && <p>该任务暂无可接管的工作机</p>}
         {walkers.length > 0 && <div className="terminal-options" role="radiogroup" aria-label="选择执行节点">
-          {walkers.map(row => {
-            const key = workerKey(row)
-            return <label key={key} data-terminal-worker="" data-selectable={canOpenWorkspace(row)}>
-              <Monitor size={17} aria-hidden />
-              <span><strong>{row.worker_name || row.worker_id || '未分配工作机'}</strong>
-                <small>{executorName(row)} · 第 {row.iteration} 轮 · {workerState(row)}</small></span>
-              <input type="radio" name={'terminal-worker-' + item.id} checked={!!walker && workerKey(walker) === key}
-                disabled={busy} onChange={() => { choose(key); setError(''); setConfirm(null) }} />
-            </label>
-          })}
+          {primaryRows.map(renderOption)}
+          {liveRows.length > 0 && deadRows.length > 0 && <details className="terminal-superseded">
+            <summary>已替代的历史重试（{deadRows.length}）</summary>
+            <div className="terminal-options">{deadRows.map(renderOption)}</div>
+          </details>}
         </div>}
         {!walker && selection && !loading && !failed && connected && <p role="status">原工作机已不在此任务中，请重新选择。</p>}
         {walker && <div key={workerKey(walker)} ref={actions} className="terminal-actions">

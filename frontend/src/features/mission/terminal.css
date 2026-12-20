@@ -149,6 +149,9 @@
 .terminal-options [data-terminal-worker] > span { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .terminal-options [data-terminal-worker] strong { color: var(--p2-ink); }
 .terminal-options [data-terminal-worker] small { color: var(--p2-muted); }
+.terminal-meta-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.terminal-superseded > summary { padding: 4px 0; justify-content: flex-start; font-size: 12px; color: var(--p2-muted); }
+.terminal-superseded[open] > .terminal-options { margin-top: 6px; }
 .terminal-options input {
   margin: 0;
   flex: none;
