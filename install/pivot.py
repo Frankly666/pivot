@@ -683,11 +683,14 @@ def verify_attestation(policy, raw, proof, commit, tag):
         home = Path(d)
         (home / INDEX).write_bytes(raw)
         (home / BUNDLE).write_bytes(proof)
-        with regular(policy.trusted_root, maximum=2*MIB) as (fd, info):
+        # Only this installer's transient downloads may live under a private
+        # user directory. Externally supplied and installed paths stay admin-only.
+        admin = getattr(policy, "_managed_verifiers", False) is not True
+        with regular(policy.trusted_root, admin=admin, maximum=2*MIB) as (fd, info):
             data = os.read(fd, 2*MIB + 1)
             require(sha(data) == info["sha256"] == policy.trusted_root_sha256, "受信根摘要不符。")
             (home / "roots.jsonl").write_bytes(data)
-        with regular(policy.gh, maximum=256*MIB) as (fd, info):
+        with regular(policy.gh, admin=admin, maximum=256*MIB) as (fd, info):
             require(info["sha256"] == policy.gh_sha256, "GitHub 验证器摘要不符。")
             argv = [str(policy.gh), "attestation", "verify", INDEX, "--repo", REPOSITORY,
                     "--bundle", BUNDLE, "--custom-trusted-root", "roots.jsonl",
@@ -3825,7 +3828,7 @@ def prepare_verifiers(args, work, *, persistent=False):
     args.gh_sha256 = GH_SHA
     args.trusted_root = roots
     args.trusted_root_sha256 = path_sha256(roots)
-    args._managed_verifiers = True
+    args._managed_verifiers = not persistent
     return True
 
 
@@ -4137,6 +4140,7 @@ def persist_verifiers(args):
         root_sha, mode=0o644)
     args.gh, args.gh_sha256 = gh, GH_SHA
     args.trusted_root, args.trusted_root_sha256 = roots, root_sha
+    args._managed_verifiers = False
 
 
 def stage_external_magpie(args, tmp):
