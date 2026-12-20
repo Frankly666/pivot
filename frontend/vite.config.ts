@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig, loadEnv, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
 
-const env = loadEnv('PIVOT_', process.cwd(), '')
+const localDev = process.env.PIVOT_LOCAL_DEV === '1'
+const env: Record<string, string> = localDev ? {} : loadEnv('PIVOT_', process.cwd(), '')
 const API_BASE = process.env.PIVOT_API_BASE || env.PIVOT_API_BASE || 'http://127.0.0.1:8441'
 const MAGPIE_WEB = process.env.PIVOT_MAGPIE_WEB || env.PIVOT_MAGPIE_WEB || 'http://127.0.0.1:3430'
 
@@ -65,6 +66,7 @@ function apiProxy(): Record<string, ProxyOptions> {
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig({
+  envDir: localDev ? false : undefined,
   resolve: {
     // Vendored components and donor packages (radix-ui, react-i18next)
     // live under different node_modules copies. Rollup would otherwise bundle a
