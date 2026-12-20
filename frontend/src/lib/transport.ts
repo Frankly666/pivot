@@ -75,7 +75,7 @@ export interface TaskActionResultDto {
 
 import type { FeedbackItem, FeedbackSubmission } from '../contracts/feedback'
 import type { DraftRequest } from './capabilityDraft'
-import type { Thread, Question, AgentProbe } from '../contracts/daily'
+import type { Thread, Question, AgentProbe, ConfigProposalBlock, DailyLiveStatus } from '../contracts/daily'
 
 export interface NavigationOrder {
   revision: number
@@ -424,12 +424,22 @@ export class KernelTransport {
 
   ask(id: string, body: Question) {
     if (isCloud()) {
+      const { mode: _ignored, ...cloudBody } = body
       return this.req<MessageDto>('/user/cloud/daily/send', {
         method: 'POST', mode: 'same-origin', redirect: 'error', headers: { 'X-Pivot-Intent': 'cloud' },
-        body: JSON.stringify({ ...body, thread: id }),
+        body: JSON.stringify({ ...cloudBody, thread: id }),
       })
     }
-    return this.req<MessageDto>('/user/daily/' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify(body) })
+    const payload = body.mode && body.mode !== 'chat' ? body : { client_message_id: body.client_message_id, text: body.text, attachments: body.attachments }
+    return this.req<MessageDto>('/user/daily/' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify(payload) })
+  }
+
+  applyDailyProposal(id: string, proposalId: string) {
+    return this.req<ConfigProposalBlock>('/user/daily/' + encodeURIComponent(id) + '/proposals/' + encodeURIComponent(proposalId) + '/apply', { method: 'POST' })
+  }
+
+  dismissDailyProposal(id: string, proposalId: string) {
+    return this.req<ConfigProposalBlock>('/user/daily/' + encodeURIComponent(id) + '/proposals/' + encodeURIComponent(proposalId) + '/dismiss', { method: 'POST' })
   }
 
   stopDaily(id: string, turn: string) {
@@ -442,7 +452,13 @@ export class KernelTransport {
     return this.req('/user/daily/' + encodeURIComponent(id) + '/stop?turn_id=' + encodeURIComponent(turn), { method: 'POST' })
   }
 
-  followDaily(id: string, refresh: () => void, delta: (turn: string,text: string) => void, offline: () => void) {
+  followDaily(
+    id: string,
+    refresh: () => void,
+    delta: (turn: string, text: string) => void,
+    offline: () => void,
+    status?: (payload: DailyLiveStatus) => void,
+  ) {
     const source = new EventSource(this.base + '/user/daily/' + encodeURIComponent(id) + '/stream')
     source.onopen = refresh
     source.onerror = offline
@@ -451,6 +467,16 @@ export class KernelTransport {
       const data = JSON.parse((event as MessageEvent).data)
       delta(data.turn_id,data.text)
     })
+    if (status) {
+      source.addEventListener('daily_status', event => {
+        try {
+          const data = JSON.parse((event as MessageEvent).data) as DailyLiveStatus
+          if (data && typeof data.turn_id === 'string' && typeof data.label === 'string') status(data)
+        } catch {
+          // Ignore malformed transient status frames so SSE stays alive.
+        }
+      })
+    }
     return () => source.close()
   }
 

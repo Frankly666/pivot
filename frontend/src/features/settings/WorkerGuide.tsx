@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, RefreshCw, ShieldAlert } from 'lucide-react'
+import { Check, MessageSquare, RefreshCw, ShieldAlert } from 'lucide-react'
 import type { ExecutorProfilesDto } from '../../contracts/api'
 import type { SetupRoute } from './AgentSetup'
 import type { useAgentDetection } from './AgentDetection'
@@ -13,7 +13,7 @@ const labels = {
 }
 
 export function WorkerGuide({
-  detection, profiles, modelIds, paused, loading, failure, connected = true, onConfigure,
+  detection, profiles, modelIds, paused, loading, failure, connected = true, onConfigure, onOpenDailyConfig,
 }: {
   detection: ReturnType<typeof useAgentDetection>
   profiles: ExecutorProfilesDto | null
@@ -23,6 +23,7 @@ export function WorkerGuide({
   failure: boolean
   connected?: boolean
   onConfigure: (id: string, route?: SetupRoute) => void
+  onOpenDailyConfig?: (seed?: string) => void
 }) {
   const { picker, target, node, local, now, check } = detection
   const [choice, setChoice] = useState('')
@@ -80,11 +81,21 @@ export function WorkerGuide({
           <h2>接入工作机</h2>
           <p>只检查配置和节点上报，不安装软件、不派发任务。</p>
         </div>
-        <button type="button" className="worker-guide__check" data-worker-check="" aria-label="重新检查工作机接入状态"
-          aria-busy={pending || loading} onClick={() => check()} disabled={pending || loading || failure}>
-          <RefreshCw size={16} aria-hidden="true" className={pending ? 'animate-spin' : undefined} />
-          {pending ? '检查中…' : failed ? '重新检查' : '一键检查'}
-        </button>
+        <div className="worker-guide__head-actions">
+          {onOpenDailyConfig && (
+            <button type="button" className="worker-guide__quick-config" data-quick-config=""
+              aria-label="在对话中快捷配置 Agent"
+              onClick={() => onOpenDailyConfig()}>
+              <MessageSquare size={15} aria-hidden="true" />
+              对话配置
+            </button>
+          )}
+          <button type="button" className="worker-guide__check" data-worker-check="" aria-label="重新检查工作机接入状态"
+            aria-busy={pending || loading} onClick={() => check()} disabled={pending || loading || failure}>
+            <RefreshCw size={16} aria-hidden="true" className={pending ? 'animate-spin' : undefined} />
+            {pending ? '检查中…' : failed ? '重新检查' : '一键检查'}
+          </button>
+        </div>
       </header>
       <div className="worker-guide__fields">
         <label>目标机器{picker}</label>

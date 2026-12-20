@@ -5616,8 +5616,8 @@
   box-shadow: none;
 }
 :is([data-orca-chat], [data-orca-chat-portal]) .native-chat-composer-card:focus-within {
-  border-color: var(--p2-ring, var(--chat-focus-ring));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--p2-ring, var(--chat-focus-ring)) 26%, transparent);
+  border-color: var(--p2-focus-edge, var(--p2-edge-subtle, var(--chat-composer-border)));
+  box-shadow: none;
 }
 :is([data-orca-chat], [data-orca-chat-portal]) [data-native-chat-message-author='agent'] {
   color: var(--p2-text-primary, var(--chat-foreground));

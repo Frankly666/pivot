@@ -1,4 +1,5 @@
 import { isCloud } from '../../lib/cloud'
+import { requestUuid } from '../../lib/ids'
 import { tabState } from '../../lib/prefs'
 /* UX-TWO · 逐文件照抄出处（A 阶段 FILE-features__shell__AppShell.md）
  * 权威成品：.artifacts/ui-explore/js/app.js:889 (data-act="rework-cancel")；
@@ -69,6 +70,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
   const [notesText, setNotesText] = useState('')
   const [notesSeedText, setNotesSeedText] = useState('')
   const [notesSeedRevision, setNotesSeedRevision] = useState(0)
+  const [dailyConfigRequest, setDailyConfigRequest] = useState<{ threadId: string; seed: string; revision: number }>()
   const workbenchTriggerRef = useRef<HTMLButtonElement>(null)
   // The real external trigger clicked to open the dialog (captured before opening).
   const workbenchReturnRef = useRef<HTMLElement | null>(null)
@@ -334,6 +336,11 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
     if (pane) setSettingsPane(pane)
     setMainView('settings')
   }, [])
+  const openDailyConfig = useCallback((seed?: string) => {
+    const prompt = seed?.trim() || '检查当前主脑模型、执行器档案、在线工作机节点和能力库状态，告诉我还缺什么并给出可确认的配置建议。'
+    setDailyConfigRequest(prev => ({ threadId: requestUuid(), seed: prompt, revision: (prev?.revision ?? 0) + 1 }))
+    setMainView('daily')
+  }, [])
   const openModelSettings = useCallback(() => {
     // Do not restore focus to an opener that will be hidden with the board.
     setWorkbenchOpen(false)
@@ -381,7 +388,9 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
     onSendNotesToComposer: sendNotesToComposer,
     onOpenWorkbench: openWorkbenchTrigger,
     onOpenSettingsPane: openSettingsPane,
-  }), [transport, registeredDetail, chatOpen, boardRequest, searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger, openSettingsPane])
+    onOpenDailyConfig: isCloud() ? undefined : openDailyConfig,
+    dailyConfigRequest,
+  }), [transport, registeredDetail, chatOpen, boardRequest, searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger, openSettingsPane, openDailyConfig, dailyConfigRequest])
 
   const shellChrome = useMemo(() => ({
     counts,

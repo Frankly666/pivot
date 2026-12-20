@@ -104,18 +104,18 @@ class Ledger(WorkerDirectory):
 
     def accept_message_with_receipt(self, session_id: str, client_message_id: str, text_body: str, *, channel: str, peer_id: str | None = None, task_ref: str | None = None, attachments: list[dict[str, Any]] | None = None, model: str | None = None, worker_model=None, priority: int | None = None,
                                     project_key: str | None = None, repo_pin=None, check_owner: Callable[[], None] | None = None,
-                                    allowed_media_types: Collection[str] | None = None) -> AcceptedMessage:
+                                    allowed_media_types: Collection[str] | None = None, daily_mode: str | None = None) -> AcceptedMessage:
         from sqlalchemy.exc import IntegrityError
         try:
             with self._tx() as db:
-                return accept_message_in_tx(db, session_id, client_message_id, text_body, channel=channel, peer_id=peer_id, task_ref=task_ref, attachments=attachments, model=model, worker_model=worker_model, priority=priority, project_key=project_key, repo_pin=repo_pin, check_owner=check_owner, allowed_media_types=allowed_media_types)
+                return accept_message_in_tx(db, session_id, client_message_id, text_body, channel=channel, peer_id=peer_id, task_ref=task_ref, attachments=attachments, model=model, worker_model=worker_model, priority=priority, project_key=project_key, repo_pin=repo_pin, check_owner=check_owner, allowed_media_types=allowed_media_types, daily_mode=daily_mode)
         except IntegrityError:
             with self._tx() as db:
                 lock_scope(db, session_id, task_ref)
                 if check_owner is not None:
                     check_owner()
                 clean = redact_text(text_body, field="message.text").strip()
-                digest = request_hash(clean, task_ref, attachments or [], worker_model, priority, project_key)
+                digest = request_hash(clean, task_ref, attachments or [], worker_model, priority, project_key, daily_mode)
                 found = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.client_message_id == client_message_id).with_for_update()).first()
                 saved = self._idem_get(db, "message_accept", f"{session_id}:{client_message_id}") or {}
                 if check_owner is not None:

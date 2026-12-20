@@ -33,6 +33,7 @@
   --p2-composer-shadow: 0 2px 6px -2px #0000000e, 0 6px 20px -10px #0000001c;
   --p2-divider: color-mix(in srgb, var(--p2-border) 72%, var(--p2-surface));
   --p2-field-edge: color-mix(in srgb, var(--p2-ink) 10%, var(--p2-border));
+  --p2-focus-edge: color-mix(in srgb, var(--p2-ink) 24%, var(--p2-border));
   --p2-card-edge: color-mix(in srgb, var(--p2-border) 78%, var(--p2-surface));
   --p2-sidebar: color-mix(in srgb, var(--p2-subtle) 54%, var(--p2-surface));
   --p2-pressed: color-mix(in srgb, var(--p2-ink) 8%, var(--p2-hover));
@@ -200,7 +201,7 @@
  * Reuses the material roles above so light/dark/high-contrast stay in sync.
  * No layout geometry, no palette table changes, no hard-coded colours. */
 
-/* One continuous 2px ring on the rounded Super Agent shell. The textarea never
+/* Subtle hairline focus edge on the rounded Super Agent shell. The textarea never
  * paints its own square outline; toolbar buttons keep their keyboard ring. */
 :root [data-mc="global-super-agent-drawer"] [data-mc="comment-composer"] {
   background: var(--p2-surface, var(--ds-surface));
@@ -209,12 +210,12 @@
 }
 @supports selector(:has(*)) {
   :root [data-mc="global-super-agent-drawer"] [data-mc="comment-composer"]:has([data-mc="comment-composer-input"]:focus) {
-    border-color: var(--p2-ring, var(--focus-ring));
-    box-shadow: 0 0 0 2px var(--p2-ring, var(--focus-ring));
+    border-color: var(--p2-focus-edge, var(--p2-border));
+    box-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 0 0 1px color-mix(in srgb, var(--p2-ink) 5%, transparent);
   }
   :root[data-material] :is([data-orca-chat-panel] [data-composer-field], .daily) .native-chat-composer-card:has(textarea[data-native-chat-composer-input]:focus) {
-    border-color: var(--p2-ring, var(--focus-ring));
-    box-shadow: 0 0 0 2px var(--p2-ring, var(--focus-ring));
+    border-color: var(--p2-focus-edge, var(--p2-border));
+    box-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 0 0 1px color-mix(in srgb, var(--p2-ink) 5%, transparent);
   }
 }
 :root [data-mc="global-super-agent-drawer"] textarea[data-mc="comment-composer-input"]:is(:focus, :focus-visible),
@@ -255,8 +256,8 @@
   box-shadow: 0 0 0 1px var(--p2-border), var(--p2-card-shadow);
 }
 :root[data-material] .mission-peek__sheet .card-sheet__capsule:focus-within {
-  border-color: var(--p2-ring);
-  box-shadow: 0 0 0 2px var(--p2-ring);
+  border-color: var(--p2-focus-edge, var(--p2-border));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
 }
 :root[data-material] .mission-modal-bar { border-bottom-color: var(--p2-border); background: var(--p2-surface); }
 :root[data-material] .mission-modal-body { background: var(--p2-surface); }

@@ -97,8 +97,8 @@
   transition: border-color var(--p2-response, 145ms) var(--p2-ease, ease), background-color var(--p2-response, 145ms) var(--p2-ease, ease);
 }
 .pivot-workspace [data-orca-chat] .native-chat-composer-card:focus-within {
-  border-color: var(--p2-ring, var(--focus-ring));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--p2-ring, var(--focus-ring)) 28%, transparent);
+  border-color: var(--p2-focus-edge, var(--p2-edge-subtle, var(--chat-composer-border)));
+  box-shadow: none;
 }
 .pivot-workspace [data-orca-chat] :is(.pivot-attach, .pivot-attachment) {
   border-radius: var(--p2-radius, 7px);

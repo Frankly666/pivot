@@ -35,7 +35,7 @@ export default function ExecutorsPane(props: ExecutorsPaneProps) {
 type NodeTone = 'online' | 'warn' | 'muted'
 
 function LocalExecutors({
-  view: consoleView, dispatch, transport: injected, fullPage = false, onClose,
+  view: consoleView, dispatch, transport: injected, fullPage = false, onClose, mission,
 }: ExecutorsPaneProps) {
   const fallback = useMemo(() => new KernelTransport(), [])
   const transport = injected ?? fallback
@@ -108,7 +108,7 @@ function LocalExecutors({
       )}
       <WorkerGuide detection={detection} profiles={profiles} modelIds={models} paused={consoleView.paused}
         loading={loading || (!profiles && !failure)} failure={!consoleView.connected || Boolean(failure)} connected={consoleView.connected}
-        onConfigure={configure} />
+        onConfigure={configure} onOpenDailyConfig={mission?.onOpenDailyConfig} />
       <SettingsSection
         title={
           <span className="agent-section-title">
@@ -167,6 +167,7 @@ function LocalExecutors({
                     open={selected === id}
                     onToggle={() => { setSetup(undefined); setSelected(selected === id ? null : id) }}
                     onSaved={(saved) => updateProfile(id, saved)}
+                    onOpenDailyConfig={mission?.onOpenDailyConfig}
                   />
                 ) : <div key={id} className="agent-state" role="alert">{id} 缺少执行器档案</div>
               })}

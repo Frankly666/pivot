@@ -3,6 +3,7 @@ import asyncio
 import re
 from collections.abc import Callable
 from urllib.parse import unquote
+from typing import Literal
 from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, Request
@@ -29,6 +30,10 @@ class Question(BaseModel):
     client_message_id: UUID
     text: str = Field(max_length=4000)
     attachments: list[AttachmentRefReq] = Field(default_factory=list, max_length=4)
+
+
+class LocalQuestion(Question):
+    mode: Literal["chat", "plan", "agent"] = "chat"
 
 
 class CloudQuestion(Question):
@@ -87,7 +92,7 @@ def owner_prefix(request: Request, settings, local_owner: str) -> str:
 
 
 async def ask_daily(ledger, runner, bus, settings, sid: str, req: Question, *, call=None,
-                    check_owner: Callable[[], None] | None = None) -> MessageView:
+                    check_owner: Callable[[], None] | None = None, daily_mode: str | None = None) -> MessageView:
     call = call or _call
     if req.text.lstrip().startswith(("/安装", "/确认安装")):
         raise HTTPException(422, "请使用工作台的私有能力预览入口。")
@@ -95,7 +100,7 @@ async def ask_daily(ledger, runner, bus, settings, sid: str, req: Question, *, c
     accepted = await asyncio.to_thread(call, ledger.accept_message_with_receipt, sid, str(req.client_message_id),
         req.text, channel='web', attachments=[a.model_dump() for a in req.attachments],
         model=selected_model(ledger, settings), check_owner=check_owner,
-        allowed_media_types=allowed_media_types)
+        allowed_media_types=allowed_media_types, daily_mode=daily_mode)
     row = accepted.view
     if not accepted.duplicate and row.status in ('pending', 'processing'):
         bus.publish('message', {'message': row.model_dump(mode='json')}, session_id=sid)
@@ -129,7 +134,24 @@ async def stop_daily(ledger, runner, bus, sid: str, turn_id: str, *, call=None,
     return {"aborted": stopped.status == "aborted", "status": stopped.status, "turn_id": turn_id, "session_id": sid}
 
 
-def register(router, ledger, runner, bus, settings, owner, call, abort):
+def _register_proposals(router, ledger, bus, settings, scope, local_write_only, call, catalog, plugins, local_worker):
+    @router.post('/daily/{thread}/proposals/{proposal_id}/apply')
+    async def apply_config_proposal(proposal_id: str, request: Request, sid=Depends(scope)):
+        local_write_only()
+        from pivot_app.daily_config import apply_proposal
+        try:
+            return await apply_proposal(ledger, bus, settings, catalog, plugins, local_worker, request, sid, proposal_id)
+        except LedgerError as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.message) from None
+
+    @router.post('/daily/{thread}/proposals/{proposal_id}/dismiss')
+    def dismiss_config_proposal(proposal_id: str, sid=Depends(scope)):
+        local_write_only()
+        from pivot_app.daily_config import dismiss_proposal
+        return call(dismiss_proposal, ledger, bus, settings, sid, proposal_id)
+
+
+def register(router, ledger, runner, bus, settings, owner, call, abort, *, catalog=None, plugins=None, local_worker=None):
     def prefix(request: Request, sid: str = Depends(owner)):
         return owner_prefix(request, settings, sid)
 
@@ -156,9 +178,10 @@ def register(router, ledger, runner, bus, settings, owner, call, abort):
             return [msg_to_view(row) for row in db.scalars(query)]
 
     @router.post('/daily/{thread}', response_model=MessageView)
-    async def ask(req: Question, sid=Depends(scope)):
+    async def ask(req: LocalQuestion, sid=Depends(scope)):
         local_write_only()
-        return await ask_daily(ledger, runner, bus, settings, sid, req, call=call)
+        return await ask_daily(ledger, runner, bus, settings, sid, req, call=call,
+                               daily_mode=None if req.mode == "chat" else req.mode)
 
     @router.post('/daily/{thread}/attachments', response_model=AttachmentDto)
     async def upload(request: Request, x_attachment_name: str = Header(default=''), sid=Depends(scope)):
@@ -176,3 +199,4 @@ def register(router, ledger, runner, bus, settings, owner, call, abort):
     async def stream(sid=Depends(scope), once: bool=False):
         return StreamingResponse(bus.subscribe(after_cursor=bus.cursor, epoch=bus.epoch, channel='web',
             session_id=sid, once=once),media_type='text/event-stream')
+    _register_proposals(router, ledger, bus, settings, scope, local_write_only, call, catalog, plugins, local_worker)

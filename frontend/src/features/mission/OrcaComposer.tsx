@@ -185,6 +185,9 @@ export interface ComposerContext {
   turnId?: string | null
   onReconnect?: () => void
   daily?: string
+  modeControl?: React.ReactNode
+  modePlaceholder?: string
+  modeAriaLabel?: string
   choice?: WorkerChoice
   transport: KernelTransport
   scope: string
@@ -349,6 +352,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
   const left: readonly ComposerControl[] = composer ? [
     { id: 'attach', content: <button type="button" disabled={disabled || command !== null || intent !== null || isPrivate} aria-label="上传附件" title={imagesOnly ? '上传 PNG/JPEG 图片' : '上传图片或文档'}
       className="pivot-attach" onClick={() => fileRef.current?.click()}><Paperclip size={16} /></button> },
+    ...(composer.modeControl ? [{ id: 'mode', content: composer.modeControl }] : []),
     ...(priority ? [{ id: 'priority', content: <PriorityPicker automatic label="本次任务优先级" disabled={disabled} {...priority} /> }] : []),
   ] : []
   const right: readonly ComposerControl[] = composer?.choice ? [
@@ -438,7 +442,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
                       if (!event.repeat) void send()
                     }
                   }}
-                  aria-label={composer?.daily ? '输入问题' : global ? '发起对话' : '追问任务'} placeholder={composer?.daily ? (imagesOnly ? '输入问题，或添加 PNG/JPEG 图片…' : '输入问题，或添加一份资料…') : global ? '描述目标，或附上资料…' : '补充要求或追问结果…'}
+                  aria-label={composer?.modeAriaLabel ?? (composer?.daily ? '输入问题' : global ? '发起对话' : '追问任务')} placeholder={composer?.modePlaceholder ?? (composer?.daily ? (imagesOnly ? '输入问题，或添加 PNG/JPEG 图片…' : '输入问题，或添加一份资料…') : global ? '描述目标，或附上资料…' : '补充要求或追问结果…')}
                   className="w-full bg-transparent px-2 py-1 text-sm outline-none min-h-12 max-h-[calc(8lh+0.5rem)] text-chat-foreground-strong placeholder:text-chat-foreground-faint overflow-y-auto scrollbar-sleek resize-none" />
               </div>
               <div className="orca-controls flex flex-wrap items-center gap-2 pt-0.5">

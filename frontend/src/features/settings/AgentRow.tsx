@@ -42,11 +42,12 @@ type Props = {
   onRecheck?: Recheck
   onToggle: () => void
   onSaved?: (profile: ExecutorProfileDto) => void
+  onOpenDailyConfig?: (seed?: string) => void
 }
 
 /** Orca AgentCatalogRow interaction, backed by one complete Pivot executor profile.
  * Collapsing the row keeps its unsaved draft. Access remains server-defined. */
-export function AgentRow({ id, initial, models, transport, connected, open, detection = {status:'未知',adapter:false,remote:false}, onlineNodes, onToggle, onSaved, onRecheck, setup }: Props) {
+export function AgentRow({ id, initial, models, transport, connected, open, detection = {status:'未知',adapter:false,remote:false}, onlineNodes, onToggle, onSaved, onRecheck, setup, onOpenDailyConfig }: Props) {
   const label = CATALOG_LABELS[id] ?? id
   const panelId = useId()
   const errorId = useId()
@@ -146,6 +147,11 @@ export function AgentRow({ id, initial, models, transport, connected, open, dete
             {(!models.length || staleModel) && <p className="agent-fields__note">请在上方刷新模型目录，再选择可用模型。</p>}
             <div className="agent-line agent-save">
               <span>任务权限 · {saved.allowed_access.map((key) => accessLabels[key] ?? key).join('、')}</span>
+              {onOpenDailyConfig && (
+                <button type="button" onClick={() => onOpenDailyConfig(`检查并帮我配置 ${label}（${id}）执行器：查看当前模型、思考强度、并发和接入状态，并给出可确认的变更建议。`)}>
+                  在对话中配置
+                </button>
+              )}
               {dirty && <button type="button" onClick={() => change(saved)}>撤销更改</button>}
               <button type="submit" disabled={unavailable || !dirty || staleModel}
                 title={dirty || unavailable ? saveDisabledReason : undefined}

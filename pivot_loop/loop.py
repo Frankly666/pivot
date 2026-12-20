@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 
 from pivot_loop.types import SteeringQueue, StreamFn, Tool, ToolCtx, ToolResult, TurnEvent
@@ -31,6 +31,12 @@ async def _exec_tool(tool: Tool | None, ctx: ToolCtx, raw_input: dict[str, Any])
         return ToolResult(content=f"{type(exc).__name__}: {exc}", is_error=True)
 
 
+def _emit_live(on_live: Callable[[TurnEvent], None] | None, event: TurnEvent) -> TurnEvent:
+    if on_live is not None:
+        on_live(event)
+    return event
+
+
 async def _run_one_round(
     system: str,
     convo: list[dict[str, Any]],
@@ -38,6 +44,7 @@ async def _run_one_round(
     stream_fn: StreamFn,
     cancel_event: asyncio.Event | None,
     total_usage: dict[str, int],
+    on_live: Callable[[TurnEvent], None] | None = None,
 ) -> tuple[list[TurnEvent], list[dict[str, Any]], list[tuple[str, str, dict[str, Any]]], str, str | None]:
     emitted: list[TurnEvent] = []
     blocks: list[dict[str, Any]] = []
@@ -57,10 +64,10 @@ async def _run_one_round(
             txt = str(_ev_get(ev, "text", ""))
             if txt:
                 text_buf.append(txt)
-                emitted.append(TurnEvent(kind="text_delta", text=txt))
+                emitted.append(_emit_live(on_live, TurnEvent(kind="text_delta", text=txt)))
         elif kind in {"thinking_delta", "thinking_duration"}:
-            emitted.append(TurnEvent(kind=kind, text=_ev_get(ev, "text", ""),
-                                     thinking_duration_ms=_ev_get(ev, "thinking_duration_ms")))
+            emitted.append(_emit_live(on_live, TurnEvent(kind=kind, text=_ev_get(ev, "text", ""),
+                                                         thinking_duration_ms=_ev_get(ev, "thinking_duration_ms"))))
         elif kind == "tool_use":
             if len(calls) >= 4:
                 return emitted, blocks, calls, "", "tool_batch_limit"
@@ -96,6 +103,7 @@ async def run_turn(
     *,
     cancel_event: asyncio.Event | None = None,
     max_rounds: int = 8,
+    on_live: Callable[[TurnEvent], None] | None = None,
 ) -> AsyncIterator[TurnEvent]:
     """Run model -> parallel tool calls -> repeat until stop or abort."""
     turn_id = f"trn_{uuid.uuid4().hex[:12]}"
@@ -109,7 +117,7 @@ async def run_turn(
             yield TurnEvent(kind="error", error="aborted")
             return
         emitted, blocks, calls, full_text, err = await _run_one_round(
-            system, convo, tool_schemas, stream_fn, cancel_event, usage
+            system, convo, tool_schemas, stream_fn, cancel_event, usage, on_live
         )
         for ev in emitted:
             yield ev

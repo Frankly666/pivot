@@ -49,6 +49,7 @@ def create_app(
     feedback = Feedback(ledger, cfg, catalog)
     from pivot_app.local_worker import LocalWorkerSetup
     local_worker = LocalWorkerSetup()
+    runner._local_worker = local_worker
     runtime = _runtime(cfg, ledger, runner, terminals, feedback, local_worker)
     lifespan = _deferred_runtime(runtime, release_fence) if release_fence is not None else runtime
     app = FastAPI(title="Pivot2 Control Plane", version="2.0.0", lifespan=lifespan)

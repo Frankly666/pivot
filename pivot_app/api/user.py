@@ -75,7 +75,7 @@ def _task_repo_pin(ledger: Ledger, task: S.Task) -> dict[str, str] | None:
     return pin if valid_pin(pin) and pin["key"] == task.repo else None
 
 
-def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, router_settings: AppSettings) -> None:
+def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, router_settings: AppSettings, *, catalog: ModelCatalog | None = None, local_worker=None) -> None:
     @router.post("/messages", response_model=MessageReceipt)
     async def post_message(req: PostMessageReq, bg: BackgroundTasks, request: Request) -> dict[str, Any]:
         if req.text.lstrip().startswith(("/安装", "/确认安装")):
@@ -111,7 +111,8 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
         return {"aborted": stopped.status == "aborted", "status": stopped.status, "turn_id": turn_id, "session_id": sid}
 
     from pivot_app.api.daily import register
-    register(router, ledger, runner, bus, router_settings, derive_session_id, _call, abort_turn)
+    register(router, ledger, runner, bus, router_settings, derive_session_id, _call, abort_turn,
+             catalog=catalog, plugins=plugins, local_worker=local_worker)
 
     @router.get("/stream", response_class=StreamingResponse, responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}})
     async def stream(request: Request, epoch: str | None = None, after: int = Query(default=0, ge=0),
@@ -405,7 +406,7 @@ def make_user_router(ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner
         def coding_projects() -> dict[str, list[str]]:
             return {"keys": sorted(projects)}
 
-    _register_chat_routes(router, ledger, plugins, runner, bus, settings)
+    _register_chat_routes(router, ledger, plugins, runner, bus, settings, catalog=catalog, local_worker=local_worker)
     _register_attachment_routes(router, ledger, settings)
     _register_task_routes(router, ledger, plugins, bus, settings, bind(bus, ledger, plugins), runner)
     _register_config_routes(router, ledger, plugins, bus, settings, catalog)

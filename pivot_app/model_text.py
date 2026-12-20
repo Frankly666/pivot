@@ -26,6 +26,7 @@ class TextStreamError(ValueError):
 async def complete_text(
     stream: StreamFn, system: str, messages: list[dict[str, Any]],
     *, preview: Callable[[list[str]], None] | None = None,
+    on_thinking: Callable[[], None] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Preview deltas immediately, but wait for a single normal end *and* clean EOF."""
     parts, end = [], None
@@ -44,7 +45,10 @@ async def complete_text(
                 if reason not in TEXT_STOPS:
                     raise TextStreamError("max_tokens" if reason == "max_tokens" else "IncompleteModelStream")
                 end = frame
-            elif frame.kind not in ("thinking_delta", "thinking_duration"):
+            elif frame.kind == "thinking_delta":
+                if on_thinking and isinstance(frame.text, str) and frame.text:
+                    on_thinking()
+            elif frame.kind != "thinking_duration":
                 raise TextStreamError("IncompleteModelStream")
     except TextStreamError:
         raise

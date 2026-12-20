@@ -78,7 +78,7 @@ export default function MainSurface({
       {mainView === 'daily' && Daily && <main className="sa41-card" aria-label={viewMeta.label}>
         <LazySurface label="对话">
           <Suspense fallback={<p className="p2-surface-announcer" role="status">正在打开对话…</p>}>
-            <Daily view={view} dispatch={dispatch} theme={theme} />
+            <Daily view={view} dispatch={dispatch} theme={theme} mission={mission} />
           </Suspense>
         </LazySurface>
       </main>}
@@ -87,7 +87,7 @@ export default function MainSurface({
           <LazySurface label="设置">
             <Suspense fallback={<p className="p2-surface-announcer" role="status">正在加载设置…</p>}>
               <SettingsPageHost view={view} dispatch={dispatch} theme={theme} initialPane={settingsPane}
-                onPaneChange={onSettingsPaneChange} onClose={onClose} />
+                onPaneChange={onSettingsPaneChange} onClose={onClose} mission={mission} />
             </Suspense>
           </LazySurface>
         </main>

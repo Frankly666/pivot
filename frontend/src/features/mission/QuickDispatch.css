@@ -30,7 +30,7 @@
 }
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch:focus-within {
-  border-color: var(--p2-ring);
+  border-color: var(--p2-focus-edge, var(--p2-border));
 }
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch__field {
@@ -44,9 +44,9 @@
 }
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch__field:focus-within {
-  border-color: var(--p2-ring);
+  border-color: var(--p2-focus-edge, var(--p2-border));
   background: var(--p2-surface);
-  box-shadow: 0 0 0 1px var(--p2-ring);
+  box-shadow: none;
 }
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch textarea {

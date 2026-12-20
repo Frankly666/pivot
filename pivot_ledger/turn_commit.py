@@ -43,6 +43,7 @@ class TurnCommit:
     # `reasoning` block for this turn's assistant message, or None when the model stream
     # emitted no thinking. This is the provider's own text, never a summary of `reply`.
     reasoning: dict[str, Any] | None = None
+    daily_blocks: list[dict[str, Any]] = field(default_factory=list)
     failure_kind: str = "other"
 
 
@@ -247,8 +248,16 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
     if plan.stopped or _stop_requested(db, plan.turn_id):
         message.status = "aborted"
         return _stopped(message)
-    if message.session_id.startswith('daily:') and (plan.effects or plan.card or plan.tool_calls or plan.batch):
-        raise LedgerError('daily_only','日常对话只可提交回答',status=422)
+    if message.session_id.startswith('daily:'):
+        daily_mode = next((b.get("mode") for b in (message.blocks or []) if isinstance(b, dict) and b.get("kind") == "daily_mode"), "chat")
+        if plan.effects or plan.card or plan.batch:
+            raise LedgerError('daily_only', '日常对话只可提交回答', status=422)
+        if daily_mode not in ("plan", "agent") and (plan.tool_calls or plan.daily_blocks):
+            raise LedgerError('daily_only', '日常对话只可提交回答', status=422)
+        if daily_mode != "agent" and any(isinstance(b, dict) and b.get("kind") == "config_proposal" for b in plan.daily_blocks):
+            raise LedgerError('daily_only', '规划模式不可提交配置变更卡', status=422)
+    elif plan.daily_blocks:
+        raise LedgerError('daily_only', '配置块仅适用于日常对话', status=422)
     reply = redact_text(plan.reply or "(已处理)", field="turn.text",
                         max_chars=32000 if message.session_id.startswith('daily:') else 4000)
     out = TurnPublication(status="failed" if plan.failed else "done", messages=[])
@@ -300,6 +309,8 @@ def _publish_commit(db, message, followers, plan, out, card, reply):
     if not plan.failed and not card and not message.session_id.startswith('daily:'):
         _close_earlier_session_clarify(db, message, opened, out)
     blocks = _assistant_task_ref_blocks(message, out.task_ids)
+    if plan.daily_blocks:
+        blocks = [*blocks, *redact_payload(plan.daily_blocks, field="turn.daily_blocks")]
     if getattr(plan, "reasoning", None) is not None:
         blocks = [dict(plan.reasoning), *blocks]
     message.consumed_by_turn_id = plan.turn_id

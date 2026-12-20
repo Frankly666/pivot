@@ -106,8 +106,8 @@
 }
 
 .plugin-library .pl-search:focus-within {
-  border-color: var(--p2-ring, var(--p2-accent));
-  box-shadow: inset 0 0 0 1px var(--p2-ring, var(--p2-accent));
+  border-color: var(--p2-focus-edge, var(--p2-border));
+  box-shadow: none;
 }
 
 .plugin-library .pl-search > svg.lucide {
