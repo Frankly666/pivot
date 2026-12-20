@@ -49,7 +49,12 @@
 .pivot-workspace[data-task-board-docked] [data-desktop-board] .board[data-mission-filter=all] > .col-wrap {
   flex: 0 0 min(var(--desktop-board-lane-max), calc((100cqw - 2 * var(--desktop-board-padding) - 3 * var(--pivot-board-gutter)) / 4));
 }
-.pivot-workspace[data-task-board-docked] [data-desktop-board] .board[data-mission-filter=all]::after { content: none; }
+/* Keep a small trailing slot so the last lane can clear the drawer edge after
+   horizontal reveal. Removing this spacer leaves the completed lane clipped by
+   the panel's 8px inset at the maximum scroll position. */
+.pivot-workspace[data-task-board-docked] [data-desktop-board] .board[data-mission-filter=all]::after {
+  content: ''; flex: none; width: var(--peek-follow-gap, 16px);
+}
 .pivot-workspace [data-desktop-board] .board .col {
   position: relative; gap: 0; padding: 0 var(--lane-inset) var(--lane-inset); border-radius: 12px;
 }
