@@ -354,3 +354,21 @@ def test_migrate_skips_when_already_at_target_and_restores_on_failure(slots, mon
         host.install("", slots.meta, False)
     assert len(restored) == 1
     assert host.STAGE == "migrate_rolled_back"
+
+
+def test_stop_escalates_to_sigkill_after_graceful_timeout(slots, monkeypatch):
+    signals = []
+    alive = [True, True, True, False]
+    clock = iter([0.0, 0.5, 16.0, 16.1, 16.2])
+    pidfile = slots.root / "8441.pid"
+    pidfile.write_text("4242")
+
+    monkeypatch.setattr(host, "pidfile", lambda role: pidfile)
+    monkeypatch.setattr(host, "process", lambda role, slot: 4242 if (alive and alive.pop(0)) else None)
+    monkeypatch.setattr(host.os, "killpg", lambda pid, sig: signals.append((pid, sig)))
+    monkeypatch.setattr(host.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(host.time, "sleep", lambda _: None)
+
+    host.stop("8441", slots.old)
+    assert signals == [(4242, host.signal.SIGTERM), (4242, host.signal.SIGKILL)]
+    assert not pidfile.exists()

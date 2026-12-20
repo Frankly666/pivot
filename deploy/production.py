@@ -286,9 +286,15 @@ def stop(role, slot):
     if not pid:
         return
     os.killpg(pid, signal.SIGTERM)
-    deadline = time.monotonic() + 45
+    deadline = time.monotonic() + 15
     while process(role, slot):
-        require(time.monotonic() < deadline, "shutdown_timeout")
+        if time.monotonic() >= deadline:
+            os.killpg(pid, signal.SIGKILL)
+            kill_deadline = time.monotonic() + 10
+            while process(role, slot):
+                require(time.monotonic() < kill_deadline, "shutdown_timeout")
+                time.sleep(.1)
+            break
         time.sleep(.15)
     pidfile(role).unlink(missing_ok=True)
 
@@ -602,7 +608,7 @@ def serve_app():
                 response.headers["X-Pivot-Updater"] = "ready"
         return response
 
-    uvicorn.run(app, host="127.0.0.1", port=app.state.settings.port, timeout_graceful_shutdown=30)
+    uvicorn.run(app, host="127.0.0.1", port=app.state.settings.port, timeout_graceful_shutdown=10)
 
 
 def verify_data_for_check():
