@@ -187,7 +187,7 @@ def list_workers(db: Session) -> list[dict[str, Any]]:
 def _format_task_line(t: S.Task) -> str:
     parts = [f"[{t.id}]({t.state}/{t.plugin}/P{t.priority}) {t.goal[:80]}"]
     if t.latest_result:
-        parts.append(f"结果:{t.latest_result[:80]}")
+        parts.append(f"结果:{t.latest_result[:240]}")
     if t.blocker:
         parts.append(f"阻塞:{t.blocker[:80]}")
     if t.next_action:

@@ -72,3 +72,18 @@ async def test_web_instructions_and_effects_with_matching_waiting_card(text, dec
                 assert OLD in reply
         if decision["kind"] == "clarify":
             assert reply == decision["question"] and publication.gates[0]["task_id"] is None
+
+
+def test_projection_keeps_240_chars_of_latest_result_and_follow_up_rule():
+    from pivot_ledger.views import _format_task_line
+    from types import SimpleNamespace
+    long_result = "已完成只读排查。" + "a" * 100 + "CollectCardFlipContainer.kt" + "b" * 200
+    row = SimpleNamespace(
+        id=OLD, state="done", plugin="research", priority=2,
+        goal="查翻卡组件", latest_result=long_result, blocker=None, next_action=None,
+    )
+    line = _format_task_line(row)
+    assert "CollectCardFlipContainer.kt" in line
+    assert len(line.split("结果:", 1)[1]) == 240
+    from pivot_app.routing import RULES
+    assert "done 任务" in RULES and "另开孤立新卡" in RULES
