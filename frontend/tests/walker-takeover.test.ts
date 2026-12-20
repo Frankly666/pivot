@@ -4,8 +4,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 // @ts-ignore -- Node builtin types are not in the app tsconfig; Vitest runs this file in Node.
 import { readFileSync } from 'node:fs'
 import { MissionCard } from '../src/features/mission/MissionCard'
-import { MissionTaskModal } from '../src/features/mission/MissionTaskModal'
-import { KernelTransport } from '../src/lib/transport'
 import { TakeoverPanel } from '../src/features/mission/TakeoverPanel'
 import type { WalkerDto, WorkItemDto } from '../src/contracts/api'
 
@@ -27,20 +25,9 @@ const transport = { closeTerminal: async () => undefined, openTerminal: async ()
 const card = () => renderToStaticMarkup(createElement(MissionCard, {
   item: item(), gates: [], connected: true, onOpenDetail: () => undefined,
 }))
-const peek = (onEnterWalker: (i: WorkItemDto) => void = () => undefined) => renderToStaticMarkup(createElement(MissionTaskModal, {
-  variant: 'peek', item: item(), gates: [], connected: true, onClose: () => undefined,
-  onContinue: async () => ({ message_id: 'm', session_id: 's', client_message_id: 'c', turn_id: 't', status: 'pending' as const, duplicate: false }),
-  transport: new KernelTransport('/api/v1'), tasks: [], preferences: {}, activeTurnId: null, activeTurnStatus: null,
-  dispatchedTurnId: null, onConfigureModel: () => undefined, onRunAction: () => undefined, onEnterWalker,
-}))
 
 describe('SA-38 · card is an info shell; walker jump + actions live in the peek', () => {
-  it('has 「进入工作机…」 in the peek action strip, never on the card', () => {
-    const html = peek()
-    expect(html).toContain('进入工作机…')
-    expect(html).toContain('data-mission-walker-jump')
-    expect(html).toContain('data-peek-kernel-actions')
-    expect(html).toContain('title="打开与该任务相同工作区的交互会话"')
+  it('keeps walker jump and decision actions off the card face', () => {
     const face = card()
     expect(face).not.toContain('进入工作机')
     expect(face).not.toContain('data-mission-walker-jump')

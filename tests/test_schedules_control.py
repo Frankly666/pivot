@@ -64,7 +64,7 @@ def test_first_install_replay_restart_and_sweep_concurrency(store, database):
     assert len({row["id"] for row in results}) == len(store.list()) == 2
     with store.ledger.readonly() as db:
         assert installed(db)
-        assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0003"
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0004"
     with pytest.raises(LedgerError, match="编号"):
         store.command("create", commands[0], draft=rule(body="修改"))
     now = START + timedelta(minutes=48)

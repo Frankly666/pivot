@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from pivot_app import AppSettings
 from scripts import dev, dev_stack
-from scripts.dev_server import Login, owner_app
+from scripts.dev_server import Login, _load_or_create_dev_secrets, owner_app
 
 
 def test_isolation(monkeypatch):
@@ -71,6 +71,18 @@ def test_ticket_expiry_and_single_use():
     assert not login.redeem(b"invalid")
     assert login.redeem(login.ticket.encode())
     assert not login.redeem(login.ticket.encode())
+
+
+def test_dev_secrets_persist_privately_and_reject_symlinks(tmp_path):
+    path = tmp_path / "dev-session.json"
+    first = _load_or_create_dev_secrets(path)
+    assert all(len(val) >= 32 for val in first)
+    assert (path.stat().st_mode & 0o777) == 0o600
+    assert _load_or_create_dev_secrets(path) == first
+    link = tmp_path / "link.json"
+    link.symlink_to(path)
+    with pytest.raises(RuntimeError, match="symlink"):
+        _load_or_create_dev_secrets(link)
 
 
 def test_owner_api_checks_cookie_host_origin_and_worker_auth(database):

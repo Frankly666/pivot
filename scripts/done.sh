@@ -36,15 +36,16 @@ else
   record "unit" 1 "no unit tests yet"
 fi
 
-# 2. shape: check_shape.py strict mode + ruff
-if PYTHONPATH="$ROOT" "$PY" scripts/check_shape.py && "$PY" -m ruff check pivot_* deploy 2>/dev/null && "$PY" -m ruff check --extend-select E9,F821,F841 pivot_* deploy 2>/dev/null; then
+# 2-3. shape + budget: run check_shape.py once and ruff once
+SHAPE_JSON="$(mktemp)"
+if PYTHONPATH="$ROOT" "$PY" scripts/check_shape.py --json >"$SHAPE_JSON" \
+   && "$PY" -m ruff check --extend-select E9,F821,F841 pivot_* deploy scripts install 2>/dev/null; then
   record "shape" 0
 else
   record "shape" 1 "shape or ruff violation"
 fi
 
-# 3. budget: check_shape budget limits + packages non-empty check for core
-if PYTHONPATH="$ROOT" "$PY" scripts/check_shape.py --json | "$PY" -c '
+if "$PY" -c '
 import json, sys
 d = json.load(sys.stdin)
 v = [x for x in d["violations"] if x.startswith("G2:")]
@@ -55,11 +56,12 @@ empty = [k for k in required if core.get(k, 0) == 0]
 if v or empty or b.get("frontend_src_total", 0) == 0:
     print("budget/completeness:", v, "empty:", empty, "fe:", b.get("frontend_src_total"))
     sys.exit(1)
-'; then
+' <"$SHAPE_JSON"; then
   record "budget" 0
 else
   record "budget" 1 "budget exceeded or core/frontend incomplete"
 fi
+rm -f "$SHAPE_JSON"
 
 # 4. accept: A1-A10 against an explicitly isolated database and simulated server.
 # The default gate must not reuse a developer service or touch the real gateway.

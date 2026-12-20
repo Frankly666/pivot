@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -32,11 +33,25 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+_SECRET_RE = re.compile(r"(?i)(authorization\s*[:=]\s*|bearer\s+|token\s*[:=]\s*|password\s*[:=]\s*|secret\s*[:=]\s*)(\S+)")
+
+
+def _sanitize_tail(raw: bytes, limit: int = 1200) -> str:
+    text = raw.decode("utf-8", errors="replace").strip()
+    if not text:
+        return ""
+    text = _SECRET_RE.sub(r"\1[REDACTED]", text)
+    if len(text) > limit:
+        text = "...\n" + text[-limit:]
+    return text
+
+
 def run(cmd, *, cwd=ROOT, env=ENV, data=None, timeout=1800):
     result = subprocess.run(cmd, cwd=cwd, env=env, input=data, capture_output=True, timeout=timeout)
     if result.returncode:
-        # Never replay command lines, remote diagnostics or unsanitized test output.
-        raise RuntimeError(f"{Path(cmd[0]).name} failed ({result.returncode})")
+        tail = _sanitize_tail(result.stderr or result.stdout)
+        detail = f"\n{tail}" if tail else ""
+        raise RuntimeError(f"{Path(cmd[0]).name} failed ({result.returncode}){detail}")
     return result.stdout
 
 
@@ -74,7 +89,26 @@ def package(tree, archive):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def build(commit, *, release=False):
+def _lock_digest(root: Path) -> str:
+    return hashlib.sha256(b"\0".join((root / name).read_bytes() for name in ("package.json", "package-lock.json"))).hexdigest()
+
+
+def _prepare_node_modules(web: Path, env, *, fresh_deps: bool) -> None:
+    cached = ROOT / "frontend/node_modules"
+    stamp = cached / ".pivot-deps"
+    if (not fresh_deps and cached.is_dir() and not cached.is_symlink()
+            and stamp.is_file() and stamp.read_text().strip() == _lock_digest(web)):
+        print("Reusing verified frontend dependencies", file=sys.stderr)
+        # APFS copy-on-write clone on macOS is near-instant; fallback to symlink/copy.
+        clone = subprocess.run(["cp", "-cR", str(cached), str(web / "node_modules")], capture_output=True)
+        if clone.returncode != 0:
+            shutil.copytree(cached, web / "node_modules", symlinks=True, dirs_exist_ok=True)
+        return
+    print("Installing locked frontend dependencies", file=sys.stderr)
+    run(["npm", "ci", "--no-audit", "--no-fund", "--prefer-offline"], cwd=web, env=env)
+
+
+def build(commit, *, release=False, skip_tests=False, fresh_deps=False):
     OUTPUT.mkdir(exist_ok=True, parents=True, mode=0o700)
     started = time.monotonic()
     with tempfile.TemporaryDirectory(dir=OUTPUT) as tmp:
@@ -88,9 +122,8 @@ def build(commit, *, release=False):
                            stderr=subprocess.PIPE, check=True)
         web = tree / "frontend"
         env = {**ENV, "VITE_PIVOT_BUILD_ID": commit}
-        print("Installing locked frontend dependencies", file=sys.stderr)
-        run(["npm", "ci", "--no-audit", "--no-fund", "--prefer-offline"], cwd=web, env=env)
-        if release:
+        _prepare_node_modules(web, env, fresh_deps=fresh_deps)
+        if release and not skip_tests:
             print("Running frontend tests", file=sys.stderr)
             run(["npm", "test"], cwd=web)
             print("Running backend tests", file=sys.stderr)
@@ -165,7 +198,8 @@ def remote(connection, commit, action, meta=None, archive=None):
     raw = run([*ssh, "cd " + shlex.quote(root) + " && " + command],
               data=code + (archive.read_bytes() if archive else b""), env=None, timeout=600)
     result = json.loads(raw)
-    require(result["ok"] is True, "remote " + action + " failed at " + result.get("stage", "unknown"))
+    detail = f": {result['detail']}" if result.get("detail") else ""
+    require(result["ok"] is True, "remote " + action + " failed at " + result.get("stage", "unknown") + detail)
     return result
 
 
@@ -176,19 +210,28 @@ def main():
     mode.add_argument("--check", action="store_true", help="read-only production preflight")
     mode.add_argument("--recover", action="store_true", help="resume interrupted recovery without rebuilding")
     mode.add_argument("--drill", action="store_true", help="rehearse rollback and verify the old slot before installing the same build")
+    mode.add_argument("--rollback", nargs="?", const="", metavar="BUILD_ID",
+                      help="roll back production to the previous slot or an explicit BUILD_ID")
+    parser.add_argument("--skip-tests", action="store_true", help="skip full test suite during release (use after ./pivot test already passed)")
+    parser.add_argument("--fresh-deps", action="store_true", help="force clean npm ci instead of reusing matching local node_modules")
     options = parser.parse_args()
     if options.action == "build":
-        require(not (options.check or options.drill or options.recover), "release options require release")
+        require(not (options.check or options.drill or options.recover or options.rollback is not None),
+                "release options require release")
         commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
-        dest, meta = build(commit)
+        dest, meta = build(commit, fresh_deps=options.fresh_deps)
         return {**meta, "archive": str((dest / "production.tar").relative_to(ROOT))}
     connection = target()
     if options.check or options.recover:
         commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
         return remote(connection, commit, "check" if options.check else "recover")
+    if options.rollback is not None:
+        commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+        meta = {"build_id": options.rollback} if options.rollback else None
+        return remote(connection, commit, "rollback", meta)
     commit = checkout()
     previous = remote(connection, commit, "check")
-    dest, meta = build(commit, release=True)
+    dest, meta = build(commit, release=True, skip_tests=options.skip_tests, fresh_deps=options.fresh_deps)
     require(commit == checkout(), "HEAD changed during release")
     started = time.monotonic()
     result = remote(connection, commit, "drill" if options.drill else "install",
@@ -203,6 +246,6 @@ if __name__ == "__main__":
     try:
         print(json.dumps(main(), indent=2))
     except Exception as error:
-        message = str(error) if type(error) is RuntimeError else type(error).__name__
+        message = str(error) if type(error) is RuntimeError else f"{type(error).__name__}: {_sanitize_tail(str(error).encode())}"
         print(f"Production command stopped: {message}", file=sys.stderr)
         sys.exit(2)

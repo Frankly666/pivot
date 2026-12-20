@@ -1,6 +1,0 @@
-
-> pivot2-frontend@2.0.0 build
-> node scripts/generateLobeIcons.mjs && tsc -b && vite build && node scripts/check-entry-size.mjs
-
-generated 7 local Lobe icon modules in src/vendor/lobe-icons
-src/features/mission/TaskDrawerFrame.tsx(53,27): error TS18049: 'page' is possibly 'null' or 'undefined'.

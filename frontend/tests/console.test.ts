@@ -8,7 +8,6 @@ import { TransportError } from '../src/lib/transport'
 import type { MessageDto } from '../src/contracts/api'
 import { buildMissionProjection } from '../src/features/mission/missionProjection'
 import GenericArtifactCard from '../src/features/mission/GenericArtifactCard'
-import { MissionTaskModal } from '../src/features/mission/MissionTaskModal'
 import ModelSettingsDrawer from '../src/features/workbench/ModelSettingsDrawer'
 import WorkbenchModal from '../src/features/workbench/WorkbenchModal'
 import SchemaSettingsPane from '../src/features/settings/SchemaSettingsPane'
@@ -115,29 +114,6 @@ describe('Pivot2 console store & registries', () => {
     }, submission)
     expect(accepted.status).toBe('failed')
     expect(sends).toBe(2)
-  })
-
-  it('uses the legacy task-detail hierarchy without the generic full-width action modal', () => {
-    const html = renderToStaticMarkup(createElement(MissionTaskModal, {
-      item: {
-        id: 'tsk_detail', session_id: 'user:primary', state: 'done', plugin: 'research', access: 'readonly',
-        repo: null, priority: 2, goal: '暂停期间派单测试', latest_result: '完成', blocker: null,
-        next_action: '查看结论', artifacts: [], iteration: 1, parent_task_id: null, after_task_id: null,
-        created_at: '2026-12-03T00:00:00Z', updated_at: '2026-12-03T00:00:00Z',
-      },
-      connected: true,
-      onClose: () => undefined,
-      onContinue: noopDispatch.sendMessage,
-      transport: new KernelTransport('/api/v1'),
-      tasks: [], preferences: {}, activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: null,
-      onConfigureModel: () => undefined,
-    }))
-    expect(html).toContain('mission-modal-dialog')
-    expect(html).toContain('mission-modal-bar')
-    expect(html).toContain('focus-prompt-card')
-    expect(html).toContain('data-mc="comment-composer"')
-    expect(html).not.toContain('>基于此项继续</button>')
-    expect(html).not.toContain('class="pivot-modal"')
   })
 
   it('has console and daily screen registry, unknown artifact fallback, and dynamic ui_schema rendering', () => {

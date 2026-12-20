@@ -77,8 +77,6 @@
 .agent-options p { margin: 8px 0 0; color: var(--prefs-muted); font-size: 12px; }
 .agent-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .agent-fields label { display: grid; min-width: 0; gap: 6px; font-size: 12px; font-weight: 500; color: var(--prefs-muted); }
-.agent-select { position: relative; display: block; }
-.agent-select svg { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--prefs-muted); }
 .agent-fields :is(input, select) { width: 100%; min-width: 0; height: 34px; border: 1px solid var(--ds-border); border-radius: 8px; padding: 0 10px; background: var(--ds-page-canvas); color: var(--ds-foreground); font-size: 13px; font-variant-numeric: tabular-nums; outline: none; }
 .agent-fields select { appearance: none; padding-right: 28px; cursor: pointer; }
 .agent-fields :is(input, select):focus-visible { border-color: var(--ds-ring); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-ring) 25%, transparent); }
@@ -119,9 +117,7 @@
   .agent-options:not([hidden]) { animation: settings-enter var(--p2-response) var(--p2-ease); }
   @keyframes settings-enter { from { opacity: .86; } }
 }
-.agent-target { display:flex; align-items:center; gap:12px; font-size:13px; margin:0 0 16px; flex-wrap:wrap }
-.agent-target select { padding:0 8px; border:1px solid var(--ds-border); height:32px; border-radius:7px; background:var(--surface); color:var(--ds-foreground); max-width:260px }
-.agent-target small,.agent-detection { font-size:12px; color:var(--ds-muted-foreground) }
+.agent-detection { font-size:12px; color:var(--ds-muted-foreground) }
 .agent-guide { font-size:13px; line-height:1.8; padding-block:8px 16px; color:var(--ds-foreground) }
 .agent-guide a { color:var(--accent); display:inline-flex; align-items:center; gap:6px; font-weight:500 }
 .agent-guide ol { list-style:decimal; padding-left:20px; margin-top:8px }

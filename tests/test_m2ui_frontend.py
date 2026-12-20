@@ -55,12 +55,6 @@ def test_card_actions_are_generic_and_kind_driven() -> None:
     assert re.search(r"actions\?:\s*readonly CardAction\[\]", api)
     projection = read("features/mission/cardActions.ts")
     assert "export function cardActions(" in projection
-    bar = read("ui/CardActionBar.tsx")
-    # The renderer branches on kind/tone/input/confirm and must not carry decision wording of its own.
-    for field in ("action.kind", "action.input", "action.confirm", "action.tone", "action.href"):
-        assert field in bar, field
-    for word in ("批准", "驳回", "采纳", "返工"):
-        assert word not in bar, word
     # ConsoleDispatch keeps its exact method set (console.test.ts builds a noop implementation of it).
     dispatch = re.search(r"export interface ConsoleDispatch \{(.*?)\n\}", read("registry/types.ts"), re.S)
     assert dispatch is not None

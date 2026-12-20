@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import secrets
 import socket
@@ -26,6 +27,29 @@ from pivot_app.api.coding_projects import private_web
 ROOT = Path(__file__).resolve().parents[1]
 DEV = ROOT / ".artifacts/dev"
 LOGIN = ".artifacts/dev/login.sock"  # relative to ROOT to fit macOS socket path limits
+DEV_SESSION = DEV / "dev-session.json"
+
+
+def _load_or_create_dev_secrets(path: Path = DEV_SESSION) -> tuple[str, str]:
+    """Persist loopback-only dev credentials (0600, no symlinks) across restarts."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if path.exists():
+        if path.is_symlink():
+            raise RuntimeError("refusing symlinked dev session file")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        admin, cookie = data.get("admin_token", ""), data.get("terminal_cookie", "")
+        if isinstance(admin, str) and isinstance(cookie, str) and len(admin) >= 32 and len(cookie) >= 32:
+            return admin, cookie
+    admin, cookie = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    tmp = path.with_suffix(".tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(tmp, flags, 0o600)
+    try:
+        os.write(fd, json.dumps({"admin_token": admin, "terminal_cookie": cookie}).encode("utf-8"))
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+    return admin, cookie
 
 
 def ensure_pg_and_migrate(pgdata: Path, db_name: str = "pivot2_dev", *, cleanup_mode=None):
@@ -159,8 +183,8 @@ def main() -> int:
     try:
         os.environ["PIVOT_DATABASE_URL"] = dsn
         if args.dev:
-            os.environ.update(PIVOT_ADMIN_TOKEN=secrets.token_urlsafe(32),
-                              PIVOT_TERMINAL_COOKIE=secrets.token_urlsafe(32))
+            admin_token, terminal_cookie = _load_or_create_dev_secrets()
+            os.environ.update(PIVOT_ADMIN_TOKEN=admin_token, PIVOT_TERMINAL_COOKIE=terminal_cookie)
             uvicorn.run("scripts.dev_server:local_app", factory=True, host="127.0.0.1", port=args.port,
                         proxy_headers=False, access_log=False, reload=True, timeout_graceful_shutdown=2,
                         reload_dirs=[str(p) for p in ROOT.glob("pivot_*") if p.is_dir()] + ["scripts"])

@@ -18,13 +18,11 @@ dependencies = [
 [project.optional-dependencies]
 updater = ["cryptography>=44"]
 im = [
-  "httpx>=0.28,<1",
   "certifi>=2024.0",
   "pillow>=10,<14",
   "qrcode>=7,<9",
 ]
 test = [
-  "cryptography>=44",
   "pytest>=8,<10",
   "pytest-asyncio>=0.25,<2",
   "pgserver>=0.1,<0.2",
@@ -51,6 +49,7 @@ include = [
   "pivot_ledger*",
   "pivot_tools*",
   "pivot_app*",
+  "pivot_cloud*",
   "pivot_release_update*",
   "pivot_worker*",
   "pivot_im*",

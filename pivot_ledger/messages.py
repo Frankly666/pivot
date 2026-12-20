@@ -219,12 +219,19 @@ def recoverable_turns(db: Session, session_id: str | None = None) -> list[str]:
     if session_id is not None:
         stmt = stmt.where(S.Message.session_id == session_id)
     rows = db.scalars(stmt.order_by(S.Message.created_at)).all()
+    turn_ids = [row.turn_id for row in rows if row.turn_id]
+    owners: dict[str, S.Setting] = {}
+    if turn_ids:
+        for setting in db.scalars(
+            select(S.Setting).where(S.Setting.namespace == "turn_owner", S.Setting.key.in_(turn_ids))
+        ):
+            owners[setting.key] = setting
     now = utcnow()
     result, skipped = [], []
     for row in rows:
         if not row.turn_id:
             continue
-        owner = _owner(db, row.turn_id)
+        owner = owners.get(row.turn_id)
         if row.status == "pending" and owner is None:
             result.append(row.turn_id)
             continue

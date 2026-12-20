@@ -140,7 +140,6 @@
 .pivot-nodes { padding: 12px 0 18px; font-size: 13px; color: var(--mc-foreground); }
 .pivot-nodes span { margin-left: 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .pivot-nodes p { margin-top: 6px; color: var(--mc-muted-foreground); }
-.mc-settings-model > select[data-slot='select-trigger'] { display: block; padding-block: 0; line-height: normal; width: clamp(190px, 20vw, 320px); }
 .pivot-nodes { position: relative; border-bottom: 1px solid var(--ds-border); }
 .pivot-nodes details summary { position: absolute; right: 0; top: 12px; font-size: 12px; cursor: pointer; }
 .pivot-nodes ul { margin-top: 12px; max-height: 180px; overflow-y: auto; }

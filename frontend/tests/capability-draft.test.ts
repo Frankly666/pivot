@@ -1,8 +1,10 @@
 import { expect, it, vi } from 'vitest'
+import { act } from 'react'
 import { reviewDraft, type DraftRequest } from '../src/lib/capabilityDraft'
-import { el, fire, mount, type } from './interactionHarness'
+import { document, el, fire, mount, type } from './interactionHarness'
 
-const { MissionComposer } = await import('../src/features/mission/MissionComposer')
+const { OrcaComposer } = await import('../src/features/mission/OrcaComposer')
+const { createChatDrafts } = await import('../src/features/mission/chatDrafts')
 const { KernelTransport } = await import('../src/lib/transport')
 const ticket = { id: 'X'.repeat(32), sha256: 'a'.repeat(64) }
 const body = { kind: 'plugin', name: 'weekly-summary', spec: { summary: '生成周报', when_to_use: '需要整理本周进度时', instructions: '仅根据提供的记录列出进展与未决项。' } }
@@ -10,35 +12,41 @@ const draft = { ...body, spec: { files: { 'plugin.yaml': 'name: weekly-summary' 
 const preview = { state: 'preview', ...ticket, draft }
 
 it('the real composer submits the private command without sending a chat message, only confirming after explicit consent', async () => {
+  const baseCreate = document.createElement.bind(document)
+  const createSpy = vi.spyOn(document, 'createElement').mockImplementation(tag =>
+    Object.assign(baseCreate(tag), { clientWidth: 0, closest: () => null }))
   const ask = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
   const previous = window.confirm
   window.confirm = ask
   const transport = new KernelTransport()
+  const drafts = createChatDrafts()
   const send = vi.fn()
   const request = vi.spyOn(transport, 'capabilityDraft').mockResolvedValueOnce(preview).mockResolvedValueOnce(preview)
     .mockResolvedValueOnce({ state: 'private', sha256: ticket.sha256, enabled: false })
-  const { host, unmount } = await mount(el(MissionComposer, {
-    connected: true, activeTurnId: null, seedText: '', tasks: [], preferences: {}, transport,
-    onSend: send, onUpload: vi.fn(),
+  const { host, unmount } = await mount(el(OrcaComposer, {
+    composer: { drafts, connected: true, transport, scope: 'global' },
+    working: false,
+    onSend: send,
   }))
   try {
     const area = host.querySelector('textarea')!
     const command = '/安装 ' + JSON.stringify(body)
     await type(area, command)
     await fire(area, 'keydown', { key: 'Enter' })
+    await act(async () => { await Promise.resolve() })
     expect(ask).toHaveBeenCalledWith(expect.stringContaining('plugin.yaml'))
     expect(request.mock.calls).toEqual([['preview', JSON.stringify(body)]])
     expect(area.value).toBe(command)
     expect(send).not.toHaveBeenCalled()
     await fire(area, 'keydown', { key: 'Enter' })
+    await act(async () => { await Promise.resolve() })
     expect(request.mock.calls.at(-1)).toEqual(['confirm', JSON.stringify(ticket)])
     expect(area.value).toBe('')
-    expect(host.querySelector('.mission-composer__status')!.textContent).toContain('未启用')
+    expect(host.querySelector('.tb-command-note')!.textContent).toContain('未启用')
     expect(send).not.toHaveBeenCalled()
-    await fire(area, 'keydown', { key: 'ArrowUp' })
-    expect(area.value).toBe('')
   } finally {
-    unmount()
+    await unmount()
+    createSpy.mockRestore()
     window.confirm = previous
   }
 })

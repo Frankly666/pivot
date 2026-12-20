@@ -34,7 +34,6 @@
     "tests"
   ],
   "exclude": [
-    "src/vendor/multica/product/shims/**",
     "src/vendor/orca/**"
   ]
 }

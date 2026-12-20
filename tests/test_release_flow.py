@@ -587,7 +587,7 @@ def test_candidate_source_checks_all_four_artifacts_without_changing_formal_sour
     manifest = {
         "v": 1, "channel": "stable", "sequence": 2, "version": version, "build_id": commit,
         "published_at": "2026-12-17T00:00:00Z", "expires_at": "9999-12-31T23:59:59Z",
-        "os": "linux", "arch": "amd64", "schema": "0003", "worker_protocol": 1,
+        "os": "linux", "arch": "amd64", "schema": "0004", "worker_protocol": 1,
         "updater_protocol": 1, "archive_size": len(archive_bytes),
         "archive_sha256": sha(archive_bytes),
         "files": {

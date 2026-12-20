@@ -1,11 +1,7 @@
 """Step 3 kernel: an assistant reply inherits the task_ref of the user message it answers.
 
-Frontend binding (frontend/src/features/mission/activityFeedAdapter.ts):
-  messageTaskRef() reads the first task id found in message.blocks
-  taskMessagesToFeedEntries(): messageTaskRef(message) === taskId
-  GlobalSuperAgentDrawer.tsx: messageTaskRef(message) === null
-So an assistant reply without a task_ref falls into the global drawer instead of
-the task's dialog. These tests assert the ledger now puts the inherited ref first.
+An assistant reply without a task_ref would lose its binding to the task dialog
+and be treated as unbound. These tests assert the ledger puts the inherited ref first.
 """
 
 from __future__ import annotations

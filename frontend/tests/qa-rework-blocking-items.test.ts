@@ -8,17 +8,13 @@ import type { WorkItemDto } from '../src/contracts/api'
 import { MissionCard, twoLines } from '../src/features/mission/MissionCard'
 import { CardSheet } from '../src/features/mission/CardSheet'
 import { BoardArchiveFold } from '../src/features/mission/MissionBoardColumn'
-import { MissionTaskModal } from '../src/features/mission/MissionTaskModal'
 import { cardActions } from '../src/features/mission/cardActions'
 import { statusOf, statusWord } from '../src/ui/StatusIcon'
 import { classifyBucket, isBlocked } from '../src/lib/missionCounts'
 import { buildMissionProjection } from '../src/features/mission/missionProjection'
 import { columnLayoutTransition, UI_EASE_OUT } from '../src/features/mission/boardMotion'
-import { isToolEventRunning } from '../src/features/mission/TaskTimeline'
-import { KernelTransport } from '../src/lib/transport'
 
 const missionCss = readFileSync(new URL('../src/styles/mission.css', import.meta.url), 'utf8')
-const modalSource = readFileSync(new URL('../src/features/mission/MissionTaskModal.tsx', import.meta.url), 'utf8')
 const cardSource = readFileSync(new URL('../src/features/mission/MissionCard.tsx', import.meta.url), 'utf8')
 const sheetSource = readFileSync(new URL('../src/features/mission/CardSheet.tsx', import.meta.url), 'utf8')
 const stageSource = readFileSync(new URL('../src/features/mission/MissionControlStage.tsx', import.meta.url), 'utf8')
@@ -33,38 +29,12 @@ function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
     parent_task_id: null, after_task_id: null, created_at: '', updated_at: '', ...overrides,
   }
 }
-const modal = (it: WorkItemDto, connected = true) => renderToStaticMarkup(createElement(MissionTaskModal, {
-  item: it, connected, onClose: () => undefined, onContinue: async () => ({ message_id: 'm', session_id: 's', client_message_id: 'c', turn_id: 't', status: 'pending' as const, duplicate: false }),
-  transport: new KernelTransport('/api/v1'), tasks: [], preferences: {}, activeTurnId: null, activeTurnStatus: null,
-  dispatchedTurnId: null, onConfigureModel: () => undefined,
-}))
 const card = (it: WorkItemDto) => renderToStaticMarkup(createElement(MissionCard, {
   item: it, gates: [], connected: true, onOpenDetail: () => undefined,
 }))
 const noopColumn = { gates: [], connected: true, onOpenDetail: () => undefined } as const
 
 describe('B1 · one task shell with the same-family composer for every state', () => {
-  it('renders + / 主脑 / 工作机 / Send and no read-only footer even when failed, cancelled, working or queued', () => {
-    for (const state of ['queued', 'working', 'waiting', 'done', 'failed', 'cancelled'] as const) {
-      const html = modal(item({ state }))
-      // SA-44 rework: ONE Multica comment-composer (attach + send) replaces
-      // the Pivot kernel dock composer on both right surfaces.
-      expect(html).toContain('data-mc="comment-composer"')
-      expect(html).toContain('aria-label="添加附件"')
-      expect(html).toContain('aria-label="发送"')
-      expect(html).toContain('留下评论')
-      expect(html).not.toContain('mission-modal-foot')
-      expect(html).not.toContain('>关闭</button>')
-      expect(html).not.toContain('Stop')
-    }
-    expect(modalSource).not.toContain('canContinue')
-  })
-  it('sends the composer through onContinue with the open task as its locked target', () => {
-    void modal(item({ state: 'failed' }))
-    expect(modalSource).toContain('task_ref: item.id')
-    expect(modalSource).toContain('onContinue')
-    expect(modalSource).toContain('onSubmit={feedSubmit}')
-  })
   it('SA-38: card click opens the peek; entry wording / gate confirmations live in the peek', () => {
     const html = card(item({ state: 'done' }))
     expect(cardSource).toContain('onOpenDetail(item)')
@@ -73,9 +43,6 @@ describe('B1 · one task shell with the same-family composer for every state', (
     expect(html).not.toContain('card-action')
     expect(cardActions(item({ state: 'done' }), [])[0].id).toBe('sheet:detail')
     expect(card(item({ state: 'failed' }))).not.toContain('补充说明…')
-    // CardSheet is now a peek-internal drawer over the same kernel confirmation component.
-    expect(modalSource).toContain('<CardSheet')
-    expect(modalSource).toContain('data-peek-card-sheet')
     expect(missionCss).toContain(".card__host[data-sheet-open='true'] { height: 240px; }")
   })
   it('does not present the bottom dock as a second task chat home', () => {
@@ -228,9 +195,6 @@ describe('B6 · true column FLIP and stable card identity', () => {
 })
 
 describe('soft follow-ups', () => {
-  it('drops the 进行中 live badge on finished tool cards', () => {
-    expect(isToolEventRunning({ id: 'e', kind: 'job_leased', summary: '领取', actor: 'wrk_1', occurred_at: '' })).toBe(false)
-  })
   it('uses neutral pulse readouts and the 外观 shell title', () => {
     expect(topbarSource).toContain('等待决定')
     expect(topbarSource).not.toContain("label: '待拍板'")

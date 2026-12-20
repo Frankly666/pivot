@@ -184,8 +184,6 @@ describe('SA-45 · Multica settings chrome shell', () => {
   })
 
   it('does not rewrite SA-44 / ExecutorsPane content in this tip', () => {
-    expect(modalSrc).not.toContain('MissionTaskModal')
-    expect(modalSrc).not.toContain('TaskTimeline')
     expect(modalSrc).not.toContain('WorkPanel')
     const exec = readFileSync(new URL('../src/features/settings/ExecutorsPane.tsx', import.meta.url), 'utf8')
     expect(exec.length).toBeGreaterThan(100)

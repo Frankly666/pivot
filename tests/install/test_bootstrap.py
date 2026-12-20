@@ -247,7 +247,7 @@ class CandidateBatch(unittest.TestCase):
             "source_name": f"pivot-{version}-linux-amd64-source.tar",
             "source_sha256": "c" * 64, "source_size": 1,
             "foundation": {"v": 1, "base_sha256": "d" * 64},
-            "schema": "0003", "worker_protocol": 1, "previous_index_sha256": "e" * 64,
+            "schema": "0004", "worker_protocol": 1, "previous_index_sha256": "e" * 64,
             "published_at": "2026-01-01T00:00:00Z", "run_id": run_id, "run_attempt": 1,
         }
         raw = installer.canonical(doc)

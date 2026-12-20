@@ -11,9 +11,13 @@ def test_scope_upgrade(database):
     assert 'uq_jobs_active_task' in {i['name'] for i in inspect(engine).get_indexes('jobs')}
     command.upgrade(cfg, 'head')
     with engine.connect() as db:
-        assert db.scalar(text('SELECT version_num FROM alembic_version')) == '0003'
+        assert db.scalar(text('SELECT version_num FROM alembic_version')) == '0004'
         assert {'uq_gates_open_card','uq_gates_open_job'} <= {i['name'] for i in inspect(db).get_indexes('gates')}
         assert 'uq_jobs_active_slot' in {i['name'] for i in inspect(db).get_indexes('jobs')}
+        assert {'ix_events_job_id', 'ix_events_ingested_at'} <= {i['name'] for i in inspect(db).get_indexes('events')}
+        assert 'ix_jobs_leased_until' in {i['name'] for i in inspect(db).get_indexes('jobs')}
+        assert 'ix_gates_open_expires' in {i['name'] for i in inspect(db).get_indexes('gates')}
+        assert 'ix_idempotency_scope_created' in {i['name'] for i in inspect(db).get_indexes('idempotency')}
     engine.dispose()
 
 

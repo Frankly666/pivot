@@ -1,2 +1,0 @@
-typecheck 0
-test 1

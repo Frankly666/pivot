@@ -150,23 +150,38 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus,
         labels = _claim_labels(req)
         if wid.startswith("wrk_text_"):
             if labels.get("text_review_v1") is not True:
-                ledger.update_worker_presence(wid, labels={})
+                await asyncio.to_thread(ledger.update_worker_presence, wid, labels={})
                 return Response(status_code=204)
             labels = {k: labels[k] for k in ("os", "executor:claude-code", "text_review_v1", "readonly_only",
                                             "coordinator_v1", "review:workbuddy/hy4std",
                                             "review:workbuddy/hy4flash") if k in labels}
         else:
             labels.pop("text_review_v1", None)
-        ledger.update_worker_presence(wid, labels=labels)
+        await asyncio.to_thread(ledger.update_worker_presence, wid, labels=labels)
         input_only = labels.get("input_only_v1") is True
         reported_os = str(labels.get("os") or "")
         repos = _allowed_repos(req, wid, projects or {})
         claim_scope = {"pinned_repos": repos} if repos else {}
-        res = ledger.claim_job(wid, req.free_slots, input_only=input_only, reported_os=reported_os, **claim_scope)
+        res = await asyncio.to_thread(
+            ledger.claim_job, wid, req.free_slots, input_only=input_only, reported_os=reported_os, **claim_scope
+        )
         deadline = time.monotonic() + min(max(0, wait_s), WORKER_CLAIM_WAIT_SECONDS)
+        wake_state = getattr(request.app.state, "worker_wake", None)
         while res.job_id is None and req.free_slots > 0 and time.monotonic() < deadline:
-            await asyncio.sleep(0.5)
-            res = ledger.claim_job(wid, req.free_slots, input_only=input_only, reported_os=reported_os, **claim_scope)
+            remaining = max(0.0, deadline - time.monotonic())
+            if wake_state is not None:
+                seen_gen = wake_state["gen"]
+                event = wake_state["event"]
+                if wake_state["gen"] == seen_gen:
+                    try:
+                        await asyncio.wait_for(event.wait(), timeout=min(remaining, 5.0))
+                    except asyncio.TimeoutError:
+                        pass
+            else:
+                await asyncio.sleep(min(remaining, 0.5))
+            res = await asyncio.to_thread(
+                ledger.claim_job, wid, req.free_slots, input_only=input_only, reported_os=reported_os, **claim_scope
+            )
         if res.job_id is None:
             return Response(status_code=204)
         projector.publish(bus, res.task_id or "")
@@ -253,9 +268,9 @@ def _register_blobs(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, 
             except LedgerError as exc:
                 raise HTTPException(status_code=exc.status, detail=exc.message) from exc
         path = settings.artifacts_dir / Path(sha256).name
-        if not path.is_file():
+        if path.resolve() != path or not path.is_file():
             raise HTTPException(status_code=404, detail="artifact not found")
-        return Response(content=path.read_bytes(), media_type="application/octet-stream")
+        return FileResponse(path, media_type="application/octet-stream")
 
     @router.get("/plugins/{name}/{sha256}.tar")
     async def download_plugin(name: str, sha256: str, request: Request) -> Response:
@@ -280,3 +295,4 @@ def make_worker_router(ledger: Ledger, plugins: PluginRegistry, bus: EventBus, s
     register_worker_git_evidence(router, ledger, settings, _auth_worker)
     register_worker_sync(router, ledger, reg)
     return router
+from fastapi.responses import FileResponse

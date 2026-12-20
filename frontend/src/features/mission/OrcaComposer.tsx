@@ -105,8 +105,20 @@ function OrcaComposerToolbar({ left, right, primary }: {
   useLayoutEffect(() => {
     const bar = root.current
     if (!bar) return
-    const resize = new ResizeObserver(() => measureRef.current())
-    const observe = () => {
+    let raf = 0
+    let needObserve = false
+    const scheduleMeasure = () => {
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        if (needObserve) {
+          needObserve = false
+          reobserve()
+        }
+        measureRef.current()
+      })
+    }
+    const reobserve = () => {
       resize.disconnect()
       resize.observe(bar)
       const host = bar.closest('[data-composer-field]')
@@ -114,13 +126,21 @@ function OrcaComposerToolbar({ left, right, primary }: {
       for (const node of bar.querySelectorAll<HTMLElement>('[data-composer-control]')) resize.observe(node)
       if (primaryRef.current) resize.observe(primaryRef.current)
       if (moreRef.current) resize.observe(moreRef.current)
-      measureRef.current()
     }
-    const mutations = new MutationObserver(observe)
+    const resize = new ResizeObserver(scheduleMeasure)
+    const observe = () => {
+      needObserve = true
+      scheduleMeasure()
+    }
+    const mutations = new MutationObserver((records) => {
+      if (records.some((record) => record.type === 'childList')) needObserve = true
+      scheduleMeasure()
+    })
     mutations.observe(bar, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['aria-expanded'] })
     document.fonts?.addEventListener('loadingdone', observe)
-    observe()
-    return () => { resize.disconnect(); mutations.disconnect(); document.fonts?.removeEventListener('loadingdone', observe) }
+    reobserve()
+    measureRef.current()
+    return () => { if (raf) cancelAnimationFrame(raf); resize.disconnect(); mutations.disconnect(); document.fonts?.removeEventListener('loadingdone', observe) }
   }, [])
   const renderControl = (item: ComposerControl): React.ReactNode => {
     const hidden = layout.hidden.includes(item.id)

@@ -50,7 +50,7 @@ def installation(tmp_path, monkeypatch):
                         "build": sample.COMMIT, "tree": sample.TREE, "sequence": 1}
         runtime = encode({"bootstrap": first["bootstrap_sha256"], "installation_sha256": sha(encode(installation)),
                           "source": "/opt/pivot-python-3.12.16/bin/python3.12"})
-        proof = encode({"v": 1, "instance": sample.INSTANCE, "profile_sha256": "e"*64, "schema": "0003",
+        proof = encode({"v": 1, "instance": sample.INSTANCE, "profile_sha256": "e"*64, "schema": "0004",
                         "worker_protocol": 2, "runtime_sha256": sha(runtime),
                         "manifest_sha256": installation["manifest_sha256"]})
         (receipt / "approval.json").write_bytes(proof)
@@ -116,7 +116,7 @@ def installation(tmp_path, monkeypatch):
             payload = package(overlay)
             body = {k: spec[k] for k in ("v", "channel", "sequence", "version", "build_id", "published_at",
                                           "expires_at", "os")}
-            body.update(arch="amd64", schema="0003", worker_protocol=2, updater_protocol=1,
+            body.update(arch="amd64", schema="0004", worker_protocol=2, updater_protocol=1,
                         archive_size=len(payload), archive_sha256=sha(payload),
                         files={k: sha(v) for k, v in overlay.items()})
             name = f"pivot-{version}-linux-amd64-source.tar"
@@ -317,7 +317,7 @@ def web_switch(installation, monkeypatch):
 
     i = installation
     init.initialize(i.args)
-    monkeypatch.setattr(adapter, "CHILD", adapter.CHILD.replace("'pg-1'", "'0003'"))
+    monkeypatch.setattr(adapter, "CHILD", adapter.CHILD.replace("'pg-1'", "'0004'"))
     now = lambda: datetime.now(timezone.utc)
     source, host = managed.release_source(i.profile, now=now), Host()
     manager = ReleaseSupervisor(i.root, install_id=i.profile.installation, public_key=None, host_os="linux",

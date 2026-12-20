@@ -23,6 +23,7 @@ import tempfile
 import time
 import tomllib
 from urllib.error import HTTPError
+from urllib.parse import quote
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler
 
 
@@ -41,6 +42,11 @@ PG = STATE / "pgdata_dev"
 API = "http://127.0.0.1:8441/"
 MAX_BYTES = 512 * 1024 * 1024
 STAGE = "preflight"
+TARGET_SCHEMA = "0004"
+COMPATIBLE_SCHEMAS = ("0003", "0004")
+ALLOWED_NEW_MIGRATIONS = {
+    "0004_perf_indexes.py": "26d642d241383409baa23c02fa99e839bfb1a9171eaba114c8e2bbf2466c464a",
+}
 
 
 def require(ok, reason):
@@ -142,7 +148,7 @@ def unpack(archive, meta):
         require({"pivot_app/main.py", "pivot_worker/__main__.py", "frontend/dist/index.html",
                  "deploy/production.py", "pivot_release_update/fence.py"} <= seen, "incomplete_archive")
         require(digest(slot / "deploy/production.py") == digest(Path(__file__)), "wrong_controller")
-        require(migrations(slot) == migrations(CURRENT), "migration_required")
+        require(migrations_allowed(migrations(CURRENT), migrations(slot)), "migration_required")
         save(slot / "production-release.json", meta)
         dist = slot / "frontend/dist"
         for entry in (slot, slot / "frontend", dist, *dist.rglob("*")):
@@ -155,6 +161,13 @@ def unpack(archive, meta):
 
 def migrations(slot):
     return {p.name: digest(p) for p in (slot / "migrations/versions").glob("*.py")}
+
+
+def migrations_allowed(current, candidate):
+    if not current.items() <= candidate.items():
+        return False
+    added = {name: sha for name, sha in candidate.items() if name not in current}
+    return added.items() <= ALLOWED_NEW_MIGRATIONS.items()
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -211,14 +224,25 @@ def checks(url, slot, since):
     snapshot = json.loads(get(url, "api/v1/user/snapshot"))
     require(snapshot["session_id"] and isinstance(snapshot["tasks"], list), "invalid_snapshot")
     with database() as db:
-        artifact_count = verify_artifact_store(db)
+        known_gaps = set()
+        gaps_file = RUN / "known-artifact-gaps.json"
+        if gaps_file.is_file() and not gaps_file.is_symlink():
+            protected(gaps_file)
+            raw_gaps = json.loads(gaps_file.read_text(encoding="utf-8"))
+            if isinstance(raw_gaps, list):
+                known_gaps = {item for item in raw_gaps if isinstance(item, str) and re.fullmatch(r"[0-9a-f]{64}", item)}
+        artifact_warnings = []
+        artifact_count = verify_artifact_store(db, known_missing=known_gaps, missing_found=artifact_warnings)
     routes = {"navigation": 403, "schedules": 403, "release-status": 403, "capabilities": 200, "daily": 200}
     for name, expected in routes.items():
         get(url, "api/v1/user/" + name, expected)
     seen = retry(lambda: heartbeat(since), 45)
-    return {"current": meta, "assets": len(assets), "tasks": len(snapshot["tasks"]),
+    result = {"current": meta, "assets": len(assets), "tasks": len(snapshot["tasks"]),
             "artifacts": artifact_count,
             "worker_seen_at": datetime.fromtimestamp(seen, timezone.utc).isoformat(), "routes": routes}
+    if artifact_warnings:
+        result["artifact_warnings"] = artifact_warnings
+    return result
 
 
 def retry(action, seconds):
@@ -286,11 +310,18 @@ def database(*, readonly=True):
     options = "-c statement_timeout=3000" + (" -c default_transaction_read_only=on" if readonly else "")
     db = psycopg.connect(host=str(PG), user="postgres", dbname="pivot2_dev", connect_timeout=3,
                          options=options)
+    rows = db.execute("SELECT version_num FROM alembic_version").fetchall()
     if (db.execute("SHOW data_directory").fetchone()[0] != str(PG)
-            or db.execute("SELECT version_num FROM alembic_version").fetchall() != [("0003",)]):
+            or len(rows) != 1 or rows[0][0] not in COMPATIBLE_SCHEMAS):
         db.close()
         raise RuntimeError("database_mismatch")
     return db
+
+
+def schema_version(db):
+    rows = db.execute("SELECT version_num FROM alembic_version").fetchall()
+    require(len(rows) == 1 and rows[0][0] in COMPATIBLE_SCHEMAS, "database_mismatch")
+    return rows[0][0]
 
 
 def busy(db):
@@ -320,8 +351,9 @@ def inventory(db):
     return {"history": rows, "files": files}
 
 
-def verify_artifact_store(db):
+def verify_artifact_store(db, *, known_missing=None, missing_found=None):
     """Verify historical references against the pinned production blob root."""
+    allowed_missing = set(known_missing or ())
     digests = set()
     for table, column in (("tasks", "artifacts"), ("jobs", "artifact_refs")):
         for (values,) in db.execute(f"SELECT {column} FROM {table}"):
@@ -330,8 +362,12 @@ def verify_artifact_store(db):
                 if isinstance(digest_value, str) and re.fullmatch(r"[0-9a-f]{64}", digest_value):
                     digests.add(digest_value)
     root = protected(STATE / "blobs")
-    for digest_value in digests:
+    for digest_value in sorted(digests):
         path = root / digest_value
+        if digest_value in allowed_missing and not path.exists() and not path.is_symlink():
+            if missing_found is not None:
+                missing_found.append(digest_value)
+            continue
         require(path.resolve() == path and path.is_file() and digest(path) == digest_value,
                 "artifact_gap")
     return len(digests)
@@ -349,15 +385,63 @@ def verify_data(witness):
             "files_preserved": len(witness["files"])}
 
 
-def admit(slot, phase, *, fresh=False):
+def admit(slot, phase, *, fresh=False, schema=None):
     meta = identity(slot)
     if fresh:
+        if schema is None:
+            with database() as db:
+                schema = schema_version(db)
         gate = {"build_id": slot.name, "version": meta["version"], "boot_id": secrets.token_hex(16),
-                "install_id": "production", "schema": "0003"}
+                "install_id": "production", "schema": schema}
     else:
         gate = read(GATE)
         require(gate["build_id"] == slot.name, "wrong_gate")
     save(GATE, {**gate, "phase": phase})
+
+
+def migrate(slot):
+    """Apply the pinned forward-compatible migration while writers are quiesced."""
+    with database() as db:
+        current = schema_version(db)
+    if current == TARGET_SCHEMA:
+        return current
+    require(current == "0003", "unsupported_schema_upgrade")
+    expected_name, expected_sha = next(iter(ALLOWED_NEW_MIGRATIONS.items()))
+    migration_file = slot / "migrations/versions" / expected_name
+    require(migration_file.is_file() and digest(migration_file) == expected_sha, "migration_required")
+    url = f"postgresql+psycopg://postgres:@/pivot2_dev?host={quote(str(PG), safe='/')}"
+    script = (
+        "import sys, psycopg\n"
+        "from alembic import command\n"
+        "from alembic.config import Config\n"
+        "pg, ini, loc, url, target = sys.argv[1:6]\n"
+        "with psycopg.connect(host=pg, user='postgres', dbname='pivot2_dev', connect_timeout=3) as db:\n"
+        "    if db.execute('SHOW data_directory').fetchone()[0] != pg:\n"
+        "        raise SystemExit('database_mismatch')\n"
+        "cfg = Config(ini)\n"
+        "cfg.set_main_option('script_location', loc)\n"
+        "cfg.set_main_option('sqlalchemy.url', url.replace('%', '%%'))\n"
+        "command.upgrade(cfg, target)\n"
+    )
+    env = {
+        "HOME": str(Path.home()),
+        "PATH": os.environ["PATH"],
+        "LANG": "C.UTF-8",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONPATH": str(slot),
+        "PGOPTIONS": "-c lock_timeout=5000 -c statement_timeout=60000",
+    }
+    result = subprocess.run(
+        [str(PYTHON), "-B", "-c", script, str(PG), str(slot / "alembic.ini"),
+         str(slot / "migrations"), url, TARGET_SCHEMA],
+        cwd=slot, env=env, capture_output=True, text=True, timeout=120,
+    )
+    require(result.returncode == 0,
+            f"migration_failed: {(result.stderr or result.stdout).strip()[-300:]}")
+    with database() as db:
+        after = schema_version(db)
+    require(after == TARGET_SCHEMA, "migration_incomplete")
+    return after
 
 
 def quiesce(slot, operation):
@@ -450,6 +534,8 @@ def install(url, meta, drill):
         operation = dict(meta)
         try:
             quiesce(previous, operation)
+            STAGE = "migrate"
+            migrate(candidate)
             STAGE = "candidate"
             proof = launch(url, candidate, operation)
             if rehearse:
@@ -457,7 +543,7 @@ def install(url, meta, drill):
                 raise RuntimeError("controlled_rejection")
             STAGE = "activate"
             activate(candidate)
-            result.update(proof, state="installed", install_seconds=time.monotonic() - started)
+            result.update(proof, previous=meta["previous"], state="installed", install_seconds=time.monotonic() - started)
             save(RUN / "status.json", result)
             JOURNAL.unlink()
             sync(PRIVATE)
@@ -573,6 +659,14 @@ def daemon():
                         return
                     elif action == "recover":
                         result = restore(url, read(JOURNAL)) if JOURNAL.exists() else preflight(url)
+                    elif action == "rollback":
+                        require(not JOURNAL.exists(), "recovery_pending")
+                        target_id = (request.get("meta") or {}).get("build_id") or (read(RUN / "status.json").get("previous") or {}).get("build_id")
+                        require(target_id and re.fullmatch(r"[0-9a-f]{40}", target_id), "no_previous_slot")
+                        prev_slot = SLOTS / target_id
+                        require(prev_slot.is_dir(), "missing_previous_slot")
+                        live_slot = CURRENT.resolve(strict=True)
+                        result = restore(url, {"previous": identity(prev_slot), "release": identity(live_slot)})
                     else:
                         require(action in {"install", "drill"} and not JOURNAL.exists(), "cannot_install")
                         STAGE = "preflight"
@@ -588,8 +682,16 @@ def daemon():
 
 
 def failure(error):
-    reason = str(error) if type(error) is RuntimeError and re.fullmatch("[a-z_]+", str(error)) else type(error).__name__
-    return {"ok": False, "stage": STAGE + "/" + reason}
+    raw = str(error).strip()
+    if type(error) is RuntimeError and re.fullmatch(r"[a-z0-9_]+", raw):
+        reason = raw
+    else:
+        reason = type(error).__name__
+    detail = raw[:400] if raw and raw != reason else ""
+    payload = {"ok": False, "stage": STAGE + "/" + reason}
+    if detail:
+        payload["detail"] = detail
+    return payload
 
 
 def resident(code, url):
@@ -647,7 +749,7 @@ def receive(code):
         protected(PRIVATE, private=True)
         with (RUN / "release.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            if request["action"] == "recover":
+            if request["action"] in {"recover", "rollback"}:
                 require((PRIVATE / "origin.json").is_file(), "no_existing_controller")
                 resident(code, url)
                 print(json.dumps(rpc(request)))

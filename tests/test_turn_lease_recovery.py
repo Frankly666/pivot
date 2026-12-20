@@ -33,7 +33,18 @@ class Rows(Ledger):
         return self.owners.get(key[1])
 
     def scalars(self, stmt):
-        assert stmt.column_descriptions[0]["entity"] is S.Message
+        entity = stmt.column_descriptions[0]["entity"]
+        if entity is S.Setting:
+            p = stmt.compile().params
+            keys = p.get("key_1", ())
+            rows = []
+            for key in keys:
+                row = self.get(S.Setting, ("turn_owner", key))
+                if row is not None:
+                    row.key = key
+                    rows.append(row)
+            return rows
+        assert entity is S.Message
         p = stmt.compile().params
         rows = [m for m in self.rows if m.role in p["role_1"] and m.status in p.get("status_1", [m.status])
                 and m.session_id == p.get("session_id_1", m.session_id) and m.turn_id == p.get("turn_id_1", m.turn_id)]

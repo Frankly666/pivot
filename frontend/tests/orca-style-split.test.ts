@@ -21,7 +21,8 @@ describe('Orca chat style loading', () => {
     expect(critical).not.toContain('@layer utilities {')
     expect(critical).toContain('@layer theme')
     expect(chat).toContain('@layer utilities {')
-    expect(chat.length).toBeGreaterThan(critical.length * 20)
+    expect(chat).not.toContain('.editor-header-copy-toast')
+    expect(chat.length).toBeLessThan(150_000)
   })
 
   it('strips only precompiled directives while preserving runtime rules', async () => {

@@ -97,22 +97,31 @@ export function TaskDrawerFrame({ span, children }: { span: DrawerSpan; children
       ])
       applyCovered(hidden)
     }
+    let raf = 0
+    const scheduleUpdate = () => {
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        update()
+      })
+    }
     update()
-    const ro = new ResizeObserver(update)
+    const ro = new ResizeObserver(scheduleUpdate)
     ro.observe(root)
     ro.observe(dock)
     // Scroll changes which cards are uncovered. Stream chunks don't affect the
     // width; DOM replacements only keep the coverage of the current board true.
-    const mo = new MutationObserver(update)
+    const mo = new MutationObserver(scheduleUpdate)
     mo.observe(board, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-mission-filter'] })
-    board.addEventListener('scroll', update, { passive: true, capture: true })
-    media.addEventListener('change', update)
+    board.addEventListener('scroll', scheduleUpdate, { passive: true, capture: true })
+    media.addEventListener('change', scheduleUpdate)
     return () => {
+      if (raf) cancelAnimationFrame(raf)
       root.style.removeProperty('--task-board-dock-width')
       ro.disconnect()
       mo.disconnect()
-      board.removeEventListener('scroll', update, true)
-      media.removeEventListener('change', update)
+      board.removeEventListener('scroll', scheduleUpdate, true)
+      media.removeEventListener('change', scheduleUpdate)
       covered.forEach((_, el) => expose(el))
     }
   }, [span])

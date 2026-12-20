@@ -38,7 +38,41 @@ def isolated_env(*, dev=True, models=False):
         for key in ("PIVOT_MAGPIE_URL", "PIVOT_MAGPIE_TOKEN", "PIVOT_ROUTER_MODEL"):
             if key in os.environ:
                 env[key] = os.environ[key]
+    if not dev:
+        for key in ("PIVOT_PLAYWRIGHT_MODULE", "PIVOT_ONBOARDING_CHROMIUM", "PIVOT_ONBOARDING_LIVE"):
+            if key in os.environ:
+                env[key] = os.environ[key]
     return env
+
+
+def browser_env():
+    env = isolated_env(dev=False)
+    if not env.get("PIVOT_PLAYWRIGHT_MODULE"):
+        candidate = WEB / "node_modules/@playwright/test/index.mjs"
+        if candidate.is_file():
+            env["PIVOT_PLAYWRIGHT_MODULE"] = str(candidate)
+    if not env.get("PIVOT_ONBOARDING_CHROMIUM"):
+        chrome = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+        cache = Path.home() / "Library/Caches/ms-playwright"
+        found = []
+        if cache.is_dir():
+            found = sorted(cache.glob("chromium-*/chrome-*/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"))
+        if not found and cache.is_dir():
+            found = sorted(cache.glob("chromium-*/chrome-*/chrome"))
+        if found:
+            env["PIVOT_ONBOARDING_CHROMIUM"] = str(found[-1])
+        elif chrome.is_file():
+            env["PIVOT_ONBOARDING_CHROMIUM"] = str(chrome)
+    return env
+
+
+def logs(args):
+    if not LOG.is_file():
+        raise SystemExit("No local stack log yet (.artifacts/dev/stack.log)")
+    tail = ["-n", "120"]
+    if "-f" in args or "--follow" in args:
+        tail.append("-f")
+    return subprocess.call(["tail", *tail, str(LOG)])
 
 
 def fingerprint(*files):
@@ -145,14 +179,18 @@ def login():
 def tests(args):
     suite = args[0] if args else "all"
     extra = args[1:]
+    lint_targets = [
+        "pivot_ai", "pivot_app", "pivot_cloud", "pivot_im",
+        "pivot_ledger", "pivot_loop", "pivot_release_update", "pivot_tools", "pivot_worker",
+        "deploy", "scripts", "install",
+    ]
     commands = {
-        "backend": ([PY, "-m", "pytest"], ROOT),
+        "backend": ([PY, "-m", "pytest", "--ignore=tests/acceptance", "--ignore=tests/touchstone",
+                     "--ignore=tests/test_onboarding_browser.py"], ROOT),
         "acceptance": ([PY, "-m", "pytest", "tests/acceptance", "-q"], ROOT),
         "touchstone": ([PY, "-m", "pytest", "tests/touchstone", "-q"], ROOT),
-        "shape": ([PY, "scripts/check_shape.py", "--json"], ROOT),
-        "ruff": ([PY, "-m", "ruff", "check", "pivot_ai", "pivot_app", "pivot_cloud", "pivot_im",
-                   "pivot_ledger", "pivot_loop", "pivot_release_update", "pivot_tools", "pivot_worker",
-                   "deploy", "--extend-select", "E9,F821,F841"], ROOT),
+        "shape": ([PY, "scripts/check_shape.py"], ROOT),
+        "ruff": ([PY, "-m", "ruff", "check", *lint_targets, "--extend-select", "E9,F821,F841"], ROOT),
         "frontend": (["npm", "test", "--"], WEB),
         "typecheck": (["npm", "run", "typecheck", "--"], WEB),
         # The browser suite is an explicit Playwright-backed acceptance module.
@@ -160,14 +198,18 @@ def tests(args):
         # pointing at a deleted helper script.
         "browser": ([PY, "-m", "pytest", "tests/test_onboarding_browser.py", "-q"], ROOT),
     }
-    if (suite not in commands and suite != "all") or (suite == "all" and extra):
-        raise SystemExit("usage: ./pivot test [all | backend | acceptance | touchstone | shape | ruff | frontend | typecheck | browser] [arguments]")
-    prepare(python=suite not in {"typecheck", "frontend"}, node=suite != "backend")
+    if (suite not in commands and suite not in {"all", "fast"}) or (suite in {"all", "fast"} and extra):
+        raise SystemExit("usage: ./pivot test [all | fast | backend | acceptance | touchstone | shape | ruff | frontend | typecheck | browser] [arguments]")
+    need_python = suite not in {"typecheck", "frontend"}
+    need_node = suite in {"all", "fast", "frontend", "typecheck", "browser"}
+    prepare(python=need_python, node=need_node)
+    selected = ["ruff", "shape", "typecheck", "frontend"] if suite == "fast" else (list(commands) if suite == "all" else [suite])
     failed = []
-    for name in commands if suite == "all" else [suite]:
+    for name in selected:
         command, cwd = commands[name]
         print(f"→ ./pivot test {name}", flush=True)
-        if subprocess.run(command + extra, cwd=cwd, env=isolated_env(dev=False)).returncode:
+        env = browser_env() if name == "browser" else isolated_env(dev=False)
+        if subprocess.run(command + extra, cwd=cwd, env=env).returncode:
             failed.append(name)
     if failed:
         print("Failed suites:", ", ".join(failed), file=sys.stderr)
@@ -177,7 +219,7 @@ def tests(args):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description="Pivot2 — see docs/local-dev.md")
-    parser.add_argument("action", choices=("doctor", "dev", "login", "stop", "test", "build", "release"))
+    parser.add_argument("action", choices=("doctor", "dev", "login", "stop", "logs", "check", "test", "build", "release"))
     parser.add_argument("args", nargs=argparse.REMAINDER)
     parsed = parser.parse_args()
     action, args = parsed.action, parsed.args
@@ -186,6 +228,10 @@ def main():
             raise SystemExit(f"Refusing shared or symlinked path {path.relative_to(ROOT)}")
     if action == "doctor":
         return doctor()
+    if action == "logs":
+        return logs(args)
+    if action == "check":
+        return tests(["fast", *args])
     if action == "test":
         return tests(args)
     if action in {"build", "release"}:
@@ -207,4 +253,4 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except (OSError, subprocess.CalledProcessError) as exc:
-        raise SystemExit(f"Pivot failed ({type(exc).__name__}). Run ./pivot doctor") from None
+        raise SystemExit(f"Pivot failed ({type(exc).__name__}: {exc}). Run ./pivot doctor") from None

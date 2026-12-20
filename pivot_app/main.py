@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -24,6 +25,8 @@ from pivot_app.terminals import TerminalRegistry
 from pivot_ledger import Ledger
 from pivot_release_update.discovery import PluginContract, ReleasePreview
 from pivot_release_update.web import register_release_status
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -55,8 +58,18 @@ def create_app(
         response = await call_next(request)
         if request.url.path == "/" or request.url.path.endswith((".js", ".css", ".html")):
             if request.url.path == "/" and "Content-Security-Policy" not in response.headers:
-                frames = " frame-src 'self'" if cfg.model_console_mode == "same-origin" else (f" frame-src {console_origin(cfg.model_console_url)}" if console_origin(cfg.model_console_url) else "")
-                response.headers["Content-Security-Policy"] = f"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'{frames}"
+                console = console_origin(cfg.model_console_url)
+                if cfg.model_console_mode == "same-origin" or not console:
+                    frames = "frame-src 'self'"
+                else:
+                    frames = f"frame-src 'self' {console}"
+                script_src = "'self' 'unsafe-inline'" if cfg.model_console_mode == "local-dev" else "'self'"
+                response.headers["Content-Security-Policy"] = (
+                    f"default-src 'self'; script-src {script_src}; style-src 'self' 'unsafe-inline'; "
+                    "img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; "
+                    f"base-uri 'self'; form-action 'self'; {frames}; frame-ancestors 'none'"
+                )
+                response.headers.setdefault("Referrer-Policy", "same-origin")
             response.headers["X-Content-Type-Options"] = "nosniff"
         return response
     app.state.model_catalog = catalog
@@ -71,6 +84,7 @@ def create_app(
     app.state.release_fence = release_fence
     app.state.release_runtime_ready = release_fence is None
     app.state.release_sibling_ready = release_fence is None
+    app.state.worker_wake = {"gen": 0, "event": asyncio.Event()}
 
     def _release_identity() -> dict[str, str]:
         """Expose the immutable build identity when this slot was published.
@@ -155,6 +169,15 @@ def _runtime(cfg, ledger, runner, terminals, feedback, local_worker):
             runner.schedule(turn_id, session_id=session_id, channel=channel)
 
         ledger.bind_turn_scheduler(hand_over, loop)
+
+        def wake_workers() -> None:
+            state = _app.state.worker_wake
+            state["gen"] += 1
+            prev = state["event"]
+            state["event"] = asyncio.Event()
+            prev.set()
+
+        ledger.bind_worker_wakeup(wake_workers, loop)
         await runner.recover()
         terminals.bind(loop)
 
@@ -166,7 +189,7 @@ def _runtime(cfg, ledger, runner, terminals, feedback, local_worker):
                     terminals.expire()
                     await runner.recover()
                 except Exception:
-                    pass
+                    logger.exception("background expire loop iteration failed")
                 await asyncio.sleep(15)
 
         from pivot_app.api.schedules import run_schedules

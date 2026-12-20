@@ -1,4 +1,18 @@
-# Pivot
+# pivot
+
+## 日常开发与检查
+
+唯一正式目录是 `~/pivot`，统一入口是 `./pivot`：
+
+```sh
+./pivot doctor        # 检查环境、端口和数据库
+./pivot dev --open    # 启动本地开发服务并打开浏览器登录
+./pivot logs -f       # 查看合并后的本地服务日志
+./pivot check         # 30 秒内快门禁：ruff + shape 棘轮 + typecheck + frontend 单测
+./pivot test all      # 全量验证（不再重复跑 acceptance/touchstone/browser）
+./pivot test browser  # 自动调用本机 Playwright/Chromium 跑真实浏览器冒烟
+./pivot stop          # 停止本地服务
+```
 
 ## 首次部署
 
@@ -23,10 +37,12 @@
 
 ## 维护者
 
-合入 main 且主干检查通过后，在最新干净的 main 检出中运行，版本号换成未占用的更高版本。
+旧的 GitHub 标签发布链（`scripts/pivot_release_flow.py release ...`）已停用。当前统一使用：
 
 ```sh
-python3 scripts/pivot_release_flow.py release 0.1.35
+./pivot build                       # 本地构建可复现发布包（复用已校验 node_modules）
+./pivot release --check             # 只读预检线上槽位
+./pivot release                     # 发布已提交 HEAD 到线上槽位（失败打印脱敏报错）
+./pivot release --skip-tests        # 刚跑过 ./pivot test all 后快速发布
+./pivot release --rollback          # 一键回滚到上一个槽位
 ```
-
-命令会推送受保护标签并公开正式版，需要已登录的 GitHub CLI 和原仓标签推送权限。[发行与恢复](packaging/release/GITHUB-NATIVE.md)

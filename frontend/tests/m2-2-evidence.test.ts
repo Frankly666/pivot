@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { MessageReceiptDto, TaskEventDto } from '../src/contracts/api'
+import type { TaskEventDto } from '../src/contracts/api'
 import { flattenForSummary, isSafeLink, renderInline, renderMarkdown } from '../src/lib/markdown'
 import { accessLabel, actorLabel, eventLabel, gateLabel, isHeartbeatEvent, sortEvents, STATE_LABELS } from '../src/lib/labels'
-import { TaskTimeline, visibleEvents } from '../src/features/mission/TaskTimeline'
 import ReportArtifactCard, { decodeReport, REPORT_PREVIEW_BYTES } from '../src/features/mission/ReportArtifactCard'
 import { MissionCard } from '../src/features/mission/MissionCard'
-import { MissionTaskModal } from '../src/features/mission/MissionTaskModal'
 import { KernelTransport } from '../src/lib/transport'
 
 const event = (id: string, kind: string, occurred_at: string, summary = kind): TaskEventDto => ({ id, kind, summary, actor: 'wrk_1', occurred_at })
@@ -39,31 +37,6 @@ describe('labels: one task reads the same on its card and in its detail', () => 
   it('orders events oldest first and keeps ledger order for equal timestamps', () => {
     const ordered = sortEvents([event('c', 'x', '2026-12-05T00:00:02Z'), event('a', 'x', '2026-12-05T00:00:01Z'), event('b', 'x', '2026-12-05T00:00:01Z')])
     expect(ordered.map((e) => e.id)).toEqual(['a', 'b', 'c'])
-  })
-})
-
-describe('timeline', () => {
-  const many = Array.from({ length: 12 }, (_, i) => event(`e${i}`, 'progress', `2026-12-05T00:00:${String(i).padStart(2, '0')}Z`, `步骤 ${i}`))
-  many.splice(3, 0, event('hb', 'heartbeat', '2026-12-05T00:00:03Z', '心跳'))
-
-  it('filters heartbeats and shows the most recent 8 steps in time order', () => {
-    expect(visibleEvents(many)).toHaveLength(12)
-    const html = renderToStaticMarkup(createElement(TaskTimeline, { events: many }))
-    expect(html).toContain('data-task-timeline="collapsed"')
-    expect((html.match(/class="timeline__step"/g) ?? []).length).toBe(8)
-    expect(html).toContain('展开全部 12 条')
-    expect(html).not.toContain('心跳')
-    expect(html).toContain('步骤 11')
-    expect(html).not.toContain('步骤 3<')
-    // An unknown kind reads 事件; inline Markdown in the summary is rendered, never raw.
-    const unknown = renderToStaticMarkup(createElement(TaskTimeline, { events: [event('u', 'brand_new', '2026-12-05T00:00:00Z', '含 **粗体**')] }))
-    expect(unknown).toContain('>事件</span>')
-    expect(unknown).toContain('<strong>粗体</strong>')
-    expect(unknown).not.toContain('展开全部')
-  })
-
-  it('shows an explicit empty state', () => {
-    expect(renderToStaticMarkup(createElement(TaskTimeline, { events: [event('hb', 'heartbeat', '2026-12-05T00:00:00Z')] }))).toContain('data-task-timeline="empty"')
   })
 })
 
@@ -172,24 +145,5 @@ describe('surfaces', () => {
     expect(html).not.toContain('card__input-capsule')
     expect(html).toContain('本机 Worker 只接只读任务')
     expect(html).not.toContain('followup')
-  })
-
-  it('detail: same state word as the card, Chinese access, plugin id only in the facts row', () => {
-    const receipt: MessageReceiptDto = { message_id: 'm', session_id: 's', client_message_id: 'c', turn_id: 't', status: 'pending', duplicate: false }
-    const html = renderToStaticMarkup(createElement(MissionTaskModal, {
-      item, connected: true, onClose: () => undefined, onContinue: async () => receipt,
-      transport: new KernelTransport('/api/v1'), tasks: [], preferences: {}, activeTurnId: null, activeTurnStatus: null, dispatchedTurnId: null,
-      onConfigureModel: () => undefined,
-    }))
-    expect(html).toContain('mission-action-badge is-archived')
-    expect(html).toContain('已失败')
-    expect(html).toContain('<dt>权限</dt><dd>改代码</dd>')
-    expect(html).toContain('<dt>插件</dt><dd>code-change</dd>')
-    expect(html).not.toContain('readonly')
-    expect(html).not.toContain('mission-task-meta__plugin')
-    // Terminal states keep the same-family composer instead of a read-only footer.
-    expect(html).toContain('data-mc="comment-composer"')
-    expect(html).toContain('留下评论')
-    expect(html).not.toContain('mission-modal-foot__state')
   })
 })

@@ -54,7 +54,7 @@ def _receipt(profile, args, now):
     ensure(isinstance(proof, dict) and proof.keys() == {
         "v", "profile_sha256", "instance", "manifest_sha256", "runtime_sha256", "schema", "worker_protocol",
     } and integer(proof["v"]) == 1 and proof["profile_sha256"] == args.profile_sha256
-        and proof["instance"] == profile.installation and proof["schema"] == "0003",
+        and proof["instance"] == profile.installation and proof["schema"] == "0004",
         "wrong approved installation or schema")
     integer(proof["worker_protocol"])
     signed = read("manifest.json", pivot.MIB)

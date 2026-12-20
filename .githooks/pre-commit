@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+
+staged=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$staged" ] && exit 0
+
+# 1. Block generated visual/evidence artifacts from entering git.
+blocked=$(printf '%s\n' "$staged" | grep -E '^(visual-audit|evidence)/' || true)
+if [ -n "$blocked" ]; then
+  echo "pre-commit: refusing visual-audit/ or evidence/ artifacts:" >&2
+  echo "$blocked" >&2
+  exit 1
+fi
+
+# 2. Block newly introduced binary files over 2 MB.
+for file in $staged; do
+  size=$(git cat-file -s ":$file" 2>/dev/null || echo 0)
+  if [ "$size" -gt 2097152 ]; then
+    echo "pre-commit: staged file exceeds 2 MB: $file ($size bytes)" >&2
+    exit 1
+  fi
+done
+
+# 3. Quick Python syntax check & block new silent `except Exception: pass` additions.
+py_files=$(printf '%s\n' "$staged" | grep -E '\.py$' || true)
+if [ -n "$py_files" ]; then
+  if [ -x ".venv/bin/python" ]; then
+    .venv/bin/python -m py_compile $py_files
+  fi
+  bad_pass=$(git diff --cached -U1 -- $py_files | awk '
+    /^\+[^+].*except[[:space:]]+(Base)?Exception(\s+as\s+\w+)?\s*:/ { saw=1; line=$0; next }
+    saw && /^\+[[:space:]]*pass[[:space:]]*$/ { print line " / pass"; saw=0; next }
+    /^\+/ { saw=0 }
+  ')
+  if [ -n "$bad_pass" ]; then
+    echo "pre-commit: avoid new silent except ...: pass (log or re-raise):" >&2
+    echo "$bad_pass" >&2
+    exit 1
+  fi
+fi
