@@ -5,6 +5,7 @@ slots. Its Unix socket and update source are private to that account.
 """
 
 from datetime import datetime, timezone, timedelta
+import asyncio
 import fcntl
 import hashlib
 import json
@@ -295,24 +296,37 @@ def busy(db):
         OR EXISTS(SELECT 1 FROM feedback_inbox WHERE lease IS NOT NULL)""").fetchone()[0]
 
 
+def history(db):
+    """Hash stable business columns inside PostgreSQL, so no business text leaves the database."""
+    rows = {}
+    for table, columns in (("tasks", "id,session_id,goal,artifacts"),
+                           ("messages", "id,session_id,text"),
+                           ("jobs", "id,task_id,artifact_refs"),
+                           ("events", "id,task_id,kind")):
+        rows[table] = dict(db.execute(
+            f"SELECT id,encode(sha256(convert_to(row({columns})::text,'UTF8')), 'hex') FROM {table}"))
+    return rows
+
+
 def inventory(db):
     """Private recovery witness. No IDs, filenames or file contents in the receipt."""
-    tasks = db.execute("SELECT id FROM tasks ORDER BY id").fetchall()
+    rows = history(db)
     files = {str(path.relative_to(STATE)): digest(path)
              for base in ("blobs", "private-attachments") for path in (STATE / base).rglob("*")
              if path.is_file() and not path.is_symlink()}
-    return {"tasks": [row[0] for row in tasks], "files": files}
+    return {"history": rows, "files": files}
 
 
 def verify_data(witness):
     with database() as db:
-        ids = witness["tasks"]
-        count = db.execute("SELECT count(*) FROM tasks WHERE id = ANY(%s)", (ids,)).fetchone()[0]
-        require(count == len(ids), "task_history_missing")
+        after = history(db)
+        for table, rows in witness["history"].items():
+            require(rows.items() <= after[table].items(), "history_changed")
     for name, sha in witness["files"].items():
         path = STATE / name
         require(path.resolve() == path and digest(path) == sha, "stored_file_changed")
-    return {"tasks_preserved": count, "files_preserved": len(witness["files"])}
+    return {"history_preserved": {table: len(rows) for table, rows in witness["history"].items()},
+            "files_preserved": len(witness["files"])}
 
 
 def admit(slot, phase, *, fresh=False):
@@ -453,15 +467,18 @@ def serve_app():
     require(gate.build_id == Path.cwd().name, "wrong_app_slot")
     fence = WriteFence(GATE, os.geteuid(), gate)
 
+    def updater_ready():
+        try:
+            result = rpc({"action": "status"}, timeout=.3)
+            return result["ok"] and result["verified"] and result["current"] == identity(Path.cwd())
+        except (OSError, RuntimeError, ValueError, KeyError):
+            return False
+
     def status(_plugins):
         current = Release(gate.version, gate.build_id, 0, gate.schema, 1)
-        try:
-            result = rpc({"action": "status"}, timeout=2)
-            if result["current"] == identity(Path.cwd()) and result["ok"]:
-                now = datetime.now(timezone.utc)
-                return ReleasePreview(current, "current", checked_at=now, valid_until=now + timedelta(minutes=1))
-        except (OSError, RuntimeError, ValueError, KeyError):
-            pass
+        if updater_ready():
+            now = datetime.now(timezone.utc)
+            return ReleasePreview(current, "current", checked_at=now, valid_until=now + timedelta(minutes=1))
         return ReleasePreview(current, "unchecked")
 
     app = create_app(release_fence=fence, release_read=status)
@@ -475,9 +492,17 @@ def serve_app():
         response = await call_next(request)
         if request.url.path == "/api/health":
             response.headers["X-Pivot-Ready"] = "1" if app.state.release_runtime_ready else "0"
+            if app.state.release_runtime_ready and fence.claims_enabled and await asyncio.to_thread(updater_ready):
+                response.headers["X-Pivot-Updater"] = "ready"
         return response
 
-    uvicorn.run(app, host="127.0.0.1", port=8441, timeout_graceful_shutdown=30)
+    uvicorn.run(app, host="127.0.0.1", port=app.state.settings.port, timeout_graceful_shutdown=30)
+
+
+def verify_data_for_check():
+    with database() as db:
+        witness = inventory(db)
+    return verify_data(witness)
 
 
 def preflight(url):
@@ -517,7 +542,17 @@ def daemon():
                     request = json.loads(conn.makefile("rb").readline(4096))
                     action = request["action"]
                     if action == "status":
-                        result = {"current": identity(CURRENT.resolve(strict=True))}
+                        current = identity(CURRENT.resolve(strict=True))
+                        receipt = read(RUN / "status.json")
+                        result = {"current": current,
+                                  "verified": not JOURNAL.exists() and receipt.get("current") == current}
+                    elif action == "retire":
+                        require(not JOURNAL.exists(), "recovery_pending")
+                        endpoint.close()
+                        conn.sendall(b'{"ok": true}\n')
+                        return
+                    elif action == "recover":
+                        result = restore(url, read(JOURNAL)) if JOURNAL.exists() else preflight(url)
                     else:
                         require(action in {"install", "drill"} and not JOURNAL.exists(), "cannot_install")
                         STAGE = "preflight"
@@ -545,12 +580,23 @@ def resident(code, url):
     checksum = hashlib.sha256(code).hexdigest()
     script = PRIVATE / ("controller-" + checksum + ".py")
     if not script.exists():
-        with script.open("xb") as out:
+        with tempfile.NamedTemporaryFile(dir=PRIVATE) as out:
             out.write(code)
+            out.flush()
+            os.fsync(out.fileno())
+            os.link(out.name, script)
+            sync(PRIVATE)
     require(digest(protected(script, private=True)) == checksum, "wrong_controller")
     try:
         status = rpc({"action": "status"}, timeout=3)
+        if status["controller"] == checksum:
+            return status
+        require(rpc({"action": "retire"}, timeout=3)["ok"], "cannot_retire_controller")
     except (FileNotFoundError, ConnectionRefusedError):
+        pass
+    with (PRIVATE / "lease").open("a") as lease:
+        fcntl.flock(lease, fcntl.LOCK_EX)
+        fcntl.flock(lease, fcntl.LOCK_UN)
         with (PRIVATE / "controller.log").open("ab") as out:
             subprocess.Popen([PYTHON, "-I", "-B", script, "daemon"], cwd=ROOT, start_new_session=True,
                              stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
@@ -567,8 +613,10 @@ def receive(code):
         url = request.pop("url")
         if request["action"] == "check":
             result = preflight(url)
+            result.update(verify_data_for_check())
             try:
-                result["updater_pid"] = rpc({"action": "status"}, timeout=3)["updater_pid"]
+                status = rpc({"action": "status"}, timeout=3)
+                result.update(updater_pid=status["updater_pid"], verified=status["verified"])
             except OSError:
                 result["updater_pid"] = None
             print(json.dumps({**result, "ok": True}))
@@ -579,29 +627,34 @@ def receive(code):
         protected(PRIVATE, private=True)
         with (RUN / "release.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if request["action"] == "recover":
+                require((PRIVATE / "origin.json").is_file(), "no_existing_controller")
+                resident(code, url)
+                print(json.dumps(rpc(request)))
+                return
             expected = request["meta"]["release"]["artifact_sha256"]
             require(re.fullmatch("[a-f0-9]{64}", expected), "invalid_checksum")
             archive = PRIVATE / (expected + ".tar")
-            with tempfile.TemporaryFile(dir=PRIVATE) as data:
+            started = time.monotonic()
+            with tempfile.NamedTemporaryFile(dir=PRIVATE) as data:
                 while block := sys.stdin.buffer.read(1024 * 1024):
                     data.write(block)
                     require(data.tell() <= MAX_BYTES, "oversized_archive")
                 data.seek(0)
                 require(hashlib.file_digest(data, "sha256").hexdigest() == expected, "wrong_archive")
                 if not archive.exists():
-                    data.seek(0)
-                    with archive.open("xb") as out:
-                        while block := data.read(1024 * 1024):
-                            out.write(block)
-                        out.flush()
-                        os.fsync(out.fileno())
+                    os.fsync(data.fileno())
+                    os.link(data.name, archive)
+                    sync(PRIVATE)
             require(digest(archive) == expected, "source_corrupt")
+            upload_time = time.monotonic() - started
             STAGE = "controller"
             status = resident(code, url)
             result = rpc(request)
+            result["receive_seconds"] = upload_time
             if result["ok"]:
                 live = rpc({"action": "status"})
-                require(result["current"] == live["current"] == read(RUN / "status.json")["current"]
+                require(live["verified"] and result["current"] == live["current"] == read(RUN / "status.json")["current"]
                         and status["updater_pid"] == live["updater_pid"] == result["updater_pid"],
                         "controller_receipt_mismatch")
         print(json.dumps(result))

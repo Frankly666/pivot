@@ -164,18 +164,20 @@ def main():
     parser.add_argument("action", choices=("build", "release"))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="read-only production preflight")
+    mode.add_argument("--recover", action="store_true", help="resume interrupted recovery without rebuilding")
     mode.add_argument("--drill", action="store_true", help="rehearse rollback and verify the old slot before installing the same build")
     options = parser.parse_args()
     if options.action == "build":
-        require(not (options.check or options.drill), "release options require release")
+        require(not (options.check or options.drill or options.recover), "release options require release")
         commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
         dest, meta = build(commit)
         return {**meta, "archive": str((dest / "production.tar").relative_to(ROOT))}
     connection = target()
+    if options.check or options.recover:
+        commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+        return remote(connection, commit, "check" if options.check else "recover")
     commit = checkout()
     previous = remote(connection, commit, "check")
-    if options.check:
-        return previous
     dest, meta = build(commit, release=True)
     require(commit == checkout(), "HEAD changed during release")
     started = time.monotonic()

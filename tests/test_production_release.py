@@ -169,3 +169,92 @@ def test_recovery_verifies_old_slot_before_resuming_install(slots, monkeypatch, 
         assert activations == [slots.old, slots.new]
         assert host.CURRENT.resolve() == slots.new
     assert not host.JOURNAL.exists()
+
+
+def test_real_private_app_and_worker_drain_then_resume(database, slots, monkeypatch):
+    """Fresh migrated PostgreSQL and loopback only. No external service or model."""
+    from contextlib import ExitStack
+    import secrets
+    import socket
+    import subprocess
+    import sys
+    import time
+
+    from pivot_ledger import Ledger
+    from pivot_ledger.types import sha256_text
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    monkeypatch.setattr(host, "API", f"http://127.0.0.1:{port}/")
+    monkeypatch.setattr(host, "CONFIG", slots.root / "worker.toml")
+    monkeypatch.setattr(host, "PYTHON", Path(sys.executable))
+    host.CONFIG.write_text(f'state_dir = "{slots.root}"\nserver_url = "{host.API}"\nreadonly_only = true')
+    (host.STATE / "local-stack").mkdir()
+    ledger = Ledger(database)
+    join = secrets.token_hex(24)
+    try:
+        ledger.issue_join_code(code_id="temporary", digest=sha256_text(join), ttl_s=60, uses=1, classes=["codex"])
+        worker = ledger.enroll(join, "temporary-worker", {}, 1)
+        host.save(slots.root / "enrollment.json", {"worker_id": worker.worker_id, "secret": worker.secret})
+    finally:
+        ledger.dispose()
+    for name in cli.RUNTIME:
+        if name.startswith("pivot_") or name in {"plugins", "agent"}:
+            import shutil
+            shutil.copytree(cli.ROOT / name, slots.old / name, ignore=shutil.ignore_patterns("__pycache__"))
+    host.admit(slots.old, "draining", fresh=True)
+    env = {"PIVOT_DATABASE_URL": database, "PIVOT_ADMIN_TOKEN": secrets.token_hex(24),
+           "PIVOT_PORT": str(port), "HOME": str(slots.root), "PATH": os.environ["PATH"]}
+    with ExitStack() as stack:
+        for role, args in (("8441", ["-I", "-B", host.__file__, "app"]),
+                           ("worker", ["-B", "-m", "pivot_worker", "run", "--config", str(host.CONFIG)])):
+            started = time.time()
+            child = subprocess.Popen([sys.executable, *args], cwd=slots.old, env=env,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                     start_new_session=True)
+            stack.callback(child.wait, timeout=12)
+            stack.callback(child.terminate)
+            if role == "8441":
+                host.retry(lambda: host.health(host.API, slots.previous), 8)
+                host.get(host.API, "api/v1/user/release-status", 403)
+            else:
+                assert host.retry(lambda: host.heartbeat(started), 8) >= started
+        host.activate(slots.old)
+        assert host.read(host.GATE)["phase"] == "active"
+
+
+def test_resident_socket_reuses_process_and_requires_matching_receipt(slots, monkeypatch):
+    """Exercise the real detached controller on a short, private Unix socket path."""
+    import contextlib
+    import sys
+    import tempfile
+
+    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+        root = Path(directory).resolve()
+        run = root / ".artifacts/production"
+        private = run / "controller"
+        private.mkdir(parents=True, mode=0o700)
+        (run / "releases").mkdir()
+        previous = run / "releases" / slots.previous["build_id"]
+        previous.mkdir()
+        host.save(previous / "production-release.json", slots.previous)
+        (run / "current").symlink_to(previous)
+        host.save(run / "status.json", {})
+        for key, path in dict(ROOT=root, PRIVATE=private, SOCKET=private / "rpc",
+                              PYTHON=Path(sys.executable)).items():
+            monkeypatch.setattr(host, key, path)
+        origin = "https://example.invalid/pivot2/"
+        code = Path(host.__file__).read_bytes()
+        try:
+            status = host.resident(code, origin)
+            assert not status["verified"]
+            assert host.resident(code, origin)["updater_pid"] == status["updater_pid"]
+            host.save(run / "status.json", {"current": slots.previous})
+            assert host.rpc({"action": "status"})["verified"]
+            assert host.resident(code + b"\n", origin)["updater_pid"] != status["updater_pid"]
+            with pytest.raises(RuntimeError, match="wrong_origin"):
+                host.resident(code, origin + "/else")
+        finally:
+            with contextlib.suppress(OSError):
+                host.rpc({"action": "retire"}, timeout=3)
