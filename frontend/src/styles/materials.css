@@ -1,5 +1,11 @@
 /* Material is separate from the light palette and the current colour mode.
    Use the existing --p2-* roles so portals and lazy pages inherit the same surface. */
+:root {
+  --p2-switch-shadow: 0 1px 2px rgb(0 0 0 / 20%);
+  --p2-card-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+  --p2-scrim: rgb(0 0 0 / 26%);
+}
+
 :root[data-material] {
   --p2-bg: #f8f9fc;
   --p2-surface: #fff;
@@ -25,7 +31,6 @@
   --p2-bubble: color-mix(in srgb, var(--p2-accent) 7%, var(--p2-surface));
   --p2-ease: cubic-bezier(.2, .7, .2, 1);
   --p2-composer-shadow: 0 2px 6px -2px #0000000e, 0 6px 20px -10px #0000001c;
-  --p2-scrim: rgb(0 0 0 / 26%);
   --p2-divider: color-mix(in srgb, var(--p2-border) 72%, var(--p2-surface));
   --p2-field-edge: color-mix(in srgb, var(--p2-ink) 10%, var(--p2-border));
   --p2-card-edge: color-mix(in srgb, var(--p2-border) 78%, var(--p2-surface));

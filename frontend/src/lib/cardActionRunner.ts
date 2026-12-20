@@ -43,7 +43,7 @@ export function isKernelActionId(id: string): boolean {
   return id === 'cancel' || kernelGateAction(id) !== null || /^followup:\d+$/.test(id)
 }
 
-/** Only a current, owner-projected action can create a new research task.
+/** Only a current, owner-projected action can create a read-only follow-up task.
  * No text, user-defined URL or model override is accepted here. */
 export async function executeResultAction(transport: KernelTransport, item: WorkItemDto, detail: TaskDetailDto,
   id: string, commandId: string): Promise<WorkItemDto> {

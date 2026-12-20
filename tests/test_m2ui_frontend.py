@@ -7,8 +7,12 @@ watchdog plus a reconnect path that re-snapshots before re-subscribing.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from pathlib import Path
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "frontend" / "src"
@@ -99,3 +103,17 @@ def test_no_backend_names_or_plugin_names_in_frontend() -> None:
             continue
         for name in plugins:
             assert not re.search(rf"\b{re.escape(name)}\b", text), f"{rel}: {name}"
+
+
+def test_report_registry_pins_only_builtin_readonly_identity_and_skill_digest() -> None:
+    folder = ROOT / "plugins" / "research"
+    manifest = yaml.safe_load((folder / "plugin.yaml").read_text(encoding="utf-8"))
+    assert manifest["name"] == folder.name
+    assert manifest["access"] == "readonly" and "report" in manifest["outputs"]
+    (skill,) = manifest["skills"]
+    content = (folder / "skills" / skill / "SKILL.md").read_bytes()
+    assert json.loads(read("registry/builtin-report.json")) == {
+        "name": folder.name,
+        "skillSlug": f"{folder.name}--{skill}",
+        "skillSha256": hashlib.sha256(content).hexdigest(),
+    }

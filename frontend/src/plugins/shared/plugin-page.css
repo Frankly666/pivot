@@ -380,7 +380,7 @@
 }
 
 .p2p-dialog::backdrop {
-  background: var(--p2-scrim, rgb(0 0 0 / 26%));
+  background: var(--p2-scrim);
 }
 
 @media (prefers-reduced-motion: no-preference) {

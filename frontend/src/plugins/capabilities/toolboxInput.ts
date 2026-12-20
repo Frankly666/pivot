@@ -2,9 +2,9 @@ import { visit } from 'jsonc-parser'
 import { publishedSkill, toolboxDraft, toolboxSlug, type ToolboxDraft, type ToolboxSource } from '../../contracts/toolbox'
 import type { CapabilityView } from '../../contracts/capabilities'
 import { TransportError, cloudSha256 } from '../../lib/transport'
+import reportPlugin from '../../registry/builtin-report.json'
 
 export const MAX_SOURCE = 16 * 1024
-const researchDigest = 'c1ad81048af3b19568775f5337a35ea9e391f87155e502c4449181393f135614'
 const invalid = '内容无效或无法核对，已停止。请重新选择或检查原文。'
 const onlyMcp = '仅支持 mcpServers 中的一个公开 HTTPS 服务，只能含 url 和可选的 type: "http"。不能含密钥、请求头、参数或本地命令。'
 const size = (text: string) => new TextEncoder().encode(text).length
@@ -17,10 +17,10 @@ function contentHash(text: string) {
  * A matching name alone does not establish what the catalog is serving.
  * This is NOT a historical copy of a job or its equipment. */
 export async function researchTemplate(rows: readonly CapabilityView[]) {
-  const matches = rows.filter(row => row.kind === 'skill' && row.slug === 'research--research')
+  const matches = rows.filter(row => row.kind === 'skill' && row.slug === reportPlugin.skillSlug)
   const row = matches[0]
   if (matches.length !== 1 || row?.source !== 'builtin' || row.access_tier !== 'readonly' ||
-      !row.content || row.sha256 !== researchDigest || contentHash(row.content) !== researchDigest) {
+      !row.content || row.sha256 !== reportPlugin.skillSha256 || contentHash(row.content) !== reportPlugin.skillSha256) {
     throw new Error('未找到可核对的只读研究配方。请选择通用步骤或自行填写。')
   }
   return row.content
