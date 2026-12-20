@@ -17,7 +17,8 @@ from pivot_app.api.worker import make_worker_router
 from pivot_app.settings import CodingProject
 from pivot_app.sse import EventBus
 from pivot_ledger import Ledger, schema as S
-from pivot_ledger.git_evidence import GitCapture, STAGED_KIND
+from pivot_app.api.git_evidence import GitCapture
+from pivot_ledger.git_evidence import STAGED_KIND
 from pivot_worker.git_contract import MAX_BODY, MAX_TEXT_BYTES, valid_path
 from pivot_ledger.types import sha256_text, utcnow
 from pivot_worker.config import WorkerConfig

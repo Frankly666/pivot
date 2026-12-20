@@ -2,63 +2,12 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Literal
-
-from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from pivot_ledger import schema as S
 from pivot_ledger.repo_pin import task_pin
 from pivot_ledger.types import utcnow
-from pivot_worker.git_contract import MAX_PATHS, MAX_TEXT_BYTES, OID, valid_path, valid_paths
 
 STAGED_KIND = "git_snapshot_staged"
-class Change(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    path: str
-    before: str | None
-    after: str | None
-
-    @model_validator(mode="after")
-    def check(self):
-        if (not valid_path(self.path) or self.before == self.after
-                or any("\0" in x or len(x.encode()) > MAX_TEXT_BYTES
-                       for x in (self.before, self.after) if x is not None)):
-            raise ValueError("unsupported file")
-        return self
-
-    @property
-    def status(self):
-        return "added" if self.before is None else "deleted" if self.after is None else "modified"
-
-    @property
-    def id(self):
-        return hashlib.sha256(self.path.encode()).hexdigest()
-
-    def entry(self):
-        return {"id": self.id, "path": self.path, "status": self.status}
-
-
-class GitCapture(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    base_sha: str = Field(pattern=OID)
-    head_sha: str = Field(pattern=OID)
-    ref_name: str | None = Field(max_length=240, pattern=r"^refs/heads/[^\x00-\x20\x7f]+$")
-    scanned_paths: list[str] = Field(max_length=MAX_PATHS)
-    omitted_paths: list[str] = Field(max_length=MAX_PATHS)
-    files: list[Change] = Field(max_length=MAX_PATHS)
-
-    @model_validator(mode="after")
-    def check(self):
-        paths = self.scanned_paths + self.omitted_paths
-        changed = [x.path for x in self.files]
-        if (not paths or not valid_paths(paths) or len(set(changed)) != len(changed)
-                or not set(changed).issubset(self.scanned_paths)):
-            raise ValueError("invalid capture scope")
-        return self
-
-    @property
-    def paths(self):
-        return frozenset(self.scanned_paths + self.omitted_paths)
 
 
 def context(projects, task, job, worker_id):
