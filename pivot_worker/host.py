@@ -340,10 +340,11 @@ class WorkerHost:
             if not parsed.summary and parsed.session_id:
                 self._store_session(self.cfg.state_dir / "configs" / str(job["job_id"]), parsed.session_id)
                 continue  # a metadata-only frame is not a progress receipt
-            warn = (watchdog.record_output(parsed.summary, parsed.detail, tool_name=parsed.tool_name)
+            warn = (watchdog.record_output(parsed.summary, parsed.detail, tool_name=parsed.tool_name, step_key=parsed.step_key)
                     if parsed.summary and parsed.kind not in FINAL_KINDS else None)
             if warn:
-                ack = self._send(job,lease,'progress',warn,{'headline':warn,'points':list(watchdog.recent_summaries),'risks':[warn]})
+                risks = [warn, *([f"scope:{watchdog.last_scope_reason}"] if warn == 'watchdog:scope' and watchdog.last_scope_reason else [])]
+                ack = self._send(job,lease,'progress',warn,{'headline':warn,'points':list(watchdog.recent_summaries),'risks':risks})
                 if _is_refused(ack):
                     adapter.cancel(proc)
                     return None, ack
@@ -425,8 +426,7 @@ class WorkerHost:
             self.child_records.remove(str(job.get("job_id") or ""))
             return self._refuse(job, lease, "执行器无法启动", f"执行器无法启动（{type(exc).__name__}），未执行任何动作", "executor_unavailable")
         child = self.children.get(getattr(proc, "pid", None))
-        watchdog = WatchdogMonitor(silence_timeout_s=self.silence_timeout_s, limit_s=int(job.get("timeout_s") or 1800),
-                                  attachment_files=files if access == "readonly" else ())
+        watchdog = WatchdogMonitor(silence_timeout_s=self.silence_timeout_s, limit_s=int(job.get("timeout_s") or 1800), attachment_files=files if access == "readonly" else (), allow_readonly_paths=(access == "readonly" and not job.get("input_only_v1")), protected_roots=(self.cfg.state_dir.resolve(),))
         watchdog.workspace = child.workspace if child else ""
         if job.get("grace"):
             watchdog.repeat_threshold, watchdog.silence_timeout_s = 8, watchdog.silence_timeout_s*2

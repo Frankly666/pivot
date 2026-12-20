@@ -250,3 +250,54 @@ def test_coordinator_wake_reports_bound_media_not_private_names_or_handles():
     _, data = context(store, SimpleNamespace(role="wake", task_id=card.id, text="", blocks=[]))
     assert data["attachments"] == ["text/plain"]
     assert "note.txt" not in str(data) and "att_" not in str(data)
+
+
+def _watch_step(monitor, name, tool_input):
+    frame = json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name, "input": tool_input}]}})
+    parsed = _parse_frame(frame)
+    return monitor.record_output(parsed.summary, parsed.detail, tool_name=parsed.tool_name, step_key=parsed.step_key)
+
+
+def test_readonly_project_discovery_skips_scope_but_guards_state_and_writes(tmp_path):
+    state = tmp_path.resolve() / "state"
+    workspace = state / "scratch" / "job_ro"
+    project = tmp_path.resolve() / "Tencent" / "QQVipBiz"
+    workspace.mkdir(parents=True)
+    project.mkdir(parents=True)
+    other_att = state / "attachments" / "job_other"
+    other_att.mkdir(parents=True)
+    monitor = WatchdogMonitor(workspace=str(workspace), allow_readonly_paths=True, protected_roots=(state,))
+
+    assert _watch_step(monitor, "Glob", {"path": str(tmp_path.resolve()), "pattern": "**/QQVipBiz*"}) is None
+    assert _watch_step(monitor, "Glob", {"path": str(project), "pattern": "*flip*"}) is None
+    assert _watch_step(monitor, "Grep", {"path": str(project), "pattern": "flip"}) is None
+    assert _watch_step(monitor, "Read", {"file_path": str(project / "card.ts")}) is None
+
+    assert _watch_step(monitor, "Glob", {"path": str(other_att), "pattern": "*"}) == "watchdog:scope"
+    assert monitor.last_scope_reason == "protected_path"
+    assert _watch_step(monitor, "Write", {"file_path": str(project / "card.ts"), "content": "x"}) == "watchdog:scope"
+    assert monitor.last_scope_reason == "write_outside_workspace"
+
+
+def test_outside_scope_respects_cooldown_and_distinct_tool_inputs_do_not_loop(tmp_path):
+    monitor = WatchdogMonitor(workspace=str(tmp_path.resolve()))
+    ext_a = str(tmp_path.resolve().parent / "a.py")
+    ext_b = str(tmp_path.resolve().parent / "b.py")
+    assert _watch_step(monitor, "Read", {"file_path": ext_a}) == "watchdog:scope"
+    assert monitor.last_scope_reason == "outside_workspace"
+    assert _watch_step(monitor, "Read", {"file_path": ext_a}) is None
+    assert _watch_step(monitor, "Read", {"file_path": ext_b}) == "watchdog:scope"
+
+    loop_watch = WatchdogMonitor(workspace=str(tmp_path.resolve()), allow_readonly_paths=True)
+    for idx in range(4):
+        assert _watch_step(loop_watch, "Glob", {"path": str(tmp_path.resolve()), "pattern": f"*p{idx}*"}) is None
+        assert _watch_step(loop_watch, "Bash", {"command": f"echo {idx}"}) is None
+    assert _watch_step(loop_watch, "Glob", {"path": str(tmp_path.resolve()), "pattern": "*same*"}) is None
+    for _ in range(3):
+        assert _watch_step(loop_watch, "Glob", {"path": str(tmp_path.resolve()), "pattern": "*same*"}) is None
+    assert _watch_step(loop_watch, "Glob", {"path": str(tmp_path.resolve()), "pattern": "*same*"}) == "watchdog:repeated_output_loop"
+
+    bash_watch = WatchdogMonitor(workspace=str(tmp_path.resolve()))
+    for _ in range(4):
+        assert _watch_step(bash_watch, "Bash", {"command": "ls"}) is None
+    assert _watch_step(bash_watch, "Bash", {"command": "ls"}) == "watchdog:repeated_output_loop"

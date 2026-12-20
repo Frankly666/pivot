@@ -135,4 +135,9 @@ def test_probe_fuse(database):
     with ledger._tx() as db:
         db.get(S.Task,other.id).wake_round = 8
     assert schedule_wakes(ledger)[0][3]['state']=='waiting'
+    with ledger.readonly() as db:
+        gate_id = db.scalar(select(S.Gate)).id
+    ledger.resolve_gate('dec_probe_reset', gate_id, 'user', 'answer', 'Tencent/QQVipBiz')
+    with ledger.readonly() as db:
+        assert not db.get(S.Task, task.id).working_state.get('corrected')
     ledger.dispose()

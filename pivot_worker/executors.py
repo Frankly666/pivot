@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import re
 import shutil
@@ -39,6 +40,7 @@ class ParsedOutput:
     report: str = ""  # full conclusion text; the host uploads it as the Job's report artifact
     session_id: str | None = None  # parsed from `system/init`; the host persists it for --resume
     tool_name: str | None = None  # local metadata from a tool_use frame, never from display text
+    step_key: str | None = None  # local fingerprint for loop detection, never emitted to API/UI
 
 
 class ExecutorAdapter(Protocol):
@@ -107,7 +109,7 @@ def _reasoning_output(obj: dict[str, Any]) -> ParsedOutput | None:
 
 
 def _progress(summary: str, *, session_id: str | None = None, detail_extra: dict[str, Any] | None = None,
-              tool_name: str | None = None) -> ParsedOutput:
+              tool_name: str | None = None, step_key: str | None = None) -> ParsedOutput:
     s = fold_line(summary, 180)
     detail: dict[str, Any] = {"headline": s[:80], "points": [], "risks": []}
     if detail_extra:
@@ -115,7 +117,7 @@ def _progress(summary: str, *, session_id: str | None = None, detail_extra: dict
             if value is None:
                 continue
             detail[key] = value
-    return ParsedOutput(kind="progress", summary=s, detail=detail, session_id=session_id, tool_name=tool_name)
+    return ParsedOutput(kind="progress", summary=s, detail=detail, session_id=session_id, tool_name=tool_name, step_key=step_key)
 
 
 # Keep the small producer helpers re-exported from this historical module. The
@@ -127,8 +129,12 @@ line_diff_counts = _line_diff_counts
 
 def tool_progress(name: Any, tool_input: Any) -> ParsedOutput:
     """Progress receipt for a tool_use frame, with DiffStat fields when knowable."""
+    step_key = None
+    if isinstance(name, str) and isinstance(tool_input, dict):
+        raw = json.dumps([name, tool_input], sort_keys=True, ensure_ascii=False, default=str)
+        step_key = f"tool:{hashlib.sha256(raw.encode('utf-8')).hexdigest()[:16]}"
     return _progress(tool_headline(name, tool_input), detail_extra=tool_diff_fields(name, tool_input),
-                     tool_name=name if isinstance(name, str) else None)
+                     tool_name=name if isinstance(name, str) else None, step_key=step_key)
 
 
 # The task wall shows progress headlines as-is. A raw tool call (`调用工具 Read: {"file_path": ...}`) is

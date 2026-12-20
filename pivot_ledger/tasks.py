@@ -168,6 +168,8 @@ def _resolve_coordinated_gate(db, task, gate, decision, clean_note):
         from pivot_ledger.dependencies import supplement
         if task.dispatch_spec.get('intent_pending'):
             task.dispatch_spec = {**task.dispatch_spec, 'intent_pending':False}
+        if task.working_state.get('corrected'):
+            task.working_state = {k: v for k, v in task.working_state.items() if k != 'corrected'}
         supplement(db, task, clean_note)
         cancel_confirmed(task, gate, clean_note)
     if decision=='accept' and gate.kind=='review' and not pending(task):
@@ -175,6 +177,8 @@ def _resolve_coordinated_gate(db, task, gate, decision, clean_note):
     else:
         task.state,task.phase,task.blocker,task.next_action = 'queued','queued',None,None
         if decision == 'rework':
+            if task.working_state.get('corrected'):
+                task.working_state = {k: v for k, v in task.working_state.items() if k != 'corrected'}
             from pivot_ledger.jobs import rework
             rework(db, task, gate, clean_note)
         elif gate.payload.get('probe') and job and (clean_note=='继续执行' or (clean_note or '').startswith('纠偏：')):
