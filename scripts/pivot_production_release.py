@@ -104,6 +104,7 @@ def capture_environment(pid_path: Path) -> dict[str, str]:
         candidates.append(Path(configured).expanduser())
     candidates.extend((Path.home() / ".config/pivot2/local-stack.env",
                        ROOT / ".artifacts/production/environment"))
+    configured_values: dict[str, str] = {}
     for path in candidates:
         try:
             if not path.is_file() or path.stat().st_mode & 0o077:
@@ -113,9 +114,12 @@ def capture_environment(pid_path: Path) -> dict[str, str]:
                 if not line or line.startswith("#") or "=" not in line:
                     continue
                 key, raw = line.split("=", 1)
-                if key.startswith("PIVOT_") and key not in env:
+                if key.startswith("PIVOT_"):
                     try:
-                        env[key] = shlex.split(raw, comments=False)[0] if raw else ""
+                        value = shlex.split(raw, comments=False)[0] if raw else ""
+                        configured_values[key] = value
+                        if key not in env:
+                            env[key] = value
                     except ValueError:
                         continue
         except OSError:
@@ -130,6 +134,14 @@ def capture_environment(pid_path: Path) -> dict[str, str]:
         )
     elif os.environ.get("PIVOT_PRODUCTION_DATABASE_URL"):
         env["PIVOT_DATABASE_URL"] = os.environ["PIVOT_PRODUCTION_DATABASE_URL"]
+    # The production profile may intentionally select the already-running
+    # official Magpie pair while the previous process still points at a test
+    # pair. These are endpoints, not credentials, and are kept in the
+    # administrator-owned 0600 env file.
+    for key in ("PIVOT_MAGPIE_URL", "PIVOT_MODEL_CONSOLE_BACKEND",
+                "PIVOT_MODEL_CONSOLE_MODE", "PIVOT_MODEL_CONSOLE_URL"):
+        if configured_values.get(key):
+            env[key] = configured_values[key]
     return env
 
 
