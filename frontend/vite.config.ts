@@ -41,9 +41,16 @@ function apiProxy(): Record<string, ProxyOptions> {
     })
   }
 
+  const api = { target: API_BASE, changeOrigin: false, ws: localDev }
+  const routes: Record<string, ProxyOptions> = {
+    '/pivot2/api': { ...api, rewrite: (path) => path.slice('/pivot2'.length) },
+    '/api': api,
+  }
+  // Never forward a local session to an unrelated service on the default port.
+  if (localDev && !process.env.PIVOT_MAGPIE_WEB) return routes
+
   return {
-    '/pivot2/api': { target: API_BASE, changeOrigin: false, rewrite: (path) => path.slice('/pivot2'.length) },
-    '/api': { target: API_BASE, changeOrigin: false },
+    ...routes,
     '/_magpie': {
       target: MAGPIE_WEB,
       changeOrigin: true,
