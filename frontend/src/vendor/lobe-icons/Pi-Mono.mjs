@@ -29,4 +29,3 @@ const Icon = memo(({ size = "1em", style, ...rest }) => {
 });
 //#endregion
 export { Icon as default };
-

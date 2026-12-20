@@ -23,7 +23,7 @@ try {
     const body = execFileSync('tar', ['-xOf', archive, 'package/' + source], { encoding: 'utf8' })
       .replaceAll('../style.mjs', './' + name + '-style.mjs')
       .replaceAll('../../hooks/useFillId.mjs', './useFillId.mjs')
-      .replace(/\/\/# sourceMappingURL=.*$/m, '')
+      .replace(/\s*\/\/# sourceMappingURL=.*\s*$/, '\n')
     writeFileSync(join(dest, target), body)
   }
   copy('LICENSE', 'LICENSE')
