@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { AlertCircle, RefreshCw } from 'lucide-react'
-import { resolveApiBase } from '../../lib/transport'
+import { requestRelease } from '../../lib/transport'
 import './release-status.css'
 
 interface Identity {
@@ -149,14 +149,14 @@ export function ReleaseStatus() {
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const abort = new AbortController()
-    const url = new URL(`${resolveApiBase()}/user/release-status`, window.location.href)
-    if (url.origin !== window.location.origin) {
+    const request = requestRelease(abort.signal)
+    if (!request) {
       setLoading(false)
       return
     }
     setLoading(true)
     setFailed(false)
-    void fetch(url, { credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', signal: abort.signal })
+    void request
       .then(async response => {
         if (!response.ok) throw new Error('status unavailable')
         if (response.ok && !abort.signal.aborted) {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, ChevronRight, ExternalLink, RefreshCw } from 'lucide-react'
 import type { ScreenProps } from '../../registry/types'
 import { isIntranetHttp } from '../../lib/cloud'
-import { requestUuid } from '../../lib/ids'
+import { cloudStatus, requestCloudSetup } from '../../lib/transport'
 import ExecutorAgentIcon from './ExecutorAgentIcon'
 import { EXECUTOR_CATALOG, GUIDES, WORKER_CLASSES } from './executorCatalog'
 import './cloud-setup.css'
@@ -42,9 +42,6 @@ type ExecutorStatus = {
   readonly executors: readonly ExecutorStatusEntry[]
 }
 
-const request = { mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error' } as const
-const path = '/pivot2/api/v1/user/cloud/'
-const executorStatusPath = path + 'executor-status'
 const EXECUTOR_STATES: readonly ExecutorState[] = ['unconfigured', 'partial', 'online']
 const EXECUTOR_REASONS: readonly ExecutorReason[] = [
   'no_registration', 'pending_report', 'stale', 'paused', 'missing_adapter', 'revoked',
@@ -198,16 +195,12 @@ function formatTime(value: string) {
     : value
 }
 
-export async function readStatus(signal?: AbortSignal): Promise<CloudStatus> {
-  const result = await fetch(path + 'status', { ...request, signal })
-  if (!result.ok) throw new Error()
-  return result.json()
+export function readStatus(signal?: AbortSignal) {
+  return cloudStatus<CloudStatus>('status', signal)
 }
 
-export async function readExecutorStatus(signal?: AbortSignal): Promise<unknown> {
-  const result = await fetch(executorStatusPath, { ...request, signal })
-  if (!result.ok) throw new Error()
-  return result.json()
+export function readExecutorStatus(signal?: AbortSignal) {
+  return cloudStatus('executor-status', signal)
 }
 
 export function directoryLabel(value: CloudStatus) {
@@ -344,11 +337,7 @@ export function CloudSetup({ dispatch, page = false }: {
     setPending('verify')
     warn('')
     try {
-      const result = await fetch(path + 'verify', {
-        ...request, method: 'POST', headers: { 'Content-Type': 'application/json',
-          'X-Pivot-Intent': 'cloud', 'X-Command-Id': requestUuid() },
-        body: JSON.stringify({ model: candidate, confirm: 'test-and-select' }),
-      })
+      const result = await requestCloudSetup('verify', { model: candidate, confirm: 'test-and-select' })
       if (!result.ok) {
         // Never put an upstream response, credentials or a raw transport error into the UI.
         if (result.status === 403) warn('登录已失效，请重新登录。')

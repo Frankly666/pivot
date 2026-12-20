@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useSyncExternalStore } from 'react'
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react'
 import { Upgrade } from '../../ui/RailIcons'
-import { resolveApiBase } from '../../lib/transport'
+import { requestRelease } from '../../lib/transport'
+import { tabState } from '../../lib/prefs'
 import { RailDownloadStatus, type CurrentUpdateRailProjection, currentRailDownload } from '../../registry/RailDownloadStatus'
 import { isIntranetHttp } from '../../lib/cloud'
 import './release-status.css'
@@ -16,13 +17,9 @@ const GROUPS = [['features', '新功能'], ['improvements', '改进'], ['fixes',
 const uiBuild: unknown = import.meta.env?.VITE_PIVOT_BUILD_ID
 
 async function rpc(action?: 'check' | 'confirm' | 'cancel', args?: object, signal?: AbortSignal) {
-  const path = action ? '/user/cloud/release/' + action : '/user/release-status'
-  const url = new URL(resolveApiBase() + path, window.location.href)
-  if (url.origin !== window.location.origin) throw new Error('origin')
-  const response = await fetch(url, { method: action ? 'POST' : 'GET', signal, cache: 'no-store',
-    mode: 'same-origin', credentials: 'same-origin',
-    headers: action ? { 'Content-Type': 'application/json', 'X-Pivot-Intent': 'cloud' } : undefined,
-    body: action ? JSON.stringify(args ?? {}) : undefined })
+  const request = requestRelease(signal, action, args)
+  if (!request) throw new Error('origin')
+  const response = await request
   if (!response.ok) throw new Error('release status unavailable')
   const view = parseReleaseView(await response.json())
   if (!view) throw new Error('release status invalid or unmanaged')
@@ -84,7 +81,7 @@ export function ReleaseUpdate({ settings = false }: Props) {
   useEffect(() => {
     if (!feedback.reload || !operationId) return
     try {
-      if (reserveReleaseReload(window.sessionStorage, operationId)) window.location.reload()
+      if (reserveReleaseReload(tabState, operationId)) window.location.reload()
     } catch {
       // Storage was unavailable. The status already recommends a manual same-page refresh.
     }

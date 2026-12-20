@@ -1,22 +1,16 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Check, Download, ExternalLink, RefreshCw, Server, AudioLines, WifiOff } from 'lucide-react'
 import { hasNativeMagpie } from '../../lib/cloud'
-import { requestUuid } from '../../lib/ids'
-import { KernelTransport } from '../../lib/transport'
+import { CLOUD_SETUP_BASE, KernelTransport, requestCloudSetup } from '../../lib/transport'
 import { directoryLabel, parseExecutorStatus, readExecutorStatus, readProbeFailure, readStatus } from '../settings/CloudSetup'
 import ExecutorAgentIcon from '../settings/ExecutorAgentIcon'
 import { EXECUTOR_CATALOG, GUIDES } from '../settings/executorCatalog'
 import { Command, Frame } from './Frame'
 
-const base = '/pivot2/api/v1/user/cloud/'
 const models = ['workbuddy/hy4std', 'workbuddy/hy4flash']
 
-async function cloud<T>(path: string, data?: object): Promise<T> {
-  const r = await fetch(base + path, {
-    cache: 'no-store', mode: 'same-origin', redirect: 'error', method: data ? 'POST' : 'GET',
-    body: data && JSON.stringify(data), headers: { 'Content-Type': 'application/json',
-      'X-Pivot-Intent': 'cloud', 'X-Command-Id': requestUuid() },
-  })
+async function cloud<T>(path: Parameters<typeof requestCloudSetup>[0], data?: object): Promise<T> {
+  const r = await requestCloudSetup(path, data)
   if (!r.ok) throw new Error(r.status === 429 ? '请在上次验证 20 秒后再试。'
     : r.status === 422 ? await readProbeFailure(r)
     : r.status === 409 ? path === 'verify' ? '目录发生变化，请刷新后重新选择。' : '待用接入码已达上限，请稍后重试。'
@@ -155,7 +149,7 @@ export function Setup({ step, initial, go, pause }: {
           <li>使用 macOS 或 Linux 普通账号。准备 Python 3.11+、Claude Code 和已授权的本机 Magpie（端口 3425）。</li>
           {remote && <li>在执行机上建立安全通道，替换最后的登录地址，并保持窗口打开。
             <Command>{`ssh -N -L 127.0.0.1:${facts.port}:127.0.0.1:${facts.port} 用户名@部署服务器`}</Command></li>}
-          <li><a href={base + 'companion'} download><Download size={16} aria-hidden="true" />下载只读 Worker</a>，在下载目录打开终端，运行下方命令。
+          <li><a href={CLOUD_SETUP_BASE + 'companion'} download><Download size={16} aria-hidden="true" />下载只读 Worker</a>，在下载目录打开终端，运行下方命令。
             <Command>python3 -I pivot-worker.pyz</Command></li>
           <li>输入接入码，保持窗口打开。下次只需重新运行命令。</li>
         </ol>
