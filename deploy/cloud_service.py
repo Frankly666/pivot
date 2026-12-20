@@ -22,8 +22,11 @@ BASE = APP.parent
 STATE = BASE / "state"
 SOCKET = Path("/run/pivot2-v1/owner.sock")
 FEEDBACK_REPOSITORY = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-9_.-]{1,100}")
-sys.path[:0] = [str(APP / "deploy"), str(APP)]
-import preview as local
+# The isolated installer launches this file by path. Library imports must
+# not make deploy/install.py shadow the top-level install package.
+if __name__ == "__main__":
+    sys.path.insert(0, str(APP))
+from deploy import preview as local
 
 check = local.check
 
@@ -264,10 +267,10 @@ def start(cfg, ports, instance, managed=None):
                 pass
         cloud = cfg["mode"] == "cloud" or intranet
         if cloud:
-            import cloud_web
+            from deploy import cloud_web
             owner = stack.enter_context(owner_socket(SOCKET))
         else:
-            import preview_web
+            from deploy import preview_web
         for directory in (home, home / ".run", STATE / "logs"):
             directory.mkdir(mode=0o700, exist_ok=True)
         if managed is not None:

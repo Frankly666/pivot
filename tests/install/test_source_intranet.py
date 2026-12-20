@@ -367,7 +367,7 @@ class ServiceContract(unittest.TestCase):
                         service.read_config()
 
     def test_start_forwards_native_magpie_path_to_gateway_config(self):
-        import cloud_web
+        from deploy import cloud_web
 
         app = self.base / "app"
         (app / "deploy").mkdir(parents=True)
