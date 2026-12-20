@@ -10,10 +10,11 @@ export default defineConfig({
     alias: {
       // Orca imports the pre-v2 subpath. The installed v2 exports sha256 from sha2.js.
       '@noble/hashes/sha256': '@noble/hashes/sha2.js',
+      '@noble/hashes/hkdf': '@noble/hashes/hkdf.js',
       '@': path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'src/vendor/orca/src/renderer/src'),
     },
   },
   test: {
-    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
+    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', 'src/vendor/orca/**/*.test.ts'],
   },
 })
