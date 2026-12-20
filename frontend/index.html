@@ -1,13 +1,30 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light-frost" data-material="A">
+<html lang="zh-CN" data-theme="light" data-material="A">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#fafafa" />
+    <script>
+      (function () {
+        function read(key) {
+          try { return window.localStorage.getItem('pivot2.' + key) } catch (e) { return null }
+        }
+        var root = document.documentElement
+        var mode = read('appearanceMode')
+        var density = read('density')
+        if (density === 'compact' || density === 'comfortable') root.dataset.density = density
+        if (read('reduceMotion') === 'true') root.dataset.reducedMotion = 'true'
+        if (read('highContrast') === 'true') root.dataset.contrast = 'high'
+        var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        root.classList.toggle('dark', dark)
+        root.style.colorScheme = dark ? 'dark' : 'light'
+        document.querySelector('meta[name=theme-color]').content = dark ? '#0a0a0a' : '#fafafa'
+      })()
+    </script>
     <style>
-      .pivot-boot { min-height: 100svh; display: grid; place-items: center; gap: 12px; color: #17243b; background: #f8f9fc; font: 500 15px/1.5 system-ui, sans-serif; }
+      .pivot-boot { min-height: 100svh; display: grid; place-items: center; gap: 12px; color: #171717; background: #fafafa; font: 500 15px/1.5 system-ui, sans-serif; }
       .pivot-boot__mark { width: 34px; height: 34px; display: block; }
-      @media (prefers-color-scheme: dark) { .pivot-boot { color: #e8edf5; background: #111820; } }
+      html.dark .pivot-boot { color: #eeeeee; background: #0a0a0a; }
     </style>
     <link rel="icon" type="image/svg+xml" href="/assets/pivot-icon.svg?v=2" />
     <link rel="manifest" crossorigin="use-credentials" href="/assets/pivot-v1.webmanifest" />

@@ -11,7 +11,7 @@ import { taskPresentation } from './workerPresentation'
 import { composerModelView } from './composerModels'
 import { TaskPanel, type TaskSidePane } from './TaskPanel'
 import { TaskDrawerFrame } from './TaskDrawerFrame'
-import { TASK_DESKTOP_KEYS, taskDrawerEscape } from './taskDrawerKeyboard'
+import { globalDrawerEscape, TASK_DESKTOP_KEYS, taskDrawerEscape } from './taskDrawerKeyboard'
 import { TaskGitFiles, TaskGitPreview } from './TaskGitEvidence'
 import { useTaskGitEvidence } from './useTaskGitEvidence'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -328,6 +328,20 @@ export function OrcaChatHost({
     return () => document.removeEventListener('keydown', handleEscape)
   }, [taskId, layout, dismissLayer])
 
+  useEffect(() => {
+    if (!showGlobal) return
+    const handleEscape = (event: KeyboardEvent) => {
+      const workspace = rootRef.current
+      const drawer = workspace?.querySelector<HTMLElement>(':scope > [data-right-drawer="global"]:not([inert])')
+      if (!workspace || !drawer || !globalDrawerEscape(event, workspace, drawer)) return
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+    }
+    document.addEventListener('keydown', handleEscape)
+    return () => document.removeEventListener('keydown', handleEscape)
+  }, [showGlobal, onClose])
+
   const title = selectedItem
     ? selectedItem.goal
     : '全局对话'
@@ -375,7 +389,7 @@ export function OrcaChatHost({
   )
   return (
     <div ref={rootRef} data-peek-open={open || undefined} data-peek-layout={layout}
-      data-task-board-docked={selectedItem && !side && layout === 'dock' ? '' : undefined}
+      data-task-board-docked={selectedItem && side !== 'terminal' && side !== 'diff' && layout === 'dock' ? '' : undefined}
       className="group/peek pivot-workspace flex min-h-0 flex-1 flex-row">
       <div data-peek-content="" inert={open && layout === 'float'}>
         {children}
@@ -387,6 +401,7 @@ export function OrcaChatHost({
           onKeyDown={(event) => {
             // Desktop tasks also have focusable board controls outside this aside.
             if (selectedItem && layout === 'dock' && matchMedia(TASK_DESKTOP_KEYS).matches) return
+            if (showGlobal) return
             if (event.key !== 'Escape' || (event.target as HTMLElement).closest('[data-takeover-terminal]')
               || event.defaultPrevented || event.nativeEvent.isComposing) return
             dismissLayer(event.target as HTMLElement, event.currentTarget)

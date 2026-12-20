@@ -1,5 +1,5 @@
 import { isSafeLink } from '../../lib/markdown'
-import { displaySummary, cleanMarkdownSnippet } from './summaryText'
+import { displaySummary, cleanMarkdownSnippet, isRedundantGateSummary } from './summaryText'
 import { memo } from 'react'
 import Markdown from 'react-markdown'
 import { eventLabel, formatClock } from '../../lib/labels'
@@ -7,6 +7,7 @@ import { type PluggableList } from 'unified'
 import { commentMarkdownRemarkPlugins, doubleTildeStrikethrough } from '../../vendor/orca/src/shared/markdown/comment-markdown-remark-plugins'
 import { PromptBubble } from './PromptBubble'
 import { type OrcaChatMessage } from './orcaChatAdapter'
+import { isProbeMarkerPath } from './EventEvidence'
 import './orcaMessage.css'
 
 export function chatEventLabel(kind: string) {
@@ -87,16 +88,21 @@ export function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage 
     const summary = displaySummary(event.summary).replace(/^Worker (.+) 已领取任务$/, '$1')
       .replace(/^(创建任务|产物已登记)\s+/, '')
     const showLabel = event.kind !== 'progress'
-    if (!showLabel && (!summary.trim() || summary.trim() === label) && !event.path) return null
-    const cleanSummary = cleanMarkdownSnippet(summary)
+    const visiblePath = event.path && !isProbeMarkerPath(event.path) ? event.path : undefined
+    const bodySummary = isRedundantGateSummary(event.kind, summary) ? '' : summary
+    if (!showLabel && (!bodySummary.trim() || bodySummary.trim() === label) && !visiblePath) return null
+    const cleanSummary = cleanMarkdownSnippet(bodySummary)
     const richSummary = event.kind === 'completed' && cleanSummary.length > 0
     return <div className="pivot-step" data-step={event.kind} data-tone={eventTone(event.kind, event.superseded)}>
-      <time dateTime={event.occurred_at} title={event.occurred_at}>{formatClock(event.occurred_at)}</time>
-      <div className="pivot-step__body">{showLabel && <strong className="pivot-step__label">{label}</strong>}
-        {summary && summary !== label && (richSummary
+      <div className="pivot-step__body">
+        <div className="pivot-step__head">
+          {showLabel && <strong className="pivot-step__label">{label}</strong>}
+          <time dateTime={event.occurred_at} title={event.occurred_at}>{formatClock(event.occurred_at)}</time>
+        </div>
+        {bodySummary && bodySummary !== label && (richSummary
           ? <div className="pivot-step-md native-chat-markdown"><ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{cleanSummary}</ReactMarkdown></div>
-          : <span className="pivot-step__text">{summary}</span>)}
-        {event.path && <code className="pivot-step__code">{event.path}{event.additions != null && `  +${event.additions}`}{event.deletions != null && `  −${event.deletions}`}</code>}
+          : <span className="pivot-step__text">{bodySummary}</span>)}
+        {visiblePath && <code className="pivot-step__code">{visiblePath}{event.additions != null && `  +${event.additions}`}{event.deletions != null && `  −${event.deletions}`}</code>}
       </div>
     </div>
   }

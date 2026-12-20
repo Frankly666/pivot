@@ -19,6 +19,7 @@ export interface TakeoverPanelProps {
   readonly visible?: boolean
   readonly loading?: boolean
   readonly failed?: boolean
+  readonly unavailable?: string
   readonly connected?: boolean
   readonly onRefresh?: () => void
   readonly onClose: () => void
@@ -61,7 +62,7 @@ function openFailure(cause: unknown, mode: TerminalMode) {
 }
 
 export function TakeoverPanel({
-  item, walkers, transport, requested, events = [], loading, failed, connected = true, visible = true, onRefresh, onClose,
+  item, walkers, transport, requested, events = [], loading, failed, unavailable, connected = true, visible = true, onRefresh, onClose,
 }: TakeoverPanelProps) {
   const [selection, choose] = useState(requested?.key)
   const [live, setLive] = useState<Connection | null>(null)
@@ -79,7 +80,7 @@ export function TakeoverPanel({
   const active = walkers.find(row => row.job_id === item.active_job?.job_id && row.worker_id === item.active_job?.worker_id)
   const preferred = active ?? walkers.find(canOpenWorkspace) ?? walkers[0]
   const walker = live?.worker ?? (selection ? walkers.find(row => workerKey(row) === selection) : preferred)
-  const canConnect = visible && connected && !loading && !failed && !busy
+  const canConnect = visible && connected && !loading && !failed && !unavailable && !busy
   const path = walker?.workspace_path
   const copied = copiedPath === path
   const mode = live?.target.mode
@@ -203,12 +204,13 @@ export function TakeoverPanel({
       target={live.target} sessionRef={sessionRef} onStatus={setStatus} /> :
       <div className="terminal-chooser">
         <div className="terminal-section-heading"><h3>当前任务 · 第 {item.iteration} 轮</h3>
-          {onRefresh && <button type="button" disabled={!canConnect} aria-label="刷新工作机" onClick={onRefresh}><RefreshCw size={15} aria-hidden />刷新</button>}
+          {onRefresh && !unavailable && <button type="button" disabled={!canConnect} aria-label="刷新工作机" onClick={onRefresh}><RefreshCw size={15} aria-hidden />刷新</button>}
         </div>
-        {failed && <p role="alert">工作机状态读取失败，请点击“刷新”重试。</p>}
-        {!failed && loading && walkers.length === 0 && <p role="status">正在读取工作机状态…</p>}
+        {unavailable && <p role="status">{unavailable}</p>}
+        {!unavailable && failed && <p role="alert">工作机状态读取失败，请点击“刷新”重试。</p>}
+        {!unavailable && !failed && loading && walkers.length === 0 && <p role="status">正在读取工作机状态…</p>}
         {!connected && <p>连接中断，恢复后可重新核对工作机。</p>}
-        {connected && !failed && !loading && !walkers.some(canOpenWorkspace) && <p>该任务暂无可接管的工作机</p>}
+        {connected && !unavailable && !failed && !loading && !walkers.some(canOpenWorkspace) && <p>该任务暂无可接管的工作机</p>}
         {walkers.length > 0 && <div className="terminal-options" role="radiogroup" aria-label="选择执行节点">
           {walkers.map(row => {
             const key = workerKey(row)

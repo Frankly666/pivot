@@ -4,7 +4,7 @@ import type { GateDto, TaskEventDto, WalkerDto, WorkerNodeDto, WorkItemDto } fro
 import type { KernelTransport } from '../../lib/transport'
 import { eventLabel, formatClock } from '../../lib/labels'
 import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
-import { displaySummary } from './summaryText'
+import { displaySummary, isRedundantGateSummary } from './summaryText'
 import { ProbeActions } from './ProbeActions'
 import { TaskEquipment } from './TaskEquipment'
 import { closeDetails, DetailNotice, EventEvidence, type DetailState } from './EventEvidence'
@@ -26,8 +26,6 @@ interface Props {
   transport?: KernelTransport
   onTerminal?: (walker: WalkerDto) => void
 }
-const palette = ['var(--accent)', 'var(--status-running)', 'var(--status-approval)', 'var(--status-review)']
-const color = (l?: FlowLease) => l ? palette[l.index % palette.length] : 'var(--text-secondary)'
 const x = (slot: number) => 14 + slot * 24
 const filters = ['全部', '节点协作', '异常']
 
@@ -36,8 +34,11 @@ function Rail({ tracks, id, focus, limit, liveLease }: { liveLease?: string; tra
     <path d="M14 0V22" /><line x1="14" x2="14" y1="22" y2="100%" />
     {tracks.filter(t => t.slot <= limit).map(t => {
       const dx = x(t.slot)
-      return <g key={t.id} stroke={color(t)} opacity={focus && focus !== t.actor ? .15 : 1}
-        className={t.running && t.id === liveLease ? 'trace-live' : ''}>
+      const isLive = t.running && t.id === liveLease
+      const isFocused = !!focus && focus === t.actor
+      return <g key={t.id} stroke={isLive ? 'var(--trace-accent)' : isFocused ? 'var(--trace-muted)' : 'var(--trace-line)'}
+        opacity={focus && !isFocused ? .15 : 1}
+        className={isLive ? 'trace-live' : ''}>
         <path d={t.id === id ? `M14 0 C14 13 ${dx} 6 ${dx} 22` : `M${dx} 0V22`} />
         {t.release === id ? <path d={`M${dx} 22 C${dx} 40 14 30 14 46`} /> : <line x1={dx} x2={dx} y1="22" y2="100%" />}
       </g>
@@ -99,22 +100,25 @@ export function TaskFlow({ gates = [], item, events, detailState = 'ready', paus
       const name = workers.find(w => w.id === lane?.actor)?.name || (start && /^Worker (.+) 已领取任务$/.exec(e.summary)?.[1]) || lane?.actor
       const Icon = alert ? AlertTriangle : start ? Monitor : e.thinking ? Brain : e.kind === 'completed' ? Check : e.kind === 'artifact_registered' ? FileText : GitBranch
       const title = historical ? '协调记录' : alerts.has(e.kind) ? '探针拦截' : start ? name : e.thinking ? '思考' : eventLabel(e.kind)
-      const summary = displaySummary(e.summary)
+      const rawSummary = displaySummary(e.summary)
+      const summary = isRedundantGateSummary(e.kind, rawSummary) ? '' : rawSummary
       const candidates = lane ? walkers.filter(w => lane.job ? w.job_id === lane.job : w.worker_id === lane.actor) : []
       const target = candidates.length === 1 ? candidates[0] : undefined
       const files = e.kind === 'artifact_registered' && e.artifact_sha256 ? item.artifacts.filter(f => e.artifact_sha256 === f.sha256) : []
       const duration = start && lane && (lane.end != null ? formatOffset(lane.end - lane.start)
         : lane.running && lane.id === liveLease ? <LiveElapsed start={lane.start} /> : null)
-      const ink = alert ? 'var(--danger)' : e.kind === 'completed' ? 'var(--status-running)' : color(lane)
+      const isLiveStart = start && !!lane && lane.running && lane.id === liveLease
+      const routine = !alert && !start && !e.thinking && e.kind === 'progress'
+      const nodeTone = alert ? 'danger' : e.kind === 'completed' ? 'ok' : isLiveStart ? 'active' : 'neutral'
       return <li key={e.id} data-alert={alert || undefined} data-focus={focus && (lane?.actor === focus ? 'on' : 'off') || undefined}
         data-event-kind={e.kind}
         style={{ '--trace-slot': `${x(lane?.slot ?? 0) - x(0)}px` } as CSSProperties}>
         {filter !== 2 && <div className="trace-rail" aria-hidden><Rail liveLease={liveLease} tracks={tracks} limit={limit} id={e.id} focus={focus} /></div>}
-        <button type="button" className="trace-node" style={{ color: ink }}
+        <button type="button" className="trace-node" data-node-tone={nodeTone} data-routine={routine || undefined}
           title={name ? `高亮 ${name}` : '任务主线'} aria-label={name ? `高亮 ${name}` : '任务主线'} aria-pressed={!!focus && lane?.actor === focus}
-          onClick={() => setFocus(lane && lane.actor !== focus ? lane.actor : '')}><Icon size={16} /></button>
-        <details className="trace-step" onKeyDown={closeDetails}>
-          <summary data-lease={start || undefined}><strong>{title}</strong>{duration && <small>{duration}</small>}
+          onClick={() => setFocus(lane && lane.actor !== focus ? lane.actor : '')}>{routine ? null : <Icon size={12} />}</button>
+        <details className="trace-step" data-routine={routine || undefined} onKeyDown={closeDetails}>
+          <summary data-lease={start || undefined}><strong>{routine && summary ? summary : title}</strong>{duration && <small>{duration}</small>}
             <time dateTime={e.occurred_at}>{formatClock(e.occurred_at)}</time><ChevronRight size={16} aria-hidden /></summary>
           <div className="trace-detail">
             <code>{[e.actor, e.kind, e.step_id, e.branch_id, e.role_label].filter(Boolean).join(' · ')}</code>
@@ -126,7 +130,7 @@ export function TaskFlow({ gates = [], item, events, detailState = 'ready', paus
             {transport && files.map(file => <Report key={file.sha256} file={file} transport={transport} />)}
           </div>
         </details>
-        {summary && !start && summary !== title && summary !== e.thinking && <p className="trace-summary">{summary}</p>}
+        {summary && !routine && !start && summary !== title && summary !== e.thinking && <p className="trace-summary">{summary}</p>}
         {e.equipment?.map(ref => <small key={ref.kind + ref.slug}>{ref.kind.toUpperCase()} · {ref.slug}</small>)}
         {alerts.has(e.kind) && e.gate_id && transport && gates.some(g => g.id === e.gate_id && g.state === 'open' && g.task_id === item.id && g.session_id === item.session_id) &&
           <fieldset disabled={state !== 'ready'} className="m-0 min-w-0 border-0 p-0"><ProbeActions gate={e.gate_id} transport={transport} /></fieldset>}

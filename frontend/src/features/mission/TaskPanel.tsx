@@ -42,6 +42,7 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
   const [walkers, setWalkers] = useState<readonly WalkerDto[]>([])
   const [target, setTarget] = useState<{ key?: string } | null>(null)
   const [failed, setFailed] = useState('')
+  const [unavailable, setUnavailable] = useState('')
   const [loading, setLoading] = useState(true)
   const [attempt, retry] = useState(0)
   const version = `${item.updated_at}:${item.iteration}:${item.state}:${item.active_job?.job_id}:${item.active_job?.worker_id}`
@@ -56,12 +57,19 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
         if (controller.signal.aborted || request !== latest) return
         setWalkers(rows)
         setFailed('')
+        setUnavailable('')
         setLoading(false)
       }).catch(cause => {
         if (controller.signal.aborted || request !== latest) return
         setWalkers([])
-        setFailed(cause instanceof TransportError && [401, 403].includes(cause.status)
-          ? '仅主人会话可查看工作机' : '节点状态读取失败')
+        if (cause instanceof TransportError && cause.status === 404) {
+          setFailed('')
+          setUnavailable('当前环境未启用在线终端')
+        } else {
+          setUnavailable('')
+          setFailed(cause instanceof TransportError && [401, 403].includes(cause.status)
+            ? '仅主人会话可查看工作机' : '节点状态读取失败')
+        }
         setLoading(false)
       })
     }
@@ -140,7 +148,8 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
     <section className="task-view" id="panel-terminal" aria-labelledby="tab-terminal" hidden={tab !== 'terminal'} inert={tab !== 'terminal'}>
       {target ? <Suspense fallback={<p className="pivot-empty" role="status">正在载入终端…</p>}>
         <Terminal key={item.id} item={item} walkers={walkers} requested={target} events={events}
-          connected={connected} visible={tab === 'terminal'} loading={loading} failed={!!failed} transport={transport}
+          connected={connected} visible={tab === 'terminal'} loading={loading} failed={!!failed}
+          unavailable={unavailable || undefined} transport={transport}
           onRefresh={() => retry(n => n + 1)} onClose={() => { setTarget(null); select('chat'); focusTab('terminal') }} />
       </Suspense> : <div className="pivot-empty" role="status">
         <p>请选择终端视图后再连接工作机。</p>

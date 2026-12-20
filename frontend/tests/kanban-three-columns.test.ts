@@ -28,7 +28,7 @@ function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
   }
 }
 const stage = (items: readonly WorkItemDto[], mission?: Record<string, unknown>) => renderToStaticMarkup(createElement(MissionControlStage, {
-  view: { ...INITIAL_STATE, connected: true, items }, dispatch: {} as never, theme: 'light-frost', mission: mission as never,
+  view: { ...INITIAL_STATE, connected: true, items }, dispatch: {} as never, theme: 'light', mission: mission as never,
 }))
 
 describe('state → four-column projection', () => {

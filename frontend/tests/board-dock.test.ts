@@ -131,10 +131,10 @@ describe('D29 desktop board alignment, lane layers and rail width', () => {
       return hex?.length === 3 ? [...hex].map(char => char + char).join('') : hex
     }
     const lightA = materialsCss.slice(
-      materialsCss.indexOf(':root[data-material] {'), materialsCss.indexOf(':root[data-material="B"]'),
+      materialsCss.indexOf(':root[data-material] {'), materialsCss.indexOf(':root.dark[data-material] {'),
     )
     const darkA = materialsCss.slice(
-      materialsCss.indexOf(':root.dark[data-material] {'), materialsCss.indexOf(':root.dark[data-material="B"]'),
+      materialsCss.indexOf(':root.dark[data-material] {'),
     )
     for (const block of [lightA, darkA]) {
       const bg = token(block, '--p2-bg')

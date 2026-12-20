@@ -24,8 +24,8 @@
 /* Progress summary */
 .task-progress-strip {
   flex: none;
-  margin: 12px 16px 4px;
-  padding: 12px;
+  margin: 10px 14px 4px;
+  padding: 9px 11px;
   border: 1px solid var(--trace-line);
   border-radius: var(--p2-card-radius, 12px);
   background: var(--trace-subtle);
@@ -34,15 +34,15 @@
 .task-progress-strip__headline,
 .task-progress-strip__meta,
 .task-progress-strip__outcome { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.task-progress-strip__headline { min-height: 28px; }
-.task-progress-strip__headline strong { min-width: 0; color: var(--trace-ink); font-size: 15px; font-weight: 600; }
+.task-progress-strip__headline { min-height: 24px; }
+.task-progress-strip__headline strong { min-width: 0; color: var(--trace-ink); font-size: 14px; font-weight: 600; }
 .task-progress-strip__icon {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border: 1px solid var(--trace-line);
   border-radius: var(--p2-radius, 8px);
   background: var(--trace-surface);
@@ -70,7 +70,17 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.task-progress-strip__action { margin: 8px 0 0; color: var(--trace-ink); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.task-progress-strip__action {
+  display: -webkit-box;
+  margin: 5px 0 0;
+  overflow: hidden;
+  color: var(--trace-ink);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .task-progress-strip__meta { flex-wrap: wrap; margin-top: 8px; color: var(--trace-muted); font-size: 12px; line-height: 1.5; }
 .task-progress-strip__meta > span { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; overflow-wrap: anywhere; }
 .task-progress-strip__meta svg { flex: none; }
@@ -99,13 +109,15 @@
 .trace summary,
 .trace-terminal { display: flex; align-items: center; gap: 8px; }
 .trace-toolbar {
-  flex-wrap: wrap;
-  padding: 12px 16px 8px;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 6px 14px;
   color: var(--trace-muted);
   font-size: 12px;
 }
 .trace-filters {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 2px;
   padding: 2px;
@@ -113,14 +125,14 @@
   background: var(--trace-subtle);
 }
 .trace-toolbar button {
-  min-height: 36px;
-  padding: 0 12px;
+  min-height: 30px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--p2-radius, 8px);
   background: transparent;
   color: var(--trace-muted);
   font-family: inherit;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -143,23 +155,26 @@
 }
 .trace-toolbar .trace-branches[aria-expanded='true'] { background: var(--trace-subtle); color: var(--trace-ink); }
 .trace-toolbar button:focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: 2px; }
-.trace-meta { display: flex; align-items: center; gap: 8px; min-width: 0; margin-inline-start: auto; }
+.trace-meta { display: flex; align-items: center; gap: 6px; min-width: 0; margin-inline-start: auto; }
 .trace-meta small {
-  max-width: 190px;
-  padding: 4px 8px;
+  min-width: 0;
+  max-width: 84px;
+  padding: 1px 6px;
   overflow: hidden;
-  border-radius: var(--p2-radius, 8px);
+  border: 1px solid var(--trace-line);
+  border-radius: 999px;
   background: var(--trace-subtle);
   color: var(--trace-muted);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11px;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .trace-meta span,
 .trace time { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.trace-meta span { margin-left: 0; color: var(--trace-muted); font-size: 12px; }
+.trace-meta span { flex: none; margin-left: 0; color: var(--trace-muted); font-size: 12px; }
 
 /* Equipment */
 .task-equipment {
@@ -237,37 +252,76 @@
 .trace > ol > li {
   position: relative;
   min-width: calc(var(--trace-span) + 254px);
-  min-height: 52px;
-  padding: 10px 0 12px calc(var(--trace-span) + 36px);
+  min-height: 36px;
+  padding: 5px 0 6px calc(var(--trace-span) + 32px);
   overflow-wrap: anywhere;
 }
 .trace-rail { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.trace-lines { position: absolute; top: 0; left: 0; fill: none; stroke: var(--trace-line); stroke-width: 1.6; pointer-events: none; }
-.trace-live { stroke-dasharray: 4 3; }
+.trace-lines { position: absolute; top: 0; left: 0; fill: none; stroke: var(--trace-line); stroke-width: 1.2; pointer-events: none; }
+.trace-live { stroke-dasharray: 4 3; stroke-width: 1.5; }
 .trace-node {
   position: absolute;
-  top: 13px;
-  left: calc(var(--trace-slot) + 3px);
+  top: 10px;
+  left: calc(var(--trace-slot) + 4px);
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   padding: 0;
-  border: 1px solid color-mix(in srgb, currentColor 36%, transparent);
+  border: 1px solid var(--trace-line);
   border-radius: 50%;
   background: var(--trace-surface);
+  color: var(--trace-muted);
   cursor: pointer;
   transition: box-shadow var(--p2-response, 145ms) var(--p2-ease, ease);
 }
+.trace-node svg { width: 12px; height: 12px; }
+.trace-node[data-node-tone='active'] { color: var(--trace-accent); border-color: color-mix(in srgb, var(--trace-accent) 42%, transparent); }
+.trace-node[data-node-tone='ok'] { color: var(--trace-ok); border-color: color-mix(in srgb, var(--trace-ok) 42%, transparent); }
+.trace-node[data-node-tone='danger'] { color: var(--trace-danger); border-color: color-mix(in srgb, var(--trace-danger) 42%, transparent); }
+.trace-node[data-routine] { border: 0; background: transparent; }
+.trace-node[data-routine]::before {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  background: var(--trace-muted);
+  opacity: .65;
+  box-shadow: 0 0 0 3px var(--trace-surface);
+}
+.trace-node[data-routine]:is(:hover, [aria-pressed='true'])::before { background: var(--trace-ink); opacity: 1; }
 .trace-node:hover,
 .trace-node[aria-pressed='true'] { box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 13%, transparent); }
+.trace-node[data-routine]:hover,
+.trace-node[data-routine][aria-pressed='true'] { box-shadow: none; }
 .trace-node:focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: 2px; }
-.trace summary { min-height: 36px; color: var(--trace-muted); cursor: pointer; list-style: none; }
+.trace summary { min-height: 28px; color: var(--trace-muted); cursor: pointer; list-style: none; }
 .trace summary::-webkit-details-marker { display: none; }
-.trace summary strong { min-width: 0; color: var(--trace-ink); font-size: 14px; font-weight: 550; }
+.trace summary strong { min-width: 0; overflow: hidden; color: var(--trace-ink); font-size: 13px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.trace-step[data-routine] > summary strong { color: var(--trace-muted); font-size: 12.5px; font-weight: 450; }
 .trace summary > svg { flex: none; color: var(--trace-muted); transition: transform var(--p2-response, 145ms) var(--p2-ease, ease); }
 .trace details[open] > summary > svg:last-child { transform: rotate(90deg); }
-.trace time { font-family: var(--font-mono); font-size: 12px; }
+.trace time {
+  position: absolute;
+  right: 22px;
+  padding-left: 14px;
+  background: linear-gradient(to right, transparent, var(--trace-surface) 12px);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.trace summary { position: relative; }
+.trace summary > svg { margin-left: auto; }
+.trace > ol > li:is(:hover, :focus-within) > details > summary > time,
+.trace details[open] > summary > time { opacity: 1; }
+.trace > ol > li:is(:hover, :focus-within) > details > summary,
+.trace details[open] > summary { padding-right: 76px; }
+.trace > ol > li:is(:hover, :focus-within) > details > summary > svg,
+.trace details[open] > summary > svg { position: absolute; right: 0; }
+.trace > ol > li[data-alert] > details > summary > time { background: none; padding-left: 0; }
+.trace details[open] > summary > strong { white-space: normal; overflow: visible; }
 .trace summary small,
 .trace > ol > li > small {
   display: inline-flex;
@@ -349,6 +403,11 @@
 .probe-actions :is(input, button):focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: 2px; }
 .probe-actions :is(.probe-stop, [role='alert']) { color: var(--trace-danger); }
 
+@media (hover: none) {
+  .trace time { position: static; padding-left: 0; background: none; opacity: 0.72; }
+  .trace > ol > li > details > summary { padding-right: 0; }
+  .trace summary > svg { position: static; margin-left: 0; }
+}
 @media (max-width: 767px), (max-width: 900px) and (pointer: coarse), (min-width: 901px) and (max-height: 480px) and (pointer: coarse) {
   /* One scroll owner for tools, the event rail and open details. */
   .task-view > .trace {
@@ -374,7 +433,7 @@
   }
   .trace-toolbar button { min-width: 44px; min-height: 44px; padding: 0 12px; font-size: 14px; border-radius: var(--p2-radius, 10px); }
   .trace-meta { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
-  .trace-meta small { flex: 1; min-width: 0; max-width: none; padding: 0; background: none; text-align: start; font-size: 12px; }
+  .trace-meta small { flex: 1; min-width: 0; max-width: none; padding: 0; border: 0; border-radius: 0; background: none; text-align: start; font-size: 12px; }
   .trace > .task-equipment {
     max-height: none;
     margin: 0;
@@ -420,6 +479,12 @@
     background: var(--trace-surface);
     box-shadow: 0 0 0 3px var(--trace-surface);
   }
+  .trace-node[data-routine]::before {
+    inset: 19px;
+    border: 0;
+    background: var(--trace-muted);
+    opacity: .65;
+  }
   .trace-node svg { position: relative; width: 16px; height: 16px; }
   .trace-node[aria-pressed='true']::before {
     background: var(--p2-primary, var(--trace-ink));
@@ -429,6 +494,9 @@
   .trace-node[aria-pressed='true'] svg { color: var(--p2-on-primary, var(--trace-surface)); }
   .trace > ol > li > details > summary { min-height: 44px; gap: 6px; padding-block: 6px; font-size: 14px; line-height: 1.45; }
   .trace > ol > li > details > summary :is(time, small, svg) { flex: none; white-space: nowrap; }
+  .trace > ol > li > details > summary { padding-right: 0; }
+  .trace time { position: static; padding-left: 0; background: none; opacity: 0.75; }
+  .trace summary > svg { position: static; margin-left: 0; }
   .trace-summary { margin: 0 0 4px; font-size: 13px; }
   .trace details[open] + .trace-summary { margin-top: 8px; }
   .trace-detail { gap: 8px; padding: 12px; font-size: 13px; }

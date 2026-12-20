@@ -12,7 +12,8 @@
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch {
   display: block;
   min-width: 0;
-  padding: 8px;
+  margin-bottom: 2px;
+  padding: 8px 8px 10px;
   border: 1px solid var(--p2-border);
   border-radius: var(--p2-card-radius, 12px);
   background: var(--p2-surface);
@@ -59,7 +60,7 @@
   resize: none;
   background: transparent;
   color: var(--p2-ink);
-  font: 400 14px/20px var(--p2-font, var(--font-sans));
+  font: 400 13px/20px var(--p2-font, var(--font-sans));
   caret-color: var(--p2-accent);
 }
 
@@ -69,7 +70,7 @@
 }
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch[data-has-expand] .quick-dispatch__field textarea {
-  padding-inline-end: calc(var(--qd-control) + 16px);
+  padding-inline-end: calc(var(--qd-control) + 4px);
 }
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch button.quick-dispatch__expand {
@@ -143,10 +144,11 @@
   order: 3;
   flex: 1 0 100%;
   min-width: 0;
+  padding-top: 2px;
   overflow-wrap: anywhere;
   color: var(--p2-muted);
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch__status::before {

@@ -47,10 +47,12 @@ export function revealScrollLeft(
 
 /** A closed panel leaves all four columns visible, so no scroll is needed. */
 export function revealColumn(board: HTMLElement, column: HTMLElement, reduce: boolean) {
-  const panel = board.closest('.pivot-workspace')?.querySelector<HTMLElement>('[data-orca-chat-panel]')
-  if (!column || !panel) return
-  const available = panel.offsetLeft + (panel.offsetParent?.getBoundingClientRect().left ?? 0)
-    - board.getBoundingClientRect().left
+  const workspace = board.closest('.pivot-workspace')
+  const dock = workspace?.querySelector<HTMLElement>('[data-task-drawer-frame]')
+    ?? workspace?.querySelector<HTMLElement>('[data-orca-chat-panel]')
+  if (!column || !dock) return
+  const available = Math.max(0, dock.getBoundingClientRect().left - board.getBoundingClientRect().left)
+  const pad = parseFloat(getComputedStyle(board).paddingInlineStart) || 0
   const columns = board.querySelectorAll<HTMLElement>('[data-mission-column-id]')
   const first = columns[0]
   if (!first) return
@@ -61,7 +63,7 @@ export function revealColumn(board: HTMLElement, column: HTMLElement, reduce: bo
     selectedIndex, available,
   )
   if (left === null) return
-  board.scrollTo({ left, behavior: reduce ? 'instant' : 'smooth' })
+  board.scrollTo({ left: Math.max(0, left - pad), behavior: reduce ? 'instant' : 'smooth' })
   return true
 }
 

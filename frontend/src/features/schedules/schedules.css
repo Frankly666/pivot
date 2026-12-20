@@ -409,6 +409,7 @@
   font-weight: 500;
 }
 .sc-fields label > * { font-weight: 400; }
+.sc-fields textarea { resize: none; min-height: 76px; }
 .sc-fields > p { color: var(--p2-muted); font-size: 12px; line-height: 1.6; }
 .sc-fields > p[role='alert'] { color: var(--p2-danger); font-size: 13px; }
 
@@ -431,6 +432,7 @@
 
 .sc-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 12px; }
 .sc-pair > label { min-width: 0; }
+.sc-pair > label:only-of-type { grid-column: 1 / -1; }
 
 .sc-source,
 .sc-next {

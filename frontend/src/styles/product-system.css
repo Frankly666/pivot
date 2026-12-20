@@ -1,4 +1,4 @@
-/* materials.css owns the three palettes. The shell shares spacing, motion and focus roles. */
+/* materials.css owns the monochrome Orca palette. The shell shares spacing, motion and focus roles. */
 :root {
   --p2-content-max: 1120px;
   --p2-content-gutter: clamp(16px, 3vw, 40px);
@@ -41,13 +41,7 @@
 }
 
 .sa41-shell[data-pivot-shell]::before {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  content: '';
-  background: radial-gradient(820px 420px at 78% -14%, color-mix(in srgb, var(--p2-accent) 5%, transparent), transparent 72%);
-  opacity: .7;
+  content: none;
 }
 
 .sa41-shell__content {

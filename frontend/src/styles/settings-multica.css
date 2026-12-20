@@ -396,28 +396,6 @@ html:has([data-mc='settings']) body {
   position: relative; z-index: 10; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
 }
 
-/* ThemeSwatch h-4 w-6 */
-.mc-theme-swatch {
-  display: flex; flex: none; align-items: flex-end; overflow: hidden;
-  width: 24px; height: 16px; padding: 2px; border-radius: 2px;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ds-foreground) 10%, transparent);
-}
-.mc-theme-swatch__page {
-  display: flex; width: 100%; height: 100%; flex-direction: column; justify-content: center; gap: 2px;
-  padding: 0 2px; border-radius: 1px;
-}
-.mc-theme-swatch__line { display: block; height: 2px; border-radius: 999px; }
-
-.mc-theme-row { display: flex; align-items: center; gap: 8px; }
-.mc-theme-picker { position: relative; min-width: 0; }
-.mc-theme-row .mc-btn { flex: none; white-space: nowrap; }
-.mc-theme-picker__trigger {
-  display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
-  width: 12rem; height: 32px; padding: 0 10px;
-  border: 1px solid var(--ds-border); border-radius: var(--ds-radius-lg);
-  background: var(--ds-page-canvas); color: var(--ds-foreground); cursor: pointer;
-}
-
 .mc-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   border: 1px solid transparent; border-radius: var(--ds-radius-button-sm, 6px);

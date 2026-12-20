@@ -2,9 +2,14 @@ import type { KeyboardEvent } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { TaskEventDto } from '../../contracts/api'
 import { formatClock, isHeartbeatEvent, sortEvents } from '../../lib/labels'
+import { displaySummary } from './summaryText'
 import './eventEvidence.css'
 
 export type DetailState = 'loading' | 'ready' | 'refreshing' | 'failed' | 'stale'
+
+export function isProbeMarkerPath(path: string | null | undefined) {
+  return Boolean(path && /^watchdog:[a-z_]+$/.test(path.trim()))
+}
 
 export function DetailNotice({ state }: { state: DetailState }) {
   if (state === 'ready') return null
@@ -24,6 +29,7 @@ function record(event: TaskEventDto) {
   const path = event.path?.trim()
   const added = count(event.additions)
   const removed = count(event.deletions)
+  if (isProbeMarkerPath(path) && added == null && removed == null) return null
   if (!path && added == null && removed == null) return null
   return { path, added, removed }
 }
@@ -34,8 +40,9 @@ function count(value?: number | null) {
 
 function FileRow({ fields }: { fields: NonNullable<ReturnType<typeof record>> }) {
   const { path, added, removed } = fields
+  const probe = isProbeMarkerPath(path)
   return <div data-event-evidence="">
-    {path ? <code><bdi>{path}</bdi></code> : <span>未提供路径</span>}
+    {path ? probe ? <span>{displaySummary(path)}</span> : <code><bdi>{path}</bdi></code> : <span>未提供路径</span>}
     {added != null && <span aria-label={`请求新增 ${added} 行`}>+{added}</span>}
     {removed != null && <span aria-label={`请求删除 ${removed} 行`}>−{removed}</span>}
   </div>

@@ -110,10 +110,9 @@
   }
   [data-orca-chat-panel] .native-chat-markdown table { width: max-content; min-width: 100%; }
   [data-orca-chat-panel] .native-chat-markdown :is(td, th) { max-width: min(68vw, 300px); }
-  [data-orca-chat-panel] .pivot-step { grid-template-columns: 50px minmax(0,1fr); gap: 6px; font-size: 14px; line-height: 1.6; }
+  [data-orca-chat-panel] .pivot-step { font-size: 14px; line-height: 1.6; }
   [data-orca-chat-panel] .pivot-step time { color: var(--chat-mobile-meta); font-size: 11px; }
-  [data-orca-chat-panel] .pivot-step > div { padding-left: 13px; }
-  [data-orca-chat-panel] .pivot-step > div > code { font: 12px/1.6 var(--font-mono); color: var(--chat-mobile-meta); }
+  [data-orca-chat-panel] .pivot-step__code { font: 12px/1.6 var(--font-mono); color: var(--chat-mobile-meta); }
   [data-orca-chat-panel] [data-native-chat-transcript-column] { overflow-wrap: anywhere; }
   [data-orca-chat-panel] .pivot-roster { font-size: 14px; border-radius: 13px; }
   [data-orca-chat-panel] .pivot-roster :is(svg, small) { flex: none; }

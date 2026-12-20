@@ -192,7 +192,7 @@ describe('wall rendering', () => {
   })
   it('separates local drafts from four kernel groups in four tracks and preserves the offline banner', () => {
     const view = { ...INITIAL_STATE, connected: true, items: [item(), item({ id: 'previous', state: 'cancelled' })], gates: [gate('clarify', null)] }
-    const html = renderToStaticMarkup(createElement(MissionControlStage, { view, dispatch: {} as never, theme: 'light-frost' }))
+    const html = renderToStaticMarkup(createElement(MissionControlStage, { view, dispatch: {} as never, theme: 'light' }))
     expect(html).not.toContain('data-clarify-gate')
     expect(html).not.toContain('mission-clarify')
     expect(html).not.toContain('等待回答')
@@ -202,7 +202,7 @@ describe('wall rendering', () => {
     expect(groups).toEqual(['todo', 'running', 'attention', 'completed', 'archived'])
     expect(html).toContain('data-board-action="create-todo"')
     expect(html).toContain('data-board-group="archived"')
-    const offline = renderToStaticMarkup(createElement(MissionControlStage, { view: { ...view, connected: false, initialSnapshot: undefined }, dispatch: {} as never, theme: 'light-frost' }))
+    const offline = renderToStaticMarkup(createElement(MissionControlStage, { view: { ...view, connected: false, initialSnapshot: undefined }, dispatch: {} as never, theme: 'light' }))
     expect(offline).toContain('data-mission-offline')
     expect(offline).toContain('data-mission-section="archived"')
     expect(offline).toContain('<strong>控制面未连接</strong> — 暂不可发送或派发任务')
@@ -221,7 +221,7 @@ describe('terminal outcomes are not done', () => {
 describe('topbar', () => {
   const base = {
     connected: true, paused: false, onlineWorkers: 2, workerTotal: 3, plugins: [], filter: 'all' as const,
-    counts: { all: 5, attention: 1, running: 2, completed: 1, archived: 1 }, searchQuery: '', notesOpen: false, notesText: '', theme: 'light-frost' as const,
+    counts: { all: 5, attention: 1, running: 2, completed: 1, archived: 1 }, searchQuery: '', notesOpen: false, notesText: '', theme: 'light' as const,
     onSelectFilter: () => undefined, onSearchChange: () => undefined, onToggleNotes: () => undefined, onNotesTextChange: () => undefined,
     onSendNotesToComposer: () => undefined, onTogglePause: () => undefined, onToggleTheme: () => undefined, onOpenWorkbench: () => undefined,
     onOpenSettings: () => undefined, onBrandClick: () => undefined,

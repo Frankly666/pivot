@@ -145,7 +145,7 @@ export default function ScheduleDialog({ plan, seed, onClose }: Props) {
           <section className="sc-next"><strong><Clock3 size={16} aria-hidden />{paused ? '如现在恢复，预计运行时间' : review.retained ? '沿用原排期 · 下次运行' : '预计运行时间'}</strong>
             {review.runs.map(t => <time key={t} dateTime={t}>{when(t, review.draft.timezone)}</time>)}
           </section>
-          <p>{paused ? '保存后仍暂停，需手动恢复。' : '以确认时仍有效的排期为准。浏览器可关闭，Pivot2 服务需保持在线。'}</p>
+          <p>{paused ? '保存后仍暂停，需手动恢复。' : '以确认时仍有效的排期为准。浏览器可关闭，Pivot 服务需保持在线。'}</p>
         </> : <fieldset className="sc-fields" disabled={busy}>
           {seed && <div className="sc-source"><span>来自工作区 · 请核对预填项</span><p>{seed}</p></div>}
           <div className="sc-kinds" role="group" aria-label="计划类型">
@@ -189,7 +189,7 @@ export default function ScheduleDialog({ plan, seed, onClose }: Props) {
             <datalist id={heading + '-zones'}>{zones}</datalist>
             {frequency && frequency !== 'once' && <label>结束时间（可选）<input type="datetime-local" {...field('end')} /></label>}
           </div>
-          <p>所有时间按所选时区计算。只会在 Pivot2 站内通知。</p>
+          <p>所有时间按所选时区计算。只会在 Pivot 站内通知。</p>
         </fieldset>}
       </div>
       {error && <PageNotice tone="danger" role="alert" className="sc-error">{error}</PageNotice>}
@@ -199,8 +199,9 @@ export default function ScheduleDialog({ plan, seed, onClose }: Props) {
         {saved || conflict ? <button type="button" className="p2p-btn p2p-btn--primary" onClick={close}>{saved ? '完成' : '关闭并重新核对'}</button>
           : <button key={step} type="submit" className="p2p-btn p2p-btn--primary" disabled={busy}
             onClick={e => { if (e.detail > 1) e.preventDefault() }}>
-            {busy ? <Loader2 className="p2p-spin" size={16} aria-hidden /> : review ? <Check size={16} aria-hidden /> : <ArrowRight size={16} aria-hidden />}
+            {busy ? <Loader2 className="p2p-spin" size={16} aria-hidden /> : review ? <Check size={16} aria-hidden /> : null}
             {busy ? '处理中…' : uncertain ? '重试原请求' : !review ? '预览计划' : plan ? '确认保存' : '确认创建'}
+            {!busy && !review && <ArrowRight size={16} aria-hidden />}
           </button>}
       </footer>
     </form>

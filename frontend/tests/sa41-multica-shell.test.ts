@@ -108,7 +108,7 @@ describe('SA-41 · Multica app-rail / Work tree / page header chrome', () => {
     expect(missionCss).not.toContain('.board-subbar {')
     expect(layoutTokens).not.toContain('--pivot-board-subbar-h')
     const html = renderToStaticMarkup(createElement(MissionControlStage, {
-      view: { ...INITIAL_STATE, connected: true, items: [item()] }, dispatch: {} as never, theme: 'light-frost',
+      view: { ...INITIAL_STATE, connected: true, items: [item()] }, dispatch: {} as never, theme: 'light',
     } as never))
     expect(html).not.toContain('class="board-subbar"')
     expect(html).not.toContain('data-board-subbar')
@@ -188,7 +188,7 @@ describe('Mobile board · same data and actions as the desktop shell', () => {
     const items = [item({ repo: 'demo/mobile' })]
     const html = renderToStaticMarkup(createElement(MissionControlStage, {
       view: { ...INITIAL_STATE, connected: true, items }, dispatch: { sendMessage: async () => undefined },
-      mission: { onOpenSearch: () => undefined, searchQuery: 'running' }, theme: 'light-frost',
+      mission: { onOpenSearch: () => undefined, searchQuery: 'running' }, theme: 'light',
     } as never))
     expect(html).toContain('aria-controls="work-panel"')
     expect(html).toContain('aria-label="项目与快捷派活"')

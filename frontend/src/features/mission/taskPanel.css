@@ -121,7 +121,7 @@
 .task-tabs button:disabled { opacity: .48; cursor: not-allowed; }
 
 @container task-heading (min-width: 460px) {
-  .task-header > :is(.pivot-brief, .task-tabs) { --tab-width: 72px; }
+  .task-header > :is(.pivot-brief, .task-tabs) { --tab-width: 76px; }
   .task-tabs .task-tab svg { display: block; }
 }
 @container task-heading (max-width: 350px) {

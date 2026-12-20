@@ -8,7 +8,6 @@
   padding: 18px 20px 12px;
   overflow-wrap: anywhere;
 }
-.worker-guide__fields output,
 .worker-guide__fields [data-slot='select-trigger'] {
   min-height: 36px;
   border: 1px solid var(--pick-border);
@@ -50,10 +49,12 @@
   align-items: center;
   min-height: var(--pick-control);
   padding-inline: 10px;
+  border: 1px solid transparent;
   border-radius: var(--p2-radius, 7px);
   background: var(--pick-subtle);
-  color: var(--pick-ink);
+  color: var(--pick-muted);
   font-size: 13px;
+  font-weight: 500;
 }
 .worker-guide__result { padding: 12px 14px; border-radius: 9px; background: var(--pick-subtle); }
 .worker-guide__result { border: 1px solid var(--p2-edge-subtle, var(--pick-border)); }
@@ -85,10 +86,12 @@
   align-items: center;
   min-height: var(--pick-control);
   padding-inline: 10px;
+  border: 1px solid transparent;
   border-radius: 8px;
   background: var(--pick-subtle);
-  color: var(--pick-ink);
+  color: var(--pick-muted);
   font-size: 13px;
+  font-weight: 500;
 }
 .worker-guide__result { padding: 10px; }
 }

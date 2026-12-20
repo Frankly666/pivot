@@ -87,10 +87,16 @@
   transition: transform var(--p2-response) var(--p2-ease);
 }
 .appearance-options[data-slot='select-content'] [data-slot='select-item-text'] {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  flex-wrap: wrap;
+  white-space: nowrap;
+  flex-wrap: nowrap;
   gap: 2px 8px;
+}
+@media (max-width: 767px) {
+  .appearance-options[data-slot='select-content'] [data-slot='select-item-text'] {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    flex-wrap: wrap;
+  }
 }
 .appearance-options[data-slot='select-content'] :is(.select-hint, [data-slot='select-label']) {
   color: var(--pick-muted);

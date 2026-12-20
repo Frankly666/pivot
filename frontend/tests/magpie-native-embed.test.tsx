@@ -27,7 +27,7 @@ function props(onVerifyWorkbench: () => Promise<ConsoleDto> = vi.fn(async () => 
     onVerifyWorkbench,
     view: INITIAL_STATE,
     dispatch: {} as never,
-    theme: 'light-frost' as const,
+    theme: 'light' as const,
     settingsPane: '',
     onSettingsPaneChange: () => undefined,
     onClose: () => undefined,
@@ -141,7 +141,7 @@ it('follows the resolved appearance mode reactively for MagpieNativePage and Wor
     const modal = await mount(createElement(WorkbenchModal, {
       view: INITIAL_STATE,
       dispatch: {} as never,
-      theme: 'light-frost' as const,
+      theme: 'light' as const,
       onVerify: verifyPlain,
       onClose: () => undefined,
       onOpenModelSettings: () => undefined,

@@ -19,7 +19,7 @@
     width: var(--board-drawer);
   }
   .pivot-workspace:has([data-board-drawer]:not([inert])) .mission-page:has(.board:not([data-mission-filter="all"])) {
-    margin-inline-end: calc(var(--board-drawer) + 8px);
+    margin-inline-end: calc(var(--task-board-dock-width, var(--board-drawer)) + 8px);
     --board-cell: max(212px, 40%);
   }
   /* A steady inset prevents a visible jump across the four-lane board's

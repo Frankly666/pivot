@@ -51,7 +51,7 @@ describe('SA-45 · Multica settings chrome shell', () => {
     expect([...personal, ...workspace].sort()).toEqual([...ids].sort())
     expect(SETTINGS_PANES.every(p => Boolean(p.title) && Boolean(p.keywords) && Boolean(p.pane))).toBe(true)
     const html = renderToStaticMarkup(createElement(SettingsModal, {
-      view: INITIAL_STATE, dispatch: noopDispatch, theme: 'light-frost', onClose: () => undefined,
+      view: INITIAL_STATE, dispatch: noopDispatch, theme: 'light', onClose: () => undefined,
     }))
     for (const p of SETTINGS_PANES) expect(html).toContain(p.title)
     expect(modalSrc).toContain('data-mc="settings"')
@@ -63,7 +63,7 @@ describe('SA-45 · Multica settings chrome shell', () => {
     const html = renderToStaticMarkup(createElement(SettingsModal, {
       view: INITIAL_STATE,
       dispatch: noopDispatch,
-      theme: 'light-frost',
+      theme: 'light',
       onClose: () => undefined,
       initialPane: 'appearance',
     }))
@@ -142,8 +142,8 @@ describe('SA-45 · Multica settings chrome shell', () => {
 
   it('Appearance IA: SegmentedToggle mode + ThemeSwatch picker + import — no six-card grid', () => {
     expect(appearanceSrc).toContain('SegmentedToggle')
-    expect(appearanceSrc).toContain('ThemeSwatch')
-    expect(appearanceSrc).toContain('导入主题')
+    expect(appearanceSrc).not.toContain('ThemeSwatch')
+    expect(appearanceSrc).not.toContain('BUILT_IN_THEMES')
     expect(appearanceSrc).not.toContain('appearance-grid')
     expect(appearanceSrc).not.toContain('appearance-card')
     expect(appearanceSrc).not.toContain('THEME_CARDS')
@@ -161,16 +161,17 @@ describe('SA-45 · Multica settings chrome shell', () => {
         },
       },
       dispatch: noopDispatch,
-      theme: 'light-frost',
+      theme: 'light',
     }))
     expect(appearance).toContain('mc-settings-tab')
     expect(appearance).toContain('mc-settings-section')
     expect(appearance).toContain('颜色')
     expect(appearance).toContain('模式')
     expect(appearance).toContain('mc-segmented')
-    expect(appearance).toContain('data-theme-swatch')
-    expect(appearance).toContain('霜玻璃')
-    expect(appearance).toContain('导入主题')
+    expect(appearance).toContain('黑白中性配色')
+    expect(appearance).not.toContain('data-theme-swatch')
+    expect(appearance).not.toContain('霜玻璃')
+    expect(appearance).not.toContain('界面材质')
     expect(appearance).toContain('并发上限')
     expect(appearance).toContain('界面参数')
     expect(appearance).not.toContain('appearance-card__name')
@@ -180,7 +181,7 @@ describe('SA-45 · Multica settings chrome shell', () => {
     const safety = renderToStaticMarkup(createElement(SafetySettingsPane, {
       view: { ...INITIAL_STATE, connected: true, paused: false, preferences: {} },
       dispatch: noopDispatch,
-      theme: 'light-frost',
+      theme: 'light',
     }))
     expect(safety).toContain('接收新任务')
     expect(safety).toContain('mc-settings-row')

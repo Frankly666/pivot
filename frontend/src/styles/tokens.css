@@ -5,34 +5,18 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-/* Design tokens — three switchable light themes (spec-lib-22-themes/index.json).
- * Colour literals live only in this file. Every theme block maps the same semantic
- * names onto its own canvas/surface/ink/muted/border/accent/message palette;
- * the remaining names are derived with color-mix() from those tokens.
- * Frost light is the :root default; `light` is a legacy alias for it.
- * The six-swatch `--theme-*` vars only paint the disabled preview cards.
+/* Design tokens — single Orca-aligned monochrome light palette.
+ * Dark mode overrides live in appearance-mode.css and materials.css.
  */
-:root, :root[data-theme='light'], :root[data-theme='light-frost'] {
+:root, :root[data-theme='light'] {
   color-scheme: light;
-  --theme-frost-canvas: #FAFCFF;
-  --theme-paper-canvas: #FCFCFC;
-  --theme-pure-canvas: #FFFFFF;
-  --theme-canvas: var(--theme-frost-canvas);
+  --theme-canvas: #FAFAFA;
   --theme-surface: #FFFFFF;
-  --theme-frost-ink: #334155;
-  --theme-paper-ink: #27272A;
-  --theme-pure-ink: #0A0A0A;
-  --theme-ink: var(--theme-frost-ink);
-  --theme-muted: #7B8794;
-  --theme-border: #D5E0EE;
-  --theme-accent: #4A90FE;
-  --theme-message: #E3EDF8;
-  --theme-dark-blue-canvas: #161A24;
-  --theme-dark-blue-ink: #F1F4F8;
-  --theme-dark-pure-canvas: #000000;
-  --theme-dark-pure-ink: #F5F5F5;
-  --theme-dark-carbon-canvas: #0A0A0A;
-  --theme-dark-carbon-ink: #F0F0F0;
+  --theme-ink: #171717;
+  --theme-muted: #696969;
+  --theme-border: #E5E5E5;
+  --theme-accent: #171717;
+  --theme-message: #F5F5F5;
   --accent-contrast: #FFFFFF;
   --mask-opaque: #000000;
   --switch-knob: #FFFFFF;
@@ -85,29 +69,8 @@
   --sheet-radius: 10px;
 }
 
-:root[data-theme='light-paper'] {
-  --theme-canvas: var(--theme-paper-canvas);
-  --theme-surface: #FFFFFF;
-  --theme-ink: var(--theme-paper-ink);
-  --theme-muted: #71717B;
-  --theme-border: #E4E4E7;
-  --theme-accent: #1B4ED8;
-  --theme-message: #EBEBED;
-}
-
-:root[data-theme='light-pure'] {
-  --theme-canvas: var(--theme-pure-canvas);
-  --theme-surface: #FFFFFF;
-  --theme-ink: var(--theme-pure-ink);
-  --theme-muted: #696969;
-  --theme-border: #E5E5E5;
-  --theme-accent: #171717;
-  --theme-message: #F5F5F5;
-}
-
-/* Semantic layer: identical derivation for all three light themes, so switching
- * data-theme only ever swaps the seven authoritative palette literals above. */
-:root, :root[data-theme='light'], :root[data-theme='light-frost'], :root[data-theme='light-paper'], :root[data-theme='light-pure'] {
+/* Semantic layer derived from the single monochrome palette above. */
+:root, :root[data-theme='light'] {
   --canvas: var(--theme-canvas);
   --surface: var(--theme-surface);
   --surface-inset: var(--theme-message);

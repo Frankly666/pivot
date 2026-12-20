@@ -525,11 +525,12 @@
   align-items: center;
   min-height: var(--ex-control-h, 36px);
   padding: 0 10px;
-  border: 1px solid var(--wg-border);
+  border: 1px solid transparent;
   border-radius: var(--wg-radius);
   background: var(--wg-subtle);
-  color: var(--wg-ink);
+  color: var(--wg-muted);
   font-size: 13px;
+  font-weight: 500;
 }
 .worker-guide.p2-worker-guide .worker-guide__result {
   display: grid;
@@ -583,6 +584,17 @@
   color: var(--wg-muted);
   font-size: 12px;
   font-weight: 600;
+}
+.worker-guide.p2-worker-guide .worker-guide__steps li[data-ok='false'] .worker-guide__step-mark {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin-top: 1px;
+  border: 1px solid var(--wg-border);
+  border-radius: 999px;
+  background: var(--wg-surface);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 .worker-guide.p2-worker-guide .worker-guide__steps li[data-ok='true'] .worker-guide__step-mark { color: var(--wg-ok); }
 .worker-guide.p2-worker-guide .worker-guide__steps b { color: var(--wg-ink); font-weight: 550; }
@@ -677,6 +689,8 @@
   overflow-y: auto;
   list-style: none;
   border-top: 1px solid var(--ex-divider);
+  scrollbar-width: thin;
+  scrollbar-color: var(--p2-scroll-thumb, color-mix(in srgb, var(--ex-muted) 40%, transparent)) transparent;
 }
 .p2-executors .pivot-nodes li {
   display: grid;

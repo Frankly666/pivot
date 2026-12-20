@@ -29,7 +29,7 @@ function item(overrides: Partial<WorkItemDto> = {}): WorkItemDto {
   }
 }
 const stage = (overrides: Record<string, unknown> = {}, mission?: Record<string, unknown>) => renderToStaticMarkup(createElement(MissionControlStage, {
-  view: { ...INITIAL_STATE, ...overrides }, dispatch: {} as never, theme: 'light-frost', mission: mission as never,
+  view: { ...INITIAL_STATE, ...overrides }, dispatch: {} as never, theme: 'light', mission: mission as never,
 }))
 const sectionsOf = (html: string) => [...html.matchAll(/data-mission-section="([^"]+)"/g)].map((m) => m[1])
 const column = (bucket: 'attention' | 'running' | 'completed' | 'archived', items: readonly WorkItemDto[]) => renderToStaticMarkup(createElement(MissionBoardColumn, {
@@ -287,12 +287,13 @@ describe('cabin / disconnect copy', () => {
 })
 
 describe('themes and typography', () => {
-  it('offers only three light themes and never implements dark', () => {
-    expect(tokens).toContain(":root[data-theme='light-frost']")
-    expect(tokens).toContain(":root[data-theme='light-paper']")
-    expect(tokens).toContain(":root[data-theme='light-pure']")
+  it('uses a single monochrome light base in tokens.css', () => {
+    expect(tokens).toContain(":root, :root[data-theme='light']")
+    expect(tokens).not.toContain('light-frost')
+    expect(tokens).not.toContain('light-paper')
+    expect(tokens).not.toContain('light-pure')
     expect(tokens).not.toContain("data-theme='dark")
-    expect(tokens).toContain('--theme-muted: #7B8794;')
+    expect(tokens).toContain('--theme-muted: #696969;')
     expect(tokens).not.toContain('跟随系统')
   })
   it('keeps 13/12/11/10 type scale, 8–10 radii and the official fonts', () => {

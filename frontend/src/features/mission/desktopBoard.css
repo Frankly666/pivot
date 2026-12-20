@@ -6,7 +6,8 @@
   --card-edge: var(--p2-border, #e3e4e3);
 }
 @media (min-width: 1151px) {
-  .pivot-workspace [data-desktop-board] .mc-panel { width: 200px; }
+  .pivot-workspace:has([data-desktop-board]) { --workspace-sidebar: 240px; }
+  .pivot-workspace [data-desktop-board] .mc-panel { width: 240px; }
 }
 .pivot-workspace [data-desktop-board] .mc-panel__header h2 { font-size: 18px; }
 .pivot-workspace [data-desktop-board] .mc-page-header { padding-inline: 24px; }
@@ -91,7 +92,7 @@
 }
 .pivot-workspace [data-desktop-board] .board .card:is(:hover, :focus-within) .card__underlay,
 .pivot-workspace [data-desktop-board] .board .local-draft:hover {
-  border-color: color-mix(in srgb, var(--p2-icon) 30%, var(--card-edge));
+  border-color: color-mix(in srgb, var(--p2-ink) 26%, var(--card-edge));
 }
 .pivot-workspace [data-desktop-board] .board .card[data-peeked=true] .card__underlay {
   border-color: var(--p2-ring); box-shadow: inset 0 0 0 1px var(--p2-ring);

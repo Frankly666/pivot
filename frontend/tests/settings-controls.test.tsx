@@ -59,7 +59,7 @@ describe('settings selection controls', () => {
       model_console: { state: 'blocked' as const, embed_url: null, open_url: null, message: '' },
     }
     const html = renderToStaticMarkup(<SettingsPage view={{ ...INITIAL_STATE, settings }}
-      theme="light-frost" dispatch={{} as never} initialPane="executors" onClose={() => undefined} />)
+      theme="light" dispatch={{} as never} initialPane="executors" onClose={() => undefined} />)
     expect(html).toContain('vendor/saved')
     expect(html).not.toContain('vendor/not-verified')
     expect(html).toContain('模型目录刷新超时')

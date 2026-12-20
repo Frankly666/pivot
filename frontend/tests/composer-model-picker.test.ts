@@ -90,7 +90,7 @@ describe('pure catalog helpers', () => {
 describe('parent wiring of live settings', () => {
   const view = { ...INITIAL_STATE, connected: true, settings: settings() }
   it('MissionControlStage forwards view.settings to the dock composer', () => {
-    const html = renderToStaticMarkup(createElement(MissionControlStage, { view, dispatch: {} as never, theme: 'light-frost' }))
+    const html = renderToStaticMarkup(createElement(MissionControlStage, { view, dispatch: {} as never, theme: 'light' }))
     expect(html).not.toContain('data-left-dispatch')
     expect(stageSource).toContain('savePreference={dispatch.savePreference}')
     expect(stageSource).toContain('state={view}')

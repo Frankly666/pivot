@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { mount } from './interactionHarness'
 import type { TaskEventDto, WalkerDto, WorkItemDto } from '../src/contracts/api'
 import { TakeoverPanel } from '../src/features/mission/TakeoverPanel'
+import { TaskPanel } from '../src/features/mission/TaskPanel'
 import { terminalTarget, workerActivity, workerKey } from '../src/features/mission/terminalTarget'
 import { TransportError, type KernelTransport } from '../src/lib/transport'
 
@@ -107,5 +108,39 @@ describe('task-bound terminal actions', () => {
       expect(closeTerminal).toHaveBeenCalledExactlyOnceWith('t1')
       expect(terminalSocket).not.toHaveBeenCalled()
     } finally { unmount() }
+  })
+
+  it('treats 404 from fetchWalkers as calm unavailable state instead of an alert error', async () => {
+    const api404 = { fetchWalkers: vi.fn().mockRejectedValue(new TransportError('终端未启用', 404)) }
+    const { host: h404, unmount: u404 } = await mount(
+      <TaskPanel item={task} events={[]} workers={[]} connected sidePane="terminal" onSidePane={vi.fn()}
+        transport={api404 as unknown as KernelTransport} onClose={vi.fn()}><p>对话</p></TaskPanel>,
+    )
+    try {
+      expect(h404.textContent).not.toContain('节点状态读取失败')
+      expect(h404.querySelector('[role="alert"]')).toBeNull()
+      expect(h404.textContent).not.toContain('重试')
+    } finally { u404() }
+
+    const { host: hPanel, unmount: uPanel } = await mount(
+      <TakeoverPanel item={task} walkers={[]} unavailable="当前环境未启用在线终端"
+        transport={api404 as unknown as KernelTransport} onRefresh={vi.fn()} onClose={vi.fn()} />,
+    )
+    try {
+      expect(hPanel.textContent).toContain('当前环境未启用在线终端')
+      expect(hPanel.querySelector('[role="alert"]')).toBeNull()
+      expect(hPanel.textContent).not.toContain('刷新')
+      expect(hPanel.textContent).not.toContain('该任务暂无可接管的工作机')
+    } finally { uPanel() }
+
+    const api500 = { fetchWalkers: vi.fn().mockRejectedValue(new TransportError('boom', 500)) }
+    const { host: h500, unmount: u500 } = await mount(
+      <TaskPanel item={task} events={[]} workers={[]} connected sidePane="terminal" onSidePane={vi.fn()}
+        transport={api500 as unknown as KernelTransport} onClose={vi.fn()}><p>对话</p></TaskPanel>,
+    )
+    try {
+      expect(h500.querySelector('[role="alert"]')?.textContent).toContain('节点状态读取失败')
+      expect(h500.textContent).toContain('重试')
+    } finally { u500() }
   })
 })

@@ -225,44 +225,17 @@
   transition: background-color var(--board-response) var(--board-ease), outline-color var(--board-response) var(--board-ease);
 }
 
-.pivot-workspace .mission-stage[data-mission-control-stage] .board .col::before {
-  content: '';
-  position: absolute;
-  inset: 0 16px auto;
-  height: 2px;
-  border-radius: 0 0 999px 999px;
-  background: color-mix(in srgb, var(--board-muted) 45%, transparent);
-  pointer-events: none;
-}
-
-.pivot-workspace .mission-stage[data-mission-control-stage] .board .col[data-mission-section='running']::before {
-  background: var(--board-accent);
-}
-
-.pivot-workspace .mission-stage[data-mission-control-stage] .board .col[data-mission-section='attention']::before {
-  background: var(--board-wait);
-}
-
-.pivot-workspace .mission-stage[data-mission-control-stage] .board .col[data-mission-section='completed']::before {
-  background: var(--board-ok);
-}
-
-.pivot-workspace .mission-stage[data-mission-control-stage] .board .col[data-mission-section='todo']::before {
-  background: color-mix(in srgb, var(--board-accent) 55%, transparent);
-}
-
 .pivot-workspace .mission-stage[data-mission-control-stage] .board .col-wrap:not(.is-dragging, .is-drop-slot) > .col {
   background: var(--board-lane-tint);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--board-border) 66%, transparent);
 }
 
 .pivot-workspace .mission-stage[data-mission-control-stage] .board .col-wrap.is-drop-slot:not(.is-dragging) > .col {
-  outline: 1px dashed var(--board-accent);
-  background: color-mix(in srgb, var(--board-accent) 8%, var(--board-surface));
+  outline: 1px dashed var(--board-ring);
+  background: var(--board-hover);
 }
 
 .pivot-workspace .mission-stage[data-mission-control-stage] .board .col__head {
-  border-bottom: 1px solid color-mix(in srgb, var(--board-border) 62%, transparent);
+  border-bottom: 0;
   color: var(--board-ink);
 }
 
@@ -273,11 +246,11 @@
 }
 
 .pivot-workspace .mission-stage[data-mission-control-stage] .board .col__count {
-  min-width: 22px;
-  padding: 0 6px;
-  border: 1px solid color-mix(in srgb, var(--board-border) 78%, transparent);
-  border-radius: 999px;
-  background: var(--board-surface);
+  min-width: 20px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   color: var(--board-muted);
   font-size: 12px;
   font-weight: 500;
@@ -382,13 +355,13 @@
 
 .pivot-workspace .mission-stage[data-mission-control-stage] .board .card:is(:hover, :focus-within) .card__underlay,
 .pivot-workspace .mission-stage[data-mission-control-stage] .board .local-draft:is(:hover, :focus-within) {
-  border-color: color-mix(in srgb, var(--board-accent) 38%, var(--board-edge));
-  background: color-mix(in srgb, var(--board-surface) 96%, var(--board-accent) 4%);
+  border-color: color-mix(in srgb, var(--board-ink) 24%, var(--board-edge));
+  background: var(--board-surface);
 }
 
 .pivot-workspace .mission-stage[data-mission-control-stage] .board .card[data-peeked='true'] .card__underlay {
   border-color: var(--board-ring);
-  background: color-mix(in srgb, var(--board-surface) 96%, var(--board-accent) 4%);
+  background: var(--board-surface);
   box-shadow: inset 0 0 0 1px var(--board-ring);
 }
 

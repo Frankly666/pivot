@@ -15,6 +15,7 @@ export function TaskDrawerFrame({ span, children }: { span: DrawerSpan; children
     const page = root?.querySelector<HTMLElement>('.mission-page')
     const board = page?.querySelector<HTMLElement>('.board')
     if (!dock || !root || !page || !board) return
+    const workspace = root
     const media = matchMedia(compactQuery)
     const covered = new Map<HTMLElement, boolean>()
     function expose(el: HTMLElement) {
@@ -41,10 +42,8 @@ export function TaskDrawerFrame({ span, children }: { span: DrawerSpan; children
         return
       }
       const narrow = media.matches || root.getAttribute('data-peek-layout') === 'float'
+      const desktopBoard = !narrow && !!board.closest('[data-desktop-board]')
       // Shrink only the scrollport, not the columns or the surrounding Work layout.
-      if (span === 'none' && !narrow && board.dataset.missionFilter === 'all' && board.closest('[data-desktop-board]')) {
-        root.style.setProperty('--task-board-dock-width', base + 'px')
-      } else root.style.removeProperty('--task-board-dock-width')
       // The original aside stays the same width. Measure the board, not the
       // growing frame, so changing the preview never feeds back into this read.
       const right = root.getBoundingClientRect().right - (parseFloat(getComputedStyle(dock).right) || 0)
@@ -56,6 +55,8 @@ export function TaskDrawerFrame({ span, children }: { span: DrawerSpan; children
         })
       }
       function flat(layout: Measure['layout']) {
+        if (desktopBoard) workspace.style.setProperty('--task-board-dock-width', base + 'px')
+        else workspace.style.removeProperty('--task-board-dock-width')
         const next: Measure = { base, extra: 0, span: span === 'none' ? 'none' : 'stack', layout }
         setSize(prior => prior?.span === next.span && prior.base === base && prior.layout === layout ? prior : next)
         applyCovered(coveredHeader(right - base))
@@ -82,17 +83,18 @@ export function TaskDrawerFrame({ span, children }: { span: DrawerSpan; children
         return
       }
       const next = taskDrawerWidth({ span, base, available, track, gap, leftPad, rightPad })
+      if (desktopBoard && next.span !== 'workspace') {
+        root.style.setProperty('--task-board-dock-width', (base + next.extra) + 'px')
+      } else root.style.removeProperty('--task-board-dock-width')
       setSize(prior => prior?.base === base && prior.span === next.span && prior.extra === next.extra && prior.layout === 'split'
         ? prior : { base, ...next, layout: 'split' })
 
       // Keep the board mounted and scrolled to the same position. A covered
-      // lane (or card in a filtered grid) must not remain in the tab order.
-      const content = normal ? lanes : Array.from(board.querySelectorAll<HTMLElement>('.col__list > .card'))
+      // full-board overlay must not remain in the tab order; docked scrollports
+      // clip horizontally without hiding individual lanes mid-scroll.
       const edge = right - base - next.extra
-      // The scrollport itself can take focus when a workspace preview covers every lane.
       const hidden = new Set<HTMLElement>([
-        ...(next.span === 'workspace' ? [board]
-          : next.extra > 0 ? content.filter(el => el.getBoundingClientRect().right > edge + .5) : []),
+        ...(next.span === 'workspace' ? [board] : []),
         ...coveredHeader(edge),
       ])
       applyCovered(hidden)

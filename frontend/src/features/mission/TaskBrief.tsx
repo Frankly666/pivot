@@ -197,7 +197,7 @@ export function TaskBrief({ item, taskStatus, events = [], detailState = 'ready'
         {item.artifacts.map((file) => <Report key={file.sha256} file={file} transport={transport} />)}
       </div>}
       {clipped && <p className="task-full-goal">{item.goal}</p>}
-      {!resultInChat && item.latest_result && item.latest_result !== item.blocker && <div className="pivot-result"><Markdown text={cleanMarkdownSnippet(item.latest_result)} /></div>}
+      {!resultInChat && item.latest_result && item.latest_result !== item.blocker && <div className="pivot-result"><Markdown text={cleanMarkdownSnippet(displaySummary(item.latest_result))} /></div>}
       {item.next_action && item.next_action !== item.blocker && item.next_action !== item.latest_result && <p className="task-next-action">下一步 · {displaySummary(item.next_action)}</p>}
       <small className="task-context">第 {item.iteration} 轮 · {item.plugin} · {item.access === 'readonly' ? '只读' : item.access === 'worktree' ? '工作区' : '外部操作'}</small>
     </div>
