@@ -6,6 +6,7 @@ import { fileRecords, type DetailState } from '../src/features/mission/EventEvid
 import { TaskBrief } from '../src/features/mission/TaskBrief'
 import { TaskFlow } from '../src/features/mission/TaskFlow'
 import { taskFlow } from '../src/features/mission/taskFlowModel'
+import { OrcaMessageRow } from '../src/features/mission/OrcaMessageRow'
 
 const at = '2026-12-13T12:45:00Z'
 const item: WorkItemDto = {
@@ -99,6 +100,21 @@ describe('本任务的工具请求，不冒充写入结果', () => {
     expect(flow(rows, 'ready', { ...item, state: 'cancelled' })).not.toContain('trace-live')
     expect(render(<TaskFlow item={item} events={rows} workers={[]} connected paused />)).not.toContain('trace-live')
     expect(render(<TaskFlow item={item} events={rows} workers={[]} connected={false} />)).not.toContain('trace-live')
+  })
+
+  it('已保留交付的协调重试只保留审计语气，不再把完成卡标红', () => {
+    const done = { ...item, state: 'done' as const }
+    const row = event('coordination', {
+      kind: 'coordination_failed', superseded: true, summary: '新要求未生效，上次交付保持不变。',
+    })
+    const flowHtml = flow([row], 'ready', done)
+    expect(flowHtml).toContain('协调记录')
+    expect(flowHtml).not.toContain('探针拦截')
+    expect(flowHtml).not.toContain('data-tone="danger"')
+    const chatHtml = render(<OrcaMessageRow message={{ id: row.id, role: 'assistant', text: row.summary,
+      timestamp: Date.parse(at), turnId: 'turn', tools: [], event: row }} />)
+    expect(chatHtml).toContain('data-tone="neutral"')
+    expect(chatHtml).toContain('上次交付保持不变')
   })
 
   it('只读旧快照不代替当前门禁，同名不同会话不展示', () => {

@@ -106,10 +106,12 @@ def create_task_in_tx(db: Session, key: str, spec: TaskSpec, clean_title: str, c
         previous_env = dict(last.envelope or {}) if last is not None else {}
         goal = str(previous_env.get("goal") or "")
         goal, rework_note = goal or clean_goal, clean_goal
+    repo_env = (dict(spec.repo_pin) if spec.repo_pin is not None
+                else ({"key": spec.repo} if spec.repo else None))
     env: dict[str, Any] = {
         "schema": "pivot.job/v2", "job_id": job_id, "task_id": task_row.id, "iteration": iteration,
         "fencing_token": 1, "plugin": {"name": spec.plugin, "sha256": spec.plugin_sha256, "bundle_uri": spec.plugin_bundle_uri},
-        "access": spec.access, "executor": spec.executor, "repo": {"key": spec.repo} if spec.repo else None,
+        "access": spec.access, "executor": spec.executor, "repo": repo_env,
         "goal": goal, "rework_note": rework_note, "upstream": [], "model": spec.model, "effort": spec.effort, "timeout_s": spec.timeout_s,
         "attachments": list(spec.attachments),
         # Frozen references: a continuation inherits the previous round's, a new task assembles from the library.

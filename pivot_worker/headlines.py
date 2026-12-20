@@ -1,5 +1,4 @@
 import difflib
-import os
 from typing import Any
 
 def line_diff_counts(old: str, new: str) -> tuple[int, int]:

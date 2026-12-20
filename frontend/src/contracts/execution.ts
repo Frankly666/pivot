@@ -26,6 +26,8 @@ export interface TaskEventDto {
   readonly thinking?: string | null
   /** Provider-reported span; null when upstream gave text but no duration. */
   readonly thinking_duration_ms?: number | null
+  /** Historical coordination retry that preserved an already completed delivery. */
+  readonly superseded?: boolean
 }
 
 /** One Job→Worker pairing behind a task; the only source for the takeover chooser. */

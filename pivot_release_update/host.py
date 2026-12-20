@@ -1,7 +1,6 @@
 """Named Linux systemd adapter for the independently administered update controller."""
 from contextlib import contextmanager
 from dataclasses import asdict
-import hashlib
 import http.client
 import json
 import os

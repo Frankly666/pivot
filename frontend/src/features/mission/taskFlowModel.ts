@@ -85,6 +85,12 @@ export function taskProgress(item: WorkItemDto, events: readonly TaskEventDto[],
   return progressFromOrderedEvents(item, orderedEvents(events), options)
 }
 
+/** A preserved delivery can have a later coordination retry in the audit log.
+ * It must not paint a completed card as failed or offer a failure branch. */
+export function supersededEvent(item: WorkItemDto, event: TaskEventDto) {
+  return item.state === 'done' && event.kind === 'coordination_failed' && event.superseded === true
+}
+
 /** The flow and its summary share one ordered ledger. A job may be a historical
  * projection, and retries can reuse both its id and the previous worker id. */
 export function progressFromOrderedEvents(item: WorkItemDto, ordered: readonly TaskEventDto[], {

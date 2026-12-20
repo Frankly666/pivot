@@ -113,6 +113,16 @@ def build(commit, *, release=False):
 
 
 def target(env=os.environ):
+    keys = {"PIVOT_PRODUCTION_" + name for name in ("SSH", "ROOT", "URL", "SSH_PORT", "SSH_SOCKET")}
+    profile = OUTPUT / "target.json"
+    if not keys.intersection(env) and profile.exists():
+        info = profile.lstat()
+        require(profile.resolve() == profile and info.st_uid == os.geteuid() and not info.st_mode & 0o077
+                and info.st_nlink == 1 and info.st_size <= 8192, "unsafe production target profile")
+        env = json.loads(profile.read_bytes())
+        require(isinstance(env, dict) and env.keys() <= keys and all(isinstance(v, str) for v in env.values()),
+                "invalid production target profile")
+
     def setting(name):
         key = "PIVOT_PRODUCTION_" + name
         require(env.get(key), f"missing {key}")

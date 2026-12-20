@@ -5,12 +5,11 @@ from __future__ import annotations
 import asyncio
 import uuid
 from urllib.parse import unquote
-from typing import Any, Literal
+from typing import Any
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, Response as RawResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
 from fastapi.requests import HTTPConnection
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
@@ -21,33 +20,29 @@ from pivot_app.blobs import DIGEST, verified_blob
 from pivot_app.api.coding_projects import choose_project, private_web
 from pivot_app.model_catalog import ConsoleDto, ModelCatalog, SettingsView, same_origin_request, selected_model
 from pivot_app.plugin import PluginRegistry
-from pivot_app.plugin.loader import PluginManifest
 from pivot_app.runner import TurnRunner
 from pivot_app.settings import AppSettings
 from pivot_app.sse import EventBus
 from pivot_ledger import Ledger, LedgerError, TaskSpec
 from pivot_ledger import schema as S
-from pivot_ledger.types import GateView, MessageView
+from pivot_ledger.repo_pin import valid_pin
+from pivot_ledger.types import MessageView
 from pivot_ledger.views import card_messages, get_task, list_tasks, list_workers, snapshot, user_snapshot
 
 
 from pivot_app.api.contracts import (
-    AttachmentRefReq,
     PostMessageReq,
     MessageReceipt,
     TurnAbortResult,
-    ActiveTurn,
     AttachmentDto,
     WorkerView,
     PluginView,
-    EventView,
     TaskDetail,
+    EventView,  # noqa: F401 - compatibility re-export for existing API consumers
     SnapshotView,
     ResolveGateReq,
     PriorityReq,
     FollowupReq,
-    UiSchemaItem,
-    ChannelView,
     SettingsDto,
     SettingsReq,
     WorkerPauseResult
@@ -68,6 +63,16 @@ def _owned_task(ledger: Ledger, task_id: str, session_id: str) -> S.Task:
         if task is None or task.session_id != session_id:
             raise HTTPException(status_code=404, detail="任务不存在或无权操作。")
         return task
+
+
+def _task_repo_pin(ledger: Ledger, task: S.Task) -> dict[str, str] | None:
+    """Read the immutable project pin from the task's latest frozen job."""
+    if task.repo is None:
+        return None
+    with ledger.readonly() as db:
+        job = db.scalars(select(S.Job).where(S.Job.task_id == task.id).order_by(S.Job.created_at.desc())).first()
+    pin = (job.envelope or {}).get("repo") if job is not None else None
+    return pin if valid_pin(pin) and pin["key"] == task.repo else None
 
 
 def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, router_settings: AppSettings) -> None:
@@ -230,11 +235,23 @@ def _register_task_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
 
     @router.post("/tasks/{task_id}/followup", response_model=TaskCard)
     def followup_task(task_id: str, req: FollowupReq, sid: str = Depends(derive_session_id)) -> TaskCard:
-        _owned_task(ledger, task_id, sid)
+        parent = _owned_task(ledger, task_id, sid)
         lp = plugins.get(req.plugin)
         if lp is None:
             raise HTTPException(status_code=422, detail=f"unknown plugin: {req.plugin}")
-        created = _call(ledger.create_task, req.command_id or f"fu_{uuid.uuid4().hex[:12]}", TaskSpec(title=req.title, goal=req.goal, plugin=req.plugin, after_task=task_id, session_id=sid, access=lp.manifest.access, requires=tuple(lp.manifest.requires), plugin_sha256=lp.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{lp.manifest.name}/{lp.sha256}.tar"), require_repo_pin=True)  # type: ignore[arg-type]
+        # A coding follow-up remains in the same registered repository.  The
+        # parent task is the only trusted source of that immutable pin.  Do
+        # not accept a path or a client-supplied replacement here.
+        inherited_pin = _task_repo_pin(ledger, parent)
+        spec_kwargs = dict(
+            title=req.title, goal=req.goal, plugin=req.plugin, after_task=task_id,
+            session_id=sid, access=lp.manifest.access, requires=tuple(lp.manifest.requires),
+            plugin_sha256=lp.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{lp.manifest.name}/{lp.sha256}.tar",
+        )
+        if lp.manifest.access == "worktree":
+            if isinstance(inherited_pin, dict) and parent.repo is not None:
+                spec_kwargs.update(repo=parent.repo, repo_pin=inherited_pin)
+        created = _call(ledger.create_task, req.command_id or f"fu_{uuid.uuid4().hex[:12]}", TaskSpec(**spec_kwargs), require_repo_pin=True)  # type: ignore[arg-type]
         return projector.publish(bus, created.id)
 
     coding_projects = getattr(settings, "coding_projects", None)

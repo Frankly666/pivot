@@ -147,12 +147,21 @@ def tests(args):
     extra = args[1:]
     commands = {
         "backend": ([PY, "-m", "pytest"], ROOT),
+        "acceptance": ([PY, "-m", "pytest", "tests/acceptance", "-q"], ROOT),
+        "touchstone": ([PY, "-m", "pytest", "tests/touchstone", "-q"], ROOT),
+        "shape": ([PY, "scripts/check_shape.py", "--json"], ROOT),
+        "ruff": ([PY, "-m", "ruff", "check", "pivot_ai", "pivot_app", "pivot_cloud", "pivot_im",
+                   "pivot_ledger", "pivot_loop", "pivot_release_update", "pivot_tools", "pivot_worker",
+                   "deploy", "--extend-select", "E9,F821,F841"], ROOT),
         "frontend": (["npm", "test", "--"], WEB),
         "typecheck": (["npm", "run", "typecheck", "--"], WEB),
-        "browser": ([PY, "scripts/browser_test.py"], ROOT),
+        # The browser suite is an explicit Playwright-backed acceptance module.
+        # It skips when the local Chromium module is not provisioned instead of
+        # pointing at a deleted helper script.
+        "browser": ([PY, "-m", "pytest", "tests/test_onboarding_browser.py", "-q"], ROOT),
     }
     if (suite not in commands and suite != "all") or (suite == "all" and extra):
-        raise SystemExit("usage: ./pivot test [all | backend | frontend | typecheck | browser] [arguments]")
+        raise SystemExit("usage: ./pivot test [all | backend | acceptance | touchstone | shape | ruff | frontend | typecheck | browser] [arguments]")
     prepare(python=suite not in {"typecheck", "frontend"}, node=suite != "backend")
     failed = []
     for name in commands if suite == "all" else [suite]:

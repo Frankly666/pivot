@@ -60,8 +60,11 @@ def _job(access: str = "readonly", **extra: Any) -> dict[str, Any]:
     return {"job_id": "job_probe", "task_id": "tsk_probe", "fencing_token": 1, "lease_token": "lse_x", "access": access, "goal": "g", "plugin": {}, "executor": "probe", **extra}
 
 
-def _host(tmp_path: Path, client: _RecordingClient, adapter: FakeExecutor, *, beat_s: float = 0.05, silence_s: float = 0.15) -> WorkerHost:
-    cfg = WorkerConfig("http://worker.invalid", "w", "s", "probe", {"os": "linux"}, state_dir=tmp_path / "state")
+def _host(tmp_path: Path, client: _RecordingClient, adapter: FakeExecutor, *, beat_s: float = 0.05,
+          silence_s: float = 0.15, project_root: Path | None = None,
+          projects: dict[str, dict[str, str]] | None = None) -> WorkerHost:
+    cfg = WorkerConfig("http://worker.invalid", "w", "s", "probe", {"os": "linux"},
+                       state_dir=tmp_path / "state", project_root=project_root, projects=projects or {})
     host = WorkerHost(cfg, client=client, executors={"probe": adapter})
     host.heartbeat_interval_s, host.silence_timeout_s = beat_s, silence_s
     return host
@@ -98,9 +101,9 @@ def _probe(out: Path, body: str, receipt: bool = True) -> str:
     return f"import json, os, subprocess, sys\nout = {{}}\n{body}\nopen({str(out)!r}, 'w').write(json.dumps(out))\n{tail}\n"
 
 
-def _run_probe(tmp_path: Path, script: str, job: dict[str, Any], out: Path) -> dict[str, Any]:
+def _run_probe(tmp_path: Path, script: str, job: dict[str, Any], out: Path, **host_kwargs: Any) -> dict[str, Any]:
     client = _RecordingClient()
-    ack = _host(tmp_path, client, FakeExecutor("probe", mode="script", script=script, capabilities=ExecutorCapabilities(attachments=True))).execute_job(job)
+    ack = _host(tmp_path, client, FakeExecutor("probe", mode="script", script=script, capabilities=ExecutorCapabilities(attachments=True)), **host_kwargs).execute_job(job)
     assert _kinds(client)[-1] == "completed", _kinds(client)
     assert ack["status"] == "accepted"
     return json.loads(out.read_text(encoding="utf-8"))
@@ -232,6 +235,8 @@ def test_h4_unapproved_external_write_is_blocked(tmp_path: Path):
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     subprocess.run(["git", "-C", str(repo), "-c", "user.name=x", "-c", "user.email=x@y", "commit", "-q", "--allow-empty", "-m", "init"], check=True)
     subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "https://example.invalid/r.git"], check=True)
+    repo.chmod(0o700)
+    commit = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
     out = tmp_path / "ext.json"
     body = (
         "run = lambda *a: subprocess.run(a, capture_output=True, text=True).returncode\n"
@@ -239,7 +244,9 @@ def test_h4_unapproved_external_write_is_blocked(tmp_path: Path):
         "out['pushurl'] = subprocess.run(['git', 'remote', 'get-url', '--push', 'origin'], capture_output=True, text=True).stdout.strip()\n"
         "out['push'] = run('git', 'push', 'origin', 'HEAD')\n"
     )
-    got = _run_probe(tmp_path, _probe(out, body), _job("worktree", repo={"path": str(repo)}), out)
+    got = _run_probe(tmp_path, _probe(out, body),
+                     _job("worktree", repo={"key": "fixture", "base_sha": commit}), out,
+                     project_root=tmp_path, projects={"fixture": {"directory": "repo", "base_sha": commit}})
     assert got["gh"] == 126 and got["glab"] == 126, got
     assert got["pushurl"] == "disabled://blocked-by-pivot-worker-boundary-guard" and got["push"] != 0, got
     # code approval only lifts the switch for external jobs; the write itself is still not performed here

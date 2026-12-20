@@ -9,6 +9,7 @@ import type { ConsoleState } from '../../lib/store'
 import { SettingsPageHost, WorkerSurfaceHost } from '../../registry/settings'
 import type { ConsoleDispatch, MissionViewControls, ScreenProps, ShellChrome } from '../../registry/types'
 import { getConnectionState, getShellViewMeta } from './shellModel'
+import { LazySurface } from '../../ui/LazySurface'
 
 /** Main content area: board (default) / settings page / SA-46 in-shell worker page /
  * User 20:18 Magpie native page (the whole area right of the rail becomes the official iframe). */
@@ -56,29 +57,37 @@ export default function MainSurface({
       <Activity mode={mainView === 'board' ? 'visible' : 'hidden'}>
         <main className="sa41-card" data-mc="page" aria-label={viewMeta.label}>
           <div className="sa41-card__page">
-            <Suspense fallback={<div className="mission-empty"><p>页面加载中…</p></div>}>
-              {ScreenComponent && <ScreenComponent view={view} dispatch={dispatch} theme={theme}
-                openWorkbench={openWorkbench} runCardAction={runCardAction} mission={mission} shellChrome={shellChrome} />}
-            </Suspense>
+            <LazySurface label={viewMeta.label}>
+              <Suspense fallback={<div className="mission-empty" role="status"><p>页面加载中…</p></div>}>
+                {ScreenComponent && <ScreenComponent view={view} dispatch={dispatch} theme={theme}
+                  openWorkbench={openWorkbench} runCardAction={runCardAction} mission={mission} shellChrome={shellChrome} />}
+              </Suspense>
+            </LazySurface>
           </div>
         </main>
       </Activity>
       {Workspace && <main className="sa41-card" aria-label={workspace?.title}>
-        <Suspense fallback={<p className="p2-surface-announcer" role="status">正在打开{workspace?.title}…</p>}>
-          <Workspace view={view} dispatch={dispatch} theme={theme} registeredDetail={mission.registeredDetail} />
-        </Suspense>
+        <LazySurface label={workspace?.title ?? '页面'}>
+          <Suspense fallback={<p className="p2-surface-announcer" role="status">正在打开{workspace?.title}…</p>}>
+            <Workspace view={view} dispatch={dispatch} theme={theme} registeredDetail={mission.registeredDetail} />
+          </Suspense>
+        </LazySurface>
       </main>}
       {mainView === 'daily' && Daily && <main className="sa41-card" aria-label={viewMeta.label}>
-        <Suspense fallback={<p className="p2-surface-announcer" role="status">正在打开对话…</p>}>
-          <Daily view={view} dispatch={dispatch} theme={theme} />
-        </Suspense>
+        <LazySurface label="对话">
+          <Suspense fallback={<p className="p2-surface-announcer" role="status">正在打开对话…</p>}>
+            <Daily view={view} dispatch={dispatch} theme={theme} />
+          </Suspense>
+        </LazySurface>
       </main>}
       {mainView === 'settings' && (
         <main className="sa41-card sa41-card--settings" aria-label={viewMeta.label}>
-          <Suspense fallback={<p className="p2-surface-announcer" role="status">正在加载设置…</p>}>
-            <SettingsPageHost view={view} dispatch={dispatch} theme={theme} initialPane={settingsPane}
-              onPaneChange={onSettingsPaneChange} onClose={onClose} />
-          </Suspense>
+          <LazySurface label="设置">
+            <Suspense fallback={<p className="p2-surface-announcer" role="status">正在加载设置…</p>}>
+              <SettingsPageHost view={view} dispatch={dispatch} theme={theme} initialPane={settingsPane}
+                onPaneChange={onSettingsPaneChange} onClose={onClose} />
+            </Suspense>
+          </LazySurface>
         </main>
       )}
       {mainView === 'magpie' && (cloud && !nativeMagpie
@@ -88,9 +97,11 @@ export default function MainSurface({
           : <MagpieNativePage onVerifyWorkbench={onVerifyWorkbench} />)}
       {mainView === 'worker' && (
         <main className="sa41-card" data-mc="page" aria-label={viewMeta.label}>
-          <Suspense fallback={<p className="p2-surface-announcer" role="status">正在加载 Worker…</p>}>
-            <WorkerSurfaceHost view={view} dispatch={dispatch} theme={theme} fullPage onClose={onClose} />
-          </Suspense>
+          <LazySurface label="Worker">
+            <Suspense fallback={<p className="p2-surface-announcer" role="status">正在加载 Worker…</p>}>
+              <WorkerSurfaceHost view={view} dispatch={dispatch} theme={theme} fullPage onClose={onClose} />
+            </Suspense>
+          </LazySurface>
         </main>
       )}
       {statusBar}

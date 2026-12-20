@@ -65,6 +65,7 @@ FE_FORBIDDEN_TABLES = {
     "lease_token",
 }
 FE_NET_RE = re.compile(r"\bfetch\s*\(|\bnew\s+EventSource\b")
+JS_COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 COLOR_LIT_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b|\brgba?\s*\(|\bhsla?\s*\(")
 CSS_CLASS_RE = re.compile(r"^\s*\.([A-Za-z_][A-Za-z0-9_-]*)", re.M)
 OLD_REPO_RE = re.compile(r"pivot_kernel|pivot_turn|pivot_hooks|pivot_executors|pivot_plugins|pivot_gateway|pivot_api|pivot_worker_sdk|TencentProject/pivot(?!/2)")
@@ -296,7 +297,7 @@ def check_frontend(violations: list[str]) -> None:
         lines = _non_empty_lines(p)
         if lines > 300 and p.name != "kernel.ts":
             violations.append(f"G6/FE: {rel} has {lines} lines (> 300)")
-        if rel != "frontend/src/lib/transport.ts" and FE_NET_RE.search(txt):
+        if rel != "frontend/src/lib/transport.ts" and FE_NET_RE.search(JS_COMMENT_RE.sub("", txt)):
             violations.append(f"F1: network call outside transport.ts in {rel}")
         if rel == "frontend/src/features/shell/AppShell.tsx":
             if re.search(r"""from\s+["'][^"']*features/""", txt):
@@ -339,7 +340,7 @@ def check_frontend(violations: list[str]) -> None:
     if entry.exists():
         seen: set[Path] = set()
         queue = [entry.resolve()]
-        rel_imp_re = re.compile(r"""(?:from\s+|import\s*\(|import\s+)["'](\.[^"']+)["']""")
+        rel_imp_re = re.compile(r"""(?:from\s+|import\s*\(|import\s+)["'](\.(?:[^"']*)|@/(?:[^"']+))["']""")
         while queue:
             cur = queue.pop()
             if cur in seen or not cur.is_file():
@@ -347,12 +348,23 @@ def check_frontend(violations: list[str]) -> None:
             seen.add(cur)
             if cur.suffix in {".ts", ".tsx"}:
                 for spec in rel_imp_re.findall(cur.read_text(encoding="utf-8")):
-                    base = (cur.parent / spec).resolve()
+                    clean_spec = spec.split("?", 1)[0].split("#", 1)[0]
+                    # Vite's only checked-in alias points at the Orca renderer
+                    # root. Resolve it here so the dead-module audit follows
+                    # the same graph as the production bundler.
+                    base = ((fe_src / "vendor/orca/src/renderer/src" / clean_spec[2:])
+                            if clean_spec.startswith("@/") else (cur.parent / clean_spec)).resolve()
                     for cand in (base, base.with_suffix(".ts"), base.with_suffix(".tsx"), base.with_suffix(".css")):
                         if cand.is_file():
                             queue.append(cand)
         for p in sorted(fe_src.rglob("*")):
-            if p.is_file() and p.suffix in {".ts", ".tsx", ".css"} and p.resolve() not in seen:
+            # Test modules and declaration files are intentionally entryless.
+            # They are compiled by Vitest/TypeScript, so treating them as dead
+            # production surfaces creates a false G7 signal without proving a
+            # runtime reachability problem.
+            if (p.is_file() and p.suffix in {".ts", ".tsx", ".css"}
+                    and not p.name.endswith((".test.ts", ".test.tsx", ".d.ts"))
+                    and p.resolve() not in seen):
                 violations.append(f"G7: unreachable frontend module {p.relative_to(ROOT).as_posix()}")
 
 

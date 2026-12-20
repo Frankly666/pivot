@@ -1,13 +1,67 @@
-# Pivot2 单一正式发布通道
+# 单一正式发布
 
-正式入口始终是同一个 `/pivot2/` 地址。发布使用 `scripts/pivot_production_release.py`，不创建 preview、staging 或 acceptance 地址，也不依赖多台机器串联。
+本仓的生产目标是既有 CVM 上的 `/pivot2/`。Nginx 从
+`.artifacts/production/current/frontend/dist` 读取网页，API 和已登记的 Worker 使用同一个槽。
+主机没有可用的 systemd，生产控制器由同一台机器的现有 SSH 运维账号托管。
+不改网关、域名、用户配置、Git 分支或标签。
 
-```sh
-python3 scripts/pivot_production_release.py
-```
+| 命令 | 行为 |
+| --- | --- |
+| `./pivot build` | 从当前 HEAD 独立构建。未提交内容不会进入包。 |
+| `./pivot release --check` | 只读核对同一正式地址、配置权限、进程归属、数据指纹、心跳和更新器。允许首次接入时更新器尚未运行。 |
+| `./pivot release` | 预检、自动测试、一次构建、传输、即时安装、验收及失败恢复。 |
+| `./pivot release --drill` | 候选第一次通过重启和健康检查后，在开放领取前主动拒收。恢复旧槽并验证数据与服务，成功后以同一份候选再次安装。会短暂重启三次。 |
+| `./pivot release --recover` | 已接入控制器的机器在中断后使用。重新唤醒常驻进程，读取未完成日志并验证恢复。如果没有待恢复操作，只复核当前服务。 |
 
-脚本在当前提交上执行前端类型检查、前端测试和生产构建，然后把完整应用复制到不可变制品槽。它只通过 `current` 符号链接切换正式槽，重启正式 API 和 Worker，检查 `/api/health`、真实 Worker 心跳、`snapshot` 以及 navigation、schedules、capabilities、daily 路由。检查失败时会切回旧槽并重启旧版本。
+## 目标和权限
 
-`production-release.json` 记录版本、build id、制品摘要和正式通道。`status.json` 记录最近一次切换和真实检查结果。更新器的 Unix 控制端点增加了 `refresh` 动作，发布源更新后可立即唤醒签名检查，不再依赖五分钟轮询。
+使用已经获准、已验证主机密钥的 SSH 配置。由维护者在当前工作树的
+`.artifacts/release/target.json` 提供下列字符串字段，文件必须由当前用户独占，模式 0600。
+也可以一次性传入同名环境变量，环境和文件不会混用。
 
-旧的 GitHub 候选和隔离验收脚本只保留历史兼容测试，不属于正式发布入口，也不能被此脚本调用。
+- `PIVOT_PRODUCTION_SSH` 为既有别名或账号与主机组合。
+- `PIVOT_PRODUCTION_ROOT` 为 CVM 安装根目录的绝对路径。
+- `PIVOT_PRODUCTION_URL` 为正式 HTTPS 地址，路径固定为 `/pivot2/`。
+- 非默认端口可用 `PIVOT_PRODUCTION_SSH_PORT`。可选的 `PIVOT_PRODUCTION_SSH_SOCKET` 指定已有 SSH 连接，失效时会拒绝连接回退。
+
+这些配置只在授权机器使用，禁止提交或将内容放进验收材料。没有必要复制密钥、令牌和 Cookie。
+首次接入将经核验的 URL 绑定在 CVM 私有控制目录，后续拒绝切换来源。
+
+## 更新与恢复
+
+1. 发布要求已跟踪文件干净，构建、部署、测试目录内不能有未跟踪输入。
+   脚本从 Git 对象导出运行依赖和前端，执行锁文件安装、前端与后端测试、类型检查和 Vite 构建。
+   归档只收录运行代码、插件、迁移和最新网页。统一文件顺序、属主、时间和模式。
+   `.artifacts/release/<版本>/` 下的 `production.tar` 对应完整 SHA-256，
+   `production-release.json` 记录 UTC 版本、提交和 build id，`timing.json` 记录字节与时间。
+2. 经 SSH 传送固定提交的控制脚本和归档，分别核对 SHA-256。制品以摘要寻址存入目标私有
+   `.artifacts/production/controller/`，不上传公开仓库。Unix 套接字即时通知常驻控制器。
+   进程锁、发布锁和上一版本身份防止并发覆盖。控制器变更只在空闲且无恢复日志时轮换。
+3. 校验整个归档、成员路径、类型、体积、控制脚本、原迁移及 PostgreSQL 当前版本。
+   复用原 Python 运行环境。遇到不兼容迁移、已有同 SHA 槽或活跃租约、执行中的消息、反馈任务会停下，
+   原服务继续运行。新槽复用账本写入围栏，在清空旧进程前再次锁定相关表并核对在途状态。
+   只停止归属、工作目录、解释器、角色和进程组匹配的进程，禁止强杀未知进程。
+4. 两个槽都从 CVM 现有用户私有配置 `~/.config/pivot2/local-stack.env` 与 `admin-token` 读取批准值，
+   使用安装根目录的 `.artifacts/pgdata_dev`、`.artifacts/blobs`、`.artifacts/private-attachments`
+   和原 Worker 登记。禁止从旧进程环境提取值。切换前的恢复日志保存在私有目录且不会发到客户端。
+5. 原子切换 current，启动新 API 和 Worker。先禁止新任务领取，核对新心跳、业务快照、受保护路由、
+   正式入口的 HTML 和直接引用的 JS/CSS 字节、任务与消息等关键字段指纹及原有文件摘要。
+   同时逐项核对 PostgreSQL 中任务和作业引用的 artifact 是否存在于固定 `PIVOT_ARTIFACTS_DIR`
+   且摘要匹配。发现历史缺口时发布失败并保留旧槽，不能以 404 作为成功交付。
+   检查通过再开放领取并核对后台运行状态。首页加载检查不能代替浏览器交互或真实模型任务验收。
+6. 失败时切回原槽并执行相同检查。原槽、失败槽与归档保留，不原地覆盖。若无法证明恢复成功，
+   保留恢复日志和私有诊断，修复阻塞后执行 `--recover`。若 SSH 断开，常驻控制器独立继续运行，
+   先用 `--check` 核对结果再决定是否恢复。控制器不会修改系统开机服务配置。
+7. 成功回执写入本机版本目录的 `receipt.json`，同时核对远端 `status.json` 和同一常驻进程的响应。
+   新启动的 API 只在运行时就绪、控制器在线且收据身份一致时返回 `X-Pivot-Updater: ready`。
+   旧槽历史摘要可能仅覆盖首页，只有新流程的归档摘要覆盖全部运行内容。
+
+## 已安装实例的兼容性
+
+原 systemd 安装继续使用管理员固定的 `deploy/release_service.py`、对应来源和原主人验证。
+现网进程组安装不会把代理头、未认证的网页或 Worker 身份当作主人。没有主人授权时更新状态、
+导航和定时任务仍应返回 403。控制器安装操作通过既有运维身份执行。网页读取不允许提交地址或指定程序。
+
+旧版 GitHub Actions 仍可核验受保护标签产生的历史候选，不会触发本通道。
+`pivot_release_flow.py` 和 `pivot_github_native_release.py` 的旧写入口已停用，
+只读核验及恢复兼容测试保留。生产更新无需额外主机、人工串联或轮询等候。

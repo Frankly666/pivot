@@ -14,7 +14,8 @@ export function chatEventLabel(kind: string) {
   return eventLabel(kind === 'created' ? 'task_created' : kind)
 }
 
-function eventTone(kind: string): 'danger' | 'ok' | 'active' | 'neutral' {
+function eventTone(kind: string, superseded?: boolean): 'danger' | 'ok' | 'active' | 'neutral' {
+  if (superseded) return 'neutral'
   if (['terminal_failure', 'transient_error', 'coordination_failed', 'event_rejected', 'upstream_failed', 'watchdog_blocked', 'failed'].includes(kind)) return 'danger'
   if (kind === 'completed') return 'ok'
   if (kind === 'leased' || kind === 'job_leased' || kind === 'artifact_registered') return 'active'
@@ -89,7 +90,7 @@ export function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage 
     if (!showLabel && (!summary.trim() || summary.trim() === label) && !event.path) return null
     const cleanSummary = cleanMarkdownSnippet(summary)
     const richSummary = event.kind === 'completed' && cleanSummary.length > 0
-    return <div className="pivot-step" data-step={event.kind} data-tone={eventTone(event.kind)}>
+    return <div className="pivot-step" data-step={event.kind} data-tone={eventTone(event.kind, event.superseded)}>
       <time dateTime={event.occurred_at} title={event.occurred_at}>{formatClock(event.occurred_at)}</time>
       <div className="pivot-step__body">{showLabel && <strong className="pivot-step__label">{label}</strong>}
         {summary && summary !== label && (richSummary

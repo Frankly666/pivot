@@ -23,7 +23,7 @@ from pivot_ledger import Ledger, LedgerError
 from pivot_ledger import schema as S
 from pivot_ledger.placement import executor_available
 from pivot_ledger.repo_pin import valid_pin
-from pivot_ledger.views import is_reasoning_detail
+from pivot_ledger.event_fields import is_reasoning_detail
 
 
 class EnrollReq(BaseModel):

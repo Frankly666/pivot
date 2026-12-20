@@ -210,11 +210,14 @@ def checks(url, slot, since):
         require(hashlib.sha256(get(url, asset)).hexdigest() == digest(dist / asset), "wrong_asset")
     snapshot = json.loads(get(url, "api/v1/user/snapshot"))
     require(snapshot["session_id"] and isinstance(snapshot["tasks"], list), "invalid_snapshot")
+    with database() as db:
+        artifact_count = verify_artifact_store(db)
     routes = {"navigation": 403, "schedules": 403, "release-status": 403, "capabilities": 200, "daily": 200}
     for name, expected in routes.items():
         get(url, "api/v1/user/" + name, expected)
     seen = retry(lambda: heartbeat(since), 45)
     return {"current": meta, "assets": len(assets), "tasks": len(snapshot["tasks"]),
+            "artifacts": artifact_count,
             "worker_seen_at": datetime.fromtimestamp(seen, timezone.utc).isoformat(), "routes": routes}
 
 
@@ -315,6 +318,23 @@ def inventory(db):
              for base in ("blobs", "private-attachments") for path in (STATE / base).rglob("*")
              if path.is_file() and not path.is_symlink()}
     return {"history": rows, "files": files}
+
+
+def verify_artifact_store(db):
+    """Verify historical references against the pinned production blob root."""
+    digests = set()
+    for table, column in (("tasks", "artifacts"), ("jobs", "artifact_refs")):
+        for (values,) in db.execute(f"SELECT {column} FROM {table}"):
+            for value in values or ():
+                digest_value = value.get("sha256") if isinstance(value, dict) else None
+                if isinstance(digest_value, str) and re.fullmatch(r"[0-9a-f]{64}", digest_value):
+                    digests.add(digest_value)
+    root = protected(STATE / "blobs")
+    for digest_value in digests:
+        path = root / digest_value
+        require(path.resolve() == path and path.is_file() and digest(path) == digest_value,
+                "artifact_gap")
+    return len(digests)
 
 
 def verify_data(witness):

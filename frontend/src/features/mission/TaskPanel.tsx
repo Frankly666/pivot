@@ -123,7 +123,7 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
       </div>
     </div>
     {notice}
-    {connected && failed && tab === 'terminal' && <div role="alert" className="task-nodes-warning">
+    {failed && tab === 'terminal' && <div role="alert" className="task-nodes-warning">
       <AlertTriangle size={16} aria-hidden />
       <span className="task-nodes-warning__text">{failed}</span>
       <button type="button" onClick={() => { focusTab(tab); retry(n => n + 1) }}>重试</button>
@@ -138,11 +138,14 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
     </section>
     {gitPreview && sidePane === 'diff' && <section className="task-view" id="panel-git" aria-label="改动预览">{gitPreview}</section>}
     <section className="task-view" id="panel-terminal" aria-labelledby="tab-terminal" hidden={tab !== 'terminal'} inert={tab !== 'terminal'}>
-      {target && <Suspense fallback={<p className="pivot-empty" role="status">正在载入终端…</p>}>
+      {target ? <Suspense fallback={<p className="pivot-empty" role="status">正在载入终端…</p>}>
         <Terminal key={item.id} item={item} walkers={walkers} requested={target} events={events}
           connected={connected} visible={tab === 'terminal'} loading={loading} failed={!!failed} transport={transport}
           onRefresh={() => retry(n => n + 1)} onClose={() => { setTarget(null); select('chat'); focusTab('terminal') }} />
-      </Suspense>}
+      </Suspense> : <div className="pivot-empty" role="status">
+        <p>请选择终端视图后再连接工作机。</p>
+        <button type="button" className="pivot-btn" onClick={() => openTerminal()}>重新读取工作机</button>
+      </div>}
     </section>
     </div>
   </>

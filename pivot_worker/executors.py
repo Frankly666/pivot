@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import difflib
 import json
 import os
 import re
@@ -10,7 +9,6 @@ import shutil
 import signal
 import subprocess
 import time
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator, Protocol
@@ -120,7 +118,12 @@ def _progress(summary: str, *, session_id: str | None = None, detail_extra: dict
     return ParsedOutput(kind="progress", summary=s, detail=detail, session_id=session_id, tool_name=tool_name)
 
 
-from pivot_worker.headlines import line_diff_counts, tool_diff_fields, tool_headline
+# Keep the small producer helpers re-exported from this historical module. The
+# Worker implementation lives in headlines.py, while integrations and tests
+# have long imported these names from executors.py.
+from pivot_worker.headlines import line_diff_counts as _line_diff_counts, tool_diff_fields, tool_headline
+
+line_diff_counts = _line_diff_counts
 
 def tool_progress(name: Any, tool_input: Any) -> ParsedOutput:
     """Progress receipt for a tool_use frame, with DiffStat fields when knowable."""

@@ -142,7 +142,14 @@ class Ledger(WorkerDirectory):
             if check_owner is not None:
                 check_owner()
             register_attachment(db, session_id, handle, check_owner=check_owner, **meta)
-            db.flush()
+            # The production transaction is a SQLAlchemy Session.  A small
+            # in-memory ledger used by the abort route tests intentionally
+            # implements only the row-locking surface, so flushing is
+            # optional there.  The surrounding transaction still commits the
+            # event atomically in production.
+            flush = getattr(db, "flush", None)
+            if flush is not None:
+                flush()
             if check_owner is not None:
                 check_owner()
 
@@ -192,7 +199,9 @@ class Ledger(WorkerDirectory):
                 return msg_to_view(row), False
             row.status = "aborted"
             db.add(S.Event(id=f"evt_stop_{uuid.uuid4().hex[:12]}", kind="turn_stop_requested", notify=False, summary="停止指定回合", detail={"turn_id": turn_id}, actor="user", occurred_at=utcnow(), ingested_at=utcnow()))
-            db.flush()
+            flush = getattr(db, "flush", None)
+            if flush is not None:
+                flush()
             if check_owner is not None:
                 check_owner()
             return msg_to_view(row), True

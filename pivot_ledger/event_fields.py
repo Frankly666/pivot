@@ -24,6 +24,12 @@ def event_diff_fields(detail: dict | None) -> dict[str, object]:
     return out
 
 
+def event_payload(event: object) -> dict:
+    """Return the already-redacted event payload for a projection helper."""
+    value = getattr(event, "detail", None)
+    return value if isinstance(value, dict) else {}
+
+
 def is_reasoning_detail(detail: dict | None) -> bool:
     """True only for a worker event whose detail came from a real `type=thinking` frame."""
     return isinstance(detail, dict) and detail.get("kind") == "reasoning" and isinstance(detail.get("text"), str) and bool(detail["text"].strip())
@@ -43,4 +49,22 @@ def event_reasoning_fields(detail: dict | None) -> dict[str, object]:
     return {
         "thinking": detail["text"],
         "thinking_duration_ms": dur if isinstance(dur, int) and not isinstance(dur, bool) and dur >= 0 else None,
+    }
+
+
+def event_status_fields(detail: dict | None, task_state: str) -> dict[str, object]:
+    """Expose when a coordination retry preserved a terminal delivery.
+
+    The failure remains in the immutable event log, while the card's terminal
+    state remains authoritative. The explicit flag lets clients present that
+    audit row as historical context instead of a second, contradictory verdict.
+    """
+    d = detail if isinstance(detail, dict) else {}
+    return {
+        "superseded": bool(
+            task_state == "done"
+            and d.get("stage") == "汇总"
+            and d.get("retry") is True
+            and d.get("preserved") is True
+        ),
     }

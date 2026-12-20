@@ -19,8 +19,7 @@ def valid_pin(value):
 
 def task_pin(job, task):
     pin = job.envelope.get("repo")
-    return (
-        pin
-        if valid_pin(pin) and pin == task.dispatch_spec.get("repo_pin") and pin["key"] == task.repo
-        else None
-    )
+    if not valid_pin(pin) or pin["key"] != task.repo:
+        return None
+    declared = (task.dispatch_spec or {}).get("repo_pin")
+    return pin if declared is None or pin == declared else None

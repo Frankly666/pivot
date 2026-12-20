@@ -227,10 +227,16 @@ export default function Daily() {
   useEffect(() => {
     tabState.setItem(threadKey,id)
     const abort = new AbortController()
+    let timedOut = false
+    const timeout = window.setTimeout(() => {
+      timedOut = true
+      abort.abort('timeout')
+    }, 15_000)
     void api.threads(abort.signal).then(rows => {
       list(rows); setError(false); setThreadsReady(true)
-    }).catch(() => { if (!abort.signal.aborted) setError(true) })
-    return () => abort.abort()
+    }).catch(() => { if (!abort.signal.aborted || timedOut) setError(true) })
+      .finally(() => window.clearTimeout(timeout))
+    return () => { window.clearTimeout(timeout); abort.abort() }
   },[id,rev])
   const [threadCount, setThreadCount] = useState(THREAD_BATCH)
   const selected = threads.find(t => t.id === id)
@@ -311,6 +317,11 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
     let alive = true
     let sequence = 0
     const abort = new AbortController()
+    let timedOut = false
+    const timeout = window.setTimeout(() => {
+      timedOut = true
+      abort.abort('timeout')
+    }, 15_000)
     const sync = async () => {
       const seq = ++sequence
       try {
@@ -318,12 +329,12 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
         if (!alive || seq !== sequence) return
         confirm(messages); update(messages); setReady(true); disconnect(false)
         if (messages.length) reload()
-      } catch { if (alive && seq === sequence) disconnect(true) }
+      } catch { if (alive && seq === sequence && (!abort.signal.aborted || timedOut)) disconnect(true) }
     }
     resync.current = sync
     void sync()
     const close = api.followDaily(id, sync, (turn,text) => delta({turn,text}), () => disconnect(true))
-    return () => { alive=false; abort.abort(); close() }
+    return () => { alive=false; window.clearTimeout(timeout); abort.abort(); close() }
   }, [id, revision, reload, confirm])
   useEffect(() => {
     if (!active && !waiting && !recovered.length) return

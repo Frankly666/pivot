@@ -25,6 +25,10 @@ from tests.test_release_web_update import BIND, OTHER, terminal, wait_for
 
 @pytest.fixture
 def installation(tmp_path, monkeypatch):
+    # Each fixture is a different synthetic repository with the same tag and
+    # release ID. Keep immutable evidence reuse strictly inside one fixture.
+    for cached in (pivot._proof_bytes, pivot._release_target):
+        cached.cache_clear()
     sample_source = sample.SignedSnapshot()
     # Reuse synthetic application files; no Ed25519 signing or private keys in these cases.
     monkeypatch.setattr(sample_source, "run_openssl", lambda *a: None)
@@ -144,6 +148,8 @@ def installation(tmp_path, monkeypatch):
                               first=first, asset=asset, requests=requests, calls=calls)
     finally:
         sample_source.doCleanups()
+        for cached in (pivot._proof_bytes, pivot._release_target):
+            cached.cache_clear()
 
 
 def opts(i):
@@ -210,7 +216,8 @@ def test_initialize_and_recover_authenticated_slot(installation, monkeypatch):
     i.args.check = True
     init.initialize(i.args)
     assert not any(i.root.iterdir())
-    assert i.calls == [pivot.INDEX, pivot.BUNDLE, i.asset, pivot.INDEX, pivot.BUNDLE]
+    assert i.calls == [pivot.INDEX, pivot.BUNDLE, i.asset]
+    assert i.requests.count("/releases/latest") == 3  # approval, download and final admission
     i.args.check = False
     init.initialize(i.args)
     for path, mode in {"lock": 0o600, "releases": 0o710, "rpc": 0o750, "controller": 0o700,
@@ -426,13 +433,21 @@ def fake_admin(path, *, admin, maximum):
         yield src.fileno(), {"sha256": sha(path.read_bytes()), "size": path.stat().st_size}
 
 
-def test_offline_gh_is_pinned_and_bound(tmp_path, monkeypatch):
+@pytest.mark.parametrize("managed", [False, True])
+def test_offline_gh_is_pinned_and_bound(tmp_path, monkeypatch, managed):
     gh, roots = tmp_path / "gh", tmp_path / "roots"
     gh.write_bytes(b"gh fixture")
     roots.write_bytes(b"root fixture")
     policy = SimpleNamespace(gh=gh, gh_sha256=sha(gh.read_bytes()), trusted_root=roots,
                              trusted_root_sha256=sha(roots.read_bytes()))
-    monkeypatch.setattr(pivot, "regular", fake_admin)
+    policy._managed_verifiers = managed
+
+    def verifier_files(path, *, admin, maximum):
+        assert admin is (not managed)
+        assert path in (gh, roots)
+        return fake_admin(path, admin=True, maximum=maximum)
+
+    monkeypatch.setattr(pivot, "regular", verifier_files)
     raw, proof = b"index", b"fixture\n"
     ref = "refs/tags/v" + sample.VERSION
     cert = dict(issuer="https://token.actions.githubusercontent.com", runnerEnvironment="github-hosted",

@@ -935,7 +935,7 @@ def main():
         if name in ("verify-build", "verify-remote"):
             proof.add_argument("--run-id", type=int, required=name == "verify-build",
                                help="independently approved Actions run (mandatory for unpublished candidates)")
-    pub = sub.add_parser("promote", help="verify and publish a normal candidate GitHub Release")
+    pub = sub.add_parser("promote", help="inspect a legacy GitHub Release plan")
     pub.add_argument("--repo", required=True, type=Path)
     pub.add_argument("--version", required=True)
     pub.add_argument("--commit", required=True)
@@ -945,6 +945,8 @@ def main():
     pub.add_argument("--execute", action="store_true")
     pub.add_argument("--confirm")
     args = parser.parse_args()
+    if args.command == "promote" and args.execute:
+        parser.error("legacy publishing retired. Use ./pivot release")
     try:
         if args.command == "preflight-kind":
             print(preflight_kind(args.repo, args.commit, args.previous_index))

@@ -34,11 +34,17 @@ function LocalCapabilities() {
   useEffect(() => {
     const controller = new AbortController()
     const signal = controller.signal
+    let timedOut = false
+    const timeout = window.setTimeout(() => {
+      timedOut = true
+      controller.abort('timeout')
+    }, 15_000)
     setError('')
     void Promise.all([api.capabilities(false, signal), api.capabilities(true, signal)]).then(([rows, builtins]) => {
       if (!signal.aborted) { setLibrary(rows); setCatalog(builtins) }
-    }).catch(err => { if (!signal.aborted) setError(errorText(err)) })
-    return () => controller.abort()
+    }).catch(err => { if (!signal.aborted || timedOut) setError(timedOut ? '读取能力库超时，请重试' : errorText(err)) })
+      .finally(() => window.clearTimeout(timeout))
+    return () => { window.clearTimeout(timeout); controller.abort() }
   }, [api, reload])
   function toggle(key: string) { setError(''); show(open === key ? '' : key) }
   async function write(entry: CapabilityDefinition, change: CapabilityWrite, editing = false) {
@@ -188,11 +194,17 @@ function CloudCapabilitiesPage() {
   useEffect(() => {
     const controller = new AbortController()
     const signal = controller.signal
+    let timedOut = false
+    const timeout = window.setTimeout(() => {
+      timedOut = true
+      controller.abort('timeout')
+    }, 15_000)
     setError('')
     void api.cloudCapabilities(signal).then(next => {
       if (!signal.aborted) setSnapshot(next)
-    }).catch(err => { if (!signal.aborted) setError(errorText(err)) })
-    return () => controller.abort()
+    }).catch(err => { if (!signal.aborted || timedOut) setError(timedOut ? '读取能力目录超时，请重试' : errorText(err)) })
+      .finally(() => window.clearTimeout(timeout))
+    return () => { window.clearTimeout(timeout); controller.abort() }
   }, [api, reload])
 
   async function readBack() {

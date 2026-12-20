@@ -780,6 +780,11 @@
             "title": "Summary",
             "type": "string"
           },
+          "superseded": {
+            "default": false,
+            "title": "Superseded",
+            "type": "boolean"
+          },
           "thinking": {
             "anyOf": [
               {

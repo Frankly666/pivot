@@ -210,8 +210,11 @@ def _defer_card_failure(db, card, message, plan, followers):
         plan.reply = scope + '处理失败，新要求未生效。上次交付保持不变。' + (
             '将自动重试。' if retry else '请重新发送本次要求。')
     kind = plan.failure_kind if plan.failure_kind in ('config', 'timeout', 'model', 'schema', 'ledger') else 'other'
-    event(db, card, 'coordination_failed', plan.reply, turn=plan.turn_id,
-          stage=stage, failures=count, retry=retry, failure_kind=kind)
+    detail = dict(turn=plan.turn_id, stage=stage, failures=count, retry=retry,
+                  failure_kind=kind)
+    if keep_delivery:
+        detail['preserved'] = True
+    event(db, card, 'coordination_failed', plan.reply, **detail)
     if keep_delivery and not retry:
         return _publish_commit(db, message, followers, plan, TurnPublication(status='failed'), card, plan.reply)
     if retry:

@@ -9,7 +9,7 @@ import { ProbeActions } from './ProbeActions'
 import { TaskEquipment } from './TaskEquipment'
 import { closeDetails, DetailNotice, EventEvidence, type DetailState } from './EventEvidence'
 import { Report } from './TaskBrief'
-import { abnormal, alerts, durationLabel, formatOffset, taskFlow, progressFromOrderedEvents, type FlowLease } from './taskFlowModel'
+import { abnormal, alerts, durationLabel, formatOffset, supersededEvent, taskFlow, progressFromOrderedEvents, type FlowLease } from './taskFlowModel'
 import { LiveElapsed, TaskProgressSummary } from './TaskProgressStrip'
 import './taskFlow.css'
 
@@ -94,10 +94,11 @@ export function TaskFlow({ gates = [], item, events, detailState = 'ready', paus
     </div>}
     <ol key={scope} ref={list} start={history.start + 1} aria-label="执行事件">{history.shown.map(({ event: e, lane, tracks }) => {
       const start = e.kind === 'job_leased'
-      const alert = abnormal(e.kind)
+      const historical = supersededEvent(item, e)
+      const alert = !historical && abnormal(e.kind)
       const name = workers.find(w => w.id === lane?.actor)?.name || (start && /^Worker (.+) 已领取任务$/.exec(e.summary)?.[1]) || lane?.actor
       const Icon = alert ? AlertTriangle : start ? Monitor : e.thinking ? Brain : e.kind === 'completed' ? Check : e.kind === 'artifact_registered' ? FileText : GitBranch
-      const title = alerts.has(e.kind) ? '探针拦截' : start ? name : e.thinking ? '思考' : eventLabel(e.kind)
+      const title = historical ? '协调记录' : alerts.has(e.kind) ? '探针拦截' : start ? name : e.thinking ? '思考' : eventLabel(e.kind)
       const summary = displaySummary(e.summary)
       const candidates = lane ? walkers.filter(w => lane.job ? w.job_id === lane.job : w.worker_id === lane.actor) : []
       const target = candidates.length === 1 ? candidates[0] : undefined

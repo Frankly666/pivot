@@ -1,4 +1,4 @@
-"""One-command stable release. Isolated host acceptance remains an independent opt-in tool."""
+"""Read-only diagnostics for previous GitHub releases. Use ./pivot release for production."""
 import argparse
 import base64
 from contextlib import contextmanager, suppress
@@ -2029,7 +2029,7 @@ def release(args):
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
-    stable = sub.add_parser("release", help="build and publish one normal release from clean main")
+    stable = sub.add_parser("release", help="legacy diagnostics, --dry-run only")
     stable.add_argument("version", help="X.Y.Z")
     stable.add_argument("--repo", default=".")
     stable.add_argument("--gh", default=shutil.which("gh") or "gh")
@@ -2070,6 +2070,9 @@ def safe_error(error):
 def main():
     parser = build_parser()
     args = parser.parse_args()
+    if (args.command == "accept" or args.command == "tag" and args.execute
+            or args.command == "release" and not args.dry_run):
+        parser.error("legacy publishing and isolated-host execution retired. Use ./pivot release")
     try:
         result = args.function(args)
         return result if isinstance(result, int) else 0

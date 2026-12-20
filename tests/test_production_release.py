@@ -120,6 +120,28 @@ def test_heartbeat_requires_the_restarted_enrolled_worker(slots, monkeypatch):
     assert host.heartbeat(now) == now
 
 
+def test_artifact_store_rejects_missing_or_mismatched_historical_reference(slots):
+    blobs = slots.root / ".artifacts/blobs"
+    blobs.mkdir(parents=True)
+    payload = b"report"
+    import hashlib
+    good = hashlib.sha256(payload).hexdigest()
+    (blobs / good).write_bytes(payload)
+
+    class Result:
+        def __init__(self, rows): self.rows = rows
+        def __iter__(self): return iter(self.rows)
+
+    class Db:
+        def execute(self, query):
+            return Result([([{"sha256": good}],)] if "tasks" in query else [([],)])
+
+    assert host.verify_artifact_store(Db()) == 1
+    (blobs / good).write_bytes(b"changed")
+    with pytest.raises(RuntimeError, match="artifact_gap"):
+        host.verify_artifact_store(Db())
+
+
 def test_exclusive_check_rejects_in_flight_work_before_signalling(slots, monkeypatch):
     from contextlib import nullcontext
     monkeypatch.setattr(host, "database", lambda: nullcontext(None))
@@ -258,3 +280,33 @@ def test_resident_socket_reuses_process_and_requires_matching_receipt(slots, mon
         finally:
             with contextlib.suppress(OSError):
                 host.rpc({"action": "retire"}, timeout=3)
+
+
+def test_private_target_is_used_without_mixing_environment_overrides(tmp_path, monkeypatch):
+    directory = tmp_path.resolve()
+    monkeypatch.setattr(cli, "OUTPUT", directory)
+    profile = directory / "target.json"
+    profile.write_text(json.dumps({"PIVOT_PRODUCTION_SSH": "approved", "PIVOT_PRODUCTION_ROOT": "/opt/pivot",
+                                   "PIVOT_PRODUCTION_URL": "https://example.invalid/pivot2/"}))
+    profile.chmod(0o600)
+    ssh, root, _ = cli.target({})
+    assert ssh[-1] == "approved" and root == "/opt/pivot"
+    with pytest.raises(RuntimeError, match="missing"):
+        cli.target({"PIVOT_PRODUCTION_SSH": "other"})
+    profile.chmod(0o644)
+    with pytest.raises(RuntimeError, match="unsafe"):
+        cli.target({})
+
+
+@pytest.mark.parametrize("script,cmd", [
+    ("pivot_release_flow.py", ["release", "0.1.40"]),
+    ("pivot_release_flow.py", ["accept", "--version", "0.1.40", "--commit", "x", "--state", ".", "--run-id", "1"]),
+    ("pivot_release_flow.py", ["tag", "--version", "0.1.40", "--commit", "x", "--state", ".", "--execute"]),
+    ("pivot_github_native_release.py", ["promote", "--version", "0.1.40", "--commit", "x", "--repo", ".",
+                                        "--run-id", "1", "--directory", ".", "--gh", ".", "--execute"]),
+])
+def test_retired_cli_writes_stop_before_remote_access(script, cmd):
+    import subprocess
+    import sys
+    result = subprocess.run([sys.executable, cli.ROOT / "scripts" / script, *cmd], capture_output=True)
+    assert result.returncode == 2 and b"Use ./pivot release" in result.stderr

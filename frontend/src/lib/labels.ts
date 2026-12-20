@@ -42,6 +42,7 @@ const EVENT_LABELS: Readonly<Record<string, string>> = {
   task_created: '创建任务',
   job_leased: 'Worker 领取',
   coordination: '协调决策',
+  coordination_failed: '协调失败',
   job_reassigned: '重新分配',
   job_dispatched: '派发步骤',
   probe_corrected: '探针纠偏',
