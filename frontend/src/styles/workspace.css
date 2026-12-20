@@ -163,7 +163,7 @@
 .quick-dispatch textarea { display: block; width: 100%; background: transparent; border: 0; padding: 0; outline: none; color: var(--ds-foreground, var(--text-primary)); font-size: 13px; line-height: 20px; min-height: 38px; max-height: 140px; resize: none; }
 .quick-dispatch textarea::placeholder, .quick-dispatch__bar { color: var(--ds-muted-foreground, var(--text-secondary)); }
 .quick-dispatch__bar { display: flex; align-items: center; justify-content: space-between; font-size: 11px; margin-top: 6px; }
-.quick-dispatch button { display: grid; place-items: center; color: var(--ds-page-canvas, var(--surface)); background: var(--ds-foreground, var(--text-primary)); width: 26px; height: 26px; border-radius: 50%; cursor: pointer; transition: opacity var(--p2-response) var(--p2-ease); }
+.quick-dispatch .quick-dispatch__send { display: grid; place-items: center; color: var(--ds-page-canvas, var(--surface)); background: var(--ds-foreground, var(--text-primary)); width: 26px; height: 26px; border-radius: 50%; cursor: pointer; transition: opacity var(--p2-response) var(--p2-ease); }
 .quick-dispatch button:enabled:hover { opacity: .88; }
 .quick-dispatch button:enabled:active { opacity: .72; }
 .quick-dispatch button:disabled { opacity: .42; cursor: default; }
@@ -186,7 +186,7 @@
   .sa41-shell .mc-rail :is(.mc-rail__space, .mc-rail__icon) { width:44px; height:44px }
 }
 .sa41-shell .sa41-card { margin:0; border-radius:0; box-shadow:none }
-.sa41-shell .mc-rail { padding-top:12px; background:var(--ds-page-canvas); border-right:1px solid var(--pivot-hairline) }
+.sa41-shell .mc-rail { padding-top:12px; background:var(--p2-surface); border-right:1px solid var(--p2-divider) }
 .sa41-shell .mc-rail__spaces { gap:4px; margin-top:6px }
 .sa41-shell .mc-rail__space-label { font-size:12px; line-height:14px; letter-spacing:.04em; font-weight:500 }
 .pivot-workspace .col__title { font-size:13px }
@@ -226,7 +226,7 @@
 }
 /* Keep the glyph inset independent of the rail hit area and brand marks. */
 .sa41-shell .mc-rail__space > .mc-rail__glyph { display:block; flex:none; margin-block:1px; stroke-width:var(--p2-stroke, 1.65) }
-.sa41-shell :is(button,a,select,summary):focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+/* Focus rings are owned by product-system.css (one 2px --p2-ring treatment). */
 /* Use Pivot's reading colours as inputs to Orca's own appearance formulas.
    The transcript, composer and portalled menus need the same sources. */
 :is([data-orca-chat], [data-orca-chat-portal]) {

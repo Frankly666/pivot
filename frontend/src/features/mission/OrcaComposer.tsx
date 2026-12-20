@@ -337,8 +337,8 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
         <WorkerModel choice={composer.choice} offline={offline} />
       </Suspense> },
   ] : []
-  const machineControl: ComposerControl | null = composer && !composer.daily && !todo ? {
-    id: 'machine', content: <button type="button" aria-label="机器操作" title="受控机器操作" className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground" onClick={() => setMachineOpen(value => !value)} aria-expanded={machineOpen}><Wrench size={15} aria-hidden /></button>, priority: 2,
+  const machineControl: ComposerControl | null = composer?.machineOperation && !composer.daily && !todo ? {
+    id: 'machine', content: <button type="button" data-machine-trigger="" aria-label="机器操作" title="受控机器操作" className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground" onClick={() => setMachineOpen(value => !value)} aria-expanded={machineOpen}><Wrench size={15} aria-hidden /></button>, priority: 2,
   } : null
   return (
     <div data-composer-field="" data-composer-state={state} className="@container/composer-field shrink-0 bg-chat-pane">

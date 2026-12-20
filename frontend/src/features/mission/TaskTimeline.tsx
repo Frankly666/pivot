@@ -11,7 +11,7 @@
  * No diff module is invented: `CodeChangeCard` needs a real path/+N·−M event schema.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Wrench } from 'lucide-react'
 import type { TaskEventDto } from '../../contracts/api'
 import { actorLabel, eventLabel, formatClock, isHeartbeatEvent, sortEvents } from '../../lib/labels'
@@ -22,6 +22,7 @@ import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
 import type { TaskProgress } from './taskFlowModel'
 import { TaskProgressStrip, TaskProgressSummary } from './TaskProgressStrip'
 import type { GateDto, WorkItemDto } from '../../contracts/api'
+import './taskTimeline.css'
 
 export const TIMELINE_COLLAPSED = 8
 
@@ -60,6 +61,12 @@ export function DiffStatLabel({ hint }: { readonly hint: DiffHint }) {
   )
 }
 
+function stepTone(event: TaskEventDto): 'danger' | 'ok' | 'active' | 'neutral' {
+  if (workGroupFailure(event.summary) || workGroupFailure(event.kind)) return 'danger'
+  if (event.kind === 'completed') return 'ok'
+  if (isToolEvent(event.kind)) return 'active'
+  return 'neutral'
+}
 
 function WorkGroupItems({ event }: { readonly event: TaskEventDto }) {
   const hint = readDiffHint(event)
@@ -90,6 +97,7 @@ function WorkGroupItems({ event }: { readonly event: TaskEventDto }) {
 function ToolActivityCard({ event }: { readonly event: TaskEventDto }) {
   const reduce = useReduceMotion()
   const [open, setOpen] = useState(false)
+  const detailId = useId()
   // A running tool opens once; after the user toggles, later events never force it open again.
   const userToggled = useRef(false)
   const autoExpanded = useRef(false)
@@ -107,21 +115,23 @@ function ToolActivityCard({ event }: { readonly event: TaskEventDto }) {
   // The ledger event is a finished step: STATES.md says tool completion loses the live dot.
   // Only an event kind carrying an explicit running status may show 进行中 + live.
   const running = isToolEventRunning(event)
+  const failed = workGroupFailure(event.summary) || workGroupFailure(event.kind)
   return (
-    <div className="tool-activity-card" data-event-kind={event.kind} data-tool-card-open={open}>
-      <button type="button" className="tool-activity-card__head" aria-expanded={open} onClick={toggle}>
-        <Wrench size={14} aria-hidden="true" />
+    <div className="tool-activity-card" data-event-kind={event.kind} data-tool-card-open={open} data-tone={failed ? 'danger' : 'neutral'}>
+      <button type="button" className="tool-activity-card__head" aria-expanded={open} aria-controls={detailId} onClick={toggle}>
+        <Wrench size={16} aria-hidden="true" />
         <span className="tool-activity-card__name">{label}</span>
         <span className="tool-activity-card__line">{toolLine(event.summary)}</span>
         {hint?.path ? <span className="tool-activity-card__path">{hint.path}</span> : null}
         {hint ? <DiffStatLabel hint={hint} /> : <span className="diff-stat is-unavailable" data-diff-stat="unavailable" aria-label="该事件未上报差异统计">无差异统计</span>}
         {running ? <span className="tool-activity-card__live" aria-label="进行中"><i aria-hidden="true" />进行中</span> : null}
-        <ChevronRight size={13} className="tool-activity-card__chevron" aria-hidden="true" />
+        <ChevronRight size={16} className="tool-activity-card__chevron" aria-hidden="true" />
       </button>
       <AnimatePresence initial={false}>
         {open ? (
           <motion.div
             key="tool-detail"
+            id={detailId}
             className="tool-activity-card__detail"
             initial={reduce ? false : dialogueMotion.strip.initial}
             animate={dialogueMotion.strip.animate}
@@ -133,7 +143,7 @@ function ToolActivityCard({ event }: { readonly event: TaskEventDto }) {
           </motion.div>
         ) : null}
       </AnimatePresence>
-      <button type="button" className="tool-activity-card__toggle" aria-expanded={open} onClick={toggle}>{open ? '收起' : '展开'}</button>
+      <button type="button" className="tool-activity-card__toggle" aria-expanded={open} aria-controls={detailId} onClick={toggle}>{open ? '收起' : '展开'}</button>
     </div>
   )
 }
@@ -155,29 +165,32 @@ export function TaskTimeline({ events, item, progress, gates = [], connected = t
     : item && <TaskProgressStrip item={item} events={events} gates={gates} connected={connected} paused={paused} detailState={detailState} />
   const activity = !summary && steps.findLast(event => isToolEvent(event.kind))
   if (steps.length === 0) {
-    return <>{summary}<p className="timeline__empty" data-task-timeline="empty">还没有执行步骤。</p></>
+    return <>{summary}<p className="timeline__empty" role="status" data-task-timeline="empty">还没有执行步骤。</p></>
   }
   return (
     <div className="timeline" data-task-timeline={history.expanded ? 'expanded' : 'collapsed'}>
       {summary}
       {activity && (
         <div className="worker-strip" data-task-worker-strip>
-          <Wrench size={14} aria-hidden="true" />
+          <Wrench size={16} aria-hidden="true" />
           <span>工作机 {activity.actor.startsWith('wrk_') && <strong>{activity.actor}</strong>} 已领取任务</span>
         </div>
       )}
       <EarlierRows history={history} noun="步骤">
         {!history.expanded && history.count === history.start ? `展开全部 ${steps.length} 条` : undefined}
       </EarlierRows>
-      <ol className="timeline__list" start={history.start + 1}>
+      <ol className="timeline__list" start={history.start + 1} aria-label="执行步骤">
         {history.shown.map((event) => {
           if (isToolEvent(event.kind)) {
-            return <li key={event.id} className="timeline__step is-tool" data-event-kind={event.kind}><span className="timeline__kind">{eventLabel(event.kind)}</span><span className="timeline__summary"><ToolActivityCard event={event} /></span></li>
+            return <li key={event.id} className="timeline__step is-tool" data-event-kind={event.kind} data-tone={stepTone(event)}>
+              <span className="timeline__kind">{eventLabel(event.kind)}</span>
+              <span className="timeline__summary"><ToolActivityCard event={event} /></span>
+            </li>
           }
           const actor = actorLabel(event.actor)
           const time = formatClock(event.occurred_at)
           return (
-            <li key={event.id} className="timeline__step" data-event-kind={event.kind}>
+            <li key={event.id} className="timeline__step" data-event-kind={event.kind} data-tone={stepTone(event)}>
               <span className="timeline__kind">{eventLabel(event.kind)}</span>
               <span className="timeline__summary"><InlineMarkdown text={event.summary} /></span>
               {actor ? <span className="timeline__actor">{actor}</span> : null}

@@ -1,0 +1,37 @@
+/* Worker dock chip and roster rows: 36px desktop / 44px touch targets, one focus ring. */
+[data-worker-dock-chip] [data-worker-dock-pill].orca-worker-dock__pill {
+  min-height: 36px;
+  cursor: pointer;
+}
+
+[data-worker-dock-chip] [data-worker-dock-pill].orca-worker-dock__pill:focus-visible {
+  outline: var(--p2-focus-width, 2px) solid var(--p2-ring, var(--focus-ring, currentColor));
+  outline-offset: -2px;
+}
+
+[data-worker-dock-row] .orca-worker-dock__row-open {
+  min-height: 36px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+[data-worker-dock-row] .orca-worker-dock__row-open:focus-visible {
+  outline: var(--p2-focus-width, 2px) solid var(--p2-ring, var(--focus-ring, currentColor));
+  outline-offset: -2px;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  [data-worker-dock-chip] [data-worker-dock-pill].orca-worker-dock__pill {
+    min-height: 44px;
+    padding-inline: 14px;
+  }
+  [data-worker-dock-panel] [data-worker-dock-row] .orca-worker-dock__row-open {
+    min-height: 44px;
+    padding-block: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-worker-dock-chip] [data-worker-dock-pill].orca-worker-dock__pill,
+  [data-worker-dock-row] .orca-worker-dock__row-open { transition: none; }
+}

@@ -4,9 +4,10 @@ import { isCloud, isIntranetHttp } from '../../lib/cloud'
 import { CloudSetup } from './CloudSetup'
 /** Full workspace navigation follows Orca SettingsSidebar and SettingsHeader. */
 import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, RefreshCw, Search, X } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Loader2, RefreshCw, Search, X } from 'lucide-react'
 import './phone-settings.css'
 import './selection-controls.css'
+import './settings-shell.css'
 import { AppearanceSelect } from './appearanceControls'
 import { SETTINGS_PANES } from '../../registry/settings'
 import type { ScreenProps } from '../../registry/types'
@@ -69,22 +70,31 @@ function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispa
 
   return (
     <section className="brain-card" data-settings-anchor="main-brain-model"
-      data-mc="main-brain-model" aria-label="主脑对话">
+      data-mc="main-brain-model" data-busy={busy || undefined} aria-label="主脑对话"
+      aria-busy={busy || undefined}>
       <div className="brain-card__heading">
-        <h2>主脑模型</h2>
+        <div className="brain-card__title">
+          <h2>主脑模型</h2>
+          <p>负责对话和任务分派，不改变工作机的执行模型。</p>
+        </div>
         <button type="button" aria-label="刷新模型目录" aria-disabled={busy}
-          className="agent-header-btn" onClick={() => void update()}>
-          <RefreshCw size={14} aria-hidden="true" className={request?.phase === 'refreshing' ? 'animate-spin' : undefined} />
+          className="agent-header-btn" disabled={busy} onClick={() => void update()}>
+          {request?.phase === 'refreshing'
+            ? <Loader2 size={16} aria-hidden="true" className="animate-spin" />
+            : <RefreshCw size={16} aria-hidden="true" />}
           {request?.phase === 'refreshing' ? '刷新中…' : '刷新模型目录'}
         </button>
       </div>
-      <p>负责对话和任务分派，不改变工作机的执行模型。</p>
       <div className="brain-card__control" data-settings-anchor="model">
         <AppearanceSelect ariaLabel="主脑模型" describedBy={statusId} value={model}
           placeholder={model ? modelLabel(model) : '未选择模型'} disabled={!options.length} busy={busy}
           options={options} minMenuWidth={310} onChange={(value) => void update(value)} />
         <div className="brain-card__feedback">
-          <span id={statusId} role={failed ? 'alert' : 'status'}>{notice}</span>
+          <span id={statusId} className="p2-field-feedback" data-tone={failed ? 'danger' : request?.phase === 'saved' ? 'ok' : 'neutral'}
+            role={failed ? 'alert' : 'status'}>
+            <i className="p2-status__dot" aria-hidden="true" />
+            {notice}
+          </span>
           {failed && <button type="button" onClick={() => void update(retryModel)}
             title={retryModel ? modelLabel(retryModel) : undefined}>
             {retryModel ? '重试保存' : '重试刷新'}
@@ -175,22 +185,26 @@ export default function SettingsPage({
     setQuery('')
   }
 
+  const currentGroup = groups.find((g) => g.entries.some((e) => e.id === activeId))?.label
+
   return (
     <div
-      className="settings-page"
+      className="settings-page p2-settings"
       data-mc="settings"
+      data-pane={current?.id}
       role="region"
       aria-label="设置"
     >
-      <aside className="settings-page__nav" aria-label="设置" data-search-open={searchOpen}>
-        <div className="settings-page__nav-head">
-          <button type="button" className="settings-back" onClick={onClose}>
-            <ArrowLeft size={16} />返回工作区
+      <aside className="settings-page__nav p2-settings__nav" aria-label="设置" data-search-open={searchOpen}>
+        <div className="settings-page__nav-head p2-settings__nav-head">
+          <button type="button" className="settings-back p2-settings__back" aria-label="返回工作区" onClick={onClose}>
+            <ArrowLeft size={16} aria-hidden="true" />
+            <span>返回工作区</span>
           </button>
         </div>
 
         {/* Multica: mobile <select> nav (md:hidden) */}
-        <div className="settings-page__mobile-nav">
+        <div className="settings-page__mobile-nav p2-settings__mobile-nav">
           <label className="sr-only" htmlFor="settings-navigation">前往设置页面</label>
           <select
             id="settings-navigation"
@@ -219,76 +233,86 @@ export default function SettingsPage({
               requestAnimationFrame(() => searchInput.current?.focus())
             }
           }}>
-          {searchOpen ? <X size={18} /> : <Search size={18} />}
+          {searchOpen ? <X size={16} /> : <Search size={16} />}
         </button>
-        <div className="settings-page__search" id="settings-search">
-          <Search aria-hidden="true" className="settings-page__search-icon" size={16} />
-          <input
-            ref={searchInput}
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return
-              if (event.key === 'ArrowDown') {
-                event.preventDefault()
-                setActiveResult((c) => Math.min(c + 1, Math.max(results.length - 1, 0)))
-              } else if (event.key === 'ArrowUp') {
-                event.preventDefault()
-                setActiveResult((c) => Math.max(c - 1, 0))
-              } else if (event.key === 'Enter') {
-                event.preventDefault()
-                openResult(activeResult)
-              } else if (event.key === 'Escape' && !query && searchOpen) {
-                event.preventDefault()
-                closeSearch()
-              } else if (event.key === 'Escape' && query) {
-                event.preventDefault()
-                setQuery('')
-              }
-            }}
-            placeholder="搜索设置"
-            aria-label="搜索设置"
-            role="combobox" aria-autocomplete="list" aria-expanded={Boolean(query)}
-            aria-activedescendant={results[activeResult] ? `settings-hit-${activeResult}` : undefined}
-            aria-controls={query ? 'settings-search-results' : undefined}
-            className="settings-page__search-input"
-          />
-          {query ? (
-            <button
-              type="button"
-              className="settings-page__search-clear"
-              aria-label="清除搜索"
-              onClick={() => setQuery('')}
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          ) : null}
+        <div className="p2-settings__search-wrap">
+          <div className="settings-page__search p2-settings__search" id="settings-search">
+            <Search aria-hidden="true" className="settings-page__search-icon" size={16} />
+            <input
+              ref={searchInput}
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault()
+                  setActiveResult((c) => Math.min(c + 1, Math.max(results.length - 1, 0)))
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  setActiveResult((c) => Math.max(c - 1, 0))
+                } else if (event.key === 'Enter') {
+                  event.preventDefault()
+                  openResult(activeResult)
+                } else if (event.key === 'Escape' && !query && searchOpen) {
+                  event.preventDefault()
+                  closeSearch()
+                } else if (event.key === 'Escape' && query) {
+                  event.preventDefault()
+                  setQuery('')
+                }
+              }}
+              placeholder="搜索设置"
+              aria-label="搜索设置"
+              role="combobox" aria-autocomplete="list" aria-expanded={Boolean(query)}
+              aria-activedescendant={results[activeResult] ? `settings-hit-${activeResult}` : undefined}
+              aria-controls={query ? 'settings-search-results' : undefined}
+              className="settings-page__search-input"
+            />
+            {query ? (
+              <button
+                type="button"
+                className="settings-page__search-clear"
+                aria-label="清除搜索"
+                onClick={() => setQuery('')}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
         </div>
 
-        <nav className="settings-page__nav-scroll" aria-label="设置">
+        <nav className="settings-page__nav-scroll p2-settings__nav-scroll" aria-label="设置">
           {query ? (
-            <div className="settings-page__search-results">
+            <div className="settings-page__search-results p2-settings__results">
               <p className="settings-page__search-status" role="status">
                 {results.length > 0 ? `${results.length} 条结果` : '无匹配设置'}
               </p>
-              <ul id="settings-search-results" role="listbox" aria-label="搜索设置">
-                {results.map((hit, position) => (
-                  <li role="none" key={hit.id}>
-                    <button
-                      type="button"
-                      role="option" id={`settings-hit-${position}`} tabIndex={-1}
-                      aria-selected={position === activeResult}
-                      className={`settings-page__search-hit${position === activeResult ? ' is-active' : ''}`}
-                      onClick={() => openResult(position)}
-                      onMouseMove={() => setActiveResult(position)}
-                    >
-                      <span className="settings-page__search-hit-title">{hit.title}</span>
-                      <span className="settings-page__search-hit-path">{hit.group}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              {results.length > 0 ? (
+                <ul id="settings-search-results" role="listbox" aria-label="搜索设置">
+                  {results.map((hit, position) => (
+                    <li role="none" key={hit.id}>
+                      <button
+                        type="button"
+                        role="option" id={`settings-hit-${position}`} tabIndex={-1}
+                        aria-selected={position === activeResult}
+                        className={`settings-page__search-hit${position === activeResult ? ' is-active' : ''}`}
+                        onClick={() => openResult(position)}
+                        onMouseMove={() => setActiveResult(position)}
+                      >
+                        <span className="settings-page__search-hit-title">{hit.title}</span>
+                        <span className="settings-page__search-hit-path">{hit.group}</span>
+                        <ChevronRight size={14} aria-hidden="true" className="p2-settings__hit-arrow" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="p2-settings__no-results">
+                  <p>没有找到与「{query.trim()}」匹配的设置。</p>
+                  <button type="button" onClick={() => setQuery('')}>清除搜索</button>
+                </div>
+              )}
             </div>
           ) : (
             groups.map((group) => (
@@ -321,31 +345,42 @@ export default function SettingsPage({
         </nav>
       </aside>
 
-      <div className="settings-page__main">
-        <header data-guide="version" className="settings-page__head" data-scrolled={scrolled}>
-          <nav aria-label="设置路径" className="prefs-path">
+      <div className="settings-page__main p2-settings__main">
+        <header data-guide="version" className="settings-page__head p2-settings__head" data-scrolled={scrolled}>
+          <nav aria-label="设置路径" className="prefs-path p2-settings__crumb">
             <span>设置</span><span aria-hidden="true">/</span>
-            <span>{groups.find((g) => g.entries.some((e) => e.id === activeId))?.label}</span>
+            <span>{currentGroup}</span>
             <span aria-hidden="true">/</span><strong aria-current="page">{current?.title}</strong>
           </nav>
-          {(!isCloud() || isIntranetHttp()) && <ReleaseStatus />}
-          {isIntranetHttp() && <ReleaseUpdate settings />}
+          <div className="p2-settings__head-actions">
+            {(!isCloud() || isIntranetHttp()) && <ReleaseStatus />}
+            {isIntranetHttp() && <ReleaseUpdate settings />}
+          </div>
         </header>
-        <div key={activeId} className="settings-page__content" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 1)}>
-          <div className="settings-page__content-inner">
-            <h1 tabIndex={-1} ref={heading}>{current?.title}</h1>
-            {onboarding?.paused && current?.id === 'appearance' &&
-              <button className="pv-reminder" onClick={onboarding.guide}>继续首次使用引导 →</button>}
-            {current?.id === 'executors' && !isCloud() && (
-              <p className="settings-page__subtitle">配置主脑模型、后台执行器档案与执行节点接入。</p>
-            )}
+        <div key={activeId} className="settings-page__content p2-settings__content" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 1)}>
+          <div className="settings-page__content-inner p2-settings__content-inner">
+            <div className="p2-settings__page-head">
+              <div>
+                <h1 tabIndex={-1} ref={heading}>{current?.title}</h1>
+                {current?.id === 'executors' && !isCloud() && (
+                  <p className="settings-page__subtitle">配置主脑模型、后台执行器档案与执行节点接入。</p>
+                )}
+              </div>
+              {onboarding?.paused && current?.id === 'appearance' &&
+                <button className="pv-reminder" onClick={onboarding.guide}>继续首次使用引导 →</button>}
+            </div>
             <SettingsHeaderContext.Provider value={true}>
               {current?.id === 'executors' && !isCloud() && (
                 <div className="brain-settings">
                   <MainBrainModelRow view={view} dispatch={dispatch} />
                 </div>
               )}
-              <Suspense fallback={<p role="status" className="settings-page__loading">加载中…</p>}>
+              <Suspense fallback={
+                <p role="status" className="settings-page__loading p2-settings__loading">
+                  <Loader2 size={16} aria-hidden="true" className="animate-spin" />
+                  加载中…
+                </p>
+              }>
                 {current?.id === 'executors' && isCloud()
                   ? <CloudSetup dispatch={dispatch} />
                   : Pane && <Pane view={view} dispatch={dispatch} {...screenProps} />}

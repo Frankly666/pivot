@@ -1,0 +1,841 @@
+{
+ "build": "index-De8ajI6_.js",
+ "tag": "1440-dark",
+ "actions": [
+  [
+   "skip",
+   true
+  ],
+  [
+   "search",
+   true
+  ],
+  [
+   "task",
+   true
+  ],
+  [
+   "todo",
+   true
+  ],
+  [
+   "menu",
+   true
+  ],
+  [
+   "对话",
+   false,
+   "target did not open"
+  ],
+  [
+   "插件",
+   false,
+   "target did not open"
+  ],
+  [
+   "定时任务",
+   false,
+   "target did not open"
+  ],
+  [
+   "Magpie 官方工作台",
+   false,
+   "target did not open"
+  ],
+  [
+   "工作台重检",
+   true
+  ],
+  [
+   "反馈问题与建议",
+   false,
+   "feedback not open"
+  ],
+  [
+   "设置",
+   false,
+   "target did not open"
+  ],
+  [
+   "外观",
+   true
+  ],
+  [
+   "安全与记忆",
+   true
+  ],
+  [
+   "执行器与模型",
+   true
+  ],
+  [
+   "工具与技能",
+   true
+  ],
+  [
+   "work",
+   true
+  ],
+  [
+   "offline",
+   true
+  ],
+  [
+   "reconnect",
+   false,
+   "not recovered"
+  ]
+ ],
+ "scans": [
+  {
+   "name": "01-board",
+   "version": "4.14.1",
+   "passedRules": 29,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "02-search",
+   "version": "4.14.1",
+   "passedRules": 30,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "03-task",
+   "version": "4.14.1",
+   "passedRules": 30,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": [
+    {
+     "rule": "label-content-name-mismatch",
+     "impact": "serious",
+     "nodes": [
+      {
+       "target": [
+        ".mobile-board-query"
+       ],
+       "checks": [
+        "label-content-name-mismatch"
+       ]
+      }
+     ]
+    },
+    {
+     "rule": "target-size",
+     "impact": "serious",
+     "nodes": [
+      {
+       "target": [
+        "button[]"
+       ],
+       "checks": [
+        "target-size",
+        "target-offset"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "04-flow",
+   "version": "4.14.1",
+   "passedRules": 30,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": [
+    {
+     "rule": "label-content-name-mismatch",
+     "impact": "serious",
+     "nodes": [
+      {
+       "target": [
+        ".mobile-board-query"
+       ],
+       "checks": [
+        "label-content-name-mismatch"
+       ]
+      }
+     ]
+    },
+    {
+     "rule": "target-size",
+     "impact": "serious",
+     "nodes": [
+      {
+       "target": [
+        "button[]"
+       ],
+       "checks": [
+        "target-size",
+        "target-offset"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "05-step",
+   "version": "4.14.1",
+   "passedRules": 30,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": [
+    {
+     "rule": "label-content-name-mismatch",
+     "impact": "serious",
+     "nodes": [
+      {
+       "target": [
+        ".mobile-board-query"
+       ],
+       "checks": [
+        "label-content-name-mismatch"
+       ]
+      }
+     ]
+    },
+    {
+     "rule": "target-size",
+     "impact": "serious",
+     "nodes": [
+      {
+       "target": [
+        "button[]"
+       ],
+       "checks": [
+        "target-size",
+        "target-offset"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "05-todo",
+   "version": "4.14.1",
+   "passedRules": 28,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": [
+    {
+     "rule": "label-content-name-mismatch",
+     "impact": "serious",
+     "nodes": [
+      {
+       "target": [
+        ".mobile-board-query"
+       ],
+       "checks": [
+        "label-content-name-mismatch"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "06-options",
+   "version": "4.14.1",
+   "passedRules": 28,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": [
+    {
+     "rule": "label-content-name-mismatch",
+     "impact": "serious",
+     "nodes": [
+      {
+       "target": [
+        ".mobile-board-query"
+       ],
+       "checks": [
+        "label-content-name-mismatch"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "07-daily",
+   "version": "4.14.1",
+   "passedRules": 28,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "08-plugins",
+   "version": "4.14.1",
+   "passedRules": 31,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "09-plans",
+   "version": "4.14.1",
+   "passedRules": 28,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "10-workbench",
+   "version": "4.14.1",
+   "passedRules": 26,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "10-recheck",
+   "version": "4.14.1",
+   "passedRules": 26,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "11-feedback",
+   "version": "4.14.1",
+   "passedRules": 15,
+   "incomplete": [],
+   "violations": []
+  },
+  {
+   "name": "12-settings",
+   "version": "4.14.1",
+   "passedRules": 30,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "13-pane",
+   "version": "4.14.1",
+   "passedRules": 30,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "14-pane",
+   "version": "4.14.1",
+   "passedRules": 28,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": [
+    {
+     "rule": "label-content-name-mismatch",
+     "impact": "serious",
+     "nodes": [
+      {
+       "target": [
+        ".p2-pref-chip"
+       ],
+       "checks": [
+        "label-content-name-mismatch"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "15-pane",
+   "version": "4.14.1",
+   "passedRules": 30,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "16-pane",
+   "version": "4.14.1",
+   "passedRules": 28,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "17-return",
+   "version": "4.14.1",
+   "passedRules": 28,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": [
+    {
+     "rule": "label-content-name-mismatch",
+     "impact": "serious",
+     "nodes": [
+      {
+       "target": [
+        ".mobile-board-query"
+       ],
+       "checks": [
+        "label-content-name-mismatch"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "18-offline",
+   "version": "4.14.1",
+   "passedRules": 27,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "19-online",
+   "version": "4.14.1",
+   "passedRules": 29,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  }
+ ],
+ "events": [
+  [
+   400,
+   "GET",
+   "entry",
+   200
+  ],
+  [
+   590,
+   "GET",
+   "v1/user/schedules/:id",
+   404
+  ],
+  [
+   604,
+   "GET",
+   "v1/user/snapshot",
+   200
+  ],
+  [
+   625,
+   "GET",
+   "v1/user/navigation",
+   404
+  ],
+  [
+   662,
+   "GET",
+   "v1/user/settings",
+   200
+  ],
+  [
+   688,
+   "GET",
+   "v1/user/stream",
+   200
+  ],
+  [
+   734,
+   "GET",
+   "v1/user/messages",
+   200
+  ],
+  [
+   4712,
+   "GET",
+   "v1/user/tasks/:id/walkers",
+   404
+  ],
+  [
+   4713,
+   "GET",
+   "v1/user/tasks/:id",
+   200
+  ],
+  [
+   4722,
+   "GET",
+   "v1/user/messages",
+   200
+  ],
+  [
+   9662,
+   "GET",
+   "v1/user/daily/:id",
+   404
+  ],
+  [
+   9666,
+   "GET",
+   "v1/user/daily",
+   404
+  ],
+  [
+   9670,
+   "GET",
+   "v1/user/daily/:id/stream",
+   404
+  ],
+  [
+   10881,
+   "GET",
+   "v1/user/plugins",
+   200
+  ],
+  [
+   12111,
+   "GET",
+   "v1/user/schedules",
+   404
+  ],
+  [
+   13026,
+   "GET",
+   "v1/user/workbench",
+   403
+  ],
+  [
+   14238,
+   "GET",
+   "v1/user/workbench",
+   403
+  ],
+  [
+   16955,
+   "GET",
+   "v1/user/release-status",
+   200
+  ],
+  [
+   20471,
+   "GET",
+   "v1/user/navigation",
+   404
+  ],
+  [
+   20472,
+   "GET",
+   "v1/user/:id",
+   404
+  ],
+  [
+   20482,
+   "GET",
+   "v1/user/executor-profiles",
+   200
+  ],
+  [
+   21621,
+   "GET",
+   "v1/user/capabilities",
+   404
+  ],
+  [
+   21621,
+   "GET",
+   "v1/user/capabilities",
+   404
+  ],
+  [
+   22448,
+   "GET",
+   "v1/user/messages",
+   200
+  ],
+  [
+   23031,
+   "GET",
+   "v1/user/stream",
+   "net::ERR_ABORTED"
+  ],
+  [
+   23048,
+   "GET",
+   "v1/user/messages",
+   "net::[redacted]"
+  ],
+  [
+   23227,
+   "GET",
+   "entry",
+   200
+  ],
+  [
+   23263,
+   "GET",
+   "v1/user/navigation",
+   "net::[redacted]"
+  ],
+  [
+   23263,
+   "GET",
+   "v1/user/snapshot",
+   "net::[redacted]"
+  ],
+  [
+   23263,
+   "GET",
+   "v1/user/settings",
+   "net::[redacted]"
+  ],
+  [
+   23562,
+   "GET",
+   "v1/user/messages",
+   "net::[redacted]"
+  ],
+  [
+   24259,
+   "GET",
+   "v1/user/snapshot",
+   "net::[redacted]"
+  ],
+  [
+   24259,
+   "GET",
+   "v1/user/settings",
+   "net::[redacted]"
+  ],
+  [
+   25236,
+   "GET",
+   "v1/user/navigation",
+   404
+  ],
+  [
+   25236,
+   "GET",
+   "v1/user/schedules/:id",
+   404
+  ],
+  [
+   25268,
+   "GET",
+   "v1/user/snapshot",
+   200
+  ],
+  [
+   25340,
+   "GET",
+   "entry",
+   200
+  ],
+  [
+   25342,
+   "GET",
+   "v1/user/settings",
+   "net::ERR_ABORTED"
+  ],
+  [
+   25388,
+   "GET",
+   "v1/user/schedules/:id",
+   404
+  ],
+  [
+   25390,
+   "GET",
+   "v1/user/navigation",
+   404
+  ],
+  [
+   25396,
+   "GET",
+   "v1/user/snapshot",
+   200
+  ],
+  [
+   25531,
+   "GET",
+   "v1/user/settings",
+   200
+  ],
+  [
+   25555,
+   "GET",
+   "v1/user/stream",
+   200
+  ],
+  [
+   25574,
+   "GET",
+   "v1/user/messages",
+   200
+  ]
+ ],
+ "errors": [
+  [
+   590,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   625,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   4712,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   9662,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   9666,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   9670,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   12111,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   12997,
+   "warning",
+   "An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+  ],
+  [
+   13026,
+   "error",
+   "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+  ],
+  [
+   14238,
+   "error",
+   "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+  ],
+  [
+   20471,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   20472,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   21621,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   21621,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   23048,
+   "error",
+   "Failed to load resource: net::[redacted]"
+  ],
+  [
+   23263,
+   "error",
+   "Failed to load resource: net::[redacted]"
+  ],
+  [
+   23263,
+   "error",
+   "Failed to load resource: net::[redacted]"
+  ],
+  [
+   23263,
+   "error",
+   "Failed to load resource: net::[redacted]"
+  ],
+  [
+   23562,
+   "error",
+   "Failed to load resource: net::[redacted]"
+  ],
+  [
+   24259,
+   "error",
+   "Failed to load resource: net::[redacted]"
+  ],
+  [
+   24259,
+   "error",
+   "Failed to load resource: net::[redacted]"
+  ],
+  [
+   25236,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   25236,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   25388,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   25390,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ]
+ ]
+}

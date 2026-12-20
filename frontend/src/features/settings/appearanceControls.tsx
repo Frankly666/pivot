@@ -204,7 +204,7 @@ export function AppearanceSelect({
   return (
     <>
       <button ref={triggerRef} type="button" data-slot="select-trigger" data-size="sm"
-        className={className ?? 'w-48'} aria-haspopup={actionMenu ? 'menu' : 'listbox'}
+        className={className ?? 'p2-select-trigger'} aria-haspopup={actionMenu ? 'menu' : 'listbox'}
         aria-expanded={open} aria-controls={open ? id : undefined}
         aria-label={current?.label ? `${ariaLabel}，${current.label}` : ariaLabel} aria-describedby={describedBy}
         title={current?.label ?? placeholder}
@@ -282,22 +282,22 @@ export function AppearanceSlider({
   }
 
   return (
-    <div className="flex w-56 items-center gap-3">
-      <span aria-hidden="true" className="text-caption text-muted-foreground">
-        A
-      </span>
-      <div data-slot="slider" className="flex-1">
+    <div className="p2-slider">
+      <span aria-hidden="true" className="p2-slider__end p2-slider__end--small">A</span>
+      <div data-slot="slider" className="p2-slider__track-wrap">
         <div
           ref={controlRef}
           data-slot="slider-control"
+          className="p2-slider__control"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
         >
-          <div data-slot="slider-track">
-            <div data-slot="slider-range" style={{ width: `${ratio * 100}%` }} />
+          <div data-slot="slider-track" className="p2-slider__track">
+            <div data-slot="slider-range" className="p2-slider__range" style={{ width: `${ratio * 100}%` }} />
           </div>
           <div
             data-slot="slider-thumb"
+            className="p2-slider__thumb"
             role="slider"
             tabIndex={0}
             aria-label={label}
@@ -310,10 +310,8 @@ export function AppearanceSlider({
           />
         </div>
       </div>
-      <span aria-hidden="true" className="text-title-sm text-muted-foreground">
-        A
-      </span>
-      <span className="min-w-24 shrink-0 whitespace-nowrap text-right text-caption tabular-nums text-muted-foreground">
+      <span aria-hidden="true" className="p2-slider__end p2-slider__end--large">A</span>
+      <span className="p2-slider__value">
         {isDefault ? `${value} px · 默认` : `${value} px`}
       </span>
     </div>

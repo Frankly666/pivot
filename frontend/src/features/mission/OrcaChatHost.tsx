@@ -1,4 +1,5 @@
 import { isCloud } from '../../lib/cloud'
+import { AlertTriangle } from 'lucide-react'
 import { AnimatePresence } from './boardMotion'
 import { BoardDock } from './BoardDock'
 import type { PromptPreview } from './PromptBubble'
@@ -338,7 +339,7 @@ export function OrcaChatHost({
 
   const action = selectedItem && !state.paused && current ? resultAction(selectedItem, current) : null
   const chat = (
-    <Suspense fallback={<div role="status" className="pivot-empty">正在加载对话…</div>}>
+    <Suspense fallback={<div role="status" className="pivot-empty task-chat-loading">正在加载对话…</div>}>
       <OrcaChatView key={`chat:${scope}`}
         onOpenTask={selectedItem ? undefined : onOpenTask}
         composer={{ drafts: todo?.drafts ?? drafts, todo, connected: state.connected, choice, transport, scope, onReconnect, turnId: active?.turn_id,
@@ -398,8 +399,11 @@ export function OrcaChatHost({
               snapshot={git.activeSnapshot} file={git.active.file} body={git.response?.value} failed={git.response?.failed}
               onOpenFile={file => { if (git.activeSnapshot) git.open(git.activeSnapshot, file) }}
               retry={git.retry} close={() => setSide(null, true)} />}
-            notice={detailError && <div className="pivot-warning" role="alert">执行记录加载失败
-              <button type="button" onClick={() => setRetry((n) => n + 1)}>重试</button></div>}
+            notice={detailError && <div className="pivot-warning task-load-error" role="alert">
+              <AlertTriangle size={16} aria-hidden />
+              <span>执行记录加载失败</span>
+              <button type="button" onClick={() => setRetry((n) => n + 1)}>重试</button>
+            </div>}
             brief={<TaskBrief item={selectedItem} {...briefContext}
               resultInChat={taskMessages.some(row => row.role === 'assistant' && (!row.event || row.event.kind === 'completed') &&
                 row.text.trim() === selectedItem.latest_result?.trim())}

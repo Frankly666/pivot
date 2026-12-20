@@ -1,63 +1,166 @@
+/* Release status, compatible-update precheck and manual update dialog.
+ * All colours derive from --p2-* so settings and the rail share one surface. */
+.pivot-release,
+.pivot-update-trigger.is-settings,
+.pivot-update-panel,
+.pivot-release__panel {
+  --rel-ink: var(--p2-ink, var(--ds-foreground, CanvasText));
+  --rel-muted: var(--p2-muted, var(--ds-muted-foreground));
+  --rel-surface: var(--p2-surface, var(--ds-surface, Canvas));
+  --rel-subtle: var(--p2-subtle, var(--ds-muted));
+  --rel-hover: var(--p2-hover, var(--ds-surface-hover));
+  --rel-border: var(--p2-border, var(--ds-surface-border));
+  --rel-divider: var(--p2-divider, var(--rel-border));
+  --rel-field: var(--p2-field-edge, var(--rel-border));
+  --rel-primary: var(--p2-primary, var(--ds-foreground));
+  --rel-on-primary: var(--p2-on-primary, var(--ds-surface));
+  --rel-accent: var(--p2-accent, var(--ds-foreground));
+  --rel-ring: var(--p2-ring, var(--rel-accent));
+  --rel-ok: var(--p2-ok, var(--ds-success, var(--rel-ink)));
+  --rel-wait: var(--p2-wait, var(--rel-accent));
+  --rel-danger: var(--p2-danger, var(--ds-destructive, var(--rel-ink)));
+  --rel-radius: var(--p2-radius, 8px);
+  --rel-font: var(--p2-font, var(--font-sans, system-ui, sans-serif));
+  --rel-control-h: 36px;
+}
+
 .pivot-release {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
   min-width: 0;
   margin-inline-start: auto;
-  color: var(--prefs-muted, var(--ds-muted-foreground));
+  color: var(--rel-muted);
+  font-family: var(--rel-font);
   font-size: 12px;
   line-height: 1.45;
 }
-.pivot-release__identity, .pivot-release__shell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pivot-release__identity { font-variant-numeric: tabular-nums; }
-.pivot-release__note { white-space: nowrap; }
-.pivot-release__details {
-  flex: none;
-  min-height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--prefs-line, var(--ds-surface-border));
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ds-foreground);
-  font: inherit;
-  cursor: pointer;
+.p2-release__identity-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
-.pivot-release__details:hover { background: var(--prefs-wash, var(--ds-muted)); }
-.pivot-release__details:focus-visible { outline: 2px solid var(--ds-ring); outline-offset: 2px; }
+.pivot-release__identity,
+.pivot-release__shell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pivot-release__identity { color: var(--rel-muted); font-variant-numeric: tabular-nums; }
+.pivot-release__shell {
+  padding: 1px 6px;
+  border: 1px solid var(--rel-border);
+  border-radius: 999px;
+  background: var(--rel-subtle);
+  font-size: 11px;
+}
+.pivot-release__note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  color: var(--rel-muted);
+  font-weight: 500;
+}
+.p2-release__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .8;
+}
+.pivot-release__note[data-tone='ok'] { color: var(--rel-ok); }
+.pivot-release__note[data-tone='wait'] { color: var(--rel-wait); }
+.pivot-release__note[data-tone='danger'] { color: var(--rel-danger); }
+.pivot-release__details,
+.p2-release__retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--rel-field);
+  border-radius: var(--rel-radius);
+  background: var(--rel-surface);
+  color: var(--rel-ink);
+  font: 500 12px/1.4 var(--rel-font);
+  cursor: pointer;
+  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease), border-color var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.pivot-release__details:hover,
+.p2-release__retry:hover { background: var(--rel-hover); }
+.pivot-release__details:focus-visible,
+.p2-release__retry:focus-visible {
+  outline: 2px solid var(--rel-ring);
+  outline-offset: 2px;
+}
+
 .pivot-release__panel {
   box-sizing: border-box;
-  width: min(440px, calc(100% - 32px));
-  max-height: min(72vh, 620px);
+  width: min(460px, calc(100% - 32px));
+  max-height: min(72vh, 640px);
   overflow: auto;
-  padding: 20px;
-  border: 1px solid var(--prefs-line, var(--ds-surface-border));
-  border-radius: var(--p2-panel-radius);
-  font: 14px/1.6 var(--font-sans); font-variant-numeric: tabular-nums;
-  background: var(--ds-surface, var(--p2-surface, Canvas));
-  color: var(--ds-foreground, var(--p2-ink, CanvasText));
+  padding: 24px;
+  border: 1px solid var(--rel-border);
+  border-radius: var(--p2-panel-radius, 16px);
+  background: var(--rel-surface);
+  color: var(--rel-ink);
+  font: 14px/1.6 var(--rel-font);
+  font-variant-numeric: tabular-nums;
   box-shadow: var(--p2-popup-shadow);
 }
-.pivot-release__panel h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
-.pivot-release__panel p { margin: 0 0 8px; }
-.pivot-release__panel li { margin-block: 6px; overflow-wrap: anywhere; }
-.pivot-release__panel form { display: flex; justify-content: flex-end; margin-top: 16px; }
+.p2-release__panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.p2-release__panel-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--rel-border);
+  border-radius: var(--rel-radius);
+  background: var(--rel-subtle);
+  color: var(--rel-accent);
+}
+.p2-release__panel-icon.is-blocked { color: var(--rel-danger); }
+.pivot-release__panel h2 { margin: 0; color: var(--rel-ink); font-size: 18px; font-weight: 600; line-height: 1.35; }
+.pivot-release__panel p { margin: 0 0 8px; color: var(--rel-muted); font-size: 13px; }
+.pivot-release__panel p.p2-release__time { font-variant-numeric: tabular-nums; }
+.pivot-release__panel ul { margin: 8px 0 0; padding-left: 1.25em; list-style: disc; }
+.pivot-release__panel li { margin-block: 6px; color: var(--rel-ink); overflow-wrap: anywhere; }
+.pivot-release__panel li::marker { color: var(--rel-muted); }
+.pivot-release__panel strong { color: var(--rel-ink); font-weight: 600; }
+.pivot-release__panel form { display: flex; justify-content: flex-end; margin-top: 20px; }
 .pivot-release__panel::backdrop { background: var(--p2-scrim); }
 
-@media (max-width: 767px), (max-width: 900px) and (pointer: coarse) {
-  [data-mc='settings'] .settings-page__head:has(> .pivot-release) {
-    display: flex;
-    min-height: 37px;
-    height: auto;
-    padding-inline: 12px;
-  }
-  [data-mc='settings'] .settings-page__head:has(> .pivot-release) > .prefs-path { display: none; }
-  .pivot-release { margin-inline-start: 0; width: 100%; }
-  .pivot-release__note { margin-inline-start: auto; }
-  .pivot-release__details { min-height: 32px; }
+/* Settings header entry */
+.pivot-update-trigger.is-settings {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--rel-control-h);
+  padding: 0 10px;
+  white-space: nowrap;
+  color: var(--rel-muted);
+  background: var(--rel-surface);
+  border: 1px solid var(--rel-field);
+  border-radius: var(--rel-radius);
+  font: 500 12px/1.4 var(--rel-font);
+  cursor: pointer;
+  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease), color var(--p2-response, 145ms) var(--p2-ease, ease);
 }
+.pivot-update-trigger.is-settings:focus-visible { outline: 2px solid var(--rel-ring); outline-offset: 2px; }
+.pivot-update-trigger.is-settings:enabled:hover { background: var(--rel-hover); color: var(--rel-ink); }
+.pivot-update-trigger.is-settings:enabled:active { background: var(--rel-subtle); color: var(--rel-ink); }
+.pivot-update-trigger.is-settings:disabled { opacity: .55; cursor: not-allowed; }
+.pivot-update-trigger.is-settings[aria-busy='true'] { color: var(--rel-muted); cursor: progress; }
 
 .sa41-shell .mc-rail__footer > button[data-rail-update] {
-  color: var(--p2-rail-ink);
+  color: var(--p2-rail-ink, var(--p2-ink));
 }
 .mc-rail__footer > button[data-rail-update]::after {
   content: "";
@@ -69,20 +172,8 @@
   border-radius: 50%;
   background: currentColor;
 }
-.pivot-update-trigger.is-settings {
-  display: inline-flex; align-items: center; gap: 4px;
-  min-height: 28px; padding: 2px 8px; white-space: nowrap;
-  color: var(--p2-muted); background: transparent;
-  border: 1px solid var(--p2-border); border-radius: var(--p2-radius);
-  font: 550 12px/18px var(--p2-font); cursor: pointer;
-}
-.settings-page__head .pivot-update-trigger.is-settings:focus-visible { outline: 2px solid var(--p2-rail-ring); outline-offset: -2px; }
-.pivot-update-trigger.is-settings:enabled:hover { background: var(--p2-rail-hover); color: var(--p2-rail-ink); }
-.pivot-update-trigger.is-settings:enabled:active { background: var(--p2-rail-selected); color: var(--p2-rail-ink); }
-.pivot-update-trigger.is-settings:disabled { opacity: .5; cursor: not-allowed; }
-@media (max-width: 767px), (any-pointer: coarse) {
-  .pivot-update-trigger.is-settings { min-height: 44px; }
-}
+
+/* Manual update dialog */
 .pivot-update-panel {
   --update-top: max(12px, env(safe-area-inset-top));
   --update-right: max(12px, env(safe-area-inset-right));
@@ -91,27 +182,162 @@
   position: fixed;
   inset: var(--update-top) var(--update-right) var(--update-bottom) var(--update-left);
   margin: auto;
-  width: min(440px, calc(100% - var(--update-left) - var(--update-right)));
-  max-height: min(620px, calc(100dvh - var(--update-top) - var(--update-bottom)));
-  overflow: auto;
-  padding: clamp(12px, 4vw, 20px);
+  width: min(480px, calc(100% - var(--update-left) - var(--update-right)));
+  max-height: min(660px, calc(100dvh - var(--update-top) - var(--update-bottom)));
+  padding: 0;
+  overflow: hidden;
+  background: var(--rel-surface);
+  color: var(--rel-ink);
+  border: 1px solid var(--rel-border);
+  border-radius: var(--p2-panel-radius, 16px);
+  box-shadow: var(--p2-popup-shadow);
+  font: 14px/1.6 var(--rel-font);
 }
 .pivot-update-panel[open] { display: flex; flex-direction: column; }
-.pivot-update-panel h2 { flex: none; overflow-wrap: anywhere; }
-.pivot-update-panel__content { min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.pivot-update-panel__content > p { color: var(--p2-muted); font-size: 13px; }
-.pivot-update-panel__content section { margin-block: 14px; }
-.pivot-update-panel__content h3 { font-size: 14px; font-weight: 600; }
-.pivot-update-panel__content ul { list-style: disc; padding-inline-start: 1.25em; }
-.pivot-update-panel__content li::marker { color: var(--p2-muted); }
-.pivot-update-panel footer {
-  display: flex; flex: none; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding-top: 16px;
+.p2-update-panel__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: none;
+  padding: 20px 20px 12px;
 }
-.pivot-update-panel footer button {
-  min-height: 44px; padding: 5px 14px; border-radius: var(--p2-radius); border: 1px solid var(--p2-field-edge); cursor: pointer; font-weight: 500;
+.p2-update-panel__mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--rel-border);
+  border-radius: var(--rel-radius);
+  background: var(--rel-subtle);
+  color: var(--rel-accent);
 }
-.pivot-update-warning { color: var(--ds-destructive, #962c20); padding: 8px; background: var(--ds-muted); border-radius: 8px; }
-.pivot-update-panel footer button:enabled:hover { border-color: var(--p2-icon); }
-.pivot-update-panel footer button:disabled { cursor: not-allowed; }
-.pivot-update-primary { background: var(--p2-primary); color: var(--p2-on-primary); }
-.pivot-update-blocked:disabled { border-color: var(--p2-danger); color: var(--p2-danger); }
+.p2-update-panel__titles { min-width: 0; }
+.pivot-update-panel h2 {
+  margin: 0;
+  color: var(--rel-ink);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.p2-update-panel__titles p { margin: 2px 0 0; color: var(--rel-muted); font-size: 12px; }
+.p2-update-panel__content {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 20px 16px;
+}
+.p2-update-panel__status {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--rel-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.p2-update-panel__status svg { flex: none; margin-top: 3px; }
+.p2-update-panel__progress {
+  height: 6px;
+  margin: 4px 0 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--rel-subtle);
+}
+.p2-update-panel__progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--rel-accent);
+  transition: width var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.p2-update-panel__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--rel-danger) 34%, var(--rel-border));
+  border-radius: var(--rel-radius);
+  background: color-mix(in srgb, var(--rel-danger) 8%, var(--rel-surface));
+  color: var(--rel-danger);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.p2-update-panel__notice svg { flex: none; margin-top: 2px; }
+.p2-update-panel__warning {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--rel-danger) 34%, var(--rel-border));
+  border-radius: var(--rel-radius);
+  background: color-mix(in srgb, var(--rel-danger) 8%, var(--rel-surface));
+  color: var(--rel-danger);
+  font-size: 13px;
+}
+.p2-update-panel__warning strong { display: block; margin-bottom: 4px; font-size: 13px; }
+.p2-update-panel__warning ul { margin: 0; padding-left: 1.25em; list-style: disc; }
+.p2-update-panel__warning li { overflow-wrap: anywhere; }
+.p2-update-panel__notes { margin: 14px 0; }
+.p2-update-panel__notes h3 { margin: 0 0 4px; color: var(--rel-ink); font-size: 14px; font-weight: 600; }
+.p2-update-panel__notes ul { margin: 0; padding-left: 1.25em; list-style: disc; }
+.p2-update-panel__notes li { color: var(--rel-muted); font-size: 13px; overflow-wrap: anywhere; }
+.p2-update-panel__notes li::marker { color: var(--rel-muted); }
+.p2-update-panel__foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 14px 20px 20px;
+  border-top: 1px solid var(--rel-divider);
+  background: var(--rel-surface);
+}
+.p2-update-panel__foot button {
+  min-height: var(--rel-control-h);
+  padding: 0 14px;
+  border: 1px solid var(--rel-field);
+  border-radius: var(--rel-radius);
+  background: var(--rel-surface);
+  color: var(--rel-ink);
+  font: 500 13px/1.4 var(--rel-font);
+  cursor: pointer;
+  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease), border-color var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.p2-update-panel__foot button:enabled:hover { background: var(--rel-hover); }
+.p2-update-panel__foot button:focus-visible { outline: 2px solid var(--rel-ring); outline-offset: 2px; }
+.p2-update-panel__foot button:disabled { opacity: .55; cursor: not-allowed; }
+.p2-update-panel__foot .pivot-update-primary {
+  border-color: transparent;
+  background: var(--rel-primary);
+  color: var(--rel-on-primary);
+}
+.p2-update-panel__foot .pivot-update-primary:enabled:hover { background: var(--rel-primary); opacity: .9; }
+.p2-update-panel__foot .pivot-update-blocked:disabled {
+  border-color: color-mix(in srgb, var(--rel-danger) 42%, var(--rel-border));
+  color: var(--rel-danger);
+  opacity: 1;
+}
+
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse) {
+  .pivot-release { width: 100%; margin-inline-start: 0; gap: 6px; }
+  .pivot-release__note { margin-inline-start: auto; }
+  .pivot-release__details,
+  .p2-release__retry { min-height: 44px; }
+  .pivot-update-trigger.is-settings,
+  .p2-update-panel__foot button { min-height: 44px; }
+  .p2-update-panel__head { padding: 16px 16px 10px; }
+  .p2-update-panel__content { padding: 4px 16px 12px; }
+  .p2-update-panel__foot { padding: 12px 16px 16px; }
+  .p2-update-panel__foot button { flex: 1 1 auto; }
+  .pivot-release__panel { padding: 20px 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pivot-release *,
+  .pivot-update-trigger.is-settings,
+  .pivot-update-panel * { animation: none !important; transition: none !important; }
+}
+:root[data-reduced-motion='true'] .pivot-update-panel *,
+:root[data-reduced-motion='true'] .pivot-update-trigger.is-settings { animation: none !important; transition: none !important; }

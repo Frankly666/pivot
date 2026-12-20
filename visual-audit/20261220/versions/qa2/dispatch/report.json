@@ -1,0 +1,98 @@
+{
+ "evidence": {
+  "build": "index-Ae58WC6W.js",
+  "run": "pivot-check-c",
+  "previewExpanded": true,
+  "previewMatches": true,
+  "downloadSize": 259,
+  "bytesMatch": true,
+  "digestMatches": true,
+  "downloadMatches": true,
+  "focus": true
+ },
+ "events": [
+  [
+   371,
+   "GET",
+   "entry",
+   200
+  ],
+  [
+   573,
+   "GET",
+   "v1/user/navigation",
+   404
+  ],
+  [
+   576,
+   "GET",
+   "v1/user/schedules/:id",
+   404
+  ],
+  [
+   584,
+   "GET",
+   "v1/user/snapshot",
+   200
+  ],
+  [
+   607,
+   "GET",
+   "v1/user/settings",
+   200
+  ],
+  [
+   637,
+   "GET",
+   "v1/user/stream",
+   200
+  ],
+  [
+   666,
+   "GET",
+   "v1/user/messages",
+   200
+  ],
+  [
+   2815,
+   "GET",
+   "v1/user/tasks/:id/walkers",
+   404
+  ],
+  [
+   2815,
+   "GET",
+   "v1/user/tasks/:id",
+   200
+  ],
+  [
+   2815,
+   "GET",
+   "v1/user/messages",
+   200
+  ],
+  [
+   4872,
+   "GET",
+   "v1/user/artifacts/:id",
+   200
+  ]
+ ],
+ "errors": [
+  [
+   573,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   576,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   2815,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ]
+ ]
+}

@@ -52,9 +52,10 @@ export function Editor({ initial, editing, executable, disabled, onCancel, save 
       save(body)
     } catch (cause) { setError(cause instanceof Error ? cause.message : '配置有误') }
   }
-  return <form className="cap-form" autoComplete="off" onSubmit={e => { e.preventDefault(); submit(new FormData(e.currentTarget)) }}>
+  return <form className="cap-form" autoComplete="off" aria-busy={disabled || undefined}
+    onSubmit={e => { e.preventDefault(); submit(new FormData(e.currentTarget)) }}>
     <fieldset disabled={disabled}>
-      {editing && !initial.content && <p>当前接口只返回摘要。请重新填写完整定义，保存后替换原内容。</p>}
+      {editing && !initial.content && <p className="cap-form__note">当前接口只返回摘要。请重新填写完整定义，保存后替换原内容。</p>}
       {form.kind !== 'skill' && <label>接入方式<select value={form.kind === 'tool' ? 'tool' : http ? 'http' : 'stdio'}
         onChange={e => { setForm({ ...form, kind: e.target.value === 'tool' ? 'tool' : 'mcp' }); setHttp(e.target.value === 'http'); setNames('') }}>
         {(!editing || form.kind === 'mcp') && <><option value="http">HTTP MCP</option><option value="stdio">本地 stdio MCP</option></>}
@@ -72,12 +73,13 @@ export function Editor({ initial, editing, executable, disabled, onCancel, save 
       <label>节点要求<input name="requires" defaultValue={form.requires.join(', ')} placeholder="可选，多个用逗号分隔" /></label>
       {form.kind === 'skill' && <label className="span">SKILL.md<textarea rows={8} required value={form.content ?? ''} onChange={e => setForm({ ...form, content: e.target.value })} /></label>}
       {form.kind === 'mcp' && http && <label>HTTPS 地址<input type="url" required value={url} onChange={e => setUrl(e.target.value)} /></label>}
-      {local && <><p>仅限本机控制台安装，命令由执行节点启动。</p><label>命令<input required value={command} onChange={e => setCommand(e.target.value)} /></label>
+      {local && <><p className="cap-form__note">仅限本机控制台安装，命令由执行节点启动。</p><label>命令<input required value={command} onChange={e => setCommand(e.target.value)} /></label>
         <label>参数，每行一个<textarea rows={2} value={args} onChange={e => setArgs(e.target.value)} /></label></>}
       {form.kind === 'tool' && <label className="span">使用说明<textarea name="usage" maxLength={4000} /></label>}
       {form.kind === 'mcp' && <label>{http ? '请求头变量名' : '环境变量名'}<input placeholder="仅键名，如 API_KEY" value={names} onChange={e => setNames(e.target.value)} /></label>}
-      {error && <p role="alert">{error}</p>}
-      <footer><button type="button" onClick={onCancel}>取消</button><button className="strong" disabled={restricted}>{editing ? '保存并替换' : '保存'}</button></footer>
+      {error && <p role="alert" className="cap-form__error">{error}</p>}
+      <footer><button type="button" className="p2p-btn" onClick={onCancel}>取消</button>
+        <button type="submit" className="p2p-btn p2p-btn--primary" disabled={restricted}>{editing ? '保存并替换' : '保存'}</button></footer>
     </fieldset>
   </form>
 }

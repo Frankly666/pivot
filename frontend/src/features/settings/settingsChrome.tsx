@@ -1,8 +1,8 @@
-/* SA-45 · Multica settings chrome helpers.
+/* Shared settings chrome (layout primitives).
  * Provenance: /workspace/multica/packages/views/settings/components/settings-layout.tsx
  * (SettingsScopeBadge, SettingsTab, SettingsSection, SettingsCard, SettingsRow, SettingsSaveState).
- * Structure/class recipes copied; Pivot has no Tailwind, so visual recipes live in
- * styles/settings-multica.css under mc-settings-* / data-slot markers.
+ * Structure recipes live here; visual refinement is scoped in settings-shell.css
+ * under .p2-settings using the product --p2-* roles only.
  */
 import {
   createContext,
@@ -17,6 +17,8 @@ export type SettingsSaveStatus = 'idle' | 'saving' | 'saved' | 'error'
 /** Multica scopes that fit Pivot panes (account / device). Workspace scopes deferred. */
 export type SettingsScope = 'account' | 'device'
 
+export type SettingsTone = 'neutral' | 'ok' | 'wait' | 'danger'
+
 export const SETTINGS_ANCHOR_ATTR = 'data-settings-anchor'
 
 /** When present (SettingsModal), SettingsTab skips the standalone page title — Multica portals meta into the page header instead. */
@@ -25,6 +27,27 @@ export const SettingsHeaderContext = createContext<boolean>(false)
 const SCOPE_LABEL: Record<SettingsScope, string> = {
   account: '账号',
   device: '本机',
+}
+
+/** Semantic status dot + word used across settings rows. */
+export function SettingsStatus({
+  tone = 'neutral',
+  children,
+  className,
+}: {
+  readonly tone?: SettingsTone
+  readonly children: ReactNode
+  readonly className?: string
+}) {
+  return (
+    <span
+      className={['p2-status', className].filter(Boolean).join(' ')}
+      data-tone={tone}
+    >
+      <i className="p2-status__dot" aria-hidden="true" />
+      <span className="p2-status__text">{children}</span>
+    </span>
+  )
 }
 
 export function SettingsScopeBadge({ scope }: { readonly scope: SettingsScope }) {
@@ -54,7 +77,7 @@ export function SettingsTab({
   const inPageHeader = useContext(SettingsHeaderContext)
   if (inPageHeader) {
     return (
-      <div className="mc-settings-tab">
+      <div className="mc-settings-tab" data-settings-tab="">
         {description ? <p className="mc-settings-tab__desc">{description}</p> : null}
         {actions ? <div className="mc-settings-tab__actions mc-settings-tab__actions--inline">{actions}</div> : null}
         {children}
@@ -62,7 +85,7 @@ export function SettingsTab({
     )
   }
   return (
-    <div className="mc-settings-tab">
+    <div className="mc-settings-tab" data-settings-tab="">
       <header className="mc-settings-tab__head">
         <div className="mc-settings-tab__titles">
           <div className="mc-settings-tab__title-row">
@@ -144,6 +167,7 @@ export function SettingsRow({
   className,
   align = 'center',
   anchor,
+  tone,
 }: {
   readonly label: ReactNode
   readonly description?: ReactNode
@@ -151,10 +175,12 @@ export function SettingsRow({
   readonly className?: string
   readonly align?: 'center' | 'start'
   readonly anchor?: string
+  readonly tone?: SettingsTone
 }) {
   return (
     <div
       {...(anchor ? { [SETTINGS_ANCHOR_ATTR]: anchor } : {})}
+      {...(tone ? { 'data-tone': tone } : {})}
       className={[
         'mc-settings-row',
         align === 'start' ? 'mc-settings-row--start' : '',

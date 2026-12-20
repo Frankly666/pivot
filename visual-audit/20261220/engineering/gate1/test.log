@@ -1,0 +1,13 @@
+
+> pivot2-frontend@2.0.0 test
+> vitest run
+
+
+ RUN  v5.1.0 [workspace]/frontend
+
+
+ Test Files  84 passed (84)
+      Tests  781 passed (781)
+   Start at  02:54:58
+   Duration  15.07s (tests 76%, import 21%, transform 3%)
+

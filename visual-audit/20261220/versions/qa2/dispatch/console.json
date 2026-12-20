@@ -1,0 +1,17 @@
+[
+ [
+  481,
+  "error",
+  "Failed to load resource: the server responded with a status of 404 (Not Found)"
+ ],
+ [
+  502,
+  "error",
+  "Failed to load resource: the server responded with a status of 404 (Not Found)"
+ ],
+ [
+  15500,
+  "error",
+  "Failed to load resource: the server responded with a status of 404 (Not Found)"
+ ]
+]

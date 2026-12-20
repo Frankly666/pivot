@@ -4,36 +4,38 @@
   box-shadow: none;
   overflow: visible;
 }
+
 .task-drawer-frame {
+  --drawer-ink: var(--p2-ink, var(--text-primary));
+  --drawer-line: var(--p2-border, var(--ds-border));
+  --drawer-surface: var(--p2-surface, var(--surface));
   position: absolute;
   inset-block: 0;
   inset-inline-end: 0;
   inline-size: calc(100% + var(--task-drawer-extra, 0px));
   overflow: hidden;
   border-radius: inherit;
-  background: var(--surface);
-  color: var(--text-primary);
-  box-shadow: inset 0 0 0 1px var(--ds-border), var(--shadow-card);
+  background: var(--drawer-surface);
+  color: var(--drawer-ink);
+  box-shadow: inset 0 0 0 1px var(--drawer-line), var(--p2-card-shadow, var(--shadow-card));
   transition: inline-size var(--ds-dur-standard) var(--ds-ease-out);
 }
-.task-drawer-main, .task-drawer-side {
+
+.task-drawer-main,
+.task-drawer-side {
   position: absolute;
   inset-block: 0;
   display: flex;
   flex-direction: column;
-  min-height: 0;
   min-width: 0;
+  min-height: 0;
 }
-.task-drawer-main {
-  inset-inline-end: 0;
-  inline-size: var(--task-drawer-chat-width);
-  padding: 1px;
-}
+.task-drawer-main { inset-inline-end: 0; inline-size: var(--task-drawer-chat-width); padding: 1px; }
 .task-drawer-side {
   inset-inline-end: var(--task-drawer-chat-width);
   inline-size: var(--task-drawer-extra, 0px);
   padding: 1px 0 1px 1px;
-  border-inline-end: 1px solid var(--ds-border);
+  border-inline-end: 1px solid var(--drawer-line);
   overflow: hidden;
 }
 .task-drawer-side[hidden] { display: none; }
@@ -44,7 +46,7 @@
   visibility: hidden;
   transition: visibility 0s var(--ds-dur-standard);
 }
-
+.mission-page > .mc-page-header button[data-task-drawer-covered] { visibility: hidden; }
 
 .task-drawer-frame[data-task-drawer-layout=stack] {
   display: flex;
@@ -61,7 +63,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 12px;
+  gap: 8px;
+  padding: 8px 12px;
+  color: var(--p2-danger, var(--danger));
+  border-bottom: 1px solid var(--drawer-line);
 }
 [data-task-drawer-layout=stack] .task-drawer-main > .pivot-warning button { min-height: 44px; min-width: 44px; }
 [data-task-drawer-layout=stack] .task-drawer-side {
@@ -74,10 +79,11 @@
   max-height: min(38cqh, 22rem);
   padding: 0;
   border-inline-end: 0;
-  border-block-end: 1px solid var(--ds-border);
+  border-block-end: 1px solid var(--drawer-line);
 }
 [data-task-drawer-layout=stack] .task-drawer-side > .task-view { min-height: min(38cqh, 22rem); }
 [data-task-drawer-layout=stack] .task-drawer-main > #panel-chat { min-height: 0; }
+
 @container task-drawer (max-height: 320px) {
   [data-task-drawer-layout=stack] .task-drawer-side { min-height: 0; }
   [data-task-drawer-layout=stack] .task-drawer-side > .task-view:not([hidden]) {
@@ -87,20 +93,26 @@
   [data-task-drawer-layout=stack] .task-drawer-short-note {
     display: block;
     padding: 8px 12px;
-    color: var(--text-secondary);
+    color: var(--p2-muted, var(--text-secondary));
     font-size: 12px;
   }
 }
+
 /* A compact Git review replaces the conversation only while it is open.
    Desktop keeps both panes; the flow and terminal layouts are unchanged. */
 [data-task-drawer-layout=stack]:has(.task-drawer-side[data-task-drawer-side=diff]) .task-drawer-main { display: none; }
 [data-task-drawer-layout=stack] .task-drawer-side[data-task-drawer-side=diff] {
-  flex: 1; min-height: 0; max-height: none; border: 0;
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  border: 0;
 }
 [data-task-drawer-layout=stack] .task-drawer-side[data-task-drawer-side=diff] > #panel-git:not([hidden]) {
-  display: flex; min-height: 0;
+  display: flex;
+  min-height: 0;
 }
 [data-task-drawer-layout=stack] .task-drawer-side[data-task-drawer-side=diff] .task-drawer-short-note { display: none; }
+
 @media (max-width: 767px) {
   .task-drawer-frame { box-shadow: none; }
 }

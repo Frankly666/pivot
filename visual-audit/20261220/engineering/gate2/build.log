@@ -1,0 +1,6 @@
+
+> pivot2-frontend@2.0.0 build
+> node scripts/generateLobeIcons.mjs && tsc -b && vite build && node scripts/check-entry-size.mjs
+
+generated 7 local Lobe icon modules in src/vendor/lobe-icons
+src/features/search/SearchCommand.tsx(127,20): error TS2741: Property 'isComposing' is missing in type 'KeyboardEvent<HTMLInputElement>' but required in type '{ isComposing: boolean; keyCode: number; nativeEvent?: { isComposing?: boolean | undefined; keyCode?: number | undefined; } | undefined; }'.

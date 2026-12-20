@@ -1,0 +1,58 @@
+{
+ "run": "pivot-check-e",
+ "taskCreated": "2026-12-20T03:21:07.345463+08:00",
+ "state": "done",
+ "access": "readonly",
+ "artifacts": [
+  {
+   "kind": "report",
+   "size": 138
+  }
+ ],
+ "nodeAdapter": true,
+ "workerCheck": [
+  {
+   "kind": "task_created",
+   "at": "2026-12-20T03:21:07.345463+08:00",
+   "matchedWorker": false
+  },
+  {
+   "kind": "job_leased",
+   "at": "2026-12-20T03:21:07.689710+08:00",
+   "matchedWorker": true
+  },
+  {
+   "kind": "progress",
+   "at": "2026-12-20T03:21:11.431935+08:00",
+   "matchedWorker": true
+  },
+  {
+   "kind": "artifact_registered",
+   "at": "2026-12-20T03:21:12.019897+08:00",
+   "matchedWorker": true
+  },
+  {
+   "kind": "completed",
+   "at": "2026-12-20T03:21:12.021690+08:00",
+   "matchedWorker": true
+  }
+ ],
+ "sessionEvidence": [
+  {
+   "role": "assistant",
+   "model": "workbuddy/hy4std",
+   "inputTokens": 3250,
+   "outputTokens": 299,
+   "matchedRequest": true,
+   "matchedAnswer": true
+  },
+  {
+   "role": "assistant",
+   "model": "workbuddy/hy4std",
+   "inputTokens": 3250,
+   "outputTokens": 299,
+   "matchedRequest": true,
+   "matchedAnswer": true
+  }
+ ]
+}

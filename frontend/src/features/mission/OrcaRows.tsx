@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { statusFact, taskPresentation } from './workerPresentation'
 import type { DispatchCall } from './orcaGlobal'
 import './WorkerFacts.css'
 import { type WorkItemDto } from '../../contracts/api'
-import { Bot, Brain, Check, ChevronRight, Eye, SquareTerminal } from 'lucide-react'
+import { AlertTriangle, Bot, Brain, Check, ChevronRight, Eye, SquareTerminal } from 'lucide-react'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import { cn } from '@/lib/class-names'
 import { translate } from '@/i18n/orca-i18n-pivot'
@@ -64,11 +64,11 @@ export function OrcaWorkingStatus({ startedAt, workedSeconds, expanded, onToggle
     : workedSeconds === 0 ? '用时不到 1 秒'
       : translate('components.native-chat.status.workedFor', 'Worked for {{value0}}', { value0: duration })
   const className = cn(
-    'flex min-h-6 items-center gap-1 text-sm text-chat-foreground-faint tabular-nums',
+    'orca-working-status flex min-h-6 items-center gap-1 text-sm text-chat-foreground-faint tabular-nums',
     joinsBelow && '-mb-2',
   )
   const caret = workedSeconds != null && onToggle ? (
-    <ChevronRight className={cn('size-3.5 transition-transform motion-reduce:transition-none', expanded && 'rotate-90')} aria-hidden="true" />
+    <ChevronRight className={cn('size-4 transition-transform motion-reduce:transition-none', expanded && 'rotate-90')} aria-hidden="true" />
   ) : null
   const content = <><span>{label}</span>{caret}</>
   return workedSeconds != null && onToggle ? (
@@ -88,6 +88,7 @@ export function OrcaReasoningRow({ message, disclosure }: {
   readonly message: OrcaChatMessage
   readonly disclosure: { open: boolean; setOpen: (next: boolean) => void }
 }) {
+  const detailId = useId()
   const headline = nativeChatReasoningHeadline(
     { state: message.state, completedAt: message.completedAt, timestamp: message.timestamp },
     { live: false },
@@ -98,17 +99,17 @@ export function OrcaReasoningRow({ message, disclosure }: {
       ? translate('components.native-chat.thought', 'Thought')
       : translate('components.native-chat.reasoning', 'Reasoning')
   return (
-    <div className="min-w-0 text-sm text-chat-foreground-faint">
+    <div className="orca-reasoning min-w-0 text-sm text-chat-foreground-faint">
       <Collapsible open={disclosure.open} onOpenChange={disclosure.setOpen}>
-        <button type="button" data-slot="collapsible-trigger" aria-expanded={disclosure.open}
-          className="group/reasoning flex min-h-6 w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        <button type="button" data-slot="collapsible-trigger" aria-expanded={disclosure.open} aria-controls={detailId}
+          className="group/reasoning flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md py-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           onClick={() => disclosure.setOpen(!disclosure.open)}>
-          <Brain aria-hidden="true" className="size-3.5 shrink-0 text-chat-foreground-faint" />
+          <Brain aria-hidden="true" size={16} className="shrink-0 text-chat-foreground-faint" />
           <span className="min-w-0 truncate text-sm leading-relaxed text-chat-foreground-faint transition-colors group-hover/reasoning:text-chat-foreground">{label}</span>
-          <ChevronRight aria-hidden="true" className={cn('size-3.5 shrink-0 text-chat-foreground-faint transition-transform duration-150 motion-reduce:transition-none', disclosure.open && 'rotate-90')} />
+          <ChevronRight aria-hidden="true" size={16} className={cn('shrink-0 text-chat-foreground-faint transition-transform duration-150 motion-reduce:transition-none', disclosure.open && 'rotate-90')} />
         </button>
         <CollapsibleContent animation="height">
-          <div className="px-2 pb-1 text-xs leading-relaxed text-chat-foreground-faint">{message.text}</div>
+          <div id={detailId} className="orca-reasoning__body px-2 pb-1 text-[13px] leading-relaxed text-chat-foreground-faint">{message.text}</div>
         </CollapsibleContent>
       </Collapsible>
     </div>
@@ -131,32 +132,39 @@ export function OrcaToolRun({ calls, disclosure, live = false }: {
   // `unknown`/commands a SquareTerminal; the header's glyph is the first call's
   // own category (`nativeChatToolRunHeader`'s settledHeaderIcon).
   const Icon = calls[0]?.name === 'agent' ? Bot : calls[0]?.name === 'read' ? Eye : SquareTerminal
+  const detailId = useId()
   if (calls.length === 0) return null
+  const failed = calls.some((call) => call.state === 'failed')
   return (
-    <div className="mt-2">
+    <div className="orca-tool-run mt-2">
       <div className="flex items-start gap-1">
         <button type="button" onClick={() => disclosure.setOpen(!disclosure.open)}
-          className="group/tool-run flex min-h-6 min-w-0 flex-1 items-start gap-1.5 rounded-md py-0.5 text-left text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          aria-expanded={disclosure.open} aria-live="polite" data-native-chat-tool-run-state={live ? 'live' : 'settled'}>
+          className="group/tool-run flex min-h-9 min-w-0 flex-1 items-start gap-2 rounded-md py-0.5 text-left text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          aria-expanded={disclosure.open} aria-controls={detailId} aria-live="polite" data-native-chat-tool-run-state={live ? 'live' : 'settled'}>
           <span className="flex h-[1lh] shrink-0 items-center">
-            <Icon aria-hidden="true" className={cn('size-3.5 text-chat-foreground-faint')} />
+            <Icon aria-hidden="true" size={16} className={cn('text-chat-foreground-faint')} />
           </span>
           <span className={cn('min-w-0 line-clamp-2 whitespace-normal break-words text-sm leading-relaxed transition-colors',
             live ? 'max-w-[72%] shrink-0 animate-pulse text-chat-foreground motion-reduce:animate-none'
               : 'min-w-0 text-chat-foreground-faint group-hover/tool-run:text-chat-foreground')}>
             {sentence ?? translate('components.native-chat.tool.callCount', '{{count}} tool calls', { count: calls.length })}
           </span>
-          {!live && calls.every((call) => call.state !== 'failed') ? (
-            <span className="flex h-[1lh] shrink-0 items-center"><Check aria-hidden className="size-3 shrink-0 text-chat-foreground-faint" /></span>
+          {!live && !failed ? (
+            <span className="flex h-[1lh] shrink-0 items-center"><Check aria-hidden className="size-4 shrink-0 text-chat-foreground-faint" /></span>
+          ) : null}
+          {failed ? (
+            <span className="orca-tool-run__failed flex h-[1lh] shrink-0 items-center" role="img" aria-label="包含失败调用">
+              <AlertTriangle aria-hidden size={16} className="text-chat-foreground-faint" />
+            </span>
           ) : null}
         </button>
       </div>
       <Collapsible open={disclosure.open}>
         <CollapsibleContent animation="height">
-          <div className="flex flex-col gap-1 py-1">
+          <div id={detailId} className="orca-tool-run__calls flex flex-col gap-1 py-1">
             {calls.map((call) => (
-              <div key={call.id} className="flex items-start gap-1.5 px-2 py-0.5 text-xs text-chat-foreground-faint">
-                <Icon aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+              <div key={call.id} data-state={call.state} className="orca-tool-run__call flex items-start gap-2 px-2 py-1 text-xs text-chat-foreground-faint">
+                <Icon aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
                 <span className="min-w-0 break-all">{call.input}</span>
               </div>
             ))}
@@ -174,6 +182,7 @@ export function OrcaDispatchedRoster({ calls, disclosure, onOpenTask }: {
   readonly calls: readonly DispatchCall[]
   readonly disclosure: { open: boolean; setOpen: (next: boolean) => void }
 }) {
+  const listId = useId()
   if (!calls.length) return null
   const facts = calls.map(({ presentation, task }) =>
     presentation ?? (task ? taskPresentation(task) : statusFact('sync')))
@@ -181,17 +190,19 @@ export function OrcaDispatchedRoster({ calls, disclosure, onOpenTask }: {
     const fact = facts[index]!
     return (
       <button key={id} type="button" className="pivot-roster" disabled={!task || !onOpenTask}
+        data-dispatch-status={fact.phase} data-fact-tone={fact.tone}
+        title={!task ? '任务尚未同步' : undefined}
         onClick={() => { if (task) onOpenTask?.(task) }}>
-        <Bot aria-hidden size={15} /><span>{input}</span>
+        <Bot aria-hidden size={16} className="pivot-roster__icon" /><span>{input}</span>
         <small data-dispatch-status={fact.phase} data-fact-tone={fact.tone}>
           {workerClaimed && fact.phase === 'claimed' ? <WorkActivityLabel fact="worker-claimed" /> : fact.label}
           {referenceFact && <span className="mt-0.5 block text-muted-foreground"><WorkActivityLabel fact={referenceFact} /></span>}
         </small>
-        {task && <ChevronRight aria-hidden size={14} />}
+        {task && <ChevronRight aria-hidden size={16} className="pivot-roster__chevron" />}
       </button>
     )
   })
-  if (rows.length === 1) return <div data-native-chat-subagent-run="">{rows}</div>
+  if (rows.length === 1) return <div data-native-chat-subagent-run="" className="orca-roster">{rows}</div>
   const waiting = facts.filter(f => f.tone === 'waiting').length
   const failed = facts.filter(f => f.phase === 'failed').length
   const done = facts.filter(f => f.phase === 'done').length
@@ -199,17 +210,17 @@ export function OrcaDispatchedRoster({ calls, disclosure, onOpenTask }: {
   const summary = [waiting && `${waiting} 待处理`, failed && `${failed} 失败`, cancelled && `${cancelled} 取消`,
     done && `${done} 完成`].filter(Boolean).join(' · ')
   return (
-    <div className="flex flex-col gap-1">
+    <div className="orca-roster flex flex-col gap-1">
       <button type="button" onClick={() => disclosure.setOpen(!disclosure.open)}
-        aria-expanded={disclosure.open} data-native-chat-subagent-run="" data-dispatch-group="">
-        <Bot aria-hidden size={15} />
+        aria-expanded={disclosure.open} aria-controls={listId} data-native-chat-subagent-run="" data-dispatch-group="">
+        <Bot aria-hidden size={16} className="pivot-roster__icon" />
         <strong>{rows.length} 项任务</strong>
         {summary && <small>{summary}</small>}
-        <ChevronRight aria-hidden size={14} />
+        <ChevronRight aria-hidden size={16} className="pivot-roster__chevron" />
       </button>
       <Collapsible open={disclosure.open}>
         <CollapsibleContent animation="height">
-          <div className="flex flex-col gap-1" data-native-chat-subagent-run="">{rows}</div>
+          <div id={listId} className="orca-roster__list flex flex-col gap-1" data-native-chat-subagent-run="">{rows}</div>
         </CollapsibleContent>
       </Collapsible>
     </div>

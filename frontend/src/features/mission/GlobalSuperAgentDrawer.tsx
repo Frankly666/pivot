@@ -38,7 +38,7 @@
  * packages/views/issues/components/composer-focus.ts (focus registry).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ChevronRight, Folder, MoreHorizontal, X } from 'lucide-react'
+import { ChevronRight, CircleHelp, Folder, MoreHorizontal, X } from 'lucide-react'
 import { cn } from '../../vendor/multica/components/cn'
 import { McIconButton } from '../../ui/multica-primitives'
 import type { MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
@@ -48,6 +48,7 @@ import { HudViews } from './HudViews'
 import { buildFeed, messageTaskRef, messageToFeedEntry, type FeedEntry } from './activityFeedAdapter'
 import { requestGlobalDispatch, restoreGlobalDispatchFocus, subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
 import { uid } from '../../lib/ids'
+import './GlobalSuperAgentDrawer.css'
 
 /** Multica DOCKED_PEEK_WIDTH (packages/core/issues/stores/issue-opening-store.ts).
  * The dock default is the width that just covers the board's 4th (已归档) column:
@@ -301,6 +302,8 @@ function GlobalSuperAgentPanel({ state, onSend, onClose, docked, width, onDockDr
   const feed = useMemo(() => globalFeed(state), [state.messages])
   const rootRef = useRef<HTMLElement>(null)
   const restoreFrame = useRef<number | null>(null)
+  const helpButtonRef = useRef<HTMLButtonElement>(null)
+  const [helpOpen, setHelpOpen] = useState(false)
   /* SA-84 #2: the rail input's text lands in this drawer's donor composer. The vendored
    * ContentEditor is an uncontrolled textarea, so the value goes through the native value setter
    * plus an `input` event — the donor's own onUpdate → draft store path then owns it. */
@@ -340,11 +343,19 @@ function GlobalSuperAgentPanel({ state, onSend, onClose, docked, width, onDockDr
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) closePanel()
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.repeat) return
+      if (helpOpen) {
+        event.preventDefault()
+        event.stopPropagation()
+        setHelpOpen(false)
+        helpButtonRef.current?.focus({ preventScroll: true })
+        return
+      }
+      closePanel()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [closePanel])
+  }, [closePanel, helpOpen])
 
   /** W-A06: ONE kernel submit adapter — Multica's Leave-a-comment →
    * dispatch.sendMessage with `task_ref: null` (global Super Agent turn). */
@@ -366,7 +377,7 @@ function GlobalSuperAgentPanel({ state, onSend, onClose, docked, width, onDockDr
         // panel's width, so the same WIDTH system drives both sides. Only the
         // width changes; the shell's radius/ring/shadow/background stay donor.
         width: docked ? 'var(--issue-peek-dock-render-width)' : 'min(var(--issue-peek-width), calc(100% - 1rem))',
-      }} ref={rootRef} role="dialog" aria-modal="false" aria-labelledby="global-super-agent-title">
+      }} ref={rootRef} role="dialog" aria-modal="false" aria-labelledby="global-super-agent-title" aria-describedby={helpOpen ? 'global-super-agent-help' : undefined}>
       <h2 id="global-super-agent-title" className="sr-only">Super Agent 全局对话</h2>
       {docked ? <DockDivider panelRef={rootRef} width={width} onDrag={onDockDrag} onWidthChange={onDockWidthChange} /> : null}
       {/* page-header.tsx:150-165 PageHeader / breadcrumb-header.tsx:46-71
@@ -382,16 +393,29 @@ function GlobalSuperAgentPanel({ state, onSend, onClose, docked, width, onDockDr
           <span className="flex min-w-0 truncate font-medium text-foreground">全局对话</span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          {/* HY4: the three dots keep their appearance but no longer open Magpie
-              (no onConfigureModel / openWorkbench on this button). */}
-          <button type="button" aria-label="更多操作" title="更多操作" className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><MoreHorizontal size={16} /></button>
-          <button type="button" aria-label="关闭" title="关闭 (Esc)" onClick={closePanel} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground"><X size={16} /></button>
+          <button ref={helpButtonRef} type="button" data-drawer-header-action="" data-mc="global-drawer-help"
+            aria-label="使用说明" title="使用说明" aria-expanded={helpOpen} aria-controls="global-super-agent-help"
+            onClick={() => setHelpOpen((open) => !open)}>
+            <CircleHelp size={16} aria-hidden="true" />
+          </button>
+          <button type="button" data-drawer-header-action="" data-mc="global-drawer-close"
+            aria-label="关闭" title="关闭 (Esc)" onClick={closePanel}>
+            <X size={16} aria-hidden="true" />
+          </button>
           {/* Step 2: the demo mock-kit HeaderButton tree-shake guard is replaced
               by the product icon-button port (packages/ui/components/common/
               icon-button.tsx → ui/multica-primitives.tsx McIconButton). */}
           <span hidden><McIconButton label="更多操作"><MoreHorizontal className="size-4.5" /></McIconButton></span>
         </div>
       </header>
+      <div id="global-super-agent-help" className="global-super-agent-drawer__help" role="note" hidden={!helpOpen}>
+        <CircleHelp size={16} aria-hidden="true" />
+        <div className="global-super-agent-drawer__help-body">
+          <p>可在全局对话中提问或交代新任务。需要后台执行时，任务会出现在看板中，进度和结果以看板为准。</p>
+          <button type="button" className="global-super-agent-drawer__help-close"
+            onClick={() => { setHelpOpen(false); helpButtonRef.current?.focus({ preventScroll: true }) }}>知道了</button>
+        </div>
+      </div>
       {/* issue-detail.tsx:4780-4782 peek wrap → :3817-3819 detailContent →
           :3964-3969 the peek's `mx-auto w-full px-6 py-5` reading column.
           This drawer is ONLY the conversation, so the donor's own activity

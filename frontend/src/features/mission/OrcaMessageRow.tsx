@@ -7,10 +7,18 @@ import { type PluggableList } from 'unified'
 import { commentMarkdownRemarkPlugins, doubleTildeStrikethrough } from '../../vendor/orca/src/shared/markdown/comment-markdown-remark-plugins'
 import { PromptBubble } from './PromptBubble'
 import { type OrcaChatMessage } from './orcaChatAdapter'
+import './orcaMessage.css'
 
 export function chatEventLabel(kind: string) {
   if (kind === 'leased' || kind === 'job_leased') return '领取任务'
   return eventLabel(kind === 'created' ? 'task_created' : kind)
+}
+
+function eventTone(kind: string): 'danger' | 'ok' | 'active' | 'neutral' {
+  if (['terminal_failure', 'transient_error', 'coordination_failed', 'event_rejected', 'upstream_failed', 'watchdog_blocked', 'failed'].includes(kind)) return 'danger'
+  if (kind === 'completed') return 'ok'
+  if (kind === 'leased' || kind === 'job_leased' || kind === 'artifact_registered') return 'active'
+  return 'neutral'
 }
 
 // Stable renderer props let unchanged messages skip parsing on stream updates.
@@ -81,13 +89,13 @@ export function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage 
     if (!showLabel && (!summary.trim() || summary.trim() === label) && !event.path) return null
     const cleanSummary = cleanMarkdownSnippet(summary)
     const richSummary = event.kind === 'completed' && cleanSummary.length > 0
-    return <div className="pivot-step" data-step={event.kind}>
+    return <div className="pivot-step" data-step={event.kind} data-tone={eventTone(event.kind)}>
       <time dateTime={event.occurred_at} title={event.occurred_at}>{formatClock(event.occurred_at)}</time>
-      <div>{showLabel && <strong>{label}</strong>}
+      <div className="pivot-step__body">{showLabel && <strong className="pivot-step__label">{label}</strong>}
         {summary && summary !== label && (richSummary
           ? <div className="pivot-step-md native-chat-markdown"><ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{cleanSummary}</ReactMarkdown></div>
-          : <span>{summary}</span>)}
-        {event.path && <code>{event.path}{event.additions != null && `  +${event.additions}`}{event.deletions != null && `  −${event.deletions}`}</code>}
+          : <span className="pivot-step__text">{summary}</span>)}
+        {event.path && <code className="pivot-step__code">{event.path}{event.additions != null && `  +${event.additions}`}{event.deletions != null && `  −${event.deletions}`}</code>}
       </div>
     </div>
   }
@@ -107,7 +115,7 @@ export function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage 
     )
   }
   return (
-    <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground">
+    <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground" data-chat-message="assistant">
       <div className="native-chat-markdown text-sm break-words">
         <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
       </div>

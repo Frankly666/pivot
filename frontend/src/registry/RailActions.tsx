@@ -146,7 +146,10 @@ export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainV
       <Tooltip.Trigger asChild>{trigger}</Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Content side="right" sideOffset={9} collisionPadding={8}
-          data-slot="tooltip-content" className="mc-rail__tooltip">{item.label}</Tooltip.Content>
+          data-slot="tooltip-content" className="mc-rail__tooltip">
+          <span>{item.label}</span>
+          <kbd className="mc-rail__tooltip-kbd" aria-hidden="true">Alt+↑↓</kbd>
+        </Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>
   }
@@ -217,7 +220,7 @@ function OrderDialog({ items, preview, order, local, close, change, apply }: Ord
       <Dialog.Overlay className="nav-order-backdrop" />
       <Dialog.Content className="nav-order" onCloseAutoFocus={event => event.preventDefault()}>
         <Dialog.Title>调整导航顺序</Dialog.Title>
-        <Dialog.Description>下方预览手机底栏。默认第 4 项电脑是定时，手机是 Magpie；调整这两个入口后两端同序。{local && '当前仅保存到此浏览器。'}</Dialog.Description>
+        <Dialog.Description>下方预览手机底栏。默认第 4 项电脑是定时，手机是 Magpie；调整这两个入口后两端同序。拖动或用上移、下移调整，右键或 Shift+F10 也可打开此面板。{local && '当前仅保存到此浏览器。'}</Dialog.Description>
         <div className="nav-order-preview" aria-label="手机底栏预览" aria-live="polite">
           {preview.slice(0, PHONE_SLOTS).map(item => <span key={item.id}>{item.glyph}{item.label}</span>)}
           <span><Ellipsis size={18} aria-hidden />更多</span>
@@ -233,6 +236,7 @@ function OrderDialog({ items, preview, order, local, close, change, apply }: Ord
               onClick={() => shift(index, index + 1)}><ChevronDown size={17} /></button>
           </div>)}
         </div>
+        <p className="nav-order-hint"><kbd>Alt</kbd><kbd>↑</kbd><kbd>↓</kbd> 导航上直接排序 · <kbd>Shift</kbd><kbd>F10</kbd> 打开顺序面板 · <kbd>Esc</kbd> 关闭</p>
         <footer>
           <button type="button" onClick={() => change([])}>恢复默认</button>
           <Dialog.Close>取消</Dialog.Close><button type="button" onClick={apply}>完成</button>

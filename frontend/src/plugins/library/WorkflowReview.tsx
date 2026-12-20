@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { FileText, X } from 'lucide-react'
+import { FileText, LoaderCircle, X } from 'lucide-react'
 import { importedWorkflow, type ImportedWorkflow } from '../../contracts/workflow'
 import type { KernelTransport } from '../../lib/transport'
+import { PageNotice, StatusDot } from '../shared/PluginPage'
 import { EXAMPLE_WORKFLOW, readWorkflow, workflowError } from './workflowFile'
 
 export function WorkflowDetails({ entry }: { entry: ImportedWorkflow }) {
@@ -39,7 +40,7 @@ export function WorkflowReview({ api, imported, onClose, onImported }: {
   const fileInput = useRef<HTMLInputElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
   const review = useRef<HTMLHeadingElement>(null)
-  const alert = useRef<HTMLParagraphElement>(null)
+  const alert = useRef<HTMLDivElement>(null)
   useEffect(() => {
     title.current?.focus()
     return () => { request.current?.abort() }
@@ -113,22 +114,26 @@ export function WorkflowReview({ api, imported, onClose, onImported }: {
     }
   }
 
-  return <section className="pl-import" data-workflow-review="" aria-busy={Boolean(pending)}
+  const busy = Boolean(pending)
+  const fileState = manifest ? 'ok' : pending === 'reading' ? 'accent' : 'neutral'
+  return <section className="pl-import" data-workflow-review="" aria-busy={busy}
     onKeyDown={e => { if (e.key === 'Escape' && !pending && !e.nativeEvent.isComposing) onClose() }}>
     <div className="pl-heading">
       <h2 ref={title} tabIndex={-1}>导入工作流</h2>
-      <button className="pl-action pl-icon" type="button" onClick={onClose} disabled={Boolean(pending)}
-        aria-label="关闭导入"><X size={17} aria-hidden /></button>
+      <button className="p2p-btn p2p-btn--ghost p2p-btn--icon pl-action pl-icon" type="button" onClick={onClose}
+        disabled={busy} aria-label="关闭导入"><X size={16} aria-hidden /></button>
     </div>
-    <p>仅接受单个 UTF-8 编码的 <code>plugin.yaml</code>，最大 16 KiB。请勿包含密钥。预览会将清单发送到本机控制服务，不执行任务。</p>
+    <p className="pl-import__intro">仅接受单个 UTF-8 编码的 <code>plugin.yaml</code>，最大 16 KiB。请勿包含密钥。预览会将清单发送到本机控制服务，不执行任务。</p>
     <details className="pl-guide">
       <summary>支持哪些工作流？</summary>
-      <p>仅限 pivot.plugin/v1 只读报告，使用 Claude Code 和混元 4 标准版或快速版，执行超时 10–7200 秒。节点要求可留空或指定 Linux。可不设输入；如声明输入，只支持必填文本 goal。</p>
-      <p>标识由 2–40 位小写字母、数字或短横线组成，以字母开头。摘要、适用场景和提示词分别不超过 40、60、480 字，限单行文字。</p>
-      <p>不接受脚本、压缩包、额外技能、自动后续任务或自定义界面。导入后仅保存在主人的私有目录，不能直接派发。</p>
-      <a download="plugin.yaml" href={`data:text/plain;charset=utf-8,${encodeURIComponent(EXAMPLE_WORKFLOW)}`}>
-        下载只读示例 · plugin.yaml
-      </a>
+      <div className="pl-guide__body">
+        <p>仅限 pivot.plugin/v1 只读报告，使用 Claude Code 和混元 4 标准版或快速版，执行超时 10–7200 秒。节点要求可留空或指定 Linux。可不设输入；如声明输入，只支持必填文本 goal。</p>
+        <p>标识由 2–40 位小写字母、数字或短横线组成，以字母开头。摘要、适用场景和提示词分别不超过 40、60、480 字，限单行文字。</p>
+        <p>不接受脚本、压缩包、额外技能、自动后续任务或自定义界面。导入后仅保存在主人的私有目录，不能直接派发。</p>
+        <a download="plugin.yaml" href={`data:text/plain;charset=utf-8,${encodeURIComponent(EXAMPLE_WORKFLOW)}`}>
+          下载只读示例 · plugin.yaml
+        </a>
+      </div>
     </details>
     <input hidden ref={fileInput} aria-label="选择 plugin.yaml" type="file" accept=".yaml,application/yaml,text/yaml"
       onChange={e => {
@@ -137,10 +142,12 @@ export function WorkflowReview({ api, imported, onClose, onImported }: {
         if (file) void choose(file)
       }} />
     <div className="pl-file">
-      <button type="button" className="pl-action" disabled={Boolean(pending)} onClick={() => fileInput.current?.click()}>
-        <FileText size={16} aria-hidden />{manifest ? '重新选择' : '选择文件'}
+      <button type="button" className="p2p-btn pl-action" disabled={busy} onClick={() => fileInput.current?.click()}>
+        {pending === 'reading' ? <LoaderCircle size={16} className="p2p-spin" aria-hidden />
+          : <FileText size={16} aria-hidden />}
+        {manifest ? '重新选择' : '选择文件'}
       </button>
-      <span>{manifest ? 'plugin.yaml' : pending === 'reading' ? '正在读取…' : '未选择文件'}</span>
+      <StatusDot tone={fileState}>{manifest ? 'plugin.yaml' : pending === 'reading' ? '正在读取…' : '未选择文件'}</StatusDot>
     </div>
     {manifest && <details className="pl-guide">
       <summary>查看文件原文</summary>
@@ -151,16 +158,17 @@ export function WorkflowReview({ api, imported, onClose, onImported }: {
       <p>预览有效期为 10 分钟，服务重启后需重新预览。</p>
       <WorkflowDetails entry={preview} />
       <label className="pl-check">
-        <input type="checkbox" checked={approved} disabled={Boolean(pending)} onChange={e => setApproved(e.target.checked)} />
+        <input type="checkbox" checked={approved} disabled={busy} onChange={e => setApproved(e.target.checked)} />
         我已核对清单来源、权限和提示词。
       </label>
     </>}
-    <p>确认后仅保存清单，状态为「已导入 · 未启用」。不会加载到任务路由或自动运行。</p>
-    {error && <p role="alert" className="pl-error" ref={alert} tabIndex={-1}>{error}</p>}
+    <p className="pl-import__note">确认后仅保存清单，状态为「已导入 · 未启用」。不会加载到任务路由或自动运行。</p>
+    {error && <PageNotice ref={alert} tone="danger" role="alert" className="pl-error" tabIndex={-1}>{error}</PageNotice>}
     <footer>
-      <button type="button" className="pl-action" onClick={onClose} disabled={Boolean(pending)}>返回目录</button>
-      <button type="button" className="pl-action pl-primary" disabled={Boolean(pending) || !manifest || Boolean(preview && !approved)}
-        onClick={() => void submit()}>
+      <button type="button" className="p2p-btn pl-action" onClick={onClose} disabled={busy}>返回目录</button>
+      <button type="button" className="p2p-btn p2p-btn--primary pl-action pl-primary"
+        disabled={busy || !manifest || Boolean(preview && !approved)} onClick={() => void submit()}>
+        {pending && <LoaderCircle size={16} className="p2p-spin" aria-hidden />}
         {pending === 'checking' ? '正在预览…' : pending === 'saving' ? '正在导入…' : preview ? '确认导入' : '预览工作流'}
       </button>
     </footer>

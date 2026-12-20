@@ -11,19 +11,28 @@ _SHA = "[a-f0-9]{64}"
 _BROWSER = {
     "GET": (
         "snapshot", "messages", "stream", "tasks", "workers", "settings", "navigation",
-        "coding-projects", "preferences", "plugins", "daily", "schedules", "schedules/unread",
+        "coding-projects", "preferences", "plugins", "capabilities", "capabilities/drafts",
+        "workbench", "daily", "schedules", "schedules/unread",
         f"daily/{_ID}", f"daily/{_ID}/stream", f"tasks/{_ID}", f"tasks/{_ID}/equipment",
+        f"tasks/{_ID}/walkers",
+        f"capabilities/drafts/{_ID}",
         f"tasks/{_ID}/git-snapshots", f"tasks/{_ID}/git-snapshots/{_ID}/files/{_ID}",
         f"attachments/{_ID}", f"artifacts/{_SHA}", f"schedules/{_ID}/runs",
         "feedback", f"feedback/{_ID}/images/[0-5]",
     ),
     "POST": (
         "messages", "turns/abort", "attachments", "schedules", "schedules/preview",
+        "capabilities/drafts", "capabilities/drafts/preview", "capabilities/drafts/publish",
         f"tasks/{_ID}/(?:cancel|priority)",
         f"schedules/{_ID}/(?:pause|resume|run|skip|archive|read)",
         "feedback",
     ),
-    "PUT": ("navigation", "preferences", "settings", f"schedules/{_ID}"),
+    "PUT": (
+        "navigation", "preferences", "settings",
+        f"capabilities/[^/]+/{_ID}", f"schedules/{_ID}",
+    ),
+    "PATCH": (f"capabilities/[^/]+/{_ID}",),
+    "DELETE": (f"capabilities/[^/]+/{_ID}",),
 }
 _PRIVATE = {
     "GET": (f"attachments/{_ID}", rf"artifacts/{_SHA}(?:\.blob)?", rf"plugins/{_ID}/{_SHA}\.tar"),

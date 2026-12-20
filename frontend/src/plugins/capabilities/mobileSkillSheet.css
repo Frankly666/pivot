@@ -1,4 +1,4 @@
-/* Only the mobile composer command, not the import, library or publish flow.
+/* Mobile composer command sheet only (not import, library or publish flow).
    The shared viewport tracks Safari keyboard movement without blocking zoom. */
 .tb-dialog[data-skill-sheet] {
   --tb-target: var(--p2-control-target, 44px);
@@ -13,28 +13,31 @@
   border-radius: var(--p2-sheet-radius, 20px) var(--p2-sheet-radius, 20px) 0 0;
   box-sizing: border-box;
   font-size: 16px;
-  /* When even header + one line + footer exceed the keyboard viewport,
-     allow the whole sheet to scroll instead of clipping the controls. */
+  /* When header + one line + footer exceed the keyboard viewport,
+     let the whole sheet scroll instead of clipping controls. */
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
 .tb-dialog[data-skill-sheet] :is(header, footer) {
   border: none;
   padding: 0 var(--tb-space);
   gap: 12px;
 }
-.tb-dialog[data-skill-sheet] header {
-  padding-right: calc(var(--tb-space) - 6px);
-}
+
+.tb-dialog[data-skill-sheet] header { padding-right: calc(var(--tb-space) - 6px); }
 .tb-dialog[data-skill-sheet] footer { padding-top: 8px; }
 .tb-dialog[data-skill-sheet] h2 { font-weight: 600; }
+
 .tb-dialog[data-skill-sheet] .tb-body {
   gap: 12px;
   min-height: 80px;
-  overscroll-behavior-y: auto;
   padding: 10px var(--tb-space) 6px;
+  overscroll-behavior-y: auto;
 }
+
 .tb-dialog[data-skill-sheet] :is(p, label, summary) { font-size: 14px; }
+
 .tb-dialog[data-skill-sheet] .tb-field-name {
   position: absolute;
   width: 1px;
@@ -42,44 +45,49 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+
 .tb-dialog[data-skill-sheet] textarea {
-  font: 16px/1.55 var(--p2-font);
-  padding: 12px 14px;
-  resize: none;
   max-height: min(32dvh, 260px);
+  padding: 12px 14px;
   border: 0;
   border-radius: var(--p2-control-radius, 14px);
   background: var(--p2-subtle);
+  font: 16px/1.55 var(--p2-font, var(--font-sans, system-ui, sans-serif));
+  resize: none;
 }
+
 .tb-dialog[data-skill-sheet] pre {
-  font: 16px/1.55 var(--p2-font);
   min-height: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: none;
+  font: 16px/1.55 var(--p2-font, var(--font-sans, system-ui, sans-serif));
   overflow: visible;
 }
+
 .tb-dialog[data-skill-sheet] label.tb-check { padding-block: 2px; border-radius: 8px; }
+
 .tb-dialog[data-skill-sheet] .tb-check input[type=checkbox] {
   width: 20px;
   height: 20px;
   margin: 0;
 }
+
 @media (forced-colors: none) {
   .tb-dialog[data-skill-sheet] .tb-check input[type=checkbox] {
     appearance: none;
     display: grid;
     place-items: center;
-    border-radius: 6px;
     border: 1.5px solid var(--p2-muted);
+    border-radius: 6px;
   }
   .tb-dialog[data-skill-sheet] .tb-check input:checked {
     background: var(--p2-primary);
     border-color: var(--p2-primary);
   }
   .tb-dialog[data-skill-sheet] .tb-check input:checked::after {
-    content: "";
+    content: '';
     width: 6px;
     height: 11px;
     border: solid var(--p2-on-primary);
@@ -87,43 +95,57 @@
     transform: translateY(-1px) rotate(45deg);
   }
 }
-.tb-dialog[data-skill-sheet] button {
+
+.tb-dialog[data-skill-sheet] .p2p-btn {
   min-width: var(--tb-target);
+  min-height: var(--tb-target);
   border: 0;
   border-radius: var(--p2-control-radius, 14px);
-  font: 500 15px/1.4 var(--p2-font);
+  font: 500 15px/1.4 var(--p2-font, var(--font-sans, system-ui, sans-serif));
 }
+
 .tb-dialog[data-skill-sheet] button.tb-close {
+  border-radius: 50%;
   background: transparent;
   color: var(--p2-icon);
-  border-radius: 50%;
 }
+
 .tb-dialog[data-skill-sheet] .tb-close svg {
   box-sizing: content-box;
+  width: 16px;
+  height: 16px;
   padding: 6px;
   border-radius: 50%;
   background: var(--p2-subtle);
 }
-.tb-dialog[data-skill-sheet] .tb-actions button { background: var(--p2-subtle); }
+
+.tb-dialog[data-skill-sheet] .tb-actions .p2p-btn { background: var(--p2-subtle); color: var(--p2-ink); }
+
 .tb-dialog[data-skill-sheet] footer .tb-primary {
   flex: 1;
   min-height: var(--p2-action-height, 48px);
+  background: var(--p2-primary);
+  color: var(--p2-on-primary);
   font-size: 16px;
   font-weight: 600;
 }
-.tb-dialog[data-skill-sheet] button:disabled {
+
+.tb-dialog[data-skill-sheet] .p2p-btn:disabled {
   background: var(--p2-subtle);
   color: var(--p2-muted);
   opacity: 1;
 }
-.tb-dialog[data-skill-sheet] button:not(:disabled):active { background: var(--p2-hover); }
+
+.tb-dialog[data-skill-sheet] .p2p-btn:not(:disabled):active { background: var(--p2-hover); }
 .tb-dialog[data-skill-sheet] .tb-primary:not(:disabled):active {
   background: color-mix(in srgb, var(--p2-primary), var(--p2-surface) 15%);
 }
+
 .tb-dialog[data-skill-sheet] :is(pre, input[type=checkbox]):focus-visible {
-  outline: 2px solid var(--p2-ring);
+  outline: 2px solid var(--p2-ring, var(--p2-accent));
   outline-offset: 3px;
 }
+
 @media (prefers-reduced-motion: no-preference) {
-  .tb-dialog[data-skill-sheet] button { transition: background-color 120ms ease-out; }
+  :root:not([data-reduced-motion='true']) .tb-dialog[data-skill-sheet] .p2p-btn { transition: background-color 120ms ease-out; }
 }

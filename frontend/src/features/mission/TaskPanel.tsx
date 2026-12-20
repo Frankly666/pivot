@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
-import { GitBranch, SquareTerminal, X } from 'lucide-react'
+import { AlertTriangle, GitBranch, SquareTerminal, X } from 'lucide-react'
 import type { GateDto, TaskEventDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../../contracts/api'
 import type { KernelTransport } from '../../lib/transport'
 import { TransportError } from '../../lib/transport'
@@ -94,8 +94,9 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
     <div ref={header} className="task-header" data-has-brief={brief ? '' : undefined}>
       {brief}
       <div className="task-tabs">
-        <div ref={tabBar} role="group" aria-label="任务视图">
+        <div ref={tabBar} className="task-tabs__group" role="group" aria-label="任务视图">
           {tabs.map(([id, label, Icon], index) => <button key={id} type="button" id={'tab-' + id}
+            className="task-tab"
             data-task-view="" data-selected={tab === id}
             title={label} aria-label={label}
             aria-expanded={tab === id} aria-controls={'panel-' + id}
@@ -115,15 +116,16 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
               if (id === 'terminal') openTerminal()
               else select(id)
             }}>
-            <Icon size={15} aria-hidden /><span>{label}</span>
+            <Icon size={16} aria-hidden /><span>{label}</span>
           </button>)}
         </div>
-        <button type="button" aria-label="关闭任务" title="关闭任务" onClick={onClose}><X size={18} aria-hidden /></button>
+        <button type="button" className="task-close" aria-label="关闭任务" title="关闭任务" onClick={onClose}><X size={16} aria-hidden /></button>
       </div>
     </div>
     {notice}
     {connected && failed && tab === 'terminal' && <div role="alert" className="task-nodes-warning">
-      {failed}
+      <AlertTriangle size={16} aria-hidden />
+      <span className="task-nodes-warning__text">{failed}</span>
       <button type="button" onClick={() => { focusTab(tab); retry(n => n + 1) }}>重试</button>
     </div>}
     <section className="task-view" id="panel-chat" aria-label="任务对话">{children}</section>
@@ -136,7 +138,7 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
     </section>
     {gitPreview && sidePane === 'diff' && <section className="task-view" id="panel-git" aria-label="改动预览">{gitPreview}</section>}
     <section className="task-view" id="panel-terminal" aria-labelledby="tab-terminal" hidden={tab !== 'terminal'} inert={tab !== 'terminal'}>
-      {target && <Suspense fallback={<p className="pivot-empty">正在载入终端…</p>}>
+      {target && <Suspense fallback={<p className="pivot-empty" role="status">正在载入终端…</p>}>
         <Terminal key={item.id} item={item} walkers={walkers} requested={target} events={events}
           connected={connected} visible={tab === 'terminal'} loading={loading} failed={!!failed} transport={transport}
           onRefresh={() => retry(n => n + 1)} onClose={() => { setTarget(null); select('chat'); focusTab('terminal') }} />

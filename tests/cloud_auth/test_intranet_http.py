@@ -196,11 +196,12 @@ async def test_authorized_http_owner_does_not_leak_cookies_or_open_legacy_routes
         assert "set-cookie" not in page.headers and not owner.cookies
         for method, p in (("GET", "/login"), ("POST", "/login"), ("GET", "/devices"),
                           ("POST", "/devices/revoke"), ("POST", "/logout"),
-                          ("GET", "/magpie/"), ("GET", API + "/workbench"),
+                          ("GET", "/magpie/"),
                           ("POST", API + "/gates/t/resolve"), ("GET", "/api/v1/admin/workers"),
                           ("POST", "/api/v1/worker/claim"), ("GET", API + "/executor-local-setup"),
                           ("GET", API + "/channels/foo/bar"), ("GET", API + "/tasks/t/terminals")):
             assert (await owner.request(method, p, headers={"Origin": ORIGIN}, json={})).status_code == 404
+        assert (await owner.get(API + "/workbench", headers={"Origin": ORIGIN})).status_code in {200, 403}
         assert (await owner.get(API + "/snapshot", headers={"Cookie": "legacy=1"})).status_code == 403
         for header in ({"Authorization": "Bearer ignored"},
                        {"Forwarded": "host=private.pivot.test"}, {"X-Forwarded-Proto": "https"},

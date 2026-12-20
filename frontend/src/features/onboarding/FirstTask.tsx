@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Check, Send, FileText } from 'lucide-react'
+import { Check, Send, FileText, RefreshCw, X } from 'lucide-react'
 import type { WorkItemDto } from '../../contracts/api'
 import { browserPreferences } from '../../lib/prefs'
 import { requestUuid } from '../../lib/ids'
@@ -107,30 +107,32 @@ export function FirstTask({ example, workspace, pause, go, finish }: {
   }
   const failed = rejected || (terminal && !done)
   return <Frame step={7} back={() => go(6)} pause={pause}>
-    <div className="pv-symbol">{done ? <Check /> : <FileText />}</div>
-    <h1 aria-live="polite">{done ? '第一份报告到了' : id ? task ? labels[task.state] : missing || rejected ? '尚未派发' : '主脑正在理解需求' : '第一次派发任务'}</h1>
-    {!report && <p>{example}</p>}
-    {!id && <small>主脑提炼要求，Claude Code 只处理这段示例文字。会使用模型额度，任务和报告保留在工作台。执行中可以取消。</small>}
-    {id && <ol className="pv-track">{['主脑理解', '任务派发', 'Agent 执行', '收到报告'].map((name, i) =>
-      <li key={name} data-on={!![task, task, task?.active_job?.worker_id, done][i]}>{name}</li>)}</ol>}
-    {task && !done && task.blocker && <p>{task.blocker}</p>}
-    {error && <p role="alert">{error}</p>}
-    {report && <div className="pv-report" tabIndex={0}>
-      <Markdown skipHtml remarkPlugins={[remarkGfm]} disallowedElements={['img', 'a', 'input']} unwrapDisallowed>{report}</Markdown>
-    </div>}
-    {!!gap && !task && <p>需要{gap === 3 ? '先验证 WorkBuddy 的混元模型' : '先让只读文本助手在线'}，再回来派发。</p>}
-    <footer>
-      <button onClick={() => task ? finish(task.id) : pause()}>{task ? '查看任务详情' : '先去工作台'}</button>
-      {done ? !report && task?.artifacts.some(a => a.kind === 'report')
-        ? <button className="pv-primary" onClick={() => void openReport()}>查看完整报告</button>
-        : <button className="pv-primary" onClick={() => finish()}>完成引导</button>
-        : failed ? <button onClick={() => { remember(''); retry(v => v + 1) }}>重新准备</button>
-        : gap ? <button className="pv-primary" onClick={() => go(gap)}>返回配置</button>
-        : missing ? <button className="pv-primary" disabled={busy} onClick={() => void run()}>按原编号重试</button>
-        : !id ? <button className="pv-primary" disabled={busy} onClick={() => void run()}><Send size={15} />{busy ? '正在发送…' : '发送给主脑'}</button>
-        : error ? <button onClick={() => { warn(''); retry(v => v + 1) }}>重新检查</button>
-        : task && <button onClick={() => void transport.cancelWorkItem(task.id, requestUuid()).catch(() => warn('取消失败，请检查任务状态。'))}>取消任务</button>}
-    </footer>
-    {done && <button className="pv-skip" onClick={() => remember('')}>再试一次</button>}
+    <div className="pv-step pv-first-task" data-state={task?.state ?? (id ? 'pending' : 'idle')}>
+      <div className="pv-symbol">{done ? <Check size={24} aria-hidden="true" /> : <FileText size={24} aria-hidden="true" />}</div>
+      <h1 aria-live="polite">{done ? '第一份报告到了' : id ? task ? labels[task.state] : missing || rejected ? '尚未派发' : '主脑正在理解需求' : '第一次派发任务'}</h1>
+      {!report && <p className="pv-task-example">{example}</p>}
+      {!id && <small className="pv-help">主脑提炼要求，Claude Code 只处理这段示例文字。会使用模型额度，任务和报告保留在工作台。执行中可以取消。</small>}
+      {id && <ol className="pv-track">{['主脑理解', '任务派发', 'Agent 执行', '收到报告'].map((name, i) =>
+        <li key={name} data-on={!![task, task, task?.active_job?.worker_id, done][i]}>{name}</li>)}</ol>}
+      {task && !done && task.blocker && <p className="pv-note">{task.blocker}</p>}
+      {error && <p className="pv-error" role="alert">{error}</p>}
+      {report && <div className="pv-report" tabIndex={0} aria-label="任务报告">
+        <Markdown skipHtml remarkPlugins={[remarkGfm]} disallowedElements={['img', 'a', 'input']} unwrapDisallowed>{report}</Markdown>
+      </div>}
+      {!!gap && !task && <p className="pv-help">需要{gap === 3 ? '先验证 WorkBuddy 的混元模型' : '先让只读文本助手在线'}，再回来派发。</p>}
+      <footer className="pv-footer">
+        <button type="button" onClick={() => task ? finish(task.id) : pause()}>{task ? '查看任务详情' : '先去工作台'}</button>
+        {done ? !report && task?.artifacts.some(a => a.kind === 'report')
+          ? <button type="button" className="pv-primary" onClick={() => void openReport()}>查看完整报告</button>
+          : <button type="button" className="pv-primary" onClick={() => finish()}>完成引导</button>
+          : failed ? <button type="button" onClick={() => { remember(''); retry(v => v + 1) }}><RefreshCw size={16} aria-hidden="true" />重新准备</button>
+          : gap ? <button type="button" className="pv-primary" onClick={() => go(gap)}>返回配置</button>
+          : missing ? <button type="button" className="pv-primary" disabled={busy} aria-busy={busy} onClick={() => void run()}>按原编号重试</button>
+          : !id ? <button type="button" className="pv-primary" disabled={busy} aria-busy={busy} onClick={() => void run()}><Send size={16} aria-hidden="true" />{busy ? '正在发送…' : '发送给主脑'}</button>
+          : error ? <button type="button" onClick={() => { warn(''); retry(v => v + 1) }}>重新检查</button>
+          : task && <button type="button" className="pv-quiet" onClick={() => void transport.cancelWorkItem(task.id, requestUuid()).catch(() => warn('取消失败，请检查任务状态。'))}><X size={16} aria-hidden="true" />取消任务</button>}
+      </footer>
+      {done && <button type="button" className="pv-skip" onClick={() => remember('')}>再试一次</button>}
+    </div>
   </Frame>
 }

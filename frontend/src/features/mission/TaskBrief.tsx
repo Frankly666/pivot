@@ -1,7 +1,7 @@
 import { displaySummary, cleanMarkdownSnippet } from './summaryText'
 import { RENDERERS, resolveArtifactRenderer } from '../../registry/renderers'
 import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { ChevronDown, Download, FileText, Paperclip } from 'lucide-react'
+import { AlertTriangle, Check, ChevronDown, Download, FileText, Monitor, Paperclip } from 'lucide-react'
 import type { ArtifactDto, CardAction, CardActionRequest, GateDto, PluginCatalogDto, TaskEventDto, WorkerNodeDto, WorkItemDto } from '../../contracts/api'
 import { Markdown } from '../../lib/markdown'
 import type { KernelTransport } from '../../lib/transport'
@@ -9,6 +9,7 @@ import { isKernelActionId, kernelGateAction } from '../../lib/cardActionRunner'
 import { uid } from '../../lib/ids'
 import { closeDetails, fileRecords, TaskEvidence, type DetailState } from './EventEvidence'
 import { nodeHint } from './taskFlowModel'
+import './taskBrief.css'
 
 export function Report({ file, transport }: { file: ArtifactDto; transport: KernelTransport }) {
   const [open, setOpen] = useState(false)
@@ -25,18 +26,21 @@ export function Report({ file, transport }: { file: ArtifactDto; transport: Kern
       body.scrollTop += row.current.getBoundingClientRect().top - body.getBoundingClientRect().top
     }
   }, [open])
-  return <div ref={row} className="task-report">
+  return <div ref={row} className="task-report" data-report-open={open || undefined}>
     <div className="pivot-file">
-      <FileText size={15} aria-hidden />
+      <span className="pivot-file__icon" aria-hidden="true"><FileText size={16} /></span>
       {canPreview
         ? <button type="button" className="pivot-file-name" aria-expanded={open} aria-controls={preview}
-            title={title} onClick={() => setOpen(!open)}>{title}<ChevronDown size={14} aria-hidden /></button>
-        : <span className="pivot-file-name" title={title}>{title}</span>}
+            title={title} onClick={() => setOpen(!open)}>
+            <span className="pivot-file__title">{title}</span>
+            <ChevronDown size={16} aria-hidden className="pivot-file__chevron" />
+          </button>
+        : <span className="pivot-file-name" title={title}><span className="pivot-file__title">{title}</span></span>}
       <a className="pivot-file-dl" aria-label={'下载 ' + title} download={file.title || file.sha256} href={href}>
-        <Download size={14} aria-hidden /><span>下载</span>
+        <Download size={16} aria-hidden /><span>下载</span>
       </a>
     </div>
-    <div id={preview} hidden={!open}>
+    <div id={preview} className="task-report__preview" hidden={!open}>
       {open && <div className="pivot-report"><Suspense fallback={<p role="status">正在加载预览…</p>}>
         <Renderer artifact={file} href={href} transport={transport} />
       </Suspense></div>}
@@ -132,14 +136,16 @@ export function TaskBrief({ item, taskStatus, events = [], detailState = 'ready'
       setNotice({ error: true, text: error instanceof Error ? error.message : '提交失败，请重试' })
     } finally { setBusy(false) }
   }
-  return <details ref={brief} open={needsReview} className="pivot-brief" onKeyDown={closeDetails}>
+  const blocked = Boolean(item.blocker || questions.length)
+  const disabledReason = (disabled: boolean) => disabled ? (!connected ? '当前未连接，无法提交' : busy ? '正在提交，请稍候' : undefined) : undefined
+  return <details ref={brief} open={needsReview} className="pivot-brief" data-task-brief="" data-brief-state={state} onKeyDown={closeDetails}>
     <summary title={item.goal}>
       <span className="task-heading">
         <strong ref={title}>{item.goal}</strong>
         <span className="task-heading-meta">
           <small className={'pivot-state-pill is-' + item.state}>{taskStatus ?? taskStateLabels[item.state]}</small>
           {item.artifacts.length > 0 && <small className="task-files-count">
-            <Paperclip size={12} aria-hidden />{item.artifacts.length} 个文件
+            <Paperclip size={16} aria-hidden />{item.artifacts.length} 个文件
           </small>}
           {!item.artifacts.length && records.length > 0 && state === 'ready' &&
             <small className="task-tools-count" aria-label={`工具记录 ${records.length} 条`}>
@@ -147,37 +153,52 @@ export function TaskBrief({ item, taskStatus, events = [], detailState = 'ready'
             </small>}
         </span>
       </span>
-      <ChevronDown size={15} aria-hidden />
+      <ChevronDown size={16} aria-hidden className="task-brief__chevron" />
     </summary>
     <div className="pivot-brief-body">
-      {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
+      {notice && <p className={'task-notice' + (notice.error ? ' is-error' : ' is-ok')} role={notice.error ? 'alert' : 'status'}>
+        {notice.error ? <AlertTriangle size={16} aria-hidden /> : <Check size={16} aria-hidden />}
+        <span>{notice.text}</span>
+      </p>}
       {requirements &&
-        <div className="pivot-requirements">
-          {needsWorker && <p>{workers.length ? nodeHint(plugin, workers, Date.now()) : '等待可用节点领取'}</p>}
-          <span>执行器 {plugin.executor}{plugin.requires.length ? ' · ' + plugin.requires.join('、') : ''}</span>
+        <div className="pivot-requirements" role="region" aria-label="派工要求">
+          <span className="pivot-requirements__icon" aria-hidden="true"><Monitor size={16} /></span>
+          <div className="pivot-requirements__body">
+            {needsWorker && <p>{workers.length ? nodeHint(plugin, workers, Date.now()) : '等待可用节点领取'}</p>}
+            <span>执行器 {plugin.executor}{plugin.requires.length ? ' · ' + plugin.requires.join('、') : ''}</span>
+          </div>
           {onOpenExecutors && <button type="button" onClick={onOpenExecutors}>查看节点</button>}
         </div>}
-      {item.access === 'external' && item.state === 'waiting' &&
-        <p className="pivot-access">外部操作 · {item.plugin}</p>}
-      {item.blocker && <p>{displaySummary(item.blocker)}</p>}
-      {questions.map((q, i) => <p key={i}>{q}</p>)}
-      {current && <div>
-        {confirmation(current)}
+      {(item.access === 'external' && item.state === 'waiting') || blocked ? (
+        <div className="task-attention" data-tone={blocked ? 'wait' : 'neutral'}>
+          {item.access === 'external' && item.state === 'waiting' &&
+            <p className="pivot-access">外部操作 · {item.plugin}</p>}
+          {item.blocker && <p className="task-attention__text">{displaySummary(item.blocker)}</p>}
+          {questions.map((q, i) => <p key={i} className="task-attention__text">{q}</p>)}
+        </div>
+      ) : null}
+      {current && <div className="task-action-entry">
+        {confirmation(current) && <p className="task-action-confirm">{confirmation(current)}</p>}
         {current.input && <textarea autoFocus aria-label={current.input.placeholder} placeholder={current.input.placeholder}
-          value={text} disabled={busy} onChange={(event) => setText(event.target.value)} />}
+          className="task-action-input" value={text} disabled={busy} onChange={(event) => setText(event.target.value)} />}
       </div>}
-      {onAction && actions.length > 0 && <div className="pivot-actions">
-        {(current ? [current] : actions).map((action) => <button key={action.id} type="button" data-tone={action.tone}
-          disabled={busy || !connected || !!(current?.input?.required && !text.trim()) ||
-            (state !== 'ready' && !!kernelGateAction(action.id))}
-          onClick={() => void run(action)}>{current ? '确认' : ''}{action.label}</button>)}
-        {current && <button type="button" disabled={busy} onClick={() => select(null)}>返回</button>}
+      {onAction && actions.length > 0 && <div className="pivot-actions" role="group" aria-label="任务操作">
+        {(current ? [current] : actions).map((action) => {
+          const disabled = busy || !connected || !!(current?.input?.required && !text.trim()) ||
+            (state !== 'ready' && !!kernelGateAction(action.id))
+          return <button key={action.id} type="button" data-tone={action.tone}
+            disabled={disabled} title={disabledReason(disabled)} aria-busy={busy || undefined}
+            onClick={() => void run(action)}>{current ? '确认' : ''}{action.label}</button>
+        })}
+        {current && <button type="button" className="is-quiet" disabled={busy} onClick={() => select(null)}>返回</button>}
       </div>}
       <TaskEvidence rows={records} state={state} />
-      {item.artifacts.map((file) => <Report key={file.sha256} file={file} transport={transport} />)}
+      {item.artifacts.length > 0 && <div className="task-reports" role="group" aria-label="交付文件">
+        {item.artifacts.map((file) => <Report key={file.sha256} file={file} transport={transport} />)}
+      </div>}
       {clipped && <p className="task-full-goal">{item.goal}</p>}
       {!resultInChat && item.latest_result && item.latest_result !== item.blocker && <div className="pivot-result"><Markdown text={cleanMarkdownSnippet(item.latest_result)} /></div>}
-      {item.next_action && item.next_action !== item.blocker && item.next_action !== item.latest_result && <p>下一步 · {displaySummary(item.next_action)}</p>}
+      {item.next_action && item.next_action !== item.blocker && item.next_action !== item.latest_result && <p className="task-next-action">下一步 · {displaySummary(item.next_action)}</p>}
       <small className="task-context">第 {item.iteration} 轮 · {item.plugin} · {item.access === 'readonly' ? '只读' : item.access === 'worktree' ? '工作区' : '外部操作'}</small>
     </div>
   </details>

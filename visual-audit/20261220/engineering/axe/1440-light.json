@@ -1,0 +1,753 @@
+{
+ "build": "index-S2OEi0ul.js",
+ "tag": "1440-light",
+ "actions": [
+  [
+   "skip",
+   true
+  ],
+  [
+   "search",
+   true
+  ],
+  [
+   "task",
+   true
+  ],
+  [
+   "todo",
+   true
+  ],
+  [
+   "menu",
+   true
+  ],
+  [
+   "对话",
+   true
+  ],
+  [
+   "插件",
+   true
+  ],
+  [
+   "定时任务",
+   true
+  ],
+  [
+   "Magpie 官方工作台",
+   true
+  ],
+  [
+   "工作台重检",
+   true
+  ],
+  [
+   "反馈问题与建议",
+   true
+  ],
+  [
+   "设置",
+   true
+  ],
+  [
+   "外观",
+   true
+  ],
+  [
+   "安全与记忆",
+   true
+  ],
+  [
+   "执行器与模型",
+   true
+  ],
+  [
+   "工具与技能",
+   true
+  ],
+  [
+   "work",
+   true
+  ],
+  [
+   "offline",
+   true
+  ],
+  [
+   "reconnect",
+   true
+  ]
+ ],
+ "scans": [
+  {
+   "name": "01-board",
+   "view": "board",
+   "connection": "ready",
+   "dialogs": 0,
+   "version": "4.14.1",
+   "passedRules": 29,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "02-search",
+   "view": "board",
+   "connection": "ready",
+   "dialogs": 1,
+   "version": "4.14.1",
+   "passedRules": 30,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "03-task",
+   "view": "board",
+   "connection": "ready",
+   "dialogs": 1,
+   "version": "4.14.1",
+   "passedRules": 30,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "04-flow",
+   "view": "board",
+   "connection": "ready",
+   "dialogs": 1,
+   "version": "4.14.1",
+   "passedRules": 30,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "05-step",
+   "view": "board",
+   "connection": "ready",
+   "dialogs": 1,
+   "version": "4.14.1",
+   "passedRules": 30,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "05-todo",
+   "view": "board",
+   "connection": "ready",
+   "dialogs": 0,
+   "version": "4.14.1",
+   "passedRules": 29,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "06-options",
+   "view": "board",
+   "connection": "ready",
+   "dialogs": 1,
+   "version": "4.14.1",
+   "passedRules": 29,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "07-daily",
+   "view": "daily",
+   "connection": "ready",
+   "dialogs": 0,
+   "version": "4.14.1",
+   "passedRules": 28,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "08-plugins",
+   "view": "screen:plugins",
+   "connection": "ready",
+   "dialogs": 0,
+   "version": "4.14.1",
+   "passedRules": 31,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "09-plans",
+   "view": "screen:schedules",
+   "connection": "ready",
+   "dialogs": 0,
+   "version": "4.14.1",
+   "passedRules": 28,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "10-workbench",
+   "view": "magpie",
+   "connection": "ready",
+   "dialogs": 0,
+   "version": "4.14.1",
+   "passedRules": 26,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "10-recheck",
+   "view": "magpie",
+   "connection": "ready",
+   "dialogs": 0,
+   "version": "4.14.1",
+   "passedRules": 26,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "11-feedback",
+   "view": "magpie",
+   "connection": "ready",
+   "dialogs": 1,
+   "version": "4.14.1",
+   "passedRules": 15,
+   "incomplete": [],
+   "violations": []
+  },
+  {
+   "name": "12-settings",
+   "view": "settings",
+   "connection": "ready",
+   "dialogs": 0,
+   "version": "4.14.1",
+   "passedRules": 30,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "13-pane",
+   "view": "settings",
+   "connection": "ready",
+   "dialogs": 0,
+   "version": "4.14.1",
+   "passedRules": 30,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "14-pane",
+   "view": "settings",
+   "connection": "ready",
+   "dialogs": 0,
+   "version": "4.14.1",
+   "passedRules": 28,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "15-pane",
+   "view": "settings",
+   "connection": "ready",
+   "dialogs": 0,
+   "version": "4.14.1",
+   "passedRules": 30,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "16-pane",
+   "view": "settings",
+   "connection": "ready",
+   "dialogs": 0,
+   "version": "4.14.1",
+   "passedRules": 28,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "17-return",
+   "view": "board",
+   "connection": "ready",
+   "dialogs": 0,
+   "version": "4.14.1",
+   "passedRules": 29,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "18-offline",
+   "view": "board",
+   "connection": "offline",
+   "dialogs": 0,
+   "version": "4.14.1",
+   "passedRules": 27,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  },
+  {
+   "name": "19-online",
+   "view": "board",
+   "connection": "ready",
+   "dialogs": 0,
+   "version": "4.14.1",
+   "passedRules": 29,
+   "incomplete": [
+    "aria-prohibited-attr",
+    "color-contrast"
+   ],
+   "violations": []
+  }
+ ],
+ "events": [
+  [
+   522,
+   "GET",
+   "entry",
+   200
+  ],
+  [
+   943,
+   "GET",
+   "v1/user/schedules/:id",
+   404
+  ],
+  [
+   983,
+   "GET",
+   "v1/user/navigation",
+   404
+  ],
+  [
+   1026,
+   "GET",
+   "v1/user/snapshot",
+   200
+  ],
+  [
+   1030,
+   "GET",
+   "v1/user/messages",
+   200
+  ],
+  [
+   1091,
+   "GET",
+   "v1/user/settings",
+   200
+  ],
+  [
+   1130,
+   "GET",
+   "v1/user/stream",
+   200
+  ],
+  [
+   1132,
+   "GET",
+   "v1/user/messages",
+   200
+  ],
+  [
+   5447,
+   "GET",
+   "v1/user/tasks/:id",
+   200
+  ],
+  [
+   5473,
+   "GET",
+   "v1/user/messages",
+   200
+  ],
+  [
+   5473,
+   "GET",
+   "v1/user/tasks/:id/walkers",
+   404
+  ],
+  [
+   10394,
+   "GET",
+   "v1/user/daily",
+   404
+  ],
+  [
+   10394,
+   "GET",
+   "v1/user/daily/:id",
+   404
+  ],
+  [
+   10399,
+   "GET",
+   "v1/user/daily/:id/stream",
+   404
+  ],
+  [
+   11614,
+   "GET",
+   "v1/user/plugins",
+   200
+  ],
+  [
+   12846,
+   "GET",
+   "v1/user/schedules",
+   404
+  ],
+  [
+   13784,
+   "GET",
+   "v1/user/workbench",
+   403
+  ],
+  [
+   15181,
+   "GET",
+   "v1/user/workbench",
+   403
+  ],
+  [
+   17704,
+   "GET",
+   "v1/user/release-status",
+   200
+  ],
+  [
+   20649,
+   "GET",
+   "v1/user/navigation",
+   404
+  ],
+  [
+   21153,
+   "GET",
+   "v1/user/:id",
+   404
+  ],
+  [
+   21156,
+   "GET",
+   "v1/user/executor-profiles",
+   200
+  ],
+  [
+   22326,
+   "GET",
+   "v1/user/capabilities",
+   404
+  ],
+  [
+   22326,
+   "GET",
+   "v1/user/capabilities",
+   404
+  ],
+  [
+   23153,
+   "GET",
+   "v1/user/messages",
+   200
+  ],
+  [
+   23722,
+   "GET",
+   "v1/user/stream",
+   "net::ERR_ABORTED"
+  ],
+  [
+   23740,
+   "GET",
+   "v1/user/messages",
+   "net::[redacted]"
+  ],
+  [
+   23923,
+   "GET",
+   "entry",
+   200
+  ],
+  [
+   23950,
+   "GET",
+   "v1/user/navigation",
+   "net::[redacted]"
+  ],
+  [
+   23950,
+   "GET",
+   "v1/user/snapshot",
+   "net::[redacted]"
+  ],
+  [
+   23950,
+   "GET",
+   "v1/user/settings",
+   "net::[redacted]"
+  ],
+  [
+   24255,
+   "GET",
+   "v1/user/messages",
+   "net::[redacted]"
+  ],
+  [
+   24925,
+   "GET",
+   "v1/user/snapshot",
+   "net::[redacted]"
+  ],
+  [
+   24926,
+   "GET",
+   "v1/user/settings",
+   "net::[redacted]"
+  ],
+  [
+   25932,
+   "GET",
+   "v1/user/schedules/:id",
+   404
+  ],
+  [
+   25934,
+   "GET",
+   "v1/user/navigation",
+   404
+  ],
+  [
+   25944,
+   "GET",
+   "v1/user/snapshot",
+   200
+  ],
+  [
+   26028,
+   "GET",
+   "entry",
+   200
+  ],
+  [
+   26030,
+   "GET",
+   "v1/user/settings",
+   "net::ERR_ABORTED"
+  ],
+  [
+   26082,
+   "GET",
+   "v1/user/schedules/:id",
+   404
+  ],
+  [
+   26088,
+   "GET",
+   "v1/user/navigation",
+   404
+  ],
+  [
+   26105,
+   "GET",
+   "v1/user/snapshot",
+   200
+  ],
+  [
+   26189,
+   "GET",
+   "v1/user/settings",
+   200
+  ],
+  [
+   26215,
+   "GET",
+   "v1/user/stream",
+   200
+  ],
+  [
+   26233,
+   "GET",
+   "v1/user/messages",
+   200
+  ]
+ ],
+ "errors": [
+  [
+   943,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   983,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   5473,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   10394,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   10394,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   10399,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   12846,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   13751,
+   "warning",
+   "An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+  ],
+  [
+   13784,
+   "error",
+   "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+  ],
+  [
+   15181,
+   "error",
+   "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+  ],
+  [
+   20649,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   21153,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   22326,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   22326,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   23740,
+   "error",
+   "Failed to load resource: net::[redacted]"
+  ],
+  [
+   23950,
+   "error",
+   "Failed to load resource: net::[redacted]"
+  ],
+  [
+   23950,
+   "error",
+   "Failed to load resource: net::[redacted]"
+  ],
+  [
+   23950,
+   "error",
+   "Failed to load resource: net::[redacted]"
+  ],
+  [
+   24255,
+   "error",
+   "Failed to load resource: net::[redacted]"
+  ],
+  [
+   24925,
+   "error",
+   "Failed to load resource: net::[redacted]"
+  ],
+  [
+   24926,
+   "error",
+   "Failed to load resource: net::[redacted]"
+  ],
+  [
+   25932,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   25934,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   26082,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  [
+   26088,
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ]
+ ]
+}

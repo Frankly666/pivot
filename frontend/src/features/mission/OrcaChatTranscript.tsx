@@ -16,6 +16,7 @@ import { chatEventLabel, OrcaMessageRow } from './OrcaMessageRow'
 import { OrcaWorkerChip, OrcaWorkerRoster } from './OrcaWorkerDock'
 import { OrcaWorkerSheet } from './OrcaWorkerSheet'
 import { type ComposerContext, OrcaComposer } from './OrcaComposer'
+import './orcaTranscript.css'
 
 // Orca's own catalog loader feeds Electron `?url` assets; in Pivot2 the vendored
 // zh catalog is added in-memory through the same i18n instance `translate()` reads.
@@ -106,7 +107,7 @@ function transcriptItems(slots: readonly OrcaTurnSlot[], messages: readonly Orca
 
 function ActivityDetails({ group }: { group: readonly OrcaChatMessage[] }) {
   const history = useHistoryWindow(group, { scope: group[0]!.id, id: message => message.id })
-  return <div>
+  return <div className="chat-activity__list">
     <EarlierRows history={history} noun="执行记录" />
     {history.shown.map(message => <OrcaMessageRow key={message.id} message={message} />)}
   </div>
@@ -267,22 +268,23 @@ export function OrcaChatView({
       const { id, group } = item
       const open = disclosures.read(id) ?? false
       const latest = group.at(-1)!.event!
+      const detailId = 'chat-activity-' + id.replace(/[^a-zA-Z0-9_-]/g, '-')
       content.push(
-        <div data-chat-activity="" key={id}>
-          <button type="button" aria-expanded={open} onClick={() => disclosures.write(id, !open)}>
+        <div data-chat-activity="" key={id} data-open={open || undefined}>
+          <button type="button" aria-expanded={open} aria-controls={detailId} onClick={() => disclosures.write(id, !open)}>
             <ListChecks size={16} aria-hidden />
-            执行记录 · {group.length}
-            <span>{latest.kind === 'progress' && latest.summary.trim() ? latest.summary : chatEventLabel(latest.kind)}</span>
-            <ChevronRight size={15} aria-hidden />
+            <strong className="chat-activity__label">执行记录 · {group.length}</strong>
+            <span className="chat-activity__latest">{latest.kind === 'progress' && latest.summary.trim() ? latest.summary : chatEventLabel(latest.kind)}</span>
+            <ChevronRight size={16} aria-hidden />
           </button>
-          {open && <ActivityDetails group={group} />}
+          {open && <div id={detailId} className="chat-activity__details"><ActivityDetails group={group} /></div>}
         </div>,
       )
       continue
     }
     if (item.kind === 'notes') {
       content.push(
-        <button key="notes" className="worker-notes" aria-expanded={notesOpen} onClick={() => disclosures.write('notes', !notesOpen)}>
+        <button key="notes" type="button" className="worker-notes" aria-expanded={notesOpen} onClick={() => disclosures.write('notes', !notesOpen)}>
           {notesOpen ? '收起' : '展开'}执行思考 · {item.count} 条
         </button>)
       continue
@@ -307,7 +309,8 @@ export function OrcaChatView({
     content.push(
       // NativeChatTranscriptRow: statusAbove on provider-opened turns (no
       // prompt in this conversation); otherwise beneath the user's prompt.
-      <div key={row.id} data-chat-row={row.kind === 'message' ? row.message.role : row.kind} className={cn('flex flex-col gap-4',
+      <div key={row.id} data-chat-row={row.kind === 'message' ? row.message.role : row.kind} data-chat-row-kind={row.kind}
+        className={cn('orca-chat-row flex flex-col gap-4',
         slot.continuesTurn && !slot.endsBlock &&
           !(slot.endsResponse && !slot.activeTurnIsWorking) && '-mb-2')}>
         {slot.statusAbove ? statusRow : null}
@@ -329,8 +332,8 @@ export function OrcaChatView({
   }, [sheetId, sheetRow, rosterOpen, sortedRows.length, closeWorker])
   return (
     <div ref={rootRef} data-native-chat-root="true" data-native-chat-working={working ? 'true' : 'false'} data-orca-chat=""
-      tabIndex={-1} data-native-chat-scheme={scheme} style={NATIVE_CHAT_APPEARANCE_STYLE}
-      className={cn(NATIVE_CHAT_APPEARANCE_ROOT_CLASS, 'flex h-full min-h-0 w-full flex-col focus:outline-none relative [container-type:size]')}>
+      tabIndex={-1} data-native-chat-scheme={scheme} style={NATIVE_CHAT_APPEARANCE_STYLE} aria-busy={working || undefined}
+      className={cn(NATIVE_CHAT_APPEARANCE_ROOT_CLASS, 'orca-transcript flex h-full min-h-0 w-full flex-col focus:outline-none relative [container-type:size]')}>
       {/* NativeChatSubagentSheetLayer: contents keeps the pane's flex layout,
           inert still reaches every descendant while the sheet is shown. */}
       <div className="contents" inert={sheetShown}>
@@ -346,7 +349,7 @@ export function OrcaChatView({
               <div className="native-chat-transcript-inset overflow-x-clip pt-10 pb-[calc(var(--spacing)*8+var(--native-chat-worker-chip-room,0px))] px-3 sm:px-4">
                 <div data-native-chat-transcript-column className={NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS}>
                   {!content.length && !outbox?.length && composer?.scope === 'global' &&
-                    <div className="pivot-welcome"><Bot size={25} /><h2>想完成什么？</h2>
+                    <div className="pivot-welcome"><Bot size={16} className="pivot-welcome__icon" /><h2>想完成什么？</h2>
                       <p>直接提问，或交代一项任务。需要后台执行时，可以在看板跟进进度和结果。</p></div>}
                   <EarlierRows history={history} noun="记录" onOlder={() => {
                     jumpingRef.current = false
@@ -364,8 +367,8 @@ export function OrcaChatView({
             <button type="button" aria-label={translate('components.native-chat.jumpToLatest', 'Jump to latest')}
               data-shown={showJump} data-native-chat-jump-latest="" inert={!showJump}
               onMouseDown={(event) => event.preventDefault()} onClick={jump}
-              className="absolute bottom-[max(calc(var(--spacing)*3),var(--native-chat-worker-jump-lift,0px))] left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-chat-composer-border bg-popover/80 text-popover-foreground shadow-sm backdrop-blur-md transition-[opacity,translate,background-color] duration-150 ease-out hover:bg-popover/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none data-[shown=false]:pointer-events-none data-[shown=false]:translate-y-1 data-[shown=false]:opacity-0">
-              <ArrowDown aria-hidden="true" className="size-4" />
+              className="orca-jump-latest absolute bottom-[max(calc(var(--spacing)*3),var(--native-chat-worker-jump-lift,0px))] left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-chat-composer-border bg-popover/80 text-popover-foreground shadow-sm backdrop-blur-md transition-[opacity,translate,background-color] duration-150 ease-out hover:bg-popover/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none data-[shown=false]:pointer-events-none data-[shown=false]:translate-y-1 data-[shown=false]:opacity-0">
+              <ArrowDown aria-hidden="true" size={16} />
             </button>
           </div>
         </div>
@@ -416,14 +419,13 @@ export function OrcaChatView({
       {/* The pane's own close control belongs to the host drawer, not Orca's
           Surface: A1 requires the root's first layer to be the transcript. */}
       {onClose ? (
-        <div className="orca-global-bar" inert={sheetShown}>
-          <span className="orca-global-title"><Bot aria-hidden size={18} /><strong>Super Agent</strong><span>{title}</span></span>
+        <header className="orca-global-bar" inert={sheetShown}>
+          <span className="orca-global-title"><Bot aria-hidden size={16} /><strong>Super Agent</strong><span>{title}</span></span>
           <button type="button" aria-label={translate('components.native-chat.subagents.close', 'Close')} onClick={onClose}
-            data-guide="close-dispatch"
-            className="absolute right-2 top-2 z-10 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent">
-            <X aria-hidden="true" className="size-4" />
+            data-guide="close-dispatch" className="orca-global-close">
+            <X aria-hidden="true" size={16} />
           </button>
-        </div>
+        </header>
       ) : null}
     </div>
   )

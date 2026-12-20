@@ -1,272 +1,174 @@
-.task-view:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+/* Task drawer main column: header, view tabs, notices and panel-local helpers. */
+.task-view:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .task-view[hidden] { display: none; }
-.task-model { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 16px; font-size: 12px; color: var(--text-secondary); background: var(--surface-inset); }
-.task-model:hover, .task-model:focus-within { color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--ds-border); }
+
+.task-model { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 999px; font-size: 12px; color: var(--p2-muted, var(--text-secondary)); background: var(--p2-subtle, var(--surface-inset)); }
+.task-model:hover, .task-model:focus-within { color: var(--p2-ink, var(--text-primary)); box-shadow: inset 0 0 0 1px var(--p2-border, var(--ds-border)); }
 .task-model select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .task-model span { max-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 .composer-actions { display: flex; gap: 6px; }
-.composer-actions button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; background: var(--p2-primary); color: var(--p2-on-primary); transition: background-color var(--p2-response) var(--p2-ease); }
-.composer-actions button:disabled { background: var(--p2-subtle); color: var(--p2-muted); cursor: default; }
-.composer-actions button[data-native-chat-critical-action] { background: var(--p2-hover); color: var(--p2-ink); }
-.composer-actions button:enabled:hover { background: color-mix(in srgb, var(--p2-primary) 88%, var(--p2-ink)); }
-.composer-actions button[data-native-chat-critical-action]:enabled:hover { color: var(--p2-danger); background: var(--p2-subtle); }
-.composer-actions button:enabled:active { opacity: .85; }
-.composer-actions button > .lucide-arrow-up { width: 18px; height: 18px; stroke-width: 2.1; }
-.composer-actions button:focus-visible { outline: 2px solid var(--p2-ring); outline-offset: 2px; }
+.composer-actions button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  cursor: pointer;
+  background: var(--p2-primary, var(--p2-ink, var(--text-primary)));
+  color: var(--p2-on-primary, var(--p2-surface, var(--surface)));
+  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.composer-actions button:disabled { background: var(--p2-subtle, var(--surface-inset)); color: var(--p2-muted, var(--text-secondary)); cursor: not-allowed; }
+.composer-actions button[data-native-chat-critical-action] { background: var(--p2-hover, var(--surface-hover)); color: var(--p2-ink, var(--text-primary)); }
+.composer-actions button:enabled:hover { background: color-mix(in srgb, var(--p2-primary, var(--p2-ink, var(--text-primary))) 88%, var(--p2-ink, var(--text-primary))); }
+.composer-actions button[data-native-chat-critical-action]:enabled:hover { color: var(--p2-danger, var(--danger)); background: var(--p2-subtle, var(--surface-inset)); }
+.composer-actions button:enabled:active { transform: translateY(1px); }
+.composer-actions button:focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: 2px; }
+.composer-actions button > svg { width: 18px; height: 18px; stroke-width: 2; }
+
 .outbox { align-self: flex-end; max-width: 80%; overflow-wrap: anywhere; }
-.outbox p { white-space: pre-wrap; border-radius: 12px; padding: 10px 14px; background: var(--surface-inset); font-size: 13px; }
-.outbox small, .delivery { display: block; font-size: 11px; color: var(--text-secondary); text-align: right; margin-top: 3px; }
-.outbox button { color: var(--accent); margin-left: 8px; cursor: pointer; }
-.worker-notes { width: fit-content; font-size: 12px; color: var(--text-secondary); cursor: pointer; border-radius: 7px; padding: 5px 9px; background: var(--surface-inset); }
-.worker-notes:hover { color: var(--text-primary); }
-.task-view .native-chat-transcript-inset { padding-top: 16px; }
+.outbox p { white-space: pre-wrap; border-radius: var(--p2-bubble-radius, 12px); padding: 10px 14px; background: var(--p2-bubble, var(--surface-inset)); font-size: 14px; line-height: 1.55; }
+.outbox small, .delivery { display: block; margin-top: 4px; color: var(--p2-muted, var(--text-secondary)); font-size: 12px; text-align: right; }
+.outbox button { margin-left: 8px; color: var(--p2-accent, var(--accent)); cursor: pointer; }
+.outbox button:disabled { opacity: .48; cursor: not-allowed; }
 
-@media (max-width: 767px), (max-width: 900px) and (pointer: coarse), (min-width: 901px) and (max-height: 480px) and (pointer: coarse) {
-  [data-right-drawer=task] > .pivot-warning button {
-    min-height: 44px;
-    color: var(--danger);
-  }
-  :is(.task-view > .trace, .worker-shell)
-  :is(summary, select, button, textarea, input, a):focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: -2px;
-  }
-  .task-header .pivot-brief-body { padding: 0 14px 14px; gap: 10px; }
-  .task-header .pivot-brief-body > p { margin: 0; }
-  .task-header .pivot-brief-body textarea {
-    min-height: 84px;
-    margin-top: 8px;
-    border-radius: 10px;
-    background: var(--surface);
-    color: var(--text-primary);
-    font-size: 16px;
-  }
-  .task-header .pivot-actions button, .task-header .pivot-requirements button {
-    min-height: 44px;
-    border-radius: 10px;
-    font-size: 14px;
-    max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .task-header .pivot-actions button { flex: 1 0 auto; }
-  .task-header .pivot-requirements button { display: block; margin: 0; }
-  :is(.task-header .pivot-brief, .task-view .trace) .pivot-file {
-    min-width: 0;
-    gap: 7px;
-    padding: 4px 6px 4px 10px;
-  }
-  :is(.task-header, .task-view .trace) .pivot-file :is(.pivot-file-name, .pivot-file-dl) {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    line-height: 1.5;
-  }
-  :is(.task-header, .task-view .trace) .pivot-file .pivot-file-dl { font-size: 13px; border-radius: 8px; }
-  :is(.task-header, .task-view .trace) .pivot-report { padding: 8px; }
-  .task-header :is(.pivot-result, .pivot-report) { min-width: 0; max-width: 100%; overflow: auto; }
+.worker-notes {
+  width: fit-content;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--p2-border, var(--ds-border));
+  border-radius: var(--p2-radius, 8px);
+  background: var(--p2-subtle, var(--surface-inset));
+  color: var(--p2-muted, var(--text-secondary));
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
 }
+.worker-notes:hover { color: var(--p2-ink, var(--text-primary)); background: var(--p2-hover, var(--surface-hover)); }
+.worker-notes:focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: 2px; }
 
-@media (max-width: 767px), (max-width: 900px) and (pointer: coarse) {
-  /* Map the panel's existing UI tokens locally, not the conversation, composer
-     or terminal renderer. Preserve a usable palette when mounted on its own. */
-  :is(.task-view > .trace, .task-view > .worker-shell) {
-    --surface: var(--p2-surface, var(--theme-surface));
-    --surface-inset: var(--p2-subtle, var(--theme-message));
-    --ds-border: var(--p2-border, var(--theme-border));
-    --text-primary: var(--p2-ink, var(--theme-ink));
-    --text-secondary: var(--p2-muted, var(--theme-muted));
-    --task-icon: var(--p2-icon, var(--text-secondary));
-    --task-alert: var(--p2-danger, color-mix(in srgb, var(--danger) 68%, var(--text-primary)));
-    --task-ok: var(--p2-ok, color-mix(in srgb, var(--status-running) 60%, var(--text-primary)));
-    background: var(--surface);
-    color: var(--text-primary);
-    font-family: var(--p2-font, var(--font-sans));
-  }
-  :is(.task-view > .trace, .task-view > .worker-shell)
-    :is(summary, select, button, textarea, input, a):focus-visible {
-    outline-color: var(--p2-ring, var(--focus-ring));
-  }
-  :is(.task-view .pivot-file, .trace, .worker-shell) svg.lucide {
-    stroke-width: var(--p2-stroke, 1.65);
-  }
-  :is(.task-header, .task-view) :is(.pivot-brief-body textarea, .trace .probe-actions input, .worker-shell > header input) {
-    border-color: color-mix(in srgb, var(--text-secondary) 74%, var(--surface));
-  }
-  :is(.task-header, .task-view) :is(.pivot-brief-body textarea, .trace .probe-actions input, .worker-shell > header input)::placeholder {
-    color: var(--text-secondary);
-    opacity: 1;
-  }
-  :is(.task-header, .task-view) :is(.pivot-actions button[data-tone=primary], .probe-actions input + button,
-    .terminal-start button:last-child, .terminal-return):focus-visible { outline-offset: 2px; }
-  .task-header .pivot-actions button[data-tone=primary] {
-    background: var(--p2-primary, var(--text-primary));
-    color: var(--p2-on-primary, var(--surface));
-    border-color: transparent;
-  }
-  .task-header .pivot-actions button:not(:disabled):hover { box-shadow: none; }
-  .task-header .pivot-requirements button { color: var(--p2-accent, var(--accent)); }
-  .task-header .pivot-brief-body > .pivot-result { background: var(--surface-inset); border-color: transparent; }
-  :is(.task-header .pivot-brief, .task-view .trace) .pivot-file { background: var(--surface); border-color: var(--ds-border); }
-  :is(.task-header, .task-view .trace) .pivot-file .pivot-file-dl { background: transparent; border-color: transparent; color: var(--text-secondary); }
-  :is(.task-header, .task-view .trace) .pivot-file :is(button.pivot-file-name:hover, .pivot-file-dl:hover) { color: var(--p2-accent, var(--accent)); }
-}
-
-/* One persistent row above every view. Only the body of the disclosure scrolls.
-   Size the navigation from the drawer, not the desktop's full viewport. */
+/* One persistent header above every view. Only the brief body scrolls. */
 .task-header {
-  --task-height: 54px;
+  --task-height: 56px;
   --task-tabs: 2;
-  --surface: var(--p2-surface, var(--theme-surface));
-  --surface-inset: var(--p2-subtle, var(--theme-message));
-  --ds-border: var(--p2-border, var(--theme-border));
-  --text-primary: var(--p2-ink, var(--theme-ink));
-  --text-secondary: var(--p2-muted, var(--theme-muted));
-  container: task-heading / inline-size;
+  --tab-width: 44px;
+  --task-ink: var(--p2-ink, var(--text-primary));
+  --task-muted: var(--p2-muted, var(--text-secondary));
+  --task-line: var(--p2-border, var(--ds-border));
+  --task-surface: var(--p2-surface, var(--surface));
+  --task-subtle: var(--p2-subtle, var(--surface-inset));
+  --task-hover: var(--p2-hover, var(--surface-hover));
+  --task-accent: var(--p2-accent, var(--accent));
+  --task-danger: var(--p2-danger, var(--danger));
   position: relative;
   flex: none;
   min-width: 0;
-  background: var(--surface);
-  color: var(--text-primary);
-  border-bottom: 1px solid var(--ds-border);
+  container: task-heading / inline-size;
+  border-bottom: 1px solid var(--task-line);
+  background: var(--task-surface);
+  color: var(--task-ink);
   font-family: var(--p2-font, var(--font-sans));
 }
-.task-header > :is(.pivot-brief, .task-tabs) { --tab-width: 44px; }
-.task-header svg.lucide { stroke-width: var(--p2-stroke, 1.65); flex: none; }
-.task-header :is(summary, button, a, textarea, select):focus-visible {
-  outline: 2px solid var(--p2-ring, var(--focus-ring));
-  outline-offset: -2px;
-}
-.task-header > .pivot-brief {
-  max-height: none;
-  overflow: visible;
-  padding: 0;
-  border: 0;
-}
-.task-header .pivot-brief > summary {
-  width: calc(100% - var(--task-tabs) * var(--tab-width) - 50px);
-  min-height: var(--task-height);
-  gap: 3px;
-  padding: 5px 5px 5px 14px;
-  line-height: 1.3;
-  user-select: none;
-}
-.task-header .pivot-brief > summary > svg { color: var(--text-secondary); }
-.task-header .pivot-brief[open] > summary > svg { transform: rotate(180deg); }
-.task-header .pivot-brief summary .task-heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-  white-space: nowrap;
-}
-.task-heading > strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 15px;
-  font-weight: 600;
-}
-.task-header .pivot-brief summary .task-heading-meta, .task-heading-meta .task-files-count {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-}
-.task-heading-meta .task-files-count { gap: 3px; }
-.task-header .pivot-brief summary .pivot-state-pill {
-  height: auto;
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text-secondary);
-}
-.task-header .pivot-brief summary .is-done { color: var(--p2-ok, var(--status-running)); }
-.task-header .pivot-brief summary .is-waiting { color: var(--p2-wait, var(--status-approval)); }
-.task-header .pivot-brief summary .is-failed, .task-header .pivot-actions [data-tone=danger],
-.task-header .pivot-brief-body [role=alert] { color: var(--p2-danger, var(--danger)); }
-.task-header .pivot-brief-body {
-  max-height: clamp(76px, calc(var(--pivot-viewport-height, 100dvh) * .30), 282px);
-  padding: 4px 14px 12px;
-  gap: 9px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scroll-padding-block: 6px;
-  font-size: 14px;
-}
-.task-header .pivot-brief-body > p { margin: 0; }
-.task-header .task-context { font-size: 12px; color: var(--text-secondary); }
-.task-header .task-report .pivot-file {
-  gap: 8px;
-  background: transparent;
-  border: 0;
-  padding: 0;
-}
-.task-report button.pivot-file-name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.task-report .pivot-file-name[aria-expanded=true] svg { transform: rotate(180deg); }
-.task-header .task-report .pivot-file-dl {
-  color: var(--text-secondary);
-  border-color: transparent;
-  background: transparent;
-}
-.task-header .task-report .pivot-report {
-  margin-top: 0;
-  max-height: none;
-  min-width: 0;
-  overflow: visible;
-}
-.task-header .task-report :is(.pivot-file-name, .pivot-file-dl) { min-height: 44px; }
-.task-header .task-report :is(button, a):hover { color: var(--p2-accent, var(--accent)); }
+.task-header svg.lucide { flex: none; stroke-width: var(--p2-stroke, 1.7); }
+.task-header > .pivot-brief { padding: 0; border: 0; background: transparent; }
+.task-header > .pivot-brief[data-task-brief] > summary { width: calc(100% - var(--task-tabs) * var(--tab-width) - 60px); }
 
 .task-header[data-has-brief] > .task-tabs { position: absolute; inset: 0 6px auto auto; }
-.task-tabs, .task-tabs [role=group], .task-tabs button { display: flex; align-items: center; }
-.task-tabs { height: var(--task-height); justify-content: space-between; }
-.task-tabs button {
-  position: relative;
-  justify-content: center;
-  gap: 5px;
-  padding: 0;
-  width: 44px;
-  height: 44px;
-  border-radius: 9px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  font: 500 13px/1.3 var(--p2-font, var(--font-sans));
-  white-space: nowrap;
-  isolation: isolate;
+.task-tabs { display: flex; align-items: center; justify-content: flex-end; gap: 6px; height: var(--task-height); padding-block: 8px; }
+.task-tabs__group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: calc(var(--p2-radius, 8px) + 2px);
+  background: var(--task-subtle);
 }
-.task-tabs [data-task-view] { width: var(--tab-width); }
-.task-tabs [data-task-view] svg { display: none; }
-.task-tabs button::before { content: ''; position: absolute; inset: 5px 1px; border-radius: 9px; z-index: -1; }
-.task-tabs button:hover::before { background: var(--p2-hover, var(--surface-inset)); }
-.task-tabs [data-selected=true] { font-weight: 600; color: var(--text-primary); }
-.task-tabs [data-selected=true]::before { background: var(--surface-inset); }
+.task-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--p2-radius, 8px);
+  background: transparent;
+  color: var(--task-muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--p2-response, 145ms) var(--p2-ease, ease),
+    background-color var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.task-tabs .task-tab { width: var(--tab-width); }
+.task-tabs .task-tab svg { display: none; }
+.task-tabs .task-tab:hover { color: var(--task-ink); background: color-mix(in srgb, var(--task-ink) 6%, transparent); }
+.task-tabs .task-tab[data-selected='true'] { color: var(--task-ink); font-weight: 600; background: var(--task-surface); box-shadow: 0 1px 2px rgb(0 0 0 / 8%); }
+.task-tabs .task-tab[data-selected='true'] svg { color: var(--task-accent); }
+.task-tabs .task-close {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--p2-radius, 8px);
+  color: var(--task-muted);
+}
+.task-tabs .task-close:hover { color: var(--task-ink); background: var(--task-hover); }
+.task-tabs button:focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: 2px; }
+.task-tabs button:disabled { opacity: .48; cursor: not-allowed; }
+
 @container task-heading (min-width: 460px) {
-  .task-header > :is(.pivot-brief, .task-tabs) { --tab-width: 70px; }
-  .task-tabs [data-task-view] svg { display: block; }
+  .task-header > :is(.pivot-brief, .task-tabs) { --tab-width: 72px; }
+  .task-tabs .task-tab svg { display: block; }
 }
 @container task-heading (max-width: 350px) {
-  .task-header .pivot-brief > summary { padding-left: 10px; }
-  .task-heading-meta .task-files-count svg { display: none; }
+  .task-tabs { gap: 2px; }
 }
 
 .task-nodes-warning {
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--p2-border, var(--ds-border));
-  background: var(--p2-bg, var(--surface-inset));
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--p2-danger, var(--danger)) 26%, var(--p2-border, var(--ds-border)));
+  background: color-mix(in srgb, var(--p2-danger, var(--danger)) 7%, var(--p2-surface, var(--surface)));
   color: var(--p2-danger, var(--danger));
   font-size: 13px;
+  line-height: 1.45;
 }
-.task-nodes-warning button { min-width: 44px; min-height: 44px; font-weight: 600; cursor: pointer; }
-.task-nodes-warning button:focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: -2px; }
+.task-nodes-warning > svg { flex: none; }
+.task-nodes-warning__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.task-nodes-warning button {
+  flex: none;
+  min-width: 44px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--p2-danger, var(--danger)) 32%, var(--p2-border, var(--ds-border)));
+  border-radius: var(--p2-radius, 8px);
+  background: var(--p2-surface, var(--surface));
+  color: var(--p2-danger, var(--danger));
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.task-nodes-warning button:hover { background: var(--p2-hover, var(--surface-hover)); }
+.task-nodes-warning button:focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: 2px; }
+
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse), (min-width: 901px) and (max-height: 480px) and (pointer: coarse) {
+  .task-tabs { padding-block: 6px; }
+  .task-tabs button { min-width: 44px; min-height: 44px; height: 44px; font-size: 14px; }
+  .task-tabs .task-close { width: 44px; height: 44px; }
+  .task-nodes-warning button { min-height: 44px; }
+  .composer-actions button { width: 44px; height: 44px; }
+  .worker-notes { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-actions button, .task-tabs button { transition: none; }
+}
+:root[data-reduced-motion='true'] .composer-actions button,
+:root[data-reduced-motion='true'] .task-tabs button { transition: none; }

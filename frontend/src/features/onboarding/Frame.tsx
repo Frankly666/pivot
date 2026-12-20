@@ -23,14 +23,17 @@ export function Frame({ children, step, back, pause, compact }: {
   useEffect(() => { main.current?.focus({ preventScroll: true }) }, [step])
   return <main className="pv-start pv-guide" tabIndex={-1} ref={main}
     onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) (pause ?? back)?.() }}>
-    <header><span><Mark />Pivot</span>
-      {pause && <button onClick={pause}><Pause size={14} />稍后继续</button>}
+    <header className="pv-topbar">
+      <span className="pv-brand"><Mark /><span>Pivot</span></span>
+      {pause && <button type="button" className="pv-quiet pv-pause" onClick={pause}><Pause size={16} aria-hidden="true" />稍后继续</button>}
     </header>
     <section className={compact ? 'pv-sheet pv-narrow' : 'pv-sheet'} key={step}>
       {step && step > 1 && <div className="pv-progress">
-        {back && <button onClick={back} aria-label="返回上一步"><ArrowLeft size={18} /></button>}
-        <span>步骤 {step} / 7</span>
-        <div>{Array.from({length: 7}, (_, i) => <i key={i} data-on={i < step} />)}</div>
+        {back && <button type="button" className="pv-icon-btn" onClick={back} aria-label="返回上一步"><ArrowLeft size={16} aria-hidden="true" /></button>}
+        <span className="pv-progress__label">步骤 {step} / 7</span>
+        <div className="pv-progress__bars" role="progressbar" aria-label="引导进度" aria-valuemin={1} aria-valuemax={7} aria-valuenow={step}>
+          {Array.from({length: 7}, (_, i) => <i key={i} data-on={i < step} aria-hidden="true" />)}
+        </div>
       </div>}
       {children}
     </section>
@@ -53,9 +56,9 @@ export function Welcome({ start, pause }: { start: () => void, pause?: () => voi
           <div key={label} className={'pv-node n'+i}><span><Icon size={i===1 ? 34 : 25} strokeWidth={1.5} /></span>{label}</div>)}
       </div>
       <h1>欢迎使用 Pivot</h1>
-      <p>说出想法，让 AI 帮你完成任务。</p>
+      <p className="pv-welcome__lead">说出想法，让 AI 帮你完成任务。</p>
       <p>主脑通过 Magpie 连接模型，理解你的需求。<br />Agent 在执行机上工作，把结果带回这里。</p>
-      <button className="pv-primary" onClick={start}>开始设置 <ArrowRight size={17} /></button>
+      <button className="pv-primary pv-primary--lg" onClick={start}>开始设置 <ArrowRight size={16} aria-hidden="true" /></button>
       <small>设置访问保护，连接模型和执行机</small>
     </div>
   </Frame>

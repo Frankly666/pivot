@@ -1,0 +1,1466 @@
+[
+ {
+  "width": 1440,
+  "height": 900,
+  "mobile": false,
+  "build": "index-De8ajI6_.js",
+  "entry": {
+   "size": [
+    432,
+    36
+   ],
+   "hit": true,
+   "element": "TEXTAREA"
+  },
+  "tool": {
+   "size": [
+    24,
+    24
+   ],
+   "hit": false,
+   "element": "TEXTAREA"
+  },
+  "attachment": {
+   "size": [
+    36,
+    36
+   ],
+   "hit": true,
+   "element": "svg"
+  },
+  "focus": true,
+  "send": {
+   "size": [
+    36,
+    36
+   ],
+   "hit": true,
+   "element": "path"
+  },
+  "returned": true,
+  "events": [
+   [
+    374,
+    "GET",
+    "entry",
+    200
+   ],
+   [
+    574,
+    "GET",
+    "v1/user/schedules/:id",
+    404
+   ],
+   [
+    587,
+    "GET",
+    "v1/user/navigation",
+    404
+   ],
+   [
+    597,
+    "GET",
+    "v1/user/snapshot",
+    200
+   ],
+   [
+    720,
+    "GET",
+    "v1/user/settings",
+    200
+   ],
+   [
+    762,
+    "GET",
+    "v1/user/stream",
+    200
+   ],
+   [
+    787,
+    "GET",
+    "v1/user/messages",
+    200
+   ],
+   [
+    2889,
+    "GET",
+    "v1/user/tasks/:id/walkers",
+    404
+   ],
+   [
+    2918,
+    "GET",
+    "v1/user/tasks/:id",
+    200
+   ],
+   [
+    2918,
+    "GET",
+    "v1/user/messages",
+    200
+   ]
+  ],
+  "errors": [
+   [
+    574,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    587,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    2889,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  ]
+ },
+ {
+  "width": 820,
+  "height": 1024,
+  "mobile": false,
+  "build": "index-De8ajI6_.js",
+  "entry": {
+   "size": [
+    240,
+    36
+   ],
+   "hit": true,
+   "element": "TEXTAREA"
+  },
+  "tool": {
+   "size": [
+    24,
+    24
+   ],
+   "hit": false,
+   "element": "TEXTAREA"
+  },
+  "attachment": {
+   "size": [
+    36,
+    36
+   ],
+   "hit": true,
+   "element": "svg"
+  },
+  "focus": true,
+  "send": {
+   "size": [
+    36,
+    36
+   ],
+   "hit": true,
+   "element": "path"
+  },
+  "returned": true,
+  "events": [
+   [
+    386,
+    "GET",
+    "entry",
+    200
+   ],
+   [
+    607,
+    "GET",
+    "v1/user/navigation",
+    404
+   ],
+   [
+    623,
+    "GET",
+    "v1/user/schedules/:id",
+    404
+   ],
+   [
+    716,
+    "GET",
+    "v1/user/settings",
+    200
+   ],
+   [
+    780,
+    "GET",
+    "v1/user/messages",
+    200
+   ],
+   [
+    816,
+    "GET",
+    "v1/user/snapshot",
+    200
+   ],
+   [
+    853,
+    "GET",
+    "v1/user/stream",
+    200
+   ],
+   [
+    876,
+    "GET",
+    "v1/user/messages",
+    200
+   ],
+   [
+    2883,
+    "GET",
+    "v1/user/tasks/:id/walkers",
+    404
+   ],
+   [
+    2913,
+    "GET",
+    "v1/user/tasks/:id",
+    200
+   ],
+   [
+    2930,
+    "GET",
+    "v1/user/messages",
+    200
+   ]
+  ],
+  "errors": [
+   [
+    607,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    623,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    2883,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  ]
+ },
+ {
+  "width": 390,
+  "height": 844,
+  "mobile": true,
+  "build": "index-De8ajI6_.js",
+  "entry": {
+   "size": [
+    260,
+    44
+   ],
+   "hit": true,
+   "element": "TEXTAREA"
+  },
+  "tool": {
+   "size": [
+    44,
+    44
+   ],
+   "hit": false,
+   "element": "TEXTAREA"
+  },
+  "attachment": {
+   "size": [
+    44,
+    44
+   ],
+   "hit": true,
+   "element": "svg"
+  },
+  "focus": true,
+  "send": {
+   "size": [
+    44,
+    44
+   ],
+   "hit": true,
+   "element": "path"
+  },
+  "returned": true,
+  "events": [
+   [
+    385,
+    "GET",
+    "entry",
+    200
+   ],
+   [
+    592,
+    "GET",
+    "v1/user/schedules/:id",
+    404
+   ],
+   [
+    621,
+    "GET",
+    "v1/user/navigation",
+    404
+   ],
+   [
+    644,
+    "GET",
+    "v1/user/snapshot",
+    200
+   ],
+   [
+    729,
+    "GET",
+    "v1/user/settings",
+    200
+   ],
+   [
+    754,
+    "GET",
+    "v1/user/stream",
+    200
+   ],
+   [
+    782,
+    "GET",
+    "v1/user/messages",
+    200
+   ],
+   [
+    2882,
+    "GET",
+    "v1/user/tasks/:id/walkers",
+    404
+   ],
+   [
+    2910,
+    "GET",
+    "v1/user/tasks/:id",
+    200
+   ],
+   [
+    2929,
+    "GET",
+    "v1/user/messages",
+    200
+   ]
+  ],
+  "errors": [
+   [
+    592,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    621,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    2882,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  ]
+ },
+ {
+  "width": 320,
+  "height": 700,
+  "mobile": true,
+  "build": "index-De8ajI6_.js",
+  "entry": {
+   "size": [
+    190,
+    44
+   ],
+   "hit": true,
+   "element": "TEXTAREA"
+  },
+  "tool": {
+   "size": [
+    44,
+    44
+   ],
+   "hit": false,
+   "element": "TEXTAREA"
+  },
+  "attachment": {
+   "size": [
+    44,
+    44
+   ],
+   "hit": true,
+   "element": "svg"
+  },
+  "focus": true,
+  "send": {
+   "size": [
+    44,
+    44
+   ],
+   "hit": true,
+   "element": "path"
+  },
+  "returned": true,
+  "events": [
+   [
+    391,
+    "GET",
+    "entry",
+    200
+   ],
+   [
+    587,
+    "GET",
+    "v1/user/schedules/:id",
+    404
+   ],
+   [
+    603,
+    "GET",
+    "v1/user/navigation",
+    404
+   ],
+   [
+    643,
+    "GET",
+    "v1/user/snapshot",
+    200
+   ],
+   [
+    720,
+    "GET",
+    "v1/user/settings",
+    200
+   ],
+   [
+    743,
+    "GET",
+    "v1/user/stream",
+    200
+   ],
+   [
+    767,
+    "GET",
+    "v1/user/messages",
+    200
+   ],
+   [
+    2848,
+    "GET",
+    "v1/user/tasks/:id",
+    200
+   ],
+   [
+    2848,
+    "GET",
+    "v1/user/tasks/:id/walkers",
+    404
+   ],
+   [
+    2914,
+    "GET",
+    "v1/user/messages",
+    200
+   ]
+  ],
+  "errors": [
+   [
+    587,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    603,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    2848,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  ]
+ },
+ {
+  "width": 767,
+  "height": 900,
+  "mobile": true,
+  "build": "index-De8ajI6_.js",
+  "entry": {
+   "size": [
+    629,
+    44
+   ],
+   "hit": true,
+   "element": "TEXTAREA"
+  },
+  "tool": {
+   "size": [
+    44,
+    44
+   ],
+   "hit": false,
+   "element": "TEXTAREA"
+  },
+  "attachment": {
+   "size": [
+    44,
+    44
+   ],
+   "hit": true,
+   "element": "svg"
+  },
+  "focus": true,
+  "send": {
+   "size": [
+    44,
+    44
+   ],
+   "hit": true,
+   "element": "path"
+  },
+  "returned": true,
+  "events": [
+   [
+    386,
+    "GET",
+    "entry",
+    200
+   ],
+   [
+    565,
+    "GET",
+    "v1/user/navigation",
+    404
+   ],
+   [
+    590,
+    "GET",
+    "v1/user/schedules/:id",
+    404
+   ],
+   [
+    662,
+    "GET",
+    "v1/user/settings",
+    200
+   ],
+   [
+    724,
+    "GET",
+    "v1/user/snapshot",
+    200
+   ],
+   [
+    756,
+    "GET",
+    "v1/user/messages",
+    "net::ERR_ABORTED"
+   ],
+   [
+    764,
+    "GET",
+    "v1/user/stream",
+    200
+   ],
+   [
+    785,
+    "GET",
+    "v1/user/messages",
+    200
+   ],
+   [
+    2803,
+    "GET",
+    "v1/user/tasks/:id",
+    200
+   ],
+   [
+    2803,
+    "GET",
+    "v1/user/tasks/:id/walkers",
+    404
+   ],
+   [
+    2879,
+    "GET",
+    "v1/user/messages",
+    200
+   ]
+  ],
+  "errors": [
+   [
+    565,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    590,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    2803,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  ]
+ },
+ {
+  "width": 820,
+  "height": 1024,
+  "mobile": true,
+  "build": "index-De8ajI6_.js",
+  "entry": {
+   "size": [
+    242,
+    44
+   ],
+   "hit": true,
+   "element": "TEXTAREA"
+  },
+  "tool": {
+   "size": [
+    44,
+    44
+   ],
+   "hit": false,
+   "element": "TEXTAREA"
+  },
+  "attachment": {
+   "size": [
+    44,
+    44
+   ],
+   "hit": true,
+   "element": "svg"
+  },
+  "focus": true,
+  "send": {
+   "size": [
+    44,
+    44
+   ],
+   "hit": true,
+   "element": "path"
+  },
+  "returned": true,
+  "events": [
+   [
+    357,
+    "GET",
+    "entry",
+    200
+   ],
+   [
+    552,
+    "GET",
+    "v1/user/snapshot",
+    200
+   ],
+   [
+    566,
+    "GET",
+    "v1/user/navigation",
+    404
+   ],
+   [
+    568,
+    "GET",
+    "v1/user/schedules/:id",
+    404
+   ],
+   [
+    645,
+    "GET",
+    "v1/user/settings",
+    200
+   ],
+   [
+    672,
+    "GET",
+    "v1/user/stream",
+    200
+   ],
+   [
+    704,
+    "GET",
+    "v1/user/messages",
+    200
+   ],
+   [
+    2792,
+    "GET",
+    "v1/user/tasks/:id/walkers",
+    404
+   ],
+   [
+    2792,
+    "GET",
+    "v1/user/messages",
+    200
+   ],
+   [
+    2846,
+    "GET",
+    "v1/user/tasks/:id",
+    200
+   ]
+  ],
+  "errors": [
+   [
+    566,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    568,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    2792,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  ]
+ },
+ {
+  "width": 900,
+  "height": 800,
+  "mobile": false,
+  "build": "index-De8ajI6_.js",
+  "entry": {
+   "size": [
+    240,
+    36
+   ],
+   "hit": true,
+   "element": "TEXTAREA"
+  },
+  "tool": {
+   "size": [
+    24,
+    24
+   ],
+   "hit": false,
+   "element": "TEXTAREA"
+  },
+  "attachment": {
+   "size": [
+    36,
+    36
+   ],
+   "hit": true,
+   "element": "svg"
+  },
+  "focus": true,
+  "send": {
+   "size": [
+    36,
+    36
+   ],
+   "hit": true,
+   "element": "path"
+  },
+  "returned": true,
+  "events": [
+   [
+    368,
+    "GET",
+    "entry",
+    200
+   ],
+   [
+    563,
+    "GET",
+    "v1/user/navigation",
+    404
+   ],
+   [
+    563,
+    "GET",
+    "v1/user/schedules/:id",
+    404
+   ],
+   [
+    576,
+    "GET",
+    "v1/user/snapshot",
+    200
+   ],
+   [
+    649,
+    "GET",
+    "v1/user/settings",
+    200
+   ],
+   [
+    675,
+    "GET",
+    "v1/user/stream",
+    200
+   ],
+   [
+    709,
+    "GET",
+    "v1/user/messages",
+    200
+   ],
+   [
+    2791,
+    "GET",
+    "v1/user/tasks/:id/walkers",
+    404
+   ],
+   [
+    2791,
+    "GET",
+    "v1/user/tasks/:id",
+    200
+   ],
+   [
+    2791,
+    "GET",
+    "v1/user/messages",
+    200
+   ]
+  ],
+  "errors": [
+   [
+    563,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    563,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    2791,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  ]
+ },
+ {
+  "width": 901,
+  "height": 800,
+  "mobile": false,
+  "build": "index-De8ajI6_.js",
+  "entry": {
+   "size": [
+    240,
+    36
+   ],
+   "hit": true,
+   "element": "TEXTAREA"
+  },
+  "tool": {
+   "size": [
+    24,
+    24
+   ],
+   "hit": false,
+   "element": "TEXTAREA"
+  },
+  "attachment": {
+   "size": [
+    36,
+    36
+   ],
+   "hit": true,
+   "element": "svg"
+  },
+  "focus": true,
+  "send": {
+   "size": [
+    36,
+    36
+   ],
+   "hit": true,
+   "element": "path"
+  },
+  "returned": true,
+  "events": [
+   [
+    652,
+    "GET",
+    "entry",
+    200
+   ],
+   [
+    815,
+    "GET",
+    "v1/user/schedules/:id",
+    404
+   ],
+   [
+    815,
+    "GET",
+    "v1/user/navigation",
+    404
+   ],
+   [
+    825,
+    "GET",
+    "v1/user/snapshot",
+    200
+   ],
+   [
+    854,
+    "GET",
+    "v1/user/settings",
+    200
+   ],
+   [
+    879,
+    "GET",
+    "v1/user/stream",
+    200
+   ],
+   [
+    905,
+    "GET",
+    "v1/user/messages",
+    200
+   ],
+   [
+    3050,
+    "GET",
+    "v1/user/tasks/:id/walkers",
+    404
+   ],
+   [
+    3050,
+    "GET",
+    "v1/user/tasks/:id",
+    200
+   ],
+   [
+    3201,
+    "GET",
+    "v1/user/messages",
+    200
+   ]
+  ],
+  "errors": [
+   [
+    815,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    815,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    3050,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  ]
+ },
+ {
+  "width": 1024,
+  "height": 768,
+  "mobile": false,
+  "build": "index-De8ajI6_.js",
+  "entry": {
+   "size": [
+    255,
+    36
+   ],
+   "hit": true,
+   "element": "TEXTAREA"
+  },
+  "tool": {
+   "size": [
+    24,
+    24
+   ],
+   "hit": false,
+   "element": "TEXTAREA"
+  },
+  "attachment": {
+   "size": [
+    36,
+    36
+   ],
+   "hit": true,
+   "element": "svg"
+  },
+  "focus": true,
+  "send": {
+   "size": [
+    36,
+    36
+   ],
+   "hit": true,
+   "element": "path"
+  },
+  "returned": true,
+  "events": [
+   [
+    417,
+    "GET",
+    "entry",
+    200
+   ],
+   [
+    613,
+    "GET",
+    "v1/user/navigation",
+    404
+   ],
+   [
+    654,
+    "GET",
+    "v1/user/schedules/:id",
+    404
+   ],
+   [
+    658,
+    "GET",
+    "v1/user/snapshot",
+    200
+   ],
+   [
+    787,
+    "GET",
+    "v1/user/settings",
+    200
+   ],
+   [
+    806,
+    "GET",
+    "v1/user/messages",
+    "net::ERR_ABORTED"
+   ],
+   [
+    820,
+    "GET",
+    "v1/user/stream",
+    200
+   ],
+   [
+    876,
+    "GET",
+    "v1/user/messages",
+    200
+   ],
+   [
+    2863,
+    "GET",
+    "v1/user/tasks/:id/walkers",
+    404
+   ],
+   [
+    2864,
+    "GET",
+    "v1/user/tasks/:id",
+    200
+   ],
+   [
+    2927,
+    "GET",
+    "v1/user/messages",
+    200
+   ]
+  ],
+  "errors": [
+   [
+    613,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    654,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    2863,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  ]
+ },
+ {
+  "width": 1280,
+  "height": 800,
+  "mobile": false,
+  "build": "index-De8ajI6_.js",
+  "entry": {
+   "size": [
+    365,
+    36
+   ],
+   "hit": true,
+   "element": "TEXTAREA"
+  },
+  "tool": {
+   "size": [
+    24,
+    24
+   ],
+   "hit": false,
+   "element": "TEXTAREA"
+  },
+  "attachment": {
+   "size": [
+    36,
+    36
+   ],
+   "hit": true,
+   "element": "svg"
+  },
+  "focus": true,
+  "send": {
+   "size": [
+    36,
+    36
+   ],
+   "hit": true,
+   "element": "path"
+  },
+  "returned": true,
+  "events": [
+   [
+    397,
+    "GET",
+    "entry",
+    200
+   ],
+   [
+    621,
+    "GET",
+    "v1/user/snapshot",
+    200
+   ],
+   [
+    623,
+    "GET",
+    "v1/user/schedules/:id",
+    404
+   ],
+   [
+    633,
+    "GET",
+    "v1/user/navigation",
+    404
+   ],
+   [
+    755,
+    "GET",
+    "v1/user/settings",
+    200
+   ],
+   [
+    799,
+    "GET",
+    "v1/user/messages",
+    "net::ERR_ABORTED"
+   ],
+   [
+    823,
+    "GET",
+    "v1/user/stream",
+    200
+   ],
+   [
+    868,
+    "GET",
+    "v1/user/messages",
+    200
+   ],
+   [
+    2828,
+    "GET",
+    "v1/user/tasks/:id/walkers",
+    404
+   ],
+   [
+    2828,
+    "GET",
+    "v1/user/tasks/:id",
+    200
+   ],
+   [
+    2932,
+    "GET",
+    "v1/user/messages",
+    200
+   ]
+  ],
+  "errors": [
+   [
+    623,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    633,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    2828,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  ]
+ },
+ {
+  "width": 1920,
+  "height": 1080,
+  "mobile": false,
+  "build": "index-De8ajI6_.js",
+  "entry": {
+   "size": [
+    630,
+    36
+   ],
+   "hit": true,
+   "element": "TEXTAREA"
+  },
+  "tool": {
+   "size": [
+    24,
+    24
+   ],
+   "hit": false,
+   "element": "TEXTAREA"
+  },
+  "attachment": {
+   "size": [
+    36,
+    36
+   ],
+   "hit": true,
+   "element": "svg"
+  },
+  "focus": true,
+  "send": {
+   "size": [
+    36,
+    36
+   ],
+   "hit": true,
+   "element": "path"
+  },
+  "returned": true,
+  "events": [
+   [
+    393,
+    "GET",
+    "entry",
+    200
+   ],
+   [
+    607,
+    "GET",
+    "v1/user/schedules/:id",
+    404
+   ],
+   [
+    660,
+    "GET",
+    "v1/user/navigation",
+    404
+   ],
+   [
+    680,
+    "GET",
+    "v1/user/snapshot",
+    200
+   ],
+   [
+    762,
+    "GET",
+    "v1/user/settings",
+    200
+   ],
+   [
+    806,
+    "GET",
+    "v1/user/messages",
+    "net::ERR_ABORTED"
+   ],
+   [
+    841,
+    "GET",
+    "v1/user/stream",
+    200
+   ],
+   [
+    872,
+    "GET",
+    "v1/user/messages",
+    200
+   ],
+   [
+    2835,
+    "GET",
+    "v1/user/tasks/:id/walkers",
+    404
+   ],
+   [
+    2866,
+    "GET",
+    "v1/user/tasks/:id",
+    200
+   ],
+   [
+    2939,
+    "GET",
+    "v1/user/messages",
+    200
+   ]
+  ],
+  "errors": [
+   [
+    607,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    660,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    2835,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  ]
+ },
+ {
+  "width": 844,
+  "height": 390,
+  "mobile": true,
+  "build": "index-De8ajI6_.js",
+  "entry": {
+   "size": [
+    242,
+    44
+   ],
+   "hit": true,
+   "element": "TEXTAREA"
+  },
+  "tool": {
+   "size": [
+    44,
+    44
+   ],
+   "hit": false,
+   "element": "TEXTAREA"
+  },
+  "attachment": {
+   "size": [
+    44,
+    44
+   ],
+   "hit": true,
+   "element": "svg"
+  },
+  "focus": true,
+  "send": {
+   "size": [
+    44,
+    44
+   ],
+   "hit": true,
+   "element": "path"
+  },
+  "returned": true,
+  "events": [
+   [
+    401,
+    "GET",
+    "entry",
+    200
+   ],
+   [
+    633,
+    "GET",
+    "v1/user/schedules/:id",
+    404
+   ],
+   [
+    651,
+    "GET",
+    "v1/user/navigation",
+    404
+   ],
+   [
+    668,
+    "GET",
+    "v1/user/snapshot",
+    200
+   ],
+   [
+    773,
+    "GET",
+    "v1/user/settings",
+    200
+   ],
+   [
+    797,
+    "GET",
+    "v1/user/messages",
+    "net::ERR_ABORTED"
+   ],
+   [
+    830,
+    "GET",
+    "v1/user/stream",
+    200
+   ],
+   [
+    864,
+    "GET",
+    "v1/user/messages",
+    200
+   ],
+   [
+    2828,
+    "GET",
+    "v1/user/tasks/:id/walkers",
+    404
+   ],
+   [
+    2828,
+    "GET",
+    "v1/user/tasks/:id",
+    200
+   ],
+   [
+    2925,
+    "GET",
+    "v1/user/messages",
+    200
+   ]
+  ],
+  "errors": [
+   [
+    633,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    651,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    2828,
+    "error",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  ]
+ }
+]

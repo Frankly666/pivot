@@ -1,4 +1,5 @@
 import { Activity, useCallback, useEffect, useRef, useState } from 'react'
+import { Loader2, WifiOff } from 'lucide-react'
 import { AppShell } from '../shell/AppShell'
 import { AccessContext, owner, type Access } from './access'
 import { Frame, Welcome } from './Frame'
@@ -93,9 +94,15 @@ export default function Onboarding() {
     const timeout = window.setTimeout(() => open(''), 5000)
     return () => { clearInterval(timer); clearTimeout(timeout) }
   }, [detail])
-  if (error) return <Frame compact><p role="alert">{error}</p>
-    <button className="pv-primary" onClick={() => { warn(''); reload(n => n + 1) }}>重新连接</button></Frame>
-  if (!access || (access.authorized && !facts)) return <Frame compact><p role="status">正在连接 Pivot…</p></Frame>
+  if (error) return <Frame compact>
+    <div className="pv-symbol"><WifiOff size={24} aria-hidden="true" /></div>
+    <p className="pv-error" role="alert">{error}</p>
+    <button className="pv-primary" onClick={() => { warn(''); reload(n => n + 1) }}>重新连接</button>
+  </Frame>
+  if (!access || (access.authorized && !facts)) return <Frame compact>
+    <div className="pv-symbol"><Loader2 size={24} aria-hidden="true" className="animate-spin" /></div>
+    <p role="status" className="pv-muted">正在连接 Pivot…</p>
+  </Frame>
   if (!access.authorized) {
     if (access.mode === 'claim' && step !== 2) return <Welcome start={() => go(2)} />
     return <Protection key={access.mode} access={access} update={changed} close={access.mode === 'claim' ? () => go(1) : undefined} />

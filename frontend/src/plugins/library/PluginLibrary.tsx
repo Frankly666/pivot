@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { ChevronRight, RefreshCw, Search, Upload } from 'lucide-react'
+import { Blocks, ChevronRight, RefreshCw, Search, Upload } from 'lucide-react'
 import type { ScreenProps } from '../../registry/types'
 import { researchShortcut } from '../../registry/contributions'
 import type { PluginCatalogDto } from '../../contracts/api'
 import { importedWorkflow, registeredCatalog, type ImportedWorkflow } from '../../contracts/workflow'
 import { KernelTransport } from '../../lib/transport'
+import { PageNotice, PluginPage, PluginState, StatusDot } from '../shared/PluginPage'
 import Capabilities from '../capabilities/Capabilities'
 import { WorkflowDetails, WorkflowReview } from './WorkflowReview'
 import { workflowError } from './workflowFile'
@@ -45,19 +46,29 @@ function PluginRows({ items, privateList = false, target }: {
   const needle = query.trim().toLowerCase()
   const filtered = items.filter(p => [p.name, p.summary, p.when_to_use, p.executor]
     .some(text => text.toLowerCase().includes(needle)))
-  if (!items.length) return <p className="pl-empty">{privateList ? '还没有导入工作流。可从上方选择 plugin.yaml。' : '当前没有已注册的任务插件。'}</p>
+  if (!items.length) {
+    return <PluginState
+      variant="empty"
+      compact
+      title={privateList ? '还没有导入工作流' : '当前没有已注册的任务插件'}
+      description={privateList ? '可从上方选择 plugin.yaml。' : '工作区加载任务流程后，会显示在这里。'}
+    />
+  }
   return <>
     <label className="pl-search">
       <Search aria-hidden size={16} />
-      <input type="search" aria-label="搜索插件" placeholder="搜索名称、用途或执行器" value={query} onChange={e => setQuery(e.target.value)} />
-      <span role="status">{filtered.length} 项</span>
+      <input type="search" aria-label="搜索插件" placeholder="搜索名称、用途或执行器" value={query}
+        onChange={e => setQuery(e.target.value)} />
+      <span role="status" aria-live="polite">{filtered.length} 项</span>
     </label>
-    <div className="pl-list">
-      {!filtered.length && <p className="pl-empty">未找到匹配的插件。</p>}
-      {filtered.map(item => <details ref={target === item.name ? requested : undefined} key={item.name} data-workflow={item.name}>
+    <div className="pl-list" aria-busy={false}>
+      {!filtered.length && <PluginState variant="empty" compact title="未找到匹配的插件"
+        description="换个关键词，或清空搜索查看全部。" />}
+      {filtered.map(item => <details ref={target === item.name ? requested : undefined} key={item.name}
+        data-workflow={item.name}>
         <summary>
           <span className="pl-info">
-            <strong>{item.name}</strong> <code>{item.version}</code>
+            <span className="pl-info__head"><strong>{item.name}</strong><code>{item.version}</code></span>
             <span>{item.summary || item.when_to_use || '暂无说明'}</span>
           </span>
           <span className="pl-access">{privateList ? '未启用' : accessName(item.access)}</span>
@@ -78,13 +89,14 @@ function PluginRows({ items, privateList = false, target }: {
   </>
 }
 
-function Catalog({ api, privateList, importing, closeImport, snapshot, registeredDetail }: {
+function Catalog({ api, privateList, importing, closeImport, snapshot, registeredDetail, offline }: {
   registeredDetail?: string
   api: KernelTransport
   privateList: boolean
   importing: boolean
   closeImport: () => void
   snapshot: readonly PluginCatalogDto[]
+  offline?: boolean
 }) {
   const [runtime, setRuntime] = useState(snapshot)
   // No imported file, prompt or digest is written to the global snapshot or storage.
@@ -130,27 +142,48 @@ function Catalog({ api, privateList, importing, closeImport, snapshot, registere
       closeImport()
     }} />
   )
+
+  const savedVerified = !!saved && !!drafts?.some(row => row.name === saved.name && row.sha256 === saved.sha256)
+  const hasData = privateList ? drafts !== undefined : runtime.length > 0
+  const initialLoading = busy && !hasData
+  const errorOnly = !!error && !hasData
+  const staleRows = !privateList && runtime.length > 0
+
   return <>
     <div className="pl-heading">
-      <h2>{privateList ? '私有清单' : '已注册的任务插件'}</h2>
-      <button type="button" className="pl-action pl-icon" aria-label="刷新插件目录" disabled={busy}
-        onClick={() => refresh(n => n + 1)}><RefreshCw aria-hidden size={16} /></button>
+      <div className="pl-heading__text">
+        <h2>{privateList ? '私有清单' : '已注册的任务插件'}</h2>
+        <p>{privateList
+          ? '仅供主人审核。已导入的工作流尚未启用，不能用于任务派发。'
+          : '工作区已加载的任务流程。展开可查看使用场景、权限和执行器要求。'}</p>
+      </div>
+      <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon pl-action pl-icon"
+        aria-label="刷新插件目录" disabled={busy} onClick={() => refresh(n => n + 1)}>
+        <RefreshCw aria-hidden size={16} className={busy ? 'p2p-spin' : undefined} />
+      </button>
     </div>
-    <p>{privateList ? '仅供主人审核。已导入的工作流尚未启用，不能用于任务派发。' : '工作区已加载的任务流程。展开可查看使用场景、权限和执行器要求。'}</p>
-    {busy && <p className="pl-note" role="status">正在读取目录…</p>}
-    {!busy && saved && <p className="pl-note" role="status">
-      {drafts?.some(row => row.name === saved.name && row.sha256 === saved.sha256)
+    {initialLoading && <PluginState variant="loading" compact
+      title={privateList ? '正在读取私有清单…' : '正在读取插件目录…'} />}
+    {!busy && hasData && <span className="p2p-sr-only" role="status">插件目录已更新</span>}
+    {busy && hasData && <p className="pl-refreshing" role="status">正在刷新目录…</p>}
+    {!busy && saved && <PageNotice tone={savedVerified ? 'ok' : 'wait'} role="status">
+      <StatusDot tone={savedVerified ? 'ok' : 'wait'}>{savedVerified
         ? `${saved.name} 已导入 · 未启用`
-        : '服务已确认保存，尚未在目录中核对。请重新读取。'}
-    </p>}
-    {error && <div className="pl-heading">
-      <p className="pl-error" role="alert">{error}</p>
-      <button type="button" className="pl-action" onClick={() => refresh(n => n + 1)}>重新读取</button>
-    </div>}
+        : '服务已确认保存，尚未在目录中核对。请重新读取。'}</StatusDot>
+    </PageNotice>}
+    {errorOnly && <PluginState variant={offline ? 'offline' : 'error'}
+      title={offline ? '控制面连接已断开' : '读取插件目录失败'}
+      description={error}
+      onRetry={() => refresh(n => n + 1)} retryLabel="重新读取" />}
+    {!!error && hasData && <PageNotice tone="danger" role="alert"
+      action={<button type="button" className="p2p-btn" disabled={busy} onClick={() => refresh(n => n + 1)}>重新读取</button>}>
+      {error}
+    </PageNotice>}
     {!privateList && registeredDetail && !busy && !error && !researchShortcut(runtime) &&
-      <p className="pl-note" role="status">该插件当前不可用，已返回已注册目录。</p>}
-    {!privateList ? <PluginRows items={runtime}
-      target={!busy && !error && researchShortcut(runtime)?.plugin === registeredDetail ? registeredDetail : undefined} /> : drafts && !busy && <PluginRows items={drafts} privateList />}
+      <PageNotice tone="wait" role="status">该插件当前不可用，已返回已注册目录。</PageNotice>}
+    {!errorOnly && !initialLoading && (!privateList ? (staleRows || !error) && <PluginRows items={runtime}
+      target={!busy && !error && researchShortcut(runtime)?.plugin === registeredDetail ? registeredDetail : undefined} />
+      : drafts && <PluginRows items={drafts} privateList />)}
   </>
 }
 
@@ -171,39 +204,37 @@ export default function PluginLibrary({ view, registeredDetail }: ScreenProps) {
     setImporting(false)
     requestAnimationFrame(() => opener.current?.focus())
   }
-  return <div className="plugin-library" data-plugin-library="">
-    <div className="pl-frame">
-      <header className="pl-heading">
-        <h1>插件</h1>
-        <button ref={opener} className="pl-action pl-primary" type="button" aria-expanded={importing}
-          onClick={() => { setTab('private'); setImporting(!importing) }}>
-          {importing ? '查看私有清单' : <><Upload aria-hidden size={16} />导入工作流</>}
-        </button>
-      </header>
-      <div className="pl-tabs" role="tablist" ref={buttons} aria-label="插件分类">
-        {tabs.map(([key, label], index) => <button key={key} type="button" role="tab"
-          id={`${id}-${key}`} aria-selected={key === tab} tabIndex={key === tab ? 0 : -1}
-          aria-controls={`${id}-panel-${key}`} onClick={() => select(key)}
-          onKeyDown={e => {
-            let next = index
-            switch (e.key) {
-              case 'Home': next = 0; break
-              case 'End': next = tabs.length - 1; break
-              case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break
-              case 'ArrowRight': next = (index + 1) % tabs.length; break
-              default: return
-            }
-            e.preventDefault()
-            buttons.current?.querySelectorAll('button')[next].focus()
-            select(tabs[next][0])
-          }}>{label}</button>)}
-      </div>
-      {tabs.map(([key]) => <div key={key} role="tabpanel" id={`${id}-panel-${key}`}
-        aria-labelledby={`${id}-${key}`} hidden={tab !== key}>
-        {tab === key && (tab === 'capabilities' ? <Capabilities /> : <Catalog
-          api={api} snapshot={view.plugins} registeredDetail={registeredDetail} privateList={tab === 'private'} importing={importing} closeImport={closeImport}
-        />)}
-      </div>)}
+  return <PluginPage className="plugin-library" frameClassName="pl-frame" data-plugin-library=""
+    icon={Blocks} title="插件" description="管理任务插件、已导入工作流、技能与工具。"
+    actions={<button ref={opener} className="p2p-btn p2p-btn--primary pl-primary" type="button"
+      aria-expanded={importing} disabled={tab === 'capabilities'}
+      onClick={() => { setTab('private'); setImporting(!importing) }}>
+      {importing ? '查看私有清单' : <><Upload aria-hidden size={16} />导入工作流</>}
+    </button>}>
+    <div className="pl-tabs" role="tablist" ref={buttons} aria-label="插件分类">
+      {tabs.map(([key, label], index) => <button key={key} type="button" role="tab"
+        id={`${id}-${key}`} aria-selected={key === tab} tabIndex={key === tab ? 0 : -1}
+        aria-controls={`${id}-panel-${key}`} onClick={() => select(key)}
+        onKeyDown={e => {
+          let next = index
+          switch (e.key) {
+            case 'Home': next = 0; break
+            case 'End': next = tabs.length - 1; break
+            case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break
+            case 'ArrowRight': next = (index + 1) % tabs.length; break
+            default: return
+          }
+          e.preventDefault()
+          buttons.current?.querySelectorAll('button')[next]?.focus()
+          select(tabs[next][0])
+        }}>{label}</button>)}
     </div>
-  </div>
+    {tabs.map(([key]) => <div key={key} role="tabpanel" id={`${id}-panel-${key}`}
+      aria-labelledby={`${id}-${key}`} hidden={tab !== key} className="pl-panel">
+      {tab === key && (tab === 'capabilities' ? <Capabilities /> : <Catalog
+        api={api} snapshot={view.plugins} registeredDetail={registeredDetail}
+        privateList={tab === 'private'} importing={importing} closeImport={closeImport}
+        offline={view.connected === false} />)}
+    </div>)}
+  </PluginPage>
 }

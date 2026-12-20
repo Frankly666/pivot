@@ -1,0 +1,79 @@
+{
+ "build": "index-S2OEi0ul.js",
+ "at": "2026-12-19T19:26:15.706Z",
+ "states": [
+  [
+   "2026-12-19T19:26:19.673Z",
+   "processing",
+   "active",
+   0,
+   "none"
+  ],
+  [
+   "2026-12-19T19:26:26.188Z",
+   "done",
+   "idle",
+   1,
+   "working"
+  ],
+  [
+   "2026-12-19T19:26:30.845Z",
+   "done",
+   "idle",
+   1,
+   "done"
+  ]
+ ],
+ "ui": [
+  "01-compose",
+  "02-submitted",
+  "03-step-0",
+  "03-step-3",
+  "03-step-5",
+  "04-result",
+  "05-detail",
+  "06-flow"
+ ],
+ "check": {
+  "version": "0.0.6",
+  "activeNodes": 1,
+  "capacity": 2,
+  "coordinator": false,
+  "heartbeatMs": 124,
+  "model": "workbuddy/hy4std",
+  "workerModel": "workbuddy/hy4std",
+  "executor": "claude-code",
+  "readonly": true,
+  "verified": true
+ },
+ "arithmetic": {
+  "group": 61,
+  "product": "1403",
+  "remaining": "1384"
+ },
+ "task": {
+  "access": "readonly",
+  "plugin": "research",
+  "state": "done",
+  "unique": true,
+  "correlated": true,
+  "product": true,
+  "remaining": true,
+  "artifacts": 1,
+  "kinds": [
+   "task_created",
+   "job_leased",
+   "progress",
+   "artifact_registered",
+   "completed"
+  ],
+  "actors": [
+   "[other]",
+   "[other]",
+   "[other]",
+   "[other]",
+   "[other]"
+  ]
+ },
+ "uiHasAnswer": true
+}

@@ -1,14 +1,67 @@
 .pivot-install-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
+
+.p2-install-status {
+  display: grid;
+  gap: 4px;
+  color: var(--p2-muted, var(--ds-muted-foreground));
+  font-size: 13px;
+  line-height: 1.55;
+}
+.p2-install-status__row { display: flex; align-items: center; gap: 6px; }
+
+.p2-settings .p2-install-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--p2-field-edge, var(--p2-border, var(--ds-border)));
+  border-radius: var(--p2-radius, 8px);
+  background: var(--p2-surface, var(--ds-surface));
+  color: var(--p2-ink, var(--ds-foreground));
+  font: 500 13px/1.4 var(--p2-font, var(--font-sans));
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease),
+    border-color var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.p2-settings .p2-install-btn:hover:not(:disabled) { background: var(--p2-hover, var(--ds-surface-hover)); }
+.p2-settings .p2-install-btn--primary {
+  border-color: transparent;
+  background: var(--p2-primary, var(--ds-foreground));
+  color: var(--p2-on-primary, var(--ds-surface));
+}
+.p2-settings .p2-install-btn:disabled { opacity: .56; cursor: wait; }
 
 .pivot-install-guide:not([hidden]) {
   display: grid;
+  gap: 8px;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--p2-divider, var(--p2-border, var(--ds-divider)));
+  color: var(--p2-muted, var(--ds-muted-foreground));
+  font-size: 13px;
+  line-height: 1.6;
+}
+.p2-install-guide ul {
+  display: grid;
   gap: 6px;
-  padding: 14px 16px;
-  font-size: max(13px, var(--ds-text-caption));
-  line-height: 1.55;
-  color: var(--ds-muted-foreground);
+  margin: 0;
+  padding-left: 1.25em;
+  list-style: disc;
+}
+.p2-install-guide li::marker { color: var(--p2-muted, var(--ds-muted-foreground)); }
+.p2-install-guide li { overflow-wrap: anywhere; }
+
+@media (max-width: 767px), (max-width: 900px) and (pointer: coarse) {
+  .p2-settings .p2-install-btn { min-height: 44px; font-size: 14px; }
+  .p2-install-actions { width: 100%; }
+  .p2-settings .p2-install-btn { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .p2-settings .p2-install-btn { transition: none; }
 }

@@ -69,8 +69,11 @@ export function TaskFlow({ gates = [], item, events, detailState = 'ready', paus
   } as CSSProperties
   return <section className="trace" aria-label="执行流程" style={rails}>
     <TaskProgressSummary progress={progress} active={active} />
-    <header>{filters.map((text, i) => <button key={text} aria-pressed={filter === i} onClick={() => { setFilter(i); setFocus('') }}>{text}</button>)}
-      {max > 3 && <button onClick={() => setWide(!wide)} aria-expanded={wide}
+    <header className="trace-toolbar">
+      <div className="trace-filters" role="group" aria-label="流程筛选">
+        {filters.map((text, i) => <button key={text} type="button" aria-pressed={filter === i} onClick={() => { setFilter(i); setFocus('') }}>{text}</button>)}
+      </div>
+      {max > 3 && <button type="button" className="trace-branches" onClick={() => setWide(!wide)} aria-expanded={wide}
         aria-label={wide ? '收起额外并行分支' : `展开另外 ${max - 3} 条并行分支`}>{wide ? '收起' : `+${max - 3}`}</button>}
       <div className="trace-meta">
         {item.model_policy?.model && <small title={item.model_policy.model}>{item.model_policy.model.split('/').pop()}</small>}
@@ -79,7 +82,7 @@ export function TaskFlow({ gates = [], item, events, detailState = 'ready', paus
     </header>
     {transport && <TaskEquipment id={item.id} transport={transport} />}
     <DetailNotice state={state} />
-    {!visible.length && (state === 'ready' || rows.length > 0) && <p className="pivot-empty">{filter ? '没有匹配的事件' : '暂无执行记录'}</p>}
+    {!visible.length && (state === 'ready' || rows.length > 0) && <p className="pivot-empty" role="status">{filter ? '没有匹配的事件' : '暂无执行记录'}</p>}
     {(history.count > 0 || history.expanded) && <div className="history-controls">
       <EarlierRows history={history} noun="事件" onOlder={() => {
         if (list.current) list.current.scrollTop = 0
@@ -89,7 +92,7 @@ export function TaskFlow({ gates = [], item, events, detailState = 'ready', paus
         history.reset()
       }}>跳到最新</button>
     </div>}
-    <ol key={scope} ref={list} start={history.start + 1}>{history.shown.map(({ event: e, lane, tracks }) => {
+    <ol key={scope} ref={list} start={history.start + 1} aria-label="执行事件">{history.shown.map(({ event: e, lane, tracks }) => {
       const start = e.kind === 'job_leased'
       const alert = abnormal(e.kind)
       const name = workers.find(w => w.id === lane?.actor)?.name || (start && /^Worker (.+) 已领取任务$/.exec(e.summary)?.[1]) || lane?.actor
@@ -103,14 +106,15 @@ export function TaskFlow({ gates = [], item, events, detailState = 'ready', paus
         : lane.running && lane.id === liveLease ? <LiveElapsed start={lane.start} /> : null)
       const ink = alert ? 'var(--danger)' : e.kind === 'completed' ? 'var(--status-running)' : color(lane)
       return <li key={e.id} data-alert={alert || undefined} data-focus={focus && (lane?.actor === focus ? 'on' : 'off') || undefined}
+        data-event-kind={e.kind}
         style={{ '--trace-slot': `${x(lane?.slot ?? 0) - x(0)}px` } as CSSProperties}>
         {filter !== 2 && <div className="trace-rail" aria-hidden><Rail liveLease={liveLease} tracks={tracks} limit={limit} id={e.id} focus={focus} /></div>}
-        <button className="trace-node" style={{ color: ink }}
+        <button type="button" className="trace-node" style={{ color: ink }}
           title={name ? `高亮 ${name}` : '任务主线'} aria-label={name ? `高亮 ${name}` : '任务主线'} aria-pressed={!!focus && lane?.actor === focus}
-          onClick={() => setFocus(lane && lane.actor !== focus ? lane.actor : '')}><Icon size={13} /></button>
-        <details onKeyDown={closeDetails}>
+          onClick={() => setFocus(lane && lane.actor !== focus ? lane.actor : '')}><Icon size={16} /></button>
+        <details className="trace-step" onKeyDown={closeDetails}>
           <summary data-lease={start || undefined}><strong>{title}</strong>{duration && <small>{duration}</small>}
-            <time dateTime={e.occurred_at}>{formatClock(e.occurred_at)}</time><ChevronRight size={13} /></summary>
+            <time dateTime={e.occurred_at}>{formatClock(e.occurred_at)}</time><ChevronRight size={16} aria-hidden /></summary>
           <div className="trace-detail">
             <code>{[e.actor, e.kind, e.step_id, e.branch_id, e.role_label].filter(Boolean).join(' · ')}</code>
             {e.thinking_duration_ms != null && e.thinking && <span>{durationLabel(e.thinking_duration_ms)}</span>}
@@ -125,7 +129,7 @@ export function TaskFlow({ gates = [], item, events, detailState = 'ready', paus
         {e.equipment?.map(ref => <small key={ref.kind + ref.slug}>{ref.kind.toUpperCase()} · {ref.slug}</small>)}
         {alerts.has(e.kind) && e.gate_id && transport && gates.some(g => g.id === e.gate_id && g.state === 'open' && g.task_id === item.id && g.session_id === item.session_id) &&
           <fieldset disabled={state !== 'ready'} className="m-0 min-w-0 border-0 p-0"><ProbeActions gate={e.gate_id} transport={transport} /></fieldset>}
-        {(start || alert) && target && onTerminal && <button className="trace-terminal" onClick={() => onTerminal(target)}><SquareTerminal size={13} />打开终端</button>}
+        {(start || alert) && target && onTerminal && <button type="button" className="trace-terminal" onClick={() => onTerminal(target)}><SquareTerminal size={16} aria-hidden />打开终端</button>}
       </li>
     })}</ol>
   </section>
