@@ -1,17 +1,8 @@
-/* Verbatim port of /workspace/multica/packages/ui/lib/utils.ts (clsx +
- * extendTailwindMerge). The old "verbatim-shape stand-in" only joined the
- * class strings, so donor `cn()` calls kept conflicting utilities (e.g. the
- * Card's `bg-surface` alongside `bg-[color-mix(...)]`, or `py-4` alongside
- * `!py-0`) and needed an unlayered CSS patch to make the highlight visible.
- *
- * The two upstream runtime packages are vendored verbatim into
- * vendor/multica/vendor/ (dist bundles, same versions as the donor's
- * node_modules: clsx 2.1.1, tailwind-merge 2.6.1) so the port has the real
- * conflict-group resolution without a new npm dependency. */
-import { clsx, type ClassValue } from '../vendor/clsx.mjs'
-import { extendTailwindMerge } from '../vendor/tailwind-merge.mjs'
+// Keep the Multica conflict groups on upstream v2. Orca uses v3.
+import { clsx, type ClassValue } from 'clsx'
+import { extendTailwindMerge } from 'multica-tailwind-merge'
 
-const twMerge = extendTailwindMerge({
+const twMerge = extendTailwindMerge<never, 'radius'>({
   extend: {
     // Component radii from packages/ui/styles/theme-variables.css.
     theme: {
