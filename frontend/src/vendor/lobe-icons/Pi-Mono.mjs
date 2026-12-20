@@ -1,5 +1,5 @@
 "use client";
-import "../../../node_modules/@lobehub/icons/es/Pi/style.mjs";
+import "./Pi-style.mjs";
 import { memo } from "react";
 import { jsx, jsxs } from "react/jsx-runtime";
 //#region src/Pi/components/Mono.tsx

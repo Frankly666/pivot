@@ -1,5 +1,5 @@
 "use client";
-import { TITLE } from "../../../node_modules/@lobehub/icons/es/Goose/style.mjs";
+import { TITLE } from "./Goose-style.mjs";
 import { memo } from "react";
 import { jsx, jsxs } from "react/jsx-runtime";
 //#region src/Goose/components/Mono.tsx

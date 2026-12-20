@@ -130,9 +130,6 @@ export default defineConfig({
   },
 
   base: '/pivot2/',
-  // Only the concrete Color/Mono icon modules are imported, so the aggregated
-  // @lobehub/icons barrel (which needs the optional @lobehub/ui peer) is never resolved.
-  // scripts/generateLobeIcons.mjs mirrors those seven modules into src/vendor/lobe-icons.
   // Tailwind 4 utilities are checked in as generated CSS (see main.tsx /
   // scripts/orca-tailwind-generate.mjs); no build-time donor-tree scan.
   plugins: [react()],

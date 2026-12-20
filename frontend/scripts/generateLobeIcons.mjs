@@ -1,30 +1,37 @@
-/**
- * Generate src/vendor/lobe-icons/*.mjs from the concrete Color/Mono modules of
- * @lobehub/icons ^6.21. Relative imports (../style.mjs) are rewritten to the
- * installed package path so Vite never resolves the aggregated barrel's
- * optional @lobehub/ui peer. Run via npm dev/build/typecheck/preview scripts.
- */
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+// Refresh only the audited modules, without installing the package's UI peers.
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const source = join(root, 'node_modules', '@lobehub', 'icons', 'es')
-const dest = join(root, 'src', 'vendor', 'lobe-icons')
+const version = '6.21.0'
+const sha512 = 'ANEV7R18wYm9rdgFsBItzF/hJeUVbNhjTeZ+xRTqkNTVm8utkSDU77YtByi/TeGmeDo3zi4VUHCtQsBJ7WfbJw=='
 const marks = {
   ClaudeCode: 'Color', Codex: 'Color', Pi: 'Mono', Cursor: 'Mono',
-  GeminiCLI: 'Color', OpenCode: 'Mono', Goose: 'Mono',
+  GeminiCLI: 'Color', OpenCode: 'Mono', Goose: 'Mono', Magpie: 'Mono',
 }
-mkdirSync(dest, { recursive: true })
-for (const [name, variant] of Object.entries(marks)) {
-  const components = join(source, name, 'components')
-  for (const file of readdirSync(components)) {
-    if (file !== `${variant}.mjs`) continue
-    const body = readFileSync(join(components, file), 'utf8')
-      .replaceAll('../style.mjs', `../../../node_modules/@lobehub/icons/es/${name}/style.mjs`)
-      .replaceAll('../../hooks/useFillId.mjs', '../../../node_modules/@lobehub/icons/es/hooks/useFillId.mjs')
-      .replace(/\/\/# sourceMappingURL=.*$/m, '')
-    writeFileSync(join(dest, `${name}-${variant}.mjs`), body)
+const temp = mkdtempSync(join(tmpdir(), 'pivot-icons-'))
+const dest = join(import.meta.dirname, '../src/vendor/lobe-icons')
+try {
+  execFileSync('npm', ['pack', '--ignore-scripts', '--silent', '@lobehub/icons@' + version], { cwd: temp })
+  const archive = join(temp, 'lobehub-icons-' + version + '.tgz')
+  if (createHash('sha512').update(readFileSync(archive)).digest('base64') !== sha512) {
+    throw new Error('LobeHub icons tarball integrity mismatch')
   }
+  function copy(source, target, name) {
+    const body = execFileSync('tar', ['-xOf', archive, 'package/' + source], { encoding: 'utf8' })
+      .replaceAll('../style.mjs', './' + name + '-style.mjs')
+      .replaceAll('../../hooks/useFillId.mjs', './useFillId.mjs')
+      .replace(/\/\/# sourceMappingURL=.*$/m, '')
+    writeFileSync(join(dest, target), body)
+  }
+  copy('LICENSE', 'LICENSE')
+  copy('es/hooks/useFillId.mjs', 'useFillId.mjs')
+  for (const [name, variant] of Object.entries(marks)) {
+    copy('es/' + name + '/style.mjs', name + '-style.mjs')
+    copy('es/' + name + '/components/' + variant + '.mjs', name + '-' + variant + '.mjs', name)
+  }
+} finally {
+  rmSync(temp, { recursive: true, force: true })
 }
-console.log(`generated ${Object.keys(marks).length} local Lobe icon modules in src/vendor/lobe-icons`)

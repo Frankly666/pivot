@@ -1,6 +1,6 @@
 "use client";
-import { useFillId } from "../../../node_modules/@lobehub/icons/es/hooks/useFillId.mjs";
-import { TITLE } from "../../../node_modules/@lobehub/icons/es/Codex/style.mjs";
+import { useFillId } from "./useFillId.mjs";
+import { TITLE } from "./Codex-style.mjs";
 import { memo } from "react";
 import { jsx, jsxs } from "react/jsx-runtime";
 //#region src/Codex/components/Color.tsx
