@@ -14,11 +14,23 @@ export function workerKey(row: WalkerDto) {
   return JSON.stringify([row.job_id, row.worker_id, row.iteration, row.executor])
 }
 
+export function isActiveWalker(row: WalkerDto) {
+  return ['leased', 'blocked'].includes(row.state)
+}
+
 export function canOpenWorkspace(row: WalkerDto) {
   return row.takeover_ready && !!row.worker_id && !!row.job_id &&
     (!row.readonly_only || row.access === 'readonly') &&
     (row.shell_ready !== false || row.resume_ready === true) &&
     ['leased', 'blocked', 'done', 'failed', 'cancelled'].includes(row.state)
+}
+
+/** Keep only real Agent runs: active workers, openable sessions, or completed runs with a workspace. */
+export function isAgentSession(row: WalkerDto) {
+  if (row.state === 'dead' || !row.worker_id || !row.executor) return false
+  if (isActiveWalker(row)) return true
+  if (row.resume_ready === true || canOpenWorkspace(row)) return true
+  return row.state === 'done' && !!row.workspace_path
 }
 
 // POST is still authoritative: the Worker alone can check its CLI record.
@@ -45,6 +57,8 @@ export function workerActivity(events: readonly TaskEventDto[], row: WalkerDto) 
 export function executorName(row: WalkerDto) {
   if (row.executor === 'claude-code') return 'Claude Code'
   if (row.executor === 'codex') return 'Codex'
+  if (row.executor === 'pi') return 'Pi'
+  if (row.executor === 'cursor') return 'Cursor CLI'
   return row.executor || '未标明执行器'
 }
 

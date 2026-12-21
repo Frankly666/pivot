@@ -133,9 +133,11 @@ def walker_view(db: Session, job: S.Job, task: S.Task) -> dict[str, Any]:
         ready,reason=False,'执行节点离线'
     elif job.state not in _ACTIVE_STATES | _TERMINAL_STATES:
         ready, reason = False, "该轮任务状态不可接管"
-    elif not job.workspace_path or not (worker.labels or {}).get("terminal"):
+    elif not (worker.labels or {}).get("terminal"):
         # Same rule as pick_job: without terminal capability the walker is not ready.
         ready, reason = False, "该执行机尚未启用交互接管"
+    elif not job.workspace_path:
+        ready, reason = False, "该作业未启动，无工作区会话可接管"
     resume_ready = bool(worker and _can_resume(db, task, job, worker))
     shell_ready = bool(worker and (worker.labels or {}).get("os") != "darwin")
     if ready and not shell_ready and not resume_ready:
@@ -191,8 +193,10 @@ def pick_job(db: Session, task_id: str, req: TerminalReq) -> tuple[S.Job, S.Task
     worker = db.get(S.Worker, job.worker_id)
     if worker is None or worker.revoked or worker.paused:
         raise HTTPException(status_code=409, detail="执行机已暂停或撤销")
-    if job.state=="dead" or not job.workspace_path or not (worker.labels or {}).get("terminal"):
+    if not (worker.labels or {}).get("terminal"):
         raise HTTPException(status_code=409, detail="该执行机尚未启用交互接管")
+    if job.state == "dead" or not job.workspace_path:
+        raise HTTPException(status_code=409, detail="该作业未启动，无工作区会话可接管")
     return job, task, worker
 
 
