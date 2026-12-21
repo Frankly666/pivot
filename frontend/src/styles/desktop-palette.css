@@ -96,7 +96,7 @@
   .pivot-workspace .board .col__grip[data-bucket='completed'] path[fill='white'] { fill: var(--p2-on-primary); }
   .pivot-workspace .board [data-mission-card-state='queued'] .status-icon { color: var(--p2-muted); }
   .pivot-workspace .board .status-icon[data-status='failed'],
-  .pivot-workspace .board .card__priority-icon[data-priority='0'] { color: var(--p2-danger); }
+  .pivot-workspace .board .card__priority-icon[data-priority='0'] { color: var(--p2-priority-0, var(--p2-danger)); }
   .pivot-workspace .board .status-icon { background: transparent; }
   .pivot-workspace .board .card__goal { color: var(--p2-ink); }
   .pivot-workspace .board :is(.card__agent-name, .card__time, .card__line) { color: var(--p2-muted); }

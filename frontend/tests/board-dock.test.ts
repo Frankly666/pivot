@@ -5,6 +5,7 @@ import { dockTiming, mix, reflowRows, taskDrawerWidth, type Slot } from '../src/
 import { revealAnchorIndex, revealScrollLeft } from '../src/features/mission/columnScrollTarget'
 
 const boardCss = readFileSync(new URL('../src/features/mission/desktopBoard.css', import.meta.url), 'utf8')
+const dockCss = readFileSync(new URL('../src/features/mission/boardDock.css', import.meta.url), 'utf8')
 const paletteCss = readFileSync(new URL('../src/styles/desktop-palette.css', import.meta.url), 'utf8')
 const materialsCss = readFileSync(new URL('../src/styles/materials.css', import.meta.url), 'utf8')
 const workspaceCss = readFileSync(new URL('../src/styles/workspace.css', import.meta.url), 'utf8')
@@ -26,6 +27,11 @@ describe('filtered board drawer', () => {
     expect(revealAnchorIndex([false, true, true, true])).toBe(1)
     expect(revealAnchorIndex([true, false, true])).toBe(0)
     expect(revealAnchorIndex([false, false, false])).toBe(0)
+  })
+
+  it('keeps filtered single-view cards at board-card proportions instead of stretching sparse rows', () => {
+    expect(dockCss).toContain('repeat(auto-fill, minmax(min(100%, var(--board-cell, 242px)), 1fr))')
+    expect(dockCss).not.toContain('repeat(auto-fit,')
   })
 
   it('scrolls a selected fourth lane into the visible board slot after docking', () => {

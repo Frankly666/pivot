@@ -4,7 +4,7 @@ import { LOBE_MARKS } from '../../vendor/lobe-icons/index'
 import { CATALOG_LABELS, catalogEntry } from './executorCatalog'
 
 const SIZE_DEFAULT = 32
-export type IconSize = 20 | 28 | 32 | 40 | 48
+export type IconSize = 14 | 16 | 20 | 28 | 32 | 40 | 48
 
 interface Props {
   readonly executorClass: string
@@ -42,13 +42,9 @@ export default function ExecutorAgentIcon({ executorClass, size = SIZE_DEFAULT, 
 export function friendlyModelLabel(model: string): string {
   const raw = (model || '').trim()
   if (!raw) return '自定义模型'
-  if (raw === 'workbuddy/hy4std') return '混元4 标准'
-  if (raw === 'workbuddy/hy4flash') return '混元4 快速'
   for (const prefix of ['magpie/workbuddy/', 'workbuddy/', 'magpie/'] as const) {
     if (raw.startsWith(prefix)) {
       const rest = raw.slice(prefix.length)
-      if (rest === 'hy4std') return '混元4 标准'
-      if (rest === 'hy4flash') return '混元4 快速'
       return rest || '自定义模型'
     }
   }

@@ -4,7 +4,9 @@ import { el, fire, mount } from './interactionHarness'
 import { pivotTheme } from '../src/theme/pivotTheme'
 import { DailyModePicker } from '../src/plugins/daily/DailyModePicker'
 import { ConfigProposalCard, ConfigTraceRow, DailyLiveActivity, DailyReasoningRow, DailyStarterChips } from '../src/plugins/daily/DailyConfigCards'
+import { AgentRow } from '../src/features/settings/AgentRow'
 import { WorkerGuide } from '../src/features/settings/WorkerGuide'
+import { KernelTransport } from '../src/lib/transport'
 import type { ConfigProposalBlock } from '../src/contracts/daily'
 
 describe('Daily Codex-style config UX', () => {
@@ -69,7 +71,7 @@ describe('Daily Codex-style config UX', () => {
       }),
     ))
     const button = host.querySelector('[data-quick-config]')!
-    expect(button.textContent).toContain('对话配置')
+    expect(button.textContent).toContain('对话协助')
     await fire(button, 'click')
     expect(onOpenDailyConfig).toHaveBeenCalledTimes(1)
   })
@@ -97,5 +99,33 @@ describe('Daily Codex-style config UX', () => {
     expect(host.textContent).toContain('已思考 · 1.2s')
     await fire(host.querySelector('.daily-trace__toggle')!, 'click')
     expect(host.textContent).toContain('已核对完毕')
+  })
+
+  it('places quiet 对话协助 link in expanded AgentRow footer without crowding the fixed header', async () => {
+    const onOpenDailyConfig = vi.fn()
+    const onToggle = vi.fn()
+    const { host } = await mount(el(MantineProvider, { theme: pivotTheme, env: 'test' },
+      el(AgentRow, {
+        id: 'pi',
+        initial: {
+          model: 'workbuddy/hy4std', fallback_model: 'workbuddy/hy4flash',
+          allowed_access: ['readonly'], max_concurrent: 1, timeout_s: 900,
+          effort: 'low', heartbeat_interval_s: 5, enabled: true,
+        },
+        models: ['workbuddy/hy4std', 'workbuddy/hy4flash'],
+        transport: new KernelTransport(),
+        connected: true,
+        open: true,
+        onToggle,
+        onOpenDailyConfig,
+      }),
+    ))
+    expect(host.querySelector('.agent-row-head')!.querySelector('[data-agent-quick-config="pi"]')).toBeNull()
+    const footerButton = host.querySelector('.agent-save')!.querySelector('[data-agent-quick-config="pi"]')!
+    expect(footerButton.textContent?.trim()).toBe('对话协助')
+    await fire(footerButton, 'click')
+    expect(onOpenDailyConfig).toHaveBeenCalledTimes(1)
+    expect(onOpenDailyConfig.mock.calls[0]?.[0]).toContain('Pi（pi）')
+    expect(onToggle).not.toHaveBeenCalled()
   })
 })

@@ -36,9 +36,7 @@ it('expands the existing full composer without sending or changing the compact d
   try {
     const input = host.querySelector('textarea')!
     const button = host.querySelector('[aria-label="展开完整派活"]')!
-    const status = host.querySelector('.quick-dispatch__status')!
-    expect(status.querySelector('.quick-dispatch__desktop-hint')?.textContent).toBe('回车派发任务')
-    expect(status.querySelector('.quick-dispatch__touch-hint')?.textContent).toBe('点发送派发任务')
+    expect(host.querySelector('.quick-dispatch__status')).toBeNull()
     expect(host.querySelector('.quick-dispatch__send')?.getAttribute('type')).toBe('submit')
     await type(input, '一条准备中的任务')
     expect(button.getAttribute('type')).toBe('button')

@@ -292,8 +292,8 @@ def render_bootstrap_script() -> str:
 # remains job-isolation only and is NOT used by this Settings path. Never guide /login.
 
 MODEL_LABELS: dict[str, str] = {
-    "workbuddy/hy4std": "混元4 标准",
-    "workbuddy/hy4flash": "混元4 快速",
+    "workbuddy/hy4std": "hy4std",
+    "workbuddy/hy4flash": "hy4flash",
 }
 
 LOCAL_WORKER_STATE = Path.home() / ".config" / "pivot2" / "worker"
@@ -327,10 +327,6 @@ def friendly_model_label(model: str) -> str:
             break
     if rest in MODEL_LABELS:
         return MODEL_LABELS[rest]
-    if rest in {"hy4std"}:
-        return "混元4 标准"
-    if rest in {"hy4flash"}:
-        return "混元4 快速"
     if "/" in raw and rest == raw:
         return "自定义模型"
     return rest or "自定义模型"

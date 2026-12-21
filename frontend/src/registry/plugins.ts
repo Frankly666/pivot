@@ -38,23 +38,81 @@ export interface ViewPlugin {
 }
 
 let settingsBasePromise: Promise<unknown> | undefined
+const cache = new Map<string, Promise<unknown>>()
+function once<T>(key: string, load: () => Promise<T>): () => Promise<T> {
+  return () => {
+    const existing = cache.get(key) as Promise<T> | undefined
+    if (existing) return existing
+    const pending = load().catch((error) => {
+      cache.delete(key)
+      throw error
+    })
+    cache.set(key, pending)
+    return pending
+  }
+}
+
 export const loadSettingsBase = () => (settingsBasePromise ??= import('../features/settings/settingsBaseStyles').catch((error) => {
   settingsBasePromise = undefined
   throw error
 }))
 
+const loadFeedback = once('rail:feedback', () => import('../plugins/feedback/Feedback'))
+const loadConsole = once('screen:console', () => import('../features/mission/MissionControlStage'))
+const loadDaily = once('screen:daily', () => import('../plugins/daily/Daily'))
+const loadPlugins = once('screen:plugins', () => import('../plugins/library/PluginLibrary'))
+const loadSchedules = once('screen:schedules', () => import('../features/schedules/Schedules'))
+const loadAppearance = once('settings:appearance', () => import('../features/settings/SchemaSettingsPane'))
+const loadExecutors = once('settings:executors', () => loadSettingsBase().then(() => import('../features/settings/ExecutorsPane')))
+const loadSafety = once('settings:safety', () => import('../features/settings/SafetySettingsPane'))
+const loadCapabilities = once('settings:capabilities', () => import('../plugins/capabilities/Capabilities'))
+const loadReport = once('renderer:report', () => import('../features/mission/ReportArtifactCard'))
+const loadPlainText = once('renderer:text', () => import('../plugins/plain-text/PlainText'))
+export const loadSettingsModal = once('host:settings', () => loadSettingsBase().then(() => import('../features/settings/SettingsModal')))
+export const loadWorkerSurface = loadExecutors
+
+const PRELOADERS: Readonly<Record<string, () => Promise<unknown>>> = {
+  work: loadConsole,
+  chat: loadDaily,
+  'screen:console': loadConsole,
+  'screen:daily': loadDaily,
+  'screen:plugins': loadPlugins,
+  'screen:schedules': loadSchedules,
+  'action:feedback': loadFeedback,
+  settings: loadSettingsModal,
+  'settings:appearance': loadAppearance,
+  'settings:executors': loadExecutors,
+  'settings:safety': loadSafety,
+  'settings:capabilities': loadCapabilities,
+}
+
+export function preloadView(id: string): void {
+  const loader = PRELOADERS[id]
+  if (loader) void loader().catch(() => {})
+}
+
+export function preloadSettingsPane(id: string): void {
+  preloadView(`settings:${id}`)
+}
+
+export function preloadCoreViews(): void {
+  for (const id of ['screen:daily', 'screen:plugins', 'screen:schedules', 'settings', 'action:feedback']) {
+    preloadView(id)
+  }
+}
+
 const plugins: readonly ViewPlugin[] = [
-  { rail: { id: 'feedback', title: '反馈问题与建议', icon: Feedback, mount: lazy(() => import('../plugins/feedback/Feedback')) } },
-  { screen: { id: 'console', title: '总控台', visible: () => true, mount: lazy(() => import('../features/mission/MissionControlStage')) } },
-  { screen: { id: 'daily', title: '对话', visible: () => true, mount: lazy(() => import('../plugins/daily/Daily')) } },
-  { screen: { id: 'plugins', title: '插件', workspaceIcon: Extensions, visible: () => true, mount: lazy(() => import('../plugins/library/PluginLibrary')) } },
-  { screen: { id: 'schedules', title: '定时任务', workspaceIcon: Schedule, visible: () => true, mount: lazy(() => import('../features/schedules/Schedules')) } },
-  { settings: { id: 'appearance', group: 'personal', title: '外观', icon: Palette, order: 20, keywords: '显示 字体 深色 浅色 颜色 黑白 信息密度 减少动态效果 提高对比度 安装 Pivot 独立窗口 客户端 桌面 主屏幕', pane: lazy(() => import('../features/settings/SchemaSettingsPane')) } },
-  { settings: { id: 'executors', group: 'workspace', title: '执行器与模型', order: 25, icon: Bot, keywords: 'agent 节点 思考 并发 超时 主脑 模型 工作机 claude code codex cursor pi', pane: lazy(() => loadSettingsBase().then(() => import('../features/settings/ExecutorsPane'))) } },
-  { settings: { id: 'safety', group: 'personal', title: '安全与记忆', order: 30, icon: ShieldCheck, keywords: '暂停 偏好 记忆', pane: lazy(() => import('../features/settings/SafetySettingsPane')) } },
-  { settings: { id: 'capabilities', group: 'workspace', title: '工具与技能', order: 35, icon: Blocks, keywords: 'skill mcp tool 能力库 自动装配', pane: lazy(() => import('../plugins/capabilities/Capabilities')) } },
-  { renderer: { kind: 'report', card: lazy(() => import('../features/mission/ReportArtifactCard')) } },
-  { renderer: { kind: 'text', card: lazy(() => import('../plugins/plain-text/PlainText')) } },
+  { rail: { id: 'feedback', title: '反馈问题与建议', icon: Feedback, mount: lazy(loadFeedback) } },
+  { screen: { id: 'console', title: '总控台', visible: () => true, mount: lazy(loadConsole) } },
+  { screen: { id: 'daily', title: '对话', visible: () => true, mount: lazy(loadDaily) } },
+  { screen: { id: 'plugins', title: '插件', workspaceIcon: Extensions, visible: () => true, mount: lazy(loadPlugins) } },
+  { screen: { id: 'schedules', title: '定时任务', workspaceIcon: Schedule, visible: () => true, mount: lazy(loadSchedules) } },
+  { settings: { id: 'appearance', group: 'personal', title: '外观', icon: Palette, order: 20, keywords: '显示 字体 深色 浅色 颜色 黑白 信息密度 减少动态效果 提高对比度 安装 Pivot 独立窗口 客户端 桌面 主屏幕', pane: lazy(loadAppearance) } },
+  { settings: { id: 'executors', group: 'workspace', title: '执行器与模型', order: 25, icon: Bot, keywords: 'agent 节点 思考 并发 超时 主脑 模型 工作机 claude code codex cursor pi', pane: lazy(loadExecutors) } },
+  { settings: { id: 'safety', group: 'personal', title: '安全与记忆', order: 30, icon: ShieldCheck, keywords: '暂停 偏好 记忆', pane: lazy(loadSafety) } },
+  { settings: { id: 'capabilities', group: 'workspace', title: '工具与技能', order: 35, icon: Blocks, keywords: 'skill mcp tool 能力库 自动装配', pane: lazy(loadCapabilities) } },
+  { renderer: { kind: 'report', card: lazy(loadReport) } },
+  { renderer: { kind: 'text', card: lazy(loadPlainText) } },
 ]
 
 export function indexViews(entries: readonly ViewPlugin[]) {

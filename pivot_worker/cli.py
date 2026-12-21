@@ -114,7 +114,7 @@ def _run(config: Path | None, once: bool) -> int:
     if not cfg.worker_id or not cfg.secret:
         print("worker not enrolled: run `python -m pivot_worker enroll` first", file=sys.stderr)
         return 2
-    if cfg.managed_gateway_url and (not cfg.readonly_only or not cfg.managed_claude_bin
+    if cfg.managed_gateway_url and (not cfg.readonly_only or not (cfg.managed_claude_bin or cfg.managed_bins)
                                     or not os.environ.get("PIVOT_MAGPIE_TOKEN")):
         print("invalid managed Worker configuration", file=sys.stderr)
         return 2

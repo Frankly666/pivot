@@ -8,9 +8,10 @@
  * contract and the copied recipes live in ../../styles/settings-appearance-controls.css.
  * Controlled: persistence is the responsibility of the caller.
  */
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, Search, X } from 'lucide-react'
+import { filterSelectOptions } from './modelOptionGroups'
 
 /** Vitest fake DOM cannot host createPortal well; live browser portals to body so .mc-settings-card overflow:hidden does not clip the menu. */
 const PORTAL_TO_BODY = import.meta.env.MODE !== 'test'
@@ -55,6 +56,8 @@ export interface AppearanceOption {
   readonly hint?: string
   /** select.tsx SelectGroup + SelectLabel heading. */
   readonly group?: string
+  /** Extra text matched by the built-in search box. */
+  readonly searchText?: string
 }
 
 /** A controlled picker. The focused option is a preview: arrows and Escape
@@ -62,6 +65,7 @@ export interface AppearanceOption {
 export function AppearanceSelect({
   value, options, onChange, ariaLabel, listLabel, disabled, busy, placeholder,
   minMenuWidth = MIN_MENU_WIDTH, actionMenu = false, className, describedBy,
+  searchable, searchPlaceholder = '搜索选项…',
 }: {
   readonly value: string
   readonly options: readonly AppearanceOption[]
@@ -75,19 +79,29 @@ export function AppearanceSelect({
   readonly actionMenu?: boolean
   readonly className?: string
   readonly describedBy?: string
+  readonly searchable?: boolean
+  readonly searchPlaceholder?: string
 }) {
   const id = useId()
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const [active, setActive] = useState<number | null>(null)
+  const [query, setQuery] = useState('')
   const [place, setPlace] = useState<ReturnType<typeof fitAppearanceMenu> | null>(null)
+  const showSearch = !actionMenu && (searchable ?? options.length >= 10)
+  const visibleOptions = useMemo(
+    () => (showSearch ? filterSelectOptions(options, query) : options),
+    [showSearch, options, query],
+  )
   const selected = options.findIndex((option) => option.value === value)
   const current = options[selected]
   const open = active !== null && !busy && !disabled && options.length > 0
-  const focusIndex = Math.min(active ?? 0, options.length - 1)
+  const focusIndex = visibleOptions.length ? Math.min(active ?? 0, visibleOptions.length - 1) : -1
   const typed = useRef({ time: 0, text: '' })
   const close = () => {
     setActive(null)
+    setQuery('')
     triggerRef.current?.focus({ preventScroll: true })
   }
   const choose = (option: AppearanceOption) => {
@@ -97,12 +111,14 @@ export function AppearanceSelect({
   const show = (last = false) => {
     if (!options.length || disabled || busy) return
     typed.current.text = ''
+    setQuery('')
     setActive(selected >= 0 ? selected : last ? options.length - 1 : 0)
   }
 
   useLayoutEffect(() => {
     if (!open) {
       setActive(null)
+      setQuery('')
       setPlace(null)
       return
     }
@@ -142,61 +158,105 @@ export function AppearanceSelect({
 
   useLayoutEffect(() => {
     if (!open || !place) return
+    if (showSearch) {
+      searchRef.current?.focus({ preventScroll: true })
+      return
+    }
+    if (focusIndex < 0) return
     const option = menuRef.current?.querySelectorAll<HTMLButtonElement>('[data-slot="select-item"]')[focusIndex]
     option?.focus({ preventScroll: true })
     option?.scrollIntoView?.({ block: 'nearest' })
-  }, [open, place, focusIndex])
+  }, [open, place, focusIndex, showSearch])
+
+  useLayoutEffect(() => {
+    if (!open || !place || !showSearch || focusIndex < 0) return
+    const option = menuRef.current?.querySelectorAll<HTMLButtonElement>('[data-slot="select-item"]')[focusIndex]
+    option?.scrollIntoView?.({ block: 'nearest' })
+  }, [open, place, showSearch, focusIndex])
 
   const onMenuKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return
-    const n = options.length
+    const n = visibleOptions.length
     if (event.key === 'Tab') {
-      // Move focus back to the anchor before the browser computes tab order.
       close()
       return
     }
     if (event.key === 'Escape') {
       event.preventDefault()
+      if (showSearch && query) { setQuery(''); setActive(0); return }
       close()
       return
     }
-    if (event.key === 'ArrowDown') setActive((focusIndex + 1) % n)
-    else if (event.key === 'ArrowUp') setActive((focusIndex + n - 1) % n)
-    else if (event.key === 'Home') setActive(0)
-    else if (event.key === 'End') setActive(n - 1)
-    else if (event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    if (showSearch && event.target === searchRef.current) {
+      if (event.key === 'ArrowDown' && n) setActive((focusIndex + 1 + n) % n)
+      else if (event.key === 'ArrowUp' && n) setActive((focusIndex - 1 + n) % n)
+      else if (event.key === 'Enter' && focusIndex >= 0 && visibleOptions[focusIndex]) {
+        choose(visibleOptions[focusIndex])
+      } else return
+      event.preventDefault()
+      return
+    }
+    if (event.key === 'ArrowDown' && n) setActive((focusIndex + 1 + n) % n)
+    else if (event.key === 'ArrowUp' && n) setActive((focusIndex - 1 + n) % n)
+    else if (event.key === 'Home' && n) setActive(0)
+    else if (event.key === 'End' && n) setActive(n - 1)
+    else if (!showSearch && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.altKey && !event.metaKey) {
       const now = Date.now()
       const prefix = (now - typed.current.time < 700 ? typed.current.text : '') + event.key.toLowerCase()
       typed.current = { time: now, text: prefix }
-      const index = options.findIndex(({ label, value }) => [label, value].some(text => text.toLowerCase().startsWith(prefix)))
+      const index = visibleOptions.findIndex(({ label, value }) => [label, value].some(text => text.toLowerCase().startsWith(prefix)))
       if (index >= 0) setActive(index)
-    } else return // Native buttons activate on Enter and Space.
+    } else return
     event.preventDefault()
   }
 
   const menu = open && place ? (
     <div ref={menuRef} id={id} className="appearance-options" data-slot="select-content"
+      data-searchable={showSearch || undefined}
       role={actionMenu ? 'menu' : 'listbox'} aria-label={listLabel ?? ariaLabel}
       onKeyDown={onMenuKey} style={{ position: 'fixed', ...place, maxHeight: Math.min(370, place.maxHeight) }}>
-      <div data-slot="select-list">
-        {options.map((option, index) => (
-          <div key={option.value} data-slot="select-group" role="presentation">
-            {option.group && options[index - 1]?.group !== option.group
-              ? <div data-slot="select-label" aria-hidden="true">{option.group}</div> : null}
-            <button type="button" role={actionMenu ? 'menuitem' : 'option'} tabIndex={-1}
-              aria-selected={actionMenu ? undefined : index === selected}
-              data-slot="select-item" onClick={() => choose(option)}>
-              <span data-slot="select-item-text" style={{ fontFamily: option.family }}>
-                {option.icon}
-                <span>{option.label}</span>
-                {option.hint ? <span className="select-hint">{option.hint}</span> : null}
-              </span>
-              {!actionMenu && <span data-slot="select-item-indicator" aria-hidden="true">
-                {index === selected ? <Check size={16} /> : null}
-              </span>}
+      {showSearch && (
+        <div className="select-search" data-slot="select-search">
+          <Search size={13} strokeWidth={1.8} aria-hidden="true" className="select-search__icon" />
+          <input ref={searchRef} type="text" value={query} placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder} className="select-search__input"
+            onChange={(event) => { setQuery(event.target.value); setActive(0) }} />
+          {query && (
+            <button type="button" className="select-search__clear" aria-label="清除搜索"
+              onClick={() => { setQuery(''); setActive(0); searchRef.current?.focus({ preventScroll: true }) }}>
+              <X size={12} strokeWidth={1.9} aria-hidden="true" />
             </button>
-          </div>
-        ))}
+          )}
+        </div>
+      )}
+      <div data-slot="select-list">
+        {visibleOptions.length === 0 ? (
+          <p className="select-empty" role="status">未找到匹配项</p>
+        ) : visibleOptions.map((option, index) => {
+          const isSelected = !actionMenu && option.value === value
+          const isHighlighted = index === focusIndex
+          return (
+            <div key={option.value} data-slot="select-group" role="presentation">
+              {option.group && visibleOptions[index - 1]?.group !== option.group
+                ? <div data-slot="select-label" aria-hidden="true">{option.group}</div> : null}
+              <button type="button" role={actionMenu ? 'menuitem' : 'option'} tabIndex={-1}
+                aria-selected={actionMenu ? undefined : isSelected}
+                data-highlighted={showSearch && isHighlighted ? '' : undefined}
+                data-slot="select-item"
+                onMouseMove={() => { if (showSearch && active !== index) setActive(index) }}
+                onClick={() => choose(option)}>
+                <span data-slot="select-item-text" style={{ fontFamily: option.family }}>
+                  {option.icon}
+                  <span className="select-item-label">{option.label}</span>
+                  {option.hint ? <span className="select-hint">{option.hint}</span> : null}
+                </span>
+                {!actionMenu && <span data-slot="select-item-indicator" aria-hidden="true">
+                  {isSelected ? <Check size={14} strokeWidth={2} /> : null}
+                </span>}
+              </button>
+            </div>
+          )
+        })}
       </div>
     </div>
   ) : null
@@ -207,7 +267,7 @@ export function AppearanceSelect({
         className={className ?? 'p2-select-trigger'} aria-haspopup={actionMenu ? 'menu' : 'listbox'}
         aria-expanded={open} aria-controls={open ? id : undefined}
         aria-label={current?.label ? `${ariaLabel}，${current.label}` : ariaLabel} aria-describedby={describedBy}
-        title={current?.label ?? placeholder}
+        title={current ? (current.value && current.value !== current.label ? `${current.label} (${current.value})` : current.label) : placeholder}
         aria-disabled={busy || undefined} aria-busy={busy || undefined}
         disabled={disabled || !options.length}
         onKeyDown={(event) => {
@@ -219,9 +279,9 @@ export function AppearanceSelect({
         onClick={() => open ? close() : show()}>
         <span data-slot="select-value">
           {current?.icon}
-          <span style={{ fontFamily: current?.family }}>{current?.label ?? placeholder ?? ariaLabel}</span>
+          <span className="select-trigger-label" style={{ fontFamily: current?.family }}>{current?.label ?? placeholder ?? ariaLabel}</span>
         </span>
-        <ChevronDown size={16} aria-hidden="true" />
+        <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" />
       </button>
       {menu && PORTAL_TO_BODY && typeof document !== 'undefined' && document.body
         ? createPortal(menu, document.body)

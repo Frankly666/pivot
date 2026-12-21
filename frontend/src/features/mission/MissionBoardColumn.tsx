@@ -7,7 +7,7 @@
  */
 /** One vertical 280 column (进行中 / 待你处理 / 已归档). 已完成 lives in BoardArchiveFold below the board. */
 import { useRef, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { ChevronDown, Archive, Inbox, CircleDashed, CircleDot, CircleCheck, LoaderCircle } from 'lucide-react'
+import { ChevronDown, Archive, GripVertical, Inbox, CircleDashed, CircleDot, CircleCheck, LoaderCircle } from 'lucide-react'
 import type { GateDto, WorkItemDto } from '../../contracts/api'
 import { MissionCard, type MissionCardProps } from './MissionCard'
 import type { BoardArchive, BucketSection, ColumnSection, MissionBoardColumnId } from './missionProjection'
@@ -44,6 +44,7 @@ export interface MissionBoardColumnProps {
   readonly focused?: boolean
   readonly dragging?: boolean
   readonly dropTarget?: boolean
+  readonly onHeadPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void
   readonly onGripPointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void
   readonly onGripPointerMove?: (event: ReactPointerEvent<HTMLButtonElement>) => void
   readonly onGripPointerUp?: (event: ReactPointerEvent<HTMLButtonElement>) => void
@@ -54,16 +55,18 @@ export interface MissionBoardColumnProps {
   /** Given → the head toggles the fold on a click that was not a drag. */
   readonly onToggleCollapsed?: () => void
   readonly onOpenDetail: (item: WorkItemDto) => void
+  readonly onOpenGate?: MissionCardProps['onOpenGate']
   readonly peekedId?: string | null
 }
 
-function CardStack({ desktop, items, gates, connected, onOpenDetail, onPriority, peekedId }: {
+function CardStack({ desktop, items, gates, connected, onOpenDetail, onOpenGate, onPriority, peekedId }: {
   readonly desktop?: boolean
   readonly onPriority?: MissionCardProps['onPriority']
   readonly items: readonly WorkItemDto[]
   readonly gates: readonly GateDto[]
   readonly connected: boolean
   readonly onOpenDetail: (item: WorkItemDto) => void
+  readonly onOpenGate?: MissionCardProps['onOpenGate']
   readonly peekedId?: string | null
 }) {
   return (
@@ -76,6 +79,7 @@ function CardStack({ desktop, items, gates, connected, onOpenDetail, onPriority,
             gates={gates}
             connected={connected}
             onOpenDetail={onOpenDetail}
+            onOpenGate={onOpenGate}
             onPriority={onPriority}
             peeked={peekedId === item.id}
           />
@@ -99,9 +103,10 @@ function asColumnSection(section: ColumnSection | BucketSection): ColumnSection 
 export function MissionBoardColumn({
   desktop, section: rawSection, gates, connected, draftList, draftsReady = true, archiveCollapsed, toggleArchive, single,
   focused = false, dragging = false, dropTarget = false,
+  onHeadPointerDown,
   onGripPointerDown, onGripPointerMove, onGripPointerUp, onGripKeyDown, onGripFocus,
   collapsed = false, onToggleCollapsed,
-  onOpenDetail, onPriority, peekedId = null,
+  onOpenDetail, onOpenGate, onPriority, peekedId = null,
 }: MissionBoardColumnProps) {
   const section = asColumnSection(rawSection)
   const active = section.bucket === 'attention' || section.bucket === 'running'
@@ -111,7 +116,7 @@ export function MissionBoardColumn({
   const failed = archived.filter(item => item.state === 'failed').length
   const known = section.id === 'todo' ? draftsReady : connected
   const empty = known && !section.count && !other?.length && !archived.length
-  const stack = { desktop, gates, connected, onOpenDetail, onPriority, peekedId }
+  const stack = { desktop, gates, connected, onOpenDetail, onOpenGate, onPriority, peekedId }
   const title = section.title
   const count = boardTrackCount(section)
   const Glyph = trackGlyph[section.id]
@@ -159,7 +164,11 @@ export function MissionBoardColumn({
     >
       {/* board-column.tsx: mb-2 flex items-center justify-between gap-2 px-1.5;
        * StatusHeading (donor StatusIcon + name) + muted count, then the trailing ... / + icon affordances. */}
-      <header className="col__head">
+      <header
+        className={`col__head${!single ? ' is-draggable' : ''}`}
+        title={single ? undefined : '拖动调整列顺序 · Alt+方向键换序'}
+        onPointerDown={!single ? onHeadPointerDown : undefined}
+      >
         <div
           className="col__heading gap-2"
           onPointerDown={onToggleCollapsed ? onHeadingPointerDown : undefined}
@@ -196,6 +205,7 @@ export function MissionBoardColumn({
             <span className="col__title">{title}</span>
           </span>
           {(section.id !== 'todo' || draftsReady) && <span className="col__count" data-mission-column-count={section.id}>{count}</span>}
+          {!single && <GripVertical size={13} strokeWidth={1.8} className="col__drag-hint" aria-hidden="true" />}
         </div>
         <div className="col__affordances">
           {showArchive && <button type="button" className="board-link" data-archive-jump=""

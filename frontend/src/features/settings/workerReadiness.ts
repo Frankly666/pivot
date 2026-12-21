@@ -4,6 +4,8 @@ import type { AgentProbe } from '../../contracts/daily'
 /* jobs.available_executors uses a 90 second window. An enrollment also sets
  * last_seen_at, so a recent timestamp alone is never evidence of an adapter. */
 export const BUNDLED_TOOL = 'claude-code'
+export const LOCAL_TOOLS = new Set(['claude-code', 'codex', 'pi', 'cursor'])
+export const isLocalTool = (id: string) => LOCAL_TOOLS.has(id)
 
 export function reportsAdapter(worker: WorkerNodeDto | undefined, id: string) {
   const version = worker?.labels?.[`executor:${id}`]
@@ -36,7 +38,7 @@ export function workerSystem(worker: WorkerNodeDto | undefined, now: number) {
 }
 
 export function localToolAvailable(id: string, probe?: AgentProbe) {
-  return id === BUNDLED_TOOL && probe?.adapter === true && probe.installed === true
+  return isLocalTool(id) && probe?.adapter === true && probe.installed === true
 }
 
 export function checkWorker({
@@ -48,7 +50,7 @@ export function checkWorker({
 }) {
   const tool = !profile ? '缺少执行器档案。' : !profile.enabled ? '档案已停用，请先在下方启用。'
     : target ? (reportsAdapter(worker, id) ? null : '目标节点没有上报该工具的适配器。')
-      : id !== BUNDLED_TOOL || probe?.adapter === false ? '还没有内置适配器。'
+      : !isLocalTool(id) || probe?.adapter === false ? '还没有内置适配器。'
         : probe?.installed === false ? '控制面未找到命令，请先按官方指南安装。'
           : localToolAvailable(id, probe) ? null : '无法确认控制面上的安装情况。'
   const model = !modelIds.length ? '请在上方刷新模型目录，必要时先到 Magpie 授权。'

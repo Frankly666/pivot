@@ -3,13 +3,14 @@ import { createPortal } from 'react-dom'
 import { Check, ChevronDown, ChevronUp, Ellipsis, GripVertical, ListOrdered } from 'lucide-react'
 import { Preferences } from '../ui/RailIcons'
 import { Dialog, DropdownMenu as Menu, Tooltip } from 'radix-ui'
-import { views, type RailEntry, type ScreenEntry } from './plugins'
+import { preloadCoreViews, preloadView, views, type RailEntry, type ScreenEntry } from './plugins'
 import type { MainView } from '../features/shell/MainSurface'
 import { MagpieMark } from '../features/shell/MagpieMark'
 import { deviceSlot, moveSlot, PHONE_SLOTS, railOrder, useNavigation } from './navigation'
 import { useRailDrag } from './useRailDrag'
 import { currentRailDownload, RailDownloadStatus, type CurrentUpdateRailProjection } from './RailDownloadStatus'
 import { ReleaseUpdate } from '../features/settings/ReleaseUpdate'
+import { SurfacePlaceholder } from '../ui/SurfacePlaceholder'
 import './navigation.css'
 
 interface Destination {
@@ -106,6 +107,16 @@ export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainV
     const timer = window.setTimeout(() => setNotice(''), 3000)
     return () => window.clearTimeout(timer)
   }, [notice])
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void })
+    if (typeof ric.requestIdleCallback === 'function') {
+      const id = ric.requestIdleCallback(() => preloadCoreViews(), { timeout: 1800 })
+      return () => ric.cancelIdleCallback?.(id)
+    }
+    const timer = window.setTimeout(() => preloadCoreViews(), 1200)
+    return () => window.clearTimeout(timer)
+  }, [])
   const Panel = panel?.mount
   function button(item: Destination, index: number) {
     const current = active === item.id
@@ -119,6 +130,8 @@ export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainV
       aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Shift+F10"
       data-order-slot="" {...drag.position(index)}
       {...(!mobile ? drag.handle(index) : {})}
+      onPointerEnter={() => preloadView(item.id)}
+      onFocus={() => preloadView(item.id)}
       onContextMenu={event => {
         event.preventDefault()
         if (!drag.active) edit(item.id)
@@ -191,7 +204,7 @@ export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainV
     {draft && <OrderDialog items={railOrder(entries, draft, mobile)} preview={railOrder(entries, draft, true)}
       order={draft} local={pref.mode === 'local'}
       close={() => setDraft(null)} change={setDraft} apply={() => { void pref.save(draft); setDraft(null) }} />}
-    {Panel && createPortal(<Suspense fallback={null}>
+    {Panel && createPortal(<Suspense fallback={<div className="mc-rail__notice"><SurfacePlaceholder variant="pill" label={`正在打开${panel?.title ?? '面板'}…`} /></div>}>
       <Panel close={message => { setPanel(undefined); setNotice(message || '') }} />
     </Suspense>, document.body)}
     {(notice || pref.message) && createPortal(<div className="mc-rail__notice" role="status">

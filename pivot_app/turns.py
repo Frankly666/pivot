@@ -23,7 +23,7 @@ from pivot_ledger.turn_commit import TurnCommit, TurnEffect
 WORKER_MODEL_PREF_KEY = "model.worker"
 
 # Executor names in plugin manifests -> settings(namespace="executor") profile keys.
-EXECUTOR_PROFILE_KEYS = {"claude-code": "claude-code", "codex": "codex", "pi": "pi"}
+EXECUTOR_PROFILE_KEYS = {"claude-code": "claude-code", "codex": "codex", "pi": "pi", "cursor": "cursor"}
 
 _OPERATIONS = {"+": operator.add, "-": operator.sub, "*": operator.mul, "×": operator.mul,
                "/": operator.truediv, "÷": operator.truediv}

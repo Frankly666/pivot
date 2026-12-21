@@ -326,7 +326,7 @@ describe('§A / §B structural assertions', () => {
     expect(chrome).toContain('data-mc="work-options"')
     const card = readFileSync(new URL('../src/features/mission/MissionCard.tsx', import.meta.url), 'utf8')
     expect(card).toContain('<SummaryMarkdown text={summary} className="card__line" />')
-    expect(css).toMatch(/\.card__line \{[^}]*-webkit-line-clamp: 2/)
+    expect(css).toMatch(/\.card__line \{[^}]*-webkit-line-clamp: 1/)
   })
   it('transplants the chat/composer presentation without a second shell or interrupt control', () => {
     const stage = readFileSync(new URL('../src/features/mission/MissionControlStage.tsx', import.meta.url), 'utf8')

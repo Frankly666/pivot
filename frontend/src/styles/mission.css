@@ -87,13 +87,8 @@
 /* Each column is a fixed 280 track (BOARD_COL_WIDTH); no fluid 1fr stretch. */
 .col-wrap { position: relative; flex: none; width: var(--pivot-col-w); min-width: var(--pivot-col-w); height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .col-wrap.is-dragging { z-index: 12; }
-/* Source column becomes the lifted ghost (opacity ~0.92, ≤1.5° rotation, deeper shadow);
- * its grid cell stays occupied as the quiet empty trough / placeholder. */
 .col-wrap.is-dragging { isolation: isolate; }
-.col-wrap.is-dragging > .col { box-shadow: var(--p2-popup-shadow); background: var(--p2-lane); }
-.col-wrap.is-dragging::before { content: ''; position: absolute; inset: 0 0 -12px; border-radius: 10px; background: color-mix(in srgb, var(--focus-halo) 18%, transparent); }
 .col-wrap.is-dragging > .col { position: relative; z-index: 1; }
-.col-wrap.is-drop-slot:not(.is-dragging) > .col { outline: 1px dashed var(--p2-ring); outline-offset: -1px; border-radius: var(--p2-panel-radius); background: var(--p2-selected); }
 .col { display: flex; flex-direction: column; gap: var(--pivot-card-stack-gap); min-width: 0; width: 100%; height: 100%; min-height: 40px; }
 /* Folded 已归档 column: track and plate shrink to the column head instead of standing as a
  * full-height empty board. Structural only — no colour, border, radius, font or shadow. */
@@ -162,6 +157,7 @@
 .card__assignee { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--ds-foreground); font-size: var(--ds-text-caption); }
 .card__avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--p2-muted, var(--ds-muted-foreground)); }
 .card__avatar > .lucide { stroke-width: var(--p2-stroke, 1.65); }
+.card__avatar--agent .worker-mark-20, .card__avatar--agent .worker-mark-20 svg { width: 16px; height: 16px; }
 .card__agent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card__time { font-variant-numeric: tabular-nums; flex: none; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); white-space: nowrap; }
 .card__activity { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: var(--ds-muted-foreground); font-size: var(--ds-text-caption); }
@@ -200,10 +196,9 @@
 .status-icon[data-status='done'], .status-icon[data-status='failed'], .status-icon[data-status='cancelled'] { color: var(--status-muted); }
 @keyframes status-spin { to { transform: rotate(-360deg); } }
 .card__goal { min-width: 0; overflow: hidden; color: var(--text-primary); font-size: 13px; font-weight: 500; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
-.card__body { display: flex; flex-direction: column; gap: 0; min-width: 0; min-height: 36px; color: var(--text-secondary); font-size: 12px; line-height: 18px; overflow-wrap: break-word; word-break: normal; line-break: strict; }
+.card__body { display: flex; flex-direction: column; gap: 0; min-width: 0; min-height: 0; color: var(--text-secondary); font-size: 12px; line-height: 18px; overflow-wrap: break-word; word-break: normal; line-break: strict; }
 /* No mid-word Latin breaks and no CJK single-character wraps; title holds the full text. */
-/* Single SummaryMarkdown line, clamped to two lines (no block list, no per-line spans). */
-.card__line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; overflow-wrap: break-word; word-break: normal; line-break: strict; }
+.card__line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; overflow-wrap: break-word; word-break: normal; line-break: strict; }
 .card-sheet__capsule:focus-within { border-color: var(--focus-ring); box-shadow: 0 0 0 2px var(--focus-halo); }
 .capsule__clip { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; min-width: 18px; min-height: 18px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; transition: color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 .capsule__clip:hover { color: var(--text-primary); }

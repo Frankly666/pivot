@@ -22,9 +22,15 @@
       })()
     </script>
     <style>
-      .pivot-boot { min-height: 100svh; display: grid; place-items: center; gap: 12px; color: #171717; background: #fafafa; font: 500 15px/1.5 system-ui, sans-serif; }
+      .pivot-boot { min-height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #171717; background: #fafafa; font: 500 13px/1.5 system-ui, sans-serif; }
       .pivot-boot__mark { width: 34px; height: 34px; display: block; }
+      .pivot-boot__meta { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border: 1px solid #e5e5e5; border-radius: 999px; background: #ffffff; color: #666666; }
+      .pivot-boot__dot { width: 10px; height: 10px; border: 1.5px solid #e5e5e5; border-top-color: #4a4a4a; border-radius: 50%; animation: pivot-boot-spin 0.8s linear infinite; }
+      @keyframes pivot-boot-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .pivot-boot__dot { animation: none; opacity: 0.65; } }
       html.dark .pivot-boot { color: #eeeeee; background: #0a0a0a; }
+      html.dark .pivot-boot__meta { border-color: #262626; background: #111111; color: #a3a3a3; }
+      html.dark .pivot-boot__dot { border-color: #262626; border-top-color: #c4c4c4; }
     </style>
     <link rel="icon" type="image/svg+xml" href="/assets/pivot-icon.svg?v=2" />
     <link rel="manifest" crossorigin="use-credentials" href="/assets/pivot-v1.webmanifest" />
@@ -36,7 +42,7 @@
     <div id="root">
       <div class="pivot-boot" role="status" aria-live="polite">
         <img class="pivot-boot__mark" src="/assets/pivot-icon.svg?v=2" alt="" width="34" height="34" />
-        <span>正在加载 Pivot…</span>
+        <span class="pivot-boot__meta"><span class="pivot-boot__dot" aria-hidden="true"></span><span>正在加载 Pivot…</span></span>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>

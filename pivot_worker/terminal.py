@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import sys
 import codecs
+import json
 import pty
 import queue
 import re
@@ -25,7 +26,7 @@ from typing import Any, Callable
 from pivot_worker.executors import readonly_tool_args
 from pivot_worker.guardrails import apply_git_boundary_config, ensure_boundary_guard_shims, strip_control_plane_secrets
 from pivot_worker.procguard import JobChild, kill_group_if_ours, spawn_terminal_contained, start_guardian, stop_guardian
-from pivot_worker.workspace import prepare_workspace
+from pivot_worker.workspace import _write_private, prepare_workspace
 
 _FRAME_LIMIT = 4096
 _LOCAL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
@@ -42,6 +43,59 @@ def read_session_id(config_dir: Path) -> str | None:
     except (OSError, UnicodeError, RuntimeError):
         return None
     return raw if _LOCAL_ID.fullmatch(raw) else None
+
+
+def _update_json_file(path: Path, mutate: Callable[[dict[str, Any]], bool]) -> None:
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        print(f"terminal claude state update skipped: {path.name} (not regular file)", flush=True)
+        return
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        if not isinstance(data, dict):
+            print(f"terminal claude state update skipped: {path.name} (non-object json)", flush=True)
+            return
+        if mutate(data):
+            _write_private(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    except (OSError, ValueError) as exc:
+        print(f"terminal claude state update skipped: {path.name} ({type(exc).__name__})", flush=True)
+
+
+def ensure_claude_onboarding_skipped(config_dir: Path, workspace: Path, *, trust_workspace: bool = False) -> None:
+    """Skip Claude Code's first-run theme splash (and scratch trust prompt) for resume PTYs."""
+    if config_dir.is_symlink() or not config_dir.is_dir():
+        return
+
+    def _patch_state(data: dict[str, Any]) -> bool:
+        changed = False
+        if data.get("hasCompletedOnboarding") is not True:
+            data["hasCompletedOnboarding"] = True
+            changed = True
+        if trust_workspace:
+            key = str(workspace.resolve())
+            projects = data.get("projects")
+            if not isinstance(projects, dict):
+                projects = {}
+                data["projects"] = projects
+                changed = True
+            entry = projects.get(key)
+            if not isinstance(entry, dict):
+                entry = {}
+                projects[key] = entry
+                changed = True
+            if entry.get("hasTrustDialogAccepted") is not True:
+                entry["hasTrustDialogAccepted"] = True
+                changed = True
+        return changed
+
+    def _patch_theme(data: dict[str, Any]) -> bool:
+        if "theme" in data:
+            return False
+        data["theme"] = "auto"
+        return True
+
+    _update_json_file(config_dir / ".claude.json", _patch_state)
+    if (config_dir / "settings.json").exists():
+        _update_json_file(config_dir / "settings.json", _patch_theme)
 
 
 def terminal_env(config_dir: Path, state_dir: Path, access: str, readonly_only: bool) -> dict[str, str]:
@@ -97,6 +151,7 @@ class TerminalPTY:
             if (not allowed or not self.session_id
                     or (recorded is not None and recorded != self.session_id)):
                 raise PermissionError('resume unavailable')
+            ensure_claude_onboarding_skipped(self.config_dir, self.workspace, trust_workspace=(access == "readonly"))
             env = terminal_env(self.config_dir, state_dir, access, readonly_only)
             model = str(command.get("model") or "")
             command_line = build_interactive_cmd(access, readonly_only, self.session_id)

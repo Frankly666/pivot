@@ -101,12 +101,13 @@ describe('桌面任务流程', () => {
     expect(drafts.read('global').text).toBe('新任务')
   })
 
-  it('左下角快捷输入框在在线和断线状态下分别展示回车提示与等待提示', () => {
+  it('左下角快捷输入框在线时隐藏空闲提示，断线时展示等待提示', () => {
     const online = renderToStaticMarkup(createElement(QuickDispatch, {
       connected: true, send: vi.fn(async () => undefined), onSent: vi.fn(),
     }))
     expect(online).toContain('aria-label="快捷输入"')
-    expect(online).toContain('回车派发任务')
+    expect(online).not.toContain('quick-dispatch__status')
+    expect(online).not.toContain('回车派发任务')
     expect(online).toContain('disabled=""')
     const offline = renderToStaticMarkup(createElement(QuickDispatch, {
       connected: false, send: vi.fn(async () => undefined), onSent: vi.fn(),
@@ -129,18 +130,19 @@ describe('桌面任务流程', () => {
       }),
     ))
     expect(expanded).toContain('Codex')
-    expect(expanded).toContain('1 节点上报')
-    expect(expanded).not.toContain('1 节点在线')
+    expect(expanded).toContain('已上报')
+    expect(expanded).toContain('在线')
+    expect(expanded).toContain('1 台设备在线')
     expect(expanded).toContain('思考强度 高 · 并发 2 · 超时 900s')
     expect(expanded).toContain('任务权限 · 只读')
-    expect(expanded).toContain('不会安装或登记节点')
-    expect(expanded).not.toContain('接入执行节点')
-    expect(expanded).not.toContain('通过下方入口')
+    expect(expanded).toContain('接入执行节点')
+    expect(expanded).toContain('通过下方入口')
 
     const bundled = renderToStaticMarkup(createElement(MantineProvider, { theme: pivotTheme, env: 'test' },
       createElement(AgentRow, {
         id: 'claude-code', initial: baseProfile, models: ['workbuddy/hy4std'],
         transport, connected: true, open: true, onToggle: vi.fn(),
+        detection: { adapter: true, remote: false, status: '已安装', installed: true, managedSetup: true },
       }),
     ))
     expect(bundled).toContain('接入执行节点')
@@ -149,6 +151,7 @@ describe('桌面任务流程', () => {
       createElement(AgentRow, {
         id: 'claude-code', initial: { ...baseProfile, enabled: false }, models: ['workbuddy/hy4std'],
         transport, connected: true, open: true, onToggle: vi.fn(),
+        detection: { adapter: true, remote: false, status: '已安装', installed: true, managedSetup: true },
       }),
     ))
     expect(disabled).toContain('已停用')

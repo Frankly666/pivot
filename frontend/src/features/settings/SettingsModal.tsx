@@ -9,7 +9,10 @@ import './phone-settings.css'
 import './selection-controls.css'
 import './settings-shell.css'
 import { AppearanceSelect } from './appearanceControls'
+import { buildModelOptions } from './modelOptionGroups'
+import { preloadSettingsPane } from '../../registry/plugins'
 import { SETTINGS_PANES } from '../../registry/settings'
+import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
 import type { ScreenProps } from '../../registry/types'
 import { composerModelView, selectedModel } from '../mission/composerModels'
 import { friendlyModelLabel } from './ExecutorAgentIcon'
@@ -34,7 +37,7 @@ function modelLabel(id: string) {
 function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispatch'>) {
   const model = selectedModel('main', view.settings, view.preferences)
   const catalog = composerModelView(view.settings)
-  const options = catalog.models.map(({ id }) => ({ value: id, label: modelLabel(id) }))
+  const options = useMemo(() => buildModelOptions(catalog.models.map(({ id }) => id)), [catalog.models])
   const [request, setRequest] = useState<RequestState | null>(null)
   const inFlight = useRef(false)
   const statusId = useId()
@@ -75,18 +78,18 @@ function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispa
       <div className="brain-card__heading">
         <div className="brain-card__title">
           <h2>主脑模型</h2>
-          <p>负责对话和任务分派，不改变工作机的执行模型。</p>
+          <p>负责日常对话与任务分派。</p>
         </div>
         <button type="button" aria-label="刷新模型目录" aria-disabled={busy}
           className="agent-header-btn" disabled={busy} onClick={() => void update()}>
           {request?.phase === 'refreshing'
             ? <Loader2 size={16} aria-hidden="true" className="animate-spin" />
             : <RefreshCw size={16} aria-hidden="true" />}
-          {request?.phase === 'refreshing' ? '刷新中…' : '刷新模型目录'}
+          {request?.phase === 'refreshing' ? '刷新中…' : '刷新目录'}
         </button>
       </div>
       <div className="brain-card__control" data-settings-anchor="model">
-        <AppearanceSelect ariaLabel="主脑模型" describedBy={statusId} value={model}
+        <AppearanceSelect ariaLabel="主脑模型" describedBy={statusId} value={model} searchable searchPlaceholder="搜索模型…"
           placeholder={model ? modelLabel(model) : '未选择模型'} disabled={!options.length} busy={busy}
           options={options} minMenuWidth={310} onChange={(value) => void update(value)} />
         <div className="brain-card__feedback">
@@ -330,6 +333,8 @@ export default function SettingsPage({
                           type="button"
                           className={`settings-nav-item${active ? ' is-active' : ''}`}
                           aria-current={active ? 'page' : undefined}
+                          onPointerEnter={() => preloadSettingsPane(entry.id)}
+                          onFocus={() => preloadSettingsPane(entry.id)}
                           onClick={() => openPane(entry.id)}
                         >
                           <Icon size={16} aria-hidden="true" />
@@ -363,7 +368,7 @@ export default function SettingsPage({
               <div>
                 <h1 tabIndex={-1} ref={heading}>{current?.title}</h1>
                 {current?.id === 'executors' && !isCloud() && (
-                  <p className="settings-page__subtitle">配置主脑模型、后台执行器档案与执行节点接入。</p>
+                  <p className="settings-page__subtitle">选择对话模型，管理可用工具与已连接设备。</p>
                 )}
               </div>
               {onboarding?.paused && current?.id === 'appearance' &&
@@ -375,12 +380,7 @@ export default function SettingsPage({
                   <MainBrainModelRow view={view} dispatch={dispatch} />
                 </div>
               )}
-              <Suspense fallback={
-                <p role="status" className="settings-page__loading p2-settings__loading">
-                  <Loader2 size={16} aria-hidden="true" className="animate-spin" />
-                  加载中…
-                </p>
-              }>
+              <Suspense fallback={<SurfacePlaceholder variant="settings-pane" label="加载中…" />}>
                 {current?.id === 'executors' && isCloud()
                   ? <CloudSetup dispatch={dispatch} />
                   : Pane && <Pane view={view} dispatch={dispatch} {...screenProps} />}

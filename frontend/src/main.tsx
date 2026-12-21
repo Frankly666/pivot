@@ -45,6 +45,7 @@ import { MantineProvider } from '@mantine/core'
 import { AppShell } from './features/shell/AppShell'
 import { pivotTheme } from './theme/pivotTheme'
 import { applyAppearance, getAppearanceMode, watchAppearance } from './lib/appearance'
+import { SurfacePlaceholder } from './ui/SurfacePlaceholder'
 import './styles/desktop-palette.css'
 import './styles/mobile-toolbox-controls.css'
 import './styles/materials.css'
@@ -65,7 +66,7 @@ const Onboarding = lazy(() => import('./features/onboarding/Onboarding'))
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MantineProvider theme={pivotTheme}>
-      {enabled() ? <Suspense><Onboarding /></Suspense> : <AppShell />}
+      {enabled() ? <Suspense fallback={<SurfacePlaceholder variant="settings" label="正在加载引导…" />}><Onboarding /></Suspense> : <AppShell />}
     </MantineProvider>
   </StrictMode>,
 )

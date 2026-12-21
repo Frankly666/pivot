@@ -12,6 +12,7 @@ describe('quick dispatch first snapshot status', () => {
     expect(render(false, true)).toContain('正在读取…')
     expect(render(false, true)).not.toContain('等待重新连接')
     expect(render(false)).toContain('等待重新连接')
-    expect(render(true)).toContain('派发任务')
+    expect(render(true)).not.toContain('quick-dispatch__status')
+    expect(render(true)).not.toContain('等待重新连接')
   })
 })

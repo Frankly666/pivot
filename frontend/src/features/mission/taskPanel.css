@@ -1,6 +1,8 @@
 /* Task drawer main column: header, view tabs, notices and panel-local helpers. */
 .task-view:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .task-view[hidden] { display: none; }
+#panel-chat { position: relative; overflow: hidden; }
+.task-chat-frame { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 
 .task-model { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 999px; font-size: 12px; color: var(--p2-muted, var(--text-secondary)); background: var(--p2-subtle, var(--surface-inset)); }
 .task-model:hover, .task-model:focus-within { color: var(--p2-ink, var(--text-primary)); box-shadow: inset 0 0 0 1px var(--p2-border, var(--ds-border)); }

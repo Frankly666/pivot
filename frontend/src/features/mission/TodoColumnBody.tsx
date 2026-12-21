@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { ArrowUpRight, CircleDashed, Ellipsis, Inbox, Laptop, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { BoardTodo, BoardTodos } from './useBoardTodos'
+import { isPlainEnterSubmit } from './keyboardIntent'
 
 function localDate(stamp: number) {
   const day = new Date(stamp)
@@ -24,6 +25,7 @@ export function TodoColumnBody({ desktop, todos, project, searching, onOpenTask,
   const add = useRef<HTMLButtonElement>(null)
   const trigger = useRef<HTMLElement | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
+  const composing = useRef(false)
   const [edit, setEdit] = useState<{ original?: BoardTodo; text: string }>()
   const [removing, setRemoving] = useState<BoardTodo>()
   const [notice, setNotice] = useState('')
@@ -146,13 +148,24 @@ export function TodoColumnBody({ desktop, todos, project, searching, onOpenTask,
         <span className="todo-editor__count" aria-hidden="true">{edit.text.length}/4000</span>
       </div>
       <textarea ref={input} id={inputId} aria-describedby={hintId} maxLength={4000} rows={3} value={edit.text} placeholder="记下要做的事…"
+        title="Enter 保存 · Shift+Enter 换行" aria-keyshortcuts="Enter"
+        onCompositionStart={() => { composing.current = true }}
+        onCompositionEnd={() => { composing.current = false }}
+        onBlur={() => { composing.current = false }}
         onChange={event => setEdit({ ...edit, text: event.target.value })}
         onKeyDown={e => {
-          if (e.nativeEvent.isComposing) return
+          if (e.nativeEvent.isComposing || composing.current || e.keyCode === 229) return
           if (e.key === 'Escape') { e.preventDefault(); close() }
-          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); save() }
+          if (isPlainEnterSubmit({
+            key: e.key,
+            shiftKey: e.shiftKey,
+            repeat: e.repeat,
+            isComposing: e.nativeEvent.isComposing,
+            composing: composing.current,
+            keyCode: e.keyCode || e.nativeEvent.keyCode,
+          })) { e.preventDefault(); save() }
         }} />
-      <p id={hintId} className="sr-only">按 Ctrl 或 Command 加 Enter 保存，按 Esc 取消。</p>
+      <p id={hintId} className="sr-only">按 Enter 保存，Shift+Enter 换行，按 Esc 取消。</p>
       <div className="todo-tools">
         <button type="button" data-todo-action="cancel" onClick={close}>取消</button>
         <button type="submit" data-todo-action="save" disabled={!todos.ready || !edit.text.trim()}>保存待办</button>

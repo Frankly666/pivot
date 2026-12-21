@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Check, Clock3, Loader2, X } from 'lucide-react'
 import type { ScheduleDraft, SchedulePlan } from '../../contracts/schedules'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import { keepDialogFocus } from '../../ui/keepDialogFocus'
+import { isPlainEnterSubmit } from '../mission/keyboardIntent'
 import { PageNotice } from '../../plugins/shared/PluginPage'
 import { dayNames, editor, requestId, ruleLabel, scheduleError, toDraft, watches, when, type Editor } from './schedule'
 import { ScheduleTasks } from '../../ui/ScheduleTasks'
@@ -153,7 +154,21 @@ export default function ScheduleDialog({ plan, seed, onClose }: Props) {
               onClick={() => edit(id === 'inspect' && form.type === 'once' ? { kind: id, type: '', at: '' } : { kind: id })}>{id === 'reminder' ? '站内提醒' : '状态巡检'}</button>)}
           </div>
           <label>计划名称<input required maxLength={80} placeholder="例如：发布前检查" {...field('title')} /></label>
-          {form.kind === 'reminder' ? <label>提醒内容<textarea required rows={2} maxLength={1200} placeholder="只提醒你，不会派发任务" {...field('body')} /></label>
+          {form.kind === 'reminder' ? <label>提醒内容<textarea required rows={2} maxLength={1200}
+            title="Enter 下一步 · Shift+Enter 换行" aria-keyshortcuts="Enter"
+            placeholder="只提醒你，不会派发任务" {...field('body')}
+            onKeyDown={e => {
+              if (!isPlainEnterSubmit({
+                key: e.key,
+                shiftKey: e.shiftKey,
+                repeat: e.repeat,
+                isComposing: e.nativeEvent.isComposing,
+                keyCode: e.keyCode || e.nativeEvent.keyCode,
+              })) return
+              if (busy) return
+              e.preventDefault()
+              e.currentTarget.form?.requestSubmit()
+            }} /></label>
             : <>
               <label>巡检范围<select value={scope?.value ?? ''} required onChange={e => edit({ scope: e.target.value })}>
                 <option value="">选择工作区、项目或任务卡</option>

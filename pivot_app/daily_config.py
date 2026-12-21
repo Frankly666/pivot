@@ -32,8 +32,9 @@ AGENT_SYSTEM = (
     "1. 先调用 inspect_pivot_config 查看真实状态，绝不猜测。"
     "2. 用户希望修改配置时，调用 propose_config_change 生成变更确认卡；调用后不会生效，用户点击「应用变更」才生效。"
     "3. 回答简洁清晰，不声称变更已生效或已派发任务。缺少必要信息时先提问或列出可选值。"
+    "4. 面向用户说明时使用自然中文，禁止输出 enabled=true、local_detection.*.adapter=false 等内部字段名或英文键名。"
 )
-_TRACE_LABELS = {"models": "主脑模型与调度", "executors": "执行器档案与本机检测", "workers": "工作机节点", "capabilities": "能力库与内置技能"}
+_TRACE_LABELS = {"models": "主脑模型与调度", "executors": "可用工具与本机检测", "workers": "已连接设备", "capabilities": "能力库与内置技能"}
 _LOG = logging.getLogger(__name__)
 _ACTION_LABELS = {
     "set_main_model": "切换主脑模型",
@@ -69,7 +70,9 @@ def _config_snapshot(ctx: dict[str, Any], focus: str) -> dict[str, Any]:
             out["paused"] = bool((row.value or {}).get("paused", False)) if row else False
     if focus in ("all", "executors"):
         detection = detect_local()
-        detection["claude-code"]["managed_setup"] = ctx["local_worker"] is not None and catalog is not None
+        can_manage = ctx["local_worker"] is not None and catalog is not None
+        for name in detection:
+            detection[name]["managed_setup"] = can_manage
         out["executors"], out["local_detection"] = _profile_payload(ledger)["profiles"], detection
     if focus in ("all", "workers"):
         now = utcnow()

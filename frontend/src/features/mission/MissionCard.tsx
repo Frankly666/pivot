@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { displaySummary } from './summaryText'
+import { conciseSummary, displaySummary } from './summaryText'
 /* SA-41 · board card = Multica board-card.tsx BoardCardContent contour, full source copy.
  * /workspace/multica/packages/views/issues/components/board-card.tsx:
  *   row 1 `flex items-center justify-between gap-2`: PriorityIcon + identifier (text-caption
@@ -19,6 +19,10 @@ import { statusOf, statusWord, StatusIcon } from '../../ui/StatusIcon'
 import { SummaryMarkdown } from '../../lib/markdown'
 import { boardGate, isApproval } from './boardTracks'
 import { TaskPriorityEditor } from './PriorityPicker'
+import { catalogEntry } from '../settings/executorCatalog'
+import ExecutorAgentIcon from '../settings/ExecutorAgentIcon'
+import { shortModelId } from './composerModels'
+import { CardSummary } from './CardSummary'
 import type { ConsoleDispatch } from '../../registry/types'
 
 export interface MissionCardProps {
@@ -30,6 +34,7 @@ export interface MissionCardProps {
   /** SA-33: this card is the one shown in the side peek → brand selection ring (snap, no fade). */
   readonly peeked?: boolean
   readonly onOpenDetail: (item: WorkItemDto) => void
+  readonly onOpenGate?: (item: WorkItemDto, gate: GateDto, trigger?: HTMLElement | null) => void
 }
 
 /** Balanced two-line body copy: split only at whitespace or punctuation, never inside a Latin word. */
@@ -63,13 +68,26 @@ const accessSources = {
 }
 
 function cardSource(item: WorkItemDto, gate?: GateDto) {
-  if (gate?.task_id === null) return { label: '会话澄清', icon: MessageCircle, kind: '' }
+  if (gate?.task_id === null) return { label: '会话澄清', icon: MessageCircle, kind: '', srPrefix: '', sourceTitle: `会话澄清 · ${item.plugin}`, agent: '' }
   const job = item.active_job
-  if (!job?.worker_name) return { ...accessSources[item.access], kind: '任务权限' }
+  if (!job?.worker_name) {
+    const scope = accessSources[item.access]
+    return { ...scope, kind: '任务权限', srPrefix: '任务权限：', sourceTitle: `任务权限：${scope.label} · 插件：${item.plugin}`, agent: '' }
+  }
   // The ledger can project the most recent job when none is active.
   const kind = item.state === 'working' && job.job_state === 'leased' ? '执行节点'
     : ['done', 'failed', 'dead'].includes(job.job_state) ? '最近节点' : '关联节点'
-  return { label: job.worker_name, icon: Monitor, kind }
+  const executorId = job.executor?.trim() || item.model_policy?.executor?.trim() || ''
+  const entry = executorId ? catalogEntry(executorId) : undefined
+  if (!entry) {
+    return { label: job.worker_name, icon: Monitor, kind, srPrefix: `${kind}：`, sourceTitle: `${kind}：${job.worker_name} · 插件：${item.plugin}`, agent: '' }
+  }
+  const rawModel = item.model_policy?.model?.trim() ?? ''
+  const modelText = rawModel ? shortModelId(rawModel) : ''
+  const label = modelText || (job.worker_name !== 'worker-local' ? job.worker_name : '')
+  const sourceTitle = [`${kind}：${job.worker_name} · 插件：${item.plugin}`, entry.label, modelText].filter(Boolean).join(' · ')
+  const srPrefix = `${kind}：${job.worker_name}，${entry.label}${label ? ' · ' : ''}`
+  return { label, icon: Monitor, kind, srPrefix, sourceTitle, agent: entry.id }
 }
 
 const updateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false })
@@ -87,7 +105,7 @@ export function relativeTime(iso: string, now: number): string {
   return `${days} 天前`
 }
 
-export function MissionCard({ desktop, item, gates, connected = true, onOpenDetail, onPriority, peeked = false }: MissionCardProps) {
+export function MissionCard({ desktop, item, gates, connected = true, onOpenDetail, onOpenGate, onPriority, peeked = false }: MissionCardProps) {
   const gate = boardGate(item, gates)
   const status = gate?.kind ?? statusOf(item)
   const pendingApproval = status === 'approval' && !isApproval(item, gate)
@@ -95,7 +113,10 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
     : status === 'clarify' ? '待答复' : status === 'review' ? '待验收'
     : status === 'running' && item.state === 'queued' ? '排队中'
     : status === 'running' && item.state === 'waiting' ? '等待中' : status === 'running' ? '执行中' : statusWord(status)
-  const detailHint = connected && desktop && (isApproval(item, gate) ? '查看请求' : status === 'clarify' ? '答复' : '')
+  const gateInteractive = Boolean(connected && onOpenGate && gate && (isApproval(item, gate) || status === 'clarify' || status === 'review'))
+  const detailHint = connected && (desktop || gateInteractive)
+    ? (isApproval(item, gate) ? '查看请求' : status === 'clarify' ? '答复' : gateInteractive && status === 'review' ? '去验收' : '')
+    : ''
   const question = typeof gate?.payload.question === 'string' ? gate.payload.question : ''
   const result = item.progress_summary || item.latest_result
   const context = status === 'approval' ? question || item.blocker || '请核对执行范围和操作权限'
@@ -109,18 +130,29 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
     : item.state === 'working' ? '正在执行任务，等待最新进度'
     : item.state === 'waiting' ? '等待下一步处理'
     : '查看任务记录'
-  const summary = displaySummary(context || item.next_action || fallback)
+  const rawDetail = context || item.next_action || ''
+  const detail = displaySummary(rawDetail)
+  const summary = rawDetail ? conciseSummary(rawDetail) : displaySummary(fallback)
   const summaryId = useId()
   const next = !connected ? '' : pendingApproval ? '刷新任务详情，核对审批状态'
     : item.next_action && item.next_action !== context && context ? displaySummary(item.next_action) : ''
-  const { label, kind, icon: SourceIcon } = cardSource(item, gate)
-  const source = kind ? `${kind}：${label} · 插件：${item.plugin}` : `${label} · ${item.plugin}`
+  const hasDetail = Boolean(rawDetail && (detail.length > summary.length || detail.length > 22 || detail.includes('\n')))
+  const conclusionHeading = status === 'approval' ? '审批说明'
+    : status === 'clarify' ? '待答复问题'
+    : status === 'failed' || status === 'cancelled' ? '阻断原因'
+    : status === 'done' || status === 'review' ? '详细结论'
+    : '最新进度'
+  const statusTone = status === 'done' ? 'done'
+    : status === 'failed' || status === 'cancelled' ? 'danger'
+    : status === 'approval' || status === 'clarify' || status === 'review' || item.state === 'waiting' ? 'wait'
+    : 'neutral'
+  const { label, srPrefix, sourceTitle, icon: SourceIcon, agent } = cardSource(item, gate)
   const age = relativeTime(item.updated_at, Date.now())
   const updated = age ? `更新于 ${updateFormat.format(new Date(item.updated_at))}` : undefined
   const activityLabel = connected ? statusText : `上次同步：${statusText}`
   return (
     <article className="card" data-mission-state={status === 'running' ? item.state : status} data-gate-kind={gate?.kind} data-mission-card-id={item.id} data-mission-card-state={item.state} data-peeked={peeked ? 'true' : undefined} data-mission-card-connected={connected} tabIndex={-1} title={!connected ? '显示上次同步的任务记录' : undefined} onClick={(event) => {
-      if ((event.target as Element).closest('.priority-field, .priority-failure')) return
+      if ((event.target as Element).closest('.priority-field, .priority-failure, .card__summary-more, .card-conclusion-pop, .card-conclusion-sheet, .card-conclusion-scrim, [data-gate-trigger]')) return
       if (event.detail) event.currentTarget.focus({ preventScroll: true })
       onOpenDetail(item)
     }} onKeyDown={(event) => {
@@ -146,16 +178,50 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
           {/* Row 2: bold title. */}
           <button type="button" className="card__goal" title={item.goal} aria-label={`查看任务：${item.goal}`} aria-describedby={summaryId}>{item.goal}</button>
           {/* Row 3: description preview (one line in vendor; Pivot keeps its 2-line clamped summary). */}
-          <div className="card__body" id={summaryId} title={summary}><SummaryMarkdown text={summary} className="card__line" /></div>
+          <CardSummary
+            id={summaryId}
+            detail={detail}
+            hasDetail={hasDetail}
+            meta={{
+              heading: conclusionHeading,
+              statusText,
+              statusTone,
+              goal: item.goal,
+              next,
+              agent,
+              agentLabel: label,
+              age,
+              onOpenTask: () => onOpenDetail(item),
+            }}
+          >
+            <SummaryMarkdown text={summary} className="card__line" />
+          </CardSummary>
           {next && <p className="board-next" title={next}>下一步 · {next}</p>}
           {/* Meta row: job source or scope left, last card update right. */}
           <div className="card__meta">
             <span className="card__meta-source">
-              {detailHint ? <span className="board-detail-hint" title={source}>{detailHint}<ArrowUpRight size={13} aria-hidden /></span> :
-              <span className="card__assignee" title={source}>
-                <span className="card__avatar" aria-hidden="true"><SourceIcon size={14} /></span>
-                {kind && <span className="sr-only">{kind}：</span>}
-                <span className="card__agent-name">{label}</span>
+              {detailHint && gateInteractive && gate ? (
+                <button
+                  type="button"
+                  className="board-detail-hint board-detail-hint--btn"
+                  data-gate-trigger=""
+                  title={`${detailHint} · 不打开完整对话`}
+                  aria-label={`${detailHint}：${item.goal}`}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onOpenGate?.(item, gate, event.currentTarget)
+                  }}
+                >
+                  {detailHint}
+                  <ArrowUpRight size={13} aria-hidden />
+                </button>
+              ) : detailHint ? <span className="board-detail-hint" title={sourceTitle}>{detailHint}<ArrowUpRight size={13} aria-hidden /></span> :
+              <span className="card__assignee" title={sourceTitle}>
+                <span className={agent ? 'card__avatar card__avatar--agent' : 'card__avatar'} aria-hidden="true">
+                  {agent ? <ExecutorAgentIcon executorClass={agent} size={16} /> : <SourceIcon size={14} />}
+                </span>
+                {srPrefix && <span className="sr-only">{srPrefix}</span>}
+                {label && <span className="card__agent-name">{label}</span>}
               </span>}
             </span>
             <time className="card__time" dateTime={item.updated_at} title={updated} aria-label={updated}>{age ? <Clock3 size={13} aria-hidden="true" /> : null}{age}</time>

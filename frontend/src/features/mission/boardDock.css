@@ -35,7 +35,7 @@
   }
   .pivot-workspace .board:not([data-mission-filter="all"]) .col__list {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--board-cell, 242px)), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--board-cell, 242px)), 1fr));
     grid-auto-rows: max-content;
     align-content: start;
     align-items: stretch;

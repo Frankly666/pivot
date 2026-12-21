@@ -2,6 +2,7 @@ import { isCloud } from '../../lib/cloud'
 import { AlertTriangle } from 'lucide-react'
 import { AnimatePresence } from './boardMotion'
 import { BoardDock } from './BoardDock'
+import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
 import type { PromptPreview } from './PromptBubble'
 import './OrcaMobile.css'
 import './OrcaInteraction.css'
@@ -17,6 +18,7 @@ import { useTaskGitEvidence } from './useTaskGitEvidence'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createChatDrafts } from './chatDrafts'
 import { TaskBrief } from './TaskBrief'
+import { findGateModel, GateDecisionOverlay } from './GateDecision'
 import { createAttempts, ResultAction } from './ResultAction'
 import { resultAction } from '../../registry/contributions'
 import type { ConsoleDispatch } from '../../registry/types'
@@ -258,6 +260,14 @@ export function OrcaChatHost({
     : detail && actionRevision === revision ? 'ready' : detail ? 'refreshing' : 'loading'
   const current = detailState === 'ready' ? detail : null
   const gates = current?.gates ?? state.gates
+  const gateItem = current?.task ?? selectedItem
+  const activeGateModel = useMemo(() => {
+    if (!gateItem || !onAction) return null
+    return findGateModel(gateItem, gates, gateItem.actions)
+  }, [gateItem, gates, onAction])
+  const [minimizedGateKey, setMinimizedGateKey] = useState<string | null>(null)
+  const gateKey = activeGateModel ? `${gateItem?.id}:${activeGateModel.gate.id}` : null
+  const gateMinimized = Boolean(gateKey && minimizedGateKey === gateKey)
   const detailContext = { detailState, events: detail?.events ?? [], paused: state.paused } as const
   const sameLease = detail && leaseKey(detail.task.active_job) === lease
   const retaining = detailState === 'refreshing' && !!lease && !state.paused && loaded?.snapshot === state.snapshotRevision
@@ -308,13 +318,17 @@ export function OrcaChatHost({
   }, [selectedItem, onClearSelection, onClose])
 
   const dismissLayer = useCallback((target: Element, drawer: HTMLElement) => {
-    if (!side) { close(); return }
     const inChat = !!target.closest('#panel-chat')
+    if (activeGateModel && !gateMinimized && (!side || inChat)) {
+      setMinimizedGateKey(gateKey)
+      return
+    }
+    if (!side) { close(); return }
     const restore = side === 'diff' ? null
       : drawer.querySelector<HTMLElement>(side === 'flow' ? '#tab-flow' : '#tab-terminal')
     setSide(null, side === 'diff' && !inChat)
     if (!inChat) restore?.focus({ preventScroll: true })
-  }, [side, setSide, close])
+  }, [activeGateModel, gateMinimized, gateKey, side, setSide, close])
 
   useEffect(() => {
     if (!taskId || layout !== 'dock') return
@@ -366,7 +380,7 @@ export function OrcaChatHost({
 
   const action = selectedItem && !state.paused && current ? resultAction(selectedItem, current) : null
   const chat = (
-    <Suspense fallback={<div role="status" className="pivot-empty task-chat-loading">正在加载对话…</div>}>
+    <Suspense fallback={<SurfacePlaceholder variant="chat" compact label="正在加载对话…" className="task-chat-loading" />}>
       <OrcaChatView key={`chat:${scope}`}
         onOpenTask={selectedItem ? undefined : onOpenTask}
         composer={{ drafts: todo?.drafts ?? drafts, todo, connected: state.connected, choice, transport, scope, onReconnect, turnId: active?.turn_id,
@@ -428,6 +442,21 @@ export function OrcaChatHost({
           {selectedItem ? <TaskDrawerFrame span={side === 'flow' ? 'column' : side ? 'workspace' : 'none'}>
             <TaskPanel gates={gates} key={scope} item={selectedItem} {...detailContext} workers={state.workers}
             sidePane={side} onSidePane={setSide} transport={transport} connected={state.connected} onClose={close}
+            chatBlocked={Boolean(activeGateModel && !gateMinimized)}
+            chatOverlay={gateItem && activeGateModel && onAction ? (
+              <GateDecisionOverlay
+                key={gateKey ?? activeGateModel.gate.id}
+                item={gateItem}
+                model={activeGateModel}
+                gates={gates}
+                connected={state.connected}
+                stateReady={detailState === 'ready'}
+                minimized={gateMinimized}
+                onMinimize={() => setMinimizedGateKey(gateKey)}
+                onRestore={() => setMinimizedGateKey(null)}
+                onSubmit={onAction}
+              />
+            ) : undefined}
             gitPreview={git.active && git.activeSnapshot && <TaskGitPreview key={git.active.snapshot.id + ':' + git.active.file.id}
               snapshot={git.activeSnapshot} file={git.active.file} body={git.response?.value} failed={git.response?.failed}
               onOpenFile={file => { if (git.activeSnapshot) git.open(git.activeSnapshot, file) }}
@@ -438,6 +467,7 @@ export function OrcaChatHost({
               <button type="button" onClick={() => setRetry((n) => n + 1)}>重试</button>
             </div>}
             brief={<TaskBrief item={selectedItem} {...briefContext}
+              gateOverlayActive={Boolean(activeGateModel)}
               resultInChat={taskMessages.some(row => row.role === 'assistant' && (!row.event || row.event.kind === 'completed') &&
                 row.text.trim() === selectedItem.latest_result?.trim())}
               gates={gates} workers={state.workers}

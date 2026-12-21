@@ -7,6 +7,7 @@ import { isCloud } from '../../lib/cloud'
 import { canOpenWorkspace, workerKey } from './terminalTarget'
 import type { DetailState } from './EventEvidence'
 import { TaskFlow } from './TaskFlow'
+import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
 import './taskPanel.css'
 
 const Terminal = lazy(async () => ({ default: (await import('./TakeoverPanel')).TakeoverPanel }))
@@ -27,13 +28,15 @@ interface Props {
   brief?: ReactNode
   notice?: ReactNode
   gitPreview?: ReactNode
+  chatOverlay?: ReactNode
+  chatBlocked?: boolean
   sidePane?: TaskSidePane
   onSidePane?: (side: TaskSidePane) => void
   children: ReactNode
 }
 
 /** Keyed by task at the host. Switching views preserves the draft, approval and terminal session. */
-export function TaskPanel({ gates = [], item, detailState, paused, events, workers, transport, connected, onClose, brief, notice, gitPreview, sidePane = null, onSidePane, children }: Props) {
+export function TaskPanel({ gates = [], item, detailState, paused, events, workers, transport, connected, onClose, brief, notice, gitPreview, chatOverlay, chatBlocked = false, sidePane = null, onSidePane, children }: Props) {
   const tabs = isCloud() ? allTabs.slice(0, 1) : allTabs
   const tab = sidePane ?? 'chat'
   const header = useRef<HTMLDivElement>(null)
@@ -142,7 +145,10 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
       <span className="task-nodes-warning__text">{failed}</span>
       <button type="button" onClick={() => { focusTab(tab); retry(n => n + 1) }}>重试</button>
     </div>}
-    <section className="task-view" id="panel-chat" aria-label="任务对话">{children}</section>
+    <section className="task-view" id="panel-chat" aria-label="任务对话" data-chat-blocked={chatBlocked || undefined}>
+      <div className="task-chat-frame" inert={chatBlocked || undefined}>{children}</div>
+      {chatOverlay}
+    </section>
     </div>
     <div className="task-drawer-side" hidden={!sidePane} data-task-drawer-side={sidePane ?? undefined}>
     <span className="task-drawer-short-note" role="status">{sidePane === 'flow' ? '流程线' : sidePane === 'diff' ? '改动预览' : '终端'} · 收起键盘后可继续查看</span>
@@ -152,7 +158,7 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
     </section>
     {gitPreview && sidePane === 'diff' && <section className="task-view" id="panel-git" aria-label="改动预览">{gitPreview}</section>}
     <section className="task-view" id="panel-terminal" aria-labelledby="tab-terminal" hidden={tab !== 'terminal'} inert={tab !== 'terminal'}>
-      {target ? <Suspense fallback={<p className="pivot-empty" role="status">正在载入终端…</p>}>
+      {target ? <Suspense fallback={<SurfacePlaceholder variant="compact" label="正在载入终端…" className="pivot-empty" />}>
         <Terminal key={item.id} item={item} walkers={walkers} requested={target} events={events}
           connected={connected} visible={tab === 'terminal'} loading={loading} failed={!!failed}
           unavailable={unavailable || undefined} transport={transport}

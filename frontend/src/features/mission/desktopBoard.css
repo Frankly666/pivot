@@ -107,7 +107,7 @@
 .pivot-workspace [data-desktop-board] .board :is(.card__body, .draft-body) { margin: 6px 0 0; min-height: 0; }
 .pivot-workspace [data-desktop-board] .board :is(.card__line, .draft-body) {
   color: var(--p2-muted); font-size: 13.5px; line-height: 1.58;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden;
 }
 .pivot-workspace [data-desktop-board] .board .card__meta {
   min-height: 18px; margin-top: 18px; line-height: 18px; color: var(--p2-muted); gap: 6px;
@@ -154,9 +154,6 @@
   .pivot-workspace [data-desktop-board] .board .col__affordances .board-link { padding-inline: 3px; }
   .pivot-workspace [data-desktop-board] .board :is(.card__goal, .local-draft .todo-copy) { font-size: 14px; }
   .pivot-workspace [data-desktop-board] .board :is(.card__line, .draft-body) { font-size: 13px; }
-  .pivot-workspace [data-desktop-board] .board .card:is(:hover, :focus-within) .card__line {
-    display: block; overflow: visible; overflow-wrap: anywhere; -webkit-line-clamp: unset; line-clamp: none;
-  }
   .pivot-workspace [data-desktop-board] .board .card__meta :is(time, .card__agent-name, .board-detail-hint, button) { font-size: 12px; }
 }
 /* Distinguish view options from filtering without adding a new action. */

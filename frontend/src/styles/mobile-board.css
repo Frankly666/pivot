@@ -295,8 +295,16 @@
     color: var(--p2-muted);
   }
   .pivot-workspace .mission-page .board :is(.card__priority-icon, .priority-field b) { color: inherit; }
+  .pivot-workspace .mission-page .board .card__priority-icon[data-priority='auto'],
+  .pivot-workspace .mission-page .board .card__priority-icon[data-priority='auto'] + .card__priority { color: var(--p2-priority-auto); }
   .pivot-workspace .mission-page .board .card__priority-icon[data-priority='0'],
-  .pivot-workspace .mission-page .board .card__priority-icon[data-priority='0'] + .card__priority { color: var(--p2-danger); }
+  .pivot-workspace .mission-page .board .card__priority-icon[data-priority='0'] + .card__priority { color: var(--p2-priority-0); }
+  .pivot-workspace .mission-page .board .card__priority-icon[data-priority='1'],
+  .pivot-workspace .mission-page .board .card__priority-icon[data-priority='1'] + .card__priority { color: var(--p2-priority-1); }
+  .pivot-workspace .mission-page .board .card__priority-icon[data-priority='2'],
+  .pivot-workspace .mission-page .board .card__priority-icon[data-priority='2'] + .card__priority { color: var(--p2-priority-2); }
+  .pivot-workspace .mission-page .board .card__priority-icon[data-priority='3'],
+  .pivot-workspace .mission-page .board .card__priority-icon[data-priority='3'] + .card__priority { color: var(--p2-priority-3); }
   .pivot-workspace .mission-page .board .card__activity { padding: 0; gap: 5px; background: none; }
   .pivot-workspace .mission-page .board .card__activity svg { width: 14px; height: 14px; color: inherit; background: none; }
   .pivot-workspace .mission-page .board [data-mission-state=working] .card__activity { color: var(--p2-accent); }
@@ -308,7 +316,8 @@
   }
   .pivot-workspace .mission-page .board .card__body { min-height: 0; }
   .pivot-workspace .mission-page .board .card__line {
-    font: 400 14px/20px var(--p2-font); color: var(--p2-muted); overflow-wrap: anywhere;
+    font: 400 13.5px/20px var(--p2-font); color: var(--p2-muted); overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; text-overflow: ellipsis;
   }
   .pivot-workspace .mission-page .board .card__meta { margin-top: 11px; }
   .pivot-workspace .mission-page .board .card__avatar { height: 16px; width: 16px; color: var(--p2-muted); }

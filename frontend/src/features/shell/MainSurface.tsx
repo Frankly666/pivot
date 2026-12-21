@@ -11,6 +11,7 @@ import { SettingsPageHost, WorkerSurfaceHost } from '../../registry/settings'
 import type { ConsoleDispatch, MissionViewControls, ScreenProps, ShellChrome } from '../../registry/types'
 import { getConnectionState, getShellViewMeta } from './shellModel'
 import { LazySurface } from '../../ui/LazySurface'
+import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
 import { TransportError } from '../../lib/transport'
 
 /** Main content area: board (default) / settings page / SA-46 in-shell worker page /
@@ -60,7 +61,7 @@ export default function MainSurface({
         <main className="sa41-card" data-mc="page" aria-label={viewMeta.label}>
           <div className="sa41-card__page">
             <LazySurface label={viewMeta.label}>
-              <Suspense fallback={<div className="mission-empty" role="status"><p>页面加载中…</p></div>}>
+              <Suspense fallback={<SurfacePlaceholder variant="board" label="页面加载中…" />}>
                 {ScreenComponent && <ScreenComponent view={view} dispatch={dispatch} theme={theme}
                   openWorkbench={openWorkbench} runCardAction={runCardAction} mission={mission} shellChrome={shellChrome} />}
               </Suspense>
@@ -70,14 +71,14 @@ export default function MainSurface({
       </Activity>
       {Workspace && <main className="sa41-card" aria-label={workspace?.title}>
         <LazySurface label={workspace?.title ?? '页面'}>
-          <Suspense fallback={<p className="p2-surface-announcer" role="status">正在打开{workspace?.title}…</p>}>
+          <Suspense fallback={<SurfacePlaceholder variant="list" label={`正在打开${workspace?.title ?? '页面'}…`} />}>
             <Workspace view={view} dispatch={dispatch} theme={theme} registeredDetail={mission.registeredDetail} />
           </Suspense>
         </LazySurface>
       </main>}
       {mainView === 'daily' && Daily && <main className="sa41-card" aria-label={viewMeta.label}>
         <LazySurface label="对话">
-          <Suspense fallback={<p className="p2-surface-announcer" role="status">正在打开对话…</p>}>
+          <Suspense fallback={<SurfacePlaceholder variant="chat" label="正在打开对话…" />}>
             <Daily view={view} dispatch={dispatch} theme={theme} mission={mission} />
           </Suspense>
         </LazySurface>
@@ -85,7 +86,7 @@ export default function MainSurface({
       {mainView === 'settings' && (
         <main className="sa41-card sa41-card--settings" aria-label={viewMeta.label}>
           <LazySurface label="设置">
-            <Suspense fallback={<p className="p2-surface-announcer" role="status">正在加载设置…</p>}>
+            <Suspense fallback={<SurfacePlaceholder variant="settings" label="正在加载设置…" />}>
               <SettingsPageHost view={view} dispatch={dispatch} theme={theme} initialPane={settingsPane}
                 onPaneChange={onSettingsPaneChange} onClose={onClose} mission={mission} />
             </Suspense>
@@ -100,7 +101,7 @@ export default function MainSurface({
       {mainView === 'worker' && (
         <main className="sa41-card" data-mc="page" aria-label={viewMeta.label}>
           <LazySurface label="Worker">
-            <Suspense fallback={<p className="p2-surface-announcer" role="status">正在加载 Worker…</p>}>
+            <Suspense fallback={<SurfacePlaceholder variant="settings-pane" label="正在加载 Worker…" />}>
               <WorkerSurfaceHost view={view} dispatch={dispatch} theme={theme} fullPage onClose={onClose} />
             </Suspense>
           </LazySurface>
@@ -111,7 +112,18 @@ export default function MainSurface({
   )
 }
 
+function useEmbedLoaded(url: string | null) {
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!url) return
+    const timer = window.setTimeout(() => setLoadedUrl(url), 4000)
+    return () => window.clearTimeout(timer)
+  }, [url])
+  return { ready: Boolean(url && loadedUrl === url), markLoaded: () => { if (url) setLoadedUrl(url) } }
+}
+
 function MagpieIntranetPage() {
+  const frame = useEmbedLoaded(NATIVE_MAGPIE_PATH)
   return (
     <main className="sa41-card" data-mc="page" data-mc-magpie-native="">
       <div className="sa41-card__page magpie-native">
@@ -119,8 +131,10 @@ function MagpieIntranetPage() {
           className="magpie-native__frame"
           src={NATIVE_MAGPIE_PATH}
           title="Magpie 官方工作台"
+          onLoad={frame.markLoaded}
           sandbox="allow-scripts allow-forms allow-same-origin allow-downloads allow-popups allow-popups-to-escape-sandbox"
         />
+        {!frame.ready && <SurfacePlaceholder variant="embed" label="正在打开 Magpie 工作台…" immediate overlay />}
       </div>
     </main>
   )
@@ -147,6 +161,7 @@ function MagpieNativePage({ onVerifyWorkbench }: { readonly onVerifyWorkbench: (
   const embedUrl = consoleView?.embed_url
     ? `${consoleView.embed_url}${consoleView.embed_url.includes('?') ? '&' : '?'}theme=${embedTheme}`
     : null
+  const frame = useEmbedLoaded(embedUrl)
   const blocked = consoleView !== null && !embedUrl
   return (
     <main className="sa41-card" data-mc="page" data-mc-magpie-native="">
@@ -156,22 +171,26 @@ function MagpieNativePage({ onVerifyWorkbench }: { readonly onVerifyWorkbench: (
           src={embedUrl ?? undefined}
           inert={!embedUrl}
           title="Magpie 官方工作台"
+          onLoad={frame.markLoaded}
           sandbox="allow-scripts allow-forms allow-same-origin allow-downloads allow-popups allow-popups-to-escape-sandbox"
         />
-        {blocked || !consoleView ? (
+        {!consoleView ? (
+          <SurfacePlaceholder variant="embed" label="正在读取" detail="正在读取受信工作台配置…" immediate overlay />
+        ) : blocked ? (
           <div className="magpie-native__notice" role="status" aria-live="polite">
-            <strong>{consoleView ? (consoleView.state === 'unconfigured' ? '工作台未配置' : consoleView.message.includes('登录') ? '未登录' : '安全嵌入暂不可用') : '正在读取'}</strong>
-            <p>{consoleView?.message ?? '正在读取受信工作台配置…'}</p>
+            <strong>{consoleView.state === 'unconfigured' ? '工作台未配置' : consoleView.message.includes('登录') ? '未登录' : '安全嵌入暂不可用'}</strong>
+            <p>{consoleView.message}</p>
             <div className="magpie-native__actions">
-              <button type="button" className="pivot-btn" aria-disabled={!consoleView}
+              <button type="button" className="pivot-btn"
                 onClick={() => {
-                  if (!consoleView) return
                   setConsoleView(null)
                   setAttempt(value => value + 1)
-                }}>{consoleView ? '重新检查' : '正在检查…'}</button>
-              {consoleView?.open_url ? <a className="pivot-btn" href={consoleView.open_url} target="_blank" rel="noopener noreferrer">独立打开官方工作台</a> : null}
+                }}>重新检查</button>
+              {consoleView.open_url ? <a className="pivot-btn" href={consoleView.open_url} target="_blank" rel="noopener noreferrer">独立打开官方工作台</a> : null}
             </div>
           </div>
+        ) : !frame.ready ? (
+          <SurfacePlaceholder variant="embed" label="正在打开 Magpie 工作台…" immediate overlay />
         ) : null}
       </div>
     </main>

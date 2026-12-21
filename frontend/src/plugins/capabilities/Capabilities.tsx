@@ -130,7 +130,7 @@ function LocalCapabilities({ onOpenDailyConfig }: { readonly onOpenDailyConfig?:
         {onOpenDailyConfig && (
           <button type="button" className="p2p-btn" data-quick-config="" disabled={busy}
             onClick={() => onOpenDailyConfig('列出当前已安装的技能/MCP 和可添加的内置技能，帮我决定启用、停用或添加哪些。')}>
-            对话配置
+            对话协助
           </button>
         )}
         <button type="button" className="p2p-btn" data-toolbox-action="library" disabled={busy} onClick={() => openToolbox('library')}>私有草稿</button>

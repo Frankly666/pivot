@@ -913,11 +913,16 @@ export class KernelTransport {
   }
 
   /** 在明确选中的控制服务主机上绑定和启动只读 Worker。 */
-  localExecutorSetup(classes: readonly string[], commandId: string, alsoEnrollWorker = true): Promise<LocalSetupResultDto> {
+  localExecutorSetup(classes: readonly string[], commandId: string, alsoEnrollWorker = true, installIfMissing = false): Promise<LocalSetupResultDto> {
     return this.req<LocalSetupResultDto>('/user/executor-local-setup', {
       method: 'POST',
       headers: { 'X-Command-Id': commandId },
-      body: JSON.stringify({ target: 'control-host', classes: [...classes], also_enroll_worker: alsoEnrollWorker }),
+      body: JSON.stringify({
+        target: 'control-host',
+        classes: [...classes],
+        also_enroll_worker: alsoEnrollWorker,
+        ...(installIfMissing ? { install_if_missing: true } : {}),
+      }),
     })
   }
 

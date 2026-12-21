@@ -218,6 +218,16 @@ def managed_cli_version(stdout: str) -> str:
     return match[1] if match else "unavailable"
 
 
+def managed_version_for(executor_class: str, stdout: str) -> str:
+    from pivot_worker.cli_adapters import managed_version_for as _version
+    return _version(executor_class, stdout)
+
+
+def cursor_authenticated(binary: str, env: dict[str, str] | None = None) -> bool:
+    from pivot_worker.cli_adapters import cursor_authenticated as _auth
+    return _auth(binary, env)
+
+
 class ClaudeCodeExecutor:
     """Adapter for Claude Code CLI with native skills enabled (no --disable-slash-commands)."""
 
@@ -393,8 +403,12 @@ class FakeExecutor:
 from pivot_worker.declarative import load_toml_executor
 
 def discover_executors(extra_dirs: list[Path] | None = None) -> dict[str, ExecutorAdapter]:
+    from pivot_worker.cli_adapters import CodexExecutor, CursorExecutor, PiExecutor
     reg: dict[str, ExecutorAdapter] = {
         "claude-code": ClaudeCodeExecutor(),
+        "codex": CodexExecutor(),
+        "pi": PiExecutor(),
+        "cursor": CursorExecutor(),
         "fake": FakeExecutor("fake"),
     }
     from pivot_worker.registry import register, extend

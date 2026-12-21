@@ -13,7 +13,7 @@
   display: block;
   min-width: 0;
   margin-bottom: 2px;
-  padding: 8px 8px 10px;
+  padding: 8px;
   border: 1px solid var(--p2-border);
   border-radius: var(--p2-card-radius, 12px);
   background: var(--p2-surface);
@@ -160,10 +160,6 @@
   background: var(--p2-muted);
 }
 
-.sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch[data-state="ready"] .quick-dispatch__status::before {
-  background: var(--p2-ok);
-}
-
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch[data-state="offline"] .quick-dispatch__status::before,
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch[data-state="loading"] .quick-dispatch__status::before {
   background: var(--p2-wait);
@@ -225,16 +221,10 @@
   color: var(--p2-danger);
 }
 
-.quick-dispatch__touch-hint { display: none; }
 .quick-dispatch__spin { animation: qd-spin 0.9s linear infinite; }
 
 @keyframes qd-spin { to { transform: rotate(360deg); } }
 @keyframes qd-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-
-@media (max-width: 900px) and (pointer: coarse) {
-  .mc-panel[data-mobile-open] .quick-dispatch__desktop-hint { display: none; }
-  .mc-panel[data-mobile-open] .quick-dispatch__touch-hint { display: inline; }
-}
 
 @media (max-width: 900px), (pointer: coarse) {
   .quick-dispatch { --qd-control: var(--p2-touch-target, 44px); }
