@@ -35,6 +35,7 @@ class WatchdogMonitor:
     paused: bool = False
     workspace: str = ''
     attachment_files: tuple[Path, ...] = ()
+    reference_files: tuple[Path, ...] = ()
     allow_readonly_paths: bool = False
     protected_roots: tuple[Path, ...] = ()
     last_scope_reason: str | None = None
@@ -51,9 +52,10 @@ class WatchdogMonitor:
             return True
 
     def _bound_attachment_path(self, detail):
-        if self.attachment_files and detail.get('path'):
+        allowed = self.attachment_files + self.reference_files
+        if allowed and detail.get('path'):
             candidate = Path(self.workspace) / detail['path']
-            if Path(abspath(candidate)) in self.attachment_files:
+            if Path(abspath(candidate)) in allowed:
                 return candidate
         return None
 

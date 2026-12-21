@@ -36,6 +36,37 @@ from pivot_worker.terminal import TerminalManager
 from pivot_worker.watchdog import WatchdogMonitor
 from pivot_worker.workspace import materialize_claude_config, prepare_workspace, worktree_for
 
+
+def _startup_failure(exc: Exception) -> tuple[str, str, str]:
+    """Map startup failures to stable, safe user-facing receipt fields."""
+    from pivot_worker.references import SourceHandoffError
+
+    if isinstance(exc, SourceHandoffError):
+        labels = {
+            "source_report_invalid": ("来源报告无效", "已校验的来源报告格式或摘要不合法。"),
+            "source_report_unavailable": ("来源报告不可用", "已校验的来源报告当前无法读取。"),
+            "source_report_empty": ("来源报告为空", "来源报告没有可核对的正文。"),
+            "source_report_too_large": ("来源报告过大", "来源报告超过当前执行器可安全交接的范围。"),
+        }
+        if exc.code in labels:
+            headline, summary = labels[exc.code]
+            return headline, summary, exc.code
+        return "执行器无法启动", "执行器未能启动，未执行任何动作。", "executor_unavailable"
+    text = str(exc)
+    if "no matching executor capability" in text:
+        return "缺少匹配执行器", "本机没有可用的匹配执行器。", "executor_missing"
+    if "managed Worker needs the dispatched gateway model id" in text:
+        return "模型参数无效", "托管执行器缺少有效的网关模型标识。", "model_invalid"
+    if "Magpie authorization" in text:
+        return "网关认证缺失", "托管执行器缺少网关认证。", "gateway_auth_missing"
+    if "input-only" in text or "input_only" in text:
+        return "输入隔离不可用", "该任务不符合只读输入隔离要求。", "input_isolation_unavailable"
+    if "reference paths" in text or "job envelope" in text:
+        return "任务信封无效", "任务信封包含不允许的内部路径字段。", "invalid_job_envelope"
+    if "attachment" in text:
+        return "附件交接不支持", "所选执行器不支持该附件交接。", "attachment_unsupported"
+    return "执行器无法启动", "执行器未能启动，未执行任何动作。", "executor_unavailable"
+
 _END = object()
 _POLL_S = 0.2
 _MAX_SEND_FAILURES = 3
@@ -254,22 +285,23 @@ class WorkerHost:
         adapter = self.executors.get(ex_name)
         if adapter is None:
             raise RuntimeError(f"no matching executor capability for job: {ex_name!r}")
+        if any(key in job for key in ("attachment_files", "attachment_dir", "reference_files", "reference_dir")):
+            raise RuntimeError("attachment or reference paths must come from this Worker")
         if "input_only_v1" in job:
             if self.cfg.managed_gateway_url:
                 raise RuntimeError("managed Worker does not offer input-only isolation")
             input_only.validate(job, adapter)
-        if "attachment_files" in job or "attachment_dir" in job:
-            raise RuntimeError("attachment paths must come from this Worker")
         if job.get("attachments") and not adapter.probe().capabilities.attachments:
             raise RuntimeError(f"executor does not support attachment handoff: {ex_name}")
         from pivot_worker.references import with_sources
-        job = with_sources(self.client, job)
+        job = with_sources(self.client, job, self.cfg.state_dir)
         files = materialize_attachments(self.client, job, self.cfg.state_dir)
         if files:
             job = {**job, "attachment_dir": str(files[0].parent)}
             if (job.get("access") or "readonly") == "readonly" and isinstance(adapter, ClaudeCodeExecutor):
                 job["attachment_files"] = tuple(map(str, files))
-        return job, adapter, files
+        reference_files = tuple(Path(path) for path in job.get("reference_files") or ())
+        return job, adapter, files + reference_files
 
     def reap_orphans(self) -> list[dict[str, Any]]:
         """Kill executor groups a previous Worker left behind, if they still are that Job's executor."""
@@ -469,9 +501,17 @@ class WorkerHost:
                                 "workspace_not_verified")
         except Exception as exc:  # noqa: BLE001 - a Job this Worker cannot start must close, not hang and not kill the host
             self.child_records.remove(str(job.get("job_id") or ""))
-            return self._refuse(job, lease, "执行器无法启动", f"执行器无法启动（{type(exc).__name__}），未执行任何动作", "executor_unavailable")
+            headline, summary, risk = _startup_failure(exc)
+            if risk == "executor_unavailable":
+                import logging
+                logging.getLogger(__name__).warning("worker startup failed (%s)", type(exc).__name__)
+            return self._refuse(job, lease, headline, summary, risk)
         child = self.children.get(getattr(proc, "pid", None))
-        watchdog = WatchdogMonitor(silence_timeout_s=self.silence_timeout_s, limit_s=int(job.get("timeout_s") or 1800), attachment_files=files if access == "readonly" else (), allow_readonly_paths=(access == "readonly" and not job.get("input_only_v1")), protected_roots=(self.cfg.state_dir.resolve(),))
+        reference_paths = tuple(Path(path) for path in job.get("reference_files") or ())
+        watchdog = WatchdogMonitor(silence_timeout_s=self.silence_timeout_s, limit_s=int(job.get("timeout_s") or 1800),
+                                   attachment_files=files if access == "readonly" else (), reference_files=reference_paths,
+                                   allow_readonly_paths=(access == "readonly" and not job.get("input_only_v1")),
+                                   protected_roots=(self.cfg.state_dir.resolve(),))
         watchdog.workspace = child.workspace if child else ""
         if job.get("grace"):
             watchdog.repeat_threshold, watchdog.silence_timeout_s = 8, watchdog.silence_timeout_s*2
