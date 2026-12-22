@@ -34,6 +34,9 @@ class Question(BaseModel):
 
 class LocalQuestion(Question):
     mode: Literal["chat", "plan", "agent"] = "chat"
+    # Per-conversation override.  This field is deliberately absent from
+    # CloudQuestion so the protected cloud endpoint rejects it via extra=forbid.
+    model: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class CloudQuestion(Question):
@@ -92,14 +95,23 @@ def owner_prefix(request: Request, settings, local_owner: str) -> str:
 
 
 async def ask_daily(ledger, runner, bus, settings, sid: str, req: Question, *, call=None,
-                    check_owner: Callable[[], None] | None = None, daily_mode: str | None = None) -> MessageView:
+                    check_owner: Callable[[], None] | None = None, daily_mode: str | None = None,
+                    catalog=None) -> MessageView:
     call = call or _call
     if req.text.lstrip().startswith(("/安装", "/确认安装")):
         raise HTTPException(422, "请使用工作台的私有能力预览入口。")
     allowed_media_types = CLOUD_DAILY_MEDIA_TYPES if getattr(settings, "cloud_origin", "") else None
+    requested_model = getattr(req, "model", None)
+    if requested_model is not None:
+        # A model override is accepted only against the currently verified
+        # server catalog.  Never trust a client-supplied id or a stale setting.
+        capability = catalog.capability(requested_model) if catalog is not None else None
+        if capability is None:
+            raise HTTPException(status_code=422, detail="对话模型未通过当前模型目录验证，请刷新目录后重试。")
+    final_model = requested_model or selected_model(ledger, settings)
     accepted = await asyncio.to_thread(call, ledger.accept_message_with_receipt, sid, str(req.client_message_id),
         req.text, channel='web', attachments=[a.model_dump() for a in req.attachments],
-        model=selected_model(ledger, settings), check_owner=check_owner,
+        model=final_model, model_override=requested_model, check_owner=check_owner,
         allowed_media_types=allowed_media_types, daily_mode=daily_mode)
     row = accepted.view
     if not accepted.duplicate and row.status in ('pending', 'processing'):
@@ -181,7 +193,7 @@ def register(router, ledger, runner, bus, settings, owner, call, abort, *, catal
     async def ask(req: LocalQuestion, sid=Depends(scope)):
         local_write_only()
         return await ask_daily(ledger, runner, bus, settings, sid, req, call=call,
-                               daily_mode=None if req.mode == "chat" else req.mode)
+                               daily_mode=None if req.mode == "chat" else req.mode, catalog=catalog)
 
     @router.post('/daily/{thread}/attachments', response_model=AttachmentDto)
     async def upload(request: Request, x_attachment_name: str = Header(default=''), sid=Depends(scope)):

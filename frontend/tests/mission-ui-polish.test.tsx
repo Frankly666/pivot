@@ -169,4 +169,19 @@ describe('event rows and compact flow timeline', () => {
     expect(flowHtml).not.toContain('class="trace-summary"')
     expect(flowHtml).not.toContain('门禁已处理')
   })
+
+  it('adds quiet copy affordances and streaming state to assistant Markdown', () => {
+    const message = { id: 'a1', role: 'assistant' as const, text: '回答\n\n```ts\nconst answer = 1\n```', timestamp: 1, turnId: 't1', tools: [] }
+    const complete = renderToStaticMarkup(<OrcaMessageRow message={message} />)
+    expect(complete).toContain('data-chat-message="assistant"')
+    expect(complete).not.toContain('data-streaming="true"')
+    expect(complete).toContain('aria-label="复制回答"')
+    expect(complete).toContain('md-code__lang')
+    expect(complete).toContain('>ts<')
+    expect(complete).toContain('aria-label="复制代码"')
+    const streaming = renderToStaticMarkup(<OrcaMessageRow message={message} streaming />)
+    expect(streaming).toContain('data-streaming="true"')
+    expect(streaming).toContain('orca-message__cursor')
+    expect(streaming).not.toContain('aria-label="复制回答"')
+  })
 })

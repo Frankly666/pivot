@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { MantineProvider } from '@mantine/core'
 import { el, fire, mount } from './interactionHarness'
 import { pivotTheme } from '../src/theme/pivotTheme'
@@ -10,6 +11,13 @@ import { KernelTransport } from '../src/lib/transport'
 import type { ConfigProposalBlock } from '../src/contracts/daily'
 
 describe('Daily Codex-style config UX', () => {
+  it('keeps the composer footer quiet in local mode', () => {
+    const source = readFileSync(new URL('../src/plugins/daily/Daily.tsx', import.meta.url), 'utf8')
+    expect(source).toContain('{cloud && <small>仅用于问答，不会创建任务或读取工作内容</small>}')
+    expect(source).not.toContain('<small>{cloud ?')
+    expect(source).not.toContain('<small>{modeMeta.hint}</small>')
+  })
+
   it('switches between 问答, 规划 and Agent modes', async () => {
     const onChange = vi.fn()
     const { host } = await mount(el(DailyModePicker, { value: 'chat', onChange }))
@@ -24,6 +32,24 @@ describe('Daily Codex-style config UX', () => {
     ])
     await fire(options[2]!, 'click')
     expect(onChange).toHaveBeenCalledWith('agent')
+  })
+
+  it('supports listbox keyboard navigation and disclosure relationships', async () => {
+    const onChange = vi.fn()
+    const { host } = await mount(el(DailyModePicker, { value: 'chat', onChange }))
+    const trigger = host.querySelector('.daily-mode__trigger')!
+    expect(trigger.getAttribute('role')).toBe('combobox')
+    expect(trigger.getAttribute('aria-controls')).toBeTruthy()
+    await fire(trigger, 'keydown', { key: 'ArrowDown' })
+    const menu = host.querySelector('[role="listbox"]')!
+    expect(menu.getAttribute('aria-activedescendant')).toContain('plan')
+    await fire(trigger, 'keydown', { key: 'End' })
+    expect(menu.getAttribute('aria-activedescendant')).toContain('agent')
+    await fire(trigger, 'keydown', { key: ' ' })
+    expect(onChange).toHaveBeenCalledWith('agent')
+    await fire(trigger, 'click')
+    await fire(trigger, 'keydown', { key: 'Escape' })
+    expect(trigger.getAttribute('aria-expanded')).toBeFalsy()
   })
 
   it('renders trace toggle, starter chips, and confirmable proposal cards', async () => {
@@ -99,6 +125,8 @@ describe('Daily Codex-style config UX', () => {
     expect(host.textContent).toContain('已思考 · 1.2s')
     await fire(host.querySelector('.daily-trace__toggle')!, 'click')
     expect(host.textContent).toContain('已核对完毕')
+    const disclosureToggles = host.querySelectorAll('[aria-controls]')
+    expect(disclosureToggles.length).toBeGreaterThanOrEqual(2)
   })
 
   it('places quiet 对话协助 link in expanded AgentRow footer without crowding the fixed header', async () => {

@@ -47,9 +47,23 @@ export function DailyModePicker({ value, onChange, disabled }: {
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
+  const [activeValue, setActiveValue] = useState<DailyMode>(value)
   const [placement, setPlacement] = useState<{ left: number; top: number; flip: boolean } | null>(null)
   const current = DAILY_MODE_OPTIONS.find(item => item.value === value) ?? DAILY_MODE_OPTIONS[0]!
   const Icon = current.icon
+  const activeIndex = DAILY_MODE_OPTIONS.findIndex(item => item.value === activeValue)
+  const activeOption = DAILY_MODE_OPTIONS[activeIndex >= 0 ? activeIndex : 0]!
+  const optionId = (mode: DailyMode) => `${menuId}-${mode}`
+
+  const closeMenu = (restoreFocus = false) => {
+    setOpen(false)
+    if (restoreFocus) triggerRef.current?.focus({ preventScroll: true })
+  }
+  const chooseMode = (mode: DailyMode) => {
+    onChange(mode)
+    setActiveValue(mode)
+    closeMenu(true)
+  }
 
   useLayoutEffect(() => {
     if (!open) return
@@ -81,38 +95,60 @@ export function DailyModePicker({ value, onChange, disabled }: {
   useEffect(() => {
     if (!open) setPlacement(null)
   }, [open])
+  useEffect(() => {
+    if (!open) setActiveValue(value)
+  }, [value, open])
 
   const handleKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && open) {
       event.preventDefault()
       event.stopPropagation()
-      setOpen(false)
-      triggerRef.current?.focus({ preventScroll: true })
+      closeMenu(true)
       return
     }
-    const index = DAILY_MODE_OPTIONS.findIndex(item => item.value === value)
+    if (!open && (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault()
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const currentIndex = DAILY_MODE_OPTIONS.findIndex(item => item.value === value)
+        const delta = event.key === 'ArrowDown' ? 1 : -1
+        setActiveValue(DAILY_MODE_OPTIONS[(currentIndex + delta + DAILY_MODE_OPTIONS.length) % DAILY_MODE_OPTIONS.length]!.value)
+      } else setActiveValue(value)
+      setOpen(true)
+      return
+    }
+    if (!open) return
+    const index = DAILY_MODE_OPTIONS.findIndex(item => item.value === activeValue)
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       const delta = event.key === 'ArrowDown' ? 1 : -1
       const next = DAILY_MODE_OPTIONS[(index + delta + DAILY_MODE_OPTIONS.length) % DAILY_MODE_OPTIONS.length]!
-      onChange(next.value)
+      setActiveValue(next.value)
+      return
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      setActiveValue(DAILY_MODE_OPTIONS[event.key === 'Home' ? 0 : DAILY_MODE_OPTIONS.length - 1]!.value)
+      return
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      chooseMode(activeValue)
     }
   }
 
   const menu = open && placement ? (
     <div ref={menuRef} id={menuId} className="daily-mode__menu" role="listbox" aria-label="对话模式"
+      aria-activedescendant={optionId(activeOption.value)} tabIndex={-1}
       style={{ position: 'fixed', left: placement.left, top: placement.top, transform: placement.flip ? 'translateY(-100%)' : undefined }}>
       {DAILY_MODE_OPTIONS.map(item => {
         const ItemIcon = item.icon
         const selected = item.value === value
         return (
-          <button key={item.value} type="button" role="option" aria-selected={selected}
+          <button key={item.value} id={optionId(item.value)} type="button" role="option" aria-selected={selected}
+            aria-current={item.value === activeOption.value ? 'true' : undefined}
             className={`daily-mode__option${selected ? ' is-selected' : ''}`}
-            onClick={() => {
-              onChange(item.value)
-              setOpen(false)
-              triggerRef.current?.focus({ preventScroll: true })
-            }}>
+            onMouseMove={() => setActiveValue(item.value)}
+            onClick={() => chooseMode(item.value)}>
             <ItemIcon size={15} aria-hidden className="daily-mode__option-icon" />
             <span className="daily-mode__option-copy">
               <strong>{item.label}</strong>
@@ -128,9 +164,9 @@ export function DailyModePicker({ value, onChange, disabled }: {
   return (
     <div className="daily-mode" ref={rootRef} data-daily-mode={value} onKeyDown={handleKey}>
       <button ref={triggerRef} type="button" className="daily-mode__trigger" disabled={disabled}
-        aria-label={`切换对话模式（当前：${current.label}）`} aria-haspopup="listbox"
-        aria-expanded={open} aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen(v => !v)}>
+        role="combobox" aria-label={`切换对话模式（当前：${current.label}）`} aria-haspopup="listbox"
+        aria-expanded={open} aria-controls={menuId} aria-activedescendant={open ? optionId(activeOption.value) : undefined}
+        onClick={() => { setActiveValue(value); setOpen(v => !v) }}>
         <Icon size={14} aria-hidden />
         <span>{current.label}</span>
         <ChevronDown size={12} aria-hidden />

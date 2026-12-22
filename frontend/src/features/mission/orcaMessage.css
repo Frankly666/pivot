@@ -136,6 +136,40 @@
 [data-orca-chat-panel] [data-delivery='failed'] { color: var(--step-danger); }
 [data-orca-chat-panel] :is([data-delivery='aborted'], [data-delivery='pending'], [data-delivery='processing'], [data-delivery='retry']) { color: var(--step-muted); }
 
+/* Finished assistant turns keep a quiet, discoverable copy affordance. */
+:is([data-orca-chat], [data-orca-chat-panel]) .orca-message__copy {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--chat-foreground-faint, currentColor);
+  cursor: pointer;
+  opacity: 0.65;
+}
+:is([data-orca-chat], [data-orca-chat-panel]) .orca-message__copy:hover,
+:is([data-orca-chat], [data-orca-chat-panel]) .orca-message__copy:focus-visible {
+  background: var(--chat-hover, rgba(127, 127, 127, 0.12));
+  color: var(--chat-foreground, currentColor);
+  opacity: 1;
+}
+:is([data-orca-chat], [data-orca-chat-panel]) [data-streaming='true'] .orca-message__cursor {
+  display: inline-block;
+  width: 0.45em;
+  height: 1em;
+  margin-left: 0.18em;
+  vertical-align: -0.14em;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.55;
+  animation: orca-message-cursor 1s steps(2, jump-none) infinite;
+}
+@keyframes orca-message-cursor { 50% { opacity: 0; } }
+
 @media (hover: none) {
   [data-orca-chat-panel] .pivot-step:not([data-step^='gate_']) .pivot-step__head > time { opacity: 0.72; }
 }

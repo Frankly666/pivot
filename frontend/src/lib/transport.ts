@@ -426,13 +426,14 @@ export class KernelTransport {
 
   ask(id: string, body: Question) {
     if (isCloud()) {
-      const { mode: _ignored, ...cloudBody } = body
+      const { mode: _ignored, model: _model, ...cloudBody } = body
       return this.req<MessageDto>('/user/cloud/daily/send', {
         method: 'POST', mode: 'same-origin', redirect: 'error', headers: { 'X-Pivot-Intent': 'cloud' },
         body: JSON.stringify({ ...cloudBody, thread: id }),
       })
     }
-    const payload = body.mode && body.mode !== 'chat' ? body : { client_message_id: body.client_message_id, text: body.text, attachments: body.attachments }
+    const { mode, ...withoutMode } = body
+    const payload = mode && mode !== 'chat' ? body : withoutMode
     return this.req<MessageDto>('/user/daily/' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify(payload) })
   }
 

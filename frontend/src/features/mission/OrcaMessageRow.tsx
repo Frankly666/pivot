@@ -42,6 +42,29 @@ const COMMENT_MARKDOWN_REMARK_PLUGINS: PluggableList = [
   doubleTildeStrikethrough,
 ]
 
+type MarkdownCodeProps = React.HTMLAttributes<HTMLElement> & {
+  readonly inline?: boolean
+  readonly node?: { readonly properties?: Record<string, unknown> }
+}
+
+function MarkdownCode({ children, className, inline }: MarkdownCodeProps) {
+  const text = String(children ?? '').replace(/\n$/, '')
+  const language = typeof className === 'string' && className.match(/language-([^\s]+)/)?.[1]
+  // react-markdown v10 no longer types `inline`, while older versions passed it.
+  // The newline/className fallback keeps fenced blocks recognizable across both.
+  const fenced = inline === false || Boolean(language) || String(children ?? '').includes('\n')
+  if (!fenced) return <code dir="ltr" className="rounded bg-accent px-1.5 py-0.5 font-mono text-[0.92em] [overflow-wrap:anywhere]">{children}</code>
+  return (
+    <div className="md-code" data-lang={language || undefined}>
+      <div className="md-code__header">
+        <span className="md-code__lang">{language || '纯文本'}</span>
+        <CopyButton className="md-code__copy" text={text} label="复制代码" copiedLabel="已复制代码" />
+      </div>
+      <pre className="md-code__pre"><code className="md-code__text">{text}</code></pre>
+    </div>
+  )
+}
+
 /** Orca's `createDocumentCommentMarkdownComponents`
  * (comment-markdown-element-renderers.tsx:252-338) + the chat's
  * `NATIVE_CHAT_TEXT_BLOCK_COMPONENTS` (NativeChatMarkdown.tsx:126-148), with
@@ -65,7 +88,8 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
   h6: ({ children }: { children?: React.ReactNode }) => <h6 className="mb-1 mt-3 font-semibold first:mt-0">{children}</h6>,
   hr: () => <hr className="my-4 border-border/60" />,
   blockquote: ({ children }: { children?: React.ReactNode }) => <blockquote className="my-3 border-s-2 border-border/70 ps-3 text-muted-foreground">{children}</blockquote>,
-  code: ({ children }: { children?: React.ReactNode }) => <code dir="ltr" className="rounded bg-accent px-1.5 py-0.5 font-mono text-[0.92em] [overflow-wrap:anywhere]">{children}</code>,
+  pre: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  code: (props: MarkdownCodeProps) => <MarkdownCode {...props} />,
   table: ({ children }: { children?: React.ReactNode }) => (
     <div className="my-3 max-w-full overflow-x-auto rounded-md border border-border/60">
       <table className="min-w-full border-collapse text-[13px] [&_td]:border [&_td]:border-border/50 [&_td]:px-2 [&_td]:py-1.5 [&_th]:border [&_th]:border-border/50 [&_th]:bg-muted/60 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold">{children}</table>
@@ -84,12 +108,13 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
  * image/text attachments or long-prompt fold state, so those wrappers draw
  * their `children` as Orca does when nothing folds. */
 export function OrcaMessageRow({
-  message, conclusion, artifactCount = 0, onOpenDeliverables,
+  message, conclusion, artifactCount = 0, onOpenDeliverables, streaming = false,
 }: {
   readonly message: OrcaChatMessage
   readonly conclusion?: 'delivered' | 'reply'
   readonly artifactCount?: number
   readonly onOpenDeliverables?: () => void
+  readonly streaming?: boolean
 }) {
   const event = message.event
   if (event) {
@@ -185,10 +210,12 @@ export function OrcaMessageRow({
     )
   }
   return (
-    <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground" data-chat-message="assistant">
+    <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground" data-chat-message="assistant" data-streaming={streaming ? 'true' : undefined}>
       <div className="native-chat-markdown text-sm break-words">
         <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
       </div>
+      {!streaming && message.text.trim() && <CopyButton className="orca-message__copy" text={message.text} label="复制回答" copiedLabel="已复制回答" />}
+      {streaming && <span className="orca-message__cursor" aria-hidden="true" />}
     </div>
   )
 }

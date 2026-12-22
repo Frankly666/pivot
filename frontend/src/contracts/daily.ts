@@ -54,6 +54,8 @@ export interface Question {
   text: string
   attachments: { handle: string }[]
   mode?: DailyMode
+  /** Local per-conversation override. Cloud requests strip this field. */
+  model?: string | null
 }
 export interface AgentProbe {
   installed: boolean | null

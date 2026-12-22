@@ -155,6 +155,7 @@
   --chat-foreground-mix: 92%;
   --chat-strong-mix: 98%;
   --chat-inline-code-ratio: 0.9em;
+  overflow: hidden;
 }
 
 .daily-chat[data-empty='true'] {
@@ -538,7 +539,7 @@
   .daily-dock { width: calc(100% - 24px); min-width: 0; }
   .daily-column { padding: 16px 0 24px; gap: 16px; }
   .daily-column article { min-width: 0; overflow-wrap: anywhere; }
-  .daily-chat[data-orca-chat] { overflow-y: auto; overscroll-behavior: contain; }
+  .daily-chat[data-orca-chat] { overflow: hidden; }
   .daily-chat[data-empty='true'] { justify-content: safe center; padding: 0; }
   .daily-chat .daily-welcome { padding: 16px; }
   .daily-chat .daily-welcome .p2p-state__title { font-size: clamp(21px, 5.6vw, 26px); }
@@ -628,6 +629,8 @@
 }
 .daily-mode__trigger:hover:not(:disabled) { opacity: .88; }
 .daily-mode__trigger:disabled { opacity: .5; cursor: not-allowed; }
+.daily-mode__trigger:focus-visible,
+.daily-mode__option:focus-visible { outline: 2px solid var(--p2-focus-edge, var(--p2-accent, currentColor)); outline-offset: 2px; }
 .daily-mode__menu {
   z-index: 80;
   display: flex;
@@ -655,7 +658,8 @@
   cursor: pointer;
 }
 .daily-mode__option:hover,
-.daily-mode__option.is-selected { background: var(--p2-hover); }
+.daily-mode__option.is-selected,
+.daily-mode__option[aria-current='true'] { background: var(--p2-hover); }
 .daily-mode__option-icon { margin-top: 2px; color: var(--p2-muted); }
 .daily-mode__option.is-selected .daily-mode__option-icon { color: var(--p2-ink); }
 .daily-mode__option-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

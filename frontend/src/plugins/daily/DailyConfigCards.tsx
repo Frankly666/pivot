@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { AlertCircle, ArrowRight, Brain, Check, ChevronDown, ChevronRight, Loader2, Search, X } from 'lucide-react'
 import type { ConfigProposalBlock, ConfigTraceBlock, DailyLiveStatus, DailyMode, DailyReasoningBlock } from '../../contracts/daily'
 import type { MessageDto } from '../../contracts/api'
@@ -69,16 +69,17 @@ export function extractDailyBlocks(message: MessageDto): {
 
 export function DailyReasoningRow({ reasoning }: { readonly reasoning: DailyReasoningBlock }) {
   const [open, setOpen] = useState(false)
+  const detailsId = useId()
   const duration = reasoning.duration_ms != null ? formatStepDuration(reasoning.duration_ms) : null
   const label = duration ? `已思考 · ${duration}` : '思考过程'
   return (
     <div className="daily-reasoning">
-      <button type="button" className="daily-trace__toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      <button type="button" className="daily-trace__toggle" aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(value => !value)}>
         <Brain size={12} aria-hidden />
         <span>{label}</span>
         {open ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
       </button>
-      {open && <div className="daily-reasoning__body">{reasoning.text}</div>}
+      {open && <div id={detailsId} className="daily-reasoning__body">{reasoning.text}</div>}
     </div>
   )
 }
@@ -91,6 +92,8 @@ export function DailyLiveActivity({ status, startedAt, hasStreamText, offline }:
 }) {
   const [now, setNow] = useState(() => Date.now())
   const [thinkingOpen, setThinkingOpen] = useState(false)
+  const thinkingId = useId()
+  const stepsId = useId()
   useEffect(() => {
     if (offline) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -99,20 +102,22 @@ export function DailyLiveActivity({ status, startedAt, hasStreamText, offline }:
   const base = startedAt && Number.isFinite(startedAt) ? startedAt : now
   const elapsed = Math.max(0, Math.floor((now - base) / 1000))
   const steps = status?.steps ?? []
+  const [showAllSteps, setShowAllSteps] = useState(false)
   const thinking = status?.thinking?.trim() || ''
   const label = offline
     ? '等待重连同步…'
     : status?.label || (hasStreamText ? '正在输出回答…' : '正在连接模型…')
+  const visibleSteps = showAllSteps ? steps : steps.slice(-4)
   return (
-    <div className="daily-live" data-daily-live="" data-phase={status?.phase ?? 'connecting'} role="status" aria-live="polite">
+    <div className="daily-live" data-daily-live="" data-phase={status?.phase ?? 'connecting'} role="group" aria-label="实时状态">
       <div className="daily-live__head">
         <span className="daily-live__dot" data-offline={offline || undefined} aria-hidden />
-        <span className="daily-live__label">{label}</span>
+        <span className="daily-live__label" role="status" aria-live="polite">{label}</span>
         <span className="daily-live__timer">{formatElapsed(elapsed)}</span>
       </div>
       {steps.length > 0 && (
-        <ul className="daily-live__steps" aria-label="实时执行步骤">
-          {steps.map(step => {
+        <ul id={stepsId} className="daily-live__steps" aria-label="实时执行步骤">
+          {visibleSteps.map(step => {
             const dur = formatStepDuration(step.duration_ms)
             return (
               <li key={step.id} className="daily-live__step" data-status={step.status}>
@@ -126,17 +131,18 @@ export function DailyLiveActivity({ status, startedAt, hasStreamText, offline }:
               </li>
             )
           })}
+          {steps.length > 4 && <li><button type="button" className="daily-live__step-more" onClick={() => setShowAllSteps(value => !value)} aria-expanded={showAllSteps} aria-controls={stepsId}>{showAllSteps ? '收起步骤' : `查看其余 ${steps.length - 4} 步`}</button></li>}
         </ul>
       )}
       {thinking && (
         <div className="daily-live__thinking">
-          <button type="button" className="daily-live__thinking-toggle" aria-expanded={thinkingOpen}
+          <button type="button" className="daily-live__thinking-toggle" aria-expanded={thinkingOpen} aria-controls={thinkingId}
             onClick={() => setThinkingOpen(value => !value)}>
             <Brain size={12} aria-hidden />
             <span className="daily-live__thinking-preview">{thinkingOpen ? '收起思考过程' : thinking}</span>
             {thinkingOpen ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
           </button>
-          {thinkingOpen && <div className="daily-reasoning__body">{thinking}</div>}
+          {thinkingOpen && <div id={thinkingId} className="daily-reasoning__body">{thinking}</div>}
         </div>
       )}
     </div>
@@ -145,16 +151,17 @@ export function DailyLiveActivity({ status, startedAt, hasStreamText, offline }:
 
 export function ConfigTraceRow({ trace }: { readonly trace: ConfigTraceBlock }) {
   const [open, setOpen] = useState(false)
+  const detailsId = useId()
   if (!trace.items.length) return null
   return (
     <div className="daily-trace">
-      <button type="button" className="daily-trace__toggle" aria-expanded={open} onClick={() => setOpen(v => !v)}>
+      <button type="button" className="daily-trace__toggle" aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(v => !v)}>
         <Search size={12} aria-hidden />
         <span>已检查配置 · {trace.items.length} 项</span>
         {open ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
       </button>
       {open && (
-        <ul className="daily-trace__list">
+        <ul id={detailsId} className="daily-trace__list">
           {trace.items.map((item, idx) => <li key={`${item.tool}-${idx}`}>{item.label}</li>)}
         </ul>
       )}

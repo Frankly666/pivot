@@ -190,6 +190,7 @@ export interface ComposerContext {
   modeControl?: React.ReactNode
   modePlaceholder?: string
   modeAriaLabel?: string
+  conversationModelControl?: React.ReactNode
   choice?: WorkerChoice
   transport: KernelTransport
   scope: string
@@ -291,6 +292,10 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
   }, [fitDraft])
   async function upload(file: File) {
     if (!composer || disabled || inputDisabled) return
+    if (drafts.read(scope).files.length >= 4) {
+      drafts.update(scope, { error: '最多添加 4 个附件。' })
+      return
+    }
     if (imagesOnly && !dailyImageFile(file)) {
       drafts.update(scope, { error: '云端 Daily 仅支持 PNG/JPEG 图片附件。' })
       return
@@ -357,7 +362,9 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
     ...(composer.modeControl ? [{ id: 'mode', content: composer.modeControl }] : []),
     ...(priority ? [{ id: 'priority', content: <PriorityPicker automatic label="本次任务优先级" disabled={disabled} {...priority} /> }] : []),
   ] : []
-  const right: readonly ComposerControl[] = composer?.choice ? [
+  const right: readonly ComposerControl[] = composer?.conversationModelControl ? [
+    { id: 'conversation-model', content: composer.conversationModelControl },
+  ] : composer?.choice ? [
     { id: 'model', content:
       <Suspense fallback={<SurfacePlaceholder variant="inline" label="读取模型…" className="task-model" />}>
         <WorkerModel choice={composer.choice} offline={offline} />
@@ -436,6 +443,17 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
                   onCompositionStart={() => { composing.current = true }}
                   onCompositionEnd={() => { composing.current = false }}
                   onBlur={() => { composing.current = false }}
+                  onPaste={event => {
+                    // Keep ordinary text paste and IME untouched. Only handle
+                    // clipboard entries that are real files, never file names
+                    // or browser-generated HTML snippets.
+                    const files = Array.from(event.clipboardData?.files ?? []).filter(file => file.size > 0)
+                    if (!files.length || !composer || disabled || inputDisabled) return
+                    event.preventDefault()
+                    const room = Math.max(0, 4 - drafts.read(scope).files.length)
+                    if (!room) { drafts.update(scope, { error: '最多添加 4 个附件。' }); return }
+                    void files.slice(0, room).reduce((chain, file) => chain.then(() => upload(file)), Promise.resolve())
+                  }}
                   onKeyDown={(event) => {
                     if (disabled || inputDisabled) return
                     if (isPlainEnterSubmit({

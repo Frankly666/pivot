@@ -36,19 +36,27 @@ class ClaimedTurn:
 
 def request_hash(text: str, task_ref: str | None, attachments: list[dict[str, Any]], worker_model=None,
                  priority: int | None = None, project_key: str | None = None,
-                 daily_mode: str | None = None) -> str:
+                 daily_mode: str | None = None, model: str | None = None) -> str:
     if daily_mode in ("plan", "agent"):
-        return sha256_text(canonical_json({"request": request_hash(text, task_ref, attachments, worker_model, priority, project_key),
+        return sha256_text(canonical_json({"request": request_hash(text, task_ref, attachments, worker_model, priority, project_key, model=model),
                                            "daily_mode": daily_mode}))
     if project_key is not None:
-        return sha256_text(canonical_json({"request": request_hash(text, task_ref, attachments, worker_model, priority),
+        return sha256_text(canonical_json({"request": request_hash(text, task_ref, attachments, worker_model, priority, model=model),
                                            "project_key": project_key}))
     # Existing receipts use separate hashes. Keep them byte-for-byte
     # compatible when the user has not overridden this turn's priority.
     if priority is not None:
-        return sha256_text(canonical_json([text, task_ref, attachments, worker_model, priority]))
+        payload = [text, task_ref, attachments, worker_model, priority]
+        if model is not None:
+            payload.append(model)
+        return sha256_text(canonical_json(payload))
     if worker_model is not None:
-        return sha256_text(canonical_json([text,task_ref,attachments,worker_model]))
+        payload = [text, task_ref, attachments, worker_model]
+        if model is not None:
+            payload.append(model)
+        return sha256_text(canonical_json(payload))
+    if model is not None:
+        return sha256_text(canonical_json({"text": text, "task_ref": task_ref, "attachments": attachments, "model": model}))
     return sha256_text(canonical_json({"text": text, "task_ref": task_ref, "attachments": attachments}))
 
 
@@ -82,7 +90,16 @@ def _validate_daily_mode(session_id: str, daily_mode: str | None) -> None:
         raise LedgerError("invalid_daily_mode", "对话模式仅适用于日常对话。", status=422)
 
 
-def accept_message(db: Session, session_id: str, client_id: str, text: str, *, channel: str, peer_id: str | None, task_ref: str | None, attachments: list[dict[str, Any]] | None, model: str | None = None, worker_model=None, priority: int | None = None,
+def _model_blocks(model: str | None, model_override: str | None) -> list[dict[str, Any]]:
+    if not model:
+        return []
+    block = {"kind": "model", "id": model}
+    if model_override is not None:
+        block["override"] = True
+    return [block]
+
+
+def accept_message(db: Session, session_id: str, client_id: str, text: str, *, channel: str, peer_id: str | None, task_ref: str | None, attachments: list[dict[str, Any]] | None, model: str | None = None, model_override: str | None = None, worker_model=None, priority: int | None = None,
                    project_key: str | None = None, repo_pin=None, check_owner: Callable[[], None] | None = None,
                    allowed_media_types: Collection[str] | None = None, daily_mode: str | None = None) -> AcceptedMessage:
     lock_scope(db,session_id,task_ref)
@@ -102,7 +119,7 @@ def accept_message(db: Session, session_id: str, client_id: str, text: str, *, c
     refs = redact_payload(attachments or [], field="message.attachments")
     if len(refs) > 4 or any(set(ref) != {"handle"} or not isinstance(ref.get("handle"), str) for ref in refs):
         raise LedgerError("invalid_attachments", "附件引用格式或数量无效。", status=422)
-    digest = request_hash(clean, task_ref, refs, worker_model, priority, project_key, daily_mode)
+    digest = request_hash(clean, task_ref, refs, worker_model, priority, project_key, daily_mode, model=model_override)
     found = _existing(db, session_id, client_id, digest, check_owner=check_owner)
     if found:
         return found
@@ -123,7 +140,7 @@ def accept_message(db: Session, session_id: str, client_id: str, text: str, *, c
         session.updated_at = now
     mid = f"msg_{uuid.uuid4().hex[:16]}"
     tid = f"trn_{mid.removeprefix('msg_')}"
-    blocks = ([{"kind": "task_ref", "task_id": task_ref}] if task_ref else []) + ([{"kind": "attachments", "items": bound}] if bound else []) + ([{"kind": "model", "id": model}] if model else [])
+    blocks = ([{"kind": "task_ref", "task_id": task_ref}] if task_ref else []) + ([{"kind": "attachments", "items": bound}] if bound else []) + _model_blocks(model, model_override)
     if daily_mode in ("plan", "agent"):
         blocks.append({"kind": "daily_mode", "mode": daily_mode})
     if not task_ref and not session_id.startswith('daily:'):
