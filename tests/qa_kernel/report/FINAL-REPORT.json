@@ -1,0 +1,857 @@
+{
+  "task": "t971/t972",
+  "report_language": "zh-CN",
+  "model": "workbuddy/hy4std",
+  "date": "2026-12-22",
+  "verdict": {
+    "overall": "NO-GO",
+    "mac": "INSUFFICIENT EVIDENCE",
+    "cvm": "NO-GO",
+    "mac_status": "BLOCKED",
+    "cvm_status": "BLOCKED"
+  },
+  "identity": {
+    "baseline_commit": "52edb9b8e55831928509fb446be9de71f68c8dd5",
+    "baseline_tree": "9dce960afbb34f8867eb2e0cdcf32b630ade2505",
+    "optimized_commit": "d38a507401a84ee8a190cd08981b98a87e4d97da",
+    "optimized_tree": "a952e6889725240d4ebbaaa2ea0d4039d7d92c6f",
+    "commit_differs": true,
+    "tree_identical": true,
+    "original_commit_objects_unavailable": [
+      "1f4d93037a6281fe4d7b2d69aec7def20504cd6d",
+      "28f654afde98403ab49dc9506f0e3b1d475cf82d",
+      "52aa7dcf28786444d89ae6a4e30a1fc0cc0d2278"
+    ],
+    "diffstat": "36 files changed, 880 insertions(+), 246 deletions(-)"
+  },
+  "env": {
+    "os": "Linux x86_64 6.12.115+",
+    "python": "3.12.16",
+    "node": "v24.24.0",
+    "npm": "11.21.2",
+    "postgres": "pgserver PostgreSQL 16.2 (client 17.12)",
+    "browser": "Google Chrome 157.0.8103.78 + Playwright 1.66.1",
+    "magpie": "127.0.0.1:3425 serve 0.1.5899 69 models",
+    "worktrees": [
+      "wt/baseline",
+      "wt/optimized"
+    ]
+  },
+  "failure_classes": {
+    "kernel_or_worker": [
+      "BUG-01",
+      "BUG-02",
+      "BUG-03",
+      "BUG-04"
+    ],
+    "model_or_gateway": "NONE_TESTED (live browser model SKIP; offline controlled)",
+    "test_side_or_uncovered": [
+      "cryptography extra",
+      "frontend/dist build",
+      "playwright chromium env",
+      "e2e endpoint contract",
+      "baseline E2E misconnect",
+      "Mac/CVM BLOCKED",
+      "stability harness logging typo"
+    ]
+  },
+  "suites": {
+    "doctor": {
+      "baseline": "PASS",
+      "optimized": "PASS"
+    },
+    "check": {
+      "baseline": "FAIL",
+      "optimized": "FAIL"
+    },
+    "fast": {
+      "baseline": "FAIL",
+      "optimized": "FAIL"
+    },
+    "backend": {
+      "baseline": "13 failed, 2372 passed, 19 skipped",
+      "optimized": "17 failed, 2382 passed, 19 skipped"
+    },
+    "frontend": {
+      "baseline": "2 failed, 738 passed",
+      "optimized": "2 failed, 738 passed"
+    },
+    "typecheck": {
+      "baseline": "PASS",
+      "optimized": "PASS"
+    },
+    "ruff": {
+      "baseline": "PASS",
+      "optimized": "PASS"
+    },
+    "shape": {
+      "baseline": "PASS 189/190",
+      "optimized": "FAIL 191/190"
+    },
+    "acceptance": {
+      "baseline": "PASS",
+      "optimized": "PASS"
+    },
+    "touchstone": {
+      "baseline": "PASS",
+      "optimized": "PASS"
+    },
+    "browser": {
+      "baseline": "PASS 2 passed 1 skipped",
+      "optimized": "PASS 2 passed 1 skipped"
+    },
+    "all": {
+      "baseline": "FAIL (backend, frontend)",
+      "optimized": "FAIL (backend, shape, frontend)"
+    },
+    "build": {
+      "baseline": "PASS",
+      "optimized": "PASS"
+    },
+    "release_check_local": {
+      "baseline": "UNSUPPORTED",
+      "optimized": "FAIL existing_data_without_live_slot (guard by design)"
+    }
+  },
+  "new_failures": [
+    "tests/test_daily_config.py::test_daily_proposal_claim_is_durable_and_preserves_siblings",
+    "tests/test_pinned_coding.py::test_clarify_decision_replay_is_for_the_requested_gate_only[False]",
+    "tests/test_pinned_coding.py::test_formal_clarify_keeps_original_coding_pin",
+    "tests/test_scopes.py::test_probe_fuse"
+  ],
+  "qa_suite": {
+    "optimized": "300 PASS",
+    "baseline": "92 FAIL"
+  },
+  "faults": {
+    "optimized": "48 PASS (F01-F25)",
+    "baseline": "4 FAIL"
+  },
+  "invariants": {
+    "optimized": "22 PASS",
+    "count": 10,
+    "barrier_cycles": 20
+  },
+  "super_agent": {
+    "natural_language_tasks": 55,
+    "tests": "135 PASS"
+  },
+  "e2e": {
+    "optimized": "20/20 PASS",
+    "baseline": "20/20 PASS",
+    "sse_events": [
+      "message",
+      "turn",
+      "heartbeat"
+    ],
+    "screenshots": [
+      "evidence/screenshots/qa-e2e-desktop.png",
+      "evidence/screenshots/qa-e2e-phone.png"
+    ]
+  },
+  "perf_files": {
+    "base-claim-probe.json": {
+      "scale": {
+        "messages": 10000,
+        "tasks": 1000
+      },
+      "repeat": 9,
+      "p50_ms": 870.223,
+      "p95_ms": 883.847,
+      "p99_ms": 883.847,
+      "mean_ms": 774.163,
+      "sql_per_op": 12.11,
+      "raw_ms": [
+        1.96,
+        863.02,
+        865.224,
+        865.698,
+        870.223,
+        870.747,
+        871.896,
+        874.853,
+        883.847
+      ]
+    },
+    "base-large.json": {
+      "scale": {
+        "messages": 100000,
+        "tasks": 10000
+      },
+      "repeat": 30,
+      "seed_seconds": 9.241,
+      "paths": {
+        "accept_message": {
+          "n": 30,
+          "p50_ms": 2.1968,
+          "p95_ms": 2.8358,
+          "p99_ms": 7.3307,
+          "mean_ms": 2.4253,
+          "throughput_ops": 412.323,
+          "sql_per_op": 7
+        },
+        "snapshot": {
+          "n": 30,
+          "p50_ms": 120.9899,
+          "p95_ms": 134.1114,
+          "p99_ms": 134.1674,
+          "mean_ms": 122.4923,
+          "throughput_ops": 8.164,
+          "sql_per_op": 106
+        },
+        "claim_job": {
+          "n": 30,
+          "p50_ms": 1.422,
+          "p95_ms": 15376.9746,
+          "p99_ms": 15624.0296,
+          "mean_ms": 2546.7246,
+          "throughput_ops": 0.393,
+          "sql_per_op": 7.13
+        },
+        "project": {
+          "n": 30,
+          "p50_ms": 22.2436,
+          "p95_ms": 28.7161,
+          "p99_ms": 29.9331,
+          "mean_ms": 22.8976,
+          "throughput_ops": 43.673,
+          "sql_per_op": 6
+        },
+        "expire": {
+          "n": 30,
+          "p50_ms": 9.3272,
+          "p95_ms": 14.6624,
+          "p99_ms": 16.2266,
+          "mean_ms": 9.7385,
+          "throughput_ops": 102.685,
+          "sql_per_op": 4
+        }
+      },
+      "rows": {
+        "messages": 100030,
+        "tasks": 10000,
+        "jobs": 10000,
+        "leased": 8
+      },
+      "resource": {
+        "max_rss_kb": 421952,
+        "utime_s": 9.891,
+        "stime_s": 0.435
+      }
+    },
+    "base-medium.json": {
+      "scale": {
+        "messages": 10000,
+        "tasks": 1000
+      },
+      "repeat": 30,
+      "seed_seconds": 0.993,
+      "paths": {
+        "accept_message": {
+          "n": 30,
+          "p50_ms": 2.2254,
+          "p95_ms": 2.8867,
+          "p99_ms": 7.9556,
+          "mean_ms": 2.4551,
+          "throughput_ops": 407.314,
+          "sql_per_op": 7
+        },
+        "snapshot": {
+          "n": 30,
+          "p50_ms": 44.7033,
+          "p95_ms": 54.2216,
+          "p99_ms": 65.4186,
+          "mean_ms": 46.3544,
+          "throughput_ops": 21.573,
+          "sql_per_op": 106
+        },
+        "claim_job": {
+          "n": 30,
+          "p50_ms": 1.4742,
+          "p95_ms": 901.9353,
+          "p99_ms": 921.8594,
+          "mean_ms": 237.9603,
+          "throughput_ops": 4.202,
+          "sql_per_op": 7.13
+        },
+        "project": {
+          "n": 30,
+          "p50_ms": 7.2292,
+          "p95_ms": 13.047,
+          "p99_ms": 86.2793,
+          "mean_ms": 10.1322,
+          "throughput_ops": 98.696,
+          "sql_per_op": 6
+        },
+        "expire": {
+          "n": 30,
+          "p50_ms": 2.0714,
+          "p95_ms": 2.8068,
+          "p99_ms": 8.0733,
+          "mean_ms": 2.3517,
+          "throughput_ops": 425.223,
+          "sql_per_op": 4
+        }
+      },
+      "rows": {
+        "messages": 10030,
+        "tasks": 1000,
+        "jobs": 1000,
+        "leased": 8
+      },
+      "resource": {
+        "max_rss_kb": 111556,
+        "utime_s": 2.593,
+        "stime_s": 0.147
+      }
+    },
+    "base-small.json": {
+      "scale": {
+        "messages": 100,
+        "tasks": 20
+      },
+      "repeat": 30,
+      "seed_seconds": 0.035,
+      "paths": {
+        "accept_message": {
+          "n": 30,
+          "p50_ms": 2.2746,
+          "p95_ms": 3.1563,
+          "p99_ms": 6.3734,
+          "mean_ms": 2.4607,
+          "throughput_ops": 406.388,
+          "sql_per_op": 7
+        },
+        "snapshot": {
+          "n": 30,
+          "p50_ms": 17.9833,
+          "p95_ms": 27.2643,
+          "p99_ms": 49.33,
+          "mean_ms": 19.5771,
+          "throughput_ops": 51.08,
+          "sql_per_op": 46
+        },
+        "claim_job": {
+          "n": 30,
+          "p50_ms": 1.4304,
+          "p95_ms": 7.8551,
+          "p99_ms": 15.173,
+          "mean_ms": 3.1505,
+          "throughput_ops": 317.407,
+          "sql_per_op": 7.13
+        },
+        "project": {
+          "n": 30,
+          "p50_ms": 4.0366,
+          "p95_ms": 4.4529,
+          "p99_ms": 8.4501,
+          "mean_ms": 4.1653,
+          "throughput_ops": 240.077,
+          "sql_per_op": 6
+        },
+        "expire": {
+          "n": 30,
+          "p50_ms": 1.6845,
+          "p95_ms": 3.209,
+          "p99_ms": 7.1577,
+          "mean_ms": 2.0215,
+          "throughput_ops": 494.679,
+          "sql_per_op": 4
+        }
+      },
+      "rows": {
+        "messages": 130,
+        "tasks": 20,
+        "jobs": 20,
+        "leased": 8
+      },
+      "resource": {
+        "max_rss_kb": 79020,
+        "utime_s": 1.308,
+        "stime_s": 0.072
+      }
+    },
+    "base-sqlprofile.json": [
+      {
+        "sql": "SELECT settings.namespace, settings.key, settings.value, settings.updated_at  FROM settings  WHERE settings.namespace = %(pk_1)s::VARCHAR AND settings.key = %(pk_2)s::VARCHAR",
+        "ms": 0.319
+      },
+      {
+        "sql": "SELECT workers.id, workers.name, workers.labels, workers.capacity, workers.secret_hash, workers.revoked, workers.paused, workers.last_seen_at, workers.created_at  FROM workers  WHE",
+        "ms": 0.202
+      },
+      {
+        "sql": "SELECT pg_advisory_xact_lock(18270521)",
+        "ms": 0.162
+      },
+      {
+        "sql": "SELECT settings.namespace, settings.key, settings.value, settings.updated_at  FROM settings  WHERE settings.namespace = %(pk_1)s::VARCHAR AND settings.key = %(pk_2)s::VARCHAR",
+        "ms": 0.118
+      },
+      {
+        "sql": "SELECT count(*) AS count_1  FROM jobs  WHERE jobs.state = %(state_1)s::VARCHAR",
+        "ms": 0.359
+      },
+      {
+        "sql": "SELECT count(*) AS count_1  FROM jobs  WHERE jobs.state = %(state_1)s::VARCHAR AND jobs.worker_id = %(worker_id_1)s::VARCHAR",
+        "ms": 0.173
+      },
+      {
+        "sql": "SELECT jobs.step_id, jobs.slot_key, jobs.role_label, jobs.parent_job_id, jobs.brief_result, jobs.artifact_refs, jobs.workspace_path, jobs.id, jobs.task_id, jobs.iteration, jobs.sta",
+        "ms": 870.21
+      },
+      {
+        "sql": "SELECT tasks.model_policy, tasks.phase, tasks.progress_summary, tasks.working_state, tasks.dispatch_spec, tasks.wake_version, tasks.handled_version, tasks.wake_round, tasks.id, tas",
+        "ms": 0.704
+      },
+      {
+        "sql": "SELECT messages.id  FROM messages  WHERE messages.task_id = %(task_id_1)s::VARCHAR AND messages.role = %(role_1)s::VARCHAR AND messages.status IN (%(status_1_1)s::VARCHAR, %(status",
+        "ms": 1.163
+      },
+      {
+        "sql": "UPDATE tasks SET state = CASE WHEN state='waiting' THEN state ELSE 'working' END, updated_at = %(now)s WHERE id = %(tid)s",
+        "ms": 0.343
+      },
+      {
+        "sql": "INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) VALUES (%(id)s, %(tid)s, %(jid)s, 'job_leased', false, %(sum)s, CAST(%(det)",
+        "ms": 0.468
+      },
+      {
+        "sql": "UPDATE jobs SET state=%(state)s::VARCHAR, envelope=%(envelope)s::JSONB, fencing_token=%(fencing_token)s::INTEGER, worker_id=%(worker_id)s::VARCHAR, lease_token_hash=%(lease_token_h",
+        "ms": 0.349
+      },
+      {
+        "sql": "UPDATE workers SET last_seen_at=%(last_seen_at)s::TIMESTAMP WITH TIME ZONE WHERE workers.id = %(workers_id)s::VARCHAR",
+        "ms": 0.17
+      }
+    ],
+    "opt-claim-probe.json": {
+      "scale": {
+        "messages": 10000,
+        "tasks": 1000
+      },
+      "repeat": 9,
+      "p50_ms": 875.979,
+      "p95_ms": 921.429,
+      "p99_ms": 921.429,
+      "mean_ms": 787.149,
+      "sql_per_op": 12.11,
+      "raw_ms": [
+        2.195,
+        859.006,
+        867.825,
+        873.723,
+        875.979,
+        882.13,
+        882.354,
+        919.701,
+        921.429
+      ]
+    },
+    "opt-large.json": {
+      "scale": {
+        "messages": 100000,
+        "tasks": 10000
+      },
+      "repeat": 30,
+      "seed_seconds": 9.902,
+      "paths": {
+        "accept_message": {
+          "n": 30,
+          "p50_ms": 2.1428,
+          "p95_ms": 2.6379,
+          "p99_ms": 7.4012,
+          "mean_ms": 2.3869,
+          "throughput_ops": 418.961,
+          "sql_per_op": 7
+        },
+        "snapshot": {
+          "n": 30,
+          "p50_ms": 119.0886,
+          "p95_ms": 163.521,
+          "p99_ms": 187.927,
+          "mean_ms": 123.549,
+          "throughput_ops": 8.094,
+          "sql_per_op": 106
+        },
+        "claim_job": {
+          "n": 30,
+          "p50_ms": 1.5198,
+          "p95_ms": 15401.8854,
+          "p99_ms": 15405.6402,
+          "mean_ms": 2535.0766,
+          "throughput_ops": 0.394,
+          "sql_per_op": 7.13
+        },
+        "project": {
+          "n": 30,
+          "p50_ms": 21.6999,
+          "p95_ms": 30.3824,
+          "p99_ms": 32.3362,
+          "mean_ms": 22.4335,
+          "throughput_ops": 44.576,
+          "sql_per_op": 6
+        },
+        "expire": {
+          "n": 30,
+          "p50_ms": 9.8268,
+          "p95_ms": 13.487,
+          "p99_ms": 18.2367,
+          "mean_ms": 10.3467,
+          "throughput_ops": 96.649,
+          "sql_per_op": 5
+        }
+      },
+      "rows": {
+        "messages": 100030,
+        "tasks": 10000,
+        "jobs": 10000,
+        "leased": 8
+      },
+      "resource": {
+        "max_rss_kb": 422096,
+        "utime_s": 10.386,
+        "stime_s": 0.496
+      }
+    },
+    "opt-medium.json": {
+      "scale": {
+        "messages": 10000,
+        "tasks": 1000
+      },
+      "repeat": 30,
+      "seed_seconds": 0.905,
+      "paths": {
+        "accept_message": {
+          "n": 30,
+          "p50_ms": 2.2702,
+          "p95_ms": 2.6089,
+          "p99_ms": 6.6421,
+          "mean_ms": 2.4181,
+          "throughput_ops": 413.556,
+          "sql_per_op": 7
+        },
+        "snapshot": {
+          "n": 30,
+          "p50_ms": 46.7236,
+          "p95_ms": 56.3378,
+          "p99_ms": 88.9555,
+          "mean_ms": 48.6535,
+          "throughput_ops": 20.554,
+          "sql_per_op": 106
+        },
+        "claim_job": {
+          "n": 30,
+          "p50_ms": 1.6455,
+          "p95_ms": 889.69,
+          "p99_ms": 889.9454,
+          "mean_ms": 236.5563,
+          "throughput_ops": 4.227,
+          "sql_per_op": 7.13
+        },
+        "project": {
+          "n": 30,
+          "p50_ms": 7.4721,
+          "p95_ms": 8.8347,
+          "p99_ms": 14.2733,
+          "mean_ms": 7.753,
+          "throughput_ops": 128.982,
+          "sql_per_op": 6
+        },
+        "expire": {
+          "n": 30,
+          "p50_ms": 3.1583,
+          "p95_ms": 10.0624,
+          "p99_ms": 13.1508,
+          "mean_ms": 3.6324,
+          "throughput_ops": 275.298,
+          "sql_per_op": 5
+        }
+      },
+      "rows": {
+        "messages": 10030,
+        "tasks": 1000,
+        "jobs": 1000,
+        "leased": 8
+      },
+      "resource": {
+        "max_rss_kb": 111564,
+        "utime_s": 2.619,
+        "stime_s": 0.153
+      }
+    },
+    "opt-small.json": {
+      "scale": {
+        "messages": 100,
+        "tasks": 20
+      },
+      "repeat": 30,
+      "seed_seconds": 0.032,
+      "paths": {
+        "accept_message": {
+          "n": 30,
+          "p50_ms": 2.2061,
+          "p95_ms": 2.5643,
+          "p99_ms": 6.3134,
+          "mean_ms": 2.3695,
+          "throughput_ops": 422.036,
+          "sql_per_op": 7
+        },
+        "snapshot": {
+          "n": 30,
+          "p50_ms": 17.3574,
+          "p95_ms": 34.3601,
+          "p99_ms": 47.5797,
+          "mean_ms": 19.4954,
+          "throughput_ops": 51.294,
+          "sql_per_op": 46
+        },
+        "claim_job": {
+          "n": 30,
+          "p50_ms": 1.3947,
+          "p95_ms": 8.019,
+          "p99_ms": 14.9979,
+          "mean_ms": 3.1087,
+          "throughput_ops": 321.675,
+          "sql_per_op": 7.13
+        },
+        "project": {
+          "n": 30,
+          "p50_ms": 3.7677,
+          "p95_ms": 4.1999,
+          "p99_ms": 8.1013,
+          "mean_ms": 3.9416,
+          "throughput_ops": 253.704,
+          "sql_per_op": 6
+        },
+        "expire": {
+          "n": 30,
+          "p50_ms": 2.1562,
+          "p95_ms": 2.9278,
+          "p99_ms": 8.1288,
+          "mean_ms": 2.5045,
+          "throughput_ops": 399.274,
+          "sql_per_op": 5
+        }
+      },
+      "rows": {
+        "messages": 130,
+        "tasks": 20,
+        "jobs": 20,
+        "leased": 8
+      },
+      "resource": {
+        "max_rss_kb": 79108,
+        "utime_s": 1.293,
+        "stime_s": 0.056
+      }
+    },
+    "opt-sqlprofile.json": [
+      {
+        "sql": "SELECT settings.namespace, settings.key, settings.value, settings.updated_at  FROM settings  WHERE settings.namespace = %(pk_1)s::VARCHAR AND settings.key = %(pk_2)s::VARCHAR",
+        "ms": 0.299
+      },
+      {
+        "sql": "SELECT workers.id, workers.name, workers.labels, workers.capacity, workers.secret_hash, workers.revoked, workers.paused, workers.last_seen_at, workers.created_at  FROM workers  WHE",
+        "ms": 0.194
+      },
+      {
+        "sql": "SELECT pg_advisory_xact_lock(18270521)",
+        "ms": 0.157
+      },
+      {
+        "sql": "SELECT settings.namespace, settings.key, settings.value, settings.updated_at  FROM settings  WHERE settings.namespace = %(pk_1)s::VARCHAR AND settings.key = %(pk_2)s::VARCHAR",
+        "ms": 0.111
+      },
+      {
+        "sql": "SELECT count(*) AS count_1  FROM jobs  WHERE jobs.state = %(state_1)s::VARCHAR",
+        "ms": 0.338
+      },
+      {
+        "sql": "SELECT count(*) AS count_1  FROM jobs  WHERE jobs.state = %(state_1)s::VARCHAR AND jobs.worker_id = %(worker_id_1)s::VARCHAR",
+        "ms": 0.157
+      },
+      {
+        "sql": "SELECT jobs.step_id, jobs.slot_key, jobs.role_label, jobs.parent_job_id, jobs.brief_result, jobs.artifact_refs, jobs.workspace_path, jobs.id, jobs.task_id, jobs.iteration, jobs.sta",
+        "ms": 867.085
+      },
+      {
+        "sql": "SELECT tasks.model_policy, tasks.phase, tasks.progress_summary, tasks.working_state, tasks.dispatch_spec, tasks.wake_version, tasks.handled_version, tasks.wake_round, tasks.id, tas",
+        "ms": 0.632
+      },
+      {
+        "sql": "SELECT messages.id  FROM messages  WHERE messages.task_id = %(task_id_1)s::VARCHAR AND messages.role = %(role_1)s::VARCHAR AND messages.status IN (%(status_1_1)s::VARCHAR, %(status",
+        "ms": 1.097
+      },
+      {
+        "sql": "UPDATE tasks SET state = CASE WHEN state='waiting' THEN state ELSE 'working' END, updated_at = %(now)s WHERE id = %(tid)s",
+        "ms": 0.348
+      },
+      {
+        "sql": "INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) VALUES (%(id)s, %(tid)s, %(jid)s, 'job_leased', false, %(sum)s, CAST(%(det)",
+        "ms": 0.492
+      },
+      {
+        "sql": "UPDATE jobs SET state=%(state)s::VARCHAR, envelope=%(envelope)s::JSONB, fencing_token=%(fencing_token)s::INTEGER, worker_id=%(worker_id)s::VARCHAR, lease_token_hash=%(lease_token_h",
+        "ms": 0.438
+      },
+      {
+        "sql": "UPDATE workers SET last_seen_at=%(last_seen_at)s::TIMESTAMP WITH TIME ZONE WHERE workers.id = %(workers_id)s::VARCHAR",
+        "ms": 0.156
+      }
+    ],
+    "stability-opt.json": {
+      "minutes_requested": 31.0,
+      "elapsed_seconds": 92.35,
+      "cycles": 1200,
+      "errors": [
+        "ost recent call last):\n  File \"/workspace/pivot-kernel-qa-20261222/wt/optimized/tests/qa_kernel/stability_harness.py\", line 70, in main\n    print(json.dumps({\"cycles\": cycles, \"elapsed_s\": round(time.monotonic() - (deadline - args.minutes * 60), 1),\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/box/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/json/__init__.py\", line 234, in dumps\n    return cls(\n           ^^^^\nTypeError: JSONEncoder.__init__() got an unexpected keyword argument 'flush'\n",
+        "ost recent call last):\n  File \"/workspace/pivot-kernel-qa-20261222/wt/optimized/tests/qa_kernel/stability_harness.py\", line 70, in main\n    print(json.dumps({\"cycles\": cycles, \"elapsed_s\": round(time.monotonic() - (deadline - args.minutes * 60), 1),\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/box/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/json/__init__.py\", line 234, in dumps\n    return cls(\n           ^^^^\nTypeError: JSONEncoder.__init__() got an unexpected keyword argument 'flush'\n",
+        "ost recent call last):\n  File \"/workspace/pivot-kernel-qa-20261222/wt/optimized/tests/qa_kernel/stability_harness.py\", line 70, in main\n    print(json.dumps({\"cycles\": cycles, \"elapsed_s\": round(time.monotonic() - (deadline - args.minutes * 60), 1),\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/box/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/json/__init__.py\", line 234, in dumps\n    return cls(\n           ^^^^\nTypeError: JSONEncoder.__init__() got an unexpected keyword argument 'flush'\n",
+        "ost recent call last):\n  File \"/workspace/pivot-kernel-qa-20261222/wt/optimized/tests/qa_kernel/stability_harness.py\", line 70, in main\n    print(json.dumps({\"cycles\": cycles, \"elapsed_s\": round(time.monotonic() - (deadline - args.minutes * 60), 1),\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/box/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/json/__init__.py\", line 234, in dumps\n    return cls(\n           ^^^^\nTypeError: JSONEncoder.__init__() got an unexpected keyword argument 'flush'\n",
+        "ost recent call last):\n  File \"/workspace/pivot-kernel-qa-20261222/wt/optimized/tests/qa_kernel/stability_harness.py\", line 70, in main\n    print(json.dumps({\"cycles\": cycles, \"elapsed_s\": round(time.monotonic() - (deadline - args.minutes * 60), 1),\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/box/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/json/__init__.py\", line 234, in dumps\n    return cls(\n           ^^^^\nTypeError: JSONEncoder.__init__() got an unexpected keyword argument 'flush'\n",
+        "ost recent call last):\n  File \"/workspace/pivot-kernel-qa-20261222/wt/optimized/tests/qa_kernel/stability_harness.py\", line 70, in main\n    print(json.dumps({\"cycles\": cycles, \"elapsed_s\": round(time.monotonic() - (deadline - args.minutes * 60), 1),\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/box/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/json/__init__.py\", line 234, in dumps\n    return cls(\n           ^^^^\nTypeError: JSONEncoder.__init__() got an unexpected keyword argument 'flush'\n"
+      ],
+      "rows": {
+        "tasks": 1200,
+        "jobs": 1200,
+        "events": 3600,
+        "leased": 0,
+        "stuck": 0
+      },
+      "p50_ms": 25.90654000232462,
+      "p95_ms": 33.54248800314963,
+      "p99_ms": 40.41469599906122,
+      "throughput_cycles_per_s": 12.993
+    }
+  },
+  "stability": {
+    "requested_minutes": 31,
+    "status": "UNKNOWN (running at report time)",
+    "log": "evidence/perf/stability-opt.log",
+    "result": "evidence/perf/stability-opt.json"
+  },
+  "bugs": [
+    {
+      "id": "BUG-01",
+      "severity": "P0",
+      "category": "内核/Worker缺陷",
+      "status": "FAIL",
+      "summary": "Daily配置提议幂等重放永久409",
+      "component": "_apply_once无条件走claim导致applied/uncertain无法重放",
+      "evidence": "pivot_app/daily_config.py",
+      "fix": "evidence/qa-reg-opt.log;evidence/opt-backend-2.log:191",
+      "acceptance": "claim前读block;applied直接返回原结果;按operation_id幂等重放",
+      "null": [
+        "官方test_daily_proposal_claim_is_durable_and_preserves_siblings与qa_regressions两条同时PASS且execute仅调用一次"
+      ]
+    },
+    {
+      "id": "BUG-02",
+      "severity": "P1",
+      "category": "内核/门禁",
+      "status": "FAIL",
+      "summary": "shape棘轮189→191导致./pivot test shape FAIL",
+      "component": "scripts/check_shape.py",
+      "evidence": "evidence/shape-base.json;evidence/shape-opt.json",
+      "fix": "按AGENTS.md棘轮降违规或经审批更新baseline",
+      "acceptance": "./pivot test shape与./pivot check均为PASS"
+    },
+    {
+      "id": "BUG-03",
+      "severity": "P1",
+      "category": "内核/测试契约",
+      "status": "FAIL",
+      "summary": "4个新增后端官方测试失败",
+      "component": "pivot_ledger/jobs.py;guard.py;probes.py",
+      "evidence": "evidence/opt-backend-2.log:325;367;543",
+      "fix": "更新Store/GateRows替身语义或显式拒绝非SQL替身;test_scopes补真实lease_until/hash",
+      "acceptance": "4个测试确定性PASS且断言不变"
+    },
+    {
+      "id": "BUG-04",
+      "severity": "P2",
+      "category": "性能既存",
+      "status": "FAIL",
+      "summary": "大规模claim_job候选SELECT约870ms",
+      "component": "pivot_ledger/placement.py",
+      "evidence": "evidence/perf/opt-sqlprofile.json;evidence/perf/opt-claim-probe.json",
+      "fix": "复合索引或缩小候选窗口",
+      "acceptance": "10000/1000规模claim_job P50<100ms且SQL数不增加"
+    },
+    {
+      "id": "BUG-05",
+      "severity": "P2",
+      "category": "前端既存",
+      "status": "FAIL",
+      "summary": "2个前端单测失败两树相同",
+      "component": "frontend/src",
+      "evidence": "evidence/base-fast.log;evidence/opt-fast.log",
+      "fix": "清理既存断言与实现漂移",
+      "acceptance": "./pivot test frontend PASS"
+    },
+    {
+      "id": "BUG-06",
+      "severity": "P2",
+      "category": "后端既存",
+      "status": "FAIL",
+      "summary": "13个基线既存后端失败",
+      "component": "多模块",
+      "evidence": "evidence/base-backend-2.log",
+      "fix": "分别修OpenAPI快照/源码正则/色彩token/TLS上下文/darwin平台",
+      "acceptance": "./pivot test backend新增失败为0"
+    },
+    {
+      "id": "BUG-07",
+      "severity": "P3",
+      "category": "部署可测性",
+      "status": "FAIL",
+      "summary": "release --check --local在开发树被既有数据guard拒绝",
+      "component": "deploy/production.py",
+      "evidence": "evidence/release-check-opt.log",
+      "fix": "文档区分开发树build产物与真实安装槽位",
+      "acceptance": "隔离空目录与合成PG_VERSION两种情形符合设计"
+    },
+    {
+      "id": "BUG-08",
+      "severity": "P1",
+      "category": "验收覆盖",
+      "status": "BLOCKED",
+      "summary": "无真实Mac/CVM的安装升级回滚实测",
+      "component": "Mac machine 25f1c307-0794-4003-b33e-2969a24a33e9; CVM",
+      "evidence": "evidence/release-check-isolated.log",
+      "fix": "在真实Darwin arm64与隔离CVM上执行",
+      "acceptance": "三项均有真实执行日志"
+    }
+  ],
+  "deployment": {
+    "mac": {
+      "status": "BLOCKED",
+      "reason": "no real Darwin arm64 isolated execution; Mac 25f1c307-0794-4003-b33e-2969a24a33e9 untouched"
+    },
+    "cvm": {
+      "status": "BLOCKED",
+      "reason": "no production deployment; no changes to 8441/nginx/production DB"
+    },
+    "release_inputs": {
+      "pyproject_sha256": "8a0f264ed4971f5ce633dc1a1de91a454131ae1abeccffd2a9037dd6617d280b",
+      "frontend_lock_sha256": "f2a77eb1f37974f032da1cfc6ac3ffdd41160441d9b787c61473d6e83506baca",
+      "migrations": {
+        "0001_initial_9_tables.py": "d9bba634cfe8c325e867c8abb97e369c0ba30b942adbdd86b4b5d65c4013fceb",
+        "0002_jobs_available_at.py": "13ba5467e04c64a91586d66f02ddd34ff025fa9268538c83dbe2aac24824a166",
+        "0003_scopes.py": "8c657dfb771c091e944b4edf47e055f779c96436f7083a25585d9d95bda46330",
+        "0004_perf_indexes.py": "26d642d241383409baa23c02fa99e839bfb1a9171eaba114c8e2bbf2466c464a"
+      }
+    }
+  },
+  "artifacts": [
+    "FINAL-REPORT.md",
+    "FINAL-REPORT.json",
+    "BUGS.csv",
+    "evidence/",
+    "evidence/perf/",
+    "evidence/screenshots/"
+  ],
+  "test_branch": "test/pivot-kernel-full-regression",
+  "remote_sha": "see evidence/remote-sha.txt"
+}

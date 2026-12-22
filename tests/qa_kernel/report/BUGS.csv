@@ -1,0 +1,9 @@
+id,severity,category,status,summary,component,evidence,fix,acceptance
+BUG-01,P0,内核/Worker缺陷,FAIL,Daily配置提议幂等重放永久409,_apply_once无条件走claim导致applied/uncertain无法重放,pivot_app/daily_config.py,evidence/qa-reg-opt.log;evidence/opt-backend-2.log:191,claim前读block;applied直接返回原结果;按operation_id幂等重放,官方test_daily_proposal_claim_is_durable_and_preserves_siblings与qa_regressions两条同时PASS且execute仅调用一次
+BUG-02,P1,内核/门禁,FAIL,shape棘轮189→191导致./pivot test shape FAIL,scripts/check_shape.py,evidence/shape-base.json;evidence/shape-opt.json,按AGENTS.md棘轮降违规或经审批更新baseline,./pivot test shape与./pivot check均为PASS
+BUG-03,P1,内核/测试契约,FAIL,4个新增后端官方测试失败,pivot_ledger/jobs.py;guard.py;probes.py,evidence/opt-backend-2.log:325;367;543,更新Store/GateRows替身语义或显式拒绝非SQL替身;test_scopes补真实lease_until/hash,4个测试确定性PASS且断言不变
+BUG-04,P2,性能既存,FAIL,大规模claim_job候选SELECT约870ms,pivot_ledger/placement.py,evidence/perf/opt-sqlprofile.json;evidence/perf/opt-claim-probe.json,复合索引或缩小候选窗口,10000/1000规模claim_job P50<100ms且SQL数不增加
+BUG-05,P2,前端既存,FAIL,2个前端单测失败两树相同,frontend/src,evidence/base-fast.log;evidence/opt-fast.log,清理既存断言与实现漂移,./pivot test frontend PASS
+BUG-06,P2,后端既存,FAIL,13个基线既存后端失败,多模块,evidence/base-backend-2.log,分别修OpenAPI快照/源码正则/色彩token/TLS上下文/darwin平台,./pivot test backend新增失败为0
+BUG-07,P3,部署可测性,FAIL,release --check --local在开发树被既有数据guard拒绝,deploy/production.py,evidence/release-check-opt.log,文档区分开发树build产物与真实安装槽位,隔离空目录与合成PG_VERSION两种情形符合设计
+BUG-08,P1,验收覆盖,BLOCKED,无真实Mac/CVM的安装升级回滚实测,Mac machine 25f1c307-0794-4003-b33e-2969a24a33e9; CVM,evidence/release-check-isolated.log,在真实Darwin arm64与隔离CVM上执行,三项均有真实执行日志
