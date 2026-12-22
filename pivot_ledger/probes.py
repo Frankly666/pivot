@@ -2,7 +2,7 @@
 from sqlalchemy import select
 from pivot_ledger import schema as S
 from pivot_ledger.coordination import event
-from pivot_ledger.guard import reuse_or_open_gate
+from pivot_ledger.guard import current_lease, reuse_or_open_gate
 from pivot_ledger.jobs import resume
 from pivot_ledger.types import utcnow
 
@@ -11,7 +11,7 @@ def apply(ledger, jid, token, verdict, reason):
     with ledger._tx() as db:
         task = db.scalar(select(S.Task).join(S.Job).where(S.Job.id==jid).with_for_update(of=S.Task))
         job = db.get(S.Job,jid,with_for_update=True)
-        if not job or job.state!='leased' or token!=job.fencing_token:
+        if not job or token != job.fencing_token or not current_lease(job, utcnow()):
             return True
         if verdict=='on_track':
             event(db,task,'probe_review',reason,job,verdict=verdict)

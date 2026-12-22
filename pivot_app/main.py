@@ -85,7 +85,7 @@ def create_app(
     app.state.release_fence = release_fence
     app.state.release_runtime_ready = release_fence is None
     app.state.release_sibling_ready = release_fence is None
-    app.state.worker_wake = {"gen": 0, "event": asyncio.Event()}
+    app.state.worker_wake = {"event": asyncio.Event()}
 
     def _release_identity() -> dict[str, str]:
         """Expose the immutable build identity when this slot was published.
@@ -173,7 +173,6 @@ def _runtime(cfg, ledger, runner, terminals, feedback, local_worker):
 
         def wake_workers() -> None:
             state = _app.state.worker_wake
-            state["gen"] += 1
             prev = state["event"]
             state["event"] = asyncio.Event()
             prev.set()
@@ -185,8 +184,11 @@ def _runtime(cfg, ledger, runner, terminals, feedback, local_worker):
         async def _expire_loop() -> None:
             while True:
                 try:
-                    ledger.expire()
-                    AttachmentStore(ledger, cfg).expire()
+                    report = await asyncio.to_thread(ledger.expire)
+                    bus = _app.state.bus
+                    for task_id, channel in report.changed_cards:
+                        await asyncio.to_thread(bus.projector.publish, bus, task_id, channel, gates=True)
+                    await asyncio.to_thread(AttachmentStore(ledger, cfg).expire)
                     terminals.expire()
                     await runner.recover()
                 except Exception:
@@ -216,7 +218,8 @@ def _runtime(cfg, ledger, runner, terminals, feedback, local_worker):
             coordinator.cancel()
             compression.cancel()
             await asyncio.gather(task, coordinator, compression, inbox, schedules, return_exceptions=True)
-            ledger.dispose()
+            await runner.close()
+        ledger.dispose()
 
     return lifespan
 

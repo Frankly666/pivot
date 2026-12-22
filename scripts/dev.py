@@ -364,6 +364,9 @@ def main():
         return tests(["fast", *args])
     if action == "test":
         return tests(args)
+    if action == "release" and "--check" in args:
+        # The controller preflight is stdlib-only. Do not install or rebuild on a check.
+        return subprocess.call([sys.executable, "-I", "scripts/pivot_production_release.py", action, *args])
     if action in {"build", "release"}:
         prepare()
         return subprocess.call([PY, "scripts/pivot_production_release.py", action, *args])

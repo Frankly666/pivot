@@ -168,7 +168,7 @@ def _apply_model(ctx, payload, _block):
     model = payload.get("model")
     if ctx["catalog"] is None or not ctx["catalog"].is_verified_model(model):
         raise LedgerError("invalid_model", "所选模型已不在已验证目录中，请刷新模型目录后重试。", status=422)
-    ctx["ledger"].upsert_setting("model", "router", {"id": model})
+    ctx["ledger"].upsert_setting_in_tx(ctx["db"], "model", "router", {"id": model})
     return f"主脑模型已切换为 {model}。"
 
 
@@ -180,28 +180,29 @@ def _apply_executor(ctx, payload, _block):
     for key in ("model", "fallback_model"):
         if key in updates and (ctx["catalog"] is None or not ctx["catalog"].is_verified_model(updates[key])):
             raise LedgerError("invalid_model", f"{key} 已不在已验证目录中。", status=422)
-    current = _profile_payload(ctx["ledger"])["profiles"][cls]
+    row = ctx["db"].get(S.Setting, ("executor", cls), with_for_update=True)
+    current = (row.value if row else None) or onboarding.default_profile()
     merged = {k: current.get(k) for k in ProfileReq.model_fields}
     merged.update(updates)
     validated = ProfileReq.model_validate(merged).model_dump(mode="json")
-    ctx["ledger"].upsert_setting("executor", cls, {**validated, "updated_at": utcnow().isoformat()})
+    ctx["ledger"].upsert_setting_in_tx(ctx["db"], "executor", cls, {**validated, "updated_at": utcnow().isoformat()})
     return f"已更新 {EXECUTOR_LABELS.get(cls, cls)} 配置。"
 
 
 def _apply_paused(ctx, payload, block):
     paused = bool(payload.get("paused"))
-    ctx["ledger"].set_runtime(f"cfg_{block['id']}", paused=paused)
-    ctx["bus"].publish("runtime", {"paused": paused})
+    ctx["ledger"].set_runtime_in_tx(ctx["db"], f"cfg_{block['id']}", paused=paused)
     return "已暂停后台调度。" if paused else "已恢复后台调度。"
 
 
 def _apply_capability(ctx, payload, _block):
     kind, slug = str(payload.get("kind") or ""), str(payload.get("slug") or "")
-    record = _read_capability(ctx["ledger"], kind, slug)
+    row = ctx["db"].get(S.Setting, (CAPABILITY_NS, capability_key(kind, slug)), with_for_update=True)
+    record = dict(row.value or {}) if row is not None else None
     if record is None:
         raise LedgerError("not_found", f"能力 {kind}/{slug} 已不存在。", status=404)
     record.update({k: bool(v) for k, v in dict(payload.get("updates") or {}).items() if k in ("enabled", "auto_attach")})
-    ctx["ledger"].upsert_setting(CAPABILITY_NS, capability_key(kind, slug), record)
+    ctx["ledger"].upsert_setting_in_tx(ctx["db"], CAPABILITY_NS, capability_key(kind, slug), record)
     return f"已更新能力「{record.get('name') or slug}」。"
 
 

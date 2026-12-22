@@ -27,6 +27,15 @@ def check_plan(decision, text):
     rows = decision.dispatches if isinstance(decision, Answer) else []
     if len(rows) < 2:
         return None
+    # Only reject exact duplicates inside one plan. Distinct roles, inputs,
+    # dependencies and requests may intentionally share a goal.
+    seen = set()
+    for row in rows:
+        key = (row.plugin, row.title.strip(), row.goal.strip(), row.continue_task,
+               row.after_task, tuple(row.after_tasks), tuple(row.references), row.priority)
+        if key in seen:
+            return '同一计划出现完全重复的派单。请移除重复项并校正依赖。若确需两份，请明确各自的用途。'
+        seen.add(key)
     req = manifest(text, '')
     combined = '\n'.join(d.title + ' ' + d.goal for d in rows)
     if req['documents'] and values(text) - values('\n'.join(d.goal for d in rows)):

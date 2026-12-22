@@ -32,6 +32,7 @@ from pivot_worker.executors import (
 from pivot_worker.guardrails import apply_git_boundary_config, ensure_boundary_guard_shims, strip_control_plane_secrets
 from pivot_worker.procguard import ChildGroupRegistry, ChildRecordStore, JobChild, kill_group_if_ours, reap_orphans, spawn_contained, start_guardian, stop_guardian
 from pivot_worker.protocol import WorkerHttpClient
+from pivot_worker.receipt import replay_pending, send_terminal, submit_completion
 from pivot_worker.terminal import TerminalManager
 from pivot_worker.watchdog import WatchdogMonitor
 from pivot_worker.workspace import materialize_claude_config, prepare_workspace, worktree_for
@@ -163,6 +164,9 @@ class _Heartbeat(threading.Thread):
 
     def _signals(self) -> list[dict[str, Any]]:
         acks = [self._send("heartbeat", "心跳", {"headline": "心跳", "points": [], "risks": []})]
+        if _is_refused(acks[0]) or self._proc.poll() is not None:
+            # Do not send a progress signal after refusal or while uploading after exit.
+            return acks
         if self._watchdog.last_output_at != self._epoch:  # new output restarts the silence window
             self._epoch, self._warned = self._watchdog.last_output_at, False
         warn = self._watchdog.check_silence()
@@ -184,9 +188,12 @@ class _Heartbeat(threading.Thread):
             if refused is None:
                 return True
             self.refusal = refused
-        with self._lock:
-            self._adapter.cancel(self._proc)
+        # Cancellation releases the stream reader. Publish the refusal first so
+        # EOF cannot race ahead and be reported as a separate terminal failure.
         self.halt.set()
+        with self._lock:
+            if self._proc.poll() is None:
+                self._adapter.cancel(self._proc)
         return False
 
 
@@ -243,6 +250,7 @@ class WorkerHost:
 
     def run_once(self, *, wait_s: int = 0) -> bool:
         self.io.start()
+        replay_pending(self.cfg, self.client)
         job = self._claim(wait_s)
         if not job:
             return False
@@ -392,7 +400,12 @@ class WorkerHost:
             roots = (workspace, self.cfg.project_root, self.cfg.state_dir)
             summary, question = without_local_roots(summary, *roots), without_local_roots(question, *roots)
             detail = evidence_detail(detail, *roots)
-        ack = self.client.send_event(_make_event(job, kind, summary, detail, question=question, artifacts=artifacts, session_id=detail.get("session_id")), lease_token=lease)
+        event = _make_event(job, kind, summary, detail, question=question, artifacts=artifacts,
+                            session_id=detail.get("session_id"))
+        if kind in FINAL_KINDS:
+            ack = send_terminal(self.cfg, self.client, event, lease)
+        else:
+            ack = self.client.send_event(event, lease_token=lease)
         for c in ack.get("commands") or []:
             if c.get("kind") == "inject" and self.on_inject:
                 self.on_inject(str((c.get("payload") or {}).get("text") or ""))
@@ -470,7 +483,6 @@ class WorkerHost:
                     self.client.stage_git_snapshot(evidence, job=job, lease_token=lease)
             except (ImportError, OSError, RuntimeError, ValueError, subprocess.SubprocessError):
                 print("Git evidence unavailable; ordinary receipt unchanged", flush=True)
-        from pivot_worker.receipt import submit_completion
         return submit_completion(self._send, self._refuse, job, lease, final, refs, artifacts)
 
     @staticmethod
@@ -530,7 +542,6 @@ class WorkerHost:
                     if _is_refused(receipt):
                         return receipt
             final, ack = self._stream(job, lease, adapter, proc, watchdog, outbox, beat)
-            beat.stop()
             if _is_refused(ack):
                 return ack
             if beat.halt.is_set():
@@ -544,6 +555,8 @@ class WorkerHost:
                     workspace = Path(child.workspace)
                 except OSError:
                     pass  # An unverified process group isn't eligible for capture.
+            if beat.halt.is_set():
+                return beat.refusal
             return self._report(job, lease, final, rc, extra_artifacts, final_workspace=workspace)
         finally:
             beat.stop()

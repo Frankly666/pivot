@@ -14,7 +14,7 @@ from fastapi.requests import HTTPConnection
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
-from pivot_app.actions import ActionProjector, ActionReq, ActionResult, GateResolutionCard, TaskCard, bind, resolve_gate_action, run_action
+from pivot_app.actions import ActionProjector, ActionReq, ActionResult, GateResolutionCard, TaskCard, bind, followup_spec, resolve_gate_action, run_action
 from pivot_app.attachments import AttachmentStore, MAX_ATTACHMENT_BYTES
 from pivot_app.blobs import DIGEST, verified_blob
 from pivot_app.api.coding_projects import choose_project, private_web
@@ -23,11 +23,10 @@ from pivot_app.plugin import PluginRegistry
 from pivot_app.runner import TurnRunner
 from pivot_app.settings import AppSettings
 from pivot_app.sse import EventBus
-from pivot_ledger import Ledger, LedgerError, TaskSpec
+from pivot_ledger import Ledger, LedgerError
 from pivot_ledger import schema as S
-from pivot_ledger.repo_pin import valid_pin
 from pivot_ledger.types import MessageView
-from pivot_ledger.views import card_messages, get_task, list_tasks, list_workers, snapshot, user_snapshot
+from pivot_ledger.views import card_messages, get_task, list_tasks, list_workers, snapshot, user_messages, user_snapshot
 
 
 from pivot_app.api.contracts import (
@@ -65,16 +64,6 @@ def _owned_task(ledger: Ledger, task_id: str, session_id: str) -> S.Task:
         return task
 
 
-def _task_repo_pin(ledger: Ledger, task: S.Task) -> dict[str, str] | None:
-    """Read the immutable project pin from the task's latest frozen job."""
-    if task.repo is None:
-        return None
-    with ledger.readonly() as db:
-        job = db.scalars(select(S.Job).where(S.Job.task_id == task.id).order_by(S.Job.created_at.desc())).first()
-    pin = (job.envelope or {}).get("repo") if job is not None else None
-    return pin if valid_pin(pin) and pin["key"] == task.repo else None
-
-
 def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, router_settings: AppSettings, *, catalog: ModelCatalog | None = None, local_worker=None) -> None:
     @router.post("/messages", response_model=MessageReceipt)
     async def post_message(req: PostMessageReq, bg: BackgroundTasks, request: Request) -> dict[str, Any]:
@@ -88,29 +77,24 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
             raise HTTPException(403, "云端工作台仅接受主人 Web 会话")
         pin = choose_project(request, router_settings, req)
         sid = derive_session_id(req.channel, req.peer_id)
-        with ledger.readonly() as db:
-            existing = db.scalars(select(S.Message).where(S.Message.session_id == sid, S.Message.client_message_id == req.client_message_id)).first()
-        mv = _call(ledger.accept_message, sid, req.client_message_id, req.text, channel=req.channel, peer_id=req.peer_id, task_ref=req.task_ref, attachments=[ref.model_dump() for ref in req.attachments], model=selected_model(ledger, router_settings), worker_model=req.worker_model, priority=req.priority, project_key=req.project_key, repo_pin=pin)
-        if existing is None:
+        accepted = await asyncio.to_thread(
+            _call, ledger.accept_message_with_receipt, sid, req.client_message_id, req.text,
+            channel=req.channel, peer_id=req.peer_id, task_ref=req.task_ref,
+            attachments=[ref.model_dump() for ref in req.attachments],
+            model=selected_model(ledger, router_settings), worker_model=req.worker_model,
+            priority=req.priority, project_key=req.project_key, repo_pin=pin)
+        mv = accepted.view
+        if not accepted.duplicate:
             bus.publish("message", {"message": mv.model_dump(mode="json")}, session_id=sid, channel=req.channel)
         if mv.status in {"pending", "processing"} and mv.turn_id:
             runner.schedule(mv.turn_id, session_id=sid, channel=req.channel)
-        return {"message_id": mv.id, "session_id": sid, "client_message_id": mv.client_message_id, "turn_id": mv.turn_id, "status": mv.status, "duplicate": existing is not None}
+        return {"message_id": mv.id, "session_id": sid, "client_message_id": mv.client_message_id, "turn_id": mv.turn_id, "status": mv.status, "duplicate": accepted.duplicate}
 
     @router.post("/turns/abort", response_model=TurnAbortResult)
     async def abort_turn(turn_id: str = Query(min_length=1), sid: str = Depends(derive_session_id)) -> dict[str, Any]:
-        # async route: runner.schedule() needs the running loop, not FastAPI's thread pool.
-        # The stop request goes through the ledger first; only it decides whether this route
-        # publishes the aborted pair. process()'s cancel branch then commits without republishing.
-        stopped, changed = await asyncio.to_thread(_call, ledger.request_turn_stop_once, turn_id, sid)
-        if changed:
-            runner.request_stop(turn_id)
-            bus.publish("message", {"message": stopped.model_dump(mode="json")}, session_id=sid, channel=stopped.channel)
-            bus.publish("turn", {"phase": "end", "turn_id": turn_id, "status": "aborted", "task_ids": []}, session_id=sid, channel=stopped.channel)
-            runner.claim_next(sid)
-        return {"aborted": stopped.status == "aborted", "status": stopped.status, "turn_id": turn_id, "session_id": sid}
+        return await stop_daily(ledger, runner, bus, sid, turn_id, call=_call)
 
-    from pivot_app.api.daily import register
+    from pivot_app.api.daily import register, stop_daily
     register(router, ledger, runner, bus, router_settings, derive_session_id, _call, abort_turn,
              catalog=catalog, plugins=plugins, local_worker=local_worker)
 
@@ -150,7 +134,7 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
                 response.headers["Cache-Control"] = "no-store"
                 msgs = card_messages(db, sid, task_id)
             else:
-                msgs = user_snapshot(db, sid)["messages"]
+                msgs = user_messages(db, sid)
             return [m for m in msgs if m["id"] != before] if before else msgs
 
 
@@ -240,19 +224,8 @@ def _register_task_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
         lp = plugins.get(req.plugin)
         if lp is None:
             raise HTTPException(status_code=422, detail=f"unknown plugin: {req.plugin}")
-        # A coding follow-up remains in the same registered repository.  The
-        # parent task is the only trusted source of that immutable pin.  Do
-        # not accept a path or a client-supplied replacement here.
-        inherited_pin = _task_repo_pin(ledger, parent)
-        spec_kwargs = dict(
-            title=req.title, goal=req.goal, plugin=req.plugin, after_task=task_id,
-            session_id=sid, access=lp.manifest.access, requires=tuple(lp.manifest.requires),
-            plugin_sha256=lp.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{lp.manifest.name}/{lp.sha256}.tar",
-        )
-        if lp.manifest.access == "worktree":
-            if isinstance(inherited_pin, dict) and parent.repo is not None:
-                spec_kwargs.update(repo=parent.repo, repo_pin=inherited_pin)
-        created = _call(ledger.create_task, req.command_id or f"fu_{uuid.uuid4().hex[:12]}", TaskSpec(**spec_kwargs), require_repo_pin=True)  # type: ignore[arg-type]
+        child = followup_spec(ledger, parent, lp, req.title, req.goal)
+        created = _call(ledger.create_task, req.command_id or f"fu_{uuid.uuid4().hex[:12]}", child, require_repo_pin=True)
         return projector.publish(bus, created.id)
 
     coding_projects = getattr(settings, "coding_projects", None)

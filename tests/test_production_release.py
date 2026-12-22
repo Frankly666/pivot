@@ -372,3 +372,27 @@ def test_stop_escalates_to_sigkill_after_graceful_timeout(slots, monkeypatch):
     host.stop("8441", slots.old)
     assert signals == [(4242, host.signal.SIGTERM), (4242, host.signal.SIGKILL)]
     assert not pidfile.exists()
+
+
+def test_preflight_distinguishes_uninitialized_from_detached_data(slots, monkeypatch):
+    empty = slots.root / "empty"
+    for name, path in {"CURRENT": "current", "SLOTS": "slots", "STATE": "state",
+                       "PG": "pg", "CONFIG": "config", "JOURNAL": "journal"}.items():
+        monkeypatch.setattr(host, name, empty / path)
+    with pytest.raises(RuntimeError, match="initial_install_required"):
+        host.preflight(host.API)
+    assert not empty.exists()
+    host.PG.mkdir(parents=True)
+    previous = host.PG / "PG_VERSION"
+    previous.write_text("16")
+    with pytest.raises(RuntimeError, match="existing_data_without_live_slot"):
+        host.preflight(host.API)
+    assert previous.read_text() == "16" and not host.CURRENT.exists()
+
+
+def test_manifest_input_mismatch_leaves_previous_slot_live(slots):
+    archive = make_archive(slots.root)
+    slots.candidate.update(artifact_sha256=host.digest(archive), inputs=cli.release_inputs(cli.ROOT))
+    with pytest.raises(RuntimeError, match="release_inputs_mismatch"):
+        host.unpack(archive, slots.candidate)
+    assert host.CURRENT.resolve() == slots.old and not slots.new.exists()

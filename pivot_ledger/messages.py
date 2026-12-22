@@ -243,11 +243,15 @@ def _warn_skipped_leases(first_turn_hash: str, count: int, hour: int) -> None:
 
 
 def recoverable_turns(db: Session, session_id: str | None = None) -> list[str]:
+    return [turn_id for turn_id, _, _ in recoverable_entries(db, session_id)]
+
+
+def recoverable_entries(db: Session, session_id: str | None = None) -> list[tuple[str, str, str]]:
     """Recoverable turns across all sessions, or only those that belong to `session_id`."""
     stmt = select(S.Message).where(S.Message.role.in_(("user", "wake")), S.Message.status.in_(("pending", "processing")))
     if session_id is not None:
         stmt = stmt.where(S.Message.session_id == session_id)
-    rows = db.scalars(stmt.order_by(S.Message.created_at)).all()
+    rows = db.scalars(stmt.order_by(S.Message.created_at, S.Message.id)).all()
     turn_ids = [row.turn_id for row in rows if row.turn_id]
     owners: dict[str, S.Setting] = {}
     if turn_ids:
@@ -262,7 +266,7 @@ def recoverable_turns(db: Session, session_id: str | None = None) -> list[str]:
             continue
         owner = owners.get(row.turn_id)
         if row.status == "pending" and owner is None:
-            result.append(row.turn_id)
+            result.append((row.turn_id, row.session_id, row.channel))
             continue
         # Corrupt historical metadata is not proof of expiry. Leave that turn untouched
         # without blocking pending or overdue turns in other conversations.
@@ -275,7 +279,7 @@ def recoverable_turns(db: Session, session_id: str | None = None) -> list[str]:
         if deadline is None or deadline.tzinfo is None:
             skipped.append(row.turn_id)
         elif deadline <= now:
-            result.append(row.turn_id)
+            result.append((row.turn_id, row.session_id, row.channel))
     if skipped:
         _warn_skipped_leases(sha256_text(skipped[0])[:12], len(skipped), int(now.timestamp() // 3600))
     return result

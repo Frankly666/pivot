@@ -7,12 +7,13 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import and_, false, func, or_, select, text, update
+from sqlalchemy import and_, bindparam, false, func, or_, select, text, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
 from pivot_ledger.equipment import equipment_digest
-from pivot_ledger.guard import approval_params, gate_params_hash
+from pivot_ledger.guard import approval_params, awaiting_verification, gate_params_hash
 from pivot_ledger.repo_pin import task_pin
 from pivot_ledger.types import ClaimResult, canonical_json, sha256_text, utcnow
 
@@ -106,6 +107,14 @@ def _lease_matched_job(db: Session, worker: S.Worker, job: S.Job, task: S.Task, 
     return ClaimResult(job_id=job.id, task_id=task.id, lease_token=lease_token, envelope=env)
 
 
+def _eligible_requirements(labels):
+    """Invert the same label predicate as the post-lock check, including exact labels."""
+    names = set(PLATFORM_REQUIREMENTS)
+    for key, value in labels.items():
+        names.update((key, f"{key}={value}"))
+    return sorted(name for name in names if _labels_match([name], labels))
+
+
 def _candidates(worker_id, now, compatible, labels, pinned_repos=None):
     # Filter before LIMIT so a busy card cannot starve other cards.
     waiting = select(S.Message.id).where(
@@ -116,10 +125,15 @@ def _candidates(worker_id, now, compatible, labels, pinned_repos=None):
         .join(S.Task, S.Job.task_id == S.Task.id)
         .where(S.Job.state == "pending", S.Job.available_at <= now, ~waiting,
                S.Task.state.in_(("queued", "waiting", "working")))
-        .order_by(S.Task.priority.asc(), (S.Job.worker_id == worker_id).desc(), S.Job.created_at.asc())
+        .where(S.Job.requires.contained_by(bindparam("eligible_caps", _eligible_requirements(labels), type_=JSONB)),
+               ~S.Task.dispatch_spec.contains({"intent_pending": True}))
+        .order_by(S.Task.priority.asc(), (S.Job.worker_id == worker_id).desc().nulls_last(),
+                  S.Job.created_at.asc(), S.Job.id.asc())
         .with_for_update(of=[S.Task, S.Job], skip_locked=True)
         .limit(20)
     )
+    if labels.get("readonly_only"):
+        stmt = stmt.where(S.Task.access == "readonly")
     # Linux-only jobs must not fill a Mac's whole candidate window (or vice versa).
     for req in PLATFORM_REQUIREMENTS:
         if not platform_matches(req, labels):
@@ -154,8 +168,8 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None,
     worker = db.get(S.Worker, worker_id)
     if worker is None or worker.revoked or worker.paused:
         return ClaimResult()
-    now = now or utcnow()
     db.execute(text("SELECT pg_advisory_xact_lock(18270521)"))
+    checked_at = now or utcnow()
     active = select(func.count()).select_from(S.Job).where(S.Job.state == 'leased')
     policy = db.get(S.Setting, ('runtime', 'policy'))
     quota = int(policy.value.get('max_concurrent', 8)) if policy else 8
@@ -166,9 +180,9 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None,
         return ClaimResult()
     if reported_os is not None and reported_os != labels.get("os", ""):
         return ClaimResult()
-    worker.last_seen_at = now
+    worker.last_seen_at = checked_at
     compatible = input_only is True and labels.get("input_only_v1") is True
-    candidates = db.scalars(_candidates(worker_id, now, compatible, labels, pinned_repos)).all()
+    candidates = db.scalars(_candidates(worker_id, checked_at, compatible, labels, pinned_repos)).all()
     task_ids = {job.task_id for job in candidates}
     if len(task_ids) == 1:
         only_id = next(iter(task_ids))
@@ -196,6 +210,8 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None,
             continue
         if (labels.get("readonly_only") and task.access != "readonly") or not _repo_allowed(task, job, pinned_repos):
             continue
+        if task.access != "readonly" and task.dispatch_spec and awaiting_verification(db, task.id):
+            continue
         if not _labels_match(list(job.requires or []), labels):
             continue
         up_ok, upstream = _upstream_done(db, task.after_task_id)
@@ -206,11 +222,10 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None,
             task.blocker = task.next_action = blocker
             task.state, job.state = 'waiting', 'blocked'
             reuse_or_open_gate(db, session_id=task.session_id, task_id=task.id, kind='clarify',
-                               payload={'question':task.blocker, 'job_id':job.id}, now=now)
+                               payload={'question':task.blocker, 'job_id':job.id}, now=checked_at)
             continue
         if up_ok and _external_approved(db, task, job):
-            return _lease_matched_job(db, worker, job, task, upstream, now)
-    db.info["skip_worker_wake"] = True
+            return _lease_matched_job(db, worker, job, task, upstream, now or utcnow())
     return ClaimResult()
 
 

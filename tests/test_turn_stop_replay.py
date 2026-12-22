@@ -154,3 +154,35 @@ async def test_abort_interrupts_scheduled_work_without_a_second_publication():
         ("turn", "end"),
     ]
     assert store.row.status == "aborted" and len(store.added) == 1
+
+
+async def test_shutdown_and_lost_lease_do_not_synthesize_user_stop():
+    for losing_lease in (False, True):
+        store = RowLedger("processing")
+        client, runner, bus = _app(store)
+        store.claim_turn = lambda *_: NS(message=store.row, attempt=1, batch=[], version=0)
+        store.commit_stopped_turn = Mock()
+        runner._stream_fn = Mock()
+        started = asyncio.Event()
+
+        async def wait_for_stop(*_):
+            started.set()
+            await asyncio.Event().wait()
+
+        runner._execute_message = wait_for_stop
+        async with client:
+            runner.schedule("t")
+            active = runner._active["t"]
+            await asyncio.wait_for(started.wait(), 2)
+            if losing_lease:
+                from unittest.mock import AsyncMock, patch
+                store.renew_turn_lease = Mock(return_value=False)
+                with patch("pivot_app.runner.asyncio.sleep", AsyncMock()):
+                    await runner._renew_while_running("t", runner._owner, 1, active)
+            else:
+                await runner.close()
+            await asyncio.wait_for(active, 2)
+        assert store.row.status == "processing" and not store.added
+        store.commit_stopped_turn.assert_not_called()
+        assert not runner._active and not runner._aborts
+        assert [(e.event, e.data.get("phase")) for e in bus.after(0)] == [("turn", "start")]

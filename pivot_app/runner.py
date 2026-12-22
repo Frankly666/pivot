@@ -9,6 +9,8 @@ from collections.abc import AsyncIterator, Callable
 from datetime import datetime
 from typing import Any
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from pivot_loop import run_turn
 from pivot_tools.lookup import make_lookup_tool
 from pivot_ai import StreamEvent, StreamFn, make_anthropic_stream_fn
@@ -28,7 +30,7 @@ from pivot_ledger import Ledger, LedgerError
 from pivot_ledger import schema as S
 from pivot_ledger.attachments import attachment_meta
 from pivot_ledger.turn_commit import TurnCommit, TurnPublication
-from pivot_ledger.views import snapshot as ledger_snapshot
+from pivot_ledger.views import preferences
 
 logger = logging.getLogger("pivot_app.runner")
 
@@ -126,6 +128,7 @@ class TurnRunner:
         self._active: dict[str, asyncio.Task[None]] = {}
         self._lookup_activity: dict[str, LookupActivity] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._closing = False
         self._owner = f"runner_{uuid.uuid4().hex[:12]}"
         self._catalog = catalog or ModelCatalog(settings)
         self._cloud = bool(getattr(settings, "cloud_origin", ""))
@@ -278,7 +281,7 @@ class TurnRunner:
             stream_fn, config_error = self._turn_stream(next((str(block["id"]) for block in message.blocks if block.get("kind") == "model"), None))
         plan = TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply=config_error or "")
         reasoning: dict[str, Any] | None = None
-        heartbeat = asyncio.create_task(self._renew_while_running(turn_id, owner, attempt))
+        heartbeat = asyncio.create_task(self._renew_while_running(turn_id, owner, attempt, asyncio.current_task()))
         started = time.monotonic()
         usage: dict[str, Any] = {}
         try:
@@ -294,7 +297,8 @@ class TurnRunner:
                         from pivot_app.coordinator import decide
                         plan,usage,reasoning = await asyncio.wait_for(decide(self,message,stream_fn,owner,attempt),120)
                     else:
-                        plan, usage, reasoning = await self._execute_message(turn_id, message, stream_fn, owner, attempt)
+                        plan, usage, reasoning = await asyncio.wait_for(
+                            self._execute_message(turn_id, message, stream_fn, owner, attempt), 120)
                 except ModelCallError as exc:
                     plan.reply = "本回合已停止，未派单。" if str(exc) == "turn_stopped" else _model_failure_message(str(exc))
                     plan.stopped = str(exc) == "turn_stopped"
@@ -323,26 +327,28 @@ class TurnRunner:
             plan.usage = {**usage, "duration_ms": int((time.monotonic() - started) * 1000)}
             plan.reasoning = reasoning
             plan.batch,plan.version = claimed.batch,claimed.version
+            # A renewal after a successful commit would see a terminal row and
+            # could cancel publication. The commit checks the owner under lock.
+            heartbeat.cancel()
             publication = await self._commit_decision(plan, claimed)
             publish_turn(self._bus, session_id, channel, turn_id, publication)
             return publication
         except asyncio.CancelledError:
-            # request_stop() cancels this task in flight *after* request_turn_stop set the row to
-            # aborted and the abort route published message(aborted)+turn(end). Commit the stop
-            # ownership-wise, but publish nothing: a second pair would double-fire the same SSE.
-            await asyncio.to_thread(self._ledger.commit_stopped_turn, turn_id, owner, attempt)
+            # Only the stop route records user intent. Lease loss and shutdown
+            # leave unfinished input recoverable after the current deadline.
             return None
-        except LedgerError:
-            if await asyncio.to_thread(self._ledger.turn_stop_requested, turn_id, session_id):
-                stopped = await asyncio.to_thread(self._ledger.commit_stopped_turn, turn_id, owner, attempt)
-                if stopped is not None:
-                    publish_turn(self._bus, session_id, channel, turn_id, TurnPublication(status="aborted", messages=[stopped.model_dump(mode="json")]))
+        except LedgerError as exc:
+            if exc.code != "stale_turn_owner" and not await asyncio.to_thread(
+                    self._ledger.turn_stop_requested, turn_id, session_id):
+                raise
             return None
         finally:
             heartbeat.cancel()
-            self._aborts.pop(turn_id, None)
-            self._active.pop(turn_id, None)
-            self.claim_next(session_id)
+            if self._active.get(turn_id) in (None, asyncio.current_task()):
+                self._aborts.pop(turn_id, None)
+                self._active.pop(turn_id, None)
+            if not self._closing:
+                self.claim_next(session_id)
 
     async def _commit_decision(self, plan, claimed):
         turn_id, owner, attempt = plan.turn_id, plan.owner, plan.attempt
@@ -360,11 +366,29 @@ class TurnRunner:
             publication = await asyncio.to_thread(self._ledger.commit_turn,failure)
         return publication
 
-    async def _renew_while_running(self, turn_id: str, owner: str, attempt: int) -> None:
+    async def _renew_while_running(self, turn_id, owner, attempt, running) -> None:
         while True:
             await asyncio.sleep(30)
-            if not await asyncio.to_thread(self._ledger.renew_turn_lease, turn_id, owner, attempt):
+            try:
+                renewed = await asyncio.wait_for(
+                    asyncio.to_thread(self._ledger.renew_turn_lease, turn_id, owner, attempt), 15)
+            except (TimeoutError, OSError, SQLAlchemyError):
+                # The total inference deadline is below the original 300s lease.
+                # A transient DB error alone is not proof of lost ownership.
+                logger.warning("Turn renewal unavailable for %s attempt %s", turn_id, attempt, exc_info=True)
+                continue
+            if not renewed:
+                if running is not None and not running.done():
+                    running.cancel()
                 return
+
+    async def close(self):
+        self._closing = True
+        running = list(self._active.values())
+        for task in running:
+            task.cancel()
+        if running:
+            await asyncio.gather(*running, return_exceptions=True)
 
     async def _execute_message(self, turn_id: str, message, stream_fn: StreamFn, owner: str, attempt: int) -> tuple[TurnCommit, dict[str, Any], dict[str, Any] | None]:
         if (self._cloud and getattr(self._settings, "intranet_ingress_uid", None) is not None and message.channel == "web"
@@ -377,14 +401,14 @@ class TurnRunner:
             decision, usage, reasoning = await self._model_decision(PROMPT, message.text, turn_id, stream_fn)
             return review_plan(self, decision, message, owner, attempt), usage, reasoning
         with self._ledger.readonly() as db:
-            snap = ledger_snapshot(db, message.session_id)
+            prefs = preferences(db)
             handles = handles_from_message(message)
             attachments = [attachment_meta(db, handle, session_id=message.session_id) or {} for handle in handles] if handles else None
         projection = await asyncio.to_thread(self._ledger.project, message.session_id, current_text=message.text, current_message_id=message.id)
         target = await asyncio.to_thread(target_summary, self._ledger, message)
         audit = []
         labels = await asyncio.to_thread(equipment_labels, self._ledger, message.session_id)
-        sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=snap["preferences"], projection=projection, current_text=message.text, attachments=attachments, now=self._now_fn(), target_summary=target, equipment_labels=labels)
+        sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=prefs, projection=projection, current_text=message.text, attachments=attachments, now=self._now_fn(), target_summary=target, equipment_labels=labels)
         from pivot_app.routing import RULES
         sys_prompt += RULES
         if self._cloud:
@@ -417,13 +441,6 @@ class TurnRunner:
         plan = make_plan(turn_id, owner, attempt, decision, self._plugins, target=target_from_blocks(message.blocks), ledger=self._ledger, message=message, cloud=self._cloud)
         plan.tool_calls.extend(audit)
         return plan, usage, reasoning
-
-    def _pending_owner(self, turn_id: str) -> tuple[str, str] | None:
-        """A turn's own session and channel, so IM turns are never republished as web."""
-        with self._ledger.readonly() as db:
-            from sqlalchemy import select
-            row = db.scalars(select(S.Message).where(S.Message.turn_id == turn_id, S.Message.role.in_(("user", "wake")))).first()
-            return (row.session_id, row.channel) if row else None
 
     def claim_next(self, session_id: str) -> None:
         """Hand the same session's next pending message to its own task.
@@ -462,7 +479,7 @@ class TurnRunner:
 
     def schedule(self, turn_id: str, *, session_id: str = "user:primary", channel: str = "web") -> None:
         current = self._active.get(turn_id)
-        if current is not None and not current.done():
+        if self._closing or (current is not None and not current.done()):
             return
         task = asyncio.create_task(self.process(turn_id, session_id=session_id, channel=channel))
         self._active[turn_id] = task
@@ -478,14 +495,12 @@ class TurnRunner:
         turn is never scheduled under the given session's name.
         """
         try:
-            turn_ids = await asyncio.to_thread(self._ledger.recoverable_turns, session_id)
-            owners = await asyncio.gather(*(asyncio.to_thread(self._pending_owner, t) for t in turn_ids))
+            entries = await asyncio.to_thread(self._ledger.recoverable_entries, session_id)
         except Exception:
             logger.exception("recover failed for session %s", session_id)
             return
-        for turn_id, owner in zip(turn_ids, owners):
-            if owner is not None:
-                self.schedule(turn_id, session_id=owner[0], channel=owner[1])
+        for turn_id, sid, channel in entries:
+            self.schedule(turn_id, session_id=sid, channel=channel)
 
     async def run_session(self, session_id: str, *, channel: str = "web") -> None:
         await self.recover(session_id)

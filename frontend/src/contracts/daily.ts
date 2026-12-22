@@ -43,7 +43,7 @@ export interface ConfigProposalBlock {
   summary?: string
   changes: ConfigProposalChange[]
   sha256: string
-  status: 'pending' | 'applied' | 'dismissed' | 'failed'
+  status: 'pending' | 'applying' | 'uncertain' | 'applied' | 'dismissed' | 'failed'
   result?: string
   error?: string
 }

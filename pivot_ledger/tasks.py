@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from pivot_ledger import schema as S
 from pivot_ledger.equipment import capability_key, equipment_digest, library_entries, ref_key, resolve_task_equipment
-from pivot_ledger.guard import approval_params, reuse_or_open_gate
+from pivot_ledger.guard import RETRY_CONFIRMED, approval_params, awaiting_verification, reuse_or_open_gate
 from pivot_ledger.messages import accept_message as accept_message_in_tx
 from pivot_ledger.placement import supersede_job
 from pivot_ledger.repo_pin import valid_pin
@@ -33,9 +33,11 @@ APPROVAL_TTL_MINUTES = 15
 
 def _upsert_or_continue_task(db: Session, spec: TaskSpec, clean_title: str, clean_goal: str, now: datetime) -> tuple[S.Task, int]:
     if spec.continue_task:
-        prev = db.get(S.Task, spec.continue_task)
+        prev = db.get(S.Task, spec.continue_task, with_for_update=True, populate_existing=True)
         if prev is None:
             raise LedgerError("not_found", f"任务不存在: {spec.continue_task}", status=404)
+        if prev.session_id == spec.session_id and prev.dispatch_spec and awaiting_verification(db, prev.id):
+            raise LedgerError("verification_pending", "请先核对原作业的执行结果。", status=409)
         if prev.session_id != spec.session_id or prev.access != spec.access or prev.plugin != spec.plugin or prev.state not in {"done", "waiting", "failed", "cancelled"}:
             raise LedgerError("continuation_denied", "原任务当前不可续作，或权限与插件不一致。", status=409)
         db.execute(update(S.Gate).where(S.Gate.task_id == prev.id, S.Gate.state == "open").values(state="cancelled", resolved_by="continuation", resolved_at=now))
@@ -157,13 +159,22 @@ def _spawn_rework_job(db: Session, task: S.Task, decision: str, clean_note: str 
 
 
 def _resolve_coordinated_gate(db, task, gate, decision, clean_note):
-    from pivot_ledger.wakes import wake
+    from pivot_ledger.wakes import sync_gates, wake
     job = db.get(S.Job, gate.job_id, with_for_update=True) if gate.job_id else None
+    if gate.payload.get("verify_effect"):
+        if (not job or job.task_id != task.id or job.state != "failed"
+                or job.fencing_token != gate.payload.get("fence") or job.iteration != task.iteration
+                or (job.envelope or {}).get("envelope_hash") != gate.payload.get("envelope_hash")
+                or decision != "answer" or (clean_note or "").strip() != RETRY_CONFIRMED):
+            raise LedgerError("verification_pending", "请先核对原作业，确认未执行才能重试。", status=409)
+        task.state, task.phase, task.blocker, task.next_action = "queued", "queued", None, None
+        wake(task, f"用户已确认作业 {job.id} 未执行，允许重新协调", human=True)
+        sync_gates(db, task)
+        return
     if job and decision != 'approve':
         job.state, job.fencing_token = 'dead', job.fencing_token + 1
         job.brief_result = f'{decision} {clean_note or ""}'[:400]
     from pivot_ledger.commitments import pending, cancel_confirmed
-    from pivot_ledger.wakes import sync_gates
     if decision == 'answer':
         from pivot_ledger.dependencies import supplement
         if task.dispatch_spec.get('intent_pending'):
@@ -230,6 +241,8 @@ def resolve_gate_in_tx(db: Session, gate_id: str, actor: str, decision: Literal[
     answer_turn: str | None = None
     pin = None
     now = utcnow()
+    if gate.task_id and gate.expires_at is not None and gate.expires_at <= now:
+        raise LedgerError("gate_expired", "该门禁已过期，请刷新后确认任务状态。", status=409)
     if gate.kind == "clarify" and gate.task_id is None:
         answer = (clean_note or "").strip()
         if not answer:

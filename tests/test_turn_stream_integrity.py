@@ -206,7 +206,7 @@ async def test_turn_runner_only_commits_completed_decisions(monkeypatch, mode, c
     )
     runner.claim_next = lambda _sid: None
     monkeypatch.setattr(rr, "build_router_prompt", lambda **_: ("test", msg.text))
-    monkeypatch.setattr(rr, "ledger_snapshot", lambda *_: {"preferences": {}})
+    monkeypatch.setattr(rr, "preferences", lambda *_: {})
     monkeypatch.setattr(rr, "equipment_labels", lambda *_: [])
     monkeypatch.setattr(runner, "_renew_while_running", AsyncMock())
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())

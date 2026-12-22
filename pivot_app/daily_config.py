@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import time
+import uuid
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -255,35 +256,41 @@ async def answer_config(runner, message, stream, owner, attempt, mode: Literal["
     return TurnCommit(message.turn_id, owner, attempt, reply, tool_calls=audit, daily_blocks=daily_blocks), usage, reasoning
 
 
-def _find_proposal(db, sid: str, proposal_id: str):
-    rows = db.scalars(select(S.Message).where(S.Message.session_id == sid, S.Message.role == "assistant").order_by(S.Message.created_at.desc(), S.Message.id.desc())).all()
-    for row in rows:
-        for idx, block in enumerate(row.blocks or []):
-            if isinstance(block, dict) and block.get("kind") == "config_proposal" and block.get("id") == proposal_id:
-                return row, idx, dict(block)
-    return None, -1, None
-
-
-def _write_proposal(ledger, bus, sid: str, proposal_id: str, updater) -> dict[str, Any]:
+def _write_proposal(ledger, bus, sid: str, proposal_id: str, update) -> dict[str, Any]:
+    marker = {"kind": "config_proposal", "id": proposal_id}
     with ledger._tx() as db:
-        row, idx, block = _find_proposal(db, sid, proposal_id)
-        if row is None or block is None:
+        row = db.scalar(select(S.Message).where(
+            S.Message.session_id == sid, S.Message.role == "assistant", S.Message.blocks.contains([marker])
+        ).order_by(S.Message.created_at.desc(), S.Message.id.desc()).limit(1).with_for_update())
+        if row is None:
             raise LedgerError("not_found", "未找到该配置变更提议。", status=404)
-        updated = updater(block)
-        blocks = list(row.blocks or [])
+        blocks = list(row.blocks)
+        idx = next(i for i, item in enumerate(blocks) if isinstance(item, dict) and
+                   item.get("kind") == marker["kind"] and item.get("id") == proposal_id)
+        updated = update(db, dict(blocks[idx]))
+        if updated == blocks[idx]:
+            return updated
         blocks[idx] = updated
         row.blocks = blocks
         db.flush()
         view = msg_to_view(row)
     bus.publish("message", {"message": view.model_dump(mode="json")}, session_id=sid, channel="web")
+    if updated["status"] == "applied" and updated["action"] == "set_runtime_paused":
+        bus.publish("runtime", {"paused": bool(updated["payload"].get("paused"))})
     return updated
+
+
+def _check_pending(block):
+    if block.get("status") in {"applying", "uncertain"}:
+        raise LedgerError("verification_pending", "变更正在执行或结果尚未确定，请核对实际配置。", status=409)
 
 
 def dismiss_proposal(ledger, bus, settings, sid: str, proposal_id: str) -> dict[str, Any]:
     if getattr(settings, "cloud_origin", ""):
         raise LedgerError("forbidden", "云端暂不支持对话配置变更。", status=403)
 
-    def _update(block: dict[str, Any]) -> dict[str, Any]:
+    def _update(db, block):
+        _check_pending(block)
         if block.get("status") == "applied":
             raise LedgerError("already_applied", "该变更已应用，不能再取消。", status=409)
         return block if block.get("status") == "dismissed" else {**block, "status": "dismissed", "resolved_at": utcnow().isoformat()}
@@ -291,22 +298,63 @@ def dismiss_proposal(ledger, bus, settings, sid: str, proposal_id: str) -> dict[
     return _write_proposal(ledger, bus, sid, proposal_id, _update)
 
 
+def _apply_once(ctx, sid, proposal_id, *, execute=execute_proposal):
+    args = ctx["ledger"], ctx["bus"], sid, proposal_id
+    operation = uuid.uuid4().hex
+    failure = None
+
+    def perform(block, db=None):
+        nonlocal failure
+        try:
+            if db is None:
+                outcome = execute(ctx, block)
+            else:
+                # Roll back the setting on a validation failure while retaining the error card.
+                with db.begin_nested():
+                    outcome = execute({**ctx, "db": db}, block)
+        except Exception as exc:
+            failure = exc
+            error = str(getattr(exc, "detail", str(exc)))[:200]
+            if db is None and not (isinstance(exc, LedgerError) and exc.code in {
+                    "integrity_error", "not_found", "unavailable", "profile_not_ready", "forbidden"}):
+                return {**block, "status": "uncertain", "error": error,
+                        "summary": "执行结果未确认，请先核对实际配置，勿直接重复执行。" + block.get("summary", "")}
+            return {**block, "status": "failed", "error": error}
+        return {**block, "status": "applied", "error": "", "result": outcome, "resolved_at": utcnow().isoformat()}
+
+    def claim(db, block):
+        _check_pending(block)
+        if block.get("status") == "applied":
+            return block
+        if block.get("status") == "dismissed":
+            raise LedgerError("dismissed", "该变更已取消。", status=409)
+        if block["action"] in {"setup_local_worker", "add_builtin_skill"}:
+            return {**block, "status": "applying", "operation_id": operation,
+                    "started_at": utcnow().isoformat(), "original_summary": block.get("summary") or "",
+                    "summary": "正在应用变更。如果执行中断，请核对实际配置。" + (block.get("summary") or "")}
+        return perform(block, db)
+
+    result = _write_proposal(*args, claim)
+    if result["status"] == "applying":
+        # No database connection or message lock is held across local installation.
+        original = dict(result)
+        original["summary"] = original.pop("original_summary")
+        final = perform(original)
+
+        def finish(db, current):
+            if (current.get("operation_id") != operation or current.get("status") != "applying"
+                    or current.get("sha256") != original.get("sha256")):
+                raise LedgerError("proposal_changed", "配置提议已变化，请核对实际配置。", status=409)
+            return final
+
+        result = _write_proposal(*args, finish)
+    if failure is not None:
+        raise failure
+    return result
+
+
 async def apply_proposal(ledger, bus, settings, catalog, plugins, local_worker, request, sid: str, proposal_id: str) -> dict[str, Any]:
     if getattr(settings, "cloud_origin", ""):
         raise LedgerError("forbidden", "云端暂不支持对话配置变更。", status=403)
-    with ledger.readonly() as db:
-        row, _idx, block = _find_proposal(db, sid, proposal_id)
-    if row is None or block is None:
-        raise LedgerError("not_found", "未找到该配置变更提议。", status=404)
-    if block.get("status") == "applied":
-        return block
-    if block.get("status") == "dismissed":
-        raise LedgerError("dismissed", "该变更已取消。", status=409)
     ctx = {"ledger": ledger, "bus": bus, "settings": settings, "catalog": catalog, "plugins": plugins, "local_worker": local_worker, "request": request}
-    try:
-        outcome = await asyncio.to_thread(execute_proposal, ctx, block)
-    except Exception as exc:
-        err_msg = exc.detail if hasattr(exc, "detail") else exc.message if isinstance(exc, LedgerError) else f"{type(exc).__name__}: {exc}"
-        _write_proposal(ledger, bus, sid, proposal_id, lambda b: {**b, "status": "failed", "error": str(err_msg)[:200]})
-        raise
-    return _write_proposal(ledger, bus, sid, proposal_id, lambda b: {**b, "status": "applied", "error": "", "result": outcome, "resolved_at": utcnow().isoformat()})
+    return await asyncio.to_thread(_apply_once, ctx, sid, proposal_id)

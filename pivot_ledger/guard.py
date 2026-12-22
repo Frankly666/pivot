@@ -142,6 +142,17 @@ def reuse_or_open_gate(db: Session, *, session_id: str, task_id: str | None, kin
     return gate
 
 
+RETRY_CONFIRMED = "已核对未执行，允许重试"
+
+
+def awaiting_verification(db: Session, task_id: str) -> bool:
+    """Call with the card locked. The per-job clarification is the durable hold."""
+    return db.scalars(select(S.Gate.id).where(
+        S.Gate.task_id == task_id, S.Gate.state == "open", S.Gate.kind == "clarify",
+        S.Gate.payload["verify_effect"].as_boolean().is_(True),
+    ).limit(1)).first() is not None
+
+
 def release_or_fail_job(db: Session, task: S.Task, job: S.Job, now: Any, *, headline: str | None, reason: str) -> tuple[str, str | None, str | None, bool]:
     """Single ledger transition for transient receipts and lease recovery.
 
@@ -160,6 +171,20 @@ def release_or_fail_job(db: Session, task: S.Task, job: S.Job, now: Any, *, head
     blocker = headline or reason
     if task.access != "readonly":
         blocker = f"{blocker}；副作用不明，未自动重跑，请先核对外部状态"
+        if task.dispatch_spec:
+            # A new wake would otherwise get a fresh dispatch key for the same work.
+            from pivot_ledger.wakes import wake
+            job.brief_result = blocker[:480]
+            question = (f"步骤 {job.step_id} 的执行结果不明。请核对原作业 {job.id}。"
+                        f"如确认未执行，请回复“{RETRY_CONFIRMED}”。否则请保留待核对状态或取消本卡。")
+            reuse_or_open_gate(db, session_id=task.session_id, task_id=task.id,
+                kind="clarify", now=now, payload={"question": question, "job_id": job.id,
+                "verify_effect": True, "iteration": job.iteration, "step_id": job.step_id,
+                "fence": job.fencing_token, "reason": reason,
+                "envelope_hash": (job.envelope or {}).get("envelope_hash")})
+            wake(task, blocker)
+            task.phase = "clarify"
+            return "waiting", blocker, question, False
     from pivot_ledger.wakes import finish_job
     state, pending, action = finish_job(db, task, job, blocker, [])
     return state, pending if state=='waiting' else blocker, action, False

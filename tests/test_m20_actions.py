@@ -325,3 +325,19 @@ def test_case22_worker_event_task_publication_carries_actions(database: str, tmp
         gate = next(g for g in detail["gates"] if g["state"] == "open")
         assert gate["kind"] == "clarify"
         assert _card_ids(detail["task"]) == ["cancel", f"gate:{gate['id']}:answer"]
+
+
+def test_live_card_keeps_open_gate_actions_even_without_separate_gate_event(database, tmp_path):
+    from pivot_app.actions import bind
+    from pivot_app.sse import EventBus
+    task_id = _seed(database)
+    gate_id = _open_gate(database, task_id, "clarify")
+    ledger, bus = Ledger(database), EventBus()
+    try:
+        projector = bind(bus, ledger, _registry(tmp_path))
+        card = projector.publish(bus, task_id)
+        events = bus.after(0)
+        assert [e.event for e in events] == ["task"]
+        assert _card_ids(events[0].data["task"]) == _ids(card.actions) == ["cancel", f"gate:{gate_id}:answer"]
+    finally:
+        ledger.dispose()

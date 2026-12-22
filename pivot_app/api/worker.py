@@ -162,26 +162,25 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus,
         reported_os = str(labels.get("os") or "")
         repos = _allowed_repos(req, wid, projects or {})
         claim_scope = {"pinned_repos": repos} if repos else {}
-        res = await asyncio.to_thread(
-            ledger.claim_job, wid, req.free_slots, input_only=input_only, reported_os=reported_os, **claim_scope
-        )
         deadline = time.monotonic() + min(max(0, wait_s), WORKER_CLAIM_WAIT_SECONDS)
         wake_state = getattr(request.app.state, "worker_wake", None)
-        while res.job_id is None and req.free_slots > 0 and time.monotonic() < deadline:
-            remaining = max(0.0, deadline - time.monotonic())
-            if wake_state is not None:
-                seen_gen = wake_state["gen"]
-                event = wake_state["event"]
-                if wake_state["gen"] == seen_gen:
-                    try:
-                        await asyncio.wait_for(event.wait(), timeout=min(remaining, 5.0))
-                    except asyncio.TimeoutError:
-                        pass
-            else:
-                await asyncio.sleep(min(remaining, 0.5))
+        while True:
+            # Snapshot the event before the query. A commit during the query
+            # signals this very event, including before wait() starts.
+            event = wake_state["event"] if wake_state is not None else None
             res = await asyncio.to_thread(
                 ledger.claim_job, wid, req.free_slots, input_only=input_only, reported_os=reported_os, **claim_scope
             )
+            remaining = deadline - time.monotonic()
+            if res.job_id is not None or req.free_slots <= 0 or remaining <= 0:
+                break
+            if event is None:
+                await asyncio.sleep(min(remaining, 0.5))
+            else:
+                try:
+                    await asyncio.wait_for(event.wait(), timeout=min(remaining, 5.0))
+                except asyncio.TimeoutError:
+                    continue
         if res.job_id is None:
             return Response(status_code=204)
         projector.publish(bus, res.task_id or "")

@@ -79,6 +79,7 @@ class WorkerDirectory:
     def check_worker_nonce(self, worker_id: str, nonce: str) -> bool:
         key = f"{worker_id}:{nonce}"
         with self._tx() as db:
+            db.info["skip_worker_wake"] = True
             if db.get(S.Idempotency, ("worker_nonce", key)) is not None:
                 return False
             db.add(S.Idempotency(scope="worker_nonce", key=key, result={"ok": True}, created_at=utcnow()))
@@ -86,6 +87,7 @@ class WorkerDirectory:
 
     def update_worker_presence(self, worker_id: str, labels: dict[str, Any] | None = None) -> None:
         with self._tx() as db:
+            db.info["skip_worker_wake"] = True
             w = db.get(S.Worker, worker_id)
             if w is not None:
                 w.last_seen_at = utcnow()

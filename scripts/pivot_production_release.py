@@ -108,6 +108,15 @@ def _prepare_node_modules(web: Path, env, *, fresh_deps: bool) -> None:
     run(["npm", "ci", "--no-audit", "--no-fund", "--prefer-offline"], cwd=web, env=env)
 
 
+def release_inputs(tree):
+    """Identify build inputs separately from the OS on which this source bundle runs."""
+    migrations = sorted((tree / "migrations/versions").glob("*.py"))
+    require(migrations, "missing database migrations")
+    return {"pyproject_sha256": hashlib.sha256((tree / "pyproject.toml").read_bytes()).hexdigest(),
+            "frontend_lock_sha256": _lock_digest(tree / "frontend"),
+            "migrations": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in migrations}}
+
+
 def build(commit, *, release=False, skip_tests=False, fresh_deps=False):
     OUTPUT.mkdir(exist_ok=True, parents=True, mode=0o700)
     started = time.monotonic()
@@ -135,7 +144,7 @@ def build(commit, *, release=False, skip_tests=False, fresh_deps=False):
         now = datetime.now(timezone.utc)
         meta = {"channel": "production", "version": "2.0." + now.strftime("%Y%m%d%H%M%S%f"),
                 "build_id": commit, "commit_sha": commit, "artifact_sha256": digest,
-                "created_at": now.isoformat()}
+                "created_at": now.isoformat(), "inputs": release_inputs(tree)}
         dest = OUTPUT / meta["version"]
         dest.mkdir(mode=0o700)
         archive.rename(dest / archive.name)
@@ -193,13 +202,18 @@ def remote(connection, commit, action, meta=None, archive=None):
     ssh, root, url = connection
     code = git("show", f"{commit}:{SERVICE}")
     request = json.dumps({"url": url, "action": action, "meta": meta}, separators=(",", ":"))
-    command = shlex.join([".venv/bin/python", "-I", "-c", BOOTSTRAP, str(len(code)),
-                          hashlib.sha256(code).hexdigest(), request])
-    raw = run([*ssh, "cd " + shlex.quote(root) + " && " + command],
-              data=code + (archive.read_bytes() if archive else b""), env=None, timeout=600)
+    command = [".venv/bin/python", "-I", "-c", BOOTSTRAP, str(len(code)),
+               hashlib.sha256(code).hexdigest(), request]
+    if ssh is None:
+        require(action == "check", "local release only supports preflight")
+        cmd = [sys.executable, *command[1:]]
+    else:
+        cmd = [*ssh, "cd " + shlex.quote(root) + " && " + shlex.join(command)]
+    raw = run(cmd, data=code + (archive.read_bytes() if archive else b""), env=None, timeout=600)
     result = json.loads(raw)
     detail = f": {result['detail']}" if result.get("detail") else ""
-    require(result["ok"] is True, "remote " + action + " failed at " + result.get("stage", "unknown") + detail)
+    location = "local" if ssh is None else "remote"
+    require(result["ok"] is True, f"{location} {action} failed at " + result.get("stage", "unknown") + detail)
     return result
 
 
@@ -214,14 +228,16 @@ def main():
                       help="roll back production to the previous slot or an explicit BUILD_ID")
     parser.add_argument("--skip-tests", action="store_true", help="skip full test suite during release (use after ./pivot test already passed)")
     parser.add_argument("--fresh-deps", action="store_true", help="force clean npm ci instead of reusing matching local node_modules")
+    parser.add_argument("--local", action="store_true", help="check this installation without accessing an SSH profile")
     options = parser.parse_args()
+    require(not options.local or (options.action == "release" and options.check), "use release --check --local")
     if options.action == "build":
         require(not (options.check or options.drill or options.recover or options.rollback is not None),
                 "release options require release")
         commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
         dest, meta = build(commit, fresh_deps=options.fresh_deps)
         return {**meta, "archive": str((dest / "production.tar").relative_to(ROOT))}
-    connection = target()
+    connection = (None, ROOT, "http://127.0.0.1:8441/") if options.local else target()
     if options.check or options.recover:
         commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
         return remote(connection, commit, "check" if options.check else "recover")

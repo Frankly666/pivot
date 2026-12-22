@@ -9,7 +9,6 @@ from typing import Any
 from sqlalchemy import select
 
 from pivot_ledger import schema as S
-from pivot_app.actions import publish_task
 from pivot_app.decision import Answer, Calculation, Clarify, Decision, Dispatch, Lookup, Remember, TaskStatus
 from pivot_app.handoff import requested_handoff, task_heading
 from pivot_app.plugin import PluginRegistry
@@ -61,32 +60,43 @@ def _immediate_reply(request: Calculation | TaskStatus | None, message, ledger) 
     return ""
 
 
-def _full_model_id(raw: Any) -> str | None:
-    """Only a full/gateway id (`provider/name`) may be written into the job envelope."""
-    return is_gateway_model_id(raw)
-
-
-def resolve_worker_model(ledger, executor: str, plugin_model: str | None) -> str | None:
+def resolve_worker_model(ledger, executor: str, plugin_model: str | None, *, requested=None) -> str | None:
     """Composer 工作机 preference -> executor profile -> plugin manifest model.
 
     The resolved value is passed to the Worker as the job envelope's model, so the
     Worker's CLI uses the same gateway id the operator selected.
     """
+    if requested:
+        return requested
     if ledger is not None:
         with ledger.readonly() as db:
+            if requested == "":
+                profile = db.get(S.Setting, ("executor", executor))
+                return (profile.value.get("model") if profile else None) or plugin_model
             pref = db.get(S.Setting, ("preference", WORKER_MODEL_PREF_KEY))
             preferred = (pref.value or {}).get("value") if pref is not None else None
             profile_key = EXECUTOR_PROFILE_KEYS.get(executor)
             profile = db.get(S.Setting, ("executor", profile_key)) if profile_key else None
             profile_model = (profile.value or {}).get("model") if profile is not None else None
         for candidate in (preferred, profile_model):
-            full = _full_model_id(candidate)
+            full = is_gateway_model_id(candidate)
             if full:
                 return full
     return str(plugin_model or "").strip() or None
 
 
-def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, attachments: tuple[dict[str, Any], ...] = (), original=None, *, ledger=None) -> TaskSpec:
+def plugin_task_spec(lp, ledger, *, requested=None, access=None, **fields) -> TaskSpec:
+    from pivot_app.coordinator import MODELS
+    runner = lp.manifest.runner
+    model = resolve_worker_model(ledger, runner.executor, runner.model, requested=requested)
+    return TaskSpec(**fields, plugin=lp.manifest.name, access=access or lp.manifest.access,
+                    requires=tuple(lp.manifest.requires), plugin_sha256=lp.sha256,
+                    plugin_bundle_uri=f"/api/v1/worker/plugins/{lp.manifest.name}/{lp.sha256}.tar",
+                    executor=runner.executor, timeout_s=runner.timeout_s,
+                    model=is_gateway_model_id(model) or MODELS[0])
+
+
+def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, attachments: tuple[dict[str, Any], ...] = (), original=None, *, ledger=None, requested=None) -> TaskSpec:
     lp = plugins.get(d.plugin)
     if lp is None:
         raise ValueError(f"unknown plugin: {d.plugin}")
@@ -95,13 +105,9 @@ def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, att
     if d.continue_task and lp.manifest.name != d.plugin:
         raise ValueError("continuation plugin does not match original task")
     access = original["access"] if original is not None else lp.manifest.access
-    return TaskSpec(title=d.title, goal=d.goal, plugin=d.plugin, priority=d.priority,
-                    continue_task=d.continue_task, after_task=d.after_task, task_ref=target,
-                    access=access, requires=tuple(lp.manifest.requires),
-                    plugin_sha256=lp.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{lp.manifest.name}/{lp.sha256}.tar",
-                    executor=lp.manifest.runner.executor, timeout_s=lp.manifest.runner.timeout_s,
-                    model=resolve_worker_model(ledger, lp.manifest.runner.executor, lp.manifest.runner.model),
-                    attachments=attachments)
+    return plugin_task_spec(lp, ledger, requested=requested, title=d.title, goal=d.goal, priority=d.priority,
+                            continue_task=d.continue_task, after_task=d.after_task, task_ref=target,
+                            access=access, attachments=attachments)
 
 
 def _handoff_reply(decision: Answer | Dispatch, effects: list[TurnEffect], message, ledger) -> str:
@@ -178,7 +184,6 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
         if len(attachments) != len(handles_from_message(message)):
             raise ValueError("source attachment is not available")
     from dataclasses import replace
-    from pivot_app.coordinator import MODELS
     requested = next((b.get('id') for b in message.blocks if b.get('kind')=='worker_model'),None) if message else None
     effects = []
     for d in dispatches:
@@ -186,21 +191,15 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
             if original['coordinated']:
                 raise ValueError('请通过本卡协调代理继续任务')
             spec = _dispatch_spec(d,plugins,target,attachments,original,ledger=ledger)
-            effects.append(TurnEffect(kind='dispatch',task=replace(spec,model=is_gateway_model_id(spec.model) or MODELS[0])))
+            effects.append(TurnEffect(kind='dispatch',task=spec))
             continue
         if d.continue_task or target:
             raise ValueError('请通过只读产物引用关联已有结果')
         heading = task_heading(d.title, d.goal, message)
         frozen = {"title": heading, "priority": _new_task_priority(message, d.priority)}
-        spec = _dispatch_spec(d.model_copy(update=frozen), plugins, None, attachments, ledger=ledger)
+        spec = _dispatch_spec(d.model_copy(update=frozen), plugins, None, attachments, ledger=ledger, requested=requested)
         spec = _bind_worktree(spec, pin)
-        model = requested or spec.model
-        if requested == '' and ledger:
-            with ledger.readonly() as db:
-                profile = db.get(S.Setting, ('executor',spec.executor))
-                model = (profile.value.get('model') if profile else None) or plugins.get(d.plugin).manifest.runner.model
-        model = is_gateway_model_id(model) or MODELS[0]
-        effects.append(TurnEffect(kind='dispatch',task=replace(spec,coordinated=True,model=model,references=tuple(d.references),after_tasks=tuple(d.after_tasks))))
+        effects.append(TurnEffect(kind='dispatch',task=replace(spec,coordinated=True,references=tuple(d.references),after_tasks=tuple(d.after_tasks))))
     if isinstance(decision, Clarify):
         effects = [TurnEffect(kind="clarify", question=decision.question)]
     if isinstance(decision, Remember):
@@ -246,6 +245,7 @@ def publish_reasoning_message(bus, session_id: str, channel: str, turn_id: str, 
 
 
 def publish_turn(bus, session_id: str, channel: str, turn_id: str, publication) -> None:
+    from pivot_app.actions import publish_task
     if publication.duplicate:
         return
     for message in publication.messages:

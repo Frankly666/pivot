@@ -150,3 +150,60 @@ def test_daily_agent_emits_live_status_and_streams_before_message_end(database, 
         phases = [ev.data.get("phase") for ev in app.state.bus.after(0) if ev.event == "daily_status"]
         assert "connecting" in phases and "thinking" in phases and "tool_running" in phases and "responding" in phases
         assert any(b.get("kind") == "reasoning" and "先检查当前执行器" in b.get("text", "") for b in rows[-1]["blocks"])
+
+
+def test_daily_proposal_claim_is_durable_and_preserves_siblings(database):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from types import SimpleNamespace
+    import pytest
+    from pivot_app import daily_config
+    from pivot_app.sse import EventBus
+    from pivot_ledger import Ledger, LedgerError
+    from pivot_ledger.types import utcnow
+
+    ledger, bus = Ledger(database), EventBus()
+    sid = "daily:" + str(uuid.uuid4())
+    started, resume = Event(), Event()
+    calls = []
+    ctx = {"ledger": ledger, "bus": bus}
+    blocks = [dict(kind="config_proposal", action="setup_local_worker", id=pid, status="pending",
+                   summary="原提议", sha256="test") for pid in ("a", "b", "c")]
+
+    def execute(ctx, block):
+        calls.append(block["id"])
+        if block["id"] == "c":
+            raise TimeoutError("lost setup response")
+        started.set()
+        assert resume.wait(5)
+        return "已接入"
+
+    def apply(pid):
+        return daily_config._apply_once(ctx, sid, pid, execute=execute)
+
+    try:
+        with ledger._tx() as db:
+            db.add(S.Message(id="proposals", role="assistant", session_id=sid, channel="web",
+                             client_message_id="agent", status="done", created_at=utcnow(), blocks=blocks))
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(apply, "a")
+            try:
+                assert started.wait(5)
+                with pytest.raises(LedgerError, match="核对"):
+                    apply("a")
+                with pytest.raises(LedgerError, match="核对"):
+                    daily_config.dismiss_proposal(ledger, bus, SimpleNamespace(), sid, "a")
+                daily_config.dismiss_proposal(ledger, bus, SimpleNamespace(), sid, "b")
+            finally:
+                resume.set()
+            assert apply("a") == future.result()
+        with pytest.raises(TimeoutError):
+            apply("c")
+        with pytest.raises(LedgerError, match="核对"):
+            apply("c")
+        with ledger.readonly() as db:
+            stored = db.get(S.Message, "proposals").blocks
+        assert [item["status"] for item in stored] == ["applied", "dismissed", "uncertain"]
+        assert calls == ["a", "c"] and stored[0]["summary"] == "原提议"
+    finally:
+        ledger.dispose()

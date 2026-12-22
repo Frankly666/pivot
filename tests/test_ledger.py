@@ -356,3 +356,69 @@ def test_accept_message_conflict_recovery_rechecks_owner_after_message_lock(data
             assert db.scalar(select(func.count()).select_from(S.Idempotency)) == 1
     finally:
         ledger.dispose()
+
+
+def test_claim_skips_incompatible_window_and_does_not_wake_other_pollers(database):
+    from unittest.mock import Mock
+    from pivot_ledger.inbox import schedule_wakes
+    ledger = Ledger(database)
+    try:
+        worker = _enroll(ledger)
+        for i in range(21):
+            ledger.create_task(f"offline_{i}", TaskSpec("offline", "goal", "research",
+                               requires=("os=linux",), executor="offline", priority=0))
+        task = ledger.create_task("eligible", TaskSpec("eligible", "goal", "research", priority=1))
+        ledger.set_runtime("pause", paused=True)
+        ledger._notify_workers = Mock()
+        for _ in range(4):
+            assert ledger.claim_job(worker, 1).job_id is None
+        assert not schedule_wakes(ledger)
+        ledger._notify_workers.assert_not_called()
+        ledger.set_runtime("unpause", paused=False)
+        ledger._notify_workers.assert_called_once()
+        assert ledger.claim_job(worker, 1).task_id == task.id
+        assert not ledger.claim_job(worker, 1).job_id
+        ledger._notify_workers.assert_called_once()
+        with ledger.readonly() as db:
+            assert db.scalar(select(func.count()).select_from(S.Job).where(S.Job.state == "pending")) == 21
+    finally:
+        ledger.dispose()
+
+
+def test_expired_gate_cannot_be_resolved_before_sweep(database):
+    ledger = Ledger(database)
+    try:
+        task = ledger.create_task("deadline", TaskSpec("publish", "publish", "research", access="external"))
+        with ledger._tx() as db:
+            gate = db.scalar(select(S.Gate).where(S.Gate.task_id == task.id))
+            gate.expires_at = utcnow() - timedelta(seconds=1)
+        with pytest.raises(LedgerError) as exc:
+            ledger.resolve_gate("late", gate.id, "user", "approve")
+        assert exc.value.code == "gate_expired"
+        assert ledger.expire().expired_gates == 1
+        with ledger.readonly() as db:
+            assert db.get(S.Gate, gate.id).state == "cancelled"
+            assert db.get(S.Task, task.id).state == "cancelled"
+    finally:
+        ledger.dispose()
+
+
+def test_gate_replay_is_bound_to_answer_under_concurrency(database):
+    ledger = Ledger(database)
+    try:
+        task = ledger.create_task("replay", TaskSpec("publish", "publish", "research", access="external"))
+        with ledger.readonly() as db:
+            gid = db.scalar(select(S.Gate.id).where(S.Gate.task_id == task.id))
+
+        def approve(_):
+            return ledger.resolve_gate("one-decision", gid, "user", "approve", "go")
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = pool.map(approve, range(2))
+        assert first == second and first.status == "resolved"
+        for decision, note in [("approve", "different"), ("reject", "go")]:
+            with pytest.raises(LedgerError) as exc:
+                ledger.resolve_gate("one-decision", gid, "user", decision, note)
+            assert exc.value.code == "decision_conflict"
+    finally:
+        ledger.dispose()
