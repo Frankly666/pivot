@@ -22,14 +22,14 @@ def test_scope_rollback_preserves_all_fields(database,parallel):
    v=db.scalar(text('select version_num from alembic_version'))
    rows={k:[dict(r) for r in db.execute(text('select * from '+k+' order by '+('id' if k in ('messages','tasks','jobs','gates','events') else '1,2'))).mappings()] for k in ['sessions','messages','tasks','jobs','gates','events','settings','idempotency']}
    print('version',v,{k:len(r) for k,r in rows.items()},'digest',hashlib.sha256(json.dumps(rows,sort_keys=True,default=str).encode()).hexdigest())
-   if v=='0004': print('task',rows['tasks'][0]['working_state'],'jobs',[j['step_id'] for j in rows['jobs']])
+   if v=='0005': print('task',rows['tasks'][0]['working_state'],'jobs',[j['step_id'] for j in rows['jobs']])
    return rows
  before=snap()
  with pytest.raises(IntegrityError,match='0003'):
   command.downgrade(cfg,'0002')
  assert before==snap()
  with eng.connect() as db:
-  assert db.scalar(text('select version_num from alembic_version'))=='0004'
+  assert db.scalar(text('select version_num from alembic_version'))=='0005'
  eng.dispose()
 
 
@@ -37,7 +37,7 @@ def test_empty_downgrade_upgrade(database):
     cfg = Config('alembic.ini')
     cfg.set_main_option('sqlalchemy.url',database)
     eng = create_engine(database)
-    for target in ('0002','0003','0004'):
+    for target in ('0002','0003','0004','0005'):
         (command.downgrade if target == '0002' else command.upgrade)(cfg,target)
         with eng.connect() as conn:
             assert conn.scalar(text('select version_num from alembic_version')) == target

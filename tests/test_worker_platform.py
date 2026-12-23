@@ -92,7 +92,9 @@ def test_legacy_or_forged_labels_never_opt_a_non_linux_node_into_special_modes(m
             executors=[{"name": NAME, "version": "2.1.332"}],
         )
     )
-    assert not labels.get("terminal") and not labels.get("input_only_v1")
+    assert not labels.get("input_only_v1")
+    # macOS darwin supports readonly terminal resume (7f110b87); unrecognized OS labels never opt in.
+    assert bool(labels.get("terminal")) == (machine == "darwin")
 
 
 class SignedStore(Store):
@@ -169,7 +171,7 @@ async def test_real_web_plan_and_hmac_claim_apply_worker_os_not_controller(real,
         assert result.status_code == 200 and result.json()["job_id"] == db.job.id
         assert (await c.post(req.selector, **args)).status_code == 401
     assert db.node.labels["os"] == real and db.job.attempts == 1 and not db.node.labels.get("input_only_v1")
-    assert bool(db.node.labels.get("terminal")) == (real == "linux")
+    assert bool(db.node.labels.get("terminal")) == (real in ("linux", "darwin"))
     assert NAME in available_executors(db, db.task)
 
 

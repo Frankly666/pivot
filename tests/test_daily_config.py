@@ -196,7 +196,8 @@ def test_daily_proposal_claim_is_durable_and_preserves_siblings(database):
                 daily_config.dismiss_proposal(ledger, bus, SimpleNamespace(), sid, "b")
             finally:
                 resume.set()
-            assert apply("a") == future.result()
+            completed = future.result()
+            assert apply("a") == completed
         with pytest.raises(TimeoutError):
             apply("c")
         with pytest.raises(LedgerError, match="核对"):

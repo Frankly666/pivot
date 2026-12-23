@@ -77,34 +77,13 @@ def _receipt_problem(db: Session, job: S.Job, clean_sum: str, clean_det: dict[st
     for art in artifacts:
         if not _artifact_registered(db, job.id, art.sha256, art.kind):
             return f"artifact_not_uploaded_for_job:{art.sha256[:12]}"
+    from pivot_ledger.policy import active_receipt_policy
     from pivot_ledger.receipts import problem
-    error = problem(clean_sum, clean_det)
 
-    if task is not None and not hold_review:
-        from pivot_ledger.source_reports import expected
-        from pivot_ledger.requirements import read_report
-        if proof := expected(db, task, job):
-            if len(artifacts) == 1 and read_report(
-                db, artifacts[0].model_dump(), source=(proof, clean_sum, clean_det)
-            ):
-                return None
-            return error or 'source_report_mismatch'
-    if hold_review:
-        from pivot_ledger.release_assessment import receipt_without_observed_gap, reports_observed_gap
-        from pivot_ledger.requirements import read_report
-        if error == "no_action_without_checks_and_reason" and any(
-            reports_observed_gap(read_report(db, a.model_dump(), hold_review=True)) for a in artifacts
-        ):
-            error = receipt_without_observed_gap(clean_sum, clean_det)
-    if error == 'empty_or_placeholder_conclusion' and clean_sum.strip() and artifacts:
-        from pivot_ledger.requirements import read_report
-        headline = clean_det.get('headline')
-        # A scalar report cannot rescue a contradictory visible card result.
-        allow_scalar = not hold_review and (not headline or headline == clean_sum[:80])
-        if any(read_report(db, a.model_dump(), allow_scalar=allow_scalar, scalar_summary=clean_sum)
-               for a in artifacts):
-            return None
-    return error
+    base_error = problem(clean_sum, clean_det)
+    return active_receipt_policy(db).check_receipt(
+        db, job, task, clean_sum, clean_det, artifacts, hold_review=hold_review, base_error=base_error
+    )
 
 
 def approval_params(task_id: str, iteration: int, plugin: str, repo: str | None, goal: str, access: str, equipment_digest: str | None = None) -> dict[str, Any]:
@@ -292,8 +271,8 @@ def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | d
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id,
                              "rejected_receipt", "unregistered_artifact")
     if ev.kind == WorkerEventKind.COMPLETED:
-        from pivot_ledger.release_assessment import rollback_review_revision
-        revision = rollback_review_revision(task)
+        from pivot_ledger.policy import active_receipt_policy
+        revision = active_receipt_policy(db).hold_review_revision(task)
         problem = _receipt_problem(db, job, clean_sum, clean_det, list(ev.artifacts), task=task,
                                    hold_review=revision is not None and job.envelope.get("revision") == revision)
         if not problem and not task.dispatch_spec:

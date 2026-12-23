@@ -19,10 +19,12 @@ from pivot_ledger import TaskSpec
 from pivot_ledger.turn_commit import TurnCommit, TurnEffect
 
 
+from pivot_app.executor_catalog import DEFAULT_EXECUTORS
+
 WORKER_MODEL_PREF_KEY = "model.worker"
 
 # Executor names in plugin manifests -> settings(namespace="executor") profile keys.
-EXECUTOR_PROFILE_KEYS = {"claude-code": "claude-code", "codex": "codex", "pi": "pi", "cursor": "cursor"}
+EXECUTOR_PROFILE_KEYS = DEFAULT_EXECUTORS.profile_keys()
 
 _OPERATIONS = {"+": operator.add, "-": operator.sub, "*": operator.mul, "×": operator.mul,
                "/": operator.truediv, "÷": operator.truediv}

@@ -18,7 +18,9 @@ from pivot_ledger import LedgerError, schema as S
 from pivot_ledger.equipment import CAPABILITY_NS, capability_key
 from pivot_ledger.types import canonical_json, utcnow
 
-EXECUTOR_LABELS = {"claude-code": "Claude Code", "codex": "Codex", "pi": "Pi", "cursor": "Cursor"}
+from pivot_app.executor_catalog import DEFAULT_EXECUTORS
+
+EXECUTOR_LABELS = DEFAULT_EXECUTORS.short_labels()
 EFFORT_LABELS = {"low": "低", "medium": "中", "high": "高"}
 FIELD_LABELS = {
     "model": "执行模型", "fallback_model": "备用模型", "effort": "思考强度",

@@ -41,7 +41,8 @@ describe('worker readiness uses only directly observed dispatch signals', () => 
   })
   it('never infers a running node from local CLI, even with some other worker online', () => {
     const probe = { installed: true, adapter: true }
-    expect(localToolAvailable('codex', probe)).toBe(false)
+    expect(localToolAvailable('unknown-tool', probe)).toBe(false)
+    expect(localToolAvailable('codex', probe)).toBe(true)
     expect(localToolAvailable('claude-code', { ...probe, installed: false })).toBe(false)
     expect(localToolAvailable('claude-code', probe)).toBe(true)
     expect(checkWorker({ ...state, target: '', probe }).state).toBe('missing')

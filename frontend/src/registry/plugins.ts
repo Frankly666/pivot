@@ -132,4 +132,34 @@ export function indexViews(entries: readonly ViewPlugin[]) {
   }
   return { rail: [...rail.values()], settings: [...settings.values()].sort((a, b) => a.order - b.order), screens: [...screens.values()], renderers: Object.fromEntries(renderers) }
 }
-export const views = indexViews(plugins)
+
+const dynamicPlugins: ViewPlugin[] = []
+const listeners = new Set<() => void>()
+export let views = indexViews(plugins)
+
+/** Reversible slot registration (Cordis-style disposer) for extensible UI plugins. */
+export function registerViewPlugin(entry: ViewPlugin): () => void {
+  const next = [...plugins, ...dynamicPlugins, entry]
+  const indexed = indexViews(next)
+  dynamicPlugins.push(entry)
+  views = indexed
+  for (const fn of listeners) fn()
+  let active = true
+  return () => {
+    if (!active) return
+    active = false
+    const idx = dynamicPlugins.indexOf(entry)
+    if (idx >= 0) dynamicPlugins.splice(idx, 1)
+    views = indexViews([...plugins, ...dynamicPlugins])
+    for (const fn of listeners) fn()
+  }
+}
+
+export function getViews() {
+  return views
+}
+
+export function subscribeViews(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}

@@ -82,7 +82,9 @@ def test_report_renderer_registered_with_generic_fallback() -> None:
     renderers = read("registry/renderers.ts")
     assert "resolveArtifactRenderer" in renderers
     assert "views.renderers" in renderers
-    assert re.search(r"kind: 'report', card: lazy\(.*ReportArtifactCard", read("registry/plugins.ts"))
+    plugins_src = read("registry/plugins.ts")
+    assert "ReportArtifactCard" in plugins_src
+    assert re.search(r"kind: 'report', card: lazy\(.*(?:ReportArtifactCard|loadReport)", plugins_src)
     assert "GenericArtifactCard" in renderers
     assert (FE / "features/mission/ReportArtifactCard.tsx").is_file()
 

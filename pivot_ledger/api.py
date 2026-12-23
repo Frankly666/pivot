@@ -53,10 +53,10 @@ from pivot_ledger.workers import WorkerDirectory
 class Ledger(WorkerDirectory):
     """Single write entry point owning all DB transactions and redaction."""
 
-    def __init__(self, dsn: str, *, plugin_exists: Callable[[str], bool] | None = None, pool_size: int = 5, verify_blob=None, release_fence=None) -> None:
+    def __init__(self, dsn: str, *, plugin_exists: Callable[[str], bool] | None = None, pool_size: int = 5, verify_blob=None, release_fence=None, receipt_policy=None) -> None:
         self._release_fence = release_fence
         self._engine = create_engine(dsn, pool_size=pool_size, pool_pre_ping=True, future=True)
-        self._Session = sessionmaker(bind=self._engine, info={"verify_blob": verify_blob}, autoflush=False, expire_on_commit=False)
+        self._Session = sessionmaker(bind=self._engine, info={"verify_blob": verify_blob, "receipt_policy": receipt_policy}, autoflush=False, expire_on_commit=False)
         self._plugin_exists = plugin_exists or (lambda _name: True)
         self._turn_scheduler: Callable[[str, str, str], None] | None = None
         self._worker_wakeup: Callable[[], None] | None = None
@@ -459,62 +459,70 @@ class Ledger(WorkerDirectory):
             register_artifact(db, job, sha256_val, kind, clean_title, size)
             return ArtifactRef(sha256=sha256_val, kind=kind, title=clean_title, size=size, uri=f"/api/v1/user/artifacts/{sha256_val}")
 
+    @staticmethod
+    def _expire_leases_in_tx(db: Session, cur: datetime, changed: dict[str, str]) -> int:
+        expired_rows = db.execute(
+            select(S.Job, S.Task)
+            .join(S.Task, S.Job.task_id == S.Task.id)
+            .where(S.Job.state == "leased", S.Job.lease_until < cur)
+            .with_for_update(skip_locked=True)
+        ).all()
+        for job, task in expired_rows:
+            if task is None:
+                job.state, job.fencing_token, job.lease_token_hash, job.lease_until, job.updated_at = "failed", job.fencing_token + 1, None, None, cur
+                continue
+            changed[task.id] = task.session_id
+            st, bl, na, requeued = release_or_fail_job(db, task, job, cur, headline="执行租约超时", reason="lease_expired")
+            db.execute(
+                text("UPDATE tasks SET state = :st, blocker = :bl, next_action = :na, updated_at = :now WHERE id = :tid"),
+                {"st": st, "bl": bl, "na": na, "now": cur, "tid": task.id},
+            )
+            if not requeued:
+                db.execute(
+                    text(
+                        "INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) "
+                        "VALUES (:id, :tid, :jid, 'lease_expired', true, :sum, CAST(:det AS jsonb), 'ledger', :occ, :ing)"
+                    ),
+                    {"id": f"evt_{uuid.uuid4().hex[:16]}", "tid": task.id, "jid": job.id, "sum": f"租约超时且不再重试: {bl}", "det": canonical_json({"job_id": job.id, "attempts": job.attempts}), "occ": cur, "ing": cur},
+                )
+        return len(expired_rows)
+
+    @staticmethod
+    def _expire_gates_in_tx(db: Session, cur: datetime, changed: dict[str, str]) -> int:
+        # Use the same task -> gate lock order as resolve and cancel. Busy cards
+        # are left for the next sweep. Session-only gates need no task lock.
+        overdue = (S.Gate.state == "open", S.Gate.expires_at <= cur)
+        due_tasks = select(S.Gate.task_id).where(*overdue)
+        locked = {t.id: t for t in db.scalars(select(S.Task).where(S.Task.id.in_(due_tasks))
+                  .order_by(S.Task.id).with_for_update(skip_locked=True))}
+        gates = select(S.Gate).where(*overdue, S.Gate.task_id.is_(None) | S.Gate.task_id.in_(list(locked)))
+        rows = db.scalars(gates.order_by(S.Gate.id).with_for_update(skip_locked=True)
+                          .execution_options(populate_existing=True)).all()
+        for g in rows:
+            g.state, g.resolved_at = "cancelled", cur
+            if g.task_id:
+                changed[g.task_id] = g.session_id
+            if g.job_id and g.task_id:
+                from pivot_ledger.wakes import finish_job
+                task = locked[g.task_id]
+                db.flush()
+                job = db.get(S.Job, g.job_id, with_for_update=True)
+                if job is not None and task is not None:
+                    job.state, job.fencing_token = 'dead', job.fencing_token + 1
+                    task.state, task.blocker, task.next_action = finish_job(db, task, job, '门禁过期', [])
+            elif g.task_id:
+                supersede_job(db, g.task_id, "gate_expired")
+                db.execute(text("UPDATE tasks SET state = :st, blocker = :bl, next_action = NULL, updated_at = :now WHERE id = :tid"), {"st": "failed" if g.kind == "clarify" else "cancelled", "bl": "等待回答超时，请重发" if g.kind == "clarify" else "审批超时已取消", "now": cur, "tid": g.task_id})
+        return len(rows)
+
     def expire(self, now: datetime | None = None) -> ExpireReport:
-        cur, exp_leases, exp_gates = now or utcnow(), 0, 0
-        changed = {}
+        cur, changed = now or utcnow(), {}
         with self._tx() as db:
             from pivot_ledger.jobs import recover_unplaced
             recover_unplaced(db)
             db.execute(text("DELETE FROM idempotency WHERE scope='worker_nonce' AND created_at < now() - interval '10 minutes'"))
-            expired_rows = db.execute(
-                select(S.Job, S.Task)
-                .join(S.Task, S.Job.task_id == S.Task.id)
-                .where(S.Job.state == "leased", S.Job.lease_until < cur)
-                .with_for_update(skip_locked=True)
-            ).all()
-            for job, task in expired_rows:
-                exp_leases += 1
-                if task is None:
-                    job.state, job.fencing_token, job.lease_token_hash, job.lease_until, job.updated_at = "failed", job.fencing_token + 1, None, None, cur
-                    continue
-                changed[task.id] = task.session_id
-                st, bl, na, requeued = release_or_fail_job(db, task, job, cur, headline="执行租约超时", reason="lease_expired")
-                db.execute(
-                    text("UPDATE tasks SET state = :st, blocker = :bl, next_action = :na, updated_at = :now WHERE id = :tid"),
-                    {"st": st, "bl": bl, "na": na, "now": cur, "tid": task.id},
-                )
-                if not requeued:
-                    db.execute(
-                        text(
-                            "INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) "
-                            "VALUES (:id, :tid, :jid, 'lease_expired', true, :sum, CAST(:det AS jsonb), 'ledger', :occ, :ing)"
-                        ),
-                        {"id": f"evt_{uuid.uuid4().hex[:16]}", "tid": task.id, "jid": job.id, "sum": f"租约超时且不再重试: {bl}", "det": canonical_json({"job_id": job.id, "attempts": job.attempts}), "occ": cur, "ing": cur},
-                    )
-            # Use the same task -> gate lock order as resolve and cancel. Busy cards
-            # are left for the next sweep. Session-only gates need no task lock.
-            overdue = (S.Gate.state == "open", S.Gate.expires_at <= cur)
-            due_tasks = select(S.Gate.task_id).where(*overdue)
-            locked = {t.id: t for t in db.scalars(select(S.Task).where(S.Task.id.in_(due_tasks))
-                      .order_by(S.Task.id).with_for_update(skip_locked=True))}
-            gates = select(S.Gate).where(*overdue, S.Gate.task_id.is_(None) | S.Gate.task_id.in_(list(locked)))
-            for g in db.scalars(gates.order_by(S.Gate.id).with_for_update(skip_locked=True)
-                                .execution_options(populate_existing=True)).all():
-                exp_gates += 1
-                g.state, g.resolved_at = "cancelled", cur
-                if g.task_id:
-                    changed[g.task_id] = g.session_id
-                if g.job_id and g.task_id:
-                    from pivot_ledger.wakes import finish_job
-                    task = locked[g.task_id]
-                    db.flush()
-                    job = db.get(S.Job, g.job_id, with_for_update=True)
-                    if job is not None and task is not None:
-                        job.state, job.fencing_token = 'dead', job.fencing_token + 1
-                        task.state, task.blocker, task.next_action = finish_job(db, task, job, '门禁过期', [])
-                elif g.task_id:
-                    supersede_job(db, g.task_id, "gate_expired")
-                    db.execute(text("UPDATE tasks SET state = :st, blocker = :bl, next_action = NULL, updated_at = :now WHERE id = :tid"), {"st": "failed" if g.kind == "clarify" else "cancelled", "bl": "等待回答超时，请重发" if g.kind == "clarify" else "审批超时已取消", "now": cur, "tid": g.task_id})
+            exp_leases = self._expire_leases_in_tx(db, cur, changed)
+            exp_gates = self._expire_gates_in_tx(db, cur, changed)
             if exp_leases == 0 and exp_gates == 0:
                 db.info["skip_worker_wake"] = True
             channels = dict(db.execute(select(S.Session.session_id, S.Session.channel)

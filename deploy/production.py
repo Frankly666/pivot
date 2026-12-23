@@ -42,10 +42,11 @@ PG = STATE / "pgdata_dev"
 API = "http://127.0.0.1:8441/"
 MAX_BYTES = 512 * 1024 * 1024
 STAGE = "preflight"
-TARGET_SCHEMA = "0004"
-COMPATIBLE_SCHEMAS = ("0003", "0004")
+TARGET_SCHEMA = "0005"
+COMPATIBLE_SCHEMAS = ("0003", "0004", "0005")
 ALLOWED_NEW_MIGRATIONS = {
     "0004_perf_indexes.py": "26d642d241383409baa23c02fa99e839bfb1a9171eaba114c8e2bbf2466c464a",
+    "0005_claim_index.py": "5d9284d627b7cfe15e8c62587783e9c570ea2a4f6218987af8a7b82ddbc31d8e",
 }
 
 

@@ -29,21 +29,12 @@ from pivot_ledger.placement import executor_available
 from pivot_ledger.types import utcnow
 from pivot_worker.executors import cursor_authenticated, managed_version_for
 
-SUPPORTED_LOCAL_CLASSES: tuple[str, ...] = ("claude-code", "codex", "pi", "cursor")
-_CLI_BINARIES: dict[str, str] = {
-    "claude-code": "claude",
-    "codex": "codex",
-    "pi": "pi",
-    "cursor": "cursor-agent",
-}
-_INSTALL_SCRIPTS: dict[str, tuple[str, str]] = {
-    "claude-code": ("https://claude.ai/install.sh", "bash"),
-    "codex": ("https://chatgpt.com/codex/install.sh", "sh"),
-    "cursor": ("https://cursor.com/install", "bash"),
-}
-_NPM_PACKAGES: dict[str, str] = {
-    "pi": "@earendil-works/pi-coding-agent",
-}
+from pivot_app.executor_catalog import DEFAULT_EXECUTORS
+
+SUPPORTED_LOCAL_CLASSES: tuple[str, ...] = DEFAULT_EXECUTORS.local_ids()
+_CLI_BINARIES: dict[str, str] = DEFAULT_EXECUTORS.cli_binaries()
+_INSTALL_SCRIPTS: dict[str, tuple[str, str]] = DEFAULT_EXECUTORS.install_scripts()
+_NPM_PACKAGES: dict[str, str] = DEFAULT_EXECUTORS.npm_packages()
 
 
 def _find_cli(executor_class: str) -> str | None:

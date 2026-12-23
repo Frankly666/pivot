@@ -1197,6 +1197,58 @@
         "title": "JoinCodeView",
         "type": "object"
       },
+      "LocalQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/AttachmentRefReq"
+            },
+            "maxItems": 4,
+            "title": "Attachments",
+            "type": "array"
+          },
+          "client_message_id": {
+            "format": "uuid",
+            "title": "Client Message Id",
+            "type": "string"
+          },
+          "mode": {
+            "default": "chat",
+            "enum": [
+              "chat",
+              "plan",
+              "agent"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "text": {
+            "maxLength": 4000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_message_id",
+          "text"
+        ],
+        "title": "LocalQuestion",
+        "type": "object"
+      },
       "LocalSetupReq": {
         "additionalProperties": false,
         "properties": {
@@ -1214,6 +1266,11 @@
             "minItems": 1,
             "title": "Classes",
             "type": "array"
+          },
+          "install_if_missing": {
+            "default": false,
+            "title": "Install If Missing",
+            "type": "boolean"
           },
           "target": {
             "const": "control-host",
@@ -1981,35 +2038,6 @@
           "profiles"
         ],
         "title": "ProfilesView",
-        "type": "object"
-      },
-      "Question": {
-        "additionalProperties": false,
-        "properties": {
-          "attachments": {
-            "items": {
-              "$ref": "#/components/schemas/AttachmentRefReq"
-            },
-            "maxItems": 4,
-            "title": "Attachments",
-            "type": "array"
-          },
-          "client_message_id": {
-            "format": "uuid",
-            "title": "Client Message Id",
-            "type": "string"
-          },
-          "text": {
-            "maxLength": 4000,
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "client_message_id",
-          "text"
-        ],
-        "title": "Question",
         "type": "object"
       },
       "Receipt": {
@@ -3143,6 +3171,17 @@
             "title": "Executor",
             "type": "string"
           },
+          "goal_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal Hint"
+          },
           "iteration": {
             "title": "Iteration",
             "type": "integer"
@@ -3150,6 +3189,13 @@
           "job_id": {
             "title": "Job Id",
             "type": "string"
+          },
+          "parent_job_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Parent Job Ids",
+            "type": "array"
           },
           "readonly_only": {
             "title": "Readonly Only",
@@ -3166,9 +3212,41 @@
             ],
             "title": "Reason"
           },
+          "resume_ready": {
+            "default": false,
+            "title": "Resume Ready",
+            "type": "boolean"
+          },
+          "role_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Label"
+          },
+          "shell_ready": {
+            "default": true,
+            "title": "Shell Ready",
+            "type": "boolean"
+          },
           "state": {
             "title": "State",
             "type": "string"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
           },
           "takeover_ready": {
             "title": "Takeover Ready",
@@ -4439,7 +4517,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Question"
+                "$ref": "#/components/schemas/LocalQuestion"
               }
             }
           },
@@ -4547,6 +4625,158 @@
           }
         },
         "summary": "Upload",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/daily/{thread}/proposals/{proposal_id}/apply": {
+      "post": {
+        "operationId": "apply_config_proposal_api_v1_user_daily__thread__proposals__proposal_id__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "web",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "peer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Peer Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Config Proposal",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/daily/{thread}/proposals/{proposal_id}/dismiss": {
+      "post": {
+        "operationId": "dismiss_config_proposal_api_v1_user_daily__thread__proposals__proposal_id__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "web",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "peer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Peer Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Config Proposal",
         "tags": [
           "user"
         ]

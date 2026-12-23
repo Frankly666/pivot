@@ -415,7 +415,7 @@ def check_concepts(violations: list[str]) -> dict[str, int]:
                 violations.append(f"G3: folded fields {folded} != 4")
             for name, enum_cls, limit in (
                 ("TaskState", TaskStateEnum, 6),
-                ("JobState", JobStateEnum, 5),
+                ("JobState", JobStateEnum, 6),
                 ("GateKind", GateKindEnum, 3),
                 ("Access", AccessEnum, 3),
                 ("WorkerEventKind", WorkerEventKind, 6),

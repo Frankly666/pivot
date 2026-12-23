@@ -1,0 +1,66 @@
+import { lazy } from 'react'
+import { describe, expect, it } from 'vitest'
+import { Bot } from 'lucide-react'
+import { getViews, registerViewPlugin, subscribeViews } from '../src/registry/plugins'
+import { parseExecutorStatus } from '../src/features/settings/CloudSetup'
+
+describe('microkernel frontend extensibility seams', () => {
+  it('supports reversible ViewPlugin registration and disposal across all slots', () => {
+    const baseScreens = getViews().screens.length
+    const baseSettings = getViews().settings.length
+    let notifications = 0
+    const unsub = subscribeViews(() => { notifications += 1 })
+    const Dummy = lazy(async () => ({ default: () => null }))
+
+    const dispose = registerViewPlugin({
+      screen: { id: 'ext-custom', title: '自定义扩展页', visible: () => true, mount: Dummy },
+      settings: { id: 'ext-settings', group: 'workspace', title: '扩展设置', order: 99, icon: Bot, keywords: 'ext', pane: Dummy },
+      renderer: { kind: 'custom-card', card: Dummy },
+    })
+
+    expect(notifications).toBe(1)
+    expect(getViews().screens.length).toBe(baseScreens + 1)
+    expect(getViews().settings.length).toBe(baseSettings + 1)
+    expect(getViews().renderers['custom-card']).toBeDefined()
+
+    // Duplicate registration must fail loud.
+    expect(() => registerViewPlugin({
+      screen: { id: 'ext-custom', title: '重复', visible: () => true, mount: Dummy },
+    })).toThrow(/重复/)
+
+    dispose()
+    expect(notifications).toBe(2)
+    expect(getViews().screens.length).toBe(baseScreens)
+    expect(getViews().settings.length).toBe(baseSettings)
+    expect(getViews().renderers['custom-card']).toBeUndefined()
+    unsub()
+  })
+
+  it('accepts a 5th executor in schema_version=2 payloads while preserving strict v1 validation', () => {
+    const base = {
+      checked_at: '2026-12-23T08:00:00Z',
+      valid_until: '2026-12-23T08:01:30Z',
+      state: 'online',
+      last_report_at: '2026-12-23T07:59:55Z',
+      nodes: { total: 1, online: 1, pending_report: 0, stale: 0, paused: 0, revoked: 0, unclassified: 0 },
+      executors: [
+        { id: 'claude-code', state: 'online', reason: null, online_nodes: 1, last_report_at: '2026-12-23T07:59:55Z' },
+        { id: 'codex', state: 'partial', reason: 'missing_adapter', online_nodes: 0, last_report_at: '2026-12-23T07:59:55Z' },
+        { id: 'pi', state: 'partial', reason: 'missing_adapter', online_nodes: 0, last_report_at: '2026-12-23T07:59:55Z' },
+        { id: 'cursor', state: 'partial', reason: 'missing_adapter', online_nodes: 0, last_report_at: '2026-12-23T07:59:55Z' },
+      ],
+    }
+    const fifth = { id: 'dsh-headless', state: 'online', reason: null, online_nodes: 1, last_report_at: '2026-12-23T07:59:55Z' }
+
+    // v1 payload remains strict (rejects unexpected 5th class).
+    expect(parseExecutorStatus({ ...base, executors: [...base.executors, fifth] })).toBeUndefined()
+
+    // v2 extensible payload accepts 5th class cleanly.
+    const parsed = parseExecutorStatus({ ...base, schema_version: 2, executors: [...base.executors, fifth] })
+    expect(parsed?.executors.map(e => e.id)).toContain('dsh-headless')
+
+    // v2 still rejects duplicate IDs and contradictory node sums.
+    expect(parseExecutorStatus({ ...base, schema_version: 2, executors: [...base.executors, fifth, fifth] })).toBeUndefined()
+    expect(parseExecutorStatus({ ...base, schema_version: 2, nodes: { ...base.nodes, total: 99 } })).toBeUndefined()
+  })
+})

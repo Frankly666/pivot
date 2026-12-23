@@ -281,9 +281,8 @@ def test_projection_excludes_current_and_later_pending_messages(database: str, t
         earlier = ledger.accept_message("user:primary", "hist-a", "同样的一句", channel="web")
         first = ledger.claim_turn(earlier.turn_id or "", "owner-1")
         assert first is not None
-        ledger.commit_turn(type("Plan", (), {"turn_id": earlier.turn_id, "owner": "owner-1", "attempt": first.attempt,
-                                            "reply": "旧回答", "effects": [], "tool_calls": [], "usage": {},
-                                            "batch": [], "stopped": False, "failed": False})())
+        from pivot_ledger.turn_commit import TurnCommit
+        ledger.commit_turn(TurnCommit(turn_id=earlier.turn_id, owner="owner-1", attempt=first.attempt, reply="旧回答"))
         # Same text twice: identity (id), not text equality, decides what is "earlier".
         current = ledger.accept_message("user:primary", "hist-b", "同样的一句", channel="web")
         later = ledger.accept_message("user:primary", "hist-c", "排队中的后续消息", channel="web")

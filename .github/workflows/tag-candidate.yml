@@ -305,7 +305,7 @@ jobs:
                       or type(doc["run_attempt"]) != int or doc["run_attempt"] != int(env["GITHUB_RUN_ATTEMPT"])
                       or type(doc["sequence"]) != int or doc["sequence"] < 2
                       or type(doc["source_size"]) != int or not 0 < doc["source_size"] <= 1040*1024**2
-                      or doc["schema"] != "0004" or type(doc["worker_protocol"]) != int or doc["worker_protocol"] != 1
+                      or doc["schema"] != "0005" or type(doc["worker_protocol"]) != int or doc["worker_protocol"] != 1
                       or set(doc["foundation"]) != {"v", "base_sha256"} or type(doc["foundation"]["v"]) != int
                       or doc["foundation"]["v"] != 1 or not re.fullmatch("[0-9a-f]{64}", doc["foundation"]["base_sha256"])
                       or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", doc["published_at"])):

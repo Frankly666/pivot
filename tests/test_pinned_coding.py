@@ -422,10 +422,17 @@ class GateRows(TurnRows):
 
     def scalars(self, stmt):
         entity = stmt.column_descriptions[0]["entity"]
+        where = str(stmt.whereclause) if stmt.whereclause is not None else ""
         values = stmt.compile().params.values()
-        if entity is S.Gate and ".id =" in str(stmt.whereclause):
+        if entity is S.Gate and ".id =" in where:
             return Rows(g for g in self.of(S.Gate) if g.id in values)
-        if entity is S.Message and ".channel =" in str(stmt.whereclause):
+        if entity is S.Gate and "verify_effect" in values:
+            return Rows(
+                g.id for g in self.of(S.Gate)
+                if g.task_id in values and g.state == "open" and g.kind == "clarify"
+                and (g.payload or {}).get("verify_effect") is True
+            )
+        if entity is S.Message and ".channel =" in where:
             return Rows(m for m in self.of(S.Message) if m.turn_id in values and m.session_id in values
                         and m.channel == "web" and m.role == "user" and m.status == "done" and m.task_id is None)
         return super().scalars(stmt)

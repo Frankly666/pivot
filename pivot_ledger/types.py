@@ -27,6 +27,7 @@ class TaskStateEnum(StrEnum):
 
 
 class JobStateEnum(StrEnum):
+    BLOCKED = "blocked"
     PENDING = "pending"
     LEASED = "leased"
     DONE = "done"

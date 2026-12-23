@@ -101,9 +101,10 @@ def reduce_card(db, task, message, plan, out, batch=()):
 def _delivery_outcome(db, task, plan, out, action, gates, active, successes, audit):
     if action != 'done':
         return action
+    from pivot_ledger.policy import active_receipt_policy
     from pivot_ledger.requirements import coverage
-    from pivot_ledger.release_assessment import HOLD_SUMMARY, REVISION_HOLD, UNCLEAR_HOLD, rollback_review_revision
-    review_revision = rollback_review_revision(task)
+    policy = active_receipt_policy(db)
+    review_revision = policy.hold_review_revision(task)
     hold_review = review_revision is not None
     missing = coverage(db, task, successes, hold_review=hold_review)
     audit['coverage_gaps'] = len(missing)  # Absent unless delivery was evaluated.
@@ -113,37 +114,21 @@ def _delivery_outcome(db, task, plan, out, action, gates, active, successes, aud
         missing.extend(f"{c.get('step_id') or c['id']} {c['text']}" for c in pending(task))
         if _repair(db, task, plan, out, missing, audit):
             return None
-    if action == 'done' and hold_review:
-        if missing == [UNCLEAR_HOLD]:
-            action = 'ask'
-            plan.reply = task.progress_summary = task.latest_result = UNCLEAR_HOLD
-        elif missing and review_revision > 1:
-            action = 'ask'
-            plan.reply = task.progress_summary = task.latest_result = REVISION_HOLD
-        elif missing:
-            action = 'fail'
-            plan.reply = task.progress_summary = '验收报告未通过证据核对：' + '；'.join(missing)[:175]
-        else:
-            plan.reply = task.progress_summary = HOLD_SUMMARY
-    elif action == 'done' and len(successes) == 1 and not missing:
-        # Preserve an accepted transcription or negative verdict. The coordinator
-        # decides when to finish, but cannot rewrite facts supplied by the owner.
-        from pivot_ledger.source_reports import expected
-        from pivot_ledger.delivery import reports
-        from pivot_ledger.requirements import job_report
-        job, = successes.values()
-        if proof := expected(db, task, job):
-            refs = reports(db, job)
-            body = job_report(db, task, job, refs[0], proof=proof) if len(refs) == 1 else ''
-            if not body:
-                plan.reply = task.progress_summary = '未能核实本次交付的报告原件，请检查产物。'
-                return 'ask'
-            plan.reply = redact_text(body, field='turn.text')
-            task.progress_summary = plan.reply[:220]
-    elif action == 'done' and missing:
-        if _repair(db, task, plan, out, missing, audit):
-            return None
-        action = 'ask'
+    if action == 'done':
+        verdict = policy.evaluate_delivery(
+            db, task, plan, successes, missing, hold_review=hold_review, review_revision=review_revision
+        )
+        if verdict is not None:
+            next_action, reply = verdict
+            plan.reply = reply
+            task.progress_summary = reply[:220]
+            if hold_review and next_action == 'ask':
+                task.latest_result = reply
+            return next_action
+        if missing:
+            if _repair(db, task, plan, out, missing, audit):
+                return None
+            return 'ask'
     return action
 
 
