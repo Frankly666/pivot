@@ -21,7 +21,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  Archive, CircleCheck, Bot, CircleUser, FolderKanban, ListTodo,
+  Activity, Archive, CircleCheck, FolderKanban, Inbox, Layers,
   Ellipsis, StickyNote,
   Check, ChevronDown, PanelLeft, Search, X,
 } from 'lucide-react'
@@ -50,12 +50,12 @@ import './multica-chrome.css'
 export type WorkViewKey = 'my_issues' | 'my_agents' | 'all_issues' | 'completed' | 'archived'
 export const WORK_VIEW_KEYS: readonly WorkViewKey[] = ['all_issues', 'my_issues', 'my_agents', 'completed', 'archived']
 /** packages/views/issue-views/builtin-views.tsx BUILTIN_VIEW_ICON (lucide equivalents). */
-export const WORK_VIEW_META: Readonly<Record<WorkViewKey, { label: string; Icon: typeof Bot; filter: MissionFilter | null }>> = {
+export const WORK_VIEW_META: Readonly<Record<WorkViewKey, { label: string; Icon: typeof Layers; filter: MissionFilter | null }>> = {
   completed: { label: '已完成', Icon: CircleCheck, filter: 'completed' },
   archived: { label: '已归档', Icon: Archive, filter: 'archived' },
-  my_issues: { label: '待你处理', Icon: CircleUser, filter: 'attention' },
-  my_agents: { label: '进行中', Icon: Bot, filter: 'running' },
-  all_issues: { label: '全部任务', Icon: ListTodo, filter: 'all' },
+  my_issues: { label: '待你处理', Icon: Inbox, filter: 'attention' },
+  my_agents: { label: '进行中', Icon: Activity, filter: 'running' },
+  all_issues: { label: '全部任务', Icon: Layers, filter: 'all' },
 }
 
 // One decorative glyph per destination. Emphasize the current page with
@@ -441,7 +441,7 @@ export function PageHeader({
         aria-label="项目与快捷派活" aria-expanded={!!panelOpen} onClick={() => { setFilterOpen(false); onOpenPanel() }}><PanelLeft size={19} /></button>}
       {viewPickerAvailable ? <button type="button" className="mc-page-header__title" ref={filterRef} aria-expanded={filterOpen} title="筛选任务"
         aria-haspopup="menu" onClick={() => setFilterOpen(!filterOpen)}>
-        <ListTodo size={16} aria-hidden="true" /><span>{title}</span><ChevronDown size={12} aria-hidden="true" />
+        <Layers size={16} aria-hidden="true" /><span>{title}</span><ChevronDown size={12} aria-hidden="true" />
       </button> : <div className="mc-page-header__title"><span>{title}</span></div>}
       {initialLoading ? <span className="pivot-capacity" data-tone="muted"><span className="pivot-capacity__dot" aria-hidden="true" />读取中</span>
         : !connected ? <span className="pivot-capacity" data-tone="danger"><span className="pivot-capacity__dot" aria-hidden="true" />离线</span>

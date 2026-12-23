@@ -15,7 +15,7 @@ import { isCloud } from '../../lib/cloud'
 import { registerGlobalComposerFocus, restoreGlobalDispatchFocus } from './globalDispatch'
 import { scheduleCommand } from '../schedules/scheduleText'
 import { skillCommand } from '../../plugins/capabilities/skillCommand'
-import { ArrowUp, BookOpen, Clock3, Ellipsis, Paperclip, Square, WifiOff, X, Wrench } from 'lucide-react'
+import { ArrowUp, BookOpen, Clock3, Ellipsis, Plus, Square, Terminal, WifiOff, X } from 'lucide-react'
 import { translate } from '@/i18n/orca-i18n-pivot'
 import { MachineOperationPanel } from './MachineOperationPanel'
 import type { MachineOperationContext } from '../../contracts/machineOperations'
@@ -358,7 +358,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
   }
   const left: readonly ComposerControl[] = composer ? [
     { id: 'attach', content: <button type="button" disabled={disabled || command !== null || intent !== null || isPrivate} aria-label="上传附件" title={imagesOnly ? '上传 PNG/JPEG 图片' : '上传图片或文档'}
-      className="pivot-attach" onClick={() => fileRef.current?.click()}><Paperclip size={16} /></button> },
+      className="pivot-attach" onClick={() => fileRef.current?.click()}><Plus size={17} strokeWidth={1.6} /></button> },
     ...(composer.modeControl ? [{ id: 'mode', content: composer.modeControl }] : []),
     ...(priority ? [{ id: 'priority', content: <PriorityPicker automatic label="本次任务优先级" disabled={disabled} {...priority} /> }] : []),
   ] : []
@@ -371,7 +371,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
       </Suspense> },
   ] : []
   const machineControl: ComposerControl | null = composer?.machineOperation && !composer.daily && !todo ? {
-    id: 'machine', content: <button type="button" data-machine-trigger="" aria-label="机器操作" title="受控机器操作" className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground" onClick={() => setMachineOpen(value => !value)} aria-expanded={machineOpen}><Wrench size={15} aria-hidden /></button>, priority: 2,
+    id: 'machine', content: <button type="button" data-machine-trigger="" aria-label="机器操作" title="受控机器操作" className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground" onClick={() => setMachineOpen(value => !value)} aria-expanded={machineOpen}><Terminal size={15} strokeWidth={1.6} aria-hidden /></button>, priority: 2,
   } : null
   return (
     <div data-composer-field="" data-composer-state={state} className="@container/composer-field shrink-0 bg-chat-pane">

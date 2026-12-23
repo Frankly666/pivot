@@ -1103,3 +1103,196 @@ button.desktop-status__item:active { transform: scale(0.96); }
     animation: none !important;
   }
 }
+
+/* ═════════════ Wave-3 Video-Audited Motion, Double-Bezel Composer & Controls ═════════════
+ * Zero hardcoded color literals · Token-native · Light & Dark adaptive. */
+@keyframes p2-menu-pop {
+  from { opacity: 0; transform: scale(0.95) translateY(4px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes p2-drawer-in {
+  from { opacity: 0; transform: translateX(10px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes p2-pane-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* 1. Flagship Double-Bezel Composer (Outer optical bezel + 22px floating capsule) */
+:root[data-material] [data-composer-field] .native-chat-composer-card,
+:root[data-material] [data-orca-chat-panel] [data-composer-field] .native-chat-composer-card {
+  padding: 10px 12px 9px;
+  border-radius: 22px;
+  border: 1px solid var(--p2-border-strong);
+  background: var(--p2-elevated);
+  box-shadow:
+    inset 0 1px 0 var(--p2-specular),
+    0 0 0 4px color-mix(in srgb, var(--p2-ink) 3.4%, transparent),
+    var(--p2-shadow-card);
+  transition:
+    border-color 160ms var(--p2-ease),
+    box-shadow 220ms var(--p2-ease),
+    background 160ms var(--p2-ease);
+}
+:root[data-material] [data-composer-field] .native-chat-composer-card:hover,
+:root[data-material] [data-orca-chat-panel] [data-composer-field] .native-chat-composer-card:hover {
+  border-color: color-mix(in srgb, var(--p2-ink) 22%, var(--p2-border));
+  box-shadow:
+    inset 0 1px 0 var(--p2-specular),
+    0 0 0 4px color-mix(in srgb, var(--p2-ink) 5%, transparent),
+    var(--p2-shadow-card-hover);
+}
+:root[data-material] [data-composer-field] .native-chat-composer-card:focus-within,
+:root[data-material] [data-orca-chat-panel] [data-composer-field] .native-chat-composer-card:focus-within {
+  border-color: var(--p2-focus-edge);
+  box-shadow:
+    inset 0 1px 0 var(--p2-specular),
+    0 0 0 4px color-mix(in srgb, var(--p2-ring) 12%, transparent),
+    var(--p2-shadow-card-hover);
+}
+:root[data-material] [data-composer-field] textarea[data-native-chat-composer-input] {
+  font-size: 14.5px;
+  line-height: 1.65;
+  padding: 6px 8px 8px;
+}
+:root[data-material] [data-composer-field] .orca-controls {
+  padding-top: 4px;
+}
+/* Borderless-at-rest minimalist toolbar pills; eliminate harsh 2px black outline on expanded trigger */
+:root[data-material] [data-composer-toolbar] [data-composer-trailing] button[data-worker-model-trigger] {
+  height: 30px;
+  padding-inline: 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--p2-ink-2);
+  transition: background 140ms var(--p2-ease), border-color 140ms var(--p2-ease),
+    color 140ms var(--p2-ease), transform 70ms var(--p2-ease);
+}
+:root[data-material] [data-composer-toolbar] [data-composer-trailing] button[data-worker-model-trigger]:hover:not(:disabled) {
+  background: var(--p2-hover);
+  border-color: var(--p2-hairline);
+  color: var(--p2-ink);
+}
+:root[data-material] [data-composer-toolbar] [data-composer-trailing] button[data-worker-model-trigger][aria-expanded='true'] {
+  outline: none;
+  background: var(--p2-hover);
+  border-color: var(--p2-border-strong);
+  color: var(--p2-ink);
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-shadow-xs);
+}
+:root[data-material] [data-composer-toolbar] [data-composer-trailing] button[data-worker-model-trigger]:active:not(:disabled) {
+  transform: scale(0.96);
+}
+:root[data-material] [data-composer-field] .pivot-attach {
+  border-radius: 999px;
+  color: var(--p2-ink-2);
+}
+:root[data-material] [data-composer-field] .pivot-attach:hover:not(:disabled) {
+  background: var(--p2-hover);
+  color: var(--p2-ink);
+}
+
+/* 2. Anchored Spring-Pop Dropdowns & Popovers (Worker Model, Display, Rail More, Appearance) */
+:root[data-material] [data-worker-model-menu] {
+  border-radius: 14px;
+  border: 1px solid var(--p2-border-strong);
+  background: color-mix(in srgb, var(--p2-elevated) 92%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-popup-shadow);
+}
+:root[data-material] [data-worker-model-menu][data-state='open'] {
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin, bottom right);
+  animation: p2-menu-pop 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+:root[data-material] [data-worker-model-menu] .wm-search {
+  background: var(--p2-well);
+  border: 1px solid var(--p2-hairline);
+  border-radius: 9px;
+  box-shadow: var(--p2-shadow-well);
+}
+:root[data-material] [data-worker-model-menu] :is([role='menuitemradio'], [role='menuitem']) {
+  border-radius: 8px;
+  transition: background 100ms var(--p2-ease), color 100ms var(--p2-ease), transform 60ms var(--p2-ease);
+}
+:root[data-material] [data-worker-model-menu] :is([role='menuitemradio'], [role='menuitem']):active {
+  transform: scale(0.985);
+}
+:root[data-material] :is(.mc-display, .mc-rail__more-menu, .appearance-options, .card-conclusion-pop) {
+  border-radius: 13px;
+  border: 1px solid var(--p2-border-strong);
+  background: color-mix(in srgb, var(--p2-elevated) 92%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-popup-shadow);
+  animation: p2-menu-pop 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* 3. Smooth Drawer & Settings Pane Entrance Motion */
+:root[data-material] .pivot-workspace [data-orca-chat-panel] {
+  animation: p2-drawer-in 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+:root[data-material] [data-mc='settings'] .mc-settings-card {
+  animation: p2-pane-in 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* 4. ⌘K Keyboard Selection Left Accent Indicator */
+:root[data-material] .mc-search__row[aria-selected='true'] {
+  box-shadow: inset 2.5px 0 0 var(--p2-ink), inset 0 1px 0 var(--p2-specular);
+}
+
+/* 5. Apple-Grade Settings Controls: Range Slider, Elastic Switch & Select */
+:root[data-material] [data-mc='settings'] input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--p2-well);
+  border: 1px solid var(--p2-hairline);
+  cursor: pointer;
+}
+:root[data-material] [data-mc='settings'] input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--p2-elevated);
+  border: 1.5px solid var(--p2-primary);
+  box-shadow: var(--p2-shadow-xs), inset 0 1px 0 var(--p2-specular);
+  transition: transform 140ms var(--p2-ease), box-shadow 160ms var(--p2-ease);
+}
+:root[data-material] [data-mc='settings'] input[type='range']::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+:root[data-material] [data-mc='settings'] input[type='range']:active::-webkit-slider-thumb {
+  transform: scale(1.16);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--p2-ring) 16%, transparent), var(--p2-shadow-xs);
+}
+:root[data-material] .agent-switch > span {
+  transition: transform 220ms cubic-bezier(0.34, 1.45, 0.64, 1), width 120ms var(--p2-ease);
+}
+:root[data-material] .agent-switch:active > span {
+  transform: scaleX(1.14);
+}
+:root[data-material] :is(.appearance-select, .agent-select) {
+  border: 1px solid var(--p2-border-strong);
+  background: var(--p2-elevated);
+  box-shadow: var(--p2-shadow-xs), inset 0 1px 0 var(--p2-specular);
+  transition: border-color 140ms var(--p2-ease), background 140ms var(--p2-ease), box-shadow 160ms var(--p2-ease);
+}
+:root[data-material] :is(.appearance-select, .agent-select):hover:not(:disabled) {
+  background: var(--p2-hover);
+  border-color: color-mix(in srgb, var(--p2-ink) 22%, var(--p2-border));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-material] [data-worker-model-menu][data-state='open'],
+  :root[data-material] :is(.mc-display, .mc-rail__more-menu, .appearance-options, .card-conclusion-pop),
+  :root[data-material] .pivot-workspace [data-orca-chat-panel],
+  :root[data-material] [data-mc='settings'] .mc-settings-card {
+    animation: none !important;
+  }
+}
