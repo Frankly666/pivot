@@ -36,16 +36,16 @@
   padding: 0 8px 0 11px;
   border: 1px solid var(--p2-field-edge);
   border-radius: 11px;
-  background: var(--p2-surface);
+  background: var(--p2-glass-pill, var(--p2-surface));
   color: var(--p2-muted);
   font-size: 13px;
   box-shadow: var(--p2-card-shadow);
-  transition: border-color 150ms var(--p2-ease), box-shadow 160ms var(--p2-ease), color 150ms var(--p2-ease), transform 130ms var(--p2-spring);
+  transition: border-color 150ms var(--p2-ease), box-shadow 160ms var(--p2-ease), background 150ms var(--p2-ease), color 150ms var(--p2-ease), transform 130ms var(--p2-spring);
 }
 .sa41-shell[data-pivot-shell] .mc-panel .mc-panel__search > svg { color: var(--p2-muted); }
 .sa41-shell[data-pivot-shell] .mc-panel .mc-panel__search:enabled:hover {
   border-color: color-mix(in srgb, var(--p2-accent) 44%, var(--p2-field-edge));
-  background: var(--p2-surface);
+  background: var(--p2-glass-pill-hover, var(--p2-surface));
   color: var(--p2-ink);
 }
 .sa41-shell[data-pivot-shell] .mc-panel .mc-panel__search:enabled:hover > svg { color: var(--p2-accent); }
@@ -171,7 +171,9 @@
   gap: 8px;
   padding: 0 16px;
   border-bottom: 1px solid var(--p2-divider);
-  background: var(--p2-surface);
+  background: var(--p2-glass-strong, var(--p2-surface));
+  -webkit-backdrop-filter: var(--p2-glass-blur-soft, none);
+  backdrop-filter: var(--p2-glass-blur-soft, none);
   color: var(--p2-ink);
 }
 .sa41-shell[data-pivot-shell] .mc-page-header__title {
@@ -232,7 +234,8 @@ button.mc-page-header__title[aria-expanded='true'] { background: var(--p2-select
   overflow: hidden;
   border: 1px solid var(--p2-border);
   border-radius: 999px;
-  background: var(--p2-subtle);
+  background: var(--p2-glass-pill, var(--p2-subtle));
+  box-shadow: var(--p2-card-shadow);
   color: var(--p2-muted);
   font: 500 12px/1 var(--p2-font);
   text-overflow: ellipsis;

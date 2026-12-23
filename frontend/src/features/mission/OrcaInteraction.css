@@ -162,6 +162,9 @@
 [data-right-drawer=task] .native-chat-composer-card:not(:has(.orca-files)):has([data-native-chat-critical-action]) .orca-text {
   margin-inline-end: 95px;
 }
+[data-orca-chat-panel] [data-composer-field] {
+  background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--p2-bg) 76%, transparent) 30%, color-mix(in srgb, var(--p2-bg) 92%, transparent) 100%);
+}
 [data-composer-toolbar] button[data-machine-trigger] {
   flex: none;
   width: 30px;
@@ -169,16 +172,19 @@
   padding: 0;
   align-items: center;
   justify-content: center;
+  border: 1px solid transparent;
   border-radius: 999px;
   color: var(--p2-muted);
-  transition: background-color 150ms var(--p2-ease), color 150ms var(--p2-ease), transform 130ms var(--p2-spring);
+  transition: background 150ms var(--p2-ease), border-color 150ms var(--p2-ease), color 150ms var(--p2-ease), transform 130ms var(--p2-spring);
 }
 [data-composer-toolbar] button[data-machine-trigger]:hover {
-  background: var(--p2-hover);
+  background: var(--p2-glass-pill, var(--p2-hover));
+  border-color: color-mix(in srgb, var(--p2-border) 75%, transparent);
   color: var(--p2-ink);
 }
 [data-composer-toolbar] button[data-machine-trigger][aria-expanded='true'] {
   background: color-mix(in srgb, var(--p2-accent) 12%, var(--p2-surface));
+  border-color: color-mix(in srgb, var(--p2-accent) 30%, var(--p2-border));
   color: var(--p2-accent);
 }
 [data-composer-toolbar] button[data-machine-trigger]:active { transform: scale(0.93); }
@@ -331,12 +337,12 @@
   [data-orca-chat-panel] [data-native-chat-root] { min-width: 0; }
   [data-orca-chat-panel] [data-chat-transcript] { min-height: min(72px, 40%); }
   [data-orca-chat-panel] [data-worker-dock-pill] { min-height: 32px; }
-  [data-orca-chat-panel] [data-composer-field] .native-chat-composer-gutter { padding-block: 8px 14px; }
+  [data-orca-chat-panel] [data-composer-field] .native-chat-composer-gutter { padding-block: 10px 14px; }
   [data-orca-chat-panel] [data-composer-field] .native-chat-composer-card {
     padding: 10px 12px 9px;
     border-radius: var(--p2-composer-radius, 22px);
     border: 1px solid var(--p2-field-edge, var(--dialog-line));
-    background: var(--p2-surface, var(--chat-composer-surface));
+    background: var(--p2-glass-bg, var(--p2-surface));
     box-shadow: var(--p2-composer-shadow);
     cursor: text;
   }
@@ -353,25 +359,29 @@
     max-height: clamp(56px, 24dvh, 188px);
     color: var(--dialog-ink);
   }
-  [data-orca-chat-panel] [data-native-chat-composer-input]::placeholder { color: var(--dialog-meta); opacity: 0.85; }
+  [data-orca-chat-panel] [data-native-chat-composer-input]::placeholder { color: var(--dialog-meta); opacity: 0.82; }
   [data-orca-chat-panel] [data-composer-toolbar] :is(.pivot-attach, .composer-actions button) {
     width: 32px;
     height: 32px;
     border-radius: 999px;
-    transition: background-color 150ms var(--p2-ease), color 150ms var(--p2-ease), box-shadow 160ms var(--p2-ease), transform 130ms var(--p2-spring);
+    transition: background 150ms var(--p2-ease), border-color 150ms var(--p2-ease), color 150ms var(--p2-ease), box-shadow 160ms var(--p2-ease), transform 130ms var(--p2-spring);
+  }
+  [data-orca-chat-panel] [data-composer-toolbar] .pivot-attach {
+    border: 1px solid transparent;
   }
   [data-orca-chat-panel] [data-composer-toolbar] .pivot-attach:enabled:hover {
-    background: var(--p2-hover);
+    background: var(--p2-glass-pill, var(--p2-hover));
+    border-color: color-mix(in srgb, var(--p2-border) 78%, transparent);
     color: var(--p2-ink);
   }
   [data-orca-chat-panel] [data-composer-toolbar] .composer-actions button:last-child:enabled {
     background: var(--p2-primary, var(--dialog-ink));
     color: var(--p2-on-primary, var(--chat-canvas));
-    box-shadow: 0 2px 6px color-mix(in srgb, var(--p2-ink) 20%, transparent);
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--p2-ink) 22%, transparent), inset 0 1px 0 color-mix(in srgb, var(--p2-surface) 24%, transparent);
   }
   [data-orca-chat-panel] [data-composer-toolbar] .composer-actions button:last-child:enabled:hover {
-    transform: scale(1.05);
-    box-shadow: 0 4px 12px color-mix(in srgb, var(--p2-ink) 26%, transparent);
+    transform: scale(1.06);
+    box-shadow: 0 5px 14px color-mix(in srgb, var(--p2-ink) 28%, transparent), inset 0 1px 0 color-mix(in srgb, var(--p2-surface) 30%, transparent);
   }
   [data-orca-chat-panel] [data-composer-toolbar] .composer-actions button[data-native-chat-critical-action]:enabled {
     background: color-mix(in srgb, var(--p2-danger) 12%, var(--p2-surface));

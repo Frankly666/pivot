@@ -15,17 +15,18 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  min-height: 36px;
-  padding: 8px 10px;
+  min-height: 38px;
+  padding: 8px 12px;
   border: 1px solid var(--roster-line);
-  border-radius: var(--p2-card-radius, 12px);
-  background: var(--roster-surface);
+  border-radius: var(--p2-card-radius, 14px);
+  background: var(--p2-glass-pill, var(--roster-surface));
+  box-shadow: var(--p2-card-shadow);
   color: var(--roster-ink);
   font-family: var(--p2-font, var(--font-sans));
   font-size: 13px;
   line-height: 1.45;
   text-align: left;
-  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease), border-color var(--p2-response, 145ms) var(--p2-ease, ease);
+  transition: background 150ms var(--p2-ease, ease), border-color 150ms var(--p2-ease, ease), box-shadow 150ms var(--p2-ease, ease), transform 130ms var(--p2-spring, ease);
 }
 [data-orca-chat-panel] [data-native-chat-subagent-run] .pivot-roster > span {
   display: -webkit-box;
@@ -55,8 +56,15 @@
 [data-orca-chat-panel] .pivot-roster small[data-fact-tone='waiting'] { color: var(--roster-wait); }
 [data-orca-chat-panel] .pivot-roster small[data-fact-tone='done'] { color: var(--roster-ok); }
 [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]):enabled:hover {
-  background: var(--roster-hover);
-  border-color: var(--p2-card-edge, var(--roster-line));
+  background: var(--p2-glass-pill-hover, var(--roster-hover));
+  border-color: var(--p2-field-edge, var(--roster-line));
+}
+[data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]):enabled:hover .pivot-roster__chevron {
+  transform: translateX(2px);
+  color: var(--roster-ink);
+}
+[data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]):enabled:active {
+  transform: scale(0.985);
 }
 [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]):disabled {
   opacity: .6;
@@ -215,22 +223,26 @@
   width: fit-content;
   max-width: 100%;
   min-height: 28px;
-  padding: 2px 6px 2px 2px;
-  border: 0;
-  border-radius: 7px;
+  padding: 3px 9px 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
   background: transparent;
   color: var(--p2-muted, var(--chat-foreground-faint));
-  font: 400 13px/1.45 var(--p2-font, var(--font-sans));
+  font: 450 12.5px/1.45 var(--p2-font, var(--font-sans));
   text-align: left;
   cursor: pointer;
-  transition: color var(--p2-response, 145ms) var(--p2-ease, ease),
-    background-color var(--p2-response, 145ms) var(--p2-ease, ease);
+  transition: color 145ms var(--p2-ease, ease),
+    background 145ms var(--p2-ease, ease),
+    border-color 145ms var(--p2-ease, ease),
+    transform 120ms var(--p2-spring, ease);
 }
 [data-orca-chat-panel] .turn-activity__head.is-static { cursor: default; }
 [data-orca-chat-panel] .turn-activity__head:not(.is-static):hover {
   color: var(--p2-ink, var(--chat-foreground));
-  background: var(--p2-hover, var(--surface-hover));
+  background: var(--p2-glass-pill, var(--p2-hover));
+  border-color: color-mix(in srgb, var(--p2-border) 72%, transparent);
 }
+[data-orca-chat-panel] .turn-activity__head:not(.is-static):active { transform: scale(0.97); }
 [data-orca-chat-panel] .turn-activity__head:focus-visible {
   outline: 2px solid var(--p2-ring, var(--focus-ring));
   outline-offset: 1px;

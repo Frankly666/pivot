@@ -407,6 +407,16 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
           )}
           <div data-native-chat-dock-pinned=""
             data-dragging={dragging ? 'true' : undefined}
+            onPointerMove={event => {
+              if (event.pointerType === 'touch') return
+              const rect = event.currentTarget.getBoundingClientRect()
+              event.currentTarget.style.setProperty('--lg-x', `${Math.round(event.clientX - rect.left)}px`)
+              event.currentTarget.style.setProperty('--lg-y', `${Math.round(event.clientY - rect.top)}px`)
+              event.currentTarget.style.setProperty('--lg-active', '1')
+            }}
+            onPointerLeave={event => {
+              event.currentTarget.style.setProperty('--lg-active', '0')
+            }}
             onPointerDown={event => {
               const target = event.target as HTMLElement | null
               if (!target || typeof target.closest !== 'function' || target.closest('button, input, textarea, select, a, [role="menu"], [role="listbox"]')) return

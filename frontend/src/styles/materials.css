@@ -29,11 +29,27 @@
   --p2-card-radius: 14px;
   --p2-panel-radius: 18px;
   --p2-composer-radius: 22px;
-  --p2-bubble: color-mix(in srgb, var(--p2-ink) 5%, var(--p2-surface));
+  --p2-bubble: color-mix(in srgb, var(--p2-ink) 4.5%, var(--p2-surface));
   --p2-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --p2-spring: cubic-bezier(0.32, 1.18, 0.42, 1);
-  --p2-composer-shadow: 0 1px 2px rgb(20 20 18 / 4%), 0 8px 24px -8px rgb(20 20 18 / 9%), inset 0 1px 0 rgb(255 255 255 / 92%);
-  --p2-composer-focus-shadow: 0 2px 6px rgb(20 20 18 / 5%), 0 12px 32px -10px rgb(27 86 198 / 12%), 0 0 0 3px color-mix(in srgb, var(--p2-ring) 14%, transparent), inset 0 1px 0 rgb(255 255 255 / 96%);
+  /* Apple-grade Liquid Glass optical tokens (light studio glass). */
+  --p2-ambient-canvas:
+    radial-gradient(64% 48% at 14% 6%, rgb(224 206 182 / 24%), transparent 68%),
+    radial-gradient(56% 52% at 88% 12%, rgb(174 204 248 / 22%), transparent 66%),
+    radial-gradient(52% 46% at 72% 92%, rgb(214 224 244 / 18%), transparent 68%);
+  --p2-glass-bg: linear-gradient(155deg, rgb(255 255 255 / 78%) 0%, rgb(250 249 246 / 64%) 54%, rgb(244 247 253 / 72%) 100%);
+  --p2-glass-strong: linear-gradient(155deg, rgb(255 255 255 / 88%) 0%, rgb(250 249 246 / 78%) 100%);
+  --p2-glass-pill: linear-gradient(180deg, rgb(255 255 255 / 84%) 0%, rgb(244 242 237 / 72%) 100%);
+  --p2-glass-pill-hover: linear-gradient(180deg, rgb(255 255 255 / 95%) 0%, rgb(238 236 230 / 84%) 100%);
+  --p2-glass-bubble: linear-gradient(152deg, rgb(255 255 255 / 78%) 0%, rgb(238 242 249 / 66%) 100%);
+  --p2-glass-rim: linear-gradient(135deg, rgb(255 255 255 / 96%) 0%, rgb(255 255 255 / 32%) 34%, rgb(20 22 28 / 9%) 68%, rgb(255 255 255 / 66%) 100%);
+  --p2-glass-rim-subtle: linear-gradient(135deg, rgb(255 255 255 / 82%) 0%, rgb(255 255 255 / 18%) 42%, rgb(20 22 28 / 7%) 74%, rgb(255 255 255 / 44%) 100%);
+  --p2-glass-glint: radial-gradient(240px circle at var(--lg-x, 50%) var(--lg-y, 0%), rgb(255 255 255 / 58%), rgb(255 255 255 / 12%) 42%, transparent 72%);
+  --p2-glass-blur: blur(24px) saturate(195%) brightness(1.03);
+  --p2-glass-blur-soft: blur(14px) saturate(165%);
+  --p2-glass-edge: rgb(255 255 255 / 64%);
+  --p2-composer-shadow: 0 2px 6px rgb(16 18 24 / 5%), 0 14px 36px -12px rgb(16 20 32 / 14%), inset 0 1px 0.5px rgb(255 255 255 / 92%), inset 0 -1px 0 rgb(18 20 28 / 5%);
+  --p2-composer-focus-shadow: 0 4px 12px rgb(16 18 24 / 7%), 0 18px 44px -12px rgb(27 86 198 / 18%), 0 0 0 3px color-mix(in srgb, var(--p2-ring) 16%, transparent), inset 0 1px 1px rgb(255 255 255 / 98%), inset 0 -1px 0 rgb(27 86 198 / 9%);
   --p2-divider: color-mix(in srgb, var(--p2-border) 74%, var(--p2-surface));
   --p2-field-edge: color-mix(in srgb, var(--p2-ink) 11%, var(--p2-border));
   --p2-focus-edge: color-mix(in srgb, var(--p2-ring) 46%, var(--p2-border));
@@ -41,11 +57,11 @@
   --p2-sidebar: color-mix(in srgb, var(--p2-subtle) 64%, var(--p2-bg));
   --p2-pressed: color-mix(in srgb, var(--p2-ink) 9%, var(--p2-hover));
   --p2-scroll-thumb: color-mix(in srgb, var(--p2-muted) 34%, transparent);
-  --p2-bubble-radius: 16px;
-  --p2-card-shadow: 0 1px 2px rgb(20 20 18 / 4%), 0 3px 10px -4px rgb(20 20 18 / 5%);
-  --p2-popup-shadow: 0 20px 48px -12px rgb(16 17 20 / 22%), 0 4px 12px -2px rgb(16 17 20 / 8%), inset 0 1px 0 rgb(255 255 255 / 88%);
-  --p2-floating: color-mix(in srgb, var(--p2-surface) 90%, transparent);
-  --p2-blur: saturate(180%) blur(20px);
+  --p2-bubble-radius: 18px;
+  --p2-card-shadow: 0 1px 2px rgb(20 20 18 / 4%), 0 4px 12px -4px rgb(20 20 18 / 6%), inset 0 1px 0 rgb(255 255 255 / 82%);
+  --p2-popup-shadow: 0 22px 54px -14px rgb(16 20 30 / 22%), 0 6px 16px -4px rgb(16 20 30 / 9%), inset 0 1px 0.5px rgb(255 255 255 / 94%), inset 0 -1px 0 rgb(16 18 24 / 6%);
+  --p2-floating: var(--p2-glass-bg);
+  --p2-blur: var(--p2-glass-blur);
   --p2-response: 160ms;
   --p2-selection-ink: var(--p2-ink);
   /* Shared text and edge roles keep portals and lazy settings views aligned. */
@@ -55,11 +71,26 @@
 }
 :root.dark[data-material] {
   --p2-bg: #0b0c0f;
-  --p2-composer-shadow: 0 2px 8px rgb(0 0 0 / 34%), 0 12px 32px -12px rgb(0 0 0 / 56%), inset 0 1px 0 rgb(255 255 255 / 7%);
-  --p2-composer-focus-shadow: 0 4px 14px rgb(0 0 0 / 44%), 0 16px 38px -12px rgb(0 0 0 / 64%), 0 0 0 3px color-mix(in srgb, var(--p2-ring) 20%, transparent), inset 0 1px 0 rgb(255 255 255 / 11%);
+  --p2-ambient-canvas:
+    radial-gradient(62% 48% at 14% 8%, rgb(72 118 228 / 15%), transparent 68%),
+    radial-gradient(54% 50% at 88% 14%, rgb(118 152 222 / 11%), transparent 66%),
+    radial-gradient(52% 44% at 72% 92%, rgb(56 96 184 / 10%), transparent 68%);
+  --p2-glass-bg: linear-gradient(155deg, rgb(32 36 48 / 72%) 0%, rgb(21 24 33 / 64%) 58%, rgb(28 33 46 / 70%) 100%);
+  --p2-glass-strong: linear-gradient(155deg, rgb(30 34 45 / 84%) 0%, rgb(20 22 30 / 78%) 100%);
+  --p2-glass-pill: linear-gradient(180deg, rgb(44 49 64 / 68%) 0%, rgb(28 31 42 / 62%) 100%);
+  --p2-glass-pill-hover: linear-gradient(180deg, rgb(56 62 82 / 78%) 0%, rgb(36 40 54 / 72%) 100%);
+  --p2-glass-bubble: linear-gradient(152deg, rgb(42 48 64 / 70%) 0%, rgb(28 32 44 / 64%) 100%);
+  --p2-glass-rim: linear-gradient(135deg, rgb(255 255 255 / 38%) 0%, rgb(255 255 255 / 10%) 34%, rgb(255 255 255 / 3%) 66%, rgb(162 196 255 / 24%) 100%);
+  --p2-glass-rim-subtle: linear-gradient(135deg, rgb(255 255 255 / 22%) 0%, rgb(255 255 255 / 5%) 44%, transparent 72%, rgb(162 196 255 / 14%) 100%);
+  --p2-glass-glint: radial-gradient(240px circle at var(--lg-x, 50%) var(--lg-y, 0%), rgb(206 226 255 / 20%), rgb(255 255 255 / 5%) 42%, transparent 72%);
+  --p2-glass-blur: blur(26px) saturate(185%) brightness(1.07);
+  --p2-glass-blur-soft: blur(16px) saturate(160%);
+  --p2-glass-edge: rgb(255 255 255 / 16%);
+  --p2-composer-shadow: 0 4px 12px rgb(0 0 0 / 38%), 0 18px 42px -12px rgb(0 0 0 / 62%), inset 0 1px 0.5px rgb(255 255 255 / 15%), inset 0 -1px 0 rgb(0 0 0 / 34%);
+  --p2-composer-focus-shadow: 0 6px 18px rgb(0 0 0 / 48%), 0 22px 48px -12px rgb(0 0 0 / 70%), 0 0 0 3px color-mix(in srgb, var(--p2-ring) 24%, transparent), inset 0 1px 1px rgb(255 255 255 / 22%), inset 0 -1px 0 rgb(122 168 255 / 16%);
   --p2-scrim: rgb(0 0 0 / 62%);
-  --p2-card-edge: color-mix(in srgb, #ffffff 8%, var(--p2-border));
-  --p2-card-shadow: inset 0 1px 0 rgb(255 255 255 / 5%), 0 2px 8px rgb(0 0 0 / 24%);
+  --p2-card-edge: color-mix(in srgb, #ffffff 10%, var(--p2-border));
+  --p2-card-shadow: inset 0 1px 0 rgb(255 255 255 / 8%), 0 2px 10px rgb(0 0 0 / 28%);
   --p2-surface: #15171e;
   --p2-subtle: #1c1f29;
   --p2-hover: #242836;
@@ -76,8 +107,8 @@
   --p2-ok: #6ee7b7;
   --p2-wait: #fcd34d;
   --p2-danger: #fda4af;
-  --p2-popup-shadow: 0 22px 52px -10px rgb(0 0 0 / 68%), 0 4px 14px rgb(0 0 0 / 36%), inset 0 1px 0 rgb(255 255 255 / 9%);
-  --p2-floating: color-mix(in srgb, var(--p2-surface) 88%, transparent);
+  --p2-popup-shadow: 0 26px 58px -12px rgb(0 0 0 / 72%), 0 6px 18px -4px rgb(0 0 0 / 42%), inset 0 1px 0.5px rgb(255 255 255 / 16%), inset 0 -1px 0 rgb(0 0 0 / 38%);
+  --p2-floating: var(--p2-glass-bg);
 }
 
 /* 4-System Token Bridge: keep Orca chat, Multica, Legacy, and Portal surfaces strictly aligned. */
@@ -87,6 +118,14 @@
   --chat-foreground: var(--p2-ink);
   --chat-foreground-strong: var(--p2-ink);
   --chat-foreground-faint: var(--p2-muted);
+  --chat-bold-foreground: var(--p2-ink);
+  --chat-link: var(--p2-accent);
+  --chat-code-surface: color-mix(in srgb, var(--p2-subtle) 78%, var(--p2-surface));
+  --chat-code-border: var(--p2-border);
+  --chat-code-foreground: var(--p2-ink);
+  --chat-inline-code-surface: color-mix(in srgb, var(--p2-subtle) 92%, var(--p2-surface));
+  --chat-inline-code-border-color: color-mix(in srgb, var(--p2-border) 88%, transparent);
+  --chat-inline-code-foreground: var(--p2-ink);
   --chat-composer-surface: var(--p2-surface);
   --chat-composer-border: var(--p2-field-edge);
   --popover: var(--p2-surface);
@@ -97,38 +136,32 @@
   color: var(--p2-ink);
 }
 :root[data-material] [data-orca-chat-panel] [data-worker-dock-pill] {
-  background: var(--p2-surface);
+  background: var(--p2-glass-pill);
   color: var(--p2-ink);
   border: 1px solid var(--p2-border);
   box-shadow: var(--p2-card-shadow);
+  -webkit-backdrop-filter: var(--p2-glass-blur-soft);
+  backdrop-filter: var(--p2-glass-blur-soft);
 }
 :root[data-material] [data-orca-chat-panel] [data-worker-dock-pill]:hover {
-  background: var(--p2-hover);
+  background: var(--p2-glass-pill-hover);
   border-color: var(--p2-field-edge);
 }
 
-/* The reading and typing surfaces stay opaque, including when a popup overlaps them. */
+/* The reading and typing surfaces stay legible, while floating Liquid Glass uses optical blur. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   :root[data-material="A"] {
-    --p2-floating: color-mix(in srgb, var(--p2-surface) 90%, transparent);
-    --p2-blur: saturate(180%) blur(20px);
+    --p2-floating: var(--p2-glass-bg);
+    --p2-blur: var(--p2-glass-blur);
   }
 }
 :root[data-material] :is(.mc-panel .mc-row, .daily-history button, .settings-nav-item,
   .mc-rail__more-link, .mc-display__action) {
   border-radius: var(--p2-radius);
 }
-:root[data-material] :is(.mc-panel .mc-row[data-active="true"], .daily-history button[aria-current],
-  .settings-nav-item.is-active) {
-  color: var(--p2-selection-ink);
-  background-color: var(--p2-selected);
-}
 :root[data-material] [data-desktop-board] {
   --lane-fill: var(--p2-lane);
   --card-edge: var(--p2-card-edge);
-}
-:root[data-material] .pivot-workspace [data-desktop-board] .board {
-  background: var(--p2-bg);
 }
 :root[data-material] .pivot-workspace .board .col { border-radius: var(--p2-panel-radius); }
 :root[data-material] .pivot-workspace .board :is(.card .card__underlay, .board-todo, [data-todo-editor]) {
@@ -139,28 +172,111 @@
   border-color: var(--p2-ring);
   box-shadow: inset 0 0 0 1px var(--p2-ring);
 }
+/* Atmospheric ambient studio light field gives Liquid Glass surfaces real depth to refract. */
+:root[data-material] .sa41-shell,
+:root[data-material] .pivot-workspace [data-desktop-board] .board,
+:root[data-material] .daily-main,
+:root[data-material] .daily-chat[data-orca-chat] {
+  background-color: var(--p2-bg);
+  background-image: var(--p2-ambient-canvas);
+}
+:root[data-material] .daily-main,
+:root[data-material] .daily-chat[data-orca-chat] {
+  background-color: var(--p2-surface);
+}
+:root[data-material] .sa41-shell .mc-rail {
+  background: transparent;
+}
+/* Subtle Liquid Glass accents (点缀) on rail active pills, brand mark, sidebar selection & segmented thumbs. */
+:root[data-material] :is(.mc-rail__brand, .mc-rail__space[aria-current='page'], .mc-rail__icon[aria-current='page']) {
+  background: var(--p2-glass-pill);
+  border: 1px solid var(--p2-border);
+  box-shadow: var(--p2-card-shadow);
+  -webkit-backdrop-filter: var(--p2-glass-blur-soft);
+  backdrop-filter: var(--p2-glass-blur-soft);
+}
+:root[data-material] .mc-panel .mc-row[data-active='true'],
+:root[data-material] .daily-history .daily-thread[aria-current],
+:root[data-material] .settings-nav-item.is-active {
+  background: var(--p2-glass-pill);
+  box-shadow: inset 0 0 0 1px var(--p2-border), var(--p2-card-shadow);
+  color: var(--p2-selection-ink);
+}
+/* Liquid Glass optical surfaces: specular 135deg rim (mask-composite: exclude) + frosted refraction. */
+:root[data-material] :is(.native-chat-composer-card, [data-worker-model-menu], .priority-menu, .composer-slash-menu, .daily-mode__menu, .mc-display, .mc-search, .mc-rail__more-menu, .mission-peek__sheet, .fb-panel, .sc-modal, .tb-dialog) {
+  position: relative;
+  isolation: isolate;
+  background: var(--p2-glass-bg);
+  -webkit-backdrop-filter: var(--p2-glass-blur);
+  backdrop-filter: var(--p2-glass-blur);
+}
+:root[data-material] :is(.mission-peek__sheet, .fb-panel, .sc-modal, .tb-dialog) {
+  background: var(--p2-glass-strong);
+}
+:root[data-material] :is(.native-chat-composer-card, [data-worker-model-menu], .priority-menu, .composer-slash-menu, .daily-mode__menu, .mc-display, .mc-search, .mc-rail__more-menu)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: var(--p2-glass-rim);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 3;
+}
+/* Pointer-reactive Liquid Glass specular caustic on the floating composer bezel. */
+:root[data-material] .native-chat-composer-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--p2-glass-glint);
+  opacity: var(--lg-active, 0);
+  transition: opacity 220ms var(--p2-ease);
+  pointer-events: none;
+  z-index: 2;
+}
+:root[data-material] .native-chat-composer-card > * { position: relative; z-index: 4; }
+/* Sculpted Liquid Glass user chat bubbles & floating jump-to-latest orb. */
+:root[data-material] [data-orca-chat-panel] [data-chat-bubble],
+:root[data-material] .daily-column article[data-role=user] > div > div,
+:root[data-material] .orca-transcript[data-native-chat-root] .outbox p {
+  position: relative;
+  background: var(--p2-glass-bubble);
+  border: 1px solid color-mix(in srgb, var(--p2-border) 86%, transparent);
+  border-radius: var(--p2-bubble-radius) var(--p2-bubble-radius) 6px var(--p2-bubble-radius);
+  box-shadow: var(--p2-card-shadow);
+  color: var(--p2-ink);
+  -webkit-backdrop-filter: var(--p2-glass-blur-soft);
+  backdrop-filter: var(--p2-glass-blur-soft);
+}
+/* Floating drawer panel on desktop gets translucent glass chrome without hurting text contrast. */
 @media (min-width: 901px) {
   :root[data-material] .pivot-workspace [data-orca-chat-panel] {
     border-radius: var(--p2-panel-radius);
     border-color: var(--p2-border);
+    background: var(--p2-glass-strong);
     box-shadow: var(--p2-popup-shadow);
+    -webkit-backdrop-filter: var(--p2-glass-blur);
+    backdrop-filter: var(--p2-glass-blur);
   }
-}
-:root[data-material] [data-orca-chat-panel] [data-chat-bubble],
-:root[data-material] .daily-column article[data-role=user] > div > div {
-  background: var(--p2-bubble);
-  border-radius: var(--p2-bubble-radius);
-  color: var(--p2-ink);
 }
 :root[data-material] :is([data-orca-chat-panel] [data-composer-field], .daily) .native-chat-composer-card,
 :root[data-material] .mc-panel .quick-dispatch {
-  background: var(--p2-surface);
+  background: var(--p2-glass-bg);
   box-shadow: var(--p2-composer-shadow);
-  transition: box-shadow 200ms var(--p2-ease), border-color 180ms var(--p2-ease), transform 180ms var(--p2-ease);
+  transition: box-shadow 220ms var(--p2-ease), border-color 180ms var(--p2-ease), transform 180ms var(--p2-ease);
   border-color: var(--p2-field-edge);
   border-radius: var(--p2-composer-radius);
 }
+:root[data-material] :is([data-orca-chat-panel] [data-composer-field], .daily) .native-chat-composer-card:focus-within {
+  border-color: var(--p2-focus-edge);
+  box-shadow: var(--p2-composer-focus-shadow);
+}
 :root[data-material] .mc-panel .quick-dispatch {
+  background: var(--p2-glass-strong);
   border-radius: var(--p2-card-radius);
 }
 :root[data-material] .mc-panel .quick-dispatch:has(textarea:focus) {
@@ -195,9 +311,10 @@
   border-radius: var(--p2-radius);
 }
 :root[data-material] [data-mc=settings] .mc-segmented__indicator {
-  border-radius: max(3px, var(--p2-radius) - 2px);
+  border-radius: max(5px, var(--p2-radius) - 2px);
   box-shadow: var(--p2-card-shadow);
-  background: var(--p2-surface);
+  background: var(--p2-glass-pill);
+  border: 1px solid color-mix(in srgb, var(--p2-border) 70%, transparent);
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   :root[data-material] :is(.mc-row, .settings-nav-item, .mc-display__action, .pl-action, .mc-btn, .pivot-btn) {
@@ -217,10 +334,27 @@
   --p2-muted: color-mix(in srgb, var(--p2-ink) 82%, var(--p2-surface));
   --p2-border: color-mix(in srgb, var(--p2-ink) 58%, var(--p2-surface));
   --p2-floating: var(--p2-surface);
+  --p2-glass-bg: var(--p2-surface);
+  --p2-glass-strong: var(--p2-surface);
+  --p2-glass-pill: var(--p2-surface);
+  --p2-glass-bubble: var(--p2-subtle);
+  --p2-glass-blur: none;
+  --p2-glass-blur-soft: none;
+  --p2-ambient-canvas: none;
   --p2-blur: none;
 }
 @media (prefers-contrast: more), (forced-colors: active), (prefers-reduced-transparency: reduce) {
-  :root[data-material] { --p2-floating: var(--p2-surface); --p2-blur: none; }
+  :root[data-material] {
+    --p2-floating: var(--p2-surface);
+    --p2-glass-bg: var(--p2-surface);
+    --p2-glass-strong: var(--p2-surface);
+    --p2-glass-pill: var(--p2-surface);
+    --p2-glass-bubble: var(--p2-subtle);
+    --p2-glass-blur: none;
+    --p2-glass-blur-soft: none;
+    --p2-ambient-canvas: none;
+    --p2-blur: none;
+  }
 }
 :root[data-reduced-motion=true] *,
 :root[data-reduced-motion=true] *::before,
@@ -271,10 +405,12 @@
 /* Reading and typing surfaces stay opaque; floating lists/menus use the
    material floating surface, blur and popup shadow. */
 :root[data-material] :is(.mission-peek, .fb-panel, .workbench-dialog, .tb-dialog, .sc-modal, .daily-drawer) {
-  background: var(--p2-surface);
+  background: var(--p2-glass-strong);
   border-color: var(--p2-border);
   color: var(--p2-ink);
   box-shadow: var(--p2-popup-shadow);
+  -webkit-backdrop-filter: var(--p2-glass-blur);
+  backdrop-filter: var(--p2-glass-blur);
 }
 :root[data-material] .mission-peek {
   box-shadow: 0 0 0 1px var(--p2-border), var(--p2-popup-shadow);

@@ -16,12 +16,14 @@
   color: var(--p2-ink);
   border: 1px solid color-mix(in srgb, var(--p2-border) 88%, transparent);
   border-radius: 999px;
-  background: var(--p2-subtle);
+  background: var(--p2-glass-pill, var(--p2-subtle));
+  box-shadow: var(--p2-card-shadow);
+  overflow: hidden;
   cursor: pointer;
-  transition: background-color 150ms var(--p2-ease), border-color 150ms var(--p2-ease), color 150ms var(--p2-ease), transform 130ms var(--p2-spring);
+  transition: background 150ms var(--p2-ease), border-color 150ms var(--p2-ease), color 150ms var(--p2-ease), box-shadow 150ms var(--p2-ease), transform 130ms var(--p2-spring);
 }
 [data-composer-toolbar] [data-composer-trailing] button[data-worker-model-trigger]:enabled:hover {
-  background: var(--p2-hover);
+  background: var(--p2-glass-pill-hover, var(--p2-hover));
   border-color: var(--p2-field-edge);
 }
 [data-composer-toolbar] [data-composer-trailing] button[data-worker-model-trigger]:enabled:active {
@@ -129,14 +131,18 @@
   [data-composer-toolbar] [data-composer-trailing] button[data-worker-model-trigger] { min-height: 44px; min-width: 44px; }
 }
 [data-composer-toolbar][data-compact=true] [data-worker-model-trigger] .worker-scope { display: none; }
-@container composer-field (max-width: 380px) {
+@container composer-field (max-width: 396px) {
   [data-composer-toolbar] [data-worker-model-trigger] .worker-scope { display: none; }
-  [data-composer-toolbar] [data-composer-trailing] button[data-worker-model-trigger] { padding-inline: 6px; gap: 4px; }
+  [data-composer-toolbar] [data-composer-trailing] button[data-worker-model-trigger] {
+    padding-inline: 8px;
+    gap: 4px;
+    max-width: 156px;
+  }
 }
 @container composer-field (max-width: 348px) {
   [data-composer-toolbar]:has([data-native-chat-critical-action]) [data-worker-model-trigger] svg:first-child { display: none; }
   [data-composer-toolbar]:has([data-native-chat-critical-action]) [data-composer-trailing] button[data-worker-model-trigger] {
-    padding-inline: 3px; gap: 2px; font-size: 12px;
+    padding-inline: 6px; gap: 3px; font-size: 12px; max-width: 120px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

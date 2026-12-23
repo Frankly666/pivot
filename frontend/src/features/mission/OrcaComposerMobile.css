@@ -147,12 +147,12 @@
     --chat-user-surface: var(--p2-subtle, var(--surface-inset));
   }
   [data-orca-chat] [data-composer-field] .native-chat-composer-card {
-    border-radius: 16px;
-    box-shadow: none;
+    border-radius: 20px;
+    box-shadow: var(--p2-composer-shadow);
   }
   [data-orca-chat] [data-composer-field] .native-chat-composer-card:focus-within {
-    border-color: var(--chat-focus-ring);
-    box-shadow: none;
+    border-color: var(--p2-focus-edge, var(--chat-focus-ring));
+    box-shadow: var(--p2-composer-focus-shadow);
   }
   [data-orca-chat] [data-composer-field] svg { stroke-width: var(--p2-stroke, 1.65); }
   [data-orca-chat] [data-composer-toolbar] .pivot-attach { color: var(--p2-icon, var(--chat-foreground)); }
@@ -189,7 +189,7 @@
   }
   :root [data-orca-chat] [data-composer-field] .native-chat-composer-card:has(textarea[data-native-chat-composer-input]:focus) {
     border-color: var(--p2-focus-edge, color-mix(in srgb, var(--p2-ink, currentColor) 24%, var(--p2-border, var(--chat-composer-border))));
-    box-shadow: none;
+    box-shadow: var(--p2-composer-focus-shadow);
   }
   @media (forced-colors: active) {
     :root [data-orca-chat] [data-composer-field] .native-chat-composer-card:has(textarea[data-native-chat-composer-input]:focus) {
