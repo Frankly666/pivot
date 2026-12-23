@@ -308,7 +308,6 @@
 .settings-nav-item svg { flex: none; }
 .settings-nav-item:hover { color: var(--text-primary); background: var(--surface-hover); }
 .settings-nav-item.is-active { color: var(--text-primary); background: var(--nav-active); font-weight: 500; }
-.settings-dialog__title { margin: 0; font-size: 20px; font-weight: 500; }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--hairline-soft); }
 .settings-row:last-child { border-bottom: 0; }
 .settings-row__label { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
