@@ -731,3 +731,371 @@
   border-color: var(--p2-hairline);
   box-shadow: var(--p2-shadow-xs), inset 0 1px 0 var(--p2-specular);
 }
+
+/* ═════════════ Phase-2 Interaction Craft & Micro-Motion (Gemini.app) ═════════════
+ * Zero hardcoded color literals · Token-native · Light & Dark adaptive. */
+@keyframes p2-pop-in {
+  from { opacity: 0; transform: scale(0.97) translateY(-6px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes p2-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes p2-stop-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--p2-danger) 28%, transparent); }
+  50%      { box-shadow: 0 0 0 4px color-mix(in srgb, var(--p2-danger) 0%, transparent); }
+}
+@keyframes p2-status-breathe {
+  0%, 100% { opacity: 0.74; transform: scale(0.96); filter: drop-shadow(0 0 2px color-mix(in srgb, var(--p2-ok) 35%, transparent)); }
+  50%      { opacity: 1; transform: scale(1.06); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--p2-ok) 68%, transparent)); }
+}
+
+/* 1. Full Composer (Super Agent / Task Follow-up / Daily) */
+:root[data-material] [data-composer-field] .native-chat-composer-card,
+:root[data-material] [data-orca-chat-panel] [data-composer-field] .native-chat-composer-card {
+  background: var(--p2-elevated);
+  border: 1px solid var(--p2-border-strong);
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-shadow-card);
+  transition: border-color var(--p2-response) var(--p2-ease), box-shadow 200ms var(--p2-ease), background var(--p2-response) var(--p2-ease);
+}
+:root[data-material] [data-composer-field] .native-chat-composer-card:hover,
+:root[data-material] [data-orca-chat-panel] [data-composer-field] .native-chat-composer-card:hover {
+  border-color: color-mix(in srgb, var(--p2-ink) 22%, var(--p2-border));
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-shadow-card-hover);
+}
+:root[data-material] [data-composer-field] .native-chat-composer-card:focus-within,
+:root[data-material] [data-orca-chat-panel] [data-composer-field] .native-chat-composer-card:focus-within {
+  border-color: var(--p2-focus-edge);
+  box-shadow: inset 0 1px 0 var(--p2-specular), 0 0 0 3px color-mix(in srgb, var(--p2-ring) 13%, transparent), var(--p2-shadow-card-hover);
+}
+:root[data-material] [data-composer-field] textarea[data-native-chat-composer-input] {
+  border: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--p2-ink);
+  line-height: 1.6;
+  caret-color: var(--p2-primary);
+}
+:root[data-material] [data-composer-field] .orca-controls button {
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-variant-numeric: tabular-nums;
+  transition: background var(--p2-response) var(--p2-ease), border-color var(--p2-response) var(--p2-ease),
+    color var(--p2-response) var(--p2-ease), transform 70ms var(--p2-ease);
+}
+:root[data-material] [data-composer-field] .orca-controls button:hover:not(:disabled) {
+  background: var(--p2-hover);
+  border-color: var(--p2-hairline);
+  color: var(--p2-ink);
+}
+:root[data-material] [data-composer-field] .orca-controls button:active:not(:disabled) {
+  transform: scale(0.95);
+  background: var(--p2-selected);
+}
+:root[data-material] [data-composer-field] .task-model {
+  border: 1px solid var(--p2-hairline);
+  background: color-mix(in srgb, var(--p2-well) 60%, var(--p2-elevated));
+  box-shadow: inset 0 1px 0 var(--p2-specular);
+}
+:root[data-material] [data-composer-field] .composer-actions > button {
+  border-radius: 999px;
+  transition: background var(--p2-response) var(--p2-ease), color var(--p2-response) var(--p2-ease),
+    box-shadow 180ms var(--p2-ease), transform 140ms var(--p2-ease), opacity var(--p2-response) var(--p2-ease);
+}
+:root[data-material] [data-composer-field] .composer-actions > button:disabled {
+  background: var(--p2-well);
+  color: var(--p2-ink-3);
+  border: 1px solid var(--p2-hairline);
+  box-shadow: var(--p2-shadow-well);
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+:root[data-material] [data-composer-field] .composer-actions > button:not(:disabled) {
+  background: var(--p2-primary);
+  color: var(--p2-on-primary);
+  border: 1px solid transparent;
+  box-shadow: inset 0 1px 0 var(--p2-specular-cta), var(--p2-shadow-cta);
+}
+:root[data-material] [data-composer-field] .composer-actions > button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--p2-primary) 88%, var(--p2-on-primary));
+  transform: translateY(-0.5px);
+}
+:root[data-material] [data-composer-field] .composer-actions > button:active:not(:disabled) {
+  transform: scale(0.93);
+  transition-duration: 60ms;
+}
+:root[data-material] [data-composer-field] [data-native-chat-critical-action='stop'] {
+  background: color-mix(in srgb, var(--p2-danger) 14%, var(--p2-surface));
+  color: var(--p2-danger);
+  border: 1px solid color-mix(in srgb, var(--p2-danger) 32%, transparent);
+  animation: p2-stop-pulse 1.8s var(--p2-ease) infinite;
+}
+:root[data-material] [data-composer-field] [data-native-chat-critical-action='stop']:hover {
+  background: color-mix(in srgb, var(--p2-danger) 22%, var(--p2-surface));
+  border-color: color-mix(in srgb, var(--p2-danger) 50%, transparent);
+}
+
+/* 2. Quick Dispatch Composer Tactile States */
+.sa41-shell .pivot-workspace .mc-panel[data-mc='sidebar'] .mc-panel__footer .quick-dispatch__bar > .quick-dispatch__send:disabled {
+  background: var(--p2-well);
+  color: var(--p2-ink-3);
+  border: 1px solid var(--p2-hairline);
+  box-shadow: var(--p2-shadow-well);
+  opacity: 0.72;
+}
+.sa41-shell .pivot-workspace .mc-panel[data-mc='sidebar'] .mc-panel__footer .quick-dispatch__bar > .quick-dispatch__send:not(:disabled) {
+  background: var(--p2-primary);
+  color: var(--p2-on-primary);
+  box-shadow: inset 0 1px 0 var(--p2-specular-cta), var(--p2-shadow-cta);
+}
+.sa41-shell .pivot-workspace .mc-panel[data-mc='sidebar'] .mc-panel__footer .quick-dispatch__bar > .quick-dispatch__send:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--p2-primary) 88%, var(--p2-on-primary));
+  transform: translateY(-0.5px);
+}
+.sa41-shell .pivot-workspace .mc-panel[data-mc='sidebar'] .mc-panel__footer .quick-dispatch__bar > .quick-dispatch__send:active:not(:disabled) {
+  transform: scale(0.93);
+  transition-duration: 60ms;
+}
+.sa41-shell .pivot-workspace .mc-panel[data-mc='sidebar'] .mc-panel__footer .quick-dispatch button.quick-dispatch__expand {
+  border-radius: 7px;
+  transition: background var(--p2-response) var(--p2-ease), color var(--p2-response) var(--p2-ease), transform 80ms var(--p2-ease);
+}
+.sa41-shell .pivot-workspace .mc-panel[data-mc='sidebar'] .mc-panel__footer .quick-dispatch button.quick-dispatch__expand:active {
+  transform: scale(0.93);
+}
+
+/* 3. Right Chat Drawer, User Bubbles & Task Detail Header */
+:root[data-material] [data-orca-chat-panel] {
+  --chat-foreground: var(--p2-ink);
+  --chat-foreground-strong: var(--p2-ink);
+  --chat-foreground-faint: var(--p2-ink-2);
+}
+:root[data-material] .pivot-workspace [data-orca-chat-panel] {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 200ms var(--p2-ease);
+}
+:root[data-material] .pivot-workspace [data-orca-chat-panel]:hover {
+  scrollbar-color: var(--p2-border-strong) transparent;
+}
+:root[data-material] [data-orca-chat-panel] [data-chat-bubble] {
+  border: 1px solid var(--p2-hairline);
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-shadow-xs);
+  line-height: 1.66;
+  letter-spacing: 0.004em;
+}
+:root[data-material] .task-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: color-mix(in srgb, var(--p2-surface) 84%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  border-bottom: 1px solid var(--p2-hairline);
+}
+:root[data-material] .task-tabs__group {
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--p2-well);
+  border: 1px solid var(--p2-hairline);
+  box-shadow: var(--p2-shadow-well);
+}
+:root[data-material] .task-tab {
+  border-radius: 7px;
+  color: var(--p2-ink-2);
+  font-variant-numeric: tabular-nums;
+  transition: background var(--p2-response) var(--p2-ease), color var(--p2-response) var(--p2-ease),
+    box-shadow var(--p2-response) var(--p2-ease), transform 70ms var(--p2-ease);
+}
+:root[data-material] .task-tab:hover { color: var(--p2-ink); }
+:root[data-material] .task-tab:active { transform: scale(0.97); }
+:root[data-material] .task-tab[data-selected='true'] {
+  background: var(--p2-elevated);
+  color: var(--p2-ink);
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-shadow-xs);
+}
+:root[data-material] .task-close {
+  border-radius: 7px;
+  color: var(--p2-icon);
+  transition: background var(--p2-response) var(--p2-ease), color var(--p2-response) var(--p2-ease), transform 70ms var(--p2-ease);
+}
+:root[data-material] .task-close:hover { background: var(--p2-hover); color: var(--p2-ink); }
+:root[data-material] .task-close:active { transform: scale(0.93); }
+
+/* 4. Clarify / Approval Gate Card & Minimized Paused Bar */
+:root[data-material] .gate-card {
+  background: color-mix(in srgb, var(--p2-elevated) 97%, var(--p2-wait));
+  border: 1px solid color-mix(in srgb, var(--p2-wait) 24%, var(--p2-border));
+  border-radius: 15px;
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-popup-shadow);
+  animation: p2-pop-in 180ms var(--p2-ease) both;
+}
+:root[data-material] .gate-card__input {
+  background: var(--p2-well);
+  border: 1px solid var(--p2-hairline);
+  border-radius: 10px;
+  color: var(--p2-ink);
+  box-shadow: var(--p2-shadow-well);
+  transition: border-color var(--p2-response) var(--p2-ease), box-shadow 180ms var(--p2-ease), background var(--p2-response) var(--p2-ease);
+}
+:root[data-material] .gate-card__input:focus {
+  outline: none;
+  background: var(--p2-surface);
+  border-color: var(--p2-focus-edge);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--p2-ring) 13%, transparent), var(--p2-shadow-xs);
+}
+:root[data-material] .gate-card__suggestion {
+  background: var(--p2-elevated);
+  border: 1px solid var(--p2-border-strong);
+  border-radius: 8px;
+  color: var(--p2-ink-2);
+  box-shadow: var(--p2-shadow-xs), inset 0 1px 0 var(--p2-specular);
+  transition: background var(--p2-response) var(--p2-ease), border-color var(--p2-response) var(--p2-ease),
+    color var(--p2-response) var(--p2-ease), transform 80ms var(--p2-ease);
+}
+:root[data-material] .gate-card__suggestion:hover:not(:disabled) {
+  background: var(--p2-hover);
+  border-color: color-mix(in srgb, var(--p2-ink) 24%, var(--p2-border));
+  color: var(--p2-ink);
+  transform: translateY(-1px);
+}
+:root[data-material] .gate-card__btn {
+  border-radius: 9px;
+  border: 1px solid var(--p2-border-strong);
+  background: var(--p2-elevated);
+  color: var(--p2-ink);
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-shadow-xs);
+  transition: background var(--p2-response) var(--p2-ease), border-color var(--p2-response) var(--p2-ease),
+    transform 70ms var(--p2-ease), box-shadow var(--p2-response) var(--p2-ease);
+}
+:root[data-material] .gate-card__btn:hover:not(:disabled) { background: var(--p2-hover); }
+:root[data-material] .gate-card__btn:active:not(:disabled) { transform: scale(0.96); }
+:root[data-material] .gate-card__btn.is-primary {
+  background: var(--p2-primary);
+  border-color: transparent;
+  color: var(--p2-on-primary);
+  box-shadow: inset 0 1px 0 var(--p2-specular-cta), var(--p2-shadow-cta);
+}
+:root[data-material] .gate-card__btn.is-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--p2-primary) 88%, var(--p2-on-primary));
+}
+:root[data-material] .gate-card__btn:disabled,
+:root[data-material] .gate-card__btn.is-primary:disabled {
+  background: var(--p2-well);
+  color: var(--p2-ink-3);
+  border-color: var(--p2-hairline);
+  box-shadow: none;
+  opacity: 0.72;
+}
+:root[data-material] .gate-paused-bar {
+  background: color-mix(in srgb, var(--p2-wait) 8%, var(--p2-elevated));
+  border: 1px solid color-mix(in srgb, var(--p2-wait) 24%, var(--p2-border));
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-shadow-card);
+}
+:root[data-material] .gate-paused-bar__cta {
+  border-radius: 8px;
+  background: var(--p2-primary);
+  color: var(--p2-on-primary);
+  box-shadow: inset 0 1px 0 var(--p2-specular-cta), var(--p2-shadow-cta);
+  transition: background var(--p2-response) var(--p2-ease), transform 70ms var(--p2-ease);
+}
+:root[data-material] .gate-paused-bar__cta:hover { background: color-mix(in srgb, var(--p2-primary) 88%, var(--p2-on-primary)); }
+:root[data-material] .gate-paused-bar__cta:active { transform: scale(0.95); }
+
+/* 5. ⌘K Command Search Palette */
+:root[data-material] .mc-search__overlay {
+  background: color-mix(in srgb, var(--p2-canvas) 54%, transparent);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+  animation: p2-fade-in 140ms var(--p2-ease) both;
+}
+:root[data-material] .mc-search[data-search-palette] {
+  background: color-mix(in srgb, var(--p2-elevated) 92%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--p2-border-strong);
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-popup-shadow);
+  animation: p2-pop-in 160ms var(--p2-ease) both;
+}
+:root[data-material] .mc-search__input-row {
+  border-bottom: 1px solid var(--p2-hairline);
+}
+:root[data-material] .mc-search__esc {
+  font-family: var(--p2-mono);
+  font-variant-numeric: tabular-nums;
+  background: var(--p2-subtle);
+  color: var(--p2-ink-3);
+  border: 1px solid var(--p2-border-strong);
+  border-radius: 5px;
+  box-shadow: 0 1px 0 var(--p2-border-strong), inset 0 1px 0 var(--p2-specular);
+}
+:root[data-material] .mc-search__row {
+  border-radius: 9px;
+  border: 1px solid transparent;
+  color: var(--p2-ink-2);
+  transition: background 100ms var(--p2-ease), color 100ms var(--p2-ease), transform 60ms var(--p2-ease);
+}
+:root[data-material] .mc-search__row:hover { background: var(--p2-hover); color: var(--p2-ink); }
+:root[data-material] .mc-search__row:active { transform: scale(0.992); }
+:root[data-material] .mc-search__row[aria-selected='true'] {
+  background: var(--p2-well);
+  border-color: var(--p2-hairline);
+  color: var(--p2-ink);
+  box-shadow: inset 0 1px 0 var(--p2-specular);
+}
+:root[data-material] .mc-search__row-meta {
+  font-family: var(--p2-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  background: var(--p2-elevated);
+  border: 1px solid var(--p2-hairline);
+  border-radius: 6px;
+  padding: 1px 6px;
+  color: var(--p2-ink-3);
+}
+:root[data-material] .mc-search__footer {
+  border-top: 1px solid var(--p2-hairline);
+  background: color-mix(in srgb, var(--p2-well) 60%, transparent);
+  color: var(--p2-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 6. Card Press Detent, Arrow Nudge, Switch Elasticity & Status Bar Pulse */
+.pivot-workspace .board .card:active:not(:has(.board-detail-hint--btn:active, .priority-field:active)) .card__underlay {
+  transform: scale(0.992);
+  border-color: var(--p2-border-strong);
+  box-shadow: var(--p2-shadow-xs);
+  transition-duration: 70ms;
+}
+.pivot-workspace .board .board-detail-hint--btn svg {
+  transition: transform 140ms var(--p2-ease);
+}
+.pivot-workspace .board .board-detail-hint--btn:hover svg {
+  transform: translate(1.5px, -1.5px);
+}
+.desktop-status__connection[data-state='ready'] svg {
+  color: var(--p2-ok);
+  animation: p2-status-breathe 2.4s ease-in-out infinite;
+}
+button.desktop-status__item {
+  border-radius: 6px;
+  transition: background var(--p2-response) var(--p2-ease), color var(--p2-response) var(--p2-ease), transform 70ms var(--p2-ease);
+}
+button.desktop-status__item:hover { background: var(--p2-hover); color: var(--p2-ink); }
+button.desktop-status__item:active { transform: scale(0.96); }
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-material] .gate-card,
+  :root[data-material] .mc-search__overlay,
+  :root[data-material] .mc-search[data-search-palette],
+  :root[data-material] [data-composer-field] [data-native-chat-critical-action='stop'],
+  .desktop-status__connection[data-state='ready'] svg {
+    animation: none !important;
+  }
+}
