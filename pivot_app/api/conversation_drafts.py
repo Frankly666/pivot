@@ -152,115 +152,109 @@ class _Preview(NamedTuple):
     digest: str | None  # None = eligible Skill names/digests from a private list, never a draft.
 
 
-def register_conversation_drafts(router: APIRouter, ledger: Ledger, cfg: AppSettings, plugins: PluginRegistry):
-    # Process-local, short lived, read-only previews. A restart invalidates all tickets.
-    pending: dict[str, _Preview] = {}
-    lock = threading.Lock()
+class _PreviewStore:
+    def __init__(self) -> None:
+        self._pending: dict[str, _Preview] = {}
+        self._lock = threading.Lock()
 
-    def issue(namespace, command, body, digest):
-        with lock:
+    def issue(self, namespace: str, command: str, body: dict, digest: str | None) -> str:
+        with self._lock:
             now = time.monotonic()
-            for token in [k for k, v in pending.items() if v.expires <= now]:
-                pending.pop(token)
-            if len(pending) >= 64:
+            for token in [k for k, v in self._pending.items() if v.expires <= now]:
+                self._pending.pop(token)
+            if len(self._pending) >= 64:
                 raise HTTPException(429, "预览过多，请稍后重试。")
             token = secrets.token_urlsafe(24)
-            pending[token] = _Preview(now + 300, namespace, command, body, digest)
+            self._pending[token] = _Preview(now + 300, namespace, command, body, digest)
             return token
 
-    def consume(token, namespace, command, digest, *, skill=None):
-        with lock:
-            ticket = pending.get(token)
+    def consume(self, token: str, namespace: str, command: str, digest: str, *, skill: str | None = None) -> dict:
+        with self._lock:
+            ticket = self._pending.get(token)
             if (not ticket or ticket.expires <= time.monotonic() or ticket.namespace != namespace
                     or ticket.command != command
                     or (skill is None and ticket.digest != digest)
                     or (skill is not None and (ticket.digest is not None or ticket.body.get(skill) != digest))):
                 raise HTTPException(409, "预览已过期或不匹配，请重新预览。")
-            return pending.pop(token).body
+            return self._pending.pop(token).body
 
-    def process(action, namespace, designs, body, command, check_owner, source):
-        check_owner()
-        if action == "preview":
-            draft, item, digest = _prepare(body)
+
+def _confirm_draft(ledger: Ledger, plugins: PluginRegistry, store: _PreviewStore, namespace: str, designs: str, body: dict, command: str, digest: str, check_owner) -> dict[str, Any]:
+    check_owner()
+    draft, item, current = _prepare(store.consume(body["id"], namespace, command, digest))
+    if current != digest:
+        raise HTTPException(409, "草稿已变化。")
+    if item is not None:
+        _save(ledger, namespace, plugins, item, create_only=True, before_write=check_owner)
+    else:
+        with ledger._tx() as db:
+            db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:ns, 0))"), {"ns": designs})
             check_owner()
-            with ledger.readonly() as db:
-                if item is None:
-                    _available(db, plugins, designs, draft)
-                elif _check_name(db, namespace, plugins, item):
-                    raise HTTPException(409, "已有同名私有草稿，不会覆盖。")
+            key = _available(db, plugins, designs, draft)
+            existing = db.scalars(select(S.Setting.key).where(S.Setting.namespace == designs).limit(64))
+            if len(existing.all()) >= 64:
+                raise HTTPException(409, "私有库已满。")
             check_owner()
-            token = issue(namespace, command, body, digest)
+            db.add(S.Setting(namespace=designs, key=key, value={**draft, "sha256": digest}, updated_at=utcnow()))
+            db.flush()
             check_owner()
-            return dict(state="preview", id=token, sha256=digest, draft=draft, expires_in=300)
-        if action == "list" and not body:
-            library = [_as_command(row) for row in _stored(ledger, namespace)]
-            designs_rows = _stored(ledger, designs)
-            check_owner()
-            result = {"drafts": library + designs_rows}
-            if command:
-                skills = {row["name"]: row["sha256"] for row in library if row["kind"] == "skill"}
-                if skills:
-                    result["id"] = issue(namespace, command, skills, None)
-            check_owner()
-            return result
-        digest = body.get("sha256")
-        if not isinstance(digest, str) or not re.fullmatch("[a-f0-9]{64}", digest):
+    check_owner()
+    return dict(state="private", sha256=digest, enabled=False)
+
+
+def _publish_draft_skill(ledger: Ledger, cfg: AppSettings, plugins: PluginRegistry, store: _PreviewStore, namespace: str, body: dict, command: str, digest: str, check_owner, source: str) -> dict[str, Any]:
+    if body["name"] in ("capability-install", "plugin-author"):
+        raise HTTPException(409, "与内置技能重名，不会覆盖。")
+    check_owner()
+    if command:
+        if not isinstance(body["id"], str):
             raise ValueError
-        if action == "confirm" and set(body) == {"id", "sha256"} and isinstance(body["id"], str):
-            check_owner()
-            draft, item, current = _prepare(consume(body["id"], namespace, command, digest))
-            if current != digest:
-                raise HTTPException(409, "草稿已变化。")
-            if item is not None:
-                _save(ledger, namespace, plugins, item, create_only=True, before_write=check_owner)
-            else:
-                # The typed ToolDraft library cannot store plugin designs or tool descriptions.
-                with ledger._tx() as db:
-                    db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:ns, 0))"), {"ns": designs})
-                    check_owner()
-                    key = _available(db, plugins, designs, draft)
-                    existing = db.scalars(select(S.Setting.key).where(S.Setting.namespace == designs).limit(64))
-                    if len(existing.all()) >= 64:
-                        raise HTTPException(409, "私有库已满。")
-                    check_owner()
-                    db.add(S.Setting(namespace=designs, key=key,
-                                     value={**draft, "sha256": digest}, updated_at=utcnow()))
-                    db.flush()
-                    check_owner()
-            check_owner()
-            return dict(state="private", sha256=digest, enabled=False)
-        fields = {"name", "sha256", "confirm"}
-        if command:
-            fields.add("id")
-        if (action == "publish-skill" and set(body) == fields
-                and body["confirm"] is True and isinstance(body["name"], str) and _NAME.fullmatch(body["name"])):
-            if body["name"] in ("capability-install", "plugin-author"):
-                raise HTTPException(409, "与内置技能重名，不会覆盖。")
-            check_owner()
-            if command:
-                if not isinstance(body["id"], str):
-                    raise ValueError
-                consume(body["id"], namespace, command, digest, skill=body["name"])
-            check_owner()
-            published = _publish(ledger, cfg, plugins, namespace,
-                                 PublishSkill(slug=body["name"], sha256=digest, confirm=True),
-                                 before_write=check_owner, source=source)
-            check_owner()
-            # The confirmation pins the original draft, not the content-only artifact hash.
-            return dict(
-                state="workspace",
-                sha256=digest,
-                content_sha256=published["sha256"],
-                kind=published["kind"],
-                slug=published["slug"],
-                name=published["name"],
-                enabled=published["enabled"],
-                auto_attach=published["auto_attach"],
-                access_tier=published["access_tier"],
-                executable=published["executable"],
-                source=published["source"],
-            )
+        store.consume(body["id"], namespace, command, digest, skill=body["name"])
+    check_owner()
+    published = _publish(ledger, cfg, plugins, namespace, PublishSkill(slug=body["name"], sha256=digest, confirm=True), before_write=check_owner, source=source)
+    check_owner()
+    return {
+        "state": "workspace", "sha256": digest, "content_sha256": published["sha256"],
+        **{k: published[k] for k in ("kind", "slug", "name", "enabled", "auto_attach", "access_tier", "executable", "source")},
+    }
+
+
+def _process_draft_action(ledger: Ledger, cfg: AppSettings, plugins: PluginRegistry, store: _PreviewStore, action: str, namespace: str, designs: str, body: dict, command: str, check_owner, source: str) -> dict[str, Any]:
+    check_owner()
+    if action == "preview":
+        draft, item, digest = _prepare(body)
+        check_owner()
+        with ledger.readonly() as db:
+            if item is None:
+                _available(db, plugins, designs, draft)
+            elif _check_name(db, namespace, plugins, item):
+                raise HTTPException(409, "已有同名私有草稿，不会覆盖。")
+        check_owner()
+        token = store.issue(namespace, command, body, digest)
+        check_owner()
+        return dict(state="preview", id=token, sha256=digest, draft=draft, expires_in=300)
+    if action == "list" and not body:
+        library = [_as_command(row) for row in _stored(ledger, namespace)]
+        designs_rows = _stored(ledger, designs)
+        check_owner()
+        result: dict[str, Any] = {"drafts": library + designs_rows}
+        if command and (skills := {row["name"]: row["sha256"] for row in library if row["kind"] == "skill"}):
+            result["id"] = store.issue(namespace, command, skills, None)
+        check_owner()
+        return result
+    digest = body.get("sha256")
+    if not isinstance(digest, str) or not re.fullmatch("[a-f0-9]{64}", digest):
         raise ValueError
+    if action == "confirm" and set(body) == {"id", "sha256"} and isinstance(body["id"], str):
+        return _confirm_draft(ledger, plugins, store, namespace, designs, body, command, digest, check_owner)
+    fields = {"name", "sha256", "confirm"} | ({"id"} if command else set())
+    if action == "publish-skill" and set(body) == fields and body["confirm"] is True and isinstance(body["name"], str) and _NAME.fullmatch(body["name"]):
+        return _publish_draft_skill(ledger, cfg, plugins, store, namespace, body, command, digest, check_owner, source)
+    raise ValueError
+
+
+def register_conversation_drafts(router: APIRouter, ledger: Ledger, cfg: AppSettings, plugins: PluginRegistry):
+    store = _PreviewStore()
 
     @router.post("/capability-drafts/{action}", response_model=dict[str, Any])
     async def capability_drafts(action: _ACTION, request: Request, response: Response):
@@ -281,8 +275,6 @@ def register_conversation_drafts(router: APIRouter, ledger: Ledger, cfg: AppSett
             check_owner()
             libraries = request.scope.get("pivot.intranet_drafts")
             command = request.headers.get("x-command-id", "")
-            # Never authenticate by browser-provided IDs. The protected connector
-            # reauthenticates on every request; this ID only binds the review pair.
             if (cfg.intranet_ingress_uid is None or not libraries
                     or request.headers.getlist("x-pivot-intent") != ["cloud"]
                     or request.headers.getlist("x-command-id") != [command] or not _COMMAND.fullmatch(command)):
@@ -297,7 +289,7 @@ def register_conversation_drafts(router: APIRouter, ledger: Ledger, cfg: AppSett
         try:
             body = await _body(request)
             check_owner()
-            return await run_in_threadpool(process, action, namespace, designs, body, command, check_owner, source)
+            return await run_in_threadpool(_process_draft_action, ledger, cfg, plugins, store, action, namespace, designs, body, command, check_owner, source)
         except (ValueError, RecursionError):
             raise HTTPException(422, "草稿或确认格式无效；请移除凭据、命令和不支持的字段。") from None
         except IntegrityError:

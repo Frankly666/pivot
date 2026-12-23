@@ -133,6 +133,31 @@ def _allowed_repos(req, worker_id, projects):
             if valid_pin({"key": key, "base_sha": sha}) and key in projects and worker_id in projects[key].worker_ids}
 
 
+def _register_event_ingest(router: APIRouter, ledger: Ledger, bus: EventBus, projector: ActionProjector) -> None:
+    @router.post("/events")
+    async def ingest_event(request: Request, x_pivot_lease: str = Header(default="")) -> dict[str, Any]:
+        wid, body = await _auth_worker(request, ledger)
+        payload = json.loads(body.decode("utf-8"))
+        if x_pivot_lease:
+            payload["lease_token"] = x_pivot_lease
+        ack = ledger.ingest_event(wid, payload)
+        if ack.status == "accepted" and payload.get("kind") == "progress" and payload.get("summary", "").startswith("watchdog:"):
+            from pivot_app.probe import inspect_signal
+            if await inspect_signal(ledger, request.app.state.runner, payload):
+                ack = ack.model_copy(update={"cancel": True})
+        if ack.status == "accepted" and (payload.get("kind") != "heartbeat" or payload.get("detail", {}).get("workspace_path")):
+            with ledger.readonly() as db:
+                j = db.get(S.Job, payload.get("job_id"))
+                task = db.get(S.Task, j.task_id) if j is not None else None
+            if j is not None:
+                detail = payload.get("detail")
+                if is_reasoning_detail(detail):
+                    from pivot_app.actions import publish_reasoning
+                    publish_reasoning(bus, j.task_id, task.session_id if task is not None else "user:primary")
+                projector.publish(bus, j.task_id, gates=True)
+        return ack.model_dump(mode="json")
+
+
 def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus, projector: ActionProjector, terminals: Any | None = None, *, projects=None) -> None:
     @router.post("/enroll")
     def enroll(req: EnrollReq, request: Request) -> dict[str, Any]:
@@ -165,8 +190,6 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus,
         deadline = time.monotonic() + min(max(0, wait_s), WORKER_CLAIM_WAIT_SECONDS)
         wake_state = getattr(request.app.state, "worker_wake", None)
         while True:
-            # Snapshot the event before the query. A commit during the query
-            # signals this very event, including before wait() starts.
             event = wake_state["event"] if wake_state is not None else None
             res = await asyncio.to_thread(
                 ledger.claim_job, wid, req.free_slots, input_only=input_only, reported_os=reported_os, **claim_scope
@@ -192,32 +215,7 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus,
                 env["git_snapshot_paths"] = project.git_snapshot_paths
         return Response(content=json.dumps({**env, "lease_token": res.lease_token}, ensure_ascii=False), media_type="application/json")
 
-    @router.post("/events")
-    async def ingest_event(request: Request, x_pivot_lease: str = Header(default="")) -> dict[str, Any]:
-        wid, body = await _auth_worker(request, ledger)
-        payload = json.loads(body.decode("utf-8"))
-        if x_pivot_lease:
-            payload["lease_token"] = x_pivot_lease
-        ack = ledger.ingest_event(wid, payload)
-        if ack.status=='accepted' and payload.get('kind')=='progress' and payload.get('summary','').startswith('watchdog:'):
-            from pivot_app.probe import inspect_signal
-            if await inspect_signal(ledger,request.app.state.runner,payload):
-                ack = ack.model_copy(update={'cancel':True})
-        if ack.status == "accepted" and (payload.get("kind") != "heartbeat" or payload.get("detail",{}).get("workspace_path")):
-            with ledger.readonly() as db:
-                j = db.get(S.Job, payload.get("job_id"))
-                task = db.get(S.Task, j.task_id) if j is not None else None
-            if j is not None:
-                # A real `type=thinking` frame is a `progress` event carrying
-                # `detail.kind=reasoning`; publish it as a reasoning message right
-                # after the ledger accepted the event, before the task card refresh.
-                detail = payload.get("detail")
-                if is_reasoning_detail(detail):
-                    from pivot_app.actions import publish_reasoning
-                    publish_reasoning(bus, j.task_id, task.session_id if task is not None else "user:primary")
-                projector.publish(bus, j.task_id, gates=True)
-        reply = ack.model_dump(mode="json")
-        return reply
+    _register_event_ingest(router, ledger, bus, projector)
 
 
 def _register_blobs(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, settings: AppSettings) -> None:

@@ -498,19 +498,44 @@ class WorkerHost:
         detail = {"headline": headline, "points": [], "risks": [risk]}
         return self._send(job, lease, "terminal_failure", summary, detail, artifacts=artifacts)
 
+    def _build_watchdog(self, job: dict[str, Any], access: str, files: tuple[Path, ...], child: Any) -> WatchdogMonitor:
+        reference_paths = tuple(Path(path) for path in job.get("reference_files") or ())
+        watchdog = WatchdogMonitor(
+            silence_timeout_s=self.silence_timeout_s,
+            limit_s=int(job.get("timeout_s") or 1800),
+            attachment_files=files if access == "readonly" else (),
+            reference_files=reference_paths,
+            allow_readonly_paths=(access == "readonly" and not job.get("input_only_v1")),
+            protected_roots=(self.cfg.state_dir.resolve(),),
+        )
+        watchdog.workspace = child.workspace if child else ""
+        if job.get("grace"):
+            watchdog.repeat_threshold, watchdog.silence_timeout_s = 8, watchdog.silence_timeout_s * 2
+        return watchdog
+
+    @staticmethod
+    def _verified_final_workspace(child: Any, job: dict[str, Any]) -> Path | None:
+        if not (child and job.get("git_snapshot_paths")):
+            return None
+        try:
+            os.killpg(child.pgid, 0)
+        except ProcessLookupError:
+            return Path(child.workspace)
+        except OSError:
+            return None
+        return None
+
     def execute_job(self, job: dict[str, Any], *, extra_artifacts: list[tuple[str, str, bytes]] | None = None) -> dict[str, Any]:
         lease = str(job.get("lease_token") or "")
         access = str(job.get("access") or "readonly")
         if self.cfg.readonly_only and access != "readonly":
-            # The user reads this on the task card: say which Worker the task needs, not just that it was refused.
             headline = f"本机 Worker 只接只读任务，该任务需要 {access} 权限的 Worker"
             return self._refuse(job, lease, headline, f"{headline}（access={access}）", "worker_readonly_only")
         try:
             job, adapter, files = self._prepare_job(job)
             proc = self._spawn(job, adapter)
         except WorkspaceBindingError:
-            return self._refuse(job, lease, "未定位已登记的项目提交", "工作区与所选项目提交不匹配，未启动执行器。",
-                                "workspace_not_verified")
+            return self._refuse(job, lease, "未定位已登记的项目提交", "工作区与所选项目提交不匹配，未启动执行器。", "workspace_not_verified")
         except Exception as exc:  # noqa: BLE001 - a Job this Worker cannot start must close, not hang and not kill the host
             self.child_records.remove(str(job.get("job_id") or ""))
             headline, summary, risk = _startup_failure(exc)
@@ -519,14 +544,7 @@ class WorkerHost:
                 logging.getLogger(__name__).warning("worker startup failed (%s)", type(exc).__name__)
             return self._refuse(job, lease, headline, summary, risk)
         child = self.children.get(getattr(proc, "pid", None))
-        reference_paths = tuple(Path(path) for path in job.get("reference_files") or ())
-        watchdog = WatchdogMonitor(silence_timeout_s=self.silence_timeout_s, limit_s=int(job.get("timeout_s") or 1800),
-                                   attachment_files=files if access == "readonly" else (), reference_files=reference_paths,
-                                   allow_readonly_paths=(access == "readonly" and not job.get("input_only_v1")),
-                                   protected_roots=(self.cfg.state_dir.resolve(),))
-        watchdog.workspace = child.workspace if child else ""
-        if job.get("grace"):
-            watchdog.repeat_threshold, watchdog.silence_timeout_s = 8, watchdog.silence_timeout_s*2
+        watchdog = self._build_watchdog(job, access, files, child)
         outbox: queue.Queue[Any] = queue.Queue()
         cfg_dir = self.cfg.state_dir / "configs" / str(job["job_id"])
         threading.Thread(target=_pump_output, args=(adapter, proc, outbox, partial(self._store_session, cfg_dir)), daemon=True).start()
@@ -535,10 +553,9 @@ class WorkerHost:
         try:
             if child:
                 with self.io.lock:
-                    self.io.running[job['job_id']] = (proc,watchdog,job['fencing_token'])
-                if job.get('schema') == 'pivot.job/v2':
-                    detail = {} if access == 'worktree' else {'workspace_path':child.workspace}
-                    receipt = self._send(job,lease,'heartbeat','心跳',detail)
+                    self.io.running[job["job_id"]] = (proc, watchdog, job["fencing_token"])
+                if job.get("schema") == "pivot.job/v2":
+                    receipt = self._send(job, lease, "heartbeat", "心跳", {} if access == "worktree" else {"workspace_path": child.workspace})
                     if _is_refused(receipt):
                         return receipt
             final, ack = self._stream(job, lease, adapter, proc, watchdog, outbox, beat)
@@ -547,14 +564,7 @@ class WorkerHost:
             if beat.halt.is_set():
                 return beat.refusal
             rc = _reap(proc, adapter)
-            workspace = None
-            if child and job.get("git_snapshot_paths"):
-                try:
-                    os.killpg(child.pgid, 0)
-                except ProcessLookupError:
-                    workspace = Path(child.workspace)
-                except OSError:
-                    pass  # An unverified process group isn't eligible for capture.
+            workspace = self._verified_final_workspace(child, job)
             if beat.halt.is_set():
                 return beat.refusal
             return self._report(job, lease, final, rc, extra_artifacts, final_workspace=workspace)
@@ -565,5 +575,5 @@ class WorkerHost:
             with suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=10)
             with self.io.lock:
-                self.io.running.pop(job["job_id"],None)
+                self.io.running.pop(job["job_id"], None)
             self._release_child(child)

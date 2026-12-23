@@ -156,6 +156,37 @@ def _repo_allowed(task, job, pinned_repos):
     return bool(pin and (pinned_repos or {}).get(pin["key"]) == pin["base_sha"])
 
 
+def _load_candidate_tasks(db: Session, candidates: list[S.Job]) -> dict[str, S.Task]:
+    task_ids = {job.task_id for job in candidates}
+    if len(task_ids) == 1:
+        only_id = next(iter(task_ids))
+        only_task = db.get(S.Task, only_id)
+        return {only_id: only_task} if only_task is not None else {}
+    if task_ids:
+        return {t.id: t for t in db.scalars(select(S.Task).where(S.Task.id.in_(task_ids)))}
+    return {}
+
+
+def _job_eligible(db: Session, task: S.Task | None, job: S.Job, worker_id: str, labels: dict[str, Any], compatible: bool, pinned_repos: dict[str, str] | None) -> bool:
+    if task is None or task.state not in ("queued", "waiting", "working"):
+        return False
+    if worker_id.startswith("wrk_text_") != (job.envelope.get("text_review_v1") is True):
+        return False
+    if task.dispatch_spec.get("input_only_v1") or job.envelope.get("input_only_v1"):
+        if not compatible or task.dispatch_spec.get("input_only_v1") is not True or job.envelope.get("input_only_v1") is not True:
+            return False
+    if db.scalar(select(S.Message.id).where(S.Message.task_id == task.id, S.Message.role == "user",
+                                            S.Message.status.in_(("pending", "processing"))).limit(1)):
+        return False
+    if task.dispatch_spec.get("review_pending") or task.dispatch_spec.get("intent_pending"):
+        return False
+    if (labels.get("readonly_only") and task.access != "readonly") or not _repo_allowed(task, job, pinned_repos):
+        return False
+    if task.access != "readonly" and task.dispatch_spec and awaiting_verification(db, task.id):
+        return False
+    return _labels_match(list(job.requires or []), labels)
+
+
 def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None,
               input_only: bool = False, reported_os: str | None = None,
               pinned_repos: dict[str, str] | None = None) -> ClaimResult:
@@ -170,9 +201,9 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None,
         return ClaimResult()
     db.execute(text("SELECT pg_advisory_xact_lock(18270521)"))
     checked_at = now or utcnow()
-    active = select(func.count()).select_from(S.Job).where(S.Job.state == 'leased')
-    policy = db.get(S.Setting, ('runtime', 'policy'))
-    quota = int(policy.value.get('max_concurrent', 8)) if policy else 8
+    active = select(func.count()).select_from(S.Job).where(S.Job.state == "leased")
+    policy = db.get(S.Setting, ("runtime", "policy"))
+    quota = int(policy.value.get("max_concurrent", 8)) if policy else 8
     if db.scalar(active) >= quota or db.scalar(active.where(S.Job.worker_id == worker_id)) >= worker.capacity:
         return ClaimResult()
     labels = dict(worker.labels or {})
@@ -183,46 +214,21 @@ def claim_job(db: Session, worker_id: str, free_slots: int, *, now: Any = None,
     worker.last_seen_at = checked_at
     compatible = input_only is True and labels.get("input_only_v1") is True
     candidates = db.scalars(_candidates(worker_id, checked_at, compatible, labels, pinned_repos)).all()
-    task_ids = {job.task_id for job in candidates}
-    if len(task_ids) == 1:
-        only_id = next(iter(task_ids))
-        only_task = db.get(S.Task, only_id)
-        tasks_by_id = {only_id: only_task} if only_task is not None else {}
-    elif task_ids:
-        tasks_by_id = {t.id: t for t in db.scalars(select(S.Task).where(S.Task.id.in_(task_ids)))}
-    else:
-        tasks_by_id = {}
+    tasks_by_id = _load_candidate_tasks(db, candidates)
+    from pivot_ledger.dependencies import input_blocker
+
     for job in candidates:
         task = tasks_by_id.get(job.task_id)
-        if task is None or task.state not in ("queued", "waiting", "working"):
+        if not _job_eligible(db, task, job, worker_id, labels, compatible, pinned_repos):
             continue
-        if worker_id.startswith("wrk_text_") != (job.envelope.get("text_review_v1") is True):
-            continue
-        if task.dispatch_spec.get("input_only_v1") or job.envelope.get("input_only_v1"):
-            if (not compatible or task.dispatch_spec.get("input_only_v1") is not True
-                    or job.envelope.get("input_only_v1") is not True):
-                continue
-        # READ COMMITTED statement snapshots may predate the row lock.
-        if db.scalar(select(S.Message.id).where(S.Message.task_id == task.id, S.Message.role == "user",
-                S.Message.status.in_(("pending", "processing"))).limit(1)):
-            continue
-        if task.dispatch_spec.get("review_pending") or task.dispatch_spec.get("intent_pending"):
-            continue
-        if (labels.get("readonly_only") and task.access != "readonly") or not _repo_allowed(task, job, pinned_repos):
-            continue
-        if task.access != "readonly" and task.dispatch_spec and awaiting_verification(db, task.id):
-            continue
-        if not _labels_match(list(job.requires or []), labels):
-            continue
+        assert task is not None
         up_ok, upstream = _upstream_done(db, task.after_task_id)
-        from pivot_ledger.dependencies import input_blocker
-        blocker = input_blocker(db, job)
-        if blocker:
+        if blocker := input_blocker(db, job):
             from pivot_ledger.guard import reuse_or_open_gate
             task.blocker = task.next_action = blocker
-            task.state, job.state = 'waiting', 'blocked'
-            reuse_or_open_gate(db, session_id=task.session_id, task_id=task.id, kind='clarify',
-                               payload={'question':task.blocker, 'job_id':job.id}, now=checked_at)
+            task.state, job.state = "waiting", "blocked"
+            reuse_or_open_gate(db, session_id=task.session_id, task_id=task.id, kind="clarify",
+                               payload={"question": task.blocker, "job_id": job.id}, now=checked_at)
             continue
         if up_ok and _external_approved(db, task, job):
             return _lease_matched_job(db, worker, job, task, upstream, now or utcnow())

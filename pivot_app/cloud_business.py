@@ -246,20 +246,31 @@ def _manage_fields(body: dict[str, Any]) -> tuple[str, str, str, str, str | None
     return action, kind, slug, version, name
 
 
+def _apply_managed_skill_action(db, row, value: dict[str, Any], action: str, slug: str, name: str | None, next_version: int, now) -> dict[str, Any]:
+    if action == "rename":
+        updated = {**value, "name": name, "version": next_version, "updated_at": now.isoformat()}
+    elif action in ("enable", "disable"):
+        updated = {**value, "enabled": action == "enable", "version": next_version, "updated_at": now.isoformat()}
+    else:
+        db.delete(row)
+        return {"state": "deleted", "kind": "skill", "slug": slug, "version": str(next_version), "capability": None}
+    row.value = updated
+    row.updated_at = now
+    capability = _workspace_capability(updated, can_manage=True)
+    if capability is None:
+        raise HTTPException(403, "仅支持管理内网发布的只读 Skill。")
+    return {"state": "managed", "kind": "skill", "slug": slug, "version": str(next_version), "capability": capability}
+
+
 def _manage_capability(ledger, scope: str, command: str, action: str, slug: str, version: str,
                        name: str | None, payload_hash: str, *, check_owner=None) -> dict[str, Any]:
     key = capability_key("skill", slug)
-
-    def guard() -> None:
-        if check_owner is not None:
-            check_owner()
-
+    guard = check_owner or (lambda: None)
     conflict: HTTPException | None = None
     response: dict[str, Any] | None = None
     with ledger._tx() as db:
         guard()
-        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:s, 0))"),
-                   {"s": f"{scope}:{command}"})
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:s, 0))"), {"s": f"{scope}:{command}"})
         guard()
         prior = db.get(S.Idempotency, (scope, command))
         if prior is not None:
@@ -267,86 +278,46 @@ def _manage_capability(ledger, scope: str, command: str, action: str, slug: str,
             saved = dict(prior.result or {})
             if saved.get("payload_hash") != payload_hash or saved.get("action") != action:
                 conflict = HTTPException(409, "该命令标识已用于其他管理请求。")
+            elif not isinstance(saved.get("response"), dict):
+                conflict = HTTPException(409, "该命令已处理，请重新读取工作台。")
             else:
-                saved_response = saved.get("response")
-                if not isinstance(saved_response, dict):
-                    conflict = HTTPException(409, "该命令已处理，请重新读取工作台。")
-                else:
-                    guard()
-                    response = saved_response
+                guard()
+                response = saved["response"]
         else:
-            db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:s, 0))"),
-                       {"s": CAPABILITY_NS})
+            db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:s, 0))"), {"s": CAPABILITY_NS})
             guard()
-            row = db.execute(
-                select(S.Setting).where(S.Setting.namespace == CAPABILITY_NS, S.Setting.key == key)
-                .with_for_update()
-            ).scalar_one_or_none()
+            row = db.execute(select(S.Setting).where(S.Setting.namespace == CAPABILITY_NS, S.Setting.key == key).with_for_update()).scalar_one_or_none()
             guard()
+            value = dict(row.value or {}) if row is not None else {}
             if row is None:
                 conflict = HTTPException(404, "未找到对应的内网发布 Skill。")
+            elif not _eligible_managed_skill(value):
+                conflict = HTTPException(403, "仅支持管理内网发布的只读 Skill。")
             else:
-                value = dict(row.value or {})
-                if not _eligible_managed_skill(value):
-                    conflict = HTTPException(403, "仅支持管理内网发布的只读 Skill。")
-                else:
-                    current = value["version"]
-                    version_row, highest, reused = _capability_version_ceiling(
-                        db, scope, key, slug, current)
-                    now = utcnow()
-                    if reused:
-                        # A legacy delete receipt at or above the current row version means this
-                        # slug reused an old number. Commit a fresh isolated number, then tell the
-                        # caller to re-read instead of applying a possibly stale request.
-                        if highest >= MAX_CAPABILITY_VERSION:
-                            conflict = HTTPException(409, "能力版本已耗尽，无法继续操作。")
-                        else:
-                            isolated = highest + 1
-                            guard()
-                            row.value = {**value, "version": isolated}
-                            _save_capability_version(db, version_row, key, isolated, now)
-                            db.flush()
-                            guard()
-                            conflict = HTTPException(409, "能力记录已更新，请重新读取后再试。")
-                    elif str(current) != version:
-                        conflict = HTTPException(409, "能力记录已更新，请重新读取后再试。")
-                    elif highest >= MAX_CAPABILITY_VERSION:
+                current = value["version"]
+                version_row, highest, reused = _capability_version_ceiling(db, scope, key, slug, current)
+                now = utcnow()
+                if reused:
+                    if highest >= MAX_CAPABILITY_VERSION:
                         conflict = HTTPException(409, "能力版本已耗尽，无法继续操作。")
                     else:
-                        next_version = highest + 1
                         guard()
-                        if action == "rename":
-                            updated = {**value, "name": name, "version": next_version,
-                                       "updated_at": now.isoformat()}
-                            row.value = updated
-                            row.updated_at = now
-                            capability = _workspace_capability(updated, can_manage=True)
-                            if capability is None:
-                                raise HTTPException(403, "仅支持管理内网发布的只读 Skill。")
-                            result = {"state": "managed", "kind": "skill", "slug": slug,
-                                      "version": str(next_version), "capability": capability}
-                        elif action in ("enable", "disable"):
-                            updated = {**value, "enabled": action == "enable", "version": next_version,
-                                       "updated_at": now.isoformat()}
-                            row.value = updated
-                            row.updated_at = now
-                            capability = _workspace_capability(updated, can_manage=True)
-                            if capability is None:
-                                raise HTTPException(403, "仅支持管理内网发布的只读 Skill。")
-                            result = {"state": "managed", "kind": "skill", "slug": slug,
-                                      "version": str(next_version), "capability": capability}
-                        else:
-                            db.delete(row)
-                            result = {"state": "deleted", "kind": "skill", "slug": slug,
-                                      "version": str(next_version), "capability": None}
-                        _save_capability_version(db, version_row, key, next_version, now)
-                        db.add(S.Idempotency(scope=scope, key=command,
-                                             result={"payload_hash": payload_hash, "action": action,
-                                                     "response": result},
-                                             created_at=now))
+                        row.value = {**value, "version": highest + 1}
+                        _save_capability_version(db, version_row, key, highest + 1, now)
                         db.flush()
                         guard()
-                        response = result
+                        conflict = HTTPException(409, "能力记录已更新，请重新读取后再试。")
+                elif str(current) != version or highest >= MAX_CAPABILITY_VERSION:
+                    conflict = HTTPException(409, "能力记录已更新，请重新读取后再试。" if str(current) != version else "能力版本已耗尽，无法继续操作。")
+                else:
+                    next_version = highest + 1
+                    guard()
+                    result = _apply_managed_skill_action(db, row, value, action, slug, name, next_version, now)
+                    _save_capability_version(db, version_row, key, next_version, now)
+                    db.add(S.Idempotency(scope=scope, key=command, result={"payload_hash": payload_hash, "action": action, "response": result}, created_at=now))
+                    db.flush()
+                    guard()
+                    response = result
     if conflict is not None:
         raise conflict
     return response
@@ -450,6 +421,129 @@ def _check_answer(text: str, challenge: dict) -> None:
         raise ProbeError("answer_mismatch")
 
 
+class _StreamChecker:
+    def __init__(self, model: str) -> None:
+        self.model = model
+        self.phase = "start"
+        self.blocks = 0
+        self.active: tuple[int, str] | None = None
+        self.text_seen = False
+        self.text_complete = False
+        self.chunks: list[str] = []
+
+    def _on_message_start(self, payload: dict) -> None:
+        message = payload.get("message")
+        if self.phase != "start" or not isinstance(message, dict):
+            raise ProbeError("invalid_stream")
+        if message.get("model") != self.model:
+            raise ProbeError("model_mismatch")
+        if message.get("role") != "assistant" or message.get("type") != "message" or message.get("content") != []:
+            raise ProbeError("invalid_stream")
+        self.phase = "blocks"
+
+    def _on_block_start(self, payload: dict) -> None:
+        index, block = payload.get("index"), payload.get("content_block")
+        if self.phase != "blocks" or self.active is not None or type(index) is not int or index != self.blocks or not isinstance(block, dict):
+            raise ProbeError("invalid_stream")
+        kind = block.get("type")
+        if not isinstance(kind, str):
+            raise ProbeError("invalid_stream")
+        if kind == "text":
+            if self.text_seen:
+                raise ProbeError("unsupported_content")
+            if block.get("text") != "":
+                raise ProbeError("invalid_stream")
+            self.text_seen = True
+        elif kind == "thinking":
+            if self.text_seen:
+                raise ProbeError("unsupported_content")
+            if not isinstance(block.get("thinking"), str) or ("signature" in block and not isinstance(block["signature"], str)):
+                raise ProbeError("invalid_stream")
+        elif kind == "redacted_thinking":
+            if self.text_seen:
+                raise ProbeError("unsupported_content")
+            if not isinstance(block.get("data"), str):
+                raise ProbeError("invalid_stream")
+        else:
+            raise ProbeError("unsupported_content")
+        self.active = (index, kind)
+        self.blocks += 1
+
+    def _on_block_delta(self, payload: dict) -> None:
+        index, delta = payload.get("index"), payload.get("delta")
+        if self.phase != "blocks" or self.active is None or type(index) is not int or index != self.active[0] or not isinstance(delta, dict):
+            raise ProbeError("invalid_stream")
+        kind = delta.get("type")
+        if not isinstance(kind, str):
+            raise ProbeError("invalid_stream")
+        if self.active[1] == "text":
+            if kind != "text_delta":
+                raise ProbeError("unsupported_content")
+            if not isinstance(delta.get("text"), str):
+                raise ProbeError("invalid_stream")
+            self.chunks.append(delta["text"])
+        elif self.active[1] == "thinking":
+            if kind == "thinking_delta":
+                if not isinstance(delta.get("thinking"), str):
+                    raise ProbeError("invalid_stream")
+            elif kind == "signature_delta":
+                if not isinstance(delta.get("signature"), str):
+                    raise ProbeError("invalid_stream")
+            else:
+                raise ProbeError("unsupported_content")
+        else:
+            raise ProbeError("unsupported_content")
+
+    def _on_block_stop(self, payload: dict) -> None:
+        index = payload.get("index")
+        if self.phase != "blocks" or self.active is None or type(index) is not int or index != self.active[0]:
+            raise ProbeError("invalid_stream")
+        if self.active[1] == "text":
+            self.text_complete = True
+        self.active = None
+
+    def _on_message_delta(self, payload: dict) -> None:
+        delta = payload.get("delta")
+        if self.phase != "blocks" or self.active is not None or not isinstance(delta, dict):
+            raise ProbeError("invalid_stream")
+        if delta.get("stop_reason") != "end_turn" or not self.text_complete:
+            raise ProbeError("incomplete_answer")
+        self.phase = "delta"
+
+    def handle_frame(self, frame: list[str]) -> None:
+        parsed = _frame_event(frame)
+        if parsed is None:
+            if self.phase == "stopped" and any(not line.startswith(":") for line in frame):
+                raise ProbeError("invalid_stream")
+            return
+        event, data = parsed
+        try:
+            payload = _object(data)
+        except (ValueError, RecursionError):
+            raise ProbeError("invalid_stream") from None
+        if payload.get("type") != event or self.phase == "stopped":
+            raise ProbeError("invalid_stream")
+        if event == "ping":
+            return
+        if event == "error":
+            raise ProbeError(_stream_error_code(payload))
+        handlers = {
+            "message_start": self._on_message_start,
+            "content_block_start": self._on_block_start,
+            "content_block_delta": self._on_block_delta,
+            "content_block_stop": self._on_block_stop,
+            "message_delta": self._on_message_delta,
+        }
+        if event in handlers:
+            handlers[event](payload)
+        elif event == "message_stop":
+            if self.phase != "delta":
+                raise ProbeError("invalid_stream")
+            self.phase = "stopped"
+        else:
+            raise ProbeError("invalid_stream")
+
+
 def _check_stream(raw: bytes, model: str, challenge: dict) -> None:
     """Require one complete Anthropic Messages stream ending in plain answer text."""
     try:
@@ -461,155 +555,20 @@ def _check_stream(raw: bytes, model: str, challenge: dict) -> None:
     lines = stream.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     if lines and lines[-1] == "":
         lines.pop()
-
-    phase = "start"
-    blocks = 0
-    active: tuple[int, str] | None = None
-    text_seen = False
-    text_complete = False
-    chunks: list[str] = []
-
-    def handle_frame(frame: list[str]) -> None:
-        nonlocal phase, blocks, active, text_seen, text_complete
-        parsed = _frame_event(frame)
-        if parsed is None:
-            if phase == "stopped" and any(not line.startswith(":") for line in frame):
-                raise ProbeError("invalid_stream")
-            return
-        event, data = parsed
-        try:
-            payload = _object(data)
-        except (ValueError, RecursionError):
-            raise ProbeError("invalid_stream") from None
-        if payload.get("type") != event:
-            raise ProbeError("invalid_stream")
-        if phase == "stopped":
-            raise ProbeError("invalid_stream")
-        if event == "ping":
-            return
-        if event == "error":
-            raise ProbeError(_stream_error_code(payload))
-        if event == "message_start":
-            if phase != "start":
-                raise ProbeError("invalid_stream")
-            message = payload.get("message")
-            if not isinstance(message, dict):
-                raise ProbeError("invalid_stream")
-            if message.get("model") != model:
-                raise ProbeError("model_mismatch")
-            if (message.get("role") != "assistant" or message.get("type") != "message"
-                    or message.get("content") != []):
-                raise ProbeError("invalid_stream")
-            phase = "blocks"
-            return
-        if event == "content_block_start":
-            if phase != "blocks" or active is not None:
-                raise ProbeError("invalid_stream")
-            index = payload.get("index")
-            if type(index) is not int or index != blocks:
-                raise ProbeError("invalid_stream")
-            block = payload.get("content_block")
-            if not isinstance(block, dict):
-                raise ProbeError("invalid_stream")
-            kind = block.get("type")
-            if not isinstance(kind, str):
-                raise ProbeError("invalid_stream")
-            if kind == "text":
-                if text_seen:
-                    raise ProbeError("unsupported_content")
-                if block.get("text") != "":
-                    raise ProbeError("invalid_stream")
-                text_seen = True
-            elif kind == "thinking":
-                if text_seen:
-                    raise ProbeError("unsupported_content")
-                if not isinstance(block.get("thinking"), str):
-                    raise ProbeError("invalid_stream")
-                if "signature" in block and not isinstance(block["signature"], str):
-                    raise ProbeError("invalid_stream")
-            elif kind == "redacted_thinking":
-                if text_seen:
-                    raise ProbeError("unsupported_content")
-                if not isinstance(block.get("data"), str):
-                    raise ProbeError("invalid_stream")
-            else:
-                raise ProbeError("unsupported_content")
-            active = (index, kind)
-            blocks += 1
-            return
-        if event == "content_block_delta":
-            if phase != "blocks" or active is None:
-                raise ProbeError("invalid_stream")
-            index = payload.get("index")
-            if type(index) is not int or index != active[0]:
-                raise ProbeError("invalid_stream")
-            delta = payload.get("delta")
-            if not isinstance(delta, dict):
-                raise ProbeError("invalid_stream")
-            kind = delta.get("type")
-            if not isinstance(kind, str):
-                raise ProbeError("invalid_stream")
-            if active[1] == "text":
-                if kind != "text_delta":
-                    raise ProbeError("unsupported_content")
-                text = delta.get("text")
-                if not isinstance(text, str):
-                    raise ProbeError("invalid_stream")
-                chunks.append(text)
-            elif active[1] == "thinking":
-                if kind == "thinking_delta":
-                    if not isinstance(delta.get("thinking"), str):
-                        raise ProbeError("invalid_stream")
-                elif kind == "signature_delta":
-                    if not isinstance(delta.get("signature"), str):
-                        raise ProbeError("invalid_stream")
-                else:
-                    raise ProbeError("unsupported_content")
-            else:
-                raise ProbeError("unsupported_content")
-            return
-        if event == "content_block_stop":
-            if phase != "blocks" or active is None:
-                raise ProbeError("invalid_stream")
-            index = payload.get("index")
-            if type(index) is not int or index != active[0]:
-                raise ProbeError("invalid_stream")
-            if active[1] == "text":
-                text_complete = True
-            active = None
-            return
-        if event == "message_delta":
-            if phase != "blocks" or active is not None:
-                raise ProbeError("invalid_stream")
-            delta = payload.get("delta")
-            if not isinstance(delta, dict):
-                raise ProbeError("invalid_stream")
-            if delta.get("stop_reason") != "end_turn":
-                raise ProbeError("incomplete_answer")
-            if not text_complete:
-                raise ProbeError("incomplete_answer")
-            phase = "delta"
-            return
-        if event == "message_stop":
-            if phase != "delta":
-                raise ProbeError("invalid_stream")
-            phase = "stopped"
-            return
-        raise ProbeError("invalid_stream")
-
+    checker = _StreamChecker(model)
     frame: list[str] = []
     for line in lines:
         if line == "":
             if frame:
-                handle_frame(frame)
+                checker.handle_frame(frame)
                 frame = []
         else:
             frame.append(line)
-    if frame and phase == "stopped" and any(not line.startswith(":") for line in frame):
+    if frame and checker.phase == "stopped" and any(not line.startswith(":") for line in frame):
         raise ProbeError("invalid_stream")
-    if phase != "stopped":
+    if checker.phase != "stopped":
         raise ProbeError("incomplete_answer")
-    _check_answer("".join(chunks), challenge)
+    _check_answer("".join(checker.chunks), challenge)
 
 
 async def _probe(settings, model: str) -> None:
@@ -709,15 +668,30 @@ def _partial_reason(rows, class_id: str) -> str:
     return "revoked"
 
 
+def _executor_class_entry(rows: list, current: datetime, class_id: str) -> dict[str, Any]:
+    online_nodes = sum(1 for _w, labels, state, _s in rows if state == "online" and _reports_adapter(labels, class_id))
+    last_report = _latest_valid_report([(w, labels, seen) for w, labels, _st, seen in rows], current, class_id)
+    if not rows:
+        state, reason = "unconfigured", "no_registration"
+    elif online_nodes:
+        state, reason = "online", None
+    else:
+        state, reason = "partial", _partial_reason(rows, class_id)
+    return {
+        "id": class_id,
+        "state": state,
+        "reason": reason,
+        "online_nodes": online_nodes,
+        "last_report_at": last_report.isoformat() if last_report is not None else None,
+    }
+
+
 def _executor_status_snapshot(ledger, *, now: datetime | None = None) -> dict:
     current = _utc_value(now) or utcnow()
     with ledger.readonly() as db:
         workers = list(db.scalars(select(S.Worker).order_by(S.Worker.created_at, S.Worker.id)))
     rows = []
-    counts = {
-        "total": 0, "online": 0, "pending_report": 0, "stale": 0,
-        "paused": 0, "revoked": 0, "unclassified": 0,
-    }
+    counts = {"total": 0, "online": 0, "pending_report": 0, "stale": 0, "paused": 0, "revoked": 0, "unclassified": 0}
     online_expiries = []
     for worker in workers:
         labels = worker.labels if isinstance(worker.labels, dict) else {}
@@ -728,42 +702,10 @@ def _executor_status_snapshot(ledger, *, now: datetime | None = None) -> dict:
         counts[state] += 1
         if state == "online" and seen is not None:
             online_expiries.append(seen + _EXECUTOR_WINDOW)
-
-    executors = []
-    for class_id in _EXECUTOR_CLASSES:
-        online_nodes = sum(
-            1 for _worker, labels, state, _seen in rows
-            if state == "online" and _reports_adapter(labels, class_id)
-        )
-        last_report = _latest_valid_report(
-            [(worker, labels, seen) for worker, labels, _state, seen in rows],
-            current,
-            class_id,
-        )
-        if not rows:
-            state, reason = "unconfigured", "no_registration"
-        elif online_nodes:
-            state, reason = "online", None
-        else:
-            state, reason = "partial", _partial_reason(rows, class_id)
-        executors.append({
-            "id": class_id,
-            "state": state,
-            "reason": reason,
-            "online_nodes": online_nodes,
-            "last_report_at": last_report.isoformat() if last_report is not None else None,
-        })
-
-    valid_until = current + _EXECUTOR_WINDOW
-    if online_expiries:
-        valid_until = min(valid_until, min(online_expiries))
-    latest = _latest_valid_report(
-        [(worker, labels, seen) for worker, labels, _state, seen in rows],
-        current,
-    )
-    overall = ("unconfigured" if not rows
-               else "online" if any(item["state"] == "online" for item in executors)
-               else "partial")
+    executors = [_executor_class_entry(rows, current, cid) for cid in _EXECUTOR_CLASSES]
+    valid_until = min(current + _EXECUTOR_WINDOW, min(online_expiries)) if online_expiries else current + _EXECUTOR_WINDOW
+    latest = _latest_valid_report([(w, labels, seen) for w, labels, _st, seen in rows], current)
+    overall = "unconfigured" if not rows else ("online" if any(item["state"] == "online" for item in executors) else "partial")
     return {
         "checked_at": current.isoformat(),
         "valid_until": valid_until.isoformat(),
@@ -846,58 +788,7 @@ class CloudBusiness:
             return self.status()
 
 
-def register_cloud_business(app, *, settings, state, config, catalog):
-    from pivot_cloud.auth import require_cloud_owner
-    from pivot_app.api import daily as daily_api
-
-    if not isinstance(config, dict):
-        raise ValueError("云端启动配置无效。")
-    daily_api.bind_cloud_owner_context(app.state, config.get("instance_id"))
-    business = CloudBusiness(app.state.ledger, settings, catalog, config["instance_id"])
-    app.state.cloud_business = business
-    instance = str(config.get("instance_id", ""))
-    manage_scope = "cloud-manage:" + instance
-    if len(manage_scope) > 64:
-        manage_scope = "cloud-manage:" + sha256_text(manage_scope)[:32]
-    _set_workspace_manage_scope(app.state.ledger, manage_scope)
-
-    @app.get(_CLOUD_STATUS)
-    def status(request: Request):
-        require_cloud_owner(request, settings)
-        return business.status()
-
-    @app.post(_CLOUD_VERIFY)
-    async def verify(request: Request):
-        device = require_cloud_owner(request, settings)
-        command = request.headers.get("x-command-id", "")
-        if (request.headers.getlist("x-pivot-intent") != ["cloud"]
-                or request.headers.getlist("x-command-id") != [command] or not _COMMAND.fullmatch(command)
-                or request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json"
-                or request.query_params):
-            raise HTTPException(400, "请从模型设置页明确发起验证。")
-        raw = await request.body()
-        try:
-            data = _object(raw.decode("utf-8")) if len(raw) <= 512 else {}
-        except (ValueError, RecursionError):
-            data = {}
-        if (set(data) != {"model", "confirm"} or data.get("confirm") != "test-and-select"
-                or not cloud_route_id(data.get("model"))):
-            raise HTTPException(400, "请选择明确的 Magpie 模型，并确认本次验证。")
-        return await business.verify(device, command, data["model"])
-
-    @app.get(_CLOUD_CAPABILITIES)
-    def cloud_capabilities(request: Request):
-        require_cloud_owner(request, settings)
-        if request.scope.get("query_string") or request.url.query:
-            raise HTTPException(400, "能力目录不接受查询参数。")
-        intranet = bool(settings.cloud_origin and settings.intranet_ingress_uid is not None)
-        try:
-            return _capability_snapshot(app.state.ledger, app.state.plugins, can_manage=intranet)
-        except HTTPException:
-            raise
-        except (SQLAlchemyError, LedgerError, OSError, ValueError, TypeError, KeyError, RecursionError):
-            raise HTTPException(503, "能力目录暂不可用，请稍后重试。") from None
-
+def _register_cloud_cap_manage_route(app, settings, manage_scope: str, require_cloud_owner) -> None:
     @app.post(_CLOUD_CAPABILITIES_MANAGE)
     async def manage_cloud_capability(request: Request):
         device = require_cloud_owner(request, settings)
@@ -935,16 +826,51 @@ def register_cloud_business(app, *, settings, state, config, catalog):
             raise HTTPException(422, "管理请求字段无效。") from None
         check_owner()
         try:
-            return await run_in_threadpool(
-                _manage_capability, app.state.ledger, manage_scope, command, action, slug, version, name,
-                payload_hash, check_owner=check_owner,
-            )
+            return await run_in_threadpool(_manage_capability, app.state.ledger, manage_scope, command, action, slug, version, name, payload_hash, check_owner=check_owner)
         except HTTPException:
             raise
         except IntegrityError:
             raise HTTPException(409, "请求已处理，请重新读取核对。") from None
         except (SQLAlchemyError, LedgerError, OSError, ValueError, TypeError, KeyError, RecursionError):
             raise HTTPException(503, "能力管理暂不可用，请稍后重试。") from None
+
+
+def _register_cloud_model_routes(app, settings, business: CloudBusiness, require_cloud_owner) -> None:
+    @app.get(_CLOUD_STATUS)
+    def status(request: Request):
+        require_cloud_owner(request, settings)
+        return business.status()
+
+    @app.post(_CLOUD_VERIFY)
+    async def verify(request: Request):
+        device = require_cloud_owner(request, settings)
+        command = request.headers.get("x-command-id", "")
+        if (request.headers.getlist("x-pivot-intent") != ["cloud"]
+                or request.headers.getlist("x-command-id") != [command] or not _COMMAND.fullmatch(command)
+                or request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json"
+                or request.query_params):
+            raise HTTPException(400, "请从模型设置页明确发起验证。")
+        raw = await request.body()
+        try:
+            data = _object(raw.decode("utf-8")) if len(raw) <= 512 else {}
+        except (ValueError, RecursionError):
+            data = {}
+        if set(data) != {"model", "confirm"} or data.get("confirm") != "test-and-select" or not cloud_route_id(data.get("model")):
+            raise HTTPException(400, "请选择明确的 Magpie 模型，并确认本次验证。")
+        return await business.verify(device, command, data["model"])
+
+    @app.get(_CLOUD_CAPABILITIES)
+    def cloud_capabilities(request: Request):
+        require_cloud_owner(request, settings)
+        if request.scope.get("query_string") or request.url.query:
+            raise HTTPException(400, "能力目录不接受查询参数。")
+        intranet = bool(settings.cloud_origin and settings.intranet_ingress_uid is not None)
+        try:
+            return _capability_snapshot(app.state.ledger, app.state.plugins, can_manage=intranet)
+        except HTTPException:
+            raise
+        except (SQLAlchemyError, LedgerError, OSError, ValueError, TypeError, KeyError, RecursionError):
+            raise HTTPException(503, "能力目录暂不可用，请稍后重试。") from None
 
     @app.get(_EXECUTOR_STATUS)
     def executor_status(request: Request):
@@ -956,19 +882,20 @@ def register_cloud_business(app, *, settings, state, config, catalog):
         except (SQLAlchemyError, OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
             raise HTTPException(503, "节点状态暂不可用，请稍后重试。") from None
 
-    def daily_owner_check(device):
+
+def _register_cloud_daily_routes(app, settings, daily_api, require_cloud_owner) -> None:
+    def daily_ctx(request: Request):
+        device = require_cloud_owner(request, settings)
         def check_owner():
             if not device.active:
                 raise HTTPException(403, "主人会话已失效。")
-        return check_owner
+        _daily_intent(request)
+        _daily_query(request)
+        return check_owner, daily_api.cloud_owner_prefix_from_state(app.state)
 
     @app.post(_CLOUD_DAILY_SEND)
     async def daily_send(request: Request):
-        device = require_cloud_owner(request, settings)
-        check_owner = daily_owner_check(device)
-        prefix = daily_api.cloud_owner_prefix_from_state(app.state)
-        _daily_intent(request)
-        _daily_query(request)
+        check_owner, prefix = daily_ctx(request)
         _daily_json_type(request)
         data = await _daily_json(request)
         check_owner()
@@ -976,17 +903,11 @@ def register_cloud_business(app, *, settings, state, config, catalog):
             question = daily_api.CloudQuestion.model_validate(data)
         except ValueError:
             raise HTTPException(422, "云端对话字段无效，且不接受任务、模型或渠道字段。") from None
-        sid = daily_api.cloud_thread_session(prefix, question.thread)
-        return await daily_api.ask_daily(app.state.ledger, app.state.runner, app.state.bus,
-                                         settings, sid, question, check_owner=check_owner)
+        return await daily_api.ask_daily(app.state.ledger, app.state.runner, app.state.bus, settings, daily_api.cloud_thread_session(prefix, question.thread), question, check_owner=check_owner)
 
     @app.post(_CLOUD_DAILY_STOP)
     async def daily_stop(request: Request):
-        device = require_cloud_owner(request, settings)
-        check_owner = daily_owner_check(device)
-        prefix = daily_api.cloud_owner_prefix_from_state(app.state)
-        _daily_intent(request)
-        _daily_query(request)
+        check_owner, prefix = daily_ctx(request)
         _daily_json_type(request)
         data = await _daily_json(request)
         check_owner()
@@ -994,17 +915,11 @@ def register_cloud_business(app, *, settings, state, config, catalog):
             stop = daily_api.CloudStop.model_validate(data)
         except ValueError:
             raise HTTPException(422, "云端停止请求字段无效，且不接受任务、模型或渠道字段。") from None
-        sid = daily_api.cloud_thread_session(prefix, stop.thread)
-        return await daily_api.stop_daily(app.state.ledger, app.state.runner, app.state.bus, sid,
-                                          stop.turn_id, check_owner=check_owner)
+        return await daily_api.stop_daily(app.state.ledger, app.state.runner, app.state.bus, daily_api.cloud_thread_session(prefix, stop.thread), stop.turn_id, check_owner=check_owner)
 
     @app.post(_CLOUD_DAILY_ATTACHMENTS)
     async def daily_attachment(request: Request):
-        device = require_cloud_owner(request, settings)
-        check_owner = daily_owner_check(device)
-        prefix = daily_api.cloud_owner_prefix_from_state(app.state)
-        _daily_intent(request)
-        _daily_query(request)
+        check_owner, prefix = daily_ctx(request)
         if request.headers.getlist("content-type") != ["application/octet-stream"]:
             raise HTTPException(400, "附件必须使用原始二进制上传。")
         threads = request.headers.getlist(daily_api.CLOUD_THREAD_HEADER)
@@ -1019,6 +934,23 @@ def register_cloud_business(app, *, settings, state, config, catalog):
             raise HTTPException(400, "需要唯一的 X-Attachment-Name 附件名称。")
         body = await _daily_attachment_bytes(request)
         check_owner()
-        sid = daily_api.cloud_thread_session(prefix, thread)
-        return await daily_api.save_attachment(app.state.ledger, settings, sid, body,
-                                               unquote(names[0]), images_only=True, check_owner=check_owner)
+        return await daily_api.save_attachment(app.state.ledger, settings, daily_api.cloud_thread_session(prefix, thread), body, unquote(names[0]), images_only=True, check_owner=check_owner)
+
+
+def register_cloud_business(app, *, settings, state, config, catalog):
+    from pivot_cloud.auth import require_cloud_owner
+    from pivot_app.api import daily as daily_api
+
+    if not isinstance(config, dict):
+        raise ValueError("云端启动配置无效。")
+    daily_api.bind_cloud_owner_context(app.state, config.get("instance_id"))
+    business = CloudBusiness(app.state.ledger, settings, catalog, config["instance_id"])
+    app.state.cloud_business = business
+    instance = str(config.get("instance_id", ""))
+    manage_scope = "cloud-manage:" + instance
+    if len(manage_scope) > 64:
+        manage_scope = "cloud-manage:" + sha256_text(manage_scope)[:32]
+    _set_workspace_manage_scope(app.state.ledger, manage_scope)
+    _register_cloud_model_routes(app, settings, business, require_cloud_owner)
+    _register_cloud_cap_manage_route(app, settings, manage_scope, require_cloud_owner)
+    _register_cloud_daily_routes(app, settings, daily_api, require_cloud_owner)

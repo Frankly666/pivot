@@ -157,26 +157,48 @@ def _bind_worktree(spec, pin):
     return replace(spec, repo=pin["key"], repo_pin=pin)
 
 
+def _cloud_plan(turn_id: str, owner: str, attempt: int, decision: Decision, ledger, message, target: str | None) -> TurnCommit:
+    if isinstance(decision, Answer) and not decision.dispatches and not target and not requested_handoff(message):
+        reply = decision.text
+    elif isinstance(decision, Clarify):
+        reply = decision.question
+    elif isinstance(decision, Lookup) and not decision.operation:
+        from pivot_app.routing import lookup_reply
+        reply = lookup_reply(ledger, decision, message, target)
+    else:
+        return TurnCommit(turn_id, owner, attempt, "云端暂未启用 Worker，仅支持问答。本轮未创建任务或执行操作。",
+                          failed=True, failure_kind="config")
+    return TurnCommit(turn_id, owner, attempt, reply, tool_calls=[{"kind": decision.kind}])
+
+
+def _dispatch_effects(dispatches, plugins: PluginRegistry, target: str | None, attachments, original, ledger, message, pin) -> list[TurnEffect]:
+    from dataclasses import replace
+
+    requested = next((b.get("id") for b in message.blocks if b.get("kind") == "worker_model"), None) if message else None
+    effects: list[TurnEffect] = []
+    for d in dispatches:
+        if target and d.continue_task == target and not d.after_task and original:
+            if original["coordinated"]:
+                raise ValueError("请通过本卡协调代理继续任务")
+            effects.append(TurnEffect(kind="dispatch", task=_dispatch_spec(d, plugins, target, attachments, original, ledger=ledger)))
+            continue
+        if d.continue_task or target:
+            raise ValueError("请通过只读产物引用关联已有结果")
+        heading = task_heading(d.title, d.goal, message)
+        frozen = {"title": heading, "priority": _new_task_priority(message, d.priority)}
+        spec = _bind_worktree(_dispatch_spec(d.model_copy(update=frozen), plugins, None, attachments, ledger=ledger, requested=requested), pin)
+        effects.append(TurnEffect(kind="dispatch", task=replace(spec, coordinated=True, references=tuple(d.references), after_tasks=tuple(d.after_tasks))))
+    return effects
+
+
 def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugins: PluginRegistry, *, target: str | None = None, ledger=None, message=None, cloud: bool = False) -> TurnCommit:
     if cloud:
-        # Never enter legacy same-card forwarding, gates, or Worker model fallback.
-        if isinstance(decision, Answer) and not decision.dispatches and not target and not requested_handoff(message):
-            reply = decision.text
-        elif isinstance(decision, Clarify):
-            reply = decision.question
-        elif isinstance(decision, Lookup) and not decision.operation:
-            from pivot_app.routing import lookup_reply
-            reply = lookup_reply(ledger, decision, message, target)
-        else:
-            return TurnCommit(turn_id, owner, attempt, "云端暂未启用 Worker，仅支持问答。本轮未创建任务或执行操作。",
-                              failed=True, failure_kind="config")
-        return TurnCommit(turn_id, owner, attempt, reply, tool_calls=[{"kind": decision.kind}])
-    from pivot_app.routing import same_card
+        return _cloud_plan(turn_id, owner, attempt, decision, ledger, message, target)
+    from pivot_app.routing import original_task, same_card
+
     pin = _selected_repo(message, decision, target)
-    scoped = same_card(turn_id, owner, attempt, decision, ledger, message, target)
-    if scoped:
+    if scoped := same_card(turn_id, owner, attempt, decision, ledger, message, target):
         return scoped
-    from pivot_app.routing import original_task
     dispatches = decision.dispatches if isinstance(decision, Answer) else [decision] if isinstance(decision, Dispatch) else []
     original = original_task(ledger, message, target, dispatches)
     attachments: tuple[dict[str, Any], ...] = ()
@@ -185,38 +207,22 @@ def make_plan(turn_id: str, owner: str, attempt: int, decision: Decision, plugin
             attachments = tuple({"handle": handle, "media_type": meta["media_type"], "digest": meta["digest"], "size": meta["size"]} for handle in handles_from_message(message) if (meta := attachment_meta(db, handle, session_id=message.session_id)) is not None)
         if len(attachments) != len(handles_from_message(message)):
             raise ValueError("source attachment is not available")
-    from dataclasses import replace
-    requested = next((b.get('id') for b in message.blocks if b.get('kind')=='worker_model'),None) if message else None
-    effects = []
-    for d in dispatches:
-        if target and d.continue_task == target and not d.after_task and original:
-            if original['coordinated']:
-                raise ValueError('请通过本卡协调代理继续任务')
-            spec = _dispatch_spec(d,plugins,target,attachments,original,ledger=ledger)
-            effects.append(TurnEffect(kind='dispatch',task=spec))
-            continue
-        if d.continue_task or target:
-            raise ValueError('请通过只读产物引用关联已有结果')
-        heading = task_heading(d.title, d.goal, message)
-        frozen = {"title": heading, "priority": _new_task_priority(message, d.priority)}
-        spec = _dispatch_spec(d.model_copy(update=frozen), plugins, None, attachments, ledger=ledger, requested=requested)
-        spec = _bind_worktree(spec, pin)
-        effects.append(TurnEffect(kind='dispatch',task=replace(spec,coordinated=True,references=tuple(d.references),after_tasks=tuple(d.after_tasks))))
+    effects = _dispatch_effects(dispatches, plugins, target, attachments, original, ledger, message, pin)
     if isinstance(decision, Clarify):
         effects = [TurnEffect(kind="clarify", question=decision.question)]
-    if isinstance(decision, Remember):
+    elif isinstance(decision, Remember):
         effects = [TurnEffect(kind="remember", key=decision.key, value=decision.value)]
     reply = ""
     if isinstance(decision, (Answer, Dispatch)):
         reply = _handoff_reply(decision, effects, message, ledger)
-    if isinstance(decision, Clarify):
+    elif isinstance(decision, Clarify):
         reply = decision.question
-    if isinstance(decision, Lookup):
+    elif isinstance(decision, Lookup):
         if ledger is None:
             raise ValueError("lookup requires ledger")
         from pivot_app.routing import lookup_reply
         reply = lookup_reply(ledger, decision, message, target)
-    if isinstance(decision, Remember):
+    elif isinstance(decision, Remember):
         reply = f"已{'删除' if decision.value is None else '记住'}偏好：{decision.key}"
     return TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply=reply, effects=effects, tool_calls=[{"kind": decision.kind}])
 

@@ -7,7 +7,7 @@ import { PageNotice, PluginState } from '../shared/PluginPage'
 type HostData = Awaited<ReturnType<KernelTransport['fetchHostPlugins']>>
 type ExtensionItem = NonNullable<HostData['extensions']>[number]
 
-function ExtensionConfigForm({ ext, busy, onSave }: {
+export function ExtensionConfigForm({ ext, busy, onSave }: {
   readonly ext: ExtensionItem
   readonly busy: boolean
   readonly onSave: (extId: string, values: Record<string, unknown>) => Promise<void>

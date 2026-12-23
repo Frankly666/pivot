@@ -31,70 +31,74 @@ def reports(db, job):
     return [ref for ref in job.artifact_refs if artifact_gap(db, job, ref) is None]
 
 
+def _match_promise_evidence(db, task, row, contract, patch, jobs, req, review_revision, used, audit):
+    from pivot_ledger.requirements import job_report, scope
+
+    kind = contract.get("evidence", "artifact")
+    step = contract.get("step_id")
+    requested = contract.get("job_id") if contract.get("job_id") in jobs else patch.get("job_id")
+    matches = [j for j in jobs.values() if (not requested or j.id == requested) and (not step or j.step_id == step)]
+    refs, registered, candidates = [], [], []
+    if kind == "artifact":
+        subject = scope(row["text"])
+        labels = [s for s in req.get("subjects", []) if s in subject]
+        registered = [(j, a) for j in matches for a in reports(db, j) if a["kind"] == "report"]
+        candidates = [(j, a) for j, a in registered
+                      if (req.get("merged") or a["sha256"] not in used)
+                      and (body := job_report(db, task, j, a, hold_review=review_revision is not None
+                                              and j.envelope.get("revision") == review_revision))
+                      and all(s in body for s in labels)]
+        if candidates and (requested or step or labels or len(matches) == 1):
+            job, ref = candidates[0]
+            refs = [ref]
+            used.add(ref["sha256"])
+        else:
+            job = None
+    else:
+        job = matches[0] if len(matches) == 1 else None
+    if not job or (kind == "artifact" and not refs):
+        if audit is not None:
+            gap = "no_matching_job" if not matches else "ambiguous_evidence"
+            if matches and kind == "artifact" and not candidates:
+                gap = "unmatched_report" if registered else "no_verified_report"
+            audit.setdefault("first_commitment_gap", gap)
+        row["done"] = False
+        row.pop("job_id", None)
+        row.pop("sha256", None)
+    else:
+        row["job_id"] = job.id
+        if refs:
+            row["sha256"] = refs[0]["sha256"]
+
+
 def prove(db, task, previous, updates, *, audit=None):
     from pivot_ledger.commitments import merge
-    promises = merge(previous, updates)
-    old = {c['id']: c for c in previous}
-    patches = {c['id']: c for c in updates or []}
-    jobs = successful(db, task)
-    from pivot_ledger.requirements import job_report, scope
     from pivot_ledger.release_assessment import rollback_review_revision
-    req = task.dispatch_spec.get('requirements', {})
+
+    promises = merge(previous, updates)
+    old = {c["id"]: c for c in previous}
+    patches = {c["id"]: c for c in updates or []}
+    jobs = successful(db, task)
+    req = task.dispatch_spec.get("requirements", {})
     review_revision = rollback_review_revision(task)
-    used = set()
+    used: set[str] = set()
     for row in promises:
-        key = row['id']
+        key = row["id"]
         patch = patches.get(key, {})
         contract = old.get(key, patch)
-        # Legacy promises have no evidence type. Never silently downgrade them.
-        kind = contract.get('evidence', 'artifact')
-        step = contract.get('step_id')
-        if kind not in ('artifact', 'receipt') or (step and not isinstance(step, str)):
-            raise ValueError('无效的承诺凭据')
-        # Preserve the original compact format of untyped promises. Their
-        # default remains an artifact, even if a later patch asks for less.
-        if 'evidence' in contract:
-            row['evidence'] = kind
+        kind = contract.get("evidence", "artifact")
+        step = contract.get("step_id")
+        if kind not in ("artifact", "receipt") or (step and not isinstance(step, str)):
+            raise ValueError("无效的承诺凭据")
+        if "evidence" in contract:
+            row["evidence"] = kind
         if step:
-            row['step_id'] = step
-        if not row['done']:
+            row["step_id"] = step
+        if not row["done"]:
             if audit is not None:
-                audit.setdefault('first_commitment_gap', 'declared_open' if patch else 'update_omitted')
+                audit.setdefault("first_commitment_gap", "declared_open" if patch else "update_omitted")
             continue
-        requested = contract.get('job_id') if contract.get('job_id') in jobs else patch.get('job_id')
-        matches = [j for j in jobs.values() if (not requested or j.id == requested)
-                   and (not step or j.step_id == step)]
-        refs = []
-        if kind == 'artifact':
-            subject = scope(row['text'])
-            labels = [s for s in req.get('subjects', []) if s in subject]
-            registered = [(j, a) for j in matches for a in reports(db, j) if a['kind'] == 'report']
-            candidates = [(j, a) for j, a in registered
-                          if (req.get('merged') or a['sha256'] not in used)
-                          and (body := job_report(db, task, j, a, hold_review=review_revision is not None
-                                                   and j.envelope.get('revision') == review_revision))
-                          and all(s in body for s in labels)]
-            if candidates and (requested or step or labels or len(matches) == 1):
-                job, ref = candidates[0]
-                refs = [ref]
-                used.add(ref['sha256'])
-            else:
-                job = None
-        else:
-            job = matches[0] if len(matches) == 1 else None
-        if not job or (kind == 'artifact' and not refs):
-            if audit is not None:
-                gap = 'no_matching_job' if not matches else 'ambiguous_evidence'
-                if matches and kind == 'artifact' and not candidates:
-                    gap = 'unmatched_report' if registered else 'no_verified_report'
-                audit.setdefault('first_commitment_gap', gap)
-            row['done'] = False
-            row.pop('job_id', None)
-            row.pop('sha256', None)
-        else:
-            row['job_id'] = job.id
-            if refs:
-                row['sha256'] = refs[0]['sha256']
+        _match_promise_evidence(db, task, row, contract, patch, jobs, req, review_revision, used, audit)
     return promises, jobs
 
 

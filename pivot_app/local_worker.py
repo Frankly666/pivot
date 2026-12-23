@@ -288,15 +288,102 @@ class LocalWorkerSetup:
         finally:
             self._request.release()
 
+    def _resolve_requested_bins(self, requested: list[str], steps: list[dict[str, object]], *, install_if_missing: bool) -> tuple[dict[str, str] | None, dict | None]:
+        resolved_bins: dict[str, str] = {}
+        for cls in requested:
+            binary = _find_cli(cls)
+            if not binary:
+                if not install_if_missing:
+                    return None, self.result("failed", classes=requested, steps=steps, error="CLI_MISSING")
+                step = _install_cli(cls)
+                steps.append(step)
+                if not step.get("ok") or not (binary := _find_cli(cls)):
+                    return None, self.result("failed", classes=requested, steps=steps, error="CLI_INSTALL_FAILED")
+            try:
+                resolved_bins[cls] = _trusted_binary(binary)
+            except (OSError, RuntimeError):
+                return None, self.result("failed", classes=requested, steps=steps, error="CLI_UNUSABLE")
+        return resolved_bins, None
+
+    def _probe_bins(self, resolved_bins: dict[str, str], environment: dict[str, str], home: Path, requested: list[str], steps: list[dict[str, object]]) -> dict | None:
+        probe_env = {key: value for key, value in environment.items() if key != "PIVOT_MAGPIE_TOKEN"}
+        for cls, binary in resolved_bins.items():
+            try:
+                probe = subprocess.run([binary, "--version"], env=probe_env, cwd=home, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5, check=False)
+            except (OSError, subprocess.SubprocessError, UnicodeError):
+                return self.result("failed", classes=requested, steps=steps, error="CLI_UNUSABLE")
+            if probe.returncode or managed_version_for(cls, probe.stdout) == "unavailable":
+                return self.result("failed", classes=requested, steps=steps, error="CLI_UNUSABLE")
+        return None
+
+    def _acquire_worker_lock(self, lock, config: Path, existing_raw: str | None, expected: str, ledger, model: str, requested: list[str], model_map: dict[str, str], steps: list[dict[str, object]]) -> dict | None:
+        import fcntl
+
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return None
+        except BlockingIOError:
+            if existing_raw == expected and self._process is not None and self._process.poll() is None and self._worker_id is not None:
+                return self._worker_status(ledger, model, self._worker_id, requested, model_map)
+            restarted_pid = self._process.pid if (self._process is not None and self._process.poll() is None) else _find_managed_worker_pid(config)
+            if restarted_pid is None:
+                return self.result("failed", classes=requested, steps=steps, error="MANAGED_WORKER_BUSY")
+            if self._process is not None and self._process.poll() is None:
+                self._process.terminate()
+                try:
+                    self._process.wait(timeout=4)
+                except subprocess.TimeoutExpired:
+                    self._process.kill()
+                    self._process.wait()
+            else:
+                _stop_managed_worker_pid(restarted_pid)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return None
+            except BlockingIOError:
+                return self.result("failed", classes=requested, steps=steps, error="MANAGED_WORKER_BUSY")
+
+    def _ensure_identity(self, identity: Path, server: str, ledger, enroll, merged_executors: list[str], requested: list[str], steps: list[dict[str, object]]) -> tuple[str | None, dict | None]:
+        existing = _private_read(identity)
+        if existing is not None:
+            data = json.loads(existing)
+            if not isinstance(data, dict) or data.get("server_url") != server:
+                return None, self.result("failed", classes=requested, steps=steps, error="LOCAL_CONFIG_CONFLICT")
+            wid, secret = data.get("worker_id"), data.get("secret")
+            if not isinstance(wid, str) or not isinstance(secret, str) or not secrets.compare_digest(ledger.verify_worker_secret(wid) or "", secret) or not secret:
+                return None, self.result("failed", classes=requested, steps=steps, error="ENROLLMENT_DENIED")
+            return wid, None
+        wid, secret = enroll(ledger, merged_executors)
+        try:
+            _private_write(identity, json.dumps({"server_url": server, "worker_id": wid, "secret": secret}))
+        except OSError:
+            ledger.revoke_worker(wid)
+            raise
+        return wid, None
+
+    def _launch_managed(self, config: Path, expected: str, environment: dict[str, str], lock, settings, wid: str, requested: list[str], model_map: dict[str, str], steps: list[dict[str, object]]):
+        if _private_read(config) != expected:
+            _private_write(config, expected)
+        try:
+            started = utcnow()
+            self._process = subprocess.Popen(
+                [sys.executable, "-m", "pivot_worker", "run", "--config", str(config)],
+                cwd=settings.root_dir, env=environment, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                close_fds=True, pass_fds=(lock.fileno(),), start_new_session=True,
+            )
+        except OSError:
+            return self.result("failed", classes=requested, models=model_map, steps=steps, error="WORKER_START_FAILED", worker_id=wid)
+        self._worker_id, self._started_at = wid, started
+        return self.result("waiting_for_worker", classes=requested, models=model_map, steps=steps, worker_id=wid, observation_since=started.isoformat())
+
     def _apply(self, ledger, settings, catalog, model, enroll, *,
                classes: list[str] | None = None, models: dict[str, str] | None = None,
                install_if_missing: bool = False):
         requested = list(dict.fromkeys(classes or ["claude-code"]))
         model_map = dict(models) if models is not None else {cls: model for cls in requested}
         steps: list[dict[str, object]] = []
-        if sys.platform not in {"darwin", "linux"} or os.geteuid() == 0:
-            return self.result("failed", classes=requested, steps=steps, error="UNSUPPORTED_HOST")
-        if not requested or any(cls not in SUPPORTED_LOCAL_CLASSES for cls in requested):
+        if sys.platform not in {"darwin", "linux"} or os.geteuid() == 0 or not requested or any(cls not in SUPPORTED_LOCAL_CLASSES for cls in requested):
             return self.result("failed", classes=requested, steps=steps, error="UNSUPPORTED_HOST")
         needs_magpie = any(cls != "cursor" for cls in requested)
         try:
@@ -305,38 +392,18 @@ class LocalWorkerSetup:
             return self.result("failed", classes=requested, steps=steps, error="GATEWAY_NOT_LOCAL")
         if needs_magpie and not settings.model_api_key:
             return self.result("failed", classes=requested, steps=steps, error="GATEWAY_AUTH_REQUIRED")
-
-        resolved_bins: dict[str, str] = {}
-        for cls in requested:
-            binary = _find_cli(cls)
-            if not binary:
-                if not install_if_missing:
-                    return self.result("failed", classes=requested, steps=steps, error="CLI_MISSING")
-                step = _install_cli(cls)
-                steps.append(step)
-                if not step.get("ok"):
-                    return self.result("failed", classes=requested, steps=steps, error="CLI_INSTALL_FAILED")
-                binary = _find_cli(cls)
-                if not binary:
-                    return self.result("failed", classes=requested, steps=steps, error="CLI_INSTALL_FAILED")
-            try:
-                resolved_bins[cls] = _trusted_binary(binary)
-            except (OSError, RuntimeError):
-                return self.result("failed", classes=requested, steps=steps, error="CLI_UNUSABLE")
-
+        resolved_bins, err = self._resolve_requested_bins(requested, steps, install_if_missing=install_if_missing)
+        if err is not None or resolved_bins is None:
+            return err
         if needs_magpie:
             current = catalog.refresh()
             verified_ids = {entry.id for entry in current.models} if current.state == "verified" else set()
-            for cls in requested:
-                if cls != "cursor" and model_map.get(cls, model) not in verified_ids:
-                    return self.result("failed", classes=requested, steps=steps, error="MODEL_NOT_AVAILABLE")
+            if any(cls != "cursor" and model_map.get(cls, model) not in verified_ids for cls in requested):
+                return self.result("failed", classes=requested, steps=steps, error="MODEL_NOT_AVAILABLE")
         if "cursor" in requested and not cursor_authenticated(resolved_bins["cursor"]):
             return self.result("failed", classes=requested, steps=steps, error="CURSOR_AUTH_REQUIRED")
-
         legacy = onboarding.LOCAL_WORKER_STATE
-        # Never assume ownership of an older/manual Worker.
-        if legacy.is_symlink() or any((legacy / part).exists() or (legacy / part).is_symlink()
-                                      for part in ("enrollment.json", "pivot2.toml")):
+        if legacy.is_symlink() or any((legacy / part).exists() or (legacy / part).is_symlink() for part in ("enrollment.json", "pivot2.toml")):
             return self.result("failed", classes=requested, steps=steps, error="LOCAL_CONFIG_CONFLICT")
         directory = legacy.with_name("managed-worker")
         if directory != directory.resolve():
@@ -344,91 +411,24 @@ class LocalWorkerSetup:
         _private_directory(directory)
         home = directory / "home"
         _private_directory(home)
-        environment = _worker_env(home, settings.model_api_key, resolved_bins)
-        probe_env = {key: value for key, value in environment.items() if key != "PIVOT_MAGPIE_TOKEN"}
-        for cls, binary in resolved_bins.items():
-            try:
-                probe = subprocess.run([binary, "--version"], env=probe_env, cwd=home,
-                                       stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                                       timeout=5, check=False)
-            except (OSError, subprocess.SubprocessError, UnicodeError):
-                return self.result("failed", classes=requested, steps=steps, error="CLI_UNUSABLE")
-            if probe.returncode or managed_version_for(cls, probe.stdout) == "unavailable":
-                return self.result("failed", classes=requested, steps=steps, error="CLI_UNUSABLE")
-
-        server = f"http://127.0.0.1:{settings.port}"
-        config = directory / "pivot2.toml"
+        if err := self._probe_bins(resolved_bins, _worker_env(home, settings.model_api_key, resolved_bins), home, requested, steps):
+            return err
+        server, config = f"http://127.0.0.1:{settings.port}", directory / "pivot2.toml"
         existing_raw = _private_read(config)
         parsed_existing = _parse_managed_config(existing_raw, server, directory, gateway)
         if parsed_existing is None:
             return self.result("failed", classes=requested, steps=steps, error="LOCAL_CONFIG_CONFLICT")
-        existing_executors, existing_bins = parsed_existing
-        merged_executors = [c for c in SUPPORTED_LOCAL_CLASSES if c in set(existing_executors) | set(requested)]
-        merged_bins = {**existing_bins, **resolved_bins}
+        merged_executors = [c for c in SUPPORTED_LOCAL_CLASSES if c in set(parsed_existing[0]) | set(requested)]
+        merged_bins = {**parsed_existing[1], **resolved_bins}
         expected = _render_managed_config(server, directory, gateway, merged_executors, merged_bins)
         environment = _worker_env(home, settings.model_api_key, merged_bins)
-        identity = directory / "enrollment.json"
-
-        import fcntl
-        lock_path = directory / "worker.lock"
-        with os.fdopen(os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), "r+") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                if existing_raw == expected and self._process is not None and self._process.poll() is None and self._worker_id is not None:
-                    return self._worker_status(ledger, model, self._worker_id, requested, model_map)
-                # Restart only if the lock holder is verifiably this managed worker process.
-                restarted_pid = self._process.pid if (self._process is not None and self._process.poll() is None) else _find_managed_worker_pid(config)
-                if restarted_pid is None:
-                    return self.result("failed", classes=requested, steps=steps, error="MANAGED_WORKER_BUSY")
-                if self._process is not None and self._process.poll() is None:
-                    self._process.terminate()
-                    try:
-                        self._process.wait(timeout=4)
-                    except subprocess.TimeoutExpired:
-                        self._process.kill()
-                        self._process.wait()
-                else:
-                    _stop_managed_worker_pid(restarted_pid)
-                try:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    return self.result("failed", classes=requested, steps=steps, error="MANAGED_WORKER_BUSY")
-
-            existing = _private_read(identity)
-            if existing is not None:
-                data = json.loads(existing)
-                if not isinstance(data, dict) or data.get("server_url") != server:
-                    return self.result("failed", classes=requested, steps=steps, error="LOCAL_CONFIG_CONFLICT")
-                wid, secret = data.get("worker_id"), data.get("secret")
-                if (not isinstance(wid, str) or not isinstance(secret, str)
-                        or not secrets.compare_digest(ledger.verify_worker_secret(wid) or "", secret)
-                        or not secret):
-                    return self.result("failed", classes=requested, steps=steps, error="ENROLLMENT_DENIED")
-            else:
-                wid, secret = enroll(ledger, merged_executors)
-                try:
-                    _private_write(identity, json.dumps({"server_url": server, "worker_id": wid, "secret": secret}))
-                except OSError:
-                    ledger.revoke_worker(wid)
-                    raise
-            if _private_read(config) != expected:
-                _private_write(config, expected)
-            try:
-                started = utcnow()
-                # The child keeps this fd: multiple API processes or an incomplete
-                # shutdown cannot start a second process using the same identity.
-                self._process = subprocess.Popen(
-                    [sys.executable, "-m", "pivot_worker", "run", "--config", str(config)],
-                    cwd=settings.root_dir, env=environment, stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    close_fds=True, pass_fds=(lock.fileno(),), start_new_session=True,
-                )
-            except OSError:
-                return self.result("failed", classes=requested, models=model_map, steps=steps, error="WORKER_START_FAILED", worker_id=wid)
-            self._worker_id = wid
-            self._started_at = started
-            return self.result("waiting_for_worker", classes=requested, models=model_map, steps=steps, worker_id=wid, observation_since=started.isoformat())
+        with os.fdopen(os.open(directory / "worker.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), "r+") as lock:
+            if early := self._acquire_worker_lock(lock, config, existing_raw, expected, ledger, model, requested, model_map, steps):
+                return early
+            wid, err = self._ensure_identity(directory / "enrollment.json", server, ledger, enroll, merged_executors, requested, steps)
+            if err is not None or wid is None:
+                return err
+            return self._launch_managed(config, expected, environment, lock, settings, wid, requested, model_map, steps)
 
     def _worker_status(self, ledger, model, wid, classes: list[str] | None = None, models: dict[str, str] | None = None):
         requested = list(classes or ["claude-code"])
