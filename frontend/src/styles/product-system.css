@@ -868,10 +868,14 @@
 }
 
 /* 3. Right Chat Drawer, User Bubbles & Task Detail Header */
-:root[data-material] [data-orca-chat-panel] {
+:root[data-material] [data-orca-chat-panel],
+:root[data-material] [data-orca-chat] {
   --chat-foreground: var(--p2-ink);
   --chat-foreground-strong: var(--p2-ink);
   --chat-foreground-faint: var(--p2-ink-2);
+}
+:root[data-material] [data-orca-chat-panel] [data-chat-message='assistant'] {
+  color: var(--p2-ink);
 }
 :root[data-material] .pivot-workspace [data-orca-chat-panel] {
   scrollbar-gutter: stable;
