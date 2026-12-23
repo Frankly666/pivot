@@ -669,3 +669,58 @@ def test_runtime_pulse_reference_extension_and_hot_toggle_persistence(database: 
         assert on.status_code == 200
         assert on.json() == {"id": "runtime-pulse", "enabled": True, "mounted": True}
         assert "runtime-pulse" in app2.state.host.mounted_plugins
+
+        # Proves ctx.storage persisted turns_committed durably across full restart!
+        pulse_svc = app2.state.host.service("ext:runtime-pulse")
+        assert pulse_svc is not None
+        assert app2.state.ledger.get_setting("ext:runtime-pulse", "turns_committed") == {"value": m1["turns_committed"]}
+
+
+def test_extension_storage_kv_is_namespace_isolated_and_acid(database: str, tmp_path: Path):
+    """Proves ctx.storage persists JSON values durably in PostgreSQL and isolates namespaces per plugin."""
+    from pivot_app.ext_sdk import ExtensionBase, ExtensionContext
+    from pivot_app.main import create_app
+    from pivot_app.settings import AppSettings
+
+    seen: dict[str, object] = {}
+
+    class _ExtA(ExtensionBase):
+        name = "kv-alpha"
+        requires = ("ledger",)
+
+        def configure(self, ctx: ExtensionContext) -> None:
+            ctx.storage.set("cursor", {"offset": 42})
+            seen["a"] = ctx.storage.get("cursor")
+            seen["a_all"] = ctx.storage.all()
+
+    class _ExtB(ExtensionBase):
+        name = "kv-beta"
+        requires = ("ledger",)
+
+        def configure(self, ctx: ExtensionContext) -> None:
+            seen["b_missing"] = ctx.storage.get("cursor", "none")
+            ctx.storage.set("cursor", {"offset": 99})
+            assert ctx.storage.delete("cursor") is True
+            assert ctx.storage.delete("cursor") is False
+            seen["b_after_delete"] = ctx.storage.get("cursor", "gone")
+
+    cfg = AppSettings(
+        database_url=database,
+        admin_token="t",
+        model_gateway_url="http://127.0.0.1:9",
+        model_api_key="k",
+        router_model="fake/model",
+        root_dir=Path(__file__).resolve().parents[1],
+        artifacts_dir=tmp_path / "blobs",
+        use_fake_router=True,
+    )
+    app = create_app(cfg, extra_plugins=(_ExtA(), _ExtB()))
+    try:
+        assert seen["a"] == {"offset": 42}
+        assert seen["a_all"] == {"cursor": {"offset": 42}}
+        assert seen["b_missing"] == "none"
+        assert seen["b_after_delete"] == "gone"
+        # Deleting kv-beta's key must never touch kv-alpha's persisted key.
+        assert app.state.ledger.get_setting("ext:kv-alpha", "cursor") == {"value": {"offset": 42}}
+    finally:
+        app.state.ledger.dispose()

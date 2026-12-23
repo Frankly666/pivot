@@ -22,6 +22,7 @@ import { INITIAL_STATE, reduceConsoleState } from '../../lib/store'
 import { submitWithReconciliation } from '../../lib/submissions'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import { useScreens } from '../../registry/screens'
+import { syncExtensionStates } from '../../registry/extensions'
 import { WorkbenchModalHost } from '../../registry/workbench'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import { ScheduleTasks } from '../../ui/ScheduleTasks'
@@ -111,6 +112,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
       const [snap, settings] = await Promise.all([
         transport.fetchSnapshot(), transport.fetchSettings().catch(() => undefined),
       ])
+      void transport.fetchHostPlugins?.().then(res => syncExtensionStates(res.extensions ?? [])).catch(() => {})
       if (!aliveRef.current || generation !== connection.current) return
       sessionRef.current = snap.session_id
       workersRevision.current++

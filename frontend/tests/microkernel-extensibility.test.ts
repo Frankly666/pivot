@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Bot } from 'lucide-react'
 import { getViews, registerPluginBundle, registerViewPlugin, subscribeViews } from '../src/registry/plugins'
-import { getExtensionErrors, loadExtensionModules } from '../src/registry/extensions'
+import { getExtensionErrors, loadExtensionModules, setExtensionEnabled, syncExtensionStates } from '../src/registry/extensions'
 import { resolveArtifactRenderer } from '../src/registry/renderers'
 import { DesktopStatusBar } from '../src/features/shell/DesktopStatusBar'
 import { MissionCard } from '../src/features/mission/MissionCard'
@@ -139,6 +139,12 @@ describe('microkernel frontend extensibility seams', () => {
       model: 'test/model',
     }))
     expect(html).toContain('data-status-slot="good-pill"')
+
+    // Live hot-unplug removes the UI slot immediately; hot-replug restores it without reload.
+    expect(setExtensionEnabled('good', false)).toBe(true)
+    expect(getViews().statusBar).toEqual([])
+    syncExtensionStates([{ id: 'good', enabled: true }])
+    expect(getViews().statusBar.map(s => s.id)).toEqual(['good-pill'])
 
     unmount()
     expect(getViews().statusBar).toEqual([])

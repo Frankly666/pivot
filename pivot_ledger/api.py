@@ -534,6 +534,16 @@ class Ledger(WorkerDirectory):
         with self.readonly() as db:
             return project_view(db, session_id, budget=budget, current_text=current_text, current_message_id=current_message_id, current_created_at=current_created_at)
 
+    def get_setting(self, namespace: str, key: str) -> dict[str, Any] | None:
+        with self.readonly() as db:
+            row = db.get(S.Setting, (namespace, key))
+            return dict(row.value or {}) if row is not None else None
+
+    def list_settings(self, namespace: str) -> dict[str, dict[str, Any]]:
+        with self.readonly() as db:
+            rows = db.query(S.Setting).filter(S.Setting.namespace == namespace).all()
+            return {row.key: dict(row.value or {}) for row in rows}
+
     def upsert_setting(self, namespace: str, key: str, value: dict[str, Any]) -> None:
         with self._tx() as db:
             self.upsert_setting_in_tx(db, namespace, key, value)
