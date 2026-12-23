@@ -55,31 +55,29 @@ flowchart TB
 
 ## 3. Plugging In a New Backend Feature (Zero Kernel Edits)
 
-Implement the `FeaturePlugin` protocol in any package or module:
+Implement a zero-kernel-edit plugin using `ExtensionBase` (`pivot_app/ext_sdk.py`):
 
 ```python
-from pivot_app.host import EffectScope, PluginHost
+from pivot_app.ext_sdk import ExtensionBase, ExtensionContext
 
-class MyBillingPlugin:
+class MyBillingPlugin(ExtensionBase):
     name = "billing"
     requires = ("user_router", "ledger")
     provides = ("billing_service",)
 
-    def setup(self, host: PluginHost, scope: EffectScope) -> None:
-        router = host.service("user_router")
+    def configure(self, ctx: ExtensionContext) -> None:
+        # Namespace-isolated ACID KV persistence in PostgreSQL (zero migrations needed!)
+        ctx.storage.set("last_plan", "pro")
 
-        @router.get("/billing/summary")
+        @ctx.get("/ext/billing/summary")
         def summary():
-            return {"ok": True}
+            return {"ok": True, "plan": ctx.storage.get("last_plan")}
 
-        # Intercept worker receipts without editing pivot_ledger:
-        def _audit_receipt(payload, nxt):
-            return nxt()
-
-        host.waterfall("receipt/check", _audit_receipt, priority=50, plugin=self.name, scope=scope)
-        host.on("turn/post-commit", lambda ev: None, plugin=self.name, scope=scope)
-        host.on_runtime(lambda rt: rt.spawn("billing-sync", self._sync_loop), plugin=self.name, scope=scope)
+        ctx.on_receipt_check(lambda payload, nxt: nxt(), priority=50)
+        ctx.on_turn_post_commit(lambda ev: None)
 ```
+
+Extensions support **full-stack live hot-toggle** (backend `FeaturePlugin` + frontend `UIPluginBundle` mount/unmount together without reload) via `POST /api/v1/user/host/extensions/{ext_id}/toggle` and **插件 → 微内核扩展**.
 
 Register it without touching Pivot core:
 - **Option A (Zero-Config Drop-in — Fastest)**: Run `./pivot plugin new my-extension` to generate `extensions/my-extension/` (`plugin.toml`, `backend.py`, `frontend.ts`, `test_plugin.py`). Both backend `FeaturePlugin` and frontend `UIPluginBundle` auto-discover on next start with fault isolation!

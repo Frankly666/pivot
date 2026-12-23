@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronRight, RefreshCw } from 'lucide-react'
 import { KernelTransport } from '../../lib/transport'
+import { setExtensionEnabled, syncExtensionStates } from '../../registry/extensions'
 import { PageNotice, PluginState } from '../shared/PluginPage'
 
 export function HostExtensionsPanel({ api }: { readonly api: KernelTransport }) {
@@ -15,7 +16,12 @@ export function HostExtensionsPanel({ api }: { readonly api: KernelTransport }) 
     setBusy(true)
     setError('')
     api.fetchHostPlugins(controller.signal)
-      .then(res => { if (!controller.signal.aborted) setData(res) })
+      .then(res => {
+        if (!controller.signal.aborted) {
+          setData(res)
+          syncExtensionStates(res.extensions ?? [])
+        }
+      })
       .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取微内核扩展失败') })
       .finally(() => { if (!controller.signal.aborted) setBusy(false) })
     return () => controller.abort()
@@ -26,6 +32,7 @@ export function HostExtensionsPanel({ api }: { readonly api: KernelTransport }) 
     setError('')
     try {
       await api.toggleHostExtension(extId, nextEnabled)
+      setExtensionEnabled(extId, nextEnabled)
       refresh(n => n + 1)
     } catch (err) {
       setError(err instanceof Error ? err.message : '切换扩展状态失败')

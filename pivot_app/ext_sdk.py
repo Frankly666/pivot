@@ -14,6 +14,28 @@ from pivot_app.executor_catalog import ExecutorSpec
 from pivot_app.host import Disposer, EffectScope, PluginHost
 
 
+class ExtensionStorage:
+    """Namespace-isolated ACID KV store backed by Ledger's existing `settings` table."""
+
+    def __init__(self, ledger: Any, plugin_name: str) -> None:
+        self._ledger = ledger
+        self._namespace = f"ext:{plugin_name}"
+
+    def get(self, key: str, default: Any = None) -> Any:
+        row = self._ledger.get_setting(self._namespace, key)
+        return default if row is None else row.get("value", default)
+
+    def set(self, key: str, value: Any) -> None:
+        self._ledger.upsert_setting(self._namespace, key, {"value": value})
+
+    def delete(self, key: str) -> bool:
+        return bool(self._ledger.delete_setting(self._namespace, key))
+
+    def all(self) -> dict[str, Any]:
+        rows = self._ledger.list_settings(self._namespace)
+        return {k: v.get("value") for k, v in rows.items()}
+
+
 class ExtensionContext:
     """Scoped high-level handle passed to `ExtensionBase.configure(ctx)`."""
 
@@ -21,6 +43,10 @@ class ExtensionContext:
         self.host = host
         self.scope = scope
         self.plugin = plugin_name
+
+    @property
+    def storage(self) -> ExtensionStorage:
+        return ExtensionStorage(self.host.service("ledger"), self.plugin)
 
     # -- Service Access & Registration --
 
