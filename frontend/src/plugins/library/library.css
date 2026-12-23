@@ -51,6 +51,9 @@
     border-color var(--p2-response, 145ms) var(--p2-ease, ease);
 }
 
+.plugin-library .pl-tabs button:hover:not([aria-selected='true']) {
+  color: var(--p2-ink);
+}
 .plugin-library .pl-tabs button[aria-selected='true'] {
   border-bottom-color: var(--p2-accent);
   color: var(--p2-ink);
@@ -93,12 +96,13 @@
   align-items: center;
   gap: 8px;
   box-sizing: border-box;
-  min-height: 36px;
-  margin: 16px 0 10px;
-  padding: 0 12px;
-  border: 1px solid var(--p2-border);
-  border-radius: var(--p2-radius, 8px);
-  background: var(--p2-surface);
+  min-height: 38px;
+  margin: 16px 0 12px;
+  padding: 0 13px;
+  border: 1px solid var(--p2-field-edge, var(--p2-border));
+  border-radius: 12px;
+  background: var(--p2-glass-strong, var(--p2-surface));
+  box-shadow: var(--p2-card-shadow);
   color: var(--p2-muted);
   font-size: 12px;
   transition: border-color var(--p2-response, 145ms) var(--p2-ease, ease),
@@ -107,7 +111,7 @@
 
 .plugin-library .pl-search:focus-within {
   border-color: var(--p2-focus-edge, var(--p2-border));
-  box-shadow: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--p2-ring) 14%, transparent);
 }
 
 .plugin-library .pl-search > svg.lucide {
@@ -145,8 +149,8 @@
 .plugin-library .pl-list,
 .plugin-library .pl-import {
   border: 1px solid var(--p2-card-edge, var(--p2-border));
-  border-radius: var(--p2-card-radius, 12px);
-  background: var(--p2-surface);
+  border-radius: 16px;
+  background: var(--p2-glass-strong, var(--p2-surface));
   box-shadow: var(--p2-card-shadow, none);
 }
 
@@ -223,6 +227,18 @@
 .plugin-library dt { color: var(--p2-muted); }
 .plugin-library dd { margin: 0; color: var(--p2-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .plugin-library .pl-details strong { display: block; margin-top: 14px; color: var(--p2-ink); font-size: 13px; font-weight: 600; }
+.plugin-library .pl-ext-form { display: grid; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--p2-divider, var(--p2-border)); }
+.plugin-library .pl-ext-field { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 8px 14px; font-size: 13px; }
+.plugin-library .pl-ext-field__label { color: var(--p2-muted); }
+.plugin-library .pl-ext-input {
+  max-width: 280px; height: 34px; padding: 0 10px; border: 1px solid var(--p2-field-edge, var(--p2-border));
+  border-radius: 9px; background: color-mix(in srgb, var(--p2-surface) 84%, transparent); color: var(--p2-ink); font: inherit;
+}
+.plugin-library .pl-ext-input:focus-visible { outline: none; border-color: var(--p2-focus-edge); box-shadow: 0 0 0 3px color-mix(in srgb, var(--p2-ring) 16%, transparent); }
+.plugin-library .pl-ext-check-wrap { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.plugin-library .pl-ext-check-wrap small { color: var(--p2-muted); font-size: 12px; }
+.plugin-library .pl-ext-check { width: 16px; height: 16px; accent-color: var(--p2-accent); cursor: pointer; }
+.plugin-library .pl-ext-actions { padding-left: 126px; margin-top: 2px; }
 
 .plugin-library code {
   color: var(--p2-muted);

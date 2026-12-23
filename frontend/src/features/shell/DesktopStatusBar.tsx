@@ -1,5 +1,5 @@
 import { Suspense } from 'react'
-import { CircleDashed, Cpu, Radio, Server, Unplug } from 'lucide-react'
+import { Layers, Sparkles } from 'lucide-react'
 import type { ConsoleState } from '../../lib/store'
 import { useViews } from '../../registry/plugins'
 import type { ShellChrome } from '../../registry/types'
@@ -87,7 +87,6 @@ export function DesktopStatusBar({
   const ready = !loading && view.connected && !view.activityResyncing
   const connection = loading ? '正在连接' : offline ? '连接已断开' : ready ? '已连接' : '正在同步'
   const connectionTone = loading ? 'loading' : offline ? 'offline' : ready ? 'ready' : 'resyncing'
-  const Signal = offline ? Unplug : ready ? Radio : CircleDashed
   const summary = summarizeWorkers(onlineWorkers, workerTotal, workerHeartbeat)
   const workerLabel = workerReadinessLabel(summary)
   const workerTone = workerReadinessTone(summary)
@@ -102,19 +101,19 @@ export function DesktopStatusBar({
   return (
     <footer className="desktop-status" aria-label="工作台状态">
       <span role="status" className="desktop-status__connection" data-state={connectionTone} data-offline={offline} title="控制面连接">
-        <Signal size={14} aria-hidden="true" />
+        <span className="desktop-status__dot" aria-hidden="true" />
         {connection}
         {ready && view.paused && <span className="desktop-status__paused">已暂停接收新任务</span>}
       </span>
       {ready && <>
         <Item {...action} className="desktop-status__item desktop-status__workers" data-tone={workerTone}
           title={workerDetail} aria-label={onOpenSettingsPane ? `${workerLabel}，查看执行节点` : workerLabel}>
-          <Server size={13} aria-hidden="true" />
+          <Layers size={12.5} strokeWidth={1.6} aria-hidden="true" />
           <span className="desktop-status__label">{workerLabel}</span>
           {showWorkerEntry && <span className="desktop-status__entry" aria-hidden="true">{onOpenSettingsPane ? '查看' : '未就绪'}</span>}
         </Item>
         <Item {...action} className="desktop-status__item desktop-status__model" title={`主脑默认模型 ${modelLabel}${hint}`}>
-          <Cpu size={13} aria-hidden="true" />
+          <Sparkles size={12.5} strokeWidth={1.6} aria-hidden="true" />
           <span className="desktop-status__label">主脑默认模型</span>
           <bdi>{modelLabel}</bdi>
         </Item>

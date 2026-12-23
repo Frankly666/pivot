@@ -1,5 +1,5 @@
 import { lazy, useSyncExternalStore, type ComponentType, type LazyExoticComponent } from 'react'
-import { Bot, Blocks, Palette, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { Blocks, Palette, ShieldCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react'
 import { Extensions, Feedback, Schedule } from '../ui/RailIcons'
 import type { ScreenProps } from './types'
 import type { ConsoleState } from '../lib/store'
@@ -133,7 +133,7 @@ const plugins: readonly ViewPlugin[] = [
   { screen: { id: 'plugins', title: '插件', workspaceIcon: Extensions, visible: () => true, mount: lazy(loadPlugins) } },
   { screen: { id: 'schedules', title: '定时任务', workspaceIcon: Schedule, visible: () => true, mount: lazy(loadSchedules) } },
   { settings: { id: 'appearance', group: 'personal', title: '外观', icon: Palette, order: 20, keywords: '显示 字体 深色 浅色 颜色 黑白 信息密度 减少动态效果 提高对比度 安装 Pivot 独立窗口 客户端 桌面 主屏幕', pane: lazy(loadAppearance) } },
-  { settings: { id: 'executors', group: 'workspace', title: '执行器与模型', order: 25, icon: Bot, keywords: 'agent 节点 思考 并发 超时 主脑 模型 工作机 claude code codex cursor pi', pane: lazy(loadExecutors) } },
+  { settings: { id: 'executors', group: 'workspace', title: '执行器与模型', order: 25, icon: SlidersHorizontal, keywords: 'agent 节点 思考 并发 超时 主脑 模型 工作机 claude code codex cursor pi', pane: lazy(loadExecutors) } },
   { settings: { id: 'safety', group: 'personal', title: '安全与记忆', order: 30, icon: ShieldCheck, keywords: '暂停 偏好 记忆', pane: lazy(loadSafety) } },
   { settings: { id: 'capabilities', group: 'workspace', title: '工具与技能', order: 35, icon: Blocks, keywords: 'skill mcp tool 能力库 自动装配', pane: lazy(loadCapabilities) } },
   { renderer: { kind: 'report', card: lazy(loadReport) } },

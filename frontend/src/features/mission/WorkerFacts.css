@@ -15,17 +15,18 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  min-height: 36px;
-  padding: 8px 10px;
+  min-height: 38px;
+  padding: 8px 12px;
   border: 1px solid var(--roster-line);
-  border-radius: var(--p2-card-radius, 12px);
-  background: var(--roster-surface);
+  border-radius: var(--p2-card-radius, 14px);
+  background: var(--p2-glass-pill, var(--roster-surface));
+  box-shadow: var(--p2-card-shadow);
   color: var(--roster-ink);
   font-family: var(--p2-font, var(--font-sans));
   font-size: 13px;
   line-height: 1.45;
   text-align: left;
-  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease), border-color var(--p2-response, 145ms) var(--p2-ease, ease);
+  transition: background 150ms var(--p2-ease, ease), border-color 150ms var(--p2-ease, ease), box-shadow 150ms var(--p2-ease, ease), transform 130ms var(--p2-spring, ease);
 }
 [data-orca-chat-panel] [data-native-chat-subagent-run] .pivot-roster > span {
   display: -webkit-box;
@@ -55,8 +56,15 @@
 [data-orca-chat-panel] .pivot-roster small[data-fact-tone='waiting'] { color: var(--roster-wait); }
 [data-orca-chat-panel] .pivot-roster small[data-fact-tone='done'] { color: var(--roster-ok); }
 [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]):enabled:hover {
-  background: var(--roster-hover);
-  border-color: var(--p2-card-edge, var(--roster-line));
+  background: var(--p2-glass-pill-hover, var(--roster-hover));
+  border-color: var(--p2-field-edge, var(--roster-line));
+}
+[data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]):enabled:hover .pivot-roster__chevron {
+  transform: translateX(2px);
+  color: var(--roster-ink);
+}
+[data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]):enabled:active {
+  transform: scale(0.985);
 }
 [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group]):disabled {
   opacity: .6;
@@ -155,7 +163,7 @@
 [data-orca-chat-panel] [data-chat-worker-select] [role='menu'] { max-width: calc(100cqw - 24px); overflow-y: auto; }
 [data-orca-chat-panel] [data-native-chat-subagent-sheet] { container-type: size; }
 [data-orca-chat-panel] .worker-receipts {
-  padding: 16px;
+  padding: 16px 18px;
   overflow: auto;
   overscroll-behavior: contain;
   color: var(--dialog-meta);
@@ -164,16 +172,26 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-[data-orca-chat-panel] .worker-receipts h3 { color: var(--dialog-ink); font-size: 14px; font-weight: 550; }
+[data-orca-chat-panel] .worker-receipts h3 { color: var(--dialog-ink); font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; }
 [data-orca-chat-panel] .worker-receipts ol { margin: 14px 0; padding: 0; list-style: none; }
 [data-orca-chat-panel] [data-worker-receipt] {
   display: grid;
-  grid-template-columns: 8ch 1fr;
-  gap: 14px;
+  grid-template-columns: 7.5ch 1fr;
+  gap: 12px;
   align-items: center;
-  min-height: 36px;
-  border-bottom: 1px solid var(--dialog-line);
+  min-height: 34px;
+  padding: 4px 8px;
+  margin-inline: -8px;
+  border-radius: 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--dialog-line) 65%, transparent);
   font-variant-numeric: tabular-nums;
+  transition: background-color 140ms var(--p2-ease, ease);
+}
+[data-orca-chat-panel] [data-worker-receipt]:hover { background: var(--p2-hover, transparent); }
+[data-orca-chat-panel] [data-worker-receipt] time {
+  color: var(--dialog-meta);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
 }
 [data-orca-chat-panel] [data-worker-receipt] span { color: var(--dialog-ink); }
 [data-orca-chat-panel] .worker-receipts small { display: block; margin-top: 10px; font-size: 12px; }
@@ -215,22 +233,26 @@
   width: fit-content;
   max-width: 100%;
   min-height: 28px;
-  padding: 2px 6px 2px 2px;
-  border: 0;
-  border-radius: 7px;
+  padding: 3px 9px 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
   background: transparent;
   color: var(--p2-muted, var(--chat-foreground-faint));
-  font: 400 13px/1.45 var(--p2-font, var(--font-sans));
+  font: 450 12.5px/1.45 var(--p2-font, var(--font-sans));
   text-align: left;
   cursor: pointer;
-  transition: color var(--p2-response, 145ms) var(--p2-ease, ease),
-    background-color var(--p2-response, 145ms) var(--p2-ease, ease);
+  transition: color 145ms var(--p2-ease, ease),
+    background 145ms var(--p2-ease, ease),
+    border-color 145ms var(--p2-ease, ease),
+    transform 120ms var(--p2-spring, ease);
 }
 [data-orca-chat-panel] .turn-activity__head.is-static { cursor: default; }
 [data-orca-chat-panel] .turn-activity__head:not(.is-static):hover {
   color: var(--p2-ink, var(--chat-foreground));
-  background: var(--p2-hover, var(--surface-hover));
+  background: var(--p2-glass-pill, var(--p2-hover));
+  border-color: color-mix(in srgb, var(--p2-border) 72%, transparent);
 }
+[data-orca-chat-panel] .turn-activity__head:not(.is-static):active { transform: scale(0.97); }
 [data-orca-chat-panel] .turn-activity__head:focus-visible {
   outline: 2px solid var(--p2-ring, var(--focus-ring));
   outline-offset: 1px;
@@ -320,14 +342,31 @@
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
+[data-orca-chat-panel] .turn-activity__head:has(.turn-activity__label[data-live]) {
+  padding: 5px 12px 5px 9px;
+  border-color: color-mix(in srgb, var(--p2-border) 84%, transparent);
+  background: var(--p2-glass-pill, var(--p2-subtle));
+  box-shadow: var(--p2-card-shadow);
+  -webkit-backdrop-filter: var(--p2-glass-blur-soft, none);
+  backdrop-filter: var(--p2-glass-blur-soft, none);
+}
+[data-orca-chat-panel] .turn-activity__head:has(.turn-activity__label[data-live]) .turn-activity__spin {
+  color: var(--p2-accent);
+}
 @media (prefers-reduced-motion: no-preference) {
   [data-orca-chat-panel] .turn-activity__label[data-live] {
-    animation: turn-label-pulse 1.5s ease-in-out infinite alternate;
+    background: linear-gradient(100deg, var(--p2-shimmer-a, var(--p2-muted)) 0%, var(--p2-shimmer-a, var(--p2-muted)) 35%, var(--p2-shimmer-b, var(--p2-ink)) 50%, var(--p2-shimmer-a, var(--p2-muted)) 65%, var(--p2-shimmer-a, var(--p2-muted)) 100%);
+    background-size: 240% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    font-weight: 550;
+    animation: turn-label-shimmer 2.1s linear infinite;
   }
   [data-orca-chat-panel] .turn-activity__spin {
     animation: turn-spin 0.9s linear infinite;
   }
-  @keyframes turn-label-pulse { to { opacity: 0.56; } }
+  @keyframes turn-label-shimmer { 0% { background-position: 120% 0; } 100% { background-position: -120% 0; } }
   @keyframes turn-spin { to { transform: rotate(360deg); } }
 }
 [data-orca-chat-panel] [data-native-chat-worker-dock] {

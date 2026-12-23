@@ -92,7 +92,7 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
   code: (props: MarkdownCodeProps) => <MarkdownCode {...props} />,
   table: ({ children }: { children?: React.ReactNode }) => (
     <div className="my-3 max-w-full overflow-x-auto rounded-md border border-border/60">
-      <table className="min-w-full border-collapse text-[13px] [&_td]:border [&_td]:border-border/50 [&_td]:px-2 [&_td]:py-1.5 [&_th]:border [&_th]:border-border/50 [&_th]:bg-muted/60 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold">{children}</table>
+      <table style={{ width: '100%' }} className="min-w-full border-collapse text-[13px] [&_td]:border [&_td]:border-border/50 [&_td]:px-2 [&_td]:py-1.5 [&_th]:border [&_th]:border-border/50 [&_th]:bg-muted/60 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold">{children}</table>
     </div>
   ),
   th: ({ style, colSpan, rowSpan, children }: { style?: React.CSSProperties; colSpan?: number; rowSpan?: number; children?: React.ReactNode }) =>

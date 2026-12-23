@@ -15,8 +15,9 @@ import { isCloud } from '../../lib/cloud'
 import { registerGlobalComposerFocus, restoreGlobalDispatchFocus } from './globalDispatch'
 import { scheduleCommand } from '../schedules/scheduleText'
 import { skillCommand } from '../../plugins/capabilities/skillCommand'
-import { ArrowUp, BookOpen, Clock3, Ellipsis, Paperclip, Square, WifiOff, X, Wrench } from 'lucide-react'
+import { ArrowUp, BookOpen, Clock3, Ellipsis, FileText, Image as ImageIcon, Plus, SlidersHorizontal, Square, Upload, WifiOff, X } from 'lucide-react'
 import { translate } from '@/i18n/orca-i18n-pivot'
+import { ComposerSlashMenu, getSlashOptions } from './ComposerSlashMenu'
 import { MachineOperationPanel } from './MachineOperationPanel'
 import type { MachineOperationContext } from '../../contracts/machineOperations'
 
@@ -246,6 +247,13 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
   const [schedule, openSchedule] = useState<{ text: string; seed: string }>()
   const [workshop, openWorkshop] = useState<{ scope: string; steps: string }>()
   const [machineOpen, setMachineOpen] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const dragDepth = useRef(0)
+  const [slashIndex, setSlashIndex] = useState(0)
+  const [slashDismissed, setSlashDismissed] = useState(false)
+  const slashOptions = slashDismissed ? [] : getSlashOptions(draft, canPackage, canSchedule)
+  const activeSlash = slashOptions.length ? Math.min(slashIndex, slashOptions.length - 1) : 0
+  useEffect(() => { setSlashDismissed(false); setSlashIndex(0) }, [draft])
   const restoreFrame = useRef<number | null>(null)
   useEffect(() => { if (todo) textarea.current?.focus({ preventScroll: true }) }, [todo?.source.id])
   const sendDisabled = disabled || composer?.choice?.unavailable || priority?.busy || !hasContent || !filesAllowed
@@ -356,9 +364,21 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
       if (stoppingRef.current === turnKey) stoppingRef.current = null
     }
   }
+  const uploadFiles = (incoming: readonly File[]) => {
+    const valid = incoming.filter(file => file.size > 0)
+    if (!valid.length || !composer || disabled || inputDisabled) return
+    const room = Math.max(0, 4 - drafts.read(scope).files.length)
+    if (!room) { drafts.update(scope, { error: '最多添加 4 个附件。' }); return }
+    void valid.slice(0, room).reduce((chain, file) => chain.then(() => upload(file)), Promise.resolve())
+  }
+  const selectSlash = (insert: string) => {
+    drafts.update(scope, { text: insert, error: '' })
+    setSlashDismissed(true)
+    requestAnimationFrame(() => textarea.current?.focus({ preventScroll: true }))
+  }
   const left: readonly ComposerControl[] = composer ? [
     { id: 'attach', content: <button type="button" disabled={disabled || command !== null || intent !== null || isPrivate} aria-label="上传附件" title={imagesOnly ? '上传 PNG/JPEG 图片' : '上传图片或文档'}
-      className="pivot-attach" onClick={() => fileRef.current?.click()}><Paperclip size={16} /></button> },
+      className="pivot-attach" onClick={() => fileRef.current?.click()}><Plus size={17} strokeWidth={1.75} /></button> },
     ...(composer.modeControl ? [{ id: 'mode', content: composer.modeControl }] : []),
     ...(priority ? [{ id: 'priority', content: <PriorityPicker automatic label="本次任务优先级" disabled={disabled} {...priority} /> }] : []),
   ] : []
@@ -371,14 +391,68 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
       </Suspense> },
   ] : []
   const machineControl: ComposerControl | null = composer?.machineOperation && !composer.daily && !todo ? {
-    id: 'machine', content: <button type="button" data-machine-trigger="" aria-label="机器操作" title="受控机器操作" className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground" onClick={() => setMachineOpen(value => !value)} aria-expanded={machineOpen}><Wrench size={15} aria-hidden /></button>, priority: 2,
+    id: 'machine', content: <button type="button" data-machine-trigger="" aria-label="机器操作" title="受控机器操作" className="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-accent-foreground" onClick={() => setMachineOpen(value => !value)} aria-expanded={machineOpen}><SlidersHorizontal size={14.5} strokeWidth={1.6} aria-hidden /></button>, priority: 2,
   } : null
   return (
     <div data-composer-field="" data-composer-state={state} className="@container/composer-field shrink-0 bg-chat-pane">
       <div className="native-chat-composer-gutter pt-2 pb-4">
         <div className="relative w-full mx-auto max-w-(--chat-content-max-width)">
+          {slashOptions.length > 0 && (
+            <ComposerSlashMenu
+              options={slashOptions}
+              activeIndex={activeSlash}
+              onHover={setSlashIndex}
+              onSelect={option => selectSlash(option.insert)}
+            />
+          )}
           <div data-native-chat-dock-pinned=""
-            className="group/composer border p-1.5 shadow-xs rounded-xl native-chat-composer-card border-chat-composer-border bg-chat-composer-surface [contain:paint]">
+            data-dragging={dragging ? 'true' : undefined}
+            onPointerMove={event => {
+              if (event.pointerType === 'touch') return
+              const rect = event.currentTarget.getBoundingClientRect()
+              event.currentTarget.style.setProperty('--lg-x', `${Math.round(event.clientX - rect.left)}px`)
+              event.currentTarget.style.setProperty('--lg-y', `${Math.round(event.clientY - rect.top)}px`)
+              event.currentTarget.style.setProperty('--lg-active', '1')
+            }}
+            onPointerLeave={event => {
+              event.currentTarget.style.setProperty('--lg-active', '0')
+            }}
+            onPointerDown={event => {
+              const target = event.target as HTMLElement | null
+              if (!target || typeof target.closest !== 'function' || target.closest('button, input, textarea, select, a, [role="menu"], [role="listbox"]')) return
+              event.preventDefault()
+              textarea.current?.focus({ preventScroll: true })
+            }}
+            onDragEnter={event => {
+              if (!composer || disabled || inputDisabled || !Array.from(event.dataTransfer?.types ?? []).includes('Files')) return
+              event.preventDefault()
+              dragDepth.current += 1
+              setDragging(true)
+            }}
+            onDragOver={event => {
+              if (!composer || disabled || inputDisabled || !Array.from(event.dataTransfer?.types ?? []).includes('Files')) return
+              event.preventDefault()
+              event.dataTransfer.dropEffect = 'copy'
+            }}
+            onDragLeave={() => {
+              if (dragDepth.current <= 1) { dragDepth.current = 0; setDragging(false) }
+              else dragDepth.current -= 1
+            }}
+            onDrop={event => {
+              event.preventDefault()
+              dragDepth.current = 0
+              setDragging(false)
+              uploadFiles(Array.from(event.dataTransfer?.files ?? []))
+            }}
+            className="group/composer relative border p-1.5 shadow-xs rounded-xl native-chat-composer-card border-chat-composer-border bg-chat-composer-surface [contain:paint]">
+            {dragging && (
+              <div className="composer-drop-scrim" aria-hidden="true">
+                <span className="composer-drop-scrim__pill">
+                  <Upload size={15} strokeWidth={1.6} />
+                  <span>{imagesOnly ? '松开添加 PNG/JPEG 图片' : '松开即可添加为附件'}</span>
+                </span>
+              </div>
+            )}
             <input hidden type="file" ref={fileRef} accept={imagesOnly ? 'image/png,image/jpeg,.png,.jpg,.jpeg' : '.png,.jpg,.jpeg,.txt,.md'} onChange={(event) => {
               const file = event.target.files?.[0]
               if (file) void upload(file)
@@ -391,7 +465,8 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
             {files.length > 0 && <div className="orca-files" role="group" aria-label="已添加附件">
               {files.map((file) => <button key={file.handle} type="button" className="pivot-attachment" title={file.title}
                 onClick={() => drafts.update(scope, { files: files.filter((f) => f.handle !== file.handle) })} aria-label={'移除 ' + file.title}>
-                <span>{file.title}</span><X aria-hidden size={12} /></button>)}
+                {file.media_type.startsWith('image/') ? <ImageIcon aria-hidden size={13} strokeWidth={1.6} /> : <FileText aria-hidden size={13} strokeWidth={1.6} />}
+                <span>{file.title}</span><X aria-hidden size={12} strokeWidth={1.75} className="pivot-attachment__x" /></button>)}
             </div>}
             {showOffline && <div className="pivot-warning orca-offline" role="status">
               <WifiOff aria-hidden size={14} /><span>连接中断，草稿保留</span>
@@ -400,14 +475,6 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
             {issue && <div className="pivot-warning" role="alert">{issue}</div>}
             {notice?.scope === scope && <p className="tb-command-note" role="status">{notice.text}</p>}
             {(uploading || stopping) && <div className="pivot-warning" role="status">{stopping ? '正在停止…' : '正在上传…'}</div>}
-            {canPackage && draft.trim() === '/' && <button type="button" className="tb-command-hint"
-              onClick={() => { drafts.update(scope, { text: '/skill ' }); textarea.current?.focus({ preventScroll: true }) }}>
-              /skill · 沉淀为技能
-            </button>}
-            {canSchedule && draft.trim() === '/' && <button type="button" className="tb-command-hint"
-              onClick={() => { drafts.update(scope, { text: '/定时 ' }); textarea.current?.focus({ preventScroll: true }) }}>
-              /定时 · 新建计划
-            </button>}
             {intent !== null && <p className="tb-command-note" role="status">
               {!canSchedule ? '请在工作区快捷输入或总控对话创建计划，当前草稿保留。'
                 : scheduleBlocked ? '计划不能携带附件，请先移除附件。草稿未发送。'
@@ -444,18 +511,20 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
                   onCompositionEnd={() => { composing.current = false }}
                   onBlur={() => { composing.current = false }}
                   onPaste={event => {
-                    // Keep ordinary text paste and IME untouched. Only handle
-                    // clipboard entries that are real files, never file names
-                    // or browser-generated HTML snippets.
-                    const files = Array.from(event.clipboardData?.files ?? []).filter(file => file.size > 0)
-                    if (!files.length || !composer || disabled || inputDisabled) return
+                    const pasted = Array.from(event.clipboardData?.files ?? []).filter(file => file.size > 0)
+                    if (!pasted.length || !composer || disabled || inputDisabled) return
                     event.preventDefault()
-                    const room = Math.max(0, 4 - drafts.read(scope).files.length)
-                    if (!room) { drafts.update(scope, { error: '最多添加 4 个附件。' }); return }
-                    void files.slice(0, room).reduce((chain, file) => chain.then(() => upload(file)), Promise.resolve())
+                    uploadFiles(pasted)
                   }}
                   onKeyDown={(event) => {
                     if (disabled || inputDisabled) return
+                    if (slashOptions.length > 0 && !event.nativeEvent.isComposing && !composing.current) {
+                      if (event.key === 'ArrowDown') { event.preventDefault(); setSlashIndex((activeSlash + 1) % slashOptions.length); return }
+                      if (event.key === 'ArrowUp') { event.preventDefault(); setSlashIndex((activeSlash + slashOptions.length - 1) % slashOptions.length); return }
+                      if (event.key === 'Tab') { event.preventDefault(); selectSlash(slashOptions[activeSlash]!.insert); return }
+                      if (event.key === 'Escape') { event.preventDefault(); setSlashDismissed(true); return }
+                      if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); selectSlash(slashOptions[activeSlash]!.insert); return }
+                    }
                     if (isPlainEnterSubmit({
                       key: event.key,
                       shiftKey: event.shiftKey,
@@ -468,7 +537,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
                       void send()
                     }
                   }}
-                  aria-label={composer?.modeAriaLabel ?? (composer?.daily ? '输入问题' : global ? '发起对话' : '追问任务')} placeholder={composer?.modePlaceholder ?? (composer?.daily ? (imagesOnly ? '输入问题，或添加 PNG/JPEG 图片…' : '输入问题，或添加一份资料…') : global ? '描述目标，或附上资料…' : '补充要求或追问结果…')}
+                  aria-label={composer?.modeAriaLabel ?? (composer?.daily ? '输入问题' : global ? '发起对话' : '追问任务')} placeholder={composer?.modePlaceholder ?? (composer?.daily ? (imagesOnly ? '输入问题，或拖入 PNG/JPEG 图片…' : '输入问题，或拖入资料…') : global ? '描述目标，键入 / 使用快捷命令，或拖入资料…' : '补充要求或追问结果…')}
                   className="w-full bg-transparent px-2 py-1 text-sm outline-none min-h-12 max-h-[calc(8lh+0.5rem)] text-chat-foreground-strong placeholder:text-chat-foreground-faint overflow-y-auto scrollbar-sleek resize-none" />
               </div>
               <div className="orca-controls flex flex-wrap items-center gap-2 pt-0.5">
@@ -477,12 +546,12 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
                     <div className="composer-actions">
                       {working && onStop && <button type="button" data-native-chat-critical-action="stop"
                         aria-label="停止当前回合" title="停止当前回合" aria-busy={stopping} disabled={offline || stopping} onClick={() => void stop()}>
-                        <Square aria-hidden size={12} fill="currentColor" />
+                        <Square aria-hidden size={11} fill="currentColor" />
                       </button>}
                       <button type="button" aria-label={isPrivate ? '核对私有草稿' : intent !== null ? '预览定时计划' : command === null ? '发送' : '沉淀为技能'}
                         data-skill-command={command === null ? undefined : ''} disabled={intent !== null ? scheduleBlocked : command === null ? sendDisabled : !canPackage}
                         onMouseDown={event => event.preventDefault()} onClick={event => { if (!(event.detail > 1)) void send() }}>
-                        {intent !== null ? <Clock3 aria-hidden size={16} /> : command === null ? <ArrowUp aria-hidden size={16} /> : <BookOpen aria-hidden size={16} />}
+                        {intent !== null ? <Clock3 aria-hidden size={16} strokeWidth={1.75} /> : command === null ? <ArrowUp aria-hidden size={17} strokeWidth={2} /> : <BookOpen aria-hidden size={16} strokeWidth={1.75} />}
                       </button>
                     </div>
                   } />

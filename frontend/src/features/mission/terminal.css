@@ -173,11 +173,12 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border: 1px solid var(--p2-border);
-  border-radius: 12px;
-  background: var(--p2-surface);
-  transition: background-color 140ms ease, border-color 140ms ease;
+  border-radius: 14px;
+  background: var(--p2-glass-strong, var(--p2-surface));
+  box-shadow: var(--p2-card-shadow);
+  transition: background-color 140ms var(--p2-ease, ease), border-color 140ms var(--p2-ease, ease);
 }
 .terminal-session-card:hover { background: var(--p2-subtle); }
 .terminal-session-card.is-selected {
@@ -226,14 +227,14 @@
 .worker-shell .terminal-open-btn {
   flex: none;
   height: 30px;
-  padding: 0 12px;
+  padding: 0 14px;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: 999px;
   font-size: 12px;
   font-weight: 550;
   background: var(--p2-primary);
   color: var(--p2-on-primary);
-  transition: opacity 120ms ease;
+  transition: opacity 120ms ease, transform 120ms var(--p2-spring, ease);
 }
 .worker-shell .terminal-open-btn:enabled:hover {
   background: var(--p2-primary);
@@ -257,10 +258,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
-  padding: 12px;
-  border-radius: 12px;
+  padding: 13px 14px;
+  border-radius: 14px;
   border: 1px solid var(--p2-border);
-  background: var(--p2-surface);
+  background: var(--p2-glass-strong, var(--p2-surface));
+  box-shadow: var(--p2-card-shadow);
 }
 .terminal-detail-head {
   display: flex;

@@ -13,16 +13,18 @@
   display: block;
   min-width: 0;
   margin-bottom: 2px;
-  padding: 8px;
-  border: 1px solid var(--p2-border);
-  border-radius: var(--p2-card-radius, 12px);
-  background: var(--p2-surface);
+  padding: 8px 9px 7px;
+  border: 1px solid var(--p2-field-edge, var(--p2-border));
+  border-radius: 16px;
+  background: var(--p2-glass-bg, var(--p2-surface));
+  -webkit-backdrop-filter: var(--p2-glass-blur-soft, none);
+  backdrop-filter: var(--p2-glass-blur-soft, none);
   color: var(--p2-ink);
   font-family: var(--p2-font, var(--font-sans));
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.45;
-  box-shadow: none;
-  transition: border-color var(--qd-response) var(--qd-ease), background-color var(--qd-response) var(--qd-ease);
+  box-shadow: var(--p2-card-shadow);
+  transition: border-color var(--qd-response) var(--qd-ease), box-shadow var(--qd-response) var(--qd-ease);
 }
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch:hover {
@@ -31,30 +33,30 @@
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch:focus-within {
   border-color: var(--p2-focus-edge, var(--p2-border));
+  box-shadow: var(--p2-composer-focus-shadow);
 }
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch__field {
   position: relative;
   display: flex;
   min-width: 0;
-  border: 1px solid var(--p2-field-edge, var(--p2-border));
-  border-radius: var(--p2-radius, 8px);
-  background: var(--p2-subtle);
-  transition: border-color var(--qd-response) var(--qd-ease), background-color var(--qd-response) var(--qd-ease), box-shadow var(--qd-response) var(--qd-ease);
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
 }
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch__field:focus-within {
-  border-color: var(--p2-focus-edge, var(--p2-border));
-  background: var(--p2-surface);
+  border-color: transparent;
+  background: transparent;
   box-shadow: none;
 }
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch textarea {
   display: block;
   width: 100%;
-  min-height: 44px;
-  max-height: 140px;
-  padding: 9px 10px;
+  min-height: 36px;
+  max-height: 132px;
+  padding: 5px 6px;
   border: 0;
   outline: none;
   resize: none;
@@ -75,20 +77,21 @@
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch button.quick-dispatch__expand {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: 2px;
+  right: 2px;
   display: inline-grid;
   place-items: center;
-  width: var(--qd-control);
-  height: var(--qd-control);
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
-  border-radius: var(--p2-radius, 8px);
+  border-radius: 999px;
   background: transparent;
   color: var(--p2-muted);
   cursor: pointer;
-  transition: background-color var(--qd-response) var(--qd-ease), color var(--qd-response) var(--qd-ease);
+  transition: background-color var(--qd-response) var(--qd-ease), color var(--qd-response) var(--qd-ease), transform 120ms var(--p2-spring, ease);
 }
+.sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch button.quick-dispatch__expand:active { transform: scale(0.92); }
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch button.quick-dispatch__expand:hover:not(:disabled) {
   background: var(--p2-hover);
@@ -105,9 +108,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: 4px 6px;
   min-width: 0;
-  margin-top: 8px;
+  margin-top: 6px;
   color: var(--p2-muted);
   font-size: 12px;
   line-height: 18px;
@@ -115,11 +118,12 @@
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch__bar .priority-field {
   flex: none;
-  width: 68px;
-  height: var(--qd-control);
-  min-width: 0;
+  width: auto;
+  height: 28px;
+  min-width: 58px;
   margin-left: 0;
-  border-radius: var(--p2-radius, 8px);
+  padding: 0 8px;
+  border-radius: 999px;
   color: var(--p2-muted);
 }
 
@@ -179,8 +183,8 @@
   order: 2;
   display: inline-grid;
   place-items: center;
-  width: var(--qd-control);
-  height: var(--qd-control);
+  width: 28px;
+  height: 28px;
   margin-left: auto;
   padding: 0;
   border: 0;
@@ -188,7 +192,7 @@
   background: var(--p2-primary);
   color: var(--p2-on-primary);
   cursor: pointer;
-  transition: background-color var(--qd-response) var(--qd-ease), color var(--qd-response) var(--qd-ease), transform var(--qd-response) var(--qd-ease);
+  transition: background-color var(--qd-response) var(--qd-ease), color var(--qd-response) var(--qd-ease), transform 130ms var(--p2-spring, ease);
 }
 
 .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch__bar > .quick-dispatch__send:hover:not(:disabled) {

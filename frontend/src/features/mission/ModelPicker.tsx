@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Search, X } from 'lucide-react'
+import { Check, ChevronDown, Search, Sparkles, X } from 'lucide-react'
 import { DropdownMenu as Menu } from 'radix-ui'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { buildModelOptions, filterSelectOptions } from '../settings/modelOptionGroups'
@@ -89,15 +89,22 @@ export function ModelPickerPrimitive({
   const boundary = collisionBoundary && triggerElement && typeof triggerElement.closest === 'function'
     ? triggerElement.closest(collisionBoundary)
     : undefined
+  const menuOffset = useMemo(() => {
+    if (!open || !triggerElement || typeof triggerElement.closest !== 'function') return 10
+    const card = triggerElement.closest('.native-chat-composer-card, .quick-dispatch')
+    if (!card || typeof card.getBoundingClientRect !== 'function' || typeof triggerElement.getBoundingClientRect !== 'function') return 10
+    const gap = Math.round(triggerElement.getBoundingClientRect().top - card.getBoundingClientRect().top)
+    return Math.max(10, gap + 10)
+  }, [open, triggerElement])
 
   return <Menu.Root modal={false} open={open && !disabled} onOpenChange={setOpen}>
     <Menu.Trigger ref={setTriggerElement} type="button" className={triggerClassName} data-worker-model-trigger="" disabled={disabled}
       aria-label={triggerLabel} aria-describedby={hint} title={triggerTitle}>
-      {trigger}<ChevronDown aria-hidden size={13} />
+      {trigger}<ChevronDown className="wm-chevron" aria-hidden size={13} strokeWidth={1.65} />
     </Menu.Trigger>
     <span id={hint} className="sr-only">{menuDescription}</span>
     <Menu.Portal>
-      <Menu.Content data-worker-model-menu="" aria-label={menuAriaLabel || menuLabel} side="top" align="end" sideOffset={8}
+      <Menu.Content data-worker-model-menu="" aria-label={menuAriaLabel || menuLabel} side="top" align="end" sideOffset={menuOffset}
         collisionBoundary={boundary} collisionPadding={10}
         onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation() }}>
         <div className="wm-head"><Menu.Label>{menuLabel}</Menu.Label><p>{menuDescription}</p></div>
@@ -152,7 +159,7 @@ export function ModelPicker({ value, models, defaultModel, onChange, disabled, n
     options={options}
     defaultModel={defaultModel}
     onChange={item => onChange(item || null)}
-    trigger={<span>{selected}</span>}
+    trigger={<><Sparkles aria-hidden size={13} strokeWidth={1.6} /><span>{selected}</span></>}
     triggerClassName="task-model daily-model-picker"
     triggerLabel={`对话模型，${selected}`}
     triggerTitle={`对话模型 · ${nextMessage ? '下一条消息生效' : selected}`}

@@ -14,7 +14,7 @@
   font-family: var(--p2-font, var(--font-sans));
 }
 
-/* Global Super Agent header */
+/* Global Super Agent header — frosted translucent glass bar */
 .orca-global-bar {
   display: flex;
   order: -1;
@@ -23,46 +23,86 @@
   justify-content: space-between;
   gap: 8px;
   min-height: 52px;
-  padding: 8px 8px 8px 16px;
-  border-bottom: 1px solid var(--p2-border, var(--ds-border));
-  background: var(--p2-surface, var(--surface));
+  padding: 8px 10px 8px 16px;
+  border-bottom: 1px solid var(--p2-divider, var(--p2-border));
+  background: var(--p2-glass-strong, var(--p2-surface));
+  -webkit-backdrop-filter: var(--p2-glass-blur-soft, none);
+  backdrop-filter: var(--p2-glass-blur-soft, none);
   color: var(--p2-ink, var(--text-primary));
 }
 .orca-global-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
   color: var(--p2-ink, var(--text-primary));
   font-size: 14px;
   line-height: 1.3;
   white-space: nowrap;
 }
-.orca-global-title svg { flex: none; color: var(--p2-accent, var(--accent)); }
-.orca-global-title strong { font-size: 15px; font-weight: 620; letter-spacing: -.01em; }
-.orca-global-title > span { overflow: hidden; color: var(--p2-muted, var(--text-secondary)); font-size: 13px; text-overflow: ellipsis; }
+.orca-global-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--p2-accent) 26%, var(--p2-border));
+  background: color-mix(in srgb, var(--p2-accent) 11%, var(--p2-glass-pill, var(--p2-surface)));
+  color: var(--p2-accent, var(--accent));
+  box-shadow: var(--p2-card-shadow);
+}
+.orca-global-title strong { font-size: 14.5px; font-weight: 620; letter-spacing: -.015em; }
+.orca-global-title > span:last-child { overflow: hidden; color: var(--p2-muted, var(--text-secondary)); font-size: 12.5px; text-overflow: ellipsis; }
 .orca-global-close {
   display: grid;
   flex: none;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  border: 0;
-  border-radius: var(--p2-radius, 8px);
+  border: 1px solid transparent;
+  border-radius: 999px;
   background: transparent;
   color: var(--p2-muted, var(--text-secondary));
   cursor: pointer;
-  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease), color var(--p2-response, 145ms) var(--p2-ease, ease);
+  transition: background 145ms var(--p2-ease, ease), border-color 145ms var(--p2-ease, ease), color 145ms var(--p2-ease, ease), transform 120ms var(--p2-spring, ease);
 }
-.orca-global-close:hover { background: var(--p2-hover, var(--surface-hover)); color: var(--p2-ink, var(--text-primary)); }
+.orca-global-close:hover {
+  background: var(--p2-glass-pill, var(--p2-hover));
+  border-color: color-mix(in srgb, var(--p2-border) 75%, transparent);
+  color: var(--p2-ink, var(--text-primary));
+}
+.orca-global-close:active { transform: scale(0.92); }
 .orca-global-close:focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: 2px; }
 
-.orca-transcript[data-native-chat-root] [data-native-chat-transcript-column] { gap: 16px; }
-.orca-transcript[data-native-chat-root] .orca-chat-row { min-width: 0; overflow-wrap: anywhere; }
+.orca-transcript[data-native-chat-root] [data-chat-transcript] {
+  container-type: inline-size;
+  container-name: chat-stage;
+}
+.orca-transcript[data-native-chat-root] [data-native-chat-transcript-column] { gap: 18px; }
+.orca-transcript[data-native-chat-root] .orca-chat-row { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .orca-transcript[data-native-chat-root] [data-chat-transcript] .native-chat-transcript-inset {
-  padding-top: 16px;
-  padding-bottom: calc(18px + var(--native-chat-worker-chip-room, 0px));
+  padding-top: 18px;
+  padding-bottom: calc(22px + var(--native-chat-worker-chip-room, 0px));
+}
+.orca-transcript[data-native-chat-root] [data-chat-bubble] {
+  max-width: min(84%, 560px);
+  padding: 10px 14px;
+}
+:is(.orca-transcript[data-native-chat-root], .daily-column) .pivot-attached {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: 0 6px 6px 0;
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--p2-border, var(--chat-line)) 82%, transparent);
+  border-radius: 999px;
+  background: var(--p2-glass-pill, var(--p2-surface));
+  color: var(--p2-muted, var(--chat-muted));
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 /* Activity group */
@@ -178,26 +218,31 @@
 }
 .orca-transcript[data-native-chat-root] .pivot-welcome p { margin: 0; text-wrap: pretty; }
 
-/* Jump to latest */
+/* Jump to latest — floating Liquid Glass orb with crisp contrast over scrolled text */
 .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest] {
   bottom: max(14px, var(--native-chat-worker-jump-lift, 0px));
   width: 36px;
   height: 36px;
-  border: 1px solid var(--chat-line);
-  background: var(--chat-surface);
+  border: 1px solid var(--p2-field-edge, var(--chat-line));
+  background: color-mix(in srgb, var(--p2-surface) 90%, transparent);
   color: var(--chat-ink);
-  box-shadow: var(--p2-popup-shadow, 0 4px 12px rgb(0 0 0 / 12%));
-  backdrop-filter: none;
+  box-shadow: var(--p2-popup-shadow);
+  -webkit-backdrop-filter: var(--p2-glass-blur, none);
+  backdrop-filter: var(--p2-glass-blur, none);
   cursor: pointer;
-  transition: opacity 150ms ease-out, transform 150ms ease-out, background-color var(--p2-response, 145ms) var(--p2-ease, ease);
+  transition: opacity 150ms var(--p2-ease, ease-out), transform 170ms var(--p2-spring, ease-out), background 150ms var(--p2-ease, ease);
 }
 .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest][data-shown='false'] {
   --tw-translate-y: 0px;
   opacity: 0;
   pointer-events: none;
-  transform: translateY(4px);
+  transform: translateY(6px) scale(0.92);
 }
-.orca-transcript[data-native-chat-root] [data-native-chat-jump-latest]:hover { background: var(--chat-hover); }
+.orca-transcript[data-native-chat-root] [data-native-chat-jump-latest]:hover {
+  background: var(--p2-glass-pill-hover, var(--chat-hover));
+  transform: translateY(-2px) scale(1.05);
+}
+.orca-transcript[data-native-chat-root] [data-native-chat-jump-latest]:active { transform: scale(0.94); }
 .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest]:focus-visible {
   outline: 2px solid var(--p2-ring, var(--focus-ring));
   outline-offset: 2px;
@@ -242,6 +287,67 @@
   .orca-transcript[data-native-chat-root] .worker-notes { min-height: 44px; }
   .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest] { width: 44px; height: 44px; }
   .orca-transcript[data-native-chat-root] .outbox button { min-height: 44px; min-width: 44px; }
+}
+
+/* Floating Liquid Glass composer overlays the live scrolling transcript so messages refract behind it. */
+@media (min-height: 481px) {
+  .orca-transcript[data-native-chat-root] > .contents > [data-native-chat-dock] {
+    position: absolute;
+    inset: auto 0 0 0;
+    z-index: 18;
+    pointer-events: none;
+    background: transparent;
+  }
+  .orca-transcript[data-native-chat-root] > .contents > [data-native-chat-dock] [data-composer-field] {
+    background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--p2-bg) 26%, transparent) 46%, color-mix(in srgb, var(--p2-bg) 82%, transparent) 88%, var(--p2-bg) 100%);
+    pointer-events: none;
+  }
+  .orca-transcript[data-native-chat-root] > .contents > [data-native-chat-dock] :is(.native-chat-composer-card, .composer-slash-menu, .orca-offline, .pivot-warning, .tb-command-note) {
+    pointer-events: auto;
+  }
+  .orca-transcript[data-native-chat-root] [data-native-chat-worker-dock] {
+    margin-bottom: 108px;
+  }
+  [data-right-drawer='task'] .orca-transcript[data-native-chat-root] [data-native-chat-worker-dock] {
+    margin-bottom: 84px;
+  }
+  .orca-transcript[data-native-chat-root] [data-chat-transcript] {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0px, black 14px, black 100%);
+    mask-image: linear-gradient(to bottom, transparent 0px, black 14px, black 100%);
+  }
+  .orca-transcript[data-native-chat-root] [data-chat-transcript] .native-chat-transcript-inset {
+    padding-bottom: calc(168px + var(--native-chat-worker-chip-room, 0px));
+  }
+  .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest] {
+    bottom: 122px;
+  }
+  .orca-transcript[data-native-chat-root]:has([data-native-chat-worker-dock]) [data-native-chat-jump-latest] {
+    bottom: max(48px, var(--native-chat-worker-jump-lift, 48px));
+  }
+}
+
+/* Container-aware conversation layout degradation (drawer / narrow split / compact panes). */
+@container chat-stage (max-width: 460px) {
+  .orca-transcript[data-native-chat-root] [data-native-chat-transcript-column] { gap: 14px; }
+  .orca-transcript[data-native-chat-root] [data-chat-transcript] .native-chat-transcript-inset {
+    padding-top: 14px;
+    padding-inline: 12px;
+  }
+  .orca-transcript[data-native-chat-root] [data-chat-bubble] {
+    max-width: 90%;
+    padding: 9px 12px;
+  }
+  .orca-transcript[data-native-chat-root] .md-code__pre { padding: 8px 10px 10px; }
+  .orca-transcript[data-native-chat-root] .md-table th,
+  .orca-transcript[data-native-chat-root] .md-table td { padding: 6px 8px; font-size: 12px; }
+  .orca-transcript[data-native-chat-root] .pivot-conclusion { padding: 12px 13px; gap: 8px; }
+  .orca-transcript[data-native-chat-root] .chat-activity__details { margin-inline-start: 8px; padding-inline-start: 10px; }
+}
+@container chat-stage (max-width: 360px) {
+  .orca-transcript[data-native-chat-root] [data-native-chat-transcript-column] { gap: 12px; }
+  .orca-transcript[data-native-chat-root] [data-chat-bubble] { max-width: 94%; }
+  .orca-transcript[data-native-chat-root] .chat-activity__latest { display: none; }
+  .orca-transcript[data-native-chat-root] .pivot-conclusion__head { flex-wrap: wrap; row-gap: 4px; }
 }
 
 @media (max-width: 320px) {

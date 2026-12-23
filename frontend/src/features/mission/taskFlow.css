@@ -25,10 +25,11 @@
 .task-progress-strip {
   flex: none;
   margin: 10px 14px 4px;
-  padding: 9px 11px;
+  padding: 11px 13px;
   border: 1px solid var(--trace-line);
-  border-radius: var(--p2-card-radius, 12px);
-  background: var(--trace-subtle);
+  border-radius: var(--p2-card-radius, 14px);
+  background: var(--p2-glass-strong, var(--trace-subtle));
+  box-shadow: var(--p2-card-shadow);
   color: var(--trace-ink);
 }
 .task-progress-strip__headline,
@@ -87,16 +88,23 @@
 .task-progress-strip__live { color: var(--trace-ok); }
 .task-progress-strip__live i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .task-progress-strip__outcome {
+  align-items: flex-start;
   margin: 8px 0 0;
   padding-top: 8px;
   border-top: 1px solid var(--trace-line);
-  color: var(--trace-muted);
-  font-size: 13px;
-  line-height: 1.5;
+  color: var(--trace-ink);
+  font-size: 12.5px;
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
-.task-progress-strip__outcome svg { flex: none; }
-.task-progress-strip__outcome.is-result { color: var(--trace-ok); }
+.task-progress-strip__outcome > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+.task-progress-strip__outcome svg { flex: none; margin-top: 3px; }
+.task-progress-strip__outcome.is-result svg { color: var(--trace-ok); }
 .task-progress-strip__outcome.is-failure { color: var(--trace-danger); }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -336,17 +344,18 @@
 }
 .trace-rail + .trace-node + details + .trace-summary { margin-top: 4px; }
 .trace-summary {
-  display: -webkit-box;
+  display: -webkit-box !important;
   margin: 4px 0 0;
   overflow: hidden;
   color: var(--trace-muted);
   font-size: 13px;
   line-height: 1.55;
+  max-height: 3.1em;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.trace details[open] + .trace-summary { display: block; white-space: pre-wrap; -webkit-line-clamp: unset; }
+.trace details[open] + .trace-summary { display: block !important; max-height: none; white-space: pre-wrap; -webkit-line-clamp: unset; }
 .trace-detail {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

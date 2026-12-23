@@ -65,15 +65,20 @@
   gap: 6px;
   padding: 18px 16px;
   border: 1.5px dashed color-mix(in srgb, var(--p2-field-edge, var(--p2-border)) 88%, var(--p2-muted));
-  border-radius: var(--p2-card-radius, 12px);
-  background: var(--p2-subtle, var(--p2-sidebar));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--p2-subtle, var(--p2-sidebar)) 72%, transparent);
   color: var(--p2-muted);
   font-size: 13px;
   line-height: 1.5;
   white-space: normal;
   text-align: center;
   transition: border-color var(--p2-response, 145ms) var(--p2-ease, ease),
-    background-color var(--p2-response, 145ms) var(--p2-ease, ease);
+    background-color var(--p2-response, 145ms) var(--p2-ease, ease),
+    transform 130ms var(--p2-spring, ease);
+}
+.fb-panel .fb-drop:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--p2-accent) 45%, var(--p2-border));
+  background: color-mix(in srgb, var(--p2-accent) 6%, var(--p2-subtle));
 }
 
 .fb-panel .fb-drop svg.lucide { color: var(--p2-accent); }
@@ -201,11 +206,11 @@
 
 .fb-panel footer span svg.lucide { flex: none; color: var(--p2-muted); }
 .fb-panel .fb-submit { flex: none; min-width: 104px; padding-inline: 16px; }
-.fb-panel .fb-submit:disabled {
+.fb-panel button.p2p-btn.p2p-btn--primary.fb-submit:disabled {
   border-color: var(--p2-border);
   background: var(--p2-subtle);
   color: var(--p2-muted);
-  opacity: 0.78;
+  opacity: 0.88;
   cursor: not-allowed;
 }
 
