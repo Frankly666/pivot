@@ -51,6 +51,9 @@
     border-color var(--p2-response, 145ms) var(--p2-ease, ease);
 }
 
+.plugin-library .pl-tabs button:hover:not([aria-selected='true']) {
+  color: var(--p2-ink);
+}
 .plugin-library .pl-tabs button[aria-selected='true'] {
   border-bottom-color: var(--p2-accent);
   color: var(--p2-ink);
@@ -107,7 +110,7 @@
 
 .plugin-library .pl-search:focus-within {
   border-color: var(--p2-focus-edge, var(--p2-border));
-  box-shadow: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--p2-ring) 14%, transparent);
 }
 
 .plugin-library .pl-search > svg.lucide {

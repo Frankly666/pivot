@@ -58,14 +58,20 @@
   min-height: 36px;
   padding: 7px 10px;
   border: 0;
-  border-radius: var(--p2-radius, 8px);
+  border-radius: 10px;
   background: transparent;
-  color: inherit;
-  font: 400 13px/1.45 var(--p2-font, var(--font-sans, system-ui, sans-serif));
+  color: var(--p2-muted);
+  font: 450 13px/1.45 var(--p2-font, var(--font-sans, system-ui, sans-serif));
   text-align: left;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms var(--p2-ease), color 140ms var(--p2-ease), transform 120ms var(--p2-spring);
 }
+.daily-history .daily-thread:hover:not([aria-current]) {
+  background: var(--p2-hover);
+  color: var(--p2-ink);
+}
+.daily-history .daily-thread:active { transform: scale(0.985); }
 
 .daily-history .daily-thread span {
   min-width: 0;
@@ -133,10 +139,32 @@
   text-overflow: ellipsis;
 }
 
-.daily-main > header button {
+.daily-main > header button,
+.daily-main > header button.p2p-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
   color: var(--p2-muted);
+  box-shadow: none;
+  cursor: pointer;
+  transition: background-color 140ms var(--p2-ease), color 140ms var(--p2-ease), transform 120ms var(--p2-spring);
 }
+.daily-main > header button:hover,
+.daily-main > header button.p2p-btn:hover {
+  background: var(--p2-hover);
+  color: var(--p2-ink);
+}
+.daily-main > header button:active,
+.daily-main > header button.p2p-btn:active { transform: scale(0.94); }
 
 .daily-chat[data-orca-chat] {
   display: flex;

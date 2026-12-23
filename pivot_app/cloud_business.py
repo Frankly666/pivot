@@ -21,7 +21,7 @@ from pivot_app.cloud_caps import (
     _manage_capability as _manage_capability,
     _manage_fields,
 )
-from pivot_app.cloud_executors import _executor_status_snapshot
+from pivot_app.cloud_executors import _executor_status_snapshot, _node_state as _node_state
 from pivot_app.cloud_stream import (
     PROBE_REASON_CODES,
     ProbeError as ProbeError,

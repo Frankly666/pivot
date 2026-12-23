@@ -1,49 +1,52 @@
 /* Single Orca-aligned monochrome palette (light & dark), ported from pivot-preview / e64e37c3.
    Use the shared --p2-* roles so portals and lazy pages inherit the same neutral surface. */
 :root {
-  --p2-switch-shadow: 0 1px 2px rgb(0 0 0 / 20%);
-  --p2-card-shadow: 0 1px 2px rgb(0 0 0 / 6%);
-  --p2-scrim: rgb(0 0 0 / 26%);
+  --p2-switch-shadow: 0 1px 3px rgb(0 0 0 / 24%), 0 0 0 0.5px rgb(0 0 0 / 8%);
+  --p2-card-shadow: 0 1px 2px rgb(20 20 18 / 4%), 0 2px 6px -2px rgb(20 20 18 / 5%);
+  --p2-scrim: rgb(12 13 16 / 34%);
 }
 
 :root[data-material] {
-  --p2-bg: #fafafa;
+  --p2-bg: #f7f6f3;
   --p2-surface: #ffffff;
-  --p2-subtle: #f5f5f5;
-  --p2-hover: #eeeeee;
-  --p2-selected: #e5e5e5;
-  --p2-lane: #f4f4f4;
-  --p2-border: #e5e5e5;
-  --p2-ink: #171717;
-  --p2-muted: #666666;
-  --p2-icon: #4a4a4a;
-  --p2-primary: #111111;
+  --p2-subtle: #f1efea;
+  --p2-hover: #e8e5de;
+  --p2-selected: #dedbd2;
+  --p2-lane: #efede8;
+  --p2-border: #e2dfd7;
+  --p2-ink: #151514;
+  --p2-muted: #595752;
+  --p2-icon: #45433e;
+  --p2-primary: #151514;
   --p2-on-primary: #ffffff;
-  --p2-accent: #4a4a4a;
-  --p2-ring: #525252;
-  --p2-ok: #176b59;
-  --p2-wait: #895114;
-  --p2-danger: #b52d3c;
-  --p2-stroke: 1.8;
-  --p2-radius: 8px;
-  --p2-card-radius: 10px;
-  --p2-panel-radius: 12px;
+  --p2-accent: #1b56c6;
+  --p2-ring: #2563eb;
+  --p2-ok: #0f6e66;
+  --p2-wait: #8c5011;
+  --p2-danger: #bd2838;
+  --p2-stroke: 1.55;
+  --p2-radius: 9px;
+  --p2-card-radius: 14px;
+  --p2-panel-radius: 18px;
+  --p2-composer-radius: 22px;
   --p2-bubble: color-mix(in srgb, var(--p2-ink) 5%, var(--p2-surface));
-  --p2-ease: cubic-bezier(.2, .7, .2, 1);
-  --p2-composer-shadow: 0 2px 6px -2px #0000000e, 0 6px 20px -10px #0000001c;
-  --p2-divider: color-mix(in srgb, var(--p2-border) 72%, var(--p2-surface));
-  --p2-field-edge: color-mix(in srgb, var(--p2-ink) 10%, var(--p2-border));
-  --p2-focus-edge: color-mix(in srgb, var(--p2-ink) 24%, var(--p2-border));
-  --p2-card-edge: color-mix(in srgb, var(--p2-border) 78%, var(--p2-surface));
-  --p2-sidebar: color-mix(in srgb, var(--p2-subtle) 54%, var(--p2-surface));
-  --p2-pressed: color-mix(in srgb, var(--p2-ink) 8%, var(--p2-hover));
-  --p2-scroll-thumb: color-mix(in srgb, var(--p2-muted) 40%, transparent);
-  --p2-bubble-radius: 14px;
-  --p2-card-shadow: none;
-  --p2-popup-shadow: 0 16px 42px -10px #00000030, 0 2px 6px #0000000c, inset 0 1px 0 #ffffff80;
-  --p2-floating: var(--p2-surface);
-  --p2-blur: none;
-  --p2-response: 145ms;
+  --p2-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --p2-spring: cubic-bezier(0.32, 1.18, 0.42, 1);
+  --p2-composer-shadow: 0 1px 2px rgb(20 20 18 / 4%), 0 8px 24px -8px rgb(20 20 18 / 9%), inset 0 1px 0 rgb(255 255 255 / 92%);
+  --p2-composer-focus-shadow: 0 2px 6px rgb(20 20 18 / 5%), 0 12px 32px -10px rgb(27 86 198 / 12%), 0 0 0 3px color-mix(in srgb, var(--p2-ring) 14%, transparent), inset 0 1px 0 rgb(255 255 255 / 96%);
+  --p2-divider: color-mix(in srgb, var(--p2-border) 74%, var(--p2-surface));
+  --p2-field-edge: color-mix(in srgb, var(--p2-ink) 11%, var(--p2-border));
+  --p2-focus-edge: color-mix(in srgb, var(--p2-ring) 46%, var(--p2-border));
+  --p2-card-edge: color-mix(in srgb, var(--p2-border) 82%, var(--p2-surface));
+  --p2-sidebar: color-mix(in srgb, var(--p2-subtle) 64%, var(--p2-bg));
+  --p2-pressed: color-mix(in srgb, var(--p2-ink) 9%, var(--p2-hover));
+  --p2-scroll-thumb: color-mix(in srgb, var(--p2-muted) 34%, transparent);
+  --p2-bubble-radius: 16px;
+  --p2-card-shadow: 0 1px 2px rgb(20 20 18 / 4%), 0 3px 10px -4px rgb(20 20 18 / 5%);
+  --p2-popup-shadow: 0 20px 48px -12px rgb(16 17 20 / 22%), 0 4px 12px -2px rgb(16 17 20 / 8%), inset 0 1px 0 rgb(255 255 255 / 88%);
+  --p2-floating: color-mix(in srgb, var(--p2-surface) 90%, transparent);
+  --p2-blur: saturate(180%) blur(20px);
+  --p2-response: 160ms;
   --p2-selection-ink: var(--p2-ink);
   /* Shared text and edge roles keep portals and lazy settings views aligned. */
   --p2-text-primary: var(--p2-ink);
@@ -51,35 +54,64 @@
   --p2-edge-subtle: color-mix(in srgb, var(--p2-border) 78%, transparent);
 }
 :root.dark[data-material] {
-  --p2-bg: #0a0a0a;
-  --p2-composer-shadow: 0 2px 10px #0002;
-  --p2-scrim: rgb(0 0 0 / 55%);
-  --p2-card-edge: var(--p2-border);
-  --p2-card-shadow: inset 0 1px 0 #ffffff04, 0 2px 4px #0001;
-  --p2-surface: #111111;
-  --p2-subtle: #171717;
-  --p2-hover: #1c1c1c;
-  --p2-selected: #262626;
-  --p2-lane: #0f0f0f;
-  --p2-ink: #eeeeee;
-  --p2-muted: #a3a3a3;
-  --p2-icon: #c4c4c4;
-  --p2-border: #262626;
-  --p2-primary: #ffffff;
-  --p2-on-primary: #0a0a0a;
-  --p2-accent: #d4d4d4;
-  --p2-ring: #d4d4d4;
-  --p2-ok: #83dcb5;
-  --p2-wait: #ffca83;
-  --p2-danger: #ff9c9b;
-  --p2-popup-shadow: 0 12px 40px #0004, 0 1px 4px #0002, inset 0 1px 0 #ffffff0a;
+  --p2-bg: #0b0c0f;
+  --p2-composer-shadow: 0 2px 8px rgb(0 0 0 / 34%), 0 12px 32px -12px rgb(0 0 0 / 56%), inset 0 1px 0 rgb(255 255 255 / 7%);
+  --p2-composer-focus-shadow: 0 4px 14px rgb(0 0 0 / 44%), 0 16px 38px -12px rgb(0 0 0 / 64%), 0 0 0 3px color-mix(in srgb, var(--p2-ring) 20%, transparent), inset 0 1px 0 rgb(255 255 255 / 11%);
+  --p2-scrim: rgb(0 0 0 / 62%);
+  --p2-card-edge: color-mix(in srgb, #ffffff 8%, var(--p2-border));
+  --p2-card-shadow: inset 0 1px 0 rgb(255 255 255 / 5%), 0 2px 8px rgb(0 0 0 / 24%);
+  --p2-surface: #15171e;
+  --p2-subtle: #1c1f29;
+  --p2-hover: #242836;
+  --p2-selected: #2a2f3d;
+  --p2-lane: #101218;
+  --p2-ink: #f2f4f8;
+  --p2-muted: #a2a9ba;
+  --p2-icon: #c6ccd9;
+  --p2-border: #262a37;
+  --p2-primary: #f4f6fa;
+  --p2-on-primary: #0b0c0f;
+  --p2-accent: #8ab4ff;
+  --p2-ring: #7aa8ff;
+  --p2-ok: #6ee7b7;
+  --p2-wait: #fcd34d;
+  --p2-danger: #fda4af;
+  --p2-popup-shadow: 0 22px 52px -10px rgb(0 0 0 / 68%), 0 4px 14px rgb(0 0 0 / 36%), inset 0 1px 0 rgb(255 255 255 / 9%);
+  --p2-floating: color-mix(in srgb, var(--p2-surface) 88%, transparent);
+}
+
+/* 4-System Token Bridge: keep Orca chat, Multica, Legacy, and Portal surfaces strictly aligned. */
+:root[data-material] :is([data-orca-chat], [data-orca-chat-portal]) {
+  --chat-canvas: var(--p2-surface);
+  --chat-pane: var(--p2-bg);
+  --chat-foreground: var(--p2-ink);
+  --chat-foreground-strong: var(--p2-ink);
+  --chat-foreground-faint: var(--p2-muted);
+  --chat-composer-surface: var(--p2-surface);
+  --chat-composer-border: var(--p2-field-edge);
+  --popover: var(--p2-surface);
+  --popover-foreground: var(--p2-ink);
+  --border: var(--p2-border);
+}
+:root[data-material] [data-orca-chat] [data-chat-message='assistant'] {
+  color: var(--p2-ink);
+}
+:root[data-material] [data-orca-chat-panel] [data-worker-dock-pill] {
+  background: var(--p2-surface);
+  color: var(--p2-ink);
+  border: 1px solid var(--p2-border);
+  box-shadow: var(--p2-card-shadow);
+}
+:root[data-material] [data-orca-chat-panel] [data-worker-dock-pill]:hover {
+  background: var(--p2-hover);
+  border-color: var(--p2-field-edge);
 }
 
 /* The reading and typing surfaces stay opaque, including when a popup overlaps them. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   :root[data-material="A"] {
-    --p2-floating: color-mix(in srgb, var(--p2-surface) 96%, transparent);
-    --p2-blur: saturate(108%) blur(10px);
+    --p2-floating: color-mix(in srgb, var(--p2-surface) 90%, transparent);
+    --p2-blur: saturate(180%) blur(20px);
   }
 }
 :root[data-material] :is(.mc-panel .mc-row, .daily-history button, .settings-nav-item,
@@ -123,14 +155,17 @@
 :root[data-material] :is([data-orca-chat-panel] [data-composer-field], .daily) .native-chat-composer-card,
 :root[data-material] .mc-panel .quick-dispatch {
   background: var(--p2-surface);
-  box-shadow: none;
-  transition: box-shadow var(--p2-response) var(--p2-ease), border-color var(--p2-response) var(--p2-ease);
+  box-shadow: var(--p2-composer-shadow);
+  transition: box-shadow 200ms var(--p2-ease), border-color 180ms var(--p2-ease), transform 180ms var(--p2-ease);
   border-color: var(--p2-field-edge);
+  border-radius: var(--p2-composer-radius);
+}
+:root[data-material] .mc-panel .quick-dispatch {
   border-radius: var(--p2-card-radius);
 }
 :root[data-material] .mc-panel .quick-dispatch:has(textarea:focus) {
-  border-color: var(--p2-ring, var(--focus-ring));
-  box-shadow: none !important;
+  border-color: var(--p2-focus-edge);
+  box-shadow: var(--p2-composer-focus-shadow);
 }
 
 :root[data-material] :is(.mc-btn, .pivot-btn, .agent-header-btn, .agent-expand, [data-orca-chat] button):disabled {
@@ -211,11 +246,11 @@
 @supports selector(:has(*)) {
   :root [data-mc="global-super-agent-drawer"] [data-mc="comment-composer"]:has([data-mc="comment-composer-input"]:focus) {
     border-color: var(--p2-focus-edge, var(--p2-border));
-    box-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 0 0 1px color-mix(in srgb, var(--p2-ink) 5%, transparent);
+    box-shadow: var(--p2-composer-focus-shadow);
   }
   :root[data-material] :is([data-orca-chat-panel] [data-composer-field], .daily) .native-chat-composer-card:has(textarea[data-native-chat-composer-input]:focus) {
     border-color: var(--p2-focus-edge, var(--p2-border));
-    box-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 0 0 1px color-mix(in srgb, var(--p2-ink) 5%, transparent);
+    box-shadow: var(--p2-composer-focus-shadow);
   }
 }
 :root [data-mc="global-super-agent-drawer"] textarea[data-mc="comment-composer-input"]:is(:focus, :focus-visible),

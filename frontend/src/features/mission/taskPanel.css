@@ -9,25 +9,25 @@
 .task-model select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .task-model span { max-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.composer-actions { display: flex; gap: 6px; }
+.composer-actions { display: flex; align-items: center; gap: 6px; }
 .composer-actions button {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
   cursor: pointer;
   background: var(--p2-primary, var(--p2-ink, var(--text-primary)));
   color: var(--p2-on-primary, var(--p2-surface, var(--surface)));
-  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease);
+  transition: background-color 150ms var(--p2-ease, ease), box-shadow 160ms var(--p2-ease, ease), transform 130ms var(--p2-spring, ease);
 }
-.composer-actions button:disabled { background: var(--p2-subtle, var(--surface-inset)); color: var(--p2-muted, var(--text-secondary)); cursor: not-allowed; }
-.composer-actions button[data-native-chat-critical-action] { background: var(--p2-hover, var(--surface-hover)); color: var(--p2-ink, var(--text-primary)); }
-.composer-actions button:enabled:hover { background: color-mix(in srgb, var(--p2-primary, var(--p2-ink, var(--text-primary))) 88%, var(--p2-ink, var(--text-primary))); }
-.composer-actions button[data-native-chat-critical-action]:enabled:hover { color: var(--p2-danger, var(--danger)); background: var(--p2-subtle, var(--surface-inset)); }
-.composer-actions button:enabled:active { transform: translateY(1px); }
+.composer-actions button:disabled { background: var(--p2-subtle, var(--surface-inset)); color: var(--p2-muted, var(--text-secondary)); box-shadow: none; cursor: not-allowed; }
+.composer-actions button[data-native-chat-critical-action] { background: color-mix(in srgb, var(--p2-danger) 12%, var(--p2-surface)); color: var(--p2-danger); }
+.composer-actions button:enabled:hover { background: color-mix(in srgb, var(--p2-primary, var(--p2-ink, var(--text-primary))) 88%, var(--p2-accent, var(--p2-ink))); transform: scale(1.04); }
+.composer-actions button[data-native-chat-critical-action]:enabled:hover { color: var(--p2-danger, var(--danger)); background: color-mix(in srgb, var(--p2-danger) 20%, var(--p2-surface)); }
+.composer-actions button:enabled:active { transform: scale(0.92); }
 .composer-actions button:focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: 2px; }
-.composer-actions button > svg { width: 18px; height: 18px; stroke-width: 2; }
+.composer-actions button > svg { width: 17px; height: 17px; stroke-width: 1.85; }
 
 .outbox { align-self: flex-end; max-width: 80%; overflow-wrap: anywhere; }
 .outbox p { white-space: pre-wrap; border-radius: var(--p2-bubble-radius, 12px); padding: 10px 14px; background: var(--p2-bubble, var(--surface-inset)); font-size: 14px; line-height: 1.55; }

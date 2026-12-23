@@ -1,5 +1,5 @@
 import './WorkerModel.css'
-import { Cpu } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
 import { useMemo } from 'react'
 import { buildModelOptions } from '../settings/modelOptionGroups'
 import { shortModelId, type ComposerModelView } from './composerModels'
@@ -35,7 +35,7 @@ export function WorkerModel({ choice, offline }: { choice: WorkerChoice; offline
     options={grouped}
     defaultModel={knownDefault}
     onChange={change}
-    trigger={<><Cpu aria-hidden size={15} /><span className="worker-scope">{scope}</span><span className="worker-selection">{busy ? '保存中…' : selected}</span></>}
+    trigger={<><Sparkles aria-hidden size={14} strokeWidth={1.6} /><span className="worker-scope">{scope}</span><span className="worker-selection">{busy ? '保存中…' : selected}</span></>}
     triggerLabel={`任务执行模型，${scope}${busy ? '保存中…' : selected}`}
     triggerTitle={`Worker 模型 · ${scope}：${selected}，仅用于新建任务`}
     menuLabel="执行模型"

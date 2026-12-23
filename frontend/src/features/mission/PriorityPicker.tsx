@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ChevronDown, Loader2 } from 'lucide-react'
+import { Check, ChevronDown, Loader2 } from 'lucide-react'
 import type { TaskPriority, WorkItemDto } from '../../contracts/api'
 import { uid } from '../../lib/ids'
 import type { ConsoleDispatch } from '../../registry/types'
@@ -75,7 +75,7 @@ export function PriorityPicker({ label, value, automatic, onChange, disabled, bu
       const topEdge = (viewport?.offsetTop ?? 0) + 8
       const rightEdge = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth) - 8
       const bottomEdge = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - 8
-      const width = Math.min(Math.max(rect.width, 184), 248, rightEdge - leftEdge)
+      const width = Math.min(Math.max(rect.width, 212), 260, rightEdge - leftEdge)
       const left = Math.max(leftEdge, Math.min(rect.right - width, rightEdge - width))
       const below = Math.max(0, bottomEdge - rect.bottom - 4)
       const above = Math.max(0, rect.top - topEdge - 4)
@@ -124,11 +124,12 @@ export function PriorityPicker({ label, value, automatic, onChange, disabled, bu
       event.preventDefault()
     }
   }
-  const menu = open && placement ? <div ref={menuRef} id={id} className="priority-menu" role="listbox" aria-label={label}
+  const menu = open && placement ? <div ref={menuRef} id={id} className="priority-menu" data-flip={placement.flip ? 'true' : undefined} role="listbox" aria-label={label}
     onKeyDown={onMenuKey} style={{ position: 'fixed', left: placement.left, top: placement.top, width: placement.width, maxHeight: placement.maxHeight, transform: placement.flip ? 'translateY(-100%)' : undefined }}>
     {options.map((level, index) => <button key={level ?? 'auto'} type="button" role="option" data-index={index} tabIndex={-1}
       data-priority={level ?? 'auto'} aria-selected={index === current} onClick={() => choose(index)}>
       <PriorityIcon priority={level ?? 'auto'} /><span>{level === undefined ? '自动（由系统判断）' : `P${level} ${names[level]}`}</span>
+      {index === current && <Check className="priority-menu__check" size={13} strokeWidth={1.85} aria-hidden="true" />}
     </button>)}
   </div> : null
   return <div ref={rootRef} className={classes} title={label + ' · ' + title} data-priority={value ?? 'auto'}
