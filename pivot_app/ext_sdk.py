@@ -56,19 +56,44 @@ class ExtensionContext:
     def provide(self, name: str, service: Any, *, dispose: Disposer | None = None) -> None:
         self.host.provide(name, service, scope=self.scope, dispose=dispose)
 
-    # -- HTTP Route Helpers (mounted onto user_router under /api/v1/user) --
+    # -- Dynamic Scoped HTTP Routes (hot-mountable & hot-unmountable on /api/v1/user) --
+
+    def _add_route(self, method: str, path: str, **kwargs: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        user_router = self.host.service("user_router")
+        app = self.host.service("app") if self.host.has_service("app") else None
+
+        def _decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
+            if app is None:
+                user_router.add_api_route(path, fn, methods=[method], **kwargs)
+                return fn
+            full_path = f"{user_router.prefix}{path}"
+            deps = list(user_router.dependencies) + list(kwargs.pop("dependencies", ()))
+            tags = list(kwargs.pop("tags", user_router.tags))
+            app.router.add_api_route(full_path, fn, methods=[method], dependencies=deps, tags=tags, **kwargs)
+            mounted_route = app.router.routes[-1]
+            app.openapi_schema = None
+
+            def _remove_route() -> None:
+                if mounted_route in app.router.routes:
+                    app.router.routes.remove(mounted_route)
+                    app.openapi_schema = None
+
+            self.scope.effect(_remove_route, label=f"route:{method}:{full_path}")
+            return fn
+
+        return _decorator
 
     def get(self, path: str, **kwargs: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-        return self.host.service("user_router").get(path, **kwargs)
+        return self._add_route("GET", path, **kwargs)
 
     def post(self, path: str, **kwargs: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-        return self.host.service("user_router").post(path, **kwargs)
+        return self._add_route("POST", path, **kwargs)
 
     def put(self, path: str, **kwargs: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-        return self.host.service("user_router").put(path, **kwargs)
+        return self._add_route("PUT", path, **kwargs)
 
     def delete(self, path: str, **kwargs: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-        return self.host.service("user_router").delete(path, **kwargs)
+        return self._add_route("DELETE", path, **kwargs)
 
     # -- Scoped Hooks & Waterfalls --
 
