@@ -119,8 +119,9 @@ def equipment_labels(ledger: Ledger, session_id: str) -> list[str]:
 
 
 class TurnRunner:
-    def __init__(self, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, *, stream_fn: StreamFn | None = None, stream_for_model: Callable[[str], StreamFn] | None = None, catalog: ModelCatalog | None = None, now_fn: Callable[[], datetime] | None = None) -> None:
+    def __init__(self, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, *, stream_fn: StreamFn | None = None, stream_for_model: Callable[[str], StreamFn] | None = None, catalog: ModelCatalog | None = None, now_fn: Callable[[], datetime] | None = None, host: Any | None = None) -> None:
         self._ledger, self._plugins, self._bus, self._settings = ledger, plugins, bus, settings
+        self._host = host
         self._now_fn = now_fn or shanghai_now  # injectable so tests can pin the date the main brain is told
         self._stream_fn = stream_fn
         self._stream_for_model = stream_for_model or self._live_stream_for_model
@@ -353,6 +354,12 @@ class TurnRunner:
     async def _commit_decision(self, plan, claimed):
         turn_id, owner, attempt = plan.turn_id, plan.owner, plan.attempt
         message = claimed.message
+        if self._host is not None:
+            plan = await self._host.run_waterfall_async(
+                "turn/pre-commit",
+                {"plan": plan, "message": message, "claimed": claimed},
+                lambda payload: payload["plan"],
+            )
         try:
             publication = await asyncio.to_thread(self._ledger.commit_turn, plan)
         except (ValueError,LedgerError) as exc:
@@ -364,6 +371,11 @@ class TurnRunner:
             failure = TurnCommit(turn_id,owner,attempt,reason,
                                  failed=True,batch=claimed.batch,version=claimed.version,failure_kind="ledger")
             publication = await asyncio.to_thread(self._ledger.commit_turn,failure)
+        if self._host is not None:
+            await self._host.emit_async(
+                "turn/post-commit",
+                {"turn_id": turn_id, "session_id": message.session_id, "channel": message.channel, "publication": publication},
+            )
         return publication
 
     async def _renew_while_running(self, turn_id, owner, attempt, running) -> None:

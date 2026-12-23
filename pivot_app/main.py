@@ -16,8 +16,8 @@ from pivot_ai import StreamFn
 from pivot_app.attachments import AttachmentStore
 from pivot_app.api import make_admin_router, make_user_router, make_worker_router
 from pivot_app.executor_catalog import DEFAULT_EXECUTORS
-from pivot_app.features import builtin_feature_plugins
-from pivot_app.host import EffectScope, FeaturePlugin, PluginHost
+from pivot_app.features import HostReceiptPolicy, builtin_feature_plugins
+from pivot_app.host import EffectScope, FeaturePlugin, PluginHost, discover_feature_plugins
 from pivot_app.plugin import PluginRegistry
 from pivot_app.model_catalog import ModelCatalog, console_origin
 from pivot_app.runner import TurnRunner
@@ -43,19 +43,20 @@ def create_app(
     cfg = settings or AppSettings.from_env()
     search_dirs: list[Path] = [cfg.root_dir / "plugins", *cfg.plugin_paths]
     plugins = PluginRegistry(search_dirs, builtin_root=search_dirs[0])
+    host = PluginHost()
     from pivot_app.blobs import verified_blob
     ledger = Ledger(cfg.database_url, plugin_exists=plugins.exists,
                     verify_blob=lambda digest: verified_blob(cfg.artifacts_dir, digest),
-                    release_fence=release_fence, receipt_policy=receipt_policy)
+                    release_fence=release_fence,
+                    receipt_policy=HostReceiptPolicy(host, receipt_policy))
     bus = EventBus()
     terminals = TerminalRegistry()
     catalog = catalog or ModelCatalog(cfg)
-    runner = TurnRunner(ledger, plugins, bus, cfg, stream_fn=stream_fn, stream_for_model=stream_for_model, catalog=catalog)
+    runner = TurnRunner(ledger, plugins, bus, cfg, stream_fn=stream_fn, stream_for_model=stream_for_model, catalog=catalog, host=host)
 
     from pivot_app.local_worker import LocalWorkerSetup
     local_worker = LocalWorkerSetup()
     runner._local_worker = local_worker
-    host = PluginHost()
     runtime = _runtime(cfg, ledger, runner, terminals, host)
     lifespan = _deferred_runtime(runtime, release_fence) if release_fence is not None else runtime
     app = FastAPI(title="Pivot2 Control Plane", version="2.0.0", lifespan=lifespan)
@@ -124,16 +125,18 @@ def create_app(
 
     app.state.host = host
     app.state.executors = DEFAULT_EXECUTORS
-    app.include_router(make_user_router(ledger, plugins, runner, bus, cfg, catalog, terminals, local_worker))
-    app.include_router(make_worker_router(ledger, plugins, bus, cfg, terminals))
-    app.include_router(make_admin_router(ledger, plugins, cfg))
+    user_router = make_user_router(ledger, plugins, runner, bus, cfg, catalog, terminals, local_worker,
+                                   include_builtin_features=False, host=host)
     for key, svc in (
-        ("app", app), ("settings", cfg), ("ledger", ledger), ("plugins", plugins),
-        ("bus", bus), ("catalog", catalog), ("terminals", terminals),
+        ("app", app), ("user_router", user_router), ("settings", cfg), ("ledger", ledger),
+        ("plugins", plugins), ("bus", bus), ("catalog", catalog), ("terminals", terminals),
         ("runner", runner), ("local_worker", local_worker), ("executors", DEFAULT_EXECUTORS),
     ):
         host.provide(key, svc)
-    host.mount_all((*builtin_feature_plugins(), *extra_plugins))
+    host.mount_all((*builtin_feature_plugins(), *discover_feature_plugins(cfg.feature_plugins), *extra_plugins))
+    app.include_router(user_router)
+    app.include_router(make_worker_router(ledger, plugins, bus, cfg, terminals))
+    app.include_router(make_admin_router(ledger, plugins, cfg))
 
     from pivot_app.api.coding_projects import private_web
 

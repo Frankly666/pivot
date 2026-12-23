@@ -82,6 +82,7 @@ class AppSettings:
     model_catalog_timeout: float = 3.0
     model_catalog_limit: int = 200
     plugin_paths: tuple[Path, ...] = ()
+    feature_plugins: tuple[str, ...] = ()
     artifacts_dir: Path | None = None
     attachments_dir: Path | None = None
     attachment_ttl_s: int = 3600

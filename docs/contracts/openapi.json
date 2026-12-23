@@ -2054,6 +2054,30 @@
         "title": "Receipt",
         "type": "object"
       },
+      "ReconcileProposalReq": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Note",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "confirmed_applied",
+              "confirmed_not_applied"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "ReconcileProposalReq",
+        "type": "object"
+      },
       "ResolveGateReq": {
         "additionalProperties": false,
         "properties": {
@@ -4782,6 +4806,92 @@
         ]
       }
     },
+    "/api/v1/user/daily/{thread}/proposals/{proposal_id}/reconcile": {
+      "post": {
+        "operationId": "reconcile_config_proposal_api_v1_user_daily__thread__proposals__proposal_id__reconcile_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "web",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "peer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Peer Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconcileProposalReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reconcile Config Proposal",
+        "tags": [
+          "user"
+        ]
+      }
+    },
     "/api/v1/user/daily/{thread}/stop": {
       "post": {
         "operationId": "stop_api_v1_user_daily__thread__stop_post",
@@ -5287,6 +5397,29 @@
           }
         },
         "summary": "Resolve Gate",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/host/plugins": {
+      "get": {
+        "operationId": "host_plugins_api_v1_user_host_plugins_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Host Plugins Api V1 User Host Plugins Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Host Plugins",
         "tags": [
           "user"
         ]

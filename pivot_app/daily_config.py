@@ -298,6 +298,44 @@ def dismiss_proposal(ledger, bus, settings, sid: str, proposal_id: str) -> dict[
     return _write_proposal(ledger, bus, sid, proposal_id, _update)
 
 
+def reconcile_proposal(
+    ledger, bus, settings, sid: str, proposal_id: str,
+    outcome: Literal["confirmed_applied", "confirmed_not_applied"], note: str = "",
+) -> dict[str, Any]:
+    """Explicit owner reconciliation for proposals stuck in `applying` or `uncertain`.
+
+    Never re-executes side effects automatically: the operator verifies actual host
+    state first, then either seals the proposal as applied or resets it to pending.
+    """
+    if getattr(settings, "cloud_origin", ""):
+        raise LedgerError("forbidden", "云端暂不支持对话配置变更。", status=403)
+    if outcome not in ("confirmed_applied", "confirmed_not_applied"):
+        raise LedgerError("invalid_outcome", "核对结论无效。", status=422)
+    clean_note = note.strip()[:200]
+
+    def _update(_db, block):
+        if block.get("status") not in {"applying", "uncertain"}:
+            raise LedgerError("not_reconcilable", "仅处于执行中或结果未确认的变更卡片支持人工核对恢复。", status=409)
+        now = utcnow().isoformat()
+        restored_summary = block.get("original_summary") or block.get("summary") or ""
+        updated = {k: v for k, v in block.items() if k not in {"operation_id", "original_summary"}}
+        updated["summary"] = restored_summary
+        updated["reconciled_at"] = now
+        updated["reconcile_outcome"] = outcome
+        if clean_note:
+            updated["reconcile_note"] = clean_note
+        if outcome == "confirmed_applied":
+            updated["status"] = "applied"
+            updated["error"] = ""
+            updated["resolved_at"] = now
+        else:
+            updated["status"] = "pending"
+            updated["error"] = ""
+        return updated
+
+    return _write_proposal(ledger, bus, sid, proposal_id, _update)
+
+
 def _apply_once(ctx, sid, proposal_id, *, execute=execute_proposal):
     args = ctx["ledger"], ctx["bus"], sid, proposal_id
     operation = uuid.uuid4().hex

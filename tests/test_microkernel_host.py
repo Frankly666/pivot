@@ -277,3 +277,189 @@ def test_claim_job_uses_inflight_partial_index_without_messages_seq_scan(databas
         assert "Seq Scan on messages" not in plan, plan
     finally:
         ledger.dispose()
+
+
+class _SampleDiscoveredPlugin:
+    name = "sample-discovered"
+    requires = ("user_router",)
+
+    def setup(self, host: PluginHost, scope: EffectScope) -> None:
+        router = host.service("user_router")
+
+        @router.get("/ext/discovered")
+        def _discovered():
+            return {"ok": True, "source": "env"}
+
+
+def test_discover_feature_plugins_and_host_introspection(database: str, tmp_path):
+    """Proves third-party plugins load declaratively via AppSettings.feature_plugins with zero kernel edits."""
+    from fastapi.testclient import TestClient
+    from pivot_app.host import discover_feature_plugins
+    from pivot_app.main import create_app
+    from pivot_app.settings import AppSettings
+
+    spec = f"{__name__}:_SampleDiscoveredPlugin"
+    loaded = discover_feature_plugins((spec,))
+    assert [p.name for p in loaded] == ["sample-discovered"]
+
+    cfg = AppSettings(
+        database_url=database,
+        admin_token="t",
+        model_gateway_url="http://127.0.0.1:9",
+        model_api_key="k",
+        router_model="fake/model",
+        root_dir=Path(__file__).resolve().parents[1],
+        artifacts_dir=tmp_path / "blobs",
+        use_fake_router=True,
+        feature_plugins=(spec,),
+    )
+    app = create_app(cfg)
+    with TestClient(app) as client:
+        ext_resp = client.get("/api/v1/user/ext/discovered")
+        assert ext_resp.status_code == 200
+        assert ext_resp.json() == {"ok": True, "source": "env"}
+
+        meta = client.get("/api/v1/user/host/plugins").json()
+        mounted = {item["name"] for item in meta["plugins"]}
+        assert {"core-loops", "executors", "capabilities", "takeover", "feedback", "schedules", "sample-discovered"} <= mounted
+
+
+def test_host_receipt_policy_waterfall_and_turn_hooks(database: str, tmp_path):
+    """Plugins intercept receipts and turn commits via PluginHost waterfalls without editing kernel."""
+    from dataclasses import replace
+    from fastapi.testclient import TestClient
+    from pivot_app.main import create_app
+    from pivot_app.settings import AppSettings
+    from pivot_ledger.types import TaskSpec, WorkerEventKind, WorkerEventV2, utcnow
+
+    post_events: list[dict] = []
+
+    class _PolicyAndTurnPlugin:
+        name = "policy-turn-interceptor"
+        requires = ("ledger",)
+
+        def setup(self, host: PluginHost, scope: EffectScope) -> None:
+            def _block_secret_receipt(payload, nxt):
+                if "SECRET_MARKER" in str(payload.get("summary", "")):
+                    return "waterfall_blocked_secret"
+                return nxt()
+
+            def _tag_turn(payload, nxt):
+                plan = payload["plan"]
+                return replace(plan, reply=plan.reply + " [plugin-tagged]")
+
+            host.waterfall("receipt/check", _block_secret_receipt, priority=10, plugin=self.name, scope=scope)
+            host.waterfall("turn/pre-commit", _tag_turn, priority=10, plugin=self.name, scope=scope)
+            host.on("turn/post-commit", lambda ev: post_events.append(ev), plugin=self.name, scope=scope)
+
+    cfg = AppSettings(
+        database_url=database,
+        admin_token="t",
+        model_gateway_url="http://127.0.0.1:9",
+        model_api_key="k",
+        router_model="fake/model",
+        root_dir=Path(__file__).resolve().parents[1],
+        artifacts_dir=tmp_path / "blobs",
+        use_fake_router=True,
+    )
+    app = create_app(cfg, extra_plugins=(_PolicyAndTurnPlugin(),))
+    with TestClient(app) as client:
+        # 1) ReceiptPolicy waterfall intercepts worker receipt without modifying pivot_ledger.
+        ledger = app.state.ledger
+        code = ledger.create_join_code(ttl_s=600, uses=1)
+        wid = ledger.enroll(code, "w1", {"os": "linux", "executor:claude-code": "1"}, 2).worker_id
+        ledger.create_task("k_wf", TaskSpec("标题", "目标", "research"))
+        claim = ledger.claim_job(wid, 1)
+        ack = ledger.ingest_event(wid, WorkerEventV2(
+            event_id="evt_wf_1", job_id=claim.job_id, fencing_token=claim.envelope["fencing_token"],
+            kind=WorkerEventKind.COMPLETED, occurred_at=utcnow(),
+            summary="包含 SECRET_MARKER 的回执", detail={"headline": "结论", "points": ["1"]},
+            lease_token=claim.lease_token,
+        ))
+        assert ack.status == "rejected_receipt"
+        assert ack.reason == "waterfall_blocked_secret"
+
+        # 2) turn/pre-commit & turn/post-commit hooks run around real TurnRunner commit.
+        import asyncio
+        runner = app.state.runner
+        msg = ledger.accept_message("user:primary", "cm_hook_1", "你好", channel="web")
+        asyncio.run(runner.process(msg.turn_id, session_id="user:primary", channel="web"))
+        assert len(post_events) >= 1
+        assert post_events[-1]["turn_id"] == msg.turn_id
+        msgs = client.get("/api/v1/user/messages").json()
+        assistant_texts = [m["text"] for m in msgs if m["role"] == "assistant"]
+        assert any("[plugin-tagged]" in t for t in assistant_texts)
+
+
+def test_daily_proposal_reconcile_recovers_stuck_applying_and_uncertain(database: str, tmp_path):
+    """Explicit owner reconciliation safely recovers stuck applying/uncertain Daily proposals."""
+    from fastapi.testclient import TestClient
+    from pivot_app.main import create_app
+    from pivot_app.settings import AppSettings
+    from pivot_ledger import schema as S
+    from pivot_ledger.types import sha256_text, utcnow
+
+    cfg = AppSettings(
+        database_url=database,
+        admin_token="t",
+        model_gateway_url="http://127.0.0.1:9",
+        model_api_key="k",
+        router_model="fake/model",
+        root_dir=Path(__file__).resolve().parents[1],
+        artifacts_dir=tmp_path / "blobs",
+        use_fake_router=True,
+    )
+    app = create_app(cfg)
+    thread = "11111111-1111-4111-8111-111111111111"
+    sid = "daily:" + sha256_text("user:primary") + ":" + thread
+    with app.state.ledger._tx() as db:
+        now = utcnow()
+        db.add(S.Session(session_id=sid, channel="web", created_at=now, updated_at=now))
+        db.add(S.Message(
+            id="msg_prop_1", session_id=sid, channel="web", client_message_id="cm_p1",
+            role="assistant", text="已生成变更卡", status="done", created_at=now,
+            blocks=[
+                {
+                    "kind": "config_proposal", "id": "prop_stuck_1", "action": "setup_local_worker",
+                    "status": "applying", "operation_id": "op_dead",
+                    "original_summary": "原始摘要", "summary": "正在应用变更。原始摘要",
+                    "payload": {}, "sha256": "a" * 64,
+                },
+                {
+                    "kind": "config_proposal", "id": "prop_uncertain_2", "action": "add_builtin_skill",
+                    "status": "uncertain", "error": "timeout",
+                    "summary": "执行结果未确认。添加技能", "payload": {}, "sha256": "b" * 64,
+                },
+            ],
+        ))
+
+    with TestClient(app) as client:
+        # 1) Stuck applying -> confirmed_not_applied resets safely to pending for manual retry/dismiss.
+        r1 = client.post(
+            f"/api/v1/user/daily/{thread}/proposals/prop_stuck_1/reconcile",
+            json={"outcome": "confirmed_not_applied", "note": "已核对本机未写入"},
+        )
+        assert r1.status_code == 200
+        body1 = r1.json()
+        assert body1["status"] == "pending"
+        assert body1["summary"] == "原始摘要"
+        assert "operation_id" not in body1
+        assert body1["reconcile_outcome"] == "confirmed_not_applied"
+
+        # 2) Reconciling a non-stuck proposal returns 409.
+        r_dup = client.post(
+            f"/api/v1/user/daily/{thread}/proposals/prop_stuck_1/reconcile",
+            json={"outcome": "confirmed_applied"},
+        )
+        assert r_dup.status_code == 409
+
+        # 3) Uncertain -> confirmed_applied seals cleanly as applied without re-execution.
+        r2 = client.post(
+            f"/api/v1/user/daily/{thread}/proposals/prop_uncertain_2/reconcile",
+            json={"outcome": "confirmed_applied", "note": "已核对技能已存在"},
+        )
+        assert r2.status_code == 200
+        body2 = r2.json()
+        assert body2["status"] == "applied"
+        assert body2["reconcile_outcome"] == "confirmed_applied"
+        assert body2["resolved_at"]

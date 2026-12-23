@@ -49,6 +49,12 @@ class CloudStop(BaseModel):
     turn_id: str = Field(min_length=1, max_length=128)
 
 
+class ReconcileProposalReq(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    outcome: Literal["confirmed_applied", "confirmed_not_applied"]
+    note: str = Field(default="", max_length=200)
+
+
 def _call(fn, *args, **kwargs):
     try:
         return fn(*args, **kwargs)
@@ -161,6 +167,12 @@ def _register_proposals(router, ledger, bus, settings, scope, local_write_only, 
         local_write_only()
         from pivot_app.daily_config import dismiss_proposal
         return call(dismiss_proposal, ledger, bus, settings, sid, proposal_id)
+
+    @router.post('/daily/{thread}/proposals/{proposal_id}/reconcile')
+    def reconcile_config_proposal(proposal_id: str, req: ReconcileProposalReq, sid=Depends(scope)):
+        local_write_only()
+        from pivot_app.daily_config import reconcile_proposal
+        return call(reconcile_proposal, ledger, bus, settings, sid, proposal_id, req.outcome, req.note)
 
 
 def register(router, ledger, runner, bus, settings, owner, call, abort, *, catalog=None, plugins=None, local_worker=None):

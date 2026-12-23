@@ -48,3 +48,11 @@ def test_microkernel_seams_stay_isolated_and_pure():
     for path in (ROOT / 'pivot_cloud').rglob('*.py'):
         mods = set(imports(ast.parse(path.read_text())))
         assert not {'pivot_ledger', 'pivot_worker', 'pivot_app'} & mods, path
+
+    # Core ledger domain files must stay isolated from optional extension storage (feedback/schedules).
+    core_ledger = ('api.py', 'guard.py', 'coordination.py', 'schema.py', 'views.py',
+                   'turn_commit.py', 'policy.py', 'placement.py', 'types.py')
+    for rel in core_ledger:
+        src = (ROOT / 'pivot_ledger' / rel).read_text()
+        assert 'pivot_ledger.feedback' not in src and 'from .feedback' not in src, rel
+        assert 'pivot_ledger.schedules' not in src and 'from .schedules' not in src, rel

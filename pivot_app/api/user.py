@@ -367,7 +367,11 @@ def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRe
         return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type"))
 
 
-def make_user_router(ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, settings: AppSettings, catalog: ModelCatalog | None = None, terminals: Any | None = None, local_worker=None) -> APIRouter:
+def make_user_router(
+    ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, settings: AppSettings,
+    catalog: ModelCatalog | None = None, terminals: Any | None = None, local_worker=None,
+    *, include_builtin_features: bool = True, host: Any | None = None,
+) -> APIRouter:
     def owner_scope(connection: HTTPConnection):
         private_web(connection, settings)
 
@@ -379,26 +383,31 @@ def make_user_router(ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner
         def coding_projects() -> dict[str, list[str]]:
             return {"keys": sorted(projects)}
 
+    @router.get("/host/plugins")
+    def host_plugins() -> dict[str, Any]:
+        if host is None:
+            return {"plugins": [], "services": [], "events": [], "waterfalls": []}
+        return host.introspect()
+
     _register_chat_routes(router, ledger, plugins, runner, bus, settings, catalog=catalog, local_worker=local_worker)
     _register_attachment_routes(router, ledger, settings)
     _register_task_routes(router, ledger, plugins, bus, settings, bind(bus, ledger, plugins), runner)
     _register_config_routes(router, ledger, plugins, bus, settings, catalog)
-    from pivot_app.api.executors import register_executor_routes
-    from pivot_app.api.takeover import register_takeover_routes
-    from pivot_app.terminals import TerminalRegistry
+    if include_builtin_features:
+        from pivot_app.api.capabilities import register_capability_routes
+        from pivot_app.api.conversation_drafts import register_conversation_drafts
+        from pivot_app.api.executors import register_executor_routes
+        from pivot_app.api.git_evidence import register_owner_git_evidence
+        from pivot_app.api.schedules import register_schedules
+        from pivot_app.api.takeover import register_takeover_routes
+        from pivot_app.api.workflow_imports import register_workflow_imports
+        from pivot_app.terminals import TerminalRegistry
 
-    register_executor_routes(router, ledger, settings, catalog, local_worker)
-    from pivot_app.api.capabilities import register_capability_routes
-    from pivot_app.api.conversation_drafts import register_conversation_drafts
-    from pivot_app.api.workflow_imports import register_workflow_imports
-
-    register_capability_routes(router, ledger, plugins, settings)
-    register_conversation_drafts(router, ledger, settings, plugins)
-    register_workflow_imports(router, ledger, plugins, settings)
-    from pivot_app.api.schedules import register_schedules
-    register_schedules(router, ledger, settings)
-    from pivot_app.api.git_evidence import register_owner_git_evidence
-
-    register_owner_git_evidence(router, ledger, settings)
-    register_takeover_routes(router, ledger, settings, terminals or TerminalRegistry())
+        register_executor_routes(router, ledger, settings, catalog, local_worker)
+        register_capability_routes(router, ledger, plugins, settings)
+        register_conversation_drafts(router, ledger, settings, plugins)
+        register_workflow_imports(router, ledger, plugins, settings)
+        register_schedules(router, ledger, settings)
+        register_owner_git_evidence(router, ledger, settings)
+        register_takeover_routes(router, ledger, settings, terminals or TerminalRegistry())
     return router

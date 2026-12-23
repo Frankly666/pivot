@@ -9,6 +9,8 @@ through one reversible contract without bloating `pivot_ledger` or `main.py`.
 from __future__ import annotations
 
 import asyncio
+import importlib
+import importlib.metadata
 import inspect
 import logging
 from collections.abc import Awaitable, Callable, Iterable
@@ -206,6 +208,12 @@ class PluginHost:
         for entry in list(self._events.get(event, ())):
             entry.handler(*args, **kwargs)
 
+    async def emit_async(self, event: str, *args: Any, **kwargs: Any) -> None:
+        for entry in list(self._events.get(event, ())):
+            res = entry.handler(*args, **kwargs)
+            if inspect.isawaitable(res):
+                await res
+
     def waterfall(self, hook: str, handler: Callable[..., Any], *, priority: int = 100,
                   plugin: str = "host", scope: EffectScope | None = None) -> Disposer:
         self._seq += 1
@@ -233,6 +241,38 @@ class PluginHost:
             )
 
         return invoke(0, payload)
+
+    async def run_waterfall_async(self, hook: str, payload: Any, default: Callable[[Any], Any]) -> Any:
+        chain = list(self._waterfalls.get(hook, ()))
+
+        async def invoke(idx: int, current: Any) -> Any:
+            if idx >= len(chain):
+                res = default(current)
+                return await res if inspect.isawaitable(res) else res
+
+            async def _next(next_val: Any = None) -> Any:
+                return await invoke(idx + 1, current if next_val is None else next_val)
+
+            res = chain[idx].handler(current, _next)
+            return await res if inspect.isawaitable(res) else res
+
+        return await invoke(0, payload)
+
+    def introspect(self) -> dict[str, Any]:
+        return {
+            "plugins": [
+                {
+                    "name": name,
+                    "requires": list(self._plugins[name].requires),
+                    "provides": list(getattr(self._plugins[name], "provides", ())),
+                }
+                for name in self._mount_order
+                if name in self._plugins
+            ],
+            "services": list(self.services()),
+            "events": sorted(k for k, v in self._events.items() if v),
+            "waterfalls": sorted(k for k, v in self._waterfalls.items() if v),
+        }
 
     # -- Topological Plugin Lifecycle --
 
@@ -328,3 +368,29 @@ def _topo_sort(pending: dict[str, FeaturePlugin], *, available: set[str]) -> lis
     for name in sorted(pending):
         visit(name)
     return order
+
+
+def _materialize_plugin(obj: Any, source: str) -> FeaturePlugin:
+    candidate = obj() if isinstance(obj, type) or (callable(obj) and not isinstance(obj, FeaturePlugin)) else obj
+    if not isinstance(candidate, FeaturePlugin):
+        raise TypeError(f"feature plugin from '{source}' must implement FeaturePlugin protocol")
+    return candidate
+
+
+def discover_feature_plugins(specs: Iterable[str] = ()) -> tuple[FeaturePlugin, ...]:
+    """Load external FeaturePlugins from Python entry_points and declarative module:attr specs."""
+    loaded: list[FeaturePlugin] = []
+    eps = importlib.metadata.entry_points()
+    group = eps.select(group="pivot.feature_plugins") if hasattr(eps, "select") else eps.get("pivot.feature_plugins", ())
+    for ep in sorted(group, key=lambda item: item.name):
+        loaded.append(_materialize_plugin(ep.load(), f"entry_point:{ep.name}"))
+
+    for raw in (part.strip() for part in specs):
+        if not raw:
+            continue
+        mod_name, sep, attr = raw.partition(":")
+        if not sep or not mod_name or not attr:
+            raise ValueError(f"invalid feature plugin spec '{raw}': expected 'module:attr'")
+        mod = importlib.import_module(mod_name)
+        loaded.append(_materialize_plugin(getattr(mod, attr), raw))
+    return tuple(loaded)
