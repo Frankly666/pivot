@@ -15,6 +15,7 @@ import os
 import platform
 import plistlib
 import re
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -37,7 +38,7 @@ _VERSION_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}")
 INCLUDE_PREFIXES = (
     "pivot_ai", "pivot_app", "pivot_cloud", "pivot_im", "pivot_ledger",
     "pivot_loop", "pivot_release_update", "pivot_tools", "pivot_worker",
-    "deploy", "migrations", "plugins", "agent", "skills", "frontend/dist",
+    "deploy", "migrations", "plugins", "extensions", "agent", "skills", "frontend/dist",
 )
 INCLUDE_FILES = ("pyproject.toml", "alembic.ini")
 REQUIRED_MEMBERS = frozenset({
@@ -417,6 +418,42 @@ def render_service_unit(
     raise SlotError(f"unsupported target platform: {plat}")
 
 
+_SSH_HOST_RE = re.compile(r"[A-Za-z0-9._@:-]{1,128}")
+
+
+def plan_remote_deploy(
+    ssh_target: str,
+    remote_base: str,
+    archive_path: Path,
+    manifest_path: Path,
+    *,
+    build_id: str,
+    health_url: str | None = None,
+    remote_python: str = "python3",
+) -> list[list[str]]:
+    """Return the exact ordered command plan for atomic remote CVM deployment."""
+    _require(_SSH_HOST_RE.fullmatch(ssh_target) is not None and not ssh_target.startswith("-"), f"invalid_ssh_target:{ssh_target}")
+    _require(bool(remote_base) and not remote_base.startswith("-") and ".." not in Path(remote_base).parts, f"invalid_remote_base:{remote_base}")
+    _require(_BUILD_RE.fullmatch(build_id) is not None, f"invalid_build_id:{build_id}")
+    stage = f"{remote_base.rstrip('/')}/incoming/{build_id[:12]}"
+    rem_archive = f"{stage}/{archive_path.name}"
+    rem_manifest = f"{stage}/{manifest_path.name}"
+    health_arg = f" --health-url {shlex.quote(health_url)}" if health_url else ""
+    remote_cmd = (
+        f"set -euo pipefail; "
+        f"cd {shlex.quote(remote_base)} && "
+        f"{shlex.quote(remote_python)} -m deploy.slot_engine install "
+        f"--base {shlex.quote(remote_base)} --archive {shlex.quote(rem_archive)} --manifest {shlex.quote(rem_manifest)} && "
+        f"{shlex.quote(remote_python)} -m deploy.slot_engine activate "
+        f"--base {shlex.quote(remote_base)} --build {shlex.quote(build_id)}{health_arg}"
+    )
+    return [
+        ["ssh", ssh_target, f"mkdir -p {shlex.quote(stage)}"],
+        ["scp", str(archive_path), str(manifest_path), f"{ssh_target}:{stage}/"],
+        ["ssh", ssh_target, remote_cmd],
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="pivot slot", description="Cross-platform atomic slot release engine")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -449,6 +486,14 @@ def main(argv: list[str] | None = None) -> int:
     p_unit.add_argument("--port", type=int, default=8441)
     p_unit.add_argument("--host", default="127.0.0.1")
 
+    p_dep = sub.add_parser("deploy", help="Build locally and atomically deploy to a CVM host over SSH")
+    p_dep.add_argument("--repo", default=".")
+    p_dep.add_argument("--ssh", required=True)
+    p_dep.add_argument("--base", required=True)
+    p_dep.add_argument("--health-url", default=None)
+    p_dep.add_argument("--remote-python", default="python3")
+    p_dep.add_argument("--dry-run", action="store_true")
+
     args = parser.parse_args(argv)
     if args.cmd == "build":
         archive, manifest_path, meta = build_archive(Path(args.repo), Path(args.out), version=args.version)
@@ -474,6 +519,20 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"# {filename}\n{content}", end="")
         return 0
+    if args.cmd == "deploy":
+        with tempfile.TemporaryDirectory(prefix="pivot-deploy-") as tmp:
+            archive, manifest_path, meta = build_archive(Path(args.repo), Path(tmp))
+            commands = plan_remote_deploy(
+                args.ssh, args.base, archive, manifest_path,
+                build_id=meta["build_id"], health_url=args.health_url, remote_python=args.remote_python,
+            )
+            if args.dry_run:
+                print(json.dumps({"dry_run": True, "build_id": meta["build_id"], "commands": commands}, indent=2))
+                return 0
+            for cmd in commands:
+                subprocess.run(cmd, check=True)
+            print(json.dumps({"deployed": True, "ssh": args.ssh, "base": args.base, "build_id": meta["build_id"]}, indent=2))
+            return 0
     return 1
 
 

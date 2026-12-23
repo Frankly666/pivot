@@ -30,11 +30,15 @@ export interface RailEntry {
   touchIcon?: LucideIcon
   mount: View<{ close: (notice?: string) => void }>
 }
+export interface StatusBarSlotProps {
+  readonly connected?: boolean
+  readonly paused?: boolean
+}
 export interface StatusBarEntry {
   id: string
   title: string
   order: number
-  mount: View<ScreenProps>
+  mount: View<StatusBarSlotProps>
 }
 export interface CardActionEntry {
   id: string

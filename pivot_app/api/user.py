@@ -64,16 +64,20 @@ def _owned_task(ledger: Ledger, task_id: str, session_id: str) -> S.Task:
         return task
 
 
+def _cloud_restricted(settings: Any) -> bool:
+    return bool(getattr(settings, "cloud_restricted", getattr(settings, "cloud_origin", "")))
+
+
 def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, router_settings: AppSettings, *, catalog: ModelCatalog | None = None, local_worker=None) -> None:
     @router.post("/messages", response_model=MessageReceipt)
     async def post_message(req: PostMessageReq, bg: BackgroundTasks, request: Request) -> dict[str, Any]:
         if req.text.lstrip().startswith(("/安装", "/确认安装")):
             raise HTTPException(422, "请使用工作台的私有能力预览入口。")
-        if router_settings.cloud_origin and req.task_ref:
+        if _cloud_restricted(router_settings) and req.task_ref:
             raise HTTPException(403, "请在云端工作台发起独立对话，当前不支持任务续作")
-        if router_settings.cloud_origin and req.worker_model:
+        if _cloud_restricted(router_settings) and req.worker_model:
             raise HTTPException(403, "云端 Worker 仅使用已验证的模型")
-        if router_settings.cloud_origin and (req.channel != "web" or req.peer_id is not None):
+        if _cloud_restricted(router_settings) and (req.channel != "web" or req.peer_id is not None):
             raise HTTPException(403, "云端工作台仅接受主人 Web 会话")
         pin = choose_project(request, router_settings, req)
         sid = derive_session_id(req.channel, req.peer_id)
@@ -105,7 +109,7 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
         # Legacy stream access is unchanged. Only explicitly opted-in, local,
         # same-origin owner connections may receive the new transient facts.
         include_activity = False
-        if (work_activity and not once and not router_settings.cloud_origin
+        if (work_activity and not once and not _cloud_restricted(router_settings)
                 and channel == "web" and sid == "user:primary"
                 and request.headers.get("sec-fetch-site") in (None, "same-origin")):
             try:
@@ -315,7 +319,7 @@ def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRe
 
     @router.put("/preferences", response_model=dict[str, str | None])
     def put_preferences(body: dict[str, str | None]) -> dict[str, Any]:
-        if settings.cloud_origin and any(k == "model" or k.startswith("model.") for k in body):
+        if _cloud_restricted(settings) and any(k == "model" or k.startswith("model.") for k in body):
             raise HTTPException(403, "请在云端设置中验证模型")
         for k, v in body.items():
             ledger.remember(f"pref_{uuid.uuid4().hex[:10]}", k, v)
@@ -335,7 +339,7 @@ def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRe
     @router.put("/settings", response_model=SettingsDto)
     def put_settings(body: SettingsReq, x_command_id: str = Header(default="")) -> dict[str, Any]:
         cid = x_command_id or f"cmd_{uuid.uuid4().hex[:12]}"
-        if settings.cloud_origin and "model" in body.model_fields_set:
+        if _cloud_restricted(settings) and "model" in body.model_fields_set:
             raise HTTPException(403, "请在云端设置中验证模型")
         return _update_settings(ledger, bus, settings, catalog, body, cid)
 

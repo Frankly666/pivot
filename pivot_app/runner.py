@@ -132,7 +132,7 @@ class TurnRunner:
         self._closing = False
         self._owner = f"runner_{uuid.uuid4().hex[:12]}"
         self._catalog = catalog or ModelCatalog(settings)
-        self._cloud = bool(getattr(settings, "cloud_origin", ""))
+        self._cloud = bool(getattr(settings, "cloud_restricted", getattr(settings, "cloud_origin", "")))
 
     def _live_stream_for_model(self, model: str) -> StreamFn:
         if self._cloud:

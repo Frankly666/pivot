@@ -1,5 +1,7 @@
+import { Suspense } from 'react'
 import { CircleDashed, Cpu, Radio, Server, Unplug } from 'lucide-react'
 import type { ConsoleState } from '../../lib/store'
+import { useViews } from '../../registry/plugins'
 import type { ShellChrome } from '../../registry/types'
 import { WORKER_CLASSES } from '../settings/executorCatalog'
 import { nodeIssue, reportsAdapter } from '../settings/workerReadiness'
@@ -95,6 +97,7 @@ export function DesktopStatusBar({
   const Item = onOpenSettingsPane ? 'button' : 'span'
   const action = onOpenSettingsPane ? { type: 'button' as const, onClick: () => onOpenSettingsPane('executors') } : {}
   const hint = onOpenSettingsPane ? ' · 打开执行器与模型设置' : ''
+  const { statusBar } = useViews()
 
   return (
     <footer className="desktop-status" aria-label="工作台状态">
@@ -116,6 +119,14 @@ export function DesktopStatusBar({
           <bdi>{modelLabel}</bdi>
         </Item>
       </>}
+      {statusBar.map(slot => {
+        const SlotView = slot.mount
+        return (
+          <span key={slot.id} className="desktop-status__item" data-status-slot={slot.id} title={slot.title}>
+            <Suspense fallback={null}><SlotView connected={view.connected} paused={view.paused} /></Suspense>
+          </span>
+        )
+      })}
     </footer>
   )
 }

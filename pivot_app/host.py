@@ -131,6 +131,8 @@ class PluginHost:
         self._scopes: dict[str, EffectScope] = {}
         self._mount_order: list[str] = []
         self._runtime_hooks: list[tuple[str, Callable[[EffectScope], Any]]] = []
+        self._diagnostics: list[dict[str, Any]] = []
+        self._manifests: list[dict[str, Any]] = []
         self._seq = 0
         self.root_scope = EffectScope("host")
 
@@ -258,6 +260,12 @@ class PluginHost:
 
         return await invoke(0, payload)
 
+    def record_manifest(self, manifest: dict[str, Any]) -> None:
+        self._manifests.append(dict(manifest))
+
+    def record_diagnostic(self, name: str, *, status: str, error: str = "", source: str = "extension") -> None:
+        self._diagnostics.append({"name": name, "status": status, "error": error, "source": source})
+
     def introspect(self) -> dict[str, Any]:
         return {
             "plugins": [
@@ -269,6 +277,8 @@ class PluginHost:
                 for name in self._mount_order
                 if name in self._plugins
             ],
+            "extensions": list(self._manifests),
+            "diagnostics": list(self._diagnostics),
             "services": list(self.services()),
             "events": sorted(k for k, v in self._events.items() if v),
             "waterfalls": sorted(k for k, v in self._waterfalls.items() if v),
@@ -302,6 +312,20 @@ class PluginHost:
             for name in reversed(mounted):
                 self._rollback_sync(name)
             raise
+        return tuple(mounted)
+
+    def mount_safe(self, plugins: Iterable[FeaturePlugin], *, source: str = "extension") -> tuple[str, ...]:
+        """Mount external plugins with per-plugin fault isolation so one bad extension cannot brick the host."""
+        mounted: list[str] = []
+        for plugin in plugins:
+            name = getattr(plugin, "name", "<unnamed>")
+            try:
+                self.mount_all((plugin,))
+                mounted.append(name)
+            except Exception as exc:
+                self._rollback_sync(name)
+                logger.warning("isolated extension '%s' failed to mount: %s", name, exc)
+                self.record_diagnostic(name, status="error", error=str(exc)[:240], source=source)
         return tuple(mounted)
 
     def _rollback_sync(self, name: str) -> None:

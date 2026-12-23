@@ -82,11 +82,15 @@ class MyBillingPlugin:
 ```
 
 Register it without touching Pivot core:
-- **Option A (Package)**: Declare `[project.entry-points."pivot.feature_plugins"]` in your package's `pyproject.toml`.
-- **Option B (Config)**: Add `"my_pkg.billing:MyBillingPlugin"` to `AppSettings.feature_plugins`.
-- **Option C (Tests/Embedding)**: Pass `create_app(cfg, extra_plugins=(MyBillingPlugin(),))`.
+- **Option A (Zero-Config Drop-in — Fastest)**: Run `./pivot plugin new my-extension` to generate `extensions/my-extension/` (`plugin.toml`, `backend.py`, `frontend.ts`, `test_plugin.py`). Both backend `FeaturePlugin` and frontend `UIPluginBundle` auto-discover on next start with fault isolation!
+- **Option B (Python Package)**: Declare `[project.entry-points."pivot.feature_plugins"]` in your package's `pyproject.toml`.
+- **Option C (Config / Tests)**: Add `"my_pkg.billing:MyBillingPlugin"` to `AppSettings.feature_plugins`, or pass `create_app(cfg, extra_plugins=(MyBillingPlugin(),))`.
 
-Inspect mounted plugins, services, and active hooks at runtime via `GET /api/v1/user/host/plugins`.
+Inspect mounted plugins, drop-in extensions, diagnostics, services, and active hooks at runtime via `GET /api/v1/user/host/plugins` or in the UI under **插件 → 微内核扩展**.
+
+## 3b. Plugging In a New Worker Execution Backend (Zero Worker Edits)
+
+Register a 5th execution backend (e.g. DSH headless, OpenCode, Aider) via `pivot_worker.registry.register_executor_plugin(name, adapter)`, Python `entry_points(group="pivot.worker_executors")`, or a declarative `executor.toml`.
 
 ## 4. Plugging In a New Frontend Capability (Zero Core Edits)
 
@@ -132,4 +136,9 @@ Both CVM Linux (primary production workbench) and macOS (local dev & fallback) s
 # 5. Generate native supervisor unit (systemd on CVM Linux, launchd on macOS)
 ./pivot slot service-unit --base /srv/pivot2 --platform linux   # CVM
 ./pivot slot service-unit --base /srv/pivot2 --platform darwin  # macOS
+
+# 6. One-command atomic deploy from Mac to CVM over SSH (supports --dry-run)
+./pivot slot deploy --ssh ubuntu@your-cvm --base /srv/pivot2 --health-url http://127.0.0.1:8441/api/health
 ```
+
+Set `"owner_workbench": true` in CVM gateway config to unlock the full owner workbench (Worker dispatch, task actions, gates, followups, Daily Agent config proposals, and microkernel plugin introspection) while keeping default public-cloud deployments strictly restricted.

@@ -463,3 +463,111 @@ def test_daily_proposal_reconcile_recovers_stuck_applying_and_uncertain(database
         assert body2["status"] == "applied"
         assert body2["reconcile_outcome"] == "confirmed_applied"
         assert body2["resolved_at"]
+
+
+def test_dropin_extensions_scaffold_discovery_and_fault_isolation(database: str, tmp_path: Path):
+    """Proves `./pivot plugin new` drop-in extensions auto-load with zero kernel edits and broken ones are isolated."""
+    from fastapi.testclient import TestClient
+    from pivot_app.main import create_app
+    from pivot_app.settings import AppSettings
+    from scripts.pivot_plugin import list_plugins, scaffold_plugin
+
+    ext_root = tmp_path / "extensions"
+    created = scaffold_plugin("weekly-digest", title="周报摘要", base_dir=ext_root)
+    assert (created / "plugin.toml").is_file()
+    assert (created / "backend.py").is_file()
+    assert (created / "frontend.ts").is_file()
+
+    # Drop a deliberately broken extension alongside the healthy one to prove fault isolation.
+    broken = ext_root / "broken-ext"
+    broken.mkdir(parents=True)
+    (broken / "plugin.toml").write_text(
+        '[plugin]\nid = "broken-ext"\nname = "Broken"\nbackend = "missing_mod:Oops"\n',
+        encoding="utf-8",
+    )
+
+    listing = list_plugins(ext_root)
+    assert [e["id"] for e in listing["extensions"]] == ["broken-ext", "weekly-digest"]
+    assert len(listing["diagnostics"]) == 1
+
+    cfg = AppSettings(
+        database_url=database,
+        admin_token="t",
+        model_gateway_url="http://127.0.0.1:9",
+        model_api_key="k",
+        router_model="fake/model",
+        root_dir=Path(__file__).resolve().parents[1],
+        artifacts_dir=tmp_path / "blobs",
+        use_fake_router=True,
+        extension_dirs=(ext_root,),
+    )
+    app = create_app(cfg)
+    with TestClient(app) as client:
+        # Healthy drop-in extension works immediately with zero kernel edits.
+        ping = client.get("/api/v1/user/ext/weekly-digest/ping")
+        assert ping.status_code == 200
+        assert ping.json() == {"ok": True, "plugin": "weekly-digest", "name": "周报摘要"}
+
+        # Broken extension did not crash the server and is surfaced in introspection diagnostics.
+        info = client.get("/api/v1/user/host/plugins").json()
+        mounted = {p["name"] for p in info["plugins"]}
+        assert "weekly-digest" in mounted
+        assert any(d["name"] == "broken-ext" and d["status"] == "error" for d in info["diagnostics"])
+
+
+def test_cvm_owner_workbench_unlocks_full_capabilities_while_default_cloud_stays_restricted(database: str, tmp_path: Path):
+    """CVM owner_workbench=True unlocks full workbench capabilities without weakening restricted public cloud."""
+    from pivot_app.main import create_app
+    from pivot_app.settings import AppSettings
+
+    restricted = AppSettings(
+        database_url=database,
+        admin_token="t",
+        model_gateway_url="http://127.0.0.1:9",
+        model_api_key="k",
+        router_model="",
+        root_dir=Path(__file__).resolve().parents[1],
+        artifacts_dir=tmp_path / "blobs_r",
+        use_fake_router=False,
+        coding_projects={},
+        terminal_cookie="x" * 40,
+        cloud_origin="https://public.pivot.test",
+        owner_workbench=False,
+    )
+    assert restricted.cloud_restricted is True
+
+    cvm_full = AppSettings(
+        database_url=database,
+        admin_token="t",
+        model_gateway_url="http://127.0.0.1:9",
+        model_api_key="k",
+        router_model="fake/model",
+        root_dir=Path(__file__).resolve().parents[1],
+        artifacts_dir=tmp_path / "blobs_c",
+        use_fake_router=True,
+        coding_projects={},
+        terminal_cookie="x" * 40,
+        cloud_origin="https://cvm.pivot.test",
+        owner_workbench=True,
+    )
+    assert cvm_full.cloud_restricted is False
+    app = create_app(cvm_full)
+    try:
+        assert app.state.runner._cloud is False
+    finally:
+        app.state.ledger.dispose()
+
+
+def test_worker_runtime_executor_adapter_plugin_is_reversible():
+    """Proves a 5th Worker ExecutorAdapter plugs into discover_executors() with zero worker kernel edits."""
+    from pivot_worker.executors import FakeExecutor, discover_executors
+    from pivot_worker.registry import register_executor_plugin
+
+    custom = FakeExecutor("dsh-headless")
+    dispose = register_executor_plugin("dsh-headless", custom)
+    try:
+        discovered = discover_executors()
+        assert discovered["dsh-headless"] is custom
+    finally:
+        dispose()
+    assert "dsh-headless" not in discover_executors()

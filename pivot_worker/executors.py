@@ -414,16 +414,17 @@ def discover_executors(extra_dirs: list[Path] | None = None) -> dict[str, Execut
         "cursor": CursorExecutor(),
         "fake": FakeExecutor("fake"),
     }
-    from pivot_worker.registry import register, extend
+    from pivot_worker.registry import discover_entry_point_executors, extend, register, runtime_executors
     from pivot_worker.watchdog import RULES
-    extra = {}
-    rules = {}
-    extend(extra,rules)
-    for name,adapter in extra.items():
-        register(reg,name,adapter)
-    for name,rule in rules.items():
+    extra: dict[str, ExecutorAdapter] = {}
+    rules: dict[str, Any] = {}
+    extend(extra, rules)
+    for source in (extra, discover_entry_point_executors(), runtime_executors()):
+        for name, adapter in source.items():
+            register(reg, name, adapter)
+    for name, rule in rules.items():
         if RULES.get(name) is not rule:
-            register(RULES,name,rule)
+            register(RULES, name, rule)
     for d in extra_dirs or []:
         if not d.is_dir():
             continue

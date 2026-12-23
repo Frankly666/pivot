@@ -83,6 +83,7 @@ class AppSettings:
     model_catalog_limit: int = 200
     plugin_paths: tuple[Path, ...] = ()
     feature_plugins: tuple[str, ...] = ()
+    extension_dirs: tuple[Path, ...] = ()
     artifacts_dir: Path | None = None
     attachments_dir: Path | None = None
     attachment_ttl_s: int = 3600
@@ -97,6 +98,12 @@ class AppSettings:
     # Only the explicit cloud launcher supplies this. It is not a switch to trust proxy headers.
     cloud_origin: str = ""
     intranet_ingress_uid: int | None = None
+    # Explicit opt-in for private owner CVM deployments that expose the full workbench.
+    owner_workbench: bool = False
+
+    @property
+    def cloud_restricted(self) -> bool:
+        return bool(self.cloud_origin) and not self.owner_workbench
 
     def __post_init__(self):
         projects = self.coding_projects
@@ -108,7 +115,10 @@ class AppSettings:
         if self.cloud_origin:
             from pivot_cloud.auth import authority
             authority(self.cloud_origin, scheme="http" if ingress is not None else "https")
-            if (projects != {} or self.host != "127.0.0.1" or self.public_origin
+            if self.owner_workbench:
+                if projects is None or self.host != "127.0.0.1" or self.public_origin:
+                    raise ValueError("CVM owner workbench requires loopback host and owner-scoped coding_projects")
+            elif (projects != {} or self.host != "127.0.0.1" or self.public_origin
                     or self.terminal_enabled or self.super_agent or self.model_console_mode or self.model_console_url):
                 raise ValueError("cloud requires private control-plane settings and an empty owner-only project map")
         if projects is not None:

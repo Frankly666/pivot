@@ -286,7 +286,7 @@ def _check_pending(block):
 
 
 def dismiss_proposal(ledger, bus, settings, sid: str, proposal_id: str) -> dict[str, Any]:
-    if getattr(settings, "cloud_origin", ""):
+    if getattr(settings, "cloud_restricted", getattr(settings, "cloud_origin", "")):
         raise LedgerError("forbidden", "云端暂不支持对话配置变更。", status=403)
 
     def _update(db, block):
@@ -307,7 +307,7 @@ def reconcile_proposal(
     Never re-executes side effects automatically: the operator verifies actual host
     state first, then either seals the proposal as applied or resets it to pending.
     """
-    if getattr(settings, "cloud_origin", ""):
+    if getattr(settings, "cloud_restricted", getattr(settings, "cloud_origin", "")):
         raise LedgerError("forbidden", "云端暂不支持对话配置变更。", status=403)
     if outcome not in ("confirmed_applied", "confirmed_not_applied"):
         raise LedgerError("invalid_outcome", "核对结论无效。", status=422)
@@ -392,7 +392,7 @@ def _apply_once(ctx, sid, proposal_id, *, execute=execute_proposal):
 
 
 async def apply_proposal(ledger, bus, settings, catalog, plugins, local_worker, request, sid: str, proposal_id: str) -> dict[str, Any]:
-    if getattr(settings, "cloud_origin", ""):
+    if getattr(settings, "cloud_restricted", getattr(settings, "cloud_origin", "")):
         raise LedgerError("forbidden", "云端暂不支持对话配置变更。", status=403)
     ctx = {"ledger": ledger, "bus": bus, "settings": settings, "catalog": catalog, "plugins": plugins, "local_worker": local_worker, "request": request}
     return await asyncio.to_thread(_apply_once, ctx, sid, proposal_id)

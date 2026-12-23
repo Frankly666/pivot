@@ -45,6 +45,7 @@ import { MantineProvider } from '@mantine/core'
 import { AppShell } from './features/shell/AppShell'
 import { pivotTheme } from './theme/pivotTheme'
 import { applyAppearance, getAppearanceMode, watchAppearance } from './lib/appearance'
+import { mountDiscoveredExtensions } from './registry/extensions'
 import { SurfacePlaceholder } from './ui/SurfacePlaceholder'
 import './styles/desktop-palette.css'
 import './styles/mobile-toolbox-controls.css'
@@ -54,6 +55,7 @@ import './styles/product-system.css'
 /* Appearance mode: repaint now, then follow the OS colour scheme and other tabs. */
 applyAppearance(getAppearanceMode())
 watchAppearance()
+mountDiscoveredExtensions()
 
 // Set by the actual loaded entry, not from an HTTP status response.
 const builtRelease = import.meta.env.VITE_PIVOT_BUILD_ID

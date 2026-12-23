@@ -16,6 +16,7 @@ from pivot_ai import StreamFn
 from pivot_app.attachments import AttachmentStore
 from pivot_app.api import make_admin_router, make_user_router, make_worker_router
 from pivot_app.executor_catalog import DEFAULT_EXECUTORS
+from pivot_app.extensions import discover_extension_dirs
 from pivot_app.features import HostReceiptPolicy, builtin_feature_plugins
 from pivot_app.host import EffectScope, FeaturePlugin, PluginHost, discover_feature_plugins
 from pivot_app.plugin import PluginRegistry
@@ -134,6 +135,12 @@ def create_app(
     ):
         host.provide(key, svc)
     host.mount_all((*builtin_feature_plugins(), *discover_feature_plugins(cfg.feature_plugins), *extra_plugins))
+    ext_result = discover_extension_dirs((cfg.root_dir / "extensions", *cfg.extension_dirs))
+    for manifest in ext_result.manifests:
+        host.record_manifest(manifest.to_dict())
+    for diag in ext_result.diagnostics:
+        host.record_diagnostic(diag["name"], status=diag["status"], error=diag["error"], source=diag["source"])
+    host.mount_safe(ext_result.plugins, source="extensions")
     app.include_router(user_router)
     app.include_router(make_worker_router(ledger, plugins, bus, cfg, terminals))
     app.include_router(make_admin_router(ledger, plugins, cfg))

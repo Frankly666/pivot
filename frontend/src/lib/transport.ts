@@ -742,6 +742,19 @@ export class KernelTransport {
     })
   }
 
+  fetchHostPlugins(signal?: AbortSignal) {
+    return this.req<{
+      readonly plugins: readonly { readonly name: string; readonly requires: readonly string[]; readonly provides: readonly string[] }[]
+      readonly extensions?: readonly { readonly id: string; readonly name: string; readonly version: string; readonly description: string; readonly enabled: boolean; readonly has_backend: boolean; readonly has_frontend: boolean }[]
+      readonly diagnostics?: readonly { readonly name: string; readonly status: string; readonly error: string; readonly source: string }[]
+      readonly services: readonly string[]
+      readonly events: readonly string[]
+      readonly waterfalls: readonly string[]
+    }>('/user/host/plugins', {
+      signal, mode: 'same-origin', redirect: 'error', cache: 'no-store',
+    })
+  }
+
   previewWorkflow(manifest: string, signal?: AbortSignal) {
     return this.req<ImportedWorkflow>('/user/plugins/preview', {
       method: 'POST', body: JSON.stringify({ manifest }), signal,

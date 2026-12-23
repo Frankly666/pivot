@@ -126,3 +126,25 @@ def test_cvm_owner_workbench_routes_extend_without_weakening_default_cloud_bound
     assert not workbench_route("POST", "/api/v1/admin/join-codes")
     assert not workbench_route("POST", "/api/v1/worker/claim")
     assert json.loads(json.dumps(slot_status(Path("."))))["supervisor"] in {"systemd", "launchd"}
+
+
+def test_plan_remote_cvm_deploy_quotes_safely_and_rejects_bad_targets(tmp_path: Path):
+    from deploy.slot_engine import plan_remote_deploy
+
+    cmds = plan_remote_deploy(
+        "ubuntu@cvm.example.com",
+        "/srv/pivot2",
+        tmp_path / "pivot-2.0.tar",
+        tmp_path / "pivot-2.0.manifest.json",
+        build_id="c" * 40,
+        health_url="http://127.0.0.1:8441/api/health",
+    )
+    assert len(cmds) == 3
+    assert cmds[0][:2] == ["ssh", "ubuntu@cvm.example.com"]
+    assert cmds[1][0] == "scp"
+    assert "deploy.slot_engine install" in cmds[2][2]
+    assert "deploy.slot_engine activate" in cmds[2][2]
+    assert "--health-url" in cmds[2][2]
+
+    with pytest.raises(SlotError, match="invalid_ssh_target"):
+        plan_remote_deploy("-oProxyCommand=evil", "/srv/pivot2", tmp_path / "a.tar", tmp_path / "m.json", build_id="c" * 40)

@@ -106,7 +106,7 @@ async def ask_daily(ledger, runner, bus, settings, sid: str, req: Question, *, c
     call = call or _call
     if req.text.lstrip().startswith(("/安装", "/确认安装")):
         raise HTTPException(422, "请使用工作台的私有能力预览入口。")
-    allowed_media_types = CLOUD_DAILY_MEDIA_TYPES if getattr(settings, "cloud_origin", "") else None
+    allowed_media_types = CLOUD_DAILY_MEDIA_TYPES if getattr(settings, "cloud_restricted", getattr(settings, "cloud_origin", "")) else None
     requested_model = getattr(req, "model", None)
     if requested_model is not None:
         # A model override is accepted only against the currently verified
@@ -183,7 +183,7 @@ def register(router, ledger, runner, bus, settings, owner, call, abort, *, catal
         return base + str(thread)
 
     def local_write_only():
-        if getattr(settings, "cloud_origin", ""):
+        if getattr(settings, "cloud_restricted", getattr(settings, "cloud_origin", "")):
             raise HTTPException(403, "云端日常对话请使用受保护的专用入口。")
 
     @router.get('/daily')

@@ -1,8 +1,11 @@
-import { lazy } from 'react'
+import { createElement, lazy } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Bot } from 'lucide-react'
 import { getViews, registerPluginBundle, registerViewPlugin, subscribeViews } from '../src/registry/plugins'
+import { getExtensionErrors, loadExtensionModules } from '../src/registry/extensions'
 import { resolveArtifactRenderer } from '../src/registry/renderers'
+import { DesktopStatusBar } from '../src/features/shell/DesktopStatusBar'
 import { parseExecutorStatus } from '../src/features/settings/CloudSetup'
 
 describe('microkernel frontend extensibility seams', () => {
@@ -109,5 +112,34 @@ describe('microkernel frontend extensibility seams', () => {
     expect(getViews().statusBar).toEqual([])
     expect(getViews().cardActions).toEqual([])
     expect(resolveArtifactRenderer('mermaid-live')).not.toBe(CustomArtifact)
+  })
+
+  it('auto-loads drop-in extension modules with fault isolation and renders statusBar slots live', () => {
+    const Dummy = lazy(async () => ({ default: () => null }))
+    const beforeErrs = getExtensionErrors().length
+    const unmount = loadExtensionModules({
+      '../../../extensions/good/frontend.ts': {
+        default: {
+          id: 'ext.good',
+          name: 'Good Extension',
+          views: [{ statusBar: { id: 'good-pill', title: 'Good Pill', order: 1, mount: Dummy } }],
+        },
+      },
+      '../../../extensions/bad/frontend.ts': {
+        default: { notABundle: true },
+      },
+    })
+
+    expect(getExtensionErrors().length).toBe(beforeErrs + 1)
+    const html = renderToStaticMarkup(createElement(DesktopStatusBar, {
+      view: { connected: true, initialSnapshot: undefined, activityResyncing: false, paused: false },
+      onlineWorkers: 1,
+      workerTotal: 1,
+      model: 'test/model',
+    }))
+    expect(html).toContain('data-status-slot="good-pill"')
+
+    unmount()
+    expect(getViews().statusBar).toEqual([])
   })
 })
