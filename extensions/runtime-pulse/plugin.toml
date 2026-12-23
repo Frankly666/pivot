@@ -1,0 +1,8 @@
+[plugin]
+id = "runtime-pulse"
+name = "运行脉搏"
+version = "1.0.0"
+description = "官方零改内核示例扩展：实时统计回合提交次数、微内核挂载插件与运行状态。"
+enabled = true
+backend = "backend:RuntimePulsePlugin"
+frontend = "frontend.ts"

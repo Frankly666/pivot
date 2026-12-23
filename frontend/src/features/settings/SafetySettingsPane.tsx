@@ -104,7 +104,7 @@ export default function SafetySettingsPane({ view, dispatch }: ScreenProps) {
           )}
           <SettingsRow
             label="默认模型"
-            description="在 Magpie 工作台修改；下一回合生效。"
+            description="在「执行器与模型」修改；下一轮对话生效。"
             anchor="model"
           >
             <span className="settings-row__value p2-code-value">{model ?? '未配置'}</span>
@@ -114,7 +114,7 @@ export default function SafetySettingsPane({ view, dispatch }: ScreenProps) {
 
       <SettingsSection title="用户偏好" description="主脑记住的偏好（服务端脱敏存储）。" anchor="preferences">
         <SettingsCard>
-          <SettingsRow label="已记住的偏好" description={prefs.length === 0 ? '暂无偏好' : `共 ${prefs.length} 条`} align="start">
+          <SettingsRow label="已记住的偏好" description={prefs.length === 0 ? '删除后下一轮对话生效。' : `共 ${prefs.length} 条`} align="start">
             <div className="settings-row__actions p2-pref-list">
               {prefs.length === 0 ? <span className="settings-row__value">暂无偏好</span> : null}
               {prefs.map(([k, v]) => (

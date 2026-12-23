@@ -83,16 +83,43 @@ export function PluginState({
 }) {
   const Icon = icon ?? (variant === 'empty' ? Inbox : variant === 'loading' ? LoaderCircle : variant === 'offline' ? WifiOff : AlertTriangle)
   const computedRole = role ?? (variant === 'error' || variant === 'offline' ? 'alert' : 'status')
+  if (variant === 'loading') {
+    const barWidths = compact ? ['68%', '84%', '52%'] : ['34%', '26%', '32%', '24%']
+    return (
+      <div
+        className={`p2p-state p2p-state--loading${compact ? ' p2p-state--compact' : ''}${className ? ` ${className}` : ''}`}
+        role={computedRole}
+        aria-live="polite"
+        aria-busy={true}
+        data-state-variant="loading"
+      >
+        <div className="p2-skel__rows is-compact p2p-state__skel" aria-hidden="true">
+          {barWidths.map((width, index) => (
+            <div className="p2-skel__row" key={index}>
+              {!compact && <span className="p2-skel__bar p2-skel__row-icon" />}
+              <div className="p2-skel__row-body">
+                <span className="p2-skel__bar" style={{ width, height: compact ? '10px' : '12px' }} />
+                {!compact && <span className="p2-skel__bar is-muted" style={{ width: index % 2 === 0 ? '54%' : '42%', height: '8px' }} />}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="p2p-state__loading-label">
+          <span className="p2-skel__spinner" aria-hidden="true" />
+          <span className="p2p-state__title">{title}</span>
+        </div>
+        {description != null && description !== '' && <p className="p2p-state__desc">{description}</p>}
+      </div>
+    )
+  }
   return (
     <div
       className={`p2p-state p2p-state--${variant}${compact ? ' p2p-state--compact' : ''}${className ? ` ${className}` : ''}`}
       role={computedRole}
-      aria-live={variant === 'loading' ? 'polite' : undefined}
-      aria-busy={variant === 'loading' ? true : undefined}
       data-state-variant={variant}
     >
       <span className="p2p-state__icon" aria-hidden="true">
-        <Icon size={16} className={variant === 'loading' ? 'p2p-spin' : undefined} />
+        <Icon size={16} />
       </span>
       <p className="p2p-state__title">{title}</p>
       {description != null && description !== '' && <p className="p2p-state__desc">{description}</p>}

@@ -53,6 +53,20 @@ describe('本任务的工具请求，不冒充写入结果', () => {
     expect(brief([event('f', { summary: 'src/app.ts:99 +12 −3' })])).not.toContain('data-task-evidence')
   })
 
+  it('过滤无增删的 watchdog 探针标记路径，带计数时展示中文标签而非原始代码', () => {
+    const marker = event('wd', { kind: 'watchdog_alert', path: 'watchdog:scope', summary: 'watchdog:scope' })
+    const withCounts = event('wd2', { kind: 'watchdog_alert', path: 'watchdog:scope', additions: 1 })
+    expect(fileRecords([read, marker])).toHaveLength(1)
+    expect(brief([read, marker])).not.toContain('watchdog:scope')
+    expect(brief([withCounts])).toContain('检测到执行范围偏移')
+    expect(brief([withCounts])).not.toContain('<code><bdi>watchdog:scope</bdi></code>')
+    expect(flow([marker])).toContain('检测到执行范围偏移')
+    const chatHtml = render(<OrcaMessageRow message={{ id: marker.id, role: 'assistant', text: marker.summary,
+      timestamp: Date.parse(at), turnId: 'turn', tools: [], event: marker }} />)
+    expect(chatHtml).toContain('检测到执行范围偏移')
+    expect(chatHtml).not.toContain('watchdog:scope')
+  })
+
   it('路径只作纯文本，不当作文件、外链或行号依据', () => {
     const html = brief([event('x', { path: 'file:///tmp/示例.ts:11<img>' })])
     expect(html).toContain('示例.ts:11&lt;img&gt;')

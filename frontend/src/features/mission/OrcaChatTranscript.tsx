@@ -6,13 +6,15 @@ import { ArrowDown, Bot, ChevronRight, ListChecks, X } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import { translate, i18n } from '@/i18n/orca-i18n-pivot'
 import { components } from '@/i18n/locales/zh.json'
+import type { TurnStatusView } from '../../lib/turnStatus'
 import { type OrcaChatMessage, type OrcaToolCall, type OrcaTurnTiming, type OrcaWorkerGroup, compareWorkerDockCardRows, orcaWorkerCounts, workerDockChipLabel, workerDockGlyph, workerDockSummary } from './orcaChatAdapter'
-import { activityRows } from './chatLifecycle'
+import { activityRows, classifyTaskTranscript } from './chatLifecycle'
 import { orcaWorkerRosterMeasuredVars } from './orcaWorkerDockMeasure'
 import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
 import { buildOrcaTurnSlots, type OrcaTurnSlot } from './orcaTurnSlots'
 import { NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS, useOrcaDisclosures, OrcaWorkingStatus, OrcaReasoningRow, OrcaToolRun, OrcaDispatchedRoster, groupRunsWithDispatches } from './OrcaRows'
 import { chatEventLabel, OrcaMessageRow } from './OrcaMessageRow'
+import { LiveTurnStatus, TaskProcessDisclosure, WorkerProgressLine } from './TurnActivityLine'
 import { OrcaWorkerChip, OrcaWorkerRoster } from './OrcaWorkerDock'
 import { OrcaWorkerSheet } from './OrcaWorkerSheet'
 import { type ComposerContext, OrcaComposer } from './OrcaComposer'
@@ -71,6 +73,11 @@ export interface OrcaChatViewProps {
   readonly seed?: string | null
   /** Stable key for disclosures (Orca's memoryKey). */
   readonly memoryKey: string
+  readonly taskId?: string
+  readonly taskState?: WorkItemDto['state']
+  readonly artifactCount?: number
+  readonly turnStatus?: TurnStatusView
+  readonly onOpenDeliverables?: () => void
 }
 
 type TranscriptItem =
@@ -80,7 +87,50 @@ type TranscriptItem =
 
 /** Count the rows the user can see. Folded work still belongs to its prompt,
  * and a run of routine events remains a single disclosure across page edges. */
-function transcriptItems(slots: readonly OrcaTurnSlot[], messages: readonly OrcaChatMessage[], foldNotes: boolean, notesOpen: boolean) {
+function transcriptItems(
+  slots: readonly OrcaTurnSlot[],
+  messages: readonly OrcaChatMessage[],
+  foldNotes: boolean,
+  notesOpen: boolean,
+  taskState?: WorkItemDto['state'],
+) {
+  if (taskState) {
+    const classified = classifyTaskTranscript(messages, taskState)
+    const items: TranscriptItem[] = []
+    let group: OrcaChatMessage[] | undefined
+    for (const slot of slots) {
+      const { row } = slot
+      if (row.kind === 'run') {
+        if (!group) {
+          group = []
+          items.push({ id: 'execution:' + row.id, kind: 'activity', group })
+        }
+        for (const call of row.calls) {
+          group.push({
+            id: `call:${call.id}`, role: 'tool', text: call.input, timestamp: 0, turnId: null, tools: [],
+            event: { id: call.id, kind: 'progress', summary: `读取 ${call.input.split('/').pop() || call.input}`, actor: '', occurred_at: '', path: call.input },
+          })
+        }
+        continue
+      }
+      if (row.kind === 'message') {
+        if (classified.liveWorkerIds.has(row.id)) continue
+        if (classified.processIds.has(row.id)) {
+          // Skip empty thinking-carrier progress shells; the reasoning entry itself is already kept.
+          if (row.message.event?.kind === 'progress' && !row.message.event.summary.trim() && row.message.event.thinking) continue
+          if (!group) {
+            group = []
+            items.push({ id: 'execution:' + row.id, kind: 'activity', group })
+          }
+          group.push(row.message)
+          continue
+        }
+      }
+      group = undefined
+      if (slot.drawsRow || slot.status) items.push({ id: row.id, kind: 'row', slot })
+    }
+    return { items, conclusionIds: classified.conclusionIds, liveWorkerIds: classified.liveWorkerIds }
+  }
   const routine = activityRows(messages)
   const notes = foldNotes ? messages.filter(m => m.role === 'reasoning' && !m.turnId) : []
   const items: TranscriptItem[] = []
@@ -102,7 +152,7 @@ function transcriptItems(slots: readonly OrcaTurnSlot[], messages: readonly Orca
     }
     if (slot.drawsRow || slot.status) items.push({ id: row.id, kind: 'row', slot })
   }
-  return items
+  return { items, conclusionIds: new Set<string>(), liveWorkerIds: new Set<string>() }
 }
 
 function ActivityDetails({ group }: { group: readonly OrcaChatMessage[] }) {
@@ -118,6 +168,7 @@ const noDispatches = () => [] as readonly OrcaToolCall[]
 export function OrcaChatView({
   title, messages, outbox, resultAction, workActivity, foldWorker, timings = [], working = false, workerGroups = [],
   dispatchedTasks = null, dispatchedTurnKeys, onSend, onStop, onClose, seed, memoryKey, composer, onOpenTask,
+  taskId, taskState, artifactCount = 0, turnStatus, onOpenDeliverables,
 }: OrcaChatViewProps) {
   const disclosures = useOrcaDisclosures(memoryKey)
   const scheme = useSyncExternalStore(subscribeAppearance, () => resolveAppearance(getAppearanceMode()), () => 'light' as const)
@@ -147,8 +198,14 @@ export function OrcaChatView({
   )
   const slots = useMemo(() => buildOrcaTurnSlots({ rows, timings, expandedTurnKeys: expandedTurns }), [rows, timings, expandedTurns])
   const notesOpen = disclosures.read('notes') ?? false
-  const items = useMemo(() => transcriptItems(slots, messages, !!foldWorker, notesOpen),
-    [slots, messages, foldWorker, notesOpen])
+  const { items, conclusionIds, liveWorkerIds } = useMemo(
+    () => transcriptItems(slots, messages, !!foldWorker, notesOpen, taskState),
+    [slots, messages, foldWorker, notesOpen, taskState],
+  )
+  const liveWorkerMessages = useMemo(
+    () => taskState === 'working' ? messages.filter(m => liveWorkerIds.has(m.id)) : [],
+    [taskState, messages, liveWorkerIds],
+  )
   const history = useHistoryWindow(items, { scope: memoryKey, id: item => item.id, follow: !showJump })
   const summary = useMemo(() => workerDockSummary(translate, workerGroups), [workerGroups])
   const chipLabel = useMemo(() => workerDockChipLabel(translate, summary), [summary])
@@ -267,6 +324,13 @@ export function OrcaChatView({
     if (item.kind === 'activity') {
       const { id, group } = item
       const open = disclosures.read(id) ?? false
+      if (taskState) {
+        content.push(
+          <TaskProcessDisclosure key={id} group={group} open={open}
+            onToggle={() => disclosures.write(id, !open)} />,
+        )
+        continue
+      }
       const latest = group.at(-1)!.event!
       const detailId = 'chat-activity-' + id.replace(/[^a-zA-Z0-9_-]/g, '-')
       content.push(
@@ -292,11 +356,29 @@ export function OrcaChatView({
     const { slot } = item
     const { row, status, turnKey } = slot
     const failed = row.kind === 'message' && ['aborted', 'failed'].includes(row.message.delivery ?? '')
+    const recordedTurn = !taskState && turnStatus && turnKey ? turnStatus.get(turnKey) : null
+    const hasRecordedSteps = Boolean(recordedTurn && (recordedTurn.steps.length > 0 || recordedTurn.thinking))
+    const showSettledClock = status && status.workedSeconds !== null && (status.workedSeconds > 0 || slot.turnFolds)
+    const isTaskConclusion = Boolean(taskState && row.kind === 'message' && conclusionIds.has(row.id))
     const statusRow = status && (!failed || slot.turnFolds) ? (
-      <OrcaWorkingStatus disconnected={composer?.connected === false} startedAt={status.startedAt} workedSeconds={status.workedSeconds}
-        expanded={turnKey ? expandedTurns.has(turnKey) : undefined}
-        onToggle={slot.turnFolds && turnKey ? () => toggleTurn(turnKey) : undefined}
-        joinsBelow />
+      status.workedSeconds === null ? (
+        <LiveTurnStatus view={turnStatus} turnId={turnKey} taskId={taskId}
+          startedAt={status.startedAt} disconnected={composer?.connected === false}
+          fallbackLabel={taskState ? '正在汇总任务回执…' : '正在分析请求…'} />
+      ) : taskState ? (
+        // Task cards keep conclusion cards clean instead of putting "用时不到 1 秒" right above the answer.
+        slot.turnFolds && turnKey ? (
+          <OrcaWorkingStatus disconnected={composer?.connected === false} startedAt={status.startedAt} workedSeconds={status.workedSeconds}
+            expanded={expandedTurns.has(turnKey)} onToggle={() => toggleTurn(turnKey)} joinsBelow />
+        ) : null
+      ) : hasRecordedSteps ? (
+        <LiveTurnStatus view={turnStatus} turnId={turnKey} />
+      ) : showSettledClock ? (
+        <OrcaWorkingStatus disconnected={composer?.connected === false} startedAt={status.startedAt} workedSeconds={status.workedSeconds}
+          expanded={turnKey ? expandedTurns.has(turnKey) : undefined}
+          onToggle={slot.turnFolds && turnKey ? () => toggleTurn(turnKey) : undefined}
+          joinsBelow />
+      ) : null
     ) : null
     const rowNode = row.kind === 'run'
       ? <OrcaToolRun calls={row.calls} disclosure={useDisclosure(`run:${row.id}`, false)} />
@@ -305,7 +387,10 @@ export function OrcaChatView({
             disclosure={useDisclosure(`roster:${row.id}`, false)} />
         : row.message.role === 'reasoning'
           ? <OrcaReasoningRow message={row.message} disclosure={useDisclosure(`reasoning:${row.id}`, false)} />
-          : <OrcaMessageRow message={row.message} />
+          : <OrcaMessageRow message={row.message}
+              conclusion={isTaskConclusion ? (taskState === 'done' ? 'delivered' : 'reply') : undefined}
+              artifactCount={isTaskConclusion ? artifactCount : 0}
+              onOpenDeliverables={isTaskConclusion ? onOpenDeliverables : undefined} />
     content.push(
       // NativeChatTranscriptRow: statusAbove on provider-opened turns (no
       // prompt in this conversation); otherwise beneath the user's prompt.
@@ -357,6 +442,12 @@ export function OrcaChatView({
                     setShowJump(true)
                   }} />
                   {content}
+                  {taskState === 'working' && liveWorkerMessages.length > 0 && (
+                    <WorkerProgressLine messages={liveWorkerMessages} />
+                  )}
+                  {taskId && !working && (
+                    <LiveTurnStatus view={turnStatus} taskId={taskId} disconnected={composer?.connected === false} />
+                  )}
                   {workActivity}
                   {resultAction}
                   {outbox}

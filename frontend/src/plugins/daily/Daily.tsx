@@ -5,14 +5,20 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { MessageCircle, PanelLeft, SquarePen, X } from 'lucide-react'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import type { MessageDto } from '../../contracts/api'
-import type { Thread } from '../../contracts/daily'
+import type { DailyLiveStatus, DailyMode, Thread } from '../../contracts/daily'
+import type { ScreenProps } from '../../registry/types'
+import { isCloud } from '../../lib/cloud'
 import { getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
 import { PluginPage, PluginState, StatusDot } from '../shared/PluginPage'
 import { OrcaComposer } from '../../features/mission/OrcaComposer'
+import { ModelPicker } from '../../features/mission/ModelPicker'
 import { OrcaMessageRow } from '../../features/mission/OrcaMessageRow'
 import { PromptBubble, type PromptPreview } from '../../features/mission/PromptBubble'
 import { attachmentTitles } from '../../features/mission/orcaChatMessages'
 import { createChatDrafts } from '../../features/mission/chatDrafts'
+import { composerModelView } from '../../features/mission/composerModels'
+import { DAILY_MODE_META, DailyModePicker } from './DailyModePicker'
+import { ConfigProposalCard, ConfigTraceRow, DailyLiveActivity, DailyReasoningRow, DailyStarterChips, extractDailyBlocks } from './DailyConfigCards'
 import {
   abandonDailyPending,
   clearConfirmedPending,
@@ -28,8 +34,14 @@ import './daily.css'
 const api = new KernelTransport()
 const drafts = createChatDrafts('pivot.daily.draft.')
 const threadKey = 'pivot.daily.current'
+const modeKeyPrefix = 'pivot.daily.mode.'
 const queues = new Map<string,Promise<unknown>>()
 const retries = new Map<string,{ signature: string; id: string; reconcile: boolean }>()
+
+function readThreadMode(threadId: string): DailyMode {
+  const saved = tabState.getItem(modeKeyPrefix + threadId)
+  return saved === 'plan' || saved === 'agent' ? saved : 'chat'
+}
 
 interface Pending {
   thread: string
@@ -131,8 +143,9 @@ function useDailyOutbox(id: string) {
     throw error
   }
 
-  function send(text: string, handles: readonly string[] = [], preview?: PromptPreview) {
-    const signature = JSON.stringify([text, handles])
+  function send(text: string, handles: readonly string[] = [], preview?: PromptPreview, mode?: DailyMode, model?: string | null) {
+    const activeMode = mode && mode !== 'chat' ? mode : undefined
+    const signature = JSON.stringify([text, handles, activeMode ?? null, model ?? null])
     const key = retryKey(id, signature)
     const retry = retries.get(key)
     const reuse = retry?.signature === signature
@@ -159,7 +172,7 @@ function useDailyOutbox(id: string) {
           throw new Error(verified.error)
         }
         try {
-          await api.ask(id, { client_message_id: client, text, attachments: handles.map(handle => ({ handle })) })
+          await api.ask(id, { client_message_id: client, text, attachments: handles.map(handle => ({ handle })), ...(activeMode ? { mode: activeMode } : {}), ...(model ? { model } : {}) })
           if (inFlight.current.has(flight)) markAccepted(client)
         } catch (error) {
           if (!inFlight.current.has(flight)) return
@@ -188,12 +201,20 @@ function watchWidth(notify: () => void) {
   return () => media.removeEventListener('change', notify)
 }
 
-export default function Daily() {
+export default function Daily({ dispatch, mission, view }: Partial<ScreenProps> = {}) {
   const mobile = useSyncExternalStore(watchWidth, () => window.matchMedia(compact).matches, () => false)
   const history = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const [drawer, setDrawer] = useState(false)
   const [id, choose] = useState(() => tabState.getItem(threadKey) || requestUuid())
+  const handledConfigRev = useRef(0)
+  const configRequest = !isCloud() ? mission?.dailyConfigRequest : undefined
+  useEffect(() => {
+    if (!configRequest || configRequest.revision === handledConfigRev.current) return
+    handledConfigRev.current = configRequest.revision
+    tabState.setItem(modeKeyPrefix + configRequest.threadId, 'agent')
+    choose(configRequest.threadId)
+  }, [configRequest])
   const outbox = useDailyOutbox(id)
   const [expanded,toggle] = useState(() => tabState.getItem('pivot.daily.fold') !== '1')
   const [threads,list] = useState<Thread[]>([])
@@ -274,15 +295,40 @@ export default function Daily() {
         <strong title={title || '新对话'}>{title || '新对话'}</strong>
         {(mobile || !expanded) && <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon daily-toggle" aria-label="新建对话" onClick={() => choose(requestUuid())}><SquarePen size={16} aria-hidden /></button>}
       </header>
-      <Conversation key={id} id={id} reload={reload} {...outbox}/>
+      <Conversation key={id} id={id} reload={reload} dispatch={dispatch} settings={view?.settings}
+        autoConfig={configRequest && configRequest.threadId === id ? configRequest : undefined} {...outbox}/>
     </section>
   </PluginPage>
 }
 
-function Conversation({ id, reload, pending, recovered, send, confirm, refreshMarkers }: { id: string; reload: () => void } & ReturnType<typeof useDailyOutbox>) {
+function Conversation({ id, reload, dispatch, settings, autoConfig, pending, recovered, send, confirm, refreshMarkers }: {
+  id: string
+  reload: () => void
+  dispatch?: ScreenProps['dispatch']
+  settings?: ScreenProps['view']['settings']
+  autoConfig?: { readonly threadId: string; readonly seed: string; readonly revision: number }
+} & ReturnType<typeof useDailyOutbox>) {
+  const cloud = isCloud()
+  const [mode, setMode] = useState<DailyMode>(() => cloud ? 'chat' : readThreadMode(id))
+  const catalog = composerModelView(settings)
+  const modelIds = catalog.models.map(item => item.id)
+  const defaultModel = settings?.model ?? null
+  const [conversationModel, setConversationModel] = useState<string | null>(null)
+  const restoredModelTurn = useRef<string | null | undefined>(undefined)
+  const modelSelectionDirty = useRef(false)
+  const [proposalBusy, setProposalBusy] = useState<Record<string, boolean>>({})
+  const [proposalError, setProposalError] = useState<Record<string, string>>({})
+  const sentAutoRev = useRef(0)
+  const updateMode = useCallback((next: DailyMode) => {
+    setMode(next)
+    tabState.setItem(modeKeyPrefix + id, next)
+  }, [id])
+  const effectiveMode: DailyMode = cloud ? 'chat' : mode
+  const modeMeta = DAILY_MODE_META[effectiveMode]
   const scheme = useSyncExternalStore(subscribeAppearance, () => resolveAppearance(getAppearanceMode()), () => 'light')
   const [rows,update] = useState<MessageDto[]>([])
   const [partial,delta] = useState({turn:'',text:''})
+  const [liveStatus, setLiveStatus] = useState<DailyLiveStatus | null>(null)
   const [offline,disconnect] = useState(false)
   const [ready,setReady] = useState(false)
   const [revision,refresh] = useState(0)
@@ -298,6 +344,19 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
     return Number.isSafeInteger(start) && start >= 0 ? start : undefined
   })
   const history = useHistoryWindow(rows, { scope: id, id: message => message.id, follow: !reading, restoreStart })
+  useEffect(() => {
+    if (cloud) { setConversationModel(null); return }
+    const latest = [...rows].reverse().find(message => message.role === 'user')
+    const latestTurn = latest?.turn_id ?? null
+    const block = latest?.blocks.find(item => item.kind === 'model' && typeof item.id === 'string')
+    const restored = block?.override === true && typeof block.id === 'string' && modelIds.includes(block.id)
+      ? block.id : null
+    if (modelSelectionDirty.current && restoredModelTurn.current === latestTurn) return
+    if (restoredModelTurn.current === latestTurn && conversationModel === restored) return
+    setConversationModel(restored)
+    restoredModelTurn.current = latestTurn
+    modelSelectionDirty.current = false
+  }, [cloud, rows, modelIds.join('\\u0000'), conversationModel])
   const rememberPosition = (top: number, start: number) => {
     setReading(true)
     tabState.setItem(position, String(top))
@@ -313,28 +372,38 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
   const waiting = pending.some(p => p.accepted)
   const active = rows.find(m => m.role==='user' && ['processing','pending'].includes(m.status))
   const stream = active?.turn_id === partial.turn ? partial.text : ''
+  // The durable assistant row can arrive before the stream transport clears its
+  // last chunk. Prefer that row immediately so the transcript never duplicates.
+  const showStream = Boolean(stream && !rows.some(m => m.role === 'assistant' && m.turn_id === partial.turn))
+  const activeStatus = active?.turn_id && liveStatus?.turn_id === active.turn_id ? liveStatus : null
+  const activeStartedAt = active ? Date.parse(active.created_at) : null
   useEffect(() => {
     let alive = true
     let sequence = 0
-    const abort = new AbortController()
-    let timedOut = false
-    const timeout = window.setTimeout(() => {
-      timedOut = true
-      abort.abort('timeout')
-    }, 15_000)
+    const inFlight = new Set<AbortController>()
     const sync = async () => {
       const seq = ++sequence
+      const abort = new AbortController()
+      let timedOut = false
+      inFlight.add(abort)
+      const timeout = window.setTimeout(() => { timedOut = true; abort.abort('timeout') }, 15_000)
       try {
         const messages = await api.conversation(id,abort.signal)
         if (!alive || seq !== sequence) return
         confirm(messages); update(messages); setReady(true); disconnect(false)
+        setLiveStatus(current => {
+          if (!current) return null
+          return messages.some(m => m.role === 'user' && m.turn_id === current.turn_id && ['processing', 'pending'].includes(m.status))
+            ? current : null
+        })
         if (messages.length) reload()
       } catch { if (alive && seq === sequence && (!abort.signal.aborted || timedOut)) disconnect(true) }
+      finally { window.clearTimeout(timeout); inFlight.delete(abort) }
     }
     resync.current = sync
     void sync()
-    const close = api.followDaily(id, sync, (turn,text) => delta({turn,text}), () => disconnect(true))
-    return () => { alive=false; window.clearTimeout(timeout); abort.abort(); close() }
+    const close = api.followDaily(id, sync, (turn,text) => delta({turn,text}), () => disconnect(true), status => setLiveStatus(status))
+    return () => { alive=false; for (const controller of inFlight) controller.abort(); inFlight.clear(); close() }
   }, [id, revision, reload, confirm])
   useEffect(() => {
     if (!active && !waiting && !recovered.length) return
@@ -359,9 +428,49 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
     if (!reading) el.scrollTop = el.scrollHeight
     else if (!restored.current && saved) el.scrollTop = Number(saved)
     restored.current = true
-  },[position,rows,stream,ready,pending.length,recovered.length,reading])
+  },[position,rows,stream,activeStatus,ready,pending.length,recovered.length,reading])
   const hasTranscript = rows.length > 0 || pending.length > 0 || recovered.length > 0
   const empty = ready && !offline && !hasTranscript
+  useEffect(() => {
+    if (!autoConfig || !ready || offline || cloud || hasTranscript) return
+    if (sentAutoRev.current === autoConfig.revision) return
+    sentAutoRev.current = autoConfig.revision
+    tabState.setItem(modeKeyPrefix + id, 'agent')
+    setMode('agent')
+    void send(autoConfig.seed, [], { titles: [] }, 'agent', conversationModel).finally(() => resync.current())
+  }, [autoConfig, ready, offline, cloud, hasTranscript, id, send, conversationModel])
+  const actOnProposal = async (proposalId: string, action: 'apply' | 'dismiss') => {
+    setProposalBusy(prev => ({ ...prev, [proposalId]: true }))
+    setProposalError(prev => ({ ...prev, [proposalId]: '' }))
+    try {
+      const result = action === 'apply' ? await api.applyDailyProposal(id, proposalId) : await api.dismissDailyProposal(id, proposalId)
+      if (action === 'apply' && result.action === 'setup_local_worker') {
+        const workers = await api.fetchWorkers().catch(() => null)
+        if (workers) dispatch?.observeWorkers?.(workers)
+      } else if (action === 'apply' && (result.action === 'set_main_model' || result.action === 'set_runtime_paused')) {
+        void dispatch?.refreshModels?.().catch(() => undefined)
+      }
+      await resync.current()
+    } catch (cause) {
+      setProposalError(prev => ({ ...prev, [proposalId]: cause instanceof Error ? cause.message : '操作失败，请重试' }))
+      await resync.current()
+    } finally {
+      setProposalBusy(prev => ({ ...prev, [proposalId]: false }))
+    }
+  }
+  const reconcileProposal = async (proposalId: string, outcome: 'confirmed_applied' | 'confirmed_not_applied') => {
+    setProposalBusy(prev => ({ ...prev, [proposalId]: true }))
+    setProposalError(prev => ({ ...prev, [proposalId]: '' }))
+    try {
+      await api.reconcileDailyProposal(id, proposalId, outcome)
+      await resync.current()
+    } catch (cause) {
+      setProposalError(prev => ({ ...prev, [proposalId]: cause instanceof Error ? cause.message : '核对操作失败，请重试' }))
+      await resync.current()
+    } finally {
+      setProposalBusy(prev => ({ ...prev, [proposalId]: false }))
+    }
+  }
   const retry = () => refresh(n => n+1)
   const abandonTargets = abandonKeys === null
     ? null
@@ -383,8 +492,13 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
       description={hasTranscript ? '消息可能尚未同步，请重新连接后核对。' : '消息可能尚未同步，请检查连接后重新连接。'}
       onRetry={retry} retryLabel="重新连接" />}
     {!ready && !offline && <PluginState variant="loading" compact title="读取对话中…" />}
-    {empty ? <PluginState variant="empty" className="daily-welcome" icon={MessageCircle} title="想聊点什么？"
-      description="提问后会保存在历史对话中。仅用于问答，不会创建任务或读取工作内容。" /> :
+    {empty ? <div className="daily-welcome-wrap">
+      <PluginState variant="empty" className="daily-welcome" icon={MessageCircle}
+        title={cloud ? '想聊点什么？' : modeMeta.welcomeTitle}
+        description={cloud ? '提问后会保存在历史对话中。仅用于问答，不会创建任务或读取工作内容。' : modeMeta.welcomeDesc} />
+      {!cloud && <DailyStarterChips mode={effectiveMode} disabled={offline || !ready}
+        onPick={text => { void send(text, [], { titles: [] }, effectiveMode).finally(() => resync.current()) }} />}
+    </div> :
       hasTranscript && <div className="daily-scroll" ref={scroller} data-reading-history={reading || undefined} onScroll={({currentTarget: el}) => {
         const away = el.scrollHeight-el.scrollTop-el.clientHeight >= 60
         if (away) rememberPosition(el.scrollTop, history.start)
@@ -411,14 +525,28 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
           </div>}
           <EarlierRows history={history} noun="消息" onOlder={() =>
             rememberPosition(scroller.current?.scrollTop ?? 0, history.start - history.count)} />
-          {history.shown.map(m => <article key={m.id} data-role={m.role}>
-            <OrcaMessageRow message={{ id:m.id, role:m.role, text:m.text, turnId:m.turn_id,
-              delivery:m.status, timestamp:Date.parse(m.created_at), tools:[], attachmentTitles:attachmentTitles(m) }}/>
-            {m.role === 'user' && m.status==='failed' && <button type="button" className="p2p-btn p2p-btn--ghost daily-reedit" onClick={() => drafts.update(id,{text:m.text})}>重新编辑</button>}
-          </article>)}
-          {stream && <OrcaMessageRow message={{id:partial.turn,role:'assistant',turnId:partial.turn,
-            text:stream,timestamp:0,tools:[]}}/>}
-          {!stream && !offline && active?.status === 'processing' && <StatusDot role="status" tone="accent" className="daily-answering">正在回答…</StatusDot>}
+          {history.shown.map(m => {
+            const meta = !cloud ? extractDailyBlocks(m) : { mode: undefined, reasoning: undefined, traces: [], proposals: [] }
+            return <article key={m.id} data-role={m.role}>
+              {m.role === 'assistant' && meta.reasoning && <DailyReasoningRow reasoning={meta.reasoning} />}
+              {m.role === 'assistant' && meta.traces.map((trace, idx) => <ConfigTraceRow key={`t-${idx}`} trace={trace} />)}
+              <OrcaMessageRow message={{ id:m.id, role:m.role, text:m.text, turnId:m.turn_id,
+                delivery:m.status, timestamp:Date.parse(m.created_at), tools:[], attachmentTitles:attachmentTitles(m) }}/>
+              {m.role === 'assistant' && meta.proposals.map(proposal => (
+                <ConfigProposalCard key={proposal.id} proposal={proposal}
+                  busy={!!proposalBusy[proposal.id]} error={proposalError[proposal.id]}
+                  onApply={pid => void actOnProposal(pid, 'apply')}
+                  onDismiss={pid => void actOnProposal(pid, 'dismiss')}
+                  onReconcile={(pid, outcome) => void reconcileProposal(pid, outcome)} />
+              ))}
+              {m.role === 'user' && m.status==='failed' && <button type="button" className="p2p-btn p2p-btn--ghost daily-reedit" onClick={() => drafts.update(id,{text:m.text})}>重新编辑</button>}
+            </article>
+          })}
+          {active && (active.status === 'processing' || active.status === 'pending') && (
+            <DailyLiveActivity status={activeStatus} startedAt={activeStartedAt} hasStreamText={!!stream} offline={offline} />
+          )}
+          {showStream && <OrcaMessageRow message={{id:partial.turn,role:'assistant',turnId:partial.turn,
+            text:stream,timestamp:0,tools:[]}} streaming />}
           {pending.map(p => <article key={p.client} data-role="user" data-outbox-state={p.accepted ? 'accepted' : 'sending'}>
             <PromptBubble {...p.preview} body={p.text}>
               <StatusDot role="status" tone={p.accepted ? 'wait' : 'accent'} className="delivery">{p.accepted ? '已接收，等待同步' : '发送中'}</StatusDot>
@@ -432,12 +560,18 @@ function Conversation({ id, reload, pending, recovered, send, confirm, refreshMa
         history.reset()
         if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
       }}>回到最新消息</button>}
-      <OrcaComposer composer={{drafts,connected:!offline && ready,transport:api,scope:id,daily:id,turnId:active?.turn_id}}
+      <OrcaComposer composer={{
+        drafts,connected:!offline && ready,transport:api,scope:id,daily:id,turnId:active?.turn_id,
+        modeControl: cloud ? undefined : <DailyModePicker value={effectiveMode} onChange={updateMode} disabled={offline} />,
+        conversationModelControl: cloud ? undefined : <ModelPicker value={conversationModel} models={modelIds} defaultModel={defaultModel} catalogNotice={catalog.notice} onChange={value => { modelSelectionDirty.current = true; setConversationModel(value) }} disabled={offline} />,
+        modePlaceholder: cloud ? undefined : modeMeta.placeholder,
+        modeAriaLabel: cloud ? undefined : (effectiveMode === 'chat' ? '输入问题' : effectiveMode === 'plan' ? '输入配置规划需求' : '输入配置指令'),
+      }}
         working={!!active} onStop={async () => { if (active?.turn_id) await api.stopDaily(id,active.turn_id); resync.current() }}
         onSend={async (text,handles,preview) => {
-          try { await send(text,handles,preview) } finally { resync.current() }
+          try { await send(text,handles,preview,effectiveMode,conversationModel) } finally { resync.current() }
         }}/>
-      <small>仅用于问答，不会创建任务或读取工作内容</small>
+      {cloud && <small>仅用于问答，不会创建任务或读取工作内容</small>}
     </div>
   </div>
 }

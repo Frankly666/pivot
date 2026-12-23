@@ -120,6 +120,19 @@
   min-width: 0;
 }
 
+.p2p-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* Controls: 36px desktop, 44px touch. */
 .p2p-btn {
   box-sizing: border-box;

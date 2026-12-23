@@ -53,10 +53,10 @@ from pivot_ledger.workers import WorkerDirectory
 class Ledger(WorkerDirectory):
     """Single write entry point owning all DB transactions and redaction."""
 
-    def __init__(self, dsn: str, *, plugin_exists: Callable[[str], bool] | None = None, pool_size: int = 5, verify_blob=None, release_fence=None) -> None:
+    def __init__(self, dsn: str, *, plugin_exists: Callable[[str], bool] | None = None, pool_size: int = 5, verify_blob=None, release_fence=None, receipt_policy=None) -> None:
         self._release_fence = release_fence
         self._engine = create_engine(dsn, pool_size=pool_size, pool_pre_ping=True, future=True)
-        self._Session = sessionmaker(bind=self._engine, info={"verify_blob": verify_blob}, autoflush=False, expire_on_commit=False)
+        self._Session = sessionmaker(bind=self._engine, info={"verify_blob": verify_blob, "receipt_policy": receipt_policy}, autoflush=False, expire_on_commit=False)
         self._plugin_exists = plugin_exists or (lambda _name: True)
         self._turn_scheduler: Callable[[str, str, str], None] | None = None
         self._worker_wakeup: Callable[[], None] | None = None
@@ -102,20 +102,20 @@ class Ledger(WorkerDirectory):
     def _idem_put(self, db: Session, scope: str, key: str, result: dict[str, Any]) -> None:
         db.add(S.Idempotency(scope=scope, key=key, result=result, created_at=utcnow()))
 
-    def accept_message_with_receipt(self, session_id: str, client_message_id: str, text_body: str, *, channel: str, peer_id: str | None = None, task_ref: str | None = None, attachments: list[dict[str, Any]] | None = None, model: str | None = None, worker_model=None, priority: int | None = None,
+    def accept_message_with_receipt(self, session_id: str, client_message_id: str, text_body: str, *, channel: str, peer_id: str | None = None, task_ref: str | None = None, attachments: list[dict[str, Any]] | None = None, model: str | None = None, model_override: str | None = None, worker_model=None, priority: int | None = None,
                                     project_key: str | None = None, repo_pin=None, check_owner: Callable[[], None] | None = None,
-                                    allowed_media_types: Collection[str] | None = None) -> AcceptedMessage:
+                                    allowed_media_types: Collection[str] | None = None, daily_mode: str | None = None) -> AcceptedMessage:
         from sqlalchemy.exc import IntegrityError
         try:
             with self._tx() as db:
-                return accept_message_in_tx(db, session_id, client_message_id, text_body, channel=channel, peer_id=peer_id, task_ref=task_ref, attachments=attachments, model=model, worker_model=worker_model, priority=priority, project_key=project_key, repo_pin=repo_pin, check_owner=check_owner, allowed_media_types=allowed_media_types)
+                return accept_message_in_tx(db, session_id, client_message_id, text_body, channel=channel, peer_id=peer_id, task_ref=task_ref, attachments=attachments, model=model, model_override=model_override, worker_model=worker_model, priority=priority, project_key=project_key, repo_pin=repo_pin, check_owner=check_owner, allowed_media_types=allowed_media_types, daily_mode=daily_mode)
         except IntegrityError:
             with self._tx() as db:
                 lock_scope(db, session_id, task_ref)
                 if check_owner is not None:
                     check_owner()
                 clean = redact_text(text_body, field="message.text").strip()
-                digest = request_hash(clean, task_ref, attachments or [], worker_model, priority, project_key)
+                digest = request_hash(clean, task_ref, attachments or [], worker_model, priority, project_key, daily_mode, model=model_override)
                 found = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.client_message_id == client_message_id).with_for_update()).first()
                 saved = self._idem_get(db, "message_accept", f"{session_id}:{client_message_id}") or {}
                 if check_owner is not None:
@@ -124,12 +124,12 @@ class Ledger(WorkerDirectory):
                     raise LedgerError("message_conflict", "消息标识冲突，请核对原提交。", status=409)
                 return AcceptedMessage(msg_to_view(found), True)
 
-    def accept_message(self, session_id: str, client_message_id: str, text_body: str, *, channel: str, peer_id: str | None = None, task_ref: str | None = None, attachments: list[dict[str, Any]] | None = None, model: str | None = None, worker_model=None, priority: int | None = None,
+    def accept_message(self, session_id: str, client_message_id: str, text_body: str, *, channel: str, peer_id: str | None = None, task_ref: str | None = None, attachments: list[dict[str, Any]] | None = None, model: str | None = None, model_override: str | None = None, worker_model=None, priority: int | None = None,
                        project_key: str | None = None, repo_pin=None, check_owner: Callable[[], None] | None = None,
                        allowed_media_types: Collection[str] | None = None) -> MessageView:
         return self.accept_message_with_receipt(
             session_id, client_message_id, text_body, channel=channel, peer_id=peer_id,
-            task_ref=task_ref, attachments=attachments, model=model, worker_model=worker_model,
+            task_ref=task_ref, attachments=attachments, model=model, model_override=model_override, worker_model=worker_model,
             priority=priority, project_key=project_key, repo_pin=repo_pin, check_owner=check_owner,
             allowed_media_types=allowed_media_types,
         ).view
@@ -138,6 +138,11 @@ class Ledger(WorkerDirectory):
         """All recoverable turns, or only the ones that belong to `session_id`."""
         with self.readonly() as db:
             return recoverable_turns(db, session_id)
+
+    def recoverable_entries(self, session_id: str | None = None) -> list[tuple[str, str, str]]:
+        from pivot_ledger.messages import recoverable_entries
+        with self.readonly() as db:
+            return recoverable_entries(db, session_id)
 
     def register_attachment(self, session_id: str, handle: str, *, check_owner: Callable[[], None] | None = None,
                             **meta: Any) -> None:
@@ -276,6 +281,9 @@ class Ledger(WorkerDirectory):
             # Serialize a private session answer before resolving or reading its replay.
             if project_pins is not None and session_id == "user:primary" and gate.kind == "clarify" and gate.task_id is None:
                 lock_scope(db, session_id, None)
+            # Two requests with the same ID may target different task locks.
+            db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 1))"),
+                       {"key": "resolve_gate:" + decision_id})
             cached = self._idem_get(db, "resolve_gate", decision_id)
             res = None if cached is None else GateResolution.model_validate(cached)
             if res is None:
@@ -283,6 +291,9 @@ class Ledger(WorkerDirectory):
                 self._idem_put(db, "resolve_gate", decision_id, res.model_dump(mode="json"))
             elif res.gate.id != gate_id or res.gate.session_id != gate.session_id:
                 raise LedgerError("decision_conflict", "该操作编号已用于其他门禁，请刷新后重试。", status=409)
+            elif res.status == "resolved" and (res.gate.payload.get("decision") != decision
+                                               or res.gate.payload.get("text") != clean_note):
+                raise LedgerError("decision_conflict", "该操作编号已用于不同的回答。", status=409)
             # An already-resolved gate is replayed as-is: the answer turn is never created twice.
             retry = None
             if res.turn:
@@ -369,13 +380,11 @@ class Ledger(WorkerDirectory):
 
     def set_runtime(self, command_id: str, *, paused: bool) -> None:
         with self._tx() as db:
-            if self._idem_get(db, "set_runtime", command_id) is not None:
-                return
-            row = db.get(S.Setting, ("runtime", "paused"))
-            if row is None:
-                db.add(S.Setting(namespace="runtime", key="paused", value={"paused": paused}, updated_at=utcnow()))
-            else:
-                row.value, row.updated_at = {"paused": paused}, utcnow()
+            self.set_runtime_in_tx(db, command_id, paused=paused)
+
+    def set_runtime_in_tx(self, db: Session, command_id: str, *, paused: bool) -> None:
+        if self._idem_get(db, "set_runtime", command_id) is None:
+            self.upsert_setting_in_tx(db, "runtime", "paused", {"paused": paused})
             self._idem_put(db, "set_runtime", command_id, {"paused": paused})
 
     def set_focus(self, session_id: str, task_id: str | None) -> None:
@@ -388,6 +397,8 @@ class Ledger(WorkerDirectory):
                   input_only: bool = False, reported_os: str | None = None,
                   pinned_repos: dict[str, str] | None = None) -> ClaimResult:
         with self._tx() as db:
+            # Claiming consumes capacity. A rejected/empty claim must not wake peers either.
+            db.info["skip_worker_wake"] = True
             if not self.accepts_new_work:
                 return ClaimResult()
             return claim_job_in_tx(db, worker_id, free_slots, now=now, input_only=input_only,
@@ -396,6 +407,9 @@ class Ledger(WorkerDirectory):
     def ingest_event(self, worker_id: str, event: WorkerEventV2 | dict[str, Any], *, now: datetime | None = None) -> EventAck:
         with self._tx() as db:
             ack = ingest_event_in_tx(db, worker_id, event, now=now)
+            kind = event.kind.value if isinstance(event, WorkerEventV2) else event.get("kind")
+            if ack.status != "accepted" or kind in ("heartbeat", "progress"):
+                db.info["skip_worker_wake"] = True
             if ack.status == "accepted":
                 jid = event.job_id if isinstance(event, WorkerEventV2) else event.get("job_id")
                 job = db.get(S.Job, jid) if jid else None
@@ -445,52 +459,76 @@ class Ledger(WorkerDirectory):
             register_artifact(db, job, sha256_val, kind, clean_title, size)
             return ArtifactRef(sha256=sha256_val, kind=kind, title=clean_title, size=size, uri=f"/api/v1/user/artifacts/{sha256_val}")
 
+    @staticmethod
+    def _expire_leases_in_tx(db: Session, cur: datetime, changed: dict[str, str]) -> int:
+        expired_rows = db.execute(
+            select(S.Job, S.Task)
+            .join(S.Task, S.Job.task_id == S.Task.id)
+            .where(S.Job.state == "leased", S.Job.lease_until < cur)
+            .with_for_update(skip_locked=True)
+        ).all()
+        for job, task in expired_rows:
+            if task is None:
+                job.state, job.fencing_token, job.lease_token_hash, job.lease_until, job.updated_at = "failed", job.fencing_token + 1, None, None, cur
+                continue
+            changed[task.id] = task.session_id
+            st, bl, na, requeued = release_or_fail_job(db, task, job, cur, headline="执行租约超时", reason="lease_expired")
+            db.execute(
+                text("UPDATE tasks SET state = :st, blocker = :bl, next_action = :na, updated_at = :now WHERE id = :tid"),
+                {"st": st, "bl": bl, "na": na, "now": cur, "tid": task.id},
+            )
+            if not requeued:
+                db.execute(
+                    text(
+                        "INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) "
+                        "VALUES (:id, :tid, :jid, 'lease_expired', true, :sum, CAST(:det AS jsonb), 'ledger', :occ, :ing)"
+                    ),
+                    {"id": f"evt_{uuid.uuid4().hex[:16]}", "tid": task.id, "jid": job.id, "sum": f"租约超时且不再重试: {bl}", "det": canonical_json({"job_id": job.id, "attempts": job.attempts}), "occ": cur, "ing": cur},
+                )
+        return len(expired_rows)
+
+    @staticmethod
+    def _expire_gates_in_tx(db: Session, cur: datetime, changed: dict[str, str]) -> int:
+        # Use the same task -> gate lock order as resolve and cancel. Busy cards
+        # are left for the next sweep. Session-only gates need no task lock.
+        overdue = (S.Gate.state == "open", S.Gate.expires_at <= cur)
+        due_tasks = select(S.Gate.task_id).where(*overdue)
+        locked = {t.id: t for t in db.scalars(select(S.Task).where(S.Task.id.in_(due_tasks))
+                  .order_by(S.Task.id).with_for_update(skip_locked=True))}
+        gates = select(S.Gate).where(*overdue, S.Gate.task_id.is_(None) | S.Gate.task_id.in_(list(locked)))
+        rows = db.scalars(gates.order_by(S.Gate.id).with_for_update(skip_locked=True)
+                          .execution_options(populate_existing=True)).all()
+        for g in rows:
+            g.state, g.resolved_at = "cancelled", cur
+            if g.task_id:
+                changed[g.task_id] = g.session_id
+            if g.job_id and g.task_id:
+                from pivot_ledger.wakes import finish_job
+                task = locked[g.task_id]
+                db.flush()
+                job = db.get(S.Job, g.job_id, with_for_update=True)
+                if job is not None and task is not None:
+                    job.state, job.fencing_token = 'dead', job.fencing_token + 1
+                    task.state, task.blocker, task.next_action = finish_job(db, task, job, '门禁过期', [])
+            elif g.task_id:
+                supersede_job(db, g.task_id, "gate_expired")
+                db.execute(text("UPDATE tasks SET state = :st, blocker = :bl, next_action = NULL, updated_at = :now WHERE id = :tid"), {"st": "failed" if g.kind == "clarify" else "cancelled", "bl": "等待回答超时，请重发" if g.kind == "clarify" else "审批超时已取消", "now": cur, "tid": g.task_id})
+        return len(rows)
+
     def expire(self, now: datetime | None = None) -> ExpireReport:
-        cur, exp_leases, exp_gates = now or utcnow(), 0, 0
+        cur, changed = now or utcnow(), {}
         with self._tx() as db:
             from pivot_ledger.jobs import recover_unplaced
             recover_unplaced(db)
             db.execute(text("DELETE FROM idempotency WHERE scope='worker_nonce' AND created_at < now() - interval '10 minutes'"))
-            expired_rows = db.execute(
-                select(S.Job, S.Task)
-                .join(S.Task, S.Job.task_id == S.Task.id)
-                .where(S.Job.state == "leased", S.Job.lease_until < cur)
-                .with_for_update(skip_locked=True)
-            ).all()
-            for job, task in expired_rows:
-                exp_leases += 1
-                if task is None:
-                    job.state, job.fencing_token, job.lease_token_hash, job.lease_until, job.updated_at = "failed", job.fencing_token + 1, None, None, cur
-                    continue
-                st, bl, na, requeued = release_or_fail_job(db, task, job, cur, headline="执行租约超时", reason="lease_expired")
-                db.execute(
-                    text("UPDATE tasks SET state = :st, blocker = :bl, next_action = :na, updated_at = :now WHERE id = :tid"),
-                    {"st": st, "bl": bl, "na": na, "now": cur, "tid": task.id},
-                )
-                if not requeued:
-                    db.execute(
-                        text(
-                            "INSERT INTO events (id, task_id, job_id, kind, notify, summary, detail, actor, occurred_at, ingested_at) "
-                            "VALUES (:id, :tid, :jid, 'lease_expired', true, :sum, CAST(:det AS jsonb), 'ledger', :occ, :ing)"
-                        ),
-                        {"id": f"evt_{uuid.uuid4().hex[:16]}", "tid": task.id, "jid": job.id, "sum": f"租约超时且不再重试: {bl}", "det": canonical_json({"job_id": job.id, "attempts": job.attempts}), "occ": cur, "ing": cur},
-                    )
-            for g in db.scalars(select(S.Gate).where(S.Gate.state == "open", S.Gate.expires_at < cur).with_for_update(skip_locked=True)).all():
-                exp_gates += 1
-                g.state, g.resolved_at = "cancelled", cur
-                if g.job_id and g.task_id:
-                    from pivot_ledger.wakes import finish_job
-                    task = db.get(S.Task, g.task_id, with_for_update=True)
-                    job = db.get(S.Job, g.job_id, with_for_update=True)
-                    if job is not None and task is not None:
-                        job.state, job.fencing_token = 'dead', job.fencing_token + 1
-                        task.state, task.blocker, task.next_action = finish_job(db, task, job, '门禁过期', [])
-                elif g.task_id:
-                    supersede_job(db, g.task_id, "gate_expired")
-                    db.execute(text("UPDATE tasks SET state = :st, blocker = :bl, next_action = NULL, updated_at = :now WHERE id = :tid"), {"st": "failed" if g.kind == "clarify" else "cancelled", "bl": "等待回答超时，请重发" if g.kind == "clarify" else "审批超时已取消", "now": cur, "tid": g.task_id})
+            exp_leases = self._expire_leases_in_tx(db, cur, changed)
+            exp_gates = self._expire_gates_in_tx(db, cur, changed)
             if exp_leases == 0 and exp_gates == 0:
                 db.info["skip_worker_wake"] = True
-        return ExpireReport(expired_leases=exp_leases, expired_gates=exp_gates)
+            channels = dict(db.execute(select(S.Session.session_id, S.Session.channel)
+                            .where(S.Session.session_id.in_(set(changed.values())))).all()) if changed else {}
+        return ExpireReport(expired_leases=exp_leases, expired_gates=exp_gates,
+                            changed_cards=[(tid, channels.get(sid, "web")) for tid, sid in changed.items()])
 
     def project(self, session_id: str, budget: int = 8000, current_text: str = "", *, current_message_id: str | None = None, current_created_at: datetime | None = None) -> Projection:
         with self.readonly() as db:
@@ -498,11 +536,15 @@ class Ledger(WorkerDirectory):
 
     def upsert_setting(self, namespace: str, key: str, value: dict[str, Any]) -> None:
         with self._tx() as db:
-            row = db.get(S.Setting, (namespace, key))
-            if row is None:
-                db.add(S.Setting(namespace=namespace, key=key, value=dict(value), updated_at=utcnow()))
-            else:
-                row.value, row.updated_at = dict(value), utcnow()
+            self.upsert_setting_in_tx(db, namespace, key, value)
+
+    @staticmethod
+    def upsert_setting_in_tx(db: Session, namespace: str, key: str, value: dict[str, Any]) -> None:
+        row = db.get(S.Setting, (namespace, key))
+        if row is None:
+            db.add(S.Setting(namespace=namespace, key=key, value=dict(value), updated_at=utcnow()))
+        else:
+            row.value, row.updated_at = dict(value), utcnow()
 
     def delete_setting(self, namespace: str, key: str) -> bool:
         """Remove one settings row through the single write entry point; False when it was already gone."""

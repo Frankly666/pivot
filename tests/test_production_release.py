@@ -173,9 +173,9 @@ def test_recovery_verifies_old_slot_before_resuming_install(slots, monkeypatch, 
         return {"current": host.identity(slot)}
 
     monkeypatch.setattr(host, "quiesce", quiesce)
-    monkeypatch.setattr(host, "migrate", lambda slot: "0004")
+    monkeypatch.setattr(host, "migrate", lambda slot: "0005")
     monkeypatch.setattr(host, "database", lambda: nullcontext(None))
-    monkeypatch.setattr(host, "schema_version", lambda db: "0004")
+    monkeypatch.setattr(host, "schema_version", lambda db: "0005")
     monkeypatch.setattr(host, "health", lambda *args: None)
     monkeypatch.setattr(host, "process", lambda *args: None)
     monkeypatch.setattr(host, "start", lambda *args: None)
@@ -229,7 +229,7 @@ def test_real_private_app_and_worker_drain_then_resume(database, slots, monkeypa
         if name.startswith("pivot_") or name in {"plugins", "agent"}:
             import shutil
             shutil.copytree(cli.ROOT / name, slots.old / name, ignore=shutil.ignore_patterns("__pycache__"))
-    host.admit(slots.old, "draining", fresh=True, schema="0004")
+    host.admit(slots.old, "draining", fresh=True, schema="0005")
     env = {"PIVOT_DATABASE_URL": database, "PIVOT_ADMIN_TOKEN": secrets.token_hex(24),
            "PIVOT_PORT": str(port), "HOME": str(slots.root), "PATH": os.environ["PATH"]}
     with ExitStack() as stack:
@@ -317,12 +317,18 @@ def test_retired_cli_writes_stop_before_remote_access(script, cmd):
 
 
 def test_migrations_allowed_pins_forward_compatible_0004():
-    migration_path = cli.ROOT / "migrations/versions/0004_perf_indexes.py"
-    expected_sha = host.digest(migration_path)
-    assert host.ALLOWED_NEW_MIGRATIONS == {"0004_perf_indexes.py": expected_sha}
+    migration_0004 = cli.ROOT / "migrations/versions/0004_perf_indexes.py"
+    migration_0005 = cli.ROOT / "migrations/versions/0005_claim_index.py"
+    sha_0004 = host.digest(migration_0004)
+    sha_0005 = host.digest(migration_0005)
+    assert host.ALLOWED_NEW_MIGRATIONS == {
+        "0004_perf_indexes.py": sha_0004,
+        "0005_claim_index.py": sha_0005,
+    }
     current = {"0001_initial_9_tables.py": "1" * 64, "0003_scopes.py": "3" * 64}
     assert host.migrations_allowed(current, current)
-    assert host.migrations_allowed(current, {**current, "0004_perf_indexes.py": expected_sha})
+    assert host.migrations_allowed(current, {**current, "0004_perf_indexes.py": sha_0004})
+    assert host.migrations_allowed(current, {**current, "0004_perf_indexes.py": sha_0004, "0005_claim_index.py": sha_0005})
     assert not host.migrations_allowed(current, {**current, "0003_scopes.py": "f" * 64})
     assert not host.migrations_allowed(current, {**current, "0004_perf_indexes.py": "f" * 64})
     assert not host.migrations_allowed(current, {**current, "0005_unknown.py": "5" * 64})
@@ -372,3 +378,27 @@ def test_stop_escalates_to_sigkill_after_graceful_timeout(slots, monkeypatch):
     host.stop("8441", slots.old)
     assert signals == [(4242, host.signal.SIGTERM), (4242, host.signal.SIGKILL)]
     assert not pidfile.exists()
+
+
+def test_preflight_distinguishes_uninitialized_from_detached_data(slots, monkeypatch):
+    empty = slots.root / "empty"
+    for name, path in {"CURRENT": "current", "SLOTS": "slots", "STATE": "state",
+                       "PG": "pg", "CONFIG": "config", "JOURNAL": "journal"}.items():
+        monkeypatch.setattr(host, name, empty / path)
+    with pytest.raises(RuntimeError, match="initial_install_required"):
+        host.preflight(host.API)
+    assert not empty.exists()
+    host.PG.mkdir(parents=True)
+    previous = host.PG / "PG_VERSION"
+    previous.write_text("16")
+    with pytest.raises(RuntimeError, match="existing_data_without_live_slot"):
+        host.preflight(host.API)
+    assert previous.read_text() == "16" and not host.CURRENT.exists()
+
+
+def test_manifest_input_mismatch_leaves_previous_slot_live(slots):
+    archive = make_archive(slots.root)
+    slots.candidate.update(artifact_sha256=host.digest(archive), inputs=cli.release_inputs(cli.ROOT))
+    with pytest.raises(RuntimeError, match="release_inputs_mismatch"):
+        host.unpack(archive, slots.candidate)
+    assert host.CURRENT.resolve() == slots.old and not slots.new.exists()

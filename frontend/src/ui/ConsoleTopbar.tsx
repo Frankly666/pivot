@@ -18,6 +18,7 @@ import type { ConsoleState } from '../lib/store'
 import type { MissionFilter } from '../lib/missionCounts'
 import { accessLabel } from '../lib/labels'
 import { Button, ChevronDownGlyph, PivotMark } from './primitives'
+import { isPlainEnterSubmit } from '../features/mission/keyboardIntent'
 
 const ACTIVE_WINDOW_MS = 10 * 60 * 1000
 /** Neutral readouts (not filters): no status-selection vocabulary in the quiet topbar. */
@@ -126,7 +127,21 @@ export function ConsoleTopbar({
             {notesOpen ? (
               <div className="pop pop--wide" role="dialog" aria-label="随手便签">
                 <div className="pop__head"><span>随手便签</span><em>内存暂存</em></div>
-                <textarea className="pop__pad" value={notesText} placeholder="记下临时想法或任务要点…" onChange={(event) => onNotesTextChange?.(event.target.value)} />
+                <textarea className="pop__pad" value={notesText} placeholder="记下临时想法或任务要点…"
+                  title="Enter 送入输入框 · Shift+Enter 换行" aria-keyshortcuts="Enter"
+                  onChange={(event) => onNotesTextChange?.(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (!isPlainEnterSubmit({
+                      key: event.key,
+                      shiftKey: event.shiftKey,
+                      repeat: event.repeat,
+                      isComposing: event.nativeEvent.isComposing,
+                      keyCode: event.keyCode || event.nativeEvent.keyCode,
+                    })) return
+                    if (!notesText.trim()) return
+                    event.preventDefault()
+                    onSendNotesToComposer?.(notesText.trim())
+                  }} />
                 <div className="pop__actions">
                   <Button tone="primary" disabled={!notesText.trim()} onClick={() => onSendNotesToComposer?.(notesText.trim())}>送入输入框</Button>
                 </div>

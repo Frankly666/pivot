@@ -23,6 +23,7 @@ from pivot_app.api import daily as daily_api
 from pivot_app.attachments import AttachmentStore
 from pivot_app.cloud_business import register_cloud_business
 from pivot_app.main import AppSettings
+from pivot_app.model_catalog import ModelCatalogDto, ModelItem
 from pivot_cloud.auth import Device, grant
 import pivot_ledger.api as ledger_api
 from pivot_ledger import schema as S
@@ -166,6 +167,57 @@ def test_daily_boundary(database,tmp_path):
         assert ask(b,'长文').status_code == 200
         assert wait(b,5)[-1]['text'] == '段落'*2500
         assert '普通问题' not in str(seen[-1])
+
+
+def test_daily_model_override_is_verified_and_conversation_scoped(database, tmp_path):
+    async def stream(system, messages, tools):
+        yield StreamEvent(kind="text_delta", text="**答复**")
+        yield StreamEvent(kind="message_end")
+
+    cfg = _settings(database, tmp_path)
+    path = "/api/v1/user/daily/" + str(uuid.uuid4())
+    with TestClient(create_app(cfg, stream_fn=stream)) as client:
+        client.app.state.model_catalog._last = ModelCatalogDto(
+            state="verified",
+            models=[
+                ModelItem(id="workbuddy/hy4std"),
+                ModelItem(id="workbuddy/hy4flash"),
+            ],
+            message="test catalog",
+        )
+
+        invalid = client.post(path, json={
+            "client_message_id": str(uuid.uuid4()),
+            "text": "未验证模型",
+            "model": "workbuddy/not-verified",
+        })
+        assert invalid.status_code == 422
+        assert "模型目录" in invalid.json()["detail"]
+
+        client_id = str(uuid.uuid4())
+        payload = {
+            "client_message_id": client_id,
+            "text": "显式选择模型",
+            "model": "workbuddy/hy4flash",
+        }
+        accepted = client.post(path, json=payload)
+        assert accepted.status_code == 200
+        user = accepted.json()
+        assert {"kind": "model", "id": "workbuddy/hy4flash", "override": True} in user["blocks"]
+
+        repeated = client.post(path, json=payload)
+        assert repeated.status_code == 200
+        assert repeated.json()["id"] == user["id"]
+        changed = client.post(path, json={**payload, "model": "workbuddy/hy4std"})
+        assert changed.status_code == 409
+
+        inherited = client.post(path, json={
+            "client_message_id": str(uuid.uuid4()),
+            "text": "沿用默认模型",
+        })
+        assert inherited.status_code == 200
+        model_blocks = [block for block in inherited.json()["blocks"] if block["kind"] == "model"]
+        assert all("override" not in block for block in model_blocks)
 
 
 def test_local_adapter_inventory_matches_bundled_worker():

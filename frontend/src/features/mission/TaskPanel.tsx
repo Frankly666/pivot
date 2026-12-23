@@ -7,6 +7,7 @@ import { isCloud } from '../../lib/cloud'
 import { canOpenWorkspace, workerKey } from './terminalTarget'
 import type { DetailState } from './EventEvidence'
 import { TaskFlow } from './TaskFlow'
+import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
 import './taskPanel.css'
 
 const Terminal = lazy(async () => ({ default: (await import('./TakeoverPanel')).TakeoverPanel }))
@@ -27,13 +28,15 @@ interface Props {
   brief?: ReactNode
   notice?: ReactNode
   gitPreview?: ReactNode
+  chatOverlay?: ReactNode
+  chatBlocked?: boolean
   sidePane?: TaskSidePane
   onSidePane?: (side: TaskSidePane) => void
   children: ReactNode
 }
 
 /** Keyed by task at the host. Switching views preserves the draft, approval and terminal session. */
-export function TaskPanel({ gates = [], item, detailState, paused, events, workers, transport, connected, onClose, brief, notice, gitPreview, sidePane = null, onSidePane, children }: Props) {
+export function TaskPanel({ gates = [], item, detailState, paused, events, workers, transport, connected, onClose, brief, notice, gitPreview, chatOverlay, chatBlocked = false, sidePane = null, onSidePane, children }: Props) {
   const tabs = isCloud() ? allTabs.slice(0, 1) : allTabs
   const tab = sidePane ?? 'chat'
   const header = useRef<HTMLDivElement>(null)
@@ -42,26 +45,40 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
   const [walkers, setWalkers] = useState<readonly WalkerDto[]>([])
   const [target, setTarget] = useState<{ key?: string } | null>(null)
   const [failed, setFailed] = useState('')
+  const [unavailable, setUnavailable] = useState('')
   const [loading, setLoading] = useState(true)
+  const loadedRef = useRef(false)
   const [attempt, retry] = useState(0)
-  const version = `${item.updated_at}:${item.iteration}:${item.state}:${item.active_job?.job_id}:${item.active_job?.worker_id}`
+  const lastJobEvent = [...events].reverse().find(event =>
+    event.kind === 'completed' || event.kind === 'terminal_failure' || event.kind === 'transient_error',
+  )?.id ?? ''
+  const version = `${item.iteration}:${item.state}:${item.active_job?.job_id}:${item.active_job?.worker_id}:${item.active_job?.job_state}:${lastJobEvent}`
   useEffect(() => {
     if (!connected || isCloud()) return
     const controller = new AbortController()
     let latest = 0
     const refresh = () => {
       const request = ++latest
-      setLoading(true)
+      if (!loadedRef.current) setLoading(true)
       void transport.fetchWalkers(item.id, controller.signal).then(rows => {
         if (controller.signal.aborted || request !== latest) return
-        setWalkers(rows)
+        loadedRef.current = true
+        setWalkers(prev => JSON.stringify(prev) === JSON.stringify(rows) ? prev : rows)
         setFailed('')
+        setUnavailable('')
         setLoading(false)
       }).catch(cause => {
         if (controller.signal.aborted || request !== latest) return
+        loadedRef.current = true
         setWalkers([])
-        setFailed(cause instanceof TransportError && [401, 403].includes(cause.status)
-          ? '仅主人会话可查看工作机' : '节点状态读取失败')
+        if (cause instanceof TransportError && cause.status === 404) {
+          setFailed('')
+          setUnavailable('当前环境未启用在线终端')
+        } else {
+          setUnavailable('')
+          setFailed(cause instanceof TransportError && [401, 403].includes(cause.status)
+            ? '仅主人会话可查看工作机' : '节点状态读取失败')
+        }
         setLoading(false)
       })
     }
@@ -84,7 +101,7 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
     // terminal mounted across tabs; a flow jump must not replace a live CLI.
     if (!target || row) {
       setTarget({ key: row ? workerKey(row) : undefined })
-      if (connected) { setLoading(true); retry(n => n + 1) }
+      if (connected) retry(n => n + 1)
     }
     select('terminal')
     focusTab('terminal')
@@ -128,19 +145,23 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
       <span className="task-nodes-warning__text">{failed}</span>
       <button type="button" onClick={() => { focusTab(tab); retry(n => n + 1) }}>重试</button>
     </div>}
-    <section className="task-view" id="panel-chat" aria-label="任务对话">{children}</section>
+    <section className="task-view" id="panel-chat" aria-label="任务对话" data-chat-blocked={chatBlocked || undefined}>
+      <div className="task-chat-frame" inert={chatBlocked || undefined}>{children}</div>
+      {chatOverlay}
+    </section>
     </div>
     <div className="task-drawer-side" hidden={!sidePane} data-task-drawer-side={sidePane ?? undefined}>
     <span className="task-drawer-short-note" role="status">{sidePane === 'flow' ? '流程线' : sidePane === 'diff' ? '改动预览' : '终端'} · 收起键盘后可继续查看</span>
     <section className="task-view" id="panel-flow" aria-labelledby="tab-flow" hidden={tab !== 'flow'} inert={tab !== 'flow'}>
       {flowOpened && <TaskFlow gates={gates} detailState={detailState} paused={paused} active={tab === 'flow'} item={item} events={events} workers={workers} connected={connected}
-        transport={transport} walkers={connected && !loading ? walkers.filter(canOpenWorkspace) : []} onTerminal={openTerminal} />}
+        transport={transport} walkers={connected && (walkers.length > 0 || !loading) ? walkers.filter(canOpenWorkspace) : []} onTerminal={openTerminal} />}
     </section>
     {gitPreview && sidePane === 'diff' && <section className="task-view" id="panel-git" aria-label="改动预览">{gitPreview}</section>}
     <section className="task-view" id="panel-terminal" aria-labelledby="tab-terminal" hidden={tab !== 'terminal'} inert={tab !== 'terminal'}>
-      {target ? <Suspense fallback={<p className="pivot-empty" role="status">正在载入终端…</p>}>
+      {target ? <Suspense fallback={<SurfacePlaceholder variant="compact" label="正在载入终端…" className="pivot-empty" />}>
         <Terminal key={item.id} item={item} walkers={walkers} requested={target} events={events}
-          connected={connected} visible={tab === 'terminal'} loading={loading} failed={!!failed} transport={transport}
+          connected={connected} visible={tab === 'terminal'} loading={loading} failed={!!failed}
+          unavailable={unavailable || undefined} transport={transport}
           onRefresh={() => retry(n => n + 1)} onClose={() => { setTarget(null); select('chat'); focusTab('terminal') }} />
       </Suspense> : <div className="pivot-empty" role="status">
         <p>请选择终端视图后再连接工作机。</p>

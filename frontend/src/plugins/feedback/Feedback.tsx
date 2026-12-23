@@ -4,6 +4,7 @@ import { TransportError } from '../../lib/transport'
 import { PageNotice } from '../shared/PluginPage'
 import { api, clipboardImages, device, encode, randomId, validate } from './input'
 import { FeedbackHistory } from './History'
+import { isPlainEnterSubmit } from '../../features/mission/keyboardIntent'
 import './feedback.css'
 
 interface Picture { file: File; url: string }
@@ -13,6 +14,7 @@ export default function Feedback({ close }: { close: (message?: string) => void 
   const historyNav = useRef<HTMLButtonElement>(null)
   const previewTrigger = useRef<HTMLButtonElement>(null)
   const picker = useRef<HTMLInputElement>(null)
+  const composing = useRef(false)
   const command = useRef('')
   const pending = useRef(false)
   const urls = useRef(new Set<string>())
@@ -144,7 +146,24 @@ export default function Feedback({ close }: { close: (message?: string) => void 
           </button>}
         </div>
         <textarea value={description} aria-label="描述" maxLength={4000} disabled={busy}
-          placeholder="遇到了什么问题，或有什么建议？" onChange={e => { change(); setDescription(e.target.value) }} />
+          title="Enter 提交 · Shift+Enter 换行" aria-keyshortcuts="Enter"
+          placeholder="遇到了什么问题，或有什么建议？"
+          onCompositionStart={() => { composing.current = true }}
+          onCompositionEnd={() => { composing.current = false }}
+          onChange={e => { change(); setDescription(e.target.value) }}
+          onKeyDown={e => {
+            if (!isPlainEnterSubmit({
+              key: e.key,
+              shiftKey: e.shiftKey,
+              repeat: e.repeat,
+              isComposing: e.nativeEvent.isComposing,
+              composing: composing.current,
+              keyCode: e.keyCode || e.nativeEvent.keyCode,
+            })) return
+            if (busy || !ready) return
+            e.preventDefault()
+            void submit()
+          }} />
         {error && <PageNotice tone="danger" role="alert" className="fb-error">{error}</PageNotice>}
         <footer>
           <span><LockKeyhole size={16} aria-hidden />仅提交所填内容，请遮挡敏感信息</span>

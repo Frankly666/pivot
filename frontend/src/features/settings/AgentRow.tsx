@@ -1,13 +1,14 @@
 import { AppearanceSelect } from './appearanceControls'
+import { buildModelOptions } from './modelOptionGroups'
 import { AgentGuide, type Detection, type Recheck } from './AgentDetection'
 import { GUIDES } from './executorCatalog'
-import { BUNDLED_TOOL } from './workerReadiness'
+import { isLocalTool } from './workerReadiness'
 import { useId, useRef, useState } from 'react'
-import { AlertCircle, ChevronDown } from 'lucide-react'
+import { AlertCircle, CheckCircle2, ChevronDown, Loader2 } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfileRequest } from '../../contracts/api'
 import { uid } from '../../lib/ids'
 import type { KernelTransport } from '../../lib/transport'
-import { AgentSetup, type SetupRoute } from './AgentSetup'
+import { AgentSetup, setupErrors, type SetupRoute } from './AgentSetup'
 import { CATALOG_LABELS } from './executorCatalog'
 import ExecutorAgentIcon, { friendlyModelLabel } from './ExecutorAgentIcon'
 
@@ -42,22 +43,28 @@ type Props = {
   onRecheck?: Recheck
   onToggle: () => void
   onSaved?: (profile: ExecutorProfileDto) => void
+  onOpenDailyConfig?: (seed?: string) => void
 }
 
 /** Orca AgentCatalogRow interaction, backed by one complete Pivot executor profile.
  * Collapsing the row keeps its unsaved draft. Access remains server-defined. */
-export function AgentRow({ id, initial, models, transport, connected, open, detection = {status:'未知',adapter:false,remote:false}, onlineNodes, onToggle, onSaved, onRecheck, setup }: Props) {
+export function AgentRow({ id, initial, models, transport, connected, open, detection = {status:'未知',adapter:false,remote:false}, onlineNodes, onToggle, onSaved, onRecheck, setup, onOpenDailyConfig }: Props) {
   const label = CATALOG_LABELS[id] ?? id
   const panelId = useId()
   const errorId = useId()
   const [saved, setSaved] = useState(() => editable(initial))
   const [draft, setDraft] = useState(saved)
   const [busy, setBusy] = useState(false)
+  const [connecting, setConnecting] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [connectStatus, setConnectStatus] = useState<{ text: string; error: boolean } | null>(null)
   const pending = useRef(false)
+  const wasAdapted = useRef(false)
+  if (detection.adapter) wasAdapted.current = true
+  if (!connected) wasAdapted.current = false
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
-  const unavailable = !connected || busy
+  const unavailable = !connected || busy || connecting
   const staleModel = (['model', 'fallback_model'] as const).some((key) =>
     draft[key] !== saved[key] && !models.includes(draft[key]))
   const change = (values: Partial<ExecutorProfileRequest>) => {
@@ -85,8 +92,57 @@ export function AgentRow({ id, initial, models, transport, connected, open, dete
       setBusy(false)
     }
   }
-  const badgeState = busy ? 'busy' : dirty ? 'dirty' : notice ? 'saved' : saved.enabled && onlineNodes ? 'online' : 'idle'
-  const badgeText = busy ? '保存中…' : dirty ? '未保存' : notice || (!saved.enabled ? '已停用' : onlineNodes === undefined ? '' : onlineNodes > 0 ? `${onlineNodes} 节点上报` : id === BUNDLED_TOOL ? '待接入节点' : '仅预设 · 待适配')
+  async function quickConnect() {
+    if (pending.current || !connected || connecting || !hasAdapter || detection.remote || !detection.managedSetup) return
+    pending.current = true
+    setConnecting(true)
+    setError('')
+    setConnectStatus({
+      text: detection.installed === false ? `正在安装并接入 ${label}…` : `正在配置并接入 ${label}…`,
+      error: false,
+    })
+    try {
+      let currentSaved = saved
+      if (!currentSaved.enabled) {
+        const enabled = await transport.putExecutorProfile(id, { ...currentSaved, enabled: true }, uid('cmd'))
+        currentSaved = editable(enabled)
+        setSaved(currentSaved)
+        setDraft(currentSaved)
+        onSaved?.(enabled)
+      }
+      const result = await transport.localExecutorSetup([id], uid('cmd'), true, true)
+      if (result.ok && (result.stage === 'online_unverified' || result.stage === 'waiting_for_worker')) {
+        const since = Date.parse(result.observation_since ?? '')
+        const worker = result.worker_id && Number.isFinite(since) ? { id: result.worker_id, since, classId: id } : undefined
+        setConnectStatus({
+          text: result.stage === 'online_unverified'
+            ? `「${label}」已接入，正在等待最新心跳确认。`
+            : `「${label}」已配置，正在启动并等待工作机上报…`,
+          error: false,
+        })
+        onRecheck?.(worker)
+      } else if (result.stage === 'configuring') {
+        setConnectStatus({ text: '正在配置其他任务，请稍后重试。', error: false })
+      } else {
+        setConnectStatus({ text: setupErrors[result.error ?? ''] ?? '未完成接入，请展开查看安装与授权说明。', error: true })
+      }
+    } catch (cause) {
+      setConnectStatus({ text: cause instanceof Error ? cause.message : '未能接入，请确认在本机主人工作台操作后重试。', error: true })
+    } finally {
+      pending.current = false
+      setConnecting(false)
+    }
+  }
+  const isOnline = Boolean(saved.enabled && onlineNodes && onlineNodes > 0)
+  const badgeState = (busy || connecting) ? 'busy' : dirty ? 'dirty' : notice ? 'saved' : isOnline ? 'online' : 'idle'
+  const hasAdapter = detection.adapter
+  const showSetup = isLocalTool(id) && (hasAdapter || (wasAdapted.current && open && connected))
+  const showQuickConnect = !detection.remote && detection.managedSetup === true && hasAdapter && !isOnline
+  const detectionText = detection.remote ? detection.status : (!hasAdapter && detection.installed === true) ? '' : detection.status
+  const badgeText = connecting ? '接入中…' : busy ? '保存中…' : dirty ? '未保存' : notice || (!saved.enabled ? '已停用' : onlineNodes === undefined ? '' : onlineNodes > 0 ? '在线' : (hasAdapter || (detection.remote && isLocalTool(id))) ? '待接入' : '待适配')
+  const badgeTitle = saved.enabled && onlineNodes && onlineNodes > 0 ? `${onlineNodes} 台设备在线`
+    : !detection.remote && !hasAdapter && detection.installed === true ? '已检测到本机命令，但当前尚未内置适配器'
+      : undefined
   const saveDisabledReason = unavailable ? (!connected ? '控制面连接中断' : '正在保存') : !dirty ? '没有未保存的更改' : staleModel ? '请先选择可用模型' : undefined
   return (
     <div className="agent-row" data-agent={id} data-expanded={open} data-enabled={saved.enabled} data-busy={busy || undefined}>
@@ -98,12 +154,25 @@ export function AgentRow({ id, initial, models, transport, connected, open, dete
             <small>{GUIDES[id]?.use}</small>
             <small title={saved.model}>{modelName(saved.model)} · 思考强度 {effortLabels[saved.effort] ?? saved.effort} · 并发 {saved.max_concurrent} · 超时 {saved.timeout_s}s</small>
           </span>
-          <span className="agent-detection">{detection.status}</span>
+          {detectionText && <span className="agent-detection">{detectionText}</span>}
           <span className={`agent-row-badge${dirty ? ' is-dirty' : notice ? ' is-saved' : saved.enabled && onlineNodes ? ' is-online' : ''}`}
-            data-state={badgeState} role="status">
+            data-state={badgeState} title={badgeTitle} role="status">
             {badgeText}
           </span>
         </button>
+        {showQuickConnect && (
+          <button
+            type="button"
+            className="agent-quick-connect"
+            data-agent-connect={id}
+            disabled={!connected || connecting || busy || dirty || (id !== 'cursor' && !models.includes(saved.model))}
+            title={dirty ? '请先保存或撤销更改' : id !== 'cursor' && !models.includes(saved.model) ? '请先刷新模型目录并选择可用模型' : detection.installed === false ? `安装并接入 ${label}` : `一键接入 ${label}`}
+            onClick={(event) => { event.stopPropagation(); void quickConnect() }}
+          >
+            {connecting && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
+            <span>{connecting ? (detection.installed === false ? '安装中…' : '接入中…') : '一键接入'}</span>
+          </button>
+        )}
         <button type="button" className="agent-switch" role="switch" aria-label={label + ' 启用状态'}
           aria-checked={saved.enabled} disabled={unavailable || dirty} aria-busy={busy}
           title={dirty ? '请先保存或撤销更改' : !connected ? '控制面连接中断' : (saved.enabled ? '停用' : '启用')}
@@ -111,6 +180,12 @@ export function AgentRow({ id, initial, models, transport, connected, open, dete
         <button type="button" className="agent-expand" aria-label={(open ? '收起 ' : '配置 ') + label}
           aria-expanded={open} aria-controls={panelId} onClick={onToggle}><ChevronDown size={16} /></button>
       </div>
+      {connectStatus && !(isOnline && !connectStatus.error) && (
+        <p className={`agent-row__notice${connectStatus.error ? ' is-error' : ''}`} role={connectStatus.error ? 'alert' : 'status'}>
+          {connectStatus.error ? <AlertCircle size={14} aria-hidden="true" /> : <CheckCircle2 size={14} aria-hidden="true" />}
+          <span>{connectStatus.text}</span>
+        </p>
+      )}
       {error && <p className="agent-row__error" id={errorId} role="alert"><AlertCircle size={16} aria-hidden="true" />{error}</p>}
       <div id={panelId} hidden={!open} className="agent-options" aria-label={`${label} 配置`}>
         {open && <AgentGuide id={id} detection={detection}/>}
@@ -120,10 +195,9 @@ export function AgentRow({ id, initial, models, transport, connected, open, dete
               {(['model', 'fallback_model'] as const).map((key) => (
                 <label key={key}>{key === 'model' ? '执行模型' : '备用模型'}
                   <AppearanceSelect ariaLabel={key === 'model' ? '执行模型' : '备用模型'}
-                    value={draft[key]} disabled={!models.length || busy} minMenuWidth={270}
-                    options={[...new Set([saved[key], draft[key], ...models])].map((value) => ({
-                      value, label: modelName(value) || '未选择模型',
-                    }))}
+                    value={draft[key]} disabled={!models.length || busy} minMenuWidth={280}
+                    searchable searchPlaceholder="搜索模型…"
+                    options={buildModelOptions([saved[key], draft[key], ...models])}
                     onChange={(value) => change({ [key]: value })}
                   />
                 </label>
@@ -146,6 +220,17 @@ export function AgentRow({ id, initial, models, transport, connected, open, dete
             {(!models.length || staleModel) && <p className="agent-fields__note">请在上方刷新模型目录，再选择可用模型。</p>}
             <div className="agent-line agent-save">
               <span>任务权限 · {saved.allowed_access.map((key) => accessLabels[key] ?? key).join('、')}</span>
+              {onOpenDailyConfig && (
+                <button
+                  type="button"
+                  className="agent-daily-link"
+                  data-agent-quick-config={id}
+                  aria-label={`对话协助配置 ${label}`}
+                  onClick={() => onOpenDailyConfig(`检查并帮我配置 ${label}（${id}）：查看当前模型、思考强度、并发和接入状态，并给出可确认的变更建议。`)}
+                >
+                  对话协助
+                </button>
+              )}
               {dirty && <button type="button" onClick={() => change(saved)}>撤销更改</button>}
               <button type="submit" disabled={unavailable || !dirty || staleModel}
                 title={dirty || unavailable ? saveDisabledReason : undefined}
@@ -154,12 +239,12 @@ export function AgentRow({ id, initial, models, transport, connected, open, dete
           </fieldset>
         </form>
         <fieldset disabled={!open || dirty || unavailable || !saved.enabled}>
-          {id === BUNDLED_TOOL && (
+          {showSetup && (
             <AgentSetup activeClass={id} profile={saved} transport={transport} setup={setup} visible={open}
-              localReady={!detection.remote && detection.adapter && detection.installed === true && detection.managedSetup === true}
-              managedOnline={detection.managedOnline} modelReady={models.includes(saved.model)} onRecheck={onRecheck} />
+              localReady={!detection.remote && detection.adapter && detection.managedSetup === true}
+              managedOnline={detection.managedOnline} modelReady={id === 'cursor' || models.includes(saved.model)} onRecheck={onRecheck} />
           )}
-          {id === BUNDLED_TOOL && (!saved.enabled || dirty) && (
+          {showSetup && (!saved.enabled || dirty) && (
             <p className="agent-setup-hint">
               {!saved.enabled ? '启用该执行器后，可进行本机配置或生成远程接入说明。' : '请先保存或撤销上方配置更改，再接入执行节点。'}
             </p>

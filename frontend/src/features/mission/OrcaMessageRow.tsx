@@ -1,12 +1,15 @@
+import { CheckCircle2, FileText } from 'lucide-react'
 import { isSafeLink } from '../../lib/markdown'
-import { displaySummary, cleanMarkdownSnippet } from './summaryText'
+import { displaySummary, cleanMarkdownSnippet, isRedundantGateSummary } from './summaryText'
 import { memo } from 'react'
 import Markdown from 'react-markdown'
 import { eventLabel, formatClock } from '../../lib/labels'
 import { type PluggableList } from 'unified'
 import { commentMarkdownRemarkPlugins, doubleTildeStrikethrough } from '../../vendor/orca/src/shared/markdown/comment-markdown-remark-plugins'
+import { CopyButton } from './CopyButton'
 import { PromptBubble } from './PromptBubble'
 import { type OrcaChatMessage } from './orcaChatAdapter'
+import { isProbeMarkerPath } from './EventEvidence'
 import './orcaMessage.css'
 
 export function chatEventLabel(kind: string) {
@@ -39,6 +42,29 @@ const COMMENT_MARKDOWN_REMARK_PLUGINS: PluggableList = [
   doubleTildeStrikethrough,
 ]
 
+type MarkdownCodeProps = React.HTMLAttributes<HTMLElement> & {
+  readonly inline?: boolean
+  readonly node?: { readonly properties?: Record<string, unknown> }
+}
+
+function MarkdownCode({ children, className, inline }: MarkdownCodeProps) {
+  const text = String(children ?? '').replace(/\n$/, '')
+  const language = typeof className === 'string' && className.match(/language-([^\s]+)/)?.[1]
+  // react-markdown v10 no longer types `inline`, while older versions passed it.
+  // The newline/className fallback keeps fenced blocks recognizable across both.
+  const fenced = inline === false || Boolean(language) || String(children ?? '').includes('\n')
+  if (!fenced) return <code dir="ltr" className="rounded bg-accent px-1.5 py-0.5 font-mono text-[0.92em] [overflow-wrap:anywhere]">{children}</code>
+  return (
+    <div className="md-code" data-lang={language || undefined}>
+      <div className="md-code__header">
+        <span className="md-code__lang">{language || '纯文本'}</span>
+        <CopyButton className="md-code__copy" text={text} label="复制代码" copiedLabel="已复制代码" />
+      </div>
+      <pre className="md-code__pre"><code className="md-code__text">{text}</code></pre>
+    </div>
+  )
+}
+
 /** Orca's `createDocumentCommentMarkdownComponents`
  * (comment-markdown-element-renderers.tsx:252-338) + the chat's
  * `NATIVE_CHAT_TEXT_BLOCK_COMPONENTS` (NativeChatMarkdown.tsx:126-148), with
@@ -62,7 +88,8 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
   h6: ({ children }: { children?: React.ReactNode }) => <h6 className="mb-1 mt-3 font-semibold first:mt-0">{children}</h6>,
   hr: () => <hr className="my-4 border-border/60" />,
   blockquote: ({ children }: { children?: React.ReactNode }) => <blockquote className="my-3 border-s-2 border-border/70 ps-3 text-muted-foreground">{children}</blockquote>,
-  code: ({ children }: { children?: React.ReactNode }) => <code dir="ltr" className="rounded bg-accent px-1.5 py-0.5 font-mono text-[0.92em] [overflow-wrap:anywhere]">{children}</code>,
+  pre: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  code: (props: MarkdownCodeProps) => <MarkdownCode {...props} />,
   table: ({ children }: { children?: React.ReactNode }) => (
     <div className="my-3 max-w-full overflow-x-auto rounded-md border border-border/60">
       <table className="min-w-full border-collapse text-[13px] [&_td]:border [&_td]:border-border/50 [&_td]:px-2 [&_td]:py-1.5 [&_th]:border [&_th]:border-border/50 [&_th]:bg-muted/60 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold">{children}</table>
@@ -80,23 +107,62 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
  * `NativeChatUserMessageFold`'s `-mx-3.5 px-3.5` wrapper. Pivot2 has no
  * image/text attachments or long-prompt fold state, so those wrappers draw
  * their `children` as Orca does when nothing folds. */
-export function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage }) {
+export function OrcaMessageRow({
+  message, conclusion, artifactCount = 0, onOpenDeliverables, streaming = false,
+}: {
+  readonly message: OrcaChatMessage
+  readonly conclusion?: 'delivered' | 'reply'
+  readonly artifactCount?: number
+  readonly onOpenDeliverables?: () => void
+  readonly streaming?: boolean
+}) {
   const event = message.event
   if (event) {
     const label = chatEventLabel(event.kind)
     const summary = displaySummary(event.summary).replace(/^Worker (.+) 已领取任务$/, '$1')
       .replace(/^(创建任务|产物已登记)\s+/, '')
     const showLabel = event.kind !== 'progress'
-    if (!showLabel && (!summary.trim() || summary.trim() === label) && !event.path) return null
-    const cleanSummary = cleanMarkdownSnippet(summary)
+    const visiblePath = event.path && !isProbeMarkerPath(event.path) ? event.path : undefined
+    const bodySummary = isRedundantGateSummary(event.kind, summary) ? '' : summary
+    if (!showLabel && (!bodySummary.trim() || bodySummary.trim() === label) && !visiblePath) return null
+    const cleanSummary = cleanMarkdownSnippet(bodySummary)
     const richSummary = event.kind === 'completed' && cleanSummary.length > 0
+    if (conclusion && richSummary) {
+      const clock = formatClock(event.occurred_at)
+      return <article className="pivot-conclusion" data-chat-conclusion={conclusion} data-tone={conclusion === 'delivered' ? 'ok' : 'neutral'}>
+        <header className="pivot-conclusion__head">
+          <span className="pivot-conclusion__eyebrow">
+            <CheckCircle2 size={14} aria-hidden />
+            <strong>{conclusion === 'delivered' ? '交付结论' : '执行结果'}</strong>
+          </span>
+          <span className="pivot-conclusion__meta">
+            {clock && <time dateTime={event.occurred_at} title={event.occurred_at}>{clock}</time>}
+            <CopyButton text={bodySummary} />
+          </span>
+        </header>
+        <div className="pivot-conclusion__body native-chat-markdown">
+          <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{cleanSummary}</ReactMarkdown>
+        </div>
+        {artifactCount > 0 && onOpenDeliverables && (
+          <footer className="pivot-conclusion__foot">
+            <button type="button" className="pivot-conclusion__files" onClick={onOpenDeliverables}>
+              <FileText size={13} aria-hidden />
+              <span>原始报告 · {artifactCount}</span>
+            </button>
+          </footer>
+        )}
+      </article>
+    }
     return <div className="pivot-step" data-step={event.kind} data-tone={eventTone(event.kind, event.superseded)}>
-      <time dateTime={event.occurred_at} title={event.occurred_at}>{formatClock(event.occurred_at)}</time>
-      <div className="pivot-step__body">{showLabel && <strong className="pivot-step__label">{label}</strong>}
-        {summary && summary !== label && (richSummary
+      <div className="pivot-step__body">
+        <div className="pivot-step__head">
+          {showLabel && <strong className="pivot-step__label">{label}</strong>}
+          <time dateTime={event.occurred_at} title={event.occurred_at}>{formatClock(event.occurred_at)}</time>
+        </div>
+        {bodySummary && bodySummary !== label && (richSummary
           ? <div className="pivot-step-md native-chat-markdown"><ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{cleanSummary}</ReactMarkdown></div>
-          : <span className="pivot-step__text">{summary}</span>)}
-        {event.path && <code className="pivot-step__code">{event.path}{event.additions != null && `  +${event.additions}`}{event.deletions != null && `  −${event.deletions}`}</code>}
+          : <span className="pivot-step__text">{bodySummary}</span>)}
+        {visiblePath && <code className="pivot-step__code">{visiblePath}{event.additions != null && `  +${event.additions}`}{event.deletions != null && `  −${event.deletions}`}</code>}
       </div>
     </div>
   }
@@ -115,11 +181,41 @@ export function OrcaMessageRow({ message }: { readonly message: OrcaChatMessage 
       </PromptBubble>
     )
   }
+  if (conclusion) {
+    const clock = message.timestamp ? formatClock(new Date(message.timestamp).toISOString()) : ''
+    return (
+      <article className="pivot-conclusion" data-chat-conclusion={conclusion} data-tone={conclusion === 'delivered' ? 'ok' : 'neutral'} data-chat-message="assistant">
+        <header className="pivot-conclusion__head">
+          <span className="pivot-conclusion__eyebrow">
+            {conclusion === 'delivered' && <CheckCircle2 size={14} aria-hidden />}
+            <strong>{conclusion === 'delivered' ? '交付结论' : '协调答复'}</strong>
+          </span>
+          <span className="pivot-conclusion__meta">
+            {clock && <time dateTime={new Date(message.timestamp).toISOString()}>{clock}</time>}
+            <CopyButton text={message.text} />
+          </span>
+        </header>
+        <div className="pivot-conclusion__body native-chat-markdown text-sm break-words">
+          <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
+        </div>
+        {conclusion === 'delivered' && artifactCount > 0 && onOpenDeliverables && (
+          <footer className="pivot-conclusion__foot">
+            <button type="button" className="pivot-conclusion__files" onClick={onOpenDeliverables}>
+              <FileText size={13} aria-hidden />
+              <span>原始报告 · {artifactCount}</span>
+            </button>
+          </footer>
+        )}
+      </article>
+    )
+  }
   return (
-    <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground" data-chat-message="assistant">
+    <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground" data-chat-message="assistant" data-streaming={streaming ? 'true' : undefined}>
       <div className="native-chat-markdown text-sm break-words">
         <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
       </div>
+      {!streaming && message.text.trim() && <CopyButton className="orca-message__copy" text={message.text} label="复制回答" copiedLabel="已复制回答" />}
+      {streaming && <span className="orca-message__cursor" aria-hidden="true" />}
     </div>
   )
 }

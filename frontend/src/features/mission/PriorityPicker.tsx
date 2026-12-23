@@ -10,11 +10,12 @@ import './priority.css'
 const levels = [0, 1, 2, 3] as const
 const names = ['紧急', '高', '普通', '低'] as const
 
-export function PriorityIcon({ priority }: { readonly priority: number }) {
-  return <svg className="card__priority-icon" data-mc="priority-icon" data-priority={priority}
+export function PriorityIcon({ priority }: { readonly priority: number | 'auto' }) {
+  return <svg className="card__priority-icon" data-mc="priority-icon" data-priority={String(priority)}
     viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
     {[5, 8.5, 12].map((height, index) => <rect key={index} x={1.5 + index * 5} y={14 - height}
-      width="3" height={height} rx=".85" opacity={index < 3 - priority ? 1 : 0.3} />)}
+      width="3" height={height} rx=".85"
+      opacity={priority === 'auto' ? 0.45 : priority === 3 ? (index === 0 ? 0.72 : 0.28) : index < 3 - priority ? 1 : 0.28} />)}
   </svg>
 }
 
@@ -74,7 +75,7 @@ export function PriorityPicker({ label, value, automatic, onChange, disabled, bu
       const topEdge = (viewport?.offsetTop ?? 0) + 8
       const rightEdge = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth) - 8
       const bottomEdge = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - 8
-      const width = Math.min(Math.max(rect.width, 148), 236, rightEdge - leftEdge)
+      const width = Math.min(Math.max(rect.width, 184), 248, rightEdge - leftEdge)
       const left = Math.max(leftEdge, Math.min(rect.right - width, rightEdge - width))
       const below = Math.max(0, bottomEdge - rect.bottom - 4)
       const above = Math.max(0, rect.top - topEdge - 4)
@@ -126,13 +127,13 @@ export function PriorityPicker({ label, value, automatic, onChange, disabled, bu
   const menu = open && placement ? <div ref={menuRef} id={id} className="priority-menu" role="listbox" aria-label={label}
     onKeyDown={onMenuKey} style={{ position: 'fixed', left: placement.left, top: placement.top, width: placement.width, maxHeight: placement.maxHeight, transform: placement.flip ? 'translateY(-100%)' : undefined }}>
     {options.map((level, index) => <button key={level ?? 'auto'} type="button" role="option" data-index={index} tabIndex={-1}
-      aria-selected={index === current} onClick={() => choose(index)}>
-      <PriorityIcon priority={level ?? 3} /><span>{level === undefined ? '自动（由系统判断）' : `P${level} ${names[level]}`}</span>
+      data-priority={level ?? 'auto'} aria-selected={index === current} onClick={() => choose(index)}>
+      <PriorityIcon priority={level ?? 'auto'} /><span>{level === undefined ? '自动（由系统判断）' : `P${level} ${names[level]}`}</span>
     </button>)}
   </div> : null
   return <div ref={rootRef} className={classes} title={label + ' · ' + title} data-priority={value ?? 'auto'}
     data-busy={busy ? 'true' : undefined} data-disabled={disabled ? 'true' : undefined} data-kernel-pill={kernelPill}>
-    <PriorityIcon priority={value ?? 3} />
+    <PriorityIcon priority={value ?? 'auto'} />
     <b aria-hidden="true">{value === undefined ? '自动' : 'P' + value}</b>
     {busy ? <Loader2 className="priority-field__spinner" size={12} aria-hidden="true" /> : <ChevronDown className="priority-field__chevron" size={12} aria-hidden="true" />}
     <button ref={triggerRef} type="button" className="priority-field__trigger" aria-label={label} aria-haspopup="listbox" aria-expanded={open}

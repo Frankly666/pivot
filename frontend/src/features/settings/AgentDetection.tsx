@@ -5,10 +5,10 @@ import type { AgentProbe } from '../../contracts/daily'
 import type { WorkerNodeDto } from '../../contracts/api'
 import type { ConsoleDispatch } from '../../registry/types'
 import type { KernelTransport } from '../../lib/transport'
-import { BUNDLED_TOOL, nodeIssue, reportsAdapter } from './workerReadiness'
-import { GUIDES } from './executorCatalog'
+import { BUNDLED_TOOL, isLocalTool, nodeIssue, reportsAdapter } from './workerReadiness'
+import { CATALOG_LABELS, GUIDES } from './executorCatalog'
 
-type WorkerObservation = { id: string; since: number }
+type WorkerObservation = { id: string; since: number; classId?: string }
 export type Recheck = (worker?: WorkerObservation) => void
 export type Detection = {
   status: string; adapter: boolean; remote: boolean; installed?: boolean | null
@@ -16,12 +16,12 @@ export type Detection = {
 }
 
 // Local setup can reuse an existing identity. Its last report may predate this process.
-function managedIssue(node: WorkerNodeDto | undefined, since: number, now: number) {
+function managedIssue(node: WorkerNodeDto | undefined, since: number, now: number, classId = BUNDLED_TOOL) {
   if (node?.paused || node?.revoked) return nodeIssue(node, now)
   const seen = Date.parse(node?.last_seen_at ?? '')
   if (!node || !(seen > since) || now - seen >= 90_000) return '等待本次配置后的新心跳。'
   return nodeIssue(node, now) || (node.labels.readonly_only !== true ? '未上报只读模式。'
-    : reportsAdapter(node, BUNDLED_TOOL) ? null : '未上报 Claude Code 适配器。')
+    : reportsAdapter(node, classId) ? null : `未上报 ${CATALOG_LABELS[classId] ?? classId} 适配器。`)
 }
 
 export function useAgentDetection(api: KernelTransport, refresh: number, connected: boolean,
@@ -84,7 +84,7 @@ export function useAgentDetection(api: KernelTransport, refresh: number, connect
         fail(false)
         const current = snapshot()
         const node = (source === current ? reported : current)?.find(w => w.id === target)
-        if (!watching || node?.paused || node?.revoked || !managedIssue(node, watching.since, time)) {
+        if (!watching || node?.paused || node?.revoked || !managedIssue(node, watching.since, time, watching.classId)) {
           // Publish once, without a second fetch. A shell refresh wins over an older read.
           if (source === current && reported) share(reported)
           return
@@ -108,23 +108,23 @@ export function useAgentDetection(api: KernelTransport, refresh: number, connect
   const available = nodes?.source === workers ? nodes.fresh : workers
   const node = available.find(w => w.id === target)
   const issue = (worker: WorkerNodeDto) => worker.id === observation?.id
-    ? managedIssue(worker, observation.since, now) : nodeIssue(worker, now)
-  const waiting = watching && managedIssue(node, watching.since, now)
+    ? managedIssue(worker, observation.since, now, observation.classId) : nodeIssue(worker, now)
+  const waiting = watching && managedIssue(node, watching.since, now, watching.classId)
   const detect = (id: string): Detection => {
     const remote = Boolean(target)
     const reported = reportsAdapter(node, id)
-    const adapter = connected && !error && !loading && (remote ? reported : id === BUNDLED_TOOL && local?.[id]?.adapter === true)
+    const adapter = connected && !error && !loading && (remote ? reported : isLocalTool(id) && local?.[id]?.adapter === true)
     const installed = local?.[id]?.installed
     const status = !connected ? '连接中断' : error ? '检测失败' : loading ? '检测中…' : remote
       ? waiting || nodeIssue(node, now) || (reported ? '适配器已上报' : '未上报此能力')
       : installed == null ? '未知' : installed ? '已安装' : '未检测到'
     return { status, adapter, remote, installed, managedSetup: !remote && local?.[id]?.managed_setup === true,
-      managedOnline: Boolean(watching && connected && !error && !loading && !waiting) }
+      managedOnline: Boolean(watching && (!watching.classId || watching.classId === id) && connected && !error && !loading && !waiting) }
   }
-  const picker = <AppearanceSelect ariaLabel="目标机器" value={target} onChange={select} minMenuWidth={240}
-    placeholder={target ? '节点已失效，请重新选择' : '控制服务所在机器'}
+  const picker = <AppearanceSelect ariaLabel="目标设备" value={target} onChange={select} minMenuWidth={240}
+    placeholder={target ? '设备已失效，请重新选择' : '当前本机'}
     options={[
-      { value: '', label: '控制服务所在机器' },
+      { value: '', label: '当前本机' },
       ...available.map(w => ({ value: w.id, label: w.name || w.id })),
     ]}
   />
@@ -144,7 +144,7 @@ export function AgentGuide({ id, detection }: { id: string; detection: Detection
       <li>在目标机完成 Magpie 授权并检查模型可用性。请勿在此粘贴密钥。</li>
       <li>{!detection.adapter
         ? '未检测到对应 Worker 适配器。可保存预设，实际执行需要在目标节点安装并启用适配器。'
-        : id === BUNDLED_TOOL ? '保存配置后，通过下方入口接入节点。远程节点需在受信网络中按说明登记。'
+        : isLocalTool(id) ? '保存配置后，可直接点击「一键接入」，或通过下方入口配置本机 / 远程节点。'
           : '该节点已上报适配器。这里只能保存档案，不会安装或登记节点。'}</li>
       <li>确认节点在线后，从工作页派发只读测试，在流程线核对实际节点和回执。未领取时检查权限、能力标签和心跳。</li>
     </ol>

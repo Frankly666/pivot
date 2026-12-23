@@ -52,7 +52,9 @@ CLOUD_ROUTES = (
     ("POST", _CLOUD_DAILY_STOP),
     ("POST", _CLOUD_DAILY_ATTACHMENTS),
 )
-_EXECUTOR_CLASSES = ("claude-code", "codex", "pi", "cursor")
+from pivot_app.executor_catalog import DEFAULT_EXECUTORS
+
+_EXECUTOR_CLASSES = DEFAULT_EXECUTORS.ids()
 _EXECUTOR_WINDOW = timedelta(seconds=90)
 _COMMAND = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 _MANAGE_MAX_BYTES = 16 * 1024

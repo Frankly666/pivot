@@ -104,7 +104,7 @@ class SyntheticRelease:
     def set_spec(self, version, sequence, published, expires):
         self.spec.write_bytes(publisher.canonical_json({
             "v": 1, "commit": self.commit, "tree": self.tree, "version": version, "sequence": sequence,
-            "schema": "0004", "worker_protocol": 2, "base_sha256": "c" * 64,
+            "schema": "0005", "worker_protocol": 2, "base_sha256": "c" * 64,
             "published_at": publisher.instant(published), "expires_at": publisher.instant(expires),
         }))
 

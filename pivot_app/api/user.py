@@ -14,7 +14,7 @@ from fastapi.requests import HTTPConnection
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
-from pivot_app.actions import ActionProjector, ActionReq, ActionResult, GateResolutionCard, TaskCard, bind, resolve_gate_action, run_action
+from pivot_app.actions import ActionProjector, ActionReq, ActionResult, GateResolutionCard, TaskCard, bind, followup_spec, resolve_gate_action, run_action
 from pivot_app.attachments import AttachmentStore, MAX_ATTACHMENT_BYTES
 from pivot_app.blobs import DIGEST, verified_blob
 from pivot_app.api.coding_projects import choose_project, private_web
@@ -23,11 +23,10 @@ from pivot_app.plugin import PluginRegistry
 from pivot_app.runner import TurnRunner
 from pivot_app.settings import AppSettings
 from pivot_app.sse import EventBus
-from pivot_ledger import Ledger, LedgerError, TaskSpec
+from pivot_ledger import Ledger, LedgerError
 from pivot_ledger import schema as S
-from pivot_ledger.repo_pin import valid_pin
 from pivot_ledger.types import MessageView
-from pivot_ledger.views import card_messages, get_task, list_tasks, list_workers, snapshot, user_snapshot
+from pivot_ledger.views import card_messages, get_task, list_tasks, list_workers, snapshot, user_messages, user_snapshot
 
 
 from pivot_app.api.contracts import (
@@ -65,53 +64,43 @@ def _owned_task(ledger: Ledger, task_id: str, session_id: str) -> S.Task:
         return task
 
 
-def _task_repo_pin(ledger: Ledger, task: S.Task) -> dict[str, str] | None:
-    """Read the immutable project pin from the task's latest frozen job."""
-    if task.repo is None:
-        return None
-    with ledger.readonly() as db:
-        job = db.scalars(select(S.Job).where(S.Job.task_id == task.id).order_by(S.Job.created_at.desc())).first()
-    pin = (job.envelope or {}).get("repo") if job is not None else None
-    return pin if valid_pin(pin) and pin["key"] == task.repo else None
+def _cloud_restricted(settings: Any) -> bool:
+    return bool(getattr(settings, "cloud_restricted", getattr(settings, "cloud_origin", "")))
 
 
-def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, router_settings: AppSettings) -> None:
+def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, router_settings: AppSettings, *, catalog: ModelCatalog | None = None, local_worker=None) -> None:
     @router.post("/messages", response_model=MessageReceipt)
     async def post_message(req: PostMessageReq, bg: BackgroundTasks, request: Request) -> dict[str, Any]:
         if req.text.lstrip().startswith(("/安装", "/确认安装")):
             raise HTTPException(422, "请使用工作台的私有能力预览入口。")
-        if router_settings.cloud_origin and req.task_ref:
+        if _cloud_restricted(router_settings) and req.task_ref:
             raise HTTPException(403, "请在云端工作台发起独立对话，当前不支持任务续作")
-        if router_settings.cloud_origin and req.worker_model:
+        if _cloud_restricted(router_settings) and req.worker_model:
             raise HTTPException(403, "云端 Worker 仅使用已验证的模型")
-        if router_settings.cloud_origin and (req.channel != "web" or req.peer_id is not None):
+        if _cloud_restricted(router_settings) and (req.channel != "web" or req.peer_id is not None):
             raise HTTPException(403, "云端工作台仅接受主人 Web 会话")
         pin = choose_project(request, router_settings, req)
         sid = derive_session_id(req.channel, req.peer_id)
-        with ledger.readonly() as db:
-            existing = db.scalars(select(S.Message).where(S.Message.session_id == sid, S.Message.client_message_id == req.client_message_id)).first()
-        mv = _call(ledger.accept_message, sid, req.client_message_id, req.text, channel=req.channel, peer_id=req.peer_id, task_ref=req.task_ref, attachments=[ref.model_dump() for ref in req.attachments], model=selected_model(ledger, router_settings), worker_model=req.worker_model, priority=req.priority, project_key=req.project_key, repo_pin=pin)
-        if existing is None:
+        accepted = await asyncio.to_thread(
+            _call, ledger.accept_message_with_receipt, sid, req.client_message_id, req.text,
+            channel=req.channel, peer_id=req.peer_id, task_ref=req.task_ref,
+            attachments=[ref.model_dump() for ref in req.attachments],
+            model=selected_model(ledger, router_settings), worker_model=req.worker_model,
+            priority=req.priority, project_key=req.project_key, repo_pin=pin)
+        mv = accepted.view
+        if not accepted.duplicate:
             bus.publish("message", {"message": mv.model_dump(mode="json")}, session_id=sid, channel=req.channel)
         if mv.status in {"pending", "processing"} and mv.turn_id:
             runner.schedule(mv.turn_id, session_id=sid, channel=req.channel)
-        return {"message_id": mv.id, "session_id": sid, "client_message_id": mv.client_message_id, "turn_id": mv.turn_id, "status": mv.status, "duplicate": existing is not None}
+        return {"message_id": mv.id, "session_id": sid, "client_message_id": mv.client_message_id, "turn_id": mv.turn_id, "status": mv.status, "duplicate": accepted.duplicate}
 
     @router.post("/turns/abort", response_model=TurnAbortResult)
     async def abort_turn(turn_id: str = Query(min_length=1), sid: str = Depends(derive_session_id)) -> dict[str, Any]:
-        # async route: runner.schedule() needs the running loop, not FastAPI's thread pool.
-        # The stop request goes through the ledger first; only it decides whether this route
-        # publishes the aborted pair. process()'s cancel branch then commits without republishing.
-        stopped, changed = await asyncio.to_thread(_call, ledger.request_turn_stop_once, turn_id, sid)
-        if changed:
-            runner.request_stop(turn_id)
-            bus.publish("message", {"message": stopped.model_dump(mode="json")}, session_id=sid, channel=stopped.channel)
-            bus.publish("turn", {"phase": "end", "turn_id": turn_id, "status": "aborted", "task_ids": []}, session_id=sid, channel=stopped.channel)
-            runner.claim_next(sid)
-        return {"aborted": stopped.status == "aborted", "status": stopped.status, "turn_id": turn_id, "session_id": sid}
+        return await stop_daily(ledger, runner, bus, sid, turn_id, call=_call)
 
-    from pivot_app.api.daily import register
-    register(router, ledger, runner, bus, router_settings, derive_session_id, _call, abort_turn)
+    from pivot_app.api.daily import register, stop_daily
+    register(router, ledger, runner, bus, router_settings, derive_session_id, _call, abort_turn,
+             catalog=catalog, plugins=plugins, local_worker=local_worker)
 
     @router.get("/stream", response_class=StreamingResponse, responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}})
     async def stream(request: Request, epoch: str | None = None, after: int = Query(default=0, ge=0),
@@ -120,7 +109,7 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
         # Legacy stream access is unchanged. Only explicitly opted-in, local,
         # same-origin owner connections may receive the new transient facts.
         include_activity = False
-        if (work_activity and not once and not router_settings.cloud_origin
+        if (work_activity and not once and not _cloud_restricted(router_settings)
                 and channel == "web" and sid == "user:primary"
                 and request.headers.get("sec-fetch-site") in (None, "same-origin")):
             try:
@@ -149,7 +138,7 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
                 response.headers["Cache-Control"] = "no-store"
                 msgs = card_messages(db, sid, task_id)
             else:
-                msgs = user_snapshot(db, sid)["messages"]
+                msgs = user_messages(db, sid)
             return [m for m in msgs if m["id"] != before] if before else msgs
 
 
@@ -239,19 +228,8 @@ def _register_task_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
         lp = plugins.get(req.plugin)
         if lp is None:
             raise HTTPException(status_code=422, detail=f"unknown plugin: {req.plugin}")
-        # A coding follow-up remains in the same registered repository.  The
-        # parent task is the only trusted source of that immutable pin.  Do
-        # not accept a path or a client-supplied replacement here.
-        inherited_pin = _task_repo_pin(ledger, parent)
-        spec_kwargs = dict(
-            title=req.title, goal=req.goal, plugin=req.plugin, after_task=task_id,
-            session_id=sid, access=lp.manifest.access, requires=tuple(lp.manifest.requires),
-            plugin_sha256=lp.sha256, plugin_bundle_uri=f"/api/v1/worker/plugins/{lp.manifest.name}/{lp.sha256}.tar",
-        )
-        if lp.manifest.access == "worktree":
-            if isinstance(inherited_pin, dict) and parent.repo is not None:
-                spec_kwargs.update(repo=parent.repo, repo_pin=inherited_pin)
-        created = _call(ledger.create_task, req.command_id or f"fu_{uuid.uuid4().hex[:12]}", TaskSpec(**spec_kwargs), require_repo_pin=True)  # type: ignore[arg-type]
+        child = followup_spec(ledger, parent, lp, req.title, req.goal)
+        created = _call(ledger.create_task, req.command_id or f"fu_{uuid.uuid4().hex[:12]}", child, require_repo_pin=True)
         return projector.publish(bus, created.id)
 
     coding_projects = getattr(settings, "coding_projects", None)
@@ -297,7 +275,7 @@ def _settings_payload(ledger: Ledger, settings: AppSettings, catalog: ModelCatal
 def _update_settings(ledger: Ledger, bus: EventBus, settings: AppSettings, catalog: ModelCatalog, body: SettingsReq, command_id: str) -> dict[str, Any]:
     given = body.model_fields_set
     if "model" in given:
-        if not isinstance(body.model, str) or catalog.current.state != "verified" or body.model not in {m.id for m in catalog.current.models}:
+        if not catalog.is_verified_model(body.model):
             raise HTTPException(status_code=422, detail="请刷新模型目录并选择已验证的模型；原选择未变。")
         ledger.upsert_setting("model", "router", {"id": body.model})
     if "paused" in given:
@@ -341,7 +319,7 @@ def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRe
 
     @router.put("/preferences", response_model=dict[str, str | None])
     def put_preferences(body: dict[str, str | None]) -> dict[str, Any]:
-        if settings.cloud_origin and any(k == "model" or k.startswith("model.") for k in body):
+        if _cloud_restricted(settings) and any(k == "model" or k.startswith("model.") for k in body):
             raise HTTPException(403, "请在云端设置中验证模型")
         for k, v in body.items():
             ledger.remember(f"pref_{uuid.uuid4().hex[:10]}", k, v)
@@ -361,7 +339,7 @@ def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRe
     @router.put("/settings", response_model=SettingsDto)
     def put_settings(body: SettingsReq, x_command_id: str = Header(default="")) -> dict[str, Any]:
         cid = x_command_id or f"cmd_{uuid.uuid4().hex[:12]}"
-        if settings.cloud_origin and "model" in body.model_fields_set:
+        if _cloud_restricted(settings) and "model" in body.model_fields_set:
             raise HTTPException(403, "请在云端设置中验证模型")
         return _update_settings(ledger, bus, settings, catalog, body, cid)
 
@@ -393,7 +371,45 @@ def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRe
         return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type"))
 
 
-def make_user_router(ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, settings: AppSettings, catalog: ModelCatalog | None = None, terminals: Any | None = None, local_worker=None) -> APIRouter:
+def _register_host_routes(router: APIRouter, ledger: Ledger, settings: AppSettings, host: Any | None) -> None:
+    @router.get("/host/plugins")
+    def host_plugins() -> dict[str, Any]:
+        if host is None:
+            return {"plugins": [], "extensions": [], "diagnostics": [], "services": [], "events": [], "waterfalls": []}
+        return host.introspect()
+
+    @router.post("/host/extensions/{ext_id}/toggle")
+    async def toggle_host_extension(ext_id: str, body: dict[str, bool]) -> dict[str, Any]:
+        if host is None:
+            raise HTTPException(404, "微内核宿主不可用。")
+        if _cloud_restricted(settings):
+            raise HTTPException(403, "受限云端暂不支持切换扩展。")
+        if "enabled" not in body or type(body["enabled"]) is not bool:
+            raise HTTPException(422, "需要布尔值字段 enabled。")
+        enabled = body["enabled"]
+        from pivot_app.extensions import load_extension_by_id
+
+        ext_dirs = (settings.root_dir / "extensions", *getattr(settings, "extension_dirs", ()))
+        try:
+            manifest, plugin = load_extension_by_id(ext_dirs, ext_id)
+        except KeyError:
+            raise HTTPException(404, f"未找到扩展：{ext_id}") from None
+        except Exception as exc:
+            raise HTTPException(422, f"扩展加载失败：{exc}") from None
+        ledger.upsert_setting("extension", ext_id, {"enabled": enabled})
+        if not enabled:
+            await host.unmount(ext_id)
+        elif plugin is not None and ext_id not in host.mounted_plugins:
+            host.mount_safe((plugin,), source="extensions")
+        host.record_manifest({**manifest.to_dict(), "enabled": enabled})
+        return {"id": ext_id, "enabled": enabled, "mounted": ext_id in host.mounted_plugins}
+
+
+def make_user_router(
+    ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, settings: AppSettings,
+    catalog: ModelCatalog | None = None, terminals: Any | None = None, local_worker=None,
+    *, include_builtin_features: bool = True, host: Any | None = None,
+) -> APIRouter:
     def owner_scope(connection: HTTPConnection):
         private_web(connection, settings)
 
@@ -405,26 +421,27 @@ def make_user_router(ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner
         def coding_projects() -> dict[str, list[str]]:
             return {"keys": sorted(projects)}
 
-    _register_chat_routes(router, ledger, plugins, runner, bus, settings)
+    _register_host_routes(router, ledger, settings, host)
+
+    _register_chat_routes(router, ledger, plugins, runner, bus, settings, catalog=catalog, local_worker=local_worker)
     _register_attachment_routes(router, ledger, settings)
     _register_task_routes(router, ledger, plugins, bus, settings, bind(bus, ledger, plugins), runner)
     _register_config_routes(router, ledger, plugins, bus, settings, catalog)
-    from pivot_app.api.executors import register_executor_routes
-    from pivot_app.api.takeover import register_takeover_routes
-    from pivot_app.terminals import TerminalRegistry
+    if include_builtin_features:
+        from pivot_app.api.capabilities import register_capability_routes
+        from pivot_app.api.conversation_drafts import register_conversation_drafts
+        from pivot_app.api.executors import register_executor_routes
+        from pivot_app.api.git_evidence import register_owner_git_evidence
+        from pivot_app.api.schedules import register_schedules
+        from pivot_app.api.takeover import register_takeover_routes
+        from pivot_app.api.workflow_imports import register_workflow_imports
+        from pivot_app.terminals import TerminalRegistry
 
-    register_executor_routes(router, ledger, settings, catalog, local_worker)
-    from pivot_app.api.capabilities import register_capability_routes
-    from pivot_app.api.conversation_drafts import register_conversation_drafts
-    from pivot_app.api.workflow_imports import register_workflow_imports
-
-    register_capability_routes(router, ledger, plugins, settings)
-    register_conversation_drafts(router, ledger, settings, plugins)
-    register_workflow_imports(router, ledger, plugins, settings)
-    from pivot_app.api.schedules import register_schedules
-    register_schedules(router, ledger, settings)
-    from pivot_app.api.git_evidence import register_owner_git_evidence
-
-    register_owner_git_evidence(router, ledger, settings)
-    register_takeover_routes(router, ledger, settings, terminals or TerminalRegistry())
+        register_executor_routes(router, ledger, settings, catalog, local_worker)
+        register_capability_routes(router, ledger, plugins, settings)
+        register_conversation_drafts(router, ledger, settings, plugins)
+        register_workflow_imports(router, ledger, plugins, settings)
+        register_schedules(router, ledger, settings)
+        register_owner_git_evidence(router, ledger, settings)
+        register_takeover_routes(router, ledger, settings, terminals or TerminalRegistry())
     return router

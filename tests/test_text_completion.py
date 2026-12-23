@@ -154,3 +154,27 @@ async def test_probe_failure_uses_existing_fallback_not_an_unconfirmed_verdict(s
     with patch.object(probe, "apply", return_value=False) as apply:
         await probe.inspect_signal(store, runner, dict(job_id="job", event_id="event", fencing_token=7))
     apply.assert_called_once_with(store, "job", 7, fallback, "探针复核未完成，信号 " + signal)
+
+
+async def test_probe_builds_labeled_untruncated_context_without_watchdog_trace():
+    import json
+    clue = "用户线索：" + "A" * 200 + " Tencent/QQVipBiz"
+    store = Store()
+    store.add(S.Job(id="job", task_id="task", envelope={"goal": clue, "access": "readonly"}))
+    store.add(S.Task(id="task", goal="查翻转组件", access="readonly"))
+    store.add(S.Event(id="event", summary="watchdog:scope",
+                      detail={"points": ["查找 Users 下 *qq*", "watchdog:scope", "读取 card.ts"],
+                              "risks": ["watchdog:scope", "scope:protected_path"]}))
+    captured = {}
+
+    async def fake_review(_runner, prompt):
+        captured["data"] = json.loads(prompt)
+        return "on_track", "正常定位项目"
+
+    with patch.object(probe, "review", side_effect=fake_review), patch.object(probe, "apply", return_value=False):
+        await probe.inspect_signal(store, NS(), dict(job_id="job", event_id="event", fencing_token=3))
+    data = captured["data"]
+    assert data["access"] == "readonly"
+    assert "Tencent/QQVipBiz" in data["job_goal"]
+    assert data["recent_steps"] == ["查找 Users 下 *qq*", "读取 card.ts"]
+    assert data["scope_reason"] == "protected_path"

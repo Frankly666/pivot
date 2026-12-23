@@ -36,6 +36,7 @@ import { RailActions } from '../../registry/RailActions'
 import type { CurrentUpdateRailProjection } from '../../registry/RailDownloadStatus'
 import { useSchedulesUnread } from '../schedules/useSchedulesUnread'
 import { keepDialogFocus } from '../../ui/keepDialogFocus'
+import { isPlainEnterSubmit } from '../mission/keyboardIntent'
 import { workProjects } from './workProjects'
 export { workProjects, type WorkProject } from './workProjects'
 import { QuickDispatch } from '../mission/QuickDispatch'
@@ -348,7 +349,21 @@ function WorkOptions({
           </button>
           {notesOpen && <div className="mc-display__notes">
             <textarea className="mc-display__pad" aria-label="便签内容" value={notesText} placeholder="记下临时想法或任务要点…"
-              onChange={event => onNotesTextChange?.(event.target.value)} />
+              title="Enter 送入输入框 · Shift+Enter 换行" aria-keyshortcuts="Enter"
+              onChange={event => onNotesTextChange?.(event.target.value)}
+              onKeyDown={event => {
+                if (!isPlainEnterSubmit({
+                  key: event.key,
+                  shiftKey: event.shiftKey,
+                  repeat: event.repeat,
+                  isComposing: event.nativeEvent.isComposing,
+                  keyCode: event.keyCode || event.nativeEvent.keyCode,
+                })) return
+                if (!notesText.trim()) return
+                event.preventDefault()
+                setOpen(false)
+                onSendNotesToComposer?.(notesText.trim())
+              }} />
             <button type="button" className="mc-display__btn" disabled={!notesText.trim()}
               onClick={() => { setOpen(false); onSendNotesToComposer?.(notesText.trim()) }}>送入输入框</button>
           </div>}

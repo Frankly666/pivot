@@ -23,7 +23,7 @@ from pivot_release_update.web import CONTROL_ROUTES
 from .access import COOKIE, ENDPOINT, OwnerAccess
 from .auth import Sessions, authority, grant, same_origin
 from .peer import peer_uid
-from .routes import browser_route, cloud_routes, worker_route
+from .routes import browser_route, cloud_routes, workbench_route, worker_route
 
 _STATIC = re.compile(r"/pivot2/(?:images|assets)/(?:[a-zA-Z0-9_-]+/)*[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _FORM_ROUTES = {"/login", "/devices/revoke", "/logout"}
@@ -130,6 +130,7 @@ class Gateway:
         self.release_control = getattr(app.state, "release_control", None)
         self.release_fence = getattr(app.state, "release_fence", None)
         self.release_profile = getattr(app.state, "release_profile", None)
+        self.owner_workbench = bool(config.get("owner_workbench", False))
         self.business = cloud_routes(set(business_routes) | (CONTROL_ROUTES if self.release_control else set()))
         self.sessions = Sessions(config, derive) if self.ingress_uid is None else None
         contract = "pivot2-intranet-http-v1" if self.ingress_uid is not None else "pivot2-cloud-v1"
@@ -216,12 +217,85 @@ class Gateway:
             return await Response(status_code=403)(scope, receive, send)
         return await self.owner_web(dict(scope, scheme=self.scheme), receive, send)
 
+    async def _check_intranet(self, scope, headers, method, path, secure):
+        peer = peer_uid(scope)
+        if ({"authorization", "proxy-authorization"}.intersection(headers)
+                or "cookie" in headers and (not self.access or peer != self.ingress_uid)):
+            return await Response(status_code=403)(scope, None, secure)
+        if (self.release_profile is not None and self.release_fence is not None
+                and peer == self.release_profile.controller_uid and method == "GET"
+                and path == "/api/health" and scope.get("query_string", b"") in (b"", b"view=release-inventory")):
+            from pivot_release_update.attestation import report
+            try:
+                body = await asyncio.wait_for(asyncio.to_thread(
+                    report, self.app, self.release_fence, self.release_profile, self.web_root,
+                    scope.get("query_string") == b"view=release-inventory"), timeout=3)
+                response = JSONResponse(body)
+            except Exception:
+                response = JSONResponse({"ok": False}, status_code=503)
+            return await response(scope, None, secure)
+        if peer != self.ingress_uid:
+            response = (await self._health() if peer == os.geteuid() and method == "GET" and path == "/api/health"
+                        else Response(status_code=403))
+            return await response(scope, None, secure)
+        if path in _FORM_ROUTES or path == "/devices":
+            return await Response(status_code=404)(scope, None, secure)
+        return True
+
+    async def _proxy_magpie(self, scope, receive, send, request, headers, device, method, secure):
+        import httpx
+        from deploy.preview_web import console
+
+        if method != "GET" and (method not in ("POST", "PUT", "PATCH", "DELETE")
+                                or not _bounded(headers, 2 << 20)):
+            return await Response(status_code=403)(scope, receive, secure)
+        if self.release_fence and (not self.release_fence.claims_enabled or not self.app.state.release_runtime_ready):
+            return await Response(status_code=503)(scope, receive, secure)
+        try:
+            await asyncio.to_thread(self.magpie._open_session)
+        except (httpx.HTTPError, ValueError, OSError):
+            return await Response("无法连接 Magpie，请检查服务后重新打开。", 502)(scope, receive, secure)
+        if not device.active:
+            return await Response(status_code=401)(scope, receive, secure)
+        response = await console(request, self.magpie)
+        if not device.active:
+            return await Response(status_code=401)(scope, receive, secure)
+        return await response(scope, receive, send)
+
+    async def _dispatch_api(self, scope, receive, request, headers, device, method, path, intranet, secure):
+        api = path[7:]
+        draft = intranet and method == "POST" and api in _DRAFT_POSTS
+        if draft and (not self.draft_libraries or scope.get("query_string")
+                      or headers.getlist("content-type") != ["application/json"] or not _bounded(headers, 16384)):
+            return await Response(status_code=403)(scope, receive, secure)
+        business = (method, api) in self.business or draft
+        release_status = ((intranet or self.release_control is not None) and method == "GET"
+                          and api == "/api/v1/user/release-status" and not scope.get("query_string"))
+        allowed_ui = workbench_route(method, api) if self.owner_workbench else browser_route(method, api)
+        if not business and not allowed_ui and not release_status:
+            return await Response(status_code=404)(scope, receive, secure)
+        if ("peer_id" in request.query_params or request.query_params.getlist("channel") not in ([], ["web"])
+                or (method != "GET" and not _allow_write(request, business))):
+            return await Response(status_code=403)(scope, receive, secure)
+        if (self.release_fence is not None and not release_status
+                and (not self.release_fence.claims_enabled or not self.app.state.release_runtime_ready)):
+            return await JSONResponse({"detail": "更新期间工作台暂不可用。"}, 503,
+                                      headers={"Retry-After": "2"})(scope, receive, secure)
+        clean = [(k, v) for k, v in scope["headers"] if k.lower() not in (b"cookie", b"authorization")]
+        child = grant(dict(scope, headers=clean, path=api, raw_path=scope["raw_path"][7:]), device)
+        if draft:
+            child["pivot.intranet_drafts"] = self.draft_libraries
+        if api.endswith("/stream"):
+            return await _stream(self.app, child, receive, secure, device)
+        return await self.app(child, receive, secure)
+
     async def owner_web(self, scope, receive, send):
         """Web policy after authenticated transport; no forwarded values are consumed."""
         headers = Headers(scope=scope)
         path, method = scope["path"], scope["method"]
         policy = _FORMS
         internal = False
+        intranet = self.ingress_uid is not None
 
         async def secure(message):
             if message["type"] == "http.response.start":
@@ -231,7 +305,6 @@ class Gateway:
                     del out["strict-transport-security"]
                 out["content-security-policy"] = policy
                 if internal:
-                    # No backend session, redirects or CORS grants cross this boundary.
                     for name in ("set-cookie", "location", "access-control-allow-origin",
                                  "access-control-allow-credentials"):
                         if name in out:
@@ -240,36 +313,12 @@ class Gateway:
                         out["x-accel-buffering"] = "no"
             await send(message)
 
-        intranet = self.ingress_uid is not None
         if (scope.get("scheme") != self.scheme or not _canonical(scope) or len(headers.getlist("cookie")) > 1
                 or not same_origin(headers, method, self.origin, page=path in ("/", "/login", "/pivot2/"),
                                    scheme=self.scheme)):
             return await Response(status_code=403)(scope, receive, secure)
-        if intranet:
-            # The dedicated ingress and Pivot session are independent checks.
-            # Only that connector can open private pages; the service user can probe local health.
-            peer = peer_uid(scope)
-            if ({"authorization", "proxy-authorization"}.intersection(headers)
-                    or "cookie" in headers and (not self.access or peer != self.ingress_uid)):
-                return await Response(status_code=403)(scope, receive, secure)
-            if (self.release_profile is not None and self.release_fence is not None
-                    and peer == self.release_profile.controller_uid and method == "GET"
-                    and path == "/api/health" and scope.get("query_string", b"") in (b"", b"view=release-inventory")):
-                from pivot_release_update.attestation import report
-                try:
-                    body = await asyncio.wait_for(asyncio.to_thread(
-                        report, self.app, self.release_fence, self.release_profile, self.web_root,
-                        scope.get("query_string") == b"view=release-inventory"), timeout=3)
-                    response = JSONResponse(body)
-                except Exception:
-                    response = JSONResponse({"ok": False}, status_code=503)
-                return await response(scope, receive, secure)
-            if peer != self.ingress_uid:
-                response = (await self._health() if peer == os.geteuid() and method == "GET" and path == "/api/health"
-                            else Response(status_code=403))
-                return await response(scope, receive, secure)
-            if path in _FORM_ROUTES or path == "/devices":
-                return await Response(status_code=404)(scope, receive, secure)
+        if intranet and await self._check_intranet(scope, headers, method, path, secure) is not True:
+            return
         request = Request(scope, receive)
         device = self.access.resolve(request) if intranet else self.sessions.resolve(request)
         if self.access:
@@ -277,35 +326,15 @@ class Gateway:
                 if method == "POST" and (not _bounded(headers, 4096)
                         or headers.getlist("content-type") != ["application/json"]):
                     return await Response(status_code=400)(scope, receive, secure)
-                response = await self.access.handle(request)
-                return await response(scope, receive, secure)
+                return await (await self.access.handle(request))(scope, receive, secure)
             if path == ENDPOINT + "/check" and method == "GET":
                 return await Response(status_code=204 if device else 401)(scope, receive, secure)
-            # Only the generic boot document and packaged assets are public.
             if not device and not (method == "GET" and (
                     path in ("/", "/pivot2/", "/pivot2/index.html") or _STATIC.fullmatch(path))):
                 denied = 403 if request.cookies and COOKIE not in request.cookies else 401
                 return await Response(status_code=denied)(scope, receive, secure)
         if self.magpie and device and path.startswith("/magpie/"):
-            # Only this explicitly approved console can sit beside Pivot.
-            # Its upstream login and cookies never enter the browser.
-            import httpx
-            from deploy.preview_web import console
-            if method != "GET" and (method not in ("POST", "PUT", "PATCH", "DELETE")
-                                    or not _bounded(headers, 2 << 20)):
-                return await Response(status_code=403)(scope, receive, secure)
-            if self.release_fence and (not self.release_fence.claims_enabled or not self.app.state.release_runtime_ready):
-                return await Response(status_code=503)(scope, receive, secure)
-            try:
-                await asyncio.to_thread(self.magpie._open_session)
-            except (httpx.HTTPError, ValueError, OSError):
-                return await Response("无法连接 Magpie，请检查服务后重新打开。", 502)(scope, receive, secure)
-            if not device.active:
-                return await Response(status_code=401)(scope, receive, secure)
-            response = await console(request, self.magpie)
-            if not device.active:
-                return await Response(status_code=401)(scope, receive, secure)
-            return await response(scope, receive, send)
+            return await self._proxy_magpie(scope, receive, send, request, headers, device, method, secure)
         if method == "POST" and path in _FORM_ROUTES and not _bounded(headers, 4096):
             response = Response(status_code=413)
         elif path == "/api/health" and method == "GET":
@@ -329,33 +358,8 @@ class Gateway:
             except HTTPException:
                 response = Response(status_code=404)
         elif path.startswith("/pivot2/api/"):
-            api = path[7:]
-            draft = intranet and method == "POST" and api in _DRAFT_POSTS
-            if draft and (not self.draft_libraries or scope.get("query_string")
-                          or headers.getlist("content-type") != ["application/json"] or not _bounded(headers, 16384)):
-                return await Response(status_code=403)(scope, receive, secure)
-            business = (method, api) in self.business or draft
-            # Status is a read-only projection, never a write/refresh/upgrade path.
-            release_status = ((intranet or self.release_control is not None) and method == "GET"
-                              and api == "/api/v1/user/release-status" and not scope.get("query_string"))
-            if not business and not browser_route(method, api) and not release_status:
-                response = Response(status_code=404)
-            elif ("peer_id" in request.query_params or request.query_params.getlist("channel") not in ([], ["web"])
-                  or (method != "GET" and not _allow_write(request, business))):
-                response = Response(status_code=403)
-            elif (self.release_fence is not None and not release_status
-                    and (not self.release_fence.claims_enabled or not self.app.state.release_runtime_ready)):
-                response = JSONResponse({"detail": "更新期间工作台暂不可用。"}, 503,
-                                        headers={"Retry-After": "2"})
-            else:
-                policy, internal = _DATA, True
-                clean = [(k, v) for k, v in scope["headers"] if k.lower() not in (b"cookie", b"authorization")]
-                child = grant(dict(scope, headers=clean, path=api, raw_path=scope["raw_path"][7:]), device)
-                if draft:
-                    child["pivot.intranet_drafts"] = self.draft_libraries
-                if api.endswith("/stream"):
-                    return await _stream(self.app, child, receive, secure, device)
-                return await self.app(child, receive, secure)
+            policy, internal = _DATA, True
+            return await self._dispatch_api(scope, receive, request, headers, device, method, path, intranet, secure)
         else:
             response = Response(status_code=404)
         return await response(scope, receive, secure)

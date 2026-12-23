@@ -516,3 +516,38 @@ def test_missing_model_still_blocks_anonymous_turn(database: str):
         reply = next(m for m in reversed(snap["messages"]) if m["role"] == "assistant")
         assert "主脑模型未配置" in reply["text"]
         assert AnonymousGatewayHandler.requests == []
+
+
+def test_local_model_policy_allows_verified_non_hunyuan_and_preserves_dispatch_model(database: str):
+    from pivot_app.decision import Dispatch
+    from pivot_app.plugin import PluginRegistry
+    from pivot_app.turns import make_plan
+    from pivot_ledger import Ledger
+
+    with catalog_server() as url:
+        cfg = _settings(database, url)
+        app = create_app(cfg)
+        with _client(app) as cli:
+            assert app.state.model_catalog.allows_local_model("isolated/model-a") is True
+            assert app.state.model_catalog.allows_local_model("bare-alias") is False
+            cli.get("/api/v1/user/settings?refresh_models=true")
+            assert app.state.model_catalog.allows_local_model("isolated/model-a") is True
+            assert app.state.model_catalog.allows_local_model("unlisted/model-x") is False
+            assert app.state.runner._live_stream_for_model("isolated/model-a") is not None
+            with pytest.raises(ValueError, match="unverified local model"):
+                app.state.runner._live_stream_for_model("unlisted/model-x")
+            stream, err = app.state.runner._turn_stream("unlisted/model-x")
+            assert stream is None and err and "已验证的 Magpie 目录" in err
+
+        ledger = Ledger(database)
+        try:
+            ledger.upsert_setting("preference", "model.worker", {"value": "isolated/model-b"})
+            plugins = PluginRegistry([cfg.root_dir / "plugins"])
+            plan = make_plan(
+                "trn_local_model", "owner", 1,
+                Dispatch(plugin="research", title="核对", goal="检查非混元模型透传"),
+                plugins, ledger=ledger,
+            )
+            assert plan.effects[0].task.model == "isolated/model-b"
+        finally:
+            ledger.dispose()

@@ -1,6 +1,7 @@
 """Authorized task-scoped Claude resume: synthetic rows, no PTY or CLI launch."""
 from contextlib import nullcontext
 from datetime import timedelta
+import json
 from types import SimpleNamespace as Row
 from unittest.mock import patch
 
@@ -8,11 +9,11 @@ import httpx
 import pytest
 from fastapi import APIRouter, FastAPI
 
-from pivot_app.api.takeover import _close_dead_sessions, register_takeover_routes
+from pivot_app.api.takeover import _close_dead_sessions, register_takeover_routes, walker_view
 from pivot_app.terminals import TerminalRegistry
 from pivot_ledger import schema as S
 from pivot_ledger.types import utcnow
-from pivot_worker.terminal import TerminalManager, TerminalPTY
+from pivot_worker.terminal import TerminalManager, TerminalPTY, ensure_claude_onboarding_skipped
 
 URL = "/api/v1/user/tasks/t/terminals"
 REQUEST = {"mode": "resume", "job_id": "job_a", "worker_id": "w"}
@@ -112,6 +113,38 @@ async def test_reconnect_uses_same_terminal_and_mode_and_never_discloses_native_
     assert (await db.submit(reconnect)).status_code == 404
 
 
+async def test_darwin_readonly_claude_resume_allowed_and_shell_rejected():
+    db = Store()
+    db.task.access = "readonly"
+    db.job.envelope = {"executor": "claude-code", "access": "readonly", "model": "workbuddy/hy4flash"}
+    db.worker.labels = {"os": "darwin", "readonly_only": True, "terminal": True, "executor:claude-code": "2.1.353"}
+    opened = await db.submit()
+    assert opened.status_code == 200
+    cmd, = db.registry.pop_commands("w")
+    assert cmd["payload"]["mode"] == "resume" and cmd["payload"]["model"] == "workbuddy/hy4flash"
+    shell_res = await db.submit({**REQUEST, "mode": "view"})
+    assert shell_res.status_code == 403
+
+
+def test_running_darwin_readonly_job_explains_lifecycle_instead_of_permission_error():
+    db = Store()
+    db.task.access = "readonly"
+    db.task.state = "working"
+    db.job.state = "leased"
+    db.job.envelope = {"executor": "claude-code", "access": "readonly"}
+    db.job.role_label = "定位遇见入口"
+    db.job.step_id = "locate_entry"
+    db.job.parent_job_id = None
+    db.worker.labels = {"os": "darwin", "readonly_only": True, "terminal": True, "executor:claude-code": "2.1.353"}
+    view = walker_view(db, db.job, db.task)
+    assert view["takeover_ready"] is True
+    assert view["shell_ready"] is False and view["resume_ready"] is False
+    assert view["reason"] and "作业正在执行" in view["reason"] and "Claude Code" in view["reason"]
+    db.job.state = "failed"
+    failed_view = walker_view(db, db.job, db.task)
+    assert failed_view["reason"] and "已完成" in failed_view["reason"]
+
+
 @pytest.mark.parametrize("change", [
     lambda db: setattr(db.task, "iteration", 3),
     lambda db: setattr(db.task, "session_id", "another"),
@@ -184,3 +217,63 @@ def test_verified_worker_uses_local_id_and_only_builds_the_resume_argv(tmp_path)
         with pytest.raises(RuntimeError, match="stop before PTY"):
             TerminalPTY(payload, tmp_path)
     assert start.call_args.args[0][:3] == ["claude", "--resume", "ses_abc123"]
+
+
+def test_resume_skips_claude_onboarding_and_keeps_worktree_trust_boundary(tmp_path):
+    root = tmp_path.resolve()
+    scratch = root / "scratch" / "job_r"
+    scratch.mkdir(parents=True)
+    cfg = root / "configs" / "job_r"
+    cfg.mkdir(parents=True)
+    (cfg / ".claude.json").write_text(json.dumps({"firstStartVersion": "2.1.353"}), encoding="utf-8")
+    (cfg / "settings.json").write_text(json.dumps({"model": "workbuddy/hy4std"}), encoding="utf-8")
+
+    ensure_claude_onboarding_skipped(cfg, scratch, trust_workspace=True)
+    state = json.loads((cfg / ".claude.json").read_text(encoding="utf-8"))
+    settings = json.loads((cfg / "settings.json").read_text(encoding="utf-8"))
+    assert state["firstStartVersion"] == "2.1.353"
+    assert state["hasCompletedOnboarding"] is True
+    assert state["projects"][str(scratch)]["hasTrustDialogAccepted"] is True
+    assert settings == {"model": "workbuddy/hy4std", "theme": "auto"}
+
+    (cfg / "settings.json").write_text(json.dumps({"model": "workbuddy/hy4std", "theme": "dark"}), encoding="utf-8")
+    ensure_claude_onboarding_skipped(cfg, scratch, trust_workspace=True)
+    assert json.loads((cfg / "settings.json").read_text(encoding="utf-8"))["theme"] == "dark"
+
+    wt = root / "worktrees" / "job_w"
+    wt.mkdir(parents=True)
+    wt_cfg = root / "configs" / "job_w"
+    wt_cfg.mkdir(parents=True)
+    ensure_claude_onboarding_skipped(wt_cfg, wt, trust_workspace=False)
+    wt_state = json.loads((wt_cfg / ".claude.json").read_text(encoding="utf-8"))
+    assert wt_state == {"hasCompletedOnboarding": True}
+    assert (wt_cfg / ".claude.json").stat().st_mode & 0o077 == 0
+
+
+def test_resume_skips_onboarding_only_after_authorization(tmp_path):
+    path, payload = workspace(tmp_path)
+    path.write_text("ses_abc123")
+    cfg = path.parent
+    payload["claude_session_id"] = "wrong"
+    with pytest.raises(PermissionError):
+        TerminalPTY(payload, tmp_path)
+    assert not (cfg / ".claude.json").exists()
+
+    payload["claude_session_id"] = "ses_abc123"
+    with patch("pivot_worker.terminal.terminal_env", return_value={}), \
+            patch("pivot_worker.terminal.shutil.which", return_value="claude"), \
+            patch.object(TerminalPTY, "_open", side_effect=RuntimeError("stop before PTY")):
+        with pytest.raises(RuntimeError, match="stop before PTY"):
+            TerminalPTY(payload, tmp_path)
+    wt_state = json.loads((cfg / ".claude.json").read_text(encoding="utf-8"))
+    assert wt_state == {"hasCompletedOnboarding": True}
+
+
+def test_onboarding_skip_refuses_symlink_target(tmp_path):
+    cfg = tmp_path / "configs" / "job_s"
+    cfg.mkdir(parents=True)
+    victim = tmp_path / "victim.json"
+    victim.write_text('{"keep": true}', encoding="utf-8")
+    (cfg / ".claude.json").symlink_to(victim)
+    ensure_claude_onboarding_skipped(cfg, tmp_path, trust_workspace=True)
+    assert json.loads(victim.read_text(encoding="utf-8")) == {"keep": True}

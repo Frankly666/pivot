@@ -5,11 +5,13 @@
  * U1 官方几何：docs/u1-verification.md（card 320 / dock 820 / host 320×240 / sheet 298×156）；
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AlertCircle, Loader2, RefreshCw } from 'lucide-react'
 import type { ConsoleDto } from '../../contracts/api'
+import { getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
 import type { ScreenProps } from '../../registry/types'
 import { CloseGlyph } from '../../ui/primitives'
+import '../../styles/model-settings.css'
 import './phone-workbench.css'
 import './workbench-ui.css'
 import ModelSettingsDrawer from './ModelSettingsDrawer'
@@ -70,8 +72,12 @@ export function WorkbenchModal({
     }
   }, [onClose])
 
-  // Magpie official console only recognizes light|dark; all product light themes map to light.
-  const embedTheme = 'light'
+  // Magpie official console only recognizes light|dark; follow the resolved appearance mode.
+  const embedTheme = useSyncExternalStore(
+    subscribeAppearance,
+    () => resolveAppearance(getAppearanceMode()),
+    () => 'light' as const,
+  )
   const embedUrl = consoleView?.embed_url
     ? `${consoleView.embed_url}${consoleView.embed_url.includes('?') ? '&' : '?'}theme=${embedTheme}`
     : null

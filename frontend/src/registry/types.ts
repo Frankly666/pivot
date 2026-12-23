@@ -12,6 +12,7 @@ import type { MissionFilter } from '../lib/missionCounts'
 import type { ConsoleState } from '../lib/store'
 import type { ThemeMode } from '../lib/prefs'
 import type { WorkLookupActivityView } from '../lib/turnLookupActivity'
+import type { TurnStatusView } from '../lib/turnStatus'
 
 export interface ConsoleDispatch {
   readonly runResultAction?: (parent: WorkItemDto, detail: TaskDetailDto, id: string, commandId: string) => Promise<WorkItemDto>
@@ -34,6 +35,7 @@ export interface ConsoleDispatch {
 
 export interface MissionViewControls {
   readonly workLookupActivity?: WorkLookupActivityView
+  readonly turnStatus?: TurnStatusView
   readonly pluginShortcut?: { label: string; plugin: string; open: () => void }
   readonly registeredDetail?: string
   readonly chatOpen?: boolean
@@ -52,6 +54,9 @@ export interface MissionViewControls {
   readonly onOpenWorkbench: () => void
   /** Open settings shell; pass a pane id to jump, or omit to reopen the last/default pane. */
   readonly onOpenSettingsPane: (pane?: string) => void
+  /** Jump straight to the Daily tab in Agent config mode with an optional starter prompt. */
+  readonly onOpenDailyConfig?: (seed?: string) => void
+  readonly dailyConfigRequest?: { readonly threadId: string; readonly seed: string; readonly revision: number }
   /** SA-42 D: the rail SearchButton opens the Multica-style command palette. */
   readonly onOpenSearch: () => void
   readonly onCloseSearch: () => void

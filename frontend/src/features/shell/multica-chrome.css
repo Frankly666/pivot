@@ -96,11 +96,10 @@
 }
 .sa41-shell[data-pivot-shell] .mc-panel .mc-row:enabled:hover > svg { color: var(--p2-ink); }
 .sa41-shell[data-pivot-shell] .mc-panel .mc-row[data-active='true'] {
-  box-shadow: inset 2px 0 0 var(--p2-accent);
-  font-weight: 600;
+  font-weight: 550;
 }
 .sa41-shell[data-pivot-shell] .mc-panel .mc-row[data-active='true'] > svg,
-.sa41-shell[data-pivot-shell] .mc-panel .mc-row[data-active='true'] .mc-row__count { color: var(--p2-accent); }
+.sa41-shell[data-pivot-shell] .mc-panel .mc-row[data-active='true'] .mc-row__count { color: var(--p2-ink); }
 .sa41-shell[data-pivot-shell] .mc-row__count {
   min-width: 18px;
   color: var(--p2-muted);

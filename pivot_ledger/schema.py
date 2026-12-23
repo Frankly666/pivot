@@ -36,6 +36,11 @@ class Message(Base):
             "created_at",
             postgresql_where=text("status = 'pending'"),
         ),
+        Index(
+            "ix_messages_task_inflight",
+            "task_id",
+            postgresql_where=text("task_id IS NOT NULL AND role = 'user' AND status IN ('pending', 'processing')"),
+        ),
     )
 
     task_id: Mapped[str | None] = mapped_column(String(64))

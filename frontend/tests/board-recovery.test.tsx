@@ -17,7 +17,7 @@ const task: WorkItemDto = {
 const ready = reduceConsoleState(INITIAL_STATE, { type: 'snapshot', snapshot: { ...INITIAL_STATE, sessionId: 's' } })
 function board(view: ConsoleState, searchQuery = '') {
   return renderToStaticMarkup(<MissionControlStage view={view} dispatch={{ setTaskPriority: vi.fn() } as never}
-    theme="light-frost" mission={{ searchQuery } as never} />)
+    theme="light" mission={{ searchQuery } as never} />)
 }
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
@@ -59,11 +59,11 @@ describe('board snapshots and local drafts', () => {
     expect(board(restored)).not.toMatch(/data-mission-offline|data-mission-resync|data-status="stale"/)
   })
 
-  it('exposes built-in themes without asking for unavailable theme files', () => {
-    const html = renderToStaticMarkup(<SchemaSettingsPane view={ready} dispatch={{} as never} theme="light-frost" />)
-    expect(html).toContain('data-theme-swatch')
-    expect(html).toContain('暂不支持导入主题')
-    expect(html).not.toMatch(/type="file"|主题商店|aria-label="导入主题"/)
+  it('exposes only the monochrome light/dark/system mode control without extra themes', () => {
+    const html = renderToStaticMarkup(<SchemaSettingsPane view={ready} dispatch={{} as never} theme="light" />)
+    expect(html).toContain('黑白中性配色')
+    expect(html).toContain('跟随系统')
+    expect(html).not.toMatch(/data-theme-swatch|界面材质|霜玻璃|白纸|纯白|type="file"|主题商店|aria-label="导入主题"/)
   })
 })
 

@@ -85,6 +85,7 @@ class LocalSetupReq(BaseModel):
     classes: list[str] = Field(min_length=1, max_length=len(onboarding.KNOWN_CLASSES))
     also_enroll_worker: Literal[True] = True
     target: Literal["control-host"]
+    install_if_missing: bool = False
 
 
 class LocalSetupResult(BaseModel):
@@ -151,16 +152,38 @@ def _mint_local_enrollment(ledger: Ledger, classes: list[str]) -> tuple[str, str
 
 def detect_local() -> dict[str, dict[str, bool | None]]:
     """PATH presence in the control service. No credential or login inference."""
-    import shutil
-    # Only the bundled adapter is known here. Remote adapters come from node reports.
+    from pivot_app.local_worker import SUPPORTED_LOCAL_CLASSES, _find_cli
     result = {}
-    for name,command in onboarding.CLASS_VERSION_CHECKS.items():
+    for name in onboarding.CLASS_VERSION_CHECKS:
         try:
-            installed = shutil.which(command.split()[0]) is not None
+            installed = _find_cli(name) is not None
         except OSError:
             installed = None
-        result[name] = {'installed':installed, 'adapter':name == 'claude-code'}
+        result[name] = {'installed': installed, 'adapter': name in SUPPORTED_LOCAL_CLASSES}
     return result
+
+def _resolve_local_setup_models(ledger: Ledger, requested: list[str]) -> dict[str, str] | None:
+    from pivot_app.model_catalog import is_gateway_model_id
+    from pivot_app.turns import resolve_worker_model
+    model_map: dict[str, str] = {}
+    with ledger.readonly() as db:
+        for cls in requested:
+            row = db.get(S.Setting, ("executor", cls))
+            profile = dict(row.value or {}) if row is not None else {}
+            model = profile.get("model")
+            if not profile.get("enabled") or "readonly" not in profile.get("allowed_access", []):
+                return None
+            if cls == "cursor":
+                model_map[cls] = str(model or "")
+                continue
+            if not is_gateway_model_id(model):
+                return None
+            effective_model = resolve_worker_model(ledger, cls, model)
+            if not is_gateway_model_id(effective_model):
+                return None
+            model_map[cls] = effective_model
+    return model_map
+
 
 def _register_profile_routes(router: APIRouter, ledger: Ledger, settings=None, catalog=None,
                              local_worker: LocalWorkerSetup | None = None) -> None:
@@ -170,9 +193,11 @@ def _register_profile_routes(router: APIRouter, ledger: Ledger, settings=None, c
         try:
             require_control_host(request, settings)
         except HTTPException:
-            result["claude-code"]["managed_setup"] = False
+            can_manage = False
         else:
-            result["claude-code"]["managed_setup"] = local_worker is not None and catalog is not None
+            can_manage = local_worker is not None and catalog is not None
+        for name in result:
+            result[name]["managed_setup"] = can_manage
         return result
 
     @router.get("/executor-profiles", response_model=ProfilesView)
@@ -200,21 +225,18 @@ def _register_profile_routes(router: APIRouter, ledger: Ledger, settings=None, c
             raise HTTPException(status_code=403, detail="此控制服务不能托管本机工作机。")
         if not x_command_id.strip() or len(x_command_id) > 128:
             raise HTTPException(status_code=422, detail="缺少有效的 X-Command-Id")
-        if body.classes != ["claude-code"]:
-            raise HTTPException(status_code=422, detail="本机一键仅支持已安装的 Claude Code。")
-        with ledger.readonly() as db:
-            row = db.get(S.Setting, ("executor", "claude-code"))
-            profile = dict(row.value or {}) if row is not None else {}
-        model = profile.get("model")
-        from pivot_app.coordinator import MODELS
-        if (not profile.get("enabled") or "readonly" not in profile.get("allowed_access", [])
-                or model not in MODELS):
-            return local_worker.result("failed", error="PROFILE_NOT_READY")
-        from pivot_app.turns import resolve_worker_model
-        effective_model = resolve_worker_model(ledger, "claude-code", model)
-        if effective_model not in MODELS:
-            return local_worker.result("failed", error="PROFILE_NOT_READY")
-        return local_worker.apply(ledger, settings, catalog, effective_model, _mint_local_enrollment)
+        from pivot_app.local_worker import SUPPORTED_LOCAL_CLASSES
+        requested = list(dict.fromkeys(body.classes))
+        if any(cls not in SUPPORTED_LOCAL_CLASSES for cls in requested):
+            raise HTTPException(status_code=422, detail="包含不支持的本机工具类型。")
+        model_map = _resolve_local_setup_models(ledger, requested)
+        if model_map is None:
+            return local_worker.result("failed", classes=requested, error="PROFILE_NOT_READY")
+        first_model = next((model_map[cls] for cls in requested if cls != "cursor" and model_map.get(cls)), "")
+        return local_worker.apply(
+            ledger, settings, catalog, first_model, _mint_local_enrollment,
+            classes=requested, models=model_map, install_if_missing=body.install_if_missing,
+        )
 
 
 def _register_join_code_routes(router: APIRouter, ledger: Ledger) -> None:

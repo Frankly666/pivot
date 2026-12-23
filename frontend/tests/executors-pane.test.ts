@@ -150,12 +150,42 @@ describe('执行器目录和接入', () => {
   })
   it('只在确认后配置 Claude Code，不把配置写入成功说成上线', async () => {
     const { target, transport, write } = await setup()
-    expect(transport.localExecutorSetup).toHaveBeenCalledWith(['claude-code'],expect.stringMatching(/^cmd_/),true)
+    expect(transport.localExecutorSetup).toHaveBeenCalledWith(['claude-code'],expect.stringMatching(/^cmd_/),true,true)
     expect(transport.createJoinCode).not.toHaveBeenCalled()
     expect(write).not.toHaveBeenCalled()
     expect(target.textContent).toContain('尚未验证模型调用')
     expect(target.textContent).toContain('等待这台工作机上报')
-    expect(target.querySelector('.agent-row-badge')!.textContent).toContain('待接入节点')
+    expect(target.querySelector('.agent-row-badge')!.textContent).toContain('待接入')
+  })
+  it('行头一键接入支持已装未配与未安装工具，并如实显示 Cursor 登录提示', async () => {
+    const transport = fakeTransport({
+      probeAgents: vi.fn(async () => ({
+        'claude-code': { installed: true, adapter: true, managed_setup: true },
+        codex: { installed: false, adapter: true, managed_setup: true },
+        pi: { installed: true, adapter: true, managed_setup: true },
+        cursor: { installed: true, adapter: true, managed_setup: true },
+      })),
+      fetchExecutorProfiles: vi.fn(async () => ({
+        known_classes: ['claude-code', 'codex', 'pi', 'cursor'],
+        profiles: { 'claude-code': profile(true), codex: profile(true), pi: profile(true), cursor: profile(true) },
+      })),
+      localExecutorSetup: vi.fn(async (classes: readonly string[]) => classes[0] === 'cursor'
+        ? { ok: false, classes: ['cursor'], models: {}, steps: [], error: 'CURSOR_AUTH_REQUIRED', stage: 'failed' }
+        : { ok: true, classes: [...classes], models: { [classes[0]!]: 'workbuddy/hy4std' }, steps: [], error: null, stage: 'waiting_for_worker' }),
+    })
+    const { host, unmount } = await mount(pane(transport))
+    try {
+      const codexBtn = row(host, 'codex').querySelector('[data-agent-connect="codex"]')!
+      expect(codexBtn.textContent).toContain('一键接入')
+      await fire(codexBtn, 'click')
+      expect(transport.localExecutorSetup).toHaveBeenCalledWith(['codex'], expect.stringMatching(/^cmd_/), true, true)
+      expect(row(host, 'codex').textContent).toContain('等待工作机上报')
+      const cursorBtn = row(host, 'cursor').querySelector('[data-agent-connect="cursor"]')!
+      await fire(cursorBtn, 'click')
+      expect(row(host, 'cursor').textContent).toContain('cursor-agent login')
+    } finally {
+      await unmount()
+    }
   })
   it('一键检查只读探测和节点，不刷新或写入档案、不创建接入码', async () => {
     const transport = fakeTransport()
@@ -184,7 +214,7 @@ describe('执行器目录和接入', () => {
     expect(write).not.toHaveBeenCalled()
     await fire(target.querySelector(`[data-setup-confirm="${route}"]`)!, 'click')
     if (route === 'local') {
-      expect(transport.localExecutorSetup).toHaveBeenCalledWith(['claude-code'], expect.stringMatching(/^cmd_/), true)
+      expect(transport.localExecutorSetup).toHaveBeenCalledWith(['claude-code'], expect.stringMatching(/^cmd_/), true, true)
       expect(transport.createJoinCode).not.toHaveBeenCalled()
       expect(target.textContent).toContain('尚未验证模型调用')
       expect(write).not.toHaveBeenCalled()
@@ -257,6 +287,21 @@ describe('执行器目录和接入', () => {
     expect(host.querySelector('[aria-label="前往模型目录配置执行模型"]')).not.toBeNull()
     await unmount()
   })
+  it('未选定目标机器但已有在线节点时提示选定节点而非未上报', async () => {
+    const online = {
+      id: 'ready-worker', name: 'Ready worker', capacity: 1, revoked: false, paused: false,
+      last_seen_at: new Date().toISOString(),
+      labels: { coordinator_v1: true, readonly_only: true, 'executor:claude-code': '2.0', os: 'darwin' },
+    }
+    const transport = fakeTransport({ fetchWorkers: vi.fn(async () => [online]) })
+    const { host, unmount } = await mount(pane(transport, true, [online]))
+    const guide = host.querySelector('[data-worker-guide]')!
+    const result = guide.querySelector('.worker-guide__result')!
+    await vi.waitFor(() => expect(result.querySelector('strong')?.textContent).toBe('已连接 1 台设备'))
+    expect(result.textContent).not.toContain('工作机未启动或未上报')
+    expect(result.textContent).toContain('当前有 1 台设备在线')
+    await unmount()
+  })
   it('本机配置成功后自动复查节点状态', async () => {
     const transport = fakeTransport()
     await setup(transport)
@@ -290,7 +335,7 @@ describe('执行器目录和接入', () => {
       await click(target, '复查节点')
       expect(guide.getAttribute('data-guide-state')).toBe('missing')
       expect(host.textContent).not.toContain('已接入 Pivot')
-      expect(target.querySelector('.agent-row-badge')?.textContent).toContain('待接入节点')
+      expect(target.querySelector('.agent-row-badge')?.textContent).toContain('待接入')
     }
     worker = { ...online, last_seen_at: since }
     await click(target, '复查节点')

@@ -10,7 +10,7 @@ RULES = """
 跨卡查询用 lookup 工具，queries 按简称逐项检索，逐卡列出结果和报告依据，单列缺项。
 混合查询对话与任务时用工具查询卡片再用 answer 分别作答，不能只返回一张卡的 lookup。查询历史对话还要看用户原文和后续改口。单说序号、指代不明用 clarify，不凭展示顺序猜。
 总控收到目标完整的独立派单，未要求续办、改口或补充时，新建任务，不填 continue_task。即使旧卡目标相同或仍在 waiting，也不能仅凭相似或状态转交。
-仅当用户要修改或继续原任务时，才用 dispatch.continue_task 指向唯一对应的原 ID，保持原插件；指代不清先 clarify。
+仅当用户要修改、继续原任务，或未要求新建而基于已有任务结论继续追问深挖时，才用 dispatch.continue_task 指向唯一对应的原 ID（含 done 任务），保持原插件；摘要截断或多卡同题难以区分时先 lookup 或 clarify，避免另开孤立新卡。
 若同条消息已合批，尚无卡则只建一次，目标包含最新约束。无关请求独立处理。
 暂停或取消整卡只用 lookup 指定 task_id 和 operation=pause 或 cancel，由界面确认，不得派单。
 以用户最后明确的范围为准；后来取消、缩小范围、只分析或条件未满足时，不要照原方案派单。
@@ -27,6 +27,15 @@ def check_plan(decision, text):
     rows = decision.dispatches if isinstance(decision, Answer) else []
     if len(rows) < 2:
         return None
+    # Only reject exact duplicates inside one plan. Distinct roles, inputs,
+    # dependencies and requests may intentionally share a goal.
+    seen = set()
+    for row in rows:
+        key = (row.plugin, row.title.strip(), row.goal.strip(), row.continue_task,
+               row.after_task, tuple(row.after_tasks), tuple(row.references), row.priority)
+        if key in seen:
+            return '同一计划出现完全重复的派单。请移除重复项并校正依赖。若确需两份，请明确各自的用途。'
+        seen.add(key)
     req = manifest(text, '')
     combined = '\n'.join(d.title + ' ' + d.goal for d in rows)
     if req['documents'] and values(text) - values('\n'.join(d.goal for d in rows)):

@@ -2,9 +2,9 @@
  * --dur-fast: 120ms, --dur-med: 180ms, --dur-slow: 240ms; --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1).
  * Motion runs JS transforms, so it cannot read CSS vars; mirror them as seconds here and nowhere else.
  */
-import { useMemo, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { getMotionPreference, subscribeAppearance } from '../../lib/appearance'
-import { AnimatePresence, motion, type Transition } from 'motion/react'
+import { AnimatePresence, animate, motion, useMotionValue, type AnimationPlaybackControls, type Transition } from 'motion/react'
 
 /** Seconds mirror of tokens.css --dur-*; keep the two tables in sync. */
 export const MOTION_DUR = { fast: 0.12, med: 0.18, slow: 0.24 } as const
@@ -29,8 +29,122 @@ export const PEEK_INSET = 8
  * layout FLIP for the source AND its sibling columns (no x→0 + DOM swap double offset). */
 export const columnLayoutTransition = {
   x: { duration: 0 },
+  y: { duration: 0 },
+  scale: { duration: 0.16, ease: UI_EASE_OUT },
   layout: { duration: DROP_SETTLE_DURATION, ease: UI_EASE_OUT },
 } as const satisfies Transition
+
+/** Smooth damped glide for non-dragged sibling columns making room during a drag. */
+export const columnSiblingTransition = {
+  x: { type: 'spring', stiffness: 460, damping: 38, mass: 0.85 },
+  y: { type: 'spring', stiffness: 460, damping: 38, mass: 0.85 },
+  scale: { duration: 0.16, ease: UI_EASE_OUT },
+  layout: { duration: DROP_SETTLE_DURATION, ease: UI_EASE_OUT },
+} as const satisfies Transition
+
+export interface ColumnSettleSnapshot {
+  readonly centers: ReadonlyMap<string, number>
+  readonly token: number
+}
+
+interface ColumnMotionControls {
+  x?: AnimationPlaybackControls
+  y?: AnimationPlaybackControls
+  scale?: AnimationPlaybackControls
+}
+
+function stopMotionAxis(controls: ColumnMotionControls, axis: keyof ColumnMotionControls) {
+  controls[axis]?.stop()
+  controls[axis] = undefined
+}
+
+/** Drives live drag offset, sibling springs, and zero-replay drop settle from one MotionValue engine. */
+export function BoardColumnMotion({
+  id, className, dragActive, dragging, settling, shift, vertical, reduce,
+  settleToken, settleRef, children,
+}: {
+  readonly id: string
+  readonly className: string
+  readonly dragActive: boolean
+  readonly dragging: boolean
+  readonly settling: boolean
+  readonly shift: number
+  readonly vertical: boolean
+  readonly reduce: boolean
+  readonly settleToken: number
+  readonly settleRef: RefObject<ColumnSettleSnapshot | null>
+  readonly children: ReactNode
+}) {
+  const nodeRef = useRef<HTMLDivElement>(null)
+  const x = useMotionValue(0)
+  const y = useMotionValue(0)
+  const scale = useMotionValue(1)
+  const controlsRef = useRef<ColumnMotionControls>({})
+  const handledTokenRef = useRef(0)
+  const scaleTargetRef = useRef(1)
+
+  useLayoutEffect(() => {
+    const controls = controlsRef.current
+    if (reduce) {
+      stopMotionAxis(controls, 'x'); stopMotionAxis(controls, 'y'); stopMotionAxis(controls, 'scale')
+      x.set(0); y.set(0); scale.set(1)
+      scaleTargetRef.current = 1
+      handledTokenRef.current = settleToken
+      return
+    }
+    const primaryKey = vertical ? 'y' : 'x'
+    const orthoKey = vertical ? 'x' : 'y'
+    const primary = vertical ? y : x
+    const ortho = vertical ? x : y
+    stopMotionAxis(controls, orthoKey)
+    ortho.set(0)
+
+    const nextScale = dragActive && dragging ? 1.016 : 1
+    if (scaleTargetRef.current !== nextScale) {
+      scaleTargetRef.current = nextScale
+      stopMotionAxis(controls, 'scale')
+      controls.scale = animate(scale, nextScale, { duration: dragging ? 0.14 : DROP_SETTLE_DURATION, ease: UI_EASE_OUT })
+    }
+
+    if (dragActive) {
+      stopMotionAxis(controls, primaryKey)
+      if (dragging) primary.set(shift)
+      else controls[primaryKey] = animate(primary, shift, columnSiblingTransition[primaryKey])
+      return
+    }
+
+    if (settleToken === handledTokenRef.current) return
+    handledTokenRef.current = settleToken
+    const oldCenter = settleRef.current?.centers.get(id)
+    const node = nodeRef.current
+    const slotCenter = node ? (vertical ? node.offsetTop + node.offsetHeight / 2 : node.offsetLeft + node.offsetWidth / 2) : 0
+    const delta = oldCenter != null && node ? oldCenter - slotCenter : 0
+    stopMotionAxis(controls, primaryKey)
+    if (Math.abs(delta) >= 0.5) {
+      primary.set(delta)
+      controls[primaryKey] = animate(primary, 0, { duration: DROP_SETTLE_DURATION, ease: UI_EASE_OUT })
+    } else {
+      primary.set(0)
+    }
+  }, [dragActive, dragging, id, reduce, scale, settleRef, settleToken, shift, vertical, x, y])
+
+  useEffect(() => () => {
+    stopMotionAxis(controlsRef.current, 'x')
+    stopMotionAxis(controlsRef.current, 'y')
+    stopMotionAxis(controlsRef.current, 'scale')
+  }, [])
+
+  return (
+    <motion.div
+      ref={nodeRef}
+      className={className}
+      data-mission-column-id={id}
+      style={{ x, y, scale, ...(dragging || settling ? { zIndex: 12 } : {}) }}
+    >
+      {children}
+    </motion.div>
+  )
+}
 /** Enter + exit of the in-card confirmation sheet. */
 export const sheetTransition: Transition = { duration: MOTION_DUR.med, ease: MOTION_EASE }
 /** Presence variants for the in-task dialogue motion (M1–M4). All values use the seconds

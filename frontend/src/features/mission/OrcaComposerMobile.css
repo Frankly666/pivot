@@ -188,8 +188,8 @@
     box-shadow: none;
   }
   :root [data-orca-chat] [data-composer-field] .native-chat-composer-card:has(textarea[data-native-chat-composer-input]:focus) {
-    border-color: var(--p2-ring, var(--focus-ring, Highlight));
-    box-shadow: inset 0 0 0 1px var(--p2-ring, var(--focus-ring, Highlight));
+    border-color: var(--p2-focus-edge, color-mix(in srgb, var(--p2-ink, currentColor) 24%, var(--p2-border, var(--chat-composer-border))));
+    box-shadow: none;
   }
   @media (forced-colors: active) {
     :root [data-orca-chat] [data-composer-field] .native-chat-composer-card:has(textarea[data-native-chat-composer-input]:focus) {

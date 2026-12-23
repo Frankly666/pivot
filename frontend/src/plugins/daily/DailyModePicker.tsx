@@ -1,0 +1,177 @@
+import { createPortal } from 'react-dom'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { Check, ChevronDown, ListChecks, MessageCircle, SlidersHorizontal } from 'lucide-react'
+import type { DailyMode } from '../../contracts/daily'
+
+export interface DailyModeOption {
+  readonly value: DailyMode
+  readonly label: string
+  readonly desc: string
+  readonly icon: typeof MessageCircle
+}
+
+export const DAILY_MODE_OPTIONS: readonly DailyModeOption[] = [
+  { value: 'chat', label: '问答', desc: '仅纯对话，不读取或修改配置', icon: MessageCircle },
+  { value: 'plan', label: '规划', desc: '只读检查配置并给出方案', icon: ListChecks },
+  { value: 'agent', label: 'Agent', desc: '检查配置，确认变更卡后生效', icon: SlidersHorizontal },
+]
+
+export const DAILY_MODE_META: Record<DailyMode, { placeholder: string; hint: string; welcomeTitle: string; welcomeDesc: string }> = {
+  chat: {
+    placeholder: '输入问题，或添加一份资料…',
+    hint: '问答模式 · 仅用于对话，不会创建任务或修改配置',
+    welcomeTitle: '想聊点什么？',
+    welcomeDesc: '提问后会保存在历史对话中。可切换左下角模式进入规划或 Agent 配置。',
+  },
+  plan: {
+    placeholder: '描述你想调整的配置，我先只读分析并给方案…',
+    hint: '规划模式 · 只读检查配置，不会生成变更卡或触发 Super Agent',
+    welcomeTitle: '先做配置规划',
+    welcomeDesc: '我会只读查看模型、执行器、节点与能力库状态，给出可执行方案。',
+  },
+  agent: {
+    placeholder: '说你想配置什么（模型、执行器、节点、技能…）',
+    hint: 'Agent 模式 · 先查再提议，点击卡片确认后才生效（不触发 Super Agent）',
+    welcomeTitle: '对话配置 Pivot',
+    welcomeDesc: '直接说出目标，我会检查真实状态并生成可确认的变更卡片。',
+  },
+}
+
+export function DailyModePicker({ value, onChange, disabled }: {
+  readonly value: DailyMode
+  readonly onChange: (mode: DailyMode) => void
+  readonly disabled?: boolean
+}) {
+  const menuId = useId()
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const [activeValue, setActiveValue] = useState<DailyMode>(value)
+  const [placement, setPlacement] = useState<{ left: number; top: number; flip: boolean } | null>(null)
+  const current = DAILY_MODE_OPTIONS.find(item => item.value === value) ?? DAILY_MODE_OPTIONS[0]!
+  const Icon = current.icon
+  const activeIndex = DAILY_MODE_OPTIONS.findIndex(item => item.value === activeValue)
+  const activeOption = DAILY_MODE_OPTIONS[activeIndex >= 0 ? activeIndex : 0]!
+  const optionId = (mode: DailyMode) => `${menuId}-${mode}`
+
+  const closeMenu = (restoreFocus = false) => {
+    setOpen(false)
+    if (restoreFocus) triggerRef.current?.focus({ preventScroll: true })
+  }
+  const chooseMode = (mode: DailyMode) => {
+    onChange(mode)
+    setActiveValue(mode)
+    closeMenu(true)
+  }
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const measure = () => {
+      const rect = triggerRef.current?.getBoundingClientRect()
+      if (!rect) return
+      const viewW = window.innerWidth
+      const viewH = window.innerHeight
+      const width = Math.min(256, viewW - 16)
+      const left = Math.max(8, Math.min(rect.left, viewW - width - 8))
+      const flip = viewH - rect.bottom < 190 && rect.top > viewH - rect.bottom
+      setPlacement({ left, top: flip ? rect.top - 6 : rect.bottom + 6, flip })
+    }
+    const onPointer = (event: Event) => {
+      const target = event.target as Node
+      if (!rootRef.current?.contains(target) && !menuRef.current?.contains(target)) setOpen(false)
+    }
+    measure()
+    document.addEventListener('pointerdown', onPointer, true)
+    window.addEventListener('resize', measure)
+    window.addEventListener('scroll', measure, true)
+    return () => {
+      document.removeEventListener('pointerdown', onPointer, true)
+      window.removeEventListener('resize', measure)
+      window.removeEventListener('scroll', measure, true)
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) setPlacement(null)
+  }, [open])
+  useEffect(() => {
+    if (!open) setActiveValue(value)
+  }, [value, open])
+
+  const handleKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape' && open) {
+      event.preventDefault()
+      event.stopPropagation()
+      closeMenu(true)
+      return
+    }
+    if (!open && (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault()
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const currentIndex = DAILY_MODE_OPTIONS.findIndex(item => item.value === value)
+        const delta = event.key === 'ArrowDown' ? 1 : -1
+        setActiveValue(DAILY_MODE_OPTIONS[(currentIndex + delta + DAILY_MODE_OPTIONS.length) % DAILY_MODE_OPTIONS.length]!.value)
+      } else setActiveValue(value)
+      setOpen(true)
+      return
+    }
+    if (!open) return
+    const index = DAILY_MODE_OPTIONS.findIndex(item => item.value === activeValue)
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const delta = event.key === 'ArrowDown' ? 1 : -1
+      const next = DAILY_MODE_OPTIONS[(index + delta + DAILY_MODE_OPTIONS.length) % DAILY_MODE_OPTIONS.length]!
+      setActiveValue(next.value)
+      return
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      setActiveValue(DAILY_MODE_OPTIONS[event.key === 'Home' ? 0 : DAILY_MODE_OPTIONS.length - 1]!.value)
+      return
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      chooseMode(activeValue)
+    }
+  }
+
+  const menu = open && placement ? (
+    <div ref={menuRef} id={menuId} className="daily-mode__menu" role="listbox" aria-label="对话模式"
+      aria-activedescendant={optionId(activeOption.value)} tabIndex={-1}
+      style={{ position: 'fixed', left: placement.left, top: placement.top, transform: placement.flip ? 'translateY(-100%)' : undefined }}>
+      {DAILY_MODE_OPTIONS.map(item => {
+        const ItemIcon = item.icon
+        const selected = item.value === value
+        return (
+          <button key={item.value} id={optionId(item.value)} type="button" role="option" aria-selected={selected}
+            aria-current={item.value === activeOption.value ? 'true' : undefined}
+            className={`daily-mode__option${selected ? ' is-selected' : ''}`}
+            onMouseMove={() => setActiveValue(item.value)}
+            onClick={() => chooseMode(item.value)}>
+            <ItemIcon size={15} aria-hidden className="daily-mode__option-icon" />
+            <span className="daily-mode__option-copy">
+              <strong>{item.label}</strong>
+              <small>{item.desc}</small>
+            </span>
+            {selected && <Check size={14} aria-hidden className="daily-mode__option-check" />}
+          </button>
+        )
+      })}
+    </div>
+  ) : null
+
+  return (
+    <div className="daily-mode" ref={rootRef} data-daily-mode={value} onKeyDown={handleKey}>
+      <button ref={triggerRef} type="button" className="daily-mode__trigger" disabled={disabled}
+        role="combobox" aria-label={`切换对话模式（当前：${current.label}）`} aria-haspopup="listbox"
+        aria-expanded={open} aria-controls={menuId} aria-activedescendant={open ? optionId(activeOption.value) : undefined}
+        onClick={() => { setActiveValue(value); setOpen(v => !v) }}>
+        <Icon size={14} aria-hidden />
+        <span>{current.label}</span>
+        <ChevronDown size={12} aria-hidden />
+      </button>
+      {menu && typeof document !== 'undefined' && document.body && import.meta.env.MODE !== 'test' ? createPortal(menu, document.body) : menu}
+    </div>
+  )
+}

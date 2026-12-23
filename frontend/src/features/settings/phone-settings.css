@@ -109,7 +109,7 @@
   [data-mc='settings'] :is(button:not([role=switch]), .pivot-btn, input:not([type=file]), select) { min-height: 44px; }
   [data-mc='settings'] :is(input:not([type=file]), select, textarea),
   [data-mc='settings'] .brain-settings .mc-settings-model select[data-slot=select-trigger] { font-size: 16px; }
-  [data-mc='settings'] :is(.settings-row__input, .mc-settings-model, [data-slot=select-trigger], .mc-theme-picker__trigger),
+  [data-mc='settings'] :is(.settings-row__input, .mc-settings-model, [data-slot=select-trigger]),
   [data-mc='settings'] .brain-settings .mc-settings-model select[data-slot=select-trigger] {
     width: 100%;
     max-width: 100%;
@@ -135,12 +135,6 @@
     border-radius: 5px;
     box-shadow: none;
   }
-  [data-mc='settings'] .mc-theme-picker { flex: 1; min-width: 0; }
-  /* Popovers must not be cut off by the card's overflow:hidden. */
-  [data-mc='settings'] .mc-settings-card:has(.mc-theme-row) { overflow: visible; }
-  [data-mc='settings'] .mc-theme-picker__menu { left: 0; right: auto; min-width: 100%; }
-  [data-mc='settings'] .mc-theme-import__menu { min-width: min(100%, 240px); }
-  [data-mc='settings'] .mc-theme-import { align-items: stretch; }
   [data-mc='settings'] .mc-settings-row__control > .w-56 { width: 100%; }
   [data-mc='settings'] [data-slot=slider-control] { height: 44px; }
   [data-mc='settings'] [data-slot=slider-thumb] { scale: 1.25; }
@@ -149,8 +143,7 @@
     background: var(--ds-surface);
     color: var(--ds-foreground);
   }
-  .appearance-options[data-slot=select-content],
-  [data-mc='settings'] :is(.mc-theme-picker__menu, .mc-theme-import__menu) {
+  .appearance-options[data-slot=select-content] {
     border-radius: 9px;
     outline: 1px solid var(--ds-border);
     box-shadow: var(--p2-popup-shadow, var(--ds-floating-shadow));

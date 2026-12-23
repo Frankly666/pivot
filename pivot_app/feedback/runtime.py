@@ -457,48 +457,44 @@ class Feedback:
             self._finish_done(lease, task)
             return count
 
+    async def _run_leased_work(self, lease, job, publish):
+        is_analysis = job["analysis"] is None
+        timeout = ANALYSIS_TIMEOUT + CLEANUP_TIMEOUT if is_analysis else PUBLISH_TIMEOUT
+        coro = self.analyze_job(job, lease) if is_analysis else self.publish(job, publish, lease)
+        work = asyncio.create_task(coro)
+        try:
+            done, _ = await asyncio.wait({work}, timeout=timeout)
+            if work in done:
+                self._consume(work)
+                return work.result()
+            work.cancel()
+            if not await self._wait_finished(work, lease) or lease.has_active():
+                lease.release_requested = True
+                raise _CleanupPending
+            if is_analysis:
+                try:
+                    return work.result()
+                except asyncio.CancelledError:
+                    return self.analysis_failure(job, TimeoutError())
+            try:
+                work.result()
+            except LeaseLost:
+                raise
+            except BaseException as exc:
+                log.debug("feedback publish cancelled after timeout (%s)", type(exc).__name__)
+            return self.failure_result(job, TimeoutError())
+        except asyncio.CancelledError:
+            lease.track(work)
+            work.cancel()
+            await self._wait_finished(work, lease)
+            raise
+
     async def step(self, publish=sync):
         lease = await self._claim()
         if not lease:
             return False
-        job = lease.job
-        work = None
         try:
-            if job["analysis"] is None:
-                work = asyncio.create_task(self.analyze_job(job, lease))
-                done, _ = await asyncio.wait(
-                    {work}, timeout=ANALYSIS_TIMEOUT + CLEANUP_TIMEOUT
-                )
-                if work in done:
-                    self._consume(work)
-                    result = work.result()
-                else:
-                    work.cancel()
-                    if not await self._wait_finished(work, lease) or lease.has_active():
-                        lease.release_requested = True
-                        raise _CleanupPending
-                    try:
-                        result = work.result()
-                    except asyncio.CancelledError:
-                        result = self.analysis_failure(job, TimeoutError())
-            else:
-                work = asyncio.create_task(self.publish(job, publish, lease))
-                done, _ = await asyncio.wait({work}, timeout=PUBLISH_TIMEOUT)
-                if work in done:
-                    self._consume(work)
-                    result = work.result()
-                else:
-                    work.cancel()
-                    if not await self._wait_finished(work, lease) or lease.has_active():
-                        lease.release_requested = True
-                        raise _CleanupPending
-                    try:
-                        work.result()
-                    except LeaseLost:
-                        raise
-                    except BaseException:
-                        pass
-                    result = self.failure_result(job, TimeoutError())
+            result = await self._run_leased_work(lease, lease.job, publish)
         except _CleanupPending:
             if lease.end_unproven:
                 log.warning("feedback %s end unproven", lease.id)
@@ -507,17 +503,13 @@ class Feedback:
             await self._request_release(lease)
             return True
         except LeaseLost:
-            if lease.end_unproven:
+            if not lease.end_unproven:
+                log.warning("feedback %s lease lost", lease.id)
+                await self._request_release(lease, wait=True)
+            else:
                 log.warning("feedback %s end unproven", lease.id)
-                return True
-            log.warning("feedback %s lease lost", lease.id)
-            await self._request_release(lease, wait=True)
             return True
         except asyncio.CancelledError:
-            if work is not None:
-                lease.track(work)
-                work.cancel()
-                await self._wait_finished(work, lease)
             if lease.end_unproven:
                 log.warning("feedback %s end unproven", lease.id)
                 raise

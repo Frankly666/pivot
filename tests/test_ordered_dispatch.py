@@ -94,3 +94,13 @@ async def test_runner_does_not_retry_valid_scalar_edge_or_commit_a_broken_graph(
         plan, _, _ = await runner._model_decision(RULES, REQUEST, 'turn', stream)
         assert plan == valid
     assert calls == (1 if mode == 'correct_first' else 2)
+
+
+def test_duplicate_intent_is_local_to_one_plan_and_preserves_parallel_work():
+    row = Dispatch(plugin="research", title="核对库存", goal="核对库存", after_task=None)
+    def check(other):
+        return check_plan(Answer(kind="answer", text="", dispatches=[row, other]), "核对库存")
+    assert "重复" in check(row.model_copy())
+    assert check(row.model_copy(update={"title": "独立复核库存"})) is None
+    assert check(row.model_copy(update={"after_task": "@1"})) is None
+    assert check_plan(Answer(kind="answer", text="", dispatches=[row]), "核对库存") is None

@@ -228,8 +228,7 @@
   border-color: color-mix(in oklab, var(--ds-brand) 50%, transparent);
   transition: none;
 }
-/* Column drag lift (drag overlay recipe: rotate-1 scale-[1.01] opacity-95). */
-.col-wrap.is-dragging > .col { opacity: 0.95; transform: rotate(1deg) scale(1.01); }
+/* Column drag lift is driven cleanly by Motion transform on .col-wrap and shadow on .col. */
 
 /* ═════════════ Scrollbars (base.css: 6px, thumb 10% / hover 18%, transparent track) ═════════════ */
 .col__scroll,

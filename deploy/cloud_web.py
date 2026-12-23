@@ -94,7 +94,7 @@ def serve(unix_socket, public_origin, database, gateway, backend, state, root, c
         port=config["port"], database_url=database, use_fake_router=False,
         admin_token=secrets.token_urlsafe(32), router_model="", coding_projects={},
         terminal_cookie=(state / "owner.key").read_text().strip(), cloud_origin=public_origin,
-        intranet_ingress_uid=ingress,
+        intranet_ingress_uid=ingress, owner_workbench=bool(config.get("owner_workbench", False)),
         model_gateway_url=gateway, model_api_key=(state / "gateway.key").read_text().strip(),
         model_console_backend=backend, model_console_key_file=str(state / "console.key"),
         artifacts_dir=state / "blobs", attachments_dir=state / "attachments",

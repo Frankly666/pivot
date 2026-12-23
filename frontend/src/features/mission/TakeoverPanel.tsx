@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronRight, Copy, Monitor, RefreshCw, Unplug } from 'lucide-react'
+import { ArrowLeft, ChevronRight, RefreshCw, SquareTerminal, X } from 'lucide-react'
 import type { TaskEventDto, TerminalSessionDto, WalkerDto, WorkItemDto } from '../../contracts/api'
-import { eventLabel, formatClock } from '../../lib/labels'
 import { TransportError, type KernelTransport } from '../../lib/transport'
+import { CopyPathButton, JobActivity, TakeoverSessionCard, TerminalHelp } from './TakeoverSessionCard'
 import { XtermHost } from './XtermHost'
 import {
-  canOpenWorkspace, executorName, terminalTarget, workerActivity, workerKey, workerState,
+  canOpenWorkspace, executorName, isActiveWalker, isAgentSession, terminalTarget, walkerTitle, workerKey,
   type TerminalMode, type TerminalTarget,
 } from './terminalTarget'
 import './terminal.css'
@@ -19,6 +19,7 @@ export interface TakeoverPanelProps {
   readonly visible?: boolean
   readonly loading?: boolean
   readonly failed?: boolean
+  readonly unavailable?: string
   readonly connected?: boolean
   readonly onRefresh?: () => void
   readonly onClose: () => void
@@ -30,28 +31,6 @@ interface Connection {
   readonly worker: WalkerDto
 }
 
-function JobActivity({ events, walker }: { events: readonly TaskEventDto[]; walker: WalkerDto }) {
-  const rows = workerActivity(events, walker)
-  return <section data-terminal-activity="" aria-label="本作业执行记录">
-    <h4>本作业执行记录</h4>
-    {!rows.length && <p>还没有该作业的执行记录。</p>}
-    {rows.slice(-4).reverse().map(event => <div key={event.id}>
-      <time dateTime={event.occurred_at}>{formatClock(event.occurred_at)}</time>
-      <span>{event.summary.trim() || eventLabel(event.kind)}</span>
-    </div>)}
-    {rows.length > 4 && <p>显示最近 4 条，完整记录见流程线。</p>}
-  </section>
-}
-
-function TerminalHelp({ row, item }: { row: WalkerDto; item: WorkItemDto }) {
-  if (!canOpenWorkspace(row)) return <p>{row.reason || '当前作业不具备工作区交互权限。'}</p>
-  if (['leased', 'blocked'].includes(row.state)) return <p>当前命令行不支持实时接入。这里只显示该作业的执行记录，不会中断任务。</p>
-  if (terminalTarget(item, row, 'resume')) return <p>将核对该作业的 Claude Code 会话。若原会话不存在，不会另开终端。</p>
-  if (row.executor !== 'claude-code') return <p>{executorName(row)} 暂不支持恢复原对话。</p>
-  if (item.access !== 'worktree' || row.readonly_only || row.access !== 'worktree') return <p>当前任务权限不支持恢复原对话。</p>
-  return <p>仅能尝试恢复当前轮次已正常结束的 Claude Code 对话。</p>
-}
-
 function openFailure(cause: unknown, mode: TerminalMode) {
   if (cause instanceof TransportError) {
     if (cause.status === 401) return '请使用主人会话连接工作机'
@@ -61,7 +40,7 @@ function openFailure(cause: unknown, mode: TerminalMode) {
 }
 
 export function TakeoverPanel({
-  item, walkers, transport, requested, events = [], loading, failed, connected = true, visible = true, onRefresh, onClose,
+  item, walkers, transport, requested, events = [], loading, failed, unavailable, connected = true, visible = true, onRefresh, onClose,
 }: TakeoverPanelProps) {
   const [selection, choose] = useState(requested?.key)
   const [live, setLive] = useState<Connection | null>(null)
@@ -76,13 +55,39 @@ export function TakeoverPanel({
   const sessionRef = useRef<TerminalSessionDto | null>(null)
   const generation = useRef(0)
   const pending = useRef(false)
-  const active = walkers.find(row => row.job_id === item.active_job?.job_id && row.worker_id === item.active_job?.worker_id)
-  const preferred = active ?? walkers.find(canOpenWorkspace) ?? walkers[0]
-  const walker = live?.worker ?? (selection ? walkers.find(row => workerKey(row) === selection) : preferred)
-  const canConnect = visible && connected && !loading && !failed && !busy
+  const sessionRows = walkers.filter(isAgentSession)
+  const hiddenCount = walkers.length - sessionRows.length
+  const active = sessionRows.find(row => row.job_id === item.active_job?.job_id && row.worker_id === item.active_job?.worker_id)
+  const preferred = active ?? sessionRows.find(row => !!terminalTarget(item, row, 'resume')) ?? sessionRows.find(canOpenWorkspace) ?? sessionRows[0]
+  const walker = live?.worker ?? (selection ? sessionRows.find(row => workerKey(row) === selection) ?? preferred : preferred)
+  const canConnect = visible && connected && !loading && !failed && !unavailable && !busy
   const path = walker?.workspace_path
   const copied = copiedPath === path
   const mode = live?.target.mode
+  const headerStatus = !live && unavailable
+    ? '暂不可用'
+    : !live && !connected
+      ? '已离线'
+      : !live && loading && walkers.length === 0
+        ? '刷新中…'
+        : !live && walker && !canOpenWorkspace(walker)
+          ? (isActiveWalker(walker) ? '运行中 · 仅查看记录' : '暂不可接入')
+          : status
+  const fallbackReason = sessionRows.length === 0 ? walkers.find(row => row.reason)?.reason : undefined
+
+  function returnToList() {
+    generation.current++
+    pending.current = false
+    const activeSession = sessionRef.current
+    sessionRef.current = null
+    setLive(null)
+    setBusy(false)
+    setConfirm(null)
+    setError('')
+    setStatus('未连接')
+    if (activeSession) void transport.closeTerminal(activeSession.terminal_id).catch(() => undefined)
+    onRefresh?.()
+  }
 
   useEffect(() => {
     if (pending.current || sessionRef.current) return
@@ -147,8 +152,9 @@ export function TakeoverPanel({
     finally { pending.current = false; setBusy(false) }
   }
 
-  async function connect(action: TerminalMode) {
-    if (!canConnect || pending.current || sessionRef.current || !walker || !terminalTarget(item, walker, action)) return
+  async function connect(action: TerminalMode, targetRow: WalkerDto | undefined = walker) {
+    if (!canConnect || pending.current || sessionRef.current || !targetRow || !terminalTarget(item, targetRow, action)) return
+    choose(workerKey(targetRow))
     pending.current = true
     const current = ++generation.current
     setBusy(true); setError(''); setConfirm(null); setStatus('正在核对工作机')
@@ -157,10 +163,10 @@ export function TakeoverPanel({
       // and require the exact job, worker, iteration, executor and access.
       const rows = await transport.fetchWalkers(item.id)
       if (current !== generation.current) return
-      const fresh = rows.find(row => workerKey(row) === workerKey(walker))
+      const fresh = rows.find(row => workerKey(row) === workerKey(targetRow))
       const target = fresh && terminalTarget(item, fresh, action)
-      if (!fresh || !target || fresh.access !== walker.access || fresh.readonly_only !== walker.readonly_only ||
-        fresh.workspace_path !== walker.workspace_path || fresh.state !== walker.state) {
+      if (!fresh || !target || fresh.access !== targetRow.access || fresh.readonly_only !== targetRow.readonly_only ||
+        fresh.workspace_path !== targetRow.workspace_path || fresh.state !== targetRow.state) {
         setError('工作机或作业状态已变化，请重新选择')
         setStatus('未连接')
         onRefresh?.()
@@ -183,52 +189,75 @@ export function TakeoverPanel({
     }
   }
 
-  const restore = walker && terminalTarget(item, walker, 'resume')
   const pause = walker && terminalTarget(item, walker, 'pause')
   return <section className="worker-shell" data-takeover-panel="" aria-label="工作机接管">
     <header>
-      <span className="terminal-dot" data-live={status === '已连接'} />
-      <strong>{live ? live.worker.worker_name || live.worker.worker_id : '选择工作机'}</strong>
-      <small role="status">{live && (mode === 'resume' ? 'Claude Code · ' : mode === 'pause' ? '工作区接管 · ' : '独立工作区 · ')}
-        {!live && !connected ? '已离线' : !live && loading ? '刷新中…' : status}</small>
-      {path && <button type="button" className="terminal-copy" title={path} aria-label={`${copied ? '已复制工作区路径' : '复制工作区路径'}，${path}`} onClick={() => void copyPath(path)}>
-        <span>{path}</span>{copied ? <Check size={15} aria-hidden /> : <Copy size={13} aria-hidden />}</button>}
+      <span className="terminal-dot" data-live={live ? status === '已连接' : !!active} />
+      <strong>{live ? walkerTitle(live.worker) : 'Agent 会话'}</strong>
+      {!live && sessionRows.length > 0 && <span className="terminal-count">{sessionRows.length}</span>}
+      {live ? (
+        <small role="status">{mode === 'resume' ? `${executorName(live.worker)} · ` : mode === 'pause' ? '工作区接管 · ' : '独立工作区 · '}{headerStatus}</small>
+      ) : (
+        headerStatus !== '未连接' && <small role="status">{headerStatus}</small>
+      )}
+      {live && path && <CopyPathButton path={path} copied={copied} onCopy={(value) => void copyPath(value)} />}
       {mode === 'pause' && <><input aria-label="交还说明" placeholder="说明（选填）" maxLength={200} value={note} onChange={e => edit(e.target.value)} />
         <button type="button" className="terminal-return" disabled={busy || status !== '已连接'} onClick={() => void handBack()}>交还继续</button></>}
-      <button type="button" className="terminal-leave" onClick={onClose}><Unplug size={13} aria-hidden />{live ? '断开' : '返回'}</button>
+      <div className="terminal-header-actions">
+        {!live && onRefresh && !unavailable && (
+          <button type="button" className="terminal-refresh terminal-ghost-btn" disabled={!canConnect} aria-label="刷新工作机" title="刷新" onClick={onRefresh}>
+            <RefreshCw size={14} aria-hidden />
+          </button>
+        )}
+        {live && <button type="button" className="terminal-back terminal-ghost-btn" onClick={returnToList}><ArrowLeft size={13} aria-hidden />返回列表</button>}
+        <button type="button" className="terminal-leave terminal-ghost-btn" onClick={onClose} title={live ? '关闭终端并返回对话' : '返回对话'}>
+          {live ? <X size={14} aria-hidden /> : <ArrowLeft size={13} aria-hidden />}
+          <span>{live ? '关闭终端' : '返回'}</span>
+        </button>
+      </div>
     </header>
     {error && <p role="alert">{error}</p>}
-    {live && requested?.key && requested.key !== workerKey(live.worker) && <p role="status">仍连接原工作机，切换前请先断开。</p>}
+    {live && requested?.key && requested.key !== workerKey(live.worker) && <p role="status">仍连接原工作机，切换前请先返回列表。</p>}
     {live ? <XtermHost session={live.session} transport={transport} taskId={item.id}
       target={live.target} sessionRef={sessionRef} onStatus={setStatus} /> :
       <div className="terminal-chooser">
-        <div className="terminal-section-heading"><h3>当前任务 · 第 {item.iteration} 轮</h3>
-          {onRefresh && <button type="button" disabled={!canConnect} aria-label="刷新工作机" onClick={onRefresh}><RefreshCw size={15} aria-hidden />刷新</button>}
-        </div>
-        {failed && <p role="alert">工作机状态读取失败，请点击“刷新”重试。</p>}
-        {!failed && loading && walkers.length === 0 && <p role="status">正在读取工作机状态…</p>}
-        {!connected && <p>连接中断，恢复后可重新核对工作机。</p>}
-        {connected && !failed && !loading && !walkers.some(canOpenWorkspace) && <p>该任务暂无可接管的工作机</p>}
-        {walkers.length > 0 && <div className="terminal-options" role="radiogroup" aria-label="选择执行节点">
-          {walkers.map(row => {
-            const key = workerKey(row)
-            return <label key={key} data-terminal-worker="" data-selectable={canOpenWorkspace(row)}>
-              <Monitor size={17} aria-hidden />
-              <span><strong>{row.worker_name || row.worker_id || '未分配工作机'}</strong>
-                <small>{executorName(row)} · 第 {row.iteration} 轮 · {workerState(row)}</small></span>
-              <input type="radio" name={'terminal-worker-' + item.id} checked={!!walker && workerKey(walker) === key}
-                disabled={busy} onChange={() => { choose(key); setError(''); setConfirm(null) }} />
-            </label>
-          })}
+        {unavailable && <p className="terminal-banner" role="status">{unavailable}</p>}
+        {!unavailable && failed && <p role="alert">工作机状态读取失败，请点击“刷新”重试。</p>}
+        {!unavailable && !failed && loading && walkers.length === 0 && <p role="status">正在读取工作机状态…</p>}
+        {!connected && <p className="terminal-banner">连接中断，恢复后可重新核对工作机。</p>}
+        {connected && !unavailable && !failed && !(loading && walkers.length === 0) && sessionRows.length === 0 && (
+          <div className="terminal-empty">
+            <SquareTerminal size={18} aria-hidden />
+            <strong>暂无运行中或已启动的 Agent 会话</strong>
+            <p>{fallbackReason || '执行节点实际启动 Agent 后，对应会话会出现在这里。'}</p>
+          </div>
+        )}
+        {sessionRows.length > 0 && <div className="terminal-sessions" role="group" aria-label="选择执行节点">
+          {sessionRows.map((row) => (
+            <TakeoverSessionCard
+              key={workerKey(row)}
+              item={item}
+              row={row}
+              peers={sessionRows}
+              selected={!!walker && workerKey(walker) === workerKey(row)}
+              busy={busy}
+              canConnect={canConnect}
+              onSelect={(key) => { choose(key); setError(''); setConfirm(null) }}
+              onOpenResume={(targetRow) => void connect('resume', targetRow)}
+            />
+          ))}
         </div>}
-        {!walker && selection && !loading && !failed && connected && <p role="status">原工作机已不在此任务中，请重新选择。</p>}
-        {walker && <div key={workerKey(walker)} ref={actions} className="terminal-actions">
-          <TerminalHelp row={walker} item={item} />
-          {restore && <button type="button" className="terminal-resume" data-terminal-action="resume" disabled={!canConnect}
-            onClick={() => void connect('resume')}>尝试恢复原会话</button>}
+        {walker && <div key={workerKey(walker)} ref={actions} className="terminal-detail">
+          <div className="terminal-detail-head">
+            <div className="terminal-detail-note">
+              {walker.goal_hint && <p className="terminal-goal-hint">{walker.goal_hint}</p>}
+              <TerminalHelp row={walker} item={item} />
+            </div>
+            {path && <CopyPathButton path={path} copied={copied} onCopy={(value) => void copyPath(value)} />}
+          </div>
           <JobActivity events={events} walker={walker} />
-          {canOpenWorkspace(walker) && <details data-terminal-workspace="" onToggle={event => { if (!event.currentTarget.open) setConfirm(null) }}>
-            <summary>其他工作区操作<ChevronRight size={16} aria-hidden /></summary>
+          {canOpenWorkspace(walker) && walker.shell_ready !== false && <details data-terminal-workspace="" onToggle={event => { if (!event.currentTarget.open) setConfirm(null) }}>
+            <summary>其他工作区操作<ChevronRight size={15} aria-hidden /></summary>
             <p>打开与该任务相同工作区的交互会话，独立于原 CLI 对话。{walker.access === 'readonly' ? '只读权限。' : '按任务权限运行。'}</p>
             {confirm ? <div className="terminal-confirm" role="group" aria-label="确认工作区操作"
               onKeyDown={event => {
@@ -238,14 +267,15 @@ export function TakeoverPanel({
                 cancelPrompt()
               }}>
               <p role="status">{confirm === 'pause' ? '将暂停该作业并打开独立终端。请在完成后交还。' : '将另开工作区终端，不会进入原会话或暂停作业。'}</p>
-              <button ref={cancelButton} type="button" onClick={cancelPrompt}>取消</button>
-              <button type="button" disabled={!canConnect} onClick={() => void connect(confirm)}>{confirm === 'pause' ? '确认暂停接管' : '确认打开工作区'}</button>
+              <button ref={cancelButton} type="button" className="terminal-secondary-btn" onClick={cancelPrompt}>取消</button>
+              <button type="button" className="terminal-secondary-btn is-danger" disabled={!canConnect} onClick={() => void connect(confirm)}>{confirm === 'pause' ? '确认暂停接管' : '确认打开工作区'}</button>
             </div> : <div className="terminal-workspace-actions">
-              <button type="button" data-terminal-action="view" disabled={!canConnect} onClick={() => setConfirm('view')}>打开独立终端</button>
-              {pause && <button type="button" data-terminal-action="pause" disabled={!canConnect} onClick={() => setConfirm('pause')}>暂停接管</button>}
+              <button type="button" className="terminal-secondary-btn" data-terminal-action="view" disabled={!canConnect} onClick={() => setConfirm('view')}>打开独立终端</button>
+              {pause && <button type="button" className="terminal-secondary-btn is-danger" data-terminal-action="pause" disabled={!canConnect} onClick={() => setConfirm('pause')}>暂停接管</button>}
             </div>}
           </details>}
         </div>}
+        {hiddenCount > 0 && <p className="terminal-filtered-note">已隐藏 {hiddenCount} 条未启动或已替代记录，详情见流程线</p>}
       </div>}
   </section>
 }

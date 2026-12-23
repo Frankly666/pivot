@@ -7,6 +7,7 @@ import { importedWorkflow, registeredCatalog, type ImportedWorkflow } from '../.
 import { KernelTransport } from '../../lib/transport'
 import { PageNotice, PluginPage, PluginState, StatusDot } from '../shared/PluginPage'
 import Capabilities from '../capabilities/Capabilities'
+import { HostExtensionsPanel } from './HostExtensionsPanel'
 import { WorkflowDetails, WorkflowReview } from './WorkflowReview'
 import { workflowError } from './workflowFile'
 import './library.css'
@@ -15,6 +16,7 @@ const tabs = [
   ['registered', '任务插件'],
   ['private', '已导入'],
   ['capabilities', '技能与工具'],
+  ['host', '微内核扩展'],
 ] as const
 type Tab = typeof tabs[number][0]
 
@@ -231,7 +233,7 @@ export default function PluginLibrary({ view, registeredDetail }: ScreenProps) {
     </div>
     {tabs.map(([key]) => <div key={key} role="tabpanel" id={`${id}-panel-${key}`}
       aria-labelledby={`${id}-${key}`} hidden={tab !== key} className="pl-panel">
-      {tab === key && (tab === 'capabilities' ? <Capabilities /> : <Catalog
+      {tab === key && (tab === 'capabilities' ? <Capabilities /> : tab === 'host' ? <HostExtensionsPanel api={api} /> : <Catalog
         api={api} snapshot={view.plugins} registeredDetail={registeredDetail}
         privateList={tab === 'private'} importing={importing} closeImport={closeImport}
         offline={view.connected === false} />)}

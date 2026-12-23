@@ -193,13 +193,13 @@ def test_recover_with_session_id_only_schedules_that_sessions_turns(database: st
 
 
 def test_claim_and_recover_reads_run_off_the_event_loop(database: str, tmp_path: Path):
-    """next_pending_turn / recoverable_turns / the owner lookup are blocking DB reads: never on the loop."""
+    """The recovery scan includes ownership in its single blocking read off the event loop."""
     ledger = Ledger(database)
     ledger.accept_message("user:primary", "off-1", "待处理", channel="web")
     ledger.dispose()
     runner = _quiet_runner(database, tmp_path)
     threads: set[int] = set()
-    reader, real_owner = runner._ledger, TurnRunner._pending_owner
+    reader = runner._ledger
 
     def off_loop(fn):
         def wrapper(*args, **kwargs):
@@ -207,8 +207,9 @@ def test_claim_and_recover_reads_run_off_the_event_loop(database: str, tmp_path:
             return fn(*args, **kwargs)
         return wrapper
 
-    runner._ledger.next_pending_turn, runner._ledger.recoverable_turns = off_loop(reader.next_pending_turn), off_loop(reader.recoverable_turns)
-    runner._pending_owner = off_loop(real_owner.__get__(runner))  # type: ignore[attr-defined]
+    runner._ledger.recoverable_entries = off_loop(reader.recoverable_entries)
+    extra_scans = []
+    runner._ledger.recoverable_turns = lambda *args: extra_scans.append(args)
     runner.schedule = lambda *a, **k: None  # type: ignore[method-assign]
 
     async def scenario() -> None:
@@ -216,6 +217,7 @@ def test_claim_and_recover_reads_run_off_the_event_loop(database: str, tmp_path:
         await runner.recover("user:primary")
 
     asyncio.run(scenario())
+    assert not extra_scans
     assert threads and threading.get_ident() not in threads
 
 

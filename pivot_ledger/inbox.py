@@ -10,6 +10,7 @@ from pivot_ledger.views import gate_to_view, task_to_view
 def schedule_wakes(ledger):
     results = []
     with ledger._tx() as db:
+        db.info["skip_worker_wake"] = True  # wake rows are for the runner, never a Worker
         if not ledger.accepts_new_work:
             return []
         paused = db.get(S.Setting, ('runtime', 'paused'))

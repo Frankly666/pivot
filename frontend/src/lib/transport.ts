@@ -10,6 +10,7 @@ import { requestUuid, uid } from './ids'
 import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../contracts/api'
 import { STREAM_STALE_MS } from './reconnect'
 import { TurnLookupActivityState } from './turnLookupActivity'
+import { TurnStatusState } from './turnStatus'
 import type { ScheduleAction, ScheduleDraft, SchedulePlan, ScheduleRun } from '../contracts/schedules'
 import type { MachineOperationRequest, MachineOperationResult } from '../contracts/machineOperations'
 
@@ -75,7 +76,7 @@ export interface TaskActionResultDto {
 
 import type { FeedbackItem, FeedbackSubmission } from '../contracts/feedback'
 import type { DraftRequest } from './capabilityDraft'
-import type { Thread, Question, AgentProbe } from '../contracts/daily'
+import type { Thread, Question, AgentProbe, ConfigProposalBlock, DailyLiveStatus } from '../contracts/daily'
 
 export interface NavigationOrder {
   revision: number
@@ -380,6 +381,7 @@ function parseManageReceipt(raw: unknown, action: CloudCapabilityAction,
 
 export class KernelTransport {
   readonly workLookupActivity = new TurnLookupActivityState()
+  readonly turnStatus = new TurnStatusState()
 
   navigation(signal?: AbortSignal) {
     return this.req<NavigationOrder>('/user/navigation', { signal, cache: 'no-store' })
@@ -424,12 +426,30 @@ export class KernelTransport {
 
   ask(id: string, body: Question) {
     if (isCloud()) {
+      const { mode: _ignored, model: _model, ...cloudBody } = body
       return this.req<MessageDto>('/user/cloud/daily/send', {
         method: 'POST', mode: 'same-origin', redirect: 'error', headers: { 'X-Pivot-Intent': 'cloud' },
-        body: JSON.stringify({ ...body, thread: id }),
+        body: JSON.stringify({ ...cloudBody, thread: id }),
       })
     }
-    return this.req<MessageDto>('/user/daily/' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify(body) })
+    const { mode, ...withoutMode } = body
+    const payload = mode && mode !== 'chat' ? body : withoutMode
+    return this.req<MessageDto>('/user/daily/' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify(payload) })
+  }
+
+  applyDailyProposal(id: string, proposalId: string) {
+    return this.req<ConfigProposalBlock>('/user/daily/' + encodeURIComponent(id) + '/proposals/' + encodeURIComponent(proposalId) + '/apply', { method: 'POST' })
+  }
+
+  dismissDailyProposal(id: string, proposalId: string) {
+    return this.req<ConfigProposalBlock>('/user/daily/' + encodeURIComponent(id) + '/proposals/' + encodeURIComponent(proposalId) + '/dismiss', { method: 'POST' })
+  }
+
+  reconcileDailyProposal(id: string, proposalId: string, outcome: 'confirmed_applied' | 'confirmed_not_applied', note = '') {
+    return this.req<ConfigProposalBlock>(
+      '/user/daily/' + encodeURIComponent(id) + '/proposals/' + encodeURIComponent(proposalId) + '/reconcile',
+      { method: 'POST', body: JSON.stringify({ outcome, note }) },
+    )
   }
 
   stopDaily(id: string, turn: string) {
@@ -442,7 +462,13 @@ export class KernelTransport {
     return this.req('/user/daily/' + encodeURIComponent(id) + '/stop?turn_id=' + encodeURIComponent(turn), { method: 'POST' })
   }
 
-  followDaily(id: string, refresh: () => void, delta: (turn: string,text: string) => void, offline: () => void) {
+  followDaily(
+    id: string,
+    refresh: () => void,
+    delta: (turn: string, text: string) => void,
+    offline: () => void,
+    status?: (payload: DailyLiveStatus) => void,
+  ) {
     const source = new EventSource(this.base + '/user/daily/' + encodeURIComponent(id) + '/stream')
     source.onopen = refresh
     source.onerror = offline
@@ -451,6 +477,16 @@ export class KernelTransport {
       const data = JSON.parse((event as MessageEvent).data)
       delta(data.turn_id,data.text)
     })
+    if (status) {
+      source.addEventListener('daily_status', event => {
+        try {
+          const data = JSON.parse((event as MessageEvent).data) as DailyLiveStatus
+          if (data && typeof data.turn_id === 'string' && typeof data.label === 'string') status(data)
+        } catch {
+          // Ignore malformed transient status frames so SSE stays alive.
+        }
+      })
+    }
     return () => source.close()
   }
 
@@ -706,6 +742,26 @@ export class KernelTransport {
     })
   }
 
+  fetchHostPlugins(signal?: AbortSignal) {
+    return this.req<{
+      readonly plugins: readonly { readonly name: string; readonly requires: readonly string[]; readonly provides: readonly string[] }[]
+      readonly extensions?: readonly { readonly id: string; readonly name: string; readonly version: string; readonly description: string; readonly enabled: boolean; readonly has_backend: boolean; readonly has_frontend: boolean }[]
+      readonly diagnostics?: readonly { readonly name: string; readonly status: string; readonly error: string; readonly source: string }[]
+      readonly services: readonly string[]
+      readonly events: readonly string[]
+      readonly waterfalls: readonly string[]
+    }>('/user/host/plugins', {
+      signal, mode: 'same-origin', redirect: 'error', cache: 'no-store',
+    })
+  }
+
+  toggleHostExtension(extId: string, enabled: boolean) {
+    return this.req<{ readonly id: string; readonly enabled: boolean; readonly mounted: boolean }>(
+      '/user/host/extensions/' + encodeURIComponent(extId) + '/toggle',
+      { method: 'POST', mode: 'same-origin', redirect: 'error', body: JSON.stringify({ enabled }) },
+    )
+  }
+
   previewWorkflow(manifest: string, signal?: AbortSignal) {
     return this.req<ImportedWorkflow>('/user/plugins/preview', {
       method: 'POST', body: JSON.stringify({ manifest }), signal,
@@ -885,11 +941,16 @@ export class KernelTransport {
   }
 
   /** 在明确选中的控制服务主机上绑定和启动只读 Worker。 */
-  localExecutorSetup(classes: readonly string[], commandId: string, alsoEnrollWorker = true): Promise<LocalSetupResultDto> {
+  localExecutorSetup(classes: readonly string[], commandId: string, alsoEnrollWorker = true, installIfMissing = false): Promise<LocalSetupResultDto> {
     return this.req<LocalSetupResultDto>('/user/executor-local-setup', {
       method: 'POST',
       headers: { 'X-Command-Id': commandId },
-      body: JSON.stringify({ target: 'control-host', classes: [...classes], also_enroll_worker: alsoEnrollWorker }),
+      body: JSON.stringify({
+        target: 'control-host',
+        classes: [...classes],
+        also_enroll_worker: alsoEnrollWorker,
+        ...(installIfMissing ? { install_if_missing: true } : {}),
+      }),
     })
   }
 
@@ -907,6 +968,7 @@ export class KernelTransport {
    */
   openStream(handlers: StreamHandlers, after = 0, staleMs: number = STREAM_STALE_MS): () => void {
     this.workLookupActivity.clear()
+    this.turnStatus.clear()
     const start = Math.max(0, after)
     const es = new EventSource(`${this.base}/user/stream?after=${start}${this.epoch ? `&epoch=${encodeURIComponent(this.epoch)}` : ''}&work_activity=true`)
     let last = start
@@ -924,6 +986,7 @@ export class KernelTransport {
       if (watchdog !== null) clearTimeout(watchdog)
       es.close()
       this.workLookupActivity.clear()
+      this.turnStatus.clear()
       handlers.onDisconnect({ reason, status: null, cursor: last })
     }
     const arm = () => {
@@ -946,6 +1009,12 @@ export class KernelTransport {
         if (this.workLookupActivity.receive(JSON.parse((event as MessageEvent).data))) arm()
       } catch { /* An invalid transient frame does not affect normal replay. */ }
     })
+    es.addEventListener('turn_status', (event) => {
+      if (settled) return
+      try {
+        if (this.turnStatus.receive(JSON.parse((event as MessageEvent).data))) arm()
+      } catch { /* An invalid transient frame does not affect normal replay. */ }
+    })
     on('message', (e) => handlers.onMessage({ ...JSON.parse(e.data), cursor: cursor(e) }))
     on('task', (e) => {
       const payload = JSON.parse(e.data)
@@ -958,6 +1027,7 @@ export class KernelTransport {
         if (frame.phase === 'start') this.workLookupActivity.dismiss(frame.turn_id)
         if (frame.phase === 'end') this.workLookupActivity.finish(frame.turn_id)
       }
+      if (frame.phase === 'end') this.turnStatus.finish(frame.turn_id)
       handlers.onTurn({ ...frame, cursor: cursor(e) })
     })
     on('runtime', (e) => handlers.onRuntime({ ...JSON.parse(e.data), cursor: cursor(e) }))
@@ -971,6 +1041,7 @@ export class KernelTransport {
       if (watchdog !== null) clearTimeout(watchdog)
       es.close()
       this.workLookupActivity.clear()
+      this.turnStatus.clear()
     }
   }
 }

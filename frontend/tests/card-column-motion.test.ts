@@ -14,6 +14,7 @@ import { cardActions } from '../src/features/mission/cardActions'
 import { MOTION_DUR, MOTION_EASE, sheetMotion, sheetPresence } from '../src/features/mission/boardMotion'
 import { buildMissionProjection } from '../src/features/mission/missionProjection'
 import { statusOf } from '../src/ui/StatusIcon'
+import { conciseSummary } from '../src/features/mission/summaryText'
 
 const css = readFileSync(new URL('../src/styles/board-motion.css', import.meta.url), 'utf8')
 const missionCss = readFileSync(new URL('../src/styles/mission.css', import.meta.url), 'utf8')
@@ -51,13 +52,54 @@ describe('board card metadata identifies the source, not an inferred outcome', (
     const html = card(item({ state: 'working', priority: 1, goal: '抽查移动端适配结果',
       latest_result: '已汇总 12 项样本，当前无差异。', updated_at: '2026-12-14T09:20:00Z', active_job }))
     expect(html).toContain('执行节点：校验节点 · 插件：x')
-    expect(html).toContain('lucide-monitor')
+    expect(html).toContain('card__avatar--agent')
+    expect(html).toContain('aria-label="Codex"')
+    expect(html).toContain('>校验节点<')
+    expect(html).not.toContain('>Codex · 校验节点<')
     expect(html).not.toContain('>校</span>')
     expect(html).toContain('执行中')
     expect(html).toContain('已汇总 12 项样本，当前无差异。')
     expect(html).toContain('aria-label="更新于 ')
     expect(card(item({ active_job: { ...active_job, job_state: 'done' } }))).toContain('最近节点：校验节点')
     expect(card(item({ state: 'queued', active_job: { ...active_job, job_state: 'pending' } }))).toContain('关联节点：校验节点')
+  })
+  it('shows real agent marks and models instead of identical worker-local labels', () => {
+    const localJob = { ...active_job, worker_name: 'worker-local', executor: 'claude-code', job_state: 'done' }
+    const std = card(item({ active_job: localJob, model_policy: { executor: 'claude-code', model: 'workbuddy/hy4std' } }))
+    const flash = card(item({ active_job: localJob, model_policy: { executor: 'claude-code', model: 'workbuddy/hy4flash' } }))
+    const iconOnly = card(item({ active_job: localJob, model_policy: { executor: 'claude-code' } }))
+    expect(std).toContain('aria-label="Claude Code"')
+    expect(std).toContain('<span class="card__agent-name">hy4std</span>')
+    expect(std).not.toContain('<span class="card__agent-name">Claude Code')
+    expect(std).toContain('最近节点：worker-local')
+    expect(flash).toContain('<span class="card__agent-name">hy4flash</span>')
+    expect(iconOnly).toContain('aria-label="Claude Code"')
+    expect(iconOnly).not.toContain('card__agent-name')
+    const unknown = card(item({ active_job: { ...localJob, executor: 'shell' } }))
+    expect(unknown).toContain('lucide-monitor')
+    expect(unknown).toContain('>worker-local<')
+  })
+  it('extracts a concise one-line conclusion while keeping full detail behind hover/tap triggers', () => {
+    expect(conciseSummary('已完成只读核查并交付完整正文报告（全程只读，未改动任何文件）。项目根限定为 /repo；结论：收集卡翻转用的是项目自研「Direct Flip」方案——业务容器 CollectCardFlipContainer。'))
+      .toBe('收集卡翻转用的是项目自研「Direct Flip」方案')
+    expect(conciseSummary('只读核查报告已交付（产物 27883 字节），正文含原始输入与业务问题。'))
+      .toBe('只读核查报告已交付')
+    expect(conciseSummary('已完成只读排查。结论：打卡主页“收集卡翻转”实际使用的是 /repo/View.kt。'))
+      .toBe('打卡主页“收集卡翻转”实际使用的是 /repo/View.kt。')
+    expect(conciseSummary('只读核对报告已由执行方交付（全程只读、未修改任何文件），同一份正文完整包含：原始输入。'))
+      .toBe('只读核对报告已由执行方交付')
+    expect(conciseSummary('## 结论\n打卡主页使用 **Direct Flip** 方案。\n- 细节 1'))
+      .toBe('打卡主页使用 **Direct Flip** 方案。')
+    const long = '已完成只读核查并交付完整正文报告（全程只读，未改动任何文件）。结论：收集卡翻转用的是项目自研「Direct Flip」方案——业务容器调用自研组件完成 3D 翻面。'
+    const html = card(item({ active_job: { ...active_job, worker_name: 'worker-local', executor: 'claude-code', job_state: 'done' }, latest_result: long }))
+    expect(html).toContain('data-has-detail="true"')
+    expect(html).toContain('class="card__summary-more"')
+    expect(html).toContain('aria-label="查看详细结论"')
+    expect(html).toContain('收集卡翻转用的是项目自研「Direct Flip」方案')
+    expect(html).not.toContain('完成 3D 翻面')
+    const brief = card(item({ latest_result: '已处理完成。' }))
+    expect(brief).not.toContain('data-has-detail="true"')
+    expect(brief).not.toContain('card__summary-more')
   })
   it('names an access scope or session without assigning a fictitious node', () => {
     const html = card(item({ active_job: { ...active_job, worker_name: null } }))

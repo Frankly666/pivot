@@ -5,7 +5,12 @@
   line-height: 1.55;
   color: var(--p2-muted, var(--text-secondary));
 }
-.task-heading-meta .task-tools-count { overflow: hidden; text-overflow: ellipsis; }
+.pivot-brief[data-task-brief] .task-heading-meta > .task-tools-count {
+  display: inline-block;
+  gap: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 @container task-heading (max-width: 360px) {
   .task-heading-meta .task-tools-count span { display: none; }
 }

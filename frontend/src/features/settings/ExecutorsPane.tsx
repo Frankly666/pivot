@@ -1,5 +1,6 @@
 import { isCloud } from '../../lib/cloud'
 import { CloudSetup } from './CloudSetup'
+import '../../styles/worker-multica.css'
 import './phone-executors.css'
 import './executors-ui.css'
 import { useAgentDetection } from './AgentDetection'
@@ -34,7 +35,7 @@ export default function ExecutorsPane(props: ExecutorsPaneProps) {
 type NodeTone = 'online' | 'warn' | 'muted'
 
 function LocalExecutors({
-  view: consoleView, dispatch, transport: injected, fullPage = false, onClose,
+  view: consoleView, dispatch, transport: injected, fullPage = false, onClose, mission,
 }: ExecutorsPaneProps) {
   const fallback = useMemo(() => new KernelTransport(), [])
   const transport = injected ?? fallback
@@ -107,20 +108,20 @@ function LocalExecutors({
       )}
       <WorkerGuide detection={detection} profiles={profiles} modelIds={models} paused={consoleView.paused}
         loading={loading || (!profiles && !failure)} failure={!consoleView.connected || Boolean(failure)} connected={consoleView.connected}
-        onConfigure={configure} />
+        onConfigure={configure} onOpenDailyConfig={mission?.onOpenDailyConfig} />
       <SettingsSection
         title={
           <span className="agent-section-title">
-            <span>执行器档案</span>
+            <span>可用工具</span>
             {profiles && <span className="agent-pill">已启用 {enabledCount} / {classes.length}</span>}
           </span>
         }
-        description="展开可调整模型、思考强度与并发。启用档案不代表工作机已接入。"
+        description="展开调整模型、思考强度与并发。"
         action={
           <button type="button" className="agent-header-btn p2-executors__refresh" disabled={loading} aria-busy={loading}
             onClick={() => setRefresh((n) => n + 1)}>
             {loading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
-            <span>{loading ? '刷新中…' : '刷新档案'}</span>
+            <span>{loading ? '刷新中…' : '刷新'}</span>
           </button>
         }
       >
@@ -140,12 +141,12 @@ function LocalExecutors({
             <div className="agent-state p2-executors__state" role="status" aria-busy="true">
               <span className="p2-executors__state-text">
                 <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-                <span>正在读取执行器档案…</span>
+                <span>正在读取工具列表…</span>
               </span>
             </div>
           ) : !classes.length ? (
             <div className="agent-state p2-executors__state">
-              <span className="p2-executors__state-text">当前没有可配置的执行器。</span>
+              <span className="p2-executors__state-text">当前没有可配置的工具。</span>
             </div>
           ) : (
             <div className="agent-list">
@@ -166,6 +167,7 @@ function LocalExecutors({
                     open={selected === id}
                     onToggle={() => { setSetup(undefined); setSelected(selected === id ? null : id) }}
                     onSaved={(saved) => updateProfile(id, saved)}
+                    onOpenDailyConfig={mission?.onOpenDailyConfig}
                   />
                 ) : <div key={id} className="agent-state" role="alert">{id} 缺少执行器档案</div>
               })}
@@ -177,18 +179,18 @@ function LocalExecutors({
       <SettingsSection
         title={
           <span className="agent-section-title">
-            <span>执行节点</span>
+            <span>已连接设备</span>
             <span className={`agent-pill${online > 0 && consoleView?.connected ? ' is-online' : ''}`}>
-              {consoleView?.connected ? `${online} / ${workers.length} 近期上报` : '连接中断'}
+              {consoleView?.connected ? `${online} / ${workers.length} 在线` : '连接中断'}
             </span>
           </span>
         }
         description={
           !consoleView?.connected
-            ? '重新连接后会更新节点状态。'
+            ? '重新连接后会更新设备状态。'
             : online
-              ? '最近 90 秒内上报调度能力的节点。能否接单还取决于工具、权限和任务要求。'
-              : '目前没有可用节点。展开上方执行器完成本机配置或远程接入。'
+              ? '最近 90 秒内保持在线的设备。能否接单取决于工具与权限。'
+              : '暂无可用设备。展开上方工具完成本机或远程接入。'
         }
       >
         <SettingsCard>
@@ -200,10 +202,10 @@ function LocalExecutors({
               </p>
             )}
             {workers.length === 0 ? (
-              <p className="agent-state">暂未登记任何执行节点。</p>
+              <p className="agent-state">暂未连接设备。</p>
             ) : (
               <details open={workers.length <= 5}>
-                <summary>节点详情（共 {workers.length} 台）</summary>
+                <summary>设备详情（共 {workers.length} 台）</summary>
                 <ul>
                   {workers.map((worker) => {
                     const isOnline = consoleView.connected && !detection.issue(worker)

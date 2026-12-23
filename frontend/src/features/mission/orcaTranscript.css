@@ -60,7 +60,10 @@
 
 .orca-transcript[data-native-chat-root] [data-native-chat-transcript-column] { gap: 16px; }
 .orca-transcript[data-native-chat-root] .orca-chat-row { min-width: 0; overflow-wrap: anywhere; }
-.orca-transcript[data-native-chat-root] [data-chat-transcript] .native-chat-transcript-inset { padding-top: 20px; }
+.orca-transcript[data-native-chat-root] [data-chat-transcript] .native-chat-transcript-inset {
+  padding-top: 16px;
+  padding-bottom: calc(18px + var(--native-chat-worker-chip-room, 0px));
+}
 
 /* Activity group */
 .orca-transcript[data-native-chat-root] [data-chat-activity] > button {
@@ -177,6 +180,7 @@
 
 /* Jump to latest */
 .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest] {
+  bottom: max(14px, var(--native-chat-worker-jump-lift, 0px));
   width: 36px;
   height: 36px;
   border: 1px solid var(--chat-line);
@@ -185,6 +189,13 @@
   box-shadow: var(--p2-popup-shadow, 0 4px 12px rgb(0 0 0 / 12%));
   backdrop-filter: none;
   cursor: pointer;
+  transition: opacity 150ms ease-out, transform 150ms ease-out, background-color var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+.orca-transcript[data-native-chat-root] [data-native-chat-jump-latest][data-shown='false'] {
+  --tw-translate-y: 0px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
 }
 .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest]:hover { background: var(--chat-hover); }
 .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest]:focus-visible {
@@ -244,9 +255,11 @@
   .orca-global-close,
   .orca-transcript[data-native-chat-root] [data-chat-activity] > button,
   .orca-transcript[data-native-chat-root] [data-chat-activity] > button > svg:last-child,
-  .orca-transcript[data-native-chat-root] .worker-notes { transition: none; }
+  .orca-transcript[data-native-chat-root] .worker-notes,
+  .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest] { transition: none; }
 }
 :root[data-reduced-motion='true'] .orca-global-close,
 :root[data-reduced-motion='true'] .orca-transcript[data-native-chat-root] [data-chat-activity] > button,
 :root[data-reduced-motion='true'] .orca-transcript[data-native-chat-root] [data-chat-activity] > button > svg:last-child,
-:root[data-reduced-motion='true'] .orca-transcript[data-native-chat-root] .worker-notes { transition: none; }
+:root[data-reduced-motion='true'] .orca-transcript[data-native-chat-root] .worker-notes,
+:root[data-reduced-motion='true'] .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest] { transition: none; }

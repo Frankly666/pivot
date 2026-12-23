@@ -1,3 +1,17 @@
+:root {
+  --p2-priority-auto: #71717a;
+  --p2-priority-0: #dc2626;
+  --p2-priority-1: #ea580c;
+  --p2-priority-2: #ca8a04;
+  --p2-priority-3: #2563eb;
+}
+:root.dark {
+  --p2-priority-auto: #9ca3af;
+  --p2-priority-0: #f87171;
+  --p2-priority-1: #fb923c;
+  --p2-priority-2: #facc15;
+  --p2-priority-3: #60a5fa;
+}
 .priority-fixed, .priority-field {
   display: inline-flex;
   align-items: center;
@@ -15,7 +29,47 @@
 }
 .priority-field b { font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1.3; font-variant-numeric: tabular-nums; }
 .priority-field .card__priority-icon, .priority-fixed .card__priority-icon { color: inherit; }
-.priority-field[data-priority="0"], .priority-failure { color: var(--p2-danger, var(--danger)); }
+.priority-field[data-priority="auto"],
+.card__priority-icon[data-priority="auto"],
+.priority-fixed:has(.card__priority-icon[data-priority="auto"]) .card__priority,
+.priority-menu [role='option'][data-priority="auto"] .card__priority-icon { color: var(--p2-priority-auto); }
+.priority-field[data-priority="0"],
+.card__priority-icon[data-priority="0"],
+.priority-fixed:has(.card__priority-icon[data-priority="0"]) .card__priority,
+.priority-menu [role='option'][data-priority="0"] .card__priority-icon,
+.priority-failure { color: var(--p2-priority-0, var(--p2-danger, var(--danger))); }
+.priority-field[data-priority="1"],
+.card__priority-icon[data-priority="1"],
+.priority-fixed:has(.card__priority-icon[data-priority="1"]) .card__priority,
+.priority-menu [role='option'][data-priority="1"] .card__priority-icon { color: var(--p2-priority-1); }
+.priority-field[data-priority="2"],
+.card__priority-icon[data-priority="2"],
+.priority-fixed:has(.card__priority-icon[data-priority="2"]) .card__priority,
+.priority-menu [role='option'][data-priority="2"] .card__priority-icon { color: var(--p2-priority-2); }
+.priority-field[data-priority="3"],
+.card__priority-icon[data-priority="3"],
+.priority-fixed:has(.card__priority-icon[data-priority="3"]) .card__priority,
+.priority-menu [role='option'][data-priority="3"] .card__priority-icon { color: var(--p2-priority-3); }
+.priority-field[data-priority="0"] .card__priority-icon,
+.priority-field[data-priority="1"] .card__priority-icon,
+.priority-field[data-priority="2"] .card__priority-icon,
+.priority-field[data-priority="3"] .card__priority-icon,
+.priority-field[data-priority="auto"] .card__priority-icon { color: inherit; }
+.pivot-workspace .board .card__priority-icon[data-priority="auto"],
+.pivot-workspace .board .card__priority-icon[data-priority="auto"] + .card__priority { color: var(--p2-priority-auto); }
+.pivot-workspace .board .card__priority-icon[data-priority="0"],
+.pivot-workspace .board .card__priority-icon[data-priority="0"] + .card__priority { color: var(--p2-priority-0); }
+.pivot-workspace .board .card__priority-icon[data-priority="1"],
+.pivot-workspace .board .card__priority-icon[data-priority="1"] + .card__priority { color: var(--p2-priority-1); }
+.pivot-workspace .board .card__priority-icon[data-priority="2"],
+.pivot-workspace .board .card__priority-icon[data-priority="2"] + .card__priority { color: var(--p2-priority-2); }
+.pivot-workspace .board .card__priority-icon[data-priority="3"],
+.pivot-workspace .board .card__priority-icon[data-priority="3"] + .card__priority { color: var(--p2-priority-3); }
+.sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch__bar .priority-field[data-priority="auto"] { color: var(--p2-priority-auto); }
+.sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch__bar .priority-field[data-priority="0"] { color: var(--p2-priority-0); }
+.sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch__bar .priority-field[data-priority="1"] { color: var(--p2-priority-1); }
+.sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch__bar .priority-field[data-priority="2"] { color: var(--p2-priority-2); }
+.sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch__bar .priority-field[data-priority="3"] { color: var(--p2-priority-3); }
 .priority-field:hover { background: var(--p2-hover, var(--ds-surface-hover)); }
 .priority-field:focus-within { outline: none; }
 .priority-field:has(select:focus-visible) {
@@ -80,7 +134,11 @@
   color: var(--p2-ink, var(--ds-foreground));
   white-space: normal;
 }
-.priority-field.mission-peek__pill[data-priority="0"] { color: var(--p2-danger, var(--danger)); }
+.priority-field.mission-peek__pill[data-priority="auto"] { color: var(--p2-priority-auto); }
+.priority-field.mission-peek__pill[data-priority="0"] { color: var(--p2-priority-0); }
+.priority-field.mission-peek__pill[data-priority="1"] { color: var(--p2-priority-1); }
+.priority-field.mission-peek__pill[data-priority="2"] { color: var(--p2-priority-2); }
+.priority-field.mission-peek__pill[data-priority="3"] { color: var(--p2-priority-3); }
 .priority-field.mission-peek__pill:hover { background: var(--p2-hover, var(--ds-surface-hover)); }
 .priority-field.mission-peek__pill b { overflow-wrap: anywhere; }
 
@@ -206,6 +264,11 @@
 .priority-menu [role='option']:hover,
 .priority-menu [role='option']:focus-visible { background: var(--p2-hover, var(--ds-surface-hover)); outline: none; }
 .priority-menu [role='option'][aria-selected='true'] { background: var(--p2-selected, var(--ds-surface-selected)); font-weight: 500; }
+.priority-menu [role='option'][data-priority="0"] span { color: var(--p2-priority-0); }
+.priority-menu [role='option'][data-priority="1"] span { color: var(--p2-priority-1); }
+.priority-menu [role='option'][data-priority="2"] span { color: var(--p2-priority-2); }
+.priority-menu [role='option'][data-priority="3"] span { color: var(--p2-priority-3); }
+.priority-menu [role='option'][data-priority="auto"] span { color: var(--p2-priority-auto); }
 .priority-menu [role='option'] span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .priority-field select {
   /* Keep a native value mirror for form integrations and coarse-pointer callers.

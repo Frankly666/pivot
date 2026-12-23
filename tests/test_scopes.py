@@ -11,13 +11,14 @@ def test_scope_upgrade(database):
     assert 'uq_jobs_active_task' in {i['name'] for i in inspect(engine).get_indexes('jobs')}
     command.upgrade(cfg, 'head')
     with engine.connect() as db:
-        assert db.scalar(text('SELECT version_num FROM alembic_version')) == '0004'
+        assert db.scalar(text('SELECT version_num FROM alembic_version')) == '0005'
         assert {'uq_gates_open_card','uq_gates_open_job'} <= {i['name'] for i in inspect(db).get_indexes('gates')}
         assert 'uq_jobs_active_slot' in {i['name'] for i in inspect(db).get_indexes('jobs')}
         assert {'ix_events_job_id', 'ix_events_ingested_at'} <= {i['name'] for i in inspect(db).get_indexes('events')}
         assert 'ix_jobs_leased_until' in {i['name'] for i in inspect(db).get_indexes('jobs')}
         assert 'ix_gates_open_expires' in {i['name'] for i in inspect(db).get_indexes('gates')}
         assert 'ix_idempotency_scope_created' in {i['name'] for i in inspect(db).get_indexes('idempotency')}
+        assert 'ix_messages_task_inflight' in {i['name'] for i in inspect(db).get_indexes('messages')}
     engine.dispose()
 
 
@@ -108,8 +109,10 @@ def test_rolling_cursor(database):
 
 
 def test_probe_fuse(database):
+    from datetime import timedelta
     from pivot_ledger import Ledger, TaskSpec, schema as S
     from pivot_ledger.jobs import spawn
+    from pivot_ledger.types import sha256_text, utcnow
     from pivot_app.probe import apply
     from pivot_worker.watchdog import WatchdogMonitor
     from pivot_ledger.inbox import schedule_wakes
@@ -124,10 +127,26 @@ def test_probe_fuse(database):
         row = db.get(S.Task,task.id)
         first = spawn(db,row,dict(step_id='s',role_label='a',goal='do'),'turn',0)
         first.state = 'leased'
+        first.lease_token_hash = sha256_text('lease-1')
+        first.lease_until = utcnow() - timedelta(seconds=5)
+    # Expired lease must be ignored without mutating job state or opening a gate.
+    assert apply(ledger, first.id, 1, 'soft_drift', 'stale-expired')
+    with ledger.readonly() as db:
+        assert db.get(S.Job, first.id).state == 'leased'
+        assert db.scalar(select(S.Gate)) is None
+    with ledger._tx() as db:
+        row = db.get(S.Job, first.id)
+        row.lease_until = utcnow() + timedelta(seconds=120)
+    # Wrong fencing token must also be ignored.
+    assert apply(ledger, first.id, 99, 'soft_drift', 'stale-fence')
+    with ledger.readonly() as db:
+        assert db.get(S.Job, first.id).state == 'leased'
     assert apply(ledger,first.id,1,'soft_drift','retry')
     with ledger._tx() as db:
         second = db.scalar(select(S.Job).where(S.Job.state=='pending'))
-        second.state='leased'
+        second.state = 'leased'
+        second.lease_token_hash = sha256_text('lease-2')
+        second.lease_until = utcnow() + timedelta(seconds=120)
     assert apply(ledger,second.id,1,'soft_drift','stop')
     with ledger.readonly() as db:
         assert db.scalar(select(S.Gate)).job_id==second.id
@@ -135,4 +154,9 @@ def test_probe_fuse(database):
     with ledger._tx() as db:
         db.get(S.Task,other.id).wake_round = 8
     assert schedule_wakes(ledger)[0][3]['state']=='waiting'
+    with ledger.readonly() as db:
+        gate_id = db.scalar(select(S.Gate)).id
+    ledger.resolve_gate('dec_probe_reset', gate_id, 'user', 'answer', 'Tencent/QQVipBiz')
+    with ledger.readonly() as db:
+        assert not db.get(S.Task, task.id).working_state.get('corrected')
     ledger.dispose()

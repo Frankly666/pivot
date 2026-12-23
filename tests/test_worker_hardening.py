@@ -148,6 +148,20 @@ def test_h2_empty_or_progress_only_eof_is_never_completed(tmp_path: Path):
     assert any(e["summary"] == "watchdog:repeated_output_loop" for e in client.events), _kinds(client)
 
 
+def test_report_title_prefers_heading_and_strips_readonly_preamble():
+    from pivot_worker.host import _report_title
+    title = _report_title(
+        "I have all the material needed.\n---\n# 报告：QQVipBiz 翻卡组件/版本限制排查\n正文",
+        "只读任务，禁止修改任何文件。项目根：/Users/franklynxu/Tencent/QQVipBiz。",
+    )
+    assert title == "QQVipBiz 翻卡组件-版本限制排查.md"
+    fallback = _report_title(
+        "正文无标题",
+        "【只读任务，严禁修改任何文件】项目根：/Users/franklynxu/Tencent/QQVipBiz。定位翻卡组件源码",
+    )
+    assert fallback == "定位翻卡组件源码.md"
+
+
 def test_h2_nonzero_exit_turns_a_completion_receipt_into_failure(tmp_path: Path):
     client = _RecordingClient()
     _host(tmp_path, client, FakeExecutor("probe", mode="nonzero"), beat_s=_QUIET_BEAT_S).execute_job(_job(), extra_artifacts=[("report", "r.txt", b"x")])

@@ -198,6 +198,141 @@
   }
   [data-orca-chat-panel] .orca-tool-run__call { min-height: 36px; }
 }
+
+/* Codex-style borderless live status & collapsible process step list */
+[data-orca-chat-panel] .turn-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--p2-muted, var(--chat-foreground-faint));
+  font-family: var(--p2-font, var(--font-sans));
+}
+[data-orca-chat-panel] .turn-activity__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 2px 6px 2px 2px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--p2-muted, var(--chat-foreground-faint));
+  font: 400 13px/1.45 var(--p2-font, var(--font-sans));
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--p2-response, 145ms) var(--p2-ease, ease),
+    background-color var(--p2-response, 145ms) var(--p2-ease, ease);
+}
+[data-orca-chat-panel] .turn-activity__head.is-static { cursor: default; }
+[data-orca-chat-panel] .turn-activity__head:not(.is-static):hover {
+  color: var(--p2-ink, var(--chat-foreground));
+  background: var(--p2-hover, var(--surface-hover));
+}
+[data-orca-chat-panel] .turn-activity__head:focus-visible {
+  outline: 2px solid var(--p2-ring, var(--focus-ring));
+  outline-offset: 1px;
+}
+[data-orca-chat-panel] .turn-activity__icon,
+[data-orca-chat-panel] .turn-activity__spin,
+[data-orca-chat-panel] .turn-activity__chevron {
+  flex: none;
+  color: var(--p2-muted, var(--chat-foreground-faint));
+}
+[data-orca-chat-panel] .turn-activity__chevron {
+  opacity: 0.72;
+  transition: transform 145ms var(--p2-ease, ease);
+}
+[data-orca-chat-panel] .turn-activity[data-open] .turn-activity__chevron {
+  transform: rotate(90deg);
+}
+[data-orca-chat-panel] .turn-activity__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-orca-chat-panel] .turn-activity__timer {
+  flex: none;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
+[data-orca-chat-panel] .turn-activity__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 2px 8px;
+  padding: 2px 0 2px 12px;
+  border-left: 1px solid var(--p2-divider, var(--p2-border, var(--ds-border)));
+  min-width: 0;
+}
+[data-orca-chat-panel] .turn-activity__steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+[data-orca-chat-panel] .turn-activity__step {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 22px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--p2-muted, var(--chat-foreground-faint));
+}
+[data-orca-chat-panel] .turn-activity__step > svg { flex: none; opacity: 0.8; }
+[data-orca-chat-panel] .turn-activity__step[data-status='running'] {
+  color: var(--p2-ink, var(--chat-foreground));
+}
+[data-orca-chat-panel] .turn-activity__step[data-status='error'],
+[data-orca-chat-panel] .turn-activity__step[data-tone='danger'] {
+  color: var(--p2-danger, var(--danger));
+}
+[data-orca-chat-panel] .turn-activity__step[data-tone='warn'] {
+  color: var(--p2-wait, var(--p2-muted));
+}
+[data-orca-chat-panel] .turn-activity__step-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-orca-chat-panel] .turn-activity__step-time {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.65;
+}
+[data-orca-chat-panel] .turn-activity__thinking {
+  margin: 0;
+  color: var(--p2-muted, var(--chat-foreground-faint));
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-orca-chat-panel] .turn-activity__label[data-live] {
+    animation: turn-label-pulse 1.5s ease-in-out infinite alternate;
+  }
+  [data-orca-chat-panel] .turn-activity__spin {
+    animation: turn-spin 0.9s linear infinite;
+  }
+  @keyframes turn-label-pulse { to { opacity: 0.56; } }
+  @keyframes turn-spin { to { transform: rotate(360deg); } }
+}
+[data-orca-chat-panel] [data-native-chat-worker-dock] {
+  padding-bottom: 8px;
+}
 @media (prefers-reduced-motion: reduce) {
   [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group], .orca-working-status, [data-dispatch-group] svg:last-child, .pivot-roster__chevron) {
     transition: none;

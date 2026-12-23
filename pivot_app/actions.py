@@ -10,7 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pivot_app.plugin import PluginRegistry
+from pivot_app.plugin import LoadedPlugin, PluginRegistry
+from pivot_app.turns import plugin_task_spec
+from pivot_ledger.redact import redact_text
 from pivot_app.sse import EventBus
 from pivot_ledger import Ledger, TaskSpec, schema as S
 from pivot_ledger.repo_pin import valid_pin
@@ -27,13 +29,20 @@ _TEXT_INPUT = {"rework": "说明要改什么", "answer": "填写你的回答"}
 _TEMPLATE = re.compile(r"\{(goal|result)\}")
 
 
-def _task_repo_pin(ledger: Ledger, task: S.Task) -> dict[str, str] | None:
+def _task_repo_pin(ledger: Ledger, task: S.Task | TaskView) -> dict[str, str] | None:
     if task.repo is None:
         return None
     with ledger.readonly() as db:
         job = db.scalars(select(S.Job).where(S.Job.task_id == task.id).order_by(S.Job.created_at.desc())).first()
     pin = (job.envelope or {}).get("repo") if job is not None else None
     return pin if valid_pin(pin) and pin["key"] == task.repo else None
+
+
+def followup_spec(ledger: Ledger, parent: S.Task | TaskView, plugin: LoadedPlugin, title: str, goal: str) -> TaskSpec:
+    # Only the parent job can supply a frozen repository pin.
+    pin = _task_repo_pin(ledger, parent) if plugin.manifest.access == "worktree" else None
+    return plugin_task_spec(plugin, ledger, title=title, goal=goal, session_id=parent.session_id,
+                            after_task=parent.id, repo=parent.repo if pin else None, repo_pin=pin)
 
 
 class ActionInput(BaseModel):
@@ -179,7 +188,7 @@ class ActionProjector:
 
     def cards(self, db: Session, tasks: Iterable[TaskView | dict[str, Any]]) -> list[TaskCard]:
         items = [_as_dict(t) for t in tasks]
-        rows = db.scalars(select(S.Gate).where(S.Gate.state == "open", S.Gate.task_id.in_([t["id"] for t in items])).order_by(S.Gate.created_at)).all() if items else []
+        rows = db.scalars(select(S.Gate).where(S.Gate.state == "open", S.Gate.task_id.in_([t["id"] for t in items])).order_by(S.Gate.created_at, S.Gate.id)).all() if items else []
         grouped: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
             grouped.setdefault(row.task_id, []).append(gate_to_view(row).model_dump(mode="json"))
@@ -215,13 +224,17 @@ class ActionProjector:
 
     def publish(self, bus: EventBus, task_id: str, channel: str = "web", *, gates: bool = False) -> TaskCard | None:
         with self._ledger.readonly() as db:
-            card = self.load(db, task_id)
-            open_gates = [gate_to_view(g).model_dump(mode="json") for g in db.scalars(select(S.Gate).where(S.Gate.task_id == task_id, S.Gate.state == "open")).all()] if card is not None and gates else []
-        if card is None:
-            return None
-        publish_task(bus, card, (), channel)
-        for gate in open_gates:
-            bus.publish("gate", {"gate": gate}, session_id=card.session_id, channel=channel)
+            row = db.get(S.Task, task_id)
+            if row is None:
+                return None
+            task = task_to_view(row)
+            stmt = select(S.Gate).where(S.Gate.task_id == task_id, S.Gate.state == "open")
+            open_gates = [gate_to_view(g).model_dump(mode="json") for g in
+                          db.scalars(stmt.order_by(S.Gate.created_at, S.Gate.id)).all()]
+        card = publish_task(bus, task, open_gates, channel)
+        if gates:
+            for gate in open_gates:
+                bus.publish("gate", {"gate": gate}, session_id=card.session_id, channel=channel)
         return card
 
 
@@ -252,19 +265,8 @@ def _execute(projector: ActionProjector, bus: EventBus, ledger: Ledger, plugins:
     target = plugins.get(spec.plugin) if spec is not None else None
     if target is None:
         raise HTTPException(status_code=409, detail="按钮已过期，请刷新")
-    spec_kwargs = dict(
-        title=spec.label, goal=render_goal(spec.goal or spec.label, card), plugin=target.manifest.name,
-        after_task=card.id, session_id=session_id, access=target.manifest.access,
-        requires=tuple(target.manifest.requires), plugin_sha256=target.sha256,
-        plugin_bundle_uri=f"/api/v1/worker/plugins/{target.manifest.name}/{target.sha256}.tar",
-    )
-    if target.manifest.access == "worktree":
-        with ledger.readonly() as db:
-            parent = db.get(S.Task, card.id)
-        inherited_pin = _task_repo_pin(ledger, parent) if parent is not None else None
-        if isinstance(inherited_pin, dict) and parent.repo is not None:
-            spec_kwargs.update(repo=parent.repo, repo_pin=inherited_pin)
-    created = ledger.create_task(req.command_id, TaskSpec(**spec_kwargs), require_repo_pin=True)  # type: ignore[arg-type]
+    child = followup_spec(ledger, card, target, spec.label, render_goal(spec.goal or spec.label, card))
+    created = ledger.create_task(req.command_id, child, require_repo_pin=True)
     projector.publish(bus, created.id, gates=True)
     return created.id
 
@@ -277,6 +279,10 @@ def run_action(projector: ActionProjector, bus: EventBus, ledger: Ledger, plugin
             raise HTTPException(status_code=404, detail="任务不存在或无权操作。")
         action = next((a for a in card.actions if a.id == action_id), None)
         seen, cached = projector.replay(db, action_id, req.command_id, task_id)
+    if cached is not None and action_id.startswith("gate:"):
+        original = cached["gate"].get("payload") or {}
+        if original.get("text") != (redact_text(req.text, field="gate.text") if req.text else None):
+            raise HTTPException(status_code=409, detail="该操作编号已用于不同的回答。")
     if seen and cached is None:
         raise HTTPException(status_code=409, detail="该 command_id 已用于其它动作。")
     created_id = cached["id"] if cached is not None and action_id.startswith("followup:") else None

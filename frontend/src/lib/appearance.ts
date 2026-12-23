@@ -1,11 +1,9 @@
 /**
  * Appearance mode: light / dark / follow the system.
  *
- * This is deliberately separate from the light colour scheme stored in
- * `pivot2.theme` (frost / paper / pure). The mode only decides whether the
- * page is painted with the light tokens or with the Multica dark tokens that
- * already live under `.dark` / `:root[data-theme^='dark']`; it never replaces
- * the chosen colour scheme.
+ * Pivot uses a single Orca-aligned monochrome palette in both light and dark
+ * modes. This store controls the active light/dark/system mode plus density,
+ * reduced motion and contrast preferences.
  *
  * `frontend/index.html` runs the same rule before the first paint so a dark
  * page never flashes light. Keep the key, the default and the resolution in
@@ -60,13 +58,13 @@ export function applyAppearance(mode: AppearanceMode): ResolvedAppearance {
   const resolved = resolveAppearance(mode)
   document.documentElement.classList.toggle('dark', resolved === 'dark')
   document.documentElement.style.colorScheme = resolved
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', resolved === 'dark' ? '#111111' : '#fafafa')
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', resolved === 'dark' ? '#0a0a0a' : '#fafafa')
   return resolved
 }
 
 /* ── Store: one value per page, so React can subscribe without owning it ── */
 
-export type Material = 'A' | 'B' | 'C'
+export type Material = 'A'
 export type Density = 'compact' | 'default' | 'comfortable'
 type DisplayOptions = Readonly<{
   material: Material
@@ -75,7 +73,6 @@ type DisplayOptions = Readonly<{
   highContrast: boolean
 }>
 
-// Keep each dimension independent: changing material must not reset another tab's choices.
 const keys = {
   material: 'pivot2.material',
   density: 'pivot2.density',
@@ -87,10 +84,9 @@ function readDisplayOptions(): DisplayOptions {
   const read = (key: string) => {
     try { return window.localStorage.getItem(key) } catch { return null }
   }
-  const material = read(keys.material)
   const density = read(keys.density)
   return {
-    material: material === 'B' || material === 'C' ? material : 'A',
+    material: 'A',
     density: density === 'compact' || density === 'comfortable' ? density : 'default',
     reduceMotion: read(keys.reduceMotion) === 'true',
     highContrast: read(keys.highContrast) === 'true',

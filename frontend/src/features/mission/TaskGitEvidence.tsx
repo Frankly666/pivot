@@ -3,6 +3,7 @@ import { ChevronDown, FileText, List, X } from 'lucide-react'
 import type { GitFileBody, GitFileEntry, GitSnapshot } from '../../contracts/gitEvidence'
 import { getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
 import { TaskGitCounts, type GitLineCounts } from './TaskGitCounts'
+import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
 import './taskGitEvidence.css'
 
 const Diff = lazy(() => import('./TaskGitDiff'))
@@ -138,7 +139,7 @@ export function TaskGitPreview({ snapshot, file, body, failed, onOpenFile, close
       </div>
       <div className="task-git-source" data-code-overflow={wrap ? 'wrap' : 'scroll'} role="region" tabIndex={0}
         aria-label={selected === 'diff' ? '代码改动' : '文件内容'}>
-        <Suspense fallback={<p role="status">正在加载代码预览…</p>}>
+        <Suspense fallback={<SurfacePlaceholder variant="compact" label="正在加载代码预览…" />}>
           <Diff file={body} selected={selected} wrap={wrap} onCounts={setLineCounts} />
         </Suspense>
       </div>

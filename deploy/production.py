@@ -42,10 +42,11 @@ PG = STATE / "pgdata_dev"
 API = "http://127.0.0.1:8441/"
 MAX_BYTES = 512 * 1024 * 1024
 STAGE = "preflight"
-TARGET_SCHEMA = "0004"
-COMPATIBLE_SCHEMAS = ("0003", "0004")
+TARGET_SCHEMA = "0005"
+COMPATIBLE_SCHEMAS = ("0003", "0004", "0005")
 ALLOWED_NEW_MIGRATIONS = {
     "0004_perf_indexes.py": "26d642d241383409baa23c02fa99e839bfb1a9171eaba114c8e2bbf2466c464a",
+    "0005_claim_index.py": "5d9284d627b7cfe15e8c62587783e9c570ea2a4f6218987af8a7b82ddbc31d8e",
 }
 
 
@@ -148,6 +149,11 @@ def unpack(archive, meta):
         require({"pivot_app/main.py", "pivot_worker/__main__.py", "frontend/dist/index.html",
                  "deploy/production.py", "pivot_release_update/fence.py"} <= seen, "incomplete_archive")
         require(digest(slot / "deploy/production.py") == digest(Path(__file__)), "wrong_controller")
+        if "inputs" in meta:
+            # Old slots predate the input manifest and retain their existing compatibility path.
+            inputs = meta["inputs"]
+            require("pyproject.toml" in seen and digest(slot / "pyproject.toml") == inputs["pyproject_sha256"]
+                    and migrations(slot) == inputs["migrations"], "release_inputs_mismatch")
         require(migrations_allowed(migrations(CURRENT), migrations(slot)), "migration_required")
         save(slot / "production-release.json", meta)
         dist = slot / "frontend/dist"
@@ -618,13 +624,24 @@ def verify_data_for_check():
 
 
 def preflight(url):
+    if not CURRENT.exists():
+        # No live slot does not imply an empty installation. Never initialize over data.
+        if CURRENT.is_symlink() or any(path.exists() for path in (
+                PG, CONFIG, JOURNAL, STATE / "blobs", STATE / "private-attachments",
+                STATE / "dev/pg", STATE / "dev/blobs", STATE / "dev/attachments")) or (
+                SLOTS.is_dir() and any(SLOTS.iterdir())):
+            raise RuntimeError("existing_data_without_live_slot")
+        raise RuntimeError("initial_install_required")
+    require(sys.platform == "linux", "unsupported_process_supervisor")
     for path in (ROOT, STATE, RUN, SLOTS, STATE / "local-stack", CONFIG):
         protected(path)
     environment()
     with database() as db:
         require(not busy(db), "work_in_progress")
+        schema = schema_version(db)
     slot = CURRENT.resolve(strict=True)
-    return checks(url, slot, time.time() - 120)
+    return {**checks(url, slot, time.time() - 120), "schema": schema, "platform": sys.platform,
+            "architecture": os.uname().machine, "python": sys.version.split()[0]}
 
 
 def rpc(request, *, timeout=480):

@@ -3,6 +3,7 @@ import { BookOpen, ChevronDown, ChevronRight, Library, Plus, Server, SquareTermi
 import type { CapabilityDefinition, CapabilityView, CapabilityWrite, Kind } from '../../contracts/capabilities'
 import { isCloud, isIntranetHttp } from '../../lib/cloud'
 import { KernelTransport, type CloudCapability, type CloudCapabilities } from '../../lib/transport'
+import type { ScreenProps } from '../../registry/types'
 import { PageNotice, PluginPage, PluginState, StatusDot } from '../shared/PluginPage'
 import { blank, metadata, tiers } from './definitions'
 import { Editor } from './Editor'
@@ -17,11 +18,11 @@ const kindLabel = (kind: Kind) => kind === 'skill' ? '技能' : kind === 'tool' 
 const sourceLabel = (source: string) => source === 'builtin' ? '内置' : source === 'intranet-http' ? '内网发布'
   : source === 'user' ? '本机用户' : '来源未知'
 
-export default function Capabilities() {
-  return isCloud() ? <CloudCapabilitiesPage /> : <LocalCapabilities />
+export default function Capabilities(props: Partial<ScreenProps>) {
+  return isCloud() ? <CloudCapabilitiesPage /> : <LocalCapabilities onOpenDailyConfig={props.mission?.onOpenDailyConfig} />
 }
 
-function LocalCapabilities() {
+function LocalCapabilities({ onOpenDailyConfig }: { readonly onOpenDailyConfig?: (seed?: string) => void }) {
   const [toolbox, openToolbox] = useState<'import' | 'library'>()
   const [api] = useState(() => new KernelTransport())
   const [library, setLibrary] = useState<CapabilityView[]>()
@@ -126,6 +127,12 @@ function LocalCapabilities() {
     <div className="tb-launch" data-toolbox="">
       <div className="tb-launch__text"><strong>工具箱</strong><p>导入 SKILL.md 或 HTTPS MCP 配置。在任务对话里输入 /skill 也能沉淀步骤。</p></div>
       <div className="tb-launch__actions">
+        {onOpenDailyConfig && (
+          <button type="button" className="p2p-btn" data-quick-config="" disabled={busy}
+            onClick={() => onOpenDailyConfig('列出当前已安装的技能/MCP 和可添加的内置技能，帮我决定启用、停用或添加哪些。')}>
+            对话协助
+          </button>
+        )}
         <button type="button" className="p2p-btn" data-toolbox-action="library" disabled={busy} onClick={() => openToolbox('library')}>私有草稿</button>
         <button type="button" className="p2p-btn p2p-btn--primary" data-toolbox-action="import" disabled={busy} onClick={() => openToolbox('import')}>导入技能或 MCP</button>
       </div>

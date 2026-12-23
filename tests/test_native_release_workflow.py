@@ -260,12 +260,12 @@ class NativeReleaseWorkflow(unittest.TestCase):
             target.parent.mkdir()
             cold = {k: v for k, v in INDEX.items() if k != "manifest"}
             cold.update(source="github-foundation-only-v1", run_id=7, run_attempt=1, sequence=2,
-                        source_size=42, previous_index_sha256="5"*64, schema="0004", worker_protocol=1,
+                        source_size=42, previous_index_sha256="5"*64, schema="0005", worker_protocol=1,
                         published_at="2026-01-01T00:00:00Z", foundation={"v": 1, "base_sha256": "6"*64})
             env = dict(GITHUB_RUN_ID="7", GITHUB_RUN_ATTEMPT="1", PREVIOUS_SHA="5"*64, KIND="foundation-only")
             for overrides, good in (({}, True), ({"run_id": 8}, False), ({"run_attempt": 2}, False),
                                     ({"previous_index_sha256": "4"*64}, False),
-                                    ({"schema": "0005"}, False), ({"manifest": INDEX["manifest"]}, False)):
+                                    ({"schema": "0006"}, False), ({"manifest": INDEX["manifest"]}, False)):
                 raw = canonical(cold | overrides)
                 target.write_bytes(raw)
                 self.run_gate(2, root, good, INDEX_SHA=hashlib.sha256(raw).hexdigest(), **env)

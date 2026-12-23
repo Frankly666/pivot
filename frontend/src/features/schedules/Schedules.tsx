@@ -267,7 +267,7 @@ export default function Schedules({ view }: ScreenProps) {
             {isOpen ? <ChevronDown size={16} aria-hidden /> : <ChevronRight size={16} aria-hidden />}
           </button>
           {isOpen && <div className="sc-detail">
-            <strong>由 Pivot2 {d.kind === 'inspect' ? '只读巡检' : '发送站内提醒'}</strong>
+            <strong>由 Pivot {d.kind === 'inspect' ? '只读巡检' : '发送站内提醒'}</strong>
             <p>{d.kind === 'inspect' ? target + ' · ' + watches[d.watch!] : d.body}</p>
             {d.schedule.type === 'once' && plan.state !== 'active' && <p>原定 {ruleLabel(d.schedule)} · {d.timezone}</p>}
             {canEdit && last?.status === 'failed' && <p className="sc-recovery">先检查{d.kind === 'inspect' ? '巡检范围' : '提醒设置'}，修正后可立即运行一次。不会改动下次排期。</p>}

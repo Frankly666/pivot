@@ -18,6 +18,9 @@ import { SETTINGS_PANES } from '../src/registry/settings'
 import { INITIAL_STATE } from '../src/lib/store'
 
 const settingsCss = readFileSync(new URL('../src/styles/settings-multica.css', import.meta.url), 'utf8')
+const settingsBaseSrc = readFileSync(new URL('../src/features/settings/settingsBaseStyles.ts', import.meta.url), 'utf8')
+const settingsRegistrySrc = readFileSync(new URL('../src/registry/settings.ts', import.meta.url), 'utf8')
+const pluginsRegistrySrc = readFileSync(new URL('../src/registry/plugins.ts', import.meta.url), 'utf8')
 const missionCss = readFileSync(new URL('../src/styles/mission.css', import.meta.url), 'utf8')
 const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
 const modalSrc = readFileSync(new URL('../src/features/settings/SettingsModal.tsx', import.meta.url), 'utf8')
@@ -49,7 +52,7 @@ describe('SA-45 · Multica settings chrome shell', () => {
     expect([...personal, ...workspace].sort()).toEqual([...ids].sort())
     expect(SETTINGS_PANES.every(p => Boolean(p.title) && Boolean(p.keywords) && Boolean(p.pane))).toBe(true)
     const html = renderToStaticMarkup(createElement(SettingsModal, {
-      view: INITIAL_STATE, dispatch: noopDispatch, theme: 'light-frost', onClose: () => undefined,
+      view: INITIAL_STATE, dispatch: noopDispatch, theme: 'light', onClose: () => undefined,
     }))
     for (const p of SETTINGS_PANES) expect(html).toContain(p.title)
     expect(modalSrc).toContain('data-mc="settings"')
@@ -61,7 +64,7 @@ describe('SA-45 · Multica settings chrome shell', () => {
     const html = renderToStaticMarkup(createElement(SettingsModal, {
       view: INITIAL_STATE,
       dispatch: noopDispatch,
-      theme: 'light-frost',
+      theme: 'light',
       onClose: () => undefined,
       initialPane: 'appearance',
     }))
@@ -103,7 +106,10 @@ describe('SA-45 · Multica settings chrome shell', () => {
 
   it('ports settings-layout helpers; content pad 32/40; nav min-height 32; no mission 36px win', () => {
     expect(chromeSrc).toContain('settings-layout.tsx')
-    expect(main).toContain("import './styles/settings-multica.css'")
+    expect(main).not.toContain("import './styles/settings-multica.css'")
+    expect(settingsBaseSrc).toContain("import '../../styles/settings-multica.css'")
+    expect(pluginsRegistrySrc).toContain('loadSettingsBase()')
+    expect(settingsRegistrySrc).toContain('loadSettingsModal')
     expect(settingsCss).toContain('--mc-settings-nav-column-w: clamp(216px, 18vw, 274px)')
     expect(settingsCss).toContain('padding: 32px 40px')
     expect(settingsCss).toContain('min-height: 32px')
@@ -138,8 +144,8 @@ describe('SA-45 · Multica settings chrome shell', () => {
 
   it('Appearance IA: SegmentedToggle mode + ThemeSwatch picker + import — no six-card grid', () => {
     expect(appearanceSrc).toContain('SegmentedToggle')
-    expect(appearanceSrc).toContain('ThemeSwatch')
-    expect(appearanceSrc).toContain('导入主题')
+    expect(appearanceSrc).not.toContain('ThemeSwatch')
+    expect(appearanceSrc).not.toContain('BUILT_IN_THEMES')
     expect(appearanceSrc).not.toContain('appearance-grid')
     expect(appearanceSrc).not.toContain('appearance-card')
     expect(appearanceSrc).not.toContain('THEME_CARDS')
@@ -157,16 +163,17 @@ describe('SA-45 · Multica settings chrome shell', () => {
         },
       },
       dispatch: noopDispatch,
-      theme: 'light-frost',
+      theme: 'light',
     }))
     expect(appearance).toContain('mc-settings-tab')
     expect(appearance).toContain('mc-settings-section')
     expect(appearance).toContain('颜色')
     expect(appearance).toContain('模式')
     expect(appearance).toContain('mc-segmented')
-    expect(appearance).toContain('data-theme-swatch')
-    expect(appearance).toContain('霜玻璃')
-    expect(appearance).toContain('导入主题')
+    expect(appearance).toContain('黑白中性配色')
+    expect(appearance).not.toContain('data-theme-swatch')
+    expect(appearance).not.toContain('霜玻璃')
+    expect(appearance).not.toContain('界面材质')
     expect(appearance).toContain('并发上限')
     expect(appearance).toContain('界面参数')
     expect(appearance).not.toContain('appearance-card__name')
@@ -176,7 +183,7 @@ describe('SA-45 · Multica settings chrome shell', () => {
     const safety = renderToStaticMarkup(createElement(SafetySettingsPane, {
       view: { ...INITIAL_STATE, connected: true, paused: false, preferences: {} },
       dispatch: noopDispatch,
-      theme: 'light-frost',
+      theme: 'light',
     }))
     expect(safety).toContain('接收新任务')
     expect(safety).toContain('mc-settings-row')

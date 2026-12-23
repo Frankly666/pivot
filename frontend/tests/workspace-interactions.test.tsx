@@ -39,7 +39,7 @@ describe('work area interactions', () => {
   it('keeps a single primary action in the header and distinguishes a disconnected draft from dispatch', () => {
     const ready = reduceConsoleState(INITIAL_STATE, { type: 'snapshot', snapshot: { ...INITIAL_STATE, sessionId: 's' } })
     for (const view of [ready, reduceConsoleState(ready, { type: 'disconnect' })]) {
-      const html = renderToStaticMarkup(<MissionControlStage view={view} dispatch={{} as never} theme="light-frost" />)
+      const html = renderToStaticMarkup(<MissionControlStage view={view} dispatch={{} as never} theme="light" />)
       expect(html.match(/data-board-dispatch/g)).toHaveLength(1)
       expect(html).toMatch(/data-mc="page-header"[^]*?data-board-dispatch[^]*?<\/header>/)
       expect(html).toContain(view.connected ? 'aria-label="新建任务"' : 'aria-label="打开对话"')

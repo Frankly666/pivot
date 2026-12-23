@@ -49,6 +49,25 @@ export interface SheetKeyIntent {
 
 const NO_SHEET_ACTION: SheetKeyIntent = { prevent: false, submit: false, close: false }
 
+export interface PlainEnterState {
+  readonly key: string
+  readonly shiftKey: boolean
+  readonly repeat: boolean
+  readonly isComposing: boolean
+  readonly composing?: boolean
+  readonly keyCode: number
+}
+
+/** Unified send rule: Enter submits, Shift+Enter inserts a newline, IME and repeats are ignored. */
+export function isPlainEnterSubmit(event: PlainEnterState): boolean {
+  return event.key === 'Enter'
+    && !event.shiftKey
+    && !event.repeat
+    && !event.isComposing
+    && !event.composing
+    && event.keyCode !== 229
+}
+
 /** Full IME guard (native flag + composition ref + keyCode 229), offline draft, no repeat submits. */
 export function sheetKeyIntent(event: SheetKeyState, connected: boolean): SheetKeyIntent {
   if (event.isComposing || event.composing || event.keyCode === 229) return NO_SHEET_ACTION

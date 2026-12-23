@@ -10,6 +10,11 @@ SYSTEM = '你是 Pivot 日常问答助手。直接用 Markdown 回答。没有�
 
 async def answer(runner, message, stream, owner, attempt):
     sid = message.session_id
+    if not getattr(runner, "_cloud", False):
+        from pivot_app.daily_config import answer_config, daily_mode_of
+        mode = daily_mode_of(message)
+        if mode in ("plan", "agent"):
+            return await answer_config(runner, message, stream, owner, attempt, mode)
     with runner._ledger.readonly() as db:
         memo = memory(db,sid)
         history = recent_history(db,sid,None,memo,limit=10)
@@ -21,13 +26,31 @@ async def answer(runner, message, stream, owner, attempt):
     context = load_message_content(runner._ledger,runner._settings,message,prompt,runner._catalog)
     transcript.append({'role':'user','content':[*context.blocks,{'type':'text','text':prompt}]})
     last = 0
+    phase = ''
+    last_status = 0.0
+
+    def status(next_phase: str, label: str, *, force: bool = False):
+        nonlocal phase, last_status
+        now = time.monotonic()
+        if not force and next_phase == phase and now - last_status < 0.35:
+            return
+        phase = next_phase
+        last_status = now
+        runner._bus.publish('daily_status', {'turn_id': message.turn_id, 'phase': next_phase, 'label': label},
+                            session_id=sid, channel='web')
+
+    def on_thinking():
+        status('thinking', '正在思考…')
 
     def preview(parts):
         nonlocal last
         if time.monotonic()-last > .08:
+            if phase != 'responding':
+                status('responding', '正在输出回答…', force=True)
             runner._bus.publish('daily_text',{'turn_id':message.turn_id,'text':''.join(parts)},
                                 session_id=sid,channel='web')
             last = time.monotonic()
 
-    text, usage = await complete_text(stream, SYSTEM, transcript, preview=preview)
+    status('connecting', '正在连接模型…', force=True)
+    text, usage = await complete_text(stream, SYSTEM, transcript, preview=preview, on_thinking=on_thinking)
     return TurnCommit(message.turn_id, owner, attempt, text), usage, None

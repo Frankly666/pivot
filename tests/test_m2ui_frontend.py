@@ -26,8 +26,8 @@ def test_shell_and_settings_stay_registry_driven() -> None:
     shell = read("features/shell/AppShell.tsx")
     settings = read("features/settings/SettingsModal.tsx")
     assert not re.search(r"""from\s+["'][^"']*features/""", shell)
-    assert "SCREENS" in shell and "SettingsPageHost" in read("features/shell/MainSurface.tsx")
-    assert "SETTINGS_PANES" in settings
+    assert ("SCREENS" in shell or "useScreens" in shell) and "SettingsPageHost" in read("features/shell/MainSurface.tsx")
+    assert "SETTINGS_PANES" in settings or "useSettingsPanes" in settings
     assert not re.search(r"""from\s+["'][^"']*(?:Pane|Panel)["']""", settings)
     # The offline label and the workbench trigger are asserted by console.test.ts on a props-less render.
     assert "离线 · 无真实数据" in shell or "离线 · 无真实数据" in read("ui/ConsoleTopbar.tsx")
@@ -82,7 +82,9 @@ def test_report_renderer_registered_with_generic_fallback() -> None:
     renderers = read("registry/renderers.ts")
     assert "resolveArtifactRenderer" in renderers
     assert "views.renderers" in renderers
-    assert re.search(r"kind: 'report', card: lazy\(.*ReportArtifactCard", read("registry/plugins.ts"))
+    plugins_src = read("registry/plugins.ts")
+    assert "ReportArtifactCard" in plugins_src
+    assert re.search(r"kind: 'report', card: lazy\(.*(?:ReportArtifactCard|loadReport)", plugins_src)
     assert "GenericArtifactCard" in renderers
     assert (FE / "features/mission/ReportArtifactCard.tsx").is_file()
 

@@ -153,16 +153,16 @@ describe('Pivot2 console store & registries', () => {
           },
         },
         dispatch: noopDispatch,
-        theme: 'light-frost',
+        theme: 'light',
       }),
     )
     expect(settingsHtml).toContain('并发上限')
-    // SA-45 rework: Multica AppearanceTab IA (mode segment + ThemeSwatch), not six-card grid
+    // Single Orca monochrome mode toggle (light / dark / system) without extra themes
     expect(settingsHtml).toContain('mc-segmented')
     expect(settingsHtml).toContain('跟随系统')
-    expect(settingsHtml).toContain('data-theme-swatch')
-    expect(settingsHtml).toContain('霜玻璃')
-    expect(settingsHtml).toContain('导入主题')
+    expect(settingsHtml).not.toContain('data-theme-swatch')
+    expect(settingsHtml).not.toContain('霜玻璃')
+    expect(settingsHtml).not.toContain('界面材质')
     expect(settingsHtml).not.toContain('appearance-card__name')
 
     const shellHtml = renderToStaticMarkup(createElement(AppShell))
@@ -174,7 +174,7 @@ describe('Pivot2 console store & registries', () => {
     expect(shellHtml).not.toContain('class="topbar__search"')
     expect(shellHtml).not.toContain('role="tablist"')
     const settingsState = { ...INITIAL_STATE, settings: { paused: false, model: null, model_catalog: { state: 'unverified' as const, models: [], checked_at: null, message: '尚未刷新' }, model_console: { state: 'unconfigured' as const, embed_url: null, open_url: null, message: '' }, ui_schema: [], channels: [] } }
-    const viewProps = { view: settingsState, dispatch: noopDispatch, theme: 'light-frost' as const }
+    const viewProps = { view: settingsState, dispatch: noopDispatch, theme: 'light' as const }
     const verify = async () => ({ state: 'blocked' as const, embed_url: null, open_url: null, message: 'blocked' })
     // ONE top-level dialog: one title, one close, one backdrop, one aria-modal.
     const collapsed = renderToStaticMarkup(createElement(WorkbenchModal, { ...viewProps, onVerify: verify, onClose: () => undefined, onOpenModelSettings: () => undefined }))

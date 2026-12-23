@@ -166,9 +166,12 @@ describe('B5 · no mid-word Latin breaks and no CJK single-character wraps', () 
 })
 
 describe('B6 · true column FLIP and stable card identity', () => {
-  it('enables Motion layout on col-wrap with the shared 240ms ease rhythm', () => {
-    expect(stageSource).toContain("layout={reduce ? false : 'position'}")
-    expect(stageSource).toContain('transition={reduce ? { duration: 0 } : columnLayoutTransition}')
+  it('settles column drops from live visual centers without replaying layout swaps', () => {
+    const columns = readFileSync(new URL('../src/features/mission/useBoardColumns.ts', import.meta.url), 'utf8')
+    expect(stageSource).toContain('<BoardColumnMotion')
+    expect(stageSource).not.toContain("layout={reduce ? false : 'position'}")
+    expect(columns).toContain('captureVisualCenters')
+    expect(columns).toContain('queueSettle(state.id)')
     // SA-33: column reorder settles with the copied drop timing (170ms, UI_EASE_OUT).
     expect(columnLayoutTransition.layout).toEqual({ duration: 0.17, ease: UI_EASE_OUT })
     expect(columnLayoutTransition.x).toEqual({ duration: 0 })

@@ -1,5 +1,5 @@
-/* Material is separate from the light palette and the current colour mode.
-   Use the existing --p2-* roles so portals and lazy pages inherit the same surface. */
+/* Single Orca-aligned monochrome palette (light & dark), ported from pivot-preview / e64e37c3.
+   Use the shared --p2-* roles so portals and lazy pages inherit the same neutral surface. */
 :root {
   --p2-switch-shadow: 0 1px 2px rgb(0 0 0 / 20%);
   --p2-card-shadow: 0 1px 2px rgb(0 0 0 / 6%);
@@ -7,169 +7,72 @@
 }
 
 :root[data-material] {
-  --p2-bg: #f8f9fc;
-  --p2-surface: #fff;
-  --p2-subtle: #f1f4f9;
-  --p2-hover: #e9eef6;
-  --p2-selected: #e1ebff;
-  --p2-lane: #edf1f7;
-  --p2-border: #d7dfeb;
-  --p2-ink: #17243b;
-  --p2-muted: #51627c;
-  --p2-icon: #42546d;
-  --p2-primary: #265bcc;
-  --p2-on-primary: #fff;
-  --p2-accent: #174fb8;
-  --p2-ring: #2965d8;
+  --p2-bg: #fafafa;
+  --p2-surface: #ffffff;
+  --p2-subtle: #f5f5f5;
+  --p2-hover: #eeeeee;
+  --p2-selected: #e5e5e5;
+  --p2-lane: #f4f4f4;
+  --p2-border: #e5e5e5;
+  --p2-ink: #171717;
+  --p2-muted: #666666;
+  --p2-icon: #4a4a4a;
+  --p2-primary: #111111;
+  --p2-on-primary: #ffffff;
+  --p2-accent: #4a4a4a;
+  --p2-ring: #525252;
   --p2-ok: #176b59;
   --p2-wait: #895114;
   --p2-danger: #b52d3c;
   --p2-stroke: 1.8;
   --p2-radius: 8px;
-  --p2-card-radius: 12px;
-  --p2-panel-radius: 16px;
-  --p2-bubble: color-mix(in srgb, var(--p2-accent) 7%, var(--p2-surface));
+  --p2-card-radius: 10px;
+  --p2-panel-radius: 12px;
+  --p2-bubble: color-mix(in srgb, var(--p2-ink) 5%, var(--p2-surface));
   --p2-ease: cubic-bezier(.2, .7, .2, 1);
   --p2-composer-shadow: 0 2px 6px -2px #0000000e, 0 6px 20px -10px #0000001c;
   --p2-divider: color-mix(in srgb, var(--p2-border) 72%, var(--p2-surface));
   --p2-field-edge: color-mix(in srgb, var(--p2-ink) 10%, var(--p2-border));
+  --p2-focus-edge: color-mix(in srgb, var(--p2-ink) 24%, var(--p2-border));
   --p2-card-edge: color-mix(in srgb, var(--p2-border) 78%, var(--p2-surface));
   --p2-sidebar: color-mix(in srgb, var(--p2-subtle) 54%, var(--p2-surface));
   --p2-pressed: color-mix(in srgb, var(--p2-ink) 8%, var(--p2-hover));
   --p2-scroll-thumb: color-mix(in srgb, var(--p2-muted) 40%, transparent);
   --p2-bubble-radius: 14px;
-  --p2-card-shadow: 0 1px 2px #1429450a, 0 4px 12px -6px #14294514;
+  --p2-card-shadow: none;
   --p2-popup-shadow: 0 16px 42px -10px #00000030, 0 2px 6px #0000000c, inset 0 1px 0 #ffffff80;
   --p2-floating: var(--p2-surface);
   --p2-blur: none;
   --p2-response: 145ms;
-  --p2-selection-ink: var(--p2-accent);
+  --p2-selection-ink: var(--p2-ink);
   /* Shared text and edge roles keep portals and lazy settings views aligned. */
   --p2-text-primary: var(--p2-ink);
   --p2-text-secondary: var(--p2-muted);
   --p2-edge-subtle: color-mix(in srgb, var(--p2-border) 78%, transparent);
 }
-:root[data-material="B"] {
-  --p2-bg: #fff;
-  --p2-subtle: #f6f6f5;
-  --p2-hover: #ededeb;
-  --p2-selected: #e6e7e5;
-  --p2-lane: #f6f6f5;
-  --p2-ink: #1e211f;
-  --p2-muted: #60645f;
-  --p2-border: #dcddda;
-  --p2-primary: #232524;
-  --p2-bubble: var(--p2-subtle);
-  --p2-card-edge: var(--p2-border);
-  --p2-accent: #50545b;
-  --p2-ring: var(--p2-accent);
-  --p2-ok: #246a53;
-  --p2-wait: #89531e;
-  --p2-danger: #aa3137;
-  --p2-selection-ink: var(--p2-ink);
-  --p2-radius: 5px;
-  --p2-card-radius: 8px;
-  --p2-panel-radius: 10px;
-  --p2-bubble-radius: 8px;
-  --p2-stroke: 1.7;
-  --p2-composer-shadow: none;
-  --p2-card-shadow: none;
-  --p2-popup-shadow: 0 1px 2px #0000000d, 0 7px 19px #12151112;
-  --p2-response: 110ms;
-}
-:root[data-material="C"] {
-  --p2-bg: #fdfcf9;
-  --p2-subtle: #f3f2ed;
-  --p2-hover: #ebece5;
-  --p2-selected: #dfebe5;
-  --p2-lane: #f1f1eb;
-  --p2-ink: #1f2d29;
-  --p2-muted: #5d6b65;
-  --p2-border: #e1e4dd;
-  --p2-primary: #2f5f53;
-  --p2-accent: #35695c;
-  --p2-ring: var(--p2-accent);
-  --p2-ok: #20705a;
-  --p2-wait: #8b5615;
-  --p2-danger: #b23836;
-  --p2-radius: 12px;
-  --p2-card-radius: 16px;
-  --p2-panel-radius: 20px;
-  --p2-bubble-radius: 18px 18px 6px 18px;
-  --p2-bubble: color-mix(in srgb, var(--p2-accent) 9%, var(--p2-surface));
-  --p2-stroke: 1.9;
-  --p2-card-shadow: none;
-  --p2-popup-shadow: 0 12px 40px #32291b1a, 0 2px 8px #37281309;
-  --p2-response: 175ms;
-}
 :root.dark[data-material] {
-  --p2-bg: #10151e;
+  --p2-bg: #0a0a0a;
   --p2-composer-shadow: 0 2px 10px #0002;
   --p2-scrim: rgb(0 0 0 / 55%);
   --p2-card-edge: var(--p2-border);
   --p2-card-shadow: inset 0 1px 0 #ffffff04, 0 2px 4px #0001;
-  --p2-surface: #1d2635;
-  --p2-subtle: #18202d;
-  --p2-hover: #273346;
-  --p2-selected: #223c62;
-  --p2-lane: #151d29;
-  --p2-ink: #edf3ff;
-  --p2-muted: #b2c0d7;
-  --p2-icon: #c4d0e4;
-  --p2-border: #334157;
-  --p2-primary: #92baff;
-  --p2-on-primary: #0d2246;
-  --p2-accent: #9dc3ff;
-  --p2-ring: #8db7ff;
+  --p2-surface: #111111;
+  --p2-subtle: #171717;
+  --p2-hover: #1c1c1c;
+  --p2-selected: #262626;
+  --p2-lane: #0f0f0f;
+  --p2-ink: #eeeeee;
+  --p2-muted: #a3a3a3;
+  --p2-icon: #c4c4c4;
+  --p2-border: #262626;
+  --p2-primary: #ffffff;
+  --p2-on-primary: #0a0a0a;
+  --p2-accent: #d4d4d4;
+  --p2-ring: #d4d4d4;
   --p2-ok: #83dcb5;
   --p2-wait: #ffca83;
   --p2-danger: #ff9c9b;
   --p2-popup-shadow: 0 12px 40px #0004, 0 1px 4px #0002, inset 0 1px 0 #ffffff0a;
-}
-:root.dark[data-material="B"] {
-  --p2-bg: #181918;
-  --p2-composer-shadow: none;
-  --p2-card-shadow: none;
-  --p2-surface: #252624;
-  --p2-subtle: #1e201e;
-  --p2-hover: #333533;
-  --p2-selected: #393c39;
-  --p2-lane: #1c1e1c;
-  --p2-ink: #f6f6f4;
-  --p2-muted: #babeb8;
-  --p2-border: #3b3e3a;
-  --p2-primary: #f5f5f1;
-  --p2-on-primary: #1d211e;
-  --p2-accent: #d4d4d4;
-  --p2-ring: var(--p2-accent);
-  --p2-selection-ink: var(--p2-ink);
-  --p2-popup-shadow: 0 6px 18px #0003;
-}
-:root.dark[data-material="C"] {
-  --p2-bg: #18201e;
-  --p2-card-shadow: 0 1px 3px #0002;
-  --p2-surface: #252e2b;
-  --p2-subtle: #202724;
-  --p2-hover: #35443e;
-  --p2-selected: #2b4b41;
-  --p2-lane: #1e2623;
-  --p2-ink: #f5f5ef;
-  --p2-muted: #bfc8c4;
-  --p2-border: #414c48;
-  --p2-accent: #a9c5b9;
-  --p2-ring: var(--p2-accent);
-  --p2-primary: #b4d0c4;
-  --p2-on-primary: #10251e;
-}
-:root:not(.dark)[data-theme="light-paper"] {
-  --p2-bg: var(--theme-paper-canvas);
-  --p2-lane: color-mix(in srgb, var(--p2-ink) 5%, var(--p2-bg));
-  --p2-ink: var(--theme-paper-ink);
-}
-:root:not(.dark)[data-theme="light-pure"] {
-  --p2-bg: var(--theme-pure-canvas);
-  --p2-lane: color-mix(in srgb, var(--p2-ink) 4%, var(--p2-bg));
-  --p2-ink: var(--theme-pure-ink);
 }
 
 /* The reading and typing surfaces stay opaque, including when a popup overlaps them. */
@@ -217,9 +120,6 @@
   border-radius: var(--p2-bubble-radius);
   color: var(--p2-ink);
 }
-:root[data-material="B"] :is([data-chat-bubble], .daily-column article[data-role=user] > div > div) {
-  box-shadow: inset 0 0 0 1px var(--p2-border);
-}
 :root[data-material] :is([data-orca-chat-panel] [data-composer-field], .daily) .native-chat-composer-card,
 :root[data-material] .mc-panel .quick-dispatch {
   background: var(--p2-surface);
@@ -227,9 +127,6 @@
   transition: box-shadow var(--p2-response) var(--p2-ease), border-color var(--p2-response) var(--p2-ease);
   border-color: var(--p2-field-edge);
   border-radius: var(--p2-card-radius);
-}
-:root[data-material="C"] :is(.native-chat-composer-card, .mc-panel .quick-dispatch):not(:focus-within) {
-  background: var(--p2-subtle);
 }
 :root[data-material] .mc-panel .quick-dispatch:has(textarea:focus) {
   border-color: var(--p2-ring, var(--focus-ring));
@@ -267,17 +164,6 @@
   box-shadow: var(--p2-card-shadow);
   background: var(--p2-surface);
 }
-:root[data-material="B"] [data-mc=settings] .mc-segmented__indicator {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: inset 0 -2px var(--p2-ink);
-}
-:root[data-material="C"] [data-mc=settings] .mc-segmented__indicator { background: var(--p2-selected); }
-:root[data-material] [data-mc=settings] .mc-material-choice {
-  font-size: 13px;
-  padding-inline: 14px;
-  min-height: 30px;
-}
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   :root[data-material] :is(.mc-row, .settings-nav-item, .mc-display__action, .pl-action, .mc-btn, .pivot-btn) {
     transition: background-color var(--p2-response) var(--p2-ease), color var(--p2-response) var(--p2-ease);
@@ -290,9 +176,6 @@
     min-height: var(--p2-row-height);
     padding-block: var(--p2-row-y);
   }
-}
-@media (max-width: 767px), (pointer: coarse) {
-  :root[data-material] [data-mc=settings] .mc-material-choice { padding-inline: 4px; min-height: 40px; }
 }
 :root[data-material][data-contrast=high] {
   --p2-card-edge: var(--p2-border);
@@ -318,7 +201,7 @@
  * Reuses the material roles above so light/dark/high-contrast stay in sync.
  * No layout geometry, no palette table changes, no hard-coded colours. */
 
-/* One continuous 2px ring on the rounded Super Agent shell. The textarea never
+/* Subtle hairline focus edge on the rounded Super Agent shell. The textarea never
  * paints its own square outline; toolbar buttons keep their keyboard ring. */
 :root [data-mc="global-super-agent-drawer"] [data-mc="comment-composer"] {
   background: var(--p2-surface, var(--ds-surface));
@@ -327,12 +210,12 @@
 }
 @supports selector(:has(*)) {
   :root [data-mc="global-super-agent-drawer"] [data-mc="comment-composer"]:has([data-mc="comment-composer-input"]:focus) {
-    border-color: var(--p2-ring, var(--focus-ring));
-    box-shadow: 0 0 0 2px var(--p2-ring, var(--focus-ring));
+    border-color: var(--p2-focus-edge, var(--p2-border));
+    box-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 0 0 1px color-mix(in srgb, var(--p2-ink) 5%, transparent);
   }
   :root[data-material] :is([data-orca-chat-panel] [data-composer-field], .daily) .native-chat-composer-card:has(textarea[data-native-chat-composer-input]:focus) {
-    border-color: var(--p2-ring, var(--focus-ring));
-    box-shadow: 0 0 0 2px var(--p2-ring, var(--focus-ring));
+    border-color: var(--p2-focus-edge, var(--p2-border));
+    box-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 0 0 1px color-mix(in srgb, var(--p2-ink) 5%, transparent);
   }
 }
 :root [data-mc="global-super-agent-drawer"] textarea[data-mc="comment-composer-input"]:is(:focus, :focus-visible),
@@ -373,8 +256,8 @@
   box-shadow: 0 0 0 1px var(--p2-border), var(--p2-card-shadow);
 }
 :root[data-material] .mission-peek__sheet .card-sheet__capsule:focus-within {
-  border-color: var(--p2-ring);
-  box-shadow: 0 0 0 2px var(--p2-ring);
+  border-color: var(--p2-focus-edge, var(--p2-border));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
 }
 :root[data-material] .mission-modal-bar { border-bottom-color: var(--p2-border); background: var(--p2-surface); }
 :root[data-material] .mission-modal-body { background: var(--p2-surface); }

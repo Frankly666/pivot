@@ -167,8 +167,8 @@
   background: color-mix(in srgb, var(--p2-subtle, var(--prefs-wash)) 72%, transparent);
 }
 .agent-fields :is(input, select):focus-visible {
-  border-color: var(--p2-ring, var(--ds-ring));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--p2-ring, var(--ds-ring)) 20%, transparent);
+  border-color: var(--p2-focus-edge, var(--p2-border));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--p2-ink, var(--ds-foreground)) 6%, transparent);
 }
 
 /* Use the available desktop workspace while preserving the existing

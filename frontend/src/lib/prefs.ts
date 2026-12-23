@@ -11,19 +11,11 @@ import { applyAppearance, getAppearanceMode } from './appearance'
 
 const THEME_KEY = 'pivot2.theme'
 
-/** Three switchable light themes. `light` is kept as the legacy alias for frost. */
-export type ThemeMode = 'light-frost' | 'light-paper' | 'light-pure' | 'light'
+/** Single Orca-aligned monochrome palette; light/dark mode lives in lib/appearance.ts. */
+export type ThemeMode = 'light'
 
-/** Old `dark` (and any unknown value) migrates to frost; no dark token switching. */
 export function loadTheme(): ThemeMode {
-  try {
-    const stored = window.localStorage.getItem(THEME_KEY)
-    if (stored === 'light-paper' || stored === 'light-pure') return stored
-    if (stored === 'light') return 'light'
-    return 'light-frost'
-  } catch {
-    return 'light-frost'
-  }
+  return 'light'
 }
 
 export function paintTheme(theme: ThemeMode): void {

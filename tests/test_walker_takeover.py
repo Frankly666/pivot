@@ -70,6 +70,34 @@ def test_walkers_requires_ownership_and_lists_multiple_jobs(database: str, tmp_p
         assert len(cli.get(f"/api/v1/user/tasks/{tid}/walkers").json()) == 2
 
 
+def test_walker_view_exposes_role_parent_and_sorts_dead_last(database: str, tmp_path: Path):
+    settings = _settings(database, tmp_path)
+    with TestClient(create_app(settings)) as cli:
+        tid, jid, _wid, _sec = _fixture(cli, settings)
+        ledger: Ledger = cli.app.state.ledger  # type: ignore[union-attr]
+        with ledger._tx() as db:  # noqa: SLF001 - collaboration metadata fixture
+            db.execute(text("UPDATE jobs SET role_label = '定位翻卡组件', step_id = 'locate', "
+                            "envelope = jsonb_set(envelope, '{goal}', to_jsonb('只读任务，禁止修改任何文件。项目根：/repo。定位组件'::text)) "
+                            "WHERE id = :j"), {"j": jid})
+            db.execute(text(
+                "INSERT INTO jobs (id, task_id, iteration, state, step_id, role_label, parent_job_id, envelope, requires, fencing_token, worker_id, idempotency_key, attempts, created_at, updated_at) "
+                "SELECT 'job_dead_1', task_id, iteration, 'dead', 'locate', '旧重试', NULL, envelope, requires, fencing_token, worker_id, 'wt_dead_1', attempts, created_at + interval '1 second', updated_at "
+                "FROM jobs WHERE id = :j"
+            ), {"j": jid})
+            db.execute(text(
+                "INSERT INTO jobs (id, task_id, iteration, state, step_id, role_label, parent_job_id, envelope, requires, fencing_token, worker_id, idempotency_key, attempts, created_at, updated_at) "
+                "SELECT 'job_child_1', task_id, iteration, 'done', 'verify', '核查版本限制', :p, envelope, requires, fencing_token, worker_id, 'wt_child_1', attempts, created_at, updated_at "
+                "FROM jobs WHERE id = :j"
+            ), {"j": jid, "p": jid})
+        got = cli.get(f"/api/v1/user/tasks/{tid}/walkers").json()
+        assert [row["job_id"] for row in got][-1] == "job_dead_1"
+        child = next(row for row in got if row["job_id"] == "job_child_1")
+        assert child["role_label"] == "核查版本限制"
+        assert child["step_id"] == "verify"
+        assert child["parent_job_ids"] == [jid]
+        assert child["goal_hint"] == "定位组件"
+
+
 def test_terminal_ticket_ws_and_delete(database: str, tmp_path: Path):
     settings = _settings(database, tmp_path)
     with TestClient(create_app(settings)) as cli:

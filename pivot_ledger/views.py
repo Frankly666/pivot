@@ -106,22 +106,38 @@ def _snapshot_tasks(db: Session, session_id: str) -> list[S.Task]:
     return list(db.scalars(stmt.order_by(case((active, S.Task.priority), else_=4), *latest)).all())
 
 
+def preferences(db: Session) -> dict[str, Any]:
+    rows = db.scalars(select(S.Setting).where(S.Setting.namespace == "preference")).all()
+    return {row.key: (row.value or {}).get("value") for row in rows}
+
+
+def recent_messages(db: Session, session_id: str) -> list[dict[str, Any]]:
+    msgs = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.role != "wake")
+                      .order_by(desc(S.Message.created_at)).limit(40)).all()
+    return [msg_to_view(m).model_dump(mode="json") for m in reversed(msgs)]
+
+
+def user_messages(db: Session, session_id: str) -> list[dict[str, Any]]:
+    rows = recent_messages(db, session_id)
+    _project_retries(db, session_id, rows)
+    return rows
+
+
 def snapshot(db: Session, session_id: str) -> dict[str, Any]:
-    msgs = list(db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.role != "wake").order_by(desc(S.Message.created_at)).limit(40)).all())
-    msgs.reverse()
+    msgs = recent_messages(db, session_id)
     tasks = _snapshot_tasks(db, session_id)
     gates = list(db.scalars(select(S.Gate).where(S.Gate.state == "open", S.Gate.session_id == session_id).order_by(desc(S.Gate.created_at))).all())
     active = db.scalars(select(S.Message).where(S.Message.session_id == session_id, S.Message.role == "user", S.Message.status.in_(("pending", "processing"))).order_by(S.Message.created_at)).first()
     rt = db.get(S.Setting, ("runtime", "paused"))
     paused = bool((rt.value or {}).get("paused", False)) if rt else False
-    prefs = list(db.scalars(select(S.Setting).where(S.Setting.namespace == "preference")).all())
+    prefs = preferences(db)
     return {
         "session_id": session_id, "paused": paused,
         "active_turn": {"turn_id": active.turn_id, "status": active.status, "message_id": active.id} if active else None,
-        "messages": [msg_to_view(m).model_dump(mode="json") for m in msgs],
+        "messages": msgs,
         "tasks": [task_to_view(t).model_dump(mode="json") for t in tasks],
         "gates": [gate_to_view(g).model_dump(mode="json") for g in gates],
-        "preferences": {p.key: (p.value or {}).get("value") for p in prefs},
+        "preferences": prefs,
     }
 
 
@@ -149,12 +165,12 @@ def get_task(db: Session, task_id: str, session_id: str | None = None) -> dict[s
         j = jobs.get(e.job_id)
         if not j:
             return {}
-        payload = event_payload(e)
+        payload = payloads[e.id]
         equipment = [{'kind':r['kind'],'slug':r['slug']} for r in j.envelope.get('equipment',[])]
         return {'gate_id':payload.get('gate_id') if payload.get('gate_id') in opened else None,'job_id':j.id,'step_id':e.step_id or j.step_id,'branch_id':e.branch_id or j.id,
                 'equipment':equipment if e.kind=='job_leased' else [],'role_label':j.role_label,
                 'artifact_sha256':payload.get('sha256')}
-    evs = list(db.scalars(select(S.Event).where(S.Event.task_id == task_id, S.Event.kind != STAGED_KIND).order_by(S.Event.occurred_at)).all())
+    evs = list(db.scalars(select(S.Event).where(S.Event.task_id == task_id, S.Event.kind != STAGED_KIND).order_by(S.Event.occurred_at, S.Event.id)).all())
     gates = list(db.scalars(select(S.Gate).where(S.Gate.task_id == task_id).order_by(desc(S.Gate.created_at))).all())
     payloads = {e.id: event_payload(e) for e in evs}
     return {
@@ -187,7 +203,7 @@ def list_workers(db: Session) -> list[dict[str, Any]]:
 def _format_task_line(t: S.Task) -> str:
     parts = [f"[{t.id}]({t.state}/{t.plugin}/P{t.priority}) {t.goal[:80]}"]
     if t.latest_result:
-        parts.append(f"结果:{t.latest_result[:80]}")
+        parts.append(f"结果:{t.latest_result[:240]}")
     if t.blocker:
         parts.append(f"阻塞:{t.blocker[:80]}")
     if t.next_action:

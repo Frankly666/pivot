@@ -8,6 +8,8 @@ import { lazy, Suspense, useSyncExternalStore, useCallback, useEffect, useLayout
 import { PriorityPicker, type PrioritySelection } from './PriorityPicker'
 import { createChatDrafts } from './chatDrafts'
 import { privateCommand, reviewDraft } from '../../lib/capabilityDraft'
+import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
+import { isPlainEnterSubmit } from './keyboardIntent'
 import { type KernelTransport } from '../../lib/transport'
 import { isCloud } from '../../lib/cloud'
 import { registerGlobalComposerFocus, restoreGlobalDispatchFocus } from './globalDispatch'
@@ -185,6 +187,10 @@ export interface ComposerContext {
   turnId?: string | null
   onReconnect?: () => void
   daily?: string
+  modeControl?: React.ReactNode
+  modePlaceholder?: string
+  modeAriaLabel?: string
+  conversationModelControl?: React.ReactNode
   choice?: WorkerChoice
   transport: KernelTransport
   scope: string
@@ -286,6 +292,10 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
   }, [fitDraft])
   async function upload(file: File) {
     if (!composer || disabled || inputDisabled) return
+    if (drafts.read(scope).files.length >= 4) {
+      drafts.update(scope, { error: '最多添加 4 个附件。' })
+      return
+    }
     if (imagesOnly && !dailyImageFile(file)) {
       drafts.update(scope, { error: '云端 Daily 仅支持 PNG/JPEG 图片附件。' })
       return
@@ -349,11 +359,14 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
   const left: readonly ComposerControl[] = composer ? [
     { id: 'attach', content: <button type="button" disabled={disabled || command !== null || intent !== null || isPrivate} aria-label="上传附件" title={imagesOnly ? '上传 PNG/JPEG 图片' : '上传图片或文档'}
       className="pivot-attach" onClick={() => fileRef.current?.click()}><Paperclip size={16} /></button> },
+    ...(composer.modeControl ? [{ id: 'mode', content: composer.modeControl }] : []),
     ...(priority ? [{ id: 'priority', content: <PriorityPicker automatic label="本次任务优先级" disabled={disabled} {...priority} /> }] : []),
   ] : []
-  const right: readonly ComposerControl[] = composer?.choice ? [
+  const right: readonly ComposerControl[] = composer?.conversationModelControl ? [
+    { id: 'conversation-model', content: composer.conversationModelControl },
+  ] : composer?.choice ? [
     { id: 'model', content:
-      <Suspense fallback={<span role="status" className="task-model">读取模型…</span>}>
+      <Suspense fallback={<SurfacePlaceholder variant="inline" label="读取模型…" className="task-model" />}>
         <WorkerModel choice={composer.choice} offline={offline} />
       </Suspense> },
   ] : []
@@ -400,7 +413,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
                 : scheduleBlocked ? '计划不能携带附件，请先移除附件。草稿未发送。'
                   : '先核对计划，不派发任务。优先级和模型选择保留。'}
             </p>}
-            {schedule && canSchedule && <Suspense fallback={<span role="status">正在打开计划…</span>}>
+            {schedule && canSchedule && <Suspense fallback={<SurfacePlaceholder variant="pill" label="正在打开计划…" />}>
               <ScheduleDialog seed={schedule.seed} onClose={saved => {
                 openSchedule(undefined)
                 if (saved && drafts.read(scope).text === schedule.text) drafts.update(scope, { text: '' })
@@ -411,7 +424,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
               {canPackage ? '沉淀为技能 · 不发消息，不带附件' : '此命令仅用于全局或任务对话，当前草稿不会发送。'}
             </p>}
             {machineOpen && composer?.machineOperation && <MachineOperationPanel context={composer.machineOperation} onClose={() => setMachineOpen(false)} />}
-            {composer && canPackage && workshop?.scope === scope && <Suspense fallback={<span role="status">正在打开工具箱…</span>}>
+            {composer && canPackage && workshop?.scope === scope && <Suspense fallback={<SurfacePlaceholder variant="pill" label="正在打开工具箱…" />}>
               <ToolboxDialog api={composer.transport} start="command" steps={workshop.steps} onClose={() => {
                 openWorkshop(undefined)
                 requestAnimationFrame(() => textarea.current?.focus({ preventScroll: true }))
@@ -430,15 +443,32 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
                   onCompositionStart={() => { composing.current = true }}
                   onCompositionEnd={() => { composing.current = false }}
                   onBlur={() => { composing.current = false }}
+                  onPaste={event => {
+                    // Keep ordinary text paste and IME untouched. Only handle
+                    // clipboard entries that are real files, never file names
+                    // or browser-generated HTML snippets.
+                    const files = Array.from(event.clipboardData?.files ?? []).filter(file => file.size > 0)
+                    if (!files.length || !composer || disabled || inputDisabled) return
+                    event.preventDefault()
+                    const room = Math.max(0, 4 - drafts.read(scope).files.length)
+                    if (!room) { drafts.update(scope, { error: '最多添加 4 个附件。' }); return }
+                    void files.slice(0, room).reduce((chain, file) => chain.then(() => upload(file)), Promise.resolve())
+                  }}
                   onKeyDown={(event) => {
                     if (disabled || inputDisabled) return
-                    if (event.key === 'Enter' && !event.shiftKey && !composing.current &&
-                      !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && event.keyCode !== 229) {
+                    if (isPlainEnterSubmit({
+                      key: event.key,
+                      shiftKey: event.shiftKey,
+                      repeat: event.repeat,
+                      isComposing: event.nativeEvent.isComposing,
+                      composing: composing.current,
+                      keyCode: event.keyCode || event.nativeEvent.keyCode,
+                    })) {
                       event.preventDefault()
-                      if (!event.repeat) void send()
+                      void send()
                     }
                   }}
-                  aria-label={composer?.daily ? '输入问题' : global ? '发起对话' : '追问任务'} placeholder={composer?.daily ? (imagesOnly ? '输入问题，或添加 PNG/JPEG 图片…' : '输入问题，或添加一份资料…') : global ? '描述目标，或附上资料…' : '补充要求或追问结果…'}
+                  aria-label={composer?.modeAriaLabel ?? (composer?.daily ? '输入问题' : global ? '发起对话' : '追问任务')} placeholder={composer?.modePlaceholder ?? (composer?.daily ? (imagesOnly ? '输入问题，或添加 PNG/JPEG 图片…' : '输入问题，或添加一份资料…') : global ? '描述目标，或附上资料…' : '补充要求或追问结果…')}
                   className="w-full bg-transparent px-2 py-1 text-sm outline-none min-h-12 max-h-[calc(8lh+0.5rem)] text-chat-foreground-strong placeholder:text-chat-foreground-faint overflow-y-auto scrollbar-sleek resize-none" />
               </div>
               <div className="orca-controls flex flex-wrap items-center gap-2 pt-0.5">

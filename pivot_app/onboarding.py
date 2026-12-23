@@ -20,22 +20,18 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-KNOWN_CLASSES: tuple[str, ...] = ("claude-code", "codex", "pi", "cursor")
-MAGPIE_AGENTS = {"claude-code": "claude", "codex": "codex", "pi": "pi", "cursor": "cursor"}
+from pivot_app.executor_catalog import DEFAULT_EXECUTORS
+
+KNOWN_CLASSES: tuple[str, ...] = DEFAULT_EXECUTORS.ids()
+MAGPIE_AGENTS = DEFAULT_EXECUTORS.magpie_agents()
 DEFAULT_MODEL = "workbuddy/hy4std"
 FALLBACK_MODEL = "workbuddy/hy4flash"
 JOIN_CODE_TTL_S = 1800
 MAX_ACTIVE_JOIN_CODES = 5
 ROOT = Path(__file__).resolve().parents[1]
 
-CLASS_LABELS = {"claude-code": "Claude Code", "codex": "Codex", "pi": "Pi", "cursor": "Cursor CLI"}
-CLASS_VERSION_CHECKS = {
-    "claude-code": "claude --version",
-    "codex": "codex --version",
-    "pi": "pi --version",
-    # `cursor-agent --version` is the CLI shipped by Cursor; the `cursor` GUI binary is not a CLI.
-    "cursor": "cursor-agent --version",
-}
+CLASS_LABELS = DEFAULT_EXECUTORS.labels()
+CLASS_VERSION_CHECKS = DEFAULT_EXECUTORS.version_checks()
 
 _REMOTE_TEMPLATE = """你是这台远程 macOS 或 Linux 机器上的配置助手。请把这台机器接入 Pivot2 的执行机体系。模型线路与控制面本机统一：都经这台机器自己的 Magpie 网关（127.0.0.1:3425）。不要单独登录 Claude Code、Codex 或 Pi（不要执行 /login，不要绑定厂商官方账号），也不要改接其它模型网关。
 
@@ -292,8 +288,8 @@ def render_bootstrap_script() -> str:
 # remains job-isolation only and is NOT used by this Settings path. Never guide /login.
 
 MODEL_LABELS: dict[str, str] = {
-    "workbuddy/hy4std": "混元4 标准",
-    "workbuddy/hy4flash": "混元4 快速",
+    "workbuddy/hy4std": "hy4std",
+    "workbuddy/hy4flash": "hy4flash",
 }
 
 LOCAL_WORKER_STATE = Path.home() / ".config" / "pivot2" / "worker"
@@ -327,10 +323,6 @@ def friendly_model_label(model: str) -> str:
             break
     if rest in MODEL_LABELS:
         return MODEL_LABELS[rest]
-    if rest in {"hy4std"}:
-        return "混元4 标准"
-    if rest in {"hy4flash"}:
-        return "混元4 快速"
     if "/" in raw and rest == raw:
         return "自定义模型"
     return rest or "自定义模型"

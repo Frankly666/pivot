@@ -40,13 +40,15 @@
   flex: none;
   min-height: 40px;
   margin-bottom: -1px;
-  padding: 0 2px;
+  padding: 0 4px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--p2-muted);
   font: 500 14px/1.2 var(--p2-font, var(--font-sans, system-ui, sans-serif));
   cursor: pointer;
+  transition: color var(--p2-response, 145ms) var(--p2-ease, ease),
+    border-color var(--p2-response, 145ms) var(--p2-ease, ease);
 }
 
 .plugin-library .pl-tabs button[aria-selected='true'] {
@@ -99,12 +101,13 @@
   background: var(--p2-surface);
   color: var(--p2-muted);
   font-size: 12px;
+  transition: border-color var(--p2-response, 145ms) var(--p2-ease, ease),
+    box-shadow var(--p2-response, 145ms) var(--p2-ease, ease);
 }
 
 .plugin-library .pl-search:focus-within {
-  border-color: var(--p2-ring, var(--p2-accent));
-  outline: 2px solid var(--p2-ring, var(--p2-accent));
-  outline-offset: -2px;
+  border-color: var(--p2-focus-edge, var(--p2-border));
+  box-shadow: none;
 }
 
 .plugin-library .pl-search > svg.lucide {
@@ -123,6 +126,11 @@
   background: transparent;
   color: var(--p2-ink);
   font: 400 13px/1.4 var(--p2-font, var(--font-sans, system-ui, sans-serif));
+}
+
+.plugin-library .pl-search input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .plugin-library .pl-search input::placeholder { color: var(--p2-muted); opacity: 1; }
@@ -151,10 +159,11 @@
   align-items: center;
   gap: 12px;
   min-height: 56px;
-  padding: 12px 16px;
+  padding: 13px 16px;
   cursor: pointer;
   list-style: none;
   -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease);
 }
 
 .plugin-library .pl-list summary::-webkit-details-marker { display: none; }
@@ -185,6 +194,7 @@
   flex: none;
   max-width: 32%;
   padding: 2px 8px;
+  border: 1px solid var(--p2-divider, var(--p2-border));
   border-radius: 999px;
   background: var(--p2-subtle);
   color: var(--p2-muted);
@@ -222,6 +232,7 @@
 
 .plugin-library .pl-info code {
   padding: 1px 5px;
+  border: 1px solid var(--p2-divider, var(--p2-border));
   border-radius: 5px;
   background: var(--p2-subtle);
 }
@@ -377,5 +388,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .plugin-library .pl-tabs button,
+  .plugin-library .pl-search,
+  .plugin-library .pl-list summary,
   .plugin-library .pl-list summary > svg.lucide { transition: none; }
 }

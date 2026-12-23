@@ -178,18 +178,24 @@ class OwnerAccess:
         if len(self.attempts) >= 8:
             return Response(status_code=429, headers={"Retry-After": "60"})
         self.attempts.append(now)
-        if mode == "password":
-            actual = await asyncio.to_thread(_derive, body.get("current", ""), self.data["salt"])
-            if not hmac.compare_digest(self.data["hash"], actual):
-                return Response(status_code=401)
-        elif mode == "claim" or action == "pair":
-            code = body.get("code", "")
-            minute = int(time() // 60)
-            if not any(hmac.compare_digest(code.encode(), _code(self.key, self.data["nonce"], m).encode())
-                       for m in range(minute - 9, minute + 1)):
-                return Response(status_code=401)
+        if not await self._verify_proof(mode, action, body):
+            return Response(status_code=401)
         if device and not device.active:
             return Response(status_code=403)
+        return await self._issue_session(device, action, password)
+
+    async def _verify_proof(self, mode, action, body):
+        if mode == "password":
+            actual = await asyncio.to_thread(_derive, body.get("current", ""), self.data["salt"])
+            return hmac.compare_digest(self.data["hash"], actual)
+        if mode == "claim" or action == "pair":
+            code = body.get("code", "")
+            minute = int(time() // 60)
+            return any(hmac.compare_digest(code.encode(), _code(self.key, self.data["nonce"], m).encode())
+                       for m in range(minute - 9, minute + 1))
+        return True
+
+    async def _issue_session(self, device, action, password):
         token = secrets.token_urlsafe(32)
         digest = _digest(token)
         lifetime = LIFETIME

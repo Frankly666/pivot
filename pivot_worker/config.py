@@ -50,6 +50,7 @@ class WorkerConfig:
     fallback_model: str = ""
     managed_gateway_url: str = ""
     managed_claude_bin: str = ""
+    managed_bins: dict[str, str] = field(default_factory=dict)
     project_root: Path | None = None
     projects: dict[str, dict[str, str]] = field(default_factory=dict)
     git_snapshot_paths: dict[str, tuple[str, ...]] = field(default_factory=dict)
@@ -77,6 +78,7 @@ class WorkerConfig:
             fallback_model=str(data.get("fallback_model") or ""),
             managed_gateway_url=str(data.get("managed_gateway_url") or ""),
             managed_claude_bin=str(data.get("managed_claude_bin") or ""),
+            managed_bins={str(k): str(v) for k, v in (data.get("managed_bins") or {}).items() if isinstance(v, str)},
             project_root=Path(data["project_root"]) if data.get("project_root") else None,
             projects=dict(data.get("projects") or {}),
             git_snapshot_paths={key: tuple(paths) for key, paths in (data.get("git_snapshot_paths") or {}).items()

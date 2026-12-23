@@ -67,7 +67,7 @@
 .pivot-brief[data-task-brief] .task-heading > strong {
   overflow: hidden;
   color: var(--brief-ink);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: -.01em;
   line-height: 1.25;
@@ -252,8 +252,8 @@
 .pivot-brief[data-task-brief] .task-action-input::placeholder { color: var(--brief-muted); }
 .pivot-brief[data-task-brief] .task-action-input:focus {
   outline: none;
-  border-color: var(--p2-ring, var(--focus-ring));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--p2-ring, var(--focus-ring)) 18%, transparent);
+  border-color: var(--p2-focus-edge, var(--p2-border));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--p2-ink, currentColor) 6%, transparent);
 }
 .pivot-brief[data-task-brief] .task-action-input:disabled { opacity: .6; cursor: not-allowed; }
 
@@ -304,6 +304,8 @@
 }
 
 .pivot-brief[data-task-brief] .task-reports { display: grid; gap: 8px; }
+.pivot-brief[data-task-brief] .task-reports-fold > summary { cursor: pointer; font-size: 12px; color: var(--brief-muted); padding: 2px 0; }
+.pivot-brief[data-task-brief] .task-reports-fold[open] > .task-reports { margin-top: 6px; }
 
 .pivot-brief[data-task-brief] .task-report { min-width: 0; }
 .pivot-brief[data-task-brief] .task-report .pivot-file {

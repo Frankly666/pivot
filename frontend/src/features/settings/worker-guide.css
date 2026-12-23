@@ -2,17 +2,14 @@
   color: var(--pick-ink);
   background: var(--pick-surface);
   border: 1px solid var(--pick-border);
-  border-radius: var(--p2-card-radius, 10px);
+  border-radius: 14px;
   font-size: 13px;
   line-height: 1.55;
-  padding: 18px 20px 12px;
+  padding: 18px 20px 14px;
   overflow-wrap: anywhere;
 }
-.worker-guide__fields output,
 .worker-guide__fields [data-slot='select-trigger'] {
   min-height: 36px;
-  border: 1px solid var(--pick-border);
-  background: var(--pick-surface);
 }
 .worker-guide header, .worker-guide__actions, .worker-guide ul li {
   display: flex;
@@ -20,25 +17,33 @@
   gap: 8px;
 }
 .worker-guide header, .worker-guide ul li { justify-content: space-between; }
-.worker-guide h2 { font-size: 16px; font-weight: 600; margin: 0; }
-.worker-guide p, .worker-guide small { margin: 0; color: var(--pick-muted); }
+.worker-guide__head-actions { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.worker-guide h2 { font-size: 15px; font-weight: 600; letter-spacing: -0.015em; margin: 0; }
+.worker-guide p, .worker-guide small { margin: 2px 0 0; color: var(--pick-muted); font-size: 12.5px; }
 .worker-guide small { font-size: 12px; }
 .worker-guide button:not([data-slot]) {
-  min-height: var(--pick-control);
+  min-height: 32px;
   padding: 0 12px;
-  border-radius: var(--p2-radius, 7px);
-  font-size: 13px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
   cursor: pointer;
   background: var(--pick-surface);
   color: var(--pick-ink);
   border: 1px solid var(--pick-border);
+  transition: background-color 130ms ease, border-color 130ms ease, opacity 130ms ease;
 }
 .worker-guide header button:not([data-slot]) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: var(--p2-primary, var(--ds-primary));
-  color: var(--p2-on-primary, var(--ds-primary-foreground));
+  background: transparent;
+  color: var(--pick-muted);
+  border-color: var(--pick-border);
+}
+.worker-guide header button.worker-guide__quick-config:not([data-slot]) {
+  background: transparent;
+  color: var(--pick-muted);
   border-color: transparent;
 }
 .worker-guide header button:disabled { cursor: default; opacity: .65; }
@@ -48,31 +53,48 @@
 .worker-guide__fields output {
   display: flex;
   align-items: center;
-  min-height: var(--pick-control);
-  padding-inline: 10px;
-  border-radius: var(--p2-radius, 7px);
-  background: var(--pick-subtle);
+  min-height: 36px;
+  padding-inline: 11px;
+  border: 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--pick-ink) 3.5%, transparent);
   color: var(--pick-ink);
   font-size: 13px;
+  font-weight: 500;
 }
-.worker-guide__result { padding: 12px 14px; border-radius: 9px; background: var(--pick-subtle); }
-.worker-guide__result { border: 1px solid var(--p2-edge-subtle, var(--pick-border)); }
+.worker-guide__result {
+  padding: 13px 15px;
+  border: 0;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--pick-ink) 3%, transparent);
+}
 .worker-guide[data-guide-state=failed] strong { color: var(--p2-danger, var(--ds-destructive)); }
 .worker-guide[data-guide-state=ready] strong { color: var(--p2-ok, var(--pick-ink)); }
-.worker-guide ol, .worker-guide ul { padding: 0; list-style: none; display: grid; gap: 7px; margin: 8px 0 0; }
-.worker-guide ol li { display: grid; grid-template-columns: 16px 54px minmax(0, 1fr); align-items: start; gap: 6px; }
-.worker-guide ol li > span:first-child { display: grid; place-items: center; line-height: 20px; min-height: 20px; font-size: 12px; }
-.worker-guide ol b { font-weight: 550; }
+.worker-guide__result-head { display: flex; align-items: center; gap: 8px; }
+.worker-guide__result-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--p2-wait, #d97706);
+}
+.worker-guide__result[data-tone='ok'] .worker-guide__result-dot { background: var(--p2-ok, #176b59); }
+.worker-guide__result[data-tone='danger'] .worker-guide__result-dot { background: var(--p2-danger, #b52d3c); }
+.worker-guide ol, .worker-guide ul { padding: 0; list-style: none; display: grid; gap: 7px; margin: 10px 0 0; }
+.worker-guide ol li { display: grid; grid-template-columns: 16px 54px minmax(0, 1fr); align-items: start; gap: 8px; font-size: 12.5px; }
+.worker-guide ol li > span:first-child { display: grid; place-items: center; line-height: 20px; min-height: 20px; font-size: 11.5px; color: var(--pick-muted); }
+.worker-guide ol li[data-ok='true'] > span:first-child { color: var(--p2-ok, #176b59); }
+.worker-guide ol b { font-weight: 500; }
 .worker-guide ol li > span:last-child, .worker-guide ul li > span:last-child { color: var(--pick-muted); }
 .worker-guide__actions { margin-top: 12px; flex-wrap: wrap; }
 .worker-guide__actions small { flex: 1 1 180px; }
-.worker-guide details { margin-top: 10px; border-top: 1px solid var(--pick-border); }
-.worker-guide summary { width: fit-content; cursor: pointer; color: var(--pick-muted); padding: 9px 0; font-size: 12px; }
+.worker-guide details { margin-top: 12px; border-top: 1px solid color-mix(in srgb, var(--pick-ink) 6%, transparent); }
+.worker-guide summary { width: fit-content; cursor: pointer; color: var(--pick-muted); padding: 10px 0 2px; font-size: 12px; }
 .worker-guide summary:focus-visible { outline: 2px solid var(--pick-ring); outline-offset: 0; }
 .worker-guide ul { margin-bottom: 8px; }
 @media (hover: hover) {
-  .worker-guide header button:enabled:hover { opacity: .86; }
-  .worker-guide__actions button:not([data-slot]):hover { background: var(--pick-hover); }
+  .worker-guide header button:enabled:hover { background: color-mix(in srgb, var(--pick-ink) 5%, transparent); color: var(--pick-ink); }
+  .worker-guide__actions button:not([data-slot]):hover { background: color-mix(in srgb, var(--pick-ink) 5%, transparent); }
   .worker-guide summary:hover { color: var(--pick-ink); }
 }
 @media (max-width: 767px), (pointer: coarse) {
@@ -85,10 +107,12 @@
   align-items: center;
   min-height: var(--pick-control);
   padding-inline: 10px;
+  border: 1px solid transparent;
   border-radius: 8px;
   background: var(--pick-subtle);
-  color: var(--pick-ink);
+  color: var(--pick-muted);
   font-size: 13px;
+  font-weight: 500;
 }
 .worker-guide__result { padding: 10px; }
 }

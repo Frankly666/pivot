@@ -111,16 +111,19 @@ function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
+const EXECUTOR_ID_RE = /^[a-z][a-z0-9-]{1,39}$/
+
 export function parseExecutorStatus(value: unknown): ExecutorStatus | undefined {
   if (!isRecord(value) || !isDateString(value.checked_at) || !isDateString(value.valid_until)) return undefined
   if (typeof value.state !== 'string' || !EXECUTOR_STATES.includes(value.state as ExecutorState)) return undefined
   const overallState = value.state as ExecutorState
+  const extensible = typeof value.schema_version === 'number' && Number.isSafeInteger(value.schema_version) && value.schema_version >= 2
   let lastReportAt: string | null
   if (value.last_report_at === null) lastReportAt = null
   else if (isDateString(value.last_report_at)) lastReportAt = value.last_report_at
   else return undefined
   if (!isRecord(value.nodes) || !Array.isArray(value.executors)) return undefined
-  if (value.executors.length !== WORKER_CLASSES.length) return undefined
+  if (extensible ? value.executors.length === 0 : value.executors.length !== WORKER_CLASSES.length) return undefined
 
   const nodes = {} as Record<(typeof NODE_COUNT_KEYS)[number], number>
   for (const key of NODE_COUNT_KEYS) {
@@ -134,7 +137,10 @@ export function parseExecutorStatus(value: unknown): ExecutorStatus | undefined 
   const seen = new Set<string>()
   const executors: ExecutorStatusEntry[] = []
   for (const raw of value.executors) {
-    if (!isRecord(raw) || typeof raw.id !== 'string' || !WORKER_CLASSES.includes(raw.id) || seen.has(raw.id)) {
+    if (!isRecord(raw) || typeof raw.id !== 'string' || seen.has(raw.id)) {
+      return undefined
+    }
+    if (extensible ? !EXECUTOR_ID_RE.test(raw.id) : !WORKER_CLASSES.includes(raw.id)) {
       return undefined
     }
     const id = raw.id
@@ -172,7 +178,7 @@ export function parseExecutorStatus(value: unknown): ExecutorStatus | undefined 
       last_report_at: entryLastReport,
     })
   }
-  if (seen.size !== WORKER_CLASSES.length) return undefined
+  if (!extensible && seen.size !== WORKER_CLASSES.length) return undefined
 
   const derivedState: ExecutorState = nodes.total === 0 ? 'unconfigured'
     : executors.some(item => item.state === 'online') ? 'online' : 'partial'

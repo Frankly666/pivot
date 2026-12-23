@@ -34,7 +34,9 @@ def test_timeline_reads_the_existing_detail_endpoint_through_transport() -> None
 def test_inline_report_goes_through_the_registry_and_caps_at_256_kb() -> None:
     renderers = read("registry/renderers.ts")
     assert "views.renderers" in renderers
-    assert re.search(r"kind: 'report', card: lazy\(.*ReportArtifactCard", read("registry/plugins.ts"))
+    plugins_src = read("registry/plugins.ts")
+    assert "ReportArtifactCard" in plugins_src
+    assert re.search(r"kind: 'report', card: lazy\(.*(?:ReportArtifactCard|loadReport)", plugins_src)
     assert "GenericArtifactCard" in renderers
     report = read("features/mission/ReportArtifactCard.tsx")
     assert "REPORT_PREVIEW_BYTES = 256 * 1024" in report

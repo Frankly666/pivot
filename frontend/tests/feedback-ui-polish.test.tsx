@@ -17,9 +17,10 @@ afterEach(() => {
 })
 
 describe('D30 · single continuous focus ring & no square inner outline', () => {
-  it('paints a non-occupying 2px ring on the rounded shell and drops the 3px halo / left stripe', () => {
-    expect(materialsCss).toMatch(/:root \[data-mc="global-super-agent-drawer"\] \[data-mc="comment-composer"\]:has\(\[data-mc="comment-composer-input"\]:focus\) \{[^}]*box-shadow: 0 0 0 2px var\(--p2-ring/)
-    expect(materialsCss).toMatch(/\.native-chat-composer-card:has\(textarea\[data-native-chat-composer-input\]:focus\) \{[^}]*box-shadow: 0 0 0 2px var\(--p2-ring/)
+  it('paints a refined hairline focus edge on the rounded shell and drops the thick halo / left stripe', () => {
+    expect(materialsCss).toMatch(/:root \[data-mc="global-super-agent-drawer"\] \[data-mc="comment-composer"\]:has\(\[data-mc="comment-composer-input"\]:focus\) \{[^}]*border-color: var\(--p2-focus-edge/)
+    expect(materialsCss).toMatch(/\.native-chat-composer-card:has\(textarea\[data-native-chat-composer-input\]:focus\) \{[^}]*border-color: var\(--p2-focus-edge/)
+    expect(materialsCss).not.toContain('box-shadow: 0 0 0 2px var(--p2-ring')
     expect(materialsCss).not.toContain('0 0 0 3px color-mix(in srgb, var(--p2-ring) 12%')
     expect(materialsCss).not.toContain('inset 2px 0 var(--p2-ring)')
     expect(materialsCss).not.toMatch(/button[^,{]*:focus-visible\s*\{[^}]*outline:\s*(none|0)/)

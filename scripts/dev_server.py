@@ -190,7 +190,7 @@ def main() -> int:
         os.environ["PIVOT_DATABASE_URL"] = dsn
         if args.dev:
             admin_token, terminal_cookie = _load_or_create_dev_secrets()
-            os.environ.update(PIVOT_ADMIN_TOKEN=admin_token, PIVOT_TERMINAL_COOKIE=terminal_cookie)
+            os.environ.update(PIVOT_ADMIN_TOKEN=admin_token, PIVOT_TERMINAL_COOKIE=terminal_cookie, PIVOT_TERMINAL_ENABLED="1")
             uvicorn.run("scripts.dev_server:local_app", factory=True, host="127.0.0.1", port=args.port,
                         proxy_headers=False, access_log=False, reload=True, timeout_graceful_shutdown=2,
                         reload_dirs=[str(p) for p in ROOT.glob("pivot_*") if p.is_dir()] + ["scripts"])

@@ -48,7 +48,7 @@ deploy/preview.py deploy/preview_web.py deploy/cloud_service.py deploy/cloud_web
 deploy/magpie-release.lock deploy/release_service.py deploy/prepare_github_update_profile.py
 deploy/initialize_github_update.py
 migrations/env.py migrations/script.py.mako migrations/versions/0001_initial_9_tables.py
-migrations/versions/0002_jobs_available_at.py migrations/versions/0003_scopes.py migrations/versions/0004_perf_indexes.py
+migrations/versions/0002_jobs_available_at.py migrations/versions/0003_scopes.py migrations/versions/0004_perf_indexes.py migrations/versions/0005_claim_index.py
 skills/pivot-super-agent/SKILL.md plugins/input-only.json plugins/portable-readonly.json
 plugins/ide-review-sync/plugin.yaml plugins/ide-review-sync/run.sh
 packaging/install/README.md packaging/install/AGENT-INSTALL.md packaging/install/knot-devcloud-domain.json
@@ -163,7 +163,7 @@ DECLARATION = "packaging/release/foundation-only"
 UPDATE_DECLARATION = "packaging/release/update-baseline"
 COLD_KEYS = ("v source repository repository_id tag commit tree version sequence source_name source_sha256 "
              "source_size foundation schema worker_protocol previous_index_sha256 published_at run_id run_attempt")
-SCHEMA = "0004"
+SCHEMA = "0005"
 WORKER_PROTOCOL = 1
 PIN = "packaging/release/native-previous.json"
 

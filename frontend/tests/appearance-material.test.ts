@@ -43,29 +43,29 @@ async function boot(values: Record<string, string> = {}, blocked = false) {
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules() })
 
 describe('material preferences', () => {
-  it.each(['light-paper', 'light-pure', 'light-frost', 'light'])('keeps %s independent of material and mode', async theme => {
-    const { app, html, data, system, themeColor } = await boot({ 'pivot2.theme': theme })
-    expect(html.dataset).toMatchObject({ material: 'A', theme })
-    expect(data.size).toBe(1)
-    app.setDisplayOption('material', 'C')
+  it('always resolves to the single monochrome theme and tracks light/dark mode', async () => {
+    const { app, html, data, system, themeColor } = await boot({ 'pivot2.theme': 'light-paper', 'pivot2.material': 'C' })
+    expect(html.dataset).toMatchObject({ material: 'A', theme: 'light' })
+    expect(data.size).toBe(2)
     system(false)
     expect(html.style.colorScheme).toBe('light')
     expect(themeColor.setAttribute).toHaveBeenLastCalledWith('content', '#fafafa')
     app.setAppearanceMode('dark')
-    expect(themeColor.setAttribute).toHaveBeenLastCalledWith('content', '#111111')
+    expect(themeColor.setAttribute).toHaveBeenLastCalledWith('content', '#0a0a0a')
     system(false)
     expect(html.style.colorScheme).toBe('dark')
-    expect(Object.fromEntries(data)).toEqual({ 'pivot2.theme': theme, 'pivot2.material': 'C', 'pivot2.appearanceMode': 'dark' })
+    expect(Object.fromEntries(data)).toEqual({ 'pivot2.theme': 'light-paper', 'pivot2.material': 'C', 'pivot2.appearanceMode': 'dark' })
   })
 
   it('tracks other tabs and recovers defaults on invalid, removed and cleared keys without rewriting them', async () => {
     const { app, html, data, sync } = await boot({ 'pivot2.material': 'unknown', 'pivot2.theme': 'custom' })
     expect(html.dataset.material).toBe('A')
+    expect(html.dataset.theme).toBe('light')
     expect(data.get('pivot2.theme')).toBe('custom')
     expect(data.get('pivot2.material')).toBe('unknown')
     data.set('pivot2.material', 'B')
     sync('pivot2.material')
-    expect(html.dataset.material).toBe('B')
+    expect(html.dataset.material).toBe('A')
     data.delete('pivot2.material')
     sync('pivot2.material')
     expect(html.dataset.material).toBe('A')
@@ -84,9 +84,8 @@ describe('material preferences', () => {
   it('still applies changes when storage is disabled', async () => {
     const { app, html, data } = await boot({}, true)
     expect(html.style.colorScheme).toBe('dark')
-    app.setDisplayOption('material', 'B')
     app.setAppearanceMode('light')
-    expect(html.dataset.material).toBe('B')
+    expect(html.dataset.material).toBe('A')
     expect(html.style.colorScheme).toBe('light')
     expect(data.size).toBe(0)
   })

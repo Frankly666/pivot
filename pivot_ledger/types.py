@@ -27,6 +27,7 @@ class TaskStateEnum(StrEnum):
 
 
 class JobStateEnum(StrEnum):
+    BLOCKED = "blocked"
     PENDING = "pending"
     LEASED = "leased"
     DONE = "done"
@@ -280,6 +281,7 @@ class ExpireReport:
     expired_gates: int = 0
     timed_out_jobs: int = 0
     details: list[str] = field(default_factory=list)
+    changed_cards: list[tuple[str, str]] = field(default_factory=list)
 
 
 class Projection(BaseModel):

@@ -4,17 +4,19 @@ import { CheckCircle2, Eye, EyeOff, Laptop, Radio, RefreshCw, ShieldAlert } from
 import type { KernelTransport } from '../../lib/transport'
 import type { ExecutorProfileDto } from '../../contracts/api'
 import { uid } from '../../lib/ids'
-import { BUNDLED_TOOL } from './workerReadiness'
+import { isLocalTool } from './workerReadiness'
 import type { Recheck } from './AgentDetection'
 import { CATALOG_LABELS } from './executorCatalog'
 import { friendlyModelLabel } from './ExecutorAgentIcon'
 
 const COPIED_FLASH_MS = 2400
-const setupErrors: Record<string, string> = {
-  CLI_MISSING: '目标机未检测到 Claude Code。请按官方指引安装后重新检测。',
+export const setupErrors: Record<string, string> = {
+  CLI_MISSING: '目标机未检测到该命令行工具。点击「一键接入」可尝试自动安装并接入。',
+  CLI_INSTALL_FAILED: '自动安装未完成，请打开下方安装指南手动安装后再点「一键接入」。',
   CLI_UNUSABLE: '目标机找到了命令，但它无法以工作机的运行环境启动。请核对安装后重试。',
   GATEWAY_NOT_LOCAL: '控制服务未配置同机 Magpie，请先核对网关设置。',
   GATEWAY_AUTH_REQUIRED: '这台工作机没有可复用的 Magpie 网关授权。请先在 Magpie 和控制服务核对授权。',
+  CURSOR_AUTH_REQUIRED: 'Cursor CLI 不支持经 Magpie 网关接入，请先在终端运行 cursor-agent login 或配置 CURSOR_API_KEY 后再点「一键接入」。',
   MODEL_NOT_AVAILABLE: '目标机 Magpie 的模型目录不可用或缺少所选模型，请在 Magpie 核对授权后重试。',
   PROFILE_NOT_READY: '当前档案未启用只读任务，或选择了当前派单不支持的模型。请核对配置；未切换模型。',
   LOCAL_CONFIG_CONFLICT: '检测到已有工作机配置或配置冲突，未覆盖。请继续使用已有节点，或核对目标机配置。',
@@ -135,19 +137,19 @@ export function AgentSetup({ activeClass, transport, profile, localReady, manage
   }
 
   const applyLocal = async () => {
-    if (inFlight.current || !localReady || !modelReady || activeClass !== BUNDLED_TOOL) return
+    if (inFlight.current || !localReady || (!modelReady && activeClass !== 'cursor') || !isLocalTool(activeClass)) return
     inFlight.current = true
     setBusy('local')
     setStatus({ text: '正在配置本机…', error: false })
     try {
-      const result = await transport.localExecutorSetup([activeClass], uid('cmd'), true)
+      const result = await transport.localExecutorSetup([activeClass], uid('cmd'), true, true)
       if (!alive.current) return
       const label = CATALOG_LABELS[activeClass] ?? activeClass
       const modelId = result.models?.[activeClass] || profile.model
       const modelLabel = friendlyModelLabel(modelId)
       if (result.ok && (result.stage === 'online_unverified' || result.stage === 'waiting_for_worker')) {
         const since = Date.parse(result.observation_since ?? '')
-        const worker = result.worker_id && Number.isFinite(since) ? { id: result.worker_id, since } : undefined
+        const worker = result.worker_id && Number.isFinite(since) ? { id: result.worker_id, since, classId: activeClass } : undefined
         setStatus({ text: `「${label}」已配置（${modelLabel}），等待这台工作机上报。尚未验证模型调用。`, error: false, tracked: !!worker })
         onRecheck?.(worker)
       } else if (result.stage === 'configuring') {
@@ -164,7 +166,7 @@ export function AgentSetup({ activeClass, transport, profile, localReady, manage
   }
 
   const copyRemote = async () => {
-    if (inFlight.current || remote || !modelReady || activeClass !== BUNDLED_TOOL) return
+    if (inFlight.current || remote || (!modelReady && activeClass !== 'cursor') || !isLocalTool(activeClass)) return
     inFlight.current = true
     setBusy('remote')
     setStatus({ text: '正在生成说明…', error: false })
@@ -236,11 +238,12 @@ export function AgentSetup({ activeClass, transport, profile, localReady, manage
         </div>
       </div>
       {mode === 'local' && <div className="agent-line agent-confirm">
-        <span>{!localReady ? '仅能在控制服务所在机器的主人工作台配置已安装的 Claude Code。' :
+        <span>{!localReady ? `仅能在控制服务所在机器的主人工作台接入 ${CATALOG_LABELS[activeClass] ?? activeClass}。` :
+          activeClass === 'cursor' ? 'Cursor CLI 需先在终端完成 cursor-agent login 或配置 CURSOR_API_KEY；点击后将校验登录状态并接入工作机。' :
           !modelReady ? '请先刷新模型目录，选择已验证的执行模型。' :
-          `将复用控制服务所在机器的 ${CATALOG_LABELS[activeClass]} 和 Magpie 已选模型，启动只读工作机。不会改动全局配置，也不会自动调用模型。`}</span>
+          `未安装时会先尝试按官方方式安装 ${CATALOG_LABELS[activeClass] ?? activeClass}，再以隔离配置连接本机 Magpie 启动只读工作机。不会改动全局配置。`}</span>
         <button type="button" aria-label="一键配置并接入本机工作机" data-setup-confirm="local"
-          disabled={pending || !localReady || !modelReady} aria-busy={busy === 'local'} onClick={() => void applyLocal()}>
+          disabled={pending || !localReady || (!modelReady && activeClass !== 'cursor')} aria-busy={busy === 'local'} onClick={() => void applyLocal()}>
           一键配置本机
         </button>
       </div>}

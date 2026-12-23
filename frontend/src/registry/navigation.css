@@ -2,16 +2,16 @@
  * the navigation-order dialog. Rail tokens stay neutral/blue-gray so the
  * active destination reads clearly in every material. */
 :root {
-  --p2-rail-hover: #e9eef4;
-  --p2-rail-selected: #dfe8f4;
-  --p2-rail-ink: #173a63;
-  --p2-rail-ring: #2a6aa8;
+  --p2-rail-hover: var(--p2-hover);
+  --p2-rail-selected: var(--p2-selected);
+  --p2-rail-ink: var(--p2-ink);
+  --p2-rail-ring: var(--p2-ring);
 }
 :root.dark {
-  --p2-rail-hover: #1a2432;
-  --p2-rail-selected: #20324a;
-  --p2-rail-ink: #dbe9f8;
-  --p2-rail-ring: #7fb1e0;
+  --p2-rail-hover: var(--p2-hover);
+  --p2-rail-selected: var(--p2-selected);
+  --p2-rail-ink: var(--p2-ink);
+  --p2-rail-ring: var(--p2-ring);
 }
 
 .mc-rail [data-rail-id], .nav-order-row {
@@ -70,7 +70,6 @@
   color: var(--p2-rail-ink);
 }
 .sa41-shell .mc-rail button:is(.mc-rail__space, .mc-rail__icon):is([aria-current="page"], [data-popup-open], [data-state="open"]) {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--p2-accent) 26%, transparent);
   font-weight: 550;
 }
 .sa41-shell .mc-rail button:is(.mc-rail__space, .mc-rail__icon):focus-visible {

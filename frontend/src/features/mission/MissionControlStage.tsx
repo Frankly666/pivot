@@ -8,12 +8,13 @@ import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
 import { MissionBoardColumn } from './MissionBoardColumn'
 import { SearchCommand } from '../search/SearchCommand'
+import { findGateModel, GateDecisionDialog } from './GateDecision'
 import { SessionGatePeek } from './SessionGatePeek'
 import {
   gateForSessionCard, isSessionGateCard, sessionActionContext, withSessionGate,
 } from './sessionGates'
 import { buildMissionProjection, type MissionBoardColumnId } from './missionProjection'
-import { AnimatePresence, columnLayoutTransition, motion, useReduceMotion } from './boardMotion'
+import { AnimatePresence, BoardColumnMotion, useReduceMotion } from './boardMotion'
 import { useBoardColumns } from './useBoardColumns'
 import { countMissionBuckets, classifyBucket } from '../../lib/missionCounts'
 import { PageHeader, WorkPanel, WORK_VIEW_META, type WorkViewKey } from '../shell/MulticaChrome'
@@ -44,6 +45,20 @@ function subscribeDesktop(refresh: () => void) {
 }
 
 const ignoreSearch = () => undefined
+const NON_BLANK_BOARD_TARGET = [
+  'button', 'a', 'input', 'textarea', 'select', 'summary', 'label',
+  '[role="button"]', '[role="option"]', '[role="menuitem"]', '[role="dialog"]', '[role="listbox"]',
+  '[data-mission-card-id]', '[data-todo-id]', '[data-todo-editor]', 'details.draft-actions', '[data-todo-linked]',
+  '.mc-display', '.pop', '.board-shortcuts', '.offline-bar', '.board-notice', '.mobile-board-query',
+  '.col__grip', '.board-link',
+].join(', ')
+
+function isBlankBoardClick(target: HTMLElement, container: HTMLElement): boolean {
+  if (!container.contains(target)) return false
+  if (target.closest(NON_BLANK_BOARD_TARGET)) return false
+  const selection = typeof window !== 'undefined' ? window.getSelection?.()?.toString() : ''
+  return !selection?.trim()
+}
 
 export { dropIndexAt, orderColumns } from './useBoardColumns'
 
@@ -53,6 +68,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
   const transport = useMemo(() => new KernelTransport(), [])
   const panel = useMobilePanel()
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [gateTarget, setGateTarget] = useState<{ itemId: string; gateId: string; opener: HTMLElement | null } | null>(null)
   const [localOpen, setLocalOpen] = useState(false)
   const globalDrawerOpen = mission?.chatOpen ?? localOpen
   const setGlobalDrawerOpen = mission?.setChatOpen ?? setLocalOpen
@@ -103,6 +119,12 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
     setGlobalDrawerOpen(false)
     setSelectedId((current) => (current === item.id ? null : item.id))
   }, [setGlobalDrawerOpen, sidebarVisible])
+  const showTask = useCallback((item: WorkItemDto, origin?: HTMLElement | null) => {
+    if (selectedId !== item.id && origin?.isConnected) taskTriggerRef.current = origin
+    dispatchOpener.current = null
+    setGlobalDrawerOpen(false)
+    setSelectedId(item.id)
+  }, [selectedId, setGlobalDrawerOpen])
   const openGlobalDrawer = useCallback(() => {
     dispatchOpener.current = null
     setSelectedId(null)
@@ -188,6 +210,29 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
     await runCardAction(request)
   }, [runCardAction])
 
+  const openGate = useCallback((item: WorkItemDto, gate: { id: string }, trigger?: HTMLElement | null) => {
+    setGateTarget({ itemId: item.id, gateId: gate.id, opener: trigger ?? null })
+  }, [])
+  const closeGate = useCallback(() => {
+    setGateTarget((current) => {
+      const opener = current?.opener
+      if (opener?.isConnected && opener.getClientRects().length) {
+        requestAnimationFrame(() => opener.focus({ preventScroll: true }))
+      }
+      return null
+    })
+  }, [])
+  const activeGateItem = useMemo(() => (gateTarget
+    ? boardItems.find((item) => item.id === gateTarget.itemId) ?? null
+    : null), [boardItems, gateTarget])
+  const activeGateModel = useMemo(() => {
+    if (!activeGateItem || !gateTarget) return null
+    return findGateModel(activeGateItem, view.gates.filter((gate) => gate.id === gateTarget.gateId))
+  }, [activeGateItem, gateTarget, view.gates])
+  useEffect(() => {
+    if (gateTarget && !activeGateModel) setGateTarget(null)
+  }, [gateTarget, activeGateModel])
+
   const runAction = useCallback((item: WorkItemDto, action: CardAction, text?: string) => {
     // SA-62 W0 rework: the session clarify card carries no kernel task id; its
     // context binds the real gate id so resolveGate is the only outbound path.
@@ -235,7 +280,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
   useEffect(() => {
     if (isCompact) boardRef.current?.scrollTo({ top: 0 })
   }, [activeView, activeProjectId, searchQuery, isCompact])
-  const { sections, columnOrder, visibleOrder, drag, startColumnDrag, moveColumnDrag, endColumnDrag, onColumnKeyDown }
+  const { sections, columnOrder, visibleOrder, drag, settlingId, settleToken, settleRef, dropSlot, slotShift, consumeDragged, startColumnDrag, moveColumnDrag, endColumnDrag, onColumnKeyDown }
     = useBoardColumns(visibleSections, boardRef, !!isCompact)
 
   const workOptions = {
@@ -280,7 +325,18 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
         mission={mission}
       />
 
-      <div className="mission-page" inert={panel.open || !!mission?.searchOpen || (!!isCompact && isSessionPeek)}>
+      <div
+        className="mission-page"
+        inert={panel.open || !!mission?.searchOpen || (!!isCompact && isSessionPeek)}
+        onClick={(event) => {
+          if (event.defaultPrevented || event.button !== 0 || consumeDragged()) return
+          if ((!selectedItem && !globalDrawerOpen) || gateTarget || mission?.searchOpen) return
+          const target = event.target as HTMLElement | null
+          if (!target || !isBlankBoardClick(target, event.currentTarget)) return
+          if (selectedItem) closeTask()
+          else if (globalDrawerOpen) closeGlobalDrawer()
+        }}
+      >
         {/* Desktop uses the visible Work sidebar; compact widths retain access here. */}
         <PageHeader
           primaryAction={
@@ -367,6 +423,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
                 const column = event.target.closest<HTMLElement>('[data-mission-column-id]')
                 if (column && board.contains(column)) exposeFocusedColumn(board, column)
               }} onClick={event => {
+                if (drag || selectedItem || globalDrawerOpen) return
                 // Header and + share the same one-shot alignment as a card.
                 const target = event.target as HTMLElement
                 if (isCompact || !target.closest('header') || target.closest('.col__grip, [data-mission-card-id]')) return
@@ -375,24 +432,39 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
                 if (column) requestAnimationFrame(() => {
                   if (board.contains(column)) revealColumn(board, column, !!reduce)
                 })
-              }} data-mission-board data-mission-filter={filter ?? 'all'} data-mission-column-order={visibleOrder.join(',')}>
+              }} data-mission-board data-column-dragging={drag ? 'true' : undefined} data-mission-filter={filter ?? 'all'} data-mission-column-order={visibleOrder.join(',')}>
+                {drag && dropSlot ? (
+                  <div
+                    className="board__drop-slot"
+                    aria-hidden="true"
+                    data-mission-drop-slot={drag.targetIndex}
+                    style={isCompact
+                      ? { height: dropSlot.size, transform: `translate3d(0, ${dropSlot.pos}px, 0)` }
+                      : { width: dropSlot.size, transform: `translate3d(${dropSlot.pos}px, 0, 0)` }}
+                  />
+                ) : null}
                 {sections.map((section, index) => {
                   const dragging = drag?.id === section.id
+                  const settling = !drag && settlingId === section.id
                   const sourceIndex = drag ? visibleOrder.indexOf(drag.id) : -1
                   const dropLine = !!drag && drag.targetIndex === index && index !== sourceIndex
                   const dropSlot = !!drag && drag.targetIndex === index
+                  const shift = slotShift(index)
                   return (
-                    <motion.div
+                    <BoardColumnMotion
                       key={section.id}
-                      className={`col-wrap${dragging ? ' is-dragging' : ''}${dropSlot ? ' is-drop-slot' : ''}`}
-                      data-mission-column-id={section.id}
-                      layout={reduce ? false : 'position'}
-                      layoutDependency={visibleOrder.join(',')}
-                      animate={{ x: !reduce && dragging && !isCompact ? drag.offset : 0, y: !reduce && dragging && isCompact ? drag.offset : 0 }}
-                      transition={reduce ? { duration: 0 } : columnLayoutTransition}
-                      style={{ ...(dragging ? { zIndex: 12 } : {}) }}
+                      id={section.id}
+                      className={`col-wrap${dragging ? ' is-dragging' : ''}${settling ? ' is-settling' : ''}${dropSlot ? ' is-drop-slot' : ''}`}
+                      dragActive={!!drag}
+                      dragging={dragging}
+                      settling={settling}
+                      shift={shift}
+                      vertical={!!isCompact}
+                      reduce={!!reduce}
+                      settleToken={settleToken}
+                      settleRef={settleRef}
                     >
-                      {dropLine ? <div className="board__drop-line" aria-hidden="true" data-mission-drop-line={index} /> : null}
+                      {dropLine && !isCompact && reduce ? <div className="board__drop-line" aria-hidden="true" data-mission-drop-line={index} /> : null}
                       <MissionBoardColumn
                         desktop={desktop}
                         section={section}
@@ -402,6 +474,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
                         focused={keyboardColumn === section.id}
                         dragging={dragging}
                         dropTarget={dropSlot && !dragging}
+                        onHeadPointerDown={(event) => startColumnDrag(section.id, event)}
                         onGripPointerDown={(event) => startColumnDrag(section.id, event)}
                         onGripPointerMove={moveColumnDrag}
                         onGripPointerUp={event => endColumnDrag(event.type === 'pointercancel')}
@@ -417,10 +490,11 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
                         archiveCollapsed={archivedCollapsed}
                         toggleArchive={() => setArchivedCollapsed(value => !value)}
                         onOpenDetail={openTask}
+                        onOpenGate={openGate}
                         onPriority={dispatch.setTaskPriority}
                         peekedId={selectedId}
                       />
-                    </motion.div>
+                    </BoardColumnMotion>
                   )
                 })}
 
@@ -456,6 +530,24 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
         />
       ) : null}
       </AnimatePresence>
+
+      {activeGateItem && activeGateModel && (
+        <GateDecisionDialog
+          key={`gate-dialog:${activeGateModel.gate.id}`}
+          item={activeGateItem}
+          model={activeGateModel}
+          gates={view.gates}
+          connected={view.connected}
+          onSubmit={execute}
+          onClose={closeGate}
+          onOpenTask={activeGateModel.isSession ? undefined : () => {
+            const targetItem = activeGateItem
+            const opener = gateTarget?.opener
+            setGateTarget(null)
+            showTask(targetItem, opener)
+          }}
+        />
+      )}
     </div>
   )
   /* P0: the side peek is the structured chat dialog.
@@ -475,6 +567,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
       onOpenTask={openTask}
       transport={transport}
       workLookupActivity={mission?.workLookupActivity}
+      turnStatus={mission?.turnStatus}
       savePreference={dispatch.savePreference}
       onSend={send}
       onClose={closeGlobalDrawer}

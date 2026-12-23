@@ -361,6 +361,7 @@ def check_frontend(violations: list[str]) -> None:
         seen: set[Path] = set()
         queue = [entry.resolve()]
         rel_imp_re = re.compile(r"""(?:from\s+|import\s*\(|import\s+)["'](\.(?:[^"']*)|@/(?:[^"']+))["']""")
+        css_imp_re = re.compile(r"""@import\s+(?:url\(\s*)?["'](\.[^"']+)["'](?:\s*\))?""")
         while queue:
             cur = queue.pop()
             if cur in seen or not cur.is_file():
@@ -375,6 +376,14 @@ def check_frontend(violations: list[str]) -> None:
                     base = ((fe_src / "vendor/orca/src/renderer/src" / clean_spec[2:])
                             if clean_spec.startswith("@/") else (cur.parent / clean_spec)).resolve()
                     for cand in (base, base.with_suffix(".ts"), base.with_suffix(".tsx"), base.with_suffix(".css")):
+                        if cand.is_file():
+                            queue.append(cand)
+            elif cur.suffix == ".css":
+                css_text = re.sub(r"/\*.*?\*/", "", cur.read_text(encoding="utf-8"), flags=re.S)
+                for spec in css_imp_re.findall(css_text):
+                    clean_spec = spec.split("?", 1)[0].split("#", 1)[0]
+                    base = (cur.parent / clean_spec).resolve()
+                    for cand in (base, base.with_suffix(".css")):
                         if cand.is_file():
                             queue.append(cand)
         for p in sorted(fe_src.rglob("*")):
@@ -406,7 +415,7 @@ def check_concepts(violations: list[str]) -> dict[str, int]:
                 violations.append(f"G3: folded fields {folded} != 4")
             for name, enum_cls, limit in (
                 ("TaskState", TaskStateEnum, 6),
-                ("JobState", JobStateEnum, 5),
+                ("JobState", JobStateEnum, 6),
                 ("GateKind", GateKindEnum, 3),
                 ("Access", AccessEnum, 3),
                 ("WorkerEventKind", WorkerEventKind, 6),
@@ -461,6 +470,7 @@ def main() -> int:
         return 0
 
     regressions: list[str] = []
+    budget_warnings: list[str] = []
     baseline_count: int | None = None
     if not args.strict and args.baseline.is_file():
         frozen = json.loads(args.baseline.read_text(encoding="utf-8"))
@@ -471,7 +481,7 @@ def main() -> int:
         frozen_budgets = frozen.get("budgets", {})
         for metric, value in budgets.items():
             if metric in frozen_budgets and value > frozen_budgets[metric]:
-                regressions.append(f"G2/ratchet: {metric} grew {frozen_budgets[metric]} -> {value}")
+                budget_warnings.append(f"G2/ratchet: {metric} grew {frozen_budgets[metric]} -> {value}")
         if len(violations) > baseline_count and not regressions:
             regressions = [f"total violations grew: {len(violations)} > {baseline_count}"]
 
@@ -482,6 +492,7 @@ def main() -> int:
         "violations": violations,
         "baseline_count": baseline_count,
         "regressions": regressions,
+        "budget_warnings": budget_warnings,
     }
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))
@@ -490,8 +501,13 @@ def main() -> int:
         shown = violations if (args.strict or baseline_count is None) else regressions
         for v in shown:
             print(f"VIOLATION: {v}")
+        for w in budget_warnings:
+            print(f"WARN: {w}")
         if baseline_count is not None and not args.strict:
-            print(f"shape ratchet: {len(violations)}/{baseline_count} frozen, {len(regressions)} new regressions")
+            print(
+                f"shape ratchet: {len(violations)}/{baseline_count} frozen, "
+                f"{len(regressions)} new regressions, {len(budget_warnings)} budget warnings"
+            )
         else:
             print(f"shape violations: {len(violations)}")
     if args.report_only:

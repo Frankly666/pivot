@@ -1,20 +1,14 @@
-/* SA-45 rework · Multica AppearanceTab ColorSection IA.
- * Provenance: packages/views/settings/components/appearance-tab.tsx ColorSection
- * + theme-swatch.tsx ThemeSwatch + common/segmented-toggle.tsx
- * Ban Pivot six-theme card grid. Theme packages = Pivot built-in light themes.
- * Surface material, colour scheme and light/dark mode are independent preferences.
+/* Appearance settings: single Orca-aligned monochrome palette with light/dark/system
+ * mode, typography preview controls, density, motion and contrast preferences.
  */
-import { useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { Monitor, Moon, Sun } from 'lucide-react'
 import type { ScreenProps } from '../../registry/types'
-import type { ThemeMode } from '../../lib/prefs'
 import {
   getAppearanceMode,
   getDisplayOptions,
   setDisplayOption,
   type Density,
-  type Material,
-  resolveAppearance,
   setAppearanceMode,
   subscribeAppearance,
 } from '../../lib/appearance'
@@ -76,120 +70,16 @@ const CODE_FONT_FAMILY: Record<CodeFont, string | undefined> = {
   system: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
 }
 
-interface BuiltInTheme {
-  readonly id: ThemeMode
-  readonly label: string
-  readonly tokens: {
-    readonly shell: string
-    readonly canvas: string
-    readonly border: string
-    readonly foreground: string
-    readonly brand: string
-  }
-}
-
-/** Pivot built-ins as Multica ThemeSwatch gallery options (not six preview cards). */
-const BUILT_IN_THEMES: readonly BuiltInTheme[] = [
-  {
-    id: 'light-frost',
-    label: '霜玻璃',
-    tokens: { shell: '#EEF2F7', canvas: '#FAFCFF', border: '#D5E0EE', foreground: '#334155', brand: '#4A90FE' },
-  },
-  {
-    id: 'light-paper',
-    label: '白纸',
-    tokens: { shell: '#F4F4F5', canvas: '#FCFCFC', border: '#E4E4E7', foreground: '#27272A', brand: '#1B4ED8' },
-  },
-  {
-    id: 'light-pure',
-    label: '纯白',
-    tokens: { shell: '#F5F5F5', canvas: '#FFFFFF', border: '#E5E5E5', foreground: '#0A0A0A', brand: '#171717' },
-  },
-]
-
-function normalizeTheme(theme: ThemeMode): ThemeMode {
-  return theme === 'light' ? 'light-frost' : theme
-}
-
-/** Multica ThemeSwatch: miniature frame / page / ink / brand. */
-function ThemeSwatch({ theme, mode }: { readonly theme: BuiltInTheme; readonly mode: ModeChoice }) {
-  const dark = mode === 'dark'
-  const tokens = dark
-    ? {
-        shell: '#161A24',
-        canvas: '#1C2230',
-        border: '#2A3344',
-        foreground: '#F1F4F8',
-        brand: theme.tokens.brand,
-      }
-    : theme.tokens
-  return (
-    <span
-      aria-hidden="true"
-      data-theme-swatch={theme.id}
-      data-swatch-mode={mode === 'system' ? 'light' : mode}
-      className="mc-theme-swatch"
-      style={{ background: tokens.shell }}
-    >
-      <span
-        className="mc-theme-swatch__page"
-        style={{
-          background: tokens.canvas,
-          boxShadow: `inset 0 0 0 0.5px ${tokens.border}`,
-        }}
-      >
-        <span className="mc-theme-swatch__line" style={{ width: '60%', background: tokens.foreground }} />
-        <span className="mc-theme-swatch__line" style={{ width: '40%', background: tokens.brand }} />
-      </span>
-    </span>
-  )
-}
-
-function ThemePicker({
-  selected,
-  mode,
-  onChange,
-}: {
-  readonly selected: BuiltInTheme
-  readonly mode: ModeChoice
-  readonly onChange: (id: ThemeMode) => void
-}) {
-  return (
-    <div className="mc-theme-picker">
-      <AppearanceSelect ariaLabel="主题" listLabel="内置主题" className="mc-theme-picker__trigger p2-select-trigger"
-        value={selected.id} minMenuWidth={216}
-        options={BUILT_IN_THEMES.map((theme) => ({
-          value: theme.id, label: theme.label, group: '内置',
-          icon: <ThemeSwatch theme={theme} mode={mode === 'system' ? 'light' : mode} />,
-        }))}
-        onChange={(value) => {
-          const theme = BUILT_IN_THEMES.find((entry) => entry.id === value)
-          if (theme) onChange(theme.id)
-        }}
-      />
-    </div>
-  )
-}
-
 function modeIcon(choice: ModeChoice): ReactNode {
   if (choice === 'light') return <><Sun size={16} aria-hidden="true" />浅色</>
   if (choice === 'dark') return <><Moon size={16} aria-hidden="true" />深色</>
   return <><Monitor size={16} aria-hidden="true" />跟随系统</>
 }
 
-export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProps) {
+export default function SchemaSettingsPane({ view, dispatch }: ScreenProps) {
   const schemaItems = view.settings?.ui_schema ?? []
-  const normalized = normalizeTheme(theme)
-  const selected = useMemo(
-    () => BUILT_IN_THEMES.find((t) => t.id === normalized) ?? BUILT_IN_THEMES[0],
-    [normalized],
-  )
-  /* Mode lives in lib/appearance.ts (preference `pivot2.appearanceMode`), not in this
-   * component: it is read before the first paint by index.html and survives a reload. */
   const mode = useSyncExternalStore(subscribeAppearance, getAppearanceMode, getAppearanceMode)
-  /* "跟随系统" is resolved against prefers-color-scheme, never pinned to light. */
-  const appliedMode = useSyncExternalStore(subscribeAppearance, () => resolveAppearance(getAppearanceMode()), () => 'light' as const)
-  const { material, density, reduceMotion, highContrast } = useSyncExternalStore(subscribeAppearance, getDisplayOptions, getDisplayOptions)
+  const { density, reduceMotion, highContrast } = useSyncExternalStore(subscribeAppearance, getDisplayOptions, getDisplayOptions)
   // Font controls are local previews, separate from persistent display preferences.
   const [uiFont, setUiFont] = useState<UiFont>('inter')
   const [uiCjkFont, setUiCjkFont] = useState<CjkFont>('sans')
@@ -237,9 +127,9 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
   }
 
   return (
-    <SettingsTab title="外观" description="颜色、主题与界面参数。" scope="device">
+    <SettingsTab title="外观" description="浅深模式与界面参数。" scope="device">
       <div className="p2-appearance" data-appearance-pane="">
-        <SettingsSection title="颜色" description="选择浅深模式、界面材质和内置主题。" anchor="color" className="p2-appearance__section">
+        <SettingsSection title="颜色" description="统一使用黑白中性配色，仅切换浅色与深色模式。" anchor="color" className="p2-appearance__section">
           <SettingsCard>
             <SettingsRow label="模式" description="跟随系统时会随设备的浅深色偏好切换。" anchor="mode">
               <div className="p2-appearance__segmented">
@@ -253,28 +143,6 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
                     ['dark', modeIcon('dark')],
                     ['system', modeIcon('system')],
                   ]}
-                />
-              </div>
-            </SettingsRow>
-            <SettingsRow label="界面材质" anchor="material"
-              description={{ A: '轻透的浮层，清晰的正文。', B: '利落的细边框，紧凑的圆角。', C: '温润的底色，柔和的轮廓。' }[material]}
-            >
-              <div className="p2-appearance__segmented">
-                <SegmentedToggle<Material>
-                  ariaLabel="界面材质"
-                  value={material}
-                  onChange={(next) => setDisplayOption('material', next)}
-                  buttonClassName="mc-material-choice"
-                  options={[['A', '轻透'], ['B', '精密'], ['C', '柔瓷']]}
-                />
-              </div>
-            </SettingsRow>
-            <SettingsRow label="主题" description="可选择内置浅色配色。暂不支持导入主题或管理自定义主题。" anchor="theme">
-              <div className="mc-theme-row p2-appearance__theme-row">
-                <ThemePicker
-                  selected={selected}
-                  mode={appliedMode}
-                  onChange={(id) => dispatch.setTheme(id)}
                 />
               </div>
             </SettingsRow>
@@ -293,6 +161,7 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
                 ariaLabel="西文字体"
                 value={uiFont}
                 options={latinOptions(false)}
+                minMenuWidth={240}
                 onChange={(next) => setUiFont(next as UiFont)}
               />
             </SettingsRow>
@@ -332,6 +201,7 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
                 ariaLabel="西文字体"
                 value={contentFont}
                 options={latinOptions(true)}
+                minMenuWidth={240}
                 onChange={(next) => setContentFont(next as UiFont | typeof FOLLOW_UI)}
               />
             </SettingsRow>
@@ -349,6 +219,7 @@ export default function SchemaSettingsPane({ view, dispatch, theme }: ScreenProp
                 ariaLabel="代码字体"
                 value={codeFont}
                 options={codeOptions}
+                minMenuWidth={240}
                 onChange={(next) => setCodeFont(next as CodeFont)}
               />
             </SettingsRow>

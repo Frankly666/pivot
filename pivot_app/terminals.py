@@ -60,6 +60,7 @@ class TerminalSession:
     ticket_digest: str = ""
     state: str = "opening"
     claude_session_id: str | None = None
+    model: str | None = None
     # Ledger identity captured on create: frames/commands are only trusted while the live Job agrees.
     fencing_token: int = 0
     lease_until: float | None = None
@@ -93,7 +94,7 @@ class TerminalRegistry:
     def create(self, *, session_id: str, task_id: str, job_id: str, worker_id: str, access: str, readonly_only: bool,
                claude_session_id: str | None, fencing_token: int = 0, lease_until: float | None = None,
                mode: str = "view", workspace_path: str = "", reissue: str = "", now: float | None = None, ttl_s: float = SESSION_TTL_S,
-               quotas: bool = True) -> tuple[TerminalSession, str] | None:
+               quotas: bool = True, model: str | None = None) -> tuple[TerminalSession, str] | None:
         """Create a session, or reissue a fresh single-use ticket for a live existing one.
 
         `reissue` is a terminal_id: within the 60s disconnect window the same owner,
@@ -135,6 +136,7 @@ class TerminalRegistry:
                 access=access, readonly_only=readonly_only, expires_at=stamp + ttl_s,
                 mode=mode, workspace_path=workspace_path, ticket_deadline=stamp+TICKET_TTL_S,
                 claude_session_id=claude_session_id,
+                model=model,
                 fencing_token=fencing_token, lease_until=lease_until,
             )
             sess.created_at = sess.last_active = stamp
@@ -171,6 +173,7 @@ class TerminalRegistry:
                 "mode":sess.mode,"workspace_path":sess.workspace_path,"leased":sess.lease_until is not None,
                 "access": sess.access, "readonly_only": sess.readonly_only,
                 "claude_session_id": sess.claude_session_id,
+                **({"model": sess.model} if sess.model else {}),
                 "fencing_token": sess.fencing_token, "lease_until": sess.lease_until,
             },
         })

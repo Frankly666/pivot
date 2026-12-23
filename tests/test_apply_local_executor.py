@@ -214,7 +214,7 @@ def test_requires_owner_even_with_other_headers(cli):
 
 
 @pytest.mark.parametrize("body", [
-    {"classes": ["pi"], "target": "control-host"},
+    {"classes": ["goose"], "target": "control-host"},
     {"classes": ["claude-code"], "target": "another-host"},
     {"classes": ["claude-code"], "target": "control-host", "gateway": "http://elsewhere.test"},
 ])
@@ -222,6 +222,92 @@ def test_only_explicit_supported_target_and_class(cli, body):
     client, state = cli
     assert client.post(SETUP, json=body).status_code == 422
     assert not state.exists()
+
+
+def test_codex_pi_and_cursor_adapters_and_honest_cursor_auth(tmp_path, monkeypatch):
+    from pivot_worker.cli_adapters import CodexExecutor, CursorExecutor, PiExecutor, managed_version_for, materialize_codex_config, materialize_pi_config
+    assert managed_version_for("codex", "codex-cli 0.179.0") == "0.179.0"
+    assert managed_version_for("pi", "0.84.3") == "0.84.3"
+    assert managed_version_for("cursor", "2026.11.19-f005e9d") == "2026.11.19-f005e9d"
+
+    codex_dir = tmp_path / "codex"
+    materialize_codex_config(codex_dir, job_model="workbuddy/hy4std", gateway=(GATEWAY, "tok"))
+    codex_toml = (codex_dir / "config.toml").read_text(encoding="utf-8")
+    assert 'wire_api = "responses"' in codex_toml and "tok" not in codex_toml and "CODEX_API_KEY" in codex_toml
+    cmd = CodexExecutor(binary="/usr/bin/codex").build_cmd({"goal": "check", "model": "workbuddy/hy4std", "access": "readonly"}, tmp_path)
+    assert cmd[:4] == ["/usr/bin/codex", "exec", "--json", "--sandbox"] and "read-only" in cmd
+    parsed = list(CodexExecutor().parse(iter([
+        json.dumps({"type": "thread.started", "thread_id": "thr_1"}),
+        json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "all good"}}),
+        json.dumps({"type": "turn.completed"}),
+    ])))
+    assert parsed[0].session_id == "thr_1" and parsed[-1].kind == "completed" and parsed[-1].report == "all good"
+
+    pi_dir = tmp_path / "pi"
+    materialize_pi_config(pi_dir, job_model="workbuddy/hy4flash", gateway=(GATEWAY, "tok"))
+    pi_models = json.loads((pi_dir / "models.json").read_text(encoding="utf-8"))
+    assert pi_models["providers"]["pivot"]["apiKey"] == "$PIVOT_MAGPIE_TOKEN"
+    assert "tok" not in json.dumps(pi_models)
+    pi_cmd = PiExecutor(binary="/usr/bin/pi").build_cmd({"goal": "check", "model": "workbuddy/hy4flash", "access": "readonly"}, tmp_path)
+    assert "--tools" in pi_cmd and "read,grep,find,ls" in pi_cmd and "--no-approve" in pi_cmd
+    pi_parsed = list(PiExecutor().parse(iter([
+        json.dumps({"type": "session", "id": "ses_1"}),
+        json.dumps({"type": "message_end", "message": {"role": "assistant", "content": [{"type": "text", "text": "pi done"}]}}),
+        json.dumps({"type": "agent_end"}),
+    ])))
+    assert pi_parsed[0].session_id == "ses_1" and pi_parsed[-1].kind == "completed" and pi_parsed[-1].report == "pi done"
+
+    monkeypatch.delenv("CURSOR_API_KEY", raising=False)
+    monkeypatch.setattr(managed, "cursor_authenticated", lambda *_a, **_k: False)
+    cursor_parsed = list(CursorExecutor().parse(iter([
+        json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "cursor ok"}]}}),
+        json.dumps({"type": "result", "result": "cursor ok"}),
+    ])))
+    assert cursor_parsed[-1].kind == "completed" and cursor_parsed[-1].report == "cursor ok"
+    with _client(tmp_path, monkeypatch) as (client, state):
+        cursor_bin = tmp_path / "cursor-agent"
+        cursor_bin.write_text("fixture")
+        cursor_bin.chmod(0o700)
+        monkeypatch.setattr(managed, "shutil", SimpleNamespace(which=lambda name: str(cursor_bin) if name == "cursor-agent" else None))
+        orig_get = client.app.state.ledger.get
+        client.app.state.ledger.get = lambda table, key: (
+            SimpleNamespace(key="cursor", value=onboarding.default_profile()) if (table is S.Setting and key == ("executor", "cursor"))
+            else orig_get(table, key)
+        )
+        resp = client.post(SETUP, json={"classes": ["cursor"], "target": "control-host"})
+        assert resp.status_code == 200
+        assert resp.json()["ok"] is False and resp.json()["error"] == "CURSOR_AUTH_REQUIRED"
+        assert not state.exists()
+
+
+def test_install_if_missing_runs_official_installer_before_configuring(cli, monkeypatch):
+    client, state = cli
+    installed = {"codex": False}
+    codex_bin = state.parent / "codex"
+    codex_bin.write_text("fixture")
+    codex_bin.chmod(0o700)
+    monkeypatch.setattr(managed, "shutil", SimpleNamespace(which=lambda name: str(codex_bin) if name == "codex" and installed["codex"] else None))
+    calls = []
+    def fake_install(cls):
+        calls.append(cls)
+        installed[cls] = True
+        return {"cmd": "install codex", "ok": True, "stderr_excerpt": ""}
+    monkeypatch.setattr(managed, "_install_cli", fake_install)
+    orig_run = managed.subprocess.run
+    monkeypatch.setattr(managed.subprocess, "run", lambda cmd, **kw: (
+        SimpleNamespace(returncode=0, stdout="codex-cli 0.179.0") if cmd == [str(codex_bin), "--version"] else orig_run(cmd, **kw)
+    ))
+    orig_get = client.app.state.ledger.get
+    client.app.state.ledger.get = lambda table, key: (
+        SimpleNamespace(key="codex", value=onboarding.default_profile()) if (table is S.Setting and key == ("executor", "codex"))
+        else orig_get(table, key)
+    )
+    resp = client.post(SETUP, json={"classes": ["codex"], "target": "control-host", "install_if_missing": True})
+    assert resp.status_code == 200
+    assert calls == ["codex"]
+    assert resp.json()["ok"] is True and resp.json()["classes"] == ["codex"]
+    toml_text = (state / "pivot2.toml").read_text(encoding="utf-8")
+    assert 'executors = ["codex"]' in toml_text and "[managed_bins]" in toml_text
 
 
 def test_missing_cli_or_model_never_enrolls(cli, monkeypatch):
@@ -250,7 +336,7 @@ def test_explicit_profile_is_not_replaced_by_default(cli):
     ledger = client.app.state.ledger
     profile = {**onboarding.default_profile(), "model": "another/provider"}
     ledger.upsert_setting("executor", "claude-code", profile)
-    assert client.post(SETUP, json=REQUEST).json()["error"] == "PROFILE_NOT_READY"
+    assert client.post(SETUP, json=REQUEST).json()["error"] == "MODEL_NOT_AVAILABLE"
     assert not state.exists() and not client.launches
 
 
@@ -330,8 +416,8 @@ def test_join_code_remote_path_still_works(cli):
 
 
 def test_friendly_model_label_hides_vendor():
-    assert onboarding.friendly_model_label("workbuddy/hy4std") == "混元4 标准"
-    assert onboarding.friendly_model_label("workbuddy/hy4flash") == "混元4 快速"
+    assert onboarding.friendly_model_label("workbuddy/hy4std") == "hy4std"
+    assert onboarding.friendly_model_label("workbuddy/hy4flash") == "hy4flash"
     assert "workbuddy" not in onboarding.friendly_model_label("workbuddy/other")
     assert onboarding.friendly_model_label("acme/secret-model") == "自定义模型"
 

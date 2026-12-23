@@ -5,7 +5,7 @@ from sqlalchemy import select
 from pivot_ledger import schema as S
 from pivot_ledger.coordination import event
 from pivot_ledger.equipment import resolve_task_equipment, equipment_digest
-from pivot_ledger.guard import reuse_or_open_gate, approval_params
+from pivot_ledger.guard import reuse_or_open_gate, approval_params, awaiting_verification
 from pivot_ledger.redact import redact_text
 from pivot_ledger.tasks import _equipment_requires
 from pivot_ledger.types import canonical_json, sha256_text, utcnow
@@ -59,6 +59,8 @@ def spawn(db, task, item, turn_id, slot, *, prior=None, grace=False, rework_note
 
 def _enqueue(db, task, env, turn_id, slot, step_id, role_label, parent_id):
     """New placement identity and requirements, without rewriting frozen inputs."""
+    if task.access != "readonly" and awaiting_verification(db, task.id):
+        raise ValueError("请先核对原作业的执行结果")
     now, jid = utcnow(), 'job_'+uuid.uuid4().hex[:14]
     env = {**env, 'job_id': jid, 'fencing_token': 1}
     env.pop('envelope_hash', None)

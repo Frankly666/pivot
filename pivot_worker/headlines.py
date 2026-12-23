@@ -102,8 +102,13 @@ def tool_headline(name: Any, tool_input: Any) -> str:
         arg = _tool_argument(tool_input, ("pattern", "query"))
         line = f'{_SEARCH_TOOLS[tool]} "{_short(arg, 24)}"' if arg else _SEARCH_TOOLS[tool]
     elif tool in _LIST_TOOLS:
-        arg = _tool_argument(tool_input, ("path", "pattern"))
-        line = f"{_LIST_TOOLS[tool]} {_tail_path(arg, 30)} 下文件" if arg else f"{_LIST_TOOLS[tool]}文件"
+        path = _tool_argument(tool_input, ("path",))
+        pattern = _tool_argument(tool_input, ("pattern",))
+        if path and pattern:
+            line = f"{_LIST_TOOLS[tool]} {_tail_path(path, 20)} 下 {_short(pattern, 20)}"
+        else:
+            arg = path or pattern
+            line = f"{_LIST_TOOLS[tool]} {_tail_path(arg, 30)} 下文件" if arg else f"{_LIST_TOOLS[tool]}文件"
     elif tool == "Bash":
         line = "运行命令"
     elif tool == "WebFetch":

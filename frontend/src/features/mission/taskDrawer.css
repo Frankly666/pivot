@@ -12,29 +12,29 @@
   position: absolute;
   inset-block: 0;
   inset-inline-end: 0;
+  display: flex;
+  flex-direction: row;
   inline-size: calc(100% + var(--task-drawer-extra, 0px));
   overflow: hidden;
+  border: 1px solid var(--drawer-line);
   border-radius: inherit;
   background: var(--drawer-surface);
   color: var(--drawer-ink);
-  box-shadow: inset 0 0 0 1px var(--drawer-line), var(--p2-card-shadow, var(--shadow-card));
-  transition: inline-size var(--ds-dur-standard) var(--ds-ease-out);
+  box-shadow: var(--p2-card-shadow, var(--shadow-card));
 }
 
 .task-drawer-main,
 .task-drawer-side {
-  position: absolute;
-  inset-block: 0;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  background: var(--drawer-surface);
 }
-.task-drawer-main { inset-inline-end: 0; inline-size: var(--task-drawer-chat-width); padding: 1px; }
+.task-drawer-main { flex: 0 0 min(100%, var(--task-drawer-chat-width)); }
 .task-drawer-side {
-  inset-inline-end: var(--task-drawer-chat-width);
-  inline-size: var(--task-drawer-extra, 0px);
-  padding: 1px 0 1px 1px;
+  order: -1;
+  flex: 1 1 0;
   border-inline-end: 1px solid var(--drawer-line);
   overflow: hidden;
 }
@@ -44,7 +44,6 @@
 
 [data-task-drawer-covered] {
   visibility: hidden;
-  transition: visibility 0s var(--ds-dur-standard);
 }
 .mission-page > .mc-page-header button[data-task-drawer-covered] { visibility: hidden; }
 
@@ -54,7 +53,6 @@
   inline-size: 100%;
   padding: inherit;
   container: task-drawer / size;
-  transition: none;
 }
 [data-task-drawer-layout=stack] .task-drawer-main { display: contents; }
 [data-task-drawer-layout=stack] .task-drawer-main > .task-header { order: -3; }
@@ -114,7 +112,7 @@
 [data-task-drawer-layout=stack] .task-drawer-side[data-task-drawer-side=diff] .task-drawer-short-note { display: none; }
 
 @media (max-width: 767px) {
-  .task-drawer-frame { box-shadow: none; }
+  .task-drawer-frame { border: 0; box-shadow: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .task-drawer-frame, [data-task-drawer-covered] { transition: none; }

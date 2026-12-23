@@ -2,6 +2,7 @@ import { isCloud } from '../../lib/cloud'
 import { AlertTriangle } from 'lucide-react'
 import { AnimatePresence } from './boardMotion'
 import { BoardDock } from './BoardDock'
+import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
 import type { PromptPreview } from './PromptBubble'
 import './OrcaMobile.css'
 import './OrcaInteraction.css'
@@ -11,12 +12,13 @@ import { taskPresentation } from './workerPresentation'
 import { composerModelView } from './composerModels'
 import { TaskPanel, type TaskSidePane } from './TaskPanel'
 import { TaskDrawerFrame } from './TaskDrawerFrame'
-import { TASK_DESKTOP_KEYS, taskDrawerEscape } from './taskDrawerKeyboard'
+import { globalDrawerEscape, TASK_DESKTOP_KEYS, taskDrawerEscape } from './taskDrawerKeyboard'
 import { TaskGitFiles, TaskGitPreview } from './TaskGitEvidence'
 import { useTaskGitEvidence } from './useTaskGitEvidence'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createChatDrafts } from './chatDrafts'
 import { TaskBrief } from './TaskBrief'
+import { findGateModel, GateDecisionOverlay } from './GateDecision'
 import { createAttempts, ResultAction } from './ResultAction'
 import { resultAction } from '../../registry/contributions'
 import type { ConsoleDispatch } from '../../registry/types'
@@ -24,6 +26,7 @@ import type { CardActionRequest, MessageDto, MessageReceiptDto, MessageSubmissio
 import type { ConsoleState } from '../../lib/store'
 import type { KernelTransport } from '../../lib/transport'
 import type { WorkLookupActivityView } from '../../lib/turnLookupActivity'
+import type { TurnStatusView } from '../../lib/turnStatus'
 import { useChatOutbox } from './useChatOutbox'
 import type { BoardTodos } from './useBoardTodos'
 import {
@@ -55,6 +58,7 @@ export interface OrcaChatHostProps {
   readonly state: ConsoleState
   readonly transport: KernelTransport
   readonly workLookupActivity?: WorkLookupActivityView
+  readonly turnStatus?: TurnStatusView
   readonly onSend: (submission: MessageSubmissionDto) => Promise<MessageReceiptDto>
   readonly onClose: () => void
   readonly onStop?: (turnId: string) => Promise<void>
@@ -68,7 +72,7 @@ export interface OrcaChatHostProps {
 
 export function OrcaChatHost({
   runResultAction,
-  state, transport, workLookupActivity, onSend, onAction, onOpenExecutors, onClose, onStop, onReconnect, selectedItem, onClearSelection, children,
+  state, transport, workLookupActivity, turnStatus, onSend, onAction, onOpenExecutors, onClose, onStop, onReconnect, selectedItem, onClearSelection, children,
   layout = 'dock', globalOpen = false, onOpenTask, savePreference, todos,
 }: OrcaChatHostProps) {
   const [drafts] = useState(createChatDrafts)
@@ -223,23 +227,23 @@ export function OrcaChatHost({
 
   const taskEvents = useMemo(() => {
     const raw = detail?.events ?? []
-    const isWorking = selectedItem?.state === 'working'
     const progressIndexes: number[] = []
     raw.forEach((event, index) => {
-      if (event.kind === 'progress' && !event.thinking?.trim() && event.summary.trim()) {
+      const summary = event.summary.trim()
+      if (event.kind === 'progress' && !event.thinking?.trim() && summary && !/^watchdog:/.test(summary)) {
         progressIndexes.push(index)
       }
     })
-    const liveTail = new Set(isWorking ? progressIndexes.slice(-4) : [])
+    const keptProgress = new Set(progressIndexes.slice(-40))
     return raw.filter((event, index) => {
       if (event.kind !== 'progress') return true
       if (event.thinking?.trim()) return true
-      if (!liveTail.has(index)) return false
+      if (!keptProgress.has(index)) return false
       const next = raw[index + 1]
       if (next && next.kind === 'completed' && next.summary.trim() === event.summary.trim()) return false
       return true
     })
-  }, [detail, selectedItem?.state])
+  }, [detail])
 
   const taskMessages = useMemo(() => selectedItem ? orcaTaskMessages({
     item: selectedItem,
@@ -256,6 +260,14 @@ export function OrcaChatHost({
     : detail && actionRevision === revision ? 'ready' : detail ? 'refreshing' : 'loading'
   const current = detailState === 'ready' ? detail : null
   const gates = current?.gates ?? state.gates
+  const gateItem = current?.task ?? selectedItem
+  const activeGateModel = useMemo(() => {
+    if (!gateItem || !onAction) return null
+    return findGateModel(gateItem, gates, gateItem.actions)
+  }, [gateItem, gates, onAction])
+  const [minimizedGateKey, setMinimizedGateKey] = useState<string | null>(null)
+  const gateKey = activeGateModel ? `${gateItem?.id}:${activeGateModel.gate.id}` : null
+  const gateMinimized = Boolean(gateKey && minimizedGateKey === gateKey)
   const detailContext = { detailState, events: detail?.events ?? [], paused: state.paused } as const
   const sameLease = detail && leaseKey(detail.task.active_job) === lease
   const retaining = detailState === 'refreshing' && !!lease && !state.paused && loaded?.snapshot === state.snapshotRevision
@@ -306,13 +318,17 @@ export function OrcaChatHost({
   }, [selectedItem, onClearSelection, onClose])
 
   const dismissLayer = useCallback((target: Element, drawer: HTMLElement) => {
-    if (!side) { close(); return }
     const inChat = !!target.closest('#panel-chat')
+    if (activeGateModel && !gateMinimized && (!side || inChat)) {
+      setMinimizedGateKey(gateKey)
+      return
+    }
+    if (!side) { close(); return }
     const restore = side === 'diff' ? null
       : drawer.querySelector<HTMLElement>(side === 'flow' ? '#tab-flow' : '#tab-terminal')
     setSide(null, side === 'diff' && !inChat)
     if (!inChat) restore?.focus({ preventScroll: true })
-  }, [side, setSide, close])
+  }, [activeGateModel, gateMinimized, gateKey, side, setSide, close])
 
   useEffect(() => {
     if (!taskId || layout !== 'dock') return
@@ -328,6 +344,20 @@ export function OrcaChatHost({
     return () => document.removeEventListener('keydown', handleEscape)
   }, [taskId, layout, dismissLayer])
 
+  useEffect(() => {
+    if (!showGlobal) return
+    const handleEscape = (event: KeyboardEvent) => {
+      const workspace = rootRef.current
+      const drawer = workspace?.querySelector<HTMLElement>(':scope > [data-right-drawer="global"]:not([inert])')
+      if (!workspace || !drawer || !globalDrawerEscape(event, workspace, drawer)) return
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+    }
+    document.addEventListener('keydown', handleEscape)
+    return () => document.removeEventListener('keydown', handleEscape)
+  }, [showGlobal, onClose])
+
   const title = selectedItem
     ? selectedItem.goal
     : '全局对话'
@@ -336,19 +366,35 @@ export function OrcaChatHost({
   const timings = useMemo(() => orcaTurnTimings(dialogState, messages), [dialogState, messages])
   const working = timings.some((timing) => timing.workedSeconds === null)
   const open = !!selectedItem || globalOpen
+  const openDeliverables = useCallback(() => {
+    const drawer = rootRef.current?.querySelector<HTMLElement>('[data-right-drawer="task"]')
+    const brief = drawer?.querySelector<HTMLDetailsElement>('details.pivot-brief')
+    if (!brief) return
+    brief.open = true
+    const fold = brief.querySelector<HTMLDetailsElement>('details.task-reports-fold')
+    if (fold) fold.open = true
+    requestAnimationFrame(() => {
+      brief.querySelector('.task-reports')?.scrollIntoView({ block: 'nearest' })
+    })
+  }, [])
 
   const action = selectedItem && !state.paused && current ? resultAction(selectedItem, current) : null
   const chat = (
-    <Suspense fallback={<div role="status" className="pivot-empty task-chat-loading">正在加载对话…</div>}>
+    <Suspense fallback={<SurfacePlaceholder variant="chat" compact label="正在加载对话…" className="task-chat-loading" />}>
       <OrcaChatView key={`chat:${scope}`}
         onOpenTask={selectedItem ? undefined : onOpenTask}
         composer={{ drafts: todo?.drafts ?? drafts, todo, connected: state.connected, choice, transport, scope, onReconnect, turnId: active?.turn_id,
           priority: selectedItem ? undefined : priority, machineOperation: selectedItem ? undefined : machineOperation }}
         title={title}
         memoryKey={selectedItem ? `task:${selectedItem.id}` : 'global'}
+        taskId={selectedItem?.id}
+        taskState={selectedItem?.state}
+        artifactCount={selectedItem?.artifacts.length ?? 0}
+        turnStatus={turnStatus ?? transport.turnStatus.view}
+        onOpenDeliverables={selectedItem?.artifacts.length ? openDeliverables : undefined}
         messages={messages}
         timings={timings}
-        workActivity={selectedItem ? <WorkActivity facts={
+        workActivity={selectedItem && selectedItem.state !== 'done' ? <WorkActivity facts={
           workActivityFacts(state.sessionId, selectedItem, current,
             state.connected && !state.paused && !state.activityResyncing)
         } /> : lookupTurnId && workLookupActivity && <TurnLookupActivity activity={workLookupActivity} turnId={lookupTurnId} />}
@@ -375,7 +421,7 @@ export function OrcaChatHost({
   )
   return (
     <div ref={rootRef} data-peek-open={open || undefined} data-peek-layout={layout}
-      data-task-board-docked={selectedItem && !side && layout === 'dock' ? '' : undefined}
+      data-task-board-docked={selectedItem && side !== 'terminal' && side !== 'diff' && layout === 'dock' ? '' : undefined}
       className="group/peek pivot-workspace flex min-h-0 flex-1 flex-row">
       <div data-peek-content="" inert={open && layout === 'float'}>
         {children}
@@ -387,6 +433,7 @@ export function OrcaChatHost({
           onKeyDown={(event) => {
             // Desktop tasks also have focusable board controls outside this aside.
             if (selectedItem && layout === 'dock' && matchMedia(TASK_DESKTOP_KEYS).matches) return
+            if (showGlobal) return
             if (event.key !== 'Escape' || (event.target as HTMLElement).closest('[data-takeover-terminal]')
               || event.defaultPrevented || event.nativeEvent.isComposing) return
             dismissLayer(event.target as HTMLElement, event.currentTarget)
@@ -395,6 +442,21 @@ export function OrcaChatHost({
           {selectedItem ? <TaskDrawerFrame span={side === 'flow' ? 'column' : side ? 'workspace' : 'none'}>
             <TaskPanel gates={gates} key={scope} item={selectedItem} {...detailContext} workers={state.workers}
             sidePane={side} onSidePane={setSide} transport={transport} connected={state.connected} onClose={close}
+            chatBlocked={Boolean(activeGateModel && !gateMinimized)}
+            chatOverlay={gateItem && activeGateModel && onAction ? (
+              <GateDecisionOverlay
+                key={gateKey ?? activeGateModel.gate.id}
+                item={gateItem}
+                model={activeGateModel}
+                gates={gates}
+                connected={state.connected}
+                stateReady={detailState === 'ready'}
+                minimized={gateMinimized}
+                onMinimize={() => setMinimizedGateKey(gateKey)}
+                onRestore={() => setMinimizedGateKey(null)}
+                onSubmit={onAction}
+              />
+            ) : undefined}
             gitPreview={git.active && git.activeSnapshot && <TaskGitPreview key={git.active.snapshot.id + ':' + git.active.file.id}
               snapshot={git.activeSnapshot} file={git.active.file} body={git.response?.value} failed={git.response?.failed}
               onOpenFile={file => { if (git.activeSnapshot) git.open(git.activeSnapshot, file) }}
@@ -405,6 +467,7 @@ export function OrcaChatHost({
               <button type="button" onClick={() => setRetry((n) => n + 1)}>重试</button>
             </div>}
             brief={<TaskBrief item={selectedItem} {...briefContext}
+              gateOverlayActive={Boolean(activeGateModel)}
               resultInChat={taskMessages.some(row => row.role === 'assistant' && (!row.event || row.event.kind === 'completed') &&
                 row.text.trim() === selectedItem.latest_result?.trim())}
               gates={gates} workers={state.workers}
