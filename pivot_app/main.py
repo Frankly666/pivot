@@ -89,7 +89,12 @@ def _mount_microkernel(
         logger.debug("skipping persisted extension overrides before schema ready")
     ext_result = discover_extension_dirs((cfg.root_dir / "extensions", *cfg.extension_dirs), overrides=ext_overrides)
     for manifest in ext_result.manifests:
-        host.record_manifest(manifest.to_dict())
+        cfg_overrides: dict[str, Any] = {}
+        try:
+            cfg_overrides = {k: v["value"] for k, v in ledger.list_settings(f"ext_cfg:{manifest.id}").items() if "value" in v}
+        except Exception:
+            logger.debug("skipping extension config overrides for %s", manifest.id)
+        host.record_manifest(manifest.to_dict(config_overrides=cfg_overrides))
     for diag in ext_result.diagnostics:
         host.record_diagnostic(diag["name"], status=diag["status"], error=diag["error"], source=diag["source"])
     host.mount_safe(ext_result.plugins, source="extensions")

@@ -36,6 +36,33 @@ class ExtensionStorage:
         return {k: v.get("value") for k, v in rows.items()}
 
 
+class ExtensionConfig:
+    """Typed declarative config reader merging plugin.toml defaults + persisted overrides."""
+
+    def __init__(self, host: PluginHost, plugin_name: str) -> None:
+        self._host = host
+        self._plugin = plugin_name
+        self._namespace = f"ext_cfg:{plugin_name}"
+
+    def _defaults(self) -> dict[str, Any]:
+        for item in self._host.introspect().get("extensions", ()):
+            if item.get("id") == self._plugin:
+                return {f["key"]: f.get("default") for f in item.get("config_schema", ())}
+        return {}
+
+    def all(self) -> dict[str, Any]:
+        merged = self._defaults()
+        if self._host.has_service("ledger"):
+            rows = self._host.service("ledger").list_settings(self._namespace)
+            for key, rec in rows.items():
+                if "value" in rec:
+                    merged[key] = rec["value"]
+        return merged
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self.all().get(key, default)
+
+
 class ExtensionContext:
     """Scoped high-level handle passed to `ExtensionBase.configure(ctx)`."""
 
@@ -47,6 +74,10 @@ class ExtensionContext:
     @property
     def storage(self) -> ExtensionStorage:
         return ExtensionStorage(self.host.service("ledger"), self.plugin)
+
+    @property
+    def config(self) -> ExtensionConfig:
+        return ExtensionConfig(self.host, self.plugin)
 
     # -- Service Access & Registration --
 
