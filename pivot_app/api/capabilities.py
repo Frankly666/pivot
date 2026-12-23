@@ -92,6 +92,25 @@ async def _body(request: Request) -> dict[str, Any]:
     return body
 
 
+def _list_capabilities_rows(ledger: Ledger, plugins: PluginRegistry, *, catalog_only: bool) -> list[dict[str, Any]]:
+    if catalog_only:
+        installed = {key for key, _ in _library(ledger)}
+        return [{**entry, "executors": ["claude-code"], "installed": capability_key("skill", entry["slug"]) in installed} for entry in catalog(plugins)]
+    from datetime import timedelta
+    from pivot_ledger.types import utcnow
+
+    with ledger.readonly() as db:
+        workers = list(db.scalars(select(S.Worker).where(~S.Worker.paused, ~S.Worker.revoked,
+            S.Worker.last_seen_at > utcnow() - timedelta(seconds=90))))
+    rows = [_view({**record, "sha256": record.get("sha256") or ""}) for _key, record in _library(ledger)]
+    for row in rows:
+        for w in workers:
+            known = w.labels.get("capability_env", {})
+            if row["env_keys"] and isinstance(known, dict) and all(k in known for k in row["env_keys"]):
+                row["worker_env"][w.name] = all(known[k] is True for k in row["env_keys"])
+    return rows
+
+
 def register_capability_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, settings: AppSettings) -> None:
     from pivot_app.api.capability_drafts import register_draft_routes
 
@@ -99,22 +118,7 @@ def register_capability_routes(router: APIRouter, ledger: Ledger, plugins: Plugi
 
     @router.get("/capabilities", response_model=list[CapabilityView])
     def list_capabilities(catalog_only: bool = False) -> list[dict[str, Any]]:
-        if catalog_only:
-            installed = {key for key, _ in _library(ledger)}
-            return [{**entry, "executors": ["claude-code"], "installed": capability_key("skill", entry["slug"]) in installed} for entry in catalog(plugins)]
-        from sqlalchemy import select
-        from datetime import timedelta
-        from pivot_ledger.types import utcnow
-        with ledger.readonly() as db:
-            workers = list(db.scalars(select(S.Worker).where(~S.Worker.paused, ~S.Worker.revoked,
-                S.Worker.last_seen_at > utcnow()-timedelta(seconds=90))))
-        rows = [_view({**record, 'sha256':record.get('sha256') or ''}) for _key,record in _library(ledger)]
-        for row in rows:
-            for w in workers:
-                known = w.labels.get('capability_env',{})
-                if row['env_keys'] and isinstance(known,dict) and all(k in known for k in row['env_keys']):
-                    row['worker_env'][w.name] = all(known[k] is True for k in row['env_keys'])
-        return rows
+        return _list_capabilities_rows(ledger, plugins, catalog_only=catalog_only)
 
     @router.put("/capabilities/{kind}/{slug}", response_model=CapabilityView)
     async def put_capability(kind: str, slug: str, request: Request, x_command_id: str = Header(default="")) -> dict[str, Any]:

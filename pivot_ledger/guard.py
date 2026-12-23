@@ -228,6 +228,28 @@ def current_lease(job: S.Job, now: Any) -> bool:
     return bool(job.state == "leased" and job.lease_token_hash and job.lease_until and job.lease_until > now)
 
 
+def _check_completed_receipt(db: Session, task: S.Task, job: S.Job, ev: WorkerEventV2, clean_sum: str, clean_det: dict[str, Any]) -> str | None:
+    from pivot_ledger.policy import active_receipt_policy
+
+    revision = active_receipt_policy(db).hold_review_revision(task)
+    problem = _receipt_problem(db, job, clean_sum, clean_det, list(ev.artifacts), task=task,
+                               hold_review=revision is not None and job.envelope.get("revision") == revision)
+    if not problem and not task.dispatch_spec:
+        from pivot_ledger.requirements import check_documents, manifest, read_report
+        req = manifest("", job.envelope.get("goal", ""))
+        if req["documents"]:
+            bodies = {a.sha256: read_report(db, a.model_dump()) for a in ev.artifacts}
+            if check_documents(req, {k: v for k, v in bodies.items() if v}):
+                problem = "missing_required_report"
+    if problem:
+        return problem
+    if task.access == "worktree":
+        from pivot_ledger.git_evidence import accepted_pointer
+        if digest := accepted_pointer(db, task, job):
+            clean_det.update(git_snapshot_sha256=digest, git_snapshot_fence=job.fencing_token, git_snapshot_attempt=job.attempts)
+    return None
+
+
 def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | dict[str, Any], *, now: Any = None) -> EventAck:
     """Guard order: event_id -> schema -> identity -> fencing -> terminal -> paused -> policy -> receipt -> transition."""
     raw_eid = raw_event.get("event_id", "") if isinstance(raw_event, dict) else raw_event.event_id
@@ -255,7 +277,6 @@ def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | d
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_stale_fencing", f"expected={job.fencing_token},got={ev.fencing_token}")
     if task.state in TERMINAL_TASK_STATES or job.state != "leased":
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_terminal", f"task={task.state},job={job.state}")
-    # A row lock can outlast the lease. The sweeper handles requeue, not validity.
     now = now or utcnow()
     if not current_lease(job, now):
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_stale_fencing", "lease_not_current")
@@ -266,30 +287,10 @@ def ingest_event_in_tx(db: Session, worker_id: str, raw_event: WorkerEventV2 | d
     allowed = set((pol.value or {}).get("allowed_access", ["readonly", "worktree", "external"])) if pol else {"readonly", "worktree", "external"}
     if task.access not in allowed:
         return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_policy", f"access_denied:{task.access}")
-    if ev.kind != WorkerEventKind.COMPLETED and any(
-            not _artifact_registered(db, job.id, art.sha256, art.kind) for art in ev.artifacts):
-        return _audit_reject(db, ev.event_id, job.id, task.id, worker_id,
-                             "rejected_receipt", "unregistered_artifact")
-    if ev.kind == WorkerEventKind.COMPLETED:
-        from pivot_ledger.policy import active_receipt_policy
-        revision = active_receipt_policy(db).hold_review_revision(task)
-        problem = _receipt_problem(db, job, clean_sum, clean_det, list(ev.artifacts), task=task,
-                                   hold_review=revision is not None and job.envelope.get("revision") == revision)
-        if not problem and not task.dispatch_spec:
-            from pivot_ledger.requirements import check_documents, manifest, read_report
-            req = manifest('', job.envelope.get('goal', ''))
-            if req['documents']:
-                bodies = {a.sha256: read_report(db, a.model_dump()) for a in ev.artifacts}
-                if check_documents(req, {k:v for k,v in bodies.items() if v}):
-                    problem = 'missing_required_report'
-        if problem:
-            return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_receipt", problem)
-        if task.access == "worktree":
-            from pivot_ledger.git_evidence import accepted_pointer
-
-            if digest := accepted_pointer(db, task, job):
-                clean_det.update(git_snapshot_sha256=digest, git_snapshot_fence=job.fencing_token,
-                                 git_snapshot_attempt=job.attempts)
+    if ev.kind != WorkerEventKind.COMPLETED and any(not _artifact_registered(db, job.id, art.sha256, art.kind) for art in ev.artifacts):
+        return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_receipt", "unregistered_artifact")
+    if ev.kind == WorkerEventKind.COMPLETED and (problem := _check_completed_receipt(db, task, job, ev, clean_sum, clean_det)):
+        return _audit_reject(db, ev.event_id, job.id, task.id, worker_id, "rejected_receipt", problem)
     worker.last_seen_at = now
     _apply_transition(db, worker_id=worker_id, task=task, job=job, ev=ev, clean_sum=clean_sum, clean_det=clean_det, now=now)
     return EventAck(event_id=ev.event_id, status="accepted", cancel=False)

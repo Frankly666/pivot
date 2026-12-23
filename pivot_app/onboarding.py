@@ -448,6 +448,10 @@ def write_local_worker_config(
     }
 
 
+def _local_setup_reply(ok: bool, classes: list[str], models: dict[str, str], steps: list[dict[str, Any]], error: str | None = None, command: str | None = None) -> dict[str, Any]:
+    return {"ok": ok, "classes": classes, "models": models, "steps": steps, "error": error, "command": command}
+
+
 def local_executor_setup(
     classes: list[str],
     models: dict[str, str],
@@ -460,15 +464,10 @@ def local_executor_setup(
     enroll_credential: tuple[str, str] | None = None,
     join_code_for_fallback: str = "jc_LOCAL",
 ) -> dict[str, Any]:
-    """Same-host Magpie bind + worker setup. On failure, includes copyable `command` fallback.
-
-    Does not call materialize_claude_config (job isolation only). Does not guide /login.
-    """
+    """Same-host Magpie bind + worker setup. On failure, includes copyable `command` fallback."""
     known = validate_classes(classes)
     resolved_models = {c: _class_model([c], {c: models.get(c, DEFAULT_MODEL)}) for c in known}
     steps: list[dict[str, Any]] = []
-    # Fallback is Magpie CLI lines only — never invent a fake join_code for clipboard.
-    # Full bootstrap still requires a real join-code via remote「复制远程配置说明」.
     fallback = " && ".join(magpie_lines(known, resolved_models))
     try:
         if also_enroll_worker:
@@ -479,45 +478,14 @@ def local_executor_setup(
             wid, sec = enroll_credential or ("", "")
             target = (state_dir or LOCAL_WORKER_STATE).expanduser().resolve()
             if not wid and not (target / "enrollment.json").is_file():
-                raise LocalSetupError(
-                    "本机执行机尚未登记。请先完成一次接入，或由控制面在本机签发登记凭据后再试。",
-                    steps=steps,
-                )
-            steps.append(
-                write_local_worker_config(
-                    server, known, state_dir=state_dir, worker_id=wid, secret=sec,
-                )
-            )
+                raise LocalSetupError("本机执行机尚未登记。请先完成一次接入，或由控制面在本机签发登记凭据后再试。", steps=steps)
+            steps.append(write_local_worker_config(server, known, state_dir=state_dir, worker_id=wid, secret=sec))
     except LocalSetupError as exc:
-        merged_steps = list(exc.steps) if exc.steps else list(steps)
-        # Prefer the exception's failing step when steps already contain it
-        if not exc.steps:
-            pass
-        return {
-            "ok": False,
-            "classes": known,
-            "models": resolved_models,
-            "steps": merged_steps or steps,
-            "error": exc.message,
-            "command": None if exc.message == "LOCAL_CONFIG_CONFLICT" else fallback,
-        }
+        cmd = None if exc.message == "LOCAL_CONFIG_CONFLICT" else fallback
+        return _local_setup_reply(False, known, resolved_models, list(exc.steps) or steps, exc.message, cmd)
     except ValueError as exc:
-        return {
-            "ok": False,
-            "classes": known,
-            "models": resolved_models,
-            "steps": steps,
-            "error": str(exc),
-            "command": fallback,
-        }
-    return {
-        "ok": True,
-        "classes": known,
-        "models": resolved_models,
-        "steps": steps,
-        "error": None,
-        "command": None,
-    }
+        return _local_setup_reply(False, known, resolved_models, steps, str(exc), fallback)
+    return _local_setup_reply(True, known, resolved_models, steps)
 
 
 def apply_local_executor(

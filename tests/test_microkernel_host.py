@@ -506,7 +506,13 @@ def test_dropin_extensions_scaffold_discovery_and_fault_isolation(database: str,
         # Healthy drop-in extension works immediately with zero kernel edits.
         ping = client.get("/api/v1/user/ext/weekly-digest/ping")
         assert ping.status_code == 200
-        assert ping.json() == {"ok": True, "plugin": "weekly-digest", "name": "周报摘要"}
+        assert ping.json() == {
+            "ok": True,
+            "plugin": "weekly-digest",
+            "name": "周报摘要",
+            "greeting": "周报摘要 就绪",
+            "hits": 0,
+        }
 
         # Broken extension did not crash the server and is surfaced in introspection diagnostics.
         info = client.get("/api/v1/user/host/plugins").json()
@@ -792,3 +798,35 @@ def test_extension_hot_reload_and_declarative_config_schema(database: str, tmp_p
         bad = client.post("/api/v1/user/host/extensions/live-reload-demo/reload")
         assert bad.status_code == 422
         assert client.get("/api/v1/user/ext/live-reload-demo/v").status_code == 404
+
+
+def test_scaffold_plugin_includes_declarative_config_and_storage(database: str, tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+    from pivot_app.main import create_app
+    from pivot_app.settings import AppSettings
+    from scripts.pivot_plugin import scaffold_plugin
+
+    created = scaffold_plugin("daily-pulse", title="Daily Pulse", base_dir=tmp_path)
+    assert (created / "plugin.toml").is_file()
+    cfg = AppSettings(
+        database_url=database,
+        admin_token="t",
+        model_gateway_url="http://127.0.0.1:9",
+        model_api_key="k",
+        router_model="fake/model",
+        root_dir=Path(__file__).resolve().parents[1],
+        artifacts_dir=tmp_path / "blobs",
+        use_fake_router=True,
+        extension_dirs=(tmp_path,),
+    )
+    app = create_app(cfg)
+    with TestClient(app) as client:
+        res = client.get("/api/v1/user/ext/daily-pulse/ping")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["plugin"] == "daily-pulse"
+        assert body["greeting"] == "Daily Pulse 就绪"
+        assert body["hits"] == 0
+        upd = client.put("/api/v1/user/host/extensions/daily-pulse/config", json={"greeting": "已自定义"})
+        assert upd.status_code == 200
+        assert client.get("/api/v1/user/ext/daily-pulse/ping").json()["greeting"] == "已自定义"

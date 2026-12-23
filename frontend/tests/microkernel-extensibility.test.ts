@@ -8,6 +8,7 @@ import { resolveArtifactRenderer } from '../src/registry/renderers'
 import { DesktopStatusBar } from '../src/features/shell/DesktopStatusBar'
 import { MissionCard } from '../src/features/mission/MissionCard'
 import { parseExecutorStatus } from '../src/features/settings/CloudSetup'
+import { ExtensionConfigForm } from '../src/plugins/library/HostExtensionsPanel'
 
 describe('microkernel frontend extensibility seams', () => {
   it('supports reversible ViewPlugin registration and disposal across all slots', () => {
@@ -191,5 +192,33 @@ describe('microkernel frontend extensibility seams', () => {
 
     unmount()
     expect(getViews().cardActions).toEqual([])
+  })
+
+  it('auto-renders typed declarative [config.*] form inputs for drop-in extensions', () => {
+    const html = renderToStaticMarkup(createElement(ExtensionConfigForm, {
+      ext: {
+        id: 'runtime-pulse',
+        name: '运行脉搏',
+        version: '1.0.0',
+        description: '示例扩展',
+        enabled: true,
+        has_backend: true,
+        has_frontend: true,
+        config_schema: [
+          { key: 'track_turns', type: 'bool', label: '统计回合提交次数', default: true, description: '' },
+          { key: 'label', type: 'string', label: '状态栏文案', default: '脉搏正常', description: '' },
+          { key: 'interval_s', type: 'int', label: '采样间隔', default: 5, description: '' },
+        ],
+        config: { track_turns: true, label: '运行中', interval_s: 10 },
+      },
+      busy: false,
+      onSave: async () => {},
+    }))
+    expect(html).toContain('data-ext-config-form="runtime-pulse"')
+    expect(html).toContain('type="checkbox"')
+    expect(html).toContain('type="text"')
+    expect(html).toContain('type="number"')
+    expect(html).toContain('value="运行中"')
+    expect(html).toContain('保存配置')
   })
 })

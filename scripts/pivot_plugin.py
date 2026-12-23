@@ -1,12 +1,17 @@
-"""Developer CLI for Pivot2 drop-in extensions: `./pivot plugin [new | list | doctor]`."""
+"""Developer CLI for Pivot2 drop-in extensions: `./pivot plugin [new | list | doctor | reload]`."""
 
 from __future__ import annotations
 
 import argparse
+import http.cookiejar
 import json
 import re
+import socket
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
+from typing import Any
 
 from pivot_app.extensions import discover_extension_dirs
 from pivot_app.features import builtin_feature_plugins
@@ -37,7 +42,15 @@ def scaffold_plugin(slug: str, *, title: str | None = None, base_dir: Path | Non
         f'description = "自定义 Pivot2 零改内核扩展"\n'
         f'enabled = true\n'
         f'backend = "backend:{cls_name}"\n'
-        f'frontend = "frontend.ts"\n',
+        f'frontend = "frontend.ts"\n\n'
+        f'[config.greeting]\n'
+        f'type = "string"\n'
+        f'label = "状态文案"\n'
+        f'default = "{display} 就绪"\n\n'
+        f'[config.track_events]\n'
+        f'type = "bool"\n'
+        f'label = "记录事件计数"\n'
+        f'default = true\n',
         encoding="utf-8",
     )
 
@@ -48,14 +61,25 @@ def scaffold_plugin(slug: str, *, title: str | None = None, base_dir: Path | Non
         f'from pivot_app.ext_sdk import ExtensionBase, ExtensionContext\n\n\n'
         f'class {cls_name}(ExtensionBase):\n'
         f'    name = "{slug}"\n'
-        f'    requires = ("user_router",)\n'
+        f'    requires = ("user_router", "ledger")\n'
         f'    provides = ("ext:{slug}",)\n\n'
         f'    def configure(self, ctx: ExtensionContext) -> None:\n'
         f'        ctx.provide("ext:{slug}", self)\n\n'
         f'        @ctx.get("/ext/{slug}/ping")\n'
         f'        def ping() -> dict[str, Any]:\n'
-        f'            return {{"ok": True, "plugin": "{slug}", "name": "{display}"}}\n\n'
-        f'        ctx.on_turn_post_commit(lambda event: None)\n',
+        f'            return {{\n'
+        f'                "ok": True,\n'
+        f'                "plugin": "{slug}",\n'
+        f'                "name": "{display}",\n'
+        f'                "greeting": ctx.config.get("greeting", "{display} 就绪"),\n'
+        f'                "hits": int(ctx.storage.get("hits", 0) or 0),\n'
+        f'            }}\n\n'
+        f'        def _on_turn(_event: dict[str, Any]) -> None:\n'
+        f'            if not ctx.config.get("track_events", True):\n'
+        f'                return\n'
+        f'            hits = int(ctx.storage.get("hits", 0) or 0) + 1\n'
+        f'            ctx.storage.set("hits", hits)\n\n'
+        f'        ctx.on_turn_post_commit(_on_turn)\n',
         encoding="utf-8",
     )
 
@@ -123,6 +147,36 @@ def list_plugins(base_dir: Path | None = None) -> dict[str, object]:
     }
 
 
+def reload_plugin(ext_id: str, *, origin: str = "http://127.0.0.1:4174", sock_path: Path | None = None) -> dict[str, Any]:
+    """Trigger live zero-restart hot-reload on a running local Pivot dev server."""
+    base = origin.rstrip("/")
+    cj = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+    sock = sock_path or (ROOT / ".artifacts" / "dev" / "login.sock")
+    if sock.exists():
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+            conn.settimeout(3.0)
+            conn.connect(str(sock))
+            ticket = conn.recv(4096).decode("utf-8").strip()
+        login_req = urllib.request.Request(
+            f"{base}/pivot2/api/dev/login",
+            data=ticket.encode("utf-8"),
+            headers={"Content-Type": "text/plain", "Origin": base},
+            method="POST",
+        )
+        with opener.open(login_req, timeout=5) as resp:
+            if resp.status not in (200, 204):
+                raise RuntimeError(f"dev login failed: HTTP {resp.status}")
+    reload_req = urllib.request.Request(
+        f"{base}/pivot2/api/v1/user/host/extensions/{ext_id}/reload",
+        data=b"{}",
+        headers={"Content-Type": "application/json", "Origin": base},
+        method="POST",
+    )
+    with opener.open(reload_req, timeout=10) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="pivot plugin", description="Manage drop-in Pivot2 extensions")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -138,6 +192,10 @@ def main(argv: list[str] | None = None) -> int:
     p_doc = sub.add_parser("doctor", help="Validate all drop-in extensions and report diagnostics")
     p_doc.add_argument("--dir", default=None)
 
+    p_reload = sub.add_parser("reload", help="Hot-reload a drop-in extension on the running local dev server")
+    p_reload.add_argument("ext_id", help="Extension id, e.g. runtime-pulse")
+    p_reload.add_argument("--url", default="http://127.0.0.1:4174", help="Pivot server origin")
+
     args = parser.parse_args(argv)
     base = Path(args.dir).resolve() if getattr(args, "dir", None) else None
     if args.cmd == "new":
@@ -151,6 +209,13 @@ def main(argv: list[str] | None = None) -> int:
         info = list_plugins(base)
         print(json.dumps(info, indent=2, ensure_ascii=False))
         return 1 if info["diagnostics"] else 0
+    if args.cmd == "reload":
+        try:
+            print(json.dumps(reload_plugin(args.ext_id, origin=args.url), indent=2, ensure_ascii=False))
+            return 0
+        except (OSError, RuntimeError, urllib.error.URLError) as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+            return 1
     return 1
 
 
