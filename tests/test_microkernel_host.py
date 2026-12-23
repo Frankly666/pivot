@@ -655,25 +655,27 @@ def test_runtime_pulse_reference_extension_and_hot_toggle_persistence(database: 
         assert m1["turns_committed"] >= 1
         assert m1["last_turn_at"] is not None
 
-        # 3) Hot-disable unmounts extension immediately and persists across restart.
+        # 3) Hot-disable unmounts extension AND immediately removes its HTTP route (404)!
         off = client.post("/api/v1/user/host/extensions/runtime-pulse/toggle", json={"enabled": False})
         assert off.status_code == 200
         assert off.json() == {"id": "runtime-pulse", "enabled": False, "mounted": False}
         assert "runtime-pulse" not in app.state.host.mounted_plugins
+        assert client.get("/api/v1/user/ext/runtime-pulse/metrics").status_code == 404
 
-    # Fresh restart honors persisted disabled state in PostgreSQL settings.
+    # Fresh restart honors persisted disabled state (route is 404 on boot), then live hot-enable mounts it immediately (200)!
     app2 = create_app(cfg)
     with TestClient(app2) as client2:
         assert "runtime-pulse" not in app2.state.host.mounted_plugins
+        assert client2.get("/api/v1/user/ext/runtime-pulse/metrics").status_code == 404
         on = client2.post("/api/v1/user/host/extensions/runtime-pulse/toggle", json={"enabled": True})
         assert on.status_code == 200
         assert on.json() == {"id": "runtime-pulse", "enabled": True, "mounted": True}
         assert "runtime-pulse" in app2.state.host.mounted_plugins
 
-        # Proves ctx.storage persisted turns_committed durably across full restart!
-        pulse_svc = app2.state.host.service("ext:runtime-pulse")
-        assert pulse_svc is not None
-        assert app2.state.ledger.get_setting("ext:runtime-pulse", "turns_committed") == {"value": m1["turns_committed"]}
+        # Route immediately answers 200 with persisted ctx.storage count — zero restart required!
+        m2 = client2.get("/api/v1/user/ext/runtime-pulse/metrics")
+        assert m2.status_code == 200
+        assert m2.json()["turns_committed"] == m1["turns_committed"]
 
 
 def test_extension_storage_kv_is_namespace_isolated_and_acid(database: str, tmp_path: Path):

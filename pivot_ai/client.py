@@ -76,6 +76,46 @@ def _thinking_duration_frame(ev: Any) -> StreamEvent | None:
     return None
 
 
+async def _consume_stream(stream: Any, *, model: str, pinned: bool) -> AsyncIterator[StreamEvent]:
+    active_tool: dict[int, dict[str, Any]] = {}
+    json_buf: dict[int, list[str]] = {}
+    stopped, started = False, False
+    open_blocks: set[int] = set()
+    async for ev in stream:
+        kind = getattr(ev, "type", "")
+        if pinned:
+            if kind == "message_start":
+                if started or getattr(getattr(ev, "message", None), "model", None) != model:
+                    yield StreamEvent(kind="error", error="UnexpectedModelRoute")
+                    return
+                started = True
+            elif not started:
+                yield StreamEvent(kind="error", error="UnexpectedModelRoute")
+                return
+        if kind == "content_block_start":
+            open_blocks.add(ev.index)
+        elif kind == "content_block_stop":
+            open_blocks.discard(ev.index)
+        elif kind == "message_stop":
+            stopped = True
+        for out in (translate_event(ev, active_tool, json_buf), _thinking_duration_frame(ev)):
+            if out is not None:
+                yield out
+    if not stopped or open_blocks:
+        yield StreamEvent(kind="error", error="IncompleteModelStream")
+        return
+    final = await stream.get_final_message()
+    usage_obj = getattr(final, "usage", None)
+    yield StreamEvent(
+        kind="message_end",
+        stop_reason=str(getattr(final, "stop_reason", "") or ""),
+        usage={
+            "input_tokens": getattr(usage_obj, "input_tokens", 0) or 0,
+            "output_tokens": getattr(usage_obj, "output_tokens", 0) or 0,
+        },
+    )
+
+
 def make_anthropic_stream_fn(
     *,
     base_url: str = "http://127.0.0.1:3425",
@@ -85,12 +125,7 @@ def make_anthropic_stream_fn(
     timeout: float = 90.0,
     pinned: bool = False,
 ) -> StreamFn:
-    """Return a StreamFn backed by AsyncAnthropic streaming messages API.
-
-    An empty api_key means the configured gateway accepts anonymous calls; the SDK
-    needs an explicit non-secret constructor marker (and an Omit on the auth header)
-    so it neither fails before sending nor picks up an ambient credential.
-    """
+    """Return a StreamFn backed by AsyncAnthropic streaming messages API."""
     if pinned:
         if (not api_key or not re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}", base_url)
                 or int(base_url.rsplit(":", 1)[1]) > 65535 or os.getenv("ANTHROPIC_CUSTOM_HEADERS")):
@@ -107,63 +142,21 @@ def make_anthropic_stream_fn(
         tool_schemas: list[dict[str, Any]],
     ) -> AsyncIterator[StreamEvent]:
         kwargs: dict[str, Any] = {
-            "model": model,
-            "max_tokens": max(2048, max_tokens),
-            "system": system,
-            "messages": messages,
+            "model": model, "max_tokens": max(2048, max_tokens), "system": system, "messages": messages,
         }
         if tool_schemas:
             kwargs["tools"] = tool_schemas
-        connection = client
-        transport = None
-        try:  # Safe category only: upstream bodies may include sensitive request details.
+        connection, transport = client, None
+        try:
             if pinned:
                 transport = anthropic.DefaultAsyncHttpxClient(trust_env=False, follow_redirects=False, timeout=timeout)
                 connection = anthropic.AsyncAnthropic(
                     base_url=base_url, api_key=api_key, timeout=timeout, max_retries=0, http_client=transport,
                 )
             async with connection.messages.stream(**kwargs) as stream:
-                active_tool: dict[int, dict[str, Any]] = {}
-                json_buf: dict[int, list[str]] = {}
-                stopped, started = False, False
-                open_blocks: set[int] = set()
-                async for ev in stream:
-                    kind = getattr(ev, "type", "")
-                    if pinned:
-                        if kind == "message_start":
-                            if started or getattr(getattr(ev, "message", None), "model", None) != model:
-                                yield StreamEvent(kind="error", error="UnexpectedModelRoute")
-                                return
-                            started = True
-                        elif not started:
-                            yield StreamEvent(kind="error", error="UnexpectedModelRoute")
-                            return
-                    if kind == "content_block_start":
-                        open_blocks.add(ev.index)
-                    elif kind == "content_block_stop":
-                        open_blocks.discard(ev.index)
-                    elif kind == "message_stop":
-                        stopped = True
-                    for out in (translate_event(ev, active_tool, json_buf), _thinking_duration_frame(ev)):
-                        if out is not None:
-                            yield out
-                # The SDK exposes the partial snapshot even at a clean socket EOF,
-                # including a stop_reason received in an earlier message_delta.
-                if not stopped or open_blocks:
-                    yield StreamEvent(kind="error", error="IncompleteModelStream")
-                    return
-                final = await stream.get_final_message()
-                usage_obj = getattr(final, "usage", None)
-                yield StreamEvent(
-                    kind="message_end",
-                    stop_reason=str(getattr(final, "stop_reason", "") or ""),
-                    usage={
-                        "input_tokens": getattr(usage_obj, "input_tokens", 0) or 0,
-                        "output_tokens": getattr(usage_obj, "output_tokens", 0) or 0,
-                    },
-                )
+                async for frame in _consume_stream(stream, model=model, pinned=pinned):
+                    yield frame
         except Exception as exc:
-            # Safe category only: upstream bodies may include sensitive request details.
             yield StreamEvent(kind="error", error=safe_error_name(exc))
         finally:
             if transport is not None:

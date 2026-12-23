@@ -133,6 +133,7 @@ class PluginHost:
         self._runtime_hooks: list[tuple[str, Callable[[EffectScope], Any]]] = []
         self._diagnostics: list[dict[str, Any]] = []
         self._manifests: list[dict[str, Any]] = []
+        self._runtime_active = False
         self._seq = 0
         self.root_scope = EffectScope("host")
 
@@ -175,15 +176,26 @@ class PluginHost:
                    scope: EffectScope | None = None) -> Disposer:
         entry = (plugin, starter)
         self._runtime_hooks.append(entry)
+        target_scope = scope or self.root_scope
 
         def _remove() -> None:
             if entry in self._runtime_hooks:
                 self._runtime_hooks.remove(entry)
 
-        (scope or self.root_scope).effect(_remove, label=f"runtime:{plugin}")
+        target_scope.effect(_remove, label=f"runtime:{plugin}")
+        if self._runtime_active:
+            res = starter(target_scope)
+            if inspect.isawaitable(res) and not isinstance(res, asyncio.Task):
+                asyncio.get_running_loop().create_task(res)  # type: ignore[arg-type]
         return _remove
 
     async def start_runtime(self, runtime_scope: EffectScope) -> None:
+        self._runtime_active = True
+
+        def _mark_stopped() -> None:
+            self._runtime_active = False
+
+        runtime_scope.effect(_mark_stopped, label="runtime:active-flag")
         for _plugin, starter in list(self._runtime_hooks):
             res = starter(runtime_scope)
             if inspect.isawaitable(res) and not isinstance(res, asyncio.Task):
