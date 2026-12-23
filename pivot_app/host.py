@@ -261,6 +261,8 @@ class PluginHost:
         return await invoke(0, payload)
 
     def record_manifest(self, manifest: dict[str, Any]) -> None:
+        ext_id = manifest.get("id")
+        self._manifests = [m for m in self._manifests if m.get("id") != ext_id]
         self._manifests.append(dict(manifest))
 
     def record_diagnostic(self, name: str, *, status: str, error: str = "", source: str = "extension") -> None:

@@ -39,6 +39,7 @@ _WORKBENCH = {
         "host/plugins",
     ),
     "POST": (
+        f"host/extensions/{_ID}/toggle",
         f"tasks/{_ID}/actions/[A-Za-z0-9_.:-]{{1,128}}",
         f"tasks/{_ID}/followup",
         f"gates/{_ID}/resolve",

@@ -7,6 +7,7 @@ import { importedWorkflow, registeredCatalog, type ImportedWorkflow } from '../.
 import { KernelTransport } from '../../lib/transport'
 import { PageNotice, PluginPage, PluginState, StatusDot } from '../shared/PluginPage'
 import Capabilities from '../capabilities/Capabilities'
+import { HostExtensionsPanel } from './HostExtensionsPanel'
 import { WorkflowDetails, WorkflowReview } from './WorkflowReview'
 import { workflowError } from './workflowFile'
 import './library.css'
@@ -186,70 +187,6 @@ function Catalog({ api, privateList, importing, closeImport, snapshot, registere
       target={!busy && !error && researchShortcut(runtime)?.plugin === registeredDetail ? registeredDetail : undefined} />
       : drafts && <PluginRows items={drafts} privateList />)}
   </>
-}
-
-function HostExtensionsPanel({ api }: { readonly api: KernelTransport }) {
-  const [data, setData] = useState<Awaited<ReturnType<KernelTransport['fetchHostPlugins']>> | null>(null)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(true)
-  const [rev, refresh] = useState(0)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    setBusy(true)
-    setError('')
-    api.fetchHostPlugins(controller.signal)
-      .then(res => { if (!controller.signal.aborted) setData(res) })
-      .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取微内核扩展失败') })
-      .finally(() => { if (!controller.signal.aborted) setBusy(false) })
-    return () => controller.abort()
-  }, [api, rev])
-
-  return (
-    <div data-host-extensions="">
-      <div className="pl-bar">
-        <span className="pl-count">
-          {data ? `已挂载 ${data.plugins.length} 个插件 · ${data.services.length} 项服务 · ${data.waterfalls.length} 条拦截链` : '微内核宿主状态'}
-        </span>
-        <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon pl-action pl-icon"
-          aria-label="刷新微内核扩展" disabled={busy} onClick={() => refresh(n => n + 1)}>
-          <RefreshCw aria-hidden size={16} className={busy ? 'p2p-spin' : undefined} />
-        </button>
-      </div>
-      {error && <PageNotice tone="danger" role="alert">{error}</PageNotice>}
-      {busy && !data && <PluginState variant="loading" compact title="正在读取微内核扩展…" />}
-      {data && (
-        <div className="pl-list">
-          {(data.diagnostics ?? []).map((diag, idx) => (
-            <PageNotice key={`${diag.name}-${idx}`} tone="danger" role="alert">
-              扩展 {diag.name} 加载失败（已隔离）：{diag.error}
-            </PageNotice>
-          ))}
-          {data.plugins.map(plugin => (
-            <details key={plugin.name} data-host-plugin={plugin.name}>
-              <summary>
-                <span className="pl-info">
-                  <span className="pl-info__head"><strong>{plugin.name}</strong><code>FeaturePlugin</code></span>
-                  <span>依赖：{plugin.requires.join('、') || '无'}</span>
-                </span>
-                <span className="pl-access">已挂载</span>
-                <ChevronRight aria-hidden size={16} />
-              </summary>
-              <div className="pl-details">
-                <dl>
-                  <dt>提供服务</dt><dd>{plugin.provides.join('、') || '无'}</dd>
-                  <dt>依赖项</dt><dd>{plugin.requires.join('、') || '无'}</dd>
-                </dl>
-              </div>
-            </details>
-          ))}
-          <PageNotice tone="ok" role="status">
-            新建零改内核扩展：在工作区运行 <code>./pivot plugin new my-extension</code>，前后端将在下次启动自动发现挂载。
-          </PageNotice>
-        </div>
-      )}
-    </div>
-  )
 }
 
 export default function PluginLibrary({ view, registeredDetail }: ScreenProps) {

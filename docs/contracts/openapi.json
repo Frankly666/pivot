@@ -5198,6 +5198,29 @@
         ]
       }
     },
+    "/api/v1/user/ext/runtime-pulse/metrics": {
+      "get": {
+        "operationId": "metrics_api_v1_user_ext_runtime_pulse_metrics_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Metrics Api V1 User Ext Runtime Pulse Metrics Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Metrics",
+        "tags": [
+          "user"
+        ]
+      }
+    },
     "/api/v1/user/feedback": {
       "get": {
         "operationId": "history_api_v1_user_feedback_get",
@@ -5397,6 +5420,64 @@
           }
         },
         "summary": "Resolve Gate",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/host/extensions/{ext_id}/toggle": {
+      "post": {
+        "operationId": "toggle_host_extension_api_v1_user_host_extensions__ext_id__toggle_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ext_id",
+            "required": true,
+            "schema": {
+              "title": "Ext Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Toggle Host Extension Api V1 User Host Extensions  Ext Id  Toggle Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Toggle Host Extension",
         "tags": [
           "user"
         ]

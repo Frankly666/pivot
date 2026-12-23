@@ -135,7 +135,17 @@ def create_app(
     ):
         host.provide(key, svc)
     host.mount_all((*builtin_feature_plugins(), *discover_feature_plugins(cfg.feature_plugins), *extra_plugins))
-    ext_result = discover_extension_dirs((cfg.root_dir / "extensions", *cfg.extension_dirs))
+    ext_dirs = (cfg.root_dir / "extensions", *cfg.extension_dirs)
+    ext_overrides: dict[str, bool] = {}
+    try:
+        from pivot_ledger import schema as _S
+        with ledger.readonly() as _db:
+            for row in _db.query(_S.Setting).filter(_S.Setting.namespace == "extension").all():
+                if isinstance(row.value, dict) and isinstance(row.value.get("enabled"), bool):
+                    ext_overrides[row.key] = row.value["enabled"]
+    except Exception:
+        logger.debug("skipping persisted extension overrides before schema ready")
+    ext_result = discover_extension_dirs(ext_dirs, overrides=ext_overrides)
     for manifest in ext_result.manifests:
         host.record_manifest(manifest.to_dict())
     for diag in ext_result.diagnostics:

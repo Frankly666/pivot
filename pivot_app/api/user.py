@@ -371,6 +371,40 @@ def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRe
         return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type"))
 
 
+def _register_host_routes(router: APIRouter, ledger: Ledger, settings: AppSettings, host: Any | None) -> None:
+    @router.get("/host/plugins")
+    def host_plugins() -> dict[str, Any]:
+        if host is None:
+            return {"plugins": [], "extensions": [], "diagnostics": [], "services": [], "events": [], "waterfalls": []}
+        return host.introspect()
+
+    @router.post("/host/extensions/{ext_id}/toggle")
+    async def toggle_host_extension(ext_id: str, body: dict[str, bool]) -> dict[str, Any]:
+        if host is None:
+            raise HTTPException(404, "微内核宿主不可用。")
+        if _cloud_restricted(settings):
+            raise HTTPException(403, "受限云端暂不支持切换扩展。")
+        if "enabled" not in body or type(body["enabled"]) is not bool:
+            raise HTTPException(422, "需要布尔值字段 enabled。")
+        enabled = body["enabled"]
+        from pivot_app.extensions import load_extension_by_id
+
+        ext_dirs = (settings.root_dir / "extensions", *getattr(settings, "extension_dirs", ()))
+        try:
+            manifest, plugin = load_extension_by_id(ext_dirs, ext_id)
+        except KeyError:
+            raise HTTPException(404, f"未找到扩展：{ext_id}") from None
+        except Exception as exc:
+            raise HTTPException(422, f"扩展加载失败：{exc}") from None
+        ledger.upsert_setting("extension", ext_id, {"enabled": enabled})
+        if not enabled:
+            await host.unmount(ext_id)
+        elif plugin is not None and ext_id not in host.mounted_plugins:
+            host.mount_safe((plugin,), source="extensions")
+        host.record_manifest({**manifest.to_dict(), "enabled": enabled})
+        return {"id": ext_id, "enabled": enabled, "mounted": ext_id in host.mounted_plugins}
+
+
 def make_user_router(
     ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, settings: AppSettings,
     catalog: ModelCatalog | None = None, terminals: Any | None = None, local_worker=None,
@@ -387,11 +421,7 @@ def make_user_router(
         def coding_projects() -> dict[str, list[str]]:
             return {"keys": sorted(projects)}
 
-    @router.get("/host/plugins")
-    def host_plugins() -> dict[str, Any]:
-        if host is None:
-            return {"plugins": [], "services": [], "events": [], "waterfalls": []}
-        return host.introspect()
+    _register_host_routes(router, ledger, settings, host)
 
     _register_chat_routes(router, ledger, plugins, runner, bus, settings, catalog=catalog, local_worker=local_worker)
     _register_attachment_routes(router, ledger, settings)

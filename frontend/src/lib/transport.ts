@@ -755,6 +755,13 @@ export class KernelTransport {
     })
   }
 
+  toggleHostExtension(extId: string, enabled: boolean) {
+    return this.req<{ readonly id: string; readonly enabled: boolean; readonly mounted: boolean }>(
+      '/user/host/extensions/' + encodeURIComponent(extId) + '/toggle',
+      { method: 'POST', mode: 'same-origin', redirect: 'error', body: JSON.stringify({ enabled }) },
+    )
+  }
+
   previewWorkflow(manifest: string, signal?: AbortSignal) {
     return this.req<ImportedWorkflow>('/user/plugins/preview', {
       method: 'POST', body: JSON.stringify({ manifest }), signal,

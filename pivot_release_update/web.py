@@ -15,6 +15,30 @@ CONTROL_ROUTES = frozenset(("POST", CONTROL_PREFIX + "/" + action) for action in
 HEADERS = {"Cache-Control": "no-store"}
 
 
+async def _parse_control_nonce(request: Request, action: str) -> str | None:
+    headers = request.headers
+    formats = headers.getlist("content-type")
+    if (request.url.query or len(formats) != 1 or formats[0].split(";", 1)[0] != "application/json"
+            or headers.getlist("x-pivot-intent") != ["cloud"]):
+        raise HTTPException(403, "更新动作仅限同源工作台", headers=HEADERS)
+    sizes = headers.getlist("content-length")
+    if (len(sizes) != 1 or not re.fullmatch(r"[1-9][0-9]{0,2}", sizes[0])
+            or int(sizes[0]) > 512 or "transfer-encoding" in headers):
+        raise HTTPException(413, "更新动作体量异常", headers=HEADERS)
+    raw = await request.body()
+    try:
+        data = json.loads(raw, object_pairs_hook=strict_object)
+        key = "confirmation" if action == "confirm" else "operation_id" if action == "cancel" else None
+        if not isinstance(data, dict) or len(raw) != int(sizes[0]) or set(data) != ({key} if key else set()):
+            raise ValueError
+        nonce = data[key] if key else None
+        if key and (not isinstance(nonce, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,100}", nonce)):
+            raise ValueError
+    except (ValueError, UpdateError, UnicodeError, RecursionError) as error:
+        raise HTTPException(422, "更新确认无效", headers=HEADERS) from error
+    return nonce
+
+
 def register_release_status(app: FastAPI, *, authorize: Callable[[Request], None],
                             read: Callable[[], ReleasePreview] | None = None,
                             control=None, authorized_binding=None):
@@ -42,26 +66,7 @@ def register_release_status(app: FastAPI, *, authorize: Callable[[Request], None
                 binding = authorized_binding(request)
             except HTTPException as error:
                 raise HTTPException(403, "需要主人会话", headers=HEADERS) from error
-            headers = request.headers
-            formats = headers.getlist("content-type")
-            if (request.url.query or len(formats) != 1 or formats[0].split(";", 1)[0] != "application/json"
-                    or headers.getlist("x-pivot-intent") != ["cloud"]):
-                raise HTTPException(403, "更新动作仅限同源工作台", headers=HEADERS)
-            sizes = headers.getlist("content-length")
-            if (len(sizes) != 1 or not re.fullmatch(r"[1-9][0-9]{0,2}", sizes[0])
-                    or int(sizes[0]) > 512 or "transfer-encoding" in headers):
-                raise HTTPException(413, "更新动作体量异常", headers=HEADERS)
-            raw = await request.body()
-            try:
-                data = json.loads(raw, object_pairs_hook=strict_object)
-                key = "confirmation" if action == "confirm" else "operation_id" if action == "cancel" else None
-                if not isinstance(data, dict) or len(raw) != int(sizes[0]) or set(data) != ({key} if key else set()):
-                    raise ValueError
-                nonce = data[key] if key else None
-                if key and (not isinstance(nonce, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,100}", nonce)):
-                    raise ValueError
-            except (ValueError, UpdateError, UnicodeError, RecursionError) as error:
-                raise HTTPException(422, "更新确认无效", headers=HEADERS) from error
+            nonce = await _parse_control_nonce(request, action)
             try:
                 if action == "check":
                     result = await run_in_threadpool(control.check, binding)

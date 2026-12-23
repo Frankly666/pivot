@@ -622,3 +622,50 @@ async def test_extension_sdk_base_registers_routes_hooks_and_reversibly_unregist
         assert not app.state.host.has_service("sdk_demo_svc")
     finally:
         app.state.ledger.dispose()
+
+
+def test_runtime_pulse_reference_extension_and_hot_toggle_persistence(database: str, tmp_path: Path):
+    """Proves official extensions/runtime-pulse auto-loads, tracks live turns, and hot-toggles across restarts."""
+    from fastapi.testclient import TestClient
+    from pivot_app.main import create_app
+    from pivot_app.settings import AppSettings
+
+    cfg = AppSettings(
+        database_url=database,
+        admin_token="t",
+        model_gateway_url="http://127.0.0.1:9",
+        model_api_key="k",
+        router_model="fake/model",
+        root_dir=Path(__file__).resolve().parents[1],
+        artifacts_dir=tmp_path / "blobs",
+        use_fake_router=True,
+    )
+    app = create_app(cfg)
+    with TestClient(app) as client:
+        # 1) Auto-discovered from repo extensions/runtime-pulse with zero kernel edits.
+        m0 = client.get("/api/v1/user/ext/runtime-pulse/metrics")
+        assert m0.status_code == 200
+        assert m0.json()["plugin"] == "runtime-pulse"
+        assert m0.json()["turns_committed"] == 0
+
+        # 2) Real turn commit increments runtime-pulse counter via turn/post-commit event.
+        msg = app.state.ledger.accept_message("user:primary", "cm_pulse_1", "你好", channel="web")
+        asyncio.run(app.state.runner.process(msg.turn_id, session_id="user:primary", channel="web"))
+        m1 = client.get("/api/v1/user/ext/runtime-pulse/metrics").json()
+        assert m1["turns_committed"] >= 1
+        assert m1["last_turn_at"] is not None
+
+        # 3) Hot-disable unmounts extension immediately and persists across restart.
+        off = client.post("/api/v1/user/host/extensions/runtime-pulse/toggle", json={"enabled": False})
+        assert off.status_code == 200
+        assert off.json() == {"id": "runtime-pulse", "enabled": False, "mounted": False}
+        assert "runtime-pulse" not in app.state.host.mounted_plugins
+
+    # Fresh restart honors persisted disabled state in PostgreSQL settings.
+    app2 = create_app(cfg)
+    with TestClient(app2) as client2:
+        assert "runtime-pulse" not in app2.state.host.mounted_plugins
+        on = client2.post("/api/v1/user/host/extensions/runtime-pulse/toggle", json={"enabled": True})
+        assert on.status_code == 200
+        assert on.json() == {"id": "runtime-pulse", "enabled": True, "mounted": True}
+        assert "runtime-pulse" in app2.state.host.mounted_plugins

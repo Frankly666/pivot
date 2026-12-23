@@ -96,12 +96,17 @@ def _load_backend_plugin(manifest: ExtensionManifest) -> FeaturePlugin:
     return candidate
 
 
-def discover_extension_dirs(dirs: tuple[Path, ...]) -> ExtensionDiscoveryResult:
+def discover_extension_dirs(
+    dirs: tuple[Path, ...],
+    *,
+    overrides: dict[str, bool] | None = None,
+) -> ExtensionDiscoveryResult:
     """Scan extension directories for `*/plugin.toml` and load enabled backend plugins."""
     plugins: list[FeaturePlugin] = []
     manifests: list[ExtensionManifest] = []
     diagnostics: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
+    state_map = overrides or {}
 
     for base in dirs:
         if not base.is_dir():
@@ -113,6 +118,13 @@ def discover_extension_dirs(dirs: tuple[Path, ...]) -> ExtensionDiscoveryResult:
                 if manifest.id in seen_ids:
                     raise ValueError(f"duplicate extension id: {manifest.id}")
                 seen_ids.add(manifest.id)
+                effective_enabled = state_map.get(manifest.id, manifest.enabled)
+                if effective_enabled != manifest.enabled:
+                    manifest = ExtensionManifest(
+                        id=manifest.id, name=manifest.name, version=manifest.version,
+                        description=manifest.description, enabled=effective_enabled,
+                        backend=manifest.backend, frontend=manifest.frontend, root=manifest.root,
+                    )
                 manifests.append(manifest)
                 if not manifest.enabled or not manifest.backend:
                     continue
@@ -129,3 +141,16 @@ def discover_extension_dirs(dirs: tuple[Path, ...]) -> ExtensionDiscoveryResult:
         manifests=tuple(manifests),
         diagnostics=tuple(diagnostics),
     )
+
+
+def load_extension_by_id(dirs: tuple[Path, ...], ext_id: str) -> tuple[ExtensionManifest, FeaturePlugin | None]:
+    """Find a specific drop-in extension by id and load its backend plugin if declared."""
+    for base in dirs:
+        if not base.is_dir():
+            continue
+        for toml_path in sorted(base.glob("*/plugin.toml")):
+            manifest = parse_manifest(toml_path)
+            if manifest.id == ext_id:
+                plugin = _load_backend_plugin(manifest) if manifest.backend else None
+                return manifest, plugin
+    raise KeyError(f"extension not found: {ext_id}")
