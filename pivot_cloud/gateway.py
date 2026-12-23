@@ -23,7 +23,7 @@ from pivot_release_update.web import CONTROL_ROUTES
 from .access import COOKIE, ENDPOINT, OwnerAccess
 from .auth import Sessions, authority, grant, same_origin
 from .peer import peer_uid
-from .routes import browser_route, cloud_routes, worker_route
+from .routes import browser_route, cloud_routes, workbench_route, worker_route
 
 _STATIC = re.compile(r"/pivot2/(?:images|assets)/(?:[a-zA-Z0-9_-]+/)*[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _FORM_ROUTES = {"/login", "/devices/revoke", "/logout"}
@@ -130,6 +130,7 @@ class Gateway:
         self.release_control = getattr(app.state, "release_control", None)
         self.release_fence = getattr(app.state, "release_fence", None)
         self.release_profile = getattr(app.state, "release_profile", None)
+        self.owner_workbench = bool(config.get("owner_workbench", False))
         self.business = cloud_routes(set(business_routes) | (CONTROL_ROUTES if self.release_control else set()))
         self.sessions = Sessions(config, derive) if self.ingress_uid is None else None
         contract = "pivot2-intranet-http-v1" if self.ingress_uid is not None else "pivot2-cloud-v1"
@@ -338,7 +339,8 @@ class Gateway:
             # Status is a read-only projection, never a write/refresh/upgrade path.
             release_status = ((intranet or self.release_control is not None) and method == "GET"
                               and api == "/api/v1/user/release-status" and not scope.get("query_string"))
-            if not business and not browser_route(method, api) and not release_status:
+            allowed_ui = workbench_route(method, api) if self.owner_workbench else browser_route(method, api)
+            if not business and not allowed_ui and not release_status:
                 response = Response(status_code=404)
             elif ("peer_id" in request.query_params or request.query_params.getlist("channel") not in ([], ["web"])
                   or (method != "GET" and not _allow_write(request, business))):

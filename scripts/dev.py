@@ -349,7 +349,7 @@ def tests(args):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description="Pivot2 — see docs/local-dev.md")
-    parser.add_argument("action", choices=("doctor", "dev", "login", "stop", "logs", "check", "test", "build", "release"))
+    parser.add_argument("action", choices=("doctor", "dev", "login", "stop", "logs", "check", "test", "build", "release", "slot"))
     parser.add_argument("args", nargs=argparse.REMAINDER)
     parsed = parser.parse_args()
     action, args = parsed.action, parsed.args
@@ -364,6 +364,8 @@ def main():
         return tests(["fast", *args])
     if action == "test":
         return tests(args)
+    if action == "slot":
+        return subprocess.call([sys.executable, "-m", "deploy.slot_engine", *args], env={**os.environ, "PYTHONPATH": str(ROOT)})
     if action == "release" and "--check" in args:
         # The controller preflight is stdlib-only. Do not install or rebuild on a check.
         return subprocess.call([sys.executable, "-I", "scripts/pivot_production_release.py", action, *args])

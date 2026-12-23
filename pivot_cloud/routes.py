@@ -34,6 +34,17 @@ _BROWSER = {
     "PATCH": (f"capabilities/[^/]+/{_ID}",),
     "DELETE": (f"capabilities/[^/]+/{_ID}",),
 }
+_WORKBENCH = {
+    "GET": (
+        "host/plugins",
+    ),
+    "POST": (
+        f"tasks/{_ID}/actions/[A-Za-z0-9_.:-]{{1,128}}",
+        f"tasks/{_ID}/followup",
+        f"gates/{_ID}/resolve",
+        f"daily/{_ID}/proposals/{_ID}/(?:apply|dismiss|reconcile)",
+    ),
+}
 _PRIVATE = {
     "GET": (f"attachments/{_ID}", rf"artifacts/{_SHA}(?:\.blob)?", rf"plugins/{_ID}/{_SHA}\.tar"),
     "POST": ("claim", "events"),
@@ -45,7 +56,7 @@ def _compile(paths):
     return {method: re.compile("|".join(routes)) for method, routes in paths.items()}
 
 
-_WEB_ROUTES, _WORKER_ROUTES = _compile(_BROWSER), _compile(_PRIVATE)
+_WEB_ROUTES, _WORKBENCH_ROUTES, _WORKER_ROUTES = _compile(_BROWSER), _compile(_WORKBENCH), _compile(_PRIVATE)
 
 
 def _match(rules, method, path, prefix):
@@ -54,6 +65,10 @@ def _match(rules, method, path, prefix):
 
 def browser_route(method, path):
     return _match(_WEB_ROUTES, method, path, USER + "/")
+
+
+def workbench_route(method, path):
+    return browser_route(method, path) or _match(_WORKBENCH_ROUTES, method, path, USER + "/")
 
 
 def worker_route(method, path):
