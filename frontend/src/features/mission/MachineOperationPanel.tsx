@@ -3,6 +3,12 @@ import { useMemo, useState } from 'react'
 import { requestUuid } from '../../lib/ids'
 import type { MachineOperationContext, MachineOperationKind, MachineOperationResult, MachineOperationRequest } from '../../contracts/machineOperations'
 
+const envLabels: Record<string, string> = {
+  production: '生产',
+  staging: '预发布',
+  development: '开发',
+}
+
 const operationLabels: Record<MachineOperationKind, string> = {
   install: '安装',
   configure: '配置',
@@ -46,44 +52,44 @@ export function MachineOperationPanel({ context, onClose }: {
     }
   }
 
-  return <section className="mb-2 rounded-lg border border-border bg-muted/35 p-3 text-xs" data-machine-operation-panel aria-label="机器操作">
-    <div className="mb-2 flex items-center justify-between gap-2">
-      <div className="flex min-w-0 items-center gap-2 font-medium"><Server size={14} aria-hidden /><span>受控机器操作</span></div>
-      <button type="button" aria-label="关闭机器操作" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-accent"><X size={14} aria-hidden /></button>
+  return <section className="mop" data-machine-operation-panel aria-label="机器操作">
+    <div className="mop__head">
+      <div className="mop__title"><Server size={14} aria-hidden /><span>受控机器操作</span></div>
+      <button type="button" aria-label="关闭机器操作" onClick={onClose} className="mop__close"><X size={14} aria-hidden /></button>
     </div>
-    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-      <label className="grid gap-1"><span className="text-muted-foreground">目标机器</span>
-        <select value={worker?.id ?? ''} onChange={event => setWorkerId(event.target.value)} disabled={!availableWorkers.length} className="rounded border border-border bg-background px-2 py-1.5">
+    <div className="mop__grid">
+      <label className="mop__field"><span>目标机器</span>
+        <select value={worker?.id ?? ''} onChange={event => setWorkerId(event.target.value)} disabled={!availableWorkers.length} className="mop__select">
           {!availableWorkers.length && <option value="">暂无可用工作机</option>}
           {availableWorkers.map(item => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}
         </select>
       </label>
-      <label className="grid gap-1"><span className="text-muted-foreground">环境</span>
-        <select value={environment} onChange={event => setEnvironment(event.target.value)} className="rounded border border-border bg-background px-2 py-1.5">
+      <label className="mop__field"><span>环境</span>
+        <select value={environment} onChange={event => setEnvironment(event.target.value)} className="mop__select">
           <option value="production">生产</option><option value="staging">预发布</option><option value="development">开发</option>
         </select>
       </label>
-      <label className="grid gap-1"><span className="text-muted-foreground">操作类型</span>
-        <select value={operation} onChange={event => { setOperation(event.target.value as MachineOperationKind); setPlanned(false); setResult(null) }} className="rounded border border-border bg-background px-2 py-1.5">
+      <label className="mop__field"><span>操作类型</span>
+        <select value={operation} onChange={event => { setOperation(event.target.value as MachineOperationKind); setPlanned(false); setResult(null) }} className="mop__select">
           {Object.entries(operationLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label>
     </div>
-    <div className="mt-2 flex flex-wrap gap-1.5" aria-label="快捷操作">
-      {(['install', 'configure', 'check-deploy', 'logs', 'update'] as const).map(value => <button key={value} type="button" onClick={() => { setOperation(value); setPlanned(false); setResult(null) }} className={`rounded-full border px-2 py-1 ${operation === value ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground'}`}>{operationLabels[value]}</button>)}
+    <div className="mop__pills" aria-label="快捷操作">
+      {(['install', 'configure', 'check-deploy', 'logs', 'update'] as const).map(value => <button key={value} type="button" onClick={() => { setOperation(value); setPlanned(false); setResult(null) }} className={`mop__pill${operation === value ? ' is-active' : ''}`}>{operationLabels[value]}</button>)}
     </div>
-    {!planned ? <button type="button" onClick={() => setPlanned(true)} disabled={!worker} className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground disabled:opacity-50"><ClipboardList size={14} aria-hidden />生成执行计划</button> : <div className="mt-3 rounded-md border border-border bg-background p-2.5">
-      <p className="font-medium">计划将通过受控 capability 执行</p>
-      <p className="mt-1 text-muted-foreground">{operationLabels[operation]} · {worker?.name ?? '未选择机器'} · {environment}</p>
-      <p className="mt-1 text-muted-foreground">不会执行任意 shell。请确认目标和环境后再执行。</p>
-      <button type="button" onClick={() => void execute()} disabled={busy} className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground disabled:opacity-60">
+    {!planned ? <button type="button" onClick={() => setPlanned(true)} disabled={!worker} className="mop__cta"><ClipboardList size={14} aria-hidden />生成执行计划</button> : <div className="mop__plan">
+      <p className="mop__plan-title">计划将通过受控 capability 执行</p>
+      <p className="mop__plan-meta">{operationLabels[operation]} · {worker?.name ?? '未选择机器'} · {envLabels[environment] ?? environment}</p>
+      <p className="mop__plan-meta">不会执行任意 shell。请确认目标和环境后再执行。</p>
+      <button type="button" onClick={() => void execute()} disabled={busy} className="mop__cta">
         {busy ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <Play size={14} aria-hidden />}确认并执行
       </button>
-      {unavailable && <p className="mt-2 flex items-center gap-1 text-amber-700 dark:text-amber-300"><AlertTriangle size={14} aria-hidden />当前控制面未声明机器操作能力，确认后会显示不可用，不会执行。</p>}
+      {unavailable && <p className="mop__warn"><AlertTriangle size={14} aria-hidden />当前控制面未声明机器操作能力，确认后会显示不可用，不会执行。</p>}
     </div>}
-    {result && <div className="mt-2 rounded-md border border-border bg-background p-2" role={result.status === 'failed' || result.status === 'unavailable' ? 'alert' : 'status'}>
-      <p className="flex items-center gap-1.5 font-medium">{result.status === 'succeeded' ? <CheckCircle2 size={14} className="text-green-600" aria-hidden /> : result.status === 'unavailable' || result.status === 'failed' ? <AlertTriangle size={14} className="text-amber-600" aria-hidden /> : <LoaderCircle size={14} className="animate-spin" aria-hidden />}{result.summary}</p>
-      {!!result.logs?.length && <pre className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 font-mono text-[11px]">{result.logs.join('\n')}</pre>}
+    {result && <div className="mop__result" role={result.status === 'failed' || result.status === 'unavailable' ? 'alert' : 'status'}>
+      <p className="mop__result-head">{result.status === 'succeeded' ? <CheckCircle2 size={14} className="mop__ok" aria-hidden /> : result.status === 'unavailable' || result.status === 'failed' ? <AlertTriangle size={14} className="mop__wait" aria-hidden /> : <LoaderCircle size={14} className="animate-spin" aria-hidden />}{result.summary}</p>
+      {!!result.logs?.length && <pre className="mop__logs">{result.logs.join('\n')}</pre>}
     </div>}
   </section>
 }

@@ -54,8 +54,8 @@ export function TaskProgressSummary({ progress, active = true }: { readonly prog
         {progress.tool && <span><Wrench size={16} aria-hidden="true" />工具 · {progress.tool}</span>}
         {live && <span className="task-progress-strip__live" aria-label="正在执行"><i aria-hidden="true" /></span>}
       </div>}
-      {progress.result && <p className="task-progress-strip__outcome is-result"><Check size={16} aria-hidden="true" />{progress.result}</p>}
-      {progress.failure && <p className="task-progress-strip__outcome is-failure"><AlertTriangle size={16} aria-hidden="true" />{progress.failure}</p>}
+      {progress.result && <p className="task-progress-strip__outcome is-result"><Check size={16} aria-hidden="true" /><span>{progress.result}</span></p>}
+      {progress.failure && <p className="task-progress-strip__outcome is-failure"><AlertTriangle size={16} aria-hidden="true" /><span>{progress.failure}</span></p>}
     </div>
   )
 }

@@ -56,8 +56,10 @@ export function resolveAppearance(mode: AppearanceMode): ResolvedAppearance {
 /** Paints the page with the tokens for `mode` by toggling `.dark` on <html>. */
 export function applyAppearance(mode: AppearanceMode): ResolvedAppearance {
   const resolved = resolveAppearance(mode)
-  document.documentElement.classList.toggle('dark', resolved === 'dark')
-  document.documentElement.style.colorScheme = resolved
+  const root = document.documentElement
+  root.classList.toggle('dark', resolved === 'dark')
+  if (root.dataset) root.dataset.mantineColorScheme = resolved
+  root.style.colorScheme = resolved
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', resolved === 'dark' ? '#0a0a0a' : '#fafafa')
   return resolved
 }

@@ -89,6 +89,13 @@ export function ModelPickerPrimitive({
   const boundary = collisionBoundary && triggerElement && typeof triggerElement.closest === 'function'
     ? triggerElement.closest(collisionBoundary)
     : undefined
+  const menuOffset = useMemo(() => {
+    if (!open || !triggerElement || typeof triggerElement.closest !== 'function') return 10
+    const card = triggerElement.closest('.native-chat-composer-card, .quick-dispatch')
+    if (!card || typeof card.getBoundingClientRect !== 'function' || typeof triggerElement.getBoundingClientRect !== 'function') return 10
+    const gap = Math.round(triggerElement.getBoundingClientRect().top - card.getBoundingClientRect().top)
+    return Math.max(10, gap + 10)
+  }, [open, triggerElement])
 
   return <Menu.Root modal={false} open={open && !disabled} onOpenChange={setOpen}>
     <Menu.Trigger ref={setTriggerElement} type="button" className={triggerClassName} data-worker-model-trigger="" disabled={disabled}
@@ -97,7 +104,7 @@ export function ModelPickerPrimitive({
     </Menu.Trigger>
     <span id={hint} className="sr-only">{menuDescription}</span>
     <Menu.Portal>
-      <Menu.Content data-worker-model-menu="" aria-label={menuAriaLabel || menuLabel} side="top" align="end" sideOffset={8}
+      <Menu.Content data-worker-model-menu="" aria-label={menuAriaLabel || menuLabel} side="top" align="end" sideOffset={menuOffset}
         collisionBoundary={boundary} collisionPadding={10}
         onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation() }}>
         <div className="wm-head"><Menu.Label>{menuLabel}</Menu.Label><p>{menuDescription}</p></div>

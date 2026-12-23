@@ -370,6 +370,7 @@ ol.md-list { list-style-type: decimal; }
 .copy-button:hover:not(:disabled) { background: var(--p2-glass-pill, var(--surface-hover)); border-color: color-mix(in srgb, var(--p2-border, var(--hairline-soft)) 78%, transparent); color: var(--p2-ink, var(--text-primary)); }
 .copy-button:active:not(:disabled) { transform: scale(0.92); }
 .copy-button[data-copy-state='copied'] { background: color-mix(in srgb, var(--p2-ok, var(--status-running)) 12%, transparent); color: var(--p2-ok, var(--status-running)); opacity: 1; cursor: default; }
+@media (max-width: 767px), (pointer: coarse) { .copy-button { min-width: 44px; min-height: 44px; } }
 .timeline { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .report__status.is-error { color: var(--state-danger-ink); }
 .report { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; padding: 12px 14px; border: 1px solid var(--hairline-soft); border-radius: var(--radius-md); background: var(--surface); }

@@ -113,7 +113,8 @@
   transform: translateY(-1px);
 }
 .pivot-workspace [data-desktop-board] .board .card[data-peeked=true] .card__underlay {
-  border-color: var(--p2-ring); box-shadow: inset 0 0 0 1px var(--p2-ring);
+  border-color: color-mix(in srgb, var(--p2-accent) 55%, var(--card-edge));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--p2-accent) 26%, transparent), var(--p2-card-shadow);
 }
 .pivot-workspace [data-desktop-board] .board :is(.card__head, .local-draft .todo-info) { min-height: 18px; }
 .pivot-workspace [data-desktop-board] .board .card__activity .status-icon { color: inherit; width: 14px; height: 14px; }

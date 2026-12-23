@@ -17,20 +17,25 @@ export function ExtensionConfigForm({ ext, busy, onSave }: {
   useEffect(() => { setDraft({ ...(ext.config ?? {}) }) }, [ext.config])
   if (!schema.length) return null
   return (
-    <div data-ext-config-form={ext.id}>
+    <div className="pl-ext-form" data-ext-config-form={ext.id}>
       {schema.map(field => {
         const value = draft[field.key] ?? field.default
         return (
-          <label key={field.key} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
-            <span title={field.description}>{field.label}</span>
+          <label key={field.key} className="pl-ext-field">
+            <span className="pl-ext-field__label" title={field.description}>{field.label}</span>
             {field.type === 'bool' ? (
-              <input
-                type="checkbox"
-                checked={Boolean(value)}
-                onChange={e => setDraft(prev => ({ ...prev, [field.key]: e.target.checked }))}
-              />
+              <span className="pl-ext-check-wrap">
+                <input
+                  type="checkbox"
+                  className="pl-ext-check"
+                  checked={Boolean(value)}
+                  onChange={e => setDraft(prev => ({ ...prev, [field.key]: e.target.checked }))}
+                />
+                {field.description && <small>{field.description}</small>}
+              </span>
             ) : (
               <input
+                className="pl-ext-input"
                 type={field.type === 'int' || field.type === 'float' ? 'number' : 'text'}
                 value={String(value ?? '')}
                 onChange={e => {
@@ -44,10 +49,12 @@ export function ExtensionConfigForm({ ext, busy, onSave }: {
           </label>
         )
       })}
-      <button type="button" className="p2p-btn p2p-btn--primary" style={{ marginTop: 10 }}
-        disabled={busy} onClick={() => void onSave(ext.id, draft)}>
-        保存配置
-      </button>
+      <div className="pl-ext-actions">
+        <button type="button" className="p2p-btn p2p-btn--primary"
+          disabled={busy} onClick={() => void onSave(ext.id, draft)}>
+          保存配置
+        </button>
+      </div>
     </div>
   )
 }

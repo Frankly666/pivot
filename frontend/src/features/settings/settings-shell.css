@@ -732,6 +732,12 @@
   width: 15rem;
   max-width: 100%;
 }
+.p2-settings .p2-slider:has([data-disabled]),
+.p2-settings .p2-slider__control[data-disabled] {
+  opacity: 0.4;
+  filter: grayscale(0.75);
+  cursor: not-allowed;
+}
 .p2-settings .p2-slider__end { color: var(--st-muted); line-height: 1; }
 .p2-settings .p2-slider__end--small { font-size: 12px; }
 .p2-settings .p2-slider__end--large { font-size: 16px; }

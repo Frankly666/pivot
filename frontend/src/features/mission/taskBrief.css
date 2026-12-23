@@ -415,7 +415,7 @@
   .pivot-brief[data-task-brief] .pivot-requirements button { min-height: 44px; padding-inline: 14px; }
   .pivot-brief[data-task-brief] .pivot-file-name,
   .pivot-brief[data-task-brief] .pivot-file-dl { min-height: 44px; }
-  .pivot-brief[data-task-brief] .task-report .pivot-file-name { white-space: normal; }
+  .pivot-brief[data-task-brief] .task-report .pivot-file-name { min-height: 44px; white-space: normal; }
   .pivot-brief[data-task-brief] .pivot-result,
   .pivot-brief[data-task-brief] .pivot-report { min-width: 0; max-width: 100%; overflow: auto; }
   .pivot-brief[data-task-brief] .task-notice { font-size: 14px; }

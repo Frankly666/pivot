@@ -89,7 +89,7 @@ export function OrcaWorkerSheet({ scheme, groups, row, onSwitch, onClose, host }
   if (!host) return null
   return createPortal(
     <>
-      <div aria-hidden className="absolute inset-0 z-40 bg-black/35 animate-in fade-in-0 duration-[220ms] motion-reduce:animate-none" onClick={onClose} />
+      <div aria-hidden style={{ background: 'var(--p2-scrim)' }} className="absolute inset-0 z-40 animate-in fade-in-0 duration-[220ms] motion-reduce:animate-none" onClick={onClose} />
       <div ref={sheetRef} data-native-chat-subagent-sheet="" role="dialog" aria-modal="true"
         aria-labelledby={titleId} tabIndex={-1} data-orca-chat-portal="" data-native-chat-scheme={scheme}
         onKeyDown={(event) => {

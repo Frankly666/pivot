@@ -26,7 +26,6 @@ import { syncExtensionStates } from '../../registry/extensions'
 import { WorkbenchModalHost } from '../../registry/workbench'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import { ScheduleTasks } from '../../ui/ScheduleTasks'
-import { LiquidGlassFilters } from '../../ui/LiquidGlassFilters'
 import { DesktopStatusBar, onlineWorkerCount, workerHeartbeatCount } from './DesktopStatusBar'
 import { AppRail } from './MulticaChrome'
 import MainSurface, { type MainView } from './MainSurface'
@@ -420,7 +419,6 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
     <div className="pivot-shell super-shell sa41-shell" data-pivot-shell data-sa41-shell data-main-view={mainView}
       data-pivot-view={mainView} data-connection-state={connectionState} aria-label="Pivot 工作台">
       <a className="p2-skip-link" href="#pivot-main-content">跳到主要内容</a>
-      <LiquidGlassFilters />
       <p className="p2-sr-only" id="pivot-shell-status" aria-live="polite">
         {viewMeta.label}。{getConnectionLabel(connectionState)}。
       </p>

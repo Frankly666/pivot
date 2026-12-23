@@ -297,3 +297,6 @@
   border-color: var(--p2-field-edge, var(--concl-line));
 }
 [data-orca-chat-panel] .pivot-conclusion__files:active { transform: scale(0.96); }
+@media (max-width: 767px), (pointer: coarse) {
+  [data-orca-chat-panel] .pivot-conclusion__files { min-height: 44px; padding-inline: 14px; }
+}

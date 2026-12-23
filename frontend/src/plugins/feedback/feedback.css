@@ -206,11 +206,11 @@
 
 .fb-panel footer span svg.lucide { flex: none; color: var(--p2-muted); }
 .fb-panel .fb-submit { flex: none; min-width: 104px; padding-inline: 16px; }
-.fb-panel .fb-submit:disabled {
+.fb-panel button.p2p-btn.p2p-btn--primary.fb-submit:disabled {
   border-color: var(--p2-border);
   background: var(--p2-subtle);
   color: var(--p2-muted);
-  opacity: 0.78;
+  opacity: 0.88;
   cursor: not-allowed;
 }
 

@@ -311,11 +311,18 @@
   [data-right-drawer='task'] .orca-transcript[data-native-chat-root] [data-native-chat-worker-dock] {
     margin-bottom: 84px;
   }
+  .orca-transcript[data-native-chat-root] [data-chat-transcript] {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0px, black 14px, black 100%);
+    mask-image: linear-gradient(to bottom, transparent 0px, black 14px, black 100%);
+  }
   .orca-transcript[data-native-chat-root] [data-chat-transcript] .native-chat-transcript-inset {
-    padding-bottom: calc(144px + var(--native-chat-worker-chip-room, 0px));
+    padding-bottom: calc(168px + var(--native-chat-worker-chip-room, 0px));
   }
   .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest] {
-    bottom: max(124px, calc(var(--native-chat-worker-jump-lift, 0px) + 114px));
+    bottom: 122px;
+  }
+  .orca-transcript[data-native-chat-root]:has([data-native-chat-worker-dock]) [data-native-chat-jump-latest] {
+    bottom: max(48px, var(--native-chat-worker-jump-lift, 48px));
   }
 }
 

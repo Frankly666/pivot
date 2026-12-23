@@ -20,8 +20,7 @@
 }
 
 .mc-search[data-search-palette] .mc-search__input-row:focus-within {
-  border-bottom-color: color-mix(in srgb, var(--p2-accent, var(--p2-ring, var(--ds-ring))) 58%, var(--p2-border, var(--ds-border)));
-  box-shadow: inset 0 -1px color-mix(in srgb, var(--p2-accent, var(--p2-ring, var(--ds-ring))) 55%, transparent);
+  border-bottom-color: var(--p2-field-edge, var(--p2-border, var(--ds-border)));
 }
 
 @media (min-width: 768px), (pointer: fine) {
@@ -175,11 +174,12 @@
   flex: none;
   max-width: 32%;
   overflow: hidden;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: var(--p2-subtle, var(--ds-muted));
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--p2-border, var(--ds-border)) 72%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--p2-subtle, var(--ds-muted)) 66%, transparent);
   color: var(--p2-muted, var(--ds-muted-foreground));
-  font-size: 12px;
+  font-size: 11.5px;
   line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;

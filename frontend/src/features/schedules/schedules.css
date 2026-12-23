@@ -438,15 +438,17 @@
   display: flex;
   gap: 4px;
   padding: 3px;
-  border-radius: calc(var(--p2-radius, 8px) + 2px);
-  background: var(--p2-subtle);
+  border: 1px solid var(--p2-border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--p2-subtle) 78%, transparent);
 }
-.sc-kinds .p2p-btn { flex: 1; border-color: transparent; background: transparent; }
+.sc-kinds .p2p-btn { flex: 1; border-color: transparent; border-radius: 9px; background: transparent; color: var(--p2-muted); }
 .sc-kinds .p2p-btn[aria-pressed='true'] {
-  border-color: var(--p2-border);
-  background: var(--p2-surface);
+  border-color: var(--p2-field-edge, var(--p2-border));
+  background: var(--p2-glass-pill-hover, var(--p2-surface));
   color: var(--p2-ink);
-  box-shadow: var(--p2-card-shadow, 0 1px 2px rgb(0 0 0 / 8%));
+  font-weight: 600;
+  box-shadow: var(--p2-card-shadow);
 }
 .sc-days { display: flex; gap: 4px; }
 .sc-days .p2p-btn { flex: 1; min-width: 0; padding-inline: 0; }
