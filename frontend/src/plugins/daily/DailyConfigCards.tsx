@@ -169,17 +169,20 @@ export function ConfigTraceRow({ trace }: { readonly trace: ConfigTraceBlock }) 
   )
 }
 
-export function ConfigProposalCard({ proposal, busy, error, onApply, onDismiss }: {
+export function ConfigProposalCard({ proposal, busy, error, onApply, onDismiss, onReconcile }: {
   readonly proposal: ConfigProposalBlock
   readonly busy?: boolean
   readonly error?: string
   readonly onApply: (id: string) => void
   readonly onDismiss: (id: string) => void
+  readonly onReconcile?: (id: string, outcome: 'confirmed_applied' | 'confirmed_not_applied') => void
 }) {
   const status = proposal.status
-  const tone = status === 'applied' ? 'ok' : status === 'failed' ? 'danger' : status === 'dismissed' ? 'neutral' : 'wait'
-  const label = status === 'applied' ? '已应用' : status === 'failed' ? '失败' : status === 'dismissed' ? '已取消' : '待确认'
+  const tone = status === 'applied' ? 'ok' : status === 'failed' || status === 'uncertain' ? 'danger' : status === 'dismissed' ? 'neutral' : 'wait'
+  const label = status === 'applied' ? '已应用' : status === 'failed' ? '失败' : status === 'dismissed' ? '已取消'
+    : status === 'applying' ? '执行中（待核对）' : status === 'uncertain' ? '结果未确认' : '待确认'
   const showActions = status === 'pending' || status === 'failed'
+  const showReconcile = (status === 'applying' || status === 'uncertain') && !!onReconcile
   return (
     <section className="daily-proposal" data-proposal-id={proposal.id} data-proposal-status={status} aria-label={proposal.title}>
       <header className="daily-proposal__head">
@@ -204,7 +207,7 @@ export function ConfigProposalCard({ proposal, busy, error, onApply, onDismiss }
       {status === 'applied' && proposal.result && (
         <p className="daily-proposal__note" role="status"><Check size={14} aria-hidden />{proposal.result}</p>
       )}
-      {(error || (status === 'failed' && proposal.error)) && (
+      {(error || ((status === 'failed' || status === 'uncertain') && proposal.error)) && (
         <p className="daily-proposal__error" role="alert"><AlertCircle size={14} aria-hidden />{error || proposal.error}</p>
       )}
       {showActions && (
@@ -215,6 +218,17 @@ export function ConfigProposalCard({ proposal, busy, error, onApply, onDismiss }
           <button type="button" className="p2p-btn p2p-btn--primary" disabled={busy} onClick={() => onApply(proposal.id)}>
             {busy ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Check size={14} aria-hidden />}
             {status === 'failed' ? '重试应用' : '应用变更'}
+          </button>
+        </footer>
+      )}
+      {showReconcile && (
+        <footer className="daily-proposal__actions" data-reconcile-actions="">
+          <button type="button" className="p2p-btn p2p-btn--ghost" disabled={busy} onClick={() => onReconcile(proposal.id, 'confirmed_not_applied')}>
+            确认未生效（恢复待应用）
+          </button>
+          <button type="button" className="p2p-btn p2p-btn--primary" disabled={busy} onClick={() => onReconcile(proposal.id, 'confirmed_applied')}>
+            {busy ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Check size={14} aria-hidden />}
+            确认已生效
           </button>
         </footer>
       )}

@@ -458,6 +458,19 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
       setProposalBusy(prev => ({ ...prev, [proposalId]: false }))
     }
   }
+  const reconcileProposal = async (proposalId: string, outcome: 'confirmed_applied' | 'confirmed_not_applied') => {
+    setProposalBusy(prev => ({ ...prev, [proposalId]: true }))
+    setProposalError(prev => ({ ...prev, [proposalId]: '' }))
+    try {
+      await api.reconcileDailyProposal(id, proposalId, outcome)
+      await resync.current()
+    } catch (cause) {
+      setProposalError(prev => ({ ...prev, [proposalId]: cause instanceof Error ? cause.message : '核对操作失败，请重试' }))
+      await resync.current()
+    } finally {
+      setProposalBusy(prev => ({ ...prev, [proposalId]: false }))
+    }
+  }
   const retry = () => refresh(n => n+1)
   const abandonTargets = abandonKeys === null
     ? null
@@ -523,7 +536,8 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
                 <ConfigProposalCard key={proposal.id} proposal={proposal}
                   busy={!!proposalBusy[proposal.id]} error={proposalError[proposal.id]}
                   onApply={pid => void actOnProposal(pid, 'apply')}
-                  onDismiss={pid => void actOnProposal(pid, 'dismiss')} />
+                  onDismiss={pid => void actOnProposal(pid, 'dismiss')}
+                  onReconcile={(pid, outcome) => void reconcileProposal(pid, outcome)} />
               ))}
               {m.role === 'user' && m.status==='failed' && <button type="button" className="p2p-btn p2p-btn--ghost daily-reedit" onClick={() => drafts.update(id,{text:m.text})}>重新编辑</button>}
             </article>

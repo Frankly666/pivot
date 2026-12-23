@@ -1,4 +1,4 @@
-import { views } from './plugins'
+import { getViews, views } from './plugins'
 import { lazy } from 'react'
 import type { ArtifactDto } from '../contracts/api'
 import type { KernelTransport } from '../lib/transport'
@@ -15,5 +15,6 @@ const GenericArtifactCard = lazy(() => import('../features/mission/GenericArtifa
 export const RENDERERS = views.renderers
 
 export function resolveArtifactRenderer(kind: string) {
-  return Object.hasOwn(RENDERERS, kind) ? RENDERERS[kind] : GenericArtifactCard
+  const current = getViews().renderers
+  return Object.hasOwn(current, kind) ? current[kind] : GenericArtifactCard
 }

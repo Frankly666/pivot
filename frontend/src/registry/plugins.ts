@@ -1,4 +1,4 @@
-import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
+import { lazy, useSyncExternalStore, type ComponentType, type LazyExoticComponent } from 'react'
 import { Bot, Blocks, Palette, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { Extensions, Feedback, Schedule } from '../ui/RailIcons'
 import type { ScreenProps } from './types'
@@ -30,11 +30,32 @@ export interface RailEntry {
   touchIcon?: LucideIcon
   mount: View<{ close: (notice?: string) => void }>
 }
+export interface StatusBarEntry {
+  id: string
+  title: string
+  order: number
+  mount: View<ScreenProps>
+}
+export interface CardActionEntry {
+  id: string
+  label: string
+  order: number
+  visible?: (task: Record<string, unknown>) => boolean
+  run: (task: Record<string, unknown>) => void | Promise<void>
+}
 export interface ViewPlugin {
   rail?: RailEntry
   settings?: SettingsEntry
   screen?: ScreenEntry
   renderer?: { kind: string; card: View<RendererProps> }
+  statusBar?: StatusBarEntry
+  cardActions?: readonly CardActionEntry[]
+}
+export interface UIPluginBundle {
+  id: string
+  name: string
+  views?: readonly ViewPlugin[]
+  setup?: () => (() => void) | void
 }
 
 let settingsBasePromise: Promise<unknown> | undefined
@@ -120,20 +141,34 @@ export function indexViews(entries: readonly ViewPlugin[]) {
   const settings = new Map<string, SettingsEntry>()
   const screens = new Map<string, ScreenEntry>()
   const renderers = new Map<string, View<RendererProps>>()
+  const statusBar = new Map<string, StatusBarEntry>()
+  const cardActions = new Map<string, CardActionEntry>()
   function add<T>(map: Map<string, T>, key: string, value: T) {
     if (!key.trim() || map.has(key)) throw new Error(`视图标识为空或重复 ${key}`)
     map.set(key, value)
   }
-  for (const { settings: pane, screen, renderer, rail: action } of entries) {
+  for (const { settings: pane, screen, renderer, rail: action, statusBar: status, cardActions: actions } of entries) {
     if (action) add(rail, action.id, action)
     if (pane) add(settings, pane.id, pane)
     if (screen) add(screens, screen.id, screen)
     if (renderer) add(renderers, renderer.kind, renderer.card)
+    if (status) add(statusBar, status.id, status)
+    if (actions) {
+      for (const item of actions) add(cardActions, item.id, item)
+    }
   }
-  return { rail: [...rail.values()], settings: [...settings.values()].sort((a, b) => a.order - b.order), screens: [...screens.values()], renderers: Object.fromEntries(renderers) }
+  return {
+    rail: [...rail.values()],
+    settings: [...settings.values()].sort((a, b) => a.order - b.order),
+    screens: [...screens.values()],
+    renderers: Object.fromEntries(renderers),
+    statusBar: [...statusBar.values()].sort((a, b) => a.order - b.order),
+    cardActions: [...cardActions.values()].sort((a, b) => a.order - b.order),
+  }
 }
 
 const dynamicPlugins: ViewPlugin[] = []
+const activeBundles = new Set<string>()
 const listeners = new Set<() => void>()
 export let views = indexViews(plugins)
 
@@ -155,6 +190,37 @@ export function registerViewPlugin(entry: ViewPlugin): () => void {
   }
 }
 
+/** Atomic frontend plugin bundle mount with LIFO rollback on partial failure. */
+export function registerPluginBundle(bundle: UIPluginBundle): () => void {
+  if (!bundle.id.trim() || activeBundles.has(bundle.id)) {
+    throw new Error(`插件包标识为空或重复 ${bundle.id}`)
+  }
+  const disposers: Array<() => void> = []
+  activeBundles.add(bundle.id)
+  try {
+    for (const view of bundle.views ?? []) {
+      disposers.push(registerViewPlugin(view))
+    }
+    const teardown = bundle.setup?.()
+    if (typeof teardown === 'function') disposers.push(teardown)
+  } catch (error) {
+    for (let i = disposers.length - 1; i >= 0; i -= 1) {
+      try { disposers[i]() } catch { /* best-effort rollback */ }
+    }
+    activeBundles.delete(bundle.id)
+    throw error
+  }
+  let mounted = true
+  return () => {
+    if (!mounted) return
+    mounted = false
+    for (let i = disposers.length - 1; i >= 0; i -= 1) {
+      try { disposers[i]() } catch { /* best-effort teardown */ }
+    }
+    activeBundles.delete(bundle.id)
+  }
+}
+
 export function getViews() {
   return views
 }
@@ -162,4 +228,8 @@ export function getViews() {
 export function subscribeViews(listener: () => void): () => void {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
+}
+
+export function useViews() {
+  return useSyncExternalStore(subscribeViews, getViews, getViews)
 }

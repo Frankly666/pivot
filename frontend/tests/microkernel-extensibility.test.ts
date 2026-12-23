@@ -1,7 +1,8 @@
 import { lazy } from 'react'
 import { describe, expect, it } from 'vitest'
 import { Bot } from 'lucide-react'
-import { getViews, registerViewPlugin, subscribeViews } from '../src/registry/plugins'
+import { getViews, registerPluginBundle, registerViewPlugin, subscribeViews } from '../src/registry/plugins'
+import { resolveArtifactRenderer } from '../src/registry/renderers'
 import { parseExecutorStatus } from '../src/features/settings/CloudSetup'
 
 describe('microkernel frontend extensibility seams', () => {
@@ -62,5 +63,51 @@ describe('microkernel frontend extensibility seams', () => {
     // v2 still rejects duplicate IDs and contradictory node sums.
     expect(parseExecutorStatus({ ...base, schema_version: 2, executors: [...base.executors, fifth, fifth] })).toBeUndefined()
     expect(parseExecutorStatus({ ...base, schema_version: 2, nodes: { ...base.nodes, total: 99 } })).toBeUndefined()
+  })
+
+  it('mounts and rolls back UIPluginBundle atomically across statusBar, cardActions, and live artifact renderers', () => {
+    const Dummy = lazy(async () => ({ default: () => null }))
+    const CustomArtifact = lazy(async () => ({ default: () => null }))
+    const events: string[] = []
+
+    // Atomic bundle mount with ordered statusBar, cardActions, and live artifact renderer.
+    const unmount = registerPluginBundle({
+      id: 'ext.bundle.telemetry',
+      name: 'Telemetry Bundle',
+      views: [
+        {
+          renderer: { kind: 'mermaid-live', card: CustomArtifact },
+          statusBar: { id: 'quota-pill', title: 'Quota', order: 20, mount: Dummy },
+          cardActions: [
+            { id: 'act-b', label: 'Action B', order: 20, run: () => {} },
+            { id: 'act-a', label: 'Action A', order: 10, run: () => {} },
+          ],
+        },
+      ],
+      setup: () => {
+        events.push('setup')
+        return () => events.push('teardown')
+      },
+    })
+
+    expect(events).toEqual(['setup'])
+    expect(resolveArtifactRenderer('mermaid-live')).toBe(CustomArtifact)
+    expect(getViews().statusBar.map(s => s.id)).toEqual(['quota-pill'])
+    expect(getViews().cardActions.map(a => a.id)).toEqual(['act-a', 'act-b'])
+
+    // Partial failure inside setup rolls back previously registered views atomically.
+    expect(() => registerPluginBundle({
+      id: 'ext.bundle.broken',
+      name: 'Broken Bundle',
+      views: [{ statusBar: { id: 'temp-pill', title: 'Temp', order: 1, mount: Dummy } }],
+      setup: () => { throw new Error('boom') },
+    })).toThrow('boom')
+    expect(getViews().statusBar.map(s => s.id)).toEqual(['quota-pill'])
+
+    unmount()
+    expect(events).toEqual(['setup', 'teardown'])
+    expect(getViews().statusBar).toEqual([])
+    expect(getViews().cardActions).toEqual([])
+    expect(resolveArtifactRenderer('mermaid-live')).not.toBe(CustomArtifact)
   })
 })

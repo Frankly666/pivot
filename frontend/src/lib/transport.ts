@@ -445,6 +445,13 @@ export class KernelTransport {
     return this.req<ConfigProposalBlock>('/user/daily/' + encodeURIComponent(id) + '/proposals/' + encodeURIComponent(proposalId) + '/dismiss', { method: 'POST' })
   }
 
+  reconcileDailyProposal(id: string, proposalId: string, outcome: 'confirmed_applied' | 'confirmed_not_applied', note = '') {
+    return this.req<ConfigProposalBlock>(
+      '/user/daily/' + encodeURIComponent(id) + '/proposals/' + encodeURIComponent(proposalId) + '/reconcile',
+      { method: 'POST', body: JSON.stringify({ outcome, note }) },
+    )
+  }
+
   stopDaily(id: string, turn: string) {
     if (isCloud()) {
       return this.req('/user/cloud/daily/stop', {
