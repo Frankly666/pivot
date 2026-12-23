@@ -21,7 +21,7 @@ import { reconnectDelay } from '../../lib/reconnect'
 import { INITIAL_STATE, reduceConsoleState } from '../../lib/store'
 import { submitWithReconciliation } from '../../lib/submissions'
 import { KernelTransport, TransportError } from '../../lib/transport'
-import { SCREENS } from '../../registry/screens'
+import { useScreens } from '../../registry/screens'
 import { WorkbenchModalHost } from '../../registry/workbench'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import { ScheduleTasks } from '../../ui/ScheduleTasks'
@@ -49,8 +49,9 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
   const workersRevision = useRef(0)
   const [workersUnavailable, setWorkersUnavailable] = useState(false)
   const [settingsUnavailable, setSettingsUnavailable] = useState(false)
+  const screens = useScreens()
   const [theme, setThemeState] = useState<ThemeMode>(() => loadTheme())
-  const [activeScreenId, setActiveScreenId] = useState<string>(() => SCREENS[0]?.id ?? 'console')
+  const [activeScreenId, setActiveScreenId] = useState<string>(() => screens[0]?.id ?? 'console')
   /* Main content is exactly one mutually exclusive page (board / SA-45 settings full
    * page / SA-46 in-shell worker CollectionPage / User 20:18 Magpie native page).
    * A single value makes the illegal "both open" combination unrepresentable instead of
@@ -305,7 +306,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
     }
   }, [transport, connect])
 
-  const visibleScreens = SCREENS.filter((s) => s.visible(state))
+  const visibleScreens = screens.filter((s) => s.visible(state))
   const currentScreen = visibleScreens.find((s) => s.id === activeScreenId) ?? visibleScreens[0]
   const ScreenComponent = currentScreen?.mount
   const scheduleTasks = useMemo(() => state.items.map(({ id, goal, repo }) => ({ id, goal, repo })), [state.items])

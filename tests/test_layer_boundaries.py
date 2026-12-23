@@ -33,9 +33,10 @@ def test_worker_protocol_does_not_read_local_configuration():
 
 def test_microkernel_seams_stay_isolated_and_pure():
     """Lock the microkernel dependency invariants so extensions never pollute the kernel."""
-    for rel in ('pivot_app/host.py', 'pivot_app/executor_catalog.py'):
+    for rel in ('pivot_app/host.py', 'pivot_app/executor_catalog.py', 'pivot_app/ext_sdk.py'):
         mods = set(imports(ast.parse((ROOT / rel).read_text())))
-        assert not {m for m in mods if m.startswith('pivot_')}, f'{rel} must not depend on other pivot_* packages'
+        forbidden = {m for m in mods if m.startswith('pivot_') and not (rel == 'pivot_app/ext_sdk.py' and m == 'pivot_app')}
+        assert not forbidden, f'{rel} must not depend on other pivot_* packages'
         assert not {'fastapi', 'sqlalchemy', 'psycopg', 'httpx', 'anthropic'} & mods, rel
 
     # Core ledger write paths must route domain report/review checks through ReceiptPolicy, not inline imports.
@@ -49,10 +50,11 @@ def test_microkernel_seams_stay_isolated_and_pure():
         mods = set(imports(ast.parse(path.read_text())))
         assert not {'pivot_ledger', 'pivot_worker', 'pivot_app'} & mods, path
 
-    # Core ledger domain files must stay isolated from optional extension storage (feedback/schedules).
+    # Core ledger domain files must stay isolated from optional extension storage (pivot_ledger.ext.*).
     core_ledger = ('api.py', 'guard.py', 'coordination.py', 'schema.py', 'views.py',
                    'turn_commit.py', 'policy.py', 'placement.py', 'types.py')
     for rel in core_ledger:
         src = (ROOT / 'pivot_ledger' / rel).read_text()
+        assert 'pivot_ledger.ext' not in src and 'from .ext' not in src, rel
         assert 'pivot_ledger.feedback' not in src and 'from .feedback' not in src, rel
         assert 'pivot_ledger.schedules' not in src and 'from .schedules' not in src, rel

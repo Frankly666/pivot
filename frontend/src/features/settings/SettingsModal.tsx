@@ -11,7 +11,7 @@ import './settings-shell.css'
 import { AppearanceSelect } from './appearanceControls'
 import { buildModelOptions } from './modelOptionGroups'
 import { preloadSettingsPane } from '../../registry/plugins'
-import { SETTINGS_PANES } from '../../registry/settings'
+import { useSettingsPanes } from '../../registry/settings'
 import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
 import type { ScreenProps } from '../../registry/types'
 import { composerModelView, selectedModel } from '../mission/composerModels'
@@ -121,7 +121,7 @@ export default function SettingsPage({
   readonly onPaneChange?: (pane: string) => void
 }) {
   const onboarding = useContext(AccessContext)
-  const ordered = SETTINGS_PANES
+  const ordered = useSettingsPanes()
   const [activeId, setActiveId] = useState(() => ordered.find((p) => p.id === initialPane)?.id ?? ordered[0]?.id ?? '')
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
@@ -172,8 +172,8 @@ export default function SettingsPage({
   const results = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return [] as SearchHit[]
-    return searchIndex.filter((hit) => [hit.title, hit.group, hit.id, SETTINGS_PANES.find(p => p.id === hit.id)?.keywords].some((part) => part?.toLowerCase().includes(q)))
-  }, [query, searchIndex])
+    return searchIndex.filter((hit) => [hit.title, hit.group, hit.id, ordered.find(p => p.id === hit.id)?.keywords].some((part) => part?.toLowerCase().includes(q)))
+  }, [query, searchIndex, ordered])
 
   useEffect(() => { setActiveResult(0) }, [query])
 

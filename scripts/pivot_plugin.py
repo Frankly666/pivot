@@ -45,20 +45,17 @@ def scaffold_plugin(slug: str, *, title: str | None = None, base_dir: Path | Non
         f'"""Backend FeaturePlugin for {display} (auto-loaded from extensions/{slug})."""\n\n'
         f'from __future__ import annotations\n\n'
         f'from typing import Any\n\n'
-        f'from pivot_app.host import EffectScope, PluginHost\n\n\n'
-        f'class {cls_name}:\n'
+        f'from pivot_app.ext_sdk import ExtensionBase, ExtensionContext\n\n\n'
+        f'class {cls_name}(ExtensionBase):\n'
         f'    name = "{slug}"\n'
         f'    requires = ("user_router",)\n'
         f'    provides = ("ext:{slug}",)\n\n'
-        f'    def setup(self, host: PluginHost, scope: EffectScope) -> None:\n'
-        f'        router = host.service("user_router")\n'
-        f'        host.provide("ext:{slug}", self, scope=scope)\n\n'
-        f'        @router.get("/ext/{slug}/ping")\n'
+        f'    def configure(self, ctx: ExtensionContext) -> None:\n'
+        f'        ctx.provide("ext:{slug}", self)\n\n'
+        f'        @ctx.get("/ext/{slug}/ping")\n'
         f'        def ping() -> dict[str, Any]:\n'
         f'            return {{"ok": True, "plugin": "{slug}", "name": "{display}"}}\n\n'
-        f'        def _observe_turn(event: dict[str, Any]) -> None:\n'
-        f'            _ = event\n\n'
-        f'        host.on("turn/post-commit", _observe_turn, plugin=self.name, scope=scope)\n',
+        f'        ctx.on_turn_post_commit(lambda event: None)\n',
         encoding="utf-8",
     )
 

@@ -6,6 +6,7 @@ import { getViews, registerPluginBundle, registerViewPlugin, subscribeViews } fr
 import { getExtensionErrors, loadExtensionModules } from '../src/registry/extensions'
 import { resolveArtifactRenderer } from '../src/registry/renderers'
 import { DesktopStatusBar } from '../src/features/shell/DesktopStatusBar'
+import { MissionCard } from '../src/features/mission/MissionCard'
 import { parseExecutorStatus } from '../src/features/settings/CloudSetup'
 
 describe('microkernel frontend extensibility seams', () => {
@@ -141,5 +142,48 @@ describe('microkernel frontend extensibility seams', () => {
 
     unmount()
     expect(getViews().statusBar).toEqual([])
+  })
+
+  it('renders dynamically registered cardActions live on MissionCard and honors visibility predicates', () => {
+    const unmount = registerPluginBundle({
+      id: 'ext.card.actions',
+      name: 'Card Actions Ext',
+      views: [{
+        cardActions: [
+          {
+            id: 'export-done',
+            label: '导出报告',
+            order: 10,
+            visible: task => task.state === 'done',
+            run: () => {},
+          },
+          {
+            id: 'only-failed',
+            label: '失败诊断',
+            order: 20,
+            visible: task => task.state === 'failed',
+            run: () => {},
+          },
+        ],
+      }],
+    })
+
+    const doneCard = renderToStaticMarkup(createElement(MissionCard, {
+      item: {
+        id: 'tsk_ext_1', session_id: 'user:primary', state: 'done', plugin: 'research',
+        access: 'readonly', repo: null, priority: 2, goal: '测试任务',
+        latest_result: '完成', blocker: null, next_action: null, artifacts: [],
+        iteration: 1, parent_task_id: null, after_task_id: null,
+        created_at: '2026-12-23T08:00:00Z', updated_at: '2026-12-23T08:00:00Z',
+      },
+      gates: [],
+      onOpenDetail: () => {},
+    }))
+    expect(doneCard).toContain('data-card-ext-action="export-done"')
+    expect(doneCard).toContain('导出报告')
+    expect(doneCard).not.toContain('data-card-ext-action="only-failed"')
+
+    unmount()
+    expect(getViews().cardActions).toEqual([])
   })
 })

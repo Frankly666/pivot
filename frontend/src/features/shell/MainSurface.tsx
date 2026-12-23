@@ -16,8 +16,7 @@ import { TransportError } from '../../lib/transport'
 
 /** Main content area: board (default) / settings page / SA-46 in-shell worker page /
  * User 20:18 Magpie native page (the whole area right of the rail becomes the official iframe). */
-import { SCREENS } from '../../registry/screens'
-const Daily = SCREENS.find(screen => screen.id === 'daily')?.mount
+import { useViews } from '../../registry/plugins'
 export type MainView = 'daily' | 'board' | 'settings' | 'worker' | 'magpie' | `screen:${string}`
 
 interface MainSurfaceProps {
@@ -46,7 +45,9 @@ export default function MainSurface({
   settingsPane, onSettingsPaneChange, onClose,
   openWorkbench, runCardAction, mission, shellChrome, statusBar,
 }: MainSurfaceProps) {
-  const workspace = SCREENS.find(entry => entry.workspaceIcon && mainView === `screen:${entry.id}` && entry.visible(view))
+  const { screens } = useViews()
+  const Daily = screens.find(screen => screen.id === 'daily')?.mount
+  const workspace = screens.find(entry => entry.workspaceIcon && mainView === `screen:${entry.id}` && entry.visible(view))
   const Workspace = workspace?.mount
   const cloud = isCloud()
   const nativeMagpie = hasNativeMagpie()

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Check, ChevronDown, ChevronUp, Ellipsis, GripVertical, ListOrdered } from 'lucide-react'
 import { Preferences } from '../ui/RailIcons'
 import { Dialog, DropdownMenu as Menu, Tooltip } from 'radix-ui'
-import { preloadCoreViews, preloadView, views, type RailEntry, type ScreenEntry } from './plugins'
+import { preloadCoreViews, preloadView, useViews, type RailEntry, type ScreenEntry } from './plugins'
 import type { MainView } from '../features/shell/MainSurface'
 import { MagpieMark } from '../features/shell/MagpieMark'
 import { deviceSlot, moveSlot, PHONE_SLOTS, railOrder, useNavigation } from './navigation'
@@ -35,6 +35,7 @@ interface RailActionsProps {
 }
 
 export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainView, screens, spaces, onSelectScreen, onOpenSettings, onOpenMagpie }: RailActionsProps) {
+  const { rail } = useViews()
   const [open, setOpen] = useState(false)
   const [railHint, setRailHint] = useState<string | null>(null)
   const [panel, setPanel] = useState<RailEntry>()
@@ -50,7 +51,7 @@ export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainV
     }] : []),
     { id: 'magpie', title: 'Magpie 官方工作台', label: 'Magpie', attrs: { 'data-rail-magpie': 'true' },
       glyph: <MagpieMark size={18} />, open: () => onOpenMagpie?.() },
-    ...views.rail.map(entry => ({
+    ...rail.map(entry => ({
       id: 'action:' + entry.id, title: entry.title, label: entry.id === 'feedback' ? '反馈' : entry.title,
       attrs: { 'data-action-id': entry.id, 'aria-haspopup': 'dialog' },
       glyph: <><entry.icon aria-hidden size={18} strokeWidth={1.8} className={entry.touchIcon ? 'mc-wide-glyph' : undefined} />

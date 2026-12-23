@@ -23,6 +23,7 @@ import { catalogEntry } from '../settings/executorCatalog'
 import ExecutorAgentIcon from '../settings/ExecutorAgentIcon'
 import { shortModelId } from './composerModels'
 import { CardSummary } from './CardSummary'
+import { useViews } from '../../registry/plugins'
 import type { ConsoleDispatch } from '../../registry/types'
 
 export interface MissionCardProps {
@@ -106,6 +107,9 @@ export function relativeTime(iso: string, now: number): string {
 }
 
 export function MissionCard({ desktop, item, gates, connected = true, onOpenDetail, onOpenGate, onPriority, peeked = false }: MissionCardProps) {
+  const { cardActions } = useViews()
+  const taskRecord = item as unknown as Record<string, unknown>
+  const extActions = cardActions.filter(action => !action.visible || action.visible(taskRecord))
   const gate = boardGate(item, gates)
   const status = gate?.kind ?? statusOf(item)
   const pendingApproval = status === 'approval' && !isApproval(item, gate)
@@ -152,7 +156,7 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
   const activityLabel = connected ? statusText : `上次同步：${statusText}`
   return (
     <article className="card" data-mission-state={status === 'running' ? item.state : status} data-gate-kind={gate?.kind} data-mission-card-id={item.id} data-mission-card-state={item.state} data-peeked={peeked ? 'true' : undefined} data-mission-card-connected={connected} tabIndex={-1} title={!connected ? '显示上次同步的任务记录' : undefined} onClick={(event) => {
-      if ((event.target as Element).closest('.priority-field, .priority-failure, .card__summary-more, .card-conclusion-pop, .card-conclusion-sheet, .card-conclusion-scrim, [data-gate-trigger]')) return
+      if ((event.target as Element).closest('.priority-field, .priority-failure, .card__summary-more, .card-conclusion-pop, .card-conclusion-sheet, .card-conclusion-scrim, [data-gate-trigger], [data-card-ext-action]')) return
       if (event.detail) event.currentTarget.focus({ preventScroll: true })
       onOpenDetail(item)
     }} onKeyDown={(event) => {
@@ -226,6 +230,24 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
             </span>
             <time className="card__time" dateTime={item.updated_at} title={updated} aria-label={updated}>{age ? <Clock3 size={13} aria-hidden="true" /> : null}{age}</time>
           </div>
+          {extActions.length > 0 && (
+            <div className="card__ext-actions" data-card-ext-actions="">
+              {extActions.map(action => (
+                <button
+                  key={action.id}
+                  type="button"
+                  className="p2p-btn p2p-btn--ghost"
+                  data-card-ext-action={action.id}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    void action.run(taskRecord)
+                  }}
+                >
+                  {action.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </article>

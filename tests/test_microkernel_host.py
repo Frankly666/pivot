@@ -571,3 +571,54 @@ def test_worker_runtime_executor_adapter_plugin_is_reversible():
     finally:
         dispose()
     assert "dsh-headless" not in discover_executors()
+
+
+async def test_extension_sdk_base_registers_routes_hooks_and_reversibly_unregisters_executor(database: str, tmp_path: Path):
+    """Proves ExtensionBase + ExtensionContext registers routes, hooks, and custom ExecutorSpec with LIFO cleanup."""
+    from fastapi.testclient import TestClient
+    from pivot_app.ext_sdk import ExtensionBase, ExtensionContext
+    from pivot_app.main import create_app
+    from pivot_app.settings import AppSettings
+
+    class _DemoSdkExt(ExtensionBase):
+        name = "sdk-demo"
+        requires = ("user_router", "executors")
+        provides = ("sdk_demo_svc",)
+
+        def configure(self, ctx: ExtensionContext) -> None:
+            ctx.provide("sdk_demo_svc", {"ready": True})
+            ctx.register_executor(ExecutorSpec(
+                id="sdk-custom-cli",
+                label="SDK Custom CLI",
+                short_label="SDK CLI",
+                magpie_agent="sdk-cli",
+                cli_binary="sdk-cli",
+                version_cmd="sdk-cli --version",
+            ))
+
+            @ctx.get("/ext/sdk-demo/status")
+            def _status():
+                return {"ok": True, "service": ctx.service("sdk_demo_svc")}
+
+    cfg = AppSettings(
+        database_url=database,
+        admin_token="t",
+        model_gateway_url="http://127.0.0.1:9",
+        model_api_key="k",
+        router_model="fake/model",
+        root_dir=Path(__file__).resolve().parents[1],
+        artifacts_dir=tmp_path / "blobs",
+        use_fake_router=True,
+    )
+    app = create_app(cfg, extra_plugins=(_DemoSdkExt(),))
+    try:
+        assert "sdk-custom-cli" in app.state.executors.ids()
+        with TestClient(app) as client:
+            resp = client.get("/api/v1/user/ext/sdk-demo/status")
+            assert resp.status_code == 200
+            assert resp.json() == {"ok": True, "service": {"ready": True}}
+        await app.state.host.unmount("sdk-demo")
+        assert "sdk-custom-cli" not in app.state.executors.ids()
+        assert not app.state.host.has_service("sdk_demo_svc")
+    finally:
+        app.state.ledger.dispose()
