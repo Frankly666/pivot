@@ -96,12 +96,13 @@
   align-items: center;
   gap: 8px;
   box-sizing: border-box;
-  min-height: 36px;
-  margin: 16px 0 10px;
-  padding: 0 12px;
-  border: 1px solid var(--p2-border);
-  border-radius: var(--p2-radius, 8px);
-  background: var(--p2-surface);
+  min-height: 38px;
+  margin: 16px 0 12px;
+  padding: 0 13px;
+  border: 1px solid var(--p2-field-edge, var(--p2-border));
+  border-radius: 12px;
+  background: var(--p2-glass-strong, var(--p2-surface));
+  box-shadow: var(--p2-card-shadow);
   color: var(--p2-muted);
   font-size: 12px;
   transition: border-color var(--p2-response, 145ms) var(--p2-ease, ease),
@@ -148,8 +149,8 @@
 .plugin-library .pl-list,
 .plugin-library .pl-import {
   border: 1px solid var(--p2-card-edge, var(--p2-border));
-  border-radius: var(--p2-card-radius, 12px);
-  background: var(--p2-surface);
+  border-radius: 16px;
+  background: var(--p2-glass-strong, var(--p2-surface));
   box-shadow: var(--p2-card-shadow, none);
 }
 

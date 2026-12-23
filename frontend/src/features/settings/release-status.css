@@ -46,15 +46,16 @@
 .pivot-release__shell {
   display: inline-flex;
   align-items: center;
-  min-height: 24px;
+  min-height: 22px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border: 1px solid var(--rel-divider);
+  border: 1px solid color-mix(in srgb, var(--rel-divider) 85%, transparent);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--rel-subtle) 80%, transparent);
+  background: var(--p2-glass-pill, color-mix(in srgb, var(--rel-subtle) 80%, transparent));
   font-size: 11px;
   line-height: 1.3;
+  opacity: 0.78;
 }
 .pivot-release__identity {
   padding: 0 8px;

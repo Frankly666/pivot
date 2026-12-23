@@ -649,10 +649,12 @@
 
 .pivot-workspace .mission-stage[data-mission-control-stage] .board-todos :is(.todo-note, [role='alert']) {
   margin: 0;
-  padding-inline: 2px;
+  padding-inline: 12px;
   color: var(--board-muted);
   font-size: 12px;
-  line-height: 1.55;
+  line-height: 1.6;
+  text-align: center;
+  text-wrap: pretty;
   overflow-wrap: anywhere;
 }
 

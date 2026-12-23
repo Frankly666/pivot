@@ -1,11 +1,14 @@
 /**
- * Hidden inline SVG optical filter definitions for Liquid Glass surfaces.
+ * Hidden inline SVG optical filter definitions for Apple-grade Liquid Glass.
  *
- * Inspired by the highest-starred open-source Liquid Glass implementations
- * (rdev/liquid-glass-react, nikdelvin/liquid-glass, bilalgursen/liquid-glass):
- * low-frequency organic turbulence smoothed through Gaussian blur drives a
- * gentle edge-refraction displacement map paired with directional specular
- * lighting. Mounted once in AppShell with zero layout or hit-test footprint.
+ * Synthesizes the real optical physics of top open-source Liquid Glass
+ * implementations (rdev/liquid-glass-react, bilalgursen/liquid-glass,
+ * nikdelvin/liquid-glass):
+ * - #p2-liquid-refract: subtle curved-lens backdrop displacement map for
+ *   Chromium backdrop-filter optical lensing + soft specular highlight.
+ * - #p2-liquid-rim: delicate edge micro-refraction for specular rim layers.
+ *
+ * Mounted once in AppShell with zero layout or pointer footprint.
  */
 export function LiquidGlassFilters() {
   return (
@@ -18,38 +21,38 @@ export function LiquidGlassFilters() {
     >
       <defs>
         <filter
-          id="p2-liquid-lens"
-          x="-8%"
-          y="-8%"
-          width="116%"
-          height="116%"
+          id="p2-liquid-refract"
+          x="-6%"
+          y="-6%"
+          width="112%"
+          height="112%"
           colorInterpolationFilters="sRGB"
         >
           <feTurbulence
             type="fractalNoise"
-            baseFrequency="0.012 0.014"
+            baseFrequency="0.008 0.011"
             numOctaves={2}
-            seed={11}
-            result="liquidNoise"
+            seed={7}
+            result="organicWave"
           />
-          <feGaussianBlur in="liquidNoise" stdDeviation="2.6" result="softLensMap" />
+          <feGaussianBlur in="organicWave" stdDeviation="3.4" result="lensField" />
           <feDisplacementMap
             in="SourceGraphic"
-            in2="softLensMap"
-            scale={14}
+            in2="lensField"
+            scale={10}
             xChannelSelector="R"
             yChannelSelector="G"
             result="refracted"
           />
           <feSpecularLighting
-            in="softLensMap"
-            surfaceScale={2.2}
-            specularConstant={0.65}
-            specularExponent={32}
+            in="lensField"
+            surfaceScale={2.4}
+            specularConstant={0.55}
+            specularExponent={42}
             lightingColor="white"
             result="specular"
           >
-            <fePointLight x={-160} y={-220} z={260} />
+            <fePointLight x={-180} y={-240} z={280} />
           </feSpecularLighting>
           <feComposite in="specular" in2="SourceAlpha" operator="in" result="clippedSpec" />
           <feBlend in="refracted" in2="clippedSpec" mode="screen" />

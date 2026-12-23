@@ -66,8 +66,10 @@
   gap: 10px;
   margin: 0;
   padding: 12px 20px;
-  border-bottom: 1px solid var(--p2-border);
-  background: var(--p2-surface);
+  border-bottom: 1px solid var(--p2-divider, var(--p2-border));
+  background: var(--p2-glass-strong, var(--p2-surface));
+  -webkit-backdrop-filter: var(--p2-glass-blur-soft, none);
+  backdrop-filter: var(--p2-glass-blur-soft, none);
 }
 
 .sc-page .p2p-page__heading { align-items: center; flex: 1 1 auto; gap: 10px; }
@@ -102,21 +104,22 @@
   flex-wrap: wrap;
   gap: 3px;
   padding: 3px;
-  border-radius: 11px;
-  background: var(--p2-subtle);
+  border-radius: 12px;
+  background: var(--p2-glass-strong, var(--p2-subtle));
   border: 1px solid var(--p2-border);
+  box-shadow: var(--p2-card-shadow);
 }
 .sc-filters .sc-filter {
   min-height: 28px;
   padding: 0 11px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   background: transparent;
   color: var(--p2-muted);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 150ms var(--p2-ease), color 150ms var(--p2-ease), box-shadow 150ms var(--p2-ease), transform 130ms var(--p2-spring);
+  transition: background 150ms var(--p2-ease), color 150ms var(--p2-ease), box-shadow 150ms var(--p2-ease), transform 130ms var(--p2-spring);
 }
 .sc-filters .sc-filter:hover:not([aria-pressed='true']) {
   background: var(--p2-hover);
@@ -124,7 +127,7 @@
 }
 .sc-filters .sc-filter:active { transform: scale(0.96); }
 .sc-filters .sc-filter[aria-pressed='true'] {
-  background: var(--p2-surface);
+  background: var(--p2-glass-pill-hover, var(--p2-surface));
   color: var(--p2-ink);
   font-weight: 600;
   box-shadow: var(--p2-card-shadow);

@@ -59,7 +59,15 @@
 .pivot-workspace [data-desktop-board] .board .col {
   position: relative; gap: 0; padding: 0 var(--lane-inset) var(--lane-inset); border-radius: 12px;
 }
+.pivot-workspace:has(> [data-board-drawer]:not([inert])) .mc-page-header .board-dispatch {
+  opacity: 0;
+  pointer-events: none;
+}
 .pivot-workspace [data-desktop-board] .board .col-wrap:not(.is-dragging, .is-drop-slot) > .col { background: var(--lane-fill); }
+.pivot-workspace [data-desktop-board] .board .col-wrap:not(.is-dragging, .is-drop-slot) > .col {
+  border: 1px solid color-mix(in srgb, var(--p2-border) 60%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--p2-surface) 45%, transparent);
+}
 .pivot-workspace [data-desktop-board] .board .col__head {
   height: 48px; flex: 0 0 48px; margin: 0; padding: 0 6px;
 }
@@ -79,20 +87,30 @@
 .pivot-workspace [data-desktop-board] .board .board-subgroup[data-board-group=archived] { margin-top: 0; }
 .pivot-workspace [data-desktop-board] .board .board-subgroup:first-child { border: 0; }
 .pivot-workspace [data-desktop-board] .board .col__hint {
-  padding: 10px 6px; display: block; font-size: 13px; line-height: 1.6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 26px 14px 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: center;
 }
 
 /* Card rhythm is shared with private drafts; real previews, errors and long
    titles can extend the body. Never clamp evidence actions or status. */
 .pivot-workspace [data-desktop-board] .board .card__host { overflow: visible; }
 .pivot-workspace [data-desktop-board] .board :is(.card .card__underlay, .board-todo, [data-todo-editor]) {
-  padding: var(--card-pad); border: 1px solid var(--card-edge); border-radius: 10px;
-  background: var(--p2-surface);
-  transition: border-color var(--p2-response) var(--p2-ease), box-shadow var(--p2-response) var(--p2-ease);
+  padding: var(--card-pad); border: 1px solid var(--card-edge); border-radius: 12px;
+  background: var(--p2-glass-strong, var(--p2-surface));
+  box-shadow: var(--p2-card-shadow);
+  transition: border-color var(--p2-response) var(--p2-ease), box-shadow var(--p2-response) var(--p2-ease), transform 150ms var(--p2-spring, ease);
 }
 .pivot-workspace [data-desktop-board] .board .card:is(:hover, :focus-within) .card__underlay,
 .pivot-workspace [data-desktop-board] .board .local-draft:hover {
-  border-color: color-mix(in srgb, var(--p2-ink) 26%, var(--card-edge));
+  border-color: color-mix(in srgb, var(--p2-ink) 22%, var(--card-edge));
+  transform: translateY(-1px);
 }
 .pivot-workspace [data-desktop-board] .board .card[data-peeked=true] .card__underlay {
   border-color: var(--p2-ring); box-shadow: inset 0 0 0 1px var(--p2-ring);

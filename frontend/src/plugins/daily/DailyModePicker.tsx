@@ -70,12 +70,19 @@ export function DailyModePicker({ value, onChange, disabled }: {
     const measure = () => {
       const rect = triggerRef.current?.getBoundingClientRect()
       if (!rect) return
+      const cardRect = typeof triggerRef.current?.closest === 'function'
+        ? triggerRef.current.closest('.native-chat-composer-card')?.getBoundingClientRect()
+        : undefined
+      const anchorTop = cardRect ? Math.min(rect.top, cardRect.top) : rect.top
+      const anchorBottom = cardRect ? Math.max(rect.bottom, cardRect.bottom) : rect.bottom
       const viewW = window.innerWidth
       const viewH = window.innerHeight
-      const width = Math.min(256, viewW - 16)
+      const width = Math.min(276, viewW - 16)
       const left = Math.max(8, Math.min(rect.left, viewW - width - 8))
-      const flip = viewH - rect.bottom < 190 && rect.top > viewH - rect.bottom
-      setPlacement({ left, top: flip ? rect.top - 6 : rect.bottom + 6, flip })
+      const below = viewH - anchorBottom - 10
+      const above = anchorTop - 10
+      const flip = below < 196 && above > below
+      setPlacement({ left, top: flip ? anchorTop - 10 : anchorBottom + 10, flip })
     }
     const onPointer = (event: Event) => {
       const target = event.target as Node
@@ -137,7 +144,7 @@ export function DailyModePicker({ value, onChange, disabled }: {
   }
 
   const menu = open && placement ? (
-    <div ref={menuRef} id={menuId} className="daily-mode__menu" role="listbox" aria-label="对话模式"
+    <div ref={menuRef} id={menuId} className="daily-mode__menu" data-flip={placement.flip ? 'true' : undefined} role="listbox" aria-label="对话模式"
       aria-activedescendant={optionId(activeOption.value)} tabIndex={-1}
       style={{ position: 'fixed', left: placement.left, top: placement.top, transform: placement.flip ? 'translateY(-100%)' : undefined }}>
       {DAILY_MODE_OPTIONS.map(item => {
@@ -167,9 +174,9 @@ export function DailyModePicker({ value, onChange, disabled }: {
         role="combobox" aria-label={`切换对话模式（当前：${current.label}）`} aria-haspopup="listbox"
         aria-expanded={open} aria-controls={menuId} aria-activedescendant={open ? optionId(activeOption.value) : undefined}
         onClick={() => { setActiveValue(value); setOpen(v => !v) }}>
-        <Icon size={14} aria-hidden />
+        <Icon size={14} strokeWidth={1.65} aria-hidden />
         <span>{current.label}</span>
-        <ChevronDown size={12} aria-hidden />
+        <ChevronDown size={12} strokeWidth={1.7} className="daily-mode__chevron" aria-hidden />
       </button>
       {menu && typeof document !== 'undefined' && document.body && import.meta.env.MODE !== 'test' ? createPortal(menu, document.body) : menu}
     </div>

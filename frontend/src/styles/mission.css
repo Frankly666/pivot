@@ -340,12 +340,24 @@ ol.md-list { list-style-type: decimal; }
 .md-code { max-width: 100%; margin: 10px 0 12px; overflow: hidden; border: 1px solid var(--p2-border, var(--hairline-soft)); border-radius: 12px; background: color-mix(in srgb, var(--p2-subtle, var(--surface-inset)) 74%, var(--p2-surface, var(--surface))); box-shadow: var(--p2-card-shadow); }
 .md-code__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 3px 6px 3px 12px; border-bottom: 1px solid var(--p2-divider, var(--hairline-soft)); background: var(--p2-glass-pill, var(--surface-sunken)); color: var(--p2-muted, var(--text-secondary)); }
 .md-code__lang { font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.03em; text-transform: uppercase; opacity: 0.85; }
-.md-code .md-code__pre { margin: 0; padding: 10px 14px 12px; border: 0; border-radius: 0; background: transparent; overflow-x: auto; overscroll-behavior-inline: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.md-code .md-code__pre {
+  margin: 0;
+  padding: 10px 24px 12px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  -webkit-mask-image: linear-gradient(to right, black 0%, black calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, black 0%, black calc(100% - 22px), transparent 100%);
+}
 .md-code__text { color: var(--p2-ink, var(--text-primary)) !important; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.62; white-space: pre; }
 .md a { color: var(--p2-accent, var(--link)); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 38%, transparent); text-underline-offset: 3px; transition: text-decoration-color 140ms var(--p2-ease, ease); }
 .md a:hover { text-decoration-color: currentColor; }
 .md-table-wrap { max-width: 100%; margin: 10px 0 12px; border: 1px solid var(--p2-border, var(--hairline-soft)); border-radius: 12px; background: var(--p2-surface, var(--surface)); box-shadow: var(--p2-card-shadow); overflow: hidden; }
-.chat-md-table.md-table-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.chat-md-table.md-table-scroll { max-width: 100%; overflow-x: auto; scrollbar-width: thin; overscroll-behavior-inline: contain; -webkit-overflow-scrolling: touch; -webkit-mask-image: linear-gradient(to right, black 0%, black calc(100% - 18px), transparent 100%); mask-image: linear-gradient(to right, black 0%, black calc(100% - 18px), transparent 100%); }
 .chat-md-table:focus-visible { outline: 2px solid var(--p2-ring, var(--focus-ring)); outline-offset: -2px; }
 .md-table { width: 100%; min-width: max-content; border-collapse: collapse; color: var(--p2-ink, var(--text-primary)); font-size: 12.5px; line-height: 1.55; font-variant-numeric: tabular-nums; }
 .md-table th, .md-table td { padding: 7px 12px; border-bottom: 1px solid var(--p2-divider, var(--hairline-soft)); text-align: left; vertical-align: top; }

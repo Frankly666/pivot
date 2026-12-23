@@ -11,6 +11,8 @@
 }
 
 .sa41-shell[data-pivot-shell] .mc-panel__header {
+  position: relative;
+  z-index: 20;
   height: 48px;
   padding: 0 10px 0 16px;
   gap: 4px;
@@ -292,6 +294,12 @@ button.mc-page-header__title[aria-expanded='true'] { background: var(--p2-select
   left: 16px;
   right: auto;
   width: min(280px, calc(100vw - 24px));
+  transform-origin: top left;
+}
+.sa41-shell[data-pivot-shell] .mc-panel .mc-work-options .mc-display {
+  left: 8px;
+  right: auto;
+  width: min(224px, calc(100vw - 72px));
   transform-origin: top left;
 }
 @keyframes mc-popover-in {

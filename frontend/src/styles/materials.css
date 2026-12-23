@@ -32,34 +32,52 @@
   --p2-bubble: color-mix(in srgb, var(--p2-ink) 4.5%, var(--p2-surface));
   --p2-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --p2-spring: cubic-bezier(0.32, 1.18, 0.42, 1);
-  /* Apple-grade Liquid Glass optical tokens (light studio glass). */
+  /* True Apple iOS 26 / macOS Tahoe Liquid Glass optical tokens (light crystal).
+     High-clarity translucent core + 135deg prismatic rim + double-bevel depth + real refraction. */
   --p2-ambient-canvas:
-    radial-gradient(64% 48% at 14% 6%, rgb(224 206 182 / 24%), transparent 68%),
-    radial-gradient(56% 52% at 88% 12%, rgb(174 204 248 / 22%), transparent 66%),
-    radial-gradient(52% 46% at 72% 92%, rgb(214 224 244 / 18%), transparent 68%);
-  --p2-glass-bg: linear-gradient(155deg, rgb(255 255 255 / 78%) 0%, rgb(250 249 246 / 64%) 54%, rgb(244 247 253 / 72%) 100%);
-  --p2-glass-strong: linear-gradient(155deg, rgb(255 255 255 / 88%) 0%, rgb(250 249 246 / 78%) 100%);
-  --p2-glass-pill: linear-gradient(180deg, rgb(255 255 255 / 84%) 0%, rgb(244 242 237 / 72%) 100%);
-  --p2-glass-pill-hover: linear-gradient(180deg, rgb(255 255 255 / 95%) 0%, rgb(238 236 230 / 84%) 100%);
-  --p2-glass-bubble: linear-gradient(152deg, rgb(255 255 255 / 78%) 0%, rgb(238 242 249 / 66%) 100%);
-  --p2-glass-rim: linear-gradient(135deg, rgb(255 255 255 / 96%) 0%, rgb(255 255 255 / 32%) 34%, rgb(20 22 28 / 9%) 68%, rgb(255 255 255 / 66%) 100%);
-  --p2-glass-rim-subtle: linear-gradient(135deg, rgb(255 255 255 / 82%) 0%, rgb(255 255 255 / 18%) 42%, rgb(20 22 28 / 7%) 74%, rgb(255 255 255 / 44%) 100%);
-  --p2-glass-glint: radial-gradient(240px circle at var(--lg-x, 50%) var(--lg-y, 0%), rgb(255 255 255 / 58%), rgb(255 255 255 / 12%) 42%, transparent 72%);
-  --p2-glass-blur: blur(24px) saturate(195%) brightness(1.03);
-  --p2-glass-blur-soft: blur(14px) saturate(165%);
-  --p2-glass-edge: rgb(255 255 255 / 64%);
-  --p2-composer-shadow: 0 2px 6px rgb(16 18 24 / 5%), 0 14px 36px -12px rgb(16 20 32 / 14%), inset 0 1px 0.5px rgb(255 255 255 / 92%), inset 0 -1px 0 rgb(18 20 28 / 5%);
-  --p2-composer-focus-shadow: 0 4px 12px rgb(16 18 24 / 7%), 0 18px 44px -12px rgb(27 86 198 / 18%), 0 0 0 3px color-mix(in srgb, var(--p2-ring) 16%, transparent), inset 0 1px 1px rgb(255 255 255 / 98%), inset 0 -1px 0 rgb(27 86 198 / 9%);
+    radial-gradient(58% 46% at 12% 8%, rgb(242 214 186 / 30%), transparent 64%),
+    radial-gradient(54% 52% at 88% 10%, rgb(156 198 255 / 32%), transparent 62%),
+    radial-gradient(52% 46% at 68% 92%, rgb(198 188 252 / 24%), transparent 64%),
+    radial-gradient(40% 38% at 28% 76%, rgb(172 222 232 / 18%), transparent 62%);
+  --p2-glass-bg: linear-gradient(148deg, rgb(255 255 255 / 58%) 0%, rgb(252 252 255 / 38%) 48%, rgb(238 245 255 / 52%) 100%);
+  --p2-glass-strong: linear-gradient(148deg, rgb(255 255 255 / 72%) 0%, rgb(250 250 253 / 56%) 55%, rgb(242 246 254 / 68%) 100%);
+  --p2-glass-pill: linear-gradient(180deg, rgb(255 255 255 / 76%) 0%, rgb(242 244 250 / 54%) 100%);
+  --p2-glass-pill-hover: linear-gradient(180deg, rgb(255 255 255 / 92%) 0%, rgb(236 240 248 / 74%) 100%);
+  --p2-glass-bubble: linear-gradient(148deg, rgb(255 255 255 / 72%) 0%, rgb(232 240 252 / 56%) 100%);
+  --p2-glass-rim: linear-gradient(135deg, rgb(255 255 255 / 98%) 0%, rgb(210 232 255 / 52%) 28%, rgb(22 28 42 / 10%) 58%, rgb(255 255 255 / 78%) 86%, rgb(224 236 255 / 66%) 100%);
+  --p2-glass-rim-subtle: linear-gradient(135deg, rgb(255 255 255 / 88%) 0%, rgb(255 255 255 / 22%) 42%, rgb(20 26 40 / 8%) 72%, rgb(255 255 255 / 54%) 100%);
+  --p2-glass-glint: radial-gradient(280px circle at var(--lg-x, 50%) var(--lg-y, 0%), rgb(255 255 255 / 72%), rgb(214 232 255 / 24%) 38%, transparent 70%);
+  --p2-glass-blur: blur(22px) saturate(210%) brightness(1.04);
+  --p2-glass-refract-blur: url(#p2-liquid-refract) blur(18px) saturate(215%) brightness(1.05);
+  --p2-glass-blur-soft: blur(16px) saturate(185%) brightness(1.02);
+  --p2-glass-edge: rgb(255 255 255 / 76%);
+  --p2-knob: #ffffff;
+  --p2-composer-shadow:
+    0 2px 6px rgb(16 22 36 / 6%),
+    0 16px 40px -10px rgb(18 28 52 / 16%),
+    inset 0 1.5px 1px rgb(255 255 255 / 96%),
+    inset 0 -1.5px 3px rgb(18 28 52 / 7%),
+    inset 1px 0 1px rgb(255 255 255 / 62%);
+  --p2-composer-focus-shadow:
+    0 4px 12px rgb(16 22 36 / 8%),
+    0 20px 48px -10px rgb(27 86 198 / 20%),
+    0 0 0 1px color-mix(in srgb, var(--p2-ring) 38%, transparent),
+    inset 0 1.5px 1.5px rgb(255 255 255 / 98%),
+    inset 0 -1.5px 3px rgb(27 86 198 / 12%);
   --p2-divider: color-mix(in srgb, var(--p2-border) 74%, var(--p2-surface));
-  --p2-field-edge: color-mix(in srgb, var(--p2-ink) 11%, var(--p2-border));
+  --p2-field-edge: color-mix(in srgb, var(--p2-ink) 9%, var(--p2-border));
   --p2-focus-edge: color-mix(in srgb, var(--p2-ring) 46%, var(--p2-border));
   --p2-card-edge: color-mix(in srgb, var(--p2-border) 82%, var(--p2-surface));
   --p2-sidebar: color-mix(in srgb, var(--p2-subtle) 64%, var(--p2-bg));
   --p2-pressed: color-mix(in srgb, var(--p2-ink) 9%, var(--p2-hover));
   --p2-scroll-thumb: color-mix(in srgb, var(--p2-muted) 34%, transparent);
   --p2-bubble-radius: 18px;
-  --p2-card-shadow: 0 1px 2px rgb(20 20 18 / 4%), 0 4px 12px -4px rgb(20 20 18 / 6%), inset 0 1px 0 rgb(255 255 255 / 82%);
-  --p2-popup-shadow: 0 22px 54px -14px rgb(16 20 30 / 22%), 0 6px 16px -4px rgb(16 20 30 / 9%), inset 0 1px 0.5px rgb(255 255 255 / 94%), inset 0 -1px 0 rgb(16 18 24 / 6%);
+  --p2-card-shadow: 0 1px 2px rgb(18 22 34 / 4%), 0 4px 14px -4px rgb(18 22 34 / 7%), inset 0 1px 0.5px rgb(255 255 255 / 88%);
+  --p2-popup-shadow:
+    0 24px 60px -12px rgb(14 20 36 / 24%),
+    0 6px 18px -4px rgb(14 20 36 / 10%),
+    inset 0 1.5px 1px rgb(255 255 255 / 96%),
+    inset 0 -1.5px 3px rgb(14 20 36 / 7%);
   --p2-floating: var(--p2-glass-bg);
   --p2-blur: var(--p2-glass-blur);
   --p2-response: 160ms;
@@ -72,25 +90,38 @@
 :root.dark[data-material] {
   --p2-bg: #0b0c0f;
   --p2-ambient-canvas:
-    radial-gradient(62% 48% at 14% 8%, rgb(72 118 228 / 15%), transparent 68%),
-    radial-gradient(54% 50% at 88% 14%, rgb(118 152 222 / 11%), transparent 66%),
-    radial-gradient(52% 44% at 72% 92%, rgb(56 96 184 / 10%), transparent 68%);
-  --p2-glass-bg: linear-gradient(155deg, rgb(32 36 48 / 72%) 0%, rgb(21 24 33 / 64%) 58%, rgb(28 33 46 / 70%) 100%);
-  --p2-glass-strong: linear-gradient(155deg, rgb(30 34 45 / 84%) 0%, rgb(20 22 30 / 78%) 100%);
-  --p2-glass-pill: linear-gradient(180deg, rgb(44 49 64 / 68%) 0%, rgb(28 31 42 / 62%) 100%);
-  --p2-glass-pill-hover: linear-gradient(180deg, rgb(56 62 82 / 78%) 0%, rgb(36 40 54 / 72%) 100%);
-  --p2-glass-bubble: linear-gradient(152deg, rgb(42 48 64 / 70%) 0%, rgb(28 32 44 / 64%) 100%);
-  --p2-glass-rim: linear-gradient(135deg, rgb(255 255 255 / 38%) 0%, rgb(255 255 255 / 10%) 34%, rgb(255 255 255 / 3%) 66%, rgb(162 196 255 / 24%) 100%);
-  --p2-glass-rim-subtle: linear-gradient(135deg, rgb(255 255 255 / 22%) 0%, rgb(255 255 255 / 5%) 44%, transparent 72%, rgb(162 196 255 / 14%) 100%);
-  --p2-glass-glint: radial-gradient(240px circle at var(--lg-x, 50%) var(--lg-y, 0%), rgb(206 226 255 / 20%), rgb(255 255 255 / 5%) 42%, transparent 72%);
-  --p2-glass-blur: blur(26px) saturate(185%) brightness(1.07);
-  --p2-glass-blur-soft: blur(16px) saturate(160%);
-  --p2-glass-edge: rgb(255 255 255 / 16%);
-  --p2-composer-shadow: 0 4px 12px rgb(0 0 0 / 38%), 0 18px 42px -12px rgb(0 0 0 / 62%), inset 0 1px 0.5px rgb(255 255 255 / 15%), inset 0 -1px 0 rgb(0 0 0 / 34%);
-  --p2-composer-focus-shadow: 0 6px 18px rgb(0 0 0 / 48%), 0 22px 48px -12px rgb(0 0 0 / 70%), 0 0 0 3px color-mix(in srgb, var(--p2-ring) 24%, transparent), inset 0 1px 1px rgb(255 255 255 / 22%), inset 0 -1px 0 rgb(122 168 255 / 16%);
+    radial-gradient(58% 48% at 14% 8%, rgb(68 124 255 / 20%), transparent 64%),
+    radial-gradient(52% 50% at 88% 12%, rgb(92 178 242 / 14%), transparent 62%),
+    radial-gradient(54% 44% at 70% 92%, rgb(134 106 244 / 14%), transparent 64%),
+    radial-gradient(40% 38% at 24% 82%, rgb(56 142 192 / 10%), transparent 62%);
+  --p2-glass-bg: linear-gradient(148deg, rgb(38 44 62 / 46%) 0%, rgb(20 24 34 / 36%) 52%, rgb(32 40 58 / 48%) 100%);
+  --p2-glass-strong: linear-gradient(148deg, rgb(32 37 52 / 68%) 0%, rgb(18 21 30 / 58%) 56%, rgb(26 32 46 / 66%) 100%);
+  --p2-glass-pill: linear-gradient(180deg, rgb(52 60 82 / 54%) 0%, rgb(28 32 46 / 46%) 100%);
+  --p2-glass-pill-hover: linear-gradient(180deg, rgb(68 78 104 / 68%) 0%, rgb(38 44 62 / 58%) 100%);
+  --p2-glass-bubble: linear-gradient(148deg, rgb(46 54 76 / 58%) 0%, rgb(28 33 48 / 48%) 100%);
+  --p2-glass-rim: linear-gradient(135deg, rgb(255 255 255 / 48%) 0%, rgb(164 206 255 / 22%) 30%, rgb(255 255 255 / 4%) 62%, rgb(172 208 255 / 34%) 100%);
+  --p2-glass-rim-subtle: linear-gradient(135deg, rgb(255 255 255 / 28%) 0%, rgb(255 255 255 / 6%) 44%, transparent 72%, rgb(164 204 255 / 18%) 100%);
+  --p2-glass-glint: radial-gradient(280px circle at var(--lg-x, 50%) var(--lg-y, 0%), rgb(214 232 255 / 28%), rgb(146 192 255 / 9%) 40%, transparent 72%);
+  --p2-glass-blur: blur(24px) saturate(200%) brightness(1.08);
+  --p2-glass-refract-blur: url(#p2-liquid-refract) blur(20px) saturate(205%) brightness(1.09);
+  --p2-glass-blur-soft: blur(18px) saturate(175%) brightness(1.04);
+  --p2-glass-edge: rgb(255 255 255 / 22%);
+  --p2-knob: #f4f6fa;
+  --p2-composer-shadow:
+    0 4px 12px rgb(0 0 0 / 40%),
+    0 20px 48px -10px rgb(0 0 0 / 66%),
+    inset 0 1.5px 1px rgb(255 255 255 / 22%),
+    inset 0 -1.5px 3px rgb(0 0 0 / 38%),
+    inset 1px 0 1px rgb(255 255 255 / 12%);
+  --p2-composer-focus-shadow:
+    0 6px 18px rgb(0 0 0 / 48%),
+    0 24px 54px -10px rgb(0 0 0 / 74%),
+    0 0 0 1px color-mix(in srgb, var(--p2-ring) 48%, transparent),
+    inset 0 1.5px 1.5px rgb(255 255 255 / 30%),
+    inset 0 -1.5px 3px rgb(122 168 255 / 22%);
   --p2-scrim: rgb(0 0 0 / 62%);
   --p2-card-edge: color-mix(in srgb, #ffffff 10%, var(--p2-border));
-  --p2-card-shadow: inset 0 1px 0 rgb(255 255 255 / 8%), 0 2px 10px rgb(0 0 0 / 28%);
+  --p2-card-shadow: inset 0 1px 0.5px rgb(255 255 255 / 11%), 0 2px 12px rgb(0 0 0 / 30%);
   --p2-surface: #15171e;
   --p2-subtle: #1c1f29;
   --p2-hover: #242836;
@@ -107,7 +138,11 @@
   --p2-ok: #6ee7b7;
   --p2-wait: #fcd34d;
   --p2-danger: #fda4af;
-  --p2-popup-shadow: 0 26px 58px -12px rgb(0 0 0 / 72%), 0 6px 18px -4px rgb(0 0 0 / 42%), inset 0 1px 0.5px rgb(255 255 255 / 16%), inset 0 -1px 0 rgb(0 0 0 / 38%);
+  --p2-popup-shadow:
+    0 28px 64px -12px rgb(0 0 0 / 76%),
+    0 8px 20px -4px rgb(0 0 0 / 46%),
+    inset 0 1.5px 1px rgb(255 255 255 / 22%),
+    inset 0 -1.5px 3px rgb(0 0 0 / 42%);
   --p2-floating: var(--p2-glass-bg);
 }
 
@@ -176,7 +211,10 @@
 :root[data-material] .sa41-shell,
 :root[data-material] .pivot-workspace [data-desktop-board] .board,
 :root[data-material] .daily-main,
-:root[data-material] .daily-chat[data-orca-chat] {
+:root[data-material] .daily-chat[data-orca-chat],
+:root[data-material] .plugin-library,
+:root[data-material] .sc-page,
+:root[data-material] .p2-settings .p2-settings__main {
   background-color: var(--p2-bg);
   background-image: var(--p2-ambient-canvas);
 }
@@ -202,23 +240,31 @@
   box-shadow: inset 0 0 0 1px var(--p2-border), var(--p2-card-shadow);
   color: var(--p2-selection-ink);
 }
-/* Liquid Glass optical surfaces: specular 135deg rim (mask-composite: exclude) + frosted refraction. */
-:root[data-material] :is(.native-chat-composer-card, [data-worker-model-menu], .priority-menu, .composer-slash-menu, .daily-mode__menu, .mc-display, .mc-search, .mc-rail__more-menu, .mission-peek__sheet, .fb-panel, .sc-modal, .tb-dialog) {
-  position: relative;
+/* Liquid Glass optical surfaces: prismatic 135deg rim (mask-composite: exclude) + optical refraction.
+   NOTE: Never override `position` here so absolute/fixed popovers (.mc-display, .priority-menu,
+   .daily-mode__menu, .fb-panel, etc.) keep their exact layout coordinates! */
+:root[data-material] :is(.native-chat-composer-card, [data-worker-model-menu], .priority-menu, .composer-slash-menu, .daily-mode__menu, .appearance-options[data-slot='select-content'], .mc-display, .mc-search, .mc-rail__more-menu, .mission-peek__sheet, .fb-panel, .sc-modal, .tb-dialog) {
   isolation: isolate;
   background: var(--p2-glass-bg);
   -webkit-backdrop-filter: var(--p2-glass-blur);
   backdrop-filter: var(--p2-glass-blur);
 }
+/* Real Chromium SVG optical lensing (<feDisplacementMap>) on flagship floating Liquid Glass lenses!
+   Safari/Firefox gracefully retain high-saturation frosted blur above. */
+@supports (backdrop-filter: url(#p2-liquid-refract)) {
+  :root[data-material] :is(.native-chat-composer-card, [data-worker-model-menu], .priority-menu, .composer-slash-menu, .daily-mode__menu, .appearance-options[data-slot='select-content'], .mc-display, .mc-search, [data-native-chat-jump-latest]) {
+    backdrop-filter: var(--p2-glass-refract-blur);
+  }
+}
 :root[data-material] :is(.mission-peek__sheet, .fb-panel, .sc-modal, .tb-dialog) {
   background: var(--p2-glass-strong);
 }
-:root[data-material] :is(.native-chat-composer-card, [data-worker-model-menu], .priority-menu, .composer-slash-menu, .daily-mode__menu, .mc-display, .mc-search, .mc-rail__more-menu)::before {
+:root[data-material] :is(.native-chat-composer-card, [data-worker-model-menu], .priority-menu, .composer-slash-menu, .daily-mode__menu, .appearance-options[data-slot='select-content'], .mc-display, .mc-search, .mc-rail__more-menu, .fb-panel, .sc-modal, .tb-dialog, .mission-peek__sheet)::before {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1px;
+  padding: 1.25px;
   background: var(--p2-glass-rim);
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
@@ -339,6 +385,7 @@
   --p2-glass-pill: var(--p2-surface);
   --p2-glass-bubble: var(--p2-subtle);
   --p2-glass-blur: none;
+  --p2-glass-refract-blur: none;
   --p2-glass-blur-soft: none;
   --p2-ambient-canvas: none;
   --p2-blur: none;

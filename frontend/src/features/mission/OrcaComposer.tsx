@@ -15,7 +15,7 @@ import { isCloud } from '../../lib/cloud'
 import { registerGlobalComposerFocus, restoreGlobalDispatchFocus } from './globalDispatch'
 import { scheduleCommand } from '../schedules/scheduleText'
 import { skillCommand } from '../../plugins/capabilities/skillCommand'
-import { ArrowUp, BookOpen, Clock3, Ellipsis, FileText, Image as ImageIcon, Plus, Square, Terminal, Upload, WifiOff, X } from 'lucide-react'
+import { ArrowUp, BookOpen, Clock3, Ellipsis, FileText, Image as ImageIcon, Plus, SlidersHorizontal, Square, Upload, WifiOff, X } from 'lucide-react'
 import { translate } from '@/i18n/orca-i18n-pivot'
 import { ComposerSlashMenu, getSlashOptions } from './ComposerSlashMenu'
 import { MachineOperationPanel } from './MachineOperationPanel'
@@ -391,7 +391,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
       </Suspense> },
   ] : []
   const machineControl: ComposerControl | null = composer?.machineOperation && !composer.daily && !todo ? {
-    id: 'machine', content: <button type="button" data-machine-trigger="" aria-label="机器操作" title="受控机器操作" className="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-accent-foreground" onClick={() => setMachineOpen(value => !value)} aria-expanded={machineOpen}><Terminal size={15} strokeWidth={1.6} aria-hidden /></button>, priority: 2,
+    id: 'machine', content: <button type="button" data-machine-trigger="" aria-label="机器操作" title="受控机器操作" className="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-accent-foreground" onClick={() => setMachineOpen(value => !value)} aria-expanded={machineOpen}><SlidersHorizontal size={14.5} strokeWidth={1.6} aria-hidden /></button>, priority: 2,
   } : null
   return (
     <div data-composer-field="" data-composer-state={state} className="@container/composer-field shrink-0 bg-chat-pane">

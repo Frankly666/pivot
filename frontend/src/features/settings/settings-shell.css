@@ -275,11 +275,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 56px;
+  min-height: 54px;
   height: auto;
   padding: 8px clamp(16px, 3vw, 40px);
   border-bottom: 1px solid transparent;
-  background: var(--st-bg);
+  background: var(--p2-glass-strong, var(--st-bg));
+  -webkit-backdrop-filter: var(--p2-glass-blur-soft, none);
+  backdrop-filter: var(--p2-glass-blur-soft, none);
   transition: border-color var(--st-dur) var(--st-ease);
 }
 .p2-settings .p2-settings__head[data-scrolled='true'] { border-bottom-color: var(--st-divider); }
@@ -411,12 +413,16 @@
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--st-edge);
-  border-radius: var(--st-card-radius);
-  background: var(--st-surface);
+  border-radius: 16px;
+  background: var(--p2-glass-strong, var(--st-surface));
   color: var(--st-ink);
   box-shadow: var(--p2-card-shadow, none);
   font-size: 14px;
   line-height: 1.5;
+  transition: border-color 160ms var(--p2-ease, ease), box-shadow 180ms var(--p2-ease, ease);
+}
+.p2-settings .mc-settings-card:hover {
+  border-color: color-mix(in srgb, var(--st-ink) 14%, var(--st-edge));
 }
 .p2-settings .mc-settings-card__content { display: flex; flex-direction: column; padding: 0; }
 .p2-settings .mc-settings-card__content > * + * { border-top: 1px solid var(--st-divider); }
@@ -741,28 +747,38 @@
 .p2-settings .p2-slider__track {
   position: relative;
   width: 100%;
-  height: 4px;
+  height: 5px;
   border-radius: 999px;
-  background: var(--st-border);
+  background: color-mix(in srgb, var(--st-ink) 10%, var(--st-subtle));
+  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--st-ink) 8%, transparent);
 }
 .p2-settings .p2-slider__range {
   height: 100%;
   border-radius: inherit;
-  background: var(--st-accent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--st-accent) 78%, var(--st-ring)), var(--st-accent));
 }
 .p2-settings .p2-slider__thumb {
   position: absolute;
   top: 50%;
-  width: 14px;
-  height: 14px;
-  margin-left: -1px;
+  width: 18px;
+  height: 18px;
+  margin-left: -3px;
   translate: none;
   transform: translateY(-50%);
-  border: 2px solid var(--st-accent);
+  border: 1px solid color-mix(in srgb, var(--st-ink) 16%, transparent);
   border-radius: 50%;
-  background: var(--st-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--st-ink) 16%, transparent);
+  background: var(--p2-knob, var(--st-surface));
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--st-ink) 24%, transparent), 0 0 0 1px color-mix(in srgb, var(--st-accent) 16%, transparent);
   cursor: grab;
+  transition: transform 140ms var(--p2-spring, ease), box-shadow 150ms var(--p2-ease, ease);
+}
+.p2-settings .p2-slider__thumb:hover {
+  transform: translateY(-50%) scale(1.12);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--st-accent) 26%, transparent), 0 1px 4px color-mix(in srgb, var(--st-ink) 22%, transparent);
+}
+.p2-settings .p2-slider__thumb:active {
+  cursor: grabbing;
+  transform: translateY(-50%) scale(1.04);
 }
 .p2-settings .p2-slider__thumb:focus-visible { outline: 2px solid var(--st-ring); outline-offset: 2px; }
 .p2-settings .p2-slider__value {
@@ -784,8 +800,8 @@
   gap: 16px;
   padding: 20px;
   border: 1px solid var(--st-edge);
-  border-radius: var(--st-card-radius);
-  background: var(--st-surface);
+  border-radius: 16px;
+  background: var(--p2-glass-strong, var(--st-surface));
   color: var(--st-ink);
   box-shadow: var(--p2-card-shadow, none);
 }
