@@ -1296,3 +1296,377 @@ button.desktop-status__item:active { transform: scale(0.96); }
     animation: none !important;
   }
 }
+
+/* ═════════════ Wave-4 Full-App Craft: Daily, Task Flow, Plugins, Schedules, Rail ═════════════
+ * Zero hardcoded color literals · Token-native · Light & Dark adaptive. */
+
+/* 1. Daily Conversation Page — Flagship Double-Bezel Composer, Mode Menu & History Rail */
+:root[data-material] .daily .native-chat-composer-card {
+  padding: 12px 14px 10px;
+  border-radius: 22px;
+  border: 1px solid var(--p2-border-strong);
+  background: var(--p2-elevated);
+  box-shadow:
+    inset 0 1px 0 var(--p2-specular),
+    0 0 0 4px color-mix(in srgb, var(--p2-ink) 3.4%, transparent),
+    var(--p2-shadow-card);
+  transition: border-color 160ms var(--p2-ease), box-shadow 220ms var(--p2-ease), background 160ms var(--p2-ease);
+}
+:root[data-material] .daily .native-chat-composer-card:hover {
+  border-color: color-mix(in srgb, var(--p2-ink) 22%, var(--p2-border));
+  box-shadow:
+    inset 0 1px 0 var(--p2-specular),
+    0 0 0 4px color-mix(in srgb, var(--p2-ink) 5%, transparent),
+    var(--p2-shadow-card-hover);
+}
+:root[data-material] .daily .native-chat-composer-card:focus-within {
+  border-color: var(--p2-focus-edge);
+  box-shadow:
+    inset 0 1px 0 var(--p2-specular),
+    0 0 0 4px color-mix(in srgb, var(--p2-ring) 12%, transparent),
+    var(--p2-shadow-card-hover);
+}
+:root[data-material] .daily-history {
+  border-right: 1px solid var(--p2-hairline);
+}
+:root[data-material] .daily-history .daily-new {
+  border-radius: 10px;
+  border: 1px solid var(--p2-border-strong);
+  background: var(--p2-elevated);
+  color: var(--p2-ink);
+  font-weight: 540;
+  box-shadow: var(--p2-shadow-xs), inset 0 1px 0 var(--p2-specular);
+  transition: background 140ms var(--p2-ease), border-color 140ms var(--p2-ease), transform 90ms var(--p2-ease);
+}
+:root[data-material] .daily-history .daily-new:hover {
+  background: var(--p2-hover);
+  border-color: color-mix(in srgb, var(--p2-ink) 22%, var(--p2-border));
+}
+:root[data-material] .daily-history .daily-new:active { transform: scale(0.98); }
+:root[data-material] .daily-history .daily-thread {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  transition: background 130ms var(--p2-ease), color 130ms var(--p2-ease), box-shadow 130ms var(--p2-ease);
+}
+:root[data-material] .daily-history .daily-thread[aria-current] {
+  background: var(--p2-elevated);
+  border-color: var(--p2-hairline);
+  color: var(--p2-ink);
+  font-weight: 580;
+  box-shadow: var(--p2-shadow-xs), inset 0 1px 0 var(--p2-specular);
+}
+:root[data-material] .daily-mode__trigger {
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--p2-well) 70%, transparent);
+  transition: background 140ms var(--p2-ease), border-color 140ms var(--p2-ease), transform 70ms var(--p2-ease);
+}
+:root[data-material] .daily-mode__trigger:hover:not(:disabled) {
+  background: var(--p2-hover);
+  border-color: var(--p2-hairline);
+}
+:root[data-material] .daily-mode__trigger:active:not(:disabled) { transform: scale(0.96); }
+:root[data-material] .daily-mode__menu {
+  border-radius: 14px;
+  border: 1px solid var(--p2-border-strong);
+  background: color-mix(in srgb, var(--p2-elevated) 92%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-popup-shadow);
+  animation: p2-menu-pop 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+:root[data-material] .daily-mode__option {
+  border-radius: 9px;
+  transition: background 110ms var(--p2-ease), transform 70ms var(--p2-ease);
+}
+:root[data-material] .daily-mode__option:active { transform: scale(0.985); }
+
+/* 2. Task Flow (流程线) — Crisp Readability, Recessed Filter Track & Interactive Trace Steps */
+:root[data-material] .task-progress-strip {
+  border-radius: 13px;
+  border: 1px solid var(--p2-hairline);
+  background: var(--p2-elevated);
+  box-shadow: var(--p2-shadow-card), inset 0 1px 0 var(--p2-specular);
+}
+:root[data-material] .task-progress-strip__outcome {
+  color: var(--p2-ink);
+  line-height: 1.65;
+}
+:root[data-material] .trace-filters {
+  background: var(--p2-well);
+  border: 1px solid var(--p2-hairline);
+  border-radius: 10px;
+  padding: 3px;
+  box-shadow: var(--p2-shadow-well);
+}
+:root[data-material] .trace-toolbar .trace-filters [aria-pressed='true'] {
+  background: var(--p2-elevated);
+  color: var(--p2-ink);
+  border-radius: 7px;
+  box-shadow: var(--p2-shadow-xs), inset 0 1px 0 var(--p2-specular);
+}
+:root[data-material] .task-equipment {
+  border-radius: 11px;
+  border: 1px solid var(--p2-hairline);
+  background: var(--p2-elevated);
+  box-shadow: var(--p2-shadow-xs), inset 0 1px 0 var(--p2-specular);
+}
+:root[data-material] .trace summary {
+  border-radius: 8px;
+  transition: background 130ms var(--p2-ease), color 130ms var(--p2-ease);
+}
+:root[data-material] .trace summary:hover {
+  background: var(--p2-hover);
+  color: var(--p2-ink);
+}
+
+/* 3. Plugin Library (插件), Schedules (定时任务) & Capabilities (工具与技能) */
+:root[data-material] .p2p-btn {
+  border-radius: 9px;
+  border: 1px solid var(--p2-border-strong);
+  background: var(--p2-elevated);
+  color: var(--p2-ink);
+  font-weight: 520;
+  box-shadow: var(--p2-shadow-xs), inset 0 1px 0 var(--p2-specular);
+  transition: background 140ms var(--p2-ease), border-color 140ms var(--p2-ease),
+    box-shadow 140ms var(--p2-ease), transform 90ms var(--p2-ease);
+}
+:root[data-material] .p2p-btn:hover:not(:disabled) {
+  background: var(--p2-hover);
+  border-color: color-mix(in srgb, var(--p2-ink) 22%, var(--p2-border));
+}
+:root[data-material] .p2p-btn:active:not(:disabled) { transform: translateY(0.5px) scale(0.975); }
+:root[data-material] .p2p-btn--primary {
+  background: var(--p2-primary);
+  color: var(--p2-on-primary);
+  border-color: color-mix(in srgb, var(--p2-primary) 82%, var(--p2-ink));
+  box-shadow: var(--p2-shadow-cta), inset 0 1px 0 var(--p2-specular-cta);
+}
+:root[data-material] .p2p-btn--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--p2-primary) 88%, var(--p2-surface));
+}
+:root[data-material] .plugin-library .pl-search {
+  background: var(--p2-well);
+  border: 1px solid var(--p2-hairline);
+  border-radius: 10px;
+  box-shadow: var(--p2-shadow-well);
+  transition: background 150ms var(--p2-ease), border-color 150ms var(--p2-ease), box-shadow 180ms var(--p2-ease);
+}
+:root[data-material] .plugin-library .pl-search:focus-within {
+  background: var(--p2-elevated);
+  border-color: var(--p2-focus-edge);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--p2-ring) 12%, transparent), var(--p2-shadow-xs);
+}
+:root[data-material] .plugin-library .pl-list,
+:root[data-material] .caps .cap-list,
+:root[data-material] .sc-card {
+  border-radius: 13px;
+  border: 1px solid var(--p2-hairline);
+  background: var(--p2-elevated);
+  box-shadow: var(--p2-shadow-card), inset 0 1px 0 var(--p2-specular);
+}
+:root[data-material] .plugin-library .pl-access {
+  font-size: 11.5px;
+  font-weight: 520;
+  border-radius: 999px;
+  background: var(--p2-well);
+  border: 1px solid var(--p2-hairline);
+  color: var(--p2-ink-2);
+}
+:root[data-material] .sc-filters {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--p2-well);
+  border: 1px solid var(--p2-hairline);
+  box-shadow: var(--p2-shadow-well);
+}
+:root[data-material] .sc-filter {
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--p2-ink-2);
+  box-shadow: none;
+  transition: background 130ms var(--p2-ease), color 130ms var(--p2-ease), box-shadow 130ms var(--p2-ease), transform 70ms var(--p2-ease);
+}
+:root[data-material] .sc-filter:hover:not([aria-pressed='true']) {
+  color: var(--p2-ink);
+  background: color-mix(in srgb, var(--p2-elevated) 55%, transparent);
+}
+:root[data-material] .sc-filter:active { transform: scale(0.97); }
+:root[data-material] .sc-filter[aria-pressed='true'] {
+  background: var(--p2-elevated);
+  border-color: var(--p2-hairline);
+  color: var(--p2-ink);
+  font-weight: 580;
+  box-shadow: var(--p2-shadow-xs), inset 0 1px 0 var(--p2-specular);
+}
+:root[data-material] .p2p-state {
+  border-radius: 14px;
+  animation: p2-pane-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* 4. App Rail Micro-Detent & Frosted Tooltips */
+:root[data-material] .mc-rail :is(.mc-rail__space, .mc-rail__icon):active {
+  transform: scale(0.94);
+  transition-duration: 60ms;
+}
+:root[data-material] .mc-rail__tooltip {
+  border-radius: 9px;
+  border: 1px solid var(--p2-border-strong);
+  background: color-mix(in srgb, var(--p2-elevated) 92%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
+  color: var(--p2-ink);
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-popup-shadow);
+  animation: p2-menu-pop 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+:root[data-material] .mc-rail__tooltip-kbd {
+  font-family: var(--p2-mono);
+  background: var(--p2-well);
+  border: 1px solid var(--p2-hairline);
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-material] .daily-mode__menu,
+  :root[data-material] .p2p-state,
+  :root[data-material] .mc-rail__tooltip {
+    animation: none !important;
+  }
+}
+
+/* 5. Wave-5 Micro-Fixes: Dark Worker Dock Pill, Priority Field & QuickDispatch Bezel */
+:root[data-material] [data-orca-chat-panel] [data-worker-dock-pill] {
+  background: var(--p2-elevated);
+  border: 1px solid var(--p2-hairline);
+  color: var(--p2-ink-2);
+  border-radius: 999px;
+  box-shadow: var(--p2-shadow-xs), inset 0 1px 0 var(--p2-specular);
+  transition: background 140ms var(--p2-ease), border-color 140ms var(--p2-ease), color 140ms var(--p2-ease), transform 70ms var(--p2-ease);
+}
+:root[data-material] [data-orca-chat-panel] [data-worker-dock-pill]:hover {
+  background: var(--p2-hover);
+  border-color: var(--p2-border-strong);
+  color: var(--p2-ink);
+}
+:root[data-material] [data-orca-chat-panel] [data-worker-dock-pill]:active { transform: scale(0.97); }
+:root[data-material] .priority-field {
+  border-radius: 7px;
+  transition: background 130ms var(--p2-ease), color 130ms var(--p2-ease), transform 70ms var(--p2-ease);
+}
+:root[data-material] .priority-field:active { transform: scale(0.96); }
+.sa41-shell .pivot-workspace .mc-panel[data-mc='sidebar'] .mc-panel__footer .quick-dispatch {
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1px 0 var(--p2-specular),
+    0 0 0 3px color-mix(in srgb, var(--p2-ink) 2.8%, transparent),
+    var(--p2-shadow-card);
+}
+.sa41-shell .pivot-workspace .mc-panel[data-mc='sidebar'] .mc-panel__footer .quick-dispatch:focus-within {
+  box-shadow:
+    inset 0 1px 0 var(--p2-specular),
+    0 0 0 3px color-mix(in srgb, var(--p2-ring) 11%, transparent),
+    var(--p2-shadow-card-hover);
+}
+
+/* ═════════════ Wave-7 Deep Prose, Reasoning, Handoff Card & Scrollbar Craft (Gemini.app) ═════════════
+ * Zero hardcoded color literals · Token-native · Light & Dark adaptive. */
+:root[data-material] .md-inline-code {
+  font-family: var(--p2-mono);
+  font-size: 0.85em;
+  padding: 0.14em 0.42em;
+  border-radius: 6px;
+  color: var(--p2-ink);
+  background: color-mix(in srgb, var(--p2-ink) 5%, var(--p2-well));
+  border: 1px solid var(--p2-hairline);
+  box-shadow: inset 0 1px 0 var(--p2-specular);
+}
+:root[data-material] .md-code {
+  border-radius: 12px;
+  border: 1px solid var(--p2-hairline);
+  background: var(--p2-well);
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-shadow-xs);
+  font-family: var(--p2-mono);
+}
+:root[data-material] .md-code__header {
+  background: color-mix(in srgb, var(--p2-elevated) 72%, var(--p2-well));
+  border-bottom: 1px solid var(--p2-hairline);
+}
+:root[data-material] .orca-working-status {
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 150ms var(--p2-ease), border-color 150ms var(--p2-ease),
+    color 150ms var(--p2-ease), transform 140ms var(--p2-ease);
+}
+:root[data-material] .orca-working-status:hover {
+  color: var(--p2-ink);
+  background: color-mix(in srgb, var(--p2-ink) 4.5%, transparent);
+  border-color: var(--p2-hairline);
+}
+:root[data-material] .orca-reasoning__body {
+  margin-left: 0.5rem;
+  padding-left: 0.85rem;
+  border-left: 2px solid color-mix(in srgb, var(--p2-border-strong) 85%, transparent);
+  color: var(--p2-ink-2);
+  line-height: 1.65;
+}
+:root[data-material] .orca-tool-run__call {
+  border-radius: 9px;
+  font-family: var(--p2-mono);
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--p2-well) 70%, transparent);
+  border: 1px solid var(--p2-hairline);
+  transition: background-color 140ms var(--p2-ease), border-color 140ms var(--p2-ease), color 140ms var(--p2-ease);
+}
+:root[data-material] .orca-tool-run__call:hover {
+  color: var(--p2-ink);
+  background: var(--p2-hover);
+  border-color: var(--p2-border-strong);
+}
+:root[data-material] [data-chat-activity] > button,
+:root[data-material] .p2-result button {
+  border-radius: 12px;
+  border: 1px solid var(--p2-hairline);
+  background: var(--p2-elevated);
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-shadow-xs);
+  transition: transform 160ms var(--p2-ease), border-color 150ms var(--p2-ease),
+    box-shadow 180ms var(--p2-ease), background-color 140ms var(--p2-ease);
+}
+:root[data-material] [data-chat-activity] > button:hover,
+:root[data-material] .p2-result button:hover {
+  transform: translateY(-1px);
+  border-color: var(--p2-border-strong);
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-shadow-card);
+}
+:root[data-material] [data-chat-activity] > button:active,
+:root[data-material] .p2-result button:active { transform: scale(0.985); }
+:root[data-material] .pivot-attachment {
+  border-radius: 999px;
+  background: var(--p2-well);
+  border: 1px solid var(--p2-hairline);
+  transition: background-color 140ms var(--p2-ease), border-color 140ms var(--p2-ease),
+    color 140ms var(--p2-ease), transform 90ms var(--p2-ease);
+}
+:root[data-material] .pivot-attachment:hover {
+  color: var(--p2-danger);
+  background: color-mix(in srgb, var(--p2-danger) 8%, var(--p2-elevated));
+  border-color: color-mix(in srgb, var(--p2-danger) 30%, var(--p2-border));
+}
+:root[data-material] .pivot-attachment:active { transform: scale(0.97); }
+:root[data-material] .p2p-state__icon {
+  background: linear-gradient(180deg, var(--p2-elevated), var(--p2-well));
+  border: 1px solid var(--p2-hairline);
+  box-shadow: inset 0 1px 0 var(--p2-specular), var(--p2-shadow-card);
+}
+.sa41-shell[data-pivot-shell] ::-webkit-scrollbar { width: 6px; height: 6px; }
+.sa41-shell[data-pivot-shell] ::-webkit-scrollbar-track,
+.sa41-shell[data-pivot-shell] ::-webkit-scrollbar-corner { background: transparent; }
+.sa41-shell[data-pivot-shell] ::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--p2-ink) 16%, transparent);
+}
+.sa41-shell[data-pivot-shell] ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--p2-ink) 32%, transparent);
+}
