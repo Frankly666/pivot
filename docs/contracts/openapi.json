@@ -5425,6 +5425,106 @@
         ]
       }
     },
+    "/api/v1/user/host/extensions/{ext_id}/config": {
+      "put": {
+        "operationId": "update_host_extension_config_api_v1_user_host_extensions__ext_id__config_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ext_id",
+            "required": true,
+            "schema": {
+              "title": "Ext Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Host Extension Config Api V1 User Host Extensions  Ext Id  Config Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Host Extension Config",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/host/extensions/{ext_id}/reload": {
+      "post": {
+        "operationId": "reload_host_extension_api_v1_user_host_extensions__ext_id__reload_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ext_id",
+            "required": true,
+            "schema": {
+              "title": "Ext Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Reload Host Extension Api V1 User Host Extensions  Ext Id  Reload Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reload Host Extension",
+        "tags": [
+          "user"
+        ]
+      }
+    },
     "/api/v1/user/host/extensions/{ext_id}/toggle": {
       "post": {
         "operationId": "toggle_host_extension_api_v1_user_host_extensions__ext_id__toggle_post",

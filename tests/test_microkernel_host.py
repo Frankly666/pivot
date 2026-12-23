@@ -726,3 +726,69 @@ def test_extension_storage_kv_is_namespace_isolated_and_acid(database: str, tmp_
         assert app.state.ledger.get_setting("ext:kv-alpha", "cursor") == {"value": {"offset": 42}}
     finally:
         app.state.ledger.dispose()
+
+
+def test_extension_hot_reload_and_declarative_config_schema(database: str, tmp_path: Path):
+    """Proves live zero-restart hot-reload from disk AND validated [config.*] schema persistence."""
+    from fastapi.testclient import TestClient
+    from pivot_app.main import create_app
+    from pivot_app.settings import AppSettings
+
+    ext_root = tmp_path / "extensions"
+    ext_dir = ext_root / "live-reload-demo"
+    ext_dir.mkdir(parents=True)
+    (ext_dir / "plugin.toml").write_text(
+        '[plugin]\nid = "live-reload-demo"\nname = "Live Demo"\nbackend = "backend:LiveDemoPlugin"\n\n'
+        '[config.greeting]\ntype = "string"\nlabel = "问候语"\ndefault = "hello"\n\n'
+        '[config.limit]\ntype = "int"\nlabel = "上限"\ndefault = 5\n',
+        encoding="utf-8",
+    )
+    backend_py = ext_dir / "backend.py"
+    backend_py.write_text(
+        'from pivot_app.ext_sdk import ExtensionBase, ExtensionContext\n'
+        'class LiveDemoPlugin(ExtensionBase):\n'
+        '    name = "live-reload-demo"\n'
+        '    requires = ("user_router", "ledger")\n'
+        '    def configure(self, ctx: ExtensionContext) -> None:\n'
+        '        @ctx.get("/ext/live-reload-demo/v")\n'
+        '        def _v():\n'
+        '            return {"rev": 1, "greeting": ctx.config.get("greeting"), "limit": ctx.config.get("limit")}\n',
+        encoding="utf-8",
+    )
+    cfg = AppSettings(
+        database_url=database,
+        admin_token="t",
+        model_gateway_url="http://127.0.0.1:9",
+        model_api_key="k",
+        router_model="fake/model",
+        root_dir=Path(__file__).resolve().parents[1],
+        artifacts_dir=tmp_path / "blobs",
+        use_fake_router=True,
+        extension_dirs=(ext_root,),
+    )
+    app = create_app(cfg)
+    with TestClient(app) as client:
+        assert client.get("/api/v1/user/ext/live-reload-demo/v").json() == {"rev": 1, "greeting": "hello", "limit": 5}
+
+        # 1) Typed [config.*] validation rejects unknown keys and wrong types.
+        assert client.put("/api/v1/user/host/extensions/live-reload-demo/config", json={"unknown": 1}).status_code == 422
+        assert client.put("/api/v1/user/host/extensions/live-reload-demo/config", json={"limit": "bad"}).status_code == 422
+
+        # 2) Valid config update takes effect immediately in ctx.config.
+        upd = client.put("/api/v1/user/host/extensions/live-reload-demo/config", json={"greeting": "你好", "limit": 9})
+        assert upd.status_code == 200
+        assert upd.json()["config"] == {"greeting": "你好", "limit": 9}
+        assert client.get("/api/v1/user/ext/live-reload-demo/v").json() == {"rev": 1, "greeting": "你好", "limit": 9}
+
+        # 3) Edit backend.py on disk -> call /reload -> rev 2 serves immediately with ZERO restart!
+        backend_py.write_text(backend_py.read_text(encoding="utf-8").replace('"rev": 1', '"rev": 2'), encoding="utf-8")
+        reloaded = client.post("/api/v1/user/host/extensions/live-reload-demo/reload")
+        assert reloaded.status_code == 200
+        assert reloaded.json() == {"id": "live-reload-demo", "reloaded": True, "enabled": True, "mounted": True}
+        assert client.get("/api/v1/user/ext/live-reload-demo/v").json() == {"rev": 2, "greeting": "你好", "limit": 9}
+
+        # 4) Broken code on disk returns 422 and isolates fault without crashing server.
+        backend_py.write_text("def broken(:\n", encoding="utf-8")
+        bad = client.post("/api/v1/user/host/extensions/live-reload-demo/reload")
+        assert bad.status_code == 422
+        assert client.get("/api/v1/user/ext/live-reload-demo/v").status_code == 404

@@ -745,7 +745,12 @@ export class KernelTransport {
   fetchHostPlugins(signal?: AbortSignal) {
     return this.req<{
       readonly plugins: readonly { readonly name: string; readonly requires: readonly string[]; readonly provides: readonly string[] }[]
-      readonly extensions?: readonly { readonly id: string; readonly name: string; readonly version: string; readonly description: string; readonly enabled: boolean; readonly has_backend: boolean; readonly has_frontend: boolean }[]
+      readonly extensions?: readonly {
+        readonly id: string; readonly name: string; readonly version: string; readonly description: string
+        readonly enabled: boolean; readonly has_backend: boolean; readonly has_frontend: boolean
+        readonly config_schema?: readonly { readonly key: string; readonly type: 'string' | 'int' | 'float' | 'bool'; readonly label: string; readonly default: unknown; readonly description?: string }[]
+        readonly config?: Readonly<Record<string, unknown>>
+      }[]
       readonly diagnostics?: readonly { readonly name: string; readonly status: string; readonly error: string; readonly source: string }[]
       readonly services: readonly string[]
       readonly events: readonly string[]
@@ -759,6 +764,20 @@ export class KernelTransport {
     return this.req<{ readonly id: string; readonly enabled: boolean; readonly mounted: boolean }>(
       '/user/host/extensions/' + encodeURIComponent(extId) + '/toggle',
       { method: 'POST', mode: 'same-origin', redirect: 'error', body: JSON.stringify({ enabled }) },
+    )
+  }
+
+  reloadHostExtension(extId: string) {
+    return this.req<{ readonly id: string; readonly reloaded: boolean; readonly enabled: boolean; readonly mounted: boolean }>(
+      '/user/host/extensions/' + encodeURIComponent(extId) + '/reload',
+      { method: 'POST', mode: 'same-origin', redirect: 'error' },
+    )
+  }
+
+  updateHostExtensionConfig(extId: string, config: Record<string, unknown>) {
+    return this.req<{ readonly id: string; readonly config: Record<string, unknown> }>(
+      '/user/host/extensions/' + encodeURIComponent(extId) + '/config',
+      { method: 'PUT', mode: 'same-origin', redirect: 'error', body: JSON.stringify(config) },
     )
   }
 

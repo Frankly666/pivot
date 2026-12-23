@@ -278,7 +278,11 @@ class PluginHost:
         self._manifests.append(dict(manifest))
 
     def record_diagnostic(self, name: str, *, status: str, error: str = "", source: str = "extension") -> None:
+        self._diagnostics = [d for d in self._diagnostics if d.get("name") != name]
         self._diagnostics.append({"name": name, "status": status, "error": error, "source": source})
+
+    def clear_diagnostic(self, name: str) -> None:
+        self._diagnostics = [d for d in self._diagnostics if d.get("name") != name]
 
     def introspect(self) -> dict[str, Any]:
         return {

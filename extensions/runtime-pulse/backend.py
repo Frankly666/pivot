@@ -1,4 +1,4 @@
-"""Official zero-kernel-edit reference extension: Runtime Pulse (durable via ctx.storage)."""
+"""Official zero-kernel-edit reference extension: Runtime Pulse (durable via ctx.storage + ctx.config)."""
 
 from __future__ import annotations
 
@@ -16,8 +16,11 @@ class RuntimePulsePlugin(ExtensionBase):
     def configure(self, ctx: ExtensionContext) -> None:
         ctx.provide("ext:runtime-pulse", self)
         store = ctx.storage
+        cfg = ctx.config
 
         def _on_turn_committed(_event: dict[str, Any]) -> None:
+            if not cfg.get("track_turns", True):
+                return
             current = int(store.get("turns_committed", 0) or 0) + 1
             now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             store.set("turns_committed", current)
@@ -30,6 +33,8 @@ class RuntimePulsePlugin(ExtensionBase):
             info = ctx.host.introspect()
             return {
                 "plugin": self.name,
+                "label": str(cfg.get("label", "脉搏正常")),
+                "track_turns": bool(cfg.get("track_turns", True)),
                 "turns_committed": int(store.get("turns_committed", 0) or 0),
                 "last_turn_at": store.get("last_turn_at"),
                 "mounted_plugins": len(info["plugins"]),

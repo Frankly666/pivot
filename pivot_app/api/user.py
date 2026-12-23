@@ -68,6 +68,45 @@ def _cloud_restricted(settings: Any) -> bool:
     return bool(getattr(settings, "cloud_restricted", getattr(settings, "cloud_origin", "")))
 
 
+def _register_stream_and_history_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, router_settings: AppSettings) -> None:
+    @router.get("/stream", response_class=StreamingResponse, responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}})
+    async def stream(request: Request, epoch: str | None = None, after: int = Query(default=0, ge=0),
+                     channel: str = Query(default="web"), sid: str = Depends(derive_session_id),
+                     once: bool = Query(default=False), work_activity: bool = Query(default=False)) -> StreamingResponse:
+        include_activity = False
+        if (work_activity and not once and not _cloud_restricted(router_settings)
+                and channel == "web" and sid == "user:primary"
+                and request.headers.get("sec-fetch-site") in (None, "same-origin")):
+            try:
+                private_web(request, router_settings)
+            except HTTPException:
+                pass
+            else:
+                include_activity = True
+        return StreamingResponse(bus.subscribe(after_cursor=after, epoch=epoch, channel=channel, session_id=sid,
+                                              once=once, work_activity=include_activity), media_type="text/event-stream")
+
+    @router.get("/snapshot", response_model=SnapshotView)
+    def get_snapshot(sid: str = Depends(derive_session_id)) -> dict[str, Any]:
+        with ledger.readonly() as db:
+            return _snapshot(db, sid, plugins, bind(bus, ledger, plugins))
+
+    @router.get("/messages", response_model=list[MessageView])
+    def get_messages(response: Response, before: str | None = Query(default=None),
+                     task_id: str | None = Query(default=None, min_length=1, max_length=64),
+                     sid: str = Depends(derive_session_id)) -> list[dict[str, Any]]:
+        with ledger.readonly() as db:
+            if task_id is not None:
+                task = db.get(S.Task, task_id)
+                if task is None or task.session_id != sid:
+                    raise HTTPException(status_code=404, detail="任务不存在或无权操作。")
+                response.headers["Cache-Control"] = "no-store"
+                msgs = card_messages(db, sid, task_id)
+            else:
+                msgs = user_messages(db, sid)
+            return [m for m in msgs if m["id"] != before] if before else msgs
+
+
 def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, router_settings: AppSettings, *, catalog: ModelCatalog | None = None, local_worker=None) -> None:
     @router.post("/messages", response_model=MessageReceipt)
     async def post_message(req: PostMessageReq, bg: BackgroundTasks, request: Request) -> dict[str, Any]:
@@ -101,45 +140,7 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
     from pivot_app.api.daily import register, stop_daily
     register(router, ledger, runner, bus, router_settings, derive_session_id, _call, abort_turn,
              catalog=catalog, plugins=plugins, local_worker=local_worker)
-
-    @router.get("/stream", response_class=StreamingResponse, responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}})
-    async def stream(request: Request, epoch: str | None = None, after: int = Query(default=0, ge=0),
-                     channel: str = Query(default="web"), sid: str = Depends(derive_session_id),
-                     once: bool = Query(default=False), work_activity: bool = Query(default=False)) -> StreamingResponse:
-        # Legacy stream access is unchanged. Only explicitly opted-in, local,
-        # same-origin owner connections may receive the new transient facts.
-        include_activity = False
-        if (work_activity and not once and not _cloud_restricted(router_settings)
-                and channel == "web" and sid == "user:primary"
-                and request.headers.get("sec-fetch-site") in (None, "same-origin")):
-            try:
-                private_web(request, router_settings)
-            except HTTPException:
-                pass
-            else:
-                include_activity = True
-        return StreamingResponse(bus.subscribe(after_cursor=after, epoch=epoch, channel=channel, session_id=sid,
-                                              once=once, work_activity=include_activity), media_type="text/event-stream")
-
-    @router.get("/snapshot", response_model=SnapshotView)
-    def get_snapshot(sid: str = Depends(derive_session_id)) -> dict[str, Any]:
-        with ledger.readonly() as db:
-            return _snapshot(db, sid, plugins, bind(bus, ledger, plugins))
-
-    @router.get("/messages", response_model=list[MessageView])
-    def get_messages(response: Response, before: str | None = Query(default=None),
-                     task_id: str | None = Query(default=None, min_length=1, max_length=64),
-                     sid: str = Depends(derive_session_id)) -> list[dict[str, Any]]:
-        with ledger.readonly() as db:
-            if task_id is not None:
-                task = db.get(S.Task, task_id)
-                if task is None or task.session_id != sid:
-                    raise HTTPException(status_code=404, detail="任务不存在或无权操作。")
-                response.headers["Cache-Control"] = "no-store"
-                msgs = card_messages(db, sid, task_id)
-            else:
-                msgs = user_messages(db, sid)
-            return [m for m in msgs if m["id"] != before] if before else msgs
+    _register_stream_and_history_routes(router, ledger, plugins, bus, router_settings)
 
 
 def _register_attachment_routes(router: APIRouter, ledger: Ledger, settings: AppSettings) -> None:
@@ -184,10 +185,34 @@ def _priority_card(projector: ActionProjector, ledger: Ledger, bus: EventBus,
     return card
 
 
+def _register_gate_and_artifact_routes(router: APIRouter, ledger: Ledger, bus: EventBus, settings: AppSettings, projector: ActionProjector) -> None:
+    coding_projects = getattr(settings, "coding_projects", None)
+    project_pins = None if coding_projects is None else {key: project.base_sha for key, project in coding_projects.items()}
+
+    @router.post("/gates/{gate_id}/resolve", response_model=GateResolutionCard)
+    async def resolve_gate(gate_id: str, req: ResolveGateReq, sid: str = Depends(derive_session_id)) -> GateResolutionCard:
+        return await asyncio.to_thread(_call, resolve_gate_action, projector, bus, ledger,
+                                       req.decision_id, gate_id, req.decision, req.text, sid, project_pins=project_pins)
+
+    @router.get("/artifacts/{sha256}", response_class=FileResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
+    def get_artifact(sha256: str, sid: str = Depends(derive_session_id)) -> FileResponse:
+        if not DIGEST.fullmatch(sha256):
+            raise HTTPException(status_code=404, detail="artifact not found")
+        reference = exists().where(S.Task.session_id == sid,
+                                   S.Task.artifacts.contains([{"sha256": sha256}]))
+        with ledger.readonly() as db:
+            authorized = db.scalar(select(reference))
+        root = settings.artifacts_dir or settings.root_dir / ".artifacts" / "blobs"
+        if not authorized or verified_blob(root, sha256) is False:
+            raise HTTPException(status_code=404, detail="artifact not found")
+        return FileResponse(root / sha256, media_type="application/octet-stream",
+                            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
 def _register_task_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, projector: ActionProjector, runner: TurnRunner | None = None) -> None:
     from pivot_app.api.equipment import routes
     from pivot_app.api.result_actions import offer, submit
-    routes(router,ledger,derive_session_id)
+    routes(router, ledger, derive_session_id)
 
     @router.get("/tasks", response_model=list[TaskCard])
     def get_tasks(state: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200), sid: str = Depends(derive_session_id)) -> list[TaskCard]:
@@ -232,31 +257,7 @@ def _register_task_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
         created = _call(ledger.create_task, req.command_id or f"fu_{uuid.uuid4().hex[:12]}", child, require_repo_pin=True)
         return projector.publish(bus, created.id)
 
-    coding_projects = getattr(settings, "coding_projects", None)
-    project_pins = None if coding_projects is None else {key: project.base_sha for key, project in coding_projects.items()}
-
-    @router.post("/gates/{gate_id}/resolve", response_model=GateResolutionCard)
-    async def resolve_gate(gate_id: str, req: ResolveGateReq, sid: str = Depends(derive_session_id)) -> GateResolutionCard:
-        # A session clarify answer becomes a turn; the ledger hands it to the runner right after
-        # its transaction commits (bound scheduler, the app's own loop).
-        return await asyncio.to_thread(_call, resolve_gate_action, projector, bus, ledger,
-                                       req.decision_id, gate_id, req.decision, req.text, sid, project_pins=project_pins)
-
-    @router.get("/artifacts/{sha256}", response_class=FileResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
-    def get_artifact(sha256: str, sid: str = Depends(derive_session_id)) -> FileResponse:
-        if not DIGEST.fullmatch(sha256):
-            raise HTTPException(status_code=404, detail="artifact not found")
-        # The session and digest must match the same task. PostgreSQL's JSONB
-        # containment checks the reference without loading task bodies.
-        reference = exists().where(S.Task.session_id == sid,
-                                   S.Task.artifacts.contains([{"sha256": sha256}]))
-        with ledger.readonly() as db:
-            authorized = db.scalar(select(reference))
-        root = settings.artifacts_dir or settings.root_dir / ".artifacts" / "blobs"
-        if not authorized or verified_blob(root, sha256) is False:
-            raise HTTPException(status_code=404, detail="artifact not found")
-        return FileResponse(root / sha256, media_type="application/octet-stream",
-                            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+    _register_gate_and_artifact_routes(router, ledger, bus, settings, projector)
 
 
 def _settings_payload(ledger: Ledger, settings: AppSettings, catalog: ModelCatalog) -> dict[str, Any]:
@@ -302,6 +303,35 @@ def _workbench_response(request: Request, catalog: ModelCatalog) -> Response:
     return response
 
 
+def _register_worker_and_channel_routes(router: APIRouter, ledger: Ledger) -> None:
+    @router.get("/workers", response_model=list[WorkerView])
+    def get_workers() -> list[dict[str, Any]]:
+        with ledger.readonly() as db:
+            return list_workers(db)
+
+    @router.post("/workers/{worker_id}/pause", response_model=WorkerPauseResult)
+    def pause_worker(worker_id: str) -> dict[str, Any]:
+        return ledger.set_worker_paused(worker_id, True)
+
+    @router.post("/workers/{worker_id}/resume", response_model=WorkerPauseResult)
+    def resume_worker(worker_id: str) -> dict[str, Any]:
+        return ledger.set_worker_paused(worker_id, False)
+
+    @router.get("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
+    @router.post("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
+    @router.put("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
+    @router.delete("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
+    async def proxy_channel(name: str, subpath: str, request: Request) -> Response:
+        with ledger.readonly() as db:
+            row = db.get(S.Setting, ("channel", name))
+        if row is None or not (row.value or {}).get("addr"):
+            raise HTTPException(status_code=404, detail=f"channel not configured: {name}")
+        url = f"http://{str(row.value['addr']).rstrip('/')}/{subpath.lstrip('/')}"
+        async with httpx.AsyncClient(timeout=10.0) as cli:
+            resp = await cli.request(request.method, url, content=await request.body(), params=request.query_params)
+        return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type"))
+
+
 def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, catalog: ModelCatalog | None = None) -> None:
     from pivot_app.api.navigation import register_navigation
 
@@ -343,66 +373,7 @@ def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRe
             raise HTTPException(403, "请在云端设置中验证模型")
         return _update_settings(ledger, bus, settings, catalog, body, cid)
 
-    @router.get("/workers", response_model=list[WorkerView])
-    def get_workers() -> list[dict[str, Any]]:
-        with ledger.readonly() as db:
-            return list_workers(db)
-
-    @router.post("/workers/{worker_id}/pause", response_model=WorkerPauseResult)
-    def pause_worker(worker_id: str) -> dict[str, Any]:
-        return ledger.set_worker_paused(worker_id, True)
-
-    @router.post("/workers/{worker_id}/resume", response_model=WorkerPauseResult)
-    def resume_worker(worker_id: str) -> dict[str, Any]:
-        return ledger.set_worker_paused(worker_id, False)
-
-    @router.get("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
-    @router.post("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
-    @router.put("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
-    @router.delete("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
-    async def proxy_channel(name: str, subpath: str, request: Request) -> Response:
-        with ledger.readonly() as db:
-            row = db.get(S.Setting, ("channel", name))
-        if row is None or not (row.value or {}).get("addr"):
-            raise HTTPException(status_code=404, detail=f"channel not configured: {name}")
-        url = f"http://{str(row.value['addr']).rstrip('/')}/{subpath.lstrip('/')}"
-        async with httpx.AsyncClient(timeout=10.0) as cli:
-            resp = await cli.request(request.method, url, content=await request.body(), params=request.query_params)
-        return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type"))
-
-
-def _register_host_routes(router: APIRouter, ledger: Ledger, settings: AppSettings, host: Any | None) -> None:
-    @router.get("/host/plugins")
-    def host_plugins() -> dict[str, Any]:
-        if host is None:
-            return {"plugins": [], "extensions": [], "diagnostics": [], "services": [], "events": [], "waterfalls": []}
-        return host.introspect()
-
-    @router.post("/host/extensions/{ext_id}/toggle")
-    async def toggle_host_extension(ext_id: str, body: dict[str, bool]) -> dict[str, Any]:
-        if host is None:
-            raise HTTPException(404, "微内核宿主不可用。")
-        if _cloud_restricted(settings):
-            raise HTTPException(403, "受限云端暂不支持切换扩展。")
-        if "enabled" not in body or type(body["enabled"]) is not bool:
-            raise HTTPException(422, "需要布尔值字段 enabled。")
-        enabled = body["enabled"]
-        from pivot_app.extensions import load_extension_by_id
-
-        ext_dirs = (settings.root_dir / "extensions", *getattr(settings, "extension_dirs", ()))
-        try:
-            manifest, plugin = load_extension_by_id(ext_dirs, ext_id)
-        except KeyError:
-            raise HTTPException(404, f"未找到扩展：{ext_id}") from None
-        except Exception as exc:
-            raise HTTPException(422, f"扩展加载失败：{exc}") from None
-        ledger.upsert_setting("extension", ext_id, {"enabled": enabled})
-        if not enabled:
-            await host.unmount(ext_id)
-        elif plugin is not None and ext_id not in host.mounted_plugins:
-            host.mount_safe((plugin,), source="extensions")
-        host.record_manifest({**manifest.to_dict(), "enabled": enabled})
-        return {"id": ext_id, "enabled": enabled, "mounted": ext_id in host.mounted_plugins}
+    _register_worker_and_channel_routes(router, ledger)
 
 
 def make_user_router(
@@ -410,6 +381,8 @@ def make_user_router(
     catalog: ModelCatalog | None = None, terminals: Any | None = None, local_worker=None,
     *, include_builtin_features: bool = True, host: Any | None = None,
 ) -> APIRouter:
+    from pivot_app.api.host_extensions import register_host_routes
+
     def owner_scope(connection: HTTPConnection):
         private_web(connection, settings)
 
@@ -421,7 +394,7 @@ def make_user_router(
         def coding_projects() -> dict[str, list[str]]:
             return {"keys": sorted(projects)}
 
-    _register_host_routes(router, ledger, settings, host)
+    register_host_routes(router, ledger, settings, host)
 
     _register_chat_routes(router, ledger, plugins, runner, bus, settings, catalog=catalog, local_worker=local_worker)
     _register_attachment_routes(router, ledger, settings)

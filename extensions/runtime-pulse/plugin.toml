@@ -6,3 +6,15 @@ description = "官方零改内核示例扩展：实时统计回合提交次数�
 enabled = true
 backend = "backend:RuntimePulsePlugin"
 frontend = "frontend.ts"
+
+[config.track_turns]
+type = "bool"
+label = "统计回合提交次数"
+default = true
+description = "关闭后暂停累计新回合计数，已有统计数据保留。"
+
+[config.label]
+type = "string"
+label = "状态显示名称"
+default = "脉搏正常"
+description = "展示在接口与运行摘要中的自定义名称。"
