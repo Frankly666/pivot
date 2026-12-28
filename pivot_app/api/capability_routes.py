@@ -68,9 +68,12 @@ def _view(record: dict[str, Any], **extra: Any) -> dict[str, Any]:
     import os
     servers = record.get("mcp") or {}
     keys = sorted({name for server in servers.values() for name in (server.get('env') or {})})
-    fields = {k: record.get(k) for k in ("kind", "slug", "name", "summary", "category", "access_tier", "executors", "requires", "auto_attach", "enabled", "sha256", "source", "updated_at")}
-    return CapabilityView(**{**{k: v for k, v in fields.items() if v is not None}, "enabled": bool(record.get("enabled", True)), "auto_attach": bool(record.get("auto_attach", True)),
-                             "executable": _executable(record), "env_keys": keys, "missing_env_keys": [k for k in keys if not os.environ.get(k)], **extra}).model_dump(mode="json")
+    names = ("kind", "slug", "name", "summary", "category", "access_tier", "executors", "requires", "auto_attach", "enabled", "sha256", "source", "updated_at")
+    fields = {k: record.get(k) for k in names}
+    values = {k: v for k, v in fields.items() if v is not None}
+    values.update({"enabled": bool(record.get("enabled", True)), "auto_attach": bool(record.get("auto_attach", True))})
+    values.update({"executable": _executable(record), "env_keys": keys, "missing_env_keys": [k for k in keys if not os.environ.get(k)], **extra})
+    return CapabilityView(**values).model_dump(mode="json")
 
 
 def _read(ledger: Ledger, kind: str, slug: str) -> dict[str, Any] | None:
@@ -100,8 +103,7 @@ def _list_capabilities_rows(ledger: Ledger, plugins: PluginRegistry, *, catalog_
     from pivot_ledger.types import utcnow
 
     with ledger.readonly() as db:
-        workers = list(db.scalars(select(S.Worker).where(~S.Worker.paused, ~S.Worker.revoked,
-            S.Worker.last_seen_at > utcnow() - timedelta(seconds=90))))
+        workers = list(db.scalars(select(S.Worker).where(~S.Worker.paused, ~S.Worker.revoked, S.Worker.last_seen_at > utcnow() - timedelta(seconds=90))))
     rows = [_view({**record, "sha256": record.get("sha256") or ""}) for _key, record in _library(ledger)]
     for row in rows:
         for w in workers:

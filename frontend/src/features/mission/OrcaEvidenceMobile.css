@@ -46,5 +46,5 @@
   }
   :is(.artifact-card[data-artifact-card], .report[data-report-state]) svg { stroke-width: var(--p2-stroke, 1.65); }
   .artifact-card__head .artifact-card__action { color: var(--text-secondary); }
-  .report[data-report-state] .md-code { border-color: transparent; border-radius: 8px; }
+  .report[data-report-state] .md-code { border: 1px solid var(--p2-border, var(--hairline-soft)); border-radius: 10px; }
 }

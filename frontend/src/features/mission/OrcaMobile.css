@@ -203,23 +203,28 @@
   [data-orca-chat-panel] :is([data-orca-chat], [data-orca-chat-portal]).native-chat-appearance {
     --foreground: var(--p2-ink, var(--ds-foreground));
     --muted-foreground: var(--p2-muted, var(--ds-muted-foreground));
-    --chat-canvas: var(--p2-bg, var(--ds-surface));
+    --chat-canvas: var(--p2-tray, var(--p2-bg, var(--ds-surface)));
     --chat-pane: var(--chat-canvas);
-    --chat-sheet: var(--p2-surface, var(--ds-surface));
+    --chat-sheet: var(--p2-dock-bg, var(--p2-surface, var(--ds-surface)));
     --chat-foreground: var(--foreground);
     --chat-foreground-strong: var(--foreground);
     --chat-foreground-faint: var(--muted-foreground);
     --chat-mobile-meta: var(--muted-foreground);
-    --chat-user-surface: var(--p2-subtle, var(--surface-inset));
-    --chat-user-border: var(--p2-border, var(--ds-border));
+    --chat-user-surface: var(--p2-tonal, var(--p2-subtle, var(--surface-inset)));
+    --chat-user-border: var(--p2-dock-rim, var(--p2-border, var(--ds-border)));
     --chat-composer-border: var(--chat-user-border);
     --chat-composer-surface: var(--chat-sheet);
     --chat-focus-ring: var(--p2-ring, var(--focus-ring));
-    --surface-inset: var(--p2-subtle, var(--ds-muted));
-    --accent: var(--p2-hover, var(--ds-muted));
+    --surface-inset: var(--p2-tonal, var(--p2-subtle, var(--ds-muted)));
+    --accent: var(--p2-tonal-hover, var(--p2-hover, var(--ds-muted)));
     --border: var(--chat-user-border);
     color: var(--foreground);
     font-family: var(--p2-font, system-ui);
+  }
+  [data-orca-chat-panel] .orca-global-bar .orca-global-close {
+    border: 1px solid var(--p2-dock-rim, var(--p2-border));
+    background: var(--p2-dock-bg, var(--p2-surface));
+    box-shadow: var(--p2-dock-specular, none), var(--p2-mobile-orb-shadow, none);
   }
   [data-orca-chat-panel] [data-native-chat-root] svg { stroke-width: var(--p2-stroke, 1.65); }
   [data-orca-chat-panel] [data-native-chat-root] :is(button, a):focus-visible {
@@ -228,16 +233,16 @@
     box-shadow: none;
   }
   [data-orca-chat-panel] .pivot-welcome :is(h2, svg) { color: var(--chat-foreground); background: transparent; }
-  [data-orca-chat-panel] [data-chat-bubble] { border-color: transparent; border-radius: 14px; }
+  [data-orca-chat-panel] [data-chat-bubble] { border: 0; border-radius: 18px 18px 5px 18px; background: var(--p2-tonal, var(--chat-user-surface)); }
   [data-orca-chat-panel] .native-chat-markdown a { color: var(--p2-accent, var(--link)); }
   [data-orca-chat-panel] .native-chat-markdown pre { background: var(--chat-user-surface); }
   [data-orca-chat-panel] .pivot-roster { border-color: var(--chat-user-border); color: var(--chat-foreground); }
   [data-orca-chat-panel] .pivot-roster small { color: var(--chat-mobile-meta); }
   [data-orca-chat-panel] :is([data-worker-dock-chip], [data-worker-dock-panel], [data-native-chat-jump-latest],
     [data-native-chat-subagent-sheet], [data-chat-worker-select] [role="menu"]) {
-    border-color: var(--chat-user-border);
-    background: var(--chat-sheet);
-    box-shadow: var(--p2-popup-shadow, 0 4px 16px rgb(0 0 0 / 10%));
+    border-color: var(--p2-dock-rim, var(--chat-user-border));
+    background: var(--p2-dock-bg, var(--chat-sheet));
+    box-shadow: var(--p2-dock-specular, none), var(--p2-dock-shadow, var(--p2-popup-shadow, var(--shadow-pop)));
   }
   [data-orca-chat-panel] [data-worker-dock-glyph="running"] > span { box-shadow: none; }
   [data-orca-chat-panel] :is([data-worker-dock-pill][aria-expanded="true"], [data-chat-worker-select] [aria-checked="true"]) {

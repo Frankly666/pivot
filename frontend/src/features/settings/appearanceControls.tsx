@@ -312,21 +312,21 @@ export function AppearanceSlider({
   const nearest = (raw: number) =>
     sizes.reduce((best, size) => (Math.abs(size - raw) < Math.abs(best - raw) ? size : best), sizes[0] ?? min)
 
-  const setFromClientX = (clientX: number) => {
-    const rect = controlRef.current?.getBoundingClientRect()
-    if (!rect || rect.width === 0) return
-    const clamped = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+  const dragRectRef = useRef<DOMRect | null>(null)
+  const setFromClientX = (clientX: number, rect?: DOMRect | null) => {
+    const box = rect ?? controlRef.current?.getBoundingClientRect()
+    if (!box || box.width === 0) return
+    const clamped = Math.min(1, Math.max(0, (clientX - box.left) / box.width))
     const next = nearest(min + clamped * (max - min))
     if (next !== value) onChange(next)
   }
-
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     event.currentTarget.setPointerCapture(event.pointerId)
-    setFromClientX(event.clientX)
+    dragRectRef.current = controlRef.current?.getBoundingClientRect() ?? null
+    setFromClientX(event.clientX, dragRectRef.current)
   }
-  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) setFromClientX(event.clientX)
-  }
+  const clearDrag = () => { dragRectRef.current = null }
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) setFromClientX(event.clientX, dragRectRef.current) }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = sizes.indexOf(value)
@@ -349,8 +349,7 @@ export function AppearanceSlider({
           ref={controlRef}
           data-slot="slider-control"
           className="p2-slider__control"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
+          onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={clearDrag} onPointerCancel={clearDrag}
         >
           <div data-slot="slider-track" className="p2-slider__track">
             <div data-slot="slider-range" className="p2-slider__range" style={{ width: `${ratio * 100}%` }} />

@@ -1,0 +1,14 @@
+.mission-shockwave {
+  position: absolute;
+  inset: 0;
+  z-index: 48;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  contain: strict;
+  border-radius: inherit;
+}
+.mission-shockwave[hidden] { display: none; }
+canvas[content='drawable'] [drawable] * { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { .mission-shockwave { display: none; } }
+:root[data-reduced-motion='true'] .mission-shockwave { display: none; }

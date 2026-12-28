@@ -1,6 +1,4 @@
-"""Portable text-only Worker. Ships inside the authenticated, credential-free pyz."""
 from __future__ import annotations
-
 import fcntl
 import getpass
 import json
@@ -11,14 +9,11 @@ import sys
 import time
 import urllib.error
 import urllib.request
-
 from pivot_worker.config import WorkerConfig, runtime_labels
 from pivot_worker.executors import ClaudeCodeExecutor
 from pivot_worker.host import WorkerHost
 from pivot_worker.procguard import install_signal_kill
 from pivot_worker.protocol import WorkerHttpClient
-
-
 def _prepare_root(instance: str):
     if sys.version_info < (3, 11) or sys.platform not in ("darwin", "linux") or os.geteuid() == 0:
         raise SystemExit("请使用 macOS 或 Linux 普通账号和 Python 3.11 以上版本。")
@@ -29,15 +24,11 @@ def _prepare_root(instance: str):
         raise SystemExit("请检查专用工作目录的所有者与权限。")
     lock = (root / "lock").open("a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args):
             return None
-
     urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect()))
     return root, lock
-
-
 def _probe_and_enroll(root: Path, server: str):
     binary = shutil.which("claude")
     adapter = ClaudeCodeExecutor(binary=binary or "")
@@ -56,20 +47,17 @@ def _probe_and_enroll(root: Path, server: str):
     if not path.exists():
         code = getpass.getpass("输入 Pivot 显示的一次性接入码（输入不显示）：").strip()
         try:
-            wid, secret = WorkerHttpClient(server, timeout=8).enroll(code, "Pivot · 文本助手", runtime_labels(), 1)
+            wid, secret = WorkerHttpClient(server, timeout=8).enroll( code, "Pivot · 文本助手", runtime_labels(), 1 )
         except (RuntimeError, OSError):
             raise SystemExit("未能接入。请检查本机端口或 SSH 隧道，并确认接入码没有用过或过期。") from None
         with path.open("x") as file:
             json.dump({"worker_id": wid, "secret": secret}, file)
     return adapter, labels, json.loads(path.read_text())
-
-
 def run(port, instance):
     root, _lock = _prepare_root(instance)
     server = f"http://127.0.0.1:{port}"
     adapter, labels, credentials = _probe_and_enroll(root, server)
-    cfg = WorkerConfig(server_url=server, **credentials, name="Pivot · 文本助手", readonly_only=True,
-                       state_dir=root, capacity=1, heartbeat_interval_s=5)
+    cfg = WorkerConfig( server_url=server, **credentials, name="Pivot · 文本助手", readonly_only=True, state_dir=root, capacity=1, heartbeat_interval_s=5, )
     host = WorkerHost(cfg, executors={"claude-code": adapter})
     restore = install_signal_kill(host.children)
     print("正在联系 Pivot。请回到引导确认在线，保留此窗口，按 Ctrl+C 停止。", flush=True)
@@ -78,15 +66,14 @@ def run(port, instance):
             try:
                 if host.executor_inventory()[0]["version"] == "unavailable":
                     raise SystemExit("Claude Code 不可用，请检查安装。")
-                job = host.client.claim(1, labels, host.executor_inventory(), wait_s=5,
-                                        capabilities={"readonly_only": True, "text_review_v1": True})
+                job = host.client.claim( 1, labels, host.executor_inventory(), wait_s=5, capabilities={"readonly_only": True, "text_review_v1": True}, )
                 if job:
                     if not job.get("text_review_v1") or job.get("references") or job.get("commands"):
                         raise SystemExit("拒绝非纯文本任务。")
                     host.execute_job({**job, "input_only_v1": True})
             except urllib.error.HTTPError as error:
                 if error.code in (401, 403):
-                    raise SystemExit("接入已失效，请在工作台生成新码，移走专用目录中的 enrollment.json 后重试。") from None
+                    raise SystemExit( "接入已失效，请在工作台生成新码，移走专用目录中的 enrollment.json 后重试。" ) from None
                 time.sleep(5)
             except OSError:
                 print("连接中断，请检查控制面和隧道。5 秒后重试。", flush=True)

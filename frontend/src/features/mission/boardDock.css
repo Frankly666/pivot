@@ -1,24 +1,33 @@
 /* Single-view cards share the lane scrollport, not one scroll per row.
    The ordinary all/project board keeps its four tracks and horizontal reveal. */
-.pivot-workspace [data-board-drawer] { animation: none; }
+.pivot-workspace [data-board-drawer] { animation: none; contain: layout style; }
+.pivot-workspace [data-board-drawer]:not([inert]) > .task-drawer-frame {
+  border-color: var(--p2-border);
+  background: var(--p2-sheet, var(--p2-surface));
+  box-shadow: var(--p2-dock-specular, none), var(--p2-popup-shadow, var(--p2-card-shadow));
+  transition: border-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
 /* Presence removal can follow the last animation frame by one commit.
-   Once its inline movement clears, an exiting sheet must stay offstage. */
-.pivot-workspace [data-board-drawer][inert] {
+   Once its inline movement clears, an exiting sheet must stay offstage — never snap mid-exit animation. */
+.pivot-workspace [data-board-drawer][inert]:not([data-continuity-closing='true']) {
   pointer-events: none; transform: translateX(calc(100% + 8px));
 }
-.pivot-workspace:has([data-board-drawer]:not([inert])) [data-board-drawer][inert] { visibility: hidden; }
+.pivot-workspace [data-board-drawer][data-continuity-closing='true'] {
+  pointer-events: none;
+}
+.pivot-workspace[data-drawer-mode] [data-board-drawer][inert] { visibility: hidden; }
 
 @media (min-width: 768px) {
-  .pivot-workspace:has(.board:not([data-mission-filter="all"])) {
+  .pivot-workspace[data-board-filter]:not([data-board-filter="all"]) {
     /* 274px of usable page width plus the panel's 8px trailing inset.
        Both the page and the drawer resolve percentages against the stage. */
     --board-sidebar: var(--workspace-sidebar);
     --board-drawer: min(clamp(478px, 38.5vw, 636px), calc(100% - var(--board-sidebar) - 282px));
   }
-  .pivot-workspace:has(.board:not([data-mission-filter="all"])) [data-board-drawer] {
+  .pivot-workspace[data-board-filter]:not([data-board-filter="all"]) [data-board-drawer][data-right-drawer="task"] {
     width: var(--board-drawer);
   }
-  .pivot-workspace:has([data-board-drawer]:not([inert])) .mission-page:has(.board:not([data-mission-filter="all"])) {
+  .pivot-workspace[data-drawer-mode="task"][data-board-filter]:not([data-board-filter="all"]) .mission-page {
     margin-inline-end: calc(var(--task-board-dock-width, var(--board-drawer)) + 8px);
     --board-cell: max(212px, 40%);
   }
@@ -45,7 +54,7 @@
   }
   .pivot-workspace .board:not([data-mission-filter="all"]) .card__host,
   .pivot-workspace .board:not([data-mission-filter="all"]) .card__underlay {
-    width: 100%; height: 100%; min-width: 0; transition-property: box-shadow, border-color;
+    width: 100%; height: 100%; min-width: 0; transition-property: border-color, transform;
   }
   .pivot-workspace .board:not([data-mission-filter="all"]) .card__meta {
     margin-top: auto; padding-top: 12px;
@@ -83,5 +92,9 @@
   }
 }
 @media (min-width: 768px) and (max-width: 900px) {
-  .pivot-workspace:has(.board:not([data-mission-filter="all"])) { --board-sidebar: 0px; }
+  .pivot-workspace[data-board-filter]:not([data-board-filter="all"]) { --board-sidebar: 0px; }
 }
+@media (prefers-reduced-motion: reduce) {
+  .pivot-workspace [data-board-drawer]:not([inert]) > .task-drawer-frame { transition: none; }
+}
+:root[data-reduced-motion='true'] .pivot-workspace [data-board-drawer]:not([inert]) > .task-drawer-frame { transition: none; }

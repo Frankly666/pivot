@@ -23,5 +23,5 @@ export function qoderTitleStatus(title: string): 'working' | 'permission' | 'idl
     return null
   }
   const glyph = title.trimStart()[0]
-  return glyph === '✦' ? 'working' : glyph === '▲' ? 'permission' : 'idle'
+  return glyph === '\u2726' ? 'working' : glyph === '▲' ? 'permission' : 'idle'
 }

@@ -42,7 +42,10 @@ function LocalCapabilities({ onOpenDailyConfig }: { readonly onOpenDailyConfig?:
     }, 15_000)
     setError('')
     void Promise.all([api.capabilities(false, signal), api.capabilities(true, signal)]).then(([rows, builtins]) => {
-      if (!signal.aborted) { setLibrary(rows); setCatalog(builtins) }
+      if (!signal.aborted) {
+        setLibrary(Array.isArray(rows) ? rows : [])
+        setCatalog(Array.isArray(builtins) ? builtins : [])
+      }
     }).catch(err => { if (!signal.aborted || timedOut) setError(timedOut ? '读取能力库超时，请重试' : errorText(err)) })
       .finally(() => window.clearTimeout(timeout))
     return () => { window.clearTimeout(timeout); controller.abort() }
@@ -50,7 +53,7 @@ function LocalCapabilities({ onOpenDailyConfig }: { readonly onOpenDailyConfig?:
   function toggle(key: string) { setError(''); show(open === key ? '' : key) }
   async function write(entry: CapabilityDefinition, change: CapabilityWrite, editing = false) {
     if (busy) return
-    if (change.method === 'PUT' && !editing && library?.some(c => keyOf(c) === keyOf(entry))) {
+    if (change.method === 'PUT' && !editing && Array.isArray(library) && library.some(c => keyOf(c) === keyOf(entry))) {
       setError('该标识已存在，请从列表中编辑或更换标识')
       return
     }
@@ -60,7 +63,8 @@ function LocalCapabilities({ onOpenDailyConfig }: { readonly onOpenDailyConfig?:
       if (open !== 'catalog' && change.method !== 'PATCH') show('')
       try {
         const [rows, builtins] = await Promise.all([api.capabilities(), api.capabilities(true)])
-        setLibrary(rows); setCatalog(builtins)
+        setLibrary(Array.isArray(rows) ? rows : [])
+        setCatalog(Array.isArray(builtins) ? builtins : [])
       } catch { setLibrary(undefined); setError('已提交，列表刷新失败，请重新读取') }
     } catch (cause) { setError(errorText(cause)) }
     finally { setBusy(false) }
@@ -148,7 +152,8 @@ function LocalCapabilities({ onOpenDailyConfig }: { readonly onOpenDailyConfig?:
     {!library && !error && <PluginState variant="loading" compact title="正在读取能力库…" />}
     {library && (['skill', 'mcp'] as const).map(kind => {
       const skills = kind === 'skill'
-      const items = library.filter(c => (c.kind === 'skill') === skills)
+      const safeLibrary = Array.isArray(library) ? library : []
+      const items = safeLibrary.filter(c => (c.kind === 'skill') === skills)
       const adding = open === `new/${kind}`
       const Icon = skills ? BookOpen : Server
       const catalogOpen = skills && open === 'catalog'

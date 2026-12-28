@@ -805,93 +805,6 @@
     0 0 0 1px rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.075), 0 4px 14px rgb(0 0 0 / 0.075);
 }
 
-/* Why inset outline: an edge for themes that leave secondary buttons unfilled, without moving layout. */
-:is([data-orca-chat], [data-orca-chat-portal]) :is([data-sonner-toaster], .notification-card-stack)
-  :is(
-    [data-slot='button'][data-variant='secondary'],
-    [data-sonner-toast] [data-button][data-cancel]
-  ){
-  outline: 1px solid var(--notice-secondary-edge);
-  outline-offset: -1px;
-}
-
-:is([data-orca-chat], [data-orca-chat-portal]) .dark
-  :is([data-sonner-toaster], .notification-card-stack)
-  [data-slot='button'][data-variant='outline']{
-  outline: 1px solid var(--notice-outline-edge);
-  outline-offset: -1px;
-}
-
-:is([data-orca-chat], [data-orca-chat-portal]) [data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-icon]{
-  margin-top: 2px;
-}
-
-/* Why: sonner fades a folded toast's content only for styled toasts; a custom card is its own surface, so fade its rows. */
-@media (prefers-reduced-motion: no-preference) {
-  :is([data-orca-chat], [data-orca-chat-portal]) [data-sonner-toaster] [data-toast-card] > *{
-    transition:
-      opacity 400ms,
-      visibility 0s;
-  }
-
-  :is([data-orca-chat], [data-orca-chat-portal]) [data-sonner-toaster]
-    [data-sonner-toast][data-expanded='false'][data-front='false']
-    [data-toast-card]
-    > *{
-    transition:
-      opacity 400ms,
-      visibility 0s 400ms;
-  }
-}
-
-/* Why visibility: hidden rows also leave the tab order, so focus can't land on an invisible control. */
-:is([data-orca-chat], [data-orca-chat-portal]) [data-sonner-toaster]
-  [data-sonner-toast][data-expanded='false'][data-front='false']
-  [data-toast-card]
-  > *{
-  opacity: 0;
-  visibility: hidden;
-}
-
-/* Clip folded toast overflow to prevent hover/re-expansion loops; hidden would create a focus-scrollable container. */
-:is([data-orca-chat], [data-orca-chat-portal]) [data-sonner-toaster] [data-sonner-toast][data-expanded='false'][data-front='false']{
-  overflow: clip;
-}
-
-/* A toast with an icon starts its copy after it, so its first action does too. */
-:is([data-orca-chat], [data-orca-chat-portal]) [data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-icon] ~ [data-button]{
-  margin-left: 26px;
-}
-
-:is([data-orca-chat], [data-orca-chat-portal]) [data-sonner-toaster][data-sonner-theme]
-  [data-sonner-toast][data-styled='true']
-  [data-button][data-cancel]{
-  background: var(--secondary);
-  color: var(--secondary-foreground);
-}
-
-:is([data-orca-chat], [data-orca-chat-portal]) [data-sonner-toaster][data-sonner-theme]
-  [data-sonner-toast][data-styled='true']
-  [data-button][data-cancel]:hover{
-  background: color-mix(in oklab, var(--secondary) 80%, transparent);
-}
-
-/* Why: custom JSX toast bodies paint text-popover-foreground/80; route them through the same
-   readable description color as Sonner descriptions so app themes can't sink them below 4.5:1. */
-:is([data-orca-chat], [data-orca-chat-portal]) [data-sonner-toaster] .text-popover-foreground\/80{
-  color: var(--notice-description);
-}
-
-/* Visible toasts absorb backdrop clicks; Toaster gates actions while a modal owns the pointer lock. */
-:is([data-orca-chat], [data-orca-chat-portal])[data-modal-overlay-open]
-  [data-sonner-toaster]
-  [data-sonner-toast][data-visible='true'][data-removed='false']:is(
-    [data-front='true'],
-    [data-expanded='true']
-  ){
-  pointer-events: auto;
-}
-
 /* Full-window image viewer: translucent theme-adaptive scrim and frosted dock surfaces, with a
    fixed mark blue that stays visible on any picture and matches exported annotations. */
 :is([data-orca-chat], [data-orca-chat-portal]){
@@ -901,7 +814,7 @@
   --media-surface: rgb(255 255 255 / 0.88);
   --media-surface-hover: rgb(240 240 244 / 0.96);
   --media-surface-border: rgb(0 0 0 / 0.11);
-  --media-note-ring: #1d4ed8;
+  --media-note-ring: var(--p2-ring, #3f3f46);
   --media-paper: #ffffff;
   --media-paper-foreground: #171717;
   --media-paper-muted: #737373;
@@ -916,7 +829,7 @@
   --media-surface: rgb(24 24 27 / 0.88);
   --media-surface-hover: rgb(44 44 49 / 0.94);
   --media-surface-border: rgb(255 255 255 / 0.11);
-  --media-note-ring: #8fb0ff;
+  --media-note-ring: var(--p2-ring, #a1a1aa);
   --media-paper: #171717;
   --media-paper-foreground: #fafafa;
   --media-paper-muted: #a1a1a1;
@@ -1141,162 +1054,40 @@
   padding-inline-end: var(--rail-page-row-end, var(--rail-page-gutter));
 }
 
-@container rail-page (width < 40rem) {
-  :is([data-orca-chat], [data-orca-chat-portal]) [data-rail-page-search]{
-    inline-size: calc(var(--spacing) * 7);
-  }
-
-  :is([data-orca-chat], [data-orca-chat-portal]) [data-rail-page-search-trigger]{
-    display: inline-flex;
-  }
-
-  :is([data-orca-chat], [data-orca-chat-portal]) [data-rail-page-search-close]{
-    display: inline-flex;
-  }
-
-  :is([data-orca-chat], [data-orca-chat-portal]) [data-rail-page-toolbar]:has(
-      [data-rail-page-search-field]:is(:focus-within, [data-expanded='true'])
-    )
-    [data-rail-page-views]{
-    visibility: hidden;
-  }
-
-  :is([data-orca-chat], [data-orca-chat-portal]) [data-rail-page-search-field]{
-    display: none;
-    position: absolute;
-    inset-inline: var(--rail-page-gutter);
-    top: 50%;
-    z-index: 10;
-    inline-size: auto;
-    gap: calc(var(--spacing) * 1);
-    translate: 0 -50%;
-    border-radius: var(--radius-md);
-    background: var(--background);
-  }
-
-  :is([data-orca-chat], [data-orca-chat-portal]) [data-rail-page-search-field]:focus-within, :is([data-orca-chat], [data-orca-chat-portal]) [data-rail-page-search-field][data-expanded='true']{
-    display: flex;
-  }
-
-  :is([data-orca-chat], [data-orca-chat-portal]) [data-rail-page-search-hint]{
-    display: none;
-  }
-}
-
 :is([data-orca-chat], [data-orca-chat-portal]) [data-slot='popover-content']{
   max-height: var(--radix-popover-content-available-height);
 }
 
-:is([data-orca-chat], [data-orca-chat-portal]) .scrollbar-editor, :is([data-orca-chat], [data-orca-chat-portal]) .xterm .xterm-viewport{
+:is([data-orca-chat], [data-orca-chat-portal]) .xterm .xterm-viewport{
   scrollbar-width: thin;
   scrollbar-color: rgba(121, 121, 121, 0.4) transparent;
 }
 
-:is([data-orca-chat], [data-orca-chat-portal]) .scrollbar-editor::-webkit-scrollbar, :is([data-orca-chat], [data-orca-chat-portal]) .xterm .xterm-viewport::-webkit-scrollbar{
+:is([data-orca-chat], [data-orca-chat-portal]) .xterm .xterm-viewport::-webkit-scrollbar{
   width: 14px;
 }
 
-:is([data-orca-chat], [data-orca-chat-portal]) .scrollbar-editor::-webkit-scrollbar-track, :is([data-orca-chat], [data-orca-chat-portal]) .xterm .xterm-viewport::-webkit-scrollbar-track{
+:is([data-orca-chat], [data-orca-chat-portal]) .xterm .xterm-viewport::-webkit-scrollbar-track{
   background: transparent;
 }
 
-:is([data-orca-chat], [data-orca-chat-portal]) .scrollbar-editor::-webkit-scrollbar-thumb, :is([data-orca-chat], [data-orca-chat-portal]) .xterm .xterm-viewport::-webkit-scrollbar-thumb{
+:is([data-orca-chat], [data-orca-chat-portal]) .xterm .xterm-viewport::-webkit-scrollbar-thumb{
   background: rgba(121, 121, 121, 0.4);
   border: 3px solid transparent;
   border-radius: 7px;
   background-clip: padding-box;
 }
 
-:is([data-orca-chat], [data-orca-chat-portal]) .scrollbar-editor::-webkit-scrollbar-thumb:hover, :is([data-orca-chat], [data-orca-chat-portal]) .xterm .xterm-viewport::-webkit-scrollbar-thumb:hover{
+:is([data-orca-chat], [data-orca-chat-portal]) .xterm .xterm-viewport::-webkit-scrollbar-thumb:hover{
   background: rgba(121, 121, 121, 0.7);
   border: 3px solid transparent;
   background-clip: padding-box;
-}
-
-/* SortableTab renders activity as a DOM child, reserving ::before/::after for drop-indicator feedback. */
-
-:is([data-orca-chat], [data-orca-chat-portal]) #root{
-  height: 100dvh;
-  width: 100vw;
-  overflow: hidden;
 }
 
 /* Reduce visual effects (#20936): no blur passes over the workspace, and solid floating surfaces. */
 :is([data-orca-chat], [data-orca-chat-portal])[data-reduce-effects]{
   --floating-surface: var(--popover);
   --dialog-surface: var(--background);
-}
-
-:is([data-orca-chat], [data-orca-chat-portal])[data-reduce-effects] *, :is([data-orca-chat], [data-orca-chat-portal])[data-reduce-effects] *::before, :is([data-orca-chat], [data-orca-chat-portal])[data-reduce-effects] *::after{
-  backdrop-filter: none !important;
-}
-
-/* Modal inline pointer styles must not turn noninteractive labels into hit targets. */
-:is([data-orca-chat], [data-orca-chat-portal]) [data-radix-popper-content-wrapper]:has(> [data-slot='tooltip-content'].pointer-events-none), :is([data-orca-chat], [data-orca-chat-portal]) [data-slot='tooltip-content'].pointer-events-none{
-  pointer-events: none !important;
-}
-
-:is([data-orca-chat], [data-orca-chat-portal]) .editor-header{
-  display: flex;
-  align-items: center;
-  /* Keep adjacent actions aligned with the app's compact toolbar spacing. */
-  gap: 4px;
-  min-height: 32px;
-  padding: 3px 14px;
-  background: var(--editor-surface);
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
-  flex-shrink: 0;
-}
-
-/* The send button sits right after the path, so the hidden copy toast must not hold space before it. */
-:is([data-orca-chat], [data-orca-chat-portal]) .editor-header-text:has(+ [data-send-notes-slot]) .editor-header-copy-toast:not(.is-visible){
-  display: none;
-}
-
-:is([data-orca-chat], [data-orca-chat-portal]) .editor-header-copy-toast{
-  opacity: 0;
-  transform: translateY(2px);
-  transition:
-    opacity 120ms ease,
-    transform 120ms ease;
-  pointer-events: none;
-  flex-shrink: 0;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 72%, transparent);
-  color: var(--foreground);
-  font-size: 11px;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-:is([data-orca-chat], [data-orca-chat-portal]) .editor-header-copy-toast.is-visible{
-  opacity: 1;
-  transform: translateY(0);
-}
-
-@starting-style {
-  .editor-header-copy-toast.is-visible {
-    opacity: 0;
-    transform: translateY(2px);
-  }
-}
-
-:is([data-orca-chat], [data-orca-chat-portal]) .content-area{
-  display: flex;
-  flex-direction: row;
-  flex: 1;
-  overflow: hidden;
-}
-
-:is([data-orca-chat], [data-orca-chat-portal]) .sidebar{
-  width: 240px;
-  flex-shrink: 0;
-  background: var(--sidebar);
-  border-right: 1px solid var(--sidebar-border, var(--border));
-  overflow-y: auto;
-  overflow-x: hidden;
-  transition: width 200ms ease;
 }
 
 /* Virtual-list rows outside the viewport (overscan included) pause only endless loops; finite animations still finish. */
@@ -1332,24 +1123,6 @@
 :is([data-orca-chat], [data-orca-chat-portal]) .settings-view-shell > :not(aside) p.text-xs, :is([data-orca-chat], [data-orca-chat-portal]) .settings-view-shell > :not(aside) p.text-2xs, :is([data-orca-chat], [data-orca-chat-portal]) .settings-view-shell > :not(aside) p[class~='text-[10px]'], :is([data-orca-chat], [data-orca-chat-portal]) .settings-view-shell > :not(aside) p[class~='text-[11px]'], :is([data-orca-chat], [data-orca-chat-portal]) .settings-view-shell > :not(aside) p[class~='text-[12px]'], :is([data-orca-chat], [data-orca-chat-portal]) .settings-view-shell > :not(aside) p[class~='text-[13px]'], :is([data-orca-chat], [data-orca-chat-portal]) .settings-view-shell > :not(aside) [data-source-path]{
   font-size: var(--text-settings-detail);
   line-height: 1.35;
-}
-
-/* Inside the sidebar project card: no inner card, tighter header, smaller emoji. */
-:is([data-orca-chat], [data-orca-chat-portal]) .repo-icon-emoji-picker[data-compact] .EmojiPickerReact{
-  --epr-bg-color: transparent;
-  --epr-category-label-bg-color: var(--popover);
-  --epr-horizontal-padding: 0px;
-  --epr-header-padding: 0 0 6px;
-  --epr-category-navigation-button-size: 20px;
-  --epr-category-label-height: 22px;
-  --epr-emoji-size: 20px;
-  --epr-emoji-padding: 4px;
-}
-
-:is([data-orca-chat], [data-orca-chat-portal]) .repo-icon-emoji-picker[data-compact] .epr-emoji-category-label{
-  font-size: var(--text-2xs);
-  font-weight: 500;
-  color: var(--muted-foreground);
 }
 
 :is([data-orca-chat], [data-orca-chat-portal]) .collapsible-height-content{
@@ -1417,91 +1190,6 @@
     height: 0;
     opacity: 0;
   }
-}
-
-:is([data-orca-chat], [data-orca-chat-portal]) .sidebar.collapsed{
-  width: 0;
-  border-right: none;
-  overflow: hidden;
-}
-
-:is([data-orca-chat], [data-orca-chat-portal]) .worktree-path{
-  font-size: 11px;
-  color: var(--muted-foreground);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-:is([data-orca-chat], [data-orca-chat-portal]) .landing{
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--background);
-}
-
-:is([data-orca-chat], [data-orca-chat-portal]) .monaco-editor .find-widget, :is([data-orca-chat], [data-orca-chat-portal]) .monaco-editor .find-widget .monaco-inputbox, :is([data-orca-chat], [data-orca-chat-portal]) .monaco-editor .find-widget .matchesCount{
-  direction: ltr !important;
-  flex-direction: row !important;
-}
-
-:is([data-orca-chat], [data-orca-chat-portal]) .monaco-editor .find-widget .button, :is([data-orca-chat], [data-orca-chat-portal]) .monaco-editor .find-widget .monaco-button, :is([data-orca-chat], [data-orca-chat-portal]) .monaco-editor .find-widget .monaco-find-input .controls .button{
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  padding: 0 !important;
-  width: 20px !important;
-  height: 20px !important;
-  line-height: normal !important;
-  box-sizing: border-box !important;
-  vertical-align: middle !important;
-  border: none !important;
-  box-shadow: none !important;
-  transition: none !important;
-}
-
-/* Restore Monaco’s full-height chevron centering; the generic 20px button override pins it to the top. */
-:is([data-orca-chat], [data-orca-chat-portal]) .monaco-editor .find-widget .button.toggle{
-  width: 18px !important;
-  height: 100% !important;
-  top: 0 !important;
-}
-:is([data-orca-chat], [data-orca-chat-portal]) .feature-wall-bubble.in-flight{
-  opacity: 1;
-  offset-distance: 100%;
-  transform: translate(-12px, -12px) scale(1);
-  transition:
-    offset-distance 1600ms cubic-bezier(0.25, 0.6, 0.25, 1),
-    transform 280ms ease,
-    opacity 280ms ease;
-}
-:is([data-orca-chat], [data-orca-chat-portal]) .feature-wall-bubble.landed{
-  opacity: 0;
-  offset-distance: 100%;
-  transform: translate(-12px, -12px) scale(0.85);
-  transition: opacity 320ms ease 80ms;
-}
-:is([data-orca-chat], [data-orca-chat-portal]) .feature-wall-spawn-row[data-pending='true']{
-  opacity: 0;
-  transform: translateY(2px);
-  pointer-events: none;
-  max-height: 0;
-  margin-top: 0;
-  margin-bottom: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  transition:
-    opacity 220ms ease,
-    transform 220ms ease,
-    max-height 320ms cubic-bezier(0.4, 0, 0.2, 1),
-    margin 320ms cubic-bezier(0.4, 0, 0.2, 1),
-    padding 320ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-/* The positioning wrapper must also let pointer events reach the controls below it. */
-:is([data-orca-chat], [data-orca-chat-portal]) [data-radix-popper-content-wrapper]:has(> [data-cursor-tooltip]){
-  pointer-events: none;
 }
 
 /* ───────────────────────────────────────────────────────────────────────────

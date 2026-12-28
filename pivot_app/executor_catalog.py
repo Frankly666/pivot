@@ -1,9 +1,3 @@
-"""Single source of truth for Pivot executor classes (Capability Seam #1).
-
-Replaces 6+ scattered hardcoded executor lists across onboarding, turns,
-local_worker, daily_config_ops, and cloud_business. Adding a new executor
-adapter registers once here without modifying pivot_ledger or route logic.
-"""
 
 from __future__ import annotations
 
@@ -33,7 +27,6 @@ class ExecutorSpec:
 
 
 class ExecutorCatalog:
-    """Extensible registry of executor class definitions."""
 
     def __init__(self, specs: tuple[ExecutorSpec, ...] = ()) -> None:
         self._order: list[str] = []

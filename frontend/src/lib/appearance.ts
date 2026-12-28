@@ -57,10 +57,13 @@ export function resolveAppearance(mode: AppearanceMode): ResolvedAppearance {
 export function applyAppearance(mode: AppearanceMode): ResolvedAppearance {
   const resolved = resolveAppearance(mode)
   const root = document.documentElement
-  root.classList.toggle('dark', resolved === 'dark')
-  if (root.dataset) root.dataset.mantineColorScheme = resolved
-  root.style.colorScheme = resolved
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', resolved === 'dark' ? '#0a0a0a' : '#fafafa')
+  const isDark = resolved === 'dark'
+  if (root.classList.contains?.('dark') !== isDark) root.classList.toggle('dark', isDark)
+  if (root.dataset && root.dataset.mantineColorScheme !== resolved) root.dataset.mantineColorScheme = resolved
+  if (root.style.colorScheme !== resolved) root.style.colorScheme = resolved
+  const nextThemeColor = isDark ? '#0a0a0a' : '#fafafa'
+  const meta = document.querySelector('meta[name=theme-color]')
+  if (meta && meta.getAttribute?.('content') !== nextThemeColor) meta.setAttribute('content', nextThemeColor)
   return resolved
 }
 
@@ -116,6 +119,7 @@ export function setDisplayOption<K extends keyof DisplayOptions>(key: K, value: 
 }
 
 let current: AppearanceMode = readAppearanceMode()
+let lastPointer: { x: number; y: number } | null = null
 const listeners = new Set<() => void>()
 
 function emit(): void {
@@ -132,10 +136,62 @@ export function subscribeAppearance(listener: () => void): () => void {
   return () => { listeners.delete(listener) }
 }
 
-/** Saves the mode and repaints the page. */
+/** Saves the mode and repaints the page smoothly (radial circular View Transition wipe when available). */
 export function setAppearanceMode(mode: AppearanceMode): void {
+  const prevDark = typeof document !== 'undefined' && typeof document.documentElement?.classList?.contains === 'function'
+    ? document.documentElement.classList.contains('dark')
+    : resolveAppearance(current) === 'dark'
   current = mode
   writeAppearanceMode(mode)
+  const nextDark = resolveAppearance(mode) === 'dark'
+  type ViewTransitionLike = { ready?: Promise<void>; finished?: Promise<void> }
+  const doc = typeof document !== 'undefined'
+    ? (document as Document & { startViewTransition?: (cb: () => void) => ViewTransitionLike })
+    : null
+  const canAnimate = Boolean(
+    doc
+    && import.meta.env.MODE !== 'test'
+    && prevDark !== nextDark
+    && !display.reduceMotion
+    && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    && typeof doc.startViewTransition === 'function',
+  )
+  if (canAnimate && doc?.startViewTransition) {
+    const root = document.documentElement
+    const originX = lastPointer?.x ?? Math.round(window.innerWidth * 0.5)
+    const originY = lastPointer?.y ?? Math.round(window.innerHeight * 0.25)
+    const maxRadius = Math.hypot(
+      Math.max(originX, window.innerWidth - originX),
+      Math.max(originY, window.innerHeight - originY),
+    )
+    root.dataset.themeSwitching = 'true'
+    const clearSwitch = () => {
+      window.clearTimeout(fallbackTimer)
+      delete root.dataset.themeSwitching
+    }
+    const fallbackTimer = window.setTimeout(clearSwitch, 450)
+    const transition = doc.startViewTransition(() => {
+      applyAppearance(mode)
+      emit()
+    })
+    transition?.finished?.then(clearSwitch, clearSwitch)
+    transition?.ready?.then(() => {
+      root.animate(
+        {
+          clipPath: [
+            `circle(0px at ${originX}px ${originY}px)`,
+            `circle(${Math.ceil(maxRadius)}px at ${originX}px ${originY}px)`,
+          ],
+        },
+        {
+          duration: 280,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          pseudoElement: '::view-transition-new(root)',
+        },
+      )
+    }).catch(() => {})
+    return
+  }
   applyAppearance(mode)
   emit()
 }
@@ -151,6 +207,9 @@ export function watchAppearance(): void {
   if (watching || typeof window === 'undefined') return
   watching = true
   applyDisplayOptions()
+  window.addEventListener('pointerdown', (e) => {
+    lastPointer = { x: Math.round(e.clientX), y: Math.round(e.clientY) }
+  }, { passive: true, capture: true })
 
   if (typeof window.matchMedia === 'function') {
     const query = window.matchMedia('(prefers-color-scheme: dark)')

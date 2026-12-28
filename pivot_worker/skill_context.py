@@ -1,8 +1,5 @@
-"""Give restricted CLIs bounded access to verified, selected skill instructions."""
 import hashlib
 import re
-
-
 def describe(config_dir, equipment):
     notes = []
     remaining = 1800

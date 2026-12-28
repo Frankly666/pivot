@@ -1,5 +1,5 @@
 export const CLAUDE_IDLE = '\u2733'
-export const GEMINI_WORKING = '\u2726' // ✦
+export const GEMINI_WORKING = '\u2726' // working glyph
 export const GEMINI_SILENT_WORKING = '\u23f2' // ⏲
 export const GEMINI_IDLE = '\u25c7' // ◇
 export const GEMINI_PERMISSION = '\u270b' // ✋

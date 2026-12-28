@@ -1,19 +1,16 @@
-"""Owner-scoped proposals. Nothing here registers a plugin or executes an installer."""
 from __future__ import annotations
-
 import json
 import re
 import secrets
 import threading
 import time
-from typing import Any, Literal, NamedTuple
+from collections import namedtuple
+from typing import Any, Literal
 from urllib.parse import urlsplit
-
 from fastapi import APIRouter, HTTPException, Request, Response
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
-
 from pivot_app.api.capability_drafts import _check_name, _publish, _save
 from pivot_app.api.draft_input import DraftRequest, PublishSkill, ToolDraft, _FIELD as _SKILL_FIELD, parse_draft
 from pivot_app.api.workflow_imports import _stored, private_namespace
@@ -22,25 +19,22 @@ from pivot_app.settings import AppSettings
 from pivot_ledger import Ledger, LedgerError, schema as S
 from pivot_ledger.redact import redact_payload
 from pivot_ledger.types import canonical_json, sha256_text, utcnow
-
 _ACTION = Literal["preview", "confirm", "list", "publish-skill"]
 _COMMAND = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 _NAME = re.compile(r"[a-z][a-z0-9-]{0,47}")
 _URL = re.compile(r"https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?:/[a-z0-9_-]{1,32}){0,5}/?")
-_UNSAFE = re.compile(
-    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]|"
+_UNSAFE = re.compile( r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]|"
     r"(?:password|passwd|token|secret|api[_-]?key|authorization|cookie|口令|密码|密钥|令牌)['\"]?\s*[:=：]|"
     r"(?:bearer|basic)\s+\S+|https?://[^\s/]*@|(?:^|\n)\s*(?:command|env|headers|hooks|allowed-tools|scripts?)\s*:|"
-    r"(?:^|\n)\s*(?:~{3}|`{3}|#!|---)|<(?:script|iframe)\b", re.I
-)
-
-
+    r"(?:^|\n)\s*(?:~{3}|`{3}|#!|---)|<(?:script|iframe)\b", re.I )
 def _unique(pairs):
-    if len(dict(pairs)) != len(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
         raise ValueError
-    return dict(pairs)
-
-
+    return result
+def _require(condition, error=ValueError):
+    if not condition:
+        raise error
 def _unsafe_skill(content: str) -> bool:
     lines = content.strip().splitlines()
     if not lines or lines[0].strip() != "---":
@@ -49,48 +43,33 @@ def _unsafe_skill(content: str) -> bool:
         end = lines.index("---", 1)
     except ValueError:
         return True
-    fields = set()
-    for line in lines[1:end]:
-        match = _SKILL_FIELD.fullmatch(line)
-        if not match or match[1] in fields or _UNSAFE.search(match[2]):
-            return True
-        fields.add(match[1])
+    matches = [_SKILL_FIELD.fullmatch(line) for line in lines[1:end]]
+    names = [match[1] for match in matches if match]
+    if (len(names) != len(set(names)) or any(not match or _UNSAFE.search(match[2]) for match in matches)):
+        return True
     body = "\n".join(lines[end + 1:])
     return not body.strip() or bool(_UNSAFE.search(body))
-
-
 async def _body(request: Request) -> dict:
-    if request.headers.getlist("content-type") != ["application/json"]:
-        raise HTTPException(415, "需要 JSON。")
+    _require(request.headers.getlist("content-type") == ["application/json"], HTTPException(415, "需要 JSON。"))
     data = bytearray()
     async for chunk in request.stream():
-        if len(data) + len(chunk) > 16384:
-            raise HTTPException(413, "草稿过大。")
+        _require(len(data) + len(chunk) <= 16384, HTTPException(413, "草稿过大。"))
         data.extend(chunk)
     body = json.loads(data.decode(), object_pairs_hook=_unique)
-    if not isinstance(body, dict):
-        raise ValueError
+    _require(isinstance(body, dict))
     return body
-
-
 def _draft(body: dict) -> dict:
-    if set(body) != {"kind", "name", "spec"} or redact_payload(body) != body:
-        raise ValueError
+    _require(set(body) == {"kind", "name", "spec"} and redact_payload(body) == body)
     kind, name, spec = body["kind"], body["name"], body["spec"]
-    if (not isinstance(name, str) or not _NAME.fullmatch(name) or not isinstance(spec, dict)
-            or not isinstance(kind, str) or not spec):
-        raise ValueError
+    _require(isinstance(kind, str) and isinstance(name, str) and _NAME.fullmatch(name) and isinstance(spec, dict) and spec)
     if kind == "skill":
         content = spec.get("content")
-        if set(spec) != {"content"} or not isinstance(content, str) or not content.strip():
-            raise ValueError
+        _require(set(spec) == {"content"} and isinstance(content, str) and content.strip())
         content.encode()
-        if _unsafe_skill(content):
-            raise ValueError
+        _require(not _unsafe_skill(content))
     else:
         for value in spec.values():
-            if not isinstance(value, str) or not value.strip() or _UNSAFE.search(value):
-                raise ValueError
+            _require(isinstance(value, str) and value.strip() and not _UNSAFE.search(value))
             value.encode()
     if kind == "plugin":
         try:
@@ -99,91 +78,61 @@ def _draft(body: dict) -> dict:
             raise HTTPException(503, "缺少插件草稿模块。") from None
         spec = build_plugin_draft(name, spec)
     elif kind == "mcp":
-        if set(spec) != {"url"} or not _URL.fullmatch(spec["url"]):
-            raise ValueError
+        _require(set(spec) == {"url"} and _URL.fullmatch(spec["url"]))
         host = urlsplit(spec["url"]).hostname or ""
-        if len(host) > 253 or host.endswith((".localhost", ".local", ".internal", ".lan", ".arpa", ".onion")):
-            raise ValueError
+        _require(len(host) <= 253 and not host.endswith((".localhost", ".local", ".internal", ".lan", ".arpa", ".onion")))
     elif kind == "skill":
-        if set(spec) != {"content"}:
-            raise ValueError
+        _require(set(spec) == {"content"})
     elif kind == "tool":
-        if set(spec) != {"summary"} or len(spec["summary"]) > 300:
-            raise ValueError
+        _require(set(spec) == {"summary"} and len(spec["summary"]) <= 300)
     else:
         raise ValueError
     return dict(kind=kind, name=name, spec=spec, enabled=False, auto_attach=False, access_tier="readonly")
-
-
 def _prepare(body):
     draft = _draft(body)
-    kind, name, spec = draft["kind"], draft["name"], draft["spec"]
-    if kind in {"skill", "mcp"}:
-        if kind == "skill" and name in ("capability-install", "plugin-author"):
-            raise HTTPException(409, "与内置技能重名，不会覆盖。")
-        content = spec["content"] if kind == "skill" else canonical_json({"mcpServers": {name: spec}})
-        item = parse_draft(DraftRequest(kind=kind, slug=name, name=name, content=content))
-        return draft, item, item.sha256
-    return draft, None, sha256_text(canonical_json(draft))
-
-
+    kind, name, spec = (draft[k] for k in ("kind", "name", "spec"))
+    if kind not in {"skill", "mcp"}:
+        return draft, None, sha256_text(canonical_json(draft))
+    _require(not (kind == "skill" and name in ("capability-install", "plugin-author")), HTTPException(409, "与内置技能重名，不会覆盖。"))
+    content = spec["content"] if kind == "skill" else canonical_json({"mcpServers": {name: spec}})
+    item = parse_draft(DraftRequest(kind=kind, slug=name, name=name, content=content))
+    return draft, item, item.sha256
 def _as_command(value):
     item = ToolDraft.model_validate(value)
-    spec = ({"content": item.content} if item.kind == "skill"
-            else json.loads(item.content)["mcpServers"][item.slug])
-    return dict(kind=item.kind, name=item.slug, spec=spec, enabled=False, auto_attach=False,
-                access_tier="readonly", sha256=item.sha256)
-
-
+    spec = {"content": item.content} if item.kind == "skill" else json.loads(item.content)["mcpServers"][item.slug]
+    return dict(kind=item.kind, name=item.slug, spec=spec, enabled=False, auto_attach=False, access_tier="readonly", sha256=item.sha256)
 def _available(db, plugins, namespace, draft):
     kind, name = draft["kind"], draft["name"]
     key = f"{kind}:{name}"
-    if ((kind == "plugin" and plugins.exists(name)) or db.get(S.Setting, ("capability", key))
-            or db.get(S.Setting, (namespace, key))):
-        raise HTTPException(409, "已有同名项目，不会覆盖。")
+    _require(not ((kind == "plugin" and plugins.exists(name)) or db.get(S.Setting, ("capability", key)) or db.get(S.Setting, (namespace, key))),
+             HTTPException(409, "已有同名项目，不会覆盖。"))
     return key
-
-
-class _Preview(NamedTuple):
-    expires: float
-    namespace: str
-    command: str
-    body: dict
-    digest: str | None  # None = eligible Skill names/digests from a private list, never a draft.
-
-
+_Preview = namedtuple("_Preview", "expires namespace command body digest")
 class _PreviewStore:
     def __init__(self) -> None:
         self._pending: dict[str, _Preview] = {}
         self._lock = threading.Lock()
-
     def issue(self, namespace: str, command: str, body: dict, digest: str | None) -> str:
         with self._lock:
             now = time.monotonic()
-            for token in [k for k, v in self._pending.items() if v.expires <= now]:
-                self._pending.pop(token)
-            if len(self._pending) >= 64:
-                raise HTTPException(429, "预览过多，请稍后重试。")
+            self._pending = {k: v for k, v in self._pending.items() if v.expires > now}
+            _require(len(self._pending) < 64, HTTPException(429, "预览过多，请稍后重试。"))
             token = secrets.token_urlsafe(24)
             self._pending[token] = _Preview(now + 300, namespace, command, body, digest)
             return token
-
     def consume(self, token: str, namespace: str, command: str, digest: str, *, skill: str | None = None) -> dict:
         with self._lock:
             ticket = self._pending.get(token)
-            if (not ticket or ticket.expires <= time.monotonic() or ticket.namespace != namespace
-                    or ticket.command != command
-                    or (skill is None and ticket.digest != digest)
-                    or (skill is not None and (ticket.digest is not None or ticket.body.get(skill) != digest))):
-                raise HTTPException(409, "预览已过期或不匹配，请重新预览。")
+            valid = (ticket and ticket.expires > time.monotonic() and ticket.namespace == namespace
+                     and ticket.command == command and ((skill is None and ticket.digest == digest)
+                     or (skill is not None and ticket.digest is None and ticket.body.get(skill) == digest)))
+            _require(valid, HTTPException(409, "预览已过期或不匹配，请重新预览。"))
             return self._pending.pop(token).body
-
-
-def _confirm_draft(ledger: Ledger, plugins: PluginRegistry, store: _PreviewStore, namespace: str, designs: str, body: dict, command: str, digest: str, check_owner) -> dict[str, Any]:
+def _confirm_draft(ledger: Ledger, plugins: PluginRegistry, store: _PreviewStore, namespace: str,
+                   designs: str, body: dict, command: str, digest: str, check_owner) -> dict[str, Any]:
     check_owner()
     draft, item, current = _prepare(store.consume(body["id"], namespace, command, digest))
-    if current != digest:
-        raise HTTPException(409, "草稿已变化。")
+    _require(current == digest, HTTPException(409, "草稿已变化。"))
     if item is not None:
         _save(ledger, namespace, plugins, item, create_only=True, before_write=check_owner)
     else:
@@ -192,34 +141,27 @@ def _confirm_draft(ledger: Ledger, plugins: PluginRegistry, store: _PreviewStore
             check_owner()
             key = _available(db, plugins, designs, draft)
             existing = db.scalars(select(S.Setting.key).where(S.Setting.namespace == designs).limit(64))
-            if len(existing.all()) >= 64:
-                raise HTTPException(409, "私有库已满。")
+            _require(len(existing.all()) < 64, HTTPException(409, "私有库已满。"))
             check_owner()
             db.add(S.Setting(namespace=designs, key=key, value={**draft, "sha256": digest}, updated_at=utcnow()))
             db.flush()
             check_owner()
     check_owner()
     return dict(state="private", sha256=digest, enabled=False)
-
-
-def _publish_draft_skill(ledger: Ledger, cfg: AppSettings, plugins: PluginRegistry, store: _PreviewStore, namespace: str, body: dict, command: str, digest: str, check_owner, source: str) -> dict[str, Any]:
-    if body["name"] in ("capability-install", "plugin-author"):
-        raise HTTPException(409, "与内置技能重名，不会覆盖。")
+def _publish_draft_skill(ledger: Ledger, cfg: AppSettings, plugins: PluginRegistry, store: _PreviewStore,
+                         namespace: str, body: dict, command: str, digest: str, check_owner, source: str) -> dict[str, Any]:
+    _require(body["name"] not in ("capability-install", "plugin-author"), HTTPException(409, "与内置技能重名，不会覆盖。"))
     check_owner()
     if command:
-        if not isinstance(body["id"], str):
-            raise ValueError
+        _require(isinstance(body["id"], str))
         store.consume(body["id"], namespace, command, digest, skill=body["name"])
     check_owner()
     published = _publish(ledger, cfg, plugins, namespace, PublishSkill(slug=body["name"], sha256=digest, confirm=True), before_write=check_owner, source=source)
     check_owner()
-    return {
-        "state": "workspace", "sha256": digest, "content_sha256": published["sha256"],
-        **{k: published[k] for k in ("kind", "slug", "name", "enabled", "auto_attach", "access_tier", "executable", "source")},
-    }
-
-
-def _process_draft_action(ledger: Ledger, cfg: AppSettings, plugins: PluginRegistry, store: _PreviewStore, action: str, namespace: str, designs: str, body: dict, command: str, check_owner, source: str) -> dict[str, Any]:
+    return { "state": "workspace", "sha256": digest, "content_sha256": published["sha256"],
+        **{k: published[k] for k in ("kind", "slug", "name", "enabled", "auto_attach", "access_tier", "executable", "source")}, }
+def _process_draft_action(ledger: Ledger, cfg: AppSettings, plugins: PluginRegistry, store: _PreviewStore,
+                          action: str, namespace: str, designs: str, body: dict, command: str, check_owner, source: str) -> dict[str, Any]:
     check_owner()
     if action == "preview":
         draft, item, digest = _prepare(body)
@@ -227,8 +169,8 @@ def _process_draft_action(ledger: Ledger, cfg: AppSettings, plugins: PluginRegis
         with ledger.readonly() as db:
             if item is None:
                 _available(db, plugins, designs, draft)
-            elif _check_name(db, namespace, plugins, item):
-                raise HTTPException(409, "已有同名私有草稿，不会覆盖。")
+            else:
+                _require(not _check_name(db, namespace, plugins, item), HTTPException(409, "已有同名私有草稿，不会覆盖。"))
         check_owner()
         token = store.issue(namespace, command, body, digest)
         check_owner()
@@ -243,42 +185,32 @@ def _process_draft_action(ledger: Ledger, cfg: AppSettings, plugins: PluginRegis
         check_owner()
         return result
     digest = body.get("sha256")
-    if not isinstance(digest, str) or not re.fullmatch("[a-f0-9]{64}", digest):
-        raise ValueError
+    _require(isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest))
     if action == "confirm" and set(body) == {"id", "sha256"} and isinstance(body["id"], str):
         return _confirm_draft(ledger, plugins, store, namespace, designs, body, command, digest, check_owner)
     fields = {"name", "sha256", "confirm"} | ({"id"} if command else set())
     if action == "publish-skill" and set(body) == fields and body["confirm"] is True and isinstance(body["name"], str) and _NAME.fullmatch(body["name"]):
         return _publish_draft_skill(ledger, cfg, plugins, store, namespace, body, command, digest, check_owner, source)
     raise ValueError
-
-
 def register_conversation_drafts(router: APIRouter, ledger: Ledger, cfg: AppSettings, plugins: PluginRegistry):
     store = _PreviewStore()
-
     @router.post("/capability-drafts/{action}", response_model=dict[str, Any])
     async def capability_drafts(action: _ACTION, request: Request, response: Response):
-        if (request.url.query or len(request.headers.getlist("host")) != 1
-                or len(request.headers.getlist("origin")) != 1
-                or request.headers.getlist("sec-fetch-site") not in ([], ["same-origin"])):
-            raise HTTPException(403, "请从同源工作台进入。")
+        _require(not request.url.query and len(request.headers.getlist("host")) == 1 and len(request.headers.getlist("origin")) == 1
+                 and request.headers.getlist("sec-fetch-site") in ([], ["same-origin"]), HTTPException(403, "请从同源工作台进入。"))
         command, device = "", None
-
         def check_owner():
             if device is not None and not device.active:
                 raise HTTPException(403, "主人会话已失效。")
-
         if cfg.cloud_origin:
             from pivot_cloud.auth import require_cloud_owner
-
             device = require_cloud_owner(request, cfg)
             check_owner()
             libraries = request.scope.get("pivot.intranet_drafts")
             command = request.headers.get("x-command-id", "")
-            if (cfg.intranet_ingress_uid is None or not libraries
-                    or request.headers.getlist("x-pivot-intent") != ["cloud"]
-                    or request.headers.getlist("x-command-id") != [command] or not _COMMAND.fullmatch(command)):
-                raise HTTPException(403, "请从受保护的内网主人入口重新预览。")
+            _require(cfg.intranet_ingress_uid is not None and libraries and request.headers.getlist("x-pivot-intent") == ["cloud"]
+                     and request.headers.getlist("x-command-id") == [command] and _COMMAND.fullmatch(command),
+                     HTTPException(403, "请从受保护的内网主人入口重新预览。"))
             namespace, designs = libraries
             source = "intranet-http"
             response.headers["Cache-Control"] = "private, no-store"

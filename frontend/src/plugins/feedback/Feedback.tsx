@@ -5,11 +5,13 @@ import { PageNotice } from '../shared/PluginPage'
 import { api, clipboardImages, device, encode, randomId, validate } from './input'
 import { FeedbackHistory } from './History'
 import { isPlainEnterSubmit } from '../../features/mission/keyboardIntent'
+import { useBodyFlag } from '../../ui/surfaceState'
 import './feedback.css'
 
 interface Picture { file: File; url: string }
 
 export default function Feedback({ close }: { close: (message?: string) => void }) {
+  useBodyFlag('modalOpen', true)
   const dialog = useRef<HTMLDialogElement>(null)
   const historyNav = useRef<HTMLButtonElement>(null)
   const previewTrigger = useRef<HTMLButtonElement>(null)

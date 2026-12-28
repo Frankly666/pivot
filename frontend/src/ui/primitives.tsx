@@ -27,13 +27,11 @@ import {
   X,
 } from 'lucide-react'
 
-/** Brand mark: the four-point spark from the design (nodes 3-2 / 3-7). */
+import { SuperAgentMark } from './PivotBrandMarks'
+
+/** Brand mark: unified closed symmetric Calibre loop (never a four-point star). */
 export function PivotMark() {
-  return (
-    <svg viewBox="0 0 23 23" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M11.5 2.875L13.8958 9.10417L20.125 11.5L13.8958 13.8958L11.5 20.125L9.10417 13.8958L2.875 11.5L9.10417 9.10417L11.5 2.875Z" />
-    </svg>
-  )
+  return <SuperAgentMark size={18} strokeWidth={1.9} />
 }
 
 export const SearchGlyph = () => <Search size={13} aria-hidden="true" />

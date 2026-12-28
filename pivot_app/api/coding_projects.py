@@ -1,18 +1,12 @@
 """Explicit project selection, only in an operator's private Web instance."""
-
 from urllib.parse import urlsplit
-
 from fastapi import HTTPException
 from fastapi.requests import HTTPConnection
-
 from pivot_app.api.handback import local_owner
-
-
 def private_web(connection: HTTPConnection, settings):
     if getattr(settings, "cloud_origin", ""):
         from pivot_cloud.auth import require_cloud_owner
         return require_cloud_owner(connection, settings)
-    # local_owner authenticates the cookie; API-changing requests must supply an exact Origin.
     headers = connection.headers
     host, origin = headers.get("host", ""), headers.get("origin", "")
     try:
@@ -39,8 +33,6 @@ def private_web(connection: HTTPConnection, settings):
     ):
         raise HTTPException(403, "仅允许已配置的本机主人同源会话。")
     local_owner(connection, settings)
-
-
 def choose_project(request, settings, req):
     if req.project_key is None:
         return None

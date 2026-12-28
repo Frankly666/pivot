@@ -24,7 +24,7 @@ export const DAILY_MODE_META: Record<DailyMode, { placeholder: string; hint: str
     welcomeDesc: '提问后会保存在历史对话中。可切换左下角模式进入规划或 Agent 配置。',
   },
   plan: {
-    placeholder: '描述你想调整的配置，我先只读分析并给方案…',
+    placeholder: '描述想调整的配置，我先只读分析给方案…',
     hint: '规划模式 · 只读检查配置，不会生成变更卡或触发 Super Agent',
     welcomeTitle: '先做配置规划',
     welcomeDesc: '我会只读查看模型、执行器、节点与能力库状态，给出可执行方案。',

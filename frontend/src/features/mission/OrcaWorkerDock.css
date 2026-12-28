@@ -2,6 +2,12 @@
 [data-worker-dock-chip] [data-worker-dock-pill].orca-worker-dock__pill {
   min-height: 36px;
   cursor: pointer;
+  transition: background-color var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
+}
+[data-worker-dock-chip] [data-worker-dock-pill].orca-worker-dock__pill:active {
+  transform: scale(0.97);
 }
 
 [data-worker-dock-chip] [data-worker-dock-pill].orca-worker-dock__pill:focus-visible {
@@ -9,10 +15,23 @@
   outline-offset: -2px;
 }
 
+[data-worker-dock-panel] {
+  animation: worker-dock-pop 170ms var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
+}
+@keyframes worker-dock-pop {
+  from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.975); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
 [data-worker-dock-row] .orca-worker-dock__row-open {
   min-height: 36px;
   border-radius: 8px;
   cursor: pointer;
+  transition: background-color var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
+}
+[data-worker-dock-row] .orca-worker-dock__row-open:active {
+  transform: scale(0.985);
 }
 
 [data-worker-dock-row] .orca-worker-dock__row-open:focus-visible {
@@ -32,6 +51,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  [data-worker-dock-panel],
   [data-worker-dock-chip] [data-worker-dock-pill].orca-worker-dock__pill,
-  [data-worker-dock-row] .orca-worker-dock__row-open { transition: none; }
+  [data-worker-dock-row] .orca-worker-dock__row-open { animation: none; transition: none; }
+}
+:root[data-reduced-motion='true'] [data-worker-dock-panel],
+:root[data-reduced-motion='true'] [data-worker-dock-chip] [data-worker-dock-pill].orca-worker-dock__pill,
+:root[data-reduced-motion='true'] [data-worker-dock-row] .orca-worker-dock__row-open {
+  animation: none;
+  transition: none;
 }

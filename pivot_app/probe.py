@@ -1,9 +1,8 @@
-"""Review only accepted signals. Recheck the lease after asynchronous inference."""
 import asyncio
 import json
 import logging
 from importlib.metadata import entry_points
-from pivot_app.model_text import complete_text
+from pivot_app.compression import complete_text
 from pivot_ledger import schema as S
 from pivot_ledger.probes import apply
 from pivot_ledger.redact import redact_text
@@ -78,7 +77,6 @@ async def inspect_signal(ledger,runner,payload):
 
 
 async def notify_channels(session_id, task_id, reason):
-    """Load the optional channel adapter only after committing a blocked job."""
     import logging
     for plugin in entry_points(group='pivot.notifications'):
         try:

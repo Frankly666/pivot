@@ -2,7 +2,8 @@ import type { PromptPreview } from './PromptBubble'
 import { getMotionPreference, getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
 import { useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { type WorkItemDto } from '../../contracts/api'
-import { ArrowDown, ChevronRight, ListChecks, Sparkles, X } from 'lucide-react'
+import { ArrowDown, ChevronRight, ListChecks, X } from 'lucide-react'
+import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import { cn } from '@/lib/class-names'
 import { translate, i18n } from '@/i18n/orca-i18n-pivot'
 import { components } from '@/i18n/locales/zh.json'
@@ -266,10 +267,10 @@ export function OrcaChatView({
     scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth ? 'smooth' : 'instant' })
   }, [])
   useEffect(() => {
-    if (!counts.total) return
-    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    if (!counts.running) return
+    const timer = setInterval(() => { if (!document.hidden) setNow(Date.now()) }, 30_000)
     return () => clearInterval(timer)
-  }, [counts.total])
+  }, [counts.running])
   // Orca's `useWorkerDockJumpLift`: measured chip room / jump lift / floor.
   // `workerDockScope(row) = workerChipAnchor(row)?.parentElement` is the
   // message-list inner column (or its parent) — an ancestor of the
@@ -434,7 +435,7 @@ export function OrcaChatView({
               <div className="native-chat-transcript-inset overflow-x-clip pt-10 pb-[calc(var(--spacing)*8+var(--native-chat-worker-chip-room,0px))] px-3 sm:px-4">
                 <div data-native-chat-transcript-column className={NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS}>
                   {!content.length && !outbox?.length && composer?.scope === 'global' &&
-                    <div className="pivot-welcome"><Sparkles size={18} strokeWidth={1.6} className="pivot-welcome__icon" /><h2>想完成什么？</h2>
+                    <div className="pivot-welcome"><SuperAgentMark size={22} strokeWidth={2.05} className="pivot-welcome__icon" /><h2>想完成什么？</h2>
                       <p>直接提问，或交代一项任务。需要后台执行时，可以在看板跟进进度和结果。</p></div>}
                   <EarlierRows history={history} noun="记录" onOlder={() => {
                     jumpingRef.current = false
@@ -449,6 +450,14 @@ export function OrcaChatView({
                     <LiveTurnStatus view={turnStatus} taskId={taskId} disconnected={composer?.connected === false} />
                   )}
                   {workActivity}
+                  {working && !liveWorkerMessages.length && (
+                    <div className="craft-dot-matrix-row" role="status" aria-label="正在思考回复">
+                      <span className="craft-dot-matrix" aria-hidden="true">
+                        <i /><i /><i /><i /><i /><i /><i /><i /><i />
+                      </span>
+                      <span className="craft-dot-matrix__label">Super Agent 思考中…</span>
+                    </div>
+                  )}
                   {resultAction}
                   {outbox}
                 </div>
@@ -511,7 +520,7 @@ export function OrcaChatView({
           Surface: A1 requires the root's first layer to be the transcript. */}
       {onClose ? (
         <header className="orca-global-bar" inert={sheetShown}>
-          <span className="orca-global-title"><span className="orca-global-badge" aria-hidden="true"><Sparkles size={14} strokeWidth={1.65} /></span><strong>Super Agent</strong><span>{title}</span></span>
+          <span className="orca-global-title"><span className="orca-global-badge" aria-hidden="true"><SuperAgentMark size={15} strokeWidth={2.2} /></span><strong>Super Agent</strong><span>{title}</span></span>
           <button type="button" aria-label={translate('components.native-chat.subagents.close', 'Close')} onClick={onClose}
             data-guide="close-dispatch" className="orca-global-close">
             <X aria-hidden="true" size={15} strokeWidth={1.7} />

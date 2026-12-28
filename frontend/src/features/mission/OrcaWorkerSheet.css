@@ -29,8 +29,12 @@
   font: inherit;
   line-height: 1.25;
   cursor: pointer;
-  transition: background-color var(--p2-motion-fast, 120ms) var(--p2-ease-standard, ease),
-    color var(--p2-motion-fast, 120ms) var(--p2-ease-standard, ease);
+  transition: background-color var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    color var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
+}
+[data-native-chat-subagent-sheet].orca-worker-sheet [data-chat-sheet-header] :is(.orca-worker-sheet__action, .orca-worker-sheet__trigger):active {
+  transform: scale(0.96);
 }
 
 [data-native-chat-subagent-sheet].orca-worker-sheet [data-chat-sheet-header] .orca-worker-sheet__trigger {
@@ -56,6 +60,12 @@
   max-height: min(60dvh, 420px);
   overflow-y: auto;
   overscroll-behavior: contain;
+  transform-origin: top left;
+  animation: worker-sheet-menu-in 160ms var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
+}
+@keyframes worker-sheet-menu-in {
+  from { opacity: 0; transform: translate3d(0, -5px, 0) scale(0.975); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 [data-native-chat-subagent-sheet].orca-worker-sheet [data-chat-worker-select] .orca-worker-sheet__menu-item {
@@ -75,6 +85,11 @@
   line-height: 1.5;
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
+}
+[data-native-chat-subagent-sheet].orca-worker-sheet [data-chat-worker-select] .orca-worker-sheet__menu-item:active {
+  transform: scale(0.985);
 }
 
 [data-native-chat-subagent-sheet].orca-worker-sheet [data-chat-worker-select] .orca-worker-sheet__menu-item:hover {
@@ -112,7 +127,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-native-chat-subagent-sheet].orca-worker-sheet [data-chat-sheet-header] :is(.orca-worker-sheet__action, .orca-worker-sheet__trigger) {
+  [data-native-chat-subagent-sheet].orca-worker-sheet [data-chat-sheet-header] :is(.orca-worker-sheet__action, .orca-worker-sheet__trigger),
+  [data-native-chat-subagent-sheet].orca-worker-sheet [data-chat-worker-select] :is(.orca-worker-sheet__menu, .orca-worker-sheet__menu-item) {
+    animation: none;
     transition: none;
   }
+}
+:root[data-reduced-motion='true'] [data-native-chat-subagent-sheet].orca-worker-sheet [data-chat-sheet-header] :is(.orca-worker-sheet__action, .orca-worker-sheet__trigger),
+:root[data-reduced-motion='true'] [data-native-chat-subagent-sheet].orca-worker-sheet [data-chat-worker-select] :is(.orca-worker-sheet__menu, .orca-worker-sheet__menu-item) {
+  animation: none;
+  transition: none;
 }

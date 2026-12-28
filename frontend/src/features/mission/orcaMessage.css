@@ -207,8 +207,6 @@
   border-radius: var(--p2-card-radius, 14px);
   background: var(--p2-glass-strong, var(--concl-surface));
   box-shadow: var(--p2-card-shadow);
-  -webkit-backdrop-filter: var(--p2-glass-blur-soft, none);
-  backdrop-filter: var(--p2-glass-blur-soft, none);
   color: var(--concl-ink);
   font-family: var(--p2-font, var(--font-sans));
   user-select: text;

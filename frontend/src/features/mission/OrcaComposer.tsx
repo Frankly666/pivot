@@ -17,6 +17,7 @@ import { scheduleCommand } from '../schedules/scheduleText'
 import { skillCommand } from '../../plugins/capabilities/skillCommand'
 import { ArrowUp, BookOpen, Clock3, Ellipsis, FileText, Image as ImageIcon, Plus, SlidersHorizontal, Square, Upload, WifiOff, X } from 'lucide-react'
 import { translate } from '@/i18n/orca-i18n-pivot'
+import { pushProgressToast, updateProgressToast } from '../../ui/CraftToast'
 import { ComposerSlashMenu, getSlashOptions } from './ComposerSlashMenu'
 import { MachineOperationPanel } from './MachineOperationPanel'
 import type { MachineOperationContext } from '../../contracts/machineOperations'
@@ -57,11 +58,16 @@ function OrcaComposerToolbar({ left, right, primary }: {
   const [open, setOpen] = useState(false)
   const controls = [...left, ...right]
   const measureRef = useRef<() => void>(() => {})
+  const lastMeasureRef = useRef<{ sig: string; available: number; open: boolean } | null>(null)
   const measure = useCallback(() => {
     const bar = root.current
-    if (!bar || bar.clientWidth === 0) return
+    const available = bar?.clientWidth
+    if (!bar || !available) return
+    const sig = controls.map(item => item.id + ':' + item.priority).join('|')
+    const prev = lastMeasureRef.current
+    if (prev && prev.sig === sig && prev.available === available && prev.open === open) return
+    lastMeasureRef.current = { sig, available, open }
     const nodes = Array.from(bar.querySelectorAll<HTMLElement>('[data-composer-control]'))
-    bar.dataset.terminal = 'false'
     const widths = new Map<string, number>()
     const gap = (element: Element | null): number => element ? Number.parseFloat(getComputedStyle(element).columnGap) || 0 : 0
     const leftGap = gap(bar.firstElementChild)
@@ -69,6 +75,7 @@ function OrcaComposerToolbar({ left, right, primary }: {
     const groupGap = gap(bar)
     const primaryWidth = primaryRef.current?.getBoundingClientRect().width ?? 0
     const moreWidth = moreRef.current?.getBoundingClientRect().width ?? 0
+    for (const node of nodes) widths.set(node.dataset.composerControl!, node.getBoundingClientRect().width)
     const required = (hidden: string[]): number => {
       const shown = (items: readonly ComposerControl[]) => items.filter((item) => !hidden.includes(item.id))
       const leading = shown(left), trailing = shown(right)
@@ -79,32 +86,40 @@ function OrcaComposerToolbar({ left, right, primary }: {
         trailing.length * rightGap + (leading.length > 0 || more ? groupGap : 0)
     }
     let next: typeof layout = { compact: false, hidden: [], terminal: false }
-    for (const compact of open ? [true] : [false, true]) {
-      bar.dataset.compact = String(compact)
-      for (const node of nodes) widths.set(node.dataset.composerControl!, node.getBoundingClientRect().width)
-      next = { compact, hidden: [], terminal: false }
-      if (required(next.hidden) <= bar.clientWidth) break
-      if (compact) {
+    if (!open && required(next.hidden) <= available) {
+      if (bar.dataset.terminal !== 'false') bar.dataset.terminal = 'false'
+      if (bar.dataset.compact !== 'false') bar.dataset.compact = 'false'
+    } else {
+      if (bar.dataset.compact !== 'true') {
+        bar.dataset.compact = 'true'
+        for (const node of nodes) widths.set(node.dataset.composerControl!, node.getBoundingClientRect().width)
+      }
+      next = { compact: true, hidden: [], terminal: false }
+      if (required(next.hidden) > available) {
         const candidates = controls.filter((item) => item.priority !== undefined && !next.hidden.includes(item.id))
           .sort((a, b) => a.priority! - b.priority!)
         for (const item of candidates) {
-          if (required(next.hidden) <= bar.clientWidth) break
+          if (required(next.hidden) <= available) break
           next.hidden.push(item.id)
         }
-        next.terminal = required(next.hidden) > bar.clientWidth
-        bar.dataset.terminal = String(next.terminal)
+        next.terminal = required(next.hidden) > available
         const atomicWidth = Math.max(primaryWidth, moreWidth,
           ...controls.filter((item) => !next.hidden.includes(item.id)).map((item) => widths.get(item.id) ?? 0))
         const host = bar.closest<HTMLElement>('[data-composer-field]')
-        if (host) host.style.setProperty('--composer-atomic-width', `${atomicWidth}px`)
+        if (host && host.style.getPropertyValue('--composer-atomic-width') !== `${atomicWidth}px`) host.style.setProperty('--composer-atomic-width', `${atomicWidth}px`)
       }
+      if (bar.dataset.terminal !== String(next.terminal)) bar.dataset.terminal = String(next.terminal)
     }
-    bar.dataset.compact = String(next.compact)
     setLayout((previous) => previous.compact === next.compact &&
       previous.hidden.join() === next.hidden.join() && previous.terminal === next.terminal ? previous : next)
   }, [controls, left, right, open])
   measureRef.current = measure
-  useLayoutEffect(() => { measure() }, [measure])
+  // Element sizes are observed below. A new JSX object alone need not reflow the toolbar.
+  const signature = controls.map(item => item.id + ':' + item.priority).join('|')
+  useLayoutEffect(() => {
+    if (import.meta.env.MODE === 'test') { measureRef.current(); return }
+    const frame = requestAnimationFrame(() => measureRef.current()); return () => cancelAnimationFrame(frame)
+  }, [signature, open])
   useLayoutEffect(() => {
     const bar = root.current
     if (!bar) return
@@ -137,12 +152,12 @@ function OrcaComposerToolbar({ left, right, primary }: {
     }
     const mutations = new MutationObserver((records) => {
       if (records.some((record) => record.type === 'childList')) needObserve = true
+      lastMeasureRef.current = null
       scheduleMeasure()
     })
-    mutations.observe(bar, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['aria-expanded'] })
+    mutations.observe(bar, { childList: true, attributes: true, attributeFilter: ['aria-expanded'] })
     document.fonts?.addEventListener('loadingdone', observe)
     reobserve()
-    measureRef.current()
     return () => { if (raf) cancelAnimationFrame(raf); resize.disconnect(); mutations.disconnect(); document.fonts?.removeEventListener('loadingdone', observe) }
   }, [])
   const renderControl = (item: ComposerControl): React.ReactNode => {
@@ -264,7 +279,22 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
       cancelAnimationFrame(restoreFrame.current)
       restoreFrame.current = null
     }
-    const focus = () => textarea.current?.focus({ preventScroll: true })
+    const focus = () => {
+      const input = textarea.current
+      if (!input || input === document.activeElement) return
+      if (!input.closest('[data-board-drawer]') || !document.querySelector('[data-shockwave-layer]:not([hidden])')) {
+        input.focus({ preventScroll: true })
+        return
+      }
+      // Separate the initial toolbar measurement and the focus style recalculation.
+      // The node check also covers an immediate close and a Strict Mode effect replay.
+      const previous = document.activeElement
+      requestAnimationFrame(() => {
+        if (input.isConnected && !input.closest('[inert]') && document.activeElement === previous) {
+          input.focus({ preventScroll: true })
+        }
+      })
+    }
     const unregister = registerGlobalComposerFocus('global', focus)
     const drawer = textarea.current?.closest?.('[data-orca-chat-panel][data-right-drawer="global"]') ?? null
     return () => {
@@ -282,6 +312,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
   const fitDraft = useCallback(() => {
     const input = textarea.current
     if (!input) return
+    if (!input.value && !input.style.height) return
     input.style.height = 'auto'
     input.style.height = input.scrollHeight + 'px'
   }, [])
@@ -309,11 +340,20 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
       return
     }
     drafts.update(scope, { uploading: true, error: '' })
+    const toastId = pushProgressToast(`正在上传 ${file.name}`, 24)
+    const tick = typeof window !== 'undefined'
+      ? window.setTimeout(() => updateProgressToast(toastId, { progress: 74 }), 280)
+      : undefined
     try {
       const result = await composer.transport.uploadAttachment(file, file.name, undefined, composer.daily)
+      if (tick !== undefined) window.clearTimeout(tick)
       drafts.update(scope, { files: [...drafts.read(scope).files, result] })
+      updateProgressToast(toastId, { text: `已附加 ${file.name}`, done: true, tone: 'ok' })
     } catch (cause) {
-      drafts.update(scope, { error: cause instanceof Error ? cause.message : '附件上传失败' })
+      if (tick !== undefined) window.clearTimeout(tick)
+      const message = cause instanceof Error ? cause.message : '附件上传失败'
+      drafts.update(scope, { error: message })
+      updateProgressToast(toastId, { text: message, done: true, tone: 'danger' })
     } finally { drafts.update(scope, { uploading: false }) }
   }
   const send = () => {
@@ -407,16 +447,6 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
           )}
           <div data-native-chat-dock-pinned=""
             data-dragging={dragging ? 'true' : undefined}
-            onPointerMove={event => {
-              if (event.pointerType === 'touch') return
-              const rect = event.currentTarget.getBoundingClientRect()
-              event.currentTarget.style.setProperty('--lg-x', `${Math.round(event.clientX - rect.left)}px`)
-              event.currentTarget.style.setProperty('--lg-y', `${Math.round(event.clientY - rect.top)}px`)
-              event.currentTarget.style.setProperty('--lg-active', '1')
-            }}
-            onPointerLeave={event => {
-              event.currentTarget.style.setProperty('--lg-active', '0')
-            }}
             onPointerDown={event => {
               const target = event.target as HTMLElement | null
               if (!target || typeof target.closest !== 'function' || target.closest('button, input, textarea, select, a, [role="menu"], [role="listbox"]')) return

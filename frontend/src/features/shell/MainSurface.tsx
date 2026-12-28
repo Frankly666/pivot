@@ -2,7 +2,7 @@ import { hasNativeMagpie, isCloud, NATIVE_MAGPIE_PATH } from '../../lib/cloud'
 import { CloudSetup } from '../settings/CloudSetup'
 /** One page fills the workspace next to the app rail. Activity keeps drafts and
  * selection while suspending the board's subscriptions and keyboard handlers. */
-import { Activity, Suspense, useEffect, useState, useSyncExternalStore, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react'
+import { Activity, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react'
 import type { CardActionRequest, ConsoleDto } from '../../contracts/api'
 import type { ThemeMode } from '../../lib/prefs'
 import { getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
@@ -45,6 +45,8 @@ export default function MainSurface({
   settingsPane, onSettingsPaneChange, onClose,
   openWorkbench, runCardAction, mission, shellChrome, statusBar,
 }: MainSurfaceProps) {
+  const contentRef = useRef<HTMLDivElement>(null)
+  const previousView = useRef<MainView>(mainView)
   const { screens } = useViews()
   const Daily = screens.find(screen => screen.id === 'daily')?.mount
   const workspace = screens.find(entry => entry.workspaceIcon && mainView === `screen:${entry.id}` && entry.visible(view))
@@ -54,12 +56,38 @@ export default function MainSurface({
   const viewMeta = getShellViewMeta(mainView)
   const surfaceId = 'pivot-main-content'
   const connectionState = getConnectionState(view.connected, view.initialSnapshot === 'loading', !!view.activityResyncing)
+  useLayoutEffect(() => {
+    if (previousView.current === mainView) return
+    previousView.current = mainView
+    const reduced = document.documentElement.dataset.reducedMotion === 'true'
+      || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (reduced || document.hidden) return
+    const frame = window.requestAnimationFrame(() => {
+      const target = Array.from(contentRef.current?.children ?? []).find((element): element is HTMLElement => {
+        return element instanceof HTMLElement && !element.hidden && getComputedStyle(element).display !== 'none'
+      })
+      if (!target || typeof target.animate !== 'function') return
+      target.dataset.surfaceContinuity = 'opening'
+      const animation = target.animate([
+        {
+          opacity: 0.84,
+          transform: 'translate3d(18px, 0, 0) scale(0.992)',
+        },
+        {
+          opacity: 1,
+          transform: 'translate3d(0, 0, 0) scale(1)',
+        },
+      ], { duration: 580, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' })
+      animation.onfinish = () => { delete target.dataset.surfaceContinuity }
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [mainView])
   return (
-    <div className="sa41-shell__content" id={surfaceId} tabIndex={-1} data-surface-region={mainView}
+    <div ref={contentRef} className="sa41-shell__content" id={surfaceId} tabIndex={-1} data-surface-region={mainView}
       data-surface-kind={viewMeta.kind} data-surface-state={connectionState}
       aria-describedby="pivot-shell-status">
       <Activity mode={mainView === 'board' ? 'visible' : 'hidden'}>
-        <main className="sa41-card" data-mc="page" aria-label={viewMeta.label}>
+        <main className="sa41-card" data-card-surface="full" data-mc="page" aria-label={viewMeta.label}>
           <div className="sa41-card__page">
             <LazySurface label={viewMeta.label}>
               <Suspense fallback={<SurfacePlaceholder variant="board" label="页面加载中…" />}>
@@ -70,44 +98,38 @@ export default function MainSurface({
           </div>
         </main>
       </Activity>
-      {Workspace && <main className="sa41-card" aria-label={workspace?.title}>
-        <LazySurface label={workspace?.title ?? '页面'}>
-          <Suspense fallback={<SurfacePlaceholder variant="list" label={`正在打开${workspace?.title ?? '页面'}…`} />}>
+      <Suspense fallback={<SurfacePlaceholder variant={mainView === 'settings' ? 'settings' : mainView === 'daily' ? 'chat' : 'list'} label={`正在打开${viewMeta.label}…`} />}>
+        {Workspace && <main className="sa41-card" data-card-surface="inset" aria-label={workspace?.title}>
+          <LazySurface label={workspace?.title ?? '页面'}>
             <Workspace view={view} dispatch={dispatch} theme={theme} registeredDetail={mission.registeredDetail} />
-          </Suspense>
-        </LazySurface>
-      </main>}
-      {mainView === 'daily' && Daily && <main className="sa41-card" aria-label={viewMeta.label}>
-        <LazySurface label="对话">
-          <Suspense fallback={<SurfacePlaceholder variant="chat" label="正在打开对话…" />}>
+          </LazySurface>
+        </main>}
+        {mainView === 'daily' && Daily && <main className="sa41-card" data-card-surface="full" aria-label={viewMeta.label}>
+          <LazySurface label="对话">
             <Daily view={view} dispatch={dispatch} theme={theme} mission={mission} />
-          </Suspense>
-        </LazySurface>
-      </main>}
-      {mainView === 'settings' && (
-        <main className="sa41-card sa41-card--settings" aria-label={viewMeta.label}>
-          <LazySurface label="设置">
-            <Suspense fallback={<SurfacePlaceholder variant="settings" label="正在加载设置…" />}>
+          </LazySurface>
+        </main>}
+        {mainView === 'settings' && (
+          <main className="sa41-card sa41-card--settings" data-card-surface="full" aria-label={viewMeta.label}>
+            <LazySurface label="设置">
               <SettingsPageHost view={view} dispatch={dispatch} theme={theme} initialPane={settingsPane}
                 onPaneChange={onSettingsPaneChange} onClose={onClose} mission={mission} />
-            </Suspense>
-          </LazySurface>
-        </main>
-      )}
-      {mainView === 'magpie' && (cloud && !nativeMagpie
-        ? <main className="sa41-card" data-mc="page" aria-label={viewMeta.label}><CloudSetup dispatch={dispatch} page /></main>
-        : nativeMagpie
-          ? <MagpieIntranetPage />
-          : <MagpieNativePage onVerifyWorkbench={onVerifyWorkbench} />)}
-      {mainView === 'worker' && (
-        <main className="sa41-card" data-mc="page" aria-label={viewMeta.label}>
-          <LazySurface label="Worker">
-            <Suspense fallback={<SurfacePlaceholder variant="settings-pane" label="正在加载 Worker…" />}>
+            </LazySurface>
+          </main>
+        )}
+        {mainView === 'magpie' && (cloud && !nativeMagpie
+          ? <main className="sa41-card" data-mc="page" aria-label={viewMeta.label}><CloudSetup dispatch={dispatch} page /></main>
+          : nativeMagpie
+            ? <LazySurface label="Magpie"><MagpieIntranetPage /></LazySurface>
+            : <LazySurface label="Magpie"><MagpieNativePage onVerifyWorkbench={onVerifyWorkbench} /></LazySurface>)}
+        {mainView === 'worker' && (
+          <main className="sa41-card" aria-label={viewMeta.label}>
+            <LazySurface label="Worker">
               <WorkerSurfaceHost view={view} dispatch={dispatch} theme={theme} fullPage onClose={onClose} />
-            </Suspense>
-          </LazySurface>
-        </main>
-      )}
+            </LazySurface>
+          </main>
+        )}
+      </Suspense>
       {statusBar}
     </div>
   )
@@ -179,8 +201,8 @@ function MagpieNativePage({ onVerifyWorkbench }: { readonly onVerifyWorkbench: (
           <SurfacePlaceholder variant="embed" label="正在读取" detail="正在读取受信工作台配置…" immediate overlay />
         ) : blocked ? (
           <div className="magpie-native__notice" role="status" aria-live="polite">
-            <strong>{consoleView.state === 'unconfigured' ? '工作台未配置' : consoleView.message.includes('登录') ? '未登录' : '安全嵌入暂不可用'}</strong>
-            <p>{consoleView.message}</p>
+            <strong>{consoleView.state === 'unconfigured' ? '工作台未配置' : consoleView.message?.includes('登录') ? '未登录' : '安全嵌入暂不可用'}</strong>
+            <p>{consoleView.message || '当前环境下暂不可嵌入官方工作台，你仍可使用看板与全部设置。'}</p>
             <div className="magpie-native__actions">
               <button type="button" className="pivot-btn"
                 onClick={() => {

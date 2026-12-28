@@ -1,4 +1,3 @@
-"""Internal wake rows share turn fencing. They are never projected as user input."""
 import uuid
 from sqlalchemy import exists, select
 from pivot_ledger import schema as S

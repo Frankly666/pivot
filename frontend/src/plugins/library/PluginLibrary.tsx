@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Blocks, ChevronRight, RefreshCw, Search, Upload } from 'lucide-react'
 import type { ScreenProps } from '../../registry/types'
 import { researchShortcut } from '../../registry/contributions'
@@ -196,6 +196,32 @@ export default function PluginLibrary({ view, registeredDetail }: ScreenProps) {
   const id = useId()
   const opener = useRef<HTMLButtonElement>(null)
   const buttons = useRef<HTMLDivElement>(null)
+  const inkMounted = useRef(false)
+  const [ink, setInk] = useState({ x: 0, w: 0, ready: false, animate: false })
+  useLayoutEffect(() => {
+    const list = buttons.current
+    if (!list) return
+    const measure = () => {
+      const active = list.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')
+      if (!active || active.offsetWidth <= 0) {
+        setInk(prev => prev.ready ? { x: 0, w: 0, ready: false, animate: false } : prev)
+        return
+      }
+      const nextX = active.offsetLeft
+      const nextW = active.offsetWidth
+      const shouldAnimate = inkMounted.current
+      inkMounted.current = true
+      setInk(prev => (prev.x === nextX && prev.w === nextW && prev.ready && prev.animate === shouldAnimate)
+        ? prev : { x: nextX, w: nextW, ready: true, animate: shouldAnimate })
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(list)
+    const active = list.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')
+    if (active) observer.observe(active)
+    return () => observer.disconnect()
+  }, [tab])
   function select(next: Tab) {
     if (tab !== next) {
       setTab(next)
@@ -213,7 +239,8 @@ export default function PluginLibrary({ view, registeredDetail }: ScreenProps) {
       onClick={() => { setTab('private'); setImporting(!importing) }}>
       {importing ? '查看私有清单' : <><Upload aria-hidden size={16} />导入工作流</>}
     </button>}>
-    <div className="pl-tabs" role="tablist" ref={buttons} aria-label="插件分类">
+    <div className="pl-tabs" role="tablist" ref={buttons} aria-label="插件分类"
+      data-indicator-ready={ink.ready ? 'true' : undefined}>
       {tabs.map(([key, label], index) => <button key={key} type="button" role="tab"
         id={`${id}-${key}`} aria-selected={key === tab} tabIndex={key === tab ? 0 : -1}
         aria-controls={`${id}-panel-${key}`} onClick={() => select(key)}
@@ -230,6 +257,13 @@ export default function PluginLibrary({ view, registeredDetail }: ScreenProps) {
           buttons.current?.querySelectorAll('button')[next]?.focus()
           select(tabs[next][0])
         }}>{label}</button>)}
+      <span
+        className="pl-tabs__ink"
+        aria-hidden="true"
+        data-ready={ink.ready ? 'true' : undefined}
+        data-animate={ink.animate ? 'true' : undefined}
+        style={ink.ready ? { transform: `translate3d(${ink.x}px, 0, 0) scaleX(${ink.w})` } : undefined}
+      />
     </div>
     {tabs.map(([key]) => <div key={key} role="tabpanel" id={`${id}-panel-${key}`}
       aria-labelledby={`${id}-${key}`} hidden={tab !== key} className="pl-panel">

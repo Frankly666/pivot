@@ -27,7 +27,7 @@
   box-shadow: 0 1px 2px rgb(0 0 0 / 3%);
   font-size: 13px;
   line-height: 1.4;
-  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 :root.dark .settings-page[data-mc='settings'] :is([data-slot='select-trigger'], .settings-page__mobile-select, .agent-fields input) {
   background: rgb(255 255 255 / 3%);
@@ -62,21 +62,36 @@
 }
 .settings-page[data-mc='settings'] [aria-disabled=true] { color: var(--pick-muted); cursor: wait; }
 .settings-page[data-mc='settings'] .mc-segmented {
+  position: relative;
+  isolation: isolate;
   gap: 2px;
   padding: 3px;
-  background: var(--pick-subtle);
+  background: var(--p2-tonal, var(--pick-subtle));
   border-radius: var(--p2-radius);
 }
 .settings-page[data-mc='settings'] .mc-segmented__btn {
   min-height: calc(var(--pick-control) - 4px);
   color: var(--pick-muted);
+  transition: color var(--p2-dur-fast, 130ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .settings-page[data-mc='settings'] .mc-segmented__indicator {
+  position: absolute;
+  inset: 3px auto auto 0;
+  z-index: 0;
+  width: var(--indicator-width, 0px);
+  height: calc(100% - 6px);
   background: var(--p2-glass-pill, var(--pick-surface));
   border: 1px solid var(--pick-border);
   border-radius: 7px;
   box-shadow: var(--p2-card-shadow);
+  will-change: transform;
+  transform: translate3d(var(--indicator-x, 0px), 0, 0);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color var(--p2-dur-fast, 130ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color var(--p2-dur-fast, 130ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
+.settings-page[data-mc='settings'] .mc-segmented__indicator[data-instant='true'] { transition: none; }
+.settings-page[data-mc='settings'] .mc-segmented__btn { position: relative; z-index: 1; }
 .settings-page[data-mc='settings'] .mc-segmented__btn[aria-checked=true] { color: var(--pick-ink); font-weight: 550; }
 .settings-page[data-mc='settings'] .settings-page__search-hit[aria-selected=true] {
   color: var(--pick-ink);
@@ -89,18 +104,16 @@
   z-index: 120;
   overflow: hidden;
   color: var(--pick-ink);
-  background: var(--p2-glass-bg, #ffffff);
-  -webkit-backdrop-filter: var(--p2-glass-blur, none);
-  backdrop-filter: var(--p2-glass-blur, none);
+  background: var(--p2-floating, var(--pick-surface));
   font-family: var(--p2-font, system-ui, sans-serif);
   border: 1px solid var(--p2-border, rgb(0 0 0 / 8%));
-  border-radius: 14px;
+  border-radius: 13px;
   outline: none;
   box-shadow: var(--p2-popup-shadow);
-  animation: p2-select-pop 170ms var(--p2-spring, cubic-bezier(.32, 1.18, .42, 1));
+  animation: p2-select-pop var(--p2-dur-fast, 150ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
 }
 :root.dark .appearance-options[data-slot='select-content'] {
-  background: var(--p2-glass-bg, #161617);
+  background: var(--p2-floating, var(--pick-surface));
   border-color: var(--p2-border, rgb(255 255 255 / 10%));
   box-shadow: var(--p2-popup-shadow);
 }
@@ -245,7 +258,7 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--pick-ink) 5%, transparent);
 }
 .settings-page[data-mc='settings'] :is(button, input, select, [role=slider]):not([data-slot='select-trigger']):focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--pick-ink) 32%, transparent);
+  outline: 2px solid var(--pick-ring);
   outline-offset: -2px;
   box-shadow: none;
 }
@@ -268,8 +281,8 @@
   cursor: pointer;
 }
 :root.dark :is(.settings-page__mobile-select, #cloud-model-select, .schedule-dialog select, .cap-editor select, .pv-setup select, .task-equipment select) {
-  border-color: rgb(255 255 255 / 11%);
-  background-color: #161617;
+  border-color: var(--p2-border);
+  background-color: var(--p2-surface);
 }
 
 /* The saved conversation model is deliberately distinct from each worker's draft. */
@@ -316,8 +329,8 @@
   border-radius: 8px;
 }
 @keyframes p2-select-pop {
-  from { opacity: 0; transform: translateY(-3px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: 0; transform: translate3d(0, -3px, 0) scale(0.985); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 @media (max-width: 767px), (pointer: coarse) {
   .settings-page[data-mc='settings'], .appearance-options[data-slot='select-content'] {
@@ -334,7 +347,13 @@
   .settings-page[data-mc='settings'] .agent-target [data-slot='select-trigger'] { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .settings-page[data-mc='settings'] :is(.animate-spin, [data-slot='select-trigger'], .mc-segmented__btn),
+  .settings-page[data-mc='settings'] :is(.animate-spin, [data-slot='select-trigger'], .mc-segmented__btn, .mc-segmented__indicator),
   .appearance-options,
-  .appearance-options [data-slot='select-item'] { transition: none; animation: none; }
+  .appearance-options [data-slot='select-item'] { transition: none !important; animation: none !important; }
+}
+:root[data-reduced-motion='true'] .settings-page[data-mc='settings'] :is(.animate-spin, [data-slot='select-trigger'], .mc-segmented__btn, .mc-segmented__indicator),
+:root[data-reduced-motion='true'] .appearance-options,
+:root[data-reduced-motion='true'] .appearance-options [data-slot='select-item'] {
+  transition: none !important;
+  animation: none !important;
 }

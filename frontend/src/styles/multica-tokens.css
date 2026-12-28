@@ -498,8 +498,6 @@ html[lang="zh-TW"] {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  -webkit-backdrop-filter: blur(var(--mc-glass-blur, 0px));
-  backdrop-filter: blur(var(--mc-glass-blur, 0px));
 }
 
 /* ── base.css @layer base · Scrollbar + CJK + font legibility ──

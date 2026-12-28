@@ -1,7 +1,8 @@
 import { isCloud } from '../../lib/cloud'
 import { AlertTriangle } from 'lucide-react'
 import { AnimatePresence } from './boardMotion'
-import { BoardDock } from './BoardDock'
+import { BoardDock, GlobalStageScrim } from './BoardDock'
+import { CardShatterOverlay } from './CardExitPhysics'
 import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
 import type { PromptPreview } from './PromptBubble'
 import './OrcaMobile.css'
@@ -15,6 +16,7 @@ import { TaskDrawerFrame } from './TaskDrawerFrame'
 import { globalDrawerEscape, TASK_DESKTOP_KEYS, taskDrawerEscape } from './taskDrawerKeyboard'
 import { TaskGitFiles, TaskGitPreview } from './TaskGitEvidence'
 import { useTaskGitEvidence } from './useTaskGitEvidence'
+import { useBodyFlag } from '../../ui/surfaceState'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createChatDrafts } from './chatDrafts'
 import { TaskBrief } from './TaskBrief'
@@ -37,11 +39,23 @@ import { WorkActivity } from './WorkActivity'
 import { TurnLookupActivity } from './TurnLookupActivity'
 import { workActivityFacts } from './workActivityFacts'
 import { orcaDispatchedTasks, orcaDispatchedTurnKeys } from './orcaChatAdapter'
-import { subscribeGlobalSeed, takeGlobalSeed } from './globalDispatch'
+import { readSharedGlobalDraft, subscribeGlobalSeed, subscribeSharedGlobalDraft, takeGlobalSeed, writeSharedGlobalDraft } from './globalDispatch'
 import type { MachineOperationContext } from '../../contracts/machineOperations'
 
-// Keep the transcript, Markdown parser and translation catalog off the board's first paint.
-const OrcaChatView = lazy(async () => ({ default: (await import('./OrcaChatTranscript')).OrcaChatView }))
+// Keep the transcript off the board's first paint, then resolve synchronously after idle preload (0ms blank slab).
+type OrcaChatViewComponent = typeof import('./OrcaChatTranscript').OrcaChatView
+let resolvedOrcaChatView: OrcaChatViewComponent | null = null
+let orcaChatPromise: Promise<{ default: OrcaChatViewComponent }> | null = null
+function preloadOrcaChatView() {
+  if (!orcaChatPromise) {
+    orcaChatPromise = import('./OrcaChatTranscript').then((mod) => {
+      resolvedOrcaChatView = mod.OrcaChatView
+      return { default: mod.OrcaChatView }
+    })
+  }
+  return orcaChatPromise
+}
+const LazyOrcaChatView = lazy(preloadOrcaChatView)
 
 function leaseKey(job: WorkItemDto['active_job']) {
   return job ? JSON.stringify([job.job_id, job.worker_id, job.attempts, job.fencing_token, job.job_state]) : null
@@ -68,15 +82,32 @@ export interface OrcaChatHostProps {
   readonly onClearSelection: () => void
   readonly children: React.ReactNode
   readonly layout?: 'float' | 'dock'
+  readonly desktop?: boolean
+  readonly boardFilter?: string
 }
 
 export function OrcaChatHost({
   runResultAction,
   state, transport, workLookupActivity, turnStatus, onSend, onAction, onOpenExecutors, onClose, onStop, onReconnect, selectedItem, onClearSelection, children,
-  layout = 'dock', globalOpen = false, onOpenTask, savePreference, todos,
+  layout = 'dock', globalOpen = false, onOpenTask, savePreference, todos, desktop, boardFilter = 'all',
 }: OrcaChatHostProps) {
   const [drafts] = useState(createChatDrafts)
   const [saving, setSaving] = useState(false)
+  // Preload transcript & composer off first paint so Centered Stage / Task Drawer open with 0ms blank slab
+  useEffect(() => {
+    if (import.meta.env.MODE === 'test' || typeof window === 'undefined') return
+    const run = () => {
+      void preloadOrcaChatView()
+      void import('./OrcaComposer')
+    }
+    const ric = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void }
+    if (typeof ric.requestIdleCallback === 'function') {
+      const id = ric.requestIdleCallback(run, { timeout: 500 })
+      return () => ric.cancelIdleCallback?.(id)
+    }
+    const timer = window.setTimeout(run, 200)
+    return () => window.clearTimeout(timer)
+  }, [])
   const todo = !selectedItem ? todos?.composer : undefined
   const [globalModel, setGlobalModel] = useState('')
   const [globalError, setGlobalError] = useState('')
@@ -128,6 +159,24 @@ export function OrcaChatHost({
     setCardWindow(previous => mergeChatMessages(scoped, previous.filter(m => ids.has(m.id))))
   }, [state.sessionId])
   const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    // Bidirectional coaxial draft sync between QuickDispatch floating capsule & Centered Stage
+    const initialShared = readSharedGlobalDraft()
+    if (initialShared && !drafts.read('global').text) {
+      drafts.update('global', { text: initialShared })
+    }
+    const unsubShared = subscribeSharedGlobalDraft((text) => {
+      if (drafts.read('global').text !== text) drafts.update('global', { text })
+    })
+    const unsubLocal = drafts.subscribe(() => {
+      writeSharedGlobalDraft(drafts.read('global').text)
+    })
+    return () => {
+      unsubShared()
+      unsubLocal()
+    }
+  }, [drafts])
 
   useEffect(() => {
     const append = (text: string) => {
@@ -366,6 +415,8 @@ export function OrcaChatHost({
   const timings = useMemo(() => orcaTurnTimings(dialogState, messages), [dialogState, messages])
   const working = timings.some((timing) => timing.workedSeconds === null)
   const open = !!selectedItem || globalOpen
+  useBodyFlag('globalStageOpen', showGlobal)
+  useBodyFlag('taskDrawerOpen', Boolean(selectedItem))
   const openDeliverables = useCallback(() => {
     const drawer = rootRef.current?.querySelector<HTMLElement>('[data-right-drawer="task"]')
     const brief = drawer?.querySelector<HTMLDetailsElement>('details.pivot-brief')
@@ -379,9 +430,8 @@ export function OrcaChatHost({
   }, [])
 
   const action = selectedItem && !state.paused && current ? resultAction(selectedItem, current) : null
-  const chat = (
-    <Suspense fallback={<SurfacePlaceholder variant="chat" compact label="正在加载对话…" className="task-chat-loading" />}>
-      <OrcaChatView key={`chat:${scope}`}
+  const ActiveChatView = resolvedOrcaChatView ?? LazyOrcaChatView
+  const chatNode = <ActiveChatView key={`chat:${scope}`}
         onOpenTask={selectedItem ? undefined : onOpenTask}
         composer={{ drafts: todo?.drafts ?? drafts, todo, connected: state.connected, choice, transport, scope, onReconnect, turnId: active?.turn_id,
           priority: selectedItem ? undefined : priority, machineOperation: selectedItem ? undefined : machineOperation }}
@@ -417,18 +467,24 @@ export function OrcaChatHost({
         onStop={active?.turn_id && onStop ? () => onStop(active.turn_id!) : undefined}
         onClose={selectedItem ? undefined : close}
       />
-    </Suspense>
-  )
+  const chat = resolvedOrcaChatView ? chatNode : <Suspense fallback={<SurfacePlaceholder variant="chat" compact label="正在加载对话…" className="task-chat-loading" />}>{chatNode}</Suspense>
+  const drawerMode = selectedItem ? 'task' : globalOpen ? 'global' : undefined
   return (
     <div ref={rootRef} data-peek-open={open || undefined} data-peek-layout={layout}
+      data-drawer-mode={drawerMode} data-drawer-active={drawerMode}
+      data-board-filter={boardFilter} data-desktop-board={desktop ? '' : undefined}
       data-task-board-docked={selectedItem && side !== 'terminal' && side !== 'diff' && layout === 'dock' ? '' : undefined}
       className="group/peek pivot-workspace flex min-h-0 flex-1 flex-row">
       <div data-peek-content="" inert={open && layout === 'float'}>
         {children}
       </div>
       <AnimatePresence>
+      {showGlobal ? (
+        <GlobalStageScrim key="global-scrim" onClose={onClose} />
+      ) : null}
       {selectedItem || globalOpen ? (
-        <BoardDock key="conversation" data-orca-chat-panel="" data-right-drawer={selectedItem ? 'task' : 'global'}
+        <BoardDock key="conversation" continuityTaskId={selectedItem?.id} data-orca-chat-panel="" data-right-drawer={selectedItem ? 'task' : 'global'}
+          data-has-drawer-frame={selectedItem ? 'true' : undefined}
           className="absolute z-30 flex flex-col [-webkit-app-region:no-drag] right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))] overflow-hidden rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border above-chat-launcher"
           onKeyDown={(event) => {
             // Desktop tasks also have focusable board controls outside this aside.
@@ -439,7 +495,7 @@ export function OrcaChatHost({
             dismissLayer(event.target as HTMLElement, event.currentTarget)
           }}
           role="dialog" aria-modal="false" aria-label={title}>
-          {selectedItem ? <TaskDrawerFrame span={side === 'flow' ? 'column' : side ? 'workspace' : 'none'}>
+          {selectedItem ? <TaskDrawerFrame span={side === 'flow' ? 'column' : side ? 'workspace' : 'none'} sidePane={side} initialLayout={layout === 'float' ? 'stack' : 'split'}>
             <TaskPanel gates={gates} key={scope} item={selectedItem} {...detailContext} workers={state.workers}
             sidePane={side} onSidePane={setSide} transport={transport} connected={state.connected} onClose={close}
             chatBlocked={Boolean(activeGateModel && !gateMinimized)}
@@ -479,6 +535,7 @@ export function OrcaChatHost({
         </BoardDock>
       ) : null}
       </AnimatePresence>
+      <CardShatterOverlay />
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import { Check, Copy } from 'lucide-react'
 import type { TaskEventDto, WalkerDto, WorkItemDto } from '../../contracts/api'
 import { eventLabel, formatClock } from '../../lib/labels'
-import ExecutorAgentIcon from '../settings/ExecutorAgentIcon'
+import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import {
   canOpenWorkspace, executorName, isActiveWalker, shortJobId, terminalTarget,
   walkerParentLabel, walkerTitle, workerActivity, workerKey, workerState,
@@ -78,8 +78,8 @@ export function TakeoverSessionCard({
         title={`${title} · #${shortJobId(row.job_id)}`}
         onClick={() => onSelect(key)}
       >
-        <span className="terminal-agent-tile" title={executorName(row)}>
-          <ExecutorAgentIcon executorClass={row.executor} size={20} />
+        <span className="terminal-agent-tile" title={executorName(row)} aria-label={executorName(row)} role="img">
+          <SuperAgentMark size={20} strokeWidth={1.9} />
         </span>
         <span className="terminal-session-copy">
           <span className="terminal-session-title-row">

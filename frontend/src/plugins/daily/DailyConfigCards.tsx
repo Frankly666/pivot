@@ -96,7 +96,7 @@ export function DailyLiveActivity({ status, startedAt, hasStreamText, offline }:
   const stepsId = useId()
   useEffect(() => {
     if (offline) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
+    const timer = setInterval(() => { if (!document.hidden) setNow(Date.now()) }, 1000)
     return () => clearInterval(timer)
   }, [offline])
   const base = startedAt && Number.isFinite(startedAt) ? startedAt : now

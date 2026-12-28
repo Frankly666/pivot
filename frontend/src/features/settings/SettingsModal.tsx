@@ -19,6 +19,7 @@ import { friendlyModelLabel } from './ExecutorAgentIcon'
 import { SettingsHeaderContext } from './settingsChrome'
 import { ReleaseStatus } from './ReleaseStatus'
 import { ReleaseUpdate } from './ReleaseUpdate'
+import { useBodyFlag } from '../../ui/surfaceState'
 
 const NAV_GROUPS = [{ id: 'personal', label: '个人' }, { id: 'workspace', label: '工作台' }]
 
@@ -121,6 +122,7 @@ export default function SettingsPage({
   readonly onPaneChange?: (pane: string) => void
 }) {
   const onboarding = useContext(AccessContext)
+  useBodyFlag('settingsMounted', true, 'html')
   const ordered = useSettingsPanes()
   const [activeId, setActiveId] = useState(() => ordered.find((p) => p.id === initialPane)?.id ?? ordered[0]?.id ?? '')
   const [query, setQuery] = useState('')

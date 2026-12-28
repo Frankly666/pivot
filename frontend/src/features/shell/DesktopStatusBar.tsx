@@ -1,5 +1,6 @@
 import { Suspense } from 'react'
-import { Layers, Sparkles } from 'lucide-react'
+import { Layers } from 'lucide-react'
+import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import type { ConsoleState } from '../../lib/store'
 import { useViews } from '../../registry/plugins'
 import type { ShellChrome } from '../../registry/types'
@@ -113,7 +114,7 @@ export function DesktopStatusBar({
           {showWorkerEntry && <span className="desktop-status__entry" aria-hidden="true">{onOpenSettingsPane ? '查看' : '未就绪'}</span>}
         </Item>
         <Item {...action} className="desktop-status__item desktop-status__model" title={`主脑默认模型 ${modelLabel}${hint}`}>
-          <Sparkles size={12.5} strokeWidth={1.6} aria-hidden="true" />
+          <SuperAgentMark size={13} strokeWidth={2.2} aria-hidden="true" />
           <span className="desktop-status__label">主脑默认模型</span>
           <bdi>{modelLabel}</bdi>
         </Item>

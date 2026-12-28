@@ -87,13 +87,17 @@
 }
 
 /* One focus ring: same width and colour everywhere; clipped surfaces draw it inset. */
-.sa41-shell[data-pivot-shell] :where(button, a, input, textarea, select, summary, [role='button'], [role='tab'], [tabindex]):focus-visible {
+.sa41-shell[data-pivot-shell] :where(button, a, input, textarea, select, summary, [role='button'], [role='tab'], [tabindex]:not([tabindex='-1'])):focus-visible {
   outline: var(--p2-focus-width) solid var(--p2-ring);
   outline-offset: var(--p2-focus-offset);
   box-shadow: none;
 }
 
-.sa41-shell[data-pivot-shell] :is(.mc-rail, .mc-panel, .mc-page-header, .desktop-status, .mc-display) :is(button, a, input, textarea, select, summary, [role='button'], [tabindex]):focus-visible {
+.sa41-shell[data-pivot-shell] :is(h1, h2, h3, [tabindex='-1']):focus {
+  outline: none;
+}
+
+.sa41-shell[data-pivot-shell] :is(.mc-rail, .mc-panel, .mc-page-header, .desktop-status, .mc-display) :is(button, a, input, textarea, select, summary, [role='button'], [tabindex]:not([tabindex='-1'])):focus-visible {
   outline: var(--p2-focus-width) solid var(--p2-ring);
   outline-offset: -2px;
   box-shadow: none;
@@ -107,10 +111,7 @@
 
 .sa41-shell[data-pivot-shell] :where(button, a, [role='button']) {
   -webkit-tap-highlight-color: transparent;
-  transition: color var(--p2-response) var(--p2-ease),
-    background-color var(--p2-response) var(--p2-ease),
-    border-color var(--p2-response) var(--p2-ease),
-    box-shadow var(--p2-response) var(--p2-ease);
+  transition: color var(--p2-response) var(--p2-ease), background-color var(--p2-response) var(--p2-ease), border-color var(--p2-response) var(--p2-ease);
 }
 
 .sa41-shell[data-pivot-shell] :where(button, [role='button']):disabled { cursor: not-allowed; }

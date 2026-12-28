@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, type ComponentPropsWithoutRef } from 'react'
 import { usePresence } from 'motion/react'
 import { useReduceMotion } from './boardMotion'
 import { dockTiming, mix, reflowRows } from './dockGeometry'
+import { runGlobalStageFlip, runTaskDrawerFlip } from './cardContinuity'
 import './boardDock.css'
 
 function measure(list: HTMLElement) {
@@ -81,12 +82,14 @@ function capture(page: HTMLElement, viewport: HTMLElement, space: number, openin
 
 /** Keep only the original drawer present while it exits. It immediately
  * stops receiving focus/input. No copy of chat contents or task state. */
-export function BoardDock(props: ComponentPropsWithoutRef<'aside'>) {
+export function BoardDock({ continuityTaskId, ...props }: ComponentPropsWithoutRef<'aside'> & { readonly continuityTaskId?: string }) {
   const [present, remove] = usePresence()
   const reduce = useReduceMotion()
   const panel = useRef<HTMLElement>(null)
   const progress = useRef(0)
   const selection = useRef<HTMLElement | null>(null)
+  const lastTaskId = useRef<string | undefined>(continuityTaskId)
+  if (continuityTaskId) lastTaskId.current = continuityTaskId
   useLayoutEffect(() => {
     const node = panel.current
     const root = node?.closest<HTMLElement>('.pivot-workspace')
@@ -96,16 +99,59 @@ export function BoardDock(props: ComponentPropsWithoutRef<'aside'>) {
     const viewport = page.querySelector<HTMLElement>('.board:not([data-mission-filter="all"]) .col__scroll')
     if (present) selection.current = viewport?.querySelector('[data-peeked=true]') ?? null
     const desktop = matchMedia('(min-width: 768px)').matches
+    const reducedNow = reduce || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches
+      || document.documentElement.dataset.reducedMotion === 'true'
     const finish = () => {
       progress.current = target
+      if (!present && root.dataset.drawerActive === node.dataset.rightDrawer && !root.dataset.drawerMode) {
+        delete root.dataset.drawerActive
+      }
       // AnimatePresence records exiting keys in its parent layout effect.
       // A zero-frame reversal must wait for that commit before removal.
       if (!present) queueMicrotask(() => { if (node.inert) remove?.() })
     }
+    if (!present && node.dataset.rightDrawer) {
+      root.dataset.drawerActive = node.dataset.rightDrawer
+    }
+    // Episode 015 · Shared-Element FLIP Continuity for Centered Global Super Agent Stage
+    if (node.dataset.rightDrawer === 'global') {
+      if (reducedNow || typeof node.animate !== 'function') {
+        if (present) progress.current = 1
+        else finish()
+        return
+      }
+      const revealTimer = !present ? window.setTimeout(() => {
+        if (root.dataset.drawerActive === 'global' && !root.dataset.drawerMode) delete root.dataset.drawerActive
+      }, 265) : 0
+      const cleanup = runGlobalStageFlip(
+        node, page, present, desktop,
+        () => { progress.current = 1 },
+        () => {
+          progress.current = 0
+          if (root.dataset.drawerActive === 'global' && !root.dataset.drawerMode) delete root.dataset.drawerActive
+          if (node.inert) remove?.()
+        },
+      )
+      return () => {
+        if (revealTimer) clearTimeout(revealTimer)
+        cleanup()
+      }
+    }
+
+    // Episode 015 · Shared-Element FLIP Continuity for Clicked Card -> Task Drawer
+    if (node.dataset.rightDrawer === 'task' && (!viewport || !desktop) && !reducedNow && typeof node.animate === 'function'
+      && root.querySelectorAll('[data-board-drawer]').length <= 1) {
+      const cleanup = runTaskDrawerFlip(
+        node, page, lastTaskId.current, present, desktop, progress.current === 1,
+        () => { progress.current = 1 },
+        finish,
+      )
+      if (cleanup !== false) return cleanup
+    }
     // Switching between the main drawer and a session question must not
     // create a second animation controlling the same board.
     if (root.querySelectorAll('[data-board-drawer]').length > 1 ||
-        progress.current === target || reduce || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        progress.current === target || reducedNow || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) {
       if (desktop && viewport && present) keepInView(viewport, selection.current)
       finish()
       return
@@ -114,7 +160,9 @@ export function BoardDock(props: ComponentPropsWithoutRef<'aside'>) {
     const drawerFrame = node.querySelector<HTMLElement>('[data-task-drawer-frame]')
     const slideSpace = Math.max(space, (drawerFrame?.getBoundingClientRect().width ?? 0) + (desktop ? 8 : 0))
     const grid = desktop && viewport ? capture(page, viewport, space, present, selection.current) : null
-    const duration = grid?.wraps ? 365 : 255
+    const continuity = grid && runTaskDrawerFlip(node,page,lastTaskId.current,present,desktop,false,
+      () => { progress.current = 1 }, finish)
+    const duration = grid ? (present ? 660 : 460) : 255
     const start = performance.now(), from = progress.current
     let frame = 0, released = false
     const clear = () => {
@@ -129,7 +177,7 @@ export function BoardDock(props: ComponentPropsWithoutRef<'aside'>) {
     }
     function settle() {
       clear()
-      finish()
+      if (!continuity) finish()
     }
     // A different live projection, a new viewport or navigation takes
     // precedence over animation of a now-outdated card geometry.
@@ -144,12 +192,79 @@ export function BoardDock(props: ComponentPropsWithoutRef<'aside'>) {
       progress.current = t
       if (t === target || document.documentElement.dataset.reducedMotion === 'true') { settle(); return }
       const { slide } = dockTiming(t, !!grid?.wraps, false)
-      node!.style.transform = 'translate3d(' + slideSpace * (1 - slide) + 'px,0,0)'
+      if (!continuity) node!.style.transform = 'translate3d(' + slideSpace * (1 - slide) + 'px,0,0)'
       grid?.draw(t)
       frame = requestAnimationFrame(tick)
     }
     tick(start)
-    return clear
-  }, [present, reduce, remove])
+    return () => { clear(); if (continuity) continuity() }
+  }, [present, reduce, remove, !!continuityTaskId])
   return <aside {...props} ref={panel} data-board-drawer="" inert={!present} aria-hidden={!present || undefined} />
+}
+
+/** Synchronized scrim that fades out at t = 0ms in lockstep with the collapsing global stage. */
+export function GlobalStageScrim({ onClose }: { readonly onClose: () => void }) {
+  const [present, remove] = usePresence()
+  const reduce = useReduceMotion()
+  const ref = useRef<HTMLDivElement>(null)
+  const lastOpacity = useRef(0)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const reducedNow = reduce || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches
+      || document.documentElement.dataset.reducedMotion === 'true'
+    if (present) {
+      el.style.removeProperty('pointer-events')
+      if (reducedNow || typeof el.animate !== 'function') {
+        lastOpacity.current = 1
+        el.style.opacity = '1'
+        return
+      }
+      el.style.willChange = 'opacity'
+      const anim = el.animate([{ opacity: lastOpacity.current }, { opacity: 1 }], {
+        duration: 240, delay: lastOpacity.current > 0 ? 0 : 110, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both',
+      })
+      const done = () => {
+        lastOpacity.current = 1
+        el.style.opacity = '1'
+        el.style.removeProperty('will-change')
+      }
+      anim.onfinish = done
+      const timer = window.setTimeout(done, 410)
+      return () => {
+        lastOpacity.current = parseFloat(getComputedStyle(el).opacity) || 0
+        clearTimeout(timer)
+        anim.cancel()
+        el.style.removeProperty('will-change')
+      }
+    }
+    el.style.pointerEvents = 'none'
+    if (reducedNow || typeof el.animate !== 'function') {
+      queueMicrotask(() => remove?.())
+      return
+    }
+    const from = lastOpacity.current
+    el.style.willChange = 'opacity'
+    const anim = el.animate([{ opacity: from }, { opacity: 0 }], {
+      duration: 210, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards',
+    })
+    let finished = false
+    const done = () => {
+      if (finished) return
+      finished = true
+      lastOpacity.current = 0
+      clearTimeout(timer)
+      el.style.removeProperty('will-change')
+      remove?.()
+    }
+    anim.onfinish = done
+    const timer = window.setTimeout(done, 270)
+    return () => {
+      lastOpacity.current = parseFloat(getComputedStyle(el).opacity) || 0
+      clearTimeout(timer)
+      anim.cancel()
+      el.style.removeProperty('will-change')
+    }
+  }, [present, reduce, remove])
+  return <div ref={ref} className="global-stage-scrim" role="presentation" aria-hidden="true" onClick={onClose} />
 }

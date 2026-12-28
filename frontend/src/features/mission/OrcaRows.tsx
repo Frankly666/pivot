@@ -54,7 +54,7 @@ export function OrcaWorkingStatus({ startedAt, workedSeconds, expanded, onToggle
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (workedSeconds != null || disconnected) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
+    const timer = setInterval(() => { if (!document.hidden) setNow(Date.now()) }, 1000)
     return () => clearInterval(timer)
   }, [workedSeconds, disconnected])
   const elapsed = workedSeconds == null ? Math.max(0, Math.floor((now - (startedAt ?? now)) / 1000)) : 0

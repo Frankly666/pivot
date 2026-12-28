@@ -4,7 +4,8 @@ import { KernelTransport, TransportError, type NavigationOrder } from '../lib/tr
 
 const api = new KernelTransport()
 const LOCAL_KEY = 'pivot2.navigation.v1'
-export const PHONE_SLOTS = 4
+export const PHONE_SLOTS = 2
+export const DESKTOP_SLOTS = 4
 
 /** Render only registered IDs. A temporarily absent plugin keeps its place on save. */
 export function ordered<T extends { id: string }>(items: T[], saved: string[]) {

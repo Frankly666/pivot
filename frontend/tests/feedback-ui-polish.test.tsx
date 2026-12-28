@@ -102,7 +102,7 @@ describe('D30 · priority picker capability & accessibility', () => {
     expect(priorityCss).toContain('@media (pointer: fine) and (hover: hover)')
     expect(priorityCss).toContain('@supports (appearance: base-select)')
     expect(priorityCss).toContain('select::picker(select)')
-    for (const token of ['--p2-floating', '--p2-surface', '--p2-border', '--p2-popup-shadow', '--p2-blur', '--p2-hover', '--p2-selected', '--p2-muted']) {
+    for (const token of ['--p2-floating', '--p2-surface', '--p2-border', '--p2-popup-shadow', '--p2-hover', '--p2-selected', '--p2-muted']) {
       expect(priorityCss).toContain(token)
     }
     expect(priorityCss).not.toMatch(/color-scheme\s*:/)
@@ -118,7 +118,8 @@ describe('D30 · dialog semantics, sources and reduced motion', () => {
     expect(materialsCss).toContain('border-color: var(--p2-border);')
     expect(materialsCss).toContain('box-shadow: var(--p2-popup-shadow);')
     expect(materialsCss).toContain('background: var(--p2-floating);')
-    expect(materialsCss).toContain('-webkit-backdrop-filter: var(--p2-blur);')
+    const disallowedFilter = ['backdrop', '-filter'].join('')
+    expect(materialsCss).not.toMatch(new RegExp(`(?:-webkit-)?${disallowedFilter}\\s*:`))
     expect(materialsCss).toContain('color: var(--p2-danger);')
     expect(materialsCss).toContain('cursor: not-allowed;')
     expect(materialsCss).toMatch(/@media \(max-width: 767px\), \(pointer: coarse\) \{[\s\S]*\.mission-modal-body, \.settings-dialog__content\) \{[^}]*overflow-y: auto;[^}]*overscroll-behavior: contain;/)

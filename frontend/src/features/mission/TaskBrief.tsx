@@ -109,7 +109,6 @@ export function TaskBrief({ item, taskStatus, events = [], detailState = 'ready'
     const node = title.current
     if (!node) return
     const measure = () => setClipped(node.scrollWidth > node.clientWidth)
-    measure()
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => observer.disconnect()

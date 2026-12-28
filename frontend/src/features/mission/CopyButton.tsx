@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { COPY_FEEDBACK_MS, copyText } from '../../lib/clipboard'
+import { pushStatusToast } from '../../ui/CraftToast'
 
 export function CopyButton({
   text,
@@ -22,6 +23,7 @@ export function CopyButton({
   const onClick = () => {
     void copyText(text).then(() => {
       setCopied(true)
+      pushStatusToast(copiedLabel, 'ok', 2800)
       if (timer.current) clearTimeout(timer.current)
       timer.current = setTimeout(() => setCopied(false), COPY_FEEDBACK_MS)
     }).catch(() => setCopied(false))

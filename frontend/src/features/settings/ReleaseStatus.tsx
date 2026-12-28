@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { AlertCircle, RefreshCw } from 'lucide-react'
 import { requestRelease } from '../../lib/transport'
+import { useFullTurnSpin } from '../../ui/waitingMotion'
 import './release-status.css'
 
 interface Identity {
@@ -76,6 +77,7 @@ export function ReleaseStatusPanel({ preview, webBuild, failed = false, loading 
   const heading = useId()
   const panel = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
+  const retrySpin = useFullTurnSpin(loading, 640)
   const checkedLabel = preview.checked_at
     ? new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(preview.checked_at))
     : undefined
@@ -87,8 +89,8 @@ export function ReleaseStatusPanel({ preview, webBuild, failed = false, loading 
         : preview.state === 'blocked' ? '暂不可更新'
           : preview.state === 'unconfigured' ? '未配置检查' : '尚未检查'
   const tone = preview.state === 'current' ? 'ok'
-    : preview.state === 'available' ? 'wait'
-      : preview.state === 'blocked' || failed ? 'danger' : 'neutral'
+    : preview.state === 'available' || failed ? 'wait'
+      : preview.state === 'blocked' ? 'danger' : 'neutral'
   return (
     <div className="pivot-release p2-release" data-state={failed ? 'failed' : preview.state} aria-label="Pivot 版本">
       <span className="p2-release__identity-line">
@@ -103,8 +105,8 @@ export function ReleaseStatusPanel({ preview, webBuild, failed = false, loading 
         {note}
       </span>
       {failed && onRetry && (
-        <button type="button" className="p2-release__retry" onClick={onRetry}>
-          <RefreshCw size={16} aria-hidden="true" />重试
+        <button type="button" className="p2-release__retry" onClick={() => { retrySpin.trigger(); onRetry() }}>
+          <RefreshCw size={16} className={retrySpin.spinning ? 'craft-spin-turn' : undefined} aria-hidden="true" />重试
         </button>
       )}
       {showDetails && (

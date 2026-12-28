@@ -6,7 +6,7 @@
  * 本清单只记录出处与逐字口径，不新增状态、文案、动效或审美。
  */
 /** One vertical 280 column (进行中 / 待你处理 / 已归档). 已完成 lives in BoardArchiveFold below the board. */
-import { useRef, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { memo, useMemo, useRef, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { ChevronDown, Archive, GripVertical, Inbox, CircleDashed, CircleDot, CircleCheck, LoaderCircle } from 'lucide-react'
 import type { GateDto, WorkItemDto } from '../../contracts/api'
 import { MissionCard, type MissionCardProps } from './MissionCard'
@@ -33,6 +33,7 @@ type HeadGesture = {
 export interface MissionBoardColumnProps {
   readonly desktop?: boolean
   readonly onPriority?: MissionCardProps['onPriority']
+  readonly onArchive?: MissionCardProps['onArchive']
   readonly section: ColumnSection | BucketSection
   readonly draftList?: ReactNode
   readonly draftsReady?: boolean
@@ -50,6 +51,9 @@ export interface MissionBoardColumnProps {
   readonly onGripPointerUp?: (event: ReactPointerEvent<HTMLButtonElement>) => void
   readonly onGripKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void
   readonly onGripFocus?: () => void
+  readonly onStartColumnDrag?: (id: MissionBoardColumnId, event: ReactPointerEvent<HTMLElement>) => void
+  readonly onColumnKeyDown?: (id: MissionBoardColumnId, event: ReactKeyboardEvent<HTMLButtonElement>) => void
+  readonly onColumnFocus?: (id: MissionBoardColumnId) => void
   /** Folded to the column head: the card list is not rendered. Only 已归档 uses it. */
   readonly collapsed?: boolean
   /** Given → the head toggles the fold on a click that was not a drag. */
@@ -59,9 +63,10 @@ export interface MissionBoardColumnProps {
   readonly peekedId?: string | null
 }
 
-function CardStack({ desktop, items, gates, connected, onOpenDetail, onOpenGate, onPriority, peekedId }: {
+function CardStack({ desktop, items, gates, connected, onOpenDetail, onOpenGate, onPriority, onArchive, peekedId }: {
   readonly desktop?: boolean
   readonly onPriority?: MissionCardProps['onPriority']
+  readonly onArchive?: MissionCardProps['onArchive']
   readonly items: readonly WorkItemDto[]
   readonly gates: readonly GateDto[]
   readonly connected: boolean
@@ -81,6 +86,7 @@ function CardStack({ desktop, items, gates, connected, onOpenDetail, onOpenGate,
             onOpenDetail={onOpenDetail}
             onOpenGate={onOpenGate}
             onPriority={onPriority}
+            onArchive={onArchive}
             peeked={peekedId === item.id}
           />
         ))}
@@ -100,23 +106,23 @@ function asColumnSection(section: ColumnSection | BucketSection): ColumnSection 
   }
 }
 
-export function MissionBoardColumn({
+export const MissionBoardColumn = memo(function MissionBoardColumn({
   desktop, section: rawSection, gates, connected, draftList, draftsReady = true, archiveCollapsed, toggleArchive, single,
   focused = false, dragging = false, dropTarget = false,
-  onHeadPointerDown,
-  onGripPointerDown, onGripPointerMove, onGripPointerUp, onGripKeyDown, onGripFocus,
+  onHeadPointerDown, onGripPointerDown, onGripPointerMove, onGripPointerUp, onGripKeyDown, onGripFocus,
+  onStartColumnDrag, onColumnKeyDown, onColumnFocus,
   collapsed = false, onToggleCollapsed,
-  onOpenDetail, onOpenGate, onPriority, peekedId = null,
+  onOpenDetail, onOpenGate, onPriority, onArchive, peekedId = null,
 }: MissionBoardColumnProps) {
   const section = asColumnSection(rawSection)
   const active = section.bucket === 'attention' || section.bucket === 'running'
-  const ordered = [...section.items].sort(active ? byActivePriority : byUpdatedDesc)
-  const other = section.other && [...section.other].sort(byActivePriority)
-  const archived = section.includeArchive ? [...section.archived.items].sort(byUpdatedDesc) : []
+  const ordered = useMemo(() => [...section.items].sort(active ? byActivePriority : byUpdatedDesc), [section.items, active])
+  const other = useMemo(() => section.other && [...section.other].sort(byActivePriority), [section.other])
+  const archived = useMemo(() => section.includeArchive ? [...section.archived.items].sort(byUpdatedDesc) : [], [section.includeArchive, section.archived.items])
   const failed = archived.filter(item => item.state === 'failed').length
   const known = section.id === 'todo' ? draftsReady : connected
   const empty = known && !section.count && !other?.length && !archived.length
-  const stack = { desktop, gates, connected, onOpenDetail, onOpenGate, onPriority, peekedId }
+  const stack = { desktop, gates, connected, onOpenDetail, onOpenGate, onPriority, onArchive, peekedId }
   const title = section.title
   const count = boardTrackCount(section)
   const Glyph = trackGlyph[section.id]
@@ -167,7 +173,7 @@ export function MissionBoardColumn({
       <header
         className={`col__head${!single ? ' is-draggable' : ''}`}
         title={single ? undefined : '拖动调整列顺序 · Alt+方向键换序'}
-        onPointerDown={!single ? onHeadPointerDown : undefined}
+        onPointerDown={!single ? (onHeadPointerDown ?? (onStartColumnDrag ? (e) => onStartColumnDrag(section.id, e) : undefined)) : undefined}
       >
         <div
           className="col__heading gap-2"
@@ -193,12 +199,12 @@ export function MissionBoardColumn({
               title={single ? undefined : '拖动调整列顺序 · Alt+方向键换序 · Esc 取消'}
               data-focused={focused ? 'true' : undefined}
               aria-expanded={onToggleCollapsed ? !collapsed : undefined}
-              onPointerDown={onGripPointerDown}
+              onPointerDown={onGripPointerDown ?? (onStartColumnDrag ? (e) => onStartColumnDrag(section.id, e) : undefined)}
               onPointerMove={onGripPointerMove}
               onPointerUp={onGripPointerUp}
               onPointerCancel={onGripPointerUp}
-              onKeyDown={onGripKeyDown}
-              onFocus={onGripFocus}
+              onKeyDown={onGripKeyDown ?? (onColumnKeyDown ? (e) => onColumnKeyDown(section.id, e) : undefined)}
+              onFocus={onGripFocus ?? (onColumnFocus ? () => onColumnFocus(section.id) : undefined)}
             >
               <Glyph data-mc="status-icon" size={16} aria-hidden />
             </button>
@@ -242,7 +248,7 @@ export function MissionBoardColumn({
       </div>}
     </section>
   )
-}
+})
 
 function byUpdatedDesc(a: WorkItemDto, b: WorkItemDto): number {
   return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()

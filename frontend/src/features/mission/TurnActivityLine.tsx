@@ -96,7 +96,7 @@ function useTick(active: boolean) {
   useEffect(() => {
     if (!active) return
     setNow(Date.now())
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    const timer = window.setInterval(() => { if (!document.hidden) setNow(Date.now()) }, 1000)
     return () => window.clearInterval(timer)
   }, [active])
   return now
@@ -204,8 +204,8 @@ export function WorkerProgressLine({ messages, startedAt }: {
 }) {
   const [open, setOpen] = useState(false)
   const panelId = useId()
-  const now = useTick(true)
   const steps = messages.flatMap(m => m.event ? [{ id: m.id, event: m.event, ...humanizeProcessEvent(m.event) }] : [])
+  const now = useTick(steps.length > 0)
   if (!steps.length) return null
   const latest = steps.at(-1)!
   const base = startedAt && Number.isFinite(startedAt) ? startedAt : (messages[0]?.timestamp || now)

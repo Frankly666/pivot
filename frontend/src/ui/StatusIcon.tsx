@@ -31,7 +31,8 @@ const GLYPHS = {
 
 export function StatusIcon({ kind }: { readonly kind: StatusKind }) {
   const Glyph = GLYPHS[kind]
-  return <Glyph className="status-icon" data-status={kind} size={12} strokeWidth={1.8} aria-hidden="true" />
+  const icon = <Glyph className="status-icon" data-status={kind} size={12} strokeWidth={1.8} aria-hidden="true" />
+  return kind === 'running' ? <span className="status-icon-spin" aria-hidden="true">{icon}</span> : icon
 }
 
 /** Short official state word shown next to the glyph. */

@@ -5,6 +5,8 @@ import type { TaskPriority, WorkItemDto } from '../../contracts/api'
 import { uid } from '../../lib/ids'
 import type { ConsoleDispatch } from '../../registry/types'
 import { isSessionGateCard } from './sessionGates'
+import { triggerOptimisticShake } from '../../ui/waitingMotion'
+import { highlightOption, usePopupRef } from '../../ui/usePopupMotion'
 import './priority.css'
 
 const levels = [0, 1, 2, 3] as const
@@ -41,6 +43,7 @@ export function PriorityPicker({ label, value, automatic, onChange, disabled, bu
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState<number | null>(null)
   const [placement, setPlacement] = useState<{ left: number; top: number; width: number; maxHeight: number; flip: boolean } | null>(null)
+  const popup = usePopupRef(triggerRef,menuRef)
   const typed = useRef({ at: 0, text: '' })
   const options = automatic ? [undefined, ...levels] as const : levels
   const selected = options.findIndex(level => level === value)
@@ -129,8 +132,9 @@ export function PriorityPicker({ label, value, automatic, onChange, disabled, bu
       event.preventDefault()
     }
   }
-  const menu = open && placement ? <div ref={menuRef} id={id} className="priority-menu" data-flip={placement.flip ? 'true' : undefined} role="listbox" aria-label={label}
-    onKeyDown={onMenuKey} style={{ position: 'fixed', left: placement.left, top: placement.top, width: placement.width, maxHeight: placement.maxHeight, transform: placement.flip ? 'translateY(-100%)' : undefined }}>
+  const menu = open && placement ? <div ref={popup} id={id} className="priority-menu"
+    onPointerMove={e=>highlightOption(e.currentTarget,e.target)} onFocus={e=>highlightOption(e.currentTarget,e.target)} data-flip={placement.flip ? 'true' : undefined} role="listbox" aria-label={label}
+    onClick={event => event.stopPropagation()} onKeyDown={onMenuKey} style={{ position: 'fixed', left: placement.left, top: placement.top, width: placement.width, maxHeight: placement.maxHeight, transform: placement.flip ? 'translateY(-100%)' : undefined }}>
     {options.map((level, index) => <button key={level ?? 'auto'} type="button" role="option" data-index={index} tabIndex={-1}
       data-priority={level ?? 'auto'} aria-selected={index === current} onClick={() => choose(index)}>
       <PriorityIcon priority={level ?? 'auto'} /><span>{level === undefined ? '自动（由系统判断）' : `P${level} ${names[level]}`}</span>
@@ -173,6 +177,7 @@ export function TaskPriorityEditor({ desktop, item, connected, save }: {
   const [failure, setFailure] = useState<TaskPriority>()
   const pending = useRef(false)
   const attempt = useRef<{ level: TaskPriority; id: string } | null>(null)
+  const wrapRef = useRef<HTMLSpanElement>(null)
   if (isSessionGateCard(item.id)) return null
   const priority = levels.find(p => p === item.priority)
   if (priority === undefined) return null
@@ -196,13 +201,15 @@ export function TaskPriorityEditor({ desktop, item, connected, save }: {
       attempt.current = null
     } catch {
       setFailure(level)
+      // Episode 017 · Optimistic update failure: 6px horizontal shake on the task card + inline retry
+      triggerOptimisticShake(wrapRef.current?.closest<HTMLElement>('.card__underlay') ?? wrapRef.current)
     } finally {
       pending.current = false
       setBusy(false)
     }
   }
-  return <>
+  return <span ref={wrapRef} className="contents">
     <PriorityPicker label={'调整优先级：' + item.goal} value={priority} onChange={change} disabled={!connected} busy={busy} />
     {failure !== undefined && failure !== priority && <span className="priority-failure" role="alert">保存失败，请重选</span>}
-  </>
+  </span>
 }

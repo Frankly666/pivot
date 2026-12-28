@@ -281,7 +281,7 @@
   background: var(--trace-surface);
   color: var(--trace-muted);
   cursor: pointer;
-  transition: box-shadow var(--p2-response, 145ms) var(--p2-ease, ease);
+  transition: border-color 140ms var(--p2-ease, ease);
 }
 .trace-node svg { width: 12px; height: 12px; }
 .trace-node[data-node-tone='active'] { color: var(--trace-accent); border-color: color-mix(in srgb, var(--trace-accent) 42%, transparent); }

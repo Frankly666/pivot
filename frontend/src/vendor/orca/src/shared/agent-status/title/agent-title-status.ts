@@ -272,7 +272,7 @@ function computeAgentStatusFromTitle(title: string): AgentStatus | null {
     return piStateStatus
   }
 
-  // DSH uses Gemini's ✦ working glyph at rest; ignore it here. DSH braille covers active spinners and hooks remain authoritative.
+  // DSH uses Gemini's working glyph at rest; ignore it here. DSH braille covers active spinners and hooks remain authoritative.
   if (!isDshTerminalTitle(title)) {
     const geminiGlyphStatus = leadingGeminiGlyphStatus(title)
     if (geminiGlyphStatus) {

@@ -6,10 +6,10 @@ const entries = slots.map(id => ({ id }))
 const visible = (ids: string[]) => ordered(entries, ids).map(item => item.id)
 
 describe('synchronized rail order', () => {
-  it('uses the first four for phone shortcuts and keeps More out of the sortable IDs', () => {
-    expect(PHONE_SLOTS).toBe(4)
-    expect(visible([]).slice(0, PHONE_SLOTS)).toEqual(['work', 'chat', 'screen:plugins', 'magpie'])
-    expect(visible([]).slice(PHONE_SLOTS)).toEqual(['screen:schedules', 'action:feedback', 'settings'])
+  it('uses the first two for phone shortcuts (3 options with More) and keeps More out of the sortable IDs', () => {
+    expect(PHONE_SLOTS).toBe(2)
+    expect(visible([]).slice(0, PHONE_SLOTS)).toEqual(['work', 'chat'])
+    expect(visible([]).slice(PHONE_SLOTS)).toEqual(['screen:plugins', 'magpie', 'screen:schedules', 'action:feedback', 'settings'])
     expect(visible(['more', 'chat', 'chat', 'screen:not-installed'])).toEqual(['chat', 'work', ...slots.slice(2)])
   })
 

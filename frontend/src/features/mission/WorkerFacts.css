@@ -26,7 +26,7 @@
   font-size: 13px;
   line-height: 1.45;
   text-align: left;
-  transition: background 150ms var(--p2-ease, ease), border-color 150ms var(--p2-ease, ease), box-shadow 150ms var(--p2-ease, ease), transform 130ms var(--p2-spring, ease);
+  transition: background 150ms var(--p2-ease, ease), border-color 150ms var(--p2-ease, ease), transform 130ms var(--p2-spring, ease);
 }
 [data-orca-chat-panel] [data-native-chat-subagent-run] .pivot-roster > span {
   display: -webkit-box;
@@ -265,7 +265,7 @@
 }
 [data-orca-chat-panel] .turn-activity__chevron {
   opacity: 0.72;
-  transition: transform 145ms var(--p2-ease, ease);
+  transition: transform 180ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 [data-orca-chat-panel] .turn-activity[data-open] .turn-activity__chevron {
   transform: rotate(90deg);
@@ -278,9 +278,9 @@
 }
 [data-orca-chat-panel] .turn-activity__timer {
   flex: none;
+  color: var(--p2-muted);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
-  opacity: 0.72;
 }
 [data-orca-chat-panel] .turn-activity__body {
   display: flex;
@@ -288,8 +288,9 @@
   gap: 6px;
   margin: 0 0 2px 8px;
   padding: 2px 0 2px 12px;
-  border-left: 1px solid var(--p2-divider, var(--p2-border, var(--ds-border)));
+  border-left: 1.5px solid color-mix(in srgb, var(--p2-accent) 26%, var(--p2-divider, var(--p2-border)));
   min-width: 0;
+  animation: turn-body-in 180ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
 }
 [data-orca-chat-panel] .turn-activity__steps {
   list-style: none;
@@ -309,10 +310,27 @@
   font-size: 12.5px;
   line-height: 1.45;
   color: var(--p2-muted, var(--chat-foreground-faint));
+  animation: turn-step-in 170ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+[data-orca-chat-panel] .turn-activity__step:nth-child(2) { animation-delay: 30ms; }
+[data-orca-chat-panel] .turn-activity__step:nth-child(3) { animation-delay: 60ms; }
+[data-orca-chat-panel] .turn-activity__step:nth-child(4) { animation-delay: 90ms; }
+[data-orca-chat-panel] .turn-activity__step:nth-child(n + 5) { animation-delay: 115ms; }
+@keyframes turn-body-in {
+  from { opacity: 0; transform: translate3d(0, -3px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes turn-step-in {
+  from { opacity: 0; transform: translate3d(0, 4px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 [data-orca-chat-panel] .turn-activity__step > svg { flex: none; opacity: 0.8; }
 [data-orca-chat-panel] .turn-activity__step[data-status='running'] {
   color: var(--p2-ink, var(--chat-foreground));
+}
+[data-orca-chat-panel] .turn-activity__step[data-status='running'] > svg {
+  color: var(--p2-accent);
+  opacity: 1;
 }
 [data-orca-chat-panel] .turn-activity__step[data-status='error'],
 [data-orca-chat-panel] .turn-activity__step[data-tone='danger'] {
@@ -344,39 +362,39 @@
 }
 [data-orca-chat-panel] .turn-activity__head:has(.turn-activity__label[data-live]) {
   padding: 5px 12px 5px 9px;
-  border-color: color-mix(in srgb, var(--p2-border) 84%, transparent);
-  background: var(--p2-glass-pill, var(--p2-subtle));
+  border-color: color-mix(in srgb, var(--p2-border) 88%, transparent);
+  background: var(--p2-surface);
   box-shadow: var(--p2-card-shadow);
-  -webkit-backdrop-filter: var(--p2-glass-blur-soft, none);
-  backdrop-filter: var(--p2-glass-blur-soft, none);
 }
 [data-orca-chat-panel] .turn-activity__head:has(.turn-activity__label[data-live]) .turn-activity__spin {
   color: var(--p2-accent);
 }
 @media (prefers-reduced-motion: no-preference) {
-  [data-orca-chat-panel] .turn-activity__label[data-live] {
-    background: linear-gradient(100deg, var(--p2-shimmer-a, var(--p2-muted)) 0%, var(--p2-shimmer-a, var(--p2-muted)) 35%, var(--p2-shimmer-b, var(--p2-ink)) 50%, var(--p2-shimmer-a, var(--p2-muted)) 65%, var(--p2-shimmer-a, var(--p2-muted)) 100%);
-    background-size: 240% 100%;
+  :root:not([data-reduced-motion='true']) [data-orca-chat-panel] .turn-activity__label[data-live] {
+    background: linear-gradient(105deg, var(--p2-shimmer-a, var(--p2-muted)) 0%, var(--p2-shimmer-a, var(--p2-muted)) 34%, var(--p2-shimmer-b, var(--p2-ink)) 50%, var(--p2-shimmer-a, var(--p2-muted)) 66%, var(--p2-shimmer-a, var(--p2-muted)) 100%);
+    background-size: 260% 100%;
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
     font-weight: 550;
-    animation: turn-label-shimmer 2.1s linear infinite;
+    animation: turn-label-shimmer 2.2s linear infinite;
   }
-  [data-orca-chat-panel] .turn-activity__spin {
+  :root:not([data-reduced-motion='true']) [data-orca-chat-panel] .turn-activity__spin {
     animation: turn-spin 0.9s linear infinite;
   }
-  @keyframes turn-label-shimmer { 0% { background-position: 120% 0; } 100% { background-position: -120% 0; } }
+  @keyframes turn-label-shimmer { 0% { background-position: 130% 0; } 100% { background-position: -130% 0; } }
   @keyframes turn-spin { to { transform: rotate(360deg); } }
 }
 [data-orca-chat-panel] [data-native-chat-worker-dock] {
   padding-bottom: 8px;
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group], .orca-working-status, [data-dispatch-group] svg:last-child, .pivot-roster__chevron) {
-    transition: none;
+  [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group], .orca-working-status, [data-dispatch-group] svg:last-child, .pivot-roster__chevron, .turn-activity__head, .turn-activity__chevron, .turn-activity__body, .turn-activity__step, .turn-activity__label, .turn-activity__spin) {
+    animation: none !important;
+    transition: none !important;
   }
 }
-:root[data-reduced-motion='true'] [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group], .orca-working-status, [data-dispatch-group] svg:last-child, .pivot-roster__chevron) {
-  transition: none;
+:root[data-reduced-motion='true'] [data-orca-chat-panel] :is(.pivot-roster, [data-dispatch-group], .orca-working-status, [data-dispatch-group] svg:last-child, .pivot-roster__chevron, .turn-activity__head, .turn-activity__chevron, .turn-activity__body, .turn-activity__step, .turn-activity__label, .turn-activity__spin) {
+  animation: none !important;
+  transition: none !important;
 }

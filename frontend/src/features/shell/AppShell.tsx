@@ -11,7 +11,7 @@ import { tabState } from '../../lib/prefs'
  */
 /** Registry-driven AppShell: NEVER imports features/* (F2 enforced). */
 
-import { Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { startTransition, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { CardActionRequest, DecisionChoice, SettingsDto } from '../../contracts/api'
 import { executeCardAction, executeResultAction } from '../../lib/cardActionRunner'
 import { uid } from '../../lib/ids'
@@ -27,9 +27,10 @@ import { WorkbenchModalHost } from '../../registry/workbench'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import { ScheduleTasks } from '../../ui/ScheduleTasks'
 import { DesktopStatusBar, onlineWorkerCount, workerHeartbeatCount } from './DesktopStatusBar'
+import { CraftToastHost } from '../../ui/CraftToast'
+import { requestGlobalDispatch } from '../../registry/globalDispatch'
 import { AppRail } from './MulticaChrome'
 import MainSurface, { type MainView } from './MainSurface'
-import { requestGlobalDispatch } from '../mission/globalDispatch'
 import { getConnectionLabel, getConnectionState, getShellViewMeta } from './shellModel'
 
 import { useMobileViewport } from './useMobileViewport'
@@ -58,7 +59,11 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
    * A single value makes the illegal "both open" combination unrepresentable instead of
    * relying on every setter pairing its own clears. MainSurface renders the one page
    * `mainView` names; this file keeps the state machine. */
-  const [mainView, setMainView] = useState<MainView>(() => initialGuideView ?? (tabState.getItem('pivot.space') === 'daily' ? 'daily' : 'board'))
+  const [mainView, setMainViewState] = useState<MainView>(() => initialGuideView ?? (tabState.getItem('pivot.space') === 'daily' ? 'daily' : 'board'))
+  const setMainView = useCallback((next: MainView | ((prev: MainView) => MainView)) => {
+    if (import.meta.env.MODE === 'test') { setMainViewState(next); return }
+    startTransition(() => setMainViewState(next))
+  }, [])
   useEffect(() => {
     if (mainView === 'daily' || mainView === 'board') tabState.setItem('pivot.space', mainView)
   }, [mainView])
@@ -366,11 +371,22 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
         event.preventDefault()
         setMainView('board')
         setSearchOpen((open) => (mainView === 'board' ? !open : true))
+        return
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'j') {
+        if (event.isComposing || document.querySelector('[data-mobile-open], [data-mission-session-gate-peek][aria-modal="true"]')) return
+        event.preventDefault()
+        setMainView('board')
+        if (chatOpen && mainView === 'board') {
+          setChatOpen(false)
+        } else {
+          requestGlobalDispatch()
+        }
       }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [mainView])
+  }, [mainView, chatOpen])
 
   const [registeredDetail, showDetail] = useState<string>()
   const mission: MissionViewControls = useMemo(() => ({
@@ -428,7 +444,10 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
        * no 收件箱 badge, no compose input (user 20:19). Search stays on ⌘K. */}
       <AppRail
         workspaceScreens={visibleScreens}
-        onSelectScreen={id => { showDetail(undefined); setMainView(`screen:${id}`) }}
+        onSelectScreen={id => {
+          if (import.meta.env.MODE === 'test') { showDetail(undefined); setMainView(`screen:${id}`); return }
+          startTransition(() => { showDetail(undefined); setMainViewState(`screen:${id}`) })
+        }}
         onOpenSettings={openSettings}
         onOpenMagpie={openMagpieNative}
         chatOpen={mainView === 'daily'}
@@ -463,6 +482,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
         />
       </ScheduleTasks>
       {workbenchOpen ? <Suspense fallback={null}><WorkbenchModalHost view={state} dispatch={dispatch} theme={theme} onVerify={verifyWorkbench} onClose={closeWorkbench} onOpenModelSettings={openModelSettings} /></Suspense> : null}
+      <CraftToastHost />
     </div>
   )
 }

@@ -21,7 +21,7 @@ export function LiveElapsed({ start }: { readonly start: number }) {
   const [now, tick] = useState(Date.now)
   useEffect(() => {
     tick(Date.now())
-    const timer = window.setInterval(() => tick(Date.now()), 1000)
+    const timer = window.setInterval(() => { if (!document.hidden) tick(Date.now()) }, 1000)
     return () => window.clearInterval(timer)
   }, [start])
   return formatOffset(now - start)

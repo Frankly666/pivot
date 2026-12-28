@@ -1,4 +1,3 @@
-"""Private code evidence: one staged, bounded snapshot per exact Job fence."""
 from __future__ import annotations
 
 import hashlib
@@ -28,7 +27,6 @@ def stage_id(job_id, fence):
 
 
 def stage_snapshot(task, job, digest, capture):
-    """Build pending evidence metadata inside the same lease/Job lock as registration."""
     now = utcnow()
     return S.Event(id=stage_id(job.id, job.fencing_token), task_id=task.id, job_id=job.id,
                    kind=STAGED_KIND, notify=False, actor=job.worker_id, summary="",
@@ -39,7 +37,6 @@ def stage_snapshot(task, job, digest, capture):
 
 
 def accepted_pointer(db, task, job):
-    """Called only after the ordinary completed receipt passes the kernel guard."""
     row = db.get(S.Event, stage_id(job.id, job.fencing_token))
     if (row and job.iteration == task.iteration
             and job.envelope.get("revision") == task.dispatch_spec.get("requirements", {}).get("revision")

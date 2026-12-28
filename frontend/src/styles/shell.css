@@ -5,8 +5,8 @@ button, input, textarea { font: inherit; }
 button { appearance: none; -webkit-appearance: none; }
 button, input, textarea {
   transition-property: color, background-color, border-color;
-  transition-duration: var(--p2-response);
-  transition-timing-function: var(--p2-ease);
+  transition-duration: var(--p2-dur-fast, 120ms);
+  transition-timing-function: var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 ::selection { color: var(--p2-ink); background: color-mix(in srgb, var(--p2-accent) 24%, var(--p2-surface)); }
 :where(input, textarea, select, progress, meter) { accent-color: var(--p2-primary); }
@@ -17,8 +17,15 @@ button, input, textarea {
 }
 :where(.sa41-shell, dialog) svg.lucide { flex-shrink: 0; stroke-width: var(--p2-stroke); }
 :where(.sa41-shell, dialog) button:enabled:active { transition-duration: 60ms; }
-button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex]:not([tabindex='-1']):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 button:disabled, input:disabled, textarea:disabled { cursor: not-allowed; }
+/* Prevent the off-screen skip link's popup shadow from bleeding into the top-left viewport edge. */
+.p2-skip-link:not(:focus):not(:focus-visible) {
+  box-shadow: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .pivot-shell { display: flex; flex-direction: column; width: 100%; height: 100dvh; overflow: hidden; background: var(--canvas); }
 .pivot-main { flex: 1 1 0%; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 
@@ -28,7 +35,7 @@ button:disabled, input:disabled, textarea:disabled { cursor: not-allowed; }
 .topbar__right { margin-left: auto; display: flex; align-items: center; gap: 12px; flex: none; }
 /* Four labelled entries pinned to the far right of the topbar (.topbar__right). */
 .topbar__nav { display: flex; align-items: center; gap: 4px; flex: none; margin-left: 4px; }
-.tool { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
+.tool { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .tool:hover, .tool.is-on, .tool[aria-expanded='true'] { background: var(--surface-inset); color: var(--text-primary); }
 .tool svg { flex: none; }
 .tool__word { font-weight: 500; white-space: nowrap; }
@@ -37,14 +44,14 @@ button:disabled, input:disabled, textarea:disabled { cursor: not-allowed; }
 /* Right-side search with a keyboard hint; ⌘/Ctrl+K focuses it. */
 .brand { display: inline-flex; align-items: center; gap: 12px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font-size: 19px; font-weight: 500; line-height: 29px; cursor: pointer; }
 .brand svg { width: 23px; height: 23px; flex: none; }
-.status-pill { display: inline-flex; align-items: center; gap: 8px; height: 25px; padding: 0 10px; border: 0; border-radius: var(--radius-pill); background: var(--canvas); color: var(--text-secondary); font-size: 11px; line-height: 17px; white-space: nowrap; cursor: pointer; transition: box-shadow 150ms; }
+.status-pill { display: inline-flex; align-items: center; gap: 8px; height: 25px; padding: 0 10px; border: 0; border-radius: var(--radius-pill); background: var(--canvas); color: var(--text-secondary); font-size: 11px; line-height: 17px; white-space: nowrap; cursor: pointer; }
 .status-pill:hover, .status-pill[aria-expanded='true'] { box-shadow: inset 0 0 0 0.5px var(--hairline-pill); color: var(--text-primary); }
 .status-pill svg { width: 12px; height: 12px; flex: none; color: var(--text-muted); }
 .filters { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 3px; }
-.filter { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 29px; padding: 0 12px; border: 0; border-radius: var(--radius-pill); background: var(--canvas); color: var(--text-secondary); font-size: 12px; line-height: 19px; white-space: nowrap; cursor: pointer; transition: background-color 150ms, color 150ms, box-shadow 150ms; }
+.filter { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 29px; padding: 0 12px; border: 0; border-radius: var(--radius-pill); background: var(--canvas); color: var(--text-secondary); font-size: 12px; line-height: 19px; white-space: nowrap; cursor: pointer; transition: background-color 150ms, color 150ms; }
 .filter:hover { color: var(--text-primary); }
 .filter[aria-selected='true'] { background: var(--surface); color: var(--text-primary); box-shadow: inset 0 0 0 0.5px var(--hairline-pill); }
-.icon-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; min-width: 30px; padding: 0 6px; border: 0; border-radius: 9px; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; transition: background-color 150ms, color 150ms, box-shadow 150ms; }
+.icon-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; min-width: 30px; padding: 0 6px; border: 0; border-radius: 9px; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; transition: background-color 150ms, color 150ms; }
 .icon-btn:hover { background: var(--surface-hover); color: var(--text-primary); }
 .icon-btn[aria-expanded='true'] { background: var(--surface-inset); color: var(--text-primary); }
 .icon-btn svg { width: 18px; height: 18px; flex: none; }
@@ -116,3 +123,6 @@ button:disabled, input:disabled, textarea:disabled { cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+:root[data-reduced-motion='true'] *,
+:root[data-reduced-motion='true'] *::before,
+:root[data-reduced-motion='true'] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

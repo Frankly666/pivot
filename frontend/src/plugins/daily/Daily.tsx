@@ -2,7 +2,8 @@ import { requestUuid } from '../../lib/ids'
 import { tabState } from '../../lib/prefs'
 import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { MessageCircle, PanelLeft, SquarePen, X } from 'lucide-react'
+import { PanelLeft, SquarePen, X } from 'lucide-react'
+import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import type { MessageDto } from '../../contracts/api'
 import type { DailyLiveStatus, DailyMode, Thread } from '../../contracts/daily'
@@ -493,7 +494,7 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
       onRetry={retry} retryLabel="重新连接" />}
     {!ready && !offline && <PluginState variant="loading" compact title="读取对话中…" />}
     {empty ? <div className="daily-welcome-wrap">
-      <PluginState variant="empty" className="daily-welcome" icon={MessageCircle}
+      <PluginState variant="empty" className="daily-welcome" icon={SuperAgentMark as unknown as typeof PanelLeft}
         title={cloud ? '想聊点什么？' : modeMeta.welcomeTitle}
         description={cloud ? '提问后会保存在历史对话中。仅用于问答，不会创建任务或读取工作内容。' : modeMeta.welcomeDesc} />
       {!cloud && <DailyStarterChips mode={effectiveMode} disabled={offline || !ready}

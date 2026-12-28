@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { SuperAgentMark } from './PivotBrandMarks'
+import { useDelayedLoading } from './waitingMotion'
 
 export type SurfacePlaceholderVariant =
   | 'board'
@@ -38,24 +40,18 @@ const BOARD_COLS = [
 ] as const
 
 function MiniMark() {
-  return (
-    <svg className="p2-skel__mark" viewBox="2.5 2.5 27 27" width="14" height="14" fill="currentColor" aria-hidden="true">
-      <path d="M7.5 9.2L12.5 6.4V22.8L7.5 25.6V9.2Z" opacity="0.95" />
-      <path d="M14.5 6.4H22.8C23.85 6.4 24.7 7.25 24.7 8.3V16.4L19.7 19.2V11.2H14.5V6.4Z" opacity="0.7" />
-      <path d="M14.5 14.4L18.1 12.4V19.4L14.5 21.4V14.4Z" opacity="0.48" />
-    </svg>
-  )
+  return <SuperAgentMark size={14} strokeWidth={2.1} className="p2-skel__mark" />
 }
 
 function Bar({ className = '', width, height }: { readonly className?: string; readonly width?: string; readonly height?: string }) {
-  return <span className={`p2-skel__bar${className ? ` ${className}` : ''}`} style={width || height ? { width, height } : undefined} aria-hidden="true" />
+  return <span className={`p2-skel__bar craft-skeleton-row${className ? ` ${className}` : ''}`} style={width || height ? { width, height } : undefined} aria-hidden="true" />
 }
 
 function SkeletonRows({ rows = LIST_ROWS, compact = false }: { readonly rows?: readonly { readonly title: string; readonly sub: string; readonly tag: string }[]; readonly compact?: boolean }) {
   return (
     <div className={`p2-skel__rows${compact ? ' is-compact' : ''}`} aria-hidden="true">
       {rows.map((row, index) => (
-        <div className="p2-skel__row" key={index} style={{ animationDelay: `${index * 60}ms` }}>
+        <div className="p2-skel__row" key={index} style={{ animationDelay: `${index * 40}ms` }}>
           <span className="p2-skel__bar p2-skel__row-icon" />
           <div className="p2-skel__row-body">
             <Bar className="p2-skel__line" width={row.title} height="12px" />
@@ -97,6 +93,10 @@ export function SurfacePlaceholder({
   overlay = false,
   className = '',
 }: SurfacePlaceholderProps) {
+  // Episode 017 · 300ms delay threshold / 500ms min hold (immediate or test mode renders straightaway)
+  const delayedVisible = useDelayedLoading(true, 300, 500)
+  const readyToShow = immediate || import.meta.env.MODE === 'test' || delayedVisible
+  if (!readyToShow) return null
   const classes = [
     'p2-skel',
     VARIANT_CLASS[variant],

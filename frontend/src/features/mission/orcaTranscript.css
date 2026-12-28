@@ -14,7 +14,11 @@
   font-family: var(--p2-font, var(--font-sans));
 }
 
-/* Global Super Agent header — frosted translucent glass bar */
+.orca-transcript[data-native-chat-root] [data-native-chat-turn] {
+  contain: layout style;
+}
+
+/* Global Super Agent header — aligned to the universal 54px sheet header horizon */
 .orca-global-bar {
   display: flex;
   order: -1;
@@ -22,12 +26,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 52px;
-  padding: 8px 10px 8px 16px;
+  height: 54px;
+  min-height: 54px;
+  padding: 0 12px 0 16px;
   border-bottom: 1px solid var(--p2-divider, var(--p2-border));
-  background: var(--p2-glass-strong, var(--p2-surface));
-  -webkit-backdrop-filter: var(--p2-glass-blur-soft, none);
-  backdrop-filter: var(--p2-glass-blur-soft, none);
+  background: var(--p2-sheet, var(--p2-surface));
   color: var(--p2-ink, var(--text-primary));
 }
 .orca-global-title {
@@ -46,11 +49,12 @@
   flex: none;
   width: 26px;
   height: 26px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--p2-accent) 26%, var(--p2-border));
-  background: color-mix(in srgb, var(--p2-accent) 11%, var(--p2-glass-pill, var(--p2-surface)));
-  color: var(--p2-accent, var(--accent));
-  box-shadow: var(--p2-card-shadow);
+  border-radius: 8px;
+  corner-shape: superellipse(1.25);
+  border: 1px solid color-mix(in srgb, var(--p2-brand-ink, var(--p2-on-primary)) 16%, transparent);
+  background: var(--p2-brand-start, var(--p2-primary));
+  color: var(--p2-brand-ink, var(--p2-on-primary));
+  box-shadow: var(--p2-brand-shadow, var(--p2-card-shadow));
 }
 .orca-global-title strong { font-size: 14.5px; font-weight: 620; letter-spacing: -.015em; }
 .orca-global-title > span:last-child { overflow: hidden; color: var(--p2-muted, var(--text-secondary)); font-size: 12.5px; text-overflow: ellipsis; }
@@ -199,13 +203,14 @@
   text-align: center;
 }
 .orca-transcript[data-native-chat-root] .pivot-welcome__icon {
-  width: 40px;
-  height: 40px;
-  padding: 12px;
-  border: 1px solid var(--chat-line);
-  border-radius: var(--chat-card-radius);
-  background: var(--chat-subtle);
-  color: var(--chat-accent);
+  width: 44px;
+  height: 44px;
+  padding: 10px;
+  border: 1px solid var(--p2-border, var(--chat-line));
+  border-radius: 13px;
+  background: var(--p2-tonal, var(--chat-subtle));
+  color: var(--chat-ink);
+  box-shadow: var(--p2-dock-specular, none), var(--p2-card-shadow, none);
   box-sizing: border-box;
 }
 .orca-transcript[data-native-chat-root] .pivot-welcome h2 {
@@ -227,8 +232,6 @@
   background: color-mix(in srgb, var(--p2-surface) 90%, transparent);
   color: var(--chat-ink);
   box-shadow: var(--p2-popup-shadow);
-  -webkit-backdrop-filter: var(--p2-glass-blur, none);
-  backdrop-filter: var(--p2-glass-blur, none);
   cursor: pointer;
   transition: opacity 150ms var(--p2-ease, ease-out), transform 170ms var(--p2-spring, ease-out), background 150ms var(--p2-ease, ease);
 }
@@ -299,7 +302,7 @@
     background: transparent;
   }
   .orca-transcript[data-native-chat-root] > .contents > [data-native-chat-dock] [data-composer-field] {
-    background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--p2-bg) 26%, transparent) 46%, color-mix(in srgb, var(--p2-bg) 82%, transparent) 88%, var(--p2-bg) 100%);
+    background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--p2-sheet, var(--p2-bg)) 26%, transparent) 46%, color-mix(in srgb, var(--p2-sheet, var(--p2-bg)) 84%, transparent) 88%, var(--p2-sheet, var(--p2-bg)) 100%);
     pointer-events: none;
   }
   .orca-transcript[data-native-chat-root] > .contents > [data-native-chat-dock] :is(.native-chat-composer-card, .composer-slash-menu, .orca-offline, .pivot-warning, .tb-command-note) {

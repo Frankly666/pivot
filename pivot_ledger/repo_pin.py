@@ -1,4 +1,3 @@
-"""The small, path-free project identity persisted in existing JSON."""
 
 import re
 

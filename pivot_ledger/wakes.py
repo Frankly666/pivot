@@ -1,4 +1,3 @@
-"""Durable card work. Each decision only acknowledges its captured version."""
 from sqlalchemy import select
 from pivot_ledger import schema as S
 from pivot_ledger.types import utcnow
@@ -48,7 +47,6 @@ def finish_job(db, task, job, summary, artifacts):
 
 
 def sync_gates(db, task):
-    """Caller owns the task lock. Never clear a sibling job's blocker."""
     db.flush()
     gates = list(db.scalars(select(S.Gate).where(S.Gate.task_id == task.id,
         S.Gate.state == 'open').order_by(S.Gate.created_at, S.Gate.id)))

@@ -1,4 +1,3 @@
-"""Build reviewable plugin drafts. No file writes, module loading or registration."""
 
 from __future__ import annotations
 
@@ -9,7 +8,6 @@ import yaml
 from pivot_app.plugin import PluginManifest
 from pivot_ledger.redact import redact_text
 
-# Only aggregate projections exposed by ScreenProps.view, never an expression provided by the user.
 _PANEL_METRICS = {"items": "view.items.length", "workers": "view.workers.length", "plugins": "view.plugins.length"}
 
 
@@ -22,8 +20,6 @@ def _text(value: object, limit: int) -> str:
 
 
 def build_plugin_draft(name: str, spec: dict) -> dict:
-    """Render an inert, owner-reviewed design; the caller owns persistence and confirmation."""
-    # The plugin loader has a narrower name contract than the general capability catalog.
     if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]{1,39}", name):
         raise ValueError("插件名限 2–40 位小写字母、数字或连字符，且以字母开头")
     if not isinstance(spec, dict):
@@ -46,7 +42,6 @@ def build_plugin_draft(name: str, spec: dict) -> dict:
         runner={"executor": "claude-code", "model": "", "timeout_s": 300},
         skills=[name], ui={"renderer": "report"},
     )
-    # Use a real serializer: punctuation in natural language must never add manifest keys.
     content = yaml.safe_dump(manifest.model_dump(mode="json", exclude_unset=True), allow_unicode=True, sort_keys=False)
     skill = (
         f"# {summary}\n\n适用场景：{when}\n\n任务：{instructions}\n\n"

@@ -12,6 +12,8 @@ import {
   KIND_META, questionText, quickOptions, type GateDecisionModel,
 } from './gateDecisionModel'
 import { cleanMarkdownSnippet, displaySummary } from './summaryText'
+import { triggerOptimisticShake } from '../../ui/waitingMotion'
+import { useBodyFlag } from '../../ui/surfaceState'
 
 export { findGateModel, type GateDecisionModel }
 const stopEvent = (event: MouseEvent) => { event.stopPropagation() }
@@ -44,15 +46,15 @@ export function GateDecisionCard({
   const directInputAction = actions.length === 1 && actions[0].input ? actions[0] : null
   const [activeId, setActiveId] = useState<string | null>(() => directInputAction?.id ?? null)
   const [text, setText] = useState('')
-  const [noteOpen, setNoteOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const attempt = useRef<{ key: string; id: string } | null>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const composing = useRef(false)
 
   useEffect(() => {
-    setActiveId(directInputAction?.id ?? null); setText(''); setNoteOpen(false); setError(''); attempt.current = null
+    setActiveId(directInputAction?.id ?? null); setText(''); setError(''); attempt.current = null
   }, [gate.id, directInputAction?.id])
   useEffect(() => {
     if (!autoFocusInput || !directInputAction) return
@@ -65,7 +67,13 @@ export function GateDecisionCard({
   const canSubmit = connected && stateReady && !busy
   const requiresText = Boolean(activeAction?.input?.required && !text.trim())
   const disabledNote = !connected ? '当前未连接，恢复连接后可提交' : !stateReady ? '正在同步最新任务状态，请稍候…' : ''
-  const showTextarea = Boolean(activeAction?.input || (gate.kind === 'approval' && noteOpen))
+  const optionalNote = gate.kind === 'approval' || gate.kind === 'review'
+  const showTextarea = Boolean(activeAction?.input || optionalNote)
+  const inputPlaceholder = activeAction?.input?.placeholder ?? (gate.kind === 'approval'
+    ? '附带说明或补充指令（选填）…'
+    : gate.kind === 'review'
+      ? '验收意见或返工说明（选填）…'
+      : '输入回复…')
   const shortcutHint = '↩'
   const confirmingStep = Boolean(activeAction && !directInputAction)
   const resetStep = () => { setActiveId(null); setText(''); setError('') }
@@ -73,7 +81,12 @@ export function GateDecisionCard({
   async function dispatchAction(action: CardAction, value?: string) {
     if (!canSubmit) return
     const trimmed = value?.trim() ?? ''
-    if (action.input?.required && !trimmed) { setError('请先填写你的内容后再提交。'); inputRef.current?.focus(); return }
+    if (action.input?.required && !trimmed) {
+      setError('请先填写你的内容后再提交。')
+      triggerOptimisticShake(cardRef.current)
+      inputRef.current?.focus()
+      return
+    }
     setError('')
     const key = JSON.stringify([gate.id, action.id, trimmed])
     if (attempt.current?.key !== key) attempt.current = { key, id: uid('cmd') }
@@ -87,6 +100,7 @@ export function GateDecisionCard({
       onResolved?.()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '提交失败，请重试')
+      triggerOptimisticShake(cardRef.current)
     } finally { setBusy(false) }
   }
 
@@ -94,9 +108,9 @@ export function GateDecisionCard({
     if (!canSubmit) return
     setError('')
     if (action !== activeAction && (action.input || actionConfirmCopy(item, action))) {
-      setActiveId(action.id); setText(''); requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true })); return
+      setActiveId(action.id); requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true })); return
     }
-    void dispatchAction(action, action.input || (gate.kind === 'approval' && noteOpen) ? text : undefined)
+    void dispatchAction(action, action.input || optionalNote ? text : undefined)
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -121,7 +135,7 @@ export function GateDecisionCard({
   const displayedActions = activeAction && !directInputAction ? [activeAction] : secondaryFirst
 
   return (
-    <div className={`gate-card gate-card--${variant}`} data-gate-card="" data-gate-kind={gate.kind} onClick={stopEvent}>
+    <div ref={cardRef} className={`gate-card gate-card--${variant}`} data-gate-card="" data-gate-kind={gate.kind} onClick={stopEvent}>
       <span className="gate-card__grabber" aria-hidden="true" />
       <header className="gate-card__head">
         <div className="gate-card__eyebrow">
@@ -157,14 +171,14 @@ export function GateDecisionCard({
           </p>
         )}
         {showTextarea && (
-          <textarea ref={inputRef} className="gate-card__input" rows={gate.kind === 'approval' ? 2 : 3}
-            disabled={busy || !connected || !stateReady} aria-label={activeAction?.input?.placeholder ?? '附带说明'}
+          <textarea ref={inputRef} className="gate-card__input" rows={gate.kind === 'clarify' ? 3 : 2}
+            disabled={busy || !connected || !stateReady} aria-label={inputPlaceholder}
             aria-keyshortcuts="Enter" title="Enter 提交 · Shift+Enter 换行"
-            placeholder={activeAction?.input?.placeholder ?? '可选：补充审批说明…'} value={text}
+            placeholder={inputPlaceholder} value={text}
             onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
             onChange={(event) => { setText(event.target.value); setError('') }} onKeyDown={handleKeyDown} />
         )}
-        {suggestions.length > 0 && activeAction?.input && (
+        {suggestions.length > 0 && showTextarea && (
           <div className="gate-card__suggestions" role="group" aria-label="快捷填入">
             {suggestions.map((option) => (
               <button key={option} type="button" className={`gate-card__suggestion${text.trim() === option ? ' is-active' : ''}`}
@@ -180,11 +194,6 @@ export function GateDecisionCard({
 
       <footer className="gate-card__foot">
         <div className="gate-card__foot-meta">
-          {gate.kind === 'approval' && !activeAction && (
-            <button type="button" className="gate-card__link-btn" onClick={() => {
-              setNoteOpen((prev) => !prev); requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }))
-            }}>{noteOpen ? '收起说明' : '附带说明'}</button>
-          )}
           {variant === 'dialog' && onOpenTask && !isSession && !confirmingStep && (
             <button type="button" className="gate-card__link-btn" onClick={onOpenTask}>
               <span>查看任务</span><ArrowUpRight size={12} strokeWidth={1.8} aria-hidden="true" />
@@ -227,6 +236,7 @@ export function GateDecisionDialog({ item, model, gates, connected, onSubmit, on
   readonly connected: boolean; readonly onSubmit: (request: CardActionRequest) => Promise<void>
   readonly onClose: () => void; readonly onOpenTask?: () => void
 }) {
+  useBodyFlag('gateOpen', true)
   const titleId = useId(), descId = useId()
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) onClose() }}>

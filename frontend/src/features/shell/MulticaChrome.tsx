@@ -19,7 +19,7 @@
  * plain CSS in multica-shell.css using the existing --ds-* variables. Pivot kernel data is
  * wired in place of Multica's Query stores (see kernel hooks in IMPLEMENTATION-NOTES.md).
  */
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   Archive, CircleCheck, CircleDot, FolderKanban, Inbox, LayoutGrid,
   Ellipsis, StickyNote,
@@ -33,6 +33,9 @@ import type { MissionProjection } from '../mission/missionProjection'
 import type { ScreenEntry } from '../../registry/screens'
 import type { MainView } from './MainSurface'
 import { RailActions } from '../../registry/RailActions'
+import { PivotBrandMark } from '../../ui/PivotBrandMarks'
+import { usePopupRef, useViewTitle } from '../../ui/usePopupMotion'
+import { animatePillStretch } from '../../ui/glidingPill'
 import type { CurrentUpdateRailProjection } from '../../registry/RailDownloadStatus'
 import { useSchedulesUnread } from '../schedules/useSchedulesUnread'
 import { keepDialogFocus } from '../../ui/keepDialogFocus'
@@ -66,9 +69,141 @@ const RAIL_SPACES = [
 ] as const
 
 const mobileRail = typeof window === 'undefined' ? null : window.matchMedia?.('(max-width: 767px)')
+const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 function subscribeRail(change: () => void) {
   mobileRail?.addEventListener('change', change)
   return () => mobileRail?.removeEventListener('change', change)
+}
+
+interface RailPillBox {
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+  readonly visible: boolean
+}
+
+function useRailActivePill(railRef: React.RefObject<HTMLElement | null>, syncKey: string) {
+  const pillRef = useRef<HTMLDivElement | null>(null)
+  const readyRef = useRef(false)
+  const lastRef = useRef<RailPillBox>({ x: 0, y: 0, w: 0, h: 0, visible: false })
+  const measureRef = useRef<(instant: boolean) => void>(() => {})
+
+  useEffect(() => {
+    const nav = railRef.current
+    if (!nav || typeof window === 'undefined') return
+    let rafId = 0
+    let snapNext = false
+
+    const apply = (instant: boolean) => {
+      const pill = pillRef.current
+      if (!pill) return
+      const lifting = !!nav.querySelector('[data-lifted]')
+      const activeEl = lifting
+        ? null
+        : nav.querySelector<HTMLElement>('button[data-popup-open], button[data-rail-more][data-state="open"]')
+          ?? nav.querySelector<HTMLElement>('button[aria-current="page"]')
+
+      let next: RailPillBox
+      if (!activeEl) {
+        next = { ...lastRef.current, visible: false }
+      } else {
+        const navRect = nav.getBoundingClientRect()
+        const btnRect = activeEl.getBoundingClientRect()
+        const w = activeEl.clientWidth
+        const h = activeEl.clientHeight
+        if (w <= 0 || h <= 0 || btnRect.width <= 0 || btnRect.height <= 0) {
+          next = { ...lastRef.current, visible: false }
+        } else {
+          // Center coordinates stay invariant under press scale(0.95)
+          const cx = (btnRect.left + btnRect.right) / 2 - navRect.left + nav.scrollLeft
+          const cy = (btnRect.top + btnRect.bottom) / 2 - navRect.top + nav.scrollTop
+          next = {
+            x: Math.round((cx - w / 2) * 2) / 2,
+            y: Math.round((cy - h / 2) * 2) / 2,
+            w,
+            h,
+            visible: true,
+          }
+        }
+      }
+
+      const prev = lastRef.current
+      const sizeChanged = prev.w !== next.w || prev.h !== next.h
+      const changed = prev.x !== next.x || prev.y !== next.y || sizeChanged || prev.visible !== next.visible
+      if (!changed && readyRef.current) return
+      lastRef.current = next
+
+      const suppress = instant || !readyRef.current || !prev.visible || (sizeChanged && prev.x === next.x && prev.y === next.y)
+      if (suppress) pill.dataset.pillReady = 'false'
+
+      if (next.visible) {
+        nav.dataset.pillActive = 'true'
+        const moved = !suppress && (Math.abs(prev.x - next.x) > 4 || Math.abs(prev.y - next.y) > 4)
+        const horizontalMove = Math.abs(prev.x - next.x) > Math.abs(prev.y - next.y)
+        pill.style.width = `${next.w}px`
+        pill.style.height = `${next.h}px`
+        pill.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`
+        if (moved) animatePillStretch(pill, prev, next, horizontalMove)
+        pill.style.opacity = '1'
+        if (suppress) {
+          requestAnimationFrame(() => {
+            if (pillRef.current === pill) {
+              pill.dataset.pillReady = 'true'
+              readyRef.current = true
+            }
+          })
+        } else {
+          pill.dataset.pillReady = 'true'
+          readyRef.current = true
+        }
+      } else {
+        pill.style.opacity = '0'
+        delete nav.dataset.pillActive
+      }
+    }
+
+    const schedule = (instant = false) => {
+      if (instant) snapNext = true
+      if (rafId) cancelAnimationFrame(rafId)
+      rafId = requestAnimationFrame(() => {
+        rafId = 0
+        const doInstant = snapNext
+        snapNext = false
+        apply(doInstant)
+      })
+    }
+
+    measureRef.current = (instant) => apply(instant)
+    apply(true)
+
+    const onScroll = () => schedule(true)
+    nav.addEventListener('scroll', onScroll, { capture: true, passive: true })
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => schedule(true)) : null
+    ro?.observe(nav)
+    const mo = typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(() => schedule(false))
+      : null
+    mo?.observe(nav, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['aria-current', 'data-state', 'data-popup-open', 'data-lifted'],
+    })
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId)
+      nav.removeEventListener('scroll', onScroll, true)
+      ro?.disconnect()
+      mo?.disconnect()
+    }
+  }, [railRef])
+
+  useIsoLayoutEffect(() => {
+    measureRef.current(false)
+  }, [syncKey])
+
+  return pillRef
 }
 
 export interface AppRailProps {
@@ -89,33 +224,19 @@ export interface AppRailProps {
 
 export function AppRail({ updateProgress, workspaceScreens, onSelectScreen, onOpenSettings, onOpenMagpie, onSelectWork, onSelectChat, chatOpen, mainView = 'board' }: AppRailProps) {
   const mobile = useSyncExternalStore(subscribeRail, () => !!mobileRail?.matches, () => false)
+  const railRef = useRef<HTMLElement | null>(null)
+  const screenIds = workspaceScreens?.map(s => s.id).join(',') ?? ''
+  const pillRef = useRailActivePill(railRef, `${mainView}|${chatOpen ? '1' : '0'}|${mobile ? 'm' : 'd'}|${screenIds}`)
   const unread = useSchedulesUnread(!!workspaceScreens?.some(item => item.id === 'schedules' && item.workspaceIcon))
   const spaces = RAIL_SPACES.map(({ id, label, Icon }) => ({
     id, title: label, label, attrs: { 'data-space': id }, glyph: <Icon className="mc-rail__glyph" size={18} aria-hidden />,
     open: () => id === 'chat' ? onSelectChat?.() : onSelectWork?.(),
   }))
   return (
-    <nav className="mc-rail" data-mc="app-rail" aria-label="应用导航" data-order-list="">
+    <nav ref={railRef} className="mc-rail" data-mc="app-rail" aria-label="应用导航" data-order-list="">
+      <div ref={pillRef} className="mc-rail__pill" data-rail-pill aria-hidden="true" />
       <div className="mc-rail__brand" data-rail-brand role="img" aria-label="Pivot" title="Pivot">
-        <svg className="mc-rail__brand-mark" viewBox="2.5 2.5 27 27" fill="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="pivot-brand-pillar" x1="7.5" y1="6.4" x2="12.5" y2="25.6" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="var(--pivot-mark-pillar-start)" />
-              <stop offset="100%" stopColor="var(--pivot-mark-pillar-end)" />
-            </linearGradient>
-            <linearGradient id="pivot-brand-wing" x1="14.5" y1="6.4" x2="24.5" y2="19.2" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="var(--pivot-mark-wing-start)" />
-              <stop offset="100%" stopColor="var(--pivot-mark-wing-end)" />
-            </linearGradient>
-            <linearGradient id="pivot-brand-core" x1="14.5" y1="12.4" x2="18.1" y2="21.4" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="var(--pivot-mark-core-start)" />
-              <stop offset="100%" stopColor="var(--pivot-mark-core-end)" />
-            </linearGradient>
-          </defs>
-          <path fill="url(#pivot-brand-pillar)" d="M7.5 9.2L12.5 6.4V22.8L7.5 25.6V9.2Z" />
-          <path fill="url(#pivot-brand-wing)" d="M14.5 6.4H22.8C23.85 6.4 24.7 7.25 24.7 8.3V16.4L19.7 19.2V11.2H14.5V6.4Z" />
-          <path fill="url(#pivot-brand-core)" d="M14.5 14.4L18.1 12.4V19.4L14.5 21.4V14.4Z" />
-        </svg>
+        <PivotBrandMark className="mc-rail__brand-mark" />
       </div>
       <RailActions mobile={mobile} updateProgress={updateProgress} mainView={chatOpen && mainView === 'board' ? 'daily' : mainView}
         spaces={spaces} schedulesUnread={unread} screens={workspaceScreens ?? []} onSelectScreen={onSelectScreen}
@@ -161,7 +282,7 @@ export interface WorkPanelProps {
 }
 
 /** Work views and projects share the panel above quick dispatch. */
-export function WorkPanel({
+export const WorkPanel = memo(function WorkPanel({
   items, counts, activeView, onSelectView, activeProjectId, onSelectProject, viewsOpen = true, onViewsOpenChange,
   onOpenDetail, peekedId, mission, connected, initialLoading, onSendMessage, now = Date.now(), mobileOpen, onCloseMobile,
   onOpenSearch, onOpenDispatch, workOptions,
@@ -266,7 +387,7 @@ export function WorkPanel({
       {mission?.onOpenSettingsPane ? <span className="mc-panel__kernel-hook" data-work-panel-settings-hook hidden /> : null}
     </aside>
   )
-}
+})
 
 interface WorkOptionsProps {
   readonly connected: boolean
@@ -293,6 +414,7 @@ function WorkOptions({
   const hostRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
+  const workPopup = usePopupRef(triggerRef)
   const summary = summarizeWorkers(onlineWorkers, workerTotal, workerHeartbeat)
   const workerLabel = workerReadinessLabel(summary)
   const workerTone = workerReadinessTone(summary)
@@ -326,7 +448,7 @@ function WorkOptions({
         aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => setOpen(!open)}>
         <Ellipsis size={17} aria-hidden="true" />
       </button>
-      {open && <div className="mc-display" data-mc="work-options" id={menuId} role="dialog" aria-label="工作选项">
+      {open && <div ref={workPopup} className="mc-display" data-mc="work-options" id={menuId} role="dialog" aria-label="工作选项">
         <div className="mc-display__section">
           <div className="mc-display__foot">
             <span>活跃节点</span>
@@ -395,6 +517,8 @@ export function PageHeader({
   const [filterOpen, setFilterOpen] = useState(false)
   const filterRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const filterPopup = usePopupRef(filterRef,menuRef)
+  const titleRef = useViewTitle(title)
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([])
   const shortcut = searchShortcutLabel()
   const summary = summarizeWorkers(onlineWorkers, workerTotal, workerHeartbeat)
@@ -436,7 +560,7 @@ export function PageHeader({
   }
 
   return (
-    <header className="mc-page-header" data-mc="page-header">
+    <header ref={titleRef} className="mc-page-header" data-mc="page-header">
       {onOpenPanel && <button type="button" className="mobile-board-control" aria-controls="work-panel"
         aria-label="项目与快捷派活" aria-expanded={!!panelOpen} onClick={() => { setFilterOpen(false); onOpenPanel() }}><PanelLeft size={19} /></button>}
       {viewPickerAvailable ? <button type="button" className="mc-page-header__title" ref={filterRef} aria-expanded={filterOpen} title="筛选任务"
@@ -457,17 +581,17 @@ export function PageHeader({
         : null}
       <div className="mc-page-header__spacer" />
       {primaryAction}
-      {!sidebarVisible && <>
-        {onOpenSearch && <button type="button" className="mobile-board-control" data-work-search data-mobile-search aria-label="搜索任务"
-          aria-keyshortcuts="Meta+K Control+K" title={`搜索任务 ${shortcut}`}
-          onClick={event => { setFilterOpen(false); onOpenSearch(event.currentTarget) }}><Search size={19} aria-hidden="true" /></button>}
+      {!sidebarVisible && (
         <div className="mc-page-header__tools">
+          {onOpenSearch && <button type="button" className="mobile-board-control" data-work-search data-mobile-search aria-label="搜索任务"
+            aria-keyshortcuts="Meta+K Control+K" title={`搜索任务 ${shortcut}`}
+            onClick={event => { setFilterOpen(false); onOpenSearch(event.currentTarget) }}><Search size={19} aria-hidden="true" /></button>}
           <WorkOptions {...workOptions} onOpenExecutors={onOpenExecutors} />
         </div>
-      </>}
+      )}
       {viewPickerAvailable && filterOpen ? (
         /* Count info may only live in a header-triggered menu, never as a permanent row. */
-        <div className="mc-display" data-mc="filter-popover" ref={menuRef} role="menu" aria-label="筛选与计数"
+        <div className="mc-display" data-mc="filter-popover" ref={filterPopup} role="menu" aria-label="筛选与计数"
           onKeyDown={event => {
             const index = optionRefs.current.findIndex(node => node === document.activeElement)
             if (index < 0) return

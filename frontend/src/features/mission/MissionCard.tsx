@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { memo, useId, useMemo } from 'react'
 import { conciseSummary, displaySummary } from './summaryText'
 /* SA-41 · board card = Multica board-card.tsx BoardCardContent contour, full source copy.
  * /workspace/multica/packages/views/issues/components/board-card.tsx:
@@ -13,22 +13,25 @@ import { conciseSummary, displaySummary } from './summaryText'
  *   summary = kernel blocker / latest_result / next_action; updated_at → relative time.
  *   The priority picker is independent of the title/detail action.
  */
-import { ArrowUpRight, CircleCheck, Clock3, Hourglass, Eye, Folder, MessageCircle, Monitor } from 'lucide-react'
+import { Archive, ArrowUpRight, CircleCheck, Clock3, Hourglass, Eye, Folder, MessageCircle, Monitor } from 'lucide-react'
 import type { GateDto, WorkItemDto } from '../../contracts/api'
 import { statusOf, statusWord, StatusIcon } from '../../ui/StatusIcon'
 import { SummaryMarkdown } from '../../lib/markdown'
 import { boardGate, isApproval } from './boardTracks'
 import { TaskPriorityEditor } from './PriorityPicker'
 import { catalogEntry } from '../settings/executorCatalog'
-import ExecutorAgentIcon from '../settings/ExecutorAgentIcon'
+import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import { shortModelId } from './composerModels'
 import { CardSummary } from './CardSummary'
+import { captureCardOrigin } from './cardContinuity'
+import { triggerCardShatter } from './CardExitPhysics'
 import { useViews } from '../../registry/plugins'
 import type { ConsoleDispatch } from '../../registry/types'
 
 export interface MissionCardProps {
   readonly desktop?: boolean
   readonly onPriority?: ConsoleDispatch['setTaskPriority']
+  readonly onArchive?: (item: WorkItemDto) => void
   readonly item: WorkItemDto
   readonly gates: readonly GateDto[]
   readonly connected?: boolean
@@ -81,14 +84,14 @@ function cardSource(item: WorkItemDto, gate?: GateDto) {
   const executorId = job.executor?.trim() || item.model_policy?.executor?.trim() || ''
   const entry = executorId ? catalogEntry(executorId) : undefined
   if (!entry) {
-    return { label: job.worker_name, icon: Monitor, kind, srPrefix: `${kind}：`, sourceTitle: `${kind}：${job.worker_name} · 插件：${item.plugin}`, agent: '' }
+    return { label: job.worker_name, icon: Monitor, kind, srPrefix: `${kind}：`, sourceTitle: `${kind}：${job.worker_name} · 插件：${item.plugin}`, agent: '', agentLabel: '' }
   }
   const rawModel = item.model_policy?.model?.trim() ?? ''
   const modelText = rawModel ? shortModelId(rawModel) : ''
   const label = modelText || (job.worker_name !== 'worker-local' ? job.worker_name : '')
   const sourceTitle = [`${kind}：${job.worker_name} · 插件：${item.plugin}`, entry.label, modelText].filter(Boolean).join(' · ')
   const srPrefix = `${kind}：${job.worker_name}，${entry.label}${label ? ' · ' : ''}`
-  return { label, icon: Monitor, kind, srPrefix, sourceTitle, agent: entry.id }
+  return { label, icon: Monitor, kind, srPrefix, sourceTitle, agent: entry.id, agentLabel: entry.label }
 }
 
 const updateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false })
@@ -106,7 +109,7 @@ export function relativeTime(iso: string, now: number): string {
   return `${days} 天前`
 }
 
-export function MissionCard({ desktop, item, gates, connected = true, onOpenDetail, onOpenGate, onPriority, peeked = false }: MissionCardProps) {
+export const MissionCard = memo(function MissionCard({ desktop, item, gates, connected = true, onOpenDetail, onOpenGate, onPriority, onArchive, peeked = false }: MissionCardProps) {
   const { cardActions } = useViews()
   const taskRecord = item as unknown as Record<string, unknown>
   const extActions = cardActions.filter(action => !action.visible || action.visible(taskRecord))
@@ -150,17 +153,31 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
     : status === 'failed' || status === 'cancelled' ? 'danger'
     : status === 'approval' || status === 'clarify' || status === 'review' || item.state === 'waiting' ? 'wait'
     : 'neutral'
-  const { label, srPrefix, sourceTitle, icon: SourceIcon, agent } = cardSource(item, gate)
+  const { label, srPrefix, sourceTitle, icon: SourceIcon, agent, agentLabel } = cardSource(item, gate)
   const age = relativeTime(item.updated_at, Date.now())
   const updated = age ? `更新于 ${updateFormat.format(new Date(item.updated_at))}` : undefined
   const activityLabel = connected ? statusText : `上次同步：${statusText}`
+  const summaryMeta = useMemo(() => ({
+    heading: conclusionHeading, statusText, statusTone, goal: item.goal, next,
+    agent, agentLabel: label, age, onOpenTask: () => onOpenDetail(item),
+  }), [conclusionHeading, statusText, statusTone, item, next, agent, label, age, onOpenDetail])
   return (
-    <article className="card" data-mission-state={status === 'running' ? item.state : status} data-gate-kind={gate?.kind} data-mission-card-id={item.id} data-mission-card-state={item.state} data-peeked={peeked ? 'true' : undefined} data-mission-card-connected={connected} tabIndex={-1} title={!connected ? '显示上次同步的任务记录' : undefined} onClick={(event) => {
-      if ((event.target as Element).closest('.priority-field, .priority-failure, .card__summary-more, .card-conclusion-pop, .card-conclusion-sheet, .card-conclusion-scrim, [data-gate-trigger], [data-card-ext-action]')) return
+    <article className="card" data-mission-state={status === 'running' ? item.state : status} data-gate-kind={gate?.kind} data-mission-card-id={item.id} data-mission-card-state={item.state} data-peeked={peeked ? 'true' : undefined} data-mission-card-connected={connected} tabIndex={-1} title={!connected ? '显示上次同步的任务记录' : undefined}
+      onPointerDown={e => { if (!(e.target as Element).closest?.('.priority-field, [data-gate-trigger], .card__summary-more, [data-card-archive]')) e.currentTarget.dataset.pressing = 'true' }}
+      onPointerUp={e => { delete e.currentTarget.dataset.pressing }}
+      onPointerCancel={e => { delete e.currentTarget.dataset.pressing }}
+      onPointerLeave={e => { delete e.currentTarget.dataset.pressing }}
+      onClick={(event) => {
+      if ((event.target as Element).closest('.priority-field, .priority-menu, .priority-failure, .card__summary-more, .card-conclusion-pop, .card-conclusion-sheet, .card-conclusion-scrim, [data-gate-trigger], [data-card-ext-action], [data-card-archive]')) return
       if (event.detail) event.currentTarget.focus({ preventScroll: true })
+      captureCardOrigin(event.currentTarget, item.id)
       onOpenDetail(item)
     }} onKeyDown={(event) => {
-      if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); onOpenDetail(item) }
+      if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) {
+        event.preventDefault()
+        captureCardOrigin(event.currentTarget, item.id)
+        onOpenDetail(item)
+      }
     }}>
       {/* board-card.tsx BoardCardContent: information rows only (status / identifier / title / preview / meta). */}
       <div className="card__host">
@@ -182,22 +199,7 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
           {/* Row 2: bold title. */}
           <button type="button" className="card__goal" title={item.goal} aria-label={`查看任务：${item.goal}`} aria-describedby={summaryId}>{item.goal}</button>
           {/* Row 3: description preview (one line in vendor; Pivot keeps its 2-line clamped summary). */}
-          <CardSummary
-            id={summaryId}
-            detail={detail}
-            hasDetail={hasDetail}
-            meta={{
-              heading: conclusionHeading,
-              statusText,
-              statusTone,
-              goal: item.goal,
-              next,
-              agent,
-              agentLabel: label,
-              age,
-              onOpenTask: () => onOpenDetail(item),
-            }}
-          >
+          <CardSummary id={summaryId} detail={detail} hasDetail={hasDetail} meta={summaryMeta}>
             <SummaryMarkdown text={summary} className="card__line" />
           </CardSummary>
           {next && <p className="board-next" title={next}>下一步 · {next}</p>}
@@ -221,14 +223,32 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
                 </button>
               ) : detailHint ? <span className="board-detail-hint" title={sourceTitle}>{detailHint}<ArrowUpRight size={13} aria-hidden /></span> :
               <span className="card__assignee" title={sourceTitle}>
-                <span className={agent ? 'card__avatar card__avatar--agent' : 'card__avatar'} aria-hidden="true">
-                  {agent ? <ExecutorAgentIcon executorClass={agent} size={16} /> : <SourceIcon size={14} />}
+                <span className={agent ? 'card__avatar card__avatar--agent' : 'card__avatar'} aria-label={agentLabel || undefined}>
+                  {agent ? <SuperAgentMark size={16} strokeWidth={1.9} /> : <SourceIcon size={14} />}
                 </span>
                 {srPrefix && <span className="sr-only">{srPrefix}</span>}
                 {label && <span className="card__agent-name">{label}</span>}
               </span>}
             </span>
-            <time className="card__time" dateTime={item.updated_at} title={updated} aria-label={updated}>{age ? <Clock3 size={13} aria-hidden="true" /> : null}{age}</time>
+            <span className="card__meta-trail">
+              {onArchive && connected && !['cancelled', 'failed'].includes(item.state) && (
+                <button
+                  type="button"
+                  className="card__archive-btn"
+                  data-card-archive=""
+                  aria-label={`归档任务：${item.goal}`}
+                  title="归档任务"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    const cardEl = event.currentTarget.closest<HTMLElement>('[data-mission-card-id]')
+                    triggerCardShatter(cardEl, () => onArchive(item), event.currentTarget)
+                  }}
+                >
+                  <Archive size={13} aria-hidden="true" />
+                </button>
+              )}
+              <time className="card__time" dateTime={item.updated_at} title={updated} aria-label={updated}>{age ? <Clock3 size={13} aria-hidden="true" /> : null}{age}</time>
+            </span>
           </div>
           {extActions.length > 0 && (
             <div className="card__ext-actions" data-card-ext-actions="">
@@ -252,4 +272,4 @@ export function MissionCard({ desktop, item, gates, connected = true, onOpenDeta
       </div>
     </article>
   )
-}
+})

@@ -10,6 +10,7 @@ import { dayNames, editor, requestId, ruleLabel, scheduleError, toDraft, watches
 import { ScheduleTasks } from '../../ui/ScheduleTasks'
 import { refreshScheduleUnread } from './useSchedulesUnread'
 import { seedEditor } from './scheduleText'
+import { useBodyFlag } from '../../ui/surfaceState'
 import './schedules.css'
 
 type Props = {
@@ -28,6 +29,7 @@ const zones = (Intl.supportedValuesOf?.('timeZone') ?? ['Asia/Shanghai']).concat
 type Stage = { draft: ScheduleDraft; runs: string[]; token: string; retained: boolean }
 
 export default function ScheduleDialog({ plan, seed, onClose }: Props) {
+  useBodyFlag('modalOpen', true)
   const items = useContext(ScheduleTasks)
   const repos = [...new Set(items.flatMap(i => i.repo ? [i.repo] : []))].sort()
   const [api] = useState(() => new KernelTransport())

@@ -122,7 +122,7 @@ export function HostExtensionsPanel({ api }: { readonly api: KernelTransport }) 
     <div data-host-extensions="">
       <div className="pl-bar">
         <span className="pl-count">
-          {data ? `已挂载 ${data.plugins.length} 个插件 · ${(data.extensions ?? []).length} 个目录扩展 · ${data.services.length} 项服务` : '微内核宿主状态'}
+          {data ? `已挂载 ${(data.plugins ?? []).length} 个插件 · ${(data.extensions ?? []).length} 个目录扩展 · ${(data.services ?? []).length} 项服务` : '微内核宿主状态'}
         </span>
         <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon pl-action pl-icon"
           aria-label="刷新微内核扩展" disabled={busy} onClick={() => refresh(n => n + 1)}>
@@ -166,20 +166,20 @@ export function HostExtensionsPanel({ api }: { readonly api: KernelTransport }) 
               </div>
             </details>
           ))}
-          {data.plugins.map(plugin => (
+          {(data.plugins ?? []).map(plugin => (
             <details key={plugin.name} data-host-plugin={plugin.name}>
               <summary>
                 <span className="pl-info">
                   <span className="pl-info__head"><strong>{plugin.name}</strong><code>FeaturePlugin</code></span>
-                  <span>依赖：{plugin.requires.join('、') || '无'}</span>
+                  <span>依赖：{(plugin.requires ?? []).join('、') || '无'}</span>
                 </span>
                 <span className="pl-access">已挂载</span>
                 <ChevronRight aria-hidden size={16} />
               </summary>
               <div className="pl-details">
                 <dl>
-                  <dt>提供服务</dt><dd>{plugin.provides.join('、') || '无'}</dd>
-                  <dt>依赖项</dt><dd>{plugin.requires.join('、') || '无'}</dd>
+                  <dt>提供服务</dt><dd>{(plugin.provides ?? []).join('、') || '无'}</dd>
+                  <dt>依赖项</dt><dd>{(plugin.requires ?? []).join('、') || '无'}</dd>
                 </dl>
               </div>
             </details>

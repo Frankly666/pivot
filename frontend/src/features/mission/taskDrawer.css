@@ -1,4 +1,4 @@
-.pivot-workspace > [data-board-drawer][data-right-drawer=task]:has(> .task-drawer-frame) {
+.pivot-workspace > [data-board-drawer][data-right-drawer=task][data-has-drawer-frame='true'] {
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -21,6 +21,7 @@
   background: var(--drawer-surface);
   color: var(--drawer-ink);
   box-shadow: var(--p2-card-shadow, var(--shadow-card));
+  contain: layout style;
 }
 
 .task-drawer-main,
@@ -98,7 +99,7 @@
 
 /* A compact Git review replaces the conversation only while it is open.
    Desktop keeps both panes; the flow and terminal layouts are unchanged. */
-[data-task-drawer-layout=stack]:has(.task-drawer-side[data-task-drawer-side=diff]) .task-drawer-main { display: none; }
+[data-task-drawer-layout=stack][data-side-pane=diff] .task-drawer-main { display: none; }
 [data-task-drawer-layout=stack] .task-drawer-side[data-task-drawer-side=diff] {
   flex: 1;
   min-height: 0;

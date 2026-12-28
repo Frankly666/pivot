@@ -9,7 +9,8 @@ import './features/settings/installWindow'
 import { enabled } from './features/onboarding/access'
 import { lazy, Suspense, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import '@mantine/core/styles.css'
+import '@mantine/core/styles/baseline.css'
+import '@mantine/core/styles/global.css'
 /* donor globals.css:634-636 declares the cascade layer order before any @layer
  * block. Vite hoists @import rules from multica-port.css to the top of the
  * bundled stylesheet, which would otherwise make `utilities` the FIRST layer
@@ -41,9 +42,7 @@ import './styles/appearance-mode.css'
  * Regenerate with scripts/native-chat-tailwind-generate.mjs from tailwind.orca.entry.css. */
 import './styles/orca-native-chat.critical.css'
 import './styles/workspace.css'
-import { MantineProvider } from '@mantine/core'
 import { AppShell } from './features/shell/AppShell'
-import { pivotTheme } from './theme/pivotTheme'
 import { applyAppearance, getAppearanceMode, watchAppearance } from './lib/appearance'
 import { mountDiscoveredExtensions } from './registry/extensions'
 import { SurfacePlaceholder } from './ui/SurfacePlaceholder'
@@ -65,10 +64,16 @@ if (typeof builtRelease === 'string' && /^[0-9a-f]{40}$/.test(builtRelease)) {
 
 const Onboarding = lazy(() => import('./features/onboarding/Onboarding'))
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <MantineProvider theme={pivotTheme}>
+async function boot() {
+  if (import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === '1') {
+    const { installDemoFixtures } = await import('./dev/demoFixtures')
+    installDemoFixtures()
+  }
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
       {enabled() ? <Suspense fallback={<SurfacePlaceholder variant="settings" label="正在加载引导…" />}><Onboarding /></Suspense> : <AppShell />}
-    </MantineProvider>
-  </StrictMode>,
-)
+    </StrictMode>,
+  )
+}
+
+void boot()

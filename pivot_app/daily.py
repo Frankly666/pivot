@@ -1,7 +1,6 @@
-"""Use the provider directly. Never parse router decisions or expose a tool."""
 import time
-from pivot_app.message_input import load_message_content
-from pivot_app.model_text import complete_text
+from pivot_app.attachments import load_message_content
+from pivot_app.compression import complete_text
 from pivot_ledger.memory import memory, recent_history, excerpt, summary_context
 from pivot_ledger.turn_commit import TurnCommit
 

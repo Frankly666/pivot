@@ -32,10 +32,13 @@
   box-shadow: var(--shadow-pop);
   cursor: pointer;
   pointer-events: auto;
-  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  transition: background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
-.timeline-back-to-bottom:hover { background: var(--surface-hover); color: var(--text-primary); }
-.timeline-back-to-bottom:active { transform: scale(0.98); }
+.timeline-back-to-bottom:hover { background: var(--surface-hover); color: var(--text-primary); transform: translate3d(0, -1px, 0); }
+.timeline-back-to-bottom:active { transform: scale(0.96); }
 
 /* ───── M2 · tool card: chevron rotation + one human-readable line ───── */
 .tool-activity-card__head {
@@ -141,5 +144,12 @@
   /* Static colour blocks; the JS presence still switches instantly via useReduceMotion(). */
   .timeline-skeleton__kind, .timeline-skeleton__bubble i { animation: none; background: var(--surface-inset); }
   .mission-running-strip__live i, .worker-strip__live i, .tool-activity-card__live i { animation: none; opacity: 1; }
-  .tool-activity-card__chevron { transition: none; }
+  .tool-activity-card__chevron, .timeline-back-to-bottom { transition: none; }
 }
+:root[data-reduced-motion='true'] .timeline-skeleton__kind,
+:root[data-reduced-motion='true'] .timeline-skeleton__bubble i { animation: none; background: var(--surface-inset); }
+:root[data-reduced-motion='true'] .mission-running-strip__live i,
+:root[data-reduced-motion='true'] .worker-strip__live i,
+:root[data-reduced-motion='true'] .tool-activity-card__live i { animation: none; opacity: 1; }
+:root[data-reduced-motion='true'] .tool-activity-card__chevron,
+:root[data-reduced-motion='true'] .timeline-back-to-bottom { transition: none; }

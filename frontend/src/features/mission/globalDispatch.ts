@@ -8,17 +8,36 @@
  * the first-open focus race). No DOM selectors. */
 import { composerFocusFor } from '../../vendor/multica/product/composer-focus'
 import { flushPendingGlobalFocus, registerGlobalComposerFocus } from './composerFocusBridge'
+import { triggerBoardShockwave, type ShockwaveOrigin } from './ShockwaveLayer'
 
 export { registerGlobalComposerFocus }
 
 type OpenFn = () => void
 type SeedFn = (text: string) => void
+type DraftFn = (text: string) => void
 const openers = new Set<OpenFn>()
 const seeders = new Set<SeedFn>()
+const draftListeners = new Set<DraftFn>()
 let pendingOpen = false
 let pendingFocus = false
 let pendingSeed: string | null = null
+let sharedGlobalDraft = ''
 let dispatchOpener: HTMLElement | null = null
+
+export function readSharedGlobalDraft(): string {
+  return sharedGlobalDraft
+}
+
+export function writeSharedGlobalDraft(text: string): void {
+  if (sharedGlobalDraft === text) return
+  sharedGlobalDraft = text
+  draftListeners.forEach((fn) => fn(text))
+}
+
+export function subscribeSharedGlobalDraft(listener: DraftFn): () => void {
+  draftListeners.add(listener)
+  return () => { draftListeners.delete(listener) }
+}
 
 const DRAWER_SELECTOR = '[data-mc="global-super-agent-drawer"], [data-orca-chat-panel][data-right-drawer="global"]'
 
@@ -92,8 +111,9 @@ export function takeGlobalSeed(): string | null {
 
 /** SA-44 focus path (AppShell.focusDispatch, PageHeader New, column +, rail New).
  *  SA-84 #2: an optional text is handed to the drawer's composer (rail input submit). */
-export function requestGlobalDispatch(seed?: string): void {
+export function requestGlobalDispatch(seed?: string, origin?: HTMLElement | ShockwaveOrigin | null): void {
   captureDispatchOpener()
+  if (origin !== null) triggerBoardShockwave(origin)
   // The rail is interactive before the lazy board has mounted.
   pendingOpen = !openers.size
   openers.forEach((open) => open())

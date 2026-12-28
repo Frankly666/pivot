@@ -1,4 +1,5 @@
-import { Check, ChevronDown, Search, Sparkles, X } from 'lucide-react'
+import { Check, ChevronDown, Search, X } from 'lucide-react'
+import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import { DropdownMenu as Menu } from 'radix-ui'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { buildModelOptions, filterSelectOptions } from '../settings/modelOptionGroups'
@@ -159,7 +160,7 @@ export function ModelPicker({ value, models, defaultModel, onChange, disabled, n
     options={options}
     defaultModel={defaultModel}
     onChange={item => onChange(item || null)}
-    trigger={<><Sparkles aria-hidden size={13} strokeWidth={1.6} /><span>{selected}</span></>}
+    trigger={<><SuperAgentMark aria-hidden size={14} strokeWidth={2.2} /><span>{selected}</span></>}
     triggerClassName="task-model daily-model-picker"
     triggerLabel={`对话模型，${selected}`}
     triggerTitle={`对话模型 · ${nextMessage ? '下一条消息生效' : selected}`}

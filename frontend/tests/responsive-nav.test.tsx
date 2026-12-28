@@ -74,7 +74,7 @@ describe('Responsive navigation', () => {
       expect(html).toContain('data-rail-more')
       expect(html).not.toContain('data-action-id="feedback"')
       expect(html.match(/aria-current="page"/g)).toHaveLength(1)
-      expect(/<button[^>]*data-rail-more[^>]*aria-current="page"/.test(html)).toBe(['settings', 'screen:example'].includes(mainView))
+      expect(/<button[^>]*data-rail-more[^>]*aria-current="page"/.test(html)).toBe(['settings', 'screen:example', 'screen:plugins', 'magpie'].includes(mainView))
     }
   })
 })

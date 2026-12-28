@@ -115,7 +115,7 @@ function computeAgentLabel(title: string): string | null {
   if (piBrand) {
     return piBrand
   }
-  // Why before Gemini: see isDshTerminalTitle — the two share the `✦` glyph.
+  // Why before Gemini: see isDshTerminalTitle — the two share the working glyph.
   if (isDshTerminalTitle(title)) {
     return 'DeepSeek Harness'
   }

@@ -1,0 +1,19 @@
+/* Episode 014 · Blocks Shatter Canvas overlay & 70ms impact pulse */
+.card-shatter-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 240;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  contain: strict;
+}
+
+.card-shatter-overlay[hidden] { display:none; }
+[data-exiting-card='true'] { pointer-events:none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .card-shatter-overlay { display: none; }
+}
+
+:root[data-reduced-motion='true'] .card-shatter-overlay { display: none; }

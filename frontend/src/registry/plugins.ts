@@ -1,4 +1,4 @@
-import { lazy, useSyncExternalStore, type ComponentType, type LazyExoticComponent } from 'react'
+import { createElement, lazy, useSyncExternalStore, type ComponentType, type LazyExoticComponent } from 'react'
 import { Blocks, Palette, ShieldCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react'
 import { Extensions, Feedback, Schedule } from '../ui/RailIcons'
 import type { ScreenProps } from './types'
@@ -64,17 +64,31 @@ export interface UIPluginBundle {
 
 let settingsBasePromise: Promise<unknown> | undefined
 const cache = new Map<string, Promise<unknown>>()
-function once<T>(key: string, load: () => Promise<T>): () => Promise<T> {
+const resolvedComponents = new Map<string, ComponentType<any>>()
+function once<T extends { default: ComponentType<any> }>(key: string, load: () => Promise<T>): () => Promise<T> {
   return () => {
     const existing = cache.get(key) as Promise<T> | undefined
     if (existing) return existing
-    const pending = load().catch((error) => {
+    const pending = load().then((mod) => {
+      if (mod?.default) resolvedComponents.set(key, mod.default)
+      return mod
+    }).catch((error) => {
       cache.delete(key)
       throw error
     })
     cache.set(key, pending)
     return pending
   }
+}
+
+/** Lazy view that renders synchronously via createElement with 0ms Suspense blank flash once preloaded. */
+export function lazyPreloaded<T extends ComponentType<any>>(key: string, loader: () => Promise<{ default: T }>): LazyExoticComponent<T> {
+  const LazyInner = lazy(loader)
+  const Wrapper = (props: any) => {
+    const Target = resolvedComponents.get(key) ?? LazyInner
+    return createElement(Target as ComponentType<any>, props)
+  }
+  return Wrapper as unknown as LazyExoticComponent<T>
 }
 
 export const loadSettingsBase = () => (settingsBasePromise ??= import('../features/settings/settingsBaseStyles').catch((error) => {
@@ -127,15 +141,15 @@ export function preloadCoreViews(): void {
 }
 
 const plugins: readonly ViewPlugin[] = [
-  { rail: { id: 'feedback', title: '反馈问题与建议', icon: Feedback, mount: lazy(loadFeedback) } },
-  { screen: { id: 'console', title: '总控台', visible: () => true, mount: lazy(loadConsole) } },
-  { screen: { id: 'daily', title: '对话', visible: () => true, mount: lazy(loadDaily) } },
-  { screen: { id: 'plugins', title: '插件', workspaceIcon: Extensions, visible: () => true, mount: lazy(loadPlugins) } },
-  { screen: { id: 'schedules', title: '定时任务', workspaceIcon: Schedule, visible: () => true, mount: lazy(loadSchedules) } },
-  { settings: { id: 'appearance', group: 'personal', title: '外观', icon: Palette, order: 20, keywords: '显示 字体 深色 浅色 颜色 黑白 信息密度 减少动态效果 提高对比度 安装 Pivot 独立窗口 客户端 桌面 主屏幕', pane: lazy(loadAppearance) } },
-  { settings: { id: 'executors', group: 'workspace', title: '执行器与模型', order: 25, icon: SlidersHorizontal, keywords: 'agent 节点 思考 并发 超时 主脑 模型 工作机 claude code codex cursor pi', pane: lazy(loadExecutors) } },
-  { settings: { id: 'safety', group: 'personal', title: '安全与记忆', order: 30, icon: ShieldCheck, keywords: '暂停 偏好 记忆', pane: lazy(loadSafety) } },
-  { settings: { id: 'capabilities', group: 'workspace', title: '工具与技能', order: 35, icon: Blocks, keywords: 'skill mcp tool 能力库 自动装配', pane: lazy(loadCapabilities) } },
+  { rail: { id: 'feedback', title: '反馈问题与建议', icon: Feedback, mount: lazyPreloaded('rail:feedback', loadFeedback) } },
+  { screen: { id: 'console', title: '总控台', visible: () => true, mount: lazyPreloaded('screen:console', loadConsole) } },
+  { screen: { id: 'daily', title: '对话', visible: () => true, mount: lazyPreloaded('screen:daily', loadDaily) } },
+  { screen: { id: 'plugins', title: '插件', workspaceIcon: Extensions, visible: () => true, mount: lazyPreloaded('screen:plugins', loadPlugins) } },
+  { screen: { id: 'schedules', title: '定时任务', workspaceIcon: Schedule, visible: () => true, mount: lazyPreloaded('screen:schedules', loadSchedules) } },
+  { settings: { id: 'appearance', group: 'personal', title: '外观', icon: Palette, order: 20, keywords: '显示 字体 字号 西文字体 中文字体 界面文字 内容文字 跟随系统 模式 主题 深色 浅色 颜色 黑白 信息密度 减少动态效果 动画 材质 提高对比度 安装 Pivot 独立窗口 客户端 桌面 主屏幕', pane: lazy(loadAppearance) } },
+  { settings: { id: 'executors', group: 'workspace', title: '执行器与模型', order: 25, icon: SlidersHorizontal, keywords: 'agent 节点 思考 思考强度 并发 超时 主脑 默认模型 模型 工作机 设备 claude code codex cursor pi hy4std hy4flash', pane: lazy(loadExecutors) } },
+  { settings: { id: 'safety', group: 'personal', title: '安全与记忆', order: 30, icon: ShieldCheck, keywords: '暂停 偏好 记忆 审批 确认 权限 风险 隐私', pane: lazy(loadSafety) } },
+  { settings: { id: 'capabilities', group: 'workspace', title: '工具与技能', order: 35, icon: Blocks, keywords: 'skill mcp tool 能力库 自动装配 工具 技能 插件 扩展', pane: lazy(loadCapabilities) } },
   { renderer: { kind: 'report', card: lazy(loadReport) } },
   { renderer: { kind: 'text', card: lazy(loadPlainText) } },
 ]

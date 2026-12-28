@@ -19,6 +19,8 @@
   --pivot-shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
   --pivot-message-surface: var(--theme-message);
   --pivot-message-foreground: var(--theme-ink);
+  --board-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --board-motion-press-ms: 110ms;
 }
 
 /* Quick-send acknowledgement: 120ms pill dim, same rhythm as the :active press; no new spinner. */
