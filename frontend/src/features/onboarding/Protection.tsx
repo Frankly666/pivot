@@ -3,6 +3,10 @@ import { useState, type FormEvent } from 'react'
 import { owner, type Access } from './access'
 import { Command, Frame } from './Frame'
 
+function ownerAccessCommand(action: 'code' | 'recover') {
+  return `sudo -u pivot2 sh -c 'R=$(systemctl show -p WorkingDirectory --value pivot2-v1 2>/dev/null); R=\${R%/app}; for d in "$R" /srv/pivot /srv/pivot-prod; do [ -x "$d/runtime/bin/python" ] && R="$d" && break; done; S=/var/lib/pivot2-v1-updater/current/pivot_cloud/access.py; [ -f "$S" ] || S="$R/app/pivot_cloud/access.py"; exec "$R/runtime/bin/python" -I -B "$S" ${action} --state "$R/state"'`
+}
+
 export function Protection({ access, update, close }: {
   access: Access, update: (value: Access) => void, close?: () => void
 }) {
@@ -44,8 +48,8 @@ export function Protection({ access, update, close }: {
         {(claim || pair) && <>
           <label>主人确认码<input maxLength={64} required type="password" name="code" autoComplete="one-time-code" placeholder="从部署服务器获取" /></label>
           <details className="pv-details"><summary>如何获取确认码？</summary>
-            <p>在部署服务器的终端运行下方命令，把显示的确认码填到上方。确认码约 10 分钟内有效。若安装位置不同，请使用安装完成时显示的命令。</p>
-            <Command>sudo -u pivot2 /srv/pivot/runtime/bin/python -I -B /srv/pivot/app/pivot_cloud/access.py code</Command>
+            <p>在部署服务器的终端运行下方命令，把显示的确认码填到上方。确认码约 10 分钟内有效。</p>
+            <Command>{ownerAccessCommand('code')}</Command>
           </details>
         </>}
         {password && <label>{login ? '访问密码' : '当前密码'}<input type="password" name="current" maxLength={256} autoComplete="current-password" required /></label>}
@@ -61,7 +65,7 @@ export function Protection({ access, update, close }: {
           {skip ? '返回设置密码' : claim ? '暂时跳过密码' : '关闭密码保护'}</button>}
         {!claim && close && <button type="button" className="pv-quiet pv-form__secondary" disabled={busy} onClick={close}>取消</button>}
         {login && <details className="pv-details"><summary>忘记密码？</summary><p>在服务器停止 pivot2-v1 服务，运行本地恢复命令，按提示确认，再启动服务。所有设备都会退出，数据保留。</p>
-          <Command>sudo -u pivot2 /srv/pivot/runtime/bin/python -I -B /srv/pivot/app/pivot_cloud/access.py recover</Command></details>}
+          <Command>{ownerAccessCommand('recover')}</Command></details>}
       </form>
     </div>
   </Frame>

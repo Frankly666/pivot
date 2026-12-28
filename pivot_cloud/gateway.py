@@ -131,6 +131,24 @@ class Gateway:
             return await response(scope,None,secure)
         if path in _FORM_ROUTES or path=="/devices": return await Response(status_code=404)(scope,None,secure)
         return True
+    async def _proxy_magpie(self,scope,receive,send,request,headers,device,method,secure):
+        import httpx
+        from deploy.preview_web import console
+
+        if method != "GET" and (method not in ("POST", "PUT", "PATCH", "DELETE") or not _bounded(headers, 2 << 20)):
+            return await Response(status_code=403)(scope, receive, secure)
+        if self.release_fence and (not self.release_fence.claims_enabled or not self.app.state.release_runtime_ready):
+            return await Response(status_code=503)(scope, receive, secure)
+        try:
+            await asyncio.to_thread(self.magpie._open_session)
+        except (httpx.HTTPError, ValueError, OSError):
+            return await Response("无法连接 Magpie，请检查服务后重新打开。", 502)(scope, receive, secure)
+        if not device.active:
+            return await Response(status_code=401)(scope, receive, secure)
+        response = await console(request, self.magpie)
+        if not device.active:
+            return await Response(status_code=401)(scope, receive, secure)
+        return await response(scope, receive, send)
     async def _dispatch_api(self,scope,receive,request,headers,device,method,path,intranet,secure):
         api=path[7:]
         draft=intranet and method=="POST" and api in _DRAFT_POSTS
@@ -171,7 +189,8 @@ class Gateway:
                 return await (await self.access.handle(request))(scope,receive,secure)
             if path==ENDPOINT+"/check" and method=="GET": return await Response(status_code=204 if device else 401)(scope,receive,secure)
             if not device and not (method=="GET" and (path in ("/","/pivot2/","/pivot2/index.html") or _STATIC.fullmatch(path))): return await Response(status_code=403 if request.cookies and COOKIE not in request.cookies else 401)(scope,receive,secure)
-        if self.magpie and device and path.startswith("/magpie/"): return await Response(status_code=404)(scope,receive,secure)
+        if self.magpie and device and path.startswith("/magpie/"):
+            return await self._proxy_magpie(scope,receive,send,request,headers,device,method,secure)
         if method=="POST" and path in _FORM_ROUTES and not _bounded(headers,4096): response=Response(status_code=413)
         elif path=="/api/health" and method=="GET": response=await self._health()
         elif path=="/" and method=="GET": response=RedirectResponse("/pivot2/",303)

@@ -13,6 +13,28 @@ export function triggerBoardShockwave(origin?: HTMLElement | ShockwaveOrigin | n
   listeners.forEach(listener => listener(origin))
 }
 
+export function parseWaveStop(raw: string): [number, number, number] | null {
+  const s = raw.trim()
+  const hex6 = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(s)
+  if (hex6) return [parseInt(hex6[1], 16) / 255, parseInt(hex6[2], 16) / 255, parseInt(hex6[3], 16) / 255]
+  const hex3 = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(s)
+  if (hex3) return [parseInt(hex3[1], 16) * 17 / 255, parseInt(hex3[2], 16) * 17 / 255, parseInt(hex3[3], 16) * 17 / 255]
+  const nums = s.match(/\d+(?:\.\d+)?/g)
+  if (!nums || nums.length < 3) return null
+  return [Number(nums[0]) / 255, Number(nums[1]) / 255, Number(nums[2]) / 255]
+}
+
+export function parseWaveStops(stops: readonly string[]): Float32Array | null {
+  if (stops.length !== 4) return null
+  const values: number[] = []
+  for (const stop of stops) {
+    const parsed = parseWaveStop(stop)
+    if (!parsed) return null
+    values.push(parsed[0], parsed[1], parsed[2])
+  }
+  return Float32Array.from(values)
+}
+
 export function waveAt(t: number) {
   const u = Math.min(1, Math.max(0, t / 1000))
   return {
@@ -88,16 +110,17 @@ export function ShockwaveLayer({ containerRef }: { readonly containerRef: RefObj
     host.append(canvas)
     // A transient Strict Mode mount must not allocate a second GPU context.
     let renderer: ShockwaveRenderer | undefined
-    const wavePalette = new Map<boolean, { stops: string[]; colors: Float32Array }>()
+    const wavePalette = new Map<string, { stops: string[]; colors: Float32Array }>()
     const readPalette = (dark: boolean) => {
-      let cached = wavePalette.get(dark)
+      const key = `${dark ? 'd' : 'l'}:${document.documentElement.dataset.wave ?? ''}`
+      let cached = wavePalette.get(key)
       if (!cached) {
         const style = getComputedStyle(host)
         const stops = [1, 2, 3, 4].map(i => style.getPropertyValue(`--wave-${i}`).trim())
-        const colors = Float32Array.from(stops.flatMap(s => (s.match(/\d+/g) ?? []).map(n => Number(n) / 255)))
-        if (colors.length !== 12) return null
+        const colors = parseWaveStops(stops)
+        if (!colors) return null
         cached = { stops, colors }
-        wavePalette.set(dark, cached)
+        wavePalette.set(key, cached)
       }
       return cached
     }
@@ -130,7 +153,7 @@ export function ShockwaveLayer({ containerRef }: { readonly containerRef: RefObj
     const themeObserver = typeof MutationObserver !== 'undefined'
       ? new MutationObserver(() => markDirty(450))
       : null
-    themeObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-material', 'data-density'] })
+    themeObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-material', 'data-density', 'data-wave'] })
     let raf = 0
     let cancelPaint: (() => void) | undefined
     const stop = () => {

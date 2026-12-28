@@ -157,3 +157,51 @@ def test_invalid_or_public_record_never_reopens_claim(edge):
     path.chmod(0o644)
     with pytest.raises(PermissionError):
         OwnerAccess(path.parent)
+
+
+async def test_native_magpie_proxy_requires_auth_and_forwards_when_authorized(edge):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b'fetch("/api/state")'
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    opened = []
+
+    class FakeMagpie:
+        backend = f"http://127.0.0.1:{server.server_port}"
+
+        def _open_session(self):
+            opened.append(True)
+
+        def session(self):
+            return {"magpie_web_test": "session-value"}
+
+        def contains_private_key(self, body, cookies):
+            return False
+
+    try:
+        edge.magpie = FakeMagpie()
+        async with browser(edge) as visitor:
+            assert (await visitor.get("/magpie/")).status_code == 401
+            assert opened == []
+            assert (await post(visitor, "skip", risk="understood", code=code(edge))).status_code == 200
+            res = await visitor.get("/magpie/")
+            assert res.status_code == 200 and '"/magpie/api/state"' in res.text
+            assert opened == [True]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

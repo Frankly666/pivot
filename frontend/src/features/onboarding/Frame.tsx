@@ -1,5 +1,6 @@
-import { ArrowLeft, ArrowRight, AudioLines, Bot, Laptop, Pause } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bot, Laptop, Pause } from 'lucide-react'
 import { CopyButton } from '../mission/CopyButton'
+import { MagpieMark } from '../shell/MagpieMark'
 import { PivotBrandMark, SuperAgentMark } from '../../ui/PivotBrandMarks'
 import { useEffect, useRef, type ReactNode, type ComponentType } from 'react'
 
@@ -38,7 +39,7 @@ export function Frame({ children, step, back, pause, compact }: {
 }
 
 const nodes: [ComponentType<{ size: number, strokeWidth: number }>, string][] = [
-  [AudioLines, 'Magpie'], [Mark, '主脑'], [Bot, 'Agent'], [Laptop, 'Worker'],
+  [MagpieMark, 'Magpie'], [Mark, '主脑'], [Bot, 'Agent'], [Laptop, 'Worker'],
 ]
 
 export function Welcome({ start, pause }: { start: () => void, pause?: () => void }) {

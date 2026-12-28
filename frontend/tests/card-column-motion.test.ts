@@ -1,5 +1,5 @@
 import { createTiles, flight } from '../src/features/mission/CardExitParticles'
-import { waveAt, waveGeometry } from '../src/features/mission/ShockwaveLayer'
+import { parseWaveStops, waveAt, waveGeometry } from '../src/features/mission/ShockwaveLayer'
 import { transitions } from '../src/features/mission/BoardTransitions'
 /** Focused checks for cross-column identity, sheet presence and running loader. */
 import { describe, expect, it } from 'vitest'
@@ -206,6 +206,20 @@ describe('sheet enter + exit and the official running loader', () => {
 })
 
 describe('calibre surface motion', () => {
+  it('parses minified hex and rgb wave stops', () => {
+    const hex = parseWaveStops(['#6e96ff', '#b482ff', '#69f', 'rgb(255 180 120)'])
+    expect(hex).not.toBeNull()
+    expect(Array.from(hex!)).toEqual(Array.from(Float32Array.from([
+      0x6e / 255, 0x96 / 255, 1,
+      0xb4 / 255, 0x82 / 255, 1,
+      0x66 / 255, 0x99 / 255, 1,
+      1, 180 / 255, 120 / 255,
+    ])))
+    expect(parseWaveStops(['rgb(110, 150, 255)', 'rgb(180, 130, 255)', 'rgb(255, 130, 190)', 'rgba(255, 180, 120, 0.8)'])?.length).toBe(12)
+    expect(parseWaveStops(['#6e96ff', 'invalid', '#fff', '#000'])).toBeNull()
+    expect(parseWaveStops(['#6e96ff'])).toBeNull()
+  })
+
   it('moves the wave fast but preserves the 1s optical tail', () => {
     expect(waveAt(-10).energy).toBe(0)
     expect(waveAt(100).travel).toBeCloseTo(0.463,2)
