@@ -119,6 +119,7 @@ class WorkerHost:
         self.terminals = TerminalManager(cfg.state_dir, self.children, self.child_records)
     @staticmethod
     def _discover(cfg: WorkerConfig) -> dict[str, ExecutorAdapter]:
+        from pivot_worker.acp_executor import AcpExecutor
         from pivot_worker.cli_adapters import CodexExecutor, CursorExecutor, PiExecutor
         found = discover_executors([cfg.state_dir / 'executors'])
         model_kw = { 'model_map': cfg.model_map, 'readonly_model': cfg.readonly_model or DEFAULT_READONLY_MODEL,
@@ -130,6 +131,9 @@ class WorkerHost:
             ("pi", PiExecutor, {"readonly_model": model_kw["readonly_model"]}), ("cursor", CursorExecutor, {}), ):
             if cfg.managed_bins.get(name) or isinstance(found.get(name), cls):
                 found[name] = cls(binary=cfg.managed_bins.get(name, ''), **kwargs)
+        for name, adapter in list(found.items()):
+            if isinstance(adapter, AcpExecutor) and cfg.managed_bins.get(name):
+                found[name] = AcpExecutor(adapter.spec, binary=cfg.managed_bins[name])
         return {name: found[name] for name in cfg.enabled_executors if name in found and name != 'fake'}
     def executor_inventory(self) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
@@ -196,6 +200,7 @@ class WorkerHost:
     def kill_children(self) -> None:
         self.io.stop.set(), self.terminals.close_all(), self.children.kill_all()
     def _launch(self, job, adapter):
+        from pivot_worker.acp_executor import AcpExecutor
         from pivot_worker.cli_adapters import CodexExecutor, CursorExecutor, PiExecutor, materialize_codex_config, materialize_pi_config
         if 'input_only_v1' in job:
             return input_only.launch(job, adapter, self.cfg.state_dir, spawn_contained)
@@ -213,20 +218,36 @@ class WorkerHost:
                 raise RuntimeError('managed Worker needs its configured Magpie authorization')
             if token:
                 gateway = (self.cfg.managed_gateway_url, token)
+        else:
+            from pivot_worker.config import gateway_defaults
+            gw_url, gw_tok = gateway_defaults()
+            if gw_url and gw_tok:
+                gateway = (gw_url, gw_tok)
         env = dict(os.environ)
         strip_control_plane_secrets(env)
-        kind = next((name for name, cls in (("codex", CodexExecutor), ("pi", PiExecutor), ("cursor", CursorExecutor)) if isinstance(adapter, cls)), "claude")
-        builders = { 'codex': lambda: materialize_codex_config( cfg_dir, job_model=job.get('model'), gateway=gateway ), 'pi': lambda: materialize_pi_config(
-                cfg_dir, job_model=job.get('model'), gateway=gateway ), 'cursor': lambda: {
-                'servers': [], 'mcp_env_keys': [], 'skills': [], }, 'claude': lambda: materialize_claude_config( cfg_dir,
-                template_dir=self.cfg.template_dir, plugin_dir=plugin_dir, job_model=job.get('model'), equipment=equipment, skill_fetch=fetch, gateway=gateway,
-            ), }
-        materialized = builders[kind]()
-        if gateway is not None and kind != "cursor":
-            extra = f"{Path(self.cfg.managed_bins.get('pi') or shutil.which('pi') or '').parent}{os.pathsep}" if kind == "pi" else ""
-            env = { 'HOME': str(self.cfg.state_dir / 'home'), 'PATH': f'{extra}{os.defpath}', 'LANG': 'C.UTF-8', **(
-                    {'CODEX_API_KEY': gateway[1]} if kind == 'codex' else {'PIVOT_MAGPIE_TOKEN': gateway[1]} if kind == 'pi' else {} ), }
-        env.update({{"codex": "CODEX_HOME", "pi": "PI_CODING_AGENT_DIR", "claude": "CLAUDE_CONFIG_DIR"}[kind]: str(cfg_dir)} if kind != "cursor" else {})
+        if isinstance(adapter, AcpExecutor):
+            cfg_dir.mkdir(parents=True, exist_ok=True)
+            materialized: dict[str, Any] = {'servers': [], 'mcp_env_keys': [], 'skills': []}
+            if gateway is not None:
+                env.update(adapter.gateway_env_for(gateway[0], gateway[1]))
+            kind = 'acp'
+        else:
+            kind = next((name for name, cls in (("codex", CodexExecutor), ("pi", PiExecutor), ("cursor", CursorExecutor)) if isinstance(adapter, cls)), "claude")
+            builders = { 'codex': lambda: materialize_codex_config( cfg_dir, job_model=job.get('model'), gateway=gateway ), 'pi': lambda: materialize_pi_config(
+                    cfg_dir, job_model=job.get('model'), gateway=gateway ), 'cursor': lambda: {
+                    'servers': [], 'mcp_env_keys': [], 'skills': [], }, 'claude': lambda: materialize_claude_config( cfg_dir,
+                    template_dir=self.cfg.template_dir, plugin_dir=plugin_dir, job_model=job.get('model'), equipment=equipment, skill_fetch=fetch, gateway=gateway,
+                ), }
+            materialized = builders[kind]()
+            if self.cfg.managed_gateway_url and gateway is not None and kind != "cursor":
+                extra = f"{Path(self.cfg.managed_bins.get('pi') or shutil.which('pi') or '').parent}{os.pathsep}" if kind == "pi" else ""
+                env = { 'HOME': str(self.cfg.state_dir / 'home'), 'PATH': f'{extra}{os.defpath}', 'LANG': 'C.UTF-8', **(
+                        {'CODEX_API_KEY': gateway[1]} if kind == 'codex' else {'PIVOT_MAGPIE_TOKEN': gateway[1]} if kind == 'pi' else {} ), }
+            elif gateway is not None and kind == 'codex':
+                env['CODEX_API_KEY'] = gateway[1]
+            elif gateway is not None and kind == 'pi':
+                env['PIVOT_MAGPIE_TOKEN'] = gateway[1]
+            env.update({{"codex": "CODEX_HOME", "pi": "PI_CODING_AGENT_DIR", "claude": "CLAUDE_CONFIG_DIR"}[kind]: str(cfg_dir)} if kind != "cursor" else {})
         guard_bin = ensure_boundary_guard_shims(self.cfg.state_dir / 'guard_bin')
         env['PATH'] = f"{guard_bin}:{env.get('PATH', '')}"
         missing = [key for key in materialized['mcp_env_keys'] if not env.get(key)]

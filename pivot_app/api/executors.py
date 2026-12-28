@@ -8,6 +8,7 @@ from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import ConfigDict, Field, create_model
 from sqlalchemy import select
 from pivot_app import onboarding
+from pivot_app.executor_catalog import ACP_CLASSES, ALL_EXECUTOR_IDS
 from pivot_app.local_worker import LocalWorkerSetup, require_control_host
 from pivot_ledger import Ledger, LedgerError
 from pivot_ledger import schema as S
@@ -28,7 +29,7 @@ JoinCodeCreated = _model("JoinCodeCreated", {k: (list[str] if k == "classes" els
 _JOIN_VIEW = ("code_id", "created_at", "expires_at", "remaining", "note", "classes")
 JoinCodeView = _model("JoinCodeView", {k: (list[str] if k == "classes" else int if k == "remaining" else str, ...) for k in _JOIN_VIEW})
 RevokeResult = _model("RevokeResult", {"code_id": (str, ...), "revoked": (bool, ...)})
-ProfilesView = _model("ProfilesView", {"known_classes": (list[str], ...), "profiles": (dict[str, dict[str, Any]], ...)})
+ProfilesView = _model("ProfilesView", {"known_classes": (list[str], ...), "acp_classes": (list[str], Field(default_factory=list)), "profiles": (dict[str, dict[str, Any]], ...)})
 _PROFILE_VIEW = ("model", "fallback_model", "allowed_access", "max_concurrent", "timeout_s", "effort", "heartbeat_interval_s", "enabled", "updated_at")
 ProfileView = _model("ProfileView", { k: (list[str] if k == "allowed_access" else int if k in ("max_concurrent", "timeout_s", "heartbeat_interval_s")
         else bool if k == "enabled" else str, ...) for k in _PROFILE_VIEW})
@@ -38,19 +39,20 @@ LocalSetupResult = _model("LocalSetupResult", {
     "ok": (bool, ...), "classes": (list[str], ...), "models": (dict[str, str], ...), "steps": (list[dict[str, Any]], ...),
     "error": (str | None, None), "stage": (str, ...), "worker_id": (str | None, None), "observation_since": (str | None, None)})
 LocalSetupResult.__doc__ = "Same-host Magpie + worker setup (ADR-0005 §2 loopback exception)."
-def _seed_profiles(ledger: Ledger) -> dict[str, dict[str, Any]]:
+def _seed_profiles(ledger: Ledger, *, include_acp: bool = False) -> dict[str, dict[str, Any]]:
     """Seed missing settings(namespace="executor", key=<class>) rows (ADR §1)."""
     with ledger.readonly() as db:
         rows = {r.key: dict(r.value or {}) for r in db.query(S.Setting).filter(S.Setting.namespace == "executor").all()}
     default = onboarding.default_profile()
+    ids = ALL_EXECUTOR_IDS if include_acp else onboarding.KNOWN_CLASSES
     out = {}
-    for cls in onboarding.KNOWN_CLASSES:
+    for cls in ids:
         out[cls] = rows.get(cls) or default
         if cls not in rows:
             ledger.upsert_setting("executor", cls, default)
     return out
-def _profile_payload(ledger: Ledger) -> dict[str, Any]:
-    return {"known_classes": list(onboarding.KNOWN_CLASSES), "profiles": _seed_profiles(ledger)}
+def _profile_payload(ledger: Ledger, *, include_acp: bool = False) -> dict[str, Any]:
+    return {"known_classes": list(onboarding.KNOWN_CLASSES), "acp_classes": list(ACP_CLASSES), "profiles": _seed_profiles(ledger, include_acp=include_acp)}
 def _join_rows(ledger: Ledger) -> list[S.Setting]:
     with ledger.readonly() as db:
         return list(db.scalars(select(S.Setting).where(S.Setting.namespace == "join_code")))
@@ -112,10 +114,12 @@ def _register_profile_routes(router: APIRouter, ledger: Ledger, settings=None, c
         for name in result:
             result[name]["managed_setup"] = can_manage
         return result
-    router.add_api_route("/executor-profiles", lambda: _profile_payload(ledger), methods=["GET"], name="get_executor_profiles", response_model=ProfilesView)
+    @router.get("/executor-profiles", response_model=ProfilesView)
+    def get_executor_profiles(include_acp: bool = False) -> dict[str, Any]:
+        return _profile_payload(ledger, include_acp=include_acp)
     @router.put("/executor-profiles/{executor_class}", response_model=ProfileView)
     def put_executor_profile(executor_class: str, body: ProfileReq, x_command_id: str = Header(default="")) -> dict[str, Any]:
-        if executor_class not in onboarding.KNOWN_CLASSES:
+        if executor_class not in ALL_EXECUTOR_IDS:
             raise HTTPException(status_code=404, detail=f"未知工具类：{executor_class}")
         if not x_command_id.strip():
             raise HTTPException(status_code=422, detail="缺少 X-Command-Id")
@@ -143,7 +147,7 @@ def _register_join_code_routes(router: APIRouter, ledger: Ledger) -> None:
     @router.post("/join-codes", response_model=JoinCodeCreated)
     def create_join_code(req: JoinCodeReq, request: Request) -> dict[str, Any]:
         try:
-            classes = onboarding.validate_classes(list(onboarding.KNOWN_CLASSES) if req.classes is None else req.classes)
+            classes = onboarding.validate_classes(list(onboarding.KNOWN_CLASSES) if req.classes is None else req.classes, allow_acp=True)
             server = _server_of(request)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))

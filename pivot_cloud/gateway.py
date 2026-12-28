@@ -41,6 +41,7 @@ def _canonical(scope):
     return raw==scope["path"].encode() and not any(c in raw for c in (b"//",b"\\",b"/.",b"\x00")) and b"%" not in scope["path"].encode()
 def _allow_write(request,business):
     headers,path=request.headers,request.url.path
+    if request.method=="DELETE" and not headers.getlist("transfer-encoding") and headers.get("content-length","0") in ("","0"): return True
     if path.endswith("/attachments"): return headers.getlist("content-type")==["application/octet-stream"] and len(headers.getlist("x-attachment-name"))==1 and _bounded(headers,8<<20)
     types=headers.getlist("content-type")
     limit=_FEEDBACK_BODY_LIMIT if not business and request.method=="POST" and path==_FEEDBACK_WRITE else 65536 if business else 1<<20

@@ -7,7 +7,7 @@ import ExecutorAgentIcon from './ExecutorAgentIcon'
 import { EXECUTOR_CATALOG, GUIDES, WORKER_CLASSES } from './executorCatalog'
 import './cloud-setup.css'
 
-type CloudStatus = {
+export type CloudStatus = {
   catalog_state: 'empty' | 'verified' | 'unverified' | 'timeout' | 'unavailable'
   models: string[]
   selected: string | null

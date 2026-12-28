@@ -9,7 +9,7 @@ from pivot_app.local_worker import target_gateway
 from pivot_app.api.capability_routes import _library
 from pivot_app.api.capability_drafts import MAX_CAPABILITY_VERSION, _capability_version_ceiling, _save_capability_version
 from pivot_app.capabilities import catalog as builtin_catalog
-from pivot_app.executor_catalog import DEFAULT_EXECUTORS
+from pivot_app.executor_catalog import ALL_EXECUTOR_IDS, DEFAULT_EXECUTORS
 from pivot_ledger import schema as S
 from pivot_ledger.equipment import CAPABILITY_NS, capability_key
 from pivot_ledger.placement import executor_available
@@ -365,7 +365,7 @@ def _node_state(worker, labels: dict, now: datetime):
     seen = _utc_value(worker.last_seen_at)
     if seen is None or seen > now or now - seen > _EXECUTOR_WINDOW: return "pending_report" if seen is None else "stale"
     if labels.get("coordinator_v1") is not True: return "pending_report"
-    return "online" if any(executor_available(labels.get(f"executor:{class_id}")) for class_id in _EXECUTOR_CLASSES) else "unclassified"
+    return "online" if any(executor_available(labels.get(f"executor:{class_id}")) for class_id in ALL_EXECUTOR_IDS) else "unclassified"
 def _latest_valid_report(rows, now: datetime, class_id: str | None = None) -> datetime | None:
     latest = max( (seen for worker, labels, seen in rows if not worker.revoked and seen is not None and seen <= now
          and labels.get("coordinator_v1") is True and (class_id is None or executor_available(labels.get(f"executor:{class_id}")))), default=None, )

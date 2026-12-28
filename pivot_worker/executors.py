@@ -314,11 +314,14 @@ def load_toml_executor(toml_path: Path) -> ExecutorAdapter:
     TomlExecutor.name = name
     return TomlExecutor()
 def discover_executors(extra_dirs: list[Path] | None = None) -> dict[str, ExecutorAdapter]:
+    from pivot_worker.acp_executor import AcpExecutor, BUILTIN_ACP_SPECS, load_acp_manifests
     from pivot_worker.cli_adapters import CodexExecutor, CursorExecutor, PiExecutor
     from pivot_worker.registry import discover_entry_point_executors, extend, register, runtime_executors
     from pivot_worker.watchdog import RULES
     reg: dict[str, ExecutorAdapter] = {
         "claude-code": ClaudeCodeExecutor(), "codex": CodexExecutor(), "pi": PiExecutor(), "cursor": CursorExecutor(), "fake": FakeExecutor(), }
+    for acp_name, spec in BUILTIN_ACP_SPECS.items():
+        reg[acp_name] = AcpExecutor(spec)
     extra, rules = {}, {}
     extend(extra, rules)
     for source in (extra, discover_entry_point_executors(), runtime_executors()):
@@ -327,6 +330,9 @@ def discover_executors(extra_dirs: list[Path] | None = None) -> dict[str, Execut
     for name, rule in rules.items():
         if RULES.get(name) is not rule:
             register(RULES, name, rule)
+    manifest_roots = [d.parent for d in (extra_dirs or [])] + list(extra_dirs or [])
+    for acp_name, spec in load_acp_manifests(manifest_roots).items():
+        register(reg, acp_name, AcpExecutor(spec))
     for directory in extra_dirs or []:
         if directory.is_dir():
             for path in sorted(directory.glob("*/executor.toml")):

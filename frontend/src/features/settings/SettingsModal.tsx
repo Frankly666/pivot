@@ -2,6 +2,7 @@ import { useContext } from 'react'
 import { AccessContext } from '../onboarding/access'
 import { isCloud, isIntranetHttp } from '../../lib/cloud'
 import { CloudSetup } from './CloudSetup'
+import { IntranetAgentHub } from './IntranetAgentHub'
 /** Full workspace navigation follows Orca SettingsSidebar and SettingsHeader. */
 import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, Loader2, RefreshCw, Search, X } from 'lucide-react'
@@ -115,11 +116,13 @@ export default function SettingsPage({
   onClose,
   initialPane,
   onPaneChange,
+  onOpenMagpie,
   ...screenProps
 }: ScreenProps & {
   readonly onClose: () => void
   readonly initialPane?: string
   readonly onPaneChange?: (pane: string) => void
+  readonly onOpenMagpie?: () => void
 }) {
   const onboarding = useContext(AccessContext)
   useBodyFlag('settingsMounted', true, 'html')
@@ -372,6 +375,9 @@ export default function SettingsPage({
                 {current?.id === 'executors' && !isCloud() && (
                   <p className="settings-page__subtitle">选择对话模型，管理可用工具与已连接设备。</p>
                 )}
+                {current?.id === 'executors' && isIntranetHttp() && (
+                  <p className="settings-page__subtitle">选择主脑模型，管理官方 Agent 与本机/远程执行环境。</p>
+                )}
               </div>
               {onboarding?.paused && current?.id === 'appearance' &&
                 <button className="pv-reminder" onClick={onboarding.guide}>继续首次使用引导 →</button>}
@@ -384,7 +390,9 @@ export default function SettingsPage({
               )}
               <Suspense fallback={<SurfacePlaceholder variant="settings-pane" label="加载中…" />}>
                 {current?.id === 'executors' && isCloud()
-                  ? <CloudSetup dispatch={dispatch} />
+                  ? (isIntranetHttp()
+                    ? <IntranetAgentHub view={view} dispatch={dispatch} onOpenMagpie={onOpenMagpie} />
+                    : <CloudSetup dispatch={dispatch} />)
                   : Pane && <Pane view={view} dispatch={dispatch} {...screenProps} />}
               </Suspense>
             </SettingsHeaderContext.Provider>

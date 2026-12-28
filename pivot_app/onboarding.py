@@ -11,25 +11,27 @@ import tomllib
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
-from pivot_app.executor_catalog import DEFAULT_EXECUTORS
+from pivot_app.executor_catalog import ALL_EXECUTOR_IDS, ALL_EXECUTOR_SPECS, DEFAULT_EXECUTORS
 from pivot_app.onboarding_templates import _BOOTSTRAP_TEMPLATE, _REMOTE_TEMPLATE
 KNOWN_CLASSES: tuple[str, ...] = DEFAULT_EXECUTORS.ids()
-MAGPIE_AGENTS = DEFAULT_EXECUTORS.magpie_agents()
+ALL_CLASSES: tuple[str, ...] = ALL_EXECUTOR_IDS
+MAGPIE_AGENTS = {spec.id: spec.magpie_agent for spec in ALL_EXECUTOR_SPECS}
 DEFAULT_MODEL = "workbuddy/hy4std"
 FALLBACK_MODEL = "workbuddy/hy4flash"
 JOIN_CODE_TTL_S = 1800
 MAX_ACTIVE_JOIN_CODES = 5
 ROOT = Path(__file__).resolve().parents[1]
-CLASS_LABELS = DEFAULT_EXECUTORS.labels()
-CLASS_VERSION_CHECKS = DEFAULT_EXECUTORS.version_checks()
+CLASS_LABELS = {spec.id: spec.label for spec in ALL_EXECUTOR_SPECS}
+CLASS_VERSION_CHECKS = {spec.id: spec.version_cmd for spec in ALL_EXECUTOR_SPECS}
 MODEL_LABELS: dict[str, str] = {DEFAULT_MODEL: "hy4std", FALLBACK_MODEL: "hy4flash"}
 LOCAL_WORKER_STATE = Path.home() / ".config" / "pivot2" / "worker"
 _VENDOR_PREFIXES = ("magpie/workbuddy/", "workbuddy/", "magpie/")
 default_profile = lambda: {"model": DEFAULT_MODEL, "fallback_model": FALLBACK_MODEL, "allowed_access": ["readonly"], "max_concurrent": 1, "timeout_s": 900, "effort": "low", "heartbeat_interval_s": 5, "enabled": True}
-def validate_classes(classes: list[str] | tuple[str, ...]) -> list[str]:
+def validate_classes(classes: list[str] | tuple[str, ...], *, allow_acp: bool = False) -> list[str]:
+    allowed = ALL_CLASSES if allow_acp else KNOWN_CLASSES
     out: list[str] = []
     for cls in classes:
-        if cls not in KNOWN_CLASSES or len(out) >= len(KNOWN_CLASSES):
+        if cls not in allowed or len(out) >= len(allowed):
             raise ValueError(f"unknown executor class: {cls}")
         if cls not in out:
             out.append(cls)
@@ -42,14 +44,14 @@ def validate_server(server: str) -> str:
         raise ValueError("invalid server origin")
     return server.rstrip("/")
 def _class_model(classes: list[str], models: dict[str, str]) -> str:
-    ids = {str(models.get(c, DEFAULT_MODEL) or DEFAULT_MODEL) for c in validate_classes(classes)}
+    ids = {str(models.get(c, DEFAULT_MODEL) or DEFAULT_MODEL) for c in validate_classes(classes, allow_acp=True)}
     only = next(iter(ids)) if len(ids) == 1 else ""
     return only if only and all(ch.isalnum() or ch in "/._-@" for ch in only) and len(only) <= 128 else DEFAULT_MODEL
-magpie_lines = lambda classes, models=None: [f"magpie {MAGPIE_AGENTS[c]} {_class_model([c], models or {})}" for c in validate_classes(classes)]
-bootstrap_command = lambda server, join_code, classes: (lambda root: f"curl -fsSL {root}/api/v1/user/worker-bootstrap.sh | bash -s -- --server {root} --join-code {join_code} --executors {','.join(validate_classes(classes))}")(validate_server(server))
+magpie_lines = lambda classes, models=None: [f"magpie {MAGPIE_AGENTS[c]} {_class_model([c], models or {})}" for c in validate_classes(classes, allow_acp=True)]
+bootstrap_command = lambda server, join_code, classes: (lambda root: f"curl -fsSL {root}/api/v1/user/worker-bootstrap.sh | bash -s -- --server {root} --join-code {join_code} --executors {','.join(validate_classes(classes, allow_acp=True))}")(validate_server(server))
 render_local_command = lambda server, join_code, classes, models=None: (lambda root: " && ".join([*magpie_lines(classes, models), bootstrap_command(root, join_code, classes)]))(validate_server(server))
 def render_remote_prompt(server: str, join_code: str, classes: list[str], models: dict[str, str] | None = None) -> str:
-    known, root = validate_classes(classes), validate_server(server)
+    known, root = validate_classes(classes, allow_acp=True), validate_server(server)
     model = models or {}
     catalog = "\n".join(f"   - {CLASS_LABELS[c]}（{c}）：Magpie 模型 {_class_model([c], model)}" for c in known)
     steps = "\n".join(f"   - {CLASS_LABELS[c]}：`magpie {MAGPIE_AGENTS[c]} {_class_model([c], model)}`，再确认 `{CLASS_VERSION_CHECKS[c]}` 有输出" for c in known)

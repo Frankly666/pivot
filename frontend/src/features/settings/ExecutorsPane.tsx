@@ -1,5 +1,6 @@
-import { isCloud } from '../../lib/cloud'
+import { isCloud, isIntranetHttp } from '../../lib/cloud'
 import { CloudSetup } from './CloudSetup'
+import { IntranetAgentHub } from './IntranetAgentHub'
 import '../../styles/worker-multica.css'
 import './phone-executors.css'
 import './executors-ui.css'
@@ -29,7 +30,11 @@ export type ExecutorsPaneProps = ScreenProps & {
 }
 
 export default function ExecutorsPane(props: ExecutorsPaneProps) {
-  return isCloud() ? <CloudSetup dispatch={props.dispatch} page={props.fullPage} /> : <LocalExecutors {...props} />
+  return isCloud()
+    ? (isIntranetHttp()
+      ? <IntranetAgentHub view={props.view} dispatch={props.dispatch} transport={props.transport} />
+      : <CloudSetup dispatch={props.dispatch} page={props.fullPage} />)
+    : <LocalExecutors {...props} />
 }
 
 type NodeTone = 'online' | 'warn' | 'muted'

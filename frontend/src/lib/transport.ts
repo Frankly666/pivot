@@ -943,12 +943,15 @@ export class KernelTransport {
   }
 
   toggleWorker(id: string, paused: boolean): Promise<unknown> {
-    return this.req(`/user/workers/${id}/${paused ? 'pause' : 'resume'}`, { method: 'POST' })
+    return this.req(`/user/workers/${id}/${paused ? 'pause' : 'resume'}`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    })
   }
 
   /** 工具类档案（不是机器清单）；PUT 需要 X-Command-Id 做幂等。 */
-  fetchExecutorProfiles(): Promise<ExecutorProfilesDto> {
-    return this.req<ExecutorProfilesDto>('/user/executor-profiles')
+  fetchExecutorProfiles(includeAcp = false): Promise<ExecutorProfilesDto> {
+    return this.req<ExecutorProfilesDto>(includeAcp ? '/user/executor-profiles?include_acp=1' : '/user/executor-profiles')
   }
 
   putExecutorProfile(executorClass: string, profile: ExecutorProfileRequest, commandId: string): Promise<ExecutorProfileDto> {
@@ -978,6 +981,14 @@ export class KernelTransport {
       method: 'POST',
       body: JSON.stringify({ classes: [...classes], note }),
     })
+  }
+
+  listJoinCodes(): Promise<readonly { code_id: string; created_at: string; expires_at: string; remaining: number; note: string; classes: string[] }[]> {
+    return this.req('/user/join-codes')
+  }
+
+  revokeJoinCode(codeId: string): Promise<{ code_id: string; revoked: boolean }> {
+    return this.req(`/user/join-codes/${encodeURIComponent(codeId)}`, { method: 'DELETE' })
   }
 
   /**

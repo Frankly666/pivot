@@ -34,6 +34,7 @@ interface MainSurfaceProps {
   /** Closes settings — lands on the board (there is no back-stack). */
   readonly onClose: () => void
   readonly openWorkbench: () => void
+  readonly onOpenMagpie?: () => void
   readonly runCardAction: (request: CardActionRequest) => Promise<void>
   readonly mission: MissionViewControls
   readonly shellChrome: ShellChrome
@@ -43,7 +44,7 @@ interface MainSurfaceProps {
 export default function MainSurface({
   mainView, onVerifyWorkbench, view, dispatch, theme, screen: ScreenComponent,
   settingsPane, onSettingsPaneChange, onClose,
-  openWorkbench, runCardAction, mission, shellChrome, statusBar,
+  openWorkbench, onOpenMagpie, runCardAction, mission, shellChrome, statusBar,
 }: MainSurfaceProps) {
   const contentRef = useRef<HTMLDivElement>(null)
   const previousView = useRef<MainView>(mainView)
@@ -113,7 +114,7 @@ export default function MainSurface({
           <main className="sa41-card sa41-card--settings" data-card-surface="full" aria-label={viewMeta.label}>
             <LazySurface label="设置">
               <SettingsPageHost view={view} dispatch={dispatch} theme={theme} initialPane={settingsPane}
-                onPaneChange={onSettingsPaneChange} onClose={onClose} mission={mission} />
+                onPaneChange={onSettingsPaneChange} onClose={onClose} onOpenMagpie={onOpenMagpie} mission={mission} />
             </LazySurface>
           </main>
         )}

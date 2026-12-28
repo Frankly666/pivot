@@ -118,4 +118,36 @@ BUILTIN_EXECUTORS: tuple[ExecutorSpec, ...] = (
     ),
 )
 
+ACP_EXECUTORS: tuple[ExecutorSpec, ...] = (
+    ExecutorSpec(
+        id="gemini",
+        label="Gemini CLI",
+        short_label="Gemini",
+        magpie_agent="gemini",
+        cli_binary="gemini",
+        version_cmd="gemini --version",
+        npm_package="@google/gemini-cli",
+    ),
+    ExecutorSpec(
+        id="opencode",
+        label="OpenCode",
+        short_label="OpenCode",
+        magpie_agent="opencode",
+        cli_binary="opencode",
+        version_cmd="opencode --version",
+        npm_package="opencode-ai",
+    ),
+    ExecutorSpec(
+        id="goose",
+        label="Goose",
+        short_label="Goose",
+        magpie_agent="goose",
+        cli_binary="goose",
+        version_cmd="goose --version",
+    ),
+)
+
 DEFAULT_EXECUTORS = ExecutorCatalog(BUILTIN_EXECUTORS)
+ACP_CLASSES: tuple[str, ...] = tuple(spec.id for spec in ACP_EXECUTORS)
+ALL_EXECUTOR_SPECS: tuple[ExecutorSpec, ...] = BUILTIN_EXECUTORS + ACP_EXECUTORS
+ALL_EXECUTOR_IDS: tuple[str, ...] = tuple(spec.id for spec in ALL_EXECUTOR_SPECS)

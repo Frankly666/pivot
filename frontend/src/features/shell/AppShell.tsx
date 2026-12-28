@@ -470,6 +470,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
           onSettingsPaneChange={handleSettingsPaneChange}
           onClose={closeSurface}
           openWorkbench={openWorkbenchTrigger}
+          onOpenMagpie={openMagpieNative}
           runCardAction={runCardAction}
           mission={mission}
           shellChrome={shellChrome}

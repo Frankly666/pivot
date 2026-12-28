@@ -38,7 +38,7 @@ def _managed_target(target: Path, server: str, config: str, known: set[str]) -> 
 def _setup(server: str, join_code: str, executors: list[str], state_dir: Path) -> int:
     target = state_dir.resolve()
     if runtime_labels()['os'] == 'unsupported': return _unsupported()
-    known = {'claude-code', 'codex', 'pi', 'cursor'}
+    known = {'claude-code', 'codex', 'pi', 'cursor', 'gemini', 'opencode', 'goose'}
     classes = [c for c in executors if c in known] or ['claude-code']
     lines = [
         f'server_url = {json.dumps(server, ensure_ascii=False)}', 'name = "worker-local"',
