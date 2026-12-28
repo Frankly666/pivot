@@ -43,7 +43,8 @@ class TerminalIO:
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.loop, daemon=True, name="pivot-terminal-io")
     def start(self) -> None:
-        self.thread.start()
+        if self.thread.ident is None:
+            self.thread.start()
     def resume(self, tid: str) -> None:
         held = self.holds.pop(tid, None)
         if held:
