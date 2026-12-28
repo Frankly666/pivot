@@ -1,4 +1,4 @@
-import { ChevronDown, ExternalLink } from 'lucide-react'
+import { ChevronDown, ExternalLink, Wand2 } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfileRequest } from '../../contracts/api'
 import { CopyButton } from '../mission/CopyButton'
 import ExecutorAgentIcon from './ExecutorAgentIcon'
@@ -21,6 +21,7 @@ export interface IntranetAgentCardProps {
   readonly saveError: string
   readonly onToggleExpand: () => void
   readonly onSave: (patch: Partial<ExecutorProfileRequest>) => void
+  readonly onQuickConfig?: () => void
 }
 
 export function IntranetAgentCard({
@@ -34,6 +35,7 @@ export function IntranetAgentCard({
   saveError,
   onToggleExpand,
   onSave,
+  onQuickConfig,
 }: IntranetAgentCardProps) {
   const guide = GUIDES[entry.id]
   const meta = AGENT_INSTALL_META[entry.id] ?? { protocol: 'native', installCmd: '' }
@@ -154,6 +156,15 @@ export function IntranetAgentCard({
                 <code>{meta.installCmd}</code>
                 <CopyButton text={meta.installCmd} label={`复制 ${entry.label} 安装命令`} />
               </div>
+            </div>
+          )}
+
+          {onQuickConfig && (
+            <div className="iah-agent__footer">
+              <button type="button" className="iah__btn" onClick={onQuickConfig}>
+                <Wand2 size={13} aria-hidden="true" />
+                在对话中一键配置
+              </button>
             </div>
           )}
 

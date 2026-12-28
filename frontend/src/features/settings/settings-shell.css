@@ -336,6 +336,26 @@
   min-width: 0;
   margin-left: auto;
 }
+.p2-settings .p2-settings__quick-config {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--p2-cta-bg, var(--p2-primary, var(--st-ink)));
+  color: var(--p2-cta-ink, var(--p2-on-primary, var(--st-sheet)));
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.p2-settings .p2-settings__quick-config:hover {
+  background: var(--p2-cta-hover, var(--p2-primary, var(--st-ink)));
+}
 .p2-settings .p2-settings__content {
   flex: 1 1 auto;
   min-height: 0;

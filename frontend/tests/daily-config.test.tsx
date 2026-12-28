@@ -18,35 +18,36 @@ describe('Daily Codex-style config UX', () => {
     expect(source).not.toContain('<small>{modeMeta.hint}</small>')
   })
 
-  it('switches between 问答, 规划 and Agent modes', async () => {
+  it('switches between Codex, 配置助手, 规划 and 纯问答 modes', async () => {
     const onChange = vi.fn()
     const { host } = await mount(el(DailyModePicker, { value: 'chat', onChange }))
     const trigger = host.querySelector('.daily-mode__trigger')!
-    expect(trigger.textContent).toContain('问答')
+    expect(trigger.textContent).toContain('纯问答')
     await fire(trigger, 'click')
     const options = host.querySelectorAll('[role="option"]')
     expect(options.map(node => node.textContent)).toEqual([
-      expect.stringContaining('问答'),
+      expect.stringContaining('工作 · Codex'),
+      expect.stringContaining('配置助手'),
       expect.stringContaining('规划'),
-      expect.stringContaining('Agent'),
+      expect.stringContaining('纯问答'),
     ])
-    await fire(options[2]!, 'click')
+    await fire(options[1]!, 'click')
     expect(onChange).toHaveBeenCalledWith('agent')
   })
 
   it('supports listbox keyboard navigation and disclosure relationships', async () => {
     const onChange = vi.fn()
-    const { host } = await mount(el(DailyModePicker, { value: 'chat', onChange }))
+    const { host } = await mount(el(DailyModePicker, { value: 'codex', onChange }))
     const trigger = host.querySelector('.daily-mode__trigger')!
     expect(trigger.getAttribute('role')).toBe('combobox')
     expect(trigger.getAttribute('aria-controls')).toBeTruthy()
     await fire(trigger, 'keydown', { key: 'ArrowDown' })
     const menu = host.querySelector('[role="listbox"]')!
-    expect(menu.getAttribute('aria-activedescendant')).toContain('plan')
-    await fire(trigger, 'keydown', { key: 'End' })
     expect(menu.getAttribute('aria-activedescendant')).toContain('agent')
+    await fire(trigger, 'keydown', { key: 'End' })
+    expect(menu.getAttribute('aria-activedescendant')).toContain('chat')
     await fire(trigger, 'keydown', { key: ' ' })
-    expect(onChange).toHaveBeenCalledWith('agent')
+    expect(onChange).toHaveBeenCalledWith('chat')
     await fire(trigger, 'click')
     await fire(trigger, 'keydown', { key: 'Escape' })
     expect(trigger.getAttribute('aria-expanded')).toBeFalsy()

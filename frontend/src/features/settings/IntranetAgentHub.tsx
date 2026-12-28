@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CheckCircle2, ExternalLink, RefreshCw } from 'lucide-react'
+import { CheckCircle2, ExternalLink, RefreshCw, Wand2 } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfileRequest, WorkerNodeDto } from '../../contracts/api'
+import type { DailyMode } from '../../contracts/daily'
 import { hasNativeMagpie } from '../../lib/cloud'
 import { KernelTransport, requestCloudSetup } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
@@ -16,6 +17,7 @@ export interface IntranetAgentHubProps {
   readonly dispatch: Pick<ScreenProps['dispatch'], 'refreshModels' | 'observeWorkers' | 'toggleWorker'>
   readonly transport?: KernelTransport
   readonly onOpenMagpie?: () => void
+  readonly onOpenDailyConfig?: (seed?: string, mode?: DailyMode) => void
 }
 
 function commandId(): string {
@@ -38,7 +40,7 @@ function onlineVersionMap(workers: readonly WorkerNodeDto[]): ReadonlyMap<string
   return map
 }
 
-export function IntranetAgentHub({ view, dispatch, transport: injected, onOpenMagpie }: IntranetAgentHubProps) {
+export function IntranetAgentHub({ view, dispatch, transport: injected, onOpenMagpie, onOpenDailyConfig }: IntranetAgentHubProps) {
   const fallback = useMemo(() => new KernelTransport(), [])
   const transport = injected ?? fallback
   const [cloud, setCloud] = useState<CloudStatus>()
@@ -172,6 +174,12 @@ export function IntranetAgentHub({ view, dispatch, transport: injected, onOpenMa
             <p>所有官方 Agent 默认共用本机 Magpie 模型网关；供应商与账号在 Magpie 官方工作台里统一管理。</p>
           </div>
           <div className="iah__actions">
+            {onOpenDailyConfig && (
+              <button type="button" className="iah__btn iah__btn--primary" onClick={() => onOpenDailyConfig(undefined, 'codex')}>
+                <Wand2 size={14} aria-hidden="true" />
+                一键对话配置
+              </button>
+            )}
             {hasNativeMagpie() && onOpenMagpie && (
               <button type="button" className="iah__btn" onClick={onOpenMagpie}>
                 管理供应商（Magpie）
@@ -246,6 +254,12 @@ export function IntranetAgentHub({ view, dispatch, transport: injected, onOpenMa
                 saveError={status.error}
                 onToggleExpand={() => setExpanded((cur) => cur === entry.id ? null : entry.id)}
                 onSave={(patch) => void saveProfile(entry.id, patch)}
+                onQuickConfig={onOpenDailyConfig ? () => onOpenDailyConfig(
+                  versions.has(entry.id)
+                    ? `检查并优化 ${entry.label}（${entry.id}）的模型、思考强度和并发配置，并给出可确认的变更建议。`
+                    : `帮我检查并配置 ${entry.label}（${entry.id}）：先运行命令确认本机环境与 CLI 状态，给出安装或启用步骤并协助配置。`,
+                  'codex',
+                ) : undefined}
               />
             )
           })}

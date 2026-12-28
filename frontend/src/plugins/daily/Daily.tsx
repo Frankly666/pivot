@@ -2,13 +2,13 @@ import { requestUuid } from '../../lib/ids'
 import { tabState } from '../../lib/prefs'
 import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { PanelLeft, SquarePen, X } from 'lucide-react'
+import { PanelLeft, SquarePen, Wand2, X } from 'lucide-react'
 import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import type { MessageDto } from '../../contracts/api'
 import type { DailyLiveStatus, DailyMode, Thread } from '../../contracts/daily'
 import type { ScreenProps } from '../../registry/types'
-import { isCloud } from '../../lib/cloud'
+import { isRestrictedCloud } from '../../lib/cloud'
 import { getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
 import { PluginPage, PluginState, StatusDot } from '../shared/PluginPage'
 import { OrcaComposer } from '../../features/mission/OrcaComposer'
@@ -20,6 +20,7 @@ import { createChatDrafts } from '../../features/mission/chatDrafts'
 import { composerModelView } from '../../features/mission/composerModels'
 import { DAILY_MODE_META, DailyModePicker } from './DailyModePicker'
 import { ConfigProposalCard, ConfigTraceRow, DailyLiveActivity, DailyReasoningRow, DailyStarterChips, extractDailyBlocks } from './DailyConfigCards'
+import { ToolRunsRow } from './DailyToolCards'
 import {
   abandonDailyPending,
   clearConfirmedPending,
@@ -41,7 +42,8 @@ const retries = new Map<string,{ signature: string; id: string; reconcile: boole
 
 function readThreadMode(threadId: string): DailyMode {
   const saved = tabState.getItem(modeKeyPrefix + threadId)
-  return saved === 'plan' || saved === 'agent' ? saved : 'chat'
+  if (saved === 'codex' || saved === 'plan' || saved === 'agent' || saved === 'chat') return saved
+  return isRestrictedCloud() ? 'chat' : 'codex'
 }
 
 interface Pending {
@@ -209,11 +211,12 @@ export default function Daily({ dispatch, mission, view }: Partial<ScreenProps> 
   const [drawer, setDrawer] = useState(false)
   const [id, choose] = useState(() => tabState.getItem(threadKey) || requestUuid())
   const handledConfigRev = useRef(0)
-  const configRequest = !isCloud() ? mission?.dailyConfigRequest : undefined
+  const restricted = isRestrictedCloud()
+  const configRequest = !restricted ? mission?.dailyConfigRequest : undefined
   useEffect(() => {
     if (!configRequest || configRequest.revision === handledConfigRev.current) return
     handledConfigRev.current = configRequest.revision
-    tabState.setItem(modeKeyPrefix + configRequest.threadId, 'agent')
+    tabState.setItem(modeKeyPrefix + configRequest.threadId, configRequest.mode ?? 'codex')
     choose(configRequest.threadId)
   }, [configRequest])
   const outbox = useDailyOutbox(id)
@@ -294,6 +297,13 @@ export default function Daily({ dispatch, mission, view }: Partial<ScreenProps> 
         <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon daily-toggle" aria-label="切换历史对话" ref={trigger} aria-expanded={mobile ? drawer : expanded}
           aria-haspopup={mobile ? 'dialog' : undefined} onClick={toggleHistory}><PanelLeft size={16} aria-hidden /></button>
         <strong title={title || '新对话'}>{title || '新对话'}</strong>
+        {!restricted && mission?.onOpenDailyConfig && <>
+          <span className="daily-header__spacer" aria-hidden />
+          <button type="button" className="p2p-btn p2p-btn--ghost daily-header__quick"
+            onClick={() => mission.onOpenDailyConfig?.(undefined, 'codex')}>
+            <Wand2 size={14} aria-hidden />一键配置
+          </button>
+        </>}
         {(mobile || !expanded) && <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon daily-toggle" aria-label="新建对话" onClick={() => choose(requestUuid())}><SquarePen size={16} aria-hidden /></button>}
       </header>
       <Conversation key={id} id={id} reload={reload} dispatch={dispatch} settings={view?.settings}
@@ -307,9 +317,9 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
   reload: () => void
   dispatch?: ScreenProps['dispatch']
   settings?: ScreenProps['view']['settings']
-  autoConfig?: { readonly threadId: string; readonly seed: string; readonly revision: number }
+  autoConfig?: { readonly threadId: string; readonly seed: string; readonly mode?: DailyMode; readonly revision: number }
 } & ReturnType<typeof useDailyOutbox>) {
-  const cloud = isCloud()
+  const cloud = isRestrictedCloud()
   const [mode, setMode] = useState<DailyMode>(() => cloud ? 'chat' : readThreadMode(id))
   const catalog = composerModelView(settings)
   const modelIds = catalog.models.map(item => item.id)
@@ -436,9 +446,10 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
     if (!autoConfig || !ready || offline || cloud || hasTranscript) return
     if (sentAutoRev.current === autoConfig.revision) return
     sentAutoRev.current = autoConfig.revision
-    tabState.setItem(modeKeyPrefix + id, 'agent')
-    setMode('agent')
-    void send(autoConfig.seed, [], { titles: [] }, 'agent', conversationModel).finally(() => resync.current())
+    const targetMode = autoConfig.mode ?? 'codex'
+    tabState.setItem(modeKeyPrefix + id, targetMode)
+    setMode(targetMode)
+    void send(autoConfig.seed, [], { titles: [] }, targetMode, conversationModel).finally(() => resync.current())
   }, [autoConfig, ready, offline, cloud, hasTranscript, id, send, conversationModel])
   const actOnProposal = async (proposalId: string, action: 'apply' | 'dismiss') => {
     setProposalBusy(prev => ({ ...prev, [proposalId]: true }))
@@ -527,9 +538,10 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
           <EarlierRows history={history} noun="消息" onOlder={() =>
             rememberPosition(scroller.current?.scrollTop ?? 0, history.start - history.count)} />
           {history.shown.map(m => {
-            const meta = !cloud ? extractDailyBlocks(m) : { mode: undefined, reasoning: undefined, traces: [], proposals: [] }
+            const meta = !cloud ? extractDailyBlocks(m) : { mode: undefined, reasoning: undefined, traces: [], toolRuns: [], proposals: [] }
             return <article key={m.id} data-role={m.role}>
               {m.role === 'assistant' && meta.reasoning && <DailyReasoningRow reasoning={meta.reasoning} />}
+              {m.role === 'assistant' && meta.toolRuns.map((run, idx) => <ToolRunsRow key={`tr-${idx}`} block={run} />)}
               {m.role === 'assistant' && meta.traces.map((trace, idx) => <ConfigTraceRow key={`t-${idx}`} trace={trace} />)}
               <OrcaMessageRow message={{ id:m.id, role:m.role, text:m.text, turnId:m.turn_id,
                 delivery:m.status, timestamp:Date.parse(m.created_at), tools:[], attachmentTitles:attachmentTitles(m) }}/>
@@ -566,7 +578,7 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
         modeControl: cloud ? undefined : <DailyModePicker value={effectiveMode} onChange={updateMode} disabled={offline} />,
         conversationModelControl: cloud ? undefined : <ModelPicker value={conversationModel} models={modelIds} defaultModel={defaultModel} catalogNotice={catalog.notice} onChange={value => { modelSelectionDirty.current = true; setConversationModel(value) }} disabled={offline} />,
         modePlaceholder: cloud ? undefined : modeMeta.placeholder,
-        modeAriaLabel: cloud ? undefined : (effectiveMode === 'chat' ? '输入问题' : effectiveMode === 'plan' ? '输入配置规划需求' : '输入配置指令'),
+        modeAriaLabel: cloud ? undefined : (effectiveMode === 'codex' ? '输入任务、命令或配置需求' : effectiveMode === 'chat' ? '输入问题' : effectiveMode === 'plan' ? '输入配置规划需求' : '输入配置指令'),
       }}
         working={!!active} onStop={async () => { if (active?.turn_id) await api.stopDaily(id,active.turn_id); resync.current() }}
         onSend={async (text,handles,preview) => {

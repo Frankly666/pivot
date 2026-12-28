@@ -7,6 +7,7 @@
  */
 /** Shared props interface for registry-driven screens & settings panels (02 §3.8). */
 
+import type { DailyMode } from '../contracts/daily'
 import type { TaskDetailDto, CardActionRequest, DecisionChoice, MessageReceiptDto, MessageSubmissionDto, PluginCatalogDto, TaskPriority, WorkItemDto } from '../contracts/api'
 import type { MissionFilter } from '../lib/missionCounts'
 import type { ConsoleState } from '../lib/store'
@@ -54,9 +55,9 @@ export interface MissionViewControls {
   readonly onOpenWorkbench: () => void
   /** Open settings shell; pass a pane id to jump, or omit to reopen the last/default pane. */
   readonly onOpenSettingsPane: (pane?: string) => void
-  /** Jump straight to the Daily tab in Agent config mode with an optional starter prompt. */
-  readonly onOpenDailyConfig?: (seed?: string) => void
-  readonly dailyConfigRequest?: { readonly threadId: string; readonly seed: string; readonly revision: number }
+  /** Jump straight to the Daily tab in Codex work/config mode with an optional starter prompt. */
+  readonly onOpenDailyConfig?: (seed?: string, mode?: DailyMode) => void
+  readonly dailyConfigRequest?: { readonly threadId: string; readonly seed: string; readonly mode?: DailyMode; readonly revision: number }
   /** SA-42 D: the rail SearchButton opens the Multica-style command palette. */
   readonly onOpenSearch: () => void
   readonly onCloseSearch: () => void

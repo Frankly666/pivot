@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { AlertCircle, ArrowRight, Brain, Check, ChevronDown, ChevronRight, Loader2, Search, X } from 'lucide-react'
-import type { ConfigProposalBlock, ConfigTraceBlock, DailyLiveStatus, DailyMode, DailyReasoningBlock } from '../../contracts/daily'
+import type { ConfigProposalBlock, ConfigTraceBlock, DailyLiveStatus, DailyMode, DailyReasoningBlock, ToolRunsBlock } from '../../contracts/daily'
 import type { MessageDto } from '../../contracts/api'
 import { StatusDot } from '../shared/PluginPage'
 
@@ -11,15 +11,23 @@ const STARTERS: readonly { label: string; text: string }[] = [
   { label: '接入本机工作机', text: '检查本机工作机接入条件；如果条件满足，给我生成接入本机只读工作机的确认卡。' },
 ]
 
+const CODEX_STARTERS: readonly { label: string; text: string }[] = [
+  { label: '一键诊断并配置环境', text: '请帮我一键检查并配置当前环境：查看主脑模型、全部 7 个官方 Agent（Claude Code / Codex / Gemini 等）、在线执行机和工作区环境，告诉我还缺什么并给出可直接确认或执行的方案。' },
+  { label: '查看机器与工作区状态', text: '运行命令检查工作区文件、Node/Python/Git 版本以及已安装的官方 CLI（claude、codex、gemini），并用简明表格汇报。' },
+  { label: '新建办公文档 / 脚本', text: '先查看当前工作区有哪些文件，然后问我需要生成什么办公文档或自动化脚本。' },
+  { label: '查看当前看板任务', text: '列出当前看板上的任务状态，帮我总结下一步优先级或待处理事项。' },
+]
+
 export function DailyStarterChips({ mode, disabled, onPick }: {
   readonly mode: DailyMode
   readonly disabled?: boolean
   readonly onPick: (text: string) => void
 }) {
   if (mode === 'chat') return null
+  const list = mode === 'codex' ? CODEX_STARTERS : STARTERS
   return (
     <div className="daily-starters" role="group" aria-label="快捷配置指令">
-      {STARTERS.map(item => (
+      {list.map(item => (
         <button key={item.label} type="button" className="daily-starter" disabled={disabled}
           onClick={() => onPick(item.text)}>
           {item.label}
@@ -44,27 +52,31 @@ export function extractDailyBlocks(message: MessageDto): {
   mode?: DailyMode
   reasoning?: DailyReasoningBlock
   traces: ConfigTraceBlock[]
+  toolRuns: ToolRunsBlock[]
   proposals: ConfigProposalBlock[]
 } {
   const blocks = Array.isArray(message.blocks) ? message.blocks : []
   let mode: DailyMode | undefined
   let reasoning: DailyReasoningBlock | undefined
   const traces: ConfigTraceBlock[] = []
+  const toolRuns: ToolRunsBlock[] = []
   const proposals: ConfigProposalBlock[] = []
   for (const raw of blocks) {
     if (!raw || typeof raw !== 'object') continue
     const block = raw as Record<string, unknown>
-    if (block.kind === 'daily_mode' && (block.mode === 'plan' || block.mode === 'agent' || block.mode === 'chat')) {
+    if (block.kind === 'daily_mode' && (block.mode === 'codex' || block.mode === 'plan' || block.mode === 'agent' || block.mode === 'chat')) {
       mode = block.mode
     } else if (block.kind === 'reasoning' && typeof block.text === 'string' && block.text.trim()) {
       reasoning = raw as DailyReasoningBlock
     } else if (block.kind === 'config_trace' && Array.isArray(block.items)) {
       traces.push(raw as ConfigTraceBlock)
+    } else if (block.kind === 'tool_runs' && Array.isArray(block.items)) {
+      toolRuns.push(raw as ToolRunsBlock)
     } else if (block.kind === 'config_proposal' && typeof block.id === 'string') {
       proposals.push(raw as ConfigProposalBlock)
     }
   }
-  return { mode, reasoning, traces, proposals }
+  return { mode, reasoning, traces, toolRuns, proposals }
 }
 
 export function DailyReasoningRow({ reasoning }: { readonly reasoning: DailyReasoningBlock }) {

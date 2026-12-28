@@ -11,7 +11,7 @@ import { privateCommand, reviewDraft } from '../../lib/capabilityDraft'
 import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
 import { isPlainEnterSubmit } from './keyboardIntent'
 import { type KernelTransport } from '../../lib/transport'
-import { isCloud } from '../../lib/cloud'
+import { isRestrictedCloud } from '../../lib/cloud'
 import { registerGlobalComposerFocus, restoreGlobalDispatchFocus } from './globalDispatch'
 import { scheduleCommand } from '../schedules/scheduleText'
 import { skillCommand } from '../../plugins/capabilities/skillCommand'
@@ -139,7 +139,7 @@ function OrcaComposerToolbar({ left, right, primary }: {
     const reobserve = () => {
       resize.disconnect()
       resize.observe(bar)
-      const host = bar.closest('[data-composer-field]')
+      const host = typeof bar.closest === 'function' ? bar.closest('[data-composer-field]') : null
       if (host) resize.observe(host)
       for (const node of bar.querySelectorAll<HTMLElement>('[data-composer-control]')) resize.observe(node)
       if (primaryRef.current) resize.observe(primaryRef.current)
@@ -239,7 +239,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
   const stopping = stopState?.failed === false
   const offline = composer?.connected === false
   const showOffline = offline && !composer?.daily
-  const imagesOnly = !!composer?.daily && isCloud()
+  const imagesOnly = !!composer?.daily && isRestrictedCloud()
   const filesAllowed = !imagesOnly || files.every(dailyImageAttachment)
   const hasContent = draft.trim().length > 0 || (files.length > 0 && filesAllowed)
   const issue = [

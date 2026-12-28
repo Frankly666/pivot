@@ -73,7 +73,7 @@ def detect_local() -> dict[str, dict[str, bool | None]]:
     """PATH presence in the control service. No credential or login inference."""
     from pivot_app.local_worker import SUPPORTED_LOCAL_CLASSES, _find_cli
     result = {}
-    for name in onboarding.CLASS_VERSION_CHECKS:
+    for name in onboarding.KNOWN_CLASSES:
         try:
             installed = _find_cli(name) is not None
         except OSError:

@@ -1,11 +1,11 @@
 import { useContext } from 'react'
 import { AccessContext } from '../onboarding/access'
-import { isCloud, isIntranetHttp } from '../../lib/cloud'
+import { isCloud, isIntranetHttp, isRestrictedCloud } from '../../lib/cloud'
 import { CloudSetup } from './CloudSetup'
 import { IntranetAgentHub } from './IntranetAgentHub'
 /** Full workspace navigation follows Orca SettingsSidebar and SettingsHeader. */
 import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ChevronRight, Loader2, RefreshCw, Search, X } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Loader2, RefreshCw, Search, Wand2, X } from 'lucide-react'
 import './phone-settings.css'
 import './selection-controls.css'
 import './settings-shell.css'
@@ -363,6 +363,16 @@ export default function SettingsPage({
             <span aria-hidden="true">/</span><strong aria-current="page">{current?.title}</strong>
           </nav>
           <div className="p2-settings__head-actions">
+            {!isRestrictedCloud() && screenProps.mission?.onOpenDailyConfig && (
+              <button
+                type="button"
+                className="p2-settings__quick-config"
+                onClick={() => screenProps.mission?.onOpenDailyConfig?.(undefined, 'codex')}
+              >
+                <Wand2 size={13} aria-hidden="true" />
+                一键配置
+              </button>
+            )}
             {(!isCloud() || isIntranetHttp()) && <ReleaseStatus />}
             {isIntranetHttp() && <ReleaseUpdate settings />}
           </div>
@@ -391,7 +401,7 @@ export default function SettingsPage({
               <Suspense fallback={<SurfacePlaceholder variant="settings-pane" label="加载中…" />}>
                 {current?.id === 'executors' && isCloud()
                   ? (isIntranetHttp()
-                    ? <IntranetAgentHub view={view} dispatch={dispatch} onOpenMagpie={onOpenMagpie} />
+                    ? <IntranetAgentHub view={view} dispatch={dispatch} onOpenMagpie={onOpenMagpie} onOpenDailyConfig={screenProps.mission?.onOpenDailyConfig} />
                     : <CloudSetup dispatch={dispatch} />)
                   : Pane && <Pane view={view} dispatch={dispatch} {...screenProps} />}
               </Suspense>

@@ -39,7 +39,7 @@ def request_hash( text: str, task_ref: str | None, attachments: list[dict[str, A
         payload = [*payload, model] if isinstance(payload, list) else {**payload, 'model': model}
     if project_key is not None:
         payload = {'request': sha256_text(canonical_json(payload)), 'project_key': project_key}
-    if daily_mode in ('plan', 'agent'):
+    if daily_mode in ('codex', 'plan', 'agent'):
         payload = {'request': sha256_text(canonical_json(payload)), 'daily_mode': daily_mode}
     return sha256_text(canonical_json(payload))
 def _receipt(message: S.Message, duplicate: bool) -> dict[str, Any]:
@@ -61,7 +61,7 @@ def _existing(db: Session, session_id: str, client_id: str, digest: str, check_o
         raise LedgerError('message_conflict', '同一 client_message_id 已用于不同内容；请保留原提交重试或新建消息。', status=409)
     return AcceptedMessage(msg_to_view(row), True)
 def _validate_daily_mode(session_id: str, daily_mode: str | None) -> None:
-    _ensure(daily_mode is None or (daily_mode in ('chat', 'plan', 'agent') and session_id.startswith('daily:')), 'invalid_daily_mode', '对话模式仅适用于日常对话。')
+    _ensure(daily_mode is None or (daily_mode in ('codex', 'chat', 'plan', 'agent') and session_id.startswith('daily:')), 'invalid_daily_mode', '对话模式仅适用于日常对话。')
 def _model_blocks(model: str | None, model_override: str | None) -> list[dict[str, Any]]:
     return [] if not model else [{'kind': 'model', 'id': model, **({'override': True} if model_override is not None else {})}]
 def accept_message( db: Session, session_id: str, client_id: str, text: str, *, channel: str, peer_id: str | None, task_ref: str | None,
@@ -98,7 +98,7 @@ def accept_message( db: Session, session_id: str, client_id: str, text: str, *, 
     mid = f'msg_{uuid.uuid4().hex[:16]}'
     tid, blocks = ( f"trn_{mid.removeprefix('msg_')}", ([{'kind': 'task_ref', 'task_id': task_ref}] if task_ref else [])
         + ([{'kind': 'attachments', 'items': bound}] if bound else []) + _model_blocks(model, model_override), )
-    if daily_mode in ('plan', 'agent'):
+    if daily_mode in ('codex', 'plan', 'agent'):
         blocks.append({'kind': 'daily_mode', 'mode': daily_mode})
     if not task_ref and (not session_id.startswith('daily:')):
         pref = db.get(S.Setting, ('preference', 'model.worker'))

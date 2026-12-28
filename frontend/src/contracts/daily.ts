@@ -1,4 +1,23 @@
-export type DailyMode = 'chat' | 'plan' | 'agent'
+export type DailyMode = 'codex' | 'chat' | 'plan' | 'agent'
+
+export interface ToolRunItem {
+  id: string
+  kind: 'command' | 'read_file' | 'write_file' | 'list_files' | 'search' | 'tasks' | 'config'
+  label: string
+  ok: boolean
+  duration_ms?: number
+  command?: string
+  cwd?: string
+  exit_code?: number | null
+  path?: string
+  summary?: string
+  output?: string
+}
+
+export interface ToolRunsBlock {
+  kind: 'tool_runs'
+  items: ToolRunItem[]
+}
 
 export interface ConfigTraceBlock {
   kind: 'config_trace'

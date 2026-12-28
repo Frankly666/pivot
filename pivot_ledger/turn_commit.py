@@ -172,8 +172,8 @@ def _validate_daily(message, plan):
     daily = message.session_id.startswith('daily:')
     mode = next((b.get('mode') for b in message.blocks or () if isinstance(b, dict) and b.get('kind') == 'daily_mode'), 'chat')
     invalid = (plan.effects or plan.card or plan.batch) if daily else plan.daily_blocks
-    invalid = invalid or (daily and mode not in ('plan', 'agent') and (plan.tool_calls or plan.daily_blocks))
-    proposal = daily and mode != 'agent' and any(isinstance(b, dict) and b.get('kind') == 'config_proposal' for b in plan.daily_blocks)
+    invalid = invalid or (daily and mode not in ('codex', 'plan', 'agent') and (plan.tool_calls or plan.daily_blocks))
+    proposal = daily and mode not in ('codex', 'agent') and any(isinstance(b, dict) and b.get('kind') == 'config_proposal' for b in plan.daily_blocks)
     invalid = invalid or proposal
     if invalid:
         msg = '规划模式不可提交配置变更卡' if proposal else ('日常对话只可提交回答' if daily else '配置块仅适用于日常对话')

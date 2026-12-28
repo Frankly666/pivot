@@ -32,7 +32,7 @@ export type ExecutorsPaneProps = ScreenProps & {
 export default function ExecutorsPane(props: ExecutorsPaneProps) {
   return isCloud()
     ? (isIntranetHttp()
-      ? <IntranetAgentHub view={props.view} dispatch={props.dispatch} transport={props.transport} />
+      ? <IntranetAgentHub view={props.view} dispatch={props.dispatch} transport={props.transport} onOpenDailyConfig={props.mission?.onOpenDailyConfig} />
       : <CloudSetup dispatch={props.dispatch} page={props.fullPage} />)
     : <LocalExecutors {...props} />
 }

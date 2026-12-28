@@ -12,6 +12,9 @@ async def answer(runner, message, stream, owner, attempt):
     if not getattr(runner, "_cloud", False):
         from pivot_app.daily_config import answer_config, daily_mode_of
         mode = daily_mode_of(message)
+        if mode == "codex":
+            from pivot_app.daily_codex import answer_codex
+            return await answer_codex(runner, message, stream, owner, attempt)
         if mode in ("plan", "agent"):
             return await answer_config(runner, message, stream, owner, attempt, mode)
     with runner._ledger.readonly() as db:

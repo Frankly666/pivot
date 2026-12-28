@@ -1,4 +1,5 @@
-import { isCloud } from '../../lib/cloud'
+import { isCloud, isRestrictedCloud } from '../../lib/cloud'
+import type { DailyMode } from '../../contracts/daily'
 import { requestUuid } from '../../lib/ids'
 import { tabState } from '../../lib/prefs'
 /* UX-TWO · 逐文件照抄出处（A 阶段 FILE-features__shell__AppShell.md）
@@ -77,7 +78,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
   const [notesText, setNotesText] = useState('')
   const [notesSeedText, setNotesSeedText] = useState('')
   const [notesSeedRevision, setNotesSeedRevision] = useState(0)
-  const [dailyConfigRequest, setDailyConfigRequest] = useState<{ threadId: string; seed: string; revision: number }>()
+  const [dailyConfigRequest, setDailyConfigRequest] = useState<{ threadId: string; seed: string; mode?: DailyMode; revision: number }>()
   const workbenchTriggerRef = useRef<HTMLButtonElement>(null)
   // The real external trigger clicked to open the dialog (captured before opening).
   const workbenchReturnRef = useRef<HTMLElement | null>(null)
@@ -344,9 +345,9 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
     if (pane) setSettingsPane(pane)
     setMainView('settings')
   }, [])
-  const openDailyConfig = useCallback((seed?: string) => {
-    const prompt = seed?.trim() || '检查当前主脑模型、执行器档案、在线工作机节点和能力库状态，告诉我还缺什么并给出可确认的配置建议。'
-    setDailyConfigRequest(prev => ({ threadId: requestUuid(), seed: prompt, revision: (prev?.revision ?? 0) + 1 }))
+  const openDailyConfig = useCallback((seed?: string, mode: DailyMode = 'codex') => {
+    const prompt = seed?.trim() || '请帮我一键检查并配置当前环境：查看主脑模型、官方 Agent（Claude Code / Codex / Gemini 等）安装与启用状态、在线执行机与工作区，告诉我还缺什么并给出可直接确认或执行的配置方案。'
+    setDailyConfigRequest(prev => ({ threadId: requestUuid(), seed: prompt, mode, revision: (prev?.revision ?? 0) + 1 }))
     setMainView('daily')
   }, [])
   const openModelSettings = useCallback(() => {
@@ -408,7 +409,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
     onSendNotesToComposer: sendNotesToComposer,
     onOpenWorkbench: openWorkbenchTrigger,
     onOpenSettingsPane: openSettingsPane,
-    onOpenDailyConfig: isCloud() ? undefined : openDailyConfig,
+    onOpenDailyConfig: isRestrictedCloud() ? undefined : openDailyConfig,
     dailyConfigRequest,
   }), [transport, registeredDetail, chatOpen, boardRequest, searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger, openSettingsPane, openDailyConfig, dailyConfigRequest])
 

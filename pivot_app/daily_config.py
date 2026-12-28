@@ -10,7 +10,7 @@ from pivot_app import onboarding
 from pivot_app.api.capability_routes import _read as _read_capability
 from pivot_app.api.executors import ProfileReq, _mint_local_enrollment
 from pivot_app.capabilities import CapabilityStore, install as install_capability
-from pivot_app.executor_catalog import DEFAULT_EXECUTORS
+from pivot_app.executor_catalog import ACP_EXECUTORS, ALL_EXECUTOR_IDS, DEFAULT_EXECUTORS
 from pivot_app.local_worker import require_control_host
 from pivot_app.model_catalog import is_gateway_model_id
 from pivot_app.turns import resolve_worker_model
@@ -36,7 +36,7 @@ class InspectInput(BaseModel):
     focus: Literal["all", "models", "executors", "workers", "capabilities"] = "all"
 def daily_mode_of(message) -> str:
     return next((block["mode"] for block in getattr(message, "blocks", None) or [] if isinstance(block, dict)
-                 and block.get("kind") == "daily_mode" and block.get("mode") in ("plan", "agent")), "chat")
+                 and block.get("kind") == "daily_mode" and block.get("mode") in ("codex", "plan", "agent")), "chat")
 def _models(ctx):
     catalog, ledger = ctx["catalog"], ctx["ledger"]
     with ledger.readonly() as db:
@@ -44,12 +44,12 @@ def _models(ctx):
     return { "main_model": selected_model(ledger, ctx["settings"]), "model_catalog_state": catalog.current.state if catalog else "unavailable",
         "verified_models": [m.id for m in catalog.current.models][:40] if catalog else [],
         "paused": bool((row.value or {}).get("paused", False)) if row else False, }
-def _executors(ctx):
+def _executors(ctx, *, include_acp: bool = False):
     detection, catalog = detect_local(), ctx["catalog"]
     managed = ctx["local_worker"] is not None and catalog is not None
     for value in detection.values():
         value["managed_setup"] = managed
-    return {"executors": _profile_payload(ctx["ledger"])["profiles"], "local_detection": detection}
+    return {"executors": _profile_payload(ctx["ledger"], include_acp=include_acp)["profiles"], "local_detection": detection}
 def _workers(ctx):
     now = utcnow()
     with ctx["ledger"].readonly() as db:
@@ -65,8 +65,8 @@ def _capabilities(ctx):
              "enabled": bool(rec.get("enabled", True)), "auto_attach": bool(rec.get("auto_attach", True)), "access_tier": rec.get("access_tier", "readonly"),
              "executors": list(rec.get("executors") or [])} for _, rec in rows[:40] ], "builtin_skills": [ {"slug": e["slug"], "name": e["name"],
              "installed": capability_key("skill", e["slug"]) in installed} for e in (builtin_catalog(ctx["plugins"]) if ctx["plugins"] else []) ], }
-def _config_snapshot(ctx: dict[str, Any], focus: str) -> dict[str, Any]:
-    builders = {"models": _models, "executors": _executors, "workers": _workers, "capabilities": _capabilities}
+def _config_snapshot(ctx: dict[str, Any], focus: str, *, include_acp: bool = False) -> dict[str, Any]:
+    builders = {"models": _models, "executors": lambda c: _executors(c, include_acp=include_acp), "workers": _workers, "capabilities": _capabilities}
     return {key: value for name, build in builders.items() if focus in ("all", name) for key, value in build(ctx).items()}
 def _build_transcript(ctx, message):
     from pivot_app.attachments import load_message_content
@@ -106,8 +106,8 @@ def _tool_status_label(tool_name, tool_input, *, done=False, failed=False):
         return f"生成「{target}」确认卡失败" if failed else f"已生成「{target}」确认卡" if done else f"正在生成「{target}」确认卡…"
     return f"执行 {tool_name} 失败" if failed else f"已完成 {tool_name}" if done else f"正在执行 {tool_name}…"
 class _DailyLiveEmitter:
-    def __init__(self, bus, session_id: str, turn_id: str, mode: str) -> None:
-        self._bus, self._sid, self._tid, self._mode = bus, session_id, turn_id, mode
+    def __init__(self, bus, session_id: str, turn_id: str, mode: str, *, label_fn=_tool_status_label) -> None:
+        self._bus, self._sid, self._tid, self._mode, self._label_fn = bus, session_id, turn_id, mode, label_fn
         self.steps, self.thinking, self._live_parts = [], [], []
         self.duration_ms, self._last_text, self._last_think, self._phase = None, 0.0, 0.0, ""
         self._inputs, self._started = {}, {}
@@ -136,7 +136,7 @@ class _DailyLiveEmitter:
         call_id = ev.tool_call_id or f"step_{len(self.steps) + 1}"
         self._started[call_id] = time.monotonic()
         self._inputs[call_id] = dict(ev.tool_input or {})
-        label = _tool_status_label(ev.tool_name, self._inputs[call_id])
+        label = self._label_fn(ev.tool_name, self._inputs[call_id])
         self.steps.append({"id": call_id, "tool": ev.tool_name, "label": label, "status": "running"})
         self.publish("tool_running", label, force=True)
     def tool_end(self, ev):
@@ -145,7 +145,7 @@ class _DailyLiveEmitter:
         tool_input = self._inputs.pop(call_id, None)
         for item in self.steps:
             if item["id"] == call_id:
-                item.update( status="error" if failed else "done", label=_tool_status_label(ev.tool_name, tool_input, done=not failed, failed=failed),
+                item.update( status="error" if failed else "done", label=self._label_fn(ev.tool_name, tool_input, done=not failed, failed=failed),
                     **({"duration_ms": int((time.monotonic() - started) * 1000)} if started is not None else {}), )
                 break
         self.publish("thinking", "正在整理结果…", force=True)
@@ -252,7 +252,7 @@ async def apply_proposal(ledger, bus, settings, catalog, plugins, local_worker, 
     if getattr(settings, "cloud_restricted", getattr(settings, "cloud_origin", "")): raise LedgerError("forbidden", "云端暂不支持对话配置变更。", status=403)
     ctx = {"ledger": ledger, "bus": bus, "settings": settings, "catalog": catalog, "plugins": plugins, "local_worker": local_worker, "request": request}
     return await asyncio.to_thread(_apply_once, ctx, sid, proposal_id)
-EXECUTOR_LABELS, EFFORT_LABELS = DEFAULT_EXECUTORS.short_labels(), {"low": "低", "medium": "中", "high": "高"}
+EXECUTOR_LABELS, EFFORT_LABELS = DEFAULT_EXECUTORS.short_labels() | {spec.id: spec.short_label for spec in ACP_EXECUTORS}, {"low": "低", "medium": "中", "high": "高"}
 FIELD_LABELS = { "model": "执行模型", "fallback_model": "备用模型", "effort": "思考强度", "max_concurrent": "最大并发",
     "timeout_s": "超时（秒）", "heartbeat_interval_s": "心跳间隔（秒）", "enabled": "启用状态", }
 def _ledger_abort(condition: bool, code: str, message: str, status: int) -> None:
@@ -287,8 +287,8 @@ def _plan_model(ctx, inp: ProposeInput):
     return ("切换主脑模型", [{"field": "主脑模型", "before": before, "after": inp.model}], {"model": inp.model}), None
 def _plan_executor(ctx, inp: ProposeInput):
     cls = inp.executor_class or ""
-    if cls not in onboarding.KNOWN_CLASSES: return None, f"未知执行器：{cls}；可选 {', '.join(onboarding.KNOWN_CLASSES)}。"
-    current = _profile_payload(ctx["ledger"])["profiles"][cls]
+    if cls not in ALL_EXECUTOR_IDS: return None, f"未知执行器：{cls}；可选 {', '.join(ALL_EXECUTOR_IDS)}。"
+    current = _profile_payload(ctx["ledger"], include_acp=True)["profiles"][cls]
     updates = {k: getattr(inp, k) for k in FIELD_LABELS if getattr(inp, k) is not None}
     if not updates: return None, "未指定任何要修改的执行器字段。"
     for key in ("model", "fallback_model"):
@@ -349,7 +349,7 @@ def _apply_model(ctx, payload, _block):
     return f"主脑模型已切换为 {model}。"
 def _apply_executor(ctx, payload, _block):
     cls, updates = str(payload.get("executor_class") or ""), dict(payload.get("updates") or {})
-    _ledger_abort(cls not in onboarding.KNOWN_CLASSES, "invalid_executor", f"未知执行器：{cls}", 422)
+    _ledger_abort(cls not in ALL_EXECUTOR_IDS, "invalid_executor", f"未知执行器：{cls}", 422)
     _ledger_abort( any( key in updates and ( ctx["catalog"] is None or not ctx["catalog"].is_verified_model(updates[key])
             ) for key in ("model", "fallback_model") ), "invalid_model", "模型已不在已验证目录中。", 422, )
     row = ctx["db"].get(S.Setting, ("executor", cls), with_for_update=True)

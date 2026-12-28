@@ -28,7 +28,8 @@ class Question(BaseModel):
     attachments: list[AttachmentRefReq] = Field(default_factory=list, max_length=4)
 
 class LocalQuestion(Question):
-    mode: Literal["chat", "plan", "agent"] = "chat"
+    text: str = Field(max_length=16000)
+    mode: Literal["codex", "chat", "plan", "agent"] = "chat"
     model: str | None = Field(default=None, min_length=1, max_length=200)
 
 class CloudQuestion(Question):

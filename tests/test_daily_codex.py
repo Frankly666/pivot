@@ -1,0 +1,146 @@
+"""Tests for Codex-grade Daily mode: shell, workspace files, tasks, ACP config, and security boundaries."""
+from __future__ import annotations
+
+import asyncio
+from dataclasses import replace
+import time
+import uuid
+
+from fastapi.testclient import TestClient
+
+from pivot_ai import StreamEvent
+from pivot_app import create_app
+from pivot_app.daily_codex import (
+    ReadFileInput,
+    RunCommandInput,
+    WriteFileInput,
+    _exec_shell,
+    _is_forbidden_path,
+    _read_file_lines,
+    _sanitized_env,
+    _write_file_content,
+)
+from pivot_cloud.routes import browser_route, workbench_route
+from tests.test_walker_takeover import _settings
+
+API = "/api/v1/user"
+
+
+def _wait_done(client, path, count=2):
+    rows = []
+    for _ in range(180):
+        rows = client.get(path).json()
+        if len(rows) >= count and all(r["status"] in ("done", "failed", "aborted") for r in rows):
+            return rows
+        time.sleep(0.02)
+    raise AssertionError(rows)
+
+
+def _tool_stream(calls):
+    idx = 0
+
+    async def stream(_system, _messages, _tools):
+        nonlocal idx
+        idx += 1
+        if idx <= len(calls):
+            name, payload = calls[idx - 1]
+            yield StreamEvent(kind="tool_use", tool_call_id=f"tc_{idx}", tool_name=name, tool_input=payload)
+            yield StreamEvent(kind="message_end", stop_reason="tool_use")
+        else:
+            yield StreamEvent(kind="text_delta", text="Codex 操作已完成。")
+            yield StreamEvent(kind="message_end", stop_reason="end_turn")
+
+    return stream
+
+
+def test_codex_mode_runs_command_files_and_tasks_with_tool_runs_block(database, tmp_path):
+    base = _settings(database, tmp_path)
+    cfg = replace(base, root_dir=tmp_path, plugin_paths=(base.root_dir / "plugins",))
+    thread = f"{API}/daily/{uuid.uuid4()}"
+    stream = _tool_stream([
+        ("write_file", {"path": "notes/brief.md", "content": "Pivot 办公清单\n第一项：部署验证\n", "mode": "overwrite"}),
+        ("read_file", {"path": "notes/brief.md", "start_line": 1, "end_line": 10}),
+        ("list_files", {"path": "notes"}),
+        ("search_files", {"query": "部署验证", "path": "notes"}),
+        ("run_command", {"command": "echo hello-codex && cat notes/brief.md"}),
+        ("manage_tasks", {"action": "create", "title": "核对部署", "goal": "检查线上状态并汇报"}),
+        ("manage_tasks", {"action": "list", "limit": 5}),
+    ])
+    with TestClient(create_app(cfg, stream_fn=stream)) as client:
+        res = client.post(thread, json={
+            "client_message_id": str(uuid.uuid4()),
+            "text": "帮我创建办公清单、运行命令并建一个跟进任务",
+            "mode": "codex",
+        })
+        assert res.status_code == 200
+        rows = _wait_done(client, thread)
+        assistant = rows[-1]
+        assert assistant["text"] == "Codex 操作已完成。"
+        runs = [b for b in assistant["blocks"] if b.get("kind") == "tool_runs"]
+        assert len(runs) == 1
+        items = runs[0]["items"]
+        assert [item["kind"] for item in items] == [
+            "write_file", "read_file", "list_files", "search", "command", "tasks", "tasks",
+        ]
+        assert all(item["ok"] for item in items), [(item["kind"], item.get("summary"), item.get("output")) for item in items if not item["ok"]]
+        cmd = items[4]
+        assert cmd["exit_code"] == 0 and "hello-codex" in cmd["output"]
+        assert (tmp_path / "notes" / "brief.md").read_text(encoding="utf-8").startswith("Pivot 办公清单")
+
+
+def test_codex_mode_proposes_and_applies_acp_executor_config(database, tmp_path):
+    cfg = _settings(database, tmp_path)
+    thread = f"{API}/daily/{uuid.uuid4()}"
+    stream = _tool_stream([
+        ("inspect_pivot_config", {"focus": "executors"}),
+        ("propose_config_change", {
+            "action": "update_executor_profile",
+            "executor_class": "gemini",
+            "effort": "high",
+            "reason": "提升 Gemini ACP 推理质量",
+        }),
+    ])
+    with TestClient(create_app(cfg, stream_fn=stream)) as client:
+        res = client.post(thread, json={
+            "client_message_id": str(uuid.uuid4()),
+            "text": "把 gemini 思考强度改为 high",
+            "mode": "codex",
+        })
+        assert res.status_code == 200
+        rows = _wait_done(client, thread)
+        blocks = rows[-1]["blocks"]
+        assert any(b.get("kind") == "config_trace" for b in blocks)
+        proposal = next(b for b in blocks if b.get("kind") == "config_proposal")
+        applied = client.post(f"{thread}/proposals/{proposal['id']}/apply")
+        assert applied.status_code == 200 and applied.json()["status"] == "applied"
+        profiles = client.get(f"{API}/executor-profiles?include_acp=1").json()["profiles"]
+        assert profiles["gemini"]["effort"] == "high"
+
+
+def test_codex_security_boundaries_and_sanitized_env(tmp_path):
+    ok_rm, code_rm, _, msg_rm = _exec_shell(tmp_path, RunCommandInput(command="rm -rf /"), asyncio.Event())
+    assert not ok_rm and code_rm is None and "拦截" in msg_rm
+    ok_key, _, _, msg_key = _exec_shell(tmp_path, RunCommandInput(command="cat /srv/pivot-prod/state/owner.key"), asyncio.Event())
+    assert not ok_key and "拦截" in msg_key
+    assert _is_forbidden_path(tmp_path / "owner.key")
+    assert _is_forbidden_path(tmp_path / "state" / "postgres.key")
+    try:
+        _write_file_content(tmp_path, WriteFileInput(path="../outside.txt", content="nope"))
+        raise AssertionError("expected workspace escape rejection")
+    except ValueError:
+        pass
+    try:
+        _read_file_lines(tmp_path, ReadFileInput(path="/srv/pivot-prod/state/owner.key"))
+        raise AssertionError("expected forbidden read rejection")
+    except ValueError:
+        pass
+    env = _sanitized_env(tmp_path)
+    assert not any(k.startswith("PIVOT_") and k != "PIVOT_WORKSPACE" for k in env)
+    assert env["HOME"] == str(tmp_path)
+
+
+def test_cloud_routes_allow_daily_write_only_on_owner_workbench():
+    tid = str(uuid.uuid4())
+    for path in (f"/api/v1/user/daily/{tid}", f"/api/v1/user/daily/{tid}/stop", f"/api/v1/user/daily/{tid}/attachments"):
+        assert workbench_route("POST", path) is True
+        assert browser_route("POST", path) is False

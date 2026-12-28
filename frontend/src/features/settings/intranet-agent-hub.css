@@ -539,6 +539,14 @@
   font-size: 12px;
 }
 
+.iah-agent__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 @media (max-width: 640px) {
   .iah-agent__summary {
     grid-template-columns: auto minmax(0, 1fr) auto;

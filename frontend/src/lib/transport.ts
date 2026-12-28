@@ -1,4 +1,4 @@
-import { isCloud, isIntranetHttp } from './cloud'
+import { isCloud, isIntranetHttp, isRestrictedCloud } from './cloud'
 import { visit } from 'jsonc-parser'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
@@ -425,7 +425,7 @@ export class KernelTransport {
   }
 
   ask(id: string, body: Question) {
-    if (isCloud()) {
+    if (isRestrictedCloud()) {
       const { mode: _ignored, model: _model, ...cloudBody } = body
       return this.req<MessageDto>('/user/cloud/daily/send', {
         method: 'POST', mode: 'same-origin', redirect: 'error', headers: { 'X-Pivot-Intent': 'cloud' },
@@ -438,11 +438,11 @@ export class KernelTransport {
   }
 
   applyDailyProposal(id: string, proposalId: string) {
-    return this.req<ConfigProposalBlock>('/user/daily/' + encodeURIComponent(id) + '/proposals/' + encodeURIComponent(proposalId) + '/apply', { method: 'POST' })
+    return this.req<ConfigProposalBlock>('/user/daily/' + encodeURIComponent(id) + '/proposals/' + encodeURIComponent(proposalId) + '/apply', { method: 'POST', body: '{}' })
   }
 
   dismissDailyProposal(id: string, proposalId: string) {
-    return this.req<ConfigProposalBlock>('/user/daily/' + encodeURIComponent(id) + '/proposals/' + encodeURIComponent(proposalId) + '/dismiss', { method: 'POST' })
+    return this.req<ConfigProposalBlock>('/user/daily/' + encodeURIComponent(id) + '/proposals/' + encodeURIComponent(proposalId) + '/dismiss', { method: 'POST', body: '{}' })
   }
 
   reconcileDailyProposal(id: string, proposalId: string, outcome: 'confirmed_applied' | 'confirmed_not_applied', note = '') {
@@ -453,13 +453,13 @@ export class KernelTransport {
   }
 
   stopDaily(id: string, turn: string) {
-    if (isCloud()) {
+    if (isRestrictedCloud()) {
       return this.req('/user/cloud/daily/stop', {
         method: 'POST', mode: 'same-origin', redirect: 'error', headers: { 'X-Pivot-Intent': 'cloud' },
         body: JSON.stringify({ thread: id, turn_id: turn }),
       })
     }
-    return this.req('/user/daily/' + encodeURIComponent(id) + '/stop?turn_id=' + encodeURIComponent(turn), { method: 'POST' })
+    return this.req('/user/daily/' + encodeURIComponent(id) + '/stop?turn_id=' + encodeURIComponent(turn), { method: 'POST', body: '{}' })
   }
 
   followDaily(
@@ -604,7 +604,7 @@ export class KernelTransport {
   }
 
   uploadAttachment(file: Blob, name: string, signal?: AbortSignal, thread?: string): Promise<AttachmentDto> {
-    if (thread && isCloud()) {
+    if (thread && isRestrictedCloud()) {
       return this.req<AttachmentDto>('/user/cloud/daily/attachments', {
         method: 'POST', body: file, signal, mode: 'same-origin', redirect: 'error',
         headers: {

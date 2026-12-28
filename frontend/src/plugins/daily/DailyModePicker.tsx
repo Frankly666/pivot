@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Check, ChevronDown, ListChecks, MessageCircle, SlidersHorizontal } from 'lucide-react'
+import { Check, ChevronDown, ListChecks, MessageCircle, SlidersHorizontal, Terminal } from 'lucide-react'
 import type { DailyMode } from '../../contracts/daily'
 
 export interface DailyModeOption {
@@ -11,17 +11,24 @@ export interface DailyModeOption {
 }
 
 export const DAILY_MODE_OPTIONS: readonly DailyModeOption[] = [
-  { value: 'chat', label: '问答', desc: '仅纯对话，不读取或修改配置', icon: MessageCircle },
+  { value: 'codex', label: '工作 · Codex', desc: '读写工作区文件、运行机器命令、办公与配置一站完成', icon: Terminal },
+  { value: 'agent', label: '配置助手', desc: '检查配置，确认变更卡后生效', icon: SlidersHorizontal },
   { value: 'plan', label: '规划', desc: '只读检查配置并给出方案', icon: ListChecks },
-  { value: 'agent', label: 'Agent', desc: '检查配置，确认变更卡后生效', icon: SlidersHorizontal },
+  { value: 'chat', label: '纯问答', desc: '仅纯对话，不运行命令或修改配置', icon: MessageCircle },
 ]
 
 export const DAILY_MODE_META: Record<DailyMode, { placeholder: string; hint: string; welcomeTitle: string; welcomeDesc: string }> = {
+  codex: {
+    placeholder: '输入办公需求、代码任务、机器命令或配置目标…',
+    hint: 'Codex 工作模式 · 可直接读写工作区、运行机器命令、管理任务与配置',
+    welcomeTitle: '交给我来直接处理',
+    welcomeDesc: '支持读写工作区文件、在本机运行命令、处理办公与开发任务，也能一键诊断和配置 Pivot。',
+  },
   chat: {
     placeholder: '输入问题，或添加一份资料…',
     hint: '问答模式 · 仅用于对话，不会创建任务或修改配置',
     welcomeTitle: '想聊点什么？',
-    welcomeDesc: '提问后会保存在历史对话中。可切换左下角模式进入规划或 Agent 配置。',
+    welcomeDesc: '提问后会保存在历史对话中。可切换左下角模式进入 Codex 工作或配置助手。',
   },
   plan: {
     placeholder: '描述想调整的配置，我先只读分析给方案…',
