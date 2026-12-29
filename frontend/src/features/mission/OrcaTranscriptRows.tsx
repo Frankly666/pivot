@@ -10,7 +10,7 @@ import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
 import { cn } from '../../shared/orca/classNames'
 import { OrcaMessageRow, chatEventLabel } from './OrcaMessageRow'
 import { LiveTurnStatus, TaskProcessDisclosure } from './TurnActivityLine'
-import { useOrcaDisclosures, OrcaWorkingStatus, OrcaReasoningRow, OrcaToolRun, OrcaDispatchedRoster } from './OrcaRows'
+import { OrcaWorkingStatus, OrcaReasoningRow, OrcaToolRun, OrcaDispatchedRoster } from './OrcaRows'
 
 export interface OrcaTranscriptRowsProps {
   readonly items: readonly { id: string; kind: 'row' | 'activity' | 'notes'; slot?: OrcaTurnSlot; group?: OrcaChatMessage[]; count?: number }[]
@@ -23,14 +23,23 @@ export interface OrcaTranscriptRowsProps {
   readonly onSend: (text: string, handles?: readonly string[], preview?: PromptPreview) => Promise<unknown>
   readonly onReeditDraft?: (text: string) => void
   readonly onRegenerateTurn?: (text: string) => void
-  readonly memoryKey: string
   readonly dispatchedTasks: (turnId: string) => readonly OrcaToolCall[]
   readonly useDisclosure: (key: string, initial?: boolean) => { open: boolean; setOpen: (value: boolean) => void }
+  readonly readDisclosure: (key: string) => boolean | undefined
+  readonly writeDisclosure: (key: string, open: boolean) => void
+  readonly expandedTurns: ReadonlySet<string>
+  readonly toggleTurn: (turnId: string) => void
+  readonly latestAssistantId: string | null
+  readonly initialMsgIds: ReadonlySet<string>
+  readonly conclusionIds: ReadonlySet<string>
+  readonly artifactCount: number
+  readonly onOpenDeliverables?: () => void
+  readonly timings: readonly { turnId: string; workedSeconds: number | null }[]
 }
 
 export function OrcaTranscriptRows({ items, taskState, turnStatus, taskId, composer, working, onOpenTask,
-  onSend, onReeditDraft, onRegenerateTurn, memoryKey, dispatchedTasks, useDisclosure }: OrcaTranscriptRowsProps) {
-  const disclosures = useOrcaDisclosures(memoryKey)
+  onSend, onReeditDraft, onRegenerateTurn, dispatchedTasks, useDisclosure, readDisclosure, writeDisclosure,
+  expandedTurns, toggleTurn, latestAssistantId, initialMsgIds, conclusionIds, artifactCount, onOpenDeliverables, timings }: OrcaTranscriptRowsProps) {
   const turnPromptMap = useMemo(() => {
     const map = new Map<string, string>(); let lastPrompt = ''
     for (const entry of items) if (entry.kind === 'row' && entry.slot?.row.kind === 'message') {
@@ -39,41 +48,48 @@ export function OrcaTranscriptRows({ items, taskState, turnStatus, taskId, compo
     }
     return map
   }, [items])
+  const turnWorkedMap = useMemo(() => new Map(timings.map(timing => [timing.turnId, timing.workedSeconds])), [timings])
   const content: React.ReactNode[] = []
   for (const item of items) {
     if (item.kind === 'activity' && item.group) {
-      const open = disclosures.read(item.id) ?? false
-      if (taskState) content.push(<TaskProcessDisclosure key={item.id} group={item.group} open={open} onToggle={() => disclosures.write(item.id, !open)} />)
+      const open = readDisclosure(item.id) ?? false
+      if (taskState) content.push(<TaskProcessDisclosure key={item.id} group={item.group} open={open} onToggle={() => writeDisclosure(item.id, !open)} />)
       else {
         const latest = item.group.at(-1)?.event
         const detailId = 'chat-activity-' + item.id.replace(/[^a-zA-Z0-9_-]/g, '-')
-        content.push(<div data-chat-activity="" key={item.id} data-open={open || undefined}><button type="button" aria-expanded={open} aria-controls={detailId} onClick={() => disclosures.write(item.id, !open)}>
+        content.push(<div data-chat-activity="" key={item.id} data-open={open || undefined}><button type="button" aria-expanded={open} aria-controls={detailId} onClick={() => writeDisclosure(item.id, !open)}>
           <ListChecks size={16} aria-hidden /><strong className="chat-activity__label">执行记录 · {item.group.length}</strong>
           <span className="chat-activity__latest">{latest?.kind === 'progress' && latest.summary.trim() ? latest.summary : latest ? chatEventLabel(latest.kind) : ''}</span><ChevronRight size={16} aria-hidden /></button>
           {open && <div id={detailId} className="chat-activity__details"><ActivityDetails group={item.group} /></div>}</div>)
       }
       continue
     }
-    if (item.kind === 'notes') { const open = disclosures.read('notes') ?? false; content.push(<button key="notes" type="button" className="worker-notes" aria-expanded={open} onClick={() => disclosures.write('notes', !open)}>{open ? '收起' : '展开'}执行思考 · {item.count} 条</button>); continue }
+    if (item.kind === 'notes') { const open = readDisclosure('notes') ?? false; content.push(<button key="notes" type="button" className="worker-notes" aria-expanded={open} onClick={() => writeDisclosure('notes', !open)}>{open ? '收起' : '展开'}执行思考 · {item.count} 条</button>); continue }
     const slot = item.slot
     if (!slot) continue
     const { row, status, turnKey } = slot
     const failed = row.kind === 'message' && ['aborted', 'failed'].includes(row.message.delivery ?? '')
-    const hasRecordedSteps = Boolean(!taskState && turnStatus && turnKey && turnStatus.get(turnKey)?.steps.length)
+    const recordedTurn = !taskState && turnStatus && turnKey ? turnStatus.get(turnKey) : null
+    const hasRecordedSteps = Boolean(recordedTurn && (recordedTurn.steps.length > 0 || recordedTurn.thinking))
     const statusRow = status && (!failed || slot.turnFolds) ? status.workedSeconds === null
       ? <LiveTurnStatus view={turnStatus} turnId={turnKey} taskId={taskId} startedAt={status.startedAt} disconnected={composer?.connected === false} fallbackLabel={taskState ? '正在汇总任务回执…' : '正在分析请求…'} />
-      : taskState && slot.turnFolds && turnKey ? <OrcaWorkingStatus disconnected={composer?.connected === false} startedAt={status.startedAt} workedSeconds={status.workedSeconds} expanded={false} onToggle={() => {}} joinsBelow />
+      : taskState && slot.turnFolds && turnKey ? <OrcaWorkingStatus disconnected={composer?.connected === false} startedAt={status.startedAt} workedSeconds={status.workedSeconds} expanded={expandedTurns.has(turnKey)} onToggle={() => toggleTurn(turnKey)} joinsBelow />
       : hasRecordedSteps ? <LiveTurnStatus view={turnStatus} turnId={turnKey} />
-      : slot.turnFolds && turnKey ? <OrcaWorkingStatus disconnected={composer?.connected === false} startedAt={status.startedAt} workedSeconds={status.workedSeconds} expanded={false} onToggle={() => {}} joinsBelow /> : null : null
-    const isAssistant = row.kind === 'message' && row.message.role === 'assistant' && !row.message.event
-    const promptText = isAssistant && turnKey ? turnPromptMap.get(turnKey) : undefined
+      : slot.turnFolds && turnKey ? <OrcaWorkingStatus disconnected={composer?.connected === false} startedAt={status.startedAt} workedSeconds={status.workedSeconds} expanded={expandedTurns.has(turnKey)} onToggle={() => toggleTurn(turnKey)} joinsBelow /> : null : null
+    const isAssistantMsg = row.kind === 'message' && row.message.role === 'assistant' && !row.message.event
+    const settledWorked = isAssistantMsg && !hasRecordedSteps && !slot.turnFolds && turnKey
+      ? turnWorkedMap.get(turnKey) : undefined
+    const isFreshArrival = Boolean(isAssistantMsg && row.id === latestAssistantId && !initialMsgIds.has(row.id))
+    const isTaskConclusion = Boolean(taskState && row.kind === 'message' && conclusionIds.has(row.id))
+    const promptText = isAssistantMsg && turnKey ? turnPromptMap.get(turnKey) : undefined
     const node = row.kind === 'run' ? <OrcaToolRun calls={row.calls} disclosure={useDisclosure(`run:${row.id}`, false)} />
       : row.kind === 'roster' ? <OrcaDispatchedRoster onOpenTask={onOpenTask} calls={turnKey ? dispatchedTasks(turnKey) : []} disclosure={useDisclosure(`roster:${row.id}`, false)} />
       : row.message.role === 'reasoning' ? <OrcaReasoningRow message={row.message} disclosure={useDisclosure(`reasoning:${row.id}`, false)} />
-      : <OrcaMessageRow message={row.message} reveal={false} onReedit={onReeditDraft}
+      : <OrcaMessageRow message={row.message} reveal={isFreshArrival} workedSeconds={settledWorked} onReedit={onReeditDraft}
         onEditSubmit={row.message.role === 'user' && !working && composer?.connected !== false ? async text => { await onSend(text) } : undefined}
         onRegenerate={onRegenerateTurn && promptText && !working ? () => onRegenerateTurn(promptText) : undefined}
-        conclusion={undefined} artifactCount={0} onOpenDeliverables={undefined} />
+        conclusion={isTaskConclusion ? (taskState === 'done' ? 'delivered' : 'reply') : undefined}
+        artifactCount={isTaskConclusion ? artifactCount : 0} onOpenDeliverables={isTaskConclusion ? onOpenDeliverables : undefined} />
     content.push(<div key={row.id} data-chat-row-id={row.id} data-chat-row={row.kind === 'message' ? row.message.role : row.kind} data-chat-row-kind={row.kind}
       className={cn('orca-chat-row flex flex-col gap-4', slot.continuesTurn && !slot.endsBlock && !(slot.endsResponse && !slot.activeTurnIsWorking) && '-mb-2')}>
       {slot.statusAbove ? statusRow : null}{slot.drawsRow ? node : null}{slot.statusAbove ? null : statusRow}</div>)

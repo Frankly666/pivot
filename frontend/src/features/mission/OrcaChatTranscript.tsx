@@ -14,17 +14,19 @@ import { OrcaTranscriptSurface } from './OrcaTranscriptSurface'
 import { transcriptItems, selectChatRow, stripPreview, type OrcaChatViewProps } from './transcriptItems'
 import './orcaTranscript.css'
 
+const noDispatches = () => [] as readonly OrcaToolCall[]
+
 export type { OrcaChatViewProps } from './transcriptItems'
 
 export function OrcaChatView({
   title, messages, outbox, resultAction, workActivity, foldWorker, timings = [], working = false, workerGroups = [],
   dispatchedTasks = null, dispatchedTurnKeys, onSend, onStop, onClose, seed, memoryKey, composer, onOpenTask,
-  taskId, taskState, turnStatus,
+  taskId, taskState, artifactCount = 0, turnStatus, onOpenDeliverables,
   readyAgentCount, mainModel, onOpenExecutors, onReeditDraft, onRegenerateTurn,
 }: OrcaChatViewProps) {
   const disclosures = useOrcaDisclosures(memoryKey)
   const scheme = useSyncExternalStore(subscribeAppearance, () => resolveAppearance(getAppearanceMode()), () => 'light' as const)
-  const [expandedTurns] = useState<ReadonlySet<string>>(() => new Set())
+  const [expandedTurns, setExpandedTurns] = useState<ReadonlySet<string>>(() => new Set())
   const [rosterOpen, setRosterOpen] = useState(false)
   const [sheetId, setSheetId] = useState<string | null>(null)
   const [sheetHost, setSheetHost] = useState<HTMLDivElement | null>(null)
@@ -53,14 +55,18 @@ export function OrcaChatView({
     setOpen: (next: boolean) => disclosures.write(key, next),
   }), [disclosures])
 
-  const dispatchRuns = dispatchedTasks ?? (() => [] as readonly OrcaToolCall[])
+  const dispatchRuns = dispatchedTasks ?? noDispatches
   const rows = useMemo(() => groupRunsWithDispatches(messages, dispatchRuns, dispatchedTurnKeys), [messages, dispatchRuns, dispatchedTurnKeys])
   const slots = useMemo(() => buildOrcaTurnSlots({ rows, timings, expandedTurnKeys: expandedTurns }), [rows, timings, expandedTurns])
   const notesOpen = disclosures.read('notes') ?? false
-  const { items, liveWorkerIds } = useMemo(() => transcriptItems(slots, messages, !!foldWorker, notesOpen, taskState), [slots, messages, foldWorker, notesOpen, taskState])
+  const { items, conclusionIds, liveWorkerIds } = useMemo(() => transcriptItems(slots, messages, !!foldWorker, notesOpen, taskState), [slots, messages, foldWorker, notesOpen, taskState])
   const liveWorkerMessages = useMemo(() => taskState === 'working' ? messages.filter(m => liveWorkerIds.has(m.id)) : [], [taskState, messages, liveWorkerIds])
   const counts = orcaWorkerCounts(workerGroups)
   const history = useHistoryWindow(items, { scope: memoryKey, id: item => item.id, follow: !showJump })
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current
+    if (scroller && followRef.current && !jumpingRef.current) scroller.scrollTop = scroller.scrollHeight
+  }, [slots, rosterOpen, outbox?.length])
   const onScroll = useCallback(() => {
     const scroller = scrollRef.current
     if (!scroller || !scroller.clientHeight) return
@@ -74,9 +80,15 @@ export function OrcaChatView({
     const resize = new ResizeObserver(() => { if (followRef.current && !jumpingRef.current) scroller.scrollTop = scroller.scrollHeight; else onScroll() })
     resize.observe(scroller); if (scroller.firstElementChild) resize.observe(scroller.firstElementChild)
     const interrupt = () => { jumpingRef.current = false; onScroll() }
+    const read = (event: MouseEvent) => {
+      if ((event.target as Element).closest?.('[aria-expanded="false"]')) {
+        jumpingRef.current = false; followRef.current = false; requestAnimationFrame(onScroll)
+      }
+    }
     const events = ['wheel', 'touchstart', 'pointerdown', 'keydown', 'scrollend']
     events.forEach(name => scroller.addEventListener(name, interrupt, { passive: true }))
-    return () => { resize.disconnect(); events.forEach(name => scroller.removeEventListener(name, interrupt)) }
+    scroller.addEventListener('click', read, true)
+    return () => { resize.disconnect(); events.forEach(name => scroller.removeEventListener(name, interrupt)); scroller.removeEventListener('click', read, true) }
   }, [onScroll])
   const jump = useCallback(() => {
     const scroller = scrollRef.current
@@ -99,8 +111,14 @@ export function OrcaChatView({
   }, [counts.total, rosterOpen])
   useEffect(() => {
     if (!rosterOpen) return
-    const press = (event: PointerEvent) => { const target = event.target; if (!(target instanceof Element) || rosterRoot.current?.contains(target)) return; setRosterOpen(false) }
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); setRosterOpen(false) } }
+    const press = (event: PointerEvent) => {
+      const target = event.target
+      if (!(target instanceof Element) || rosterRoot.current?.contains(target)) return
+      const dialog = target.closest('[role="dialog"],[role="alertdialog"]')
+      if (dialog && dialog !== rootRef.current?.closest('[role="dialog"]')) return
+      setRosterOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setRosterOpen(false) } }
     document.addEventListener('pointerdown', press, true); document.addEventListener('keydown', onKey, true)
     return () => { document.removeEventListener('pointerdown', press, true); document.removeEventListener('keydown', onKey, true) }
   }, [rosterOpen])
@@ -108,10 +126,23 @@ export function OrcaChatView({
   const chipLabel = useMemo(() => workerDockChipLabel(translate, summary), [summary])
   const sortedRows = useMemo(() => workerGroups.flatMap(group => [...group.rows]).sort(compareWorkerDockCardRows), [workerGroups])
   const chipGlyph = sortedRows.length ? workerDockGlyph(sortedRows[0]!) : 'done'
-  const hasLiveStatusRow = items.some(item => item.kind === 'row' && item.slot?.status && item.slot.status.workedSeconds === null && (item.slot.turnKey || taskId))
-  const content = <OrcaTranscriptRows items={items} taskState={taskState} turnStatus={turnStatus} taskId={taskId} composer={composer}
+  const toggleTurn = useCallback((turnId: string) => {
+    setExpandedTurns(current => { const next = new Set(current); if (next.has(turnId)) next.delete(turnId); else next.add(turnId); return next })
+  }, [])
+  const latestAssistantId = useMemo(() => {
+    for (let index = messages.length - 1; index >= 0; index -= 1) if (messages[index]?.role === 'assistant') return messages[index]!.id
+    return null
+  }, [messages])
+  const hasLiveStatusRow = history.shown.some(item => {
+    if (item.kind !== 'row' || !item.slot?.status || item.slot.status.workedSeconds !== null) return false
+    const failed = item.slot.row.kind === 'message' && ['aborted', 'failed'].includes(item.slot.row.message.delivery ?? '')
+    return (!failed || item.slot.turnFolds) && Boolean(item.slot.turnKey || taskId)
+  })
+  const content = <OrcaTranscriptRows items={history.shown} taskState={taskState} turnStatus={turnStatus} taskId={taskId} composer={composer}
     working={working} onOpenTask={onOpenTask} onSend={onSend} onReeditDraft={onReeditDraft} onRegenerateTurn={onRegenerateTurn}
-    memoryKey={memoryKey} dispatchedTasks={dispatchRuns} useDisclosure={useDisclosure} />
+    dispatchedTasks={dispatchRuns} useDisclosure={useDisclosure} readDisclosure={disclosures.read} writeDisclosure={disclosures.write}
+    expandedTurns={expandedTurns} toggleTurn={toggleTurn} latestAssistantId={latestAssistantId} initialMsgIds={initialMsgIds.current ?? new Set()}
+    conclusionIds={conclusionIds} artifactCount={artifactCount} onOpenDeliverables={onOpenDeliverables} timings={timings} />
 
   const navSources = useMemo<readonly ChatTurnNavSource[]>(() => {
     const out: ChatTurnNavSource[] = []
@@ -160,7 +191,7 @@ export function OrcaChatView({
   }, [sheetId, sheetRow, rosterOpen, sortedRows.length, closeWorker])
   return <OrcaTranscriptSurface
     rootRef={rootRef} working={working} scheme={scheme} sheetShown={sheetShown} rosterOpen={rosterOpen} navSources={navSources} scrollRef={scrollRef}
-    onScroll={onScroll} showJump={showJump} history={history} items={items} composer={composer} onSend={onSend} onReeditDraft={onReeditDraft}
+    onScroll={onScroll} showJump={showJump} history={history} hasItems={history.shown.length > 0} composer={composer} onSend={onSend} onReeditDraft={onReeditDraft}
     content={content} taskState={taskState} jumpingRef={jumpingRef} followRef={followRef} setShowJump={setShowJump} liveWorkerMessages={liveWorkerMessages} taskId={taskId} hasLiveStatusRow={hasLiveStatusRow}
     turnStatus={turnStatus} workActivity={workActivity} resultAction={resultAction} outbox={outbox}
     turnTicks={turnTicks} jump={jump} counts={counts} rosterRoot={rosterRoot} chipStack={chipStack} chipBox={chipBox}

@@ -1,4 +1,10 @@
 import { ArrowDown, X } from 'lucide-react'
+import type { Dispatch, MutableRefObject, ReactNode, RefObject, SetStateAction } from 'react'
+import type { WorkItemDto } from '../../contracts/api'
+import type { ResolvedAppearance } from '../../lib/appearance'
+import type { TurnStatusView } from '../../lib/turnStatus'
+import type { ChatTurnNavSource } from '../../ui/ChatTurnNav'
+import type { ScrollRailTick } from '../../ui/OverlayScrollbar'
 import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import { ModeBadgeIcon } from '../../ui/ModeBadgeIcon'
 import { AgentCurveLoader } from '../../ui/AgentCurveLoader'
@@ -12,16 +18,72 @@ import { LiveTurnStatus, WorkerProgressLine } from './TurnActivityLine'
 import { OrcaWorkerChip, OrcaWorkerRoster } from './OrcaWorkerDock'
 import { OrcaWorkerSheet } from './OrcaWorkerSheet'
 import { OrcaComposer } from './OrcaComposer'
+import type { ComposerContext } from './OrcaComposer'
+import type { OrcaChatMessage, OrcaWorkerGroup, OrcaWorkerRow } from './orcaChatAdapter'
+import type { OrcaChatViewProps, TranscriptItem } from './transcriptItems'
 import { NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS } from './OrcaRows'
 import { NATIVE_CHAT_APPEARANCE_ROOT_CLASS, WORKER_DOCK_FLOAT_CLASS, NATIVE_CHAT_APPEARANCE_STYLE, GLOBAL_STARTERS, selectChatRow } from './transcriptItems'
 
-type Props = Record<string, any>
+interface Props {
+  readonly rootRef: RefObject<HTMLDivElement | null>
+  readonly working: boolean
+  readonly scheme: ResolvedAppearance
+  readonly sheetShown: boolean
+  readonly rosterOpen: boolean
+  readonly navSources: readonly ChatTurnNavSource[]
+  readonly scrollRef: RefObject<HTMLDivElement | null>
+  readonly onScroll: () => void
+  readonly showJump: boolean
+  readonly history: { readonly shown: readonly TranscriptItem[]; readonly start: number; readonly count: number; readonly older: () => void }
+  readonly composer?: ComposerContext
+  readonly onSend: OrcaChatViewProps['onSend']
+  readonly onReeditDraft?: OrcaChatViewProps['onReeditDraft']
+  readonly content: ReactNode
+  readonly hasItems: boolean
+  readonly taskState?: WorkItemDto['state']
+  readonly liveWorkerMessages: readonly OrcaChatMessage[]
+  readonly taskId?: string
+  readonly hasLiveStatusRow: boolean
+  readonly turnStatus?: TurnStatusView
+  readonly workActivity?: ReactNode
+  readonly resultAction?: ReactNode
+  readonly outbox?: readonly ReactNode[]
+  readonly turnTicks: readonly ScrollRailTick[]
+  readonly jump: () => void
+  readonly counts: { readonly total: number }
+  readonly rosterRoot: RefObject<HTMLDivElement | null>
+  readonly chipStack: RefObject<HTMLDivElement | null>
+  readonly chipBox: RefObject<HTMLDivElement | null>
+  readonly workerGroups: readonly OrcaWorkerGroup[]
+  readonly sortedRows: readonly OrcaWorkerRow[]
+  readonly chipLabel: string
+  readonly chipGlyph: ReturnType<typeof import('./orcaChatAdapter').workerDockGlyph>
+  readonly summary: { readonly spoken: string }
+  readonly now: number
+  readonly setRosterOpen: Dispatch<SetStateAction<boolean>>
+  readonly setSheetId: Dispatch<SetStateAction<string | null>>
+  readonly sheetRow?: OrcaWorkerRow
+  readonly sheetHost: HTMLDivElement | null
+  readonly closeWorker: () => void
+  readonly setSheetHost: Dispatch<SetStateAction<HTMLDivElement | null>>
+  readonly onClose?: () => void
+  readonly scrolled: boolean
+  readonly title: string
+  readonly readyAgentCount?: number
+  readonly mainModel?: string
+  readonly onOpenExecutors?: () => void
+  readonly onStop?: () => void
+  readonly seed?: string | null
+  readonly jumpingRef: MutableRefObject<boolean>
+  readonly followRef: MutableRefObject<boolean>
+  readonly setShowJump: Dispatch<SetStateAction<boolean>>
+}
 export function OrcaTranscriptSurface(props: Props) {
   const { rootRef, working, scheme, sheetShown, rosterOpen, navSources, scrollRef, onScroll, showJump, history, composer,
     onSend, onReeditDraft, content, taskState, liveWorkerMessages, taskId, hasLiveStatusRow, turnStatus, workActivity, resultAction,
     outbox, turnTicks, jump, counts, rosterRoot, chipStack, chipBox, workerGroups, sortedRows, chipLabel,
     chipGlyph, summary, now, setRosterOpen, setSheetId, sheetRow, sheetHost, closeWorker, setSheetHost, onClose, scrolled, title,
-    readyAgentCount, mainModel, onOpenExecutors, onStop, seed, jumpingRef, followRef, setShowJump } = props
+    readyAgentCount, mainModel, onOpenExecutors, onStop, seed, jumpingRef, followRef, setShowJump, hasItems } = props
   return (
     <div ref={rootRef} data-native-chat-root="true" data-native-chat-working={working ? 'true' : 'false'} data-orca-chat=""
       tabIndex={-1} data-native-chat-scheme={scheme} style={NATIVE_CHAT_APPEARANCE_STYLE} aria-busy={working || undefined}
@@ -40,7 +102,7 @@ export function OrcaTranscriptSurface(props: Props) {
               className="scrollbar-sleek relative h-full overflow-x-hidden overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges] focus-visible:outline-none">
               <div className="native-chat-transcript-inset overflow-x-clip pt-10 pb-[calc(var(--spacing)*8+var(--native-chat-worker-chip-room,0px))] px-3 sm:px-4">
                 <div data-native-chat-transcript-column className={NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS}>
-                  {!content.length && !outbox?.length && composer?.scope === 'global' &&
+                  {!hasItems && !outbox?.length && composer?.scope === 'global' &&
                     <div className="pivot-welcome"><SuperAgentMark size={22} strokeWidth={2.05} className="pivot-welcome__icon" /><h2>想完成什么？</h2>
                       <p>直接提问，或交代一项任务。需要后台执行时，可以在看板跟进进度和结果。</p>
                       <div className="pivot-welcome__grid" role="group" aria-label="快捷开始">
@@ -111,11 +173,11 @@ export function OrcaTranscriptSurface(props: Props) {
                   <div ref={chipBox} className="pointer-events-auto flex w-full max-w-(--chat-content-max-width) flex-col items-center px-3">
                     <OrcaWorkerChip groups={workerGroups} label={chipLabel} glyph={chipGlyph}
                       spoken={summary.spoken} expanded={rosterOpen}
-                      onToggle={() => setRosterOpen((value: boolean) => !value)} />
+                      onToggle={() => setRosterOpen(value => !value)} />
                   </div>
                   {rosterOpen ? (
                     <div className="pointer-events-auto flex w-full max-w-(--chat-content-max-width) px-3">
-                      <OrcaWorkerRoster scheme={scheme} groups={workerGroups} now={now} onOpen={(row: any) => { setSheetId(row.id); setRosterOpen(false) }} />
+                      <OrcaWorkerRoster scheme={scheme} groups={workerGroups} now={now} onOpen={(row) => { setSheetId(row.id); setRosterOpen(false) }} />
                     </div>
                   ) : null}
                 </div>
@@ -135,7 +197,7 @@ export function OrcaTranscriptSurface(props: Props) {
         <OrcaWorkerSheet scheme={scheme} groups={workerGroups} row={sheetRow} host={sheetHost}
           onSwitch={(id) => {
             if (id === null) { closeWorker(); return }
-            const next = sortedRows.find((row: any) => row.id === id)
+            const next = sortedRows.find((row) => row.id === id)
             if (next) setSheetId(next.id)
           }}
           onClose={closeWorker} />

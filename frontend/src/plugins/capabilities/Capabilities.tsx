@@ -126,6 +126,15 @@ function LocalCapabilities({ transport: injectedTransport, onOpenDailyConfig }: 
     </article>
   }
   return <PluginPage embedded className="caps">
+    <section className="cap-guide" data-capabilities-guide="" aria-label="插件与能力中心">
+      <div className="cap-guide__copy">
+        <strong>插件与能力中心</strong>
+        <p>插件、MCP、Skill 与商城源统一在左侧「插件」导航中安装、发布和管理。</p>
+        <small>本页保留私有草稿、工具箱导入、对话协助，以及本地启用、自动装配和环境就绪状态。</small>
+      </div>
+      {onOpenDailyConfig && <button type="button" className="p2p-btn p2p-btn--ghost" data-capabilities-guide-action="" disabled={busy}
+        onClick={() => onOpenDailyConfig('列出当前已安装的插件、MCP 和 Skill，并检查本地环境是否就绪。')}>对话协助</button>}
+    </section>
     <div className="tb-launch" data-toolbox="">
       <div className="tb-launch__text"><strong>工具箱</strong><p>导入 SKILL.md 或 HTTPS MCP 配置。在任务对话里输入 /skill 也能沉淀步骤。</p></div>
       <div className="tb-launch__actions">

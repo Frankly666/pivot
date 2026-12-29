@@ -9,6 +9,25 @@
 .caps :is(h1, h2, h3, p) { margin: 0; }
 .caps small { color: var(--p2-muted); font-size: 12px; }
 
+.caps .cap-guide {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--p2-card-edge, var(--p2-border));
+  border-radius: var(--p2-card-radius, 12px);
+  background: var(--p2-subtle);
+}
+.caps .cap-guide__copy { display: grid; gap: 2px; min-width: 0; }
+.caps .cap-guide__copy strong { color: var(--p2-ink); font-size: 14px; font-weight: 600; }
+.caps .cap-guide__copy p { color: var(--p2-ink); font-size: 13px; line-height: 1.5; }
+.caps .cap-guide__copy small { line-height: 1.5; }
+@media (max-width: 560px) {
+  .caps .cap-guide { align-items: flex-start; flex-direction: column; }
+}
+
 .caps .tb-launch {
   display: flex;
   flex-wrap: wrap;
