@@ -52,11 +52,18 @@ export function OnlineAgentsPopover({ readyAgentCount, mainModel, workers = [], 
     if (!open) return
     place()
     const dismiss = listenOutsideScrollDismiss(panelRef.current, () => setOpen(false), triggerRef.current)
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (panelRef.current?.contains(target) || triggerRef.current?.contains(target)) return
+      setOpen(false)
+    }
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); setOpen(false); triggerRef.current?.focus() } }
     const onResize = () => place()
     document.addEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('resize', onResize)
-    return () => { dismiss(); document.removeEventListener('keydown', onKey); window.removeEventListener('resize', onResize) }
+    return () => { dismiss(); document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onPointerDown, true); window.removeEventListener('resize', onResize) }
   }, [open])
   useEffect(() => () => { if (openTimer.current !== null) window.clearTimeout(openTimer.current); if (closeTimer.current !== null) window.clearTimeout(closeTimer.current) }, [])
   const label = readyAgentCount && readyAgentCount > 0 ? `${readyAgentCount} 个 Agent 就绪` : (mainModel ? shortModelId(mainModel) : '查看环境')

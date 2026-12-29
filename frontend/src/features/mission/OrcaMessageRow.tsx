@@ -9,6 +9,7 @@ import { commentMarkdownRemarkPlugins, doubleTildeStrikethrough } from '../../sh
 import { isSafeImageSrc } from '../../ui/attachmentPreview'
 import { ChatMarkdownImage } from '../../ui/ChatMarkdownImage'
 import { CopyButton } from './CopyButton'
+import { MarkdownCode } from './MarkdownCodeBlock'
 import { PromptBubble } from './PromptBubble'
 import { type OrcaChatMessage } from './orcaChatAdapter'
 import { isProbeMarkerPath } from './EventEvidence'
@@ -48,28 +49,7 @@ const COMMENT_MARKDOWN_REMARK_PLUGINS: PluggableList = [
   doubleTildeStrikethrough,
 ]
 
-type MarkdownCodeProps = React.HTMLAttributes<HTMLElement> & {
-  readonly inline?: boolean
-  readonly node?: { readonly properties?: Record<string, unknown> }
-}
-
-function MarkdownCode({ children, className, inline }: MarkdownCodeProps) {
-  const text = String(children ?? '').replace(/\n$/, '')
-  const language = typeof className === 'string' && className.match(/language-([^\s]+)/)?.[1]
-  // react-markdown v10 no longer types `inline`, while older versions passed it.
-  // The newline/className fallback keeps fenced blocks recognizable across both.
-  const fenced = inline === false || Boolean(language) || String(children ?? '').includes('\n')
-  if (!fenced) return <code dir="ltr" className="rounded bg-accent px-1.5 py-0.5 font-mono text-[0.92em] [overflow-wrap:anywhere]">{children}</code>
-  return (
-    <div className="md-code" data-lang={language || undefined}>
-      <div className="md-code__header">
-        <span className="md-code__lang">{language || '纯文本'}</span>
-        <CopyButton className="md-code__copy" text={text} label="复制代码" copiedLabel="已复制代码" />
-      </div>
-      <pre className="md-code__pre"><code className="md-code__text">{text}</code></pre>
-    </div>
-  )
-}
+type MarkdownCodeProps = React.ComponentProps<typeof MarkdownCode>
 
 /** Orca's `createDocumentCommentMarkdownComponents`
  * (comment-markdown-element-renderers.tsx:252-338) + the chat's
@@ -122,7 +102,7 @@ function formatWorkedMeta(seconds?: number | null): string {
 }
 
 function AssistantMessageBody({
-  text, streaming, reveal, hideCopy, workedSeconds, onRegenerate,
+  text, streaming, reveal, hideCopy, workedSeconds, onRegenerate, latest,
 }: {
   readonly text: string
   readonly streaming: boolean
@@ -130,12 +110,13 @@ function AssistantMessageBody({
   readonly hideCopy: boolean
   readonly workedSeconds?: number | null
   readonly onRegenerate?: () => void
+  readonly latest?: boolean
 }) {
   const smoothed = useSmoothStream(text, streaming || reveal)
   const meta = !streaming && !smoothed.streaming ? formatWorkedMeta(workedSeconds) : ''
   const showBar = !streaming && !hideCopy && text.trim().length > 0
   return (
-    <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground" data-chat-message="assistant" data-streaming={streaming ? 'true' : undefined}>
+    <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground" data-chat-message="assistant" data-streaming={streaming ? 'true' : undefined} data-latest={latest || undefined}>
       <div className="native-chat-markdown text-sm break-words">
         {smoothed.streaming ? (
           <p className="my-2.5 first:mt-0 last:mb-0 whitespace-pre-wrap">
@@ -277,5 +258,5 @@ export function OrcaMessageRow({
       </article>
     )
   }
-  return <AssistantMessageBody text={message.text} streaming={streaming} reveal={reveal} hideCopy={hideCopy} workedSeconds={workedSeconds} onRegenerate={onRegenerate} />
+  return <AssistantMessageBody text={message.text} streaming={streaming} reveal={reveal} hideCopy={hideCopy} workedSeconds={workedSeconds} onRegenerate={onRegenerate} latest={forceShowActions} />
 }

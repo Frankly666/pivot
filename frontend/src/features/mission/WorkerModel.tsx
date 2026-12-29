@@ -26,7 +26,7 @@ export function WorkerModel({ choice, offline }: { choice: WorkerChoice; offline
   const knownDefault = options.find(id => id === saved)
   const disabled = offline || busy
 
-  const selected = unavailable ? '不可用' : current ? shortModelId(current) : knownDefault ? shortModelId(knownDefault) : '跟随默认'
+  const selected = unavailable ? '不可用' : current ? shortModelId(current) : knownDefault ? shortModelId(knownDefault) : '默认'
   const scope = current ? '本次' : knownDefault ? '默认' : 'Worker'
   const reason = !options.length ? catalog.notice || '目录中没有支持的执行模型。' : null
   const saveCurrent = !unavailable && current && current !== saved

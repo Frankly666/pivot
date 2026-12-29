@@ -155,11 +155,11 @@ export function OrcaTranscriptSurface(props: Props) {
             )}
             <OverlayScrollbar scrollRef={scrollRef} ticks={turnTicks} />
             {/* NativeChatJumpToLatest.tsx */}
-            <button type="button" aria-label={translate('components.native-chat.jumpToLatest', 'Jump to latest')}
+            <button type="button" aria-label={working ? '有新内容，回到最新' : translate('components.native-chat.jumpToLatest', 'Jump to latest')}
               data-shown={showJump} data-native-chat-jump-latest="" inert={!showJump}
               onMouseDown={(event) => event.preventDefault()} onClick={jump}
               className="orca-jump-latest absolute bottom-[max(calc(var(--spacing)*3),var(--native-chat-worker-jump-lift,0px))] left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-chat-composer-border bg-popover/90 text-popover-foreground shadow-sm transition-[opacity,translate,background-color] duration-150 ease-out hover:bg-popover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none data-[shown=false]:pointer-events-none data-[shown=false]:translate-y-1 data-[shown=false]:opacity-0">
-              <ArrowDown aria-hidden="true" size={16} />
+              <ArrowDown aria-hidden="true" size={15} /><span>{working ? '有新内容' : '回到最新'}</span>{working && <i aria-hidden="true" className="orca-jump-latest__dot" />}
             </button>
           </div>
         </div>

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { ChevronRight, ListChecks } from 'lucide-react'
-import type { WorkItemDto } from '../../contracts/api'
+import type { CardActionRequest, GateDto, WorkItemDto } from '../../contracts/api'
 import type { PromptPreview } from './PromptBubble'
 import type { TurnStatusView } from '../../lib/turnStatus'
 import type { OrcaChatMessage, OrcaToolCall } from './orcaChatAdapter'
@@ -10,7 +10,8 @@ import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
 import { cn } from '../../shared/orca/classNames'
 import { OrcaMessageRow, chatEventLabel } from './OrcaMessageRow'
 import { LiveTurnStatus, TaskProcessDisclosure } from './TurnActivityLine'
-import { OrcaWorkingStatus, OrcaReasoningRow, OrcaToolRun, OrcaDispatchedRoster } from './OrcaRows'
+import { OrcaWorkingStatus, OrcaReasoningRow, OrcaToolRun } from './OrcaRows'
+import { OrcaDispatchedRoster } from './InlineDispatchCard'
 
 export interface OrcaTranscriptRowsProps {
   readonly items: readonly { id: string; kind: 'row' | 'activity' | 'notes'; slot?: OrcaTurnSlot; group?: OrcaChatMessage[]; count?: number }[]
@@ -20,6 +21,8 @@ export interface OrcaTranscriptRowsProps {
   readonly composer?: ComposerContext
   readonly working: boolean
   readonly onOpenTask?: (item: WorkItemDto) => void
+  readonly onAction?: (request: CardActionRequest) => Promise<void>
+  readonly dispatchGates?: readonly GateDto[]
   readonly onSend: (text: string, handles?: readonly string[], preview?: PromptPreview) => Promise<unknown>
   readonly onReeditDraft?: (text: string) => void
   readonly onRegenerateTurn?: (text: string) => void
@@ -37,7 +40,7 @@ export interface OrcaTranscriptRowsProps {
   readonly timings: readonly { turnId: string; workedSeconds: number | null }[]
 }
 
-export function OrcaTranscriptRows({ items, taskState, turnStatus, taskId, composer, working, onOpenTask,
+export function OrcaTranscriptRows({ items, taskState, turnStatus, taskId, composer, working, onOpenTask, onAction, dispatchGates = [],
   onSend, onReeditDraft, onRegenerateTurn, dispatchedTasks, useDisclosure, readDisclosure, writeDisclosure,
   expandedTurns, toggleTurn, latestAssistantId, initialMsgIds, conclusionIds, artifactCount, onOpenDeliverables, timings }: OrcaTranscriptRowsProps) {
   const turnPromptMap = useMemo(() => {
@@ -83,9 +86,9 @@ export function OrcaTranscriptRows({ items, taskState, turnStatus, taskId, compo
     const isTaskConclusion = Boolean(taskState && row.kind === 'message' && conclusionIds.has(row.id))
     const promptText = isAssistantMsg && turnKey ? turnPromptMap.get(turnKey) : undefined
     const node = row.kind === 'run' ? <OrcaToolRun calls={row.calls} disclosure={useDisclosure(`run:${row.id}`, false)} />
-      : row.kind === 'roster' ? <OrcaDispatchedRoster onOpenTask={onOpenTask} calls={turnKey ? dispatchedTasks(turnKey) : []} disclosure={useDisclosure(`roster:${row.id}`, false)} />
+      : row.kind === 'roster' ? <OrcaDispatchedRoster onOpenTask={onOpenTask} onAction={onAction} gates={dispatchGates} calls={turnKey ? dispatchedTasks(turnKey) : []} disclosure={useDisclosure(`roster:${row.id}`, false)} />
       : row.message.role === 'reasoning' ? <OrcaReasoningRow message={row.message} disclosure={useDisclosure(`reasoning:${row.id}`, false)} />
-      : <OrcaMessageRow message={row.message} reveal={isFreshArrival} workedSeconds={settledWorked} onReedit={onReeditDraft}
+      : <OrcaMessageRow message={row.message} reveal={isFreshArrival} workedSeconds={settledWorked} onReedit={onReeditDraft} forceShowActions={row.id === latestAssistantId}
         onEditSubmit={row.message.role === 'user' && !working && composer?.connected !== false ? async text => { await onSend(text) } : undefined}
         onRegenerate={onRegenerateTurn && promptText && !working ? () => onRegenerateTurn(promptText) : undefined}
         conclusion={isTaskConclusion ? (taskState === 'done' ? 'delivered' : 'reply') : undefined}

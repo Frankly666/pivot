@@ -333,6 +333,11 @@
 .orca-transcript[data-native-chat-root] .pivot-welcome__card-copy small { color: var(--chat-muted); font-size: 11.5px; line-height: 1.35; }
 @media (max-width: 440px) {
   .orca-transcript[data-native-chat-root] .pivot-welcome__grid { grid-template-columns: 1fr; }
+  .orca-transcript[data-native-chat-root] .pivot-welcome__card .p2-mode-badge {
+    align-self: center;
+    margin: 0;
+    place-self: center;
+  }
 }
 .orca-transcript[data-native-chat-root] .pivot-welcome__icon {
   width: 44px;
@@ -358,15 +363,24 @@
 /* Jump to latest — floating Liquid Glass orb with crisp contrast over scrolled text */
 .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest] {
   bottom: max(14px, var(--native-chat-worker-jump-lift, 0px));
-  width: 36px;
-  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  min-height: 32px;
+  padding: 0 11px;
   border: 1px solid var(--p2-field-edge, var(--chat-line));
-  background: color-mix(in srgb, var(--p2-surface) 90%, transparent);
+  border-radius: 999px;
+  background: var(--p2-floating, var(--p2-surface));
   color: var(--chat-ink);
   box-shadow: var(--p2-popup-shadow);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: opacity 150ms var(--p2-ease, ease-out), transform 170ms var(--p2-spring, ease-out), background 150ms var(--p2-ease, ease);
 }
+.orca-transcript[data-native-chat-root] .orca-jump-latest__dot { width: 5px; height: 5px; border-radius: 999px; background: var(--p2-accent); animation: orca-jump-dot 1.4s ease-in-out infinite; }
+@keyframes orca-jump-dot { 0%, 100% { opacity: .45; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.15); } }
 .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest][data-shown='false'] {
   --tw-translate-y: 0px;
   opacity: 0;
@@ -420,7 +434,7 @@
   .orca-global-close { width: 44px; height: 44px; }
   .orca-transcript[data-native-chat-root] [data-chat-activity] > button,
   .orca-transcript[data-native-chat-root] .worker-notes { min-height: 44px; }
-  .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest] { width: 44px; height: 44px; }
+  .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest] { min-height: 40px; }
   .orca-transcript[data-native-chat-root] .outbox button { min-height: 44px; min-width: 44px; }
 }
 
@@ -501,6 +515,7 @@
   .orca-transcript[data-native-chat-root] [data-chat-activity] > button > svg:last-child,
   .orca-transcript[data-native-chat-root] .worker-notes,
   .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest] { transition: none; }
+  .orca-transcript[data-native-chat-root] .orca-jump-latest__dot { animation: none; }
 }
 :root[data-reduced-motion='true'] .orca-global-bar,
 :root[data-reduced-motion='true'] .orca-global-pill,
@@ -510,3 +525,4 @@
 :root[data-reduced-motion='true'] .orca-transcript[data-native-chat-root] [data-chat-activity] > button > svg:last-child,
 :root[data-reduced-motion='true'] .orca-transcript[data-native-chat-root] .worker-notes,
 :root[data-reduced-motion='true'] .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest] { transition: none; }
+:root[data-reduced-motion='true'] .orca-transcript[data-native-chat-root] .orca-jump-latest__dot { animation: none; }

@@ -22,6 +22,7 @@ export function OrcaChatView({
   title, messages, outbox, resultAction, workActivity, foldWorker, timings = [], working = false, workerGroups = [],
   dispatchedTasks = null, dispatchedTurnKeys, onSend, onStop, onClose, seed, memoryKey, composer, onOpenTask,
   taskId, taskState, artifactCount = 0, turnStatus, onOpenDeliverables,
+  onAction, dispatchGates,
   readyAgentCount, mainModel, workers, onOpenExecutors, stageWidthMode, onStageWidthToggle, onReeditDraft, onRegenerateTurn,
 }: OrcaChatViewProps) {
   const disclosures = useOrcaDisclosures(memoryKey)
@@ -139,7 +140,7 @@ export function OrcaChatView({
     return (!failed || item.slot.turnFolds) && Boolean(item.slot.turnKey || taskId)
   })
   const content = <OrcaTranscriptRows items={history.shown} taskState={taskState} turnStatus={turnStatus} taskId={taskId} composer={composer}
-    working={working} onOpenTask={onOpenTask} onSend={onSend} onReeditDraft={onReeditDraft} onRegenerateTurn={onRegenerateTurn}
+    working={working} onOpenTask={onOpenTask} onAction={onAction} dispatchGates={dispatchGates} onSend={onSend} onReeditDraft={onReeditDraft} onRegenerateTurn={onRegenerateTurn}
     dispatchedTasks={dispatchRuns} useDisclosure={useDisclosure} readDisclosure={disclosures.read} writeDisclosure={disclosures.write}
     expandedTurns={expandedTurns} toggleTurn={toggleTurn} latestAssistantId={latestAssistantId} initialMsgIds={initialMsgIds.current ?? new Set()}
     conclusionIds={conclusionIds} artifactCount={artifactCount} onOpenDeliverables={onOpenDeliverables} timings={timings} />

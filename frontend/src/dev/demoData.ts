@@ -12,8 +12,8 @@ export function createDemoSeed() {
     {
       id: 'msg-2', session_id: 'user:primary', channel: 'web', client_message_id: 'cm-2',
       role: 'assistant',
-      text: '已拆分后台任务并同步更新全部 13 项动效与交互细节：\n\n- **PIV-128**（审批门禁）：6 层冷银微光谱冲击波 + 居中舞台 FLIP 连续生长。\n- **PIV-130**（执行中）：卡片归档 36/18/9px 碎块物理引擎与邻卡推开补位。\n- **PIV-131**（待答复）：全站 5 处物理滑块「先伸展再落位」与安全三角区。',
-      blocks: [{ kind: 'reasoning', text: '核对连续性参数：cubic-bezier(.32, .72, 0, 1)、过半淡入 160ms、碎块重力 2300px/s² 反弹 42%、拖拽避让 10px × 0.7^n。', duration_ms: 3600 }],
+      text: '已拆分后台任务并同步更新全部 13 项动效与交互细节：\n\n- **PIV-128**（审批门禁）：6 层冷银微光谱冲击波 + 居中舞台 FLIP 连续生长。\n- **PIV-130**（执行中）：卡片归档 36/18/9px 碎块物理引擎与邻卡推开补位。\n\n> 两项后台任务已经进入实时进度跟踪，审批结论会就地刷新。\n\n| 任务 | 状态 | 最新进度 |\n| --- | --- | --- |\n| PIV-128 | 待审批 | 等待门禁确认 |\n| PIV-130 | 执行中 | 正在整理产物 |\n\n```ts\nconst phases = [\n  \'understand\',\n  \'retrieve\',\n  \'decide\',\n  \'dispatch\',\n  \'execute\',\n  \'review\',\n  \'report\',\n  \'settle\',\n  \'refresh\',\n  \'notify\',\n  \'archive\',\n  \'audit\',\n  \'complete\',\n  \'idle\',\n  \'retry\',\n  \'recover\',\n  \'resume\',\n  \'verify\',\n  \'publish\',\n  \'close\',\n  \'record\',\n  \'observe\',\n  \'route\',\n  \'done\',\n]\n```',
+      blocks: [{ kind: 'task_ref', task_id: 'PIV-128' }, { kind: 'task_ref', task_id: 'PIV-130' }, { kind: 'reasoning', text: '核对连续性参数与两项后台任务的真实状态，再将审批门禁和产物进度放回当前回合。', duration_ms: 3600 }],
       status: 'done', turn_id: 'turn-1', created_at: ago(15),
     },
   ]

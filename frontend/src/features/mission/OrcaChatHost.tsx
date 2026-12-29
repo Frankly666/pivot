@@ -255,6 +255,7 @@ export function OrcaChatHost({
         foldWorker={!!selectedItem && ['done', 'failed', 'cancelled'].includes(selectedItem.state)}
         working={working}
         workerGroups={workerGroups}
+        onAction={onAction} dispatchGates={state.gates}
         dispatchedTasks={selectedItem ? null : (turnId: string) => orcaDispatchedTasks(dialogState, turnId)}
         dispatchedTurnKeys={selectedItem ? undefined : dispatchedTurnKeys}
         resultAction={<>

@@ -143,6 +143,15 @@
   gap: 4px;
   margin-top: 6px;
   min-height: 26px;
+  opacity: 0;
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (hover: hover) {
+  :is([data-orca-chat], [data-orca-chat-panel]) :is([data-chat-row='assistant'], [data-chat-message='assistant']):is(:hover, :focus-within) .orca-msg-actions,
+  :is([data-orca-chat], [data-orca-chat-panel]) [data-chat-message='assistant'][data-latest] .orca-msg-actions { opacity: 1; }
+}
+@media (hover: none) {
+  :is([data-orca-chat], [data-orca-chat-panel]) .orca-msg-actions { opacity: .82; }
 }
 :is([data-orca-chat], [data-orca-chat-panel]) .orca-msg-actions .orca-message__copy {
   margin-top: 0;
@@ -161,6 +170,7 @@
   cursor: pointer;
   transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+:is([data-orca-chat], [data-orca-chat-panel]) :is(.orca-msg-action, .orca-message__copy):active { transform: scale(.96); }
 @media (hover: hover) {
   :is([data-orca-chat], [data-orca-chat-panel]) .orca-msg-action:hover {
     background: var(--p2-hover);
@@ -479,10 +489,10 @@
   [data-orca-chat-panel] .pivot-conclusion__files { min-height: 44px; padding-inline: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  :is([data-orca-chat], [data-orca-chat-panel]) :is(.orca-msg-action, .orca-user-actions, .orca-message__copy, .orca-message__cursor) {
+  :is([data-orca-chat], [data-orca-chat-panel]) :is(.orca-msg-action, .orca-user-actions, .orca-msg-actions, .orca-message__copy, .orca-message__cursor) {
     animation: none !important; transition: none !important;
   }
 }
-:root[data-reduced-motion='true'] :is([data-orca-chat], [data-orca-chat-panel]) :is(.orca-msg-action, .orca-user-actions, .orca-message__copy, .orca-message__cursor) {
+:root[data-reduced-motion='true'] :is([data-orca-chat], [data-orca-chat-panel]) :is(.orca-msg-action, .orca-user-actions, .orca-msg-actions, .orca-message__copy, .orca-message__cursor) {
   animation: none !important; transition: none !important;
 }

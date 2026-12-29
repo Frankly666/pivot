@@ -40,6 +40,7 @@
   }
 }
 [data-worker-model-trigger] .worker-scope { color: var(--p2-muted); font-weight: 450; }
+[data-worker-model-trigger] .worker-selection { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-worker-model-trigger] svg { flex: none; }
 [data-worker-model-trigger] .wm-chevron {
   color: var(--p2-muted);
@@ -169,6 +170,11 @@
 [data-worker-model-menu] svg.lucide { display: block; stroke-width: var(--p2-stroke); }
 [data-worker-model-menu] small { margin-inline-start: 9px; font-size: 12px; color: var(--p2-muted); }
 [data-worker-model-menu] [role=separator] { height: 1px; background: var(--p2-border); margin: 5px; }
+@container composer-field (max-width: 460px) {
+  [data-composer-toolbar] [data-composer-trailing] button[data-worker-model-trigger] { gap: 4px; padding-inline: 7px; }
+  [data-composer-toolbar] [data-worker-model-trigger] .worker-scope { display: none; }
+  [data-composer-toolbar] [data-worker-model-trigger] .worker-selection { max-width: 4.5em; }
+}
 @media (max-width: 767px), (pointer: coarse) {
   [data-worker-model-menu] :is([role=menuitemradio], [role=menuitem]) { min-height: 44px; }
   [data-composer-toolbar] [data-composer-trailing] button[data-worker-model-trigger] { min-height: 44px; min-width: 44px; }

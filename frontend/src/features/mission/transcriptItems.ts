@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { WorkItemDto, WorkerNodeDto } from '../../contracts/api'
+import type { CardActionRequest, GateDto, WorkItemDto, WorkerNodeDto } from '../../contracts/api'
 import type { PromptPreview } from './PromptBubble'
 import type { ComposerContext } from './OrcaComposer'
 import type { TurnStatusView } from '../../lib/turnStatus'
@@ -38,6 +38,8 @@ export interface OrcaChatViewProps {
   readonly workActivity?: React.ReactNode
   readonly outbox?: readonly React.ReactNode[]
   readonly onOpenTask?: (item: WorkItemDto) => void
+  readonly onAction?: (request: CardActionRequest) => Promise<void>
+  readonly dispatchGates?: readonly GateDto[]
   readonly composer?: ComposerContext
   readonly title: string
   readonly messages: readonly OrcaChatMessage[]
