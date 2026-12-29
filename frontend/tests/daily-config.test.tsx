@@ -26,7 +26,7 @@ describe('Daily Codex-style config UX', () => {
     await fire(trigger, 'click')
     const options = host.querySelectorAll('[role="option"]')
     expect(options.map(node => node.textContent)).toEqual([
-      expect.stringContaining('工作 · Codex'),
+      expect.stringContaining('工作执行'),
       expect.stringContaining('配置助手'),
       expect.stringContaining('规划'),
       expect.stringContaining('纯问答'),

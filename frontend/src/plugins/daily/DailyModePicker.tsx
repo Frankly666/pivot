@@ -1,8 +1,8 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Check, ChevronDown, ListChecks, SlidersHorizontal } from 'lucide-react'
-import { LOBE_MARKS } from '../../vendor/lobe-icons/index'
+import { Check, ChevronDown, ListChecks, SlidersHorizontal, Terminal } from 'lucide-react'
 import { Conversation } from '../../ui/RailIcons'
+import { ModeBadgeIcon, type ModeBadgeTone } from '../../ui/ModeBadgeIcon'
 import type { DailyMode } from '../../contracts/daily'
 import { computeFloatingPosition, listenOutsideScrollDismiss } from '../../ui/floatingCollision'
 
@@ -13,20 +13,20 @@ export interface DailyModeOption {
   readonly label: string
   readonly desc: string
   readonly icon: ModeIcon
-  readonly isBrand?: boolean
+  readonly tone: ModeBadgeTone
 }
 
 export const DAILY_MODE_OPTIONS: readonly DailyModeOption[] = [
-  { value: 'codex', label: '工作 · Codex', desc: '读写工作区文件、运行机器命令、办公与配置一站完成', icon: LOBE_MARKS.codex as ModeIcon, isBrand: true },
-  { value: 'agent', label: '配置助手', desc: '检查配置，确认变更卡后生效', icon: SlidersHorizontal },
-  { value: 'plan', label: '规划', desc: '只读检查配置并给出方案', icon: ListChecks },
-  { value: 'chat', label: '纯问答', desc: '仅纯对话，不运行命令或修改配置', icon: Conversation as ModeIcon },
+  { value: 'codex', label: '工作执行', desc: '读写工作区文件、运行机器命令、办公与配置一站完成', icon: Terminal, tone: 'cobalt' },
+  { value: 'agent', label: '配置助手', desc: '检查配置，确认变更卡后生效', icon: SlidersHorizontal, tone: 'amber' },
+  { value: 'plan', label: '规划', desc: '只读检查配置并给出方案', icon: ListChecks, tone: 'emerald' },
+  { value: 'chat', label: '纯问答', desc: '仅纯对话，不运行命令或修改配置', icon: Conversation as ModeIcon, tone: 'iris' },
 ]
 
 export const DAILY_MODE_META: Record<DailyMode, { placeholder: string; hint: string; welcomeTitle: string; welcomeDesc: string }> = {
   codex: {
     placeholder: '输入办公需求、代码任务、机器命令或配置目标…',
-    hint: 'Codex 工作模式 · 可直接读写工作区、运行机器命令、管理任务与配置',
+    hint: '工作执行模式 · 可直接读写工作区、运行机器命令、管理任务与配置',
     welcomeTitle: '交给我来直接处理',
     welcomeDesc: '支持读写工作区文件、在本机运行命令、处理办公与开发任务，也能一键诊断和配置 Pivot。',
   },
@@ -34,7 +34,7 @@ export const DAILY_MODE_META: Record<DailyMode, { placeholder: string; hint: str
     placeholder: '输入问题，或添加一份资料…',
     hint: '问答模式 · 仅用于对话，不会创建任务或修改配置',
     welcomeTitle: '想聊点什么？',
-    welcomeDesc: '提问后会保存在历史对话中。可切换左下角模式进入 Codex 工作或配置助手。',
+    welcomeDesc: '提问后会保存在历史对话中。可切换左下角模式进入工作执行或配置助手。',
   },
   plan: {
     placeholder: '描述想调整的配置，我先只读分析给方案…',
@@ -98,7 +98,7 @@ export function DailyModePicker({ value, onChange, disabled }: {
         : rect
       const placed = computeFloatingPosition({
         trigger: anchor,
-        floating: { width: Math.min(276, window.innerWidth - 32), height: 224 },
+        floating: { width: Math.min(284, window.innerWidth - 32), height: 268 },
         viewport: { width: window.innerWidth, height: window.innerHeight },
         placement: 'bottom-start',
         inset: 16,
@@ -186,7 +186,7 @@ export function DailyModePicker({ value, onChange, disabled }: {
             className={`daily-mode__option${selected ? ' is-selected' : ''}`}
             onMouseMove={() => setActiveValue(item.value)}
             onClick={() => chooseMode(item.value)}>
-            <ItemIcon size={item.isBrand ? 16 : 15} aria-hidden className={`daily-mode__option-icon${item.isBrand ? ' is-brand' : ''}`} />
+            <ModeBadgeIcon icon={ItemIcon} tone={item.tone} size="md" className="daily-mode__option-badge" />
             <span className="daily-mode__option-copy">
               <strong>{item.label}</strong>
               <small>{item.desc}</small>
@@ -204,7 +204,7 @@ export function DailyModePicker({ value, onChange, disabled }: {
         role="combobox" aria-label={`切换对话模式（当前：${current.label}）`} aria-haspopup="listbox"
         aria-expanded={open} aria-controls={menuId} aria-activedescendant={open ? optionId(activeOption.value) : undefined}
         onClick={() => { setActiveValue(value); setOpen(v => !v) }}>
-        <Icon size={14} strokeWidth={current.isBrand ? undefined : 1.65} className={current.isBrand ? 'daily-mode__brand-icon' : undefined} aria-hidden />
+        <ModeBadgeIcon icon={Icon} tone={current.tone} size="sm" />
         <span>{current.label}</span>
         <ChevronDown size={12} strokeWidth={1.7} className="daily-mode__chevron" aria-hidden />
       </button>

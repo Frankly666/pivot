@@ -260,3 +260,33 @@ def test_probe_binary_reads_stderr_version_for_pi(tmp_path):
     assert _probe_binary("pi", str(fake_pi)) == "0.73.1"
 
 
+def test_auto_configure_marks_unauthenticated_cursor_needs_auth_and_publishes_refresh(database, tmp_path):
+    from pivot_app.sse import EventBus
+
+    ledger = Ledger(database)
+    cfg = replace(_settings(database, tmp_path), root_dir=tmp_path)
+    bus = EventBus()
+    start_cursor = bus.cursor
+    _seed_online_worker(ledger, "wrk_cvm", "本机 CVM", {
+        "coordinator_v1": True, "readonly_only": False,
+        "executor:claude-code": "2.1.358", "executor:codex": "0.180.0",
+    })
+    catalog = _FakeCatalog(["workbuddy/hy4.1-flash", "anthropic/claude-opus-5.5", "openai/gpt-5.3-codex"])
+    res = auto_configure_environment(
+        ledger, cfg, catalog,
+        which=lambda b: "/srv/workspace/.local/bin/cursor-agent" if b == "cursor-agent" else None,
+        login_check=lambda _id, _bin: False,
+        bus=bus,
+    )
+    assert [a["id"] for a in res["ready_agents"]] == ["claude-code", "codex"]
+    assert [a["id"] for a in res["needs_auth_agents"]] == ["cursor"]
+    assert res["needs_auth_agents"][0]["reason"] == "login_required"
+    assert any(a["id"] == "cursor" and a["reason"] == "login_required" for a in res["unavailable_agents"])
+    assert ledger.get_setting("executor", "cursor")["enabled"] is False
+    assert "尚未登录" in res["summary"]
+    refreshed = [e for e in bus.after(start_cursor, channel="web", session_id="user:primary")
+                 if e.event == "runtime" and e.data.get("workers_refresh") is True]
+    assert len(refreshed) == 1
+
+
+

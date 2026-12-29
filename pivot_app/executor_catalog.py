@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,6 +40,21 @@ def augmented_path(workspace: Path | None = None) -> str:
         if item and item not in entries:
             entries.append(item)
     return os.pathsep.join(entries)
+
+
+def cli_login_ready(executor_id: str, binary: str | None) -> bool:
+    if executor_id != "cursor":
+        return True
+    if os.environ.get("CURSOR_API_KEY"):
+        return True
+    if not binary:
+        return False
+    try:
+        proc = subprocess.run([binary, "status"], capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL, check=False)
+    except (OSError, subprocess.TimeoutExpired, UnicodeError):
+        return False
+    out = f"{proc.stdout or ''}\n{proc.stderr or ''}".lower()
+    return proc.returncode == 0 and "not logged in" not in out and bool(out.strip())
 
 
 @dataclass(frozen=True)

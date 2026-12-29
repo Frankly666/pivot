@@ -326,7 +326,7 @@ def _ops_tools(ctx: dict[str, Any], runs: list[dict[str, Any]], traces: list[dic
         from pivot_app.agent_orchestration import auto_configure_environment
         t0 = time.monotonic()
         try:
-            result = auto_configure_environment(ctx["ledger"], ctx["settings"], ctx["catalog"], include_worktree=inp.include_worktree, prefer_flash_main=inp.prefer_flash_main)
+            result = auto_configure_environment(ctx["ledger"], ctx["settings"], ctx["catalog"], include_worktree=inp.include_worktree, prefer_flash_main=inp.prefer_flash_main, bus=ctx.get("bus"))
         except Exception as exc:
             _record(runs, "config", "一键自动配齐失败", False, t0, summary=str(exc))
             return ToolResult(str(exc), is_error=True)

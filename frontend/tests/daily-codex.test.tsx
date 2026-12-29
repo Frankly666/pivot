@@ -93,7 +93,7 @@ describe('Intranet Codex Daily & Quick Config', () => {
     try {
       await flush()
       expect(host.textContent).not.toContain('仅用于问答，不会创建任务或读取工作内容')
-      expect(host.textContent).toContain('工作 · Codex')
+      expect(host.textContent).toContain('工作执行')
       expect(host.textContent).toContain('一键诊断并配置环境')
       const quickBtn = Array.from(host.querySelectorAll('button')).find(btn => btn.textContent?.includes('一键配置'))
       expect(quickBtn).toBeTruthy()

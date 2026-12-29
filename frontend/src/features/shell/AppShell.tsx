@@ -51,6 +51,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
   // The status bar must not present that cache as a fresh observation.
   // Ignore periodic requests started before an explicit recheck or a new snapshot.
   const workersRevision = useRef(0)
+  const refreshWorkersRef = useRef<() => void>(() => {})
   const [workersUnavailable, setWorkersUnavailable] = useState(false)
   const [settingsUnavailable, setSettingsUnavailable] = useState(false)
   const screens = useScreens()
@@ -150,6 +151,9 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
         onTurn: (payload) => { if (payload.session_id === sessionRef.current) act({ type: 'sse', kind: 'turn', payload }) },
         onRuntime: (payload) => {
           dailyRail.handleRuntime(payload)
+          if (payload.workers_refresh === true || (payload.daily_turn as { phase?: string } | undefined)?.phase === 'end') {
+            refreshWorkersRef.current()
+          }
           if (typeof payload.paused === 'boolean') act({ type: 'sse', kind: 'runtime', payload })
         },
         onHeartbeat: () => act({ type: 'sse', kind: 'heartbeat', payload: {} }),
@@ -228,10 +232,12 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
       }
       finally { busy = false }
     }
+    refreshWorkersRef.current = () => { void refresh() }
     if (running) void refresh()
     const timer = window.setInterval(refresh, 30000)
     document.addEventListener('visibilitychange', refresh)
     return () => {
+      refreshWorkersRef.current = () => {}
       controller.abort()
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', refresh)

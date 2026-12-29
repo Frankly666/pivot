@@ -193,6 +193,8 @@ describe('ui-craft-spec primitives', () => {
       path.resolve(process.cwd(), 'src/plugins/daily/DailyTurnNav.tsx'),
       path.resolve(process.cwd(), 'src/ui/ChatTurnNav.tsx'),
       path.resolve(process.cwd(), 'src/ui/chatTurnNav.css'),
+      path.resolve(process.cwd(), 'src/ui/ModeBadgeIcon.tsx'),
+      path.resolve(process.cwd(), 'src/ui/modeBadgeIcon.css'),
     ]
     const files = [
       'hoverIntent.ts',

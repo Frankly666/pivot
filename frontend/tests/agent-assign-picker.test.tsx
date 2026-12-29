@@ -10,6 +10,8 @@ import { TurnStatusState } from '../src/lib/turnStatus'
 import { INITIAL_STATE, reduceConsoleState } from '../src/lib/store'
 import { RailActions } from '../src/registry/RailActions'
 import { ChatTurnNav } from '../src/ui/ChatTurnNav'
+import { DailyModePicker } from '../src/plugins/daily/DailyModePicker'
+import { DailyStarterChips } from '../src/plugins/daily/DailyConfigCards'
 
 describe('AgentAssignPicker & dialogue craft', () => {
   it('renders auto label when empty and selected agent label when assigned', () => {
@@ -147,5 +149,15 @@ describe('AgentAssignPicker & dialogue craft', () => {
       type: 'sse', kind: 'runtime', payload: { daily_turn: { phase: 'end', thread_id: 'thr_1', turn_id: 'trn_1', status: 'done' } },
     })
     expect(nextState.paused).toBe(true)
+
+    const pickerSrc = readFileSync(resolve(__dirname, '../src/plugins/daily/DailyModePicker.tsx'), 'utf-8')
+    const cardsSrc = readFileSync(resolve(__dirname, '../src/plugins/daily/DailyConfigCards.tsx'), 'utf-8')
+    expect(pickerSrc).not.toContain('LOBE_MARKS')
+    expect(cardsSrc).not.toContain('LOBE_MARKS')
+    expect(renderToStaticMarkup(<DailyModePicker value="codex" onChange={vi.fn()} />)).toContain('data-mode-badge="cobalt"')
+    const startersHtml = renderToStaticMarkup(<DailyStarterChips mode="codex" onPick={vi.fn()} />)
+    for (const tone of ['cobalt', 'emerald', 'amber', 'iris']) {
+      expect(startersHtml).toContain(`data-mode-badge="${tone}"`)
+    }
   })
 })

@@ -1,0 +1,58 @@
+/* Original macOS/Raycast-grade semantic colored squircle badges. All colors come from materials.css tokens. */
+.p2-mode-badge {
+  --badge-a: var(--p2-badge-cobalt-a);
+  --badge-b: var(--p2-badge-cobalt-b);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  background: linear-gradient(180deg, var(--badge-a) 0%, var(--badge-b) 100%);
+  color: var(--p2-badge-ink);
+  box-shadow: var(--p2-badge-depth);
+  corner-shape: superellipse(1.25);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.p2-mode-badge[data-mode-badge='cobalt'] {
+  --badge-a: var(--p2-badge-cobalt-a);
+  --badge-b: var(--p2-badge-cobalt-b);
+}
+.p2-mode-badge[data-mode-badge='amber'] {
+  --badge-a: var(--p2-badge-amber-a);
+  --badge-b: var(--p2-badge-amber-b);
+}
+.p2-mode-badge[data-mode-badge='emerald'] {
+  --badge-a: var(--p2-badge-emerald-a);
+  --badge-b: var(--p2-badge-emerald-b);
+}
+.p2-mode-badge[data-mode-badge='iris'] {
+  --badge-a: var(--p2-badge-iris-a);
+  --badge-b: var(--p2-badge-iris-b);
+}
+
+.p2-mode-badge[data-size='sm'] {
+  width: 18px;
+  height: 18px;
+  border-radius: 5.5px;
+}
+.p2-mode-badge[data-size='md'] {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+.p2-mode-badge[data-size='lg'] {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.p2-mode-badge > svg {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p2-mode-badge { transition: none; }
+}
+:root[data-reduced-motion='true'] .p2-mode-badge {
+  transition: none;
+}

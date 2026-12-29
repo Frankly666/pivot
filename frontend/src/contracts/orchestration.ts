@@ -27,6 +27,7 @@ export interface AutoConfigureResultDto {
   readonly verified_model_count: number
   readonly healed_count: number
   readonly ready_agents: readonly AutoConfigureAgentDto[]
+  readonly needs_auth_agents?: readonly AutoConfigureUnavailableDto[]
   readonly unavailable_agents: readonly AutoConfigureUnavailableDto[]
   readonly online_hosts: readonly string[]
   readonly routing: OrchestrationRoutingDto

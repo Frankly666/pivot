@@ -113,7 +113,7 @@ def _resolve_local_setup_models(ledger: Ledger, requested: list[str]) -> dict[st
                 return None
             model_map[cls] = effective_model
     return model_map
-def _register_profile_routes(router: APIRouter, ledger: Ledger, settings=None, catalog=None, local_worker: LocalWorkerSetup | None = None) -> None:
+def _register_profile_routes(router: APIRouter, ledger: Ledger, settings=None, catalog=None, local_worker: LocalWorkerSetup | None = None, *, bus=None) -> None:
     @router.get("/executor-detection")
     def detection(request: Request):
         result = detect_local()
@@ -160,7 +160,7 @@ def _register_profile_routes(router: APIRouter, ledger: Ledger, settings=None, c
         if settings is not None and getattr(settings, "cloud_restricted", False):
             raise HTTPException(status_code=403, detail="受限云端不支持自动配置执行器。")
         req = body or AutoConfigureReq()
-        return auto_configure_environment(ledger, settings, catalog, include_worktree=req.include_worktree, prefer_flash_main=req.prefer_flash_main)
+        return auto_configure_environment(ledger, settings, catalog, include_worktree=req.include_worktree, prefer_flash_main=req.prefer_flash_main, bus=bus)
     @router.get("/executors/routing")
     def get_routing() -> dict[str, Any]:
         return read_routing_policy(ledger)
@@ -212,9 +212,9 @@ def _register_bootstrap_routes(router: APIRouter) -> None:
         headers={"X-Pivot-Sha256": onboarding.package_sha256(), "Cache-Control": "no-store"}), methods=["GET"],
         name="get_worker_package", response_class=Response,
         responses={200: {"content": {"application/gzip": {"schema": {"type": "string", "format": "binary"}}}}})
-def register_executor_routes(router: APIRouter, ledger: Ledger, settings=None, catalog=None, local_worker: LocalWorkerSetup | None = None) -> None:
+def register_executor_routes(router: APIRouter, ledger: Ledger, settings=None, catalog=None, local_worker: LocalWorkerSetup | None = None, *, bus=None) -> None:
     """Include the routes on the existing user router, keeping user.py small."""
-    _register_profile_routes(router, ledger, settings, catalog, local_worker)
+    _register_profile_routes(router, ledger, settings, catalog, local_worker, bus=bus)
     _register_join_code_routes(router, ledger)
     _register_bootstrap_routes(router)
 def make_executor_router(ledger: Ledger) -> APIRouter:

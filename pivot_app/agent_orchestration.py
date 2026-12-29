@@ -11,7 +11,7 @@ from typing import Any, Literal
 from sqlalchemy import select
 
 from pivot_app import onboarding
-from pivot_app.executor_catalog import ALL_EXECUTOR_IDS, ALL_EXECUTOR_SPECS, find_cli_binary
+from pivot_app.executor_catalog import ALL_EXECUTOR_IDS, ALL_EXECUTOR_SPECS, cli_login_ready, find_cli_binary
 from pivot_app.model_catalog import CLOUD_CONTRACT, is_gateway_model_id, selected_model
 from pivot_ledger import Ledger, schema as S
 from pivot_ledger.placement import executor_available
@@ -311,43 +311,33 @@ def _pick_auto_main_model(
 
 
 def _build_agent_profile(
-    spec: Any,
-    cur: dict[str, Any],
-    verified_models: list[str],
-    online_info: dict[str, Any] | None,
-    *,
-    include_worktree: bool,
-    now_iso: str,
-    which: Callable[[str], str | None] = shutil.which,
-) -> tuple[bool, dict[str, Any], bool]:
-    local_hit = False
-    try:
-        local_hit = find_cli_binary(spec.cli_binary, which=which) is not None
-    except OSError:
-        local_hit = False
-    detected = bool(online_info is not None or local_hit)
+    spec: Any, cur: dict[str, Any], verified_models: list[str], online_info: dict[str, Any] | None, *,
+    include_worktree: bool, now_iso: str, which: Callable[[str], str | None] = shutil.which,
+    login_check: Callable[[str, str | None], bool] = cli_login_ready,
+) -> tuple[bool, bool, dict[str, Any], bool]:
+    try: local_bin = find_cli_binary(spec.cli_binary, which=which)
+    except OSError: local_bin = None
+    if online_info is not None: detected, needs_auth = True, False
+    elif local_bin is not None:
+        needs_auth = spec.id == "cursor" and not login_check("cursor", local_bin)
+        detected = not needs_auth
+    else: detected, needs_auth = False, False
     old_model = str(cur.get("model") or "")
     smart_pick = pick_smart_model(verified_models, spec.id)
-    legacy_defaults = {"", "workbuddy/hy4std", "workbuddy/hy4flash"}
-    if verified_models and old_model in legacy_defaults and smart_pick:
-        next_model = smart_pick
-    else:
-        next_model = resolve_live_model(old_model, verified_models, role="smart", executor_id=spec.id) or onboarding.DEFAULT_MODEL
+    if verified_models and old_model in {"", "workbuddy/hy4std", "workbuddy/hy4flash"} and smart_pick: next_model = smart_pick
+    else: next_model = resolve_live_model(old_model, verified_models, role="smart", executor_id=spec.id) or onboarding.DEFAULT_MODEL
     old_fallback = str(cur.get("fallback_model") or "")
     next_fallback = resolve_live_model(old_fallback, verified_models, role="flash", executor_id=spec.id) or next_model
     prev_access = list(cur.get("allowed_access") or ["readonly"])
     if detected:
         next_access = ["readonly", "worktree"] if include_worktree else ["readonly"]
-        if "external" in prev_access:
-            next_access.append("external")
+        if "external" in prev_access: next_access.append("external")
         effort = str(cur.get("effort") or "medium")
-        next_effort = effort if effort in ("medium", "high") else "medium"
-        next_concurrent = max(int(cur.get("max_concurrent") or 1), 2)
+        next_effort, next_concurrent = (effort if effort in ("medium", "high") else "medium"), max(int(cur.get("max_concurrent") or 1), 2)
     else:
         next_access = prev_access if "readonly" in prev_access else ["readonly", *prev_access]
         effort = str(cur.get("effort") or "low")
-        next_effort = effort if effort in ("low", "medium", "high") else "low"
-        next_concurrent = max(1, int(cur.get("max_concurrent") or 1))
+        next_effort, next_concurrent = (effort if effort in ("low", "medium", "high") else "low"), max(1, int(cur.get("max_concurrent") or 1))
     updated = {
         "model": next_model, "fallback_model": next_fallback, "allowed_access": next_access,
         "max_concurrent": next_concurrent, "timeout_s": int(cur.get("timeout_s") or 900),
@@ -355,21 +345,24 @@ def _build_agent_profile(
         "enabled": detected, "updated_at": now_iso,
     }
     changed = (old_model != next_model or old_fallback != next_fallback or bool(cur.get("enabled")) != detected or prev_access != next_access)
-    return detected, updated, changed
+    return detected, needs_auth, updated, changed
 
 
 def _finalize_auto_configure(
     ledger: Ledger, main_model: str | None, verified_models: list[str], healed_count: int,
     ready_agents: list[dict[str, Any]], unavailable_agents: list[dict[str, Any]], online_hosts: list[dict[str, Any]],
+    needs_auth_agents: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    needs_auth = list(needs_auth_agents or [])
     routing = read_routing_policy(ledger)
     if not ledger.get_setting(ROUTING_NS, ROUTING_KEY):
         routing = save_routing_policy(ledger, default_executor=routing["default_executor"], priority=routing["priority"])
     ready_names = " / ".join(item["label"] for item in ready_agents) or "无"
-    summary = f"已完成一键自动配齐：主脑 {main_model or '未变更'}，共 {len(ready_agents)} 个 Agent 就绪（{ready_names}），{len(online_hosts)} 台主机在线，已优化 {healed_count} 项配置。"
+    auth_note = f"；{' / '.join(i['label'] for i in needs_auth)} 已安装但尚未登录（完成登录后自动上线）" if needs_auth else ""
+    summary = f"已完成一键自动配齐：主脑 {main_model or '未变更'}，共 {len(ready_agents)} 个 Agent 就绪（{ready_names}），{len(online_hosts)} 台主机在线，已优化 {healed_count} 项配置{auth_note}。"
     return {
-        "ok": True, "main_model": main_model, "verified_model_count": len(verified_models),
-        "healed_count": healed_count, "ready_agents": ready_agents, "unavailable_agents": unavailable_agents,
+        "ok": True, "main_model": main_model, "verified_model_count": len(verified_models), "healed_count": healed_count,
+        "ready_agents": ready_agents, "needs_auth_agents": needs_auth, "unavailable_agents": unavailable_agents,
         "online_hosts": [h["name"] for h in online_hosts], "routing": routing, "summary": summary,
     }
 
@@ -377,6 +370,7 @@ def _finalize_auto_configure(
 def auto_configure_environment(
     ledger: Ledger, settings: Any, catalog: Any, *,
     include_worktree: bool = True, prefer_flash_main: bool = True, which: Callable[[str], str | None] = shutil.which,
+    login_check: Callable[[str, str | None], bool] = cli_login_ready, bus: Any = None,
 ) -> dict[str, Any]:
     if catalog is not None:
         try: catalog.refresh()
@@ -385,24 +379,24 @@ def auto_configure_environment(
     online_map, online_hosts = online_executor_inventory(ledger)
     profiles = _load_profiles(ledger)
     main_model, healed_count = _pick_auto_main_model(ledger, settings, catalog, verified_models, prefer_flash_main)
-    ready_agents, unavailable_agents, now_iso = [], [], utcnow().isoformat()
+    ready_agents, needs_auth_agents, unavailable_agents, now_iso = [], [], [], utcnow().isoformat()
     for spec in ALL_EXECUTOR_SPECS:
-        cur = profiles.get(spec.id) or onboarding.default_profile()
-        online_info = online_map.get(spec.id)
-        detected, updated, changed = _build_agent_profile(
-            spec, cur, verified_models, online_info, include_worktree=include_worktree, now_iso=now_iso, which=which,
+        cur, online_info = profiles.get(spec.id) or onboarding.default_profile(), online_map.get(spec.id)
+        detected, needs_auth, updated, changed = _build_agent_profile(
+            spec, cur, verified_models, online_info, include_worktree=include_worktree, now_iso=now_iso, which=which, login_check=login_check,
         )
         healed_count += int(changed)
         ledger.upsert_setting("executor", spec.id, updated)
         if detected:
-            ready_agents.append({
-                "id": spec.id, "label": spec.label, "model": updated["model"],
-                "fallback_model": updated["fallback_model"], "allowed_access": updated["allowed_access"],
-                "online_version": online_info["version"] if online_info else None, "hosts": online_info["hosts"] if online_info else [],
-            })
+            ready_agents.append({"id": spec.id, "label": spec.label, "model": updated["model"], "fallback_model": updated["fallback_model"],
+                                 "allowed_access": updated["allowed_access"], "online_version": online_info["version"] if online_info else None, "hosts": online_info["hosts"] if online_info else []})
         else:
-            unavailable_agents.append({"id": spec.id, "label": spec.label, "reason": "not_installed"})
-    return _finalize_auto_configure(ledger, main_model, verified_models, healed_count, ready_agents, unavailable_agents, online_hosts)
+            row = {"id": spec.id, "label": spec.label, "reason": "login_required" if needs_auth else "not_installed"}
+            unavailable_agents.append(row)
+            if needs_auth: needs_auth_agents.append(row)
+    result = _finalize_auto_configure(ledger, main_model, verified_models, healed_count, ready_agents, unavailable_agents, online_hosts, needs_auth_agents)
+    if bus is not None: bus.publish("runtime", {"workers_refresh": True}, session_id="user:primary", channel="web")
+    return result
 
 
 def build_runtime_context_block(ledger: Ledger, settings: Any) -> str:

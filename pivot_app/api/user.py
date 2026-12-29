@@ -314,7 +314,7 @@ def make_user_router( ledger: Ledger, plugins: PluginRegistry, runner: TurnRunne
         from pivot_app.api.takeover import register_takeover_routes
         from pivot_app.api.workflow_imports import register_workflow_imports
         from pivot_app.terminals import TerminalRegistry
-        register_executor_routes(router, ledger, settings, catalog, local_worker)
+        register_executor_routes(router, ledger, settings, catalog, local_worker, bus=bus)
         register_capability_routes(router, ledger, plugins, settings)
         register_conversation_drafts(router, ledger, settings, plugins)
         register_workflow_imports(router, ledger, plugins, settings)

@@ -44,7 +44,7 @@ def _setup_core(host: PluginHost, scope: EffectScope) -> None:
     host.on_runtime(start, plugin="core-loops", scope=scope)
 def _setup_executors(host: PluginHost, scope: EffectScope) -> None:
     from pivot_app.api.executors import register_executor_routes
-    register_executor_routes(*(host.service(key) for key in ("user_router", "ledger", "settings", "catalog", "local_worker")))
+    register_executor_routes(*(host.service(key) for key in ("user_router", "ledger", "settings", "catalog", "local_worker")), bus=host.service("bus"))
 def _setup_capabilities(host: PluginHost, scope: EffectScope) -> None:
     from pivot_app.api.capability_routes import register_capability_routes
     from pivot_app.api.conversation_drafts import register_conversation_drafts
