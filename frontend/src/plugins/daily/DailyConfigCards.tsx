@@ -140,19 +140,22 @@ export function DailyLiveActivity({ status, startedAt, hasStreamText, offline }:
   const steps = status?.steps ?? []
   const doneSteps = steps.filter(s => s.status === 'done')
   const activeSteps = steps.filter(s => s.status !== 'done')
+  const runningSteps = activeSteps.filter(s => s.status === 'running')
   const [showAllSteps, setShowAllSteps] = useState(false)
   const thinking = status?.thinking?.trim() || ''
   const label = offline
     ? '等待重连同步…'
-    : status?.label || (hasStreamText ? '正在输出回答…' : '正在连接模型…')
-  const visibleDoneSteps = showAllSteps ? doneSteps : doneSteps.slice(-4)
-  const curveState: AgentCurveState = offline
-    ? 'error'
-    : status?.phase === 'tool_running' || hasStreamText
-      ? 'working'
-      : status?.phase === 'connecting'
-        ? 'waiting'
-        : 'thinking'
+    : runningSteps.length > 1
+      ? `正在并行执行 ${runningSteps.length} 项操作…`
+      : status?.label || runningSteps[0]?.label || (hasStreamText ? '正在输出回答…' : '正在连接模型…')
+  const trimmedLabel = label.trim()
+  const childSteps = activeSteps.filter(
+    s => !(s.status === 'running' && runningSteps.length === 1 && s.label.trim() === trimmedLabel),
+  )
+  const visibleDoneSteps = showAllSteps ? doneSteps : doneSteps.slice(-3)
+  const curveState: AgentCurveState = offline ? 'error'
+    : status?.phase === 'tool_running' || hasStreamText ? 'working'
+      : status?.phase === 'connecting' ? 'waiting' : 'thinking'
   return (
     <div className="daily-live" data-daily-live="" data-phase={status?.phase ?? 'connecting'} role="group" aria-label="实时状态">
       {doneSteps.length > 0 && (
@@ -161,30 +164,27 @@ export function DailyLiveActivity({ status, startedAt, hasStreamText, offline }:
             const dur = formatStepDuration(step.duration_ms)
             return (
               <li key={step.id} title={step.label}>
+                <span className="daily-live__done-icon" aria-hidden><Check size={12} strokeWidth={2} /></span>
                 <span className="daily-live__step-label">{step.label}</span>
                 {dur && <span className="daily-live__step-time">{dur}</span>}
               </li>
             )
           })}
-          {doneSteps.length > 4 && <li><button type="button" className="daily-live__step-more" onClick={() => setShowAllSteps(value => !value)} aria-expanded={showAllSteps}>{showAllSteps ? '收起步骤' : `查看其余 ${doneSteps.length - 4} 步`}</button></li>}
+          {doneSteps.length > 3 && <li><button type="button" className="daily-live__step-more" onClick={() => setShowAllSteps(value => !value)} aria-expanded={showAllSteps}>{showAllSteps ? '收起步骤' : `查看其余 ${doneSteps.length - 3} 步`}</button></li>}
         </ul>
       )}
       <div className="daily-live__head">
-        <span className="daily-live__glyph" data-offline={offline || undefined} aria-hidden>
-          <AgentCurveLoader state={curveState} size={18} />
-        </span>
-        <span className="daily-live__label" role="status" aria-live="polite">{label}</span>
+        <span className="daily-live__glyph" data-offline={offline || undefined} aria-hidden><AgentCurveLoader state={curveState} size={18} /></span>
+        <span className="daily-live__label" title={label} role="status" aria-live="polite">{label}</span>
         {elapsed >= 1 && <span className="daily-live__timer">{formatElapsed(elapsed)}</span>}
       </div>
-      {activeSteps.length > 0 && (
+      {childSteps.length > 0 && (
         <ul id={stepsId} className="daily-live__steps" aria-label="实时执行步骤">
-          {activeSteps.map(step => {
+          {childSteps.map(step => {
             const dur = formatStepDuration(step.duration_ms)
             return (
               <li key={step.id} className="daily-live__step" data-status={step.status}>
-                <span className="daily-live__step-icon" aria-hidden>
-                  {step.status === 'running' ? <Loader2 size={12} className="daily-live__spin" /> : <AlertCircle size={12} />}
-                </span>
+                <span className="daily-live__step-icon" aria-hidden>{step.status === 'running' ? <Loader2 size={12} className="daily-live__spin" /> : <AlertCircle size={12} />}</span>
                 <span className="daily-live__step-label">{step.label}</span>
                 {dur && <span className="daily-live__step-time">{dur}</span>}
               </li>

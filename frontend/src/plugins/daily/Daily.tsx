@@ -2,10 +2,9 @@ import { requestUuid } from '../../lib/ids'
 import { tabState } from '../../lib/prefs'
 import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ArrowDown, PanelLeft, Search, SlidersHorizontal, SquarePen, X } from 'lucide-react'
+import { ArrowDown, PanelLeft, SlidersHorizontal, SquarePen } from 'lucide-react'
 import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import { EMPTY_TICKS, OverlayScrollbar } from '../../ui/OverlayScrollbar'
-import { OverflowText } from '../../ui/overflowCraft'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import type { MessageDto } from '../../contracts/api'
 import type { DailyLiveStatus, DailyMode, Thread } from '../../contracts/daily'
@@ -22,7 +21,8 @@ import { createChatDrafts } from '../../features/mission/chatDrafts'
 import { composerModelView } from '../../features/mission/composerModels'
 import { DAILY_MODE_META, DailyModePicker } from './DailyModePicker'
 import { DailyLiveActivity, DailyStarterChips } from './DailyConfigCards'
-import { DailyTurnView, groupDailyThreads, groupDailyTurns } from './DailyTurnView'
+import { DailyTurnView, groupDailyTurns } from './DailyTurnView'
+import { DailyHistorySidebar } from './DailyHistorySidebar'
 import { DailyTurnNav } from './DailyTurnNav'
 import { useDailyFollowScroll } from './useDailyFollowScroll'
 import {
@@ -200,7 +200,6 @@ function useDailyOutbox(id: string) {
   return { pending: visible, recovered, send, confirm, refreshMarkers }
 }
 
-const THREAD_BATCH = 32
 const compact = '(max-width: 767px)'
 function watchWidth(notify: () => void) {
   const media = window.matchMedia(compact)
@@ -210,7 +209,7 @@ function watchWidth(notify: () => void) {
 
 export default function Daily({ dispatch, mission, view }: Partial<ScreenProps> = {}) {
   const mobile = useSyncExternalStore(watchWidth, () => window.matchMedia(compact).matches, () => false)
-  const historyRef = useRef<HTMLElement>(null)
+  const historyRef = useRef<HTMLDivElement>(null)
   const history = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const [drawer, setDrawer] = useState(false)
@@ -268,60 +267,23 @@ export default function Daily({ dispatch, mission, view }: Partial<ScreenProps> 
       .finally(() => window.clearTimeout(timeout))
     return () => { window.clearTimeout(timeout); abort.abort() }
   },[id,rev])
-  const [threadCount, setThreadCount] = useState(THREAD_BATCH)
-  const [threadQuery, setThreadQuery] = useState('')
   const selected = threads.find(t => t.id === id)
   const title = selected?.title
-  const normalizedQuery = threadQuery.trim().toLowerCase()
-  const filteredThreads = normalizedQuery
-    ? threads.filter(t => t.title.toLowerCase().includes(normalizedQuery))
-    : threads
-  const shownThreads = filteredThreads.slice(0, threadCount)
-  if (!normalizedQuery && selected && !shownThreads.includes(selected)) shownThreads.push(selected)
-  const hiddenThreads = filteredThreads.length - shownThreads.length
-  const threadList = <>
-    <button type="button" className="p2p-btn daily-new" onClick={() => selectThread(requestUuid())}><SquarePen size={15} aria-hidden /><span>新建对话</span></button>
-    {threads.length >= 6 && (
-      <label className="daily-search" aria-label="搜索历史对话">
-        <Search size={13} aria-hidden />
-        <input type="text" value={threadQuery} onChange={event => setThreadQuery(event.target.value)} placeholder="搜索对话…" />
-        {threadQuery && (
-          <button type="button" className="daily-search__clear" aria-label="清除搜索" onClick={() => setThreadQuery('')}>
-            <X size={12} aria-hidden />
-          </button>
-        )}
-      </label>
-    )}
-    <h2>历史对话</h2>
-    {error && <PluginState variant="error" compact title="历史对话读取失败"
-      description="请检查连接后重试。" onRetry={reload} retryLabel="重试" />}
-    {!error && !threadsReady && <PluginState variant="loading" compact title="正在读取历史对话…" />}
-    {!error && threadsReady && !threads.length && <PluginState variant="empty" compact title="还没有历史对话"
-      description="开始提问后，对话会保存在这里。" />}
-    {!error && threadsReady && threads.length > 0 && !filteredThreads.length && (
-      <PluginState variant="empty" presentation="text" className="daily-history__empty" title="未找到匹配的对话" />
-    )}
-    {!error && threadsReady && groupDailyThreads(shownThreads).map(group => (
-      <div key={group.label} className="daily-history__group" data-group-label={group.label} role="group" aria-label={group.label}>
-        <h3>{group.label}</h3>
-        {group.items.map(t => (
-          <button type="button" className="daily-thread" key={t.id} aria-current={t.id===id ? 'page' : undefined}
-            onClick={() => selectThread(t.id)}><OverflowText text={t.title} groupId="daily-threads" /></button>
-        ))}
-      </div>
-    ))}
-    {!error && threadsReady && hiddenThreads > 0 && <button type="button" className="p2p-btn p2p-btn--ghost daily-more" data-older-threads
-      onClick={() => setThreadCount(count => count + THREAD_BATCH)}>查看更多对话（还有 {hiddenThreads} 条）</button>}
-  </>
-  return <PluginPage split className="daily" aria-label="对话">
+  const sidebarProps = {
+    threads,
+    activeId: id,
+    threadsReady,
+    error,
+    onReload: reload,
+    onSelect: selectThread,
+    onNew: () => selectThread(requestUuid()),
+  }
+  return <PluginPage split className={!mobile && !expanded ? 'daily daily--folded' : 'daily'} aria-label="对话">
     {mobile ? <dialog className="daily-drawer" ref={history} aria-label="历史对话"
       onCancel={event => { event.preventDefault(); closeHistory() }}
       onClick={event => { if (event.target === event.currentTarget) closeHistory() }}>
-      <aside className="daily-history">
-        <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon daily-dismiss" aria-label="关闭历史对话" onClick={closeHistory}><X size={16} aria-hidden /></button>
-        <div>{threadList}</div>
-      </aside>
-    </dialog> : expanded && <div className="daily-history-host"><aside ref={historyRef} className="daily-history" aria-label="历史对话">{threadList}</aside><OverlayScrollbar scrollRef={historyRef} groupSelector=".daily-history__group" /></div>}
+      <DailyHistorySidebar {...sidebarProps} onClose={closeHistory} />
+    </dialog> : expanded && <div className="daily-history-host"><DailyHistorySidebar {...sidebarProps} scrollRef={historyRef} /><OverlayScrollbar scrollRef={historyRef} groupSelector=".daily-history__group" /></div>}
     <section className="daily-main" aria-label="当前对话">
       <header>
         <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon daily-toggle" aria-label="切换历史对话" ref={trigger} aria-expanded={mobile ? drawer : expanded}

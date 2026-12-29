@@ -805,7 +805,8 @@
     box-shadow: var(--p2-sheet-shadow);
     overflow: hidden;
   }
-  :root[data-material] .pivot-workspace[data-sidebar-collapsed='true'] .mission-page {
+  :root[data-material] .pivot-workspace[data-sidebar-collapsed='true'] .mission-page,
+  :root[data-material] .daily.daily--folded .daily-main {
     margin-left: 6px;
   }
 }

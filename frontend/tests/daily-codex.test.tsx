@@ -7,6 +7,7 @@ import type { ScreenProps } from '../src/registry/types'
 import { IntranetAgentHub } from '../src/features/settings/IntranetAgentHub'
 import { ToolRunsRow } from '../src/plugins/daily/DailyToolCards'
 import { DailyTurnView, groupDailyThreads } from '../src/plugins/daily/DailyTurnView'
+import { DailyHistorySidebar, formatThreadTime } from '../src/plugins/daily/DailyHistorySidebar'
 import { getSlashOptions } from '../src/features/mission/ComposerSlashMenu'
 import { OrcaComposer } from '../src/features/mission/OrcaComposer'
 import { createChatDrafts } from '../src/features/mission/chatDrafts'
@@ -251,6 +252,52 @@ describe('Intranet Codex Daily & Quick Config', () => {
       { id: '3', title: '早期对话', updated_at: new Date('2026-12-20T10:00:00').toISOString() },
     ], new Date('2026-12-29T12:00:00').getTime())
     expect(grouped.map(g => g.label)).toEqual(['今天', '昨天', '更早'])
+    const baseNow = new Date('2026-12-29T14:00:00').getTime()
+    expect(formatThreadTime(new Date('2026-12-29T09:05:00').toISOString(), baseNow)).toBe('09:05')
+    expect(formatThreadTime(new Date('2026-12-28T23:59:00').toISOString(), baseNow)).toBe('23:59')
+    expect(formatThreadTime(new Date('2026-12-03T10:00:00').toISOString(), baseNow)).toBe('12/03')
+    expect(formatThreadTime('invalid-date', baseNow)).toBe('')
+
+    const sidebar = await mount(createElement(DailyHistorySidebar, {
+      threads: [
+        { id: 't1', title: '帮我检查并安装 Cursor CLI', updated_at: new Date().toISOString() },
+        { id: 't2', title: '帮我检查并安装 Pi', updated_at: new Date(Date.now() - 3600_000).toISOString() },
+      ],
+      activeId: 't1',
+      threadsReady: true,
+      error: false,
+      onReload: vi.fn(),
+      onSelect: vi.fn(),
+      onNew: vi.fn(),
+    }))
+    try {
+      expect(sidebar.host.querySelector('.daily-history__head')?.textContent).toContain('对话')
+      expect(sidebar.host.querySelector('.daily-history__count')?.textContent).toBe('2')
+      expect(sidebar.host.querySelector('.daily-search')).toBeNull()
+      expect(sidebar.host.querySelector('.daily-history__scroll')?.textContent).not.toContain('历史对话')
+      expect(sidebar.host.querySelectorAll('.daily-thread')[0]?.getAttribute('data-time')).toMatch(/^\d{2}:\d{2}$/)
+
+      const prevGetSel = (window as unknown as { getSelection?: unknown }).getSelection
+      Object.assign(window, { getSelection: () => ({ anchorNode: null, anchorOffset: 0, focusNode: null, focusOffset: 0, rangeCount: 0 }) })
+      try {
+        await fire(sidebar.host.querySelector('[aria-label="搜索对话"]')!, 'click')
+        const input = sidebar.host.querySelector('input')!
+        expect(input).toBeTruthy()
+        const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!
+        setter.call(input, 'Cursor')
+        await fire(input, 'input')
+        expect(sidebar.host.querySelectorAll('.daily-thread').length).toBe(1)
+        expect(sidebar.host.textContent).toContain('Cursor CLI')
+
+        await fire(input, 'keydown', { key: 'Escape' })
+        expect(sidebar.host.querySelector('.daily-search')).toBeNull()
+        expect(sidebar.host.querySelectorAll('.daily-thread').length).toBe(2)
+      } finally {
+        Object.assign(window, { getSelection: prevGetSel })
+      }
+    } finally {
+      sidebar.unmount()
+    }
   })
 
   it('provides Daily Codex slash options and shows only Stop when working with empty draft', async () => {

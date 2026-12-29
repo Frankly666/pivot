@@ -132,15 +132,18 @@ export function TurnActivityLine({
   const elapsed = Math.max(0, Math.floor((end - base) / 1000))
   const steps = status?.steps ?? []
   const doneSteps = live ? steps.filter(s => s.status === 'done') : []
-  const detailSteps = live ? steps.filter(s => s.status !== 'done') : steps
+  const liveSteps = live ? steps.filter(s => s.status !== 'done') : steps
+  const liveRunning = live ? liveSteps.filter(s => s.status === 'running') : []
   const thinking = status?.thinking?.trim() || ''
-  const hasDetails = detailSteps.length > 0 || !!thinking
   const curveState: AgentCurveState = disconnected ? 'error' : !live ? 'done'
     : status?.phase === 'tool_running' ? 'working' : status?.phase === 'connecting' ? 'waiting' : 'thinking'
   const label = disconnected ? '等待同步…'
-    : live ? (status?.label || fallbackLabel || '正在分析请求…')
+    : live ? (liveRunning.length > 1 ? `正在并行执行 ${liveRunning.length} 项操作…` : (status?.label || fallbackLabel || '正在分析请求…'))
       : (steps.length ? `已完成 ${steps.length} 项操作`
         : (status?.thinkingDurationMs != null ? `已思考 ${formatMs(status.thinkingDurationMs)}` : '已处理'))
+  const detailSteps = live && liveRunning.length === 1
+    ? liveSteps.filter(s => !(s.status === 'running' && s.label.trim() === label.trim())) : liveSteps
+  const hasDetails = detailSteps.length > 0 || !!thinking
   const headContent = (
     <>
       <AgentCurveLoader state={curveState} size={17} className="turn-activity__icon" />

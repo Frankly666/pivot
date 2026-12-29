@@ -121,6 +121,8 @@ describe('Daily Codex-style config UX', () => {
     ))
     expect(host.textContent).toContain('正在检查执行器档案与本机检测…')
     expect(host.textContent).toContain('4s')
+    expect(host.querySelector('.daily-live__steps')).toBeNull()
+    expect(host.textContent?.split('正在检查执行器档案与本机检测…').length).toBe(2)
     await fire(host.querySelector('.daily-live__thinking-toggle')!, 'click')
     expect(host.textContent).toContain('先核对 Codex 当前模型与思考强度。')
     expect(host.textContent).toContain('已思考 · 1.2s')
@@ -128,6 +130,27 @@ describe('Daily Codex-style config UX', () => {
     expect(host.textContent).toContain('已核对完毕')
     const disclosureToggles = host.querySelectorAll('[aria-controls]')
     expect(disclosureToggles.length).toBeGreaterThanOrEqual(2)
+
+    const parallel = await mount(el(DailyLiveActivity, {
+      startedAt: Date.now() - 20_000,
+      status: {
+        turn_id: 'trn_par',
+        phase: 'tool_running',
+        label: '正在运行命令：a',
+        steps: [
+          { id: 'd1', tool: 'shell', label: '已运行命令：ls', status: 'done', duration_ms: 1200 },
+          { id: 'r1', tool: 'shell', label: '正在运行命令：a', status: 'running' },
+          { id: 'r2', tool: 'shell', label: '正在运行命令：b', status: 'running' },
+        ],
+      },
+    }))
+    try {
+      expect(parallel.host.querySelectorAll('.daily-live__done-icon').length).toBe(1)
+      expect(parallel.host.textContent).toContain('正在并行执行 2 项操作…')
+      expect(parallel.host.querySelectorAll('.daily-live__step').length).toBe(2)
+    } finally {
+      parallel.unmount()
+    }
   })
 
   it('places quiet 对话协助 link in expanded AgentRow footer without crowding the fixed header', async () => {
