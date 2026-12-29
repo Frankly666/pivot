@@ -1400,6 +1400,14 @@
   border-color: transparent;
   opacity: .72;
 }
+.daily-mode__brand-icon {
+  flex: none;
+  border-radius: 3px;
+}
+.daily-mode__option-icon.is-brand {
+  border-radius: 3.5px;
+  margin-top: 1px;
+}
 .daily-mode__trigger:disabled { opacity: .68; cursor: not-allowed; }
 .daily-mode__trigger:focus-visible,
 .daily-mode__option:focus-visible { outline: 2px solid var(--p2-focus-edge, var(--p2-accent, currentColor)); outline-offset: 2px; }

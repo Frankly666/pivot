@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CheckCircle2, ExternalLink, RefreshCw, Wand2 } from 'lucide-react'
+import { CheckCircle2, ExternalLink, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfileRequest, WorkerNodeDto } from '../../contracts/api'
 import type { DailyMode } from '../../contracts/daily'
 import { hasNativeMagpie } from '../../lib/cloud'
@@ -9,6 +9,7 @@ import { readProbeFailure, readStatus, type CloudStatus } from './CloudSetup'
 import { EXECUTOR_CATALOG } from './executorCatalog'
 import { IntranetAgentCard } from './IntranetAgentCard'
 import { IntranetHostSection } from './IntranetHostSection'
+import { GroupedModelSelect } from './GroupedModelSelect'
 import { nodeIssue } from './workerReadiness'
 import './intranet-agent-hub.css'
 
@@ -176,7 +177,7 @@ export function IntranetAgentHub({ view, dispatch, transport: injected, onOpenMa
           <div className="iah__actions">
             {onOpenDailyConfig && (
               <button type="button" className="iah__btn iah__btn--primary" onClick={() => onOpenDailyConfig(undefined, 'codex')}>
-                <Wand2 size={14} aria-hidden="true" />
+                <SlidersHorizontal size={14} aria-hidden="true" />
                 一键对话配置
               </button>
             )}
@@ -194,16 +195,15 @@ export function IntranetAgentHub({ view, dispatch, transport: injected, onOpenMa
         </div>
 
         <div className="iah__model-row">
-          <select
-            className="iah__select"
-            aria-label="选择主脑模型"
+          <GroupedModelSelect
+            role="super-agent"
+            ariaLabel="选择主脑模型"
             value={candidate}
-            disabled={verifying || !models.length}
-            onChange={(e) => { setCandidate(e.currentTarget.value); setModelNotice('') }}
-          >
-            <option value="">{models.length ? '选择要验证并切换的模型…' : '暂无可用模型，请先在 Magpie 添加供应商'}</option>
-            {models.map((id) => <option key={id} value={id}>{id}</option>)}
-          </select>
+            models={models}
+            disabled={verifying}
+            placeholder={models.length ? '选择要验证并切换的模型…' : '暂无可用模型，请先在 Magpie 添加供应商'}
+            onChange={(next) => { setCandidate(next); setModelNotice('') }}
+          />
           <button
             type="button"
             className="iah__btn iah__btn--primary"

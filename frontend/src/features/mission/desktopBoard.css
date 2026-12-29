@@ -6,6 +6,7 @@
   --card-edge: var(--p2-border, #e3e4e3);
 }
 @media (min-width: 1151px) {
+  .pivot-workspace[data-desktop-board] { --workspace-sidebar-open: 240px; }
   .pivot-workspace[data-desktop-board]:not([data-sidebar-collapsed='true']) { --workspace-sidebar: 240px; }
   .pivot-workspace [data-desktop-board] .mc-panel:not([data-state='collapsed']) { width: 240px; }
 }
@@ -13,10 +14,8 @@
 .pivot-workspace .mc-panel[data-state='collapsed'] {
   width: 0;
   min-width: 0;
-  flex: 0 0 0px;
   padding: 0;
-  border-right-width: 0;
-  opacity: 0;
+  border-right-color: transparent;
   overflow: hidden;
   pointer-events: none;
 }

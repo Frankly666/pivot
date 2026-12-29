@@ -373,7 +373,7 @@ def _codex_system(workspace: Path) -> str:
         "需要修改 Pivot 系统配置时用 propose_config_change 生成可确认变更卡。\n"
         "规则：\n"
         "1. 始终使用自然简体中文回复与说明，严禁输出英文开场白（如 I'll inspect...）。\n"
-        "2. 只调用当前问题真正需要的工具：若用户询问 Pivot 模型、执行器、节点或能力配置，直接调用 inspect_pivot_config 即可，不要无故列出或搜索 /srv/workspace；只有在需要读写工作区文件或检查本机环境时才调用文件/命令工具。\n"
+        "2. 只调用当前问题真正需要的工具：检查 Pivot 配置时一次调用 inspect_pivot_config(focus=\"all\") 即可；检查本机环境时将多个只读命令合并为 1 条 run_command，避免拆成大量零碎并发调用。\n"
         "3. 调用 propose_config_change 返回 queued: true 后，变更不会立即生效（需用户点击卡片确认），此时必须立即用中文总结建议并结束本轮，切勿再次检查或重复提议。\n"
         "4. 先查看真实结果再汇报；不要编造输出或声称未执行的操作已完成。"
     )
@@ -425,7 +425,7 @@ async def answer_codex(runner: Any, message: Any, stream: Any, owner: str, attem
     parts, usage, overflow = [], {}, False
     async for ev in run_turn(system, _codex_transcript(ctx, message),
                              _codex_tools(ctx, workspace, cancel, runs, traces, proposals),
-                             stream, cancel_event=cancel, max_rounds=14, on_live=live.on_live):
+                             stream, cancel_event=cancel, max_rounds=14, max_tool_batch=24, on_live=live.on_live):
         if ev.kind == "text_delta" and ev.text:
             parts.append(ev.text)
         elif ev.kind == "tool_start":
@@ -441,7 +441,7 @@ async def answer_codex(runner: Any, message: Any, stream: Any, owner: str, attem
         elif ev.kind == "error":
             if cancel.is_set() or ev.error == "aborted":
                 return TurnCommit(message.turn_id, owner, attempt, "本回合已停止。", stopped=True), usage, None
-            if ev.error == "max_rounds_exceeded":
+            if ev.error in {"max_rounds_exceeded", "tool_batch_limit"}:
                 overflow = True
                 break
             raise RuntimeError(ev.error)

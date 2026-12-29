@@ -1,7 +1,7 @@
 import './WorkerModel.css'
-import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import { useMemo } from 'react'
-import { buildModelOptions } from '../settings/modelOptionGroups'
+import { buildModelOptions, modelBrandKey } from '../settings/modelOptionGroups'
+import { ModelBrandIcon } from '../settings/GroupedModelSelect'
 import { shortModelId, type ComposerModelView } from './composerModels'
 import { ModelPickerMenuItem, ModelPickerPrimitive } from './ModelPicker'
 import { workerModels } from './workerModelPolicy'
@@ -30,12 +30,14 @@ export function WorkerModel({ choice, offline }: { choice: WorkerChoice; offline
   const scope = current ? '本次' : knownDefault ? '默认' : 'Worker'
   const reason = !options.length ? catalog.notice || '目录中没有支持的执行模型。' : null
   const saveCurrent = !unavailable && current && current !== saved
+  const rawActive = current || knownDefault || ''
   return <ModelPickerPrimitive
+    role="worker"
     value={current}
     options={grouped}
     defaultModel={knownDefault}
     onChange={change}
-    trigger={<><SuperAgentMark aria-hidden size={14} strokeWidth={2.2} /><span className="worker-scope">{scope}</span><span className="worker-selection">{busy ? '保存中…' : selected}</span></>}
+    trigger={<><ModelBrandIcon iconKey={rawActive ? modelBrandKey(rawActive) : null} size={14} fallbackSuperAgent /><span className="worker-scope">{scope}</span><span className="worker-selection">{busy ? '保存中…' : selected}</span></>}
     triggerLabel={`任务执行模型，${scope}${busy ? '保存中…' : selected}`}
     triggerTitle={`Worker 模型 · ${scope}：${selected}，仅用于新建任务`}
     menuLabel="执行模型"

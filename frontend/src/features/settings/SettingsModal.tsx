@@ -5,7 +5,7 @@ import { CloudSetup } from './CloudSetup'
 import { IntranetAgentHub } from './IntranetAgentHub'
 /** Full workspace navigation follows Orca SettingsSidebar and SettingsHeader. */
 import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ChevronRight, Loader2, RefreshCw, Search, Wand2, X } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Loader2, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react'
 import './phone-settings.css'
 import './selection-controls.css'
 import './settings-shell.css'
@@ -369,7 +369,7 @@ export default function SettingsPage({
                 className="p2-settings__quick-config"
                 onClick={() => screenProps.mission?.onOpenDailyConfig?.(undefined, 'codex')}
               >
-                <Wand2 size={13} aria-hidden="true" />
+                <SlidersHorizontal size={13} aria-hidden="true" />
                 一键配置
               </button>
             )}

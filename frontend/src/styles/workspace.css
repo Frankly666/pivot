@@ -1,5 +1,5 @@
 /* Overlay the conversation without resizing the board or its sidebar. */
-.pivot-workspace { --workspace-sidebar: clamp(200px, 16vw, 252px); --chat-width: clamp(380px, calc(38vw - 24px), 680px); min-width: 0; }
+.pivot-workspace { --workspace-sidebar-open: clamp(200px, 16vw, 252px); --workspace-sidebar: var(--workspace-sidebar-open); --chat-width: clamp(380px, calc(38vw - 24px), 680px); min-width: 0; }
 .pivot-workspace[data-sidebar-collapsed='true'] { --workspace-sidebar: 0px; }
 @media (min-width: 768px) {
   /* A scrollable tail outside the tracks lets even the last column clear the panel. */

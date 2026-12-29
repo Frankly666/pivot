@@ -1,18 +1,22 @@
 import { useEffect, useId, useState } from 'react'
 import {
   AlertCircle, ArrowRight, Brain, Check, ChevronRight, FileCode2,
-  ListTodo, Loader2, Search, ServerCog, SlidersHorizontal, Terminal, Wrench, X,
+  ListTodo, Loader2, Monitor, Search, ServerCog, SlidersHorizontal, Wrench, X,
 } from 'lucide-react'
+import { LOBE_MARKS } from '../../vendor/lobe-icons/index'
 import type { ConfigProposalBlock, ConfigTraceBlock, DailyLiveStatus, DailyMode, DailyReasoningBlock, ToolRunsBlock, TurnMetaBlock } from '../../contracts/daily'
 import type { MessageDto } from '../../contracts/api'
 import { StatusDot } from '../shared/PluginPage'
 import { AgentCurveLoader, type AgentCurveState } from '../../ui/AgentCurveLoader'
 
+type StarterIcon = React.ComponentType<{ readonly size?: number; readonly strokeWidth?: number; readonly className?: string; readonly 'aria-hidden'?: boolean }>
+
 interface StarterItem {
   readonly label: string
   readonly desc: string
   readonly text: string
-  readonly icon: typeof Terminal
+  readonly icon: StarterIcon
+  readonly isBrand?: boolean
 }
 
 const STARTERS: readonly StarterItem[] = [
@@ -23,8 +27,8 @@ const STARTERS: readonly StarterItem[] = [
 ]
 
 const CODEX_STARTERS: readonly StarterItem[] = [
-  { label: '一键诊断并配置环境', desc: '检查主脑、7 个 Agent 与在线节点', icon: SlidersHorizontal, text: '请帮我一键检查并配置当前环境：查看主脑模型、全部 7 个官方 Agent（Claude Code / Codex / Gemini 等）、在线执行机和工作区环境，告诉我还缺什么并给出可直接确认或执行的方案。' },
-  { label: '查看机器与工作区状态', desc: '检测 Node/Python/CLI 与目录文件', icon: Terminal, text: '运行命令检查工作区文件、Node/Python/Git 版本以及已安装的官方 CLI（claude、codex、gemini），并用简明表格汇报。' },
+  { label: '一键诊断并配置环境', desc: '检查主脑、7 个 Agent 与在线节点', icon: LOBE_MARKS.codex as StarterIcon, isBrand: true, text: '请帮我一键检查并配置当前环境：查看主脑模型、全部 7 个官方 Agent（Claude Code / Codex / Gemini 等）、在线执行机和工作区环境，告诉我还缺什么并给出可直接确认或执行的方案。' },
+  { label: '查看机器与工作区状态', desc: '检测 Node/Python/CLI 与目录文件', icon: Monitor, text: '运行命令检查工作区文件、Node/Python/Git 版本以及已安装的官方 CLI（claude、codex、gemini），并用简明表格汇报。' },
   { label: '新建办公文档 / 脚本', desc: '浏览工作区并协助创建脚本或文档', icon: FileCode2, text: '先查看当前工作区有哪些文件，然后问我需要生成什么办公文档或自动化脚本。' },
   { label: '查看当前看板任务', desc: '汇总任务进度与下一步优先级', icon: ListTodo, text: '列出当前看板上的任务状态，帮我总结下一步优先级或待处理事项。' },
 ]
@@ -43,7 +47,7 @@ export function DailyStarterChips({ mode, disabled, onPick }: {
         return (
           <button key={item.label} type="button" className="daily-starter" disabled={disabled}
             onClick={() => onPick(item.text)}>
-            <span className="daily-starter__icon" aria-hidden><Icon size={15} strokeWidth={1.7} /></span>
+            <span className="daily-starter__icon" aria-hidden><Icon size={item.isBrand ? 16 : 15} strokeWidth={item.isBrand ? undefined : 1.7} className={item.isBrand ? 'daily-mode__brand-icon' : undefined} /></span>
             <span className="daily-starter__copy">
               <strong>{item.label}</strong>
               <small>{item.desc}</small>

@@ -483,9 +483,9 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
           else if (globalDrawerOpen) closeGlobalDrawer()
         }}
       >
-        {/* Desktop uses the visible Work sidebar; compact widths retain access here. */}
+        {/* Desktop uses the visible Work sidebar and bottom Shockwave capsule; compact widths retain access here. */}
         <PageHeader
-          primaryAction={
+          primaryAction={sidebarVisible && Boolean(dispatch?.sendMessage) ? undefined : (
             <button type="button" className="board-dispatch" data-board-dispatch disabled={initialSnapshot === 'loading'}
               aria-label={dispatchLabel} title={dispatchLabel}
               onClick={event => openFullDispatch(event.currentTarget)}>
@@ -493,7 +493,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
                 : <Plus size={17} aria-hidden="true" />}
               <span>{dispatchLabel}</span>
             </button>
-          }
+          )}
           viewPickerAvailable={!effectiveSidebarVisible || !viewsOpen || !!activeProjectId}
           onOpenPanel={panel.show}
           panelOpen={panel.open}

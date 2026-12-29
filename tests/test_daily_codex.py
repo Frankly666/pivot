@@ -191,3 +191,49 @@ def test_cloud_routes_allow_daily_write_only_on_owner_workbench():
     for path in (f"/api/v1/user/daily/{tid}", f"/api/v1/user/daily/{tid}/stop", f"/api/v1/user/daily/{tid}/attachments"):
         assert workbench_route("POST", path) is True
         assert browser_route("POST", path) is False
+
+
+def test_codex_parallel_six_tool_batch_and_batch_limit_recovery(database, tmp_path):
+    base = _settings(database, tmp_path)
+    cfg = replace(base, root_dir=tmp_path, plugin_paths=(base.root_dir / "plugins",))
+    thread_ok = f"{API}/daily/{uuid.uuid4()}"
+    calls = 0
+
+    async def six_parallel(_system, _messages, _tools):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            for i in range(6):
+                yield StreamEvent(kind="tool_use", tool_call_id=f"p_{i}", tool_name="inspect_pivot_config", tool_input={"focus": "all"})
+            yield StreamEvent(kind="message_end", stop_reason="tool_use")
+        else:
+            yield StreamEvent(kind="text_delta", text="已并发完成 6 项检查。")
+            yield StreamEvent(kind="message_end", stop_reason="end_turn")
+
+    with TestClient(create_app(cfg, stream_fn=six_parallel)) as client:
+        res = client.post(thread_ok, json={"client_message_id": str(uuid.uuid4()), "text": "一键检查", "mode": "codex"})
+        assert res.status_code == 200
+        rows = _wait_done(client, thread_ok)
+        assert rows[-1]["status"] == "done" and rows[-1]["text"] == "已并发完成 6 项检查。"
+
+    thread_cap = f"{API}/daily/{uuid.uuid4()}"
+    cap_calls = 0
+
+    async def overflow_batch(_system, _messages, tools):
+        nonlocal cap_calls
+        cap_calls += 1
+        if not tools:
+            yield StreamEvent(kind="text_delta", text="已收束并汇总检查结果。")
+            yield StreamEvent(kind="message_end", stop_reason="end_turn")
+            return
+        for i in range(25):
+            yield StreamEvent(kind="tool_use", tool_call_id=f"b_{i}", tool_name="inspect_pivot_config", tool_input={"focus": "all"})
+        yield StreamEvent(kind="message_end", stop_reason="tool_use")
+
+    with TestClient(create_app(cfg, stream_fn=overflow_batch)) as client:
+        res = client.post(thread_cap, json={"client_message_id": str(uuid.uuid4()), "text": "一键检查", "mode": "codex"})
+        assert res.status_code == 200
+        rows = _wait_done(client, thread_cap)
+        assert rows[0]["status"] == "done" and rows[-1]["status"] == "done"
+        assert "tool_batch_limit" not in rows[-1]["text"]
+        assert "已收束并汇总检查结果" in rows[-1]["text"]

@@ -4,6 +4,7 @@ import type { ScreenProps } from '../../registry/types'
 import { isIntranetHttp } from '../../lib/cloud'
 import { cloudStatus, requestCloudSetup } from '../../lib/transport'
 import ExecutorAgentIcon from './ExecutorAgentIcon'
+import { GroupedModelSelect } from './GroupedModelSelect'
 import { EXECUTOR_CATALOG, GUIDES, WORKER_CLASSES } from './executorCatalog'
 import './cloud-setup.css'
 
@@ -399,10 +400,16 @@ export function CloudSetup({ dispatch, page = false }: {
           </div>}
           {!!status?.models.length && <div className="p2-cloud__form">
             <label htmlFor="cloud-model-select">选择供应商和模型</label>
-            <select id="cloud-model-select" value={candidate} disabled={busy} onChange={e => { choose(e.currentTarget.value); warn('') }}>
-              <option value="">请选择模型</option>
-              {status.models.map(id => <option value={id} key={id}>{id}</option>)}
-            </select>
+            <GroupedModelSelect
+              id="cloud-model-select"
+              role="super-agent"
+              ariaLabel="选择模型"
+              value={candidate}
+              models={status.models}
+              disabled={busy}
+              placeholder="请选择模型"
+              onChange={(next) => { choose(next); warn('') }}
+            />
             {candidate && <p className="p2-cloud__hint">将验证 <bdi>{candidate}</bdi>。只发送一次测试文本，可能消耗额度。成功后用于后续对话及对话摘要。</p>}
             <button type="button" className="cloud-setup__confirm p2-cloud__btn p2-cloud__btn--primary" disabled={!candidate || busy}
               aria-busy={pending === 'verify'} onClick={() => void verify()}>{pending === 'verify' ? '正在验证…' : '验证并使用'}</button>

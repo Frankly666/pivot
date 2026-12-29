@@ -1,4 +1,4 @@
-import { BookOpen, Clock3, CornerDownLeft, ListTodo, Settings2, Terminal, Wrench } from 'lucide-react'
+import { BookOpen, Clock3, CornerDownLeft, ListTodo, Settings2, SquareTerminal, Wrench } from 'lucide-react'
 
 export interface SlashOption {
   readonly id: 'skill' | 'schedule' | 'config' | 'status' | 'tasks' | 'install'
@@ -75,7 +75,7 @@ function slashIcon(id: SlashOption['id']) {
   if (id === 'skill') return <BookOpen size={15} strokeWidth={1.6} />
   if (id === 'schedule') return <Clock3 size={15} strokeWidth={1.6} />
   if (id === 'config') return <Settings2 size={15} strokeWidth={1.6} />
-  if (id === 'status') return <Terminal size={15} strokeWidth={1.6} />
+  if (id === 'status') return <SquareTerminal size={15} strokeWidth={1.6} />
   if (id === 'tasks') return <ListTodo size={15} strokeWidth={1.6} />
   return <Wrench size={15} strokeWidth={1.6} />
 }

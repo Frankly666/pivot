@@ -33,7 +33,7 @@ def _live(callback: Callable[[TurnEvent], None] | None, event: TurnEvent) -> Tur
     return event
 
 
-async def _round(system, convo, schemas, stream_fn, cancel, usage, callback):
+async def _round(system, convo, schemas, stream_fn, cancel, usage, callback, max_tool_batch: int = 16):
     emitted, blocks, calls, text, ended = [], [], [], [], False
     async for ev in stream_fn(system, convo, schemas):
         if cancel and cancel.is_set():
@@ -52,7 +52,7 @@ async def _round(system, convo, schemas, stream_fn, cancel, usage, callback):
             emitted.append(_live(callback, TurnEvent(kind=kind, text=_get(ev, "text", ""),
                                                      thinking_duration_ms=_get(ev, "thinking_duration_ms"))))
         elif kind == "tool_use":
-            if len(calls) >= 4:
+            if len(calls) >= max_tool_batch:
                 return emitted, blocks, calls, "", "tool_batch_limit"
             cid = str(_get(ev, "tool_call_id", "") or f"tc_{uuid.uuid4().hex[:8]}")
             name, inp = str(_get(ev, "tool_name", "")), dict(_get(ev, "tool_input", {}) or {})
@@ -76,7 +76,7 @@ async def _round(system, convo, schemas, stream_fn, cancel, usage, callback):
 
 async def run_turn(system: str, messages: list[dict[str, Any]], tools: Sequence[Tool], stream_fn: StreamFn,
                    steering: SteeringQueue | None = None, *, cancel_event: asyncio.Event | None = None,
-                   max_rounds: int = 8, on_live: Callable[[TurnEvent], None] | None = None) -> AsyncIterator[TurnEvent]:
+                   max_rounds: int = 8, max_tool_batch: int = 16, on_live: Callable[[TurnEvent], None] | None = None) -> AsyncIterator[TurnEvent]:
     """Run model -> parallel tool calls -> repeat until stop or abort."""
     turn_id, tool_map = f"trn_{uuid.uuid4().hex[:12]}", {t.name: t for t in tools}
     schemas, convo = [t.schema() for t in tools], [dict(m) for m in messages]
@@ -85,7 +85,9 @@ async def run_turn(system: str, messages: list[dict[str, Any]], tools: Sequence[
         if cancel_event and cancel_event.is_set():
             yield TurnEvent(kind="error", error="aborted")
             return
-        emitted, blocks, calls, full, error = await _round(system, convo, schemas, stream_fn, cancel_event, usage, on_live)
+        emitted, blocks, calls, full, error = await _round(
+            system, convo, schemas, stream_fn, cancel_event, usage, on_live, max_tool_batch=max_tool_batch,
+        )
         for item in emitted:
             yield item
         if cancel_event and cancel_event.is_set():

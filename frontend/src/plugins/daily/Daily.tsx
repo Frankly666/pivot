@@ -2,7 +2,7 @@ import { requestUuid } from '../../lib/ids'
 import { tabState } from '../../lib/prefs'
 import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ArrowDown, PanelLeft, Search, SquarePen, Wand2, X } from 'lucide-react'
+import { ArrowDown, PanelLeft, Search, SlidersHorizontal, SquarePen, X } from 'lucide-react'
 import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import { EMPTY_TICKS, OverlayScrollbar, type ScrollRailTick } from '../../ui/OverlayScrollbar'
 import { OverflowText } from '../../ui/overflowCraft'
@@ -330,7 +330,7 @@ export default function Daily({ dispatch, mission, view }: Partial<ScreenProps> 
           <span className="daily-header__spacer" aria-hidden />
           <button type="button" className="p2p-btn p2p-btn--ghost daily-header__quick"
             onClick={() => mission.onOpenDailyConfig?.(undefined, 'codex')}>
-            <Wand2 size={14} aria-hidden />一键配置
+            <SlidersHorizontal size={14} aria-hidden />一键配置
           </button>
         </>}
         {(mobile || !expanded) && <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon daily-toggle" aria-label="新建对话" onClick={() => choose(requestUuid())}><SquarePen size={16} aria-hidden /></button>}

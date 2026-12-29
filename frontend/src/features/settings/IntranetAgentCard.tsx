@@ -1,7 +1,8 @@
-import { ChevronDown, ExternalLink, Wand2 } from 'lucide-react'
+import { ChevronDown, ExternalLink, SlidersHorizontal } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfileRequest } from '../../contracts/api'
 import { CopyButton } from '../mission/CopyButton'
 import ExecutorAgentIcon from './ExecutorAgentIcon'
+import { GroupedModelSelect } from './GroupedModelSelect'
 import { AGENT_INSTALL_META, GUIDES, type ExecutorCatalogEntry } from './executorCatalog'
 
 const EFFORTS: readonly { readonly value: ExecutorProfileRequest['effort']; readonly label: string }[] = [
@@ -88,20 +89,17 @@ export function IntranetAgentCard({
       {expanded && (
         <div className="iah-agent__panel" id={panelId}>
           <div className="iah-agent__grid">
-            <label className="iah-field">
+            <div className="iah-field">
               <span className="iah-field__label">默认模型</span>
-              <select
-                className="iah__select"
+              <GroupedModelSelect
+                role="worker"
                 value={profile.model}
+                models={modelOptions}
                 disabled={saving}
-                aria-label={`${entry.label} 默认模型`}
-                onChange={(e) => onSave({ model: e.currentTarget.value })}
-              >
-                {modelOptions.map((id) => (
-                  <option key={id} value={id}>{id}</option>
-                ))}
-              </select>
-            </label>
+                ariaLabel={`${entry.label} 默认模型`}
+                onChange={(next) => onSave({ model: next })}
+              />
+            </div>
 
             <div className="iah-field">
               <span className="iah-field__label">思考强度</span>
@@ -162,7 +160,7 @@ export function IntranetAgentCard({
           {onQuickConfig && (
             <div className="iah-agent__footer">
               <button type="button" className="iah__btn" onClick={onQuickConfig}>
-                <Wand2 size={13} aria-hidden="true" />
+                <SlidersHorizontal size={13} aria-hidden="true" />
                 在对话中一键配置
               </button>
             </div>

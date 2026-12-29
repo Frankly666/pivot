@@ -8,6 +8,8 @@ import { HOVER_TIMING, resetHoverGroupsForTest } from '../src/ui/hoverIntent'
 import { middleTruncate } from '../src/ui/overflowCraft'
 import { AgentCurveLoader, buildCurveSamples } from '../src/ui/AgentCurveLoader'
 import { clampThumbSize } from '../src/ui/OverlayScrollbar'
+import { groupModelsByProvider } from '../src/features/settings/modelOptionGroups'
+import { GroupedModelSelect } from '../src/features/settings/GroupedModelSelect'
 
 afterEach(() => {
   resetHoverGroupsForTest()
@@ -100,6 +102,48 @@ describe('ui-craft-spec primitives', () => {
     expect(clampThumbSize(500, 490, 500)).toBe(200)
     expect(clampThumbSize(500, 20, 5000)).toBe(32)
     expect(clampThumbSize(500, 500, 500)).toBe(0)
+  })
+
+  it('groups models by true operator with Flash-first for super-agent and smart-first for worker', () => {
+    const sample = [
+      'workbuddy/echo-ctrl-aicc',
+      'workbuddy/hy4std',
+      'workbuddy/hy4.1-flash',
+      'workbuddy/claude-opus-5.5',
+      'workbuddy/claude-haiku-5.5',
+      'workbuddy/deepseek-v4.1-flash-1017-aicc',
+      'workbuddy/glm-5.4',
+      'workbuddy/gpt-6.3-astra',
+      'workbuddy/gemini-2.5-flash',
+    ]
+    const superGrouped = groupModelsByProvider(sample, 'super-agent')
+    expect(superGrouped.recommended.length).toBeGreaterThanOrEqual(3)
+    expect(superGrouped.recommended.every(m => m.flash)).toBe(true)
+    expect(superGrouped.recommended[0]!.shortId).toBe('hy4.1-flash')
+    const anthropicSuper = superGrouped.groups.find(g => g.id === 'anthropic')!
+    expect(anthropicSuper.items[0]!.shortId).toBe('claude-haiku-5.5')
+    const hunyuanSuper = superGrouped.groups.find(g => g.id === 'hunyuan')!
+    expect(hunyuanSuper.items[0]!.shortId).toBe('hy4.1-flash')
+    expect(superGrouped.groups.flatMap(g => g.items).at(-1)?.debug || superGrouped.groups.some(g => g.items.at(-1)?.debug)).toBe(true)
+
+    const workerGrouped = groupModelsByProvider(sample, 'worker')
+    expect(workerGrouped.recommended.every(m => !m.flash && !m.debug)).toBe(true)
+    expect(workerGrouped.recommended[0]!.shortId).toBe('claude-opus-5.5')
+    const anthropicWorker = workerGrouped.groups.find(g => g.id === 'anthropic')!
+    expect(anthropicWorker.items[0]!.shortId).toBe('claude-opus-5.5')
+
+    const triggerHtml = renderToStaticMarkup(
+      <GroupedModelSelect
+        role="super-agent"
+        ariaLabel="选择主脑模型"
+        value="workbuddy/hy4.1-flash"
+        models={sample}
+        onChange={() => undefined}
+      />,
+    )
+    expect(triggerHtml).toContain('hy4.1-flash')
+    expect(triggerHtml).toContain('Flash')
+    expect(triggerHtml).toContain('aria-expanded="false"')
   })
 
   it('red lines: new craft CSS/TSX files have zero backdrop-filter, zero Sparkles, and y in [0,1]', () => {

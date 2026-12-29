@@ -162,7 +162,7 @@ async def answer_config(runner, message, stream, owner, attempt, mode: Literal["
     live, parts, usage = _DailyLiveEmitter(runner._bus, message.session_id, message.turn_id, mode), [], {}
     live.publish("connecting", "正在连接模型并分析需求…", force=True)
     async for ev in run_turn( AGENT_SYSTEM if mode == "agent" else PLAN_SYSTEM, transcript, _config_tools(ctx, mode, traces, proposals), stream,
-        cancel_event=cancel, max_rounds=4, on_live=live.on_live, ):
+        cancel_event=cancel, max_rounds=8, max_tool_batch=16, on_live=live.on_live, ):
         if ev.kind == "text_delta" and ev.text: parts.append(ev.text)
         elif ev.kind == "tool_start":
             parts.clear(); audit.append({"name": ev.tool_name}); live.tool_start(ev)
@@ -171,6 +171,7 @@ async def answer_config(runner, message, stream, owner, attempt, mode: Literal["
         elif ev.kind == "turn_end": usage, parts = ev.usage, parts or ([ev.text] if ev.text else [])
         elif ev.kind == "error":
             if cancel.is_set() or ev.error == "aborted": return TurnCommit(message.turn_id, owner, attempt, "本回合已停止。", stopped=True), usage, None
+            if ev.error in {"max_rounds_exceeded", "tool_batch_limit"}: break
             raise RuntimeError(ev.error)
     live.flush_text()
     reply = "".join(parts).strip() or ("已生成配置变更卡，请核对后点击「应用变更」。" if proposals else "已完成只读检查。")

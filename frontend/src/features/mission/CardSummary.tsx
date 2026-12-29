@@ -3,6 +3,8 @@ import { Dialog, HoverCard } from 'radix-ui'
 import { ArrowUpRight, FileText, X } from 'lucide-react'
 import { Markdown } from '../../lib/markdown'
 import { SuperAgentMark } from '../../ui/PivotBrandMarks'
+import ExecutorAgentIcon from '../settings/ExecutorAgentIcon'
+import { LOBE_MARKS } from '../../vendor/lobe-icons/index'
 import { listenOutsideScrollDismiss } from '../../ui/floatingCollision'
 import { HOVER_TIMING, useHoverGroup } from '../../ui/hoverIntent'
 import { isPointInSafeTriangle, SAFE_MENU_TIMING, type Point2D } from '../../ui/waitingMotion'
@@ -47,7 +49,9 @@ function ConclusionFooter({ meta, hint }: { readonly meta: CardSummaryMeta; read
   return (
     <div className="card-conclusion__foot">
       <span className="card-conclusion__origin">
-        {meta.agent && <SuperAgentMark size={14} strokeWidth={1.85} />}
+        {meta.agent && (LOBE_MARKS[meta.agent]
+          ? <ExecutorAgentIcon executorClass={meta.agent} size={14} className="worker-mark-20" />
+          : <SuperAgentMark size={14} strokeWidth={1.85} />)}
         {meta.agentLabel && <span>{meta.agentLabel}</span>}
         {meta.age && <span className="card-conclusion__age">{meta.age}</span>}
       </span>

@@ -21,6 +21,8 @@ import { boardGate, isApproval } from './boardTracks'
 import { TaskPriorityEditor } from './PriorityPicker'
 import { catalogEntry } from '../settings/executorCatalog'
 import { SuperAgentMark } from '../../ui/PivotBrandMarks'
+import ExecutorAgentIcon from '../settings/ExecutorAgentIcon'
+import { LOBE_MARKS } from '../../vendor/lobe-icons/index'
 import { shortModelId } from './composerModels'
 import { CardSummary } from './CardSummary'
 import { captureCardOrigin } from './cardContinuity'
@@ -224,7 +226,9 @@ export const MissionCard = memo(function MissionCard({ desktop, item, gates, con
               ) : detailHint ? <span className="board-detail-hint" title={sourceTitle}>{detailHint}<ArrowUpRight size={13} aria-hidden /></span> :
               <span className="card__assignee" title={sourceTitle}>
                 <span className={agent ? 'card__avatar card__avatar--agent' : 'card__avatar'} aria-label={agentLabel || undefined}>
-                  {agent ? <SuperAgentMark size={16} strokeWidth={1.9} /> : <SourceIcon size={14} />}
+                  {agent && LOBE_MARKS[agent]
+                    ? <ExecutorAgentIcon executorClass={agent} size={14} className="worker-mark-20" />
+                    : agent ? <SuperAgentMark size={16} strokeWidth={1.9} /> : <SourceIcon size={14} />}
                 </span>
                 {srPrefix && <span className="sr-only">{srPrefix}</span>}
                 {label && <span className="card__agent-name">{label}</span>}

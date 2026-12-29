@@ -312,6 +312,7 @@ export const WorkPanel = memo(function WorkPanel({
       aria-label="工作" id="work-panel"
       onKeyDown={mobileOpen ? keepDialogFocus : undefined}
       role={mobileOpen ? 'dialog' : undefined} aria-modal={mobileOpen || undefined} data-mobile-open={mobileOpen || undefined}>
+      <div className="mc-panel__inner">
       <header className="mc-panel__header">
         <h2>工作</h2>
         {workOptions && <WorkOptions {...workOptions} onOpenExecutors={() => mission?.onOpenSettingsPane?.('executors')} />}
@@ -408,6 +409,7 @@ export const WorkPanel = memo(function WorkPanel({
           onExpand={onOpenDispatch} onSent={() => { onCloseMobile?.(); requestGlobalDispatch() }} />
       </footer>}
       {mission?.onOpenSettingsPane ? <span className="mc-panel__kernel-hook" data-work-panel-settings-hook hidden /> : null}
+      </div>
     </aside>
   )
 })

@@ -81,7 +81,12 @@ def apply_turn_exception(plan: TurnCommit, turn_id: str, exc: Exception, logger)
                          if category in TIMEOUT_ERRORS else 'model'
                          if isinstance(exc, TextStreamError) or category in MODEL_ERRORS or
                          category == 'IncompleteModelStream' else None)
-    plan.reply = (_model_failure_message(category)
+    friendly_errors = {
+        'tool_batch_limit': '本轮单次并发调用过多，已中断保护；你的原有配置和数据未丢失，请缩小问题范围后重试。',
+        'max_rounds_exceeded': '本轮步骤已达上限，已中断保护；你的原有配置和数据未丢失，请拆分目标后重试。',
+    }
+    plan.reply = (friendly_errors[category] if category in friendly_errors
+                  else _model_failure_message(category)
                   if isinstance(exc, TextStreamError) or category in TIMEOUT_ERRORS or
                   category == 'IncompleteModelStream' else
                   f'无法完成该回合：{str(exc)[:180]}；未创建任务。')

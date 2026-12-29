@@ -1,21 +1,26 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Check, ChevronDown, ListChecks, MessageCircle, SlidersHorizontal, Terminal } from 'lucide-react'
+import { Check, ChevronDown, ListChecks, SlidersHorizontal } from 'lucide-react'
+import { LOBE_MARKS } from '../../vendor/lobe-icons/index'
+import { Conversation } from '../../ui/RailIcons'
 import type { DailyMode } from '../../contracts/daily'
 import { computeFloatingPosition, listenOutsideScrollDismiss } from '../../ui/floatingCollision'
+
+type ModeIcon = React.ComponentType<{ readonly size?: number; readonly strokeWidth?: number; readonly className?: string; readonly 'aria-hidden'?: boolean }>
 
 export interface DailyModeOption {
   readonly value: DailyMode
   readonly label: string
   readonly desc: string
-  readonly icon: typeof MessageCircle
+  readonly icon: ModeIcon
+  readonly isBrand?: boolean
 }
 
 export const DAILY_MODE_OPTIONS: readonly DailyModeOption[] = [
-  { value: 'codex', label: '工作 · Codex', desc: '读写工作区文件、运行机器命令、办公与配置一站完成', icon: Terminal },
+  { value: 'codex', label: '工作 · Codex', desc: '读写工作区文件、运行机器命令、办公与配置一站完成', icon: LOBE_MARKS.codex as ModeIcon, isBrand: true },
   { value: 'agent', label: '配置助手', desc: '检查配置，确认变更卡后生效', icon: SlidersHorizontal },
   { value: 'plan', label: '规划', desc: '只读检查配置并给出方案', icon: ListChecks },
-  { value: 'chat', label: '纯问答', desc: '仅纯对话，不运行命令或修改配置', icon: MessageCircle },
+  { value: 'chat', label: '纯问答', desc: '仅纯对话，不运行命令或修改配置', icon: Conversation as ModeIcon },
 ]
 
 export const DAILY_MODE_META: Record<DailyMode, { placeholder: string; hint: string; welcomeTitle: string; welcomeDesc: string }> = {
@@ -181,7 +186,7 @@ export function DailyModePicker({ value, onChange, disabled }: {
             className={`daily-mode__option${selected ? ' is-selected' : ''}`}
             onMouseMove={() => setActiveValue(item.value)}
             onClick={() => chooseMode(item.value)}>
-            <ItemIcon size={15} aria-hidden className="daily-mode__option-icon" />
+            <ItemIcon size={item.isBrand ? 16 : 15} aria-hidden className={`daily-mode__option-icon${item.isBrand ? ' is-brand' : ''}`} />
             <span className="daily-mode__option-copy">
               <strong>{item.label}</strong>
               <small>{item.desc}</small>
@@ -199,7 +204,7 @@ export function DailyModePicker({ value, onChange, disabled }: {
         role="combobox" aria-label={`切换对话模式（当前：${current.label}）`} aria-haspopup="listbox"
         aria-expanded={open} aria-controls={menuId} aria-activedescendant={open ? optionId(activeOption.value) : undefined}
         onClick={() => { setActiveValue(value); setOpen(v => !v) }}>
-        <Icon size={14} strokeWidth={1.65} aria-hidden />
+        <Icon size={14} strokeWidth={current.isBrand ? undefined : 1.65} className={current.isBrand ? 'daily-mode__brand-icon' : undefined} aria-hidden />
         <span>{current.label}</span>
         <ChevronDown size={12} strokeWidth={1.7} className="daily-mode__chevron" aria-hidden />
       </button>

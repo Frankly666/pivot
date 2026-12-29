@@ -100,3 +100,30 @@ def test_stream_error_and_abort():
 
     events2 = asyncio.run(_gather(run_turn("sys", [], [], never_stream, cancel_event=ev_abort)))
     assert len(events2) == 1 and events2[0].error == "aborted"
+
+
+def test_tool_batch_limit_supports_large_default_and_explicit_cap():
+    async def six_tools(system, messages, schemas):
+        for i in range(6):
+            yield StreamEvent(kind="tool_use", tool_call_id=f"c{i}", tool_name="echo", tool_input={"value": str(i)})
+        yield StreamEvent(kind="message_end")
+
+    calls = 0
+
+    async def six_then_end(system, messages, schemas):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            async for ev in six_tools(system, messages, schemas):
+                yield ev
+        else:
+            yield StreamEvent(kind="text_delta", text="batch_ok")
+            yield StreamEvent(kind="message_end")
+
+    tool = Tool(name="echo", description="echo", input_model=_EchoIn, handler=lambda ctx, inp: ToolResult(content=inp.value))
+    events = asyncio.run(_gather(run_turn("sys", [{"role": "user", "content": "go"}], [tool], six_then_end)))
+    assert [e.kind for e in events].count("tool_end") == 6
+    assert events[-1].kind == "turn_end" and events[-1].text == "batch_ok"
+
+    limited = asyncio.run(_gather(run_turn("sys", [{"role": "user", "content": "go"}], [tool], six_tools, max_tool_batch=4)))
+    assert limited[-1].kind == "error" and limited[-1].error == "tool_batch_limit"
