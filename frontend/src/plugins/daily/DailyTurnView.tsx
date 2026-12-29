@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { ChevronRight, RotateCcw } from 'lucide-react'
+import { ChevronRight, Pencil, RotateCcw } from 'lucide-react'
 import type { MessageDto } from '../../contracts/api'
 import type { Thread } from '../../contracts/daily'
 import { CopyButton } from '../../features/mission/CopyButton'
@@ -12,6 +12,11 @@ export interface DailyTurn {
   readonly id: string
   readonly user?: MessageDto
   readonly assistant?: MessageDto
+}
+
+export interface DailyDisclosures {
+  read: (key: string) => boolean | undefined
+  write: (key: string, open: boolean) => void
 }
 
 export function groupDailyTurns(messages: readonly MessageDto[]): readonly DailyTurn[] {
@@ -80,6 +85,8 @@ function resolveWorkedSeconds(turn: DailyTurn, metaSeconds?: number): number | n
 export function DailyTurnView({
   turn,
   cloud,
+  isLatest = false,
+  disclosures,
   proposalBusy,
   proposalError,
   onApplyProposal,
@@ -90,6 +97,8 @@ export function DailyTurnView({
 }: {
   readonly turn: DailyTurn
   readonly cloud: boolean
+  readonly isLatest?: boolean
+  readonly disclosures?: DailyDisclosures
   readonly proposalBusy: Readonly<Record<string, boolean>>
   readonly proposalError: Readonly<Record<string, string>>
   readonly onApplyProposal: (id: string) => void
@@ -104,7 +113,14 @@ export function DailyTurnView({
     : { mode: undefined, reasoning: undefined, traces: [], toolRuns: [], proposals: [], turnMeta: undefined }
   const hasFoldable = Boolean(meta.reasoning || meta.traces.length > 0 || meta.toolRuns.length > 0)
   const hasError = meta.toolRuns.some(block => block.items.some(item => !item.ok))
-  const [workOpen, setWorkOpen] = useState(hasError)
+  const foldKey = `turn:${turn.id}`
+  const [localOpen, setLocalOpen] = useState(hasError)
+  const workOpen = disclosures ? (disclosures.read(foldKey) ?? hasError) : localOpen
+  const toggleWork = () => {
+    const next = !workOpen
+    if (disclosures) disclosures.write(foldKey, next)
+    else setLocalOpen(next)
+  }
   const foldId = useId()
   const worked = assistant ? resolveWorkedSeconds(turn, meta.turnMeta?.worked_seconds) : null
   const isSettled = Boolean(assistant && assistant.status !== 'pending' && assistant.status !== 'processing')
@@ -112,7 +128,7 @@ export function DailyTurnView({
   const retryText = user?.text?.trim() || ''
 
   return (
-    <section className="daily-turn" data-daily-turn={turn.id}>
+    <section className="daily-turn" data-daily-turn={turn.id} data-latest={isLatest ? 'true' : undefined}>
       {user && (
         <article data-role="user">
           <OrcaMessageRow
@@ -127,17 +143,26 @@ export function DailyTurnView({
               attachmentTitles: attachmentTitles(user),
             }}
           />
-          {user.status === 'failed' && (
-            <div className="daily-msg-actions" data-failed-actions="">
+          {user.status === 'failed' ? (
+            <div className="daily-msg-actions is-visible" data-failed-actions="">
               {onRetry && retryText && (
-                <button type="button" className="daily-msg-action" onClick={() => onRetry(retryText)}>
+                <button type="button" className="daily-msg-action is-danger" onClick={() => onRetry(retryText)}>
                   <RotateCcw size={12} aria-hidden />重试
                 </button>
               )}
               <button type="button" className="daily-msg-action" onClick={() => onReedit(user.text)}>
-                重新编辑
+                <Pencil size={12} aria-hidden />重新编辑
               </button>
             </div>
+          ) : (
+            user.text.trim() && (
+              <div className="daily-msg-actions daily-msg-actions--user" data-user-actions="">
+                <CopyButton className="daily-msg-action" text={user.text} label="复制提问" copiedLabel="已复制" />
+                <button type="button" className="daily-msg-action" onClick={() => onReedit(user.text)} aria-label="编辑并填入输入框" title="编辑并填入输入框">
+                  <Pencil size={12} aria-hidden /><span>编辑</span>
+                </button>
+              </div>
+            )
           )}
         </article>
       )}
@@ -150,7 +175,7 @@ export function DailyTurnView({
             aria-expanded={workOpen}
             aria-controls={foldId}
             data-daily-turn-fold=""
-            onClick={() => setWorkOpen(value => !value)}
+            onClick={toggleWork}
           >
             <span>{worked != null ? formatWorked(worked) : '查看执行过程'}</span>
             <ChevronRight
@@ -172,6 +197,7 @@ export function DailyTurnView({
       {assistant && (
         <article data-role="assistant">
           <OrcaMessageRow
+            hideCopy
             message={{
               id: assistant.id,
               role: assistant.role,
@@ -201,8 +227,11 @@ export function DailyTurnView({
               )}
               {onRetry && retryText && (
                 <button type="button" className="daily-msg-action" onClick={() => onRetry(retryText)}>
-                  <RotateCcw size={12} aria-hidden />重新生成
+                  <RotateCcw size={12} aria-hidden /><span>重新生成</span>
                 </button>
+              )}
+              {!showFoldBar && worked != null && worked > 0 && (
+                <span className="daily-msg-meta">{formatWorked(worked)}</span>
               )}
             </div>
           )}

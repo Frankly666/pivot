@@ -1,8 +1,8 @@
 import { requestUuid } from '../../lib/ids'
 import { tabState } from '../../lib/prefs'
 import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ArrowDown, PanelLeft, SquarePen, Wand2, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { ArrowDown, PanelLeft, Search, SquarePen, Wand2, X } from 'lucide-react'
 import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import type { MessageDto } from '../../contracts/api'
@@ -14,12 +14,14 @@ import { PluginPage, PluginState, StatusDot } from '../shared/PluginPage'
 import { OrcaComposer } from '../../features/mission/OrcaComposer'
 import { ModelPicker } from '../../features/mission/ModelPicker'
 import { OrcaMessageRow } from '../../features/mission/OrcaMessageRow'
+import { useOrcaDisclosures } from '../../features/mission/OrcaRows'
 import { PromptBubble, type PromptPreview } from '../../features/mission/PromptBubble'
 import { createChatDrafts } from '../../features/mission/chatDrafts'
 import { composerModelView } from '../../features/mission/composerModels'
 import { DAILY_MODE_META, DailyModePicker } from './DailyModePicker'
 import { DailyLiveActivity, DailyStarterChips } from './DailyConfigCards'
 import { DailyTurnView, groupDailyThreads, groupDailyTurns } from './DailyTurnView'
+import { useDailyFollowScroll } from './useDailyFollowScroll'
 import {
   abandonDailyPending,
   clearConfirmedPending,
@@ -263,19 +265,38 @@ export default function Daily({ dispatch, mission, view }: Partial<ScreenProps> 
     return () => { window.clearTimeout(timeout); abort.abort() }
   },[id,rev])
   const [threadCount, setThreadCount] = useState(THREAD_BATCH)
+  const [threadQuery, setThreadQuery] = useState('')
   const selected = threads.find(t => t.id === id)
   const title = selected?.title
-  const shownThreads = threads.slice(0, threadCount)
-  if (selected && !shownThreads.includes(selected)) shownThreads.push(selected)
-  const hiddenThreads = threads.length - shownThreads.length
+  const normalizedQuery = threadQuery.trim().toLowerCase()
+  const filteredThreads = normalizedQuery
+    ? threads.filter(t => t.title.toLowerCase().includes(normalizedQuery))
+    : threads
+  const shownThreads = filteredThreads.slice(0, threadCount)
+  if (!normalizedQuery && selected && !shownThreads.includes(selected)) shownThreads.push(selected)
+  const hiddenThreads = filteredThreads.length - shownThreads.length
   const threadList = <>
-    <button type="button" className="p2p-btn daily-new" onClick={() => selectThread(requestUuid())}><SquarePen size={16} aria-hidden />新建对话</button>
+    <button type="button" className="p2p-btn daily-new" onClick={() => selectThread(requestUuid())}><SquarePen size={15} aria-hidden /><span>新建对话</span></button>
+    {threads.length >= 6 && (
+      <label className="daily-search" aria-label="搜索历史对话">
+        <Search size={13} aria-hidden />
+        <input type="text" value={threadQuery} onChange={event => setThreadQuery(event.target.value)} placeholder="搜索对话…" />
+        {threadQuery && (
+          <button type="button" className="daily-search__clear" aria-label="清除搜索" onClick={() => setThreadQuery('')}>
+            <X size={12} aria-hidden />
+          </button>
+        )}
+      </label>
+    )}
     <h2>历史对话</h2>
     {error && <PluginState variant="error" compact title="历史对话读取失败"
       description="请检查连接后重试。" onRetry={reload} retryLabel="重试" />}
     {!error && !threadsReady && <PluginState variant="loading" compact title="正在读取历史对话…" />}
     {!error && threadsReady && !threads.length && <PluginState variant="empty" compact title="还没有历史对话"
       description="开始提问后，对话会保存在这里。" />}
+    {!error && threadsReady && threads.length > 0 && !filteredThreads.length && (
+      <p className="daily-history__empty">未找到匹配的对话</p>
+    )}
     {!error && threadsReady && groupDailyThreads(shownThreads).map(group => (
       <div key={group.label} className="daily-history__group" role="group" aria-label={group.label}>
         <h3>{group.label}</h3>
@@ -342,24 +363,35 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
   const effectiveMode: DailyMode = cloud ? 'chat' : mode
   const modeMeta = DAILY_MODE_META[effectiveMode]
   const scheme = useSyncExternalStore(subscribeAppearance, () => resolveAppearance(getAppearanceMode()), () => 'light')
+  const disclosures = useOrcaDisclosures(id)
   const [rows,update] = useState<MessageDto[]>([])
   const [partial,delta] = useState({turn:'',text:''})
   const [liveStatus, setLiveStatus] = useState<DailyLiveStatus | null>(null)
   const [offline,disconnect] = useState(false)
   const [ready,setReady] = useState(false)
   const [revision,refresh] = useState(0)
-  const scroller = useRef<HTMLDivElement>(null)
   const resync = useRef<() => void>(() => {})
-  const restored = useRef(false)
+  const waiting = pending.some(p => p.accepted)
+  const active = rows.find(m => m.role==='user' && ['processing','pending'].includes(m.status))
+  const stream = active?.turn_id === partial.turn ? partial.text : ''
+  const showStream = Boolean(stream && !rows.some(m => m.role === 'assistant' && m.turn_id === partial.turn))
+  const activeStatus = active?.turn_id && liveStatus?.turn_id === active.turn_id ? liveStatus : null
+  const activeStartedAt = active ? Date.parse(active.created_at) : null
+  const hasTranscript = rows.length > 0 || pending.length > 0 || recovered.length > 0
+  const empty = ready && !offline && !hasTranscript
   const position = 'pivot.daily.scroll.' + id
-  // Scroll offsets are relative to the mounted page. Keep its start index
-  // beside the existing tab-local offset, without persisting message bodies.
-  const [reading, setReading] = useState(() => !!tabState.getItem(position))
-  const [restoreStart, clearStart] = useState(() => {
+  const initialRestoreStart = (() => {
     const start = Number(tabState.getItem(position + '.start') ?? -1)
     return Number.isSafeInteger(start) && start >= 0 ? start : undefined
+  })()
+  const [readingHint, setReadingHint] = useState(() => !!tabState.getItem(position))
+  const history = useHistoryWindow(rows, { scope: id, id: message => message.id, follow: !readingHint, restoreStart: initialRestoreStart })
+  const activeStatusKey = activeStatus ? `${activeStatus.phase}:${activeStatus.steps?.length ?? 0}:${activeStatus.thinking?.length ?? 0}` : ''
+  const { scrollerRef, columnRef, reading, rememberPosition, onScroll, jumpToLatest } = useDailyFollowScroll({
+    id, ready, hasTranscript, historyStart: history.start, stream, activeStatusKey,
+    rowCount: rows.length, pendingCount: pending.length, recoveredCount: recovered.length, rows,
   })
-  const history = useHistoryWindow(rows, { scope: id, id: message => message.id, follow: !reading, restoreStart })
+  useEffect(() => { setReadingHint(reading) }, [reading])
   useEffect(() => {
     if (cloud) { setConversationModel(null); return }
     const latest = [...rows].reverse().find(message => message.role === 'user')
@@ -373,26 +405,7 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
     restoredModelTurn.current = latestTurn
     modelSelectionDirty.current = false
   }, [cloud, rows, modelIds.join('\\u0000'), conversationModel])
-  const rememberPosition = (top: number, start: number) => {
-    setReading(true)
-    tabState.setItem(position, String(top))
-    tabState.setItem(position + '.start', String(start))
-  }
-  const forgetPosition = () => {
-    setReading(false)
-    clearStart(undefined)
-    tabState.removeItem(position)
-    tabState.removeItem(position + '.start')
-  }
   const [abandonKeys, setAbandonKeys] = useState<readonly string[] | null>(null)
-  const waiting = pending.some(p => p.accepted)
-  const active = rows.find(m => m.role==='user' && ['processing','pending'].includes(m.status))
-  const stream = active?.turn_id === partial.turn ? partial.text : ''
-  // The durable assistant row can arrive before the stream transport clears its
-  // last chunk. Prefer that row immediately so the transcript never duplicates.
-  const showStream = Boolean(stream && !rows.some(m => m.role === 'assistant' && m.turn_id === partial.turn))
-  const activeStatus = active?.turn_id && liveStatus?.turn_id === active.turn_id ? liveStatus : null
-  const activeStartedAt = active ? Date.parse(active.created_at) : null
   useEffect(() => {
     let alive = true
     let sequence = 0
@@ -437,16 +450,6 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
   }, [id, refreshMarkers])
-  useLayoutEffect(() => {
-    const el = scroller.current
-    if (!el || !ready || (!rows.length && !pending.length && !recovered.length)) return
-    const saved = tabState.getItem(position)
-    if (!reading) el.scrollTop = el.scrollHeight
-    else if (!restored.current && saved) el.scrollTop = Number(saved)
-    restored.current = true
-  },[position,rows,stream,activeStatus,ready,pending.length,recovered.length,reading])
-  const hasTranscript = rows.length > 0 || pending.length > 0 || recovered.length > 0
-  const empty = ready && !offline && !hasTranscript
   useEffect(() => {
     if (!autoConfig || !ready || offline || cloud || hasTranscript) return
     if (sentAutoRev.current === autoConfig.revision) return
@@ -516,12 +519,8 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
       {!cloud && <DailyStarterChips mode={effectiveMode} disabled={offline || !ready}
         onPick={text => { void send(text, [], { titles: [] }, effectiveMode).finally(() => resync.current()) }} />}
     </div> :
-      hasTranscript && <div className="daily-scroll" ref={scroller} data-reading-history={reading || undefined} onScroll={({currentTarget: el}) => {
-        const away = el.scrollHeight-el.scrollTop-el.clientHeight >= 60
-        if (away) rememberPosition(el.scrollTop, history.start)
-        else forgetPosition()
-      }}>
-        <div className="daily-column" data-native-chat-transcript-column="">
+      hasTranscript && <div className="daily-scroll" ref={scrollerRef} data-reading-history={reading || undefined} onScroll={onScroll}>
+        <div className="daily-column" ref={columnRef} data-native-chat-transcript-column="">
           {recovered.length > 0 && <div className="daily-recovery p2p-notice p2p-notice--wait" role="group" aria-label="待核对发送" data-pending-recovery={recovered.length}>
             <div className="daily-recovery__main">
               <StatusDot tone="wait" role="status">有 {recovered.length} 条发送待核对</StatusDot>
@@ -541,25 +540,30 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
               : <p className="daily-recovery__warning" data-abandon-warning>放弃本地跟踪只清理本机待核对标记，不代表服务端未受理，也不会自动重发。</p>}
           </div>}
           <EarlierRows history={history} noun="消息" onOlder={() =>
-            rememberPosition(scroller.current?.scrollTop ?? 0, history.start - history.count)} />
-          {groupDailyTurns(history.shown).map(turn => (
-            <DailyTurnView
-              key={turn.id}
-              turn={turn}
-              cloud={cloud}
-              proposalBusy={proposalBusy}
-              proposalError={proposalError}
-              onApplyProposal={pid => void actOnProposal(pid, 'apply')}
-              onDismissProposal={pid => void actOnProposal(pid, 'dismiss')}
-              onReconcileProposal={(pid, outcome) => void reconcileProposal(pid, outcome)}
-              onReedit={text => drafts.update(id, { text })}
-              onRetry={!cloud ? (text => { void send(text, [], { titles: [] }, effectiveMode, conversationModel).finally(() => resync.current()) }) : undefined}
-            />
-          ))}
+            rememberPosition(scrollerRef.current?.scrollTop ?? 0, history.start - history.count)} />
+          {(() => {
+            const turns = groupDailyTurns(history.shown)
+            return turns.map((turn, idx) => (
+              <DailyTurnView
+                key={turn.id}
+                turn={turn}
+                cloud={cloud}
+                isLatest={idx === turns.length - 1 && !active && !pending.length}
+                disclosures={disclosures}
+                proposalBusy={proposalBusy}
+                proposalError={proposalError}
+                onApplyProposal={pid => void actOnProposal(pid, 'apply')}
+                onDismissProposal={pid => void actOnProposal(pid, 'dismiss')}
+                onReconcileProposal={(pid, outcome) => void reconcileProposal(pid, outcome)}
+                onReedit={text => drafts.update(id, { text })}
+                onRetry={!cloud ? (text => { void send(text, [], { titles: [] }, effectiveMode, conversationModel).finally(() => resync.current()) }) : undefined}
+              />
+            ))
+          })()}
           {active && (active.status === 'processing' || active.status === 'pending') && (
             <DailyLiveActivity status={activeStatus} startedAt={activeStartedAt} hasStreamText={!!stream} offline={offline} />
           )}
-          {showStream && <OrcaMessageRow message={{id:partial.turn,role:'assistant',turnId:partial.turn,
+          {showStream && <OrcaMessageRow hideCopy message={{id:partial.turn,role:'assistant',turnId:partial.turn,
             text:stream,timestamp:0,tools:[]}} streaming />}
           {pending.map(p => <article key={p.client} data-role="user" data-outbox-state={p.accepted ? 'accepted' : 'sending'}>
             <PromptBubble {...p.preview} body={p.text}>
@@ -569,23 +573,26 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
         </div>
       </div>}
     <div className="daily-dock">
-      {reading && !empty && <button type="button" className="p2p-btn p2p-btn--ghost daily-latest" onClick={() => {
-        forgetPosition()
-        history.reset()
-        if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
-      }}><ArrowDown size={13} aria-hidden />回到最新消息</button>}
-      <OrcaComposer composer={{
-        drafts,connected:!offline && ready,transport:api,scope:id,daily:id,turnId:active?.turn_id,
-        modeControl: cloud ? undefined : <DailyModePicker value={effectiveMode} onChange={updateMode} disabled={offline} />,
-        conversationModelControl: cloud ? undefined : <ModelPicker value={conversationModel} models={modelIds} defaultModel={defaultModel} catalogNotice={catalog.notice} onChange={value => { modelSelectionDirty.current = true; setConversationModel(value) }} disabled={offline} />,
-        modePlaceholder: cloud ? undefined : modeMeta.placeholder,
-        modeAriaLabel: cloud ? undefined : (effectiveMode === 'codex' ? '输入任务、命令或配置需求' : effectiveMode === 'chat' ? '输入问题' : effectiveMode === 'plan' ? '输入配置规划需求' : '输入配置指令'),
-      }}
-        working={!!active} onStop={async () => { if (active?.turn_id) await api.stopDaily(id,active.turn_id); resync.current() }}
-        onSend={async (text,handles,preview) => {
-          try { await send(text,handles,preview,effectiveMode,conversationModel) } finally { resync.current() }
-        }}/>
-      {cloud && <small>仅用于问答，不会创建任务或读取工作内容</small>}
+      <div className="daily-dock__inner">
+        {reading && !empty && (
+          <button type="button" className="daily-latest" aria-label="回到最新消息" title="回到最新消息"
+            onClick={() => jumpToLatest(history.reset)}>
+            <ArrowDown size={15} strokeWidth={1.8} aria-hidden />
+          </button>
+        )}
+        <OrcaComposer composer={{
+          drafts,connected:!offline && ready,transport:api,scope:id,daily:id,turnId:active?.turn_id,
+          modeControl: cloud ? undefined : <DailyModePicker value={effectiveMode} onChange={updateMode} disabled={offline} />,
+          conversationModelControl: cloud ? undefined : <ModelPicker value={conversationModel} models={modelIds} defaultModel={defaultModel} catalogNotice={catalog.notice} onChange={value => { modelSelectionDirty.current = true; setConversationModel(value) }} disabled={offline} />,
+          modePlaceholder: cloud ? undefined : modeMeta.placeholder,
+          modeAriaLabel: cloud ? undefined : (effectiveMode === 'codex' ? '输入任务、命令或配置需求' : effectiveMode === 'chat' ? '输入问题' : effectiveMode === 'plan' ? '输入配置规划需求' : '输入配置指令'),
+        }}
+          working={!!active} onStop={async () => { if (active?.turn_id) await api.stopDaily(id,active.turn_id); resync.current() }}
+          onSend={async (text,handles,preview) => {
+            try { await send(text,handles,preview,effectiveMode,conversationModel) } finally { resync.current() }
+          }}/>
+        {cloud && <small>仅用于问答，不会创建任务或读取工作内容</small>}
+      </div>
     </div>
   </div>
 }

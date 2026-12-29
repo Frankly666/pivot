@@ -234,6 +234,8 @@ describe('Intranet Codex Daily & Quick Config', () => {
       expect(host.textContent).toContain('已工作 5 秒')
       expect(host.textContent).toContain('更新 Claude Code 配置')
       expect(host.textContent).not.toContain('先查看档案。')
+      expect(host.querySelector('.orca-message__copy')).toBeNull()
+      expect(host.querySelector('[data-assistant-actions]')!.querySelectorAll('button').length).toBe(2)
       await fire(host.querySelector('[data-daily-turn-fold]')!, 'click')
       expect(host.textContent).toContain('已思考')
       expect(host.textContent).toContain('运行 1 条命令')

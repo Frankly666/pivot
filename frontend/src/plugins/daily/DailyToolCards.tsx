@@ -1,15 +1,15 @@
 import { useId, useState } from 'react'
 import {
   AlertCircle,
+  AlertTriangle,
   Check,
-  ChevronDown,
   ChevronRight,
   FileEdit,
   FileText,
   FolderOpen,
   ListTodo,
   Search,
-  Terminal,
+  SquareTerminal,
 } from 'lucide-react'
 import type { ToolRunItem, ToolRunsBlock } from '../../contracts/daily'
 import { CopyButton } from '../../features/mission/CopyButton'
@@ -21,7 +21,7 @@ function formatDuration(ms?: number): string | null {
 
 function itemIcon(kind: ToolRunItem['kind']) {
   switch (kind) {
-    case 'command': return Terminal
+    case 'command': return SquareTerminal
     case 'read_file': return FileText
     case 'write_file': return FileEdit
     case 'list_files': return FolderOpen
@@ -42,11 +42,11 @@ function ToolRunEntry({ item }: { readonly item: ToolRunItem }) {
     <li className="daily-tool" data-tool-kind={item.kind} data-tool-ok={item.ok ? 'true' : 'false'}>
       <div className="daily-tool__head">
         <span className="daily-tool__status" aria-hidden>
-          {item.ok ? <Check size={12} /> : <AlertCircle size={12} />}
+          {item.ok ? <Check size={12} strokeWidth={2} /> : <AlertCircle size={12} strokeWidth={2} />}
         </span>
-        <Icon size={12} className="daily-tool__icon" aria-hidden />
+        <Icon size={13} strokeWidth={1.65} className="daily-tool__icon" aria-hidden />
         {isCommand && item.command ? (
-          <code className="daily-tool__cmd">$ {item.command}</code>
+          <code className="daily-tool__cmd" title={item.cwd ? `${item.command} (${item.cwd})` : item.command}>$ {item.command}</code>
         ) : (
           <span className="daily-tool__label">{item.label}</span>
         )}
@@ -57,26 +57,29 @@ function ToolRunEntry({ item }: { readonly item: ToolRunItem }) {
           <span className="daily-tool__meta">{item.summary}</span>
         )}
         {dur && <span className="daily-tool__meta">{dur}</span>}
-        {isCommand && item.command && (
-          <CopyButton text={item.command} label="复制命令" />
-        )}
-        {hasOutput && (
-          <button
-            type="button"
-            className="daily-tool__toggle"
-            aria-expanded={showOut}
-            aria-controls={outId}
-            onClick={() => setShowOut(v => !v)}
-          >
-            {showOut ? '收起输出' : '查看输出'}
-          </button>
-        )}
+        <span className="daily-tool__actions">
+          {isCommand && item.command && (
+            <CopyButton className="daily-tool__copy" text={item.command} label="复制命令" />
+          )}
+          {hasOutput && (
+            <button
+              type="button"
+              className="daily-tool__toggle"
+              aria-expanded={showOut}
+              aria-controls={outId}
+              onClick={() => setShowOut(v => !v)}
+            >
+              <span>{showOut ? '收起输出' : '查看输出'}</span>
+              <ChevronRight size={12} aria-hidden className={`daily-disclosure-caret${showOut ? ' is-open' : ''}`} />
+            </button>
+          )}
+        </span>
       </div>
-      {isCommand && item.cwd && (
-        <div className="daily-tool__cwd">{item.cwd}</div>
-      )}
       {hasOutput && showOut && (
-        <pre id={outId} className="daily-tool__out">{item.output}</pre>
+        <pre id={outId} className="daily-tool__out">
+          {isCommand && item.cwd && <span className="daily-tool__cwd">{item.cwd}{'\n'}</span>}
+          {item.output}
+        </pre>
       )}
     </li>
   )
@@ -119,12 +122,15 @@ export function ToolRunsRow({ block }: { readonly block: ToolRunsBlock }) {
         aria-controls={listId}
         onClick={() => setOpen(v => !v)}
       >
-        <Terminal size={12} aria-hidden />
+        <SquareTerminal size={14} strokeWidth={1.65} aria-hidden />
         <span>
           {hasErrors ? `${headline}（含失败）` : headline}
           {totalDur ? ` · ${totalDur}` : ''}
         </span>
-        {open ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
+        {hasErrors
+          ? <AlertTriangle size={13} aria-hidden className="daily-tools__warn" />
+          : <Check size={13} aria-hidden className="daily-tools__ok" />}
+        <ChevronRight size={14} aria-hidden className={`daily-disclosure-caret${open ? ' is-open' : ''}`} />
       </button>
       {open && (
         <ul id={listId} className="daily-tools__list">

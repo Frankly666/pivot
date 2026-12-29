@@ -84,12 +84,13 @@ export interface OrcaChatHostProps {
   readonly layout?: 'float' | 'dock'
   readonly desktop?: boolean
   readonly boardFilter?: string
+  readonly sidebarCollapsed?: boolean
 }
 
 export function OrcaChatHost({
   runResultAction,
   state, transport, workLookupActivity, turnStatus, onSend, onAction, onOpenExecutors, onClose, onStop, onReconnect, selectedItem, onClearSelection, children,
-  layout = 'dock', globalOpen = false, onOpenTask, savePreference, todos, desktop, boardFilter = 'all',
+  layout = 'dock', globalOpen = false, onOpenTask, savePreference, todos, desktop, boardFilter = 'all', sidebarCollapsed = false,
 }: OrcaChatHostProps) {
   const [drafts] = useState(createChatDrafts)
   const [saving, setSaving] = useState(false)
@@ -473,6 +474,7 @@ export function OrcaChatHost({
     <div ref={rootRef} data-peek-open={open || undefined} data-peek-layout={layout}
       data-drawer-mode={drawerMode} data-drawer-active={drawerMode}
       data-board-filter={boardFilter} data-desktop-board={desktop ? '' : undefined}
+      data-sidebar-collapsed={sidebarCollapsed ? 'true' : undefined}
       data-task-board-docked={selectedItem && side !== 'terminal' && side !== 'diff' && layout === 'dock' ? '' : undefined}
       className="group/peek pivot-workspace flex min-h-0 flex-1 flex-row">
       <div data-peek-content="" inert={open && layout === 'float'}>

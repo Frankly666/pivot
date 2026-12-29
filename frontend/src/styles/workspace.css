@@ -1,5 +1,6 @@
 /* Overlay the conversation without resizing the board or its sidebar. */
 .pivot-workspace { --workspace-sidebar: clamp(200px, 16vw, 252px); --chat-width: clamp(380px, calc(38vw - 24px), 680px); min-width: 0; }
+.pivot-workspace[data-sidebar-collapsed='true'] { --workspace-sidebar: 0px; }
 @media (min-width: 768px) {
   /* A scrollable tail outside the tracks lets even the last column clear the panel. */
   .pivot-workspace[data-peek-open] .board::after {
@@ -12,7 +13,7 @@
   color: var(--text-primary); border: 1px solid var(--p2-edge-subtle, var(--ds-border)); box-shadow: var(--p2-popup-shadow, var(--shadow-card));
 }
 .pivot-workspace [data-native-chat-root] { min-height: 0; flex: 1 1 0%; }
-.pivot-workspace .mc-panel { width: var(--workspace-sidebar); }
+.pivot-workspace .mc-panel:not([data-state='collapsed']) { width: var(--workspace-sidebar); }
 .pivot-capacity, .pivot-warning { font-size: 12px; color: var(--ds-muted-foreground); padding: 4px 8px; }
 .pivot-attach, .pivot-attachment { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px; border-radius: 8px; }
 .pivot-attach:hover, .pivot-attachment { background: var(--surface-inset); }

@@ -6,8 +6,22 @@
   --card-edge: var(--p2-border, #e3e4e3);
 }
 @media (min-width: 1151px) {
-  .pivot-workspace[data-desktop-board] { --workspace-sidebar: 240px; }
-  .pivot-workspace [data-desktop-board] .mc-panel { width: 240px; }
+  .pivot-workspace[data-desktop-board]:not([data-sidebar-collapsed='true']) { --workspace-sidebar: 240px; }
+  .pivot-workspace [data-desktop-board] .mc-panel:not([data-state='collapsed']) { width: 240px; }
+}
+.pivot-workspace [data-desktop-board] .mc-panel[data-state='collapsed'],
+.pivot-workspace .mc-panel[data-state='collapsed'] {
+  width: 0;
+  min-width: 0;
+  flex: 0 0 0px;
+  padding: 0;
+  border-right-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.pivot-workspace[data-sidebar-collapsed='true'] [data-desktop-board] .board {
+  --desktop-board-lane-max: 360px;
 }
 .pivot-workspace [data-desktop-board] .mc-panel__header {
   height: 54px;
@@ -27,13 +41,13 @@
 .pivot-workspace [data-desktop-board] :is(.board-filter, [data-mobile-search]):active { transform: scale(0.96); }
 .sa41-shell [data-desktop-board] .mc-page-header [data-mc=display-trigger] .mc-wide-glyph { display: block; }
 .sa41-shell [data-desktop-board] .mc-page-header [data-mc=display-trigger] .mc-touch-glyph { display: none; }
-.pivot-workspace [data-desktop-board] .mc-page-header__tools .mc-page-header__icon:last-child {
-  background: var(--p2-cta-bg, var(--p2-primary)); color: var(--p2-cta-ink, var(--p2-on-primary)); height: 32px; border-radius: 9px;
-  margin-left: 10px; padding-inline: 12px; font-weight: 540;
-  box-shadow: var(--p2-cta-shadow, none);
+.pivot-workspace [data-desktop-board] .mc-page-header__tools .mc-page-header__icon {
+  height: 32px; min-width: 32px; padding: 0; border-radius: 8px;
+  color: var(--p2-icon); background: transparent;
 }
-.pivot-workspace [data-desktop-board] .mc-page-header__tools .mc-page-header__icon:last-child:hover {
-  background: var(--p2-cta-hover, color-mix(in srgb, var(--p2-primary) 85%, var(--p2-surface)));
+.pivot-workspace [data-desktop-board] .mc-page-header__tools .mc-page-header__icon:hover,
+.pivot-workspace [data-desktop-board] .mc-page-header__tools .mc-page-header__icon[aria-expanded='true'] {
+  background: var(--p2-tonal, var(--p2-hover)); color: var(--p2-ink);
 }
 
 /* Four fluid tracks. The drawer can still scroll the board horizontally to

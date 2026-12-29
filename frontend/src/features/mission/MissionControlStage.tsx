@@ -455,7 +455,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
         onCloseMobile={panel.dismiss}
         connected={view.connected}
         initialLoading={initialSnapshot === 'loading'}
-        onSendMessage={effectiveSidebarVisible ? undefined : dispatch.sendMessage}
+        onSendMessage={sidebarVisible ? undefined : dispatch.sendMessage}
         items={view.items}
         counts={boardCounts}
         projection={proj}
@@ -653,7 +653,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
             </BoardTransitions>
           </div>
         </div>
-        {effectiveSidebarVisible && dispatch.sendMessage && (
+        {sidebarVisible && dispatch.sendMessage && (
           <div className="board-float-dispatch" data-float-dispatch>
             <QuickDispatch
               compact
@@ -726,6 +726,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
       state={view}
       desktop={desktop}
       boardFilter={filter ?? 'all'}
+      sidebarCollapsed={sidebarVisible && sidebarCollapsed}
       globalOpen={globalDrawerOpen}
       layout={isCompact ? 'float' : 'dock'}
       onOpenExecutors={mission && (() => mission.onOpenSettingsPane('executors'))}

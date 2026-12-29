@@ -556,6 +556,11 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
                       if (event.key === 'Escape') { event.preventDefault(); setSlashDismissed(true); return }
                       if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); selectSlash(slashOptions[activeSlash]!.insert); return }
                     }
+                    if (composer?.daily && working && onStop && event.key === 'Escape' && !slashOptions.length && !event.nativeEvent.isComposing && !composing.current && !event.defaultPrevented) {
+                      event.preventDefault()
+                      void stop()
+                      return
+                    }
                     if (isPlainEnterSubmit({
                       key: event.key,
                       shiftKey: event.shiftKey,

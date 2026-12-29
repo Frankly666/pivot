@@ -441,13 +441,13 @@
 :root[data-material] .daily .native-chat-composer-card {
   background: var(--p2-surface);
   border: 1px solid var(--p2-border);
-  border-radius: 16px;
-  box-shadow: 0 2px 14px color-mix(in srgb, var(--p2-ink) 6%, transparent);
+  border-radius: 18px;
+  box-shadow: var(--p2-card-shadow);
   transition: border-color 150ms var(--p2-ease);
 }
 :root[data-material] .daily .native-chat-composer-card:focus-within {
   border-color: var(--p2-focus-edge, var(--p2-border));
-  box-shadow: 0 4px 20px color-mix(in srgb, var(--p2-ink) 9%, transparent);
+  box-shadow: var(--p2-card-shadow);
 }
 
 /* Amie signature rounded-square cerulean send button across Daily and Orca composers. */
@@ -578,7 +578,7 @@
   }
   :root[data-material] .daily .native-chat-composer-card:has(textarea[data-native-chat-composer-input]:focus) {
     border-color: var(--p2-focus-edge, var(--p2-border));
-    box-shadow: 0 4px 20px color-mix(in srgb, var(--p2-ink) 9%, transparent);
+    box-shadow: var(--p2-card-shadow);
   }
 }
 :root [data-mc="global-super-agent-drawer"] textarea[data-mc="comment-composer-input"]:is(:focus, :focus-visible),
@@ -804,6 +804,9 @@
     background: var(--p2-sheet);
     box-shadow: var(--p2-sheet-shadow);
     overflow: hidden;
+  }
+  :root[data-material] .pivot-workspace[data-sidebar-collapsed='true'] .mission-page {
+    margin-left: 6px;
   }
   :root[data-material] .pivot-workspace [data-orca-chat-panel][data-right-drawer='global'] [data-orca-chat] {
     --chat-canvas: var(--p2-sheet);

@@ -108,13 +108,14 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
  * image/text attachments or long-prompt fold state, so those wrappers draw
  * their `children` as Orca does when nothing folds. */
 export function OrcaMessageRow({
-  message, conclusion, artifactCount = 0, onOpenDeliverables, streaming = false,
+  message, conclusion, artifactCount = 0, onOpenDeliverables, streaming = false, hideCopy = false,
 }: {
   readonly message: OrcaChatMessage
   readonly conclusion?: 'delivered' | 'reply'
   readonly artifactCount?: number
   readonly onOpenDeliverables?: () => void
   readonly streaming?: boolean
+  readonly hideCopy?: boolean
 }) {
   const event = message.event
   if (event) {
@@ -214,7 +215,7 @@ export function OrcaMessageRow({
       <div className="native-chat-markdown text-sm break-words">
         <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
       </div>
-      {!streaming && message.text.trim() && <CopyButton className="orca-message__copy" text={message.text} label="复制回答" copiedLabel="已复制回答" />}
+      {!streaming && !hideCopy && message.text.trim() && <CopyButton className="orca-message__copy" text={message.text} label="复制回答" copiedLabel="已复制回答" />}
       {streaming && <span className="orca-message__cursor" aria-hidden="true" />}
     </div>
   )
