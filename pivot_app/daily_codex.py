@@ -36,46 +36,23 @@ _MODEL_OUT_LIMIT, _BLOCK_OUT_LIMIT = 12_000, 4_000
 
 class RunCommandInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    command: str = Field(min_length=1, max_length=2000)
-    cwd: str = Field(default="", max_length=500)
-    timeout_s: int = Field(default=30, ge=1, le=120)
-
-
+    command: str = Field(min_length=1, max_length=2000); cwd: str = Field(default="", max_length=500); timeout_s: int = Field(default=30, ge=1, le=120)
 class ReadFileInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    path: str = Field(min_length=1, max_length=500)
-    start_line: int = Field(default=1, ge=1)
-    end_line: int = Field(default=200, ge=1, le=1000)
-
-
+    path: str = Field(min_length=1, max_length=500); start_line: int = Field(default=1, ge=1); end_line: int = Field(default=200, ge=1, le=1000)
 class WriteFileInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    path: str = Field(min_length=1, max_length=500)
-    content: str = Field(max_length=512_000)
-    mode: Literal["overwrite", "append"] = "overwrite"
-
-
+    path: str = Field(min_length=1, max_length=500); content: str = Field(max_length=512_000); mode: Literal["overwrite", "append"] = "overwrite"
 class ListFilesInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    path: str = Field(default=".", max_length=500)
-    pattern: str = Field(default="*", max_length=120)
-    max_entries: int = Field(default=80, ge=1, le=200)
-
-
+    path: str = Field(default=".", max_length=500); pattern: str = Field(default="*", max_length=120); max_entries: int = Field(default=80, ge=1, le=200)
 class SearchFilesInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    query: str = Field(min_length=1, max_length=200)
-    path: str = Field(default=".", max_length=500)
-    max_matches: int = Field(default=40, ge=1, le=100)
-
-
+    query: str = Field(min_length=1, max_length=200); path: str = Field(default=".", max_length=500); max_matches: int = Field(default=40, ge=1, le=100)
 class ManageTasksInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["list", "create"]
-    title: str = Field(default="", max_length=200)
-    goal: str = Field(default="", max_length=4000)
-    plugin: str = Field(default="", max_length=80)
-    limit: int = Field(default=12, ge=1, le=30)
+    action: Literal["list", "create"]; title: str = Field(default="", max_length=200); goal: str = Field(default="", max_length=4000)
+    plugin: str = Field(default="", max_length=80); limit: int = Field(default=12, ge=1, le=30)
 
 
 def resolve_workspace(settings: Any) -> Path:
@@ -119,7 +96,22 @@ def _sanitized_env(workspace: Path) -> dict[str, str]:
 
 
 def _clip(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[:limit] + f"\n…（已截断，共 {len(text)} 字符）"
+    if len(text) <= limit: return text
+    suffix = f"\n…（已截断，共 {len(text)} 字符）"
+    return text[:max(0, limit - len(suffix))] + suffix
+
+
+def _fit_daily_blocks(blocks: list[dict[str, Any]], budget: int = 48_000) -> list[dict[str, Any]]:
+    if len(json.dumps(blocks, ensure_ascii=False)) <= budget: return blocks
+    current = list(blocks)
+    for cap in (1_200, 400, 160):
+        current = [
+            {**b, "items": [{**it, "output": _clip(it["output"], cap)} if isinstance(it.get("output"), str) else dict(it) for it in b["items"]]}
+            if b.get("kind") == "tool_runs" and isinstance(b.get("items"), list) else b for b in current
+        ]
+        if len(json.dumps(current, ensure_ascii=False)) <= budget: return current
+    return [{**b, "items": [{k: v for k, v in it.items() if k != "output"} for it in b["items"]]}
+            if b.get("kind") == "tool_runs" and isinstance(b.get("items"), list) else b for b in current]
 
 
 def _record(runs: list[dict[str, Any]], kind: str, label: str, ok: bool, started: float, **fields: Any) -> None:
@@ -450,6 +442,6 @@ async def answer_codex(runner: Any, message: Any, stream: Any, owner: str, attem
         "".join(parts).strip() or ("已生成配置变更卡，请核对后点击「应用变更」。" if proposals else "已完成操作，详情见上方记录。" if runs else "已完成检查。")
     )
     meta = [{"kind": "turn_meta", "worked_seconds": max(0, int(time.monotonic() - started_at))}]
-    blocks = meta + ([{"kind": "tool_runs", "items": runs}] if runs else []) + ([{"kind": "config_trace", "items": traces}] if traces else []) + proposals
+    blocks = _fit_daily_blocks(meta + ([{"kind": "tool_runs", "items": runs}] if runs else []) + ([{"kind": "config_trace", "items": traces}] if traces else []) + proposals)
     reasoning = {"kind": "reasoning", "text": "".join(live.thinking), "duration_ms": live.duration_ms} if live.thinking else None
     return TurnCommit(message.turn_id, owner, attempt, reply, tool_calls=audit, daily_blocks=blocks), usage, reasoning

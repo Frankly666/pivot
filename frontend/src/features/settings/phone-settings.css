@@ -87,6 +87,8 @@
   [data-mc='settings'] .settings-page__mobile-select {
     width: 100%;
     min-width: 0;
+  }
+  [data-mc='settings'] .settings-page__mobile-select .csel-trigger {
     padding: 0 14px;
     border-radius: 999px;
     border-color: var(--p2-dock-rim, var(--ds-border));

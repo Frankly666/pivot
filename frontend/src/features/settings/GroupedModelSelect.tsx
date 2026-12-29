@@ -60,6 +60,7 @@ export function GroupedModelSelect({
   const [query, setQuery] = useState('')
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const [pos, setPos] = useState<{ left: number; top: number; width: number; maxHeight: number; ox: string; oy: string } | null>(null)
+  const [portalHost, setPortalHost] = useState<HTMLElement | null>(null)
 
   const grouped = useMemo(() => groupModelsByProvider(models, role), [models, role])
   const needle = query.trim().toLowerCase()
@@ -93,6 +94,7 @@ export function GroupedModelSelect({
 
   useLayoutEffect(() => {
     if (!open) return
+    setPortalHost(triggerRef.current?.closest('dialog') ?? (typeof document !== 'undefined' ? document.body : null))
     const measure = () => {
       const rect = triggerRef.current?.getBoundingClientRect()
       if (!rect) return
@@ -234,8 +236,8 @@ export function GroupedModelSelect({
         ref={triggerRef}
         type="button"
         className="gms-trigger"
-        disabled={disabled || !models.length}
         aria-label={ariaLabel}
+        disabled={disabled || !models.length}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
@@ -246,20 +248,22 @@ export function GroupedModelSelect({
         {triggerFlash && <span className="gms-badge gms-badge--flash">Flash</span>}
         <ChevronDown size={14} className="gms-trigger__chevron" aria-hidden="true" />
       </button>
-      <select
-        id={id}
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden="true"
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.currentTarget.value)}
-      >
-        <option value="">{placeholder}</option>
-        {models.map((modelId) => <option key={modelId} value={modelId}>{modelId}</option>)}
-      </select>
-      {popover && typeof document !== 'undefined' && document.body && import.meta.env.MODE !== 'test'
-        ? createPortal(popover, document.body)
+      {id && (
+        <select
+          id={id}
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+          value={value}
+          disabled={disabled}
+          onChange={(e) => onChange(e.currentTarget.value)}
+        >
+          <option value="">{placeholder}</option>
+          {models.map((modelId) => <option key={modelId} value={modelId}>{modelId}</option>)}
+        </select>
+      )}
+      {popover && portalHost && import.meta.env.MODE !== 'test'
+        ? createPortal(popover, portalHost)
         : popover}
     </div>
   )

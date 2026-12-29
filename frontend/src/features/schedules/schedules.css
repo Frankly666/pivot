@@ -511,7 +511,7 @@
   border: 0;
 }
 .sc-fields:disabled { opacity: 0.65; }
-.sc-fields label {
+.sc-fields :is(label, .sc-field) {
   display: grid;
   gap: 5px;
   min-width: 0;
@@ -519,7 +519,7 @@
   font-size: 12px;
   font-weight: 500;
 }
-.sc-fields label > * { font-weight: 400; }
+.sc-fields :is(label, .sc-field) > * { font-weight: 400; }
 .sc-fields textarea { resize: none; min-height: 76px; }
 .sc-fields > p { color: var(--p2-muted); font-size: 12px; line-height: 1.6; }
 .sc-fields > p[role='alert'] { color: var(--p2-danger); font-size: 13px; }

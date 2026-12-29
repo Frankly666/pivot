@@ -9,8 +9,8 @@ import { ArrowLeft, ChevronRight, Loader2, RefreshCw, Search, SlidersHorizontal,
 import './phone-settings.css'
 import './selection-controls.css'
 import './settings-shell.css'
-import { AppearanceSelect } from './appearanceControls'
-import { buildModelOptions } from './modelOptionGroups'
+import { GroupedModelSelect } from './GroupedModelSelect'
+import { CraftSelect } from '../../ui/CraftSelect'
 import { preloadSettingsPane } from '../../registry/plugins'
 import { useSettingsPanes } from '../../registry/settings'
 import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
@@ -39,12 +39,12 @@ function modelLabel(id: string) {
 function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispatch'>) {
   const model = selectedModel('main', view.settings, view.preferences)
   const catalog = composerModelView(view.settings)
-  const options = useMemo(() => buildModelOptions(catalog.models.map(({ id }) => id)), [catalog.models])
+  const modelIds = useMemo(() => [...new Set(catalog.models.map(({ id }) => id).filter(Boolean))], [catalog.models])
   const [request, setRequest] = useState<RequestState | null>(null)
   const inFlight = useRef(false)
   const statusId = useId()
   const busy = request?.phase === 'refreshing' || request?.phase === 'saving'
-  const canSave = (id: string) => id !== model && options.some((entry) => entry.value === id)
+  const canSave = (id: string) => id !== model && modelIds.includes(id)
 
   async function update(id?: string) {
     if (inFlight.current || (id && !canSave(id))) return
@@ -70,7 +70,7 @@ function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispa
     : failed ? `${request.model ? '保存' : '刷新'}失败：${request.message}`
     : request?.phase === 'saved' && request.model === model ? '已保存，下一轮对话生效。'
     : catalog.state === 'unverified' && view.settings ? '模型目录尚未验证，请先刷新目录。'
-    : catalog.notice ?? (model && !options.some(entry => entry.value === model)
+    : catalog.notice ?? (model && !modelIds.includes(model)
       ? '已保存的模型不在当前目录中，请重新选择。' : '选择后自动保存，下一轮对话生效。')
 
   return (
@@ -91,9 +91,9 @@ function MainBrainModelRow({ view, dispatch }: Pick<ScreenProps, 'view' | 'dispa
         </button>
       </div>
       <div className="brain-card__control" data-settings-anchor="model">
-        <AppearanceSelect ariaLabel="主脑模型" describedBy={statusId} value={model} searchable searchPlaceholder="搜索模型…"
-          placeholder={model ? modelLabel(model) : '未选择模型'} disabled={!options.length} busy={busy}
-          options={options} minMenuWidth={310} onChange={(value) => void update(value)} />
+        <GroupedModelSelect role="super-agent" ariaLabel="主脑模型" value={model}
+          placeholder={model ? modelLabel(model) : '未选择模型'} disabled={!modelIds.length || busy}
+          models={modelIds} onChange={(value) => void update(value)} />
         <div className="brain-card__feedback">
           <span id={statusId} className="p2-field-feedback" data-tone={failed ? 'danger' : request?.phase === 'saved' ? 'ok' : 'neutral'}
             role={failed ? 'alert' : 'status'}>
@@ -211,23 +211,18 @@ export default function SettingsPage({
           </button>
         </div>
 
-        {/* Multica: mobile <select> nav (md:hidden) */}
+        {/* Multica: mobile custom nav (md:hidden) */}
         <div className="settings-page__mobile-nav p2-settings__mobile-nav">
           <label className="sr-only" htmlFor="settings-navigation">前往设置页面</label>
-          <select
+          <CraftSelect
             id="settings-navigation"
             className="settings-page__mobile-select"
+            ariaLabel="前往设置页面"
             value={current?.id ?? ''}
-            onChange={(event) => openPane(event.target.value)}
-          >
-            {groups.map((group) => (
-              <optgroup key={group.id} label={group.label}>
-                {group.entries.map((entry) => (
-                  <option key={entry.id} value={entry.id}>{entry.title}</option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+            options={groups.flatMap((group) =>
+              group.entries.map((entry) => ({ value: entry.id, label: entry.title, group: group.label })))}
+            onChange={(next) => openPane(next)}
+          />
         </div>
 
         {/* Multica: desktop search h-8 */}

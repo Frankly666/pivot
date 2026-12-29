@@ -31,7 +31,20 @@ _REDACT_PATTERN = re.compile(
     r"\bcookie\s*[:=]\s*\S+|\bsk-[A-Za-z0-9_-]{16,}\b|\bgh[pousr]_[A-Za-z0-9]{20,}\b",
     re.I,
 )
+_PRIVATE_KEY_BLOCK_RE = re.compile(
+    r"-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]*?(?:-----END (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----|(?:\r?\n|$))"
+)
+_AWS_KEY_RE = re.compile(r"\bAKIA[0-9A-Z]{16}\b")
+_SENSITIVE_ENV_RE = re.compile(
+    r"^([ \t]*(?:export[ \t]+)?[A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASS|PWD|AUTH|COOKIE|CREDENTIAL|PRIVATE)[A-Z0-9_]*[ \t]*=[ \t]*)\S[^\r\n]*",
+    re.I | re.M,
+)
 _FAST_MISS = object()
+def _scrub_credentials(value: str) -> str:
+    value = _PRIVATE_KEY_BLOCK_RE.sub(_REDACTED, value)
+    value = _AWS_KEY_RE.sub(_REDACTED, value)
+    value = _SENSITIVE_ENV_RE.sub(r"\1" + _REDACTED, value)
+    return _REDACT_PATTERN.sub(_REDACTED, value)
 class RedactionError(ValueError):
     def __init__(self, reason: str) -> None:
         super().__init__(f"redaction_failed:{reason}")
@@ -42,18 +55,20 @@ class RedactionError(ValueError):
             self.args = (f"redaction_failed:{self.reason}",)
 def has_credential(value: str) -> bool:
     return any(pattern.search(value) for _name, pattern in _PATTERNS if _name != "source_file")
-def redact_text(value: str, *, field: str = "text", max_chars: int = MAX_TEXT_CHARS) -> str:
+def redact_text(value: str, *, field: str = "text", max_chars: int = MAX_TEXT_CHARS, allow_code: bool = False) -> str:
     if not _PATTERNS or len(_PATTERNS) < 10:
         raise RedactionError("rules_missing")
     if not isinstance(value, str):
         raise RedactionError(f"{field}:not_a_string")
-    return _clean_string(value, field, max_chars)
-def _clean_string(value: str, field: str, max_chars: int = MAX_TEXT_CHARS) -> str:
+    return _clean_string(value, field, max_chars, allow_code=allow_code)
+def _clean_string(value: str, field: str, max_chars: int = MAX_TEXT_CHARS, *, allow_code: bool = False) -> str:
     if len(value) > max_chars:
         raise RedactionError(f"{field}:too_long")
     low = value.lower()
     if not any(token in low for token in ("=", "sk-", "akia", "pass", "token", "secret", "key", "bearer", "auth", "cookie", "pwd", "otp", "验证码", "begin", "gh", "<?php", "import ", "from ", "def ")):
         return value
+    if allow_code:
+        return _scrub_credentials(value)
     for (name, pattern) in _PATTERNS:
         if name not in {"private_key", "env_block", "source_file", "aws_key"}:
             continue
@@ -62,11 +77,11 @@ def _clean_string(value: str, field: str, max_chars: int = MAX_TEXT_CHARS) -> st
     return _REDACT_PATTERN.sub(_REDACTED, value)
 def redact_summary(value: str, *, field: str = "summary") -> str:
     return redact_text(value, field=field, max_chars=MAX_SUMMARY_CHARS)
-def redact_json(value: Any, *, field: str = "payload") -> Any:
-    return _clean_json(value, field)[0]
-def _clean_json(value: Any, field: str) -> tuple[Any, int]:
+def redact_json(value: Any, *, field: str = "payload", allow_code: bool = False, max_text_chars: int = MAX_TEXT_CHARS) -> Any:
+    return _clean_json(value, field, allow_code=allow_code, max_text_chars=max_text_chars)[0]
+def _clean_json(value: Any, field: str, *, allow_code: bool = False, max_text_chars: int = MAX_TEXT_CHARS) -> tuple[Any, int]:
     if isinstance(value, str):
-        cleaned = _clean_string(value, field)
+        cleaned = _clean_string(value, field, max_text_chars, allow_code=allow_code)
         return cleaned, len(cleaned) * 2 + 2
     if value is None or isinstance(value, (bool, int, float)):
         return value, 24
@@ -76,7 +91,7 @@ def _clean_json(value: Any, field: str) -> tuple[Any, int]:
         out = []
         bound = 2
         for item in value:
-            cleaned, item_bound = _clean_json(item, field)
+            cleaned, item_bound = _clean_json(item, field, allow_code=allow_code, max_text_chars=max_text_chars)
             out.append(cleaned)
             bound += item_bound + 1
         return out, bound
@@ -88,10 +103,10 @@ def _clean_json(value: Any, field: str) -> tuple[Any, int]:
                 raise RedactionError(f"{field}:invalid_key")
             try:
                 if isinstance(item, str):
-                    cleaned = _clean_string(item, field)
+                    cleaned = _clean_string(item, field, max_text_chars, allow_code=allow_code)
                     item_bound = len(cleaned) * 2 + 2
                 else:
-                    cleaned, item_bound = _clean_json(item, field)
+                    cleaned, item_bound = _clean_json(item, field, allow_code=allow_code, max_text_chars=max_text_chars)
             except RedactionError as exc:
                 exc.prepend_field(field, key)
                 raise
@@ -99,11 +114,11 @@ def _clean_json(value: Any, field: str) -> tuple[Any, int]:
             bound += len(key) * 2 + 4 + item_bound
         return out, bound
     raise RedactionError(f"{field}:unsupported_type:{type(value).__name__}")
-def redact_payload(value: Any, *, field: str = "payload", max_chars: int = MAX_JSON_CHARS) -> Any:
-    fast = _fast_clean_payload(value, max_chars)
+def redact_payload(value: Any, *, field: str = "payload", max_chars: int = MAX_JSON_CHARS, allow_code: bool = False, max_text_chars: int = MAX_TEXT_CHARS) -> Any:
+    fast = _fast_clean_payload(value, max_chars) if max_text_chars == MAX_TEXT_CHARS else _FAST_MISS
     if fast is not _FAST_MISS:
         return fast
-    cleaned, bound = _clean_json(value, field)
+    cleaned, bound = _clean_json(value, field, allow_code=allow_code, max_text_chars=max_text_chars)
     if bound > max_chars:
         encoded = json.dumps(cleaned, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
         if len(encoded) <= max_chars:

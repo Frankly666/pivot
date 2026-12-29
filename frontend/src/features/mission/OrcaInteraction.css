@@ -632,14 +632,16 @@
 @media (max-width: 520px) { .mop__grid { grid-template-columns: 1fr; } }
 .mop__field { display: grid; gap: 4px; color: var(--p2-muted); font-size: 11.5px; }
 .mop__select {
-  appearance: none; -webkit-appearance: none;
-  width: 100%; height: 32px; padding: 0 28px 0 9px; border: 1px solid var(--p2-field-edge, var(--p2-border));
-  border-radius: 9px; background-color: color-mix(in srgb, var(--p2-surface) 82%, transparent);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat; background-position: right 8px center; background-size: 13px 13px;
-  color: var(--p2-ink); font-size: 12.5px; cursor: pointer;
+  width: 100%;
+  min-width: 0;
 }
-.mop__select:focus-visible { outline: none; border-color: var(--p2-focus-edge); box-shadow: 0 0 0 2px color-mix(in srgb, var(--p2-ring) 18%, transparent); }
+.mop__select .csel-trigger {
+  height: 32px;
+  padding: 0 9px;
+  border-color: var(--p2-field-edge, var(--p2-border));
+  background: color-mix(in srgb, var(--p2-surface) 82%, transparent);
+  font-size: 12.5px;
+}
 .mop__pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .mop__pill {
   height: 28px; padding: 0 10px; border: 1px solid var(--p2-border); border-radius: 999px;

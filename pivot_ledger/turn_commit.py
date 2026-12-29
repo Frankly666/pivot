@@ -190,7 +190,8 @@ def commit_turn(db: Session, plan: TurnCommit) -> TurnPublication:
         message.status = 'aborted'
         return _stopped(message)
     _validate_daily(message, plan)
-    reply, out, followers, card = ( redact_text(plan.reply or '(已处理)', field='turn.text', max_chars=32000 if message.session_id.startswith('daily:') else 4000),
+    is_daily = message.session_id.startswith('daily:')
+    reply, out, followers, card = ( redact_text(plan.reply or '(已处理)', field='turn.text', max_chars=32000 if is_daily else 4000, allow_code=is_daily),
         TurnPublication(status='failed' if plan.failed else 'done', messages=[]), list(db.scalars(select(S.Message).where(
             S.Message.id.in_(plan.batch), S.Message.session_id == message.session_id, S.Message.task_id == message.task_id, S.Message.status == 'pending',
         ).order_by(S.Message.created_at, S.Message.id).with_for_update())) if plan.batch else [],
@@ -231,7 +232,8 @@ def _publish_commit(db, message, followers, plan, out, card, reply):
     if not plan.failed and (not card) and (not message.session_id.startswith('daily:')):
         _close_earlier_session_clarify(db, message, opened, out)
     blocks = _assistant_task_ref_blocks(message, out.task_ids)
-    blocks = [*blocks, *redact_payload(plan.daily_blocks, field='turn.daily_blocks')] if plan.daily_blocks else blocks
+    is_daily = message.session_id.startswith('daily:')
+    blocks = [*blocks, *redact_payload(plan.daily_blocks, field='turn.daily_blocks', max_chars=64000 if is_daily else 16000, allow_code=is_daily, max_text_chars=8000 if is_daily else 4000)] if plan.daily_blocks else blocks
     blocks = [dict(plan.reasoning), *blocks] if getattr(plan, 'reasoning', None) is not None else blocks
     message.consumed_by_turn_id = plan.turn_id
     assistant = S.Message( task_id=message.task_id, id=f'msg_{uuid.uuid4().hex[:16]}', session_id=message.session_id, channel=message.channel,

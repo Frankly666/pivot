@@ -10,6 +10,8 @@ import { AgentCurveLoader, buildCurveSamples } from '../src/ui/AgentCurveLoader'
 import { clampThumbSize } from '../src/ui/OverlayScrollbar'
 import { groupModelsByProvider } from '../src/features/settings/modelOptionGroups'
 import { GroupedModelSelect } from '../src/features/settings/GroupedModelSelect'
+import { CraftSelect } from '../src/ui/CraftSelect'
+import { buildTurnNavEntries, DailyTurnNav, formatTurnClock } from '../src/plugins/daily/DailyTurnNav'
 
 afterEach(() => {
   resetHoverGroupsForTest()
@@ -146,8 +148,51 @@ describe('ui-craft-spec primitives', () => {
     expect(triggerHtml).toContain('aria-expanded="false"')
   })
 
+  it('renders CraftSelect custom dropdown without visible native select chrome', () => {
+    const html = renderToStaticMarkup(
+      <CraftSelect
+        ariaLabel="环境"
+        value="production"
+        options={[
+          { value: 'production', label: '生产' },
+          { value: 'staging', label: '预发布' },
+        ]}
+        onChange={() => undefined}
+      />,
+    )
+    expect(html).toContain('data-craft-select=""')
+    expect(html).toContain('aria-haspopup="listbox"')
+    expect(html).toContain('生产')
+    expect(html).not.toContain('<select')
+  })
+
+  it('builds left turn quick-navigation dots, compressed bars, N/M labels, and HH:MM clock', () => {
+    const mk = (i: number) => ({
+      id: `t-${i}`,
+      user: { id: `u-${i}`, session_id: 'daily:s', channel: 'web', client_message_id: `cu-${i}`, turn_id: `trn-${i}`, role: 'user' as const, text: `第 ${i + 1} 个提问`, status: 'done' as const, blocks: [], created_at: '2026-12-29T02:47:00Z' },
+      assistant: { id: `a-${i}`, session_id: 'daily:s', channel: 'web', client_message_id: `ca-${i}`, turn_id: `trn-${i}`, role: 'assistant' as const, text: `## 回答\n完成第 ${i + 1} 轮分析`, status: 'done' as const, blocks: [], created_at: '2026-12-29T02:48:00Z' },
+    })
+    const turns = Array.from({ length: 16 }, (_, i) => mk(i))
+    const entries = buildTurnNavEntries(turns, 14)
+    expect(entries).toHaveLength(16)
+    expect(entries[0].compressed).toBe(true)
+    expect(entries[14].compressed).toBe(false)
+    expect(entries[14].question).toContain('第 15 个提问')
+    expect(entries[14].preview).toContain('完成第 15 轮分析')
+    expect(formatTurnClock('2026-12-29T02:47:00Z')).toMatch(/^\d{2}:47$/)
+    const html = renderToStaticMarkup(<DailyTurnNav turns={turns} scrollRef={{ current: null }} columnRef={{ current: null }} />)
+    expect(html).toContain('data-daily-turn-nav=""')
+    expect(html).toContain('第 16/16 轮')
+    expect(html).toContain('is-bar')
+    expect(html).toContain('is-dot')
+  })
+
   it('red lines: new craft CSS/TSX files have zero backdrop-filter, zero Sparkles, and y in [0,1]', () => {
     const uiDir = path.resolve(process.cwd(), 'src/ui')
+    const extraFiles = [
+      path.resolve(process.cwd(), 'src/plugins/daily/DailyTurnNav.tsx'),
+      path.resolve(process.cwd(), 'src/plugins/daily/dailyTurnNav.css'),
+    ]
     const files = [
       'hoverIntent.ts',
       'floatingCollision.ts',
@@ -160,9 +205,11 @@ describe('ui-craft-spec primitives', () => {
       'overlayScrollbar.css',
       'StickyTableScroll.tsx',
       'useMobileTabCollapse.ts',
+      'CraftSelect.tsx',
+      'craftSelect.css',
     ]
-    for (const file of files) {
-      const content = fs.readFileSync(path.join(uiDir, file), 'utf8')
+    for (const target of [...files.map((f) => path.join(uiDir, f)), ...extraFiles]) {
+      const content = fs.readFileSync(target, 'utf8')
       expect(content).not.toMatch(/backdrop-filter/i)
       expect(content).not.toMatch(/Sparkles|✦/)
       expect(content).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)

@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, RotateCcw, Wrench } from 'lucide-react'
 import type { KernelTransport } from '../../lib/transport'
+import { CraftSelect } from '../../ui/CraftSelect'
+
+const EQUIPMENT_OPS = [
+  { value: 'default', label: '自动' },
+  { value: 'add', label: '追加' },
+  { value: 'remove', label: '移除' },
+] as const
 
 export function TaskEquipment({ id, transport }: { id: string; transport: KernelTransport }) {
   const [open, toggle] = useState(false)
@@ -33,15 +40,23 @@ export function TaskEquipment({ id, transport }: { id: string; transport: Kernel
       </p>}
       {loading && <p className="task-equipment__state" role="status">读取配置中…</p>}
       {!loading && !error && !rows.length && <p className="task-equipment__state" role="status">暂无可配置的工具或技能</p>}
-      {!loading && rows.map(row => <label key={row.key} className="task-equipment__row"><span>{row.name}</span>
-        <select value={row.op} disabled={busy} aria-busy={busy || undefined} onChange={async e => {
-          saving.current = true
-          wait(true)
-          failed(false)
-          try { update(await transport.taskEquipment(id, { key: row.key, op: e.target.value })) }
-          catch { failed(true) } finally { saving.current = false; wait(false) }
-        }}><option value="default">自动</option><option value="add">追加</option><option value="remove">移除</option></select>
-      </label>)}
+      {!loading && rows.map(row => <div key={row.key} className="task-equipment__row"><span>{row.name}</span>
+        <CraftSelect
+          size="sm"
+          value={row.op}
+          disabled={busy}
+          busy={busy}
+          ariaLabel={`${row.name} 装配策略`}
+          options={EQUIPMENT_OPS}
+          onChange={async next => {
+            saving.current = true
+            wait(true)
+            failed(false)
+            try { update(await transport.taskEquipment(id, { key: row.key, op: next })) }
+            catch { failed(true) } finally { saving.current = false; wait(false) }
+          }}
+        />
+      </div>)}
     </div>
   </details>
 }

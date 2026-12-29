@@ -483,9 +483,9 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
           else if (globalDrawerOpen) closeGlobalDrawer()
         }}
       >
-        {/* Desktop uses the visible Work sidebar and bottom Shockwave capsule; compact widths retain access here. */}
+        {/* Bottom Shockwave capsule handles creation across all viewports when dispatch is wired. */}
         <PageHeader
-          primaryAction={sidebarVisible && Boolean(dispatch?.sendMessage) ? undefined : (
+          primaryAction={Boolean(dispatch?.sendMessage) ? undefined : (
             <button type="button" className="board-dispatch" data-board-dispatch disabled={initialSnapshot === 'loading'}
               aria-label={dispatchLabel} title={dispatchLabel}
               onClick={event => openFullDispatch(event.currentTarget)}>
@@ -655,7 +655,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
             </BoardTransitions>
           </div>
         </div>
-        {sidebarVisible && dispatch.sendMessage && (
+        {Boolean(dispatch?.sendMessage) && (
           <div className="board-float-dispatch" data-float-dispatch>
             <QuickDispatch
               compact

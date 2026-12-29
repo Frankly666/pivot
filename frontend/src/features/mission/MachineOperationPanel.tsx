@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, ClipboardList, LoaderCircle, Play, Server, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { requestUuid } from '../../lib/ids'
+import { CraftSelect } from '../../ui/CraftSelect'
 import type { MachineOperationContext, MachineOperationKind, MachineOperationResult, MachineOperationRequest } from '../../contracts/machineOperations'
 
 const envLabels: Record<string, string> = {
@@ -58,22 +59,39 @@ export function MachineOperationPanel({ context, onClose }: {
       <button type="button" aria-label="关闭机器操作" onClick={onClose} className="mop__close"><X size={14} aria-hidden /></button>
     </div>
     <div className="mop__grid">
-      <label className="mop__field"><span>目标机器</span>
-        <select value={worker?.id ?? ''} onChange={event => setWorkerId(event.target.value)} disabled={!availableWorkers.length} className="mop__select">
-          {!availableWorkers.length && <option value="">暂无可用工作机</option>}
-          {availableWorkers.map(item => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}
-        </select>
-      </label>
-      <label className="mop__field"><span>环境</span>
-        <select value={environment} onChange={event => setEnvironment(event.target.value)} className="mop__select">
-          <option value="production">生产</option><option value="staging">预发布</option><option value="development">开发</option>
-        </select>
-      </label>
-      <label className="mop__field"><span>操作类型</span>
-        <select value={operation} onChange={event => { setOperation(event.target.value as MachineOperationKind); setPlanned(false); setResult(null) }} className="mop__select">
-          {Object.entries(operationLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </label>
+      <div className="mop__field"><span>目标机器</span>
+        <CraftSelect
+          value={worker?.id ?? ''}
+          onChange={setWorkerId}
+          disabled={!availableWorkers.length}
+          ariaLabel="目标机器"
+          placeholder="暂无可用工作机"
+          className="mop__select"
+          options={availableWorkers.map(item => ({ value: item.id, label: item.name || item.id }))}
+        />
+      </div>
+      <div className="mop__field"><span>环境</span>
+        <CraftSelect
+          value={environment}
+          onChange={setEnvironment}
+          ariaLabel="环境"
+          className="mop__select"
+          options={[
+            { value: 'production', label: '生产' },
+            { value: 'staging', label: '预发布' },
+            { value: 'development', label: '开发' },
+          ]}
+        />
+      </div>
+      <div className="mop__field"><span>操作类型</span>
+        <CraftSelect
+          value={operation}
+          onChange={next => { setOperation(next as MachineOperationKind); setPlanned(false); setResult(null) }}
+          ariaLabel="操作类型"
+          className="mop__select"
+          options={Object.entries(operationLabels).map(([value, label]) => ({ value, label }))}
+        />
+      </div>
     </div>
     <div className="mop__pills" aria-label="快捷操作">
       {(['install', 'configure', 'check-deploy', 'logs', 'update'] as const).map(value => <button key={value} type="button" onClick={() => { setOperation(value); setPlanned(false); setResult(null) }} className={`mop__pill${operation === value ? ' is-active' : ''}`}>{operationLabels[value]}</button>)}

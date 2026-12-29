@@ -137,17 +137,10 @@
   gap: 10px;
 }
 
-.iah__select {
+.iah__model-row > .gms-wrap {
   flex: 1 1 240px;
+  width: auto;
   min-width: 0;
-  min-height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--p2-border);
-  border-radius: 9px;
-  background: var(--p2-surface);
-  color: var(--p2-ink);
-  font: inherit;
-  font-size: 13px;
 }
 
 .iah__notice {

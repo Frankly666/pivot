@@ -243,11 +243,30 @@ class TurnRunner:
             if isinstance(exc,LedgerError) and exc.code=='stale_turn_owner':
                 raise
             logger.warning("turn %s commit rejected (%s): %s", turn_id, type(exc).__name__, str(exc)[:200])
-            reason = ('回答未能保存，请分段提问或缩短要求后重试。' if message.session_id.startswith('daily:')
-                      else '决策未通过账本校验，请补充指令。')
-            failure = TurnCommit(turn_id,owner,attempt,reason,
-                                 failed=True,batch=claimed.batch,version=claimed.version,failure_kind="ledger")
-            publication = await asyncio.to_thread(self._ledger.commit_turn,failure)
+            publication = None
+            if message.session_id.startswith('daily:'):
+                slim_blocks = [
+                    {**b, "items": [{k: v for k, v in item.items() if k != "output"} for item in b["items"]]}
+                    if isinstance(b, dict) and b.get("kind") == "tool_runs" and isinstance(b.get("items"), list) else b
+                    for b in (plan.daily_blocks or [])
+                ]
+                trimmed = TurnCommit(
+                    turn_id, owner, attempt, (plan.reply or '(已处理)')[:30_000],
+                    tool_calls=plan.tool_calls, daily_blocks=slim_blocks,
+                    batch=claimed.batch, version=claimed.version,
+                )
+                try:
+                    publication = await asyncio.to_thread(self._ledger.commit_turn, trimmed)
+                except (ValueError, LedgerError) as retry_exc:
+                    if isinstance(retry_exc, LedgerError) and retry_exc.code == 'stale_turn_owner':
+                        raise
+                    logger.warning("turn %s fallback commit rejected (%s): %s", turn_id, type(retry_exc).__name__, str(retry_exc)[:200])
+            if publication is None:
+                reason = ('回答未能保存，请分段提问或缩短要求后重试。' if message.session_id.startswith('daily:')
+                          else '决策未通过账本校验，请补充指令。')
+                failure = TurnCommit(turn_id,owner,attempt,reason,
+                                     failed=True,batch=claimed.batch,version=claimed.version,failure_kind="ledger")
+                publication = await asyncio.to_thread(self._ledger.commit_turn,failure)
         if self._host is not None:
             await self._host.emit_async(
                 "turn/post-commit",

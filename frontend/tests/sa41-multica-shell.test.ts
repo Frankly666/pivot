@@ -198,7 +198,8 @@ describe('Mobile board · same data and actions as the desktop shell', () => {
     expect(html.match(/data-work-project="project:demo\/mobile"/g)).toHaveLength(1)
     expect(html.match(/aria-label="快捷输入"/g)).toHaveLength(1)
     expect(html.match(/aria-label="展开完整派活"/g)).toHaveLength(1)
-    expect(html.match(/data-full-dispatch/g)).toHaveLength(1)
+    expect(html.match(/data-float-dispatch/g)).toHaveLength(1)
+    expect(html.match(/data-full-dispatch/g)).toHaveLength(2)
     expect(html).not.toContain('data-mission-card-id="tsk_1"')
   })
   it('keeps the running column free of a second quick-dispatch control at both widths', () => {

@@ -82,6 +82,7 @@ export function ReleaseStatusPanel({ preview, webBuild, failed = false, loading 
     ? new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(preview.checked_at))
     : undefined
   const showDetails = (preview.state === 'available' || preview.state === 'blocked') && !!preview.target
+  const showNote = loading || failed || preview.state !== 'unchecked'
   const note = loading ? '正在检查版本'
     : failed ? '版本状态未确认'
     : preview.state === 'current' ? '已是当前版本'
@@ -94,16 +95,18 @@ export function ReleaseStatusPanel({ preview, webBuild, failed = false, loading 
   return (
     <div className="pivot-release p2-release" data-state={failed ? 'failed' : preview.state} aria-label="Pivot 版本">
       <span className="p2-release__identity-line">
-        <span className="pivot-release__identity" title={preview.current?.build_id}>
-          {preview.current ? `Pivot ${preview.current.version} · ${preview.current.build_id.slice(0, 8)}` : 'Pivot · 构建未标记'}
+        <span className="pivot-release__identity" title={preview.current ? `Pivot ${preview.current.version}` : undefined}>
+          {preview.current ? `Pivot ${preview.current.version}` : 'Pivot · 构建未标记'}
         </span>
-        {webBuild && webBuild !== preview.current?.build_id && TOKEN.test(webBuild) &&
-          <span className="pivot-release__shell" title={webBuild}>界面 {webBuild.slice(0, 8)}</span>}
+        {webBuild && preview.current && webBuild !== preview.current.build_id && TOKEN.test(webBuild) &&
+          <span className="pivot-release__shell" title="检测到新版本界面，刷新页面即可同步">界面待刷新</span>}
       </span>
-      <span className="pivot-release__note" data-tone={tone} title={checkedLabel}>
-        <i className="p2-release__dot" aria-hidden="true" />
-        {note}
-      </span>
+      {showNote && (
+        <span className="pivot-release__note" data-tone={tone} title={checkedLabel}>
+          <i className="p2-release__dot" aria-hidden="true" />
+          {note}
+        </span>
+      )}
       {failed && onRetry && (
         <button type="button" className="p2-release__retry" onClick={() => { retrySpin.trigger(); onRetry() }}>
           <RefreshCw size={16} className={retrySpin.spinning ? 'craft-spin-turn' : undefined} aria-hidden="true" />重试

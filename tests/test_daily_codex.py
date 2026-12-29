@@ -237,3 +237,52 @@ def test_codex_parallel_six_tool_batch_and_batch_limit_recovery(database, tmp_pa
         assert rows[0]["status"] == "done" and rows[-1]["status"] == "done"
         assert "tool_batch_limit" not in rows[-1]["text"]
         assert "已收束并汇总检查结果" in rows[-1]["text"]
+
+
+def test_codex_commits_env_block_source_code_and_large_outputs_with_redaction(database, tmp_path):
+    from pivot_app.daily_codex import _clip
+
+    assert len(_clip("x" * 5000, 4000)) <= 4000
+    assert len(_clip("x" * 500, 20)) <= 20
+
+    base = _settings(database, tmp_path)
+    cfg = replace(base, root_dir=tmp_path, plugin_paths=(base.root_dir / "plugins",))
+    (tmp_path / "demo.py").write_text("import os\ndef demo():\n    return 42\n", encoding="utf-8")
+
+    # 1. Multi-line env block + secret token + python source file + large output
+    thread = f"{API}/daily/{uuid.uuid4()}"
+    calls = 0
+
+    async def env_and_code_stream(_system, _messages, _tools):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield StreamEvent(kind="tool_use", tool_call_id="e1", tool_name="run_command", tool_input={
+                "command": "printf 'NAME=TencentOS\\nVERSION=4\\nID=tencentos\\nAPI_SECRET_KEY=sk-1234567890abcdef1234\\n'"
+            })
+            yield StreamEvent(kind="tool_use", tool_call_id="e2", tool_name="read_file", tool_input={"path": "demo.py"})
+            yield StreamEvent(kind="message_end", stop_reason="tool_use")
+        elif calls == 2:
+            for i in range(8):
+                yield StreamEvent(kind="tool_use", tool_call_id=f"big_{i}", tool_name="run_command", tool_input={
+                    "command": f"python3 -c \"print('LINE_{i}_' + 'a'*3800)\""
+                })
+            yield StreamEvent(kind="message_end", stop_reason="tool_use")
+        else:
+            yield StreamEvent(kind="text_delta", text="检查完成：\n```python\nimport os\ndef demo():\n    return 42\n```")
+            yield StreamEvent(kind="message_end", stop_reason="end_turn")
+
+    with TestClient(create_app(cfg, stream_fn=env_and_code_stream)) as client:
+        res = client.post(thread, json={"client_message_id": str(uuid.uuid4()), "text": "检查系统信息与代码", "mode": "codex"})
+        assert res.status_code == 200
+        rows = _wait_done(client, thread)
+        user_row, assistant = rows[0], rows[-1]
+        assert user_row["status"] == "done" and assistant["status"] == "done"
+        assert "def demo():" in assistant["text"]
+        runs = next(b for b in assistant["blocks"] if b.get("kind") == "tool_runs")["items"]
+        env_run = next(r for r in runs if "NAME=TencentOS" in r.get("command", ""))
+        assert "NAME=TencentOS" in env_run["output"]
+        assert "sk-1234567890abcdef1234" not in env_run["output"]
+        assert "[REDACTED]" in env_run["output"]
+        read_run = next(r for r in runs if r.get("kind") == "read_file")
+        assert read_run["ok"] is True

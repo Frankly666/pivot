@@ -15,7 +15,7 @@
   --pick-border: rgb(255 255 255 / 10%);
   --pick-border-strong: rgb(255 255 255 / 18%);
 }
-.settings-page[data-mc='settings'] :is([data-slot='select-trigger'], .settings-page__mobile-select, .agent-fields input) {
+.settings-page[data-mc='settings'] :is([data-slot='select-trigger'], .agent-fields input) {
   min-width: 0;
   max-width: 100%;
   min-height: var(--pick-control);
@@ -29,7 +29,7 @@
   line-height: 1.4;
   transition: background-color 140ms ease, border-color 140ms ease;
 }
-:root.dark .settings-page[data-mc='settings'] :is([data-slot='select-trigger'], .settings-page__mobile-select, .agent-fields input) {
+:root.dark .settings-page[data-mc='settings'] :is([data-slot='select-trigger'], .agent-fields input) {
   background: rgb(255 255 255 / 3%);
   box-shadow: none;
 }
@@ -264,25 +264,11 @@
 }
 .settings-page[data-mc='settings'] .mc-segmented__btn:focus-visible { outline-offset: 0; }
 
-/* Quiet unified styling for the remaining native <select> fields across the app. */
-:is(.settings-page__mobile-select, #cloud-model-select, .schedule-dialog select, .cap-editor select, .pv-setup select, .task-equipment select) {
-  appearance: none;
-  -webkit-appearance: none;
-  padding-right: 30px !important;
-  border: 1px solid color-mix(in srgb, var(--p2-ink, #171717) 10%, transparent);
+/* Remaining native selects were migrated to CraftSelect / GroupedModelSelect; keep hidden mirrors unstyled. */
+.settings-page[data-mc='settings'] .settings-page__mobile-select .csel-trigger {
+  min-height: 40px;
   border-radius: 9px;
-  background-color: var(--p2-surface, #ffffff);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 9px center;
-  background-size: 14px 14px;
-  color: var(--p2-ink, #171717);
-  font-size: 13px;
-  cursor: pointer;
-}
-:root.dark :is(.settings-page__mobile-select, #cloud-model-select, .schedule-dialog select, .cap-editor select, .pv-setup select, .task-equipment select) {
-  border-color: var(--p2-border);
-  background-color: var(--p2-surface);
+  font-size: 14px;
 }
 
 /* The saved conversation model is deliberately distinct from each worker's draft. */
@@ -338,7 +324,7 @@
     --pick-row: 44px;
   }
   .settings-page[data-mc='settings'] .mc-segmented__btn { min-height: 44px; }
-  .settings-page[data-mc='settings'] :is(.settings-page__mobile-select, .agent-fields input) { font-size: 16px; }
+  .settings-page[data-mc='settings'] :is(.settings-page__mobile-select .csel-trigger, .agent-fields input) { font-size: 16px; }
   .appearance-options .select-search__input { font-size: 16px; }
 }
 @media (max-width: 900px) {

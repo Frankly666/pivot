@@ -232,6 +232,7 @@
 .task-equipment__state button:disabled { opacity: .48; cursor: not-allowed; }
 .task-equipment__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; }
 .task-equipment__row > span { min-width: 0; overflow-wrap: anywhere; }
+.task-equipment__row > .csel-wrap { flex: none; width: 92px; }
 .task-equipment select {
   flex: none;
   max-width: 55%;

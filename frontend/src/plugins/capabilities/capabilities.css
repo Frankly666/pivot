@@ -275,7 +275,7 @@
   min-width: 0;
 }
 .caps .cap-form :is(p, footer, .span) { grid-column: 1 / -1; }
-.caps .cap-form label {
+.caps .cap-form :is(label, .cap-form__field) {
   display: grid;
   gap: 5px;
   min-width: 0;

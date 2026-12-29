@@ -71,6 +71,30 @@ function formatWorked(seconds: number): string {
   return rem ? `已工作 ${mins} 分 ${rem} 秒` : `已工作 ${mins} 分钟`
 }
 
+function summarizeWork(meta: ReturnType<typeof extractDailyBlocks>): string {
+  const parts: string[] = []
+  let cmds = 0, reads = 0, writes = 0, lists = 0, searches = 0, tasks = 0
+  for (const block of meta.toolRuns) {
+    for (const item of block.items) {
+      if (item.kind === 'command') cmds += 1
+      else if (item.kind === 'read_file') reads += 1
+      else if (item.kind === 'write_file') writes += 1
+      else if (item.kind === 'list_files') lists += 1
+      else if (item.kind === 'search') searches += 1
+      else if (item.kind === 'tasks') tasks += 1
+    }
+  }
+  const traceCount = meta.traces.reduce((n, t) => n + t.items.length, 0)
+  if (cmds) parts.push(`运行 ${cmds} 条命令`)
+  if (reads) parts.push(`读取 ${reads} 个文件`)
+  if (writes) parts.push(`写入 ${writes} 个文件`)
+  if (lists) parts.push(`查看 ${lists} 个目录`)
+  if (searches) parts.push(`搜索 ${searches} 次`)
+  if (tasks) parts.push(`操作 ${tasks} 次任务`)
+  if (traceCount) parts.push(`检查 ${traceCount} 项配置`)
+  return parts.slice(0, 3).join('、')
+}
+
 function resolveWorkedSeconds(turn: DailyTurn, metaSeconds?: number): number | null {
   if (typeof metaSeconds === 'number' && Number.isFinite(metaSeconds) && metaSeconds >= 0) {
     return Math.round(metaSeconds)
@@ -125,6 +149,10 @@ export function DailyTurnView({
   const worked = assistant ? resolveWorkedSeconds(turn, meta.turnMeta?.worked_seconds) : null
   const isSettled = Boolean(assistant && assistant.status !== 'pending' && assistant.status !== 'processing')
   const showFoldBar = !cloud && isSettled && hasFoldable
+  const workDigest = showFoldBar ? summarizeWork(meta) : ''
+  const foldTitle = worked != null
+    ? (workDigest ? `${formatWorked(worked)} · ${workDigest}` : formatWorked(worked))
+    : (workDigest || '查看执行过程')
   const retryText = user?.text?.trim() || ''
 
   return (
@@ -177,7 +205,7 @@ export function DailyTurnView({
             data-daily-turn-fold=""
             onClick={toggleWork}
           >
-            <span>{worked != null ? formatWorked(worked) : '查看执行过程'}</span>
+            <span>{foldTitle}</span>
             <ChevronRight
               size={14}
               aria-hidden

@@ -4,7 +4,7 @@ import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowDown, PanelLeft, Search, SlidersHorizontal, SquarePen, X } from 'lucide-react'
 import { SuperAgentMark } from '../../ui/PivotBrandMarks'
-import { EMPTY_TICKS, OverlayScrollbar, type ScrollRailTick } from '../../ui/OverlayScrollbar'
+import { EMPTY_TICKS, OverlayScrollbar } from '../../ui/OverlayScrollbar'
 import { OverflowText } from '../../ui/overflowCraft'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import type { MessageDto } from '../../contracts/api'
@@ -23,6 +23,7 @@ import { composerModelView } from '../../features/mission/composerModels'
 import { DAILY_MODE_META, DailyModePicker } from './DailyModePicker'
 import { DailyLiveActivity, DailyStarterChips } from './DailyConfigCards'
 import { DailyTurnView, groupDailyThreads, groupDailyTurns } from './DailyTurnView'
+import { DailyTurnNav } from './DailyTurnNav'
 import { useDailyFollowScroll } from './useDailyFollowScroll'
 import {
   abandonDailyPending,
@@ -409,26 +410,6 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
     modelSelectionDirty.current = false
   }, [cloud, rows, modelIds.join('\\u0000'), conversationModel])
   const shownTurns = useMemo(() => groupDailyTurns(history.shown), [history.shown])
-  const turnTicks = useMemo<readonly ScrollRailTick[]>(() => {
-    if (shownTurns.length < 2) return EMPTY_TICKS
-    return shownTurns.flatMap((turn) => {
-      if (!turn.user) return []
-      const label = turn.user.text.replace(/\s+/g, ' ').trim().slice(0, 48) || '提问'
-      const preview = turn.assistant?.text?.replace(/\s+/g, ' ').trim().slice(0, 96)
-      const esc = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(turn.id) : turn.id
-      return [{
-        id: turn.id,
-        getElement: () => columnRef.current?.querySelector<HTMLElement>(`[data-daily-turn="${esc}"]`) ?? null,
-        kind: 'turn' as const,
-        label,
-        preview,
-        onJump: () => {
-          const el = columnRef.current?.querySelector<HTMLElement>(`[data-daily-turn="${esc}"]`)
-          el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        },
-      }]
-    })
-  }, [columnRef, shownTurns])
   const [abandonKeys, setAbandonKeys] = useState<readonly string[] | null>(null)
   useEffect(() => {
     let alive = true
@@ -592,7 +573,7 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
             </PromptBubble>
           </article>)}
         </div>
-      </div><OverlayScrollbar scrollRef={scrollerRef} ticks={turnTicks} /></div>}
+      </div><DailyTurnNav turns={shownTurns} scrollRef={scrollerRef} columnRef={columnRef} /><OverlayScrollbar scrollRef={scrollerRef} ticks={EMPTY_TICKS} /></div>}
     <div className="daily-dock">
       <div className="daily-dock__inner">
         {reading && !empty && (
