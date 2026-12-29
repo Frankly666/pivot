@@ -1,0 +1,18 @@
+.mp-cover [data-kubai-icon] {
+  --kd-b: color-mix(in srgb, currentColor 44%, var(--p2-subtle));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-kubai-icon], [data-kubai-icon] * {
+    animation: none !important;
+    transition: none !important;
+  }
+  [data-kubai-icon] { transform: none !important; }
+}
+
+:root[data-reduced-motion='true'] [data-kubai-icon],
+:root[data-reduced-motion='true'] [data-kubai-icon] * {
+  animation: none !important;
+  transition: none !important;
+}
+:root[data-reduced-motion='true'] [data-kubai-icon] { transform: none !important; }

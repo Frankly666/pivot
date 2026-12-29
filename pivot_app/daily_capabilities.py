@@ -1,15 +1,21 @@
-"""Daily Codex direct access to all Skills, live MCP tools, and the Skill/MCP Marketplace."""
+"""Daily Codex tools for Skills, live MCP servers, plugins, and the marketplace."""
 from __future__ import annotations
 
-import json, time
+import asyncio
+import json
+import time
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from pivot_app.capabilities import CapabilityStore
-from pivot_app.marketplace import add_source, build_marketplace_snapshot, install_marketplace_item
+from pivot_app.capabilities import SLUG_PATTERN, CapabilityStore
+from pivot_app.marketplace import (
+    add_source, build_marketplace_snapshot, can_publish, install_marketplace_item, invalidate_source_cache, list_sources,
+)
+from pivot_app.marketplace_plugins import uninstall_marketplace_plugin
+from pivot_app.marketplace_publish import local_skill_paths, parse_frontmatter, publish_to_source, unpublish_from_source
 from pivot_app.mcp_client import _server_spec, call_server_tool, invalidate_mcp_cache, list_enabled_mcp_servers
 from pivot_ledger import schema as S
 from pivot_ledger.equipment import CAPABILITY_NS, capability_key
@@ -30,30 +36,46 @@ class SearchMarketplaceInput(BaseModel):
     kind: Literal["all", "skill", "mcp", "tool", "plugin"] = "all"
 
 
-class InstallCapabilityInput(BaseModel):
+class _AssetFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    marketplace_id: str = Field(default="", max_length=160)
-    url: str = Field(default="", max_length=500)
-    kind: Literal["", "skill", "mcp", "tool", "plugin"] = ""
-    slug: str = Field(default="", max_length=40)
     name: str = Field(default="", max_length=60)
     summary: str = Field(default="", max_length=200)
-    category: str = Field(default="coding", max_length=40)
-    access_tier: Literal["readonly", "worktree", "external"] = "readonly"
-    content: str = Field(default="", max_length=120_000)
+    content: str = ""
     mcp_type: Literal["", "http", "stdio"] = ""
     mcp_url: str = Field(default="", max_length=400)
     mcp_command: str = Field(default="", max_length=64)
     mcp_args: list[str] = Field(default_factory=list, max_length=24)
     mcp_env_keys: list[str] = Field(default_factory=list, max_length=16)
-    plugin_yaml: dict[str, Any] | None = None
     files: dict[str, str] = Field(default_factory=dict)
+
+
+class InstallCapabilityInput(_AssetFields):
+    marketplace_id: str = Field(default="", max_length=160)
+    url: str = Field(default="", max_length=500)
+    kind: Literal["", "skill", "mcp", "tool", "plugin"] = ""
+    slug: str = Field(default="", max_length=40)
+    category: str = Field(default="coding", max_length=40)
+    access_tier: Literal["readonly", "worktree", "external"] = "readonly"
+    content: str = Field(default="", max_length=120_000)
+    plugin_yaml: dict[str, Any] | None = None
+
+
+class PublishMarketplaceInput(_AssetFields):
+    model_config = ConfigDict(hide_input_in_errors=True)
+    action: Literal["publish", "unpublish"] = "publish"
+    source_id: str = Field(default="", description="只有一个可发布目录源时可以省略。")
+    kind: Literal["skill", "mcp", "plugin"]
+    slug: str = Field(pattern=SLUG_PATTERN)
+    version: str = ""
+    category: str = ""
+    publisher: str = ""
+    plugin_yaml: dict[str, Any] | str | None = None
 
 
 class ManageCapabilityInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["list", "enable", "disable", "toggle_auto_attach", "uninstall", "add_source"]
-    kind: Literal["", "skill", "mcp", "tool"] = ""
+    kind: Literal["", "skill", "mcp", "tool", "plugin"] = ""
     slug: str = Field(default="", max_length=80)
     auto_attach: bool | None = None
     source_name: str = Field(default="", max_length=48)
@@ -78,29 +100,6 @@ def _record(runs: list[dict[str, Any]], kind: str, label: str, ok: bool, t0: flo
                  "duration_ms": int((time.monotonic() - t0) * 1000), **{k: v for k, v in fields.items() if v is not None}})
 
 
-def _frontmatter(text: str) -> tuple[str, str]:
-    lines = text.splitlines()
-    name = desc = ""
-    if lines and lines[0].strip() == "---":
-        for line in lines[1:35]:
-            if line.strip() == "---":
-                break
-            key, sep, val = line.partition(":")
-            if sep and key.strip() == "name":
-                name = val.strip().strip("\"'")
-            elif sep and key.strip() == "description":
-                desc = val.strip().strip("\"'")
-    return name, desc
-
-
-def _local_skill_dirs(workspace: Path) -> list[Path]:
-    dirs = [workspace / ".agents" / "skills"]
-    home_dir = Path.home() / ".agents" / "skills"
-    if home_dir != dirs[0]:
-        dirs.append(home_dir)
-    return dirs
-
-
 def discover_all_skills(ledger: Any, workspace: Path) -> list[dict[str, Any]]:
     seen: set[str] = set()
     out: list[dict[str, Any]] = []
@@ -115,16 +114,13 @@ def discover_all_skills(ledger: Any, workspace: Path) -> list[dict[str, Any]]:
             seen.add(slug)
             out.append({"slug": slug, "name": str(rec.get("name") or slug), "summary": str(rec.get("summary") or "")[:120],
                         "source": "library", "sha256": str(rec.get("sha256") or "")})
-    for base in _local_skill_dirs(workspace):
-        if not base.is_dir():
+    for _, md in local_skill_paths(workspace):
+        slug = md.parent.name
+        if slug in seen:
             continue
-        for md in sorted(base.glob("*/SKILL.md"))[:40]:
-            slug = md.parent.name
-            if slug in seen:
-                continue
-            seen.add(slug)
-            fm_name, fm_desc = _frontmatter(md.read_text(encoding="utf-8", errors="replace")[:4096])
-            out.append({"slug": slug, "name": fm_name or slug, "summary": fm_desc[:120], "source": "local", "path": str(md)})
+        with md.open(encoding="utf-8", errors="replace") as stream:
+            fm_name, fm_desc = parse_frontmatter(stream.read(4096))
+        out.append({"slug": slug, "name": fm_name or slug, "summary": fm_desc[:120], "source": "local", "path": str(md)})
     return out
 
 
@@ -147,28 +143,75 @@ def build_daily_skill_prompt(ledger: Any, workspace: Path, live_mcps: list[dict[
                 lines.append(f"- `{m['slug']}`（{m['name']}，{m['error'] or m['status']}）")
         lines.append("调用 MCP 可直接使用暴露的 `mcp__<slug>__<tool>` 工具，或通过 `mcp_tools(action='list'|'call', ...)` 实时访问。")
     lines.append(
-        "工具箱与商城：当用户想查找、安装、编写、启用、停用或卸载 Skill / MCP 时，直接调用 "
-        "`search_marketplace`、`install_capability` 或 `manage_capability` 完成并汇报结果（新安装的能力在当前会话与后续看板任务中立即共用）。"
+        "用 `search_marketplace` 查找能力，用 `install_capability` 安装商城条目或内联定义。安装 MCP 后按实时连接结果汇报。"
+        "用 `manage_capability` 启用、停用或卸载能力，插件支持卸载。"
+        "用 `publish_to_marketplace` 发布已安装的能力、本地 Skill 或内联定义，传 action='unpublish' 可撤回。"
+        "只有一个可发布目录源时可以省略 source_id。"
     )
     return "\n".join(lines)
 
 
-def _inline_definition(inp: InstallCapabilityInput) -> dict[str, Any]:
+def _inline_asset(inp: InstallCapabilityInput | PublishMarketplaceInput) -> dict[str, Any]:
     if inp.kind == "skill":
-        return {"kind": "skill", "slug": inp.slug, "name": inp.name or inp.slug, "summary": inp.summary,
-                "category": inp.category, "access_tier": inp.access_tier, "content": inp.content}
+        return {"content": inp.content}
     if inp.kind == "mcp":
         if inp.mcp_type == "http":
             srv = {"type": "http", "url": inp.mcp_url, "headers": {k: "" for k in inp.mcp_env_keys}}
         else:
             srv = {"type": "stdio", "command": inp.mcp_command, "args": list(inp.mcp_args), "env": {k: "" for k in inp.mcp_env_keys}}
-        return {"kind": "mcp", "slug": inp.slug, "name": inp.name or inp.slug, "summary": inp.summary,
-                "category": inp.category, "access_tier": inp.access_tier, "mcp": {inp.slug: srv}}
+        return {"mcp": {inp.slug: srv}}
     if inp.kind == "plugin":
-        return {"kind": "plugin", "slug": inp.slug, "name": inp.name or inp.slug, "summary": inp.summary,
-                "category": inp.category, "access_tier": inp.access_tier, "plugin_yaml": inp.plugin_yaml or {}, "files": inp.files}
+        return {"plugin_yaml": inp.plugin_yaml or {}, "files": inp.files}
+    return {"command": inp.mcp_command, "args": list(inp.mcp_args)}
+
+
+def _inline_definition(inp: InstallCapabilityInput) -> dict[str, Any]:
     return {"kind": inp.kind, "slug": inp.slug, "name": inp.name or inp.slug, "summary": inp.summary,
-            "category": inp.category, "access_tier": inp.access_tier, "command": inp.mcp_command, "args": list(inp.mcp_args)}
+            "category": inp.category, "access_tier": inp.access_tier, **_inline_asset(inp)}
+
+
+def _publish_definition(inp: PublishMarketplaceInput) -> dict[str, Any] | None:
+    if inp.kind == "skill" and "content" in inp.model_fields_set and not inp.content.strip():
+        raise ValueError("Skill 正文不能为空。发布已安装的 Skill 时请省略 content。")
+    supplied = {"skill": bool(inp.content), "plugin": inp.plugin_yaml is not None or bool(inp.files),
+                "mcp": any((inp.mcp_type, inp.mcp_url, inp.mcp_command, inp.mcp_args, inp.mcp_env_keys))}
+    if not any(supplied.values()):
+        return None
+    if any(present and kind != inp.kind for kind, present in supplied.items()):
+        raise ValueError("内联定义字段必须与 kind 一致。")
+    if inp.kind == "mcp":
+        transport = inp.mcp_type or ("http" if inp.mcp_url else "stdio")
+        if transport == "http" and (not inp.mcp_url or inp.mcp_command or inp.mcp_args):
+            raise ValueError("HTTP MCP 需提供 mcp_url，不能包含命令或参数。")
+        if transport == "stdio" and (not inp.mcp_command or inp.mcp_url):
+            raise ValueError("stdio MCP 需提供 mcp_command，不能包含 URL。")
+        inp = inp.model_copy(update={"mcp_type": transport})
+    return {"kind": inp.kind, "slug": inp.slug, **_inline_asset(inp)}
+
+
+def _publish_source_id(ctx: dict[str, Any], inp: PublishMarketplaceInput) -> str:
+    if inp.source_id.strip():
+        return inp.source_id.strip()
+    sources = list_sources(ctx["ledger"])
+    candidates = [s for s in sources if s.get("enabled", True) and can_publish(ctx["settings"], s)]
+    if len(candidates) == 1:
+        return candidates[0]["id"]
+    choices = "、".join(f"{s['name']}（{s['id']}）" for s in candidates or sources) or "无"
+    if not candidates:
+        raise ValueError(f"可发布目录源：无。已订阅目录源：{choices}。请添加本机目录源，或为 HTTP 目录源配置发布令牌。")
+    raise ValueError(f"有多个可发布目录源，请指定 source_id。候选目录源：{choices}")
+
+
+def _handle_publish(ctx: dict[str, Any], inp: PublishMarketplaceInput) -> str:
+    target = {"source_id": _publish_source_id(ctx, inp), "kind": inp.kind, "slug": inp.slug}
+    hooks = {"bus": ctx.get("bus"), "invalidate_cache": invalidate_source_cache}
+    if inp.action == "unpublish":
+        result = unpublish_from_source(ctx["ledger"], ctx["settings"], **target, **hooks)
+        return json.dumps({**target, "ok": result["ok"], "deleted": result["deleted"]}, ensure_ascii=False)
+    metadata = inp.model_dump(include={"name", "version", "summary", "category", "publisher"})
+    result = publish_to_source(ctx["ledger"], ctx["plugins"], ctx["settings"], **target, **hooks,
+                               **metadata, definition=_publish_definition(inp))
+    return json.dumps({**target, "ok": result["ok"]}, ensure_ascii=False)
 
 
 def _read_skill_text(ctx: dict[str, Any], workspace: Path, slug: str) -> str:
@@ -193,13 +236,22 @@ def _handle_manage(ctx: dict[str, Any], inp: ManageCapabilityInput) -> str:
         return json.dumps({"installed": compact}, ensure_ascii=False)
     if inp.action == "add_source":
         src = add_source(ledger, ctx["settings"], name=inp.source_name, kind=inp.source_kind, location=inp.source_location)
+        if ctx.get("bus") is not None:
+            ctx["bus"].publish("runtime", {"capabilities_refresh": True}, session_id="user:primary", channel="web")
         return json.dumps({"added_source": src}, ensure_ascii=False)
     if not inp.kind or not inp.slug:
         raise ValueError("enable/disable/toggle_auto_attach/uninstall 必须提供 kind 和 slug。")
+    if inp.kind == "plugin":
+        if inp.action != "uninstall":
+            raise ValueError("插件仅支持 uninstall 操作。")
+        result = uninstall_marketplace_plugin(ledger, ctx["plugins"], ctx["settings"], slug=inp.slug, bus=ctx.get("bus"))
+        return json.dumps({"kind": "plugin", **result}, ensure_ascii=False)
     key = capability_key(inp.kind, inp.slug)
     if inp.action == "uninstall":
         ok = ledger.delete_setting(CAPABILITY_NS, key)
         invalidate_mcp_cache(inp.slug if inp.kind == "mcp" else None)
+        if ctx.get("bus") is not None:
+            ctx["bus"].publish("runtime", {"capabilities_refresh": True}, session_id="user:primary", channel="web")
         return json.dumps({"deleted": ok, "kind": inp.kind, "slug": inp.slug}, ensure_ascii=False)
     with ledger.readonly() as db:
         row = db.get(S.Setting, (CAPABILITY_NS, key))
@@ -248,11 +300,25 @@ def _read_and_search_tools(ctx: dict[str, Any], workspace: Path, runs: list[dict
     ]
 
 
-def _install_and_mcp_tools(ctx: dict[str, Any], runs: list[dict[str, Any]]) -> list[Tool]:
-    def install_cap(_c: ToolCtx, inp: InstallCapabilityInput) -> ToolResult:
+async def _live_install_status(ledger: Any, slug: str) -> dict[str, Any]:
+    try:
+        servers = await list_enabled_mcp_servers(ledger, force=True)
+        for server in servers:
+            if server["slug"] == slug:
+                return {"live_status": server["status"], "live_tools": [t["name"] for t in server["tools"]],
+                        "live_error": server["error"]}
+        error = "在已启用的 MCP 服务中未找到刚安装的服务。"
+    except Exception as exc:
+        error = str(exc) or type(exc).__name__
+    return {"live_status": "error", "live_tools": [], "live_error": error}
+
+
+def _marketplace_tools(ctx: dict[str, Any], runs: list[dict[str, Any]]) -> list[Tool]:
+    async def install_cap(_c: ToolCtx, inp: InstallCapabilityInput) -> ToolResult:
         t0 = time.monotonic()
         try:
-            res = install_marketplace_item(
+            res = await asyncio.to_thread(
+                install_marketplace_item,
                 ctx["ledger"], ctx["plugins"], ctx["settings"],
                 item_id=inp.marketplace_id or None, url=inp.url or None,
                 definition=_inline_definition(inp) if inp.kind and inp.slug else None,
@@ -262,8 +328,13 @@ def _install_and_mcp_tools(ctx: dict[str, Any], runs: list[dict[str, Any]]) -> l
             _record(runs, "config", "安装能力失败", False, t0, summary=str(exc))
             return ToolResult(str(exc), is_error=True)
         cap = res["capability"]
-        _record(runs, "config", f"已安装 {cap['kind']}:{cap['slug']}", True, t0, summary=cap.get("name"))
-        return ToolResult(json.dumps({"installed": True, "kind": cap["kind"], "slug": cap["slug"], "name": cap["name"], "enabled": cap["enabled"]}, ensure_ascii=False))
+        result = {"installed": True, **{k: cap[k] for k in ("kind", "slug", "name", "enabled")}}
+        summary = cap["name"]
+        if cap["kind"] == "mcp":
+            result.update(await _live_install_status(ctx["ledger"], cap["slug"]))
+            summary = f"{cap['name']} · {result['live_status']}"
+        _record(runs, "config", f"已安装 {cap['kind']}:{cap['slug']}", True, t0, summary=summary)
+        return ToolResult(json.dumps(result, ensure_ascii=False))
 
     def manage_cap(_c: ToolCtx, inp: ManageCapabilityInput) -> ToolResult:
         t0 = time.monotonic()
@@ -275,6 +346,26 @@ def _install_and_mcp_tools(ctx: dict[str, Any], runs: list[dict[str, Any]]) -> l
         _record(runs, "config", f"能力管理：{inp.action}", True, t0, summary=f"{inp.kind}:{inp.slug}" if inp.slug else inp.action)
         return ToolResult(out)
 
+    def publish_to_marketplace(_c: ToolCtx, inp: PublishMarketplaceInput) -> ToolResult:
+        t0 = time.monotonic()
+        label = "撤回商城条目" if inp.action == "unpublish" else "发布商城条目"
+        try:
+            out = _handle_publish(ctx, inp)
+        except Exception as exc:
+            _record(runs, "config", f"{label}失败", False, t0, summary=str(exc))
+            return ToolResult(str(exc), is_error=True)
+        _record(runs, "config", label, True, t0, summary=f"{inp.kind}:{inp.slug}")
+        return ToolResult(out)
+
+    return [
+        Tool("install_capability", "从商城 ID、HTTPS URL 或内联定义安装能力，并检查 MCP 实时连接。", InstallCapabilityInput, install_cap, read_only=False),
+        Tool("manage_capability", "列出、启用、停用、切换自动装配、卸载能力，或订阅新的商城目录源。", ManageCapabilityInput, manage_cap, read_only=False),
+        Tool("publish_to_marketplace", "发布或撤回 Skill、MCP 或插件。省略内联定义时发布已安装的能力或本地 Skill。",
+             PublishMarketplaceInput, publish_to_marketplace, read_only=False),
+    ]
+
+
+def _mcp_gateway_tool(ctx: dict[str, Any], runs: list[dict[str, Any]]) -> Tool:
     async def mcp_gateway(_c: ToolCtx, inp: McpGatewayInput) -> ToolResult:
         t0 = time.monotonic()
         if inp.action == "list":
@@ -290,15 +381,7 @@ def _install_and_mcp_tools(ctx: dict[str, Any], runs: list[dict[str, Any]]) -> l
         _record(runs, "config", f"MCP {inp.server}.{inp.tool_name}", ok, t0, output=out[:3000])
         return ToolResult(out, is_error=not ok)
 
-    return [
-        Tool("install_capability", "从商城 ID、HTTPS URL 或内联定义安装 Skill、MCP 或插件，立即热生效。", InstallCapabilityInput, install_cap),
-        Tool("manage_capability", "列出、启用、停用、切换自动装配、卸载能力，或订阅新的商城目录源。", ManageCapabilityInput, manage_cap),
-        Tool("mcp_tools", "列出已启用 MCP 服务的实时工具清单，或动态调用任意 MCP 工具。", McpGatewayInput, mcp_gateway),
-    ]
-
-
-def _core_cap_tools(ctx: dict[str, Any], workspace: Path, runs: list[dict[str, Any]]) -> list[Tool]:
-    return [*_read_and_search_tools(ctx, workspace, runs), *_install_and_mcp_tools(ctx, runs)]
+    return Tool("mcp_tools", "列出已启用 MCP 服务的实时工具清单，或动态调用任意 MCP 工具。", McpGatewayInput, mcp_gateway, read_only=False)
 
 
 def _make_direct_mcp_tool(ctx: dict[str, Any], slug: str, tool_meta: dict[str, Any], runs: list[dict[str, Any]]) -> Tool:
@@ -318,12 +401,12 @@ def _make_direct_mcp_tool(ctx: dict[str, Any], slug: str, tool_meta: dict[str, A
         _record(runs, "config", f"MCP {slug}.{tname}", ok, t0, output=out[:3000])
         return ToolResult(out, is_error=not ok)
 
-    return Tool(exposed, desc, DynamicMcpArgs, _call)
+    return Tool(exposed, desc, DynamicMcpArgs, _call, read_only=False)
 
 
 async def daily_capability_tools(ctx: dict[str, Any], workspace: Path, runs: list[dict[str, Any]]) -> tuple[list[Tool], list[dict[str, Any]]]:
     live_mcps = await list_enabled_mcp_servers(ctx["ledger"])
-    tools = _core_cap_tools(ctx, workspace, runs)
+    tools = [*_read_and_search_tools(ctx, workspace, runs), *_marketplace_tools(ctx, runs), _mcp_gateway_tool(ctx, runs)]
     discovered = [(m["slug"], t) for m in live_mcps if m["status"] == "ready" for t in m["tools"]]
     if 0 < len(discovered) <= _DIRECT_MCP_LIMIT:
         for slug, tool_meta in discovered:
@@ -341,6 +424,7 @@ def capability_tool_label(name: str, data: dict[str, Any] | None, *, done: bool 
         "search_marketplace": ("搜索能力商城", str(d.get("query") or "")),
         "install_capability": ("安装能力", str(d.get("marketplace_id") or d.get("slug") or d.get("url") or "")[:36]),
         "manage_capability": ("管理能力", str(d.get("action") or "")),
+        "publish_to_marketplace": ("撤回商城条目" if d.get("action") == "unpublish" else "发布商城条目", str(d.get("slug") or "")),
         "mcp_tools": ("访问 MCP 工具", f"{d.get('server') or ''}.{d.get('tool_name') or ''}".strip(".")),
     }
     if name not in mapping:

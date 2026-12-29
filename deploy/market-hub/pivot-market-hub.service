@@ -5,9 +5,11 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-DynamicUser=yes
+User=pivot-hub
+Group=pivot-hub
 Environment=HUB_BIND=127.0.0.1
 Environment=HUB_PORT=18790
+Environment=HUB_PUBLISH_TOKEN_FILE=/etc/pivot-market-hub/publish.key
 Environment=HUB_DATA_DIR=/srv/pivot-market-hub/catalog
 Environment="HUB_NAME=Pivot 独立商城 Hub"
 Environment=HUB_PUBLIC_BASE=https://franklynxu.devcloud.woa.com/market-hub
@@ -18,7 +20,8 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadOnlyPaths=/opt/pivot-market-hub /srv/pivot-market-hub/catalog
+ReadOnlyPaths=/opt/pivot-market-hub /etc/pivot-market-hub
+ReadWritePaths=/srv/pivot-market-hub/catalog
 
 [Install]
 WantedBy=multi-user.target

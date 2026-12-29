@@ -153,6 +153,8 @@ export interface WorkerNodeDto {
 }
 
 export interface PluginCatalogDto {
+  readonly slug?: string
+  readonly source?: string
   readonly name: string
   readonly version: string
   readonly summary: string

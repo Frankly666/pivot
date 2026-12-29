@@ -18,20 +18,43 @@ MAX_PLUGIN_BYTES = 1024 * 1024
 _SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{1,39}$")
 
 
+def writable_state_root(settings: Any) -> Path:
+    root = Path(settings.root_dir).resolve()
+    attachments_dir = getattr(settings, "attachments_dir", None)
+    if attachments_dir:
+        parent = Path(attachments_dir).resolve().parent
+        if not parent.is_relative_to(root):
+            return parent
+    return root
+
+
 def user_plugins_root(settings: Any) -> Path:
     """Return the only writable directory used for marketplace plugins."""
-    return Path(settings.root_dir).resolve() / "plugins"
+    state = writable_state_root(settings)
+    builtin_root = (Path(__file__).resolve().parents[1] / "plugins").resolve()
+    candidate = (state / "plugins").resolve()
+    if candidate == builtin_root:
+        return state / ".artifacts" / "plugins"
+    return state / "plugins"
 
 
 def _checked_path(raw: str) -> Path:
     path = Path(str(raw))
-    if path.is_absolute() or ".." in path.parts or not path.parts:
+    if path.is_absolute() or "\\" in raw or "\x00" in raw or re.match(r"^[A-Za-z]:", raw):
         raise LedgerError("invalid_plugin", "插件文件路径必须是相对路径且不能穿越目录。", status=422)
-    if path.name.startswith(".") or any(part in {"", "."} for part in path.parts):
+    if any(not part or part.startswith(".") for part in raw.split("/")):
         raise LedgerError("invalid_plugin", "插件文件路径包含不允许的隐藏或空路径段。", status=422)
-    if path.suffix.lower() == ".py":
+    if any(part.casefold() == "marketplace-tokens.json" for part in path.parts):
+        raise LedgerError("invalid_plugin", "插件不能包含本机凭据文件。", status=422)
+    if any(part.lower().endswith(".py") for part in path.parts):
         raise LedgerError("invalid_plugin", "声明式插件禁止包含 Python 文件。", status=422)
     return path
+
+
+def check_skill_refs(manifest: dict[str, Any]) -> None:
+    refs = manifest.get("skills", [])
+    if not isinstance(refs, list) or any(not isinstance(k, str) or len(_checked_path(k).parts) != 1 for k in refs):
+        raise LedgerError("invalid_plugin", "插件引用的技能目录名称无效。", status=422)
 
 
 def _yaml_bytes(value: Any) -> bytes:
@@ -45,13 +68,13 @@ def _yaml_bytes(value: Any) -> bytes:
 def _stage(root: Path, slug: str, plugin_yaml: Any, files: dict[str, Any]) -> Path:
     if not _SLUG_RE.fullmatch(slug):
         raise LedgerError("invalid_plugin", "插件 slug 无效。", status=422)
-    if root.exists() and root.is_symlink():
+    if root.is_symlink():
         raise LedgerError("invalid_plugin", "插件根目录不能是符号链接。", status=422)
     root.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=f".{slug}-", dir=str(root)))
     total = 0
     try:
-        if "plugin.yaml" in files:
+        if any(name.casefold() == "plugin.yaml" for name in files):
             raise LedgerError("invalid_plugin", "files 不能覆盖 plugin.yaml。", status=422)
         entries = {"plugin.yaml": _yaml_bytes(plugin_yaml), **files}
         for raw_path, raw_data in entries.items():
@@ -63,6 +86,9 @@ def _stage(root: Path, slug: str, plugin_yaml: Any, files: dict[str, Any]) -> Pa
             target = stage / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
+        raw_manifest = yaml.safe_load((stage / "plugin.yaml").read_text(encoding="utf-8"))
+        if isinstance(raw_manifest, dict):
+            check_skill_refs(raw_manifest)
         manifest, errors, _ = validate_plugin_dir(stage)
         if errors or manifest is None or manifest.name != slug:
             detail = "; ".join(errors) or "plugin.yaml 的 name 必须等于 slug"
@@ -110,9 +136,10 @@ def install_marketplace_plugin(
         raise LedgerError("builtin_plugin", "内置插件不可由商城覆盖。", status=409)
     stage = _stage(root, slug, plugin_yaml, files or {})
     backup: Path | None = None
-    committed = False
+    installed = committed = False
     try:
         backup = _replace_plugin(root, slug, stage)
+        installed = True
         plugins.ensure_search_dir(root)
         plugins.reload()
         loaded = plugins.get(slug)
@@ -134,11 +161,12 @@ def install_marketplace_plugin(
         target = root / slug
         if committed and backup is not None and backup.exists():
             shutil.rmtree(backup)
-        elif not committed:
+        elif installed and not committed:
             if target.exists():
                 shutil.rmtree(target)
             if backup is not None and backup.exists():
                 os.replace(backup, target)
+            plugins.reload()
 
 
 def uninstall_marketplace_plugin(ledger: Any, plugins: PluginRegistry, settings: Any, *, slug: str, bus: Any = None) -> dict[str, Any]:
@@ -148,7 +176,7 @@ def uninstall_marketplace_plugin(ledger: Any, plugins: PluginRegistry, settings:
     if plugins.is_builtin(slug):
         raise LedgerError("builtin_plugin", "内置插件不可卸载。", status=409)
     target = user_plugins_root(settings) / slug
-    if target.is_symlink() or (target.exists() and not target.is_dir()):
+    if target.parent.is_symlink() or target.is_symlink() or (target.exists() and not target.is_dir()):
         raise LedgerError("invalid_plugin", "插件目录类型无效。", status=422)
     removed = target.is_dir()
     if removed:

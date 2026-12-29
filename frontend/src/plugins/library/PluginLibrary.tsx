@@ -1,204 +1,81 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Blocks, ChevronRight, RefreshCw, Search, Upload } from 'lucide-react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { Blocks, Plus, RefreshCw, Search } from 'lucide-react'
 import type { ScreenProps } from '../../registry/types'
 import { researchShortcut } from '../../registry/contributions'
-import type { PluginCatalogDto } from '../../contracts/api'
-import { importedWorkflow, registeredCatalog, type ImportedWorkflow } from '../../contracts/workflow'
-import { isRestrictedCloud } from '../../lib/cloud'
+import { importedWorkflow, type ImportedWorkflow } from '../../contracts/workflow'
 import type { KernelTransport } from '../../lib/transport'
 import { useSharedTransport } from '../../entities/conversation/conversationTransport'
-import { PageNotice, PluginPage, PluginState, StatusDot } from '../shared/PluginPage'
-import Capabilities from '../capabilities/Capabilities'
-import { SkillMcpMarketplace } from '../capabilities/SkillMcpMarketplace'
-import { HostExtensionsPanel } from './HostExtensionsPanel'
+import { PageNotice, PluginPage, PluginState } from '../shared/PluginPage'
+import { CapabilityUploadPublishModal, PublishExistingModal } from '../capabilities/CapabilityUploadPublishModal'
+import type { PublishItem } from '../capabilities/InstalledCapabilities'
+import { MarketplaceGrid } from '../capabilities/SkillMcpMarketplace'
+import { errorText, useCatalog, useMarketplace } from '../capabilities/useCatalog'
+import { PluginsTabPanel } from './PluginsTabPanel'
+import { McpTabPanel } from './McpTabPanel'
+import { SkillsTabPanel } from './SkillsTabPanel'
+import { SourcesTabPanel } from './SourcesTabPanel'
 import { WorkflowDetails, WorkflowReview } from './WorkflowReview'
 import { workflowError } from './workflowFile'
 import './library.css'
 
-const tabs = [
-  ['marketplace', '能力商城'],
-  ['registered', '任务插件'],
-  ['private', '已导入'],
-  ['capabilities', '技能与工具'],
-  ['host', '微内核扩展'],
-] as const
+const tabs = [['plugins', '插件'], ['mcp', 'MCP'], ['skills', 'Skill'], ['sources', '商城源']] as const
 type Tab = typeof tabs[number][0]
+const kinds = { plugins: 'plugin', mcp: 'mcp', skills: 'skill' } as const
+const labels = { plugin: '插件', mcp: 'MCP', skill: 'Skill' }
+const chatActions = { plugin: '安装', mcp: '配置', skill: '编写' }
 
-function accessName(access: string) {
-  switch (access) {
-    case 'readonly': return '只读'
-    case 'worktree': return '工作区写入'
-    case 'external': return '外部操作'
-    default: return access || '权限未声明'
-  }
+async function readDrafts(api: KernelTransport, signal: AbortSignal) {
+  return importedWorkflow.array().parse(await api.importedWorkflows(signal))
 }
 
-function PluginRows({ items, privateList = false, target }: {
-  target?: string
-  items: readonly (PluginCatalogDto | ImportedWorkflow)[]
-  privateList?: boolean
+function WorkflowDrafts({ api, revision, onChanged, query }: {
+  api: KernelTransport; revision: number; onChanged: () => void; query: string
 }) {
-  const [query, setQuery] = useState('')
-  const requested = useRef<HTMLDetailsElement>(null)
-  const focused = useRef(false)
-  useEffect(() => {
-    const row = requested.current
-    if (target && row && !focused.current) {
-      focused.current = true
-      row.open = true
-      row.querySelector('summary')?.focus()
-    }
-  }, [target])
-  const needle = query.trim().toLowerCase()
-  const filtered = items.filter(p => [p.name, p.summary, p.when_to_use, p.executor]
-    .some(text => text.toLowerCase().includes(needle)))
-  if (!items.length) {
-    return <PluginState
-      variant="empty"
-      compact
-      title={privateList ? '还没有导入工作流' : '当前没有已注册的任务插件'}
-      description={privateList ? '可从上方选择 plugin.yaml。' : '工作区加载任务流程后，会显示在这里。'}
-    />
-  }
-  return <>
-    <label className="pl-search">
-      <Search aria-hidden size={16} />
-      <input type="search" aria-label="搜索插件" placeholder="搜索名称、用途或执行器" value={query}
-        onChange={e => setQuery(e.target.value)} />
-      <span role="status" aria-live="polite">{filtered.length} 项</span>
-    </label>
-    <div className="pl-list" aria-busy={false}>
-      {!filtered.length && <PluginState variant="empty" compact title="未找到匹配的插件"
-        description="换个关键词，或清空搜索查看全部。" />}
-      {filtered.map(item => <details ref={target === item.name ? requested : undefined} key={item.name}
-        data-workflow={item.name}>
-        <summary>
-          <span className="pl-info">
-            <span className="pl-info__head"><strong>{item.name}</strong><code>{item.version}</code></span>
-            <span>{item.summary || item.when_to_use || '暂无说明'}</span>
-          </span>
-          <span className="pl-access">{privateList ? '未启用' : accessName(item.access)}</span>
-          <ChevronRight aria-hidden size={16} />
-        </summary>
-        {privateList && 'coordination' in item ? <WorkflowDetails entry={item} /> : <div className="pl-details">
-          <dl>
-            <dt>适用场景</dt><dd>{item.when_to_use || '未指定'}</dd>
-            <dt>执行器</dt><dd>{item.executor}</dd>
-            <dt>权限</dt><dd>{accessName(item.access)}</dd>
-            <dt>节点要求</dt><dd>{item.requires.join('、') || '无额外要求'}</dd>
-            <dt>产物</dt><dd>{item.outputs.join('、') || '未声明'}</dd>
-            <dt>展示</dt><dd>{item.renderer}</dd>
-          </dl>
-        </div>}
-      </details>)}
-    </div>
-  </>
-}
-
-function Catalog({ api, privateList, importing, closeImport, snapshot, registeredDetail, offline }: {
-  registeredDetail?: string
-  api: KernelTransport
-  privateList: boolean
-  importing: boolean
-  closeImport: () => void
-  snapshot: readonly PluginCatalogDto[]
-  offline?: boolean
-}) {
-  const [runtime, setRuntime] = useState(snapshot)
-  // No imported file, prompt or digest is written to the global snapshot or storage.
-  const [drafts, setDrafts] = useState<ImportedWorkflow[]>()
+  const { data: rows, pending, failure } = useCatalog(api, revision, readDrafts)
+  const [reviewing, setReviewing] = useState(false)
   const [saved, setSaved] = useState<Pick<ImportedWorkflow, 'name' | 'sha256'>>()
-  const [revision, refresh] = useState(0)
-  const [busy, setBusy] = useState(true)
-  const [error, setError] = useState('')
+  const opener = useRef<HTMLButtonElement>(null)
+  const needle = query.trim().toLowerCase()
+  const filtered = rows?.filter(row => [row.name, row.summary, row.when_to_use, row.executor]
+    .some(value => value.toLowerCase().includes(needle)))
 
-  useEffect(() => {
-    const controller = new AbortController()
-    const signal = controller.signal
-    const timeout = window.setTimeout(() => controller.abort('timeout'), 15_000)
-    setBusy(true)
-    setError('')
-    async function read() {
-      try {
-        if (privateList) {
-          const rows = importedWorkflow.array().parse(await api.importedWorkflows(signal))
-          if (!signal.aborted) setDrafts(rows)
-        } else {
-          const rows = registeredCatalog.parse(await api.registeredPlugins(signal))
-          if (!signal.aborted) setRuntime(rows)
-        }
-      } catch (cause) {
-        if (signal.aborted && signal.reason !== 'timeout') return
-        setDrafts(undefined)
-        setError(privateList ? workflowError(cause) : '无法更新任务插件，当前显示最近一次工作区快照。')
-      } finally {
-        window.clearTimeout(timeout)
-        if (!signal.aborted || signal.reason === 'timeout') setBusy(false)
-      }
-    }
-    void read()
-    return () => { window.clearTimeout(timeout); controller.abort() }
-  }, [api, privateList, revision])
+  function closeReview() {
+    setReviewing(false)
+    requestAnimationFrame(() => opener.current?.focus())
+  }
 
-  if (privateList && importing && drafts && !busy && !error) return (
-    <WorkflowReview api={api} imported={drafts} onClose={closeImport} onImported={entry => {
+  return <div className="mp-stack">
+    {failure && <p className="mp-error" role="alert">{workflowError(failure.cause)} <button type="button"
+      className="p2p-btn" onClick={onChanged}>重新读取</button></p>}
+    {pending && !rows && <p role="status">正在读取工作流草稿…</p>}
+    {reviewing && rows && !failure ? <WorkflowReview api={api} imported={rows} onClose={closeReview} onImported={entry => {
       setSaved({ name: entry.name, sha256: entry.sha256 })
-      setBusy(true)
-      refresh(n => n + 1)
-      closeImport()
-    }} />
-  )
-
-  const savedVerified = !!saved && !!drafts?.some(row => row.name === saved.name && row.sha256 === saved.sha256)
-  const hasData = privateList ? drafts !== undefined : runtime.length > 0
-  const initialLoading = busy && !hasData
-  const errorOnly = !!error && !hasData
-  const staleRows = !privateList && runtime.length > 0
-
-  return <>
-    <div className="pl-heading">
-      <div className="pl-heading__text">
-        <h2>{privateList ? '私有清单' : '已注册的任务插件'}</h2>
-        <p>{privateList
-          ? '仅供主人审核。已导入的工作流尚未启用，不能用于任务派发。'
-          : '工作区已加载的任务流程。展开可查看使用场景、权限和执行器要求。'}</p>
-      </div>
-      <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon pl-action pl-icon"
-        aria-label="刷新插件目录" disabled={busy} onClick={() => refresh(n => n + 1)}>
-        <RefreshCw aria-hidden size={16} className={busy ? 'p2p-spin' : undefined} />
-      </button>
-    </div>
-    {initialLoading && <PluginState variant="loading" compact
-      title={privateList ? '正在读取私有清单…' : '正在读取插件目录…'} />}
-    {!busy && hasData && <span className="p2p-sr-only" role="status">插件目录已更新</span>}
-    {busy && hasData && <p className="pl-refreshing" role="status">正在刷新目录…</p>}
-    {!busy && saved && <PageNotice tone={savedVerified ? 'ok' : 'wait'} role="status">
-      <StatusDot tone={savedVerified ? 'ok' : 'wait'}>{savedVerified
+      closeReview()
+      onChanged()
+    }} /> : <>
+      {saved && !pending && !failure && <p role="status">{rows?.some(row => row.name === saved.name && row.sha256 === saved.sha256)
         ? `${saved.name} 已导入 · 未启用`
-        : '服务已确认保存，尚未在目录中核对。请重新读取。'}</StatusDot>
-    </PageNotice>}
-    {errorOnly && <PluginState variant={offline ? 'offline' : 'error'}
-      title={offline ? '控制面连接已断开' : '读取插件目录失败'}
-      description={error}
-      onRetry={() => refresh(n => n + 1)} retryLabel="重新读取" />}
-    {!!error && hasData && <PageNotice tone="danger" role="alert"
-      action={<button type="button" className="p2p-btn" disabled={busy} onClick={() => refresh(n => n + 1)}>重新读取</button>}>
-      {error}
-    </PageNotice>}
-    {!privateList && registeredDetail && !busy && !error && !researchShortcut(runtime) &&
-      <PageNotice tone="wait" role="status">该插件当前不可用，已返回已注册目录。</PageNotice>}
-    {!errorOnly && !initialLoading && (!privateList ? (staleRows || !error) && <PluginRows items={runtime}
-      target={!busy && !error && researchShortcut(runtime)?.plugin === registeredDetail ? registeredDetail : undefined} />
-      : drafts && <PluginRows items={drafts} privateList />)}
-  </>
+        : '服务已确认保存，尚未在草稿目录中核对。'}</p>}
+      {rows && !failure && !filtered?.length && <p>{rows.length ? '没有匹配的工作流草稿。' : '还没有导入工作流草稿。'}</p>}
+      {!failure && filtered?.map(entry => <details key={entry.name} data-workflow={entry.name}>
+        <summary>{entry.name} · {entry.version} <span className="mp-tag">未启用</span></summary>
+        <WorkflowDetails entry={entry} />
+      </details>)}
+      <div className="mp-actions"><button ref={opener} type="button" className="p2p-btn"
+        disabled={!rows || pending || !!failure} onClick={() => setReviewing(true)}>导入工作流</button></div>
+    </>}
+  </div>
 }
 
-export default function PluginLibrary({ view, registeredDetail, mission, transport: injectedTransport }: ScreenProps) {
-  const api = useSharedTransport(injectedTransport)
-  const [tab, setTab] = useState<Tab>(() => isRestrictedCloud() ? 'registered' : 'marketplace')
-  const [importing, setImporting] = useState(false)
+export default function PluginLibrary({ view, registeredDetail, mission, transport }: ScreenProps) {
+  const api = useSharedTransport(transport)
+  const { snapshot, pending, failure, refresh, revision } = useMarketplace(api)
+  const [tab, setTab] = useState<Tab>('plugins')
+  const [market, setMarket] = useState(false)
+  const [query, setQuery] = useState('')
+  const [upload, setUpload] = useState(false)
+  const [publish, setPublish] = useState<PublishItem>()
   const id = useId()
-  const opener = useRef<HTMLButtonElement>(null)
   const buttons = useRef<HTMLDivElement>(null)
   const inkMounted = useRef(false)
   const [ink, setInk] = useState({ x: 0, w: 0, ready: false, animate: false })
@@ -227,22 +104,32 @@ export default function PluginLibrary({ view, registeredDetail, mission, transpo
     return () => observer.disconnect()
   }, [tab])
   function select(next: Tab) {
-    if (tab !== next) {
-      setTab(next)
-      setImporting(false)
-    }
+    if (tab === next) return
+    setTab(next)
+    setMarket(false)
+    setQuery('')
   }
-  function closeImport() {
-    setImporting(false)
-    requestAnimationFrame(() => opener.current?.focus())
-  }
-  return <PluginPage className="plugin-library" frameClassName={tab === 'marketplace' ? 'pl-frame pl-frame--wide' : 'pl-frame'} data-plugin-library=""
-    icon={Blocks} title="插件" description="管理任务插件、已导入工作流、技能与工具。"
-    actions={tab === 'marketplace' ? undefined : <button ref={opener} className="p2p-btn p2p-btn--primary pl-primary" type="button"
-      aria-expanded={importing} disabled={tab === 'capabilities'}
-      onClick={() => { setTab('private'); setImporting(!importing) }}>
-      {importing ? '查看私有清单' : <><Upload aria-hidden size={16} />导入工作流</>}
-    </button>}>
+  const kind = tab === 'sources' ? undefined : kinds[tab]
+  const label = kind ? labels[kind] : '商城源'
+  const sources = snapshot?.sources.filter(src => src.can_publish) ?? []
+  const onPublish = sources.length ? setPublish : undefined
+  const onOpenDailyConfig = mission?.onOpenDailyConfig
+  const subject = kind === 'plugin' ? label : ' ' + label
+  const empty = kind && <PluginState variant="empty" compact
+    title={market ? '商城中暂无可安装的' + subject : '尚未安装' + subject}
+    description={market && !snapshot?.sources.length ? '订阅商城源后，这里会显示可安装的内容。' : undefined}
+    action={<button type="button" className="p2p-btn p2p-btn--primary" onClick={() => setUpload(true)}>添加 / 上传{subject}</button>}
+    secondaryAction={<>
+      {market && <button type="button" className="p2p-btn" onClick={() => select('sources')}>订阅商城源</button>}
+      {onOpenDailyConfig && <button type="button" className="p2p-btn" onClick={() =>
+        onOpenDailyConfig('请帮我' + chatActions[kind] + '适合当前工作区的' + subject + '。')}>在对话中{chatActions[kind]}</button>}
+    </>} />
+  const props = { api, snapshot, query, revision, onChanged: refresh, onPublish, onOpenDailyConfig, empty }
+  const refreshButton = <button type="button" className="mp-icon-btn" aria-label="刷新目录" title="刷新目录" disabled={pending} onClick={refresh}>
+    <RefreshCw size={16} aria-hidden className={pending ? 'p2p-spin' : undefined} />
+  </button>
+  return <PluginPage className="plugin-library" frameClassName="pl-frame" data-plugin-library=""
+    icon={Blocks} title="插件" description="管理任务插件、MCP 服务、Skill 和商城源。">
     <div className="pl-tabs" role="tablist" ref={buttons} aria-label="插件分类"
       data-indicator-ready={ink.ready ? 'true' : undefined}>
       {tabs.map(([key, label], index) => <button key={key} type="button" role="tab"
@@ -269,14 +156,35 @@ export default function PluginLibrary({ view, registeredDetail, mission, transpo
         style={ink.ready ? { transform: `translate3d(${ink.x}px, 0, 0) scaleX(${ink.w})` } : undefined}
       />
     </div>
-    {tabs.map(([key]) => <div key={key} role="tabpanel" id={`${id}-panel-${key}`}
-      aria-labelledby={`${id}-${key}`} hidden={tab !== key} className="pl-panel">
-      {tab === key && (tab === 'marketplace' ? <SkillMcpMarketplace api={api} onOpenDailyConfig={mission?.onOpenDailyConfig} />
-        : tab === 'capabilities' ? <Capabilities mission={mission} />
-        : tab === 'host' ? <HostExtensionsPanel api={api} /> : <Catalog
-        api={api} snapshot={view.plugins} registeredDetail={registeredDetail}
-        privateList={tab === 'private'} importing={importing} closeImport={closeImport}
-        offline={view.connected === false} />)}
+    {tabs.map(([key]) => <div key={key} role="tabpanel" id={id + '-panel-' + key}
+      aria-labelledby={id + '-' + key} hidden={tab !== key} className="pl-panel">
+      {tab === key && <div className="mp-stack">
+        {kind ? <div className="mp-toolbar">
+          <div className="mp-seg" role="group" aria-label="安装状态">
+            <button type="button" aria-pressed={!market} onClick={() => setMarket(false)}>已安装</button>
+            <button type="button" aria-pressed={market} onClick={() => setMarket(true)}>商城可装</button>
+          </div>
+          <label className="pl-search"><Search size={16} aria-hidden />
+            {kind === 'plugin' ? <input type="search" aria-label="搜索插件" placeholder="搜索"
+              value={query} onChange={e => setQuery(e.target.value)} /> : <input type="search" aria-label={'搜索 ' + label}
+              placeholder="搜索" value={query} onChange={e => setQuery(e.target.value)} />}
+          </label>
+          <button type="button" className="p2p-btn p2p-btn--primary" aria-label="添加 / 上传" title="添加 / 上传" onClick={() => setUpload(true)}>
+            <Plus size={15} aria-hidden /><span>添加 / 上传</span>
+          </button>
+          {refreshButton}
+        </div> : <div className="pl-bar"><strong>Registry v1</strong>{refreshButton}</div>}
+        {failure && <PageNotice tone="danger" role="alert">{errorText(failure.cause, '无法读取商城目录，请刷新重试。')}</PageNotice>}
+        {(market || !kind) && pending && !snapshot && <PluginState variant="loading" compact title="正在读取商城目录…" />}
+        {tab === 'sources' ? snapshot && <SourcesTabPanel api={api} snapshot={snapshot} onChanged={refresh} />
+          : market ? snapshot && <MarketplaceGrid {...props} snapshot={snapshot} kind={kind} />
+          : tab === 'plugins' ? <PluginsTabPanel {...props} plugins={view.plugins} drafts={<WorkflowDrafts {...props} />}
+            resolveDetail={registeredDetail ? runtime => researchShortcut(runtime)?.plugin === registeredDetail ? registeredDetail : undefined : undefined} />
+          : tab === 'mcp' ? <McpTabPanel {...props} /> : <SkillsTabPanel {...props} />}
+      </div>}
     </div>)}
+    {upload && kind && <CapabilityUploadPublishModal kind={kind} api={api} sources={sources} onOpenDailyConfig={onOpenDailyConfig}
+      onChanged={refresh} onClose={() => setUpload(false)} />}
+    {publish && <PublishExistingModal item={publish} api={api} sources={sources} onChanged={refresh} onClose={() => setPublish(undefined)} />}
   </PluginPage>
 }

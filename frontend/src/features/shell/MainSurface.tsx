@@ -104,7 +104,7 @@ export default function MainSurface({
       <Suspense fallback={<SurfacePlaceholder variant={mainView === 'settings' ? 'settings' : mainView === 'daily' ? 'chat' : 'list'} label={`正在打开${viewMeta.label}…`} />}>
         {Workspace && <main className="sa41-card" data-card-surface="inset" aria-label={workspace?.title}>
           <LazySurface label={workspace?.title ?? '页面'}>
-            <Workspace view={view} dispatch={dispatch} theme={theme} transport={transport} registeredDetail={mission.registeredDetail} />
+            <Workspace view={view} dispatch={dispatch} theme={theme} transport={transport} mission={mission} registeredDetail={mission.registeredDetail} />
           </LazySurface>
         </main>}
         {mainView === 'daily' && Daily && <main className="sa41-card" data-card-surface="full" aria-label={viewMeta.label}>

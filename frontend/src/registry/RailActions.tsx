@@ -129,7 +129,7 @@ export function RailActions({ mobile, schedulesUnread = 0, chatIndicator, update
     const labeled = (index < split && !(mobile && item.id === 'magpie')) || isTimer(item)
     const action = !labeled && item.id.startsWith('action:')
     const iconOnly = !mobile && index < split
-    const trigger = <button key={item.id} type="button" {...item.attrs} data-rail-id={item.id} {...badge(isTimer(item))}
+    const trigger = <button key={item.id} type="button" {...item.attrs} data-rail-id={item.id} data-kubai-trigger="" {...badge(isTimer(item))}
       aria-describedby={isTimer(item) && unread ? unreadId : isChat(item) && chatState ? chatStatusId : undefined}
       data-chat-state={isChat(item) && chatState ? chatState : undefined}
       className={labeled ? 'mc-rail__space' : action ? 'mc-rail__icon mc-rail__action' : 'mc-rail__icon'}
@@ -199,7 +199,7 @@ export function RailActions({ mobile, schedulesUnread = 0, chatIndicator, update
                 sideOffset={12} collisionPadding={12} loop
                 onCloseAutoFocus={event => { if (opener.current) event.preventDefault() }}
                 onKeyDown={event => { if (event.key === 'Tab') { event.preventDefault(); setOpen(false) } }}>
-                {overflow.map(item => <Menu.Item key={item.id} className="mc-rail__more-link" {...item.attrs} {...badge(isTimer(item))}
+                {overflow.map(item => <Menu.Item key={item.id} className="mc-rail__more-link" data-kubai-trigger="" {...item.attrs} {...badge(isTimer(item))}
                   aria-describedby={isTimer(item) && unread ? unreadId : isChat(item) && chatState ? chatStatusId : undefined}
                   aria-label={item.title} aria-current={item.id === active ? 'page' : undefined} onSelect={item.open}>
                   {item.glyph}{chatBadge(isChat(item))}<span>{item.id === 'screen:schedules' ? item.title : item.label}</span>

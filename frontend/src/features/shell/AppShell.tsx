@@ -17,6 +17,7 @@ import type { CardActionRequest, DecisionChoice, SettingsDto } from '../../contr
 import { executeCardAction, executeResultAction } from '../../lib/cardActionRunner'
 import { uid } from '../../lib/ids'
 import { countMissionBuckets } from '../../lib/missionCounts'
+import { emitCapabilitiesRefresh } from '../../lib/marketplaceEvents'
 import { applyTheme, loadTheme, paintTheme, type ThemeMode } from '../../lib/prefs'
 import { reconnectDelay } from '../../lib/reconnect'
 import { INITIAL_STATE, reduceConsoleState } from '../../lib/store'
@@ -145,6 +146,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
         settings,
       })
       retryAttemptRef.current = 0
+      let pluginRevision = 0
       closeStreamRef.current = transport.openStream({
         onCursor: (cursor) => { cursorRef.current = Math.max(cursorRef.current, cursor) },
         onMessage: (payload) => { if (payload.session_id === sessionRef.current) act({ type: 'sse', kind: 'message', payload }) },
@@ -153,6 +155,14 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
         onTurn: (payload) => { if (payload.session_id === sessionRef.current) act({ type: 'sse', kind: 'turn', payload }) },
         onRuntime: (payload) => {
           dailyRail.handleRuntime(payload)
+          if (payload.plugins_refresh === true) {
+            const revision = ++pluginRevision
+            void transport.registeredPlugins().then(plugins => {
+              if (generation === connection.current && revision === pluginRevision) act({ type: 'plugins', plugins })
+            }).catch(() => {})
+            emitCapabilitiesRefresh({ plugins: true })
+          }
+          if (payload.capabilities_refresh === true) emitCapabilitiesRefresh({ capabilities: true })
           if (payload.workers_refresh === true || (payload.daily_turn as { phase?: string } | undefined)?.phase === 'end') {
             refreshWorkersRef.current()
           }

@@ -4,6 +4,8 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
 from pivot_app.api.capability_routes import _view
@@ -12,9 +14,12 @@ from pivot_app.marketplace import (
     build_marketplace_snapshot,
     delete_source,
     install_marketplace_item,
+    invalidate_source_cache,
+    list_sources,
     set_update_policy,
 )
 from pivot_app.marketplace_plugins import uninstall_marketplace_plugin
+from pivot_app.marketplace_publish import publish_to_source, set_source_token, unpublish_from_source
 from pivot_app.mcp_client import list_enabled_mcp_servers
 from pivot_ledger import LedgerError
 
@@ -24,14 +29,33 @@ class MarketplaceInstallReq(BaseModel):
     item_id: str | None = Field(default=None, max_length=160)
     url: str | None = Field(default=None, max_length=500)
     definition: dict[str, Any] | None = None
+    expected_kind: Literal["skill", "mcp", "plugin"] | None = None
     auto_enable: bool = True
 
 
-class MarketplaceSourceReq(BaseModel):
+class MarketplaceTokenReq(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    publish_token: str = Field(default="", max_length=512, repr=False)
+
+
+class MarketplaceSourceReq(MarketplaceTokenReq):
     name: str = Field(min_length=1, max_length=48)
     kind: Literal["http", "local_dir"] = "http"
     location: str = Field(min_length=1, max_length=500)
+
+
+class MarketplacePublishReq(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_id: str
+    kind: Literal["skill", "mcp", "plugin"]
+    slug: str
+    name: str = ""
+    version: str = ""
+    summary: str = ""
+    category: str = ""
+    publisher: str = ""
+    origin: Literal["", "installed", "workspace", "user_home"] = ""
+    definition: dict[str, Any] | None = None
 
 
 class MarketplacePolicyReq(BaseModel):
@@ -51,6 +75,60 @@ def _call_ledger(fn: Any, *args: Any, **kwargs: Any) -> Any:
         raise HTTPException(status_code=exc.status, detail=exc.message) from None
 
 
+class _SourceRoute(APIRoute):
+    """FastAPI validation errors can echo the entire body, including the credential."""
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def handle(request):
+            try:
+                return await handler(request)
+            except RequestValidationError:
+                raise HTTPException(422, "请检查目录源及发布参数。") from None
+
+        return handle
+
+
+def _register_source_routes(router: APIRouter, ledger: Any, plugins: Any, settings: Any, bus: Any) -> None:
+    routes = APIRouter(prefix="/marketplace", route_class=_SourceRoute)
+
+    @routes.post("/sources")
+    def post_marketplace_source(req: MarketplaceSourceReq) -> dict[str, Any]:
+        _require_workbench(settings)
+        return _call_ledger(add_source, ledger, settings, **req.model_dump())
+
+    @routes.delete("/sources/{source_id}")
+    def delete_marketplace_source(source_id: str) -> dict[str, Any]:
+        _require_workbench(settings)
+        return {"id": source_id, "deleted": _call_ledger(delete_source, ledger, source_id, settings)}
+
+    @routes.put("/sources/{source_id}/token")
+    def put_marketplace_token(source_id: str, req: MarketplaceTokenReq) -> dict[str, Any]:
+        _require_workbench(settings)
+        src = next((s for s in list_sources(ledger) if s.get("id") == source_id), None)
+        if src is None:
+            raise HTTPException(404, "商城目录源不存在。")
+        if src["kind"] == "local_dir":
+            _call_ledger(set_source_token, settings, source_id, "")
+            return {"id": source_id, "can_publish": True}
+        saved = _call_ledger(set_source_token, settings, source_id, req.publish_token)
+        return {"id": source_id, "can_publish": saved}
+
+    @routes.post("/publish")
+    def post_marketplace_publish(req: MarketplacePublishReq) -> dict[str, Any]:
+        _require_workbench(settings)
+        return _call_ledger(publish_to_source, ledger, plugins, settings, **req.model_dump(),
+                            bus=bus, invalidate_cache=invalidate_source_cache)
+
+    @routes.delete("/published/{source_id}/{kind}/{slug}")
+    def delete_marketplace_published(source_id: str, kind: Literal["skill", "mcp", "plugin"], slug: str) -> dict[str, Any]:
+        _require_workbench(settings)
+        return _call_ledger(unpublish_from_source, ledger, settings, source_id=source_id, kind=kind,
+                            slug=slug, bus=bus, invalidate_cache=invalidate_source_cache)
+
+    router.include_router(routes)
+
+
 def register_marketplace_routes(router: APIRouter, ledger: Any, plugins: Any, settings: Any, *, bus: Any = None) -> None:
     @router.get("/marketplace")
     def get_marketplace(force_refresh: bool = False) -> dict[str, Any]:
@@ -68,20 +146,13 @@ def register_marketplace_routes(router: APIRouter, ledger: Any, plugins: Any, se
             item_id=req.item_id,
             url=req.url,
             definition=req.definition,
+            expected_kind=req.expected_kind,
             auto_enable=req.auto_enable,
             bus=bus,
         )
         return {"capability": _view(result["capability"]), "item_id": result.get("item_id")}
 
-    @router.post("/marketplace/sources")
-    def post_marketplace_source(req: MarketplaceSourceReq) -> dict[str, Any]:
-        _require_workbench(settings)
-        return _call_ledger(add_source, ledger, settings, name=req.name, kind=req.kind, location=req.location)
-
-    @router.delete("/marketplace/sources/{source_id}")
-    def delete_marketplace_source(source_id: str) -> dict[str, Any]:
-        _require_workbench(settings)
-        return {"id": source_id, "deleted": delete_source(ledger, source_id)}
+    _register_source_routes(router, ledger, plugins, settings, bus)
 
     @router.delete("/marketplace/plugins/{slug}")
     def delete_marketplace_plugin(slug: str) -> dict[str, Any]:

@@ -1,6 +1,10 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Check, ChevronDown, ListChecks, SlidersHorizontal, Terminal } from 'lucide-react'
+import ListChecks from 'kubai-icons-react/line/icons/list-checks'
+import Sliders from 'kubai-icons-react/line/icons/sliders'
+import Terminal from 'kubai-icons-react/line/icons/terminal'
+import { Check, ChevronDown } from 'lucide-react'
+import { lineIcon } from '../../ui/KubaiIcon'
 import { Conversation } from '../../ui/RailIcons'
 import { ModeBadgeIcon } from '../../ui/ModeBadgeIcon'
 import type { DailyMode } from '../../contracts/daily'
@@ -16,10 +20,10 @@ export interface DailyModeOption {
 }
 
 export const DAILY_MODE_OPTIONS: readonly DailyModeOption[] = [
-  { value: 'codex', label: '工作执行', desc: '读写工作区文件、运行机器命令、办公与配置一站完成', icon: Terminal },
-  { value: 'agent', label: '配置助手', desc: '检查配置，确认变更卡后生效', icon: SlidersHorizontal },
-  { value: 'plan', label: '规划', desc: '只读检查配置并给出方案', icon: ListChecks },
-  { value: 'chat', label: '纯问答', desc: '仅纯对话，不运行命令或修改配置', icon: Conversation as ModeIcon },
+  { value: 'codex', label: '工作执行', desc: '读写工作区文件、运行机器命令、办公与配置一站完成', icon: lineIcon(Terminal) },
+  { value: 'agent', label: '配置助手', desc: '检查配置，确认变更卡后生效', icon: lineIcon(Sliders) },
+  { value: 'plan', label: '规划', desc: '只读检查配置并给出方案', icon: lineIcon(ListChecks) },
+  { value: 'chat', label: '纯问答', desc: '仅纯对话，不运行命令或修改配置', icon: Conversation },
 ]
 
 export const DAILY_MODE_META: Record<DailyMode, { placeholder: string; hint: string; welcomeTitle: string; welcomeDesc: string }> = {
@@ -182,7 +186,7 @@ export function DailyModePicker({ value, onChange, disabled }: {
         return (
           <button key={item.value} id={optionId(item.value)} type="button" role="option" aria-selected={selected}
             aria-current={item.value === activeOption.value ? 'true' : undefined}
-            className={`daily-mode__option${selected ? ' is-selected' : ''}`}
+            className={`daily-mode__option${selected ? ' is-selected' : ''}`} data-kubai-trigger=""
             onMouseMove={() => setActiveValue(item.value)}
             onClick={() => chooseMode(item.value)}>
             <ModeBadgeIcon icon={ItemIcon} size="md" active={selected} className="daily-mode__option-badge" />
@@ -199,7 +203,7 @@ export function DailyModePicker({ value, onChange, disabled }: {
 
   return (
     <div className="daily-mode" ref={rootRef} data-daily-mode={value} onKeyDown={handleKey}>
-      <button ref={triggerRef} type="button" className="daily-mode__trigger" disabled={disabled}
+      <button ref={triggerRef} type="button" className="daily-mode__trigger" data-kubai-trigger="" disabled={disabled}
         role="combobox" aria-label={`切换对话模式（当前：${current.label}）`} aria-haspopup="listbox"
         aria-expanded={open} aria-controls={menuId} aria-activedescendant={open ? optionId(activeOption.value) : undefined}
         onClick={() => { setActiveValue(value); setOpen(v => !v) }}>

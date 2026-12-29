@@ -16,6 +16,7 @@ export interface MarketplaceSource {
   readonly enabled: boolean
   readonly count: number
   readonly error: string | null
+  readonly can_publish?: boolean
   readonly created_at?: string
 }
 
@@ -66,25 +67,63 @@ export interface MarketplaceCustomInstalled {
   readonly sha256: string
 }
 
+export interface LocalSkillView {
+  readonly slug: string
+  readonly name: string
+  readonly summary: string
+  readonly source: 'workspace' | 'user_home'
+  readonly preview: string
+  readonly content_length: number
+}
+
 export interface MarketplaceSnapshot {
   readonly schema_version: number
   readonly update_policy: MarketplaceUpdatePolicy
   readonly categories: readonly MarketplaceCategory[]
   readonly sources: readonly MarketplaceSource[]
+  readonly local_skills?: readonly LocalSkillView[]
   readonly items: readonly MarketplaceItem[]
   readonly installed_count: number
   readonly custom_installed: readonly MarketplaceCustomInstalled[]
+}
+
+export interface MarketplacePublishReq {
+  readonly source_id: string
+  readonly kind: MarketplaceKind
+  readonly slug: string
+  readonly name?: string
+  readonly version?: string
+  readonly summary?: string
+  readonly category?: string
+  readonly publisher?: string
+  readonly origin?: 'installed' | 'workspace' | 'user_home'
+  readonly definition?: Record<string, unknown>
+}
+
+export interface MarketplacePublishResult {
+  readonly ok: boolean
+  readonly source_id: string
+  readonly item: Record<string, unknown>
+}
+
+export interface MarketplaceUnpublishResult {
+  readonly ok: boolean
+  readonly source_id: string
+  readonly kind: MarketplaceKind
+  readonly slug: string
+  readonly deleted: boolean
 }
 
 export interface MarketplaceInstallReq {
   readonly item_id?: string
   readonly url?: string
   readonly definition?: Record<string, unknown>
+  readonly expected_kind?: MarketplaceKind
   readonly auto_enable?: boolean
 }
 
 export interface MarketplaceInstallResult {
-  readonly capability: CapabilityView
+  readonly capability: CapabilityView | { readonly kind: 'plugin'; readonly slug: string; readonly name: string; readonly summary?: string }
   readonly item_id?: string | null
 }
 

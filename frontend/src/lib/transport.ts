@@ -3,7 +3,10 @@ import { visit } from 'jsonc-parser'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import type { CapabilityView, CapabilityWrite, Kind, Tier } from '../contracts/capabilities'
-import type { MarketplaceInstallReq, MarketplaceInstallResult, MarketplaceSnapshot, MarketplaceSource, MarketplaceUpdatePolicy, McpLiveServer } from '../contracts/marketplace'
+import type {
+  MarketplaceInstallReq, MarketplaceInstallResult, MarketplaceKind, MarketplacePublishReq, MarketplacePublishResult,
+  MarketplaceSnapshot, MarketplaceSource, MarketplaceUnpublishResult, MarketplaceUpdatePolicy, McpLiveServer,
+} from '../contracts/marketplace'
 import type { PluginCatalogDto } from '../contracts/api'
 import type { ToolboxDraft, ToolboxSource } from '../contracts/toolbox'
 import type { ImportedWorkflow } from '../contracts/workflow'
@@ -910,7 +913,7 @@ export class KernelTransport {
   }
 
   async capabilities(catalog = false, signal?: AbortSignal): Promise<CapabilityView[]> {
-    if (isCloud()) {
+    if (isRestrictedCloud()) {
       const snapshot = await this.cloudCapabilities(signal)
       return (catalog ? snapshot.catalog : snapshot.workspace).map(cloudView)
     }
@@ -918,7 +921,7 @@ export class KernelTransport {
   }
 
   writeCapability(kind: Kind, slug: string, change: CapabilityWrite) {
-    if (isCloud()) return Promise.reject(new Error('云端工作区只支持明确的改名、启停或删除。'))
+    if (isRestrictedCloud()) return Promise.reject(new Error('云端工作区只支持明确的改名、启停或删除。'))
     return this.req(`/user/capabilities/${kind}/${encodeURIComponent(slug)}`, {
       method: change.method, headers: { 'X-Command-Id': uid('cmd') }, body: JSON.stringify(change.body),
     })
@@ -1029,8 +1032,22 @@ export class KernelTransport {
     return this.req<MarketplaceInstallResult>('/user/marketplace/install', { method: 'POST', body: JSON.stringify(req) })
   }
 
-  addMarketplaceSource(req: { name: string; kind: 'http' | 'local_dir'; location: string }): Promise<MarketplaceSource> {
-    return this.req<MarketplaceSource>('/user/marketplace/sources', { method: 'POST', body: JSON.stringify(req) })
+  addMarketplaceSource(req: { name: string; kind: 'http' | 'local_dir'; location: string; publish_token?: string }): Promise<MarketplaceSource> {
+    return this.req('/user/marketplace/sources', { method: 'POST', body: JSON.stringify(req), redirect: 'error' })
+  }
+
+  setMarketplaceSourceToken(sourceId: string, publish_token: string): Promise<{ id: string; can_publish: boolean }> {
+    return this.req(`/user/marketplace/sources/${encodeURIComponent(sourceId)}/token`, {
+      method: 'PUT', body: JSON.stringify({ publish_token }), redirect: 'error',
+    })
+  }
+
+  publishToMarketplace(req: MarketplacePublishReq): Promise<MarketplacePublishResult> {
+    return this.req('/user/marketplace/publish', { method: 'POST', body: JSON.stringify(req), redirect: 'error' })
+  }
+
+  unpublishFromMarketplace(sourceId: string, kind: MarketplaceKind, slug: string): Promise<MarketplaceUnpublishResult> {
+    return this.req(`/user/marketplace/published/${encodeURIComponent(sourceId)}/${kind}/${encodeURIComponent(slug)}`, { method: 'DELETE' })
   }
 
   removeMarketplaceSource(sourceId: string): Promise<{ id: string; deleted: boolean }> {
@@ -1045,8 +1062,8 @@ export class KernelTransport {
     return this.req<{ update_policy: MarketplaceUpdatePolicy }>('/user/marketplace/policy', { method: 'PUT', body: JSON.stringify({ update_policy }) })
   }
 
-  fetchLiveMcpTools(signal?: AbortSignal): Promise<readonly McpLiveServer[]> {
-    return this.req<readonly McpLiveServer[]>('/user/mcp/tools', { signal, cache: 'no-store' })
+  fetchLiveMcpTools(forceRefresh = false, signal?: AbortSignal): Promise<readonly McpLiveServer[]> {
+    return this.req('/user/mcp/tools' + (forceRefresh ? '?force_refresh=true' : ''), { signal, cache: 'no-store' })
   }
 
   revokeJoinCode(codeId: string): Promise<{ code_id: string; revoked: boolean }> {

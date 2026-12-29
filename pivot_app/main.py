@@ -12,6 +12,7 @@ from pivot_app.executor_catalog import DEFAULT_EXECUTORS
 from pivot_app.extensions import discover_extension_dirs
 from pivot_app.features import HostReceiptPolicy, builtin_feature_plugins
 from pivot_app.host import EffectScope, FeaturePlugin, PluginHost, discover_feature_plugins
+from pivot_app.marketplace_plugins import user_plugins_root
 from pivot_app.model_catalog import ModelCatalog, console_origin
 from pivot_app.plugin import PluginRegistry
 from pivot_app.runner import TurnRunner
@@ -92,7 +93,7 @@ def create_app(
 ) -> FastAPI:
     cfg = settings or AppSettings.from_env()
     builtin_root = Path(__file__).resolve().parents[1] / "plugins"
-    search_dirs = [cfg.root_dir / "plugins", builtin_root, *cfg.plugin_paths]
+    search_dirs = list(dict.fromkeys([user_plugins_root(cfg), cfg.root_dir / "plugins", builtin_root, *cfg.plugin_paths]))
     plugins, host = PluginRegistry(search_dirs, builtin_root=builtin_root), PluginHost()
     from pivot_app.blobs import verified_blob
     ledger = Ledger(

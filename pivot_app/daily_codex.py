@@ -19,12 +19,12 @@ from pivot_ledger.turn_commit import TurnCommit
 from pivot_loop import Tool, ToolCtx, ToolResult, run_turn
 
 _IGNORED_DIRS = frozenset({".git", "node_modules", "__pycache__", ".venv"})
-_FORBIDDEN_NAMES = frozenset({"owner.key", "console.key", "gateway.key", "postgres.key", "enrollment.json", "worker.toml", "shadow"})
+_FORBIDDEN_NAMES = frozenset({"owner.key", "console.key", "gateway.key", "postgres.key", "enrollment.json", "worker.toml", "shadow", "marketplace-tokens.json"})
 _FORBIDDEN_PREFIXES = ("/srv/pivot-prod/state", "/var/lib/pivot2-agent", "/etc/shadow")
 _BLOCKED_CMD_RE = re.compile(
     r"(rm\s+-[a-zA-Z]*[rf][a-zA-Z]*\s+/(\s|$|\*)|\bmkfs\b|\b(shutdown|reboot|halt|poweroff)\b"
     r"|dd\s+.*of=/dev/|:\(\)\s*\{|(owner|console|gateway|postgres)\.key"
-    r"|/srv/pivot-prod/state|pivot2-agent/env|enrollment\.json|worker\.toml)", re.IGNORECASE)
+    r"|/srv/pivot-prod/state|pivot2-agent/env|enrollment\.json|worker\.toml|marketplace-tokens[^/]*\.json)", re.IGNORECASE)
 _MODEL_OUT_LIMIT, _BLOCK_OUT_LIMIT, CODEX_SOFT_BUDGET_S = 12_000, 4_000, 180.0
 
 
@@ -63,6 +63,8 @@ def resolve_workspace(settings: Any) -> Path:
 
 def _is_forbidden_path(path: Path) -> bool:
     text = str(path.resolve(strict=False))
+    if path.name.startswith(".marketplace-tokens-") or Path(text).name.startswith(".marketplace-tokens-"):
+        return True
     if path.name in _FORBIDDEN_NAMES or Path(text).name in _FORBIDDEN_NAMES:
         return True
     if any(text == p or text.startswith(p + "/") for p in _FORBIDDEN_PREFIXES):
