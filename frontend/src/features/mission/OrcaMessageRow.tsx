@@ -10,6 +10,8 @@ import { CopyButton } from './CopyButton'
 import { PromptBubble } from './PromptBubble'
 import { type OrcaChatMessage } from './orcaChatAdapter'
 import { isProbeMarkerPath } from './EventEvidence'
+import { StickyTableScroll } from '../../ui/StickyTableScroll'
+import { useSmoothStream } from '../../ui/useSmoothStream'
 import './orcaMessage.css'
 
 export function chatEventLabel(kind: string) {
@@ -91,9 +93,9 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
   pre: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
   code: (props: MarkdownCodeProps) => <MarkdownCode {...props} />,
   table: ({ children }: { children?: React.ReactNode }) => (
-    <div className="my-3 max-w-full overflow-x-auto rounded-md border border-border/60">
+    <StickyTableScroll className="my-3 max-w-full rounded-md border border-border/60">
       <table style={{ width: '100%' }} className="min-w-full border-collapse text-[13px] [&_td]:border [&_td]:border-border/50 [&_td]:px-2 [&_td]:py-1.5 [&_th]:border [&_th]:border-border/50 [&_th]:bg-muted/60 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold">{children}</table>
-    </div>
+    </StickyTableScroll>
   ),
   th: ({ style, colSpan, rowSpan, children }: { style?: React.CSSProperties; colSpan?: number; rowSpan?: number; children?: React.ReactNode }) =>
     <th style={style} colSpan={colSpan} rowSpan={rowSpan}>{children}</th>,
@@ -107,6 +109,26 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
  * `NativeChatUserMessageFold`'s `-mx-3.5 px-3.5` wrapper. Pivot2 has no
  * image/text attachments or long-prompt fold state, so those wrappers draw
  * their `children` as Orca does when nothing folds. */
+function AssistantMessageBody({ text, streaming, hideCopy }: { readonly text: string; readonly streaming: boolean; readonly hideCopy: boolean }) {
+  const smoothed = useSmoothStream(text, streaming)
+  return (
+    <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground" data-chat-message="assistant" data-streaming={streaming ? 'true' : undefined}>
+      <div className="native-chat-markdown text-sm break-words">
+        {smoothed.streaming ? (
+          <p className="my-2.5 first:mt-0 last:mb-0 whitespace-pre-wrap">
+            {smoothed.stable}
+            {smoothed.tail && <span className="p2-stream-tail">{smoothed.tail}</span>}
+          </p>
+        ) : (
+          <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{text}</ReactMarkdown>
+        )}
+      </div>
+      {!streaming && !hideCopy && text.trim() && <CopyButton className="orca-message__copy" text={text} label="复制回答" copiedLabel="已复制回答" />}
+      {streaming && <span className="orca-message__cursor" aria-hidden="true" />}
+    </div>
+  )
+}
+
 export function OrcaMessageRow({
   message, conclusion, artifactCount = 0, onOpenDeliverables, streaming = false, hideCopy = false,
 }: {
@@ -210,13 +232,5 @@ export function OrcaMessageRow({
       </article>
     )
   }
-  return (
-    <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground" data-chat-message="assistant" data-streaming={streaming ? 'true' : undefined}>
-      <div className="native-chat-markdown text-sm break-words">
-        <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
-      </div>
-      {!streaming && !hideCopy && message.text.trim() && <CopyButton className="orca-message__copy" text={message.text} label="复制回答" copiedLabel="已复制回答" />}
-      {streaming && <span className="orca-message__cursor" aria-hidden="true" />}
-    </div>
-  )
+  return <AssistantMessageBody text={message.text} streaming={streaming} hideCopy={hideCopy} />
 }

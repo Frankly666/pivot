@@ -56,7 +56,7 @@ describe('state → four-column projection', () => {
     expect(proj.archived.items.map(i => i.id)).toEqual(['failed', 'cancelled'])
   })
   it('shows all pending input in the short jump label without counting archive as completed', () => {
-    const jumps = stage(items).split('<nav class="board-shortcuts"')[1]?.split('</nav>')[0]
+    const jumps = stage(items).split('<nav class="board-shortcuts')[1]?.split('</nav>')[0]
     expect(jumps).toContain('data-board-jump="attention">待处理<span>2</span>')
     expect(jumps).toContain('data-board-jump="completed">已完成<span>1</span>')
     expect(jumps).toContain('class="board-danger">失败 1</span>')

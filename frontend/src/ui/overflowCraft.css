@@ -1,0 +1,140 @@
+/* Episode 029 · Overflow truncation, scroll fade mask, and on-demand tooltip. */
+
+.p2-overflow-text {
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.p2-overflow-tooltip {
+  position: fixed;
+  z-index: 1200;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 5px 9px;
+  border: 1px solid var(--p2-border);
+  border-radius: 7px;
+  background: var(--p2-ink);
+  color: var(--p2-bg);
+  font-size: 11.5px;
+  font-weight: 450;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  box-shadow: var(--p2-popup-shadow, var(--ds-floating-shadow));
+  transform-origin: var(--p2-tip-origin-x, left) var(--p2-tip-origin-y, top);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion='true']) .p2-overflow-tooltip {
+    animation: p2-tip-enter 160ms var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  }
+}
+
+@keyframes p2-tip-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 3px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Conditional 40px scroll fade masks — shrink to 0px at bounds (Ep 029). */
+.p2-scroll-fade-x {
+  --p2-fade-start: 0px;
+  --p2-fade-end: 0px;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    var(--p2-ink) var(--p2-fade-start),
+    var(--p2-ink) calc(100% - var(--p2-fade-end)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    var(--p2-ink) var(--p2-fade-start),
+    var(--p2-ink) calc(100% - var(--p2-fade-end)),
+    transparent 100%
+  );
+}
+
+.p2-scroll-fade-x[data-fade-start='true'] {
+  --p2-fade-start: 40px;
+}
+
+.p2-scroll-fade-x[data-fade-end='true'] {
+  --p2-fade-end: 40px;
+}
+
+.p2-scroll-fade-y {
+  --p2-fade-top: 0px;
+  --p2-fade-bottom: 0px;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--p2-ink) var(--p2-fade-top),
+    var(--p2-ink) calc(100% - var(--p2-fade-bottom)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--p2-ink) var(--p2-fade-top),
+    var(--p2-ink) calc(100% - var(--p2-fade-bottom)),
+    transparent 100%
+  );
+}
+
+.p2-scroll-fade-y[data-fade-start='true'] {
+  --p2-fade-top: 40px;
+}
+
+.p2-scroll-fade-y[data-fade-end='true'] {
+  --p2-fade-bottom: 40px;
+}
+
+/* Ep 030 · Calm monochrome stream arrival (blur finishes before opacity). */
+.p2-stream-tail {
+  display: inline;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion='true']) .p2-stream-tail {
+    animation: p2-stream-blur-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes p2-stream-blur-in {
+  0% {
+    opacity: 0.28;
+    filter: blur(2.4px);
+  }
+  58% {
+    filter: blur(0px);
+    opacity: 0.86;
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p2-overflow-tooltip,
+  .p2-stream-tail {
+    animation: none !important;
+    filter: none !important;
+  }
+}
+:root[data-reduced-motion='true'] .p2-overflow-tooltip,
+:root[data-reduced-motion='true'] .p2-stream-tail {
+  animation: none !important;
+  filter: none !important;
+}

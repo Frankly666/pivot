@@ -6,6 +6,7 @@ import {
 import type { ConfigProposalBlock, ConfigTraceBlock, DailyLiveStatus, DailyMode, DailyReasoningBlock, ToolRunsBlock, TurnMetaBlock } from '../../contracts/daily'
 import type { MessageDto } from '../../contracts/api'
 import { StatusDot } from '../shared/PluginPage'
+import { AgentCurveLoader, type AgentCurveState } from '../../ui/AgentCurveLoader'
 
 interface StarterItem {
   readonly label: string
@@ -140,11 +141,18 @@ export function DailyLiveActivity({ status, startedAt, hasStreamText, offline }:
     ? '等待重连同步…'
     : status?.label || (hasStreamText ? '正在输出回答…' : '正在连接模型…')
   const visibleSteps = showAllSteps ? steps : steps.slice(-4)
+  const curveState: AgentCurveState = offline
+    ? 'error'
+    : status?.phase === 'tool_running' || hasStreamText
+      ? 'working'
+      : status?.phase === 'connecting'
+        ? 'waiting'
+        : 'thinking'
   return (
     <div className="daily-live" data-daily-live="" data-phase={status?.phase ?? 'connecting'} role="group" aria-label="实时状态">
       <div className="daily-live__head">
         <span className="daily-live__glyph" data-offline={offline || undefined} aria-hidden>
-          {offline ? <AlertCircle size={14} /> : <Loader2 size={14} className="daily-live__spin" />}
+          <AgentCurveLoader state={curveState} size={18} />
         </span>
         <span className="daily-live__label" role="status" aria-live="polite">{label}</span>
         <span className="daily-live__timer">{formatElapsed(elapsed)}</span>

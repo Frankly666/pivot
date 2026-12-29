@@ -1,4 +1,5 @@
 import { animatePillStretch } from '../../ui/glidingPill'
+import { useScrollFade } from '../../ui/overflowCraft'
 import { exposeFocusedColumn, followColumn, revealColumn } from './columnScrollTarget'
 import { Button } from '../../ui/primitives'
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
@@ -379,6 +380,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
   }, [activeView, activeProjectId, searchQuery, isCompact])
   const { sections, columnOrder, visibleOrder, drag, settlingId, settleToken, settleRef, dropSlot, slotShift, consumeDragged, startColumnDrag, moveColumnDrag, endColumnDrag, onColumnKeyDown }
     = useBoardColumns(visibleSections, boardRef, !!isCompact)
+  useScrollFade(shortcutNav, 'x', [sections.length])
   useLayoutEffect(() => {
     const board = boardRef.current
     if (!board) return
@@ -548,7 +550,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
             ) : null}
 
             {/* board-view.tsx: flex flex-1 min-h-0 gap-4 overflow-x-auto p-2 + trailing peek spacer. */}
-            {sections.length > 1 && <nav ref={shortcutNav} className="board-shortcuts" aria-label="跳转到看板分组">
+            {sections.length > 1 && <nav ref={shortcutNav} className="board-shortcuts p2-scroll-fade-x" aria-label="跳转到看板分组">
               <span className="board-shortcuts__indicator" aria-hidden="true" data-active={shortcutPill.active ? 'true' : undefined}
                 style={{ '--shortcut-x': `${shortcutPill.x}px`, '--shortcut-w': `${shortcutPill.width}px` } as CSSProperties} />
               {sections.map(section => <button key={section.id} type="button" data-board-jump={section.id}

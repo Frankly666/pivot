@@ -1,9 +1,11 @@
 import { requestUuid } from '../../lib/ids'
 import { tabState } from '../../lib/prefs'
 import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowDown, PanelLeft, Search, SquarePen, Wand2, X } from 'lucide-react'
 import { SuperAgentMark } from '../../ui/PivotBrandMarks'
+import { EMPTY_TICKS, OverlayScrollbar, type ScrollRailTick } from '../../ui/OverlayScrollbar'
+import { OverflowText } from '../../ui/overflowCraft'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import type { MessageDto } from '../../contracts/api'
 import type { DailyLiveStatus, DailyMode, Thread } from '../../contracts/daily'
@@ -207,6 +209,7 @@ function watchWidth(notify: () => void) {
 
 export default function Daily({ dispatch, mission, view }: Partial<ScreenProps> = {}) {
   const mobile = useSyncExternalStore(watchWidth, () => window.matchMedia(compact).matches, () => false)
+  const historyRef = useRef<HTMLElement>(null)
   const history = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const [drawer, setDrawer] = useState(false)
@@ -295,14 +298,14 @@ export default function Daily({ dispatch, mission, view }: Partial<ScreenProps> 
     {!error && threadsReady && !threads.length && <PluginState variant="empty" compact title="还没有历史对话"
       description="开始提问后，对话会保存在这里。" />}
     {!error && threadsReady && threads.length > 0 && !filteredThreads.length && (
-      <p className="daily-history__empty">未找到匹配的对话</p>
+      <PluginState variant="empty" presentation="text" className="daily-history__empty" title="未找到匹配的对话" />
     )}
     {!error && threadsReady && groupDailyThreads(shownThreads).map(group => (
-      <div key={group.label} className="daily-history__group" role="group" aria-label={group.label}>
+      <div key={group.label} className="daily-history__group" data-group-label={group.label} role="group" aria-label={group.label}>
         <h3>{group.label}</h3>
         {group.items.map(t => (
-          <button type="button" className="daily-thread" key={t.id} title={t.title} aria-current={t.id===id ? 'page' : undefined}
-            onClick={() => selectThread(t.id)}><span>{t.title}</span></button>
+          <button type="button" className="daily-thread" key={t.id} aria-current={t.id===id ? 'page' : undefined}
+            onClick={() => selectThread(t.id)}><OverflowText text={t.title} groupId="daily-threads" /></button>
         ))}
       </div>
     ))}
@@ -317,7 +320,7 @@ export default function Daily({ dispatch, mission, view }: Partial<ScreenProps> 
         <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon daily-dismiss" aria-label="关闭历史对话" onClick={closeHistory}><X size={16} aria-hidden /></button>
         <div>{threadList}</div>
       </aside>
-    </dialog> : expanded && <aside className="daily-history" aria-label="历史对话">{threadList}</aside>}
+    </dialog> : expanded && <div className="daily-history-host"><aside ref={historyRef} className="daily-history" aria-label="历史对话">{threadList}</aside><OverlayScrollbar scrollRef={historyRef} groupSelector=".daily-history__group" /></div>}
     <section className="daily-main" aria-label="当前对话">
       <header>
         <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon daily-toggle" aria-label="切换历史对话" ref={trigger} aria-expanded={mobile ? drawer : expanded}
@@ -405,6 +408,27 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
     restoredModelTurn.current = latestTurn
     modelSelectionDirty.current = false
   }, [cloud, rows, modelIds.join('\\u0000'), conversationModel])
+  const shownTurns = useMemo(() => groupDailyTurns(history.shown), [history.shown])
+  const turnTicks = useMemo<readonly ScrollRailTick[]>(() => {
+    if (shownTurns.length < 2) return EMPTY_TICKS
+    return shownTurns.flatMap((turn) => {
+      if (!turn.user) return []
+      const label = turn.user.text.replace(/\s+/g, ' ').trim().slice(0, 48) || '提问'
+      const preview = turn.assistant?.text?.replace(/\s+/g, ' ').trim().slice(0, 96)
+      const esc = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(turn.id) : turn.id
+      return [{
+        id: turn.id,
+        getElement: () => columnRef.current?.querySelector<HTMLElement>(`[data-daily-turn="${esc}"]`) ?? null,
+        kind: 'turn' as const,
+        label,
+        preview,
+        onJump: () => {
+          const el = columnRef.current?.querySelector<HTMLElement>(`[data-daily-turn="${esc}"]`)
+          el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        },
+      }]
+    })
+  }, [columnRef, shownTurns])
   const [abandonKeys, setAbandonKeys] = useState<readonly string[] | null>(null)
   useEffect(() => {
     let alive = true
@@ -519,7 +543,7 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
       {!cloud && <DailyStarterChips mode={effectiveMode} disabled={offline || !ready}
         onPick={text => { void send(text, [], { titles: [] }, effectiveMode).finally(() => resync.current()) }} />}
     </div> :
-      hasTranscript && <div className="daily-scroll" ref={scrollerRef} data-reading-history={reading || undefined} onScroll={onScroll}>
+      hasTranscript && <div className="daily-scroll-host"><div className="daily-scroll" ref={scrollerRef} data-reading-history={reading || undefined} onScroll={onScroll}>
         <div className="daily-column" ref={columnRef} data-native-chat-transcript-column="">
           {recovered.length > 0 && <div className="daily-recovery p2p-notice p2p-notice--wait" role="group" aria-label="待核对发送" data-pending-recovery={recovered.length}>
             <div className="daily-recovery__main">
@@ -541,14 +565,12 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
           </div>}
           <EarlierRows history={history} noun="消息" onOlder={() =>
             rememberPosition(scrollerRef.current?.scrollTop ?? 0, history.start - history.count)} />
-          {(() => {
-            const turns = groupDailyTurns(history.shown)
-            return turns.map((turn, idx) => (
+          {shownTurns.map((turn, idx) => (
               <DailyTurnView
                 key={turn.id}
                 turn={turn}
                 cloud={cloud}
-                isLatest={idx === turns.length - 1 && !active && !pending.length}
+                isLatest={idx === shownTurns.length - 1 && !active && !pending.length}
                 disclosures={disclosures}
                 proposalBusy={proposalBusy}
                 proposalError={proposalError}
@@ -558,8 +580,7 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
                 onReedit={text => drafts.update(id, { text })}
                 onRetry={!cloud ? (text => { void send(text, [], { titles: [] }, effectiveMode, conversationModel).finally(() => resync.current()) }) : undefined}
               />
-            ))
-          })()}
+            ))}
           {active && (active.status === 'processing' || active.status === 'pending') && (
             <DailyLiveActivity status={activeStatus} startedAt={activeStartedAt} hasStreamText={!!stream} offline={offline} />
           )}
@@ -571,7 +592,7 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
             </PromptBubble>
           </article>)}
         </div>
-      </div>}
+      </div><OverlayScrollbar scrollRef={scrollerRef} ticks={turnTicks} /></div>}
     <div className="daily-dock">
       <div className="daily-dock__inner">
         {reading && !empty && (

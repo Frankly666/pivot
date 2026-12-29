@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import type { ToolRunItem, ToolRunsBlock } from '../../contracts/daily'
 import { CopyButton } from '../../features/mission/CopyButton'
+import { OverflowText } from '../../ui/overflowCraft'
 
 function formatDuration(ms?: number): string | null {
   if (ms == null || !Number.isFinite(ms) || ms < 0) return null
@@ -48,7 +49,7 @@ function ToolRunEntry({ item }: { readonly item: ToolRunItem }) {
         {isCommand && item.command ? (
           <code className="daily-tool__cmd" title={item.cwd ? `${item.command} (${item.cwd})` : item.command}>$ {item.command}</code>
         ) : (
-          <span className="daily-tool__label">{item.label}</span>
+          <OverflowText className="daily-tool__label" text={item.label} middle maxChars={44} groupId="daily-tools" />
         )}
         {isCommand && item.exit_code != null && (
           <span className={`daily-tool__badge${item.ok ? '' : ' is-err'}`}>exit {item.exit_code}</span>

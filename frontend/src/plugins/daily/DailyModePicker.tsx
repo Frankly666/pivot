@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Check, ChevronDown, ListChecks, MessageCircle, SlidersHorizontal, Terminal } from 'lucide-react'
 import type { DailyMode } from '../../contracts/daily'
+import { computeFloatingPosition, listenOutsideScrollDismiss } from '../../ui/floatingCollision'
 
 export interface DailyModeOption {
   readonly value: DailyMode
@@ -55,7 +56,7 @@ export function DailyModePicker({ value, onChange, disabled }: {
   const menuRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [activeValue, setActiveValue] = useState<DailyMode>(value)
-  const [placement, setPlacement] = useState<{ left: number; top: number; flip: boolean } | null>(null)
+  const [placement, setPlacement] = useState<{ left: number; top: number; maxHeight: number; flip: boolean; originX: string; originY: string } | null>(null)
   const current = DAILY_MODE_OPTIONS.find(item => item.value === value) ?? DAILY_MODE_OPTIONS[0]!
   const Icon = current.icon
   const activeIndex = DAILY_MODE_OPTIONS.findIndex(item => item.value === activeValue)
@@ -80,29 +81,46 @@ export function DailyModePicker({ value, onChange, disabled }: {
       const cardRect = typeof triggerRef.current?.closest === 'function'
         ? triggerRef.current.closest('.native-chat-composer-card')?.getBoundingClientRect()
         : undefined
-      const anchorTop = cardRect ? Math.min(rect.top, cardRect.top) : rect.top
-      const anchorBottom = cardRect ? Math.max(rect.bottom, cardRect.bottom) : rect.bottom
-      const viewW = window.innerWidth
-      const viewH = window.innerHeight
-      const width = Math.min(276, viewW - 16)
-      const left = Math.max(8, Math.min(rect.left, viewW - width - 8))
-      const below = viewH - anchorBottom - 10
-      const above = anchorTop - 10
-      const flip = below < 196 && above > below
-      setPlacement({ left, top: flip ? anchorTop - 10 : anchorBottom + 10, flip })
+      const anchor = cardRect
+        ? {
+            left: rect.left,
+            right: rect.right,
+            width: rect.width,
+            top: Math.min(rect.top, cardRect.top),
+            bottom: Math.max(rect.bottom, cardRect.bottom),
+            height: Math.max(rect.bottom, cardRect.bottom) - Math.min(rect.top, cardRect.top),
+          }
+        : rect
+      const placed = computeFloatingPosition({
+        trigger: anchor,
+        floating: { width: Math.min(276, window.innerWidth - 32), height: 224 },
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        placement: 'bottom-start',
+        inset: 16,
+        gap: 8,
+      })
+      const flip = placed.placement.startsWith('top')
+      setPlacement({
+        left: placed.left,
+        top: flip ? anchor.top - 8 : placed.top,
+        maxHeight: placed.maxHeight,
+        flip,
+        originX: placed.originX,
+        originY: placed.originY,
+      })
     }
     const onPointer = (event: Event) => {
       const target = event.target as Node
       if (!rootRef.current?.contains(target) && !menuRef.current?.contains(target)) setOpen(false)
     }
     measure()
+    const stopScroll = listenOutsideScrollDismiss(menuRef.current, () => setOpen(false), triggerRef.current)
     document.addEventListener('pointerdown', onPointer, true)
     window.addEventListener('resize', measure)
-    window.addEventListener('scroll', measure, true)
     return () => {
+      stopScroll()
       document.removeEventListener('pointerdown', onPointer, true)
       window.removeEventListener('resize', measure)
-      window.removeEventListener('scroll', measure, true)
     }
   }, [open])
 
@@ -153,7 +171,7 @@ export function DailyModePicker({ value, onChange, disabled }: {
   const menu = open && placement ? (
     <div ref={menuRef} id={menuId} className="daily-mode__menu" data-flip={placement.flip ? 'true' : undefined} role="listbox" aria-label="对话模式"
       aria-activedescendant={optionId(activeOption.value)} tabIndex={-1}
-      style={{ position: 'fixed', left: placement.left, top: placement.top, transform: placement.flip ? 'translateY(-100%)' : undefined }}>
+      style={{ position: 'fixed', left: placement.left, top: placement.top, maxHeight: placement.maxHeight, transformOrigin: `${placement.originX} ${placement.originY}`, transform: placement.flip ? 'translateY(-100%)' : undefined }}>
       {DAILY_MODE_OPTIONS.map(item => {
         const ItemIcon = item.icon
         const selected = item.value === value

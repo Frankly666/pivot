@@ -7,6 +7,7 @@ import type { ConsoleDispatch } from '../../registry/types'
 import { isSessionGateCard } from './sessionGates'
 import { triggerOptimisticShake } from '../../ui/waitingMotion'
 import { highlightOption, usePopupRef } from '../../ui/usePopupMotion'
+import { computeFloatingPosition, listenOutsideScrollDismiss } from '../../ui/floatingCollision'
 import './priority.css'
 
 const levels = [0, 1, 2, 3] as const
@@ -74,36 +75,54 @@ export function PriorityPicker({ label, value, automatic, onChange, disabled, bu
       const rect = triggerRef.current?.getBoundingClientRect()
       if (!rect) return
       const viewport = window.visualViewport
-      const leftEdge = (viewport?.offsetLeft ?? 0) + 8
-      const topEdge = (viewport?.offsetTop ?? 0) + 8
-      const rightEdge = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth) - 8
-      const bottomEdge = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - 8
+      const vpW = viewport?.width ?? window.innerWidth
+      const vpH = viewport?.height ?? window.innerHeight
+      const offL = viewport?.offsetLeft ?? 0
+      const offT = viewport?.offsetTop ?? 0
       const cardRect = typeof triggerRef.current?.closest === 'function'
         ? triggerRef.current.closest('.native-chat-composer-card, .quick-dispatch')?.getBoundingClientRect()
         : undefined
       const anchorTop = cardRect ? Math.min(rect.top, cardRect.top) : rect.top
       const anchorBottom = cardRect ? Math.max(rect.bottom, cardRect.bottom) : rect.bottom
-      const width = Math.min(Math.max(rect.width, 212), 260, rightEdge - leftEdge)
-      const left = Math.max(leftEdge, Math.min(rect.left, rightEdge - width))
-      const below = Math.max(0, bottomEdge - anchorBottom - 10)
-      const above = Math.max(0, anchorTop - topEdge - 10)
-      const flip = below < 188 && above > below
-      setPlacement({ left, top: flip ? anchorTop - 10 : anchorBottom + 10, width, maxHeight: Math.max(120, Math.min(300, flip ? above : below)), flip })
+      const width = Math.min(Math.max(rect.width, 212), 260, Math.max(120, vpW - 32))
+      const placed = computeFloatingPosition({
+        trigger: {
+          left: rect.left - offL,
+          right: rect.right - offL,
+          width: rect.width,
+          top: anchorTop - offT,
+          bottom: anchorBottom - offT,
+          height: anchorBottom - anchorTop,
+        },
+        floating: { width, height: Math.min(300, options.length * 36 + 16) },
+        viewport: { width: vpW, height: vpH },
+        placement: 'bottom-start',
+        inset: 16,
+        gap: 8,
+      })
+      const flip = placed.placement.startsWith('top')
+      setPlacement({
+        left: placed.left + offL,
+        top: flip ? anchorTop - 8 : placed.top + offT,
+        width,
+        maxHeight: Math.max(120, placed.maxHeight),
+        flip,
+      })
     }
     const outside = (event: Event) => {
       const target = event.target as Node
       if (!rootRef.current?.contains(target) && !menuRef.current?.contains(target)) close(false)
     }
     measure()
+    const stopScroll = listenOutsideScrollDismiss(menuRef.current, () => close(false), triggerRef.current)
     document.addEventListener('pointerdown', outside, true)
     window.addEventListener('resize', measure)
-    window.addEventListener('scroll', measure, true)
     window.visualViewport?.addEventListener('resize', measure)
     window.visualViewport?.addEventListener('scroll', measure)
     return () => {
+      stopScroll()
       document.removeEventListener('pointerdown', outside, true)
       window.removeEventListener('resize', measure)
-      window.removeEventListener('scroll', measure, true)
       window.visualViewport?.removeEventListener('resize', measure)
       window.visualViewport?.removeEventListener('scroll', measure)
     }

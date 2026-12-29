@@ -61,7 +61,7 @@ export function applyAppearance(mode: AppearanceMode): ResolvedAppearance {
   if (root.classList.contains?.('dark') !== isDark) root.classList.toggle('dark', isDark)
   if (root.dataset && root.dataset.mantineColorScheme !== resolved) root.dataset.mantineColorScheme = resolved
   if (root.style.colorScheme !== resolved) root.style.colorScheme = resolved
-  const nextThemeColor = isDark ? '#0a0a0a' : '#fafafa'
+  const nextThemeColor = isDark ? '#0a0a0a' : '#f3f3f5'
   const meta = document.querySelector('meta[name=theme-color]')
   if (meta && meta.getAttribute?.('content') !== nextThemeColor) meta.setAttribute('content', nextThemeColor)
   return resolved

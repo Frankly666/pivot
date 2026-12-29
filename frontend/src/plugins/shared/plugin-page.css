@@ -423,6 +423,68 @@
   color: var(--p2-danger);
 }
 
+/* Ep 022 · Empty state presentations: wireframe, mini, text. */
+.p2p-state--mini {
+  flex-direction: row;
+  justify-content: flex-start;
+  padding: 10px 12px;
+  gap: 8px;
+  text-align: left;
+}
+.p2p-state--mini .p2p-state__icon {
+  width: 24px;
+  height: 24px;
+  margin-bottom: 0;
+}
+.p2p-state--mini .p2p-state__title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.p2p-state--mini .p2p-state__actions {
+  margin-top: 0;
+}
+.p2p-state__wireframe {
+  display: grid;
+  gap: 7px;
+  width: min(192px, 100%);
+  padding: 10px 12px;
+  margin-bottom: 4px;
+  border: 1px dashed var(--p2-border);
+  border-radius: 10px;
+  background: var(--p2-subtle);
+}
+.p2p-state__wire-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.p2p-state__wire-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--p2-border);
+}
+.p2p-state__wire-bar {
+  display: block;
+  height: 7px;
+  width: 64%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--p2-ink) 12%, transparent);
+}
+.p2p-state__wire-bar.is-wide { width: 82%; }
+.p2p-state__wire-bar.is-short { width: 46%; }
+.p2p-state-text {
+  margin: 0;
+  min-height: 32px;
+  padding: 6px 10px;
+  color: var(--p2-muted);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
 /* Modal surface used by the body-mounted feedback, toolbox and schedule dialogs. */
 .p2p-dialog {
   padding: 0;

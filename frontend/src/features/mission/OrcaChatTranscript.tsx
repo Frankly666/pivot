@@ -12,6 +12,7 @@ import { type OrcaChatMessage, type OrcaToolCall, type OrcaTurnTiming, type Orca
 import { activityRows, classifyTaskTranscript } from './chatLifecycle'
 import { orcaWorkerRosterMeasuredVars } from './orcaWorkerDockMeasure'
 import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
+import { EMPTY_TICKS, OverlayScrollbar, type ScrollRailTick } from '../../ui/OverlayScrollbar'
 import { buildOrcaTurnSlots, type OrcaTurnSlot } from './orcaTurnSlots'
 import { NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS, useOrcaDisclosures, OrcaWorkingStatus, OrcaReasoningRow, OrcaToolRun, OrcaDispatchedRoster, groupRunsWithDispatches } from './OrcaRows'
 import { chatEventLabel, OrcaMessageRow } from './OrcaMessageRow'
@@ -395,7 +396,7 @@ export function OrcaChatView({
     content.push(
       // NativeChatTranscriptRow: statusAbove on provider-opened turns (no
       // prompt in this conversation); otherwise beneath the user's prompt.
-      <div key={row.id} data-chat-row={row.kind === 'message' ? row.message.role : row.kind} data-chat-row-kind={row.kind}
+      <div key={row.id} data-chat-row-id={row.id} data-chat-row={row.kind === 'message' ? row.message.role : row.kind} data-chat-row-kind={row.kind}
         className={cn('orca-chat-row flex flex-col gap-4',
         slot.continuesTurn && !slot.endsBlock &&
           !(slot.endsResponse && !slot.activeTurnIsWorking) && '-mb-2')}>
@@ -406,6 +407,26 @@ export function OrcaChatView({
     )
   }
 
+  const turnTicks = useMemo<readonly ScrollRailTick[]>(() => {
+    const prompts = history.shown.filter((item): item is Extract<TranscriptItem, { kind: 'row' }> =>
+      item.kind === 'row' && item.slot.row.kind === 'message' && item.slot.row.message.role === 'user')
+    if (prompts.length < 2) return EMPTY_TICKS
+    return prompts.map((item) => {
+      const msg = item.slot.row.kind === 'message' ? item.slot.row.message : null
+      const id = item.slot.row.id
+      const esc = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id
+      return {
+        id,
+        getElement: () => scrollRef.current?.querySelector<HTMLElement>(`[data-chat-row-id="${esc}"]`) ?? null,
+        kind: 'turn' as const,
+        label: msg?.text.replace(/\s+/g, ' ').trim().slice(0, 48) || '提问',
+        onJump: () => {
+          const el = scrollRef.current?.querySelector<HTMLElement>(`[data-chat-row-id="${esc}"]`)
+          el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        },
+      }
+    })
+  }, [history.shown])
   const sheetRow = sortedRows.find(row => row.id === sheetId)
   const sheetShown = !!sheetRow
   const closeWorker = useCallback(() => {
@@ -463,6 +484,7 @@ export function OrcaChatView({
                 </div>
               </div>
             </div>
+            <OverlayScrollbar scrollRef={scrollRef} ticks={turnTicks} />
             {/* NativeChatJumpToLatest.tsx */}
             <button type="button" aria-label={translate('components.native-chat.jumpToLatest', 'Jump to latest')}
               data-shown={showJump} data-native-chat-jump-latest="" inert={!showJump}

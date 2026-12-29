@@ -1,7 +1,7 @@
 export const continuityEase = 'cubic-bezier(0.32, 0.72, 0, 1)'
 export function prefersStill() {
-  return typeof document === 'undefined' || document.hidden || document.documentElement.dataset.reducedMotion === 'true'
-    || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  return typeof document === 'undefined' || document.hidden || document.documentElement?.dataset?.reducedMotion === 'true'
+    || (typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
 }
 
 // Clip an opaque surface from the source bounds, with no non-uniform glyph scaling.

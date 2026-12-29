@@ -112,11 +112,11 @@
   transition: transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1)),
     opacity var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
-.sa41-shell .mc-rail button:enabled:not([data-lifted]):hover {
-  background: var(--p2-rail-hover) padding-box;
-  color: var(--p2-rail-ink);
-}
 @media (hover: hover) {
+  .sa41-shell .mc-rail button:enabled:not([data-lifted]):hover {
+    background: var(--p2-rail-hover) padding-box;
+    color: var(--p2-rail-ink);
+  }
   .sa41-shell .mc-rail button:enabled:not([data-lifted]):hover > svg {
     transform: scale(1.06);
     opacity: 1;
@@ -448,6 +448,14 @@
     background: var(--p2-dock-bg, var(--p2-surface));
     border: 1px solid var(--p2-dock-rim, var(--p2-border));
     box-shadow: var(--p2-dock-specular, none), var(--p2-dock-shadow, var(--p2-mobile-orb-shadow));
+  }
+  .sa41-shell[data-pivot-shell] .mc-rail[data-mobile-collapsed='true'] .mc-rail__dock {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    height: 44px;
+    padding: 3px 16px;
   }
   .sa41-shell[data-pivot-shell] .mc-rail .mc-rail__spaces,
   .sa41-shell[data-pivot-shell] .mc-rail .mc-rail__spaces > li,

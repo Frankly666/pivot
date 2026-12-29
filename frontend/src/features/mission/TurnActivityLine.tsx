@@ -9,14 +9,13 @@ import { formatClock } from '../../lib/labels'
 import type { OrcaChatMessage } from './orcaChatAdapter'
 import { chatEventLabel } from './OrcaMessageRow'
 import { displaySummary } from './summaryText'
+import { AgentCurveLoader, type AgentCurveState } from '../../ui/AgentCurveLoader'
 
 function formatElapsed(sec: number): string {
   if (sec < 60) return `${Math.max(0, sec)}s`
-  const min = Math.floor(sec / 60)
-  const rem = sec % 60
+  const min = Math.floor(sec / 60), rem = sec % 60
   return rem ? `${min}m ${rem}s` : `${min}m`
 }
-
 function formatMs(ms?: number): string | null {
   if (ms == null || !Number.isFinite(ms)) return null
   if (ms < 1000) return `${Math.max(1, Math.round(ms))}ms`
@@ -134,20 +133,15 @@ export function TurnActivityLine({
   const steps = status?.steps ?? []
   const thinking = status?.thinking?.trim() || ''
   const hasDetails = steps.length > 0 || !!thinking
-  const activeStep = steps.find(step => step.status === 'running')
-  const headKind: TurnStepKind = status?.phase === 'thinking' ? 'think'
-    : activeStep?.kind ?? (status?.phase === 'tool_running' ? 'search' : 'command')
-  const HeadIcon = disconnected ? AlertCircle : live && status?.phase === 'connecting' ? Loader2 : stepKindIcon(headKind)
-  const label = disconnected
-    ? '等待同步…'
-    : live
-      ? (status?.label || fallbackLabel || '正在分析请求…')
-      : (steps.length
-        ? `已完成 ${steps.length} 项操作`
+  const curveState: AgentCurveState = disconnected ? 'error' : !live ? 'done'
+    : status?.phase === 'tool_running' ? 'working' : status?.phase === 'connecting' ? 'waiting' : 'thinking'
+  const label = disconnected ? '等待同步…'
+    : live ? (status?.label || fallbackLabel || '正在分析请求…')
+      : (steps.length ? `已完成 ${steps.length} 项操作`
         : (status?.thinkingDurationMs != null ? `已思考 ${formatMs(status.thinkingDurationMs)}` : '已处理'))
   const headContent = (
     <>
-      <HeadIcon size={14} aria-hidden className={live && status?.phase === 'connecting' && !disconnected ? 'turn-activity__spin' : 'turn-activity__icon'} />
+      <AgentCurveLoader state={curveState} size={16} className="turn-activity__icon" />
       <span className="turn-activity__label" data-live={live && !disconnected ? '' : undefined}>{label}</span>
       <span className="turn-activity__timer">{live ? formatElapsed(elapsed) : (elapsed > 0 ? formatElapsed(elapsed) : '')}</span>
       {hasDetails && <ChevronRight size={13} aria-hidden className="turn-activity__chevron" />}

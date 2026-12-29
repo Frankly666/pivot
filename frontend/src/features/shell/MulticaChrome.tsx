@@ -36,6 +36,7 @@ import { RailActions } from '../../registry/RailActions'
 import { PivotBrandMark } from '../../ui/PivotBrandMarks'
 import { usePopupRef, useViewTitle } from '../../ui/usePopupMotion'
 import { animatePillStretch } from '../../ui/glidingPill'
+import { useMobileTabCollapse } from '../../ui/useMobileTabCollapse'
 import type { CurrentUpdateRailProjection } from '../../registry/RailDownloadStatus'
 import { useSchedulesUnread } from '../schedules/useSchedulesUnread'
 import { keepDialogFocus } from '../../ui/keepDialogFocus'
@@ -224,16 +225,25 @@ export interface AppRailProps {
 
 export function AppRail({ updateProgress, workspaceScreens, onSelectScreen, onOpenSettings, onOpenMagpie, onSelectWork, onSelectChat, chatOpen, mainView = 'board' }: AppRailProps) {
   const mobile = useSyncExternalStore(subscribeRail, () => !!mobileRail?.matches, () => false)
+  const { collapsed: mobileCollapsed, expand: expandMobileRail } = useMobileTabCollapse(mobile)
   const railRef = useRef<HTMLElement | null>(null)
   const screenIds = workspaceScreens?.map(s => s.id).join(',') ?? ''
-  const pillRef = useRailActivePill(railRef, `${mainView}|${chatOpen ? '1' : '0'}|${mobile ? 'm' : 'd'}|${screenIds}`)
+  const pillRef = useRailActivePill(railRef, `${mainView}|${chatOpen ? '1' : '0'}|${mobile ? 'm' : 'd'}|${mobileCollapsed ? 'c' : 'e'}|${screenIds}`)
   const unread = useSchedulesUnread(!!workspaceScreens?.some(item => item.id === 'schedules' && item.workspaceIcon))
   const spaces = RAIL_SPACES.map(({ id, label, Icon }) => ({
     id, title: label, label, attrs: { 'data-space': id }, glyph: <Icon className="mc-rail__glyph" size={18} aria-hidden />,
     open: () => id === 'chat' ? onSelectChat?.() : onSelectWork?.(),
   }))
   return (
-    <nav ref={railRef} className="mc-rail" data-mc="app-rail" aria-label="应用导航" data-order-list="">
+    <nav ref={railRef} className="mc-rail" data-mc="app-rail" data-mobile-collapsed={mobileCollapsed ? 'true' : undefined}
+      onClickCapture={(event) => {
+        if (mobile && mobileCollapsed) {
+          event.preventDefault()
+          event.stopPropagation()
+          expandMobileRail()
+        }
+      }}
+      aria-label="应用导航" data-order-list="">
       <div ref={pillRef} className="mc-rail__pill" data-rail-pill aria-hidden="true" />
       <div className="mc-rail__brand" data-rail-brand role="img" aria-label="Pivot" title="Pivot">
         <PivotBrandMark className="mc-rail__brand-mark" />

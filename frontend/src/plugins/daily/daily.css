@@ -338,9 +338,31 @@
   box-shadow: var(--p2-card-shadow);
 }
 
+.daily-history-host {
+  position: relative;
+  display: flex;
+  flex: none;
+  min-height: 0;
+}
+.daily-history-host > .daily-history {
+  height: 100%;
+}
+.daily-thread .p2-overflow-text {
+  display: block;
+  width: 100%;
+}
+.daily-scroll-host {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+}
 .daily-scroll {
   flex: 1;
   min-height: 0;
+  padding-right: 16px;
   overflow: auto;
   overscroll-behavior: contain;
   overflow-anchor: none;
@@ -1393,19 +1415,27 @@
   background: var(--p2-floating, var(--p2-surface));
   box-shadow: var(--p2-popup-shadow, var(--shadow-pop));
   transform-origin: top left;
-  animation: daily-mode-pop-down 170ms var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
+  animation:
+    daily-mode-pop-down 360ms var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1)),
+    daily-mode-fade 170ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .daily-mode__menu[data-flip='true'] {
   transform-origin: bottom left;
-  animation: daily-mode-pop 170ms var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
+  animation:
+    daily-mode-pop 360ms var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1)),
+    daily-mode-fade 170ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+@keyframes daily-mode-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 @keyframes daily-mode-pop {
-  from { opacity: 0; transform: translate3d(0, calc(-100% + 7px), 0) scale(0.97); }
-  to { opacity: 1; transform: translate3d(0, -100%, 0) scale(1); }
+  from { transform: translate3d(0, calc(-100% + 6px), 0) scale(0.96, 0.86); }
+  to { transform: translate3d(0, -100%, 0) scale(1, 1); }
 }
 @keyframes daily-mode-pop-down {
-  from { opacity: 0; transform: translate3d(0, -7px, 0) scale(0.97); }
-  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  from { transform: translate3d(0, -6px, 0) scale(0.96, 0.86); }
+  to { transform: translate3d(0, 0, 0) scale(1, 1); }
 }
 .daily-mode__option {
   display: grid;

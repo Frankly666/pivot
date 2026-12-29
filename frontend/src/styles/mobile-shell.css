@@ -16,7 +16,7 @@
     --phone-secondary: color-mix(in srgb, var(--ds-muted-foreground) 82%, var(--ds-foreground));
   }
   .sa41-shell .sa41-shell__content { flex: 1 1 0%; }
-  .sa41-shell :is(.mc-rail, .mission-stage) button { touch-action: manipulation; }
+  .sa41-shell :is(.mc-rail, .mission-stage) button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   .sa41-shell :is(.mc-rail, .mission-stage) :is(button, [role="button"]):focus-visible {
     outline: 2px solid var(--phone-accent);
     outline-offset: -2px;
@@ -177,11 +177,37 @@
   .sa41-shell .mc-rail .mc-rail__brand { box-shadow: none; background: var(--p2-surface); border-color: var(--p2-border); }
   .sa41-shell .mc-rail button:is(.mc-rail__icon, .mc-rail__space) {
     border-radius: 999px;
-    font-weight: 450;
+    font-weight: 500;
     letter-spacing: 0;
   }
   .sa41-shell .mc-rail button:is(.mc-rail__icon, .mc-rail__space):is(:active, [aria-current='page']) {
-    font-weight: 550;
+    font-weight: 500;
+  }
+  /* Ep 023 · Compact centered capsule when scrolling down on mobile. */
+  .sa41-shell[data-pivot-shell] .mc-rail[data-mobile-collapsed='true'] {
+    min-height: calc(52px + env(safe-area-inset-bottom));
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  .sa41-shell .mc-rail[data-mobile-collapsed='true'] .mc-rail__pill {
+    opacity: 0 !important;
+  }
+  .sa41-shell .mc-rail[data-mobile-collapsed='true'] :is(.mc-rail__space, .mc-rail__icon):not([aria-current='page']) {
+    display: none;
+  }
+  .sa41-shell .mc-rail[data-mobile-collapsed='true'] :is(.mc-rail__space, .mc-rail__icon)[aria-current='page'] {
+    flex-direction: row;
+    width: auto;
+    height: 38px;
+    padding: 0 4px;
+    gap: 6px;
+    background: transparent;
+    color: var(--p2-ink);
+    border: 0;
+    box-shadow: none;
+  }
+  .sa41-shell .mc-rail[data-mobile-collapsed='true'] :is(.mc-rail__spaces, .mc-rail__footer) {
+    width: auto;
+    justify-content: center;
   }
   .sa41-shell .mc-rail .mc-rail__space:not([aria-current]) > * { opacity: 1; }
 }
