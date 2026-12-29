@@ -176,7 +176,7 @@ describe('layer 2: task dialog + worker sheet', () => {
  * the same `state/completedAt/timestamp` triple `orcaReasoning()` produces. */
 describe('Orca headline from the provider span (self-test only)', () => {
   it('uses brain + 「思考了 {duration}」 only when duration_ms exists, else 「已思考」', async () => {
-    const { nativeChatReasoningHeadline } = await import('../src/vendor/orca/src/shared/native-chat/transcript/row-content/native-chat-reasoning-row')
+    const { nativeChatReasoningHeadline } = await import('../src/shared/orca/reasoningHeadline')
     const withSpan = orcaGlobalMessages(state([msg('m_a', { role: 'assistant', text: '回答', turn_id: 'trn_1', blocks: [BLOCK] })]))
       .find((r) => r.role === 'reasoning')!
     expect(nativeChatReasoningHeadline({ state: withSpan.state, completedAt: withSpan.completedAt, timestamp: withSpan.timestamp }, { live: false }))

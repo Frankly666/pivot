@@ -1,8 +1,8 @@
 import { isTaskPhase, statusFact } from './workerPresentation'
 import type { ResolvedAppearance } from '../../lib/appearance'
 import { ChevronUp } from 'lucide-react'
-import { cn } from '@/lib/class-names'
-import { translate } from '@/i18n/orca-i18n-pivot'
+import { cn } from '../../shared/orca/classNames'
+import { translate } from '../../shared/orca/i18n'
 import { type OrcaWorkerGroup, type OrcaWorkerRow, compareWorkerDockCardRows, orcaWorkerCounts, workerDockGlyph } from './orcaChatAdapter'
 import './OrcaWorkerDock.css'
 

@@ -3,7 +3,7 @@ import { parseDiffFromFile, type FileDiffMetadata, type FileOptions, type Hunk }
 import { ChevronDown } from 'lucide-react'
 import type { GitFileBody } from '../../contracts/gitEvidence'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
-import { NATIVE_CHAT_DIFF_RENDER_OPTIONS, warmNativeChatDiffHighlighter } from '../../vendor/orca/src/renderer/src/components/native-chat/tools/diffs/native-chat-diff-worker-pool'
+import { NATIVE_CHAT_DIFF_RENDER_OPTIONS, warmNativeChatDiffHighlighter } from '../../shared/orca/diffWorkerPool'
 import { TaskGitCounts, type GitLineCounts } from './TaskGitCounts'
 import './taskGitEvidence.css'
 

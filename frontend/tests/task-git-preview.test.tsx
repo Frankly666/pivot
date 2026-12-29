@@ -6,7 +6,7 @@ import TaskGitDiff, { projectGitHunk } from '../src/features/mission/TaskGitDiff
 import { TaskGitFiles, TaskGitPreview } from '../src/features/mission/TaskGitEvidence'
 
 // SSR has no Web Worker global. Keep the real pinned parser and renderer in this test.
-vi.mock('../src/vendor/orca/src/renderer/src/components/native-chat/tools/diffs/native-chat-diff-worker-pool', () => ({
+vi.mock('../src/shared/orca/diffWorkerPool', () => ({
   NATIVE_CHAT_DIFF_RENDER_OPTIONS: {},
   warmNativeChatDiffHighlighter: () => undefined,
 }))

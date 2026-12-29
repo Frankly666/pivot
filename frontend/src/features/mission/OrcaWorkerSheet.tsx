@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import type { ResolvedAppearance } from '../../lib/appearance'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, ChevronLeft, X } from 'lucide-react'
-import { translate } from '@/i18n/orca-i18n-pivot'
+import { translate } from '../../shared/orca/i18n'
 import { type OrcaWorkerGroup } from './orcaChatAdapter'
 import type { WorkerReceipt } from './orcaWorkers'
 import { formatClock } from '../../lib/labels'

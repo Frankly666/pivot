@@ -1,5 +1,3 @@
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { defineConfig, loadEnv, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -70,7 +68,6 @@ function apiProxy(): Record<string, ProxyOptions> {
   }
 }
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig({
   envDir: localDev ? false : undefined,
@@ -80,8 +77,6 @@ export default defineConfig({
     alias: {
       // Orca imports the pre-v2 subpath. The installed v2 exports sha256 from sha2.js.
       '@noble/hashes/sha256': '@noble/hashes/sha2.js',
-      // Vendor: `@/` is the donor renderer src root (read-only port of HEAD 29a39828).
-      '@': path.resolve(__dirname, 'src/vendor/orca/src/renderer/src'),
     },
   },
 

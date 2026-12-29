@@ -23,17 +23,12 @@
       "node"
     ],
     "paths": {
-      "@noble/hashes/sha256": ["./node_modules/@noble/hashes/sha2.d.ts"],
-      "@/*": [
-        "./src/vendor/orca/src/renderer/src/*"
-      ]
+      "@noble/hashes/sha256": ["./node_modules/@noble/hashes/sha2.d.ts"]
     }
   },
   "include": [
     "src",
     "tests"
   ],
-  "exclude": [
-    "src/vendor/orca/**"
-  ]
+  "exclude": []
 }
