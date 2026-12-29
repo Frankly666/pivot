@@ -38,7 +38,6 @@ export function PluginsTabPanel({ api, snapshot, plugins, resolveDetail, drafts,
   const runtime = catalog.failure && plugins.length ? plugins : catalog.data ?? plugins
   const needle = query.trim().toLowerCase()
   const filtered = runtime.filter(plugin => matchesQuery(plugin, needle))
-  const [draftsOpen, setDraftsOpen] = useState(false)
   const [removing, setRemoving] = useState<string>()
   const [removeError, setRemoveError] = useState('')
   const requested = useRef<HTMLDetailsElement>(null)
@@ -78,6 +77,7 @@ export function PluginsTabPanel({ api, snapshot, plugins, resolveDetail, drafts,
     {resolveDetail && !catalog.pending && !catalog.failure && !target &&
       <p role="status">该插件当前不可用，已返回已注册目录。</p>}
     {removeError && <p className="mp-error" role="alert">{removeError}</p>}
+    {drafts}
     {!runtime.length && !catalog.pending && !catalog.failure && empty}
     {!!runtime.length && !filtered.length && <p role="status">没有匹配的已安装插件，请调整搜索词。</p>}
     {!!filtered.length && <div className="mp-grid" aria-busy={catalog.pending}>
@@ -117,9 +117,5 @@ export function PluginsTabPanel({ api, snapshot, plugins, resolveDetail, drafts,
         </article>
       })}
     </div>}
-    <details className="mp-section-box mp-disclosure-panel" onToggle={event => setDraftsOpen(event.currentTarget.open)}>
-      <summary><ChevronRight size={14} className="mp-disclosure__chev" aria-hidden /><span>已导入工作流草稿</span></summary>
-      {draftsOpen && drafts}
-    </details>
   </div>
 }

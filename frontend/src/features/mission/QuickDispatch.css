@@ -349,37 +349,11 @@
 
 .quick-dispatch__spin { animation: qd-spin 0.9s linear infinite; }
 
-/* Machine Operation popover tactile choreography (clean clearance & directional bloom) */
-.mop[data-machine-operation-panel] {
-  margin-bottom: 10px;
-  transform-origin: bottom center;
-  animation: mop-pop-in 190ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.mop[data-machine-operation-panel] :is(.mop__pill, .mop__cta, .mop__close) {
-  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.mop[data-machine-operation-panel] .mop__pill:active:not(:disabled),
-.mop[data-machine-operation-panel] .mop__cta:active:not(:disabled),
-.mop[data-machine-operation-panel] .mop__close:active:not(:disabled) {
-  transform: scale(0.96);
-}
-.mop[data-machine-operation-panel] .mop__cta:hover:not(:disabled) {
-  transform: translate3d(0, -0.5px, 0);
-  box-shadow: var(--p2-card-shadow);
-}
-.mop[data-machine-operation-panel] :is(.mop__plan, .mop__result) {
-  animation: qd-status-in 175ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
 @keyframes qd-spin { to { transform: rotate(360deg); } }
 @keyframes qd-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 @keyframes qd-status-in {
   from { opacity: 0; transform: translate3d(0, 3px, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
-}
-@keyframes mop-pop-in {
-  from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.975); }
-  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @media (max-width: 900px), (pointer: coarse) {
@@ -461,15 +435,12 @@
 @media (prefers-reduced-motion: reduce) {
   .board-float-dispatch,
   .board-float-dispatch *,
-  .mop[data-machine-operation-panel] :is(.mop__pill, .mop__cta, .mop__close),
   .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch,
   .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch * {
     transition: none;
   }
   .quick-dispatch__spin,
   .board-float-dispatch .quick-dispatch__pulse-mark,
-  .mop[data-machine-operation-panel],
-  .mop[data-machine-operation-panel] :is(.mop__plan, .mop__result),
   .sa41-shell .pivot-workspace .mc-panel[data-mc="sidebar"] .mc-panel__footer .quick-dispatch__status::before {
     animation: none;
   }
@@ -478,9 +449,7 @@
 :root[data-reduced-motion="true"] .board-float-dispatch,
 :root[data-reduced-motion="true"] .quick-dispatch,
 :root[data-reduced-motion="true"] .quick-dispatch *,
-:root[data-reduced-motion="true"] .quick-dispatch *::before,
-:root[data-reduced-motion="true"] .mop[data-machine-operation-panel],
-:root[data-reduced-motion="true"] .mop[data-machine-operation-panel] * {
+:root[data-reduced-motion="true"] .quick-dispatch *::before {
   animation: none;
   transition: none;
 }

@@ -44,6 +44,8 @@ function WorkflowDrafts({ api, revision, onChanged, query }: {
     requestAnimationFrame(() => opener.current?.focus())
   }
 
+  const importButton = <div className="mp-actions"><button ref={opener} type="button" className="p2p-btn"
+    disabled={!rows || pending || !!failure} onClick={() => setReviewing(true)}>导入工作流 YAML</button></div>
   return <div className="mp-stack">
     {failure && <p className="mp-error" role="alert">{workflowError(failure.cause)} <button type="button"
       className="p2p-btn" onClick={onChanged}>重新读取</button></p>}
@@ -56,13 +58,14 @@ function WorkflowDrafts({ api, revision, onChanged, query }: {
       {saved && !pending && !failure && <p role="status">{rows?.some(row => row.name === saved.name && row.sha256 === saved.sha256)
         ? `${saved.name} 已导入 · 未启用`
         : '服务已确认保存，尚未在草稿目录中核对。'}</p>}
-      {rows && !failure && !filtered?.length && <p>{rows.length ? '没有匹配的工作流草稿。' : '还没有导入工作流草稿。'}</p>}
-      {!failure && filtered?.map(entry => <details key={entry.name} data-workflow={entry.name}>
-        <summary>{entry.name} · {entry.version} <span className="mp-tag">未启用</span></summary>
-        <WorkflowDetails entry={entry} />
-      </details>)}
-      <div className="mp-actions"><button ref={opener} type="button" className="p2p-btn"
-        disabled={!rows || pending || !!failure} onClick={() => setReviewing(true)}>导入工作流</button></div>
+      {rows && filtered?.length ? <details className="mp-disclosure-panel">
+        <summary><span>已导入工作流草稿 · {filtered.length}</span></summary>
+        {filtered.map(entry => <details key={entry.name} data-workflow={entry.name}>
+          <summary>{entry.name} · {entry.version} <span className="mp-tag">未启用</span></summary>
+          <WorkflowDetails entry={entry} />
+        </details>)}
+      </details> : null}
+      {importButton}
     </>}
   </div>
 }
