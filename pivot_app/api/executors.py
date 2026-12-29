@@ -8,7 +8,8 @@ from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import ConfigDict, Field, create_model
 from sqlalchemy import select
 from pivot_app import onboarding
-from pivot_app.executor_catalog import ACP_CLASSES, ALL_EXECUTOR_IDS
+from pivot_app.agent_orchestration import auto_configure_environment, read_routing_policy, save_routing_policy
+from pivot_app.executor_catalog import ACP_CLASSES, ALL_EXECUTOR_IDS, ALL_EXECUTOR_SPECS
 from pivot_app.local_worker import LocalWorkerSetup, require_control_host
 from pivot_ledger import Ledger, LedgerError
 from pivot_ledger import schema as S
@@ -39,6 +40,8 @@ LocalSetupResult = _model("LocalSetupResult", {
     "ok": (bool, ...), "classes": (list[str], ...), "models": (dict[str, str], ...), "steps": (list[dict[str, Any]], ...),
     "error": (str | None, None), "stage": (str, ...), "worker_id": (str | None, None), "observation_since": (str | None, None)})
 LocalSetupResult.__doc__ = "Same-host Magpie + worker setup (ADR-0005 §2 loopback exception)."
+RoutingReq = _model("RoutingReq", {"default_executor": (str | None, None), "priority": (list[str] | None, None)}, forbid=True)
+AutoConfigureReq = _model("AutoConfigureReq", {"include_worktree": (bool, True), "prefer_flash_main": (bool, True)}, forbid=True)
 def _seed_profiles(ledger: Ledger, *, include_acp: bool = False) -> dict[str, dict[str, Any]]:
     """Seed missing settings(namespace="executor", key=<class>) rows (ADR §1)."""
     with ledger.readonly() as db:
@@ -69,8 +72,9 @@ def _mint_local_enrollment(ledger: Ledger, classes: list[str]) -> tuple[str, str
     ledger.issue_join_code( code_id=code_id, digest=sha256_text(code), ttl_s=onboarding.JOIN_CODE_TTL_S, uses=1, classes=classes, note="executor-local-setup", )
     cred = ledger.enroll(code, "worker-local", {"os": sys.platform, "source": "executor-local-setup"}, 1)
     return cred.worker_id, cred.secret
-def detect_local() -> dict[str, dict[str, bool | None]]:
+def detect_local(*, include_acp: bool = False) -> dict[str, dict[str, bool | None]]:
     """PATH presence in the control service. No credential or login inference."""
+    import shutil
     from pivot_app.local_worker import SUPPORTED_LOCAL_CLASSES, _find_cli
     result = {}
     for name in onboarding.KNOWN_CLASSES:
@@ -79,6 +83,15 @@ def detect_local() -> dict[str, dict[str, bool | None]]:
         except OSError:
             installed = None
         result[name] = {"installed": installed, "adapter": name in SUPPORTED_LOCAL_CLASSES}
+    if include_acp:
+        for spec in ALL_EXECUTOR_SPECS:
+            if spec.id in result:
+                continue
+            try:
+                installed = shutil.which(spec.cli_binary) is not None
+            except OSError:
+                installed = None
+            result[spec.id] = {"installed": installed, "adapter": True}
     return result
 def _resolve_local_setup_models(ledger: Ledger, requested: list[str]) -> dict[str, str] | None:
     from pivot_app.model_catalog import is_gateway_model_id
@@ -143,6 +156,23 @@ def _register_profile_routes(router: APIRouter, ledger: Ledger, settings=None, c
         first_model = next((model_map[cls] for cls in requested if cls != "cursor" and model_map.get(cls)), "")
         return local_worker.apply( ledger, settings, catalog, first_model, _mint_local_enrollment,
             classes=requested, models=model_map, install_if_missing=body.install_if_missing, )
+    @router.post("/executors/auto-configure")
+    def auto_configure(body: AutoConfigureReq | None = None) -> dict[str, Any]:
+        if settings is not None and getattr(settings, "cloud_restricted", False):
+            raise HTTPException(status_code=403, detail="受限云端不支持自动配置执行器。")
+        req = body or AutoConfigureReq()
+        return auto_configure_environment(ledger, settings, catalog, include_worktree=req.include_worktree, prefer_flash_main=req.prefer_flash_main)
+    @router.get("/executors/routing")
+    def get_routing() -> dict[str, Any]:
+        return read_routing_policy(ledger)
+    @router.put("/executors/routing")
+    def put_routing(body: RoutingReq) -> dict[str, Any]:
+        if settings is not None and getattr(settings, "cloud_restricted", False):
+            raise HTTPException(status_code=403, detail="受限云端不支持修改调度策略。")
+        try:
+            return save_routing_policy(ledger, default_executor=body.default_executor, priority=body.priority)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
 def _register_join_code_routes(router: APIRouter, ledger: Ledger) -> None:
     @router.post("/join-codes", response_model=JoinCodeCreated)
     def create_join_code(req: JoinCodeReq, request: Request) -> dict[str, Any]:

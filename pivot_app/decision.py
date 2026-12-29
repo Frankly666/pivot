@@ -17,7 +17,8 @@ Dispatch = _model("Dispatch", kind=(Literal["dispatch"], "dispatch"), plugin=(st
                   goal=(str, ...), title=(str, Field(max_length=60)),
                   references=(list[tuple[str, str]], Field(default_factory=list, max_length=4)),
                   after_task=(str | None, None), after_tasks=(list[str], Field(default_factory=list, max_length=8)),
-                  continue_task=(str | None, None), priority=(int, Field(default=2, ge=0, le=3)))
+                  continue_task=(str | None, None), priority=(int, Field(default=2, ge=0, le=3)),
+                  executor=(str | None, None))
 Calculation = _model("Calculation", kind=(Literal["calculation"], ...), expression=(str, Field(min_length=1, max_length=64)))
 TaskStatus = _model("TaskStatus", kind=(Literal["task_status"], ...), task_id=(str, Field(pattern=r"^tsk_[0-9a-f]{14}$")))
 Answer = _model("Answer", kind=(Literal["answer"], "answer"), text=(str, ...),

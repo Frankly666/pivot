@@ -135,7 +135,7 @@ describe('Intranet Codex Daily & Quick Config', () => {
     }
   })
 
-  it('renders 一键对话配置 button in IntranetAgentHub and jumps to Codex mode', async () => {
+  it('renders 对话微调 button in IntranetAgentHub and jumps to Codex mode', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
       catalog_state: 'verified', selected: 'workbuddy/hy4std', verified_at: '2026-12-28T12:00:00Z',
       models: ['workbuddy/hy4std'], worker: 'unavailable',
@@ -153,7 +153,7 @@ describe('Intranet Codex Daily & Quick Config', () => {
     }))
     try {
       await flush()
-      const btn = Array.from(host.querySelectorAll('button')).find(item => item.textContent?.includes('一键对话配置'))
+      const btn = Array.from(host.querySelectorAll('button')).find(item => item.textContent?.includes('对话微调'))
       expect(btn).toBeTruthy()
       await fire(btn!, 'click')
       expect(onOpenDailyConfig).toHaveBeenCalledWith(undefined, 'codex')

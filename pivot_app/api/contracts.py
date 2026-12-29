@@ -16,7 +16,8 @@ class PostMessageReq(BaseModel):
     task_ref: str | None = None
     project_key: str | None = Field(default=None, pattern=KEY_PATTERN)
     priority: int | None = Field(default=None, strict=True, ge=0, le=3)
-    worker_model: str | None = Field(default=None, pattern=r'^(workbuddy/hy4(std|flash))?$')
+    worker_model: str | None = Field(default=None, pattern=r'^([A-Za-z0-9._-]+/[A-Za-z0-9._:@-]+)?$')
+    worker_executor: str | None = Field(default=None, pattern=r'^([a-z0-9][a-z0-9_-]{0,31})?$')
     attachments: list[AttachmentRefReq] = Field(default_factory=list, max_length=4)
     channel: str = "web"
     peer_id: str | None = None

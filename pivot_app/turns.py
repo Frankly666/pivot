@@ -87,15 +87,24 @@ def resolve_worker_model(ledger, executor: str, plugin_model: str | None, *, req
             if full := is_gateway_model_id(candidate):
                 return full
     return str(plugin_model or "").strip() or None
-def plugin_task_spec(lp, ledger, *, requested=None, access=None, **fields) -> TaskSpec:
+def plugin_task_spec(lp, ledger, *, requested=None, requested_executor=None, decision_executor=None, catalog=None, access=None, **fields) -> TaskSpec:
+    from pivot_app.agent_orchestration import resolve_dispatch_executor
     from pivot_app.coordinator import MODELS
     runner = lp.manifest.runner
-    model = resolve_worker_model(ledger, runner.executor, runner.model, requested=requested)
-    return TaskSpec(**fields, plugin=lp.manifest.name, access=access or lp.manifest.access,
+    target_access = access or lp.manifest.access
+    chosen_exec, resolved_model, resolved_effort = resolve_dispatch_executor(
+        ledger, requested_executor=requested_executor, decision_executor=decision_executor,
+        plugin_executor=runner.executor, access=target_access, catalog=catalog,
+    )
+    model = requested or resolved_model or resolve_worker_model(ledger, chosen_exec, runner.model, requested=requested)
+    spec_fields = {**fields}
+    if resolved_effort:
+        spec_fields.setdefault("effort", resolved_effort)
+    return TaskSpec(**spec_fields, plugin=lp.manifest.name, access=target_access,
                     requires=tuple(lp.manifest.requires), plugin_sha256=lp.sha256,
                     plugin_bundle_uri=f"/api/v1/worker/plugins/{lp.manifest.name}/{lp.sha256}.tar",
-                    executor=runner.executor, timeout_s=runner.timeout_s, model=is_gateway_model_id(model) or MODELS[0])
-def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, attachments=(), original=None, *, ledger=None, requested=None) -> TaskSpec:
+                    executor=chosen_exec, timeout_s=runner.timeout_s, model=is_gateway_model_id(model) or MODELS[0])
+def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, attachments=(), original=None, *, ledger=None, requested=None, requested_executor=None, catalog=None) -> TaskSpec:
     lp = plugins.get(d.plugin)
     if lp is None:
         raise ValueError(f"unknown plugin: {d.plugin}")
@@ -103,7 +112,8 @@ def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, att
         raise ValueError("continuation must match explicit task reference")
     if d.continue_task and lp.manifest.name != d.plugin:
         raise ValueError("continuation plugin does not match original task")
-    return plugin_task_spec(lp, ledger, requested=requested, title=d.title, goal=d.goal, priority=d.priority,
+    return plugin_task_spec(lp, ledger, requested=requested, requested_executor=requested_executor, decision_executor=d.executor, catalog=catalog,
+                            title=d.title, goal=d.goal, priority=d.priority,
                             continue_task=d.continue_task, after_task=d.after_task, task_ref=target,
                             access=original["access"] if original is not None else lp.manifest.access, attachments=attachments)
 def _handoff_reply(decision, effects, message, ledger) -> str:
@@ -135,7 +145,7 @@ def _bind_worktree(spec, pin):
         if spec.access == "worktree":
             raise ValueError("请先在私人工作台选择已登记的编程项目，未创建任务。")
         return spec
-    if spec.access != "worktree" or spec.executor != "claude-code":
+    if spec.access != "worktree":
         raise ValueError("已选项目只用于编程任务，未创建其他任务。")
     from dataclasses import replace
     return replace(spec, repo=pin["key"], repo_pin=pin)
@@ -150,24 +160,25 @@ def _cloud_plan(turn_id, owner, attempt, decision, ledger, message, target):
     else:
         return TurnCommit(turn_id, owner, attempt, "云端暂未启用 Worker，仅支持问答。本轮未创建任务或执行操作。", failed=True, failure_kind="config")
     return TurnCommit(turn_id, owner, attempt, reply, tool_calls=[{"kind": decision.kind}])
-def _dispatch_effects(dispatches, plugins, target, attachments, original, ledger, message, pin):
+def _dispatch_effects(dispatches, plugins, target, attachments, original, ledger, message, pin, *, catalog=None):
     from dataclasses import replace
     requested = next((b.get("id") for b in message.blocks if b.get("kind") == "worker_model"), None) if message else None
+    requested_executor = next((b.get("id") for b in message.blocks if b.get("kind") == "worker_executor" and b.get("id")), None) if message else None
     effects = []
     for d in dispatches:
         if target and d.continue_task == target and not d.after_task and original:
             if original["coordinated"]:
                 raise ValueError("请通过本卡协调代理继续任务")
-            spec = _dispatch_spec(d, plugins, target, attachments, original, ledger=ledger)
+            spec = _dispatch_spec(d, plugins, target, attachments, original, ledger=ledger, catalog=catalog)
         else:
             if d.continue_task or target:
                 raise ValueError("请通过只读产物引用关联已有结果")
             frozen = {"title": task_heading(d.title, d.goal, message), "priority": _new_task_priority(message, d.priority)}
-            spec = _bind_worktree(_dispatch_spec(d.model_copy(update=frozen), plugins, None, attachments, ledger=ledger, requested=requested), pin)
+            spec = _bind_worktree(_dispatch_spec(d.model_copy(update=frozen), plugins, None, attachments, ledger=ledger, requested=requested, requested_executor=requested_executor, catalog=catalog), pin)
             spec = replace(spec, coordinated=True, references=tuple(d.references), after_tasks=tuple(d.after_tasks))
         effects.append(TurnEffect(kind="dispatch", task=spec))
     return effects
-def make_plan(turn_id, owner, attempt, decision: Decision, plugins: PluginRegistry, *, target=None, ledger=None, message=None, cloud=False):
+def make_plan(turn_id, owner, attempt, decision: Decision, plugins: PluginRegistry, *, target=None, ledger=None, message=None, cloud=False, catalog=None):
     if cloud:
         return _cloud_plan(turn_id, owner, attempt, decision, ledger, message, target)
     from pivot_app.routing import original_task, same_card, lookup_reply
@@ -184,7 +195,12 @@ def make_plan(turn_id, owner, attempt, decision: Decision, plugins: PluginRegist
                                 for h in handles if (m := attachment_meta(db, h, session_id=message.session_id)) is not None)
         if len(attachments) != len(handles):
             raise ValueError("source attachment is not available")
-    effects = _dispatch_effects(dispatches, plugins, target, attachments, original, ledger, message, pin)
+    try:
+        effects = _dispatch_effects(dispatches, plugins, target, attachments, original, ledger, message, pin, catalog=catalog)
+    except ValueError as exc:
+        if any(b.get("kind") == "worker_executor" and b.get("id") for b in (message.blocks if message else ())):
+            return TurnCommit(turn_id, owner, attempt, str(exc), failed=True, failure_kind="config")
+        raise
     if isinstance(decision, Clarify):
         effects = [TurnEffect(kind="clarify", question=decision.question)]
     elif isinstance(decision, Remember):

@@ -316,6 +316,13 @@ class TurnRunner:
         sys_prompt += RULES
         if self._cloud:
             sys_prompt += "\n云端仅提供问答，没有可用的 Worker 或工具。不得声称已派单或已执行。需要实际执行时明确说明尚未启用 Worker。"
+        else:
+            from pivot_app.agent_orchestration import online_executor_inventory
+            from pivot_app.executor_catalog import ALL_EXECUTOR_SPECS
+            online_map, _hosts = await asyncio.to_thread(online_executor_inventory, self._ledger)
+            if online_map:
+                ready_desc = "、".join(f"{s.label}({s.id})" for s in ALL_EXECUTOR_SPECS if s.id in online_map)
+                sys_prompt += f"\n当前在线执行 Agent：{ready_desc}。dispatch.executor 为可选字段：用户点名或任务明显匹配时填入对应 id，否则留空由系统按优先级自动选优。"
         content = load_message_content(self._ledger, self._settings, message, sys_prompt + user_prompt, self._catalog)
         lookup_activity = None
         status = TurnStatusEmitter(self._bus, message.session_id, getattr(message, "channel", "web"), turn_id, responding_label="正在生成回复与调度方案…")
@@ -340,7 +347,7 @@ class TurnRunner:
                 lookup_activity.close()
                 if self._lookup_activity.get(turn_id) is lookup_activity:
                     del self._lookup_activity[turn_id]
-        plan = make_plan(turn_id, owner, attempt, decision, self._plugins, target=target_from_blocks(message.blocks), ledger=self._ledger, message=message, cloud=self._cloud)
+        plan = make_plan(turn_id, owner, attempt, decision, self._plugins, target=target_from_blocks(message.blocks), ledger=self._ledger, message=message, cloud=self._cloud, catalog=self._catalog)
         plan.tool_calls.extend(audit)
         return plan, usage, reasoning
     def claim_next(self, session_id: str) -> None:

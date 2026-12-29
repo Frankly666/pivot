@@ -28,7 +28,8 @@ class ClaimedTurn:
     batch: list[str]
     version: int
 def request_hash( text: str, task_ref: str | None, attachments: list[dict[str, Any]], worker_model=None,
-    priority: int | None = None, project_key: str | None = None, daily_mode: str | None = None, model: str | None = None, ) -> str:
+    priority: int | None = None, project_key: str | None = None, daily_mode: str | None = None, model: str | None = None,
+    worker_executor: str | None = None, ) -> str:
     if priority is not None:
         payload = [text, task_ref, attachments, worker_model, priority]
     elif worker_model is not None:
@@ -41,6 +42,8 @@ def request_hash( text: str, task_ref: str | None, attachments: list[dict[str, A
         payload = {'request': sha256_text(canonical_json(payload)), 'project_key': project_key}
     if daily_mode in ('codex', 'plan', 'agent'):
         payload = {'request': sha256_text(canonical_json(payload)), 'daily_mode': daily_mode}
+    if worker_executor is not None:
+        payload = {'request': sha256_text(canonical_json(payload)), 'worker_executor': worker_executor}
     return sha256_text(canonical_json(payload))
 def _receipt(message: S.Message, duplicate: bool) -> dict[str, Any]:
     return { 'message_id': message.id, 'session_id': message.session_id, 'client_message_id': message.client_message_id, 'turn_id': message.turn_id,
@@ -65,7 +68,7 @@ def _validate_daily_mode(session_id: str, daily_mode: str | None) -> None:
 def _model_blocks(model: str | None, model_override: str | None) -> list[dict[str, Any]]:
     return [] if not model else [{'kind': 'model', 'id': model, **({'override': True} if model_override is not None else {})}]
 def accept_message( db: Session, session_id: str, client_id: str, text: str, *, channel: str, peer_id: str | None, task_ref: str | None,
-    attachments: list[dict[str, Any]] | None, model: str | None = None, model_override: str | None = None, worker_model=None, priority: int | None = None,
+    attachments: list[dict[str, Any]] | None, model: str | None = None, model_override: str | None = None, worker_model=None, worker_executor: str | None = None, priority: int | None = None,
     project_key: str | None = None, repo_pin=None, check_owner: Callable[[], None] | None = None,
     allowed_media_types: Collection[str] | None = None, daily_mode: str | None = None, ) -> AcceptedMessage:
     lock_scope(db, session_id, task_ref)
@@ -75,12 +78,15 @@ def accept_message( db: Session, session_id: str, client_id: str, text: str, *, 
     if priority is not None:
         validate_priority(priority)
         _ensure(not session_id.startswith('daily:') and task_ref is None, 'priority_scope', '仅可为本轮新建任务指定优先级。')
+    if worker_executor is not None:
+        _ensure(not session_id.startswith('daily:'), 'daily_only', '日常对话不可派单')
+        _ensure(task_ref is None, 'executor_scope', '仅可为本轮新建任务指定执行 Agent。')
     _ensure(not session_id.startswith('daily:') or not (task_ref or worker_model), 'daily_only', '日常对话不可派单')
     clean = redact_text(text, field='message.text')
     _ensure(clean.strip() or attachments, 'empty_message', '请输入指令或添加资料。')
     clean, refs = (clean.strip(), redact_payload(attachments or [], field='message.attachments'))
     _ensure(len(refs) <= 4 and not any(set(ref) != {'handle'} or not isinstance(ref.get('handle'), str) for ref in refs), 'invalid_attachments', '附件引用格式或数量无效。')
-    digest = request_hash(clean, task_ref, refs, worker_model, priority, project_key, daily_mode, model=model_override)
+    digest = request_hash(clean, task_ref, refs, worker_model, priority, project_key, daily_mode, model=model_override, worker_executor=worker_executor)
     found = _existing(db, session_id, client_id, digest, check_owner=check_owner)
     if found:
         return found
@@ -104,6 +110,8 @@ def accept_message( db: Session, session_id: str, client_id: str, text: str, *, 
         pref = db.get(S.Setting, ('preference', 'model.worker'))
         chosen = worker_model if worker_model is not None else pref.value.get('value') if pref else ''
         blocks.append({'kind': 'worker_model', 'id': chosen or ''})
+        if worker_executor:
+            blocks.append({'kind': 'worker_executor', 'id': worker_executor})
         if priority is not None:
             blocks.append({'kind': 'priority', 'value': priority})
     if project_key is not None:

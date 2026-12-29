@@ -90,14 +90,18 @@ export function useChatOutbox(messages: readonly MessageDto[], transport: Kernel
       busy: !!owned && !owned.error,
     },
     submit: async (task: string | null, text: string, handles: readonly string[], model?: string,
-      todo?: { prepare(): string; priority?: TaskPriority }, preview?: PromptPreview) => {
+      todo?: { prepare(): string; priority?: TaskPriority }, preview?: PromptPreview, executor?: string) => {
       if (!connected) throw new Error('连接中断，草稿保留')
       // An automatic To Do selection means omit priority, never inherit the
       // ordinary draft's one-shot choice or consume it on this request's ACK.
       const submission = createSubmission(text, task, handles, todo ? todo.priority : choice.value)
       const request = !task && todo ? { ...submission, client_message_id: todo.prepare() } : submission
       if (!todo && request.priority !== undefined) choose({ value: request.priority, owner: request.client_message_id })
-      queue({ ...request, ...(!task && model !== undefined ? { worker_model: model } : {}) }, preview)
+      queue({
+        ...request,
+        ...(!task && model !== undefined ? { worker_model: model } : {}),
+        ...(!task && executor ? { worker_executor: executor } : {}),
+      }, preview)
     },
     render(task: string | null) {
       return outstanding.filter(e => e.request.task_ref === task).map(({ request, error, receipt, preview }) =>

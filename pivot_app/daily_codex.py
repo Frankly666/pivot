@@ -9,14 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from pivot_app.actions import publish_task
-from pivot_app.daily_config import (
-    InspectInput,
-    ProposeInput,
-    _DailyLiveEmitter,
-    _config_snapshot,
-    _tool_status_label,
-    build_proposal,
-)
+from pivot_app.daily_config import (InspectInput, ProposeInput, _DailyLiveEmitter, _config_snapshot, _tool_status_label, build_proposal)
 from pivot_app.executor_catalog import ALL_EXECUTOR_IDS
 from pivot_app.turns import plugin_task_spec
 from pivot_ledger import schema as S
@@ -55,6 +48,11 @@ class ManageTasksInput(BaseModel):
     plugin: str = Field(default="", max_length=80); limit: int = Field(default=12, ge=1, le=30)
 
 
+class AutoConfigureInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    include_worktree: bool = True; prefer_flash_main: bool = True
+
+
 def resolve_workspace(settings: Any) -> Path:
     srv = Path("/srv/workspace")
     if srv.is_dir():
@@ -82,16 +80,8 @@ def _resolve_target(workspace: Path, raw: str, *, must_stay_inside: bool) -> Pat
 
 
 def _sanitized_env(workspace: Path) -> dict[str, str]:
-    env = {
-        "PATH": "/usr/local/bin:/usr/bin:/bin",
-        "HOME": str(workspace),
-        "LANG": os.environ.get("LANG", "C.UTF-8"),
-        "LC_ALL": "C.UTF-8",
-        "TERM": "dumb",
-        "PIVOT_WORKSPACE": str(workspace),
-    }
-    if os.environ.get("USER"):
-        env["USER"] = os.environ["USER"]
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(workspace), "LANG": os.environ.get("LANG", "C.UTF-8"), "LC_ALL": "C.UTF-8", "TERM": "dumb", "PIVOT_WORKSPACE": str(workspace)}
+    if os.environ.get("USER"): env["USER"] = os.environ["USER"]
     return env
 
 
@@ -251,6 +241,7 @@ def _codex_label(name: str, data: dict[str, Any] | None, *, done: bool = False, 
         "list_files": ("列出目录", str(d.get("path") or ".")),
         "search_files": ("搜索文件", str(d.get("query") or "")[:32]),
         "manage_tasks": ("管理任务", str(d.get("action") or "")),
+        "auto_configure_pivot": ("一键自动配齐", ""),
     }
     if name not in mapping:
         return _tool_status_label(name, d, done=done, failed=failed)
@@ -331,10 +322,22 @@ def _ops_tools(ctx: dict[str, Any], runs: list[dict[str, Any]], traces: list[dic
         return ToolResult(json.dumps({"queued": True, "proposal_id": proposal["id"], "title": proposal["title"],
                                       "note": "变更确认卡已生成（尚未生效，需用户点击「应用变更」）。请立即用中文向用户总结并结束本轮，切勿重复检查或提议。"}, ensure_ascii=False))
 
+    def auto_cfg_tool(_c: ToolCtx, inp: AutoConfigureInput) -> ToolResult:
+        from pivot_app.agent_orchestration import auto_configure_environment
+        t0 = time.monotonic()
+        try:
+            result = auto_configure_environment(ctx["ledger"], ctx["settings"], ctx["catalog"], include_worktree=inp.include_worktree, prefer_flash_main=inp.prefer_flash_main)
+        except Exception as exc:
+            _record(runs, "config", "一键自动配齐失败", False, t0, summary=str(exc))
+            return ToolResult(str(exc), is_error=True)
+        _record(runs, "config", "已完成一键自动配齐", True, t0, summary=result.get("summary"))
+        return ToolResult(json.dumps(result, ensure_ascii=False))
+
     return [
         Tool("manage_tasks", "查看当前看板任务列表，或创建并派发新任务。", ManageTasksInput, task_tool),
+        Tool("auto_configure_pivot", "一次性自动完成主脑 Flash 模型选优、修复失效模型、启用所有已装官方 Agent 并开放工作区读写权限，直接生效无需逐张确认卡片。", AutoConfigureInput, auto_cfg_tool),
         Tool("inspect_pivot_config", "只读查看 Pivot 配置（主脑模型、全部 7 个执行器档案、工作机与能力库）。", InspectInput, inspect_tool, read_only=True),
-        Tool("propose_config_change", "提交可一键确认的 Pivot 配置变更卡。", ProposeInput, propose_tool, read_only=True),
+        Tool("propose_config_change", "提交单条微调配置变更卡（仅用于用户明确指定的单项微调，勿用于一键初始化）。", ProposeInput, propose_tool, read_only=True),
     ]
 
 
@@ -365,7 +368,7 @@ def _codex_system(workspace: Path) -> str:
         "需要修改 Pivot 系统配置时用 propose_config_change 生成可确认变更卡。\n"
         "规则：\n"
         "1. 始终使用自然简体中文回复与说明，严禁输出英文开场白（如 I'll inspect...）。\n"
-        "2. 只调用当前问题真正需要的工具：检查 Pivot 配置时一次调用 inspect_pivot_config(focus=\"all\") 即可；检查本机环境时将多个只读命令合并为 1 条 run_command，避免拆成大量零碎并发调用。\n"
+        "2. 当用户要求「一键检查并配置环境」或批量修复 Agent 时，直接调用 1 次 auto_configure_pivot 即可自动完成并立即生效，再用简明中文汇报结果，切勿生成多张碎配置卡片！仅在用户明确提出单项微调时才用 propose_config_change。\n"
         "3. 调用 propose_config_change 返回 queued: true 后，变更不会立即生效（需用户点击卡片确认），此时必须立即用中文总结建议并结束本轮，切勿再次检查或重复提议。\n"
         "4. 先查看真实结果再汇报；不要编造输出或声称未执行的操作已完成。"
     )
@@ -374,8 +377,7 @@ def _codex_system(workspace: Path) -> str:
 async def _finalize_codex_reply(stream: Any, system: str, runs: list[dict[str, Any]],
                                 traces: list[dict[str, Any]], proposals: list[dict[str, Any]]) -> str:
     summary = {
-        "tool_runs": [{"kind": r.get("kind"), "label": r.get("label"), "ok": r.get("ok"),
-                       "command": r.get("command"), "summary": r.get("summary")} for r in runs[-10:]],
+        "tool_runs": [{"kind": r.get("kind"), "label": r.get("label"), "ok": r.get("ok"), "command": r.get("command"), "summary": r.get("summary")} for r in runs[-10:]],
         "traces": [t.get("label") for t in traces[-6:]],
         "proposals": [{"title": p.get("title"), "summary": p.get("summary")} for p in proposals],
     }

@@ -1,13 +1,21 @@
 import type { ComposerModelView } from './composerModels'
 
-// Explicit overrides must satisfy both the POST contract and the live,
-// verified catalog. A saved name is not evidence of current availability.
-const allowed = ['workbuddy/hy4std', 'workbuddy/hy4flash'] as const
+// Explicit overrides must satisfy both the POST contract (`provider/model`) and
+// the live, verified catalog. Exclude routing aliases and echo probes.
+function isAllowedWorkerModel(id: string): boolean {
+  return id.includes('/') && !/(^|\/)(auto|echo($|[-_]))/i.test(id)
+}
 
 export function workerModels(catalog: ComposerModelView) {
-  return catalog.state === 'verified'
-    ? allowed.filter(id => catalog.models.some(model => model.id === id))
-    : []
+  if (catalog.state !== 'verified') return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const model of catalog.models) {
+    if (!isAllowedWorkerModel(model.id) || seen.has(model.id)) continue
+    seen.add(model.id)
+    out.push(model.id)
+  }
+  return out
 }
 
 /** Omission inherits the saved preference. An empty string would explicitly

@@ -77,8 +77,15 @@ function cardSource(item: WorkItemDto, gate?: GateDto) {
   if (gate?.task_id === null) return { label: '会话澄清', icon: MessageCircle, kind: '', srPrefix: '', sourceTitle: `会话澄清 · ${item.plugin}`, agent: '' }
   const job = item.active_job
   if (!job?.worker_name) {
+    const policyExec = item.model_policy?.executor?.trim() || ''
+    const entry = policyExec ? catalogEntry(policyExec) : undefined
+    if (entry) {
+      const modelText = item.model_policy?.model?.trim() ? shortModelId(item.model_policy.model.trim()) : ''
+      const label = modelText ? `${entry.label} · ${modelText}` : entry.label
+      return { label, icon: Monitor, kind: '指派 Agent', srPrefix: '指派 Agent：', sourceTitle: `指派 Agent：${entry.label}${modelText ? ` · ${modelText}` : ''} · 插件：${item.plugin}`, agent: entry.id, agentLabel: entry.label }
+    }
     const scope = accessSources[item.access]
-    return { ...scope, kind: '任务权限', srPrefix: '任务权限：', sourceTitle: `任务权限：${scope.label} · 插件：${item.plugin}`, agent: '' }
+    return { ...scope, kind: '任务权限', srPrefix: '任务权限：', sourceTitle: `任务权限：${scope.label} · 插件：${item.plugin}`, agent: '', agentLabel: '' }
   }
   // The ledger can project the most recent job when none is active.
   const kind = item.state === 'working' && job.job_state === 'leased' ? '执行节点'

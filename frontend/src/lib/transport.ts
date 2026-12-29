@@ -7,6 +7,7 @@ import type { PluginCatalogDto } from '../contracts/api'
 import type { ToolboxDraft, ToolboxSource } from '../contracts/toolbox'
 import type { ImportedWorkflow } from '../contracts/workflow'
 import { requestUuid, uid } from './ids'
+import type { AutoConfigureResultDto, OrchestrationRoutingDto } from '../contracts/orchestration'
 import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../contracts/api'
 import { STREAM_STALE_MS } from './reconnect'
 import { TurnLookupActivityState } from './turnLookupActivity'
@@ -959,6 +960,24 @@ export class KernelTransport {
       method: 'PUT',
       headers: { 'X-Command-Id': commandId },
       body: JSON.stringify(profile),
+    })
+  }
+
+  autoConfigureExecutors(body?: { include_worktree?: boolean; prefer_flash_main?: boolean }): Promise<AutoConfigureResultDto> {
+    return this.req<AutoConfigureResultDto>('/user/executors/auto-configure', {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+    })
+  }
+
+  fetchExecutorRouting(): Promise<OrchestrationRoutingDto> {
+    return this.req<OrchestrationRoutingDto>('/user/executors/routing')
+  }
+
+  putExecutorRouting(body: { default_executor: string | null; priority?: readonly string[] }): Promise<OrchestrationRoutingDto> {
+    return this.req<OrchestrationRoutingDto>('/user/executors/routing', {
+      method: 'PUT',
+      body: JSON.stringify(body),
     })
   }
 

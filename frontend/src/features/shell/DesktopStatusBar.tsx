@@ -4,18 +4,27 @@ import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import type { ConsoleState } from '../../lib/store'
 import { useViews } from '../../registry/plugins'
 import type { ShellChrome } from '../../registry/types'
-import { WORKER_CLASSES } from '../settings/executorCatalog'
+import { EXECUTOR_CATALOG } from '../settings/executorCatalog'
 import { nodeIssue, reportsAdapter } from '../settings/workerReadiness'
 import './desktop-status.css'
 
 /* jobs.available_executors and the status bar share one 90 second window. */
 const HEARTBEAT_WINDOW_MS = 90_000
 
+const AGENT_PRIORITY = ['claude-code', 'codex', 'gemini', 'cursor', 'pi', 'opencode', 'goose'] as const
+
 // Match the executor settings page. Cloud counts only nodes that also
 // reported a supported adapter. A registration timestamp alone is insufficient.
 export function onlineWorkerCount(workers: ConsoleState['workers'], now: number, cloud: boolean) {
   return workers.filter(worker => !nodeIssue(worker, now) &&
-    (!cloud || WORKER_CLASSES.some(id => reportsAdapter(worker, id)))).length
+    (!cloud || EXECUTOR_CATALOG.some(entry => reportsAdapter(worker, entry.id)))).length
+}
+
+/** Ready official Agent IDs across online nodes, ordered by scheduling priority. */
+export function onlineReadyAgents(workers: ConsoleState['workers'], now: number): string[] {
+  const ready = workers.filter(worker => !nodeIssue(worker, now))
+  if (ready.length === 0) return []
+  return AGENT_PRIORITY.filter(id => ready.some(worker => reportsAdapter(worker, id)))
 }
 
 /** Nodes that actually reported in the last 90 seconds, even when not ready. */
@@ -76,12 +85,13 @@ interface DesktopStatusBarProps {
   readonly onlineWorkers?: number
   readonly workerTotal?: number
   readonly workerHeartbeat?: number
+  readonly readyAgents?: readonly string[]
   readonly model?: string | null
   readonly onOpenSettingsPane?: ShellChrome['onOpenSettingsPane']
 }
 
 export function DesktopStatusBar({
-  view, onlineWorkers, workerTotal, workerHeartbeat, model, onOpenSettingsPane,
+  view, onlineWorkers, workerTotal, workerHeartbeat, readyAgents, model, onOpenSettingsPane,
 }: DesktopStatusBarProps) {
   const loading = view.initialSnapshot === 'loading'
   const offline = !loading && !view.connected
@@ -89,9 +99,13 @@ export function DesktopStatusBar({
   const connection = loading ? '正在连接' : offline ? '连接已断开' : ready ? '已连接' : '正在同步'
   const connectionTone = loading ? 'loading' : offline ? 'offline' : ready ? 'ready' : 'resyncing'
   const summary = summarizeWorkers(onlineWorkers, workerTotal, workerHeartbeat)
-  const workerLabel = workerReadinessLabel(summary)
+  const useAgents = readyAgents !== undefined && summary.ready > 0 && readyAgents.length > 0
+  const workerLabel = useAgents
+    ? `${readyAgents.length} 个 Agent 就绪 · ${summary.ready} 台主机`
+    : workerReadinessLabel(summary)
   const workerTone = workerReadinessTone(summary)
-  const workerDetail = workerReadinessDetail(summary, onOpenSettingsPane ? ' · 打开执行器与模型设置' : '')
+  const baseDetail = workerReadinessDetail(summary, onOpenSettingsPane ? ' · 打开执行器与模型设置' : '')
+  const workerDetail = useAgents ? `${workerLabel}（${readyAgents.join(' / ')}）${onOpenSettingsPane ? ' · 打开执行器与模型设置' : ''}` : baseDetail
   const showWorkerEntry = summary.known && summary.ready < summary.total
   const modelLabel = model === undefined ? '暂不可用' : model?.trim() || '未设置'
   const Item = onOpenSettingsPane ? 'button' : 'span'

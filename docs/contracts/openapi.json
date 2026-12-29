@@ -340,6 +340,23 @@
         "title": "AttachmentRefReq",
         "type": "object"
       },
+      "AutoConfigureReq": {
+        "additionalProperties": false,
+        "properties": {
+          "include_worktree": {
+            "default": true,
+            "title": "Include Worktree",
+            "type": "boolean"
+          },
+          "prefer_flash_main": {
+            "default": true,
+            "title": "Prefer Flash Main",
+            "type": "boolean"
+          }
+        },
+        "title": "AutoConfigureReq",
+        "type": "object"
+      },
       "CapabilityPatch": {
         "additionalProperties": false,
         "properties": {
@@ -1216,6 +1233,7 @@
           "mode": {
             "default": "chat",
             "enum": [
+              "codex",
               "chat",
               "plan",
               "agent"
@@ -1237,7 +1255,7 @@
             "title": "Model"
           },
           "text": {
-            "maxLength": 4000,
+            "maxLength": 16000,
             "title": "Text",
             "type": "string"
           }
@@ -1859,10 +1877,22 @@
             "title": "Text",
             "type": "string"
           },
+          "worker_executor": {
+            "anyOf": [
+              {
+                "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Executor"
+          },
           "worker_model": {
             "anyOf": [
               {
-                "pattern": "^(workbuddy/hy4(std|flash))?$",
+                "pattern": "^([A-Za-z0-9._-]+/[A-Za-z0-9._:@-]+)?$",
                 "type": "string"
               },
               {
@@ -2017,6 +2047,13 @@
       },
       "ProfilesView": {
         "properties": {
+          "acp_classes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Acp Classes",
+            "type": "array"
+          },
           "known_classes": {
             "items": {
               "type": "string"
@@ -2145,6 +2182,38 @@
           "revoked"
         ],
         "title": "RevokeResult",
+        "type": "object"
+      },
+      "RoutingReq": {
+        "additionalProperties": false,
+        "properties": {
+          "default_executor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Executor"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          }
+        },
+        "title": "RoutingReq",
         "type": "object"
       },
       "ScheduleCommand": {
@@ -5118,6 +5187,18 @@
     "/api/v1/user/executor-profiles": {
       "get": {
         "operationId": "get_executor_profiles_api_v1_user_executor_profiles_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_acp",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Acp",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -5128,6 +5209,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Get Executor Profiles",
@@ -5193,6 +5284,120 @@
           }
         },
         "summary": "Put Executor Profile",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/executors/auto-configure": {
+      "post": {
+        "operationId": "auto_configure_api_v1_user_executors_auto_configure_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AutoConfigureReq"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Auto Configure Api V1 User Executors Auto Configure Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Auto Configure",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/executors/routing": {
+      "get": {
+        "operationId": "get_routing_api_v1_user_executors_routing_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Routing Api V1 User Executors Routing Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Routing",
+        "tags": [
+          "user"
+        ]
+      },
+      "put": {
+        "operationId": "put_routing_api_v1_user_executors_routing_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Routing Api V1 User Executors Routing Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Routing",
         "tags": [
           "user"
         ]

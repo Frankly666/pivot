@@ -3,7 +3,7 @@ import { AlertTriangle, GitBranch, SquareTerminal, X } from 'lucide-react'
 import type { GateDto, TaskEventDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../../contracts/api'
 import type { KernelTransport } from '../../lib/transport'
 import { TransportError } from '../../lib/transport'
-import { isCloud } from '../../lib/cloud'
+import { isRestrictedCloud } from '../../lib/cloud'
 import { canOpenWorkspace, workerKey } from './terminalTarget'
 import type { DetailState } from './EventEvidence'
 import { TaskFlow } from './TaskFlow'
@@ -38,7 +38,7 @@ interface Props {
 
 /** Keyed by task at the host. Switching views preserves the draft, approval and terminal session. */
 export function TaskPanel({ gates = [], item, detailState, paused, events, workers, transport, connected, onClose, brief, notice, gitPreview, chatOverlay, chatBlocked = false, sidePane = null, onSidePane, children }: Props) {
-  const tabs = isCloud() ? allTabs.slice(0, 1) : allTabs
+  const tabs = isRestrictedCloud() ? allTabs.slice(0, 1) : allTabs
   const tab = sidePane ?? 'chat'
   const header = useRef<HTMLDivElement>(null)
   const tabBar = useRef<HTMLDivElement>(null)
@@ -59,7 +59,7 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
   )?.id ?? ''
   const version = `${item.iteration}:${item.state}:${item.active_job?.job_id}:${item.active_job?.worker_id}:${item.active_job?.job_state}:${lastJobEvent}`
   useEffect(() => {
-    if (!connected || isCloud()) return
+    if (!connected || isRestrictedCloud()) return
     const controller = new AbortController()
     let latest = 0
     const refresh = () => {

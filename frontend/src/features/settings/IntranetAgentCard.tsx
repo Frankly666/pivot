@@ -40,11 +40,16 @@ export function IntranetAgentCard({
 }: IntranetAgentCardProps) {
   const guide = GUIDES[entry.id]
   const meta = AGENT_INSTALL_META[entry.id] ?? { protocol: 'native', installCmd: '' }
-  const modelOptions = models.includes(profile.model) || !profile.model
-    ? models
-    : [profile.model, ...models]
+  const modelOptions = models.includes(profile.model) || !profile.model ? models : [profile.model, ...models]
   const isOnline = onlineVersion !== null
   const panelId = `iah-panel-${entry.id}`
+  const canWrite = profile.allowed_access.includes('worktree')
+  const toggleWrite = () => {
+    const next = canWrite
+      ? profile.allowed_access.filter((a) => a !== 'worktree')
+      : [...new Set(['readonly', ...profile.allowed_access, 'worktree'])]
+    onSave({ allowed_access: next.length ? next : ['readonly'] })
+  }
 
   return (
     <article className="iah-agent" data-iah-agent={entry.id} data-online={isOnline ? 'true' : undefined}>
@@ -62,6 +67,9 @@ export function IntranetAgentCard({
         <span className={`iah__pill${isOnline ? ' iah__pill--ok' : ''}`}>
           <i className="iah__dot" aria-hidden="true" />
           {isOnline ? `在线 · ${onlineVersion}` : '未检测到'}
+        </span>
+        <span className="iah__pill" data-access-pill={canWrite ? 'worktree' : 'readonly'}>
+          {canWrite ? '可读写' : '只读'}
         </span>
         <button
           type="button"
@@ -140,6 +148,21 @@ export function IntranetAgentCard({
                 </button>
               </div>
             </div>
+
+            <div className="iah-field">
+              <span className="iah-field__label">允许改代码（worktree）</span>
+              <button
+                type="button"
+                role="switch"
+                className="iah-switch"
+                aria-checked={canWrite}
+                aria-label={`${entry.label} 允许改代码（worktree）`}
+                disabled={saving}
+                onClick={toggleWrite}
+              >
+                <span className="iah-switch__thumb" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           {!isOnline && guide && meta.installCmd && (
@@ -161,7 +184,7 @@ export function IntranetAgentCard({
             <div className="iah-agent__footer">
               <button type="button" className="iah__btn" onClick={onQuickConfig}>
                 <SlidersHorizontal size={13} aria-hidden="true" />
-                在对话中一键配置
+                对话微调
               </button>
             </div>
           )}

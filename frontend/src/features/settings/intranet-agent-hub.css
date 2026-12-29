@@ -172,9 +172,9 @@
 
 .iah-agent__summary {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   padding: 12px 14px;
 }
 
@@ -532,6 +532,52 @@
   font-size: 12px;
 }
 
+.iah__routing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--p2-border);
+  border-radius: 10px;
+  background: var(--p2-surface);
+}
+.iah__routing-label {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.iah__routing-label strong {
+  color: var(--p2-ink);
+  font-size: 13px;
+  font-weight: 550;
+}
+.iah__routing-label span {
+  color: var(--p2-muted);
+  font-size: 12px;
+}
+.iah__result {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--state-done, var(--p2-ink)) 36%, var(--p2-border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--state-done, var(--p2-ink)) 9%, var(--p2-surface));
+  color: var(--p2-ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.iah__result--error {
+  border-color: color-mix(in srgb, var(--p2-danger, var(--state-danger, var(--p2-ink))) 40%, var(--p2-border));
+  background: color-mix(in srgb, var(--p2-danger, var(--state-danger, var(--p2-ink))) 8%, var(--p2-surface));
+}
+.iah__spin {
+  animation: iah-spin 900ms linear infinite;
+}
+@keyframes iah-spin {
+  to { transform: rotate(360deg); }
+}
 .iah-agent__footer {
   display: flex;
   flex-wrap: wrap;
@@ -554,7 +600,9 @@
   .iah-switch,
   .iah-switch__thumb,
   .iah-agent__expand,
-  .iah-agent__chevron {
+  .iah-agent__chevron,
+  .iah__spin {
+    animation: none;
     transition: none;
   }
 }
@@ -563,6 +611,8 @@
 :root[data-reduced-motion='true'] .iah-switch,
 :root[data-reduced-motion='true'] .iah-switch__thumb,
 :root[data-reduced-motion='true'] .iah-agent__expand,
-:root[data-reduced-motion='true'] .iah-agent__chevron {
+:root[data-reduced-motion='true'] .iah-agent__chevron,
+:root[data-reduced-motion='true'] .iah__spin {
+  animation: none;
   transition: none;
 }

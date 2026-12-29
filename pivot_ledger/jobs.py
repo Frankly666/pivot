@@ -13,16 +13,20 @@ def spawn(db, task, item, turn_id, slot, *, prior=None, grace=False, rework_note
     if input_only and (task.access != 'readonly' or task.plugin != spec.get('plugin') or task.repo or (executor != 'claude-code') or spec.get('attachments') or spec.get('references')):
         raise ValueError('invalid input-only task')
     requested = executor if input_only or spec.get('repo_pin') else item.get('executor') or executor
+    requested_model, requested_effort = None, None
     if requested != executor and requested in available_executors(db, task):
         profile = db.get(S.Setting, ('executor', requested))
-        if profile and profile.value.get('enabled') and (task.access in profile.value.get('allowed_access', [])) and (profile.value.get('model') in ('workbuddy/hy4std', 'workbuddy/hy4flash')):
+        p_model = profile.value.get('model') if profile and isinstance(profile.value, dict) else None
+        if profile and profile.value.get('enabled') and (task.access in profile.value.get('allowed_access', [])) and isinstance(p_model, str) and '/' in p_model and not p_model.lower().endswith('/auto'):
             executor = requested
+            requested_model = p_model
+            requested_effort = profile.value.get('effort') if profile.value.get('effort') in ('low', 'medium', 'high') else None
     from pivot_ledger.dependencies import parents
     upstream, handoffs = parents(db, task, item)
     parent_id = upstream[0].id if upstream else None
     goal += ''.join('\n本卡前序回执：' + str(parent.brief_result or '')[:320] + '\n只读产物：' + canonical_json([a['sha256'] for a in parent.artifact_refs]) for parent in upstream)
     attachments, equipment = spec.get('attachments', []), [] if input_only else resolve_task_equipment(db, access=task.access, executor=executor, task_id=task.id, selected=item.get('equipment', []), previous=prior.envelope.get('equipment', []) if prior else None)
-    env, refs = ({'revision': spec.get('requirements', {}).get('revision', 1), 'schema': 'pivot.job/v2', 'task_id': task.id, 'iteration': task.iteration, 'plugin': {'name': task.plugin, 'sha256': spec.get('plugin_sha256', ''), 'bundle_uri': spec.get('plugin_bundle_uri', '')}, 'access': task.access, 'executor': executor, 'repo': spec.get('repo_pin') or ({'key': task.repo} if task.repo else None), 'goal': goal, 'rework_note': rework_note, 'upstream': [], 'model': task.model_policy.get('model', 'workbuddy/hy4std'), 'effort': task.model_policy.get('effort'), 'timeout_s': spec.get('timeout_s', 1800), 'attachments': attachments, 'equipment': equipment}, list((prior.envelope if prior else spec).get('references', [])))
+    env, refs = ({'revision': spec.get('requirements', {}).get('revision', 1), 'schema': 'pivot.job/v2', 'task_id': task.id, 'iteration': task.iteration, 'plugin': {'name': task.plugin, 'sha256': spec.get('plugin_sha256', ''), 'bundle_uri': spec.get('plugin_bundle_uri', '')}, 'access': task.access, 'executor': executor, 'repo': spec.get('repo_pin') or ({'key': task.repo} if task.repo else None), 'goal': goal, 'rework_note': rework_note, 'upstream': [], 'model': requested_model or task.model_policy.get('model', 'workbuddy/hy4std'), 'effort': requested_effort or task.model_policy.get('effort'), 'timeout_s': spec.get('timeout_s', 1800), 'attachments': attachments, 'equipment': equipment}, list((prior.envelope if prior else spec).get('references', [])))
     refs.extend(handoffs)
     env.update({'references': refs} if refs else {})
     if input_only and any(ref.get('task_id') != task.id for ref in refs):
@@ -62,11 +66,18 @@ def recover_unplaced(db):
         if task.dispatch_spec.get('input_only_v1') or old.state != 'pending' or old.attempts or old.iteration != task.iteration or task.state not in ('queued', 'working') or task.access != 'readonly' or old.envelope.get('access') != 'readonly':
             continue
         online = available_executors(db, task)
-        if old.envelope.get('executor') in online or task.dispatch_spec.get('executor') not in online:
+        if old.envelope.get('executor') in online:
+            continue
+        fallback_order = ('claude-code', 'codex', 'gemini', 'cursor', 'pi', 'opencode', 'goose')
+        default_exec = task.dispatch_spec.get('executor')
+        executor = default_exec if default_exec in online else next(
+            (cid for cid in fallback_order if cid in online and (p := db.get(S.Setting, ('executor', cid))) and p.value.get('enabled') and task.access in p.value.get('allowed_access', [])),
+            None,
+        )
+        if not executor:
             continue
         library = library_entries(db)
         selected = [*filter(old.envelope['goal'].__contains__, library), *(r['kind'] + ':' + r['slug'] for r in old.envelope.get('equipment', []))]
-        executor = task.dispatch_spec['executor']
         equipment = resolve_task_equipment(db, access=task.access, executor=executor, task_id=task.id, selected=selected)
         env = {**old.envelope, 'executor': executor, 'equipment': equipment}
         (old.__setattr__('state', 'dead'), old.__setattr__('fencing_token', old.fencing_token + 1), old.__setattr__('updated_at', utcnow()), old.__setattr__('brief_result', '无匹配在线节点，已转交本卡默认执行器'), event(db, task, 'job_reassigned', old.brief_result, old), _enqueue(db, task, env, 'fallback_' + old.id, 0, old.step_id, old.role_label, old.parent_job_id), task.__setattr__('updated_at', utcnow()))

@@ -198,6 +198,7 @@ function OrcaComposerToolbar({ left, right, primary }: {
 export interface ComposerContext {
   todo?: { source: { id: string; project: string | null }; release(): void }
   priority?: PrioritySelection
+  executorControl?: React.ReactNode
   drafts: ReturnType<typeof createChatDrafts>
   connected: boolean
   turnId?: string | null
@@ -422,6 +423,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
       className="pivot-attach" onClick={() => fileRef.current?.click()}><Plus size={17} strokeWidth={1.75} /></button> },
     ...(composer.modeControl ? [{ id: 'mode', content: composer.modeControl }] : []),
     ...(priority ? [{ id: 'priority', content: <PriorityPicker automatic label="本次任务优先级" disabled={disabled} {...priority} /> }] : []),
+    ...(composer.executorControl ? [{ id: 'executor', content: composer.executorControl, priority: 1 }] : []),
   ] : []
   const right: readonly ComposerControl[] = composer?.conversationModelControl ? [
     { id: 'conversation-model', content: composer.conversationModelControl },

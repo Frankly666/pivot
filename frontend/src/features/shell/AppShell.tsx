@@ -27,7 +27,7 @@ import { syncExtensionStates } from '../../registry/extensions'
 import { WorkbenchModalHost } from '../../registry/workbench'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import { ScheduleTasks } from '../../ui/ScheduleTasks'
-import { DesktopStatusBar, onlineWorkerCount, workerHeartbeatCount } from './DesktopStatusBar'
+import { DesktopStatusBar, onlineReadyAgents, onlineWorkerCount, workerHeartbeatCount } from './DesktopStatusBar'
 import { CraftToastHost } from '../../ui/CraftToast'
 import { requestGlobalDispatch } from '../../registry/globalDispatch'
 import { AppRail } from './MulticaChrome'
@@ -322,6 +322,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
   const workerNow = Date.now()
   const onlineWorkers = onlineWorkerCount(state.workers, workerNow, isCloud())
   const workerHeartbeat = workerHeartbeatCount(state.workers, workerNow)
+  const readyAgents = useMemo(() => onlineReadyAgents(state.workers, workerNow), [state.workers, Math.floor(workerNow / 30_000)])
   const connectionState = getConnectionState(state.connected, state.initialSnapshot === 'loading', !!state.activityResyncing)
   const viewMeta = getShellViewMeta(mainView)
   const sendNotesToComposer = useCallback((text: string) => {
@@ -479,6 +480,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
             onlineWorkers={workersUnavailable ? undefined : onlineWorkers}
             workerTotal={workersUnavailable ? undefined : state.workers.length}
             workerHeartbeat={workersUnavailable ? undefined : workerHeartbeat}
+            readyAgents={workersUnavailable ? undefined : readyAgents}
             model={settingsUnavailable ? undefined : state.settings?.model}
             onOpenSettingsPane={mainView === 'settings' ? undefined : openSettingsPane} />}
         />

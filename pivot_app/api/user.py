@@ -75,7 +75,7 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
             raise HTTPException(422, "请使用工作台的私有能力预览入口。")
         if _cloud_restricted(router_settings) and req.task_ref:
             raise HTTPException(403, "请在云端工作台发起独立对话，当前不支持任务续作")
-        if _cloud_restricted(router_settings) and req.worker_model:
+        if _cloud_restricted(router_settings) and (req.worker_model or req.worker_executor):
             raise HTTPException(403, "云端 Worker 仅使用已验证的模型")
         if _cloud_restricted(router_settings) and (req.channel != "web" or req.peer_id is not None):
             raise HTTPException(403, "云端工作台仅接受主人 Web 会话")
@@ -83,7 +83,7 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
         sid = derive_session_id(req.channel, req.peer_id)
         accepted = await asyncio.to_thread( _call, ledger.accept_message_with_receipt, sid, req.client_message_id, req.text,
             channel=req.channel, peer_id=req.peer_id, task_ref=req.task_ref, attachments=[ref.model_dump() for ref in req.attachments],
-            model=selected_model(ledger, router_settings), worker_model=req.worker_model, priority=req.priority, project_key=req.project_key, repo_pin=pin)
+            model=selected_model(ledger, router_settings), worker_model=req.worker_model, worker_executor=req.worker_executor, priority=req.priority, project_key=req.project_key, repo_pin=pin)
         mv = accepted.view
         if not accepted.duplicate:
             bus.publish("message", {"message": mv.model_dump(mode="json")}, session_id=sid, channel=req.channel)

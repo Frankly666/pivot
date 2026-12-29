@@ -1,4 +1,4 @@
-import { isCloud } from '../../lib/cloud'
+import { isRestrictedCloud } from '../../lib/cloud'
 import { AlertTriangle } from 'lucide-react'
 import { AnimatePresence } from './boardMotion'
 import { BoardDock, GlobalStageScrim } from './BoardDock'
@@ -9,6 +9,8 @@ import './OrcaMobile.css'
 import './OrcaInteraction.css'
 import { inChat, mergeChatMessages } from './chatLifecycle'
 import { workerOverride } from './workerModelPolicy'
+import { AgentAssignPicker } from './AgentAssignPicker'
+import { onlineReadyAgents } from '../shell/DesktopStatusBar'
 import { taskPresentation } from './workerPresentation'
 import { composerModelView } from './composerModels'
 import { TaskPanel, type TaskSidePane } from './TaskPanel'
@@ -112,12 +114,14 @@ export function OrcaChatHost({
   const todo = !selectedItem ? todos?.composer : undefined
   const [globalModel, setGlobalModel] = useState('')
   const [globalError, setGlobalError] = useState('')
+  const [selectedExecutor, setSelectedExecutor] = useState('')
   const selectedModel = todo?.model ?? globalModel
   const selectModel = (model: string) => todo ? todo.change({ model }) : setGlobalModel(model)
   const setModelError = (modelError: string) => todo ? todo.change({ modelError }) : setGlobalError(modelError)
   const catalog = composerModelView(state.settings)
-  const explicitModel = isCloud() ? undefined : workerOverride(selectedItem?.id, selectedModel, catalog)
-  const choice = !isCloud() && !selectedItem && savePreference ? {
+  const explicitModel = isRestrictedCloud() ? undefined : workerOverride(selectedItem?.id, selectedModel, catalog)
+  const readyAgents = useMemo(() => onlineReadyAgents(state.workers, Date.now()), [state.workers])
+  const choice = !isRestrictedCloud() && !selectedItem && savePreference ? {
     current: selectedModel, saved: state.preferences['model.worker'] ?? '', catalog, busy: saving,
     unavailable: !!selectedModel && !explicitModel,
     error: todo?.modelError ?? globalError,
@@ -262,7 +266,7 @@ export function OrcaChatHost({
   const dialogState = useMemo(() => ({ ...state, messages: dialogMessages, activeTurnId: active?.turn_id ?? null }),
     [state, dialogMessages, active])
   const showGlobal = globalOpen && !selectedItem
-  const lookupTurnId = showGlobal && !isCloud() && state.connected && !state.activityResyncing
+  const lookupTurnId = showGlobal && !isRestrictedCloud() && state.connected && !state.activityResyncing
     && state.sessionId === 'user:primary' && active?.role === 'user' && active.channel === 'web'
     ? active.turn_id : null
   const globalMessages = useMemo(() => showGlobal ? orcaGlobalMessages(dialogState) : [], [showGlobal, dialogState])
@@ -358,8 +362,8 @@ export function OrcaChatHost({
   const submit = async (text: string, handles: readonly string[] = [], preview?: PromptPreview) => {
     // Freeze the override on the submitted payload, not on the next draft.
     // The outbox retries that same payload even if the user changes defaults.
-    await outbox.submit(taskId ?? null, text, handles, explicitModel, todo, preview)
-    if (!taskId && !todo) { selectModel(''); setModelError('') }
+    await outbox.submit(taskId ?? null, text, handles, explicitModel, todo, preview, !taskId && !isRestrictedCloud() ? selectedExecutor : undefined)
+    if (!taskId && !todo) { selectModel(''); setModelError(''); setSelectedExecutor('') }
   }
 
   const close = useCallback(() => {
@@ -435,7 +439,9 @@ export function OrcaChatHost({
   const chatNode = <ActiveChatView key={`chat:${scope}`}
         onOpenTask={selectedItem ? undefined : onOpenTask}
         composer={{ drafts: todo?.drafts ?? drafts, todo, connected: state.connected, choice, transport, scope, onReconnect, turnId: active?.turn_id,
-          priority: selectedItem ? undefined : priority, machineOperation: selectedItem ? undefined : machineOperation }}
+          priority: selectedItem ? undefined : priority,
+          executorControl: !selectedItem && !isRestrictedCloud() ? <AgentAssignPicker value={selectedExecutor} readyAgents={readyAgents} disabled={!state.connected} onChange={setSelectedExecutor} /> : undefined,
+          machineOperation: selectedItem ? undefined : machineOperation }}
         title={title}
         memoryKey={selectedItem ? `task:${selectedItem.id}` : 'global'}
         taskId={selectedItem?.id}
