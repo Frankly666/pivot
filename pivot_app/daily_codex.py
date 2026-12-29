@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from pivot_app.actions import publish_task
 from pivot_app.daily_config import (InspectInput, ProposeInput, _DailyLiveEmitter, _config_snapshot, _tool_status_label, build_proposal)
-from pivot_app.executor_catalog import ALL_EXECUTOR_IDS
+from pivot_app.executor_catalog import ALL_EXECUTOR_IDS, augmented_path
 from pivot_app.turns import plugin_task_spec
 from pivot_ledger import schema as S
 from pivot_ledger.memory import excerpt, memory, recent_history, summary_context
@@ -80,7 +80,7 @@ def _resolve_target(workspace: Path, raw: str, *, must_stay_inside: bool) -> Pat
 
 
 def _sanitized_env(workspace: Path) -> dict[str, str]:
-    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(workspace), "LANG": os.environ.get("LANG", "C.UTF-8"), "LC_ALL": "C.UTF-8", "TERM": "dumb", "PIVOT_WORKSPACE": str(workspace)}
+    env = {"PATH": augmented_path(workspace), "HOME": str(workspace), "LANG": os.environ.get("LANG", "C.UTF-8"), "LC_ALL": "C.UTF-8", "TERM": "dumb", "PIVOT_WORKSPACE": str(workspace)}
     if os.environ.get("USER"): env["USER"] = os.environ["USER"]
     return env
 
@@ -369,7 +369,7 @@ def _codex_system(workspace: Path) -> str:
         "规则：\n"
         "1. 始终使用自然简体中文回复与说明，严禁输出英文开场白（如 I'll inspect...）。\n"
         "2. 当用户要求「一键检查并配置环境」或批量修复 Agent 时，直接调用 1 次 auto_configure_pivot 即可自动完成并立即生效，再用简明中文汇报结果，切勿生成多张碎配置卡片！仅在用户明确提出单项微调时才用 propose_config_change。\n"
-        "3. 检查未安装的 CLI（如 pi/cursor/opencode/goose）时，仅运行 1 条快速诊断命令（timeout_s=15，如 command -v ... && node -v && npm -v）配合 inspect_pivot_config，直接给出诊断与安装命令；除非用户明确要求立即安装，否则勿盲跑可能阻塞的全局 npm/curl 安装（若明确要求安装，先确认写权限并使用 --fetch-timeout=15000 --no-audit --no-fund）。\n"
+        f"3. {workspace}/.local/bin 已加入 PATH 且 Pivot 会自动探测该目录；安装任何 CLI 并确认 --version 后，须立即调用 auto_configure_pivot 一次性启用并绑定模型与 worktree 权限（切勿让用户手动改 PATH 或为新装 CLI 生成单条确认卡）。\n"
         "4. propose_config_change 返回 queued: true 后须立即用中文总结并结束本轮，切勿重复提议；先查看真实结果再汇报，不要编造输出。"
     )
 

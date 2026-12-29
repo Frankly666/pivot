@@ -378,6 +378,7 @@ export function OrcaChatView({
     return null
   }, [messages])
   const content: React.ReactNode[] = []
+  let hasLiveStatusRow = false
   for (const item of history.shown) {
     if (item.kind === 'activity') {
       const { id, group } = item
@@ -417,6 +418,8 @@ export function OrcaChatView({
     const recordedTurn = !taskState && turnStatus && turnKey ? turnStatus.get(turnKey) : null
     const hasRecordedSteps = Boolean(recordedTurn && (recordedTurn.steps.length > 0 || recordedTurn.thinking))
     const isTaskConclusion = Boolean(taskState && row.kind === 'message' && conclusionIds.has(row.id))
+    const rendersLiveStatus = Boolean(status && (!failed || slot.turnFolds) && status.workedSeconds === null && (turnKey || taskId))
+    if (rendersLiveStatus) hasLiveStatusRow = true
     const statusRow = status && (!failed || slot.turnFolds) ? (
       status.workedSeconds === null ? (
         <LiveTurnStatus view={turnStatus} turnId={turnKey} taskId={taskId}
@@ -520,7 +523,7 @@ export function OrcaChatView({
           inert still reaches every descendant while the sheet is shown. */}
       <div className="contents" inert={sheetShown}>
         {/* NativeChatDockTranscript */}
-        <div data-chat-transcript="" data-roster-open={rosterOpen} className="relative flex min-h-[clamp(calc(var(--spacing)*20),40%,calc(var(--spacing)*65))] flex-1 flex-col [[data-native-chat-dock-fit~=transcript]_&]:min-h-[var(--native-chat-worker-chip-floor,0px)]">
+        <div data-chat-transcript="" data-roster-open={rosterOpen} data-has-turn-nav={navSources.length >= 2 ? 'true' : undefined} className="relative flex min-h-[clamp(calc(var(--spacing)*20),40%,calc(var(--spacing)*65))] flex-1 flex-col [[data-native-chat-dock-fit~=transcript]_&]:min-h-[var(--native-chat-worker-chip-floor,0px)]">
           {/* Orca NativeChatMessageList's inner column: the worker chip's slot
               shares this scope, whose parent carries the measured vars. */}
           <div className="relative flex min-h-0 flex-1 flex-col bg-chat-pane">
@@ -558,11 +561,11 @@ export function OrcaChatView({
                   {taskState === 'working' && liveWorkerMessages.length > 0 && (
                     <WorkerProgressLine messages={liveWorkerMessages} />
                   )}
-                  {taskId && !working && (
+                  {taskId && !working && !hasLiveStatusRow && !liveWorkerMessages.length && (
                     <LiveTurnStatus view={turnStatus} taskId={taskId} disconnected={composer?.connected === false} />
                   )}
                   {workActivity}
-                  {working && !liveWorkerMessages.length && (
+                  {working && !hasLiveStatusRow && !liveWorkerMessages.length && (
                     <div className="orca-live-thinking" role="status" aria-label="正在思考回复">
                       <AgentCurveLoader state="thinking" size={17} />
                       <span>Super Agent 思考中…</span>

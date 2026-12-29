@@ -202,7 +202,7 @@ class WorkerHost:
         self.io.stop.set(), self.terminals.close_all(), self.children.kill_all()
     def _launch(self, job, adapter):
         from pivot_worker.acp_executor import AcpExecutor
-        from pivot_worker.cli_adapters import CodexExecutor, CursorExecutor, PiExecutor, materialize_codex_config, materialize_pi_config
+        from pivot_worker.cli_adapters import CodexExecutor, CursorExecutor, PiExecutor, find_worker_cli, materialize_codex_config, materialize_pi_config
         if 'input_only_v1' in job:
             return input_only.launch(job, adapter, self.cfg.state_dir, spawn_contained)
         ws = prepare_workspace(job, self.cfg.state_dir, project_root=self.cfg.project_root, projects=self.cfg.projects)
@@ -241,7 +241,7 @@ class WorkerHost:
                 ), }
             materialized = builders[kind]()
             if self.cfg.managed_gateway_url and gateway is not None and kind != "cursor":
-                extra = f"{Path(self.cfg.managed_bins.get('pi') or shutil.which('pi') or '').parent}{os.pathsep}" if kind == "pi" else ""
+                extra = f"{Path(self.cfg.managed_bins.get('pi') or find_worker_cli('pi') or '').parent}{os.pathsep}" if kind == "pi" else ""
                 env = { 'HOME': str(self.cfg.state_dir / 'home'), 'PATH': f'{extra}{os.defpath}', 'LANG': 'C.UTF-8', **(
                         {'CODEX_API_KEY': gateway[1]} if kind == 'codex' else {'PIVOT_MAGPIE_TOKEN': gateway[1]} if kind == 'pi' else {} ), }
             elif gateway is not None and kind == 'codex':

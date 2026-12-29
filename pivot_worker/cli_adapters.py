@@ -40,8 +40,22 @@ def _isolated_env(binary: str = "") -> dict[str, str]:
     return env
 
 
+def find_worker_cli(binary: str) -> str | None:
+    found = shutil.which(binary)
+    if found:
+        return found
+    for folder in (Path("/srv/workspace/.local/bin"), Path.home() / ".local" / "bin", Path.home() / ".npm-global" / "bin", Path("/opt/node-current/bin")):
+        candidate = folder / binary
+        try:
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+        except OSError:
+            continue
+    return None
+
+
 def _probe_binary(executor_class: str, explicit_binary: str) -> str:
-    binary = explicit_binary or shutil.which(_CLI_BINARIES[executor_class])
+    binary = explicit_binary or find_worker_cli(_CLI_BINARIES[executor_class])
     if not binary:
         return "unavailable"
     try:
@@ -127,7 +141,7 @@ class CodexExecutor:
             capabilities=ExecutorCapabilities(stream=True, resume=True, inject=False, interrupt=True, attachments=False), )
 
     def build_cmd(self, job: dict[str, Any], workspace: Path, *, config_dir: Path | None = None, plugin_dir: Path | None = None) -> list[str]:
-        binary = self._binary or shutil.which("codex") or "codex"
+        binary = self._binary or find_worker_cli("codex") or "codex"
         model = self.resolve_model(job.get("model"))
         cmd = [binary, "exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", "-C", str(workspace)]
         if model:
@@ -192,7 +206,7 @@ class PiExecutor:
             capabilities=ExecutorCapabilities(stream=True, resume=False, inject=False, interrupt=True, attachments=False), )
 
     def build_cmd(self, job: dict[str, Any], workspace: Path, *, config_dir: Path | None = None, plugin_dir: Path | None = None) -> list[str]:
-        binary = self._binary or shutil.which("pi") or "pi"
+        binary = self._binary or find_worker_cli("pi") or "pi"
         model = self.resolve_model(job.get("model"))
         cmd = [ binary, "-p", "--mode", "json", "--tools", "read,grep,find,ls", "--no-session", "--no-extensions", "--no-skills", "--no-prompt-templates",
             "--no-themes", "--no-context-files", "--no-approve", "--offline", ]
@@ -258,14 +272,14 @@ class CursorExecutor:
 
     def probe(self) -> ExecutorMeta:
         version = _probe_binary(self.name, self._binary)
-        binary = self._binary or shutil.which("cursor-agent")
+        binary = self._binary or find_worker_cli("cursor-agent")
         if version != "unavailable" and binary and not cursor_authenticated(binary):
             version = "unavailable"
         return ExecutorMeta( name=self.name, version=version,
             capabilities=ExecutorCapabilities(stream=True, resume=True, inject=False, interrupt=True, attachments=False), )
 
     def build_cmd(self, job: dict[str, Any], workspace: Path, *, config_dir: Path | None = None, plugin_dir: Path | None = None) -> list[str]:
-        binary = self._binary or shutil.which("cursor-agent") or "cursor-agent"
+        binary = self._binary or find_worker_cli("cursor-agent") or "cursor-agent"
         cmd = [binary, "-p", "--output-format", "stream-json", "--mode", "ask"]
         model = str(job.get("model") or "").strip()
         if model and "/" not in model:

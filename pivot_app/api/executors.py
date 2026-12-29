@@ -9,7 +9,7 @@ from pydantic import ConfigDict, Field, create_model
 from sqlalchemy import select
 from pivot_app import onboarding
 from pivot_app.agent_orchestration import auto_configure_environment, read_routing_policy, save_routing_policy
-from pivot_app.executor_catalog import ACP_CLASSES, ALL_EXECUTOR_IDS, ALL_EXECUTOR_SPECS
+from pivot_app.executor_catalog import ACP_CLASSES, ALL_EXECUTOR_IDS, ALL_EXECUTOR_SPECS, find_cli_binary
 from pivot_app.local_worker import LocalWorkerSetup, require_control_host
 from pivot_ledger import Ledger, LedgerError
 from pivot_ledger import schema as S
@@ -74,7 +74,6 @@ def _mint_local_enrollment(ledger: Ledger, classes: list[str]) -> tuple[str, str
     return cred.worker_id, cred.secret
 def detect_local(*, include_acp: bool = False) -> dict[str, dict[str, bool | None]]:
     """PATH presence in the control service. No credential or login inference."""
-    import shutil
     from pivot_app.local_worker import SUPPORTED_LOCAL_CLASSES, _find_cli
     result = {}
     for name in onboarding.KNOWN_CLASSES:
@@ -88,7 +87,7 @@ def detect_local(*, include_acp: bool = False) -> dict[str, dict[str, bool | Non
             if spec.id in result:
                 continue
             try:
-                installed = shutil.which(spec.cli_binary) is not None
+                installed = find_cli_binary(spec.cli_binary) is not None
             except OSError:
                 installed = None
             result[spec.id] = {"installed": installed, "adapter": True}

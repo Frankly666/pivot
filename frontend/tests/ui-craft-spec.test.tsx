@@ -191,7 +191,8 @@ describe('ui-craft-spec primitives', () => {
     const uiDir = path.resolve(process.cwd(), 'src/ui')
     const extraFiles = [
       path.resolve(process.cwd(), 'src/plugins/daily/DailyTurnNav.tsx'),
-      path.resolve(process.cwd(), 'src/plugins/daily/dailyTurnNav.css'),
+      path.resolve(process.cwd(), 'src/ui/ChatTurnNav.tsx'),
+      path.resolve(process.cwd(), 'src/ui/chatTurnNav.css'),
     ]
     const files = [
       'hoverIntent.ts',

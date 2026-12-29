@@ -39,6 +39,7 @@ import { animatePillStretch } from '../../ui/glidingPill'
 import { useMobileTabCollapse } from '../../ui/useMobileTabCollapse'
 import type { CurrentUpdateRailProjection } from '../../registry/RailDownloadStatus'
 import { useSchedulesUnread } from '../schedules/useSchedulesUnread'
+import type { DailyRailIndicator } from './useDailyRailIndicator'
 import { keepDialogFocus } from '../../ui/keepDialogFocus'
 import { isPlainEnterSubmit } from '../mission/keyboardIntent'
 import { workProjects } from './workProjects'
@@ -217,13 +218,14 @@ export interface AppRailProps {
   readonly onSelectWork?: () => void
   readonly onSelectChat?: () => void
   readonly chatOpen?: boolean
+  readonly chatIndicator?: DailyRailIndicator
   /** AppShell's single mutually exclusive main view; drives the current-item highlight. */
   readonly mainView?: MainView
   readonly workspaceScreens?: readonly ScreenEntry[]
   readonly onSelectScreen?: (id: string) => void
 }
 
-export function AppRail({ updateProgress, workspaceScreens, onSelectScreen, onOpenSettings, onOpenMagpie, onSelectWork, onSelectChat, chatOpen, mainView = 'board' }: AppRailProps) {
+export function AppRail({ updateProgress, workspaceScreens, onSelectScreen, onOpenSettings, onOpenMagpie, onSelectWork, onSelectChat, chatOpen, chatIndicator, mainView = 'board' }: AppRailProps) {
   const mobile = useSyncExternalStore(subscribeRail, () => !!mobileRail?.matches, () => false)
   const { collapsed: mobileCollapsed, expand: expandMobileRail } = useMobileTabCollapse(mobile)
   const railRef = useRef<HTMLElement | null>(null)
@@ -249,7 +251,7 @@ export function AppRail({ updateProgress, workspaceScreens, onSelectScreen, onOp
         <PivotBrandMark className="mc-rail__brand-mark" />
       </div>
       <RailActions mobile={mobile} updateProgress={updateProgress} mainView={chatOpen && mainView === 'board' ? 'daily' : mainView}
-        spaces={spaces} schedulesUnread={unread} screens={workspaceScreens ?? []} onSelectScreen={onSelectScreen}
+        spaces={spaces} schedulesUnread={unread} chatIndicator={chatIndicator} screens={workspaceScreens ?? []} onSelectScreen={onSelectScreen}
         onOpenSettings={onOpenSettings} onOpenMagpie={onOpenMagpie} />
     </nav>
   )

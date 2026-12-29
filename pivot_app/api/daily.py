@@ -125,6 +125,9 @@ async def stop_daily(ledger, runner, bus, sid: str, turn_id: str, *, call=None, 
         runner.request_stop(turn_id)
         bus.publish("message", {"message": stopped.model_dump(mode="json")}, session_id=sid, channel=stopped.channel)
         bus.publish("turn", {"phase": "end", "turn_id": turn_id, "status": "aborted", "task_ids": []}, session_id=sid, channel=stopped.channel)
+        if sid.startswith("daily:") and stopped.channel == "web":
+            bus.publish("runtime", {"daily_turn": {"phase": "end", "thread_id": sid.rsplit(":", 1)[-1], "turn_id": turn_id, "status": "aborted"}},
+                        session_id="user:primary", channel="web")
         runner.claim_next(sid)
     return {"aborted": stopped.status == "aborted", "status": stopped.status, "turn_id": turn_id, "session_id": sid}
 

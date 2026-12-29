@@ -229,3 +229,24 @@ def test_build_runtime_context_block_reports_live_hosts_and_agents(database, tmp
     assert "Codex (codex) · 版本 0.180.0 · 模型 openai/gpt-5.3-codex · 权限 只读 · 已启用" in block
     assert "Goose" in block and "未安装/离线 Agent" in block
     assert "默认调度策略" in block and "能力目录" in block
+
+
+def test_find_cli_binary_and_daily_sanitized_path(tmp_path):
+    from pivot_app.daily_codex import _sanitized_env
+    from pivot_app.executor_catalog import find_cli_binary
+
+    local_bin = tmp_path / ".local" / "bin"
+    local_bin.mkdir(parents=True)
+    fake_cli = local_bin / "pivot-fake-cli-probe"
+    fake_cli.write_text("#!/bin/sh\necho 0.73.1\n", encoding="utf-8")
+    fake_cli.chmod(0o755)
+
+    assert find_cli_binary("pivot-fake-cli-probe", extra_dirs=(local_bin,)) == str(fake_cli)
+    assert find_cli_binary("pivot-fake-cli-probe", extra_dirs=(local_bin,), which=lambda _b: None) is None
+
+    env = _sanitized_env(tmp_path)
+    parts = env["PATH"].split(":")
+    assert parts[0] == str(local_bin)
+    assert "/srv/workspace/.local/bin" in parts
+    assert "/opt/node-current/bin" in parts
+

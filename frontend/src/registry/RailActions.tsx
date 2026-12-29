@@ -26,6 +26,7 @@ interface Destination {
 interface RailActionsProps {
   mobile: boolean
   schedulesUnread?: number
+  chatIndicator?: { readonly running: boolean; readonly unread: number; readonly tone: 'done' | 'error' }
   updateProgress?: CurrentUpdateRailProjection | null
   mainView: MainView
   screens: readonly ScreenEntry[]
@@ -35,7 +36,7 @@ interface RailActionsProps {
   onOpenMagpie?: () => void
 }
 
-export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainView, screens, spaces, onSelectScreen, onOpenSettings, onOpenMagpie }: RailActionsProps) {
+export function RailActions({ mobile, schedulesUnread = 0, chatIndicator, updateProgress, mainView, screens, spaces, onSelectScreen, onOpenSettings, onOpenMagpie }: RailActionsProps) {
   const { rail } = useViews()
   const [open, setOpen] = useState(false)
   const [railHint, setRailHint] = useState<string | null>(null)
@@ -73,10 +74,23 @@ export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainV
   const overflow = items.slice(split)
   const ids = items.map(item => item.id)
   const unreadId = useId()
+  const chatStatusId = useId()
   const isTimer = (item: Destination) => item.id === 'screen:schedules'
+  const isChat = (item: Destination) => item.id === 'chat'
   const unread = schedulesUnread > 0 && items.some(isTimer)
+  const chatUnread = chatIndicator?.unread ?? 0
+  const chatState = active !== 'chat' && chatIndicator
+    ? chatUnread > 0 ? (chatIndicator.tone === 'error' ? 'error' : 'done') : chatIndicator.running ? 'running' : null
+    : null
+  const chatStatusText = chatState === 'error' ? (chatUnread > 1 ? `对话有 ${chatUnread} 条回复异常` : '对话回复异常，请查看')
+    : chatState === 'done' ? `对话有 ${chatUnread} 条已完成的新回复` : chatState === 'running' ? '对话正在后台处理中' : ''
   const badge = (show: boolean) => unread && show
     ? { 'aria-describedby': unreadId, 'data-schedules-unread': '' } : {}
+  const chatBadge = (show: boolean) => show && chatState
+    ? <span className="mc-rail__chat-badge" data-state={chatState} data-pill={chatUnread > 1 ? 'true' : undefined} aria-hidden="true">
+        {chatUnread > 1 ? (chatUnread > 9 ? '9+' : chatUnread) : null}
+      </span> : null
+  const moreDescribedBy = [unread && overflow.some(isTimer) ? unreadId : '', chatState && overflow.some(isChat) ? chatStatusId : ''].filter(Boolean).join(' ') || undefined
 
   function focusEntry(id: string) {
     const node = document.querySelector<HTMLButtonElement>('.mc-rail [data-rail-id="' + CSS.escape(id) + '"]')
@@ -116,6 +130,8 @@ export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainV
     const action = !labeled && item.id.startsWith('action:')
     const iconOnly = !mobile && index < split
     const trigger = <button key={item.id} type="button" {...item.attrs} data-rail-id={item.id} {...badge(isTimer(item))}
+      aria-describedby={isTimer(item) && unread ? unreadId : isChat(item) && chatState ? chatStatusId : undefined}
+      data-chat-state={isChat(item) && chatState ? chatState : undefined}
       className={labeled ? 'mc-rail__space' : action ? 'mc-rail__icon mc-rail__action' : 'mc-rail__icon'}
       data-active={current} aria-label={item.title} aria-current={current ? 'page' : undefined}
       title={action || iconOnly ? undefined : mobile || !labeled ? item.title : item.title + ' · 拖动排序，右键调整导航'}
@@ -141,7 +157,7 @@ export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainV
         if (!mobile && event.detail && drag.suppressClick.current) return
         item.open()
       }}>
-      {item.glyph}
+      {item.glyph}{chatBadge(isChat(item))}
       {labeled ? <span className="mc-rail__space-label">{item.label}</span>
         : action ? <span aria-hidden>{item.title}</span> : <span className="mc-mobile-caption">{item.label}</span>}
     </button>
@@ -153,7 +169,9 @@ export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainV
         <Tooltip.Content side="right" sideOffset={9} collisionPadding={8}
           data-slot="tooltip-content" className="mc-rail__tooltip">
           <span>{item.label}</span>
-          <kbd className="mc-rail__tooltip-kbd" aria-hidden="true">Alt+↑↓</kbd>
+          {isChat(item) && chatState
+            ? <span className="mc-rail__tooltip-status" data-tone={chatState}>{chatState === 'running' ? '思考中' : chatState === 'error' ? '回复异常' : chatUnread > 1 ? `${chatUnread} 条新回复` : '有新回复'}</span>
+            : <kbd className="mc-rail__tooltip-kbd" aria-hidden="true">Alt+↑↓</kbd>}
         </Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>
@@ -171,9 +189,10 @@ export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainV
         {!mobile && !download && <ReleaseUpdate />}
         {!mobile ? overflow.map((item, index) => button(item, index + split)) :
           <Menu.Root modal={false} open={open} onOpenChange={setOpen}>
-            <Menu.Trigger className="mc-rail__icon" data-rail-more aria-label="更多" {...badge(overflow.some(isTimer))}
+            <Menu.Trigger className="mc-rail__icon" data-rail-more aria-label="更多"
+              data-schedules-unread={unread && overflow.some(isTimer) ? '' : undefined} aria-describedby={moreDescribedBy}
               aria-current={overflow.some(item => item.id === active) ? 'page' : undefined}>
-              <Ellipsis aria-hidden size={18} /><span className="mc-mobile-caption">更多</span>
+              <Ellipsis aria-hidden size={18} />{chatBadge(overflow.some(isChat))}<span className="mc-mobile-caption">更多</span>
             </Menu.Trigger>
             <Menu.Portal>
               <Menu.Content className="mc-rail__more-menu" aria-label="更多" side="top" align="end"
@@ -181,8 +200,9 @@ export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainV
                 onCloseAutoFocus={event => { if (opener.current) event.preventDefault() }}
                 onKeyDown={event => { if (event.key === 'Tab') { event.preventDefault(); setOpen(false) } }}>
                 {overflow.map(item => <Menu.Item key={item.id} className="mc-rail__more-link" {...item.attrs} {...badge(isTimer(item))}
+                  aria-describedby={isTimer(item) && unread ? unreadId : isChat(item) && chatState ? chatStatusId : undefined}
                   aria-label={item.title} aria-current={item.id === active ? 'page' : undefined} onSelect={item.open}>
-                  {item.glyph}<span>{item.id === 'screen:schedules' ? item.title : item.label}</span>
+                  {item.glyph}{chatBadge(isChat(item))}<span>{item.id === 'screen:schedules' ? item.title : item.label}</span>
                   {item.id === active && <Check aria-hidden size={15} />}
                 </Menu.Item>)}
                 <Menu.Separator className="nav-order-separator" />
@@ -195,6 +215,7 @@ export function RailActions({ mobile, schedulesUnread = 0, updateProgress, mainV
       </div>
     </div>
     {unread && <span hidden id={unreadId}>定时任务有 {schedulesUnread} 条未读提醒</span>}
+    {chatState && <span hidden id={chatStatusId}>{chatStatusText}</span>}
     {draft && <OrderDialog items={railOrder(entries, draft, mobile)} preview={railOrder(entries, draft, true)}
       order={draft} local={pref.mode === 'local'}
       close={() => setDraft(null)} change={setDraft} apply={() => { void pref.save(draft); setDraft(null) }} />}

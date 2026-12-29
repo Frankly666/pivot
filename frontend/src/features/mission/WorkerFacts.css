@@ -247,10 +247,12 @@
     transform 120ms var(--p2-spring, ease);
 }
 [data-orca-chat-panel] .turn-activity__head.is-static { cursor: default; }
-[data-orca-chat-panel] .turn-activity__head:not(.is-static):hover {
-  color: var(--p2-ink, var(--chat-foreground));
-  background: var(--p2-glass-pill, var(--p2-hover));
-  border-color: color-mix(in srgb, var(--p2-border) 72%, transparent);
+@media (hover: hover) {
+  [data-orca-chat-panel] .turn-activity__head:not(.is-static):hover {
+    color: var(--p2-ink, var(--chat-foreground));
+    background: var(--p2-glass-pill, var(--p2-hover));
+    border-color: color-mix(in srgb, var(--p2-border) 72%, transparent);
+  }
 }
 [data-orca-chat-panel] .turn-activity__head:not(.is-static):active { transform: scale(0.97); }
 [data-orca-chat-panel] .turn-activity__head:focus-visible {
@@ -360,13 +362,46 @@
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
-[data-orca-chat-panel] .turn-activity__head:has(.turn-activity__label[data-live]) {
-  padding: 5px 12px 5px 9px;
-  border-color: color-mix(in srgb, var(--p2-border) 88%, transparent);
-  background: var(--p2-surface);
-  box-shadow: var(--p2-card-shadow);
+[data-orca-chat-panel] .turn-activity__done-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--p2-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
 }
-[data-orca-chat-panel] .turn-activity__head:has(.turn-activity__label[data-live]) .turn-activity__spin {
+[data-orca-chat-panel] .turn-activity__done-steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+[data-orca-chat-panel] .turn-activity__done-steps span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-orca-chat-panel] .turn-activity__done-steps time {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  opacity: 0.72;
+}
+[data-orca-chat-panel] .turn-activity[data-live] .turn-activity__head {
+  padding: 2px 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+[data-orca-chat-panel] .turn-activity[data-live] .turn-activity__icon {
+  color: var(--p2-ink, var(--chat-foreground));
+}
+[data-orca-chat-panel] .turn-activity[data-live] .turn-activity__spin {
   color: var(--p2-accent);
 }
 @media (prefers-reduced-motion: no-preference) {

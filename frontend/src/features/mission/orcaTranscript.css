@@ -123,7 +123,7 @@
 .orca-transcript[data-native-chat-root] [data-native-chat-transcript-column] { gap: 10px; }
 .orca-transcript[data-native-chat-root] .orca-chat-row { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .orca-transcript[data-native-chat-root] .orca-chat-row[data-chat-row='user']:not(:first-child) { margin-top: 14px; }
-.orca-transcript[data-native-chat-root] [data-chat-transcript]:has([data-chat-turn-nav]) .native-chat-transcript-inset {
+.orca-transcript[data-native-chat-root] [data-chat-transcript][data-has-turn-nav='true'] .native-chat-transcript-inset {
   padding-inline-start: 26px;
 }
 .orca-transcript[data-native-chat-root] .orca-live-thinking {

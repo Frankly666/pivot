@@ -119,7 +119,8 @@ def load_acp_manifests(dirs: list[Path] | None) -> dict[str, AcpAgentSpec]:
 
 
 def _probe_acp(spec: AcpAgentSpec, explicit_binary: str = "") -> str:
-    binary = explicit_binary or shutil.which(spec.binary)
+    from pivot_worker.cli_adapters import find_worker_cli
+    binary = explicit_binary or find_worker_cli(spec.binary)
     if not binary:
         return "unavailable"
     try:
@@ -349,8 +350,9 @@ def _pump_acp_session(proc: subprocess.Popen[str], workspace: str, access: str, 
 
 
 def run_acp_driver(argv: list[str] | None = None) -> int:
+    from pivot_worker.cli_adapters import find_worker_cli
     spec, goal, workspace, access = _parse_driver_args(argv)
-    binary = shutil.which(spec.binary) if not os.path.isabs(spec.binary) else spec.binary
+    binary = find_worker_cli(spec.binary) if not os.path.isabs(spec.binary) else spec.binary
     if not binary:
         _emit({"type": "error", "message": f"未找到 ACP 可执行文件：{spec.binary}"})
         return 1

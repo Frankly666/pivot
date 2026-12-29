@@ -17,7 +17,7 @@ from fastapi import HTTPException, Request
 from pivot_app.api.coding_projects import private_web
 from threading import Lock
 from pivot_app import onboarding
-from pivot_app.executor_catalog import DEFAULT_EXECUTORS
+from pivot_app.executor_catalog import DEFAULT_EXECUTORS, find_cli_binary
 from pivot_ledger import LedgerError
 from pivot_ledger import schema as S
 from pivot_ledger.placement import executor_available
@@ -103,10 +103,9 @@ _INSTALL_SCRIPTS = DEFAULT_EXECUTORS.install_scripts()
 _NPM_PACKAGES = DEFAULT_EXECUTORS.npm_packages()
 def _find_cli(executor_class: str) -> str | None:
     cmd = _CLI_BINARIES[executor_class]
-    found = shutil.which(cmd)
-    candidate = Path.home() / ".local" / "bin" / cmd
-    return found or (str(candidate) if getattr(shutil, "__name__", "") == "shutil" and candidate.is_file()
-                     and os.access(candidate, os.X_OK) else None)
+    if getattr(shutil, "__name__", "") == "shutil":
+        return find_cli_binary(cmd, which=shutil.which)
+    return shutil.which(cmd)
 def _install_cli(executor_class: str) -> dict[str, object]:
     pkg = _NPM_PACKAGES.get(executor_class)
     if pkg:

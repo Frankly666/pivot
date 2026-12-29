@@ -136,7 +136,7 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
   }
   const { kind, payload } = action
   if (kind === 'heartbeat') return { ...state, connected: true, error: null }
-  if (kind === 'runtime') return { ...state, paused: Boolean(payload.paused) }
+  if (kind === 'runtime') return typeof payload.paused === 'boolean' ? { ...state, paused: payload.paused } : state
   if (kind === 'turn') {
     const phase = String(payload.phase ?? '')
     const turnId = String(payload.turn_id ?? '')

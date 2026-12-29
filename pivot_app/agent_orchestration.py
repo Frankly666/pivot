@@ -11,7 +11,7 @@ from typing import Any, Literal
 from sqlalchemy import select
 
 from pivot_app import onboarding
-from pivot_app.executor_catalog import ALL_EXECUTOR_IDS, ALL_EXECUTOR_SPECS
+from pivot_app.executor_catalog import ALL_EXECUTOR_IDS, ALL_EXECUTOR_SPECS, find_cli_binary
 from pivot_app.model_catalog import CLOUD_CONTRACT, is_gateway_model_id, selected_model
 from pivot_ledger import Ledger, schema as S
 from pivot_ledger.placement import executor_available
@@ -322,7 +322,7 @@ def _build_agent_profile(
 ) -> tuple[bool, dict[str, Any], bool]:
     local_hit = False
     try:
-        local_hit = which(spec.cli_binary) is not None
+        local_hit = find_cli_binary(spec.cli_binary, which=which) is not None
     except OSError:
         local_hit = False
     detected = bool(online_info is not None or local_hit)

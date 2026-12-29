@@ -4,6 +4,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AgentAssignPicker } from '../src/features/mission/AgentAssignPicker'
 import { OrcaMessageRow } from '../src/features/mission/OrcaMessageRow'
+import { OrcaChatView } from '../src/features/mission/OrcaChatTranscript'
+import { TurnActivityLine } from '../src/features/mission/TurnActivityLine'
+import { TurnStatusState } from '../src/lib/turnStatus'
+import { INITIAL_STATE, reduceConsoleState } from '../src/lib/store'
+import { RailActions } from '../src/registry/RailActions'
 import { ChatTurnNav } from '../src/ui/ChatTurnNav'
 
 describe('AgentAssignPicker & dialogue craft', () => {
@@ -62,5 +67,85 @@ describe('AgentAssignPicker & dialogue craft', () => {
     expect(vendoredCss).not.toMatch(/\.backdrop-blur-md\s*\{/)
     expect(workerModelSrc).toContain('fallbackCpu')
     expect(workerModelSrc).not.toContain('fallbackSuperAgent')
+  })
+
+  it('renders a single borderless live loader without 0s jitter and keeps CSS free of legacy :has() pills', () => {
+    const now = Date.now()
+    const ts = new TurnStatusState()
+    ts.receive({
+      turn_id: 'trn_1',
+      phase: 'tool_running',
+      label: '正在分析依赖…',
+      steps: [
+        { id: 's_done', tool: 'read', kind: 'read', label: '已读取配置', status: 'done', duration_ms: 120 },
+        { id: 's_run', tool: 'search', kind: 'search', label: '正在搜索引用', status: 'running' },
+      ],
+    })
+    const liveHtml = renderToStaticMarkup(<TurnActivityLine status={ts.view.get('trn_1')} fallbackStartedAt={now} />)
+    expect(liveHtml).not.toContain('turn-activity__timer')
+    expect(liveHtml).not.toContain('>0s<')
+    expect(liveHtml.indexOf('已读取配置')).toBeLessThan(liveHtml.indexOf('turn-activity__head'))
+
+    const chatHtml = renderToStaticMarkup(
+      <OrcaChatView
+        title="全局"
+        memoryKey="qa_single_loader"
+        working
+        turnStatus={ts.view}
+        timings={[{ turnId: 'trn_1', startedAt: now, workedSeconds: null, status: 'processing' }]}
+        messages={[
+          { id: 'u1', role: 'user', text: '测试单加载态', timestamp: now, turnId: 'trn_1', delivery: 'processing', tools: [] },
+        ]}
+        onSend={vi.fn(async () => {})}
+      />,
+    )
+    expect((chatHtml.match(/data-curve-loader=""/g) ?? []).length).toBe(1)
+    expect(chatHtml).not.toContain('orca-live-thinking')
+
+    const workerCss = readFileSync(resolve(__dirname, '../src/features/mission/WorkerFacts.css'), 'utf-8')
+    const transcriptCss = readFileSync(resolve(__dirname, '../src/features/mission/orcaTranscript.css'), 'utf-8')
+    expect(workerCss).toContain('.turn-activity[data-live] .turn-activity__head')
+    expect(workerCss).not.toContain('.turn-activity__head:has(.turn-activity__label[data-live])')
+    expect(transcriptCss).not.toContain(':has([data-chat-turn-nav])')
+  })
+
+  it('renders refined sidebar chat badge states and preserves paused state on daily_turn runtime events', () => {
+    const spaces = [
+      { id: 'work', title: '工作', label: '工作', glyph: null, attrs: {}, open: vi.fn() },
+      { id: 'chat', title: '对话', label: '对话', glyph: null, attrs: {}, open: vi.fn() },
+    ]
+    const doneHtml = renderToStaticMarkup(
+      <RailActions mobile={false} mainView="board" screens={[]} spaces={spaces} chatIndicator={{ running: false, unread: 1, tone: 'done' }} />,
+    )
+    expect(doneHtml).toContain('mc-rail__chat-badge')
+    expect(doneHtml).toContain('data-state="done"')
+    expect(doneHtml).not.toContain('data-pill="true"')
+
+    const pillHtml = renderToStaticMarkup(
+      <RailActions mobile={false} mainView="board" screens={[]} spaces={spaces} chatIndicator={{ running: false, unread: 3, tone: 'done' }} />,
+    )
+    expect(pillHtml).toContain('data-pill="true"')
+    expect(pillHtml).toContain('>3<')
+
+    const errHtml = renderToStaticMarkup(
+      <RailActions mobile={false} mainView="board" screens={[]} spaces={spaces} chatIndicator={{ running: false, unread: 1, tone: 'error' }} />,
+    )
+    expect(errHtml).toContain('data-state="error"')
+
+    const runHtml = renderToStaticMarkup(
+      <RailActions mobile={false} mainView="board" screens={[]} spaces={spaces} chatIndicator={{ running: true, unread: 0, tone: 'done' }} />,
+    )
+    expect(runHtml).toContain('data-state="running"')
+
+    const viewingHtml = renderToStaticMarkup(
+      <RailActions mobile={false} mainView="daily" screens={[]} spaces={spaces} chatIndicator={{ running: true, unread: 2, tone: 'done' }} />,
+    )
+    expect(viewingHtml).not.toContain('mc-rail__chat-badge')
+
+    const pausedState = { ...INITIAL_STATE, paused: true }
+    const nextState = reduceConsoleState(pausedState, {
+      type: 'sse', kind: 'runtime', payload: { daily_turn: { phase: 'end', thread_id: 'thr_1', turn_id: 'trn_1', status: 'done' } },
+    })
+    expect(nextState.paused).toBe(true)
   })
 })

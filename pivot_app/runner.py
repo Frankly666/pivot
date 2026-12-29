@@ -199,6 +199,9 @@ class TurnRunner:
         message, owner, attempt = claimed.message, self._owner, claimed.attempt
         if message.role == "user":
             self._bus.publish("turn", {"phase": "start", "turn_id": turn_id, "message_id": message.id}, session_id=session_id, channel=channel)
+            if session_id.startswith("daily:") and channel == "web":
+                self._bus.publish("runtime", {"daily_turn": {"phase": "start", "thread_id": session_id.rsplit(":", 1)[-1], "turn_id": turn_id}},
+                                  session_id="user:primary", channel="web")
         stream_fn, config_error = self._resolve_turn_stream(claimed, message)
         plan = TurnCommit(turn_id=turn_id, owner=owner, attempt=attempt, reply=config_error or "")
         reasoning: dict[str, Any] | None = None

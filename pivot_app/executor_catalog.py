@@ -1,8 +1,44 @@
 
 from __future__ import annotations
 
+import os
+import shutil
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+
+WORKSPACE_LOCAL_BIN = Path("/srv/workspace/.local/bin")
+
+
+def _extra_cli_dirs(extra_dirs: Sequence[Path] = ()) -> tuple[Path, ...]:
+    return (*extra_dirs, WORKSPACE_LOCAL_BIN, Path.home() / ".local" / "bin", Path.home() / ".npm-global" / "bin", Path("/opt/node-current/bin"))
+
+
+def find_cli_binary(binary: str, *, extra_dirs: Sequence[Path] = (), which: Callable[[str], str | None] = shutil.which) -> str | None:
+    found = which(binary)
+    if found:
+        return found
+    if which is not shutil.which:
+        return None
+    for folder in _extra_cli_dirs(extra_dirs):
+        candidate = folder / binary
+        try:
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+        except OSError:
+            continue
+    return None
+
+
+def augmented_path(workspace: Path | None = None) -> str:
+    entries: list[str] = []
+    raw = [*( [str(workspace / ".local" / "bin")] if workspace is not None else [] ),
+           str(WORKSPACE_LOCAL_BIN), "/opt/node-current/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+    for item in raw:
+        if item and item not in entries:
+            entries.append(item)
+    return os.pathsep.join(entries)
 
 
 @dataclass(frozen=True)

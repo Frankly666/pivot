@@ -282,9 +282,13 @@
     color 130ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
 }
-[data-composer-field] .composer-slash-item.is-active,
-[data-composer-field] .composer-slash-item:hover {
+[data-composer-field] .composer-slash-item.is-active {
   background: var(--p2-hover);
+}
+@media (hover: hover) {
+  [data-composer-field] .composer-slash-item:hover {
+    background: var(--p2-hover);
+  }
 }
 [data-composer-field] .composer-slash-item:active { transform: scale(0.985); }
 [data-composer-field] .composer-slash-item__icon {
@@ -299,8 +303,13 @@
   transition: background-color 130ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     transform 140ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
-[data-composer-field] .composer-slash-item:is(.is-active, :hover) .composer-slash-item__icon {
+[data-composer-field] .composer-slash-item.is-active .composer-slash-item__icon {
   background: color-mix(in srgb, var(--p2-accent) 14%, var(--p2-surface));
+}
+@media (hover: hover) {
+  [data-composer-field] .composer-slash-item:hover .composer-slash-item__icon {
+    background: color-mix(in srgb, var(--p2-accent) 14%, var(--p2-surface));
+  }
 }
 [data-composer-field] .composer-slash-item__body {
   display: flex;
@@ -332,9 +341,15 @@
   transition: opacity 140ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     transform 150ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
-[data-composer-field] .composer-slash-item:is(.is-active, :hover) .composer-slash-item__enter {
+[data-composer-field] .composer-slash-item.is-active .composer-slash-item__enter {
   opacity: 0.9;
   transform: translate3d(0, 0, 0);
+}
+@media (hover: hover) {
+  [data-composer-field] .composer-slash-item:hover .composer-slash-item__enter {
+    opacity: 0.9;
+    transform: translate3d(0, 0, 0);
+  }
 }
 @keyframes composer-pop-up {
   from { opacity: 0; transform: translate3d(0, 7px, 0) scale(0.97); }
@@ -371,8 +386,10 @@
     cursor: text;
     transition: border-color 180ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
   }
-  [data-orca-chat-panel] [data-composer-field] .native-chat-composer-card:hover:not(:focus-within) {
-    border-color: color-mix(in srgb, var(--p2-ink) 18%, var(--p2-field-edge, var(--dialog-line)));
+  @media (hover: hover) {
+    [data-orca-chat-panel] [data-composer-field] .native-chat-composer-card:hover:not(:focus-within) {
+      border-color: color-mix(in srgb, var(--p2-ink) 18%, var(--p2-field-edge, var(--dialog-line)));
+    }
   }
   [data-orca-chat-panel] [data-composer-field] .native-chat-composer-card:focus-within {
     border-color: var(--p2-focus-edge, var(--p2-ring));
@@ -401,13 +418,15 @@
   [data-orca-chat-panel] [data-composer-toolbar] .pivot-attach svg {
     transition: transform 180ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
   }
-  [data-orca-chat-panel] [data-composer-toolbar] .pivot-attach:enabled:hover {
-    background: var(--p2-tonal, var(--p2-hover));
-    border-color: transparent;
-    color: var(--p2-ink);
-  }
-  [data-orca-chat-panel] [data-composer-toolbar] .pivot-attach:enabled:hover svg {
-    transform: rotate(90deg);
+  @media (hover: hover) {
+    [data-orca-chat-panel] [data-composer-toolbar] .pivot-attach:enabled:hover {
+      background: var(--p2-tonal, var(--p2-hover));
+      border-color: transparent;
+      color: var(--p2-ink);
+    }
+    [data-orca-chat-panel] [data-composer-toolbar] .pivot-attach:enabled:hover svg {
+      transform: rotate(90deg);
+    }
   }
   [data-orca-chat-panel] [data-composer-toolbar] .composer-actions {
     display: inline-flex;
@@ -428,18 +447,22 @@
     color: var(--p2-cta-ink, var(--p2-on-primary));
     box-shadow: var(--p2-cta-shadow, var(--p2-card-shadow));
   }
-  [data-orca-chat-panel] [data-composer-toolbar] .composer-actions button:last-child:enabled:hover {
-    background: var(--p2-cta-hover, var(--p2-primary));
-    transform: translate3d(0, -0.5px, 0);
-    box-shadow: var(--p2-cta-shadow-hover, var(--p2-card-shadow));
+  @media (hover: hover) {
+    [data-orca-chat-panel] [data-composer-toolbar] .composer-actions button:last-child:enabled:hover {
+      background: var(--p2-cta-hover, var(--p2-primary));
+      transform: translate3d(0, -0.5px, 0);
+      box-shadow: var(--p2-cta-shadow-hover, var(--p2-card-shadow));
+    }
   }
   [data-orca-chat-panel] [data-composer-toolbar] .composer-actions button:last-child:disabled {
     background: var(--p2-tonal, var(--p2-subtle));
     color: var(--p2-muted);
     box-shadow: none;
   }
-  [data-orca-chat-panel] [data-composer-toolbar] .composer-actions button:last-child:enabled:hover > svg {
-    transform: translate3d(0, -1.5px, 0);
+  @media (hover: hover) {
+    [data-orca-chat-panel] [data-composer-toolbar] .composer-actions button:last-child:enabled:hover > svg {
+      transform: translate3d(0, -1.5px, 0);
+    }
   }
   [data-orca-chat-panel] [data-composer-toolbar] .composer-actions button:last-child:enabled:active > svg {
     transform: translate3d(0, 0, 0);
@@ -451,9 +474,11 @@
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--p2-danger) 12%, transparent);
     animation: composer-stop-in 160ms var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
   }
-  [data-orca-chat-panel] [data-composer-toolbar] .composer-actions button[data-native-chat-critical-action]:enabled:hover {
-    background: color-mix(in srgb, var(--p2-danger) 22%, var(--p2-surface));
-    transform: scale(1.04);
+  @media (hover: hover) {
+    [data-orca-chat-panel] [data-composer-toolbar] .composer-actions button[data-native-chat-critical-action]:enabled:hover {
+      background: color-mix(in srgb, var(--p2-danger) 22%, var(--p2-surface));
+      transform: scale(1.04);
+    }
   }
   [data-orca-chat-panel] [data-composer-toolbar] .composer-actions:has([data-native-chat-critical-action]) button:last-child:disabled {
     opacity: 0.28;
@@ -481,9 +506,11 @@
       border-color 140ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
       transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
   }
-  [data-orca-chat-panel] .orca-files button:hover {
-    background: var(--p2-hover);
-    border-color: var(--p2-field-edge);
+  @media (hover: hover) {
+    [data-orca-chat-panel] .orca-files button:hover {
+      background: var(--p2-hover);
+      border-color: var(--p2-field-edge);
+    }
   }
   [data-orca-chat-panel] .orca-files button:active { transform: scale(0.96); }
   [data-orca-chat-panel] .orca-files span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -494,10 +521,12 @@
       color var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
       transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
   }
-  [data-orca-chat-panel] .orca-files button:hover .pivot-attachment__x {
-    opacity: 1;
-    color: var(--p2-danger);
-    transform: scale(1.1);
+  @media (hover: hover) {
+    [data-orca-chat-panel] .orca-files button:hover .pivot-attachment__x {
+      opacity: 1;
+      color: var(--p2-danger);
+      transform: scale(1.1);
+    }
   }
 }
 
@@ -505,8 +534,10 @@
 [data-composer-field] [data-composer-toolbar] .pivot-attach > svg {
   transition: transform 180ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
-[data-composer-field] [data-composer-toolbar] .pivot-attach:enabled:hover > svg {
-  transform: rotate(90deg);
+@media (hover: hover) {
+  [data-composer-field] [data-composer-toolbar] .pivot-attach:enabled:hover > svg {
+    transform: rotate(90deg);
+  }
 }
 [data-composer-field] .orca-files .pivot-attachment {
   animation: composer-chip-in 160ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
@@ -516,10 +547,12 @@
     color var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
 }
-[data-composer-field] .orca-files .pivot-attachment:hover .pivot-attachment__x {
-  opacity: 1;
-  color: var(--p2-danger);
-  transform: scale(1.1);
+@media (hover: hover) {
+  [data-composer-field] .orca-files .pivot-attachment:hover .pivot-attachment__x {
+    opacity: 1;
+    color: var(--p2-danger);
+    transform: scale(1.1);
+  }
 }
 [data-composer-field] [data-composer-toolbar] .composer-actions button[data-native-chat-critical-action] {
   animation: composer-stop-in 160ms var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
@@ -541,8 +574,10 @@
   box-shadow: var(--p2-card-shadow);
   transition: border-color 160ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
-[data-orca-chat-panel] .native-chat-markdown .md-code:hover {
-  border-color: color-mix(in srgb, var(--p2-ink) 16%, var(--p2-border));
+@media (hover: hover) {
+  [data-orca-chat-panel] .native-chat-markdown .md-code:hover {
+    border-color: color-mix(in srgb, var(--p2-ink) 16%, var(--p2-border));
+  }
 }
 [data-orca-chat-panel] .native-chat-markdown .md-code .md-code__pre {
   padding: 11px 14px;
@@ -570,8 +605,10 @@
   font-weight: 600;
   border-bottom-color: var(--p2-border);
 }
-[data-orca-chat-panel] .native-chat-markdown tbody tr:hover td {
-  background: color-mix(in srgb, var(--p2-hover) 55%, transparent);
+@media (hover: hover) {
+  [data-orca-chat-panel] .native-chat-markdown tbody tr:hover td {
+    background: color-mix(in srgb, var(--p2-hover) 55%, transparent);
+  }
 }
 [data-orca-chat-panel] .native-chat-markdown tbody tr:last-child td { border-bottom: 0; }
 [data-orca-chat-panel] [data-streaming='true'] .orca-message__cursor {

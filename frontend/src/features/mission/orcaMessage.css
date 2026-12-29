@@ -151,13 +151,13 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 24px;
+  height: 26px;
   padding: 0 7px;
   border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
   color: var(--p2-muted, var(--chat-foreground-faint, currentColor));
-  font: 500 11.5px/1 var(--p2-font, var(--font-sans));
+  font: 500 12px/1 var(--p2-font, var(--font-sans));
   cursor: pointer;
   transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -217,7 +217,14 @@
   opacity: 0.62;
   transition: background 140ms var(--p2-ease, ease), border-color 140ms var(--p2-ease, ease), color 140ms var(--p2-ease, ease), opacity 140ms var(--p2-ease, ease), transform 120ms var(--p2-spring, ease);
 }
-:is([data-orca-chat], [data-orca-chat-panel]) .orca-message__copy:hover,
+@media (hover: hover) {
+  :is([data-orca-chat], [data-orca-chat-panel]) .orca-message__copy:hover {
+    background: var(--p2-glass-pill, var(--p2-hover));
+    border-color: color-mix(in srgb, var(--p2-border) 78%, transparent);
+    color: var(--p2-ink, var(--chat-foreground, currentColor));
+    opacity: 1;
+  }
+}
 :is([data-orca-chat], [data-orca-chat-panel]) .orca-message__copy:focus-visible {
   background: var(--p2-glass-pill, var(--p2-hover));
   border-color: color-mix(in srgb, var(--p2-border) 78%, transparent);

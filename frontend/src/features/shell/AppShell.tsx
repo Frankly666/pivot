@@ -33,6 +33,7 @@ import { requestGlobalDispatch } from '../../registry/globalDispatch'
 import { AppRail } from './MulticaChrome'
 import MainSurface, { type MainView } from './MainSurface'
 import { getConnectionLabel, getConnectionState, getShellViewMeta } from './shellModel'
+import { useDailyRailIndicator } from './useDailyRailIndicator'
 
 import { useMobileViewport } from './useMobileViewport'
 import '../../styles/mobile-shell.css'
@@ -61,6 +62,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
    * relying on every setter pairing its own clears. MainSurface renders the one page
    * `mainView` names; this file keeps the state machine. */
   const [mainView, setMainViewState] = useState<MainView>(() => initialGuideView ?? (tabState.getItem('pivot.space') === 'daily' ? 'daily' : 'board'))
+  const dailyRail = useDailyRailIndicator(mainView === 'daily')
   const setMainView = useCallback((next: MainView | ((prev: MainView) => MainView)) => {
     if (import.meta.env.MODE === 'test') { setMainViewState(next); return }
     startTransition(() => setMainViewState(next))
@@ -146,7 +148,10 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
         onWorkItem: (item) => { if (item.session_id === sessionRef.current) act({ type: 'sse', kind: 'task', payload: { task: item } }) },
         onGate: (payload) => { if (payload.session_id === sessionRef.current) act({ type: 'sse', kind: 'gate', payload }) },
         onTurn: (payload) => { if (payload.session_id === sessionRef.current) act({ type: 'sse', kind: 'turn', payload }) },
-        onRuntime: (payload) => act({ type: 'sse', kind: 'runtime', payload }),
+        onRuntime: (payload) => {
+          dailyRail.handleRuntime(payload)
+          if (typeof payload.paused === 'boolean') act({ type: 'sse', kind: 'runtime', payload })
+        },
         onHeartbeat: () => act({ type: 'sse', kind: 'heartbeat', payload: {} }),
         onDisconnect: (info) => {
           if (info.reason === 'resync') {
@@ -453,8 +458,13 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
         onOpenSettings={openSettings}
         onOpenMagpie={openMagpieNative}
         chatOpen={mainView === 'daily'}
+        chatIndicator={dailyRail.indicator}
         onSelectWork={() => { closeSurface(); if (mainView === 'board') { setChatOpen(false); setBoardRequest((n) => n + 1) } }}
-        onSelectChat={() => { setMainView('daily') }}
+        onSelectChat={() => {
+          if (dailyRail.indicator.latestThreadId) tabState.setItem('pivot.daily.current', dailyRail.indicator.latestThreadId)
+          dailyRail.clearUnread()
+          setMainView('daily')
+        }}
         mainView={mainView}
       />
       {/* Main content is MainSurface's job: SA-45 settings on `sa41-card sa41-card--settings`

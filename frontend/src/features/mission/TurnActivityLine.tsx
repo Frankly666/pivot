@@ -131,8 +131,10 @@ export function TurnActivityLine({
   const end = live ? now : (status?.endedAt ?? status?.updatedAt ?? now)
   const elapsed = Math.max(0, Math.floor((end - base) / 1000))
   const steps = status?.steps ?? []
+  const doneSteps = live ? steps.filter(s => s.status === 'done') : []
+  const detailSteps = live ? steps.filter(s => s.status !== 'done') : steps
   const thinking = status?.thinking?.trim() || ''
-  const hasDetails = steps.length > 0 || !!thinking
+  const hasDetails = detailSteps.length > 0 || !!thinking
   const curveState: AgentCurveState = disconnected ? 'error' : !live ? 'done'
     : status?.phase === 'tool_running' ? 'working' : status?.phase === 'connecting' ? 'waiting' : 'thinking'
   const label = disconnected ? '等待同步…'
@@ -141,30 +143,29 @@ export function TurnActivityLine({
         : (status?.thinkingDurationMs != null ? `已思考 ${formatMs(status.thinkingDurationMs)}` : '已处理'))
   const headContent = (
     <>
-      <AgentCurveLoader state={curveState} size={16} className="turn-activity__icon" />
+      <AgentCurveLoader state={curveState} size={17} className="turn-activity__icon" />
       <span className="turn-activity__label" data-live={live && !disconnected ? '' : undefined}>{label}</span>
-      <span className="turn-activity__timer">{live ? formatElapsed(elapsed) : (elapsed > 0 ? formatElapsed(elapsed) : '')}</span>
+      {elapsed >= 1 && <span className="turn-activity__timer">{formatElapsed(elapsed)}</span>}
       {hasDetails && <ChevronRight size={13} aria-hidden className="turn-activity__chevron" />}
     </>
   )
   return (
-    <div className="turn-activity" data-turn-activity-line="" data-phase={status?.phase ?? 'connecting'}
-      data-open={open || undefined} data-live={live || undefined} role="status" aria-live="polite">
+    <div className="turn-activity" data-turn-activity-line="" data-phase={status?.phase ?? 'connecting'} data-open={open || undefined} data-live={live || undefined} role="status" aria-live="polite">
+      {doneSteps.length > 0 && (
+        <ul className="turn-activity__done-steps" aria-label="已完成步骤">
+          {doneSteps.map(step => (
+            <li key={step.id} title={step.label}><span>{step.label}</span>{formatMs(step.duration_ms) && <time>{formatMs(step.duration_ms)}</time>}</li>
+          ))}
+        </ul>
+      )}
       {hasDetails ? (
-        <button type="button" className="turn-activity__head" aria-expanded={open} aria-controls={panelId}
-          onClick={() => setOpen(value => !value)}>
-          {headContent}
-        </button>
+        <button type="button" className="turn-activity__head" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(v => !v)}>{headContent}</button>
       ) : (
         <div className="turn-activity__head is-static">{headContent}</div>
       )}
       {hasDetails && open && (
         <div id={panelId} className="turn-activity__body">
-          {steps.length > 0 && (
-            <ul className="turn-activity__steps" aria-label="实时执行步骤">
-              {steps.map(step => <StepRow key={step.id} step={step} />)}
-            </ul>
-          )}
+          {detailSteps.length > 0 && <ul className="turn-activity__steps" aria-label="实时执行步骤">{detailSteps.map(step => <StepRow key={step.id} step={step} />)}</ul>}
           {thinking && <p className="turn-activity__thinking">{thinking}</p>}
         </div>
       )}
@@ -205,14 +206,12 @@ export function WorkerProgressLine({ messages, startedAt }: {
   const base = startedAt && Number.isFinite(startedAt) ? startedAt : (messages[0]?.timestamp || now)
   const elapsed = Math.max(0, Math.floor((now - base) / 1000))
   const activeText = latest.text.replace(/^已/, '正在')
-  const HeadIcon = stepKindIcon(latest.kind)
   return (
     <div className="turn-activity" data-worker-progress-line="" data-live="" data-open={open || undefined} role="status" aria-live="polite">
-      <button type="button" className="turn-activity__head" aria-expanded={open} aria-controls={panelId}
-        onClick={() => setOpen(value => !value)}>
-        <HeadIcon size={14} aria-hidden className="turn-activity__icon" />
+      <button type="button" className="turn-activity__head" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(v => !v)}>
+        <AgentCurveLoader state="working" size={17} className="turn-activity__icon" />
         <span className="turn-activity__label" data-live="" title={activeText}>{activeText}</span>
-        <span className="turn-activity__timer">{steps.length} 步 · {formatElapsed(elapsed)}</span>
+        <span className="turn-activity__timer">{elapsed >= 1 ? `${steps.length} 步 · ${formatElapsed(elapsed)}` : `${steps.length} 步`}</span>
         <ChevronRight size={13} aria-hidden className="turn-activity__chevron" />
       </button>
       {open && (

@@ -239,6 +239,9 @@ def publish_turn(bus, session_id, channel, turn_id, publication):
         bus.publish("gate", {"gate": gate}, session_id=session_id, channel=channel)
     bus.publish("turn", {"phase": "end", "turn_id": turn_id, "task_ids": publication.task_ids, "status": publication.status},
                 session_id=session_id, channel=channel)
+    if session_id.startswith("daily:") and channel == "web":
+        bus.publish("runtime", {"daily_turn": {"phase": "end", "thread_id": session_id.rsplit(":", 1)[-1], "turn_id": turn_id, "status": publication.status}},
+                    session_id="user:primary", channel="web")
 def target_from_blocks(blocks: list[dict[str, Any]]) -> str | None:
     for block in blocks:
         if block.get("kind") == "task_ref":
